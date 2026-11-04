@@ -19,7 +19,7 @@ import { ResultsPage } from '../pages/Marketing/workspace/ResultsPage';
 import { RulePage, RulesPage } from '../pages/Marketing/workspace/RulesPage';
 import { ReadinessPage } from '../pages/Marketing/workspace/ReadinessPage';
 import { ContentDetail, } from '../pages/Marketing/StudioContent';
-import type { Attention, Freshness, Note, Person, ProjectFile, ProjectSummary, Readiness, Rule, RuleFile, WorkspaceApi } from '../pages/Marketing/workspace/api';
+import type { Attention, Freshness, Note, Person, ProjectFile, ProjectSummary, Readiness, Rule, RuleDefinition, RuleFile, WorkspaceApi } from '../pages/Marketing/workspace/api';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { tabDestination, visibleTabs } from '../pages/Marketing/workspace/nav';
 
@@ -131,6 +131,19 @@ const ruleFile: RuleFile = {
     { run_id: uuid(81), meta_id: '700004', level: 'campaign', name: 'حملة الريم', outcome: 'no_match', reason: null, metrics: { spend: 1800, cost_per_conversation: 22 }, conditions: rule.definition.conditions, notified: false, at: day(0, 8) },
   ],
 };
+const secondRule: Rule = {
+  id: uuid(86), name: 'الإنفاق بلا محادثات', version: 2, enabled: false, updated_at: day(-2), tellable: 1,
+  definition: { level: 'campaign', window_days: 14, conditions: [{ metric: 'spend', op: '>', value: 500 }], min_spend: 100, cooldown_hours: 24, max_notices_per_day: 3, cadence_minutes: 60, include_paused: false, recipients: [ME] },
+  last_run: null,
+};
+const secondRuleFile: RuleFile = {
+  people, automatic: false,
+  rule: { ...secondRule, created_at: day(-12), archived_at: null },
+  versions: [{ rule_id: secondRule.id, version: 2, name: secondRule.name, enabled: false, definition: secondRule.definition, saved_by: ME, saved_at: day(-2) }],
+  runs: [], results: [],
+};
+const ruleFiles: Record<string, RuleFile> = { [rule.id]: ruleFile, [secondRule.id]: secondRuleFile };
+const allRules: Rule[] = [rule, secondRule];
 let conflictNextSave = false;
 let nextContentNumber = Math.max(0, ...data.content.map((c) => Number(c.ref.match(/^C-(\d+)$/)?.[1] ?? 0))) + 1;
 const summary = (id: string, name: string, approved: ProjectFile['versions'][number] | undefined, stale: number): ProjectSummary => ({
@@ -146,6 +159,30 @@ const readiness: Readiness = {
 
 let listeners: (() => void)[] = [];
 const changed = () => listeners.forEach((f) => f());
+type HeldReadKind = 'project' | 'rule' | 'report';
+type HeldRead = { id: number; kind: HeldReadKind; label: string; settle: (resolution: 'resolve' | 'reject') => void };
+const heldReadKinds: Record<HeldReadKind, boolean> = { project: false, rule: false, report: false };
+let heldReads: HeldRead[] = [];
+let heldReadNumber = 0;
+const mutationReceipts: string[] = [];
+const receipt = (body: string) => { mutationReceipts.unshift(body); if (mutationReceipts.length > 8) mutationReceipts.pop(); };
+function holdRead<Value>(kind: HeldReadKind, label: string, response: Value): Value | Promise<Value> {
+  if (!heldReadKinds[kind]) return response;
+  return new Promise<Value>((resolve, reject) => {
+    const id = ++heldReadNumber;
+    const entry: HeldRead = { id, kind, label, settle: (resolution) => {
+      heldReads = heldReads.filter((read) => read.id !== id); changed();
+      if (resolution === 'resolve') resolve(response);
+      else reject(new Error(`preview_only: synthetic read failure ${id}`));
+    } };
+    heldReads = [...heldReads, entry]; changed();
+  });
+}
+const settleRead = (id: number, resolution: 'resolve' | 'reject') => heldReads.find((read) => read.id === id)?.settle(resolution);
+function releaseHeldReads() {
+  for (const kind of Object.keys(heldReadKinds) as HeldReadKind[]) heldReadKinds[kind] = false;
+  for (const read of [...heldReads]) read.settle('resolve');
+}
 const api: WorkspaceApi = {
   view: (async (action: string, p: Record<string, unknown> = {}) => {
     if (action === 'freshness') return freshness;
@@ -154,15 +191,23 @@ const api: WorkspaceApi = {
       notices: [{ rule_id: rule.id, rule: rule.name, meta_id: '700001', name: 'حملة الواحة · فيد', at: day(0, 8), metrics: {} }] } satisfies Attention;
     if (action === 'readiness') return readiness;
     if (action === 'projects') return { projects: [summary(P1, 'مشروع الواحة', files[P1]!.versions[0], 2), summary(P2, 'مشروع النخيل', undefined, 0), summary(P3, 'برج الريم', files[P3]!.versions[0], 0)] };
-    if (action === 'project') { const f = files[String(p.project_id)]!; return { ...f, content: data.content.filter((c) => c.project_id === f.id).map((c) => ({ id: c.id, freshness: freshness[c.id] ?? { state: 'not_approved' } })) }; }
+    if (action === 'project') {
+      const id = String(p.project_id); const f = files[id]!;
+      const response = structuredClone({ ...f, content: data.content.filter((c) => c.project_id === f.id).map((c) => ({ id: c.id, freshness: freshness[c.id] ?? { state: 'not_approved' } })) });
+      return holdRead('project', `${data.projects.find((project) => project.id === id)?.project_name ?? id} · ${id}`, response);
+    }
     if (action === 'notes') return notes;
-    if (action === 'rules') return { rules: [rule], people, automatic: false };
+    if (action === 'rules') return holdRead('rule', 'Rules list / new-rule recipients', structuredClone({ rules: allRules, people, automatic: false }));
     if (action === 'recheckers') return people;
-    if (action === 'rule') return ruleFile;
+    if (action === 'rule') {
+      const id = String(p.id); const f = ruleFiles[id];
+      if (!f) throw new Error('rule_not_found: synthetic rule');
+      return holdRead('rule', `${f.rule.name} · ${id}`, structuredClone(f));
+    }
     throw new Error(`unknown_action: ${action}`);
   }) as WorkspaceApi['view'],
   act: (async (action: string, p: Record<string, unknown> = {}) => {
-    if (action === 'approve_facts') { const f = files[String(p.project_id)]!; f.versions.unshift({ version: (f.versions[0]?.version ?? 0) + 1, fingerprint: f.fingerprint, facts: f.live, note: String(p.note || '') || null, approved_at: new Date().toISOString(), approved_by: ME }); f.changes = []; changed(); return { version: f.versions[0]!.version, unchanged: false }; }
+    if (action === 'approve_facts') { const f = files[String(p.project_id)]!; f.versions.unshift({ version: (f.versions[0]?.version ?? 0) + 1, fingerprint: f.fingerprint, facts: f.live, note: String(p.note || '') || null, approved_at: new Date().toISOString(), approved_by: ME }); f.changes = []; receipt(`approve_facts · ${data.projects.find((project) => project.id === f.id)?.project_name ?? f.id} · ${f.id}`); changed(); return { version: f.versions[0]!.version, unchanged: false }; }
     if (action === 'confirm_content') {
       // As the database: a reason and the facts seen are required.
       if (String(p.note ?? '').trim().length < 3) throw new Error('reason_required: Say why it still holds');
@@ -182,28 +227,38 @@ const api: WorkspaceApi = {
     if (action === 'note_add') { notes = [...notes, { id: uuid(700 + notes.length), day: String(p.day), project_id: (p.project_id as string | null) ?? null, body: String(p.body), created_by: ME, created_at: now }]; return { id: 'n' }; }
     if (action === 'note_archive') { archived = notes.find((x) => x.id === p.id) ?? null; notes = notes.filter((x) => x.id !== p.id); return { id: p.id }; }
     if (action === 'note_restore') { if (archived) notes = [...notes, archived]; archived = null; return { id: p.id }; }
-    if (action === 'rule_check') return rule.last_run;
+    if (action === 'rule_check') return allRules.find((item) => item.id === p.id)?.last_run ?? null;
     if (action === 'rule_save') {
-      if (conflictNextSave && p.id === rule.id) {
+      if (p.id === null || p.id === undefined) {
+        const id = uuid(900 + allRules.length); const at = new Date().toISOString(); const definition = p.definition as RuleDefinition;
+        const created: Rule = { id, name: String(p.name), version: 1, enabled: false, definition, updated_at: at, last_run: null, tellable: 1 };
+        ruleFiles[id] = { people, automatic: false, rule: { ...created, created_at: at, archived_at: null }, versions: [{ rule_id: id, version: 1, name: created.name, enabled: false, definition, saved_by: ME, saved_at: at }], runs: [], results: [] };
+        allRules.push(created); receipt(`rule_save · ${created.name} · ${id}`); changed(); return { id, version: 1 };
+      }
+      const f = ruleFiles[String(p.id)]; const target = allRules.find((item) => item.id === p.id);
+      if (!f || !target) throw new Error('rule_not_found: synthetic rule');
+      if (conflictNextSave && target.id === rule.id) {
         conflictNextSave = false;
-        Object.assign(rule, { name: 'المحادثة مكلفة · حفظها زميل', version: rule.version + 1, updated_at: new Date().toISOString() });
-        ruleFile.rule = { ...ruleFile.rule, name: rule.name, version: rule.version, updated_at: rule.updated_at };
+        Object.assign(target, { name: 'المحادثة مكلفة · حفظها زميل', version: target.version + 1, updated_at: new Date().toISOString() });
+        f.rule = { ...f.rule, name: target.name, version: target.version, updated_at: target.updated_at };
         changed();
         throw new Error('version_mismatch: synthetic colleague save');
       }
-      if (p.id === rule.id && Number(p.expected_version) !== rule.version) throw new Error('version_mismatch: synthetic rule version');
-      Object.assign(rule, { name: String(p.name), definition: p.definition, version: rule.version + 1, updated_at: new Date().toISOString() });
-      ruleFile.rule = { ...ruleFile.rule, name: rule.name, definition: rule.definition, version: rule.version, updated_at: rule.updated_at };
-      changed();
-      return { id: rule.id, version: rule.version };
+      if (Number(p.expected_version) !== target.version) throw new Error('version_mismatch: synthetic rule version');
+      Object.assign(target, { name: String(p.name), definition: p.definition, version: target.version + 1, updated_at: new Date().toISOString() });
+      f.rule = { ...f.rule, name: target.name, definition: target.definition, version: target.version, updated_at: target.updated_at };
+      receipt(`rule_save · ${target.name} · ${target.id}`); changed();
+      return { id: target.id, version: target.version };
     }
     if (['rule_enable', 'rule_disable'].includes(action)) {
-      if (Number(p.expected_version) !== rule.version) throw new Error('version_mismatch: synthetic rule version');
-      Object.assign(rule, { enabled: action === 'rule_enable', version: rule.version + 1 });
-      ruleFile.rule = { ...ruleFile.rule, enabled: rule.enabled, version: rule.version };
-      changed(); return { id: rule.id, version: rule.version };
+      const f = ruleFiles[String(p.id)]; const target = allRules.find((item) => item.id === p.id);
+      if (!f || !target) throw new Error('rule_not_found: synthetic rule');
+      if (Number(p.expected_version) !== target.version) throw new Error('version_mismatch: synthetic rule version');
+      Object.assign(target, { enabled: action === 'rule_enable', version: target.version + 1 });
+      f.rule = { ...f.rule, enabled: target.enabled, version: target.version };
+      receipt(`${action} · ${target.name} · ${target.id}`); changed(); return { id: target.id, version: target.version };
     }
-    if (action === 'rule_archive') return { id: rule.id, version: rule.version + 1 };
+    if (action === 'rule_archive') { const target = allRules.find((item) => item.id === p.id); receipt(`rule_archive · ${target?.name ?? String(p.id)} · ${String(p.id)}`); changed(); return { id: p.id, version: (target?.version ?? 0) + 1 }; }
     throw new Error(`unknown_action: ${action}`);
   }) as WorkspaceApi['act'],
 };
@@ -278,21 +333,28 @@ const line = (campaign_id: string, name: string, spend: number | null, status: '
 const metaConnection = async (): Promise<MetaConnectionStatus> => ({ configured: true, connected: true, advertisingEnabled: false, management: true, spending: false, workflow: true,
   adAccount: { id: '1', name: 'Company' }, instagram: { id: '1', handle: 'company', connected: true }, pageId: '1' });
 const costReport: CostReportApi = {
-  report: async (from, to, model, campaign = null, metaCampaign = null) => ({
-    from, to, model, currency: 'SAR', stamped_now: 0,
-    coverage: { state: 'covered', covered_from: day(-120).slice(0, 10), covered_to: day(0).slice(0, 10), last_success_at: day(0, 7), enabled: true },
-    campaigns: [
-      { ...line(uuid(30), 'حملة إطلاق الواحة', 18400, 'known', 64, 21, 6), cost_per_signed: 3066.67 },
-      { ...line(uuid(31), 'حملة إطلاق النخيل', 9000, 'known', 32, 12, 3), cost_per_signed: 3000, meta_campaign_ids: ['700002'] },
-    ],
-    unlinked_meta: [{ meta_campaign_id: '700009', name: 'حملة قديمة', spend: null, spend_known_part: 0, spend_status: 'unknown', signed: 1 }],
-    unattributed: { signed: 2, signed_total: 10 },
-    reservations: campaign ? [{
-      record_id: uuid(200), number: campaign === uuid(30) ? 'R-100' : 'R-200', project: campaign === uuid(30) ? 'مشروع الواحة' : 'مشروع النخيل', unit: 'A-1', status: 'signed',
-      signed_at: day(-3), sold_at: null, touch: { campaign_id: campaign, campaign_name: campaign === uuid(30) ? 'حملة إطلاق الواحة' : 'حملة إطلاق النخيل' }, stamped: null, corrections: [],
-    }] : metaCampaign ? [] : null,
-    can_correct: false,
-  }) satisfies CostReport,
+  report: async (from, to, model, campaign = null, metaCampaign = null) => {
+    const first = model === 'first';
+    const response = {
+      from, to, model, currency: 'SAR', stamped_now: 0,
+      coverage: { state: 'covered', covered_from: day(-120).slice(0, 10), covered_to: day(0).slice(0, 10), last_success_at: day(0, 7), enabled: true },
+      campaigns: [
+        { ...line(uuid(30), 'حملة إطلاق الواحة', first ? 12000 : 18400, 'known', first ? 40 : 64, first ? 14 : 21, first ? 4 : 6), cost_per_signed: first ? 3000 : 3066.67 },
+        { ...line(uuid(31), 'حملة إطلاق النخيل', first ? 6000 : 9000, 'known', first ? 20 : 32, first ? 8 : 12, first ? 2 : 3), cost_per_signed: 3000, meta_campaign_ids: ['700002'] },
+      ],
+      unlinked_meta: [{ meta_campaign_id: '700009', name: 'حملة قديمة', spend: null, spend_known_part: 0, spend_status: 'unknown', signed: first ? 0 : 1 }],
+      unattributed: { signed: first ? 1 : 2, signed_total: first ? 8 : 10 },
+      reservations: campaign ? [{
+        record_id: uuid(200), number: campaign === uuid(30) ? 'R-100' : 'R-200', project: campaign === uuid(30) ? 'مشروع الواحة' : 'مشروع النخيل', unit: 'A-1', status: 'signed',
+        signed_at: day(-3), sold_at: null, touch: { campaign_id: campaign, campaign_name: campaign === uuid(30) ? 'حملة إطلاق الواحة' : 'حملة إطلاق النخيل' }, stamped: null, corrections: [],
+      }] : metaCampaign ? [] : null,
+      can_correct: false,
+    } satisfies CostReport;
+    const ar = useAppStore.getState().language === 'ar';
+    const modelLabel = ar ? (first ? 'اللمسة الأولى' : 'اللمسة الأخيرة') : (first ? 'First touch' : 'Last touch');
+    const subject = campaign ? ` · ${data.campaigns.find((item) => item.id === campaign)?.name ?? campaign}` : metaCampaign ? ` · ${metaCampaign}` : '';
+    return holdRead('report', `${modelLabel} · ${from} → ${to}${subject}`, structuredClone(response));
+  },
   correct: async () => undefined,
 };
 
@@ -353,7 +415,11 @@ function PreviewOnly({ ar, en }: { ar: string; en: string }) {
 function Preview() {
   const language = useAppStore((s) => s.language);
   const [role, setRole] = useState('owner');
+  const [asyncOpen, setAsyncOpen] = useState(false);
   const [, setTick] = useState(0);
+  const tr = (ar: string, en: string) => language === 'ar' ? ar : en;
+  const go = (path: string) => { window.location.hash = `#${path}`; };
+  const number = (value: number) => new Intl.NumberFormat(language === 'ar' ? 'ar-SA' : 'en-SA').format(value);
   useEffect(() => { listeners = [() => setTick((t) => t + 1)]; }, []);
   useEffect(() => { useAccessStore.setState({ me: ROLES[role]!, status: 'ready' }); }, [role]);
   useEffect(() => { document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr'; document.documentElement.lang = language; }, [language]);
@@ -369,7 +435,33 @@ function Preview() {
         }}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>
         <button type="button" onClick={() => { window.location.hash = '#/m'; }}>افتح /m بهذا الدور · Open /m with this role</button>
         <button onClick={() => { conflictNextSave = true; }}>Make the next existing-rule save conflict</button>
+        <button type="button" aria-pressed={asyncOpen} onClick={() => { if (asyncOpen) releaseHeldReads(); setAsyncOpen(!asyncOpen); }}>{tr('اختبار ترتيب القراءات', 'Read-order checks')}</button>
       </div>
+      {asyncOpen && <div data-testid="async-identity-controls" style={{ display: 'grid', gap: 8, padding: 12, background: '#fff7df', borderBottom: '1px solid #ddd' }}>
+        <strong>{tr('بيانات تجريبية فقط: علّق القراءة ثم انتقل قبل حلّها.', 'Synthetic data only: hold a read, navigate, then settle it.')}</strong>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          {(['project', 'rule', 'report'] as const).map((kind) => <label key={kind}><input type="checkbox" checked={heldReadKinds[kind]} onChange={(e) => { heldReadKinds[kind] = e.target.checked; changed(); }} /> {kind === 'project' ? tr('علّق قراءات المشاريع', 'Hold project reads') : kind === 'rule' ? tr('علّق قراءات القواعد', 'Hold rule reads') : tr('علّق قراءات التقارير', 'Hold report reads')}</label>)}
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button type="button" className="app-btn" onClick={() => go(`/m/projects/${P1}`)}>{tr('المشروع أ: الواحة', 'Project A: Oasis')}</button>
+          <button type="button" className="app-btn" onClick={() => go(`/m/projects/${P2}`)}>{tr('المشروع ب: النخيل', 'Project B: Palm')}</button>
+          <button type="button" className="app-btn" onClick={() => go(`/m/rules/${rule.id}`)}>{tr('القاعدة أ', 'Rule A')}</button>
+          <button type="button" className="app-btn" onClick={() => go(`/m/rules/${secondRule.id}`)}>{tr('القاعدة ب', 'Rule B')}</button>
+          <button type="button" className="app-btn" onClick={() => go('/m/rules/new')}>{tr('قاعدة جديدة', 'New rule')}</button>
+          <button type="button" className="app-btn" onClick={() => go('/m/results')}>{tr('النتائج وتكلفة الحجز', 'Results and reservation cost')}</button>
+        </div>
+        {heldReads.length === 0 ? <p>{tr('لا قراءات معلّقة.', 'No held reads.')}</p> : <ul style={{ display: 'grid', gap: 6, margin: 0 }}>
+          {heldReads.map((read) => <li key={read.id} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>{number(read.id)} · {read.label}</span>
+            <button type="button" className="app-btn" onClick={() => settleRead(read.id, 'resolve')}>{tr('حلّ بنجاح', 'Resolve')}</button>
+            <button type="button" className="app-btn danger" onClick={() => settleRead(read.id, 'reject')}>{tr('ارفض بخطأ تجريبي', 'Reject')}</button>
+          </li>)}
+        </ul>}
+        <div>
+          <strong>{tr('سجل التعديلات التجريبية داخل الذاكرة', 'In-memory synthetic mutation receipts')}</strong>
+          {mutationReceipts.length === 0 ? <p>{tr('لا تعديلات بعد.', 'No mutations yet.')}</p> : <ul>{mutationReceipts.map((item, index) => <li key={`${index}-${item}`}><code dir="ltr">{item}</code></li>)}</ul>}
+        </div>
+      </div>}
       <div style={{ padding: 16 }}>
         <HashRouter>
           <Routes>

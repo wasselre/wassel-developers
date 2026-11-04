@@ -6,7 +6,7 @@
  * reservations behind it, read by the same rules; a person holding attribution.override can
  * correct which campaign one is credited to, and the original stays beside the correction.
  */
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Info, Loader2, PencilLine } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { riyadhDay } from '@/lib/deals/deals';
@@ -16,6 +16,7 @@ import {
   costText, moneyText, MODEL_DEFINITION, MODEL_LABEL, periodEndingToday, reservationStatusText, SIGNED_DEFINITION, spendText, SPEND_REASON_LABEL, SPEND_STATUS_LABEL,
 } from '@/lib/campaignResults/format';
 import { costReportLines } from '../workspace/results';
+import { createRequestOwner } from '../workspace/requestIdentity';
 
 const TONE = { known: 'success', partial: 'attention', unknown: 'danger' } as const;
 
@@ -24,16 +25,29 @@ export function CostPerReservation({ days, campaignIds, projectLabel }: { days: 
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(CostReportApiContext);
   const [model, setModel] = useState<AttributionModel>('last');
-  const [report, setReport] = useState<CostReport | null>(null);
-  const [error, setError] = useState('');
+  const [requests] = useState(() => createRequestOwner<string>());
+  const [reportState, setReportState] = useState<{ key: string; report: CostReport } | null>(null);
+  const [errorState, setErrorState] = useState<{ key: string; body: string } | null>(null);
   const [open, setOpen] = useState<{ campaign?: string; meta?: string } | null>(null);
   const period = useMemo(() => periodEndingToday(days, riyadhDay(new Date())), [days]);
+  const reportKey = `${period.from}\u0001${period.to}\u0001${model}`;
+  const report = reportState?.key === reportKey ? reportState.report : null;
+  const error = errorState?.key === reportKey ? errorState.body : '';
 
   const load = useCallback(async () => {
-    try { setReport(await api.report(period.from, period.to, model)); setError(''); }
-    catch (e) { setError(commerceError(e, isAr)); }
-  }, [api, period, model, isAr]);
-  useEffect(() => { setReport(null); void load(); }, [load]);
+    const ticket = requests.begin(reportKey);
+    if (!ticket) return;
+    setReportState(null); setErrorState(null);
+    const outcome = await requests.run(ticket, () => api.report(period.from, period.to, model));
+    if (outcome.status === 'stale') return;
+    if (outcome.status === 'error') { console.error('[marketing] cost per reservation', outcome.error); setErrorState({ key: reportKey, body: commerceError(outcome.error, isAr) }); return; }
+    setReportState({ key: reportKey, report: outcome.value }); setErrorState(null);
+  }, [requests, api, period, reportKey, model, isAr]);
+  useLayoutEffect(() => {
+    requests.activate(reportKey);
+    return () => requests.invalidate();
+  }, [requests, reportKey]);
+  useEffect(() => { void load(); }, [load]);
   const scopeKey = campaignIds?.join('\u0001');
   useEffect(() => { setOpen(null); }, [scopeKey]);
 

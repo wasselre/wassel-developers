@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, BadgeCheck, CalendarX, History } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
@@ -9,6 +9,7 @@ import { bookedOf, explain, needsReload, type Freshness, type ProjectFile, type 
 import { useCanOpen, useWorkspace } from './context';
 import { FRESHNESS, blocksRelease, counted, factLabel, factValue, orderFacts, WORDS } from './facts';
 import { ConfirmedLine, FreshnessNote } from './FreshnessBanner';
+import { createRequestOwner, type RequestTicket } from './requestIdentity';
 
 const n = (ar: boolean, v: number | string | undefined) => (v === undefined || v === null || v === '' ? '—' : new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(Number(v)));
 const REQUIRED_FACTS = ['project_name', 'price', 'area', 'unit_types', 'handover_date', 'location'];
@@ -69,47 +70,93 @@ export function ProjectPage() {
   const canApprove = useHas('marketing', 'facts.approve');
   const canInventory = useHas('inventory', 'projects.view');
   const canOpen = useCanOpen();
+  const [requests] = useState(() => createRequestOwner<string>());
+  const [actions] = useState(() => createRequestOwner<string>());
   const [file, setFile] = useState<ProjectFile | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ body: string; kind: 'success' | 'error' } | null>(null);
+  const [error, setError] = useState<{ projectId: string; body: string } | null>(null);
+  const [note, setNote] = useState<{ projectId: string; value: string }>({ projectId: '', value: '' });
+  const [busy, setBusy] = useState<RequestTicket<string> | null>(null);
+  const [pending, setPending] = useState<RequestTicket<string> | null>(null);
+  const [message, setMessage] = useState<{ projectId: string; body: string; kind: 'success' | 'error' } | null>(null);
   const messageRef = useRef<HTMLParagraphElement>(null);
   const { text, ar, data } = s;
+  const arRef = useRef(ar); arRef.current = ar;
+  const textRef = useRef(text); textRef.current = text;
+  const currentFile = file?.id === projectId ? file : null;
+  const currentError = error?.projectId === projectId ? error.body : null;
+  const currentMessage = message?.projectId === projectId ? message : null;
+  const currentNote = note.projectId === projectId ? note.value : '';
+  const currentBusy = busy?.key === projectId ? busy : null;
+  const currentReading = pending?.key === projectId;
   const load = useCallback(async () => {
-    try { setFile(await w.api.view<ProjectFile>('project', { project_id: projectId })); setError(null); }
-    catch (e) { console.error('[marketing] project', e); setError(explain(e, ar)); }
-  }, [w.api, projectId, ar]);
+    const ticket = requests.begin(projectId);
+    if (!ticket) return;
+    setPending(ticket);
+    setFile((current) => current?.id === projectId ? current : null);
+    setError(null);
+    try {
+      const outcome = await requests.run(ticket, () => w.api.view<ProjectFile>('project', { project_id: projectId }));
+      if (outcome.status === 'stale') return;
+      if (outcome.status === 'error') {
+        console.error('[marketing] project', outcome.error);
+        setError({ projectId, body: explain(outcome.error, ar) });
+        return;
+      }
+      if (outcome.value.id !== projectId) {
+        console.error('[marketing] project response identity', new Error('The project answer did not match the requested project'));
+        setError({ projectId, body: explain(new Error('project_not_found'), ar) });
+        return;
+      }
+      setFile(outcome.value); setError(null);
+    } finally { setPending((current) => current === ticket ? null : current); }
+  }, [requests, w.api, projectId, ar]);
+  const loadRef = useRef(load); loadRef.current = load;
+  useLayoutEffect(() => {
+    requests.activate(projectId); actions.activate(projectId);
+    return () => { requests.invalidate(); actions.invalidate(); };
+  }, [requests, actions, projectId]);
   useEffect(() => { void load(); }, [load, s.data]);
-  useEffect(() => { if (message) messageRef.current?.focus(); }, [message]);
+  useEffect(() => { if (currentMessage) messageRef.current?.focus(); }, [currentMessage]);
 
-  if (error && !file) return <div className="mw-page"><div className="app-notice danger" role="alert">{error}</div></div>;
-  if (!file) return <div className="mw-page"><p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p></div>;
+  const errorNotice = currentError && <div className="app-notice danger" role="alert">
+    <p>{currentError}</p>
+    <button type="button" className="app-btn" onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
+  </div>;
+  if (!currentFile) return <div className="mw-page">{errorNotice ?? <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}</div>;
 
   const name = s.projectName(projectId);
-  const latest = file.versions[0] ?? null;
-  const changed = latest && latest.fingerprint !== file.fingerprint;
+  const latest = currentFile.versions[0] ?? null;
+  const changed = latest && latest.fingerprint !== currentFile.fingerprint;
   const approvedFacts = latest?.facts.quotable ?? {};
-  const keys = orderFacts([...REQUIRED_FACTS, ...Object.keys(file.live.quotable), ...Object.keys(approvedFacts)]);
+  const keys = orderFacts([...REQUIRED_FACTS, ...Object.keys(currentFile.live.quotable), ...Object.keys(approvedFacts)]);
   const content = data.content.filter((c) => c.project_id === projectId);
-  const freshnessOf = (id: string): Freshness | undefined => file.content.find((c) => c.id === id)?.freshness ?? w.freshness[id];
+  const freshnessOf = (id: string): Freshness | undefined => currentFile.content.find((c) => c.id === id)?.freshness ?? w.freshness[id];
   const pubs = data.publications.filter((p) => content.some((c) => c.id === p.content_id) && p.status !== 'cancelled');
   const campaigns = data.campaigns.filter((c) => c.project_id === projectId);
 
   async function approve() {
-    setBusy(true); setMessage(null);
+    if (!currentFile || currentError || currentBusy || currentReading) return;
+    const ticket = actions.begin(projectId);
+    if (!ticket) return;
+    setBusy(ticket); setMessage(null);
     try {
-      const r = await w.api.act<{ version: number; unchanged: boolean }>('approve_facts', { project_id: projectId, fingerprint: file!.fingerprint, note });
-      setNote('');
-      setMessage({ kind: 'success', body: r.unchanged ? text('هذه الحقائق معتمدة بالفعل.', 'These facts are already approved.') : text(`اعتُمدت الحقائق · الإصدار ${n(true, r.version)}`, `Facts approved · version ${r.version}`) });
-      await load(); await w.refreshFreshness();
+      const outcome = await actions.run(ticket, () => w.api.act<{ version: number; unchanged: boolean }>('approve_facts', { project_id: projectId, fingerprint: currentFile.fingerprint, note: currentNote }));
+      if (outcome.status === 'stale') return;
+      if (outcome.status === 'error') throw outcome.error;
+      const r = outcome.value;
+      setNote((current) => current.projectId === projectId ? { projectId, value: '' } : current);
+      setMessage({ projectId, kind: 'success', body: r.unchanged ? textRef.current('هذه الحقائق معتمدة بالفعل.', 'These facts are already approved.') : textRef.current(`اعتُمدت الحقائق · الإصدار ${n(true, r.version)}`, `Facts approved · version ${r.version}`) });
+      await w.refreshFreshness();
+      if (!actions.owns(ticket)) return;
+      await loadRef.current();
     } catch (e) {
+      if (!actions.owns(ticket)) return;
       console.error('[marketing] approve facts', e);
-      setMessage({ kind: 'error', body: explain(e, ar) });
+      setMessage({ projectId, kind: 'error', body: explain(e, arRef.current) });
       // Inventory moved while the person looked: show the latest facts at once.
-      if (needsReload(e)) await load();
+      if (needsReload(e)) await loadRef.current();
     }
-    finally { setBusy(false); }
+    finally { setBusy((current) => current === ticket ? null : current); }
   }
 
   return (
@@ -120,6 +167,7 @@ export function ProjectPage() {
         {canInventory && <Link className="app-btn" to={`/model/all_projects/${projectId}`}>{text('المشروع في المخزون', 'The project in inventory')} <ArrowUpRight size={14} aria-hidden /></Link>}
       </div>
 
+      {errorNotice}
       <section className="mw-section" aria-labelledby="mw-facts">
         <div className="mw-section-head">
           <h2 id="mw-facts">{text('حقائق المشروع للتسويق', 'The project’s facts for marketing')}</h2>
@@ -135,7 +183,7 @@ export function ProjectPage() {
             <thead><tr><th>{text('الحقيقة', 'Fact')}</th><th>{text('الآن في المخزون', 'Now in inventory')}</th>{latest && <th>{text('المعتمد', 'Approved')}</th>}</tr></thead>
             <tbody>
               {keys.map((k) => {
-                const now = file.live.quotable[k]; const was = approvedFacts[k];
+                const now = currentFile.live.quotable[k]; const was = approvedFacts[k];
                 const nowMissing = now === undefined || now === null || now === '';
                 const differs = latest && JSON.stringify(now ?? null) !== JSON.stringify(was ?? null);
                 return (
@@ -146,26 +194,26 @@ export function ProjectPage() {
                   </tr>
                 );
               })}
-              <tr><th scope="row">{text('الوحدات المتاحة (لا تجعل العمل قديمًا)', 'Available units (never make work out of date)')}</th><td data-label={text('الآن في المخزون', 'Now in inventory')}>{n(ar, file.live.counts.available_units)} {text(`من ${n(ar, file.live.counts.unit_count)}`, `of ${n(ar, file.live.counts.unit_count)}`)}</td>{latest && <td data-label={text('المعتمد', 'Approved')}>{n(ar, latest.facts.counts.available_units)}</td>}</tr>
+              <tr><th scope="row">{text('الوحدات المتاحة (لا تجعل العمل قديمًا)', 'Available units (never make work out of date)')}</th><td data-label={text('الآن في المخزون', 'Now in inventory')}>{n(ar, currentFile.live.counts.available_units)} {text(`من ${n(ar, currentFile.live.counts.unit_count)}`, `of ${n(ar, currentFile.live.counts.unit_count)}`)}</td>{latest && <td data-label={text('المعتمد', 'Approved')}>{n(ar, latest.facts.counts.available_units)}</td>}</tr>
             </tbody>
           </table>
         </div>
-        {canApprove && (!latest || changed) && (
+        {canApprove && !currentError && (!latest || changed) && (
           <div className="mw-approve">
             <label className="app-field">
               <span>{text('ملاحظة للاعتماد (اختيارية)', 'Note with the approval (optional)')}</span>
-              <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder={text('مثال: الأسعار بعد تحديث قائمة الأسعار', 'Example: prices after the new price list')} />
+              <input value={currentNote} maxLength={500} onChange={(e) => setNote({ projectId, value: e.target.value })} placeholder={text('مثال: الأسعار بعد تحديث قائمة الأسعار', 'Example: prices after the new price list')} />
             </label>
-            <button className="app-btn primary" disabled={busy} onClick={() => void approve()}>
+            <button className="app-btn primary" disabled={Boolean(currentBusy) || Boolean(currentReading)} onClick={() => void approve()}>
               <BadgeCheck size={16} aria-hidden /> {latest ? text('اعتمد الحقائق الحالية', 'Approve the current facts') : text('اعتمد هذه الحقائق', 'Approve these facts')}
             </button>
           </div>
         )}
-        {message && <p ref={messageRef} tabIndex={-1} className={`app-notice ${message.kind === 'error' ? 'danger' : ''}`} role={message.kind === 'error' ? 'alert' : 'status'}>{message.body}</p>}
-        {file.versions.length > 0 && (
+        {currentMessage && <p ref={messageRef} tabIndex={-1} className={`app-notice ${currentMessage.kind === 'error' ? 'danger' : ''}`} role={currentMessage.kind === 'error' ? 'alert' : 'status'}>{currentMessage.body}</p>}
+        {currentFile.versions.length > 0 && (
           <details className="mw-history">
-            <summary><History size={14} aria-hidden /> {text(`سجل الاعتماد (${n(ar, file.versions.length)})`, `Approval history (${file.versions.length})`)}</summary>
-            <ol>{file.versions.map((v) => (
+            <summary><History size={14} aria-hidden /> {text(`سجل الاعتماد (${n(ar, currentFile.versions.length)})`, `Approval history (${currentFile.versions.length})`)}</summary>
+            <ol>{currentFile.versions.map((v) => (
               <li key={v.version}>
                 <div>{text(`الإصدار ${n(true, v.version)}`, `Version ${v.version}`)} · {dateText(v.approved_at, ar, true)} · {s.personName(v.approved_by)}{v.note ? ` · ${v.note}` : ''}</div>
                 <div className="app-muted">{factValue('price', v.facts.quotable.price, ar)} · {factValue('area', v.facts.quotable.area, ar)}</div>

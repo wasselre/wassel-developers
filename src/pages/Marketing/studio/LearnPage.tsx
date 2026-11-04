@@ -49,7 +49,7 @@ export function LearnPage() {
   const canMake = useHas("marketing", "studio.make");
   const posts = useLoad(() => api.posts());
   const run = useLoad(() => api.latestRun());
-  // The writer reads only once Wassel has started it here and the company switched it on; until
+  // The writer reads only once it is started for this deployment and the company switched it on; until
   // then the page neither estimates nor starts a reading.
   const setup = useLoad(() => api.setup());
   const deploymentOn = studioWriter.activation.enabled;
@@ -125,7 +125,7 @@ export function LearnPage() {
                 {s.text("الكاتب غير مفعّل لهذه الشركة، فلا تبدأ القراءة. يفعّله مسؤول الذكاء الاصطناعي من إعدادات الكاتب.", "The writer is switched off for this company, so no reading starts. An AI manager switches it on in the writer's settings.")}{" "}
                 <Link to={s.href("/m/settings?tab=writer")}>{s.text("إعدادات الكاتب", "The writer's settings")}</Link>
               </div>
-            : <div className="app-notice">{s.text("لم تبدأ وصل تشغيل الكاتب لهذه الشركة بعد، فلا تبدأ القراءة. يمكنك إضافة المنشورات الآن.", "Wassel has not started the writer for this company yet, so no reading starts. You can add the posts now.")}</div>)}
+            : <div className="app-notice">{s.text("لم يُشغَّل الكاتب لهذه الشركة بعد، فلا تبدأ القراءة. يمكنك إضافة المنشورات الآن.", "The writer has not been started for this company yet, so no reading starts. You can add the posts now.")}</div>)}
           {canMake && (
             <button className="app-btn primary" disabled={busy || reading || !writerReady || !posts.data?.length} onClick={() => void startReading()}>
               {s.text("اقرأ وابحث عن الأنواع", "Read and find the types")}

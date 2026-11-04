@@ -33,11 +33,11 @@ export function WriterSettingsCard() {
       <div className="app-card-top">
         <h3 className="app-panel-title">{s.text("الكاتب", "The writer")}</h3>
         {d && <Status tone={d.enabled && studioWriter.activation.enabled ? "success" : "attention"}>{!d.enabled ? s.text("غير مفعّل", "Off")
-          : studioWriter.activation.enabled ? s.text("مفعّل", "On") : s.text("مفعّل هنا، ولم تبدأ وصل تشغيله بعد", "On here; Wassel has not started it yet")}</Status>}
+          : studioWriter.activation.enabled ? s.text("مفعّل", "On") : s.text("مفعّل هنا، ولم يُشغَّل لشركتك بعد", "On here; not started for your company yet")}</Status>}
       </div>
       <ErrorNotice error={setup.error ?? profiles.error} />
       <p className="app-sidebar-note">
-        {s.text("يبدأ الكاتب حين يُفعَّل هنا وتبدأ وصل تشغيله لشركتك. كل عملية له تظهر بتكلفتها بالريال في ", "The writer starts once it is on here and Wassel has started it for your company. Each of its AI actions shows with its cost in riyals in ")}
+        {s.text("يبدأ الكاتب حين يُفعَّل هنا ويُشغَّل لشركتك. كل عملية له تظهر بتكلفتها بالريال في ", "The writer starts once it is on here and it has been started for your company. Each of its AI actions shows with its cost in riyals in ")}
         <Link to="/settings/ai-usage">{s.text("استخدام الذكاء الاصطناعي", "AI use")}</Link>.
       </p>
       {d && (

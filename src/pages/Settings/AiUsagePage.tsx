@@ -247,22 +247,34 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
     <option value="">{t('All features', 'كل الميزات')}</option>
     {cachedData.features.map((f) => <option key={f.key} value={f.key}>{isAr ? f.label_ar : f.label_en}</option>)}
   </select> : null;
+  const planName = data ? (isAr ? data.plan.label_ar ?? data.plan.key : data.plan.label_en ?? data.plan.key) : null;
+  const header = <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <div className="min-w-0">
+      <h1 className="text-xl font-bold text-chocolate">{t('AI use', 'استخدام الذكاء الاصطناعي')}</h1>
+      {data && planName && <p className="text-sm text-charcoal/70 mt-1">
+        {t(`${planName} includes ${money(data.allowance_sar)} of AI a month. AI use is priced in riyals per action.`,
+          `تشمل ${planName} ما قيمته ${money(data.allowance_sar)} شهرياً من الذكاء الاصطناعي. يُسعَّر استخدام الذكاء الاصطناعي بالريال لكل عملية.`)}
+      </p>}
+    </div>
+    {monthControls}
+  </header>;
 
   if (!data) {
     return <div className="p-6 pb-24 max-w-5xl" dir={isAr ? 'rtl' : 'ltr'}>
       <BackToSettings />
-      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <h1 className="text-xl font-bold text-chocolate">{t('AI use', 'استخدام الذكاء الاصطناعي')}</h1>
-        <div className="flex flex-wrap items-center gap-2">{featureFilterControl}{monthControls}</div>
-      </header>
+      {header}
       {paymentFailure && <div role="alert" className="text-sm text-red-700 mb-3"><p className="mb-3">{aiReadError(paymentFailure.error, isAr, 'payment')}</p><Button tone="secondary" onClick={() => void checkPayment(paymentFailure.id)}><RefreshCw size={15} />{t('Check this payment again', 'تحقق من هذا الدفع مرة أخرى')}</Button></div>}
       {visibleError !== null
         ? <><p role="alert" className="text-sm text-red-700 mb-3">{aiReadError(visibleError, isAr, 'usage')}</p><Button tone="secondary" onClick={() => void load()}><RefreshCw size={15} />{t('Retry', 'إعادة المحاولة')}</Button></>
         : <p role="status" className="text-sm text-charcoal/70">{t('Loading…', 'جارٍ التحميل…')}</p>}
+      <Panel key="ai-actions" title={t('Each AI action', 'كل عملية ذكاء اصطناعي')} actions={featureFilterControl}>
+        {visibleError !== null
+          ? <p role="alert" className="text-sm text-red-700">{aiReadError(visibleError, isAr, 'actions')}</p>
+          : <p role="status" className="text-sm text-charcoal/70">{t('Loading AI actions…', 'جارٍ تحميل عمليات الذكاء الاصطناعي…')}</p>}
+      </Panel>
     </div>;
   }
 
-  const planName = isAr ? data.plan.label_ar ?? data.plan.key : data.plan.label_en ?? data.plan.key;
   const waitingTotal = Object.values(data.waiting ?? {}).reduce<number>((sum, n) => sum + (n ?? 0), 0);
   const featureName = (key: string) => {
     const f = data.features.find((x) => x.key === key);
@@ -318,16 +330,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   return (
     <div className="p-6 pb-24 max-w-5xl" dir={isAr ? 'rtl' : 'ltr'}>
       <BackToSettings />
-      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-bold text-chocolate">{t('AI use', 'استخدام الذكاء الاصطناعي')}</h1>
-          <p className="text-sm text-charcoal/70 mt-1">
-            {t(`${planName} includes ${money(data.allowance_sar)} of AI a month. AI use is priced in riyals per action.`,
-              `تشمل ${planName} ما قيمته ${money(data.allowance_sar)} شهرياً من الذكاء الاصطناعي. يُسعَّر استخدام الذكاء الاصطناعي بالريال لكل عملية.`)}
-          </p>
-        </div>
-        {monthControls}
-      </header>
+      {header}
 
       {visibleError !== null && <p role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4">{aiReadError(visibleError, isAr, 'usage')} {t('The last successfully read information remains visible; retry to refresh it.', 'تبقى آخر بيانات قُرئت بنجاح ظاهرة؛ أعد المحاولة لتحديثها.')}</p>}
       {paymentFailure && <div role="alert" className="text-sm bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 mb-4"><p className="mb-3">{aiReadError(paymentFailure.error, isAr, 'payment')}</p><Button tone="secondary" onClick={() => void checkPayment(paymentFailure.id)}><RefreshCw size={15} />{t('Check this payment again', 'تحقق من هذا الدفع مرة أخرى')}</Button></div>}
@@ -449,7 +452,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
         </Panel>
       </div>
 
-      <Panel title={t('Each AI action', 'كل عملية ذكاء اصطناعي')} actions={featureFilterControl}>
+      <Panel key="ai-actions" title={t('Each AI action', 'كل عملية ذكاء اصطناعي')} actions={featureFilterControl}>
         {actionsRead.status === 'loading' && !actionsRead.items.length
           ? <p role="status" className="text-sm text-charcoal/70">{t('Loading AI actions…', 'جارٍ تحميل عمليات الذكاء الاصطناعي…')}</p>
           : actionsRead.status === 'error' && !actionsRead.items.length
@@ -498,7 +501,11 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       </Panel>
 
       {data.can_pay && serviceOn('/api/ai-billing/pay') && <TopUp api={api} data={data} isAr={isAr} />}
-      {data.can_manage && data.settings && <CeilingAndAlerts api={api} data={data} isAr={isAr} onSaved={acceptMutation} inputRef={ceilingInput} />}
+      {data.can_manage && data.is_current && data.settings && <CeilingAndAlerts api={api} data={data} isAr={isAr} onSaved={acceptMutation} inputRef={ceilingInput} />}
+      {data.can_manage && !data.is_current && data.settings && <div id="ai-ceiling"><Panel title={t('Ceiling and alerts', 'السقف والتنبيهات')}>
+        <p className="text-xs text-charcoal/70 mb-4 leading-relaxed">{t('Ceilings and alerts affect current and future usage. Open the current month to edit them with its current use, charges, and provider coverage in view. This past month remains read-only.', 'يؤثر السقف والتنبيهات في الاستخدام الحالي والمستقبلي. افتح الشهر الحالي لتعديلهما مع الاطلاع على استخدامه ورسومه وتغطية المزود الحالية. يبقى هذا الشهر الماضي للقراءة فقط.')}</p>
+        <Button tone="secondary" onClick={() => setMonth(null)}>{t('Open current month', 'فتح الشهر الحالي')}</Button>
+      </Panel></div>}
     </div>
   );
 }

@@ -722,7 +722,75 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.fake.count('actions')).toBe(2);
   });
 
-  it('rereads October after a historical save returns the current November DTO', async () => {
+  it.each([
+    { language: 'en' as const, monthLabel: 'Month', featureLabel: 'Feature', retry: 'Retry' },
+    { language: 'ar' as const, monthLabel: 'الشهر', featureLabel: 'الميزة', retry: 'إعادة المحاولة' },
+  ])('keeps the Month and Feature host identities through scoped failures and retries in $language', async ({ language, monthLabel, featureLabel, retry }) => {
+    store.language = language;
+    const page = await boot();
+    const originalMonth = page.select(monthLabel);
+    const originalFeature = page.select(featureLabel);
+    const expectSameHosts = (): void => {
+      expect(page.select(monthLabel)).toBe(originalMonth);
+      expect(page.select(featureLabel)).toBe(originalFeature);
+    };
+    // These assertions cover React host reconciliation only; native focus remains independently browser-verified.
+
+    await page.change(page.select(monthLabel), '2026-10-01');
+    expectSameHosts();
+    const octoberLoad = page.fake.next('load', (call) => call.args[0] === '2026-10-01');
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await fail(octoberLoad, 'synthetic scoped identity diagnostics');
+    expect(diagnostic).toHaveBeenCalled();
+    expectSameHosts();
+    expect(page.select(monthLabel).props.value).toBe('2026-10-01');
+    expect(page.text()).not.toContain('synthetic scoped identity diagnostics');
+
+    await page.click(retry);
+    expectSameHosts();
+    await settle(page.fake.next('load', (call) => call.args[0] === '2026-10-01'), usage({
+      month: '2026-10-01',
+      is_current: false,
+      used_sar: 125,
+    }));
+    expectSameHosts();
+    await settle(page.fake.next('actions', (call) => call.args[0] === '2026-10-01'), [action('IDENTITY-OCTOBER')]);
+    expectSameHosts();
+    expect(page.text()).toContain('IDENTITY-OCTOBER');
+
+    await page.change(page.select(featureLabel), 'client_summary');
+    expectSameHosts();
+    await settle(page.fake.next('load', (call) => call.args[0] === '2026-10-01'), usage({
+      month: '2026-10-01',
+      is_current: false,
+      used_sar: 125,
+    }));
+    expectSameHosts();
+    const filteredActions = page.fake.next('actions', (call) =>
+      call.args[0] === '2026-10-01' && call.args[1] === 'client_summary');
+    await fail(filteredActions, 'synthetic filtered identity diagnostics');
+    expectSameHosts();
+    expect(page.text()).not.toContain('synthetic filtered identity diagnostics');
+
+    await page.click(retry);
+    expectSameHosts();
+    await settle(page.fake.next('load', (call) => call.args[0] === '2026-10-01'), usage({
+      month: '2026-10-01',
+      is_current: false,
+      used_sar: 125,
+    }));
+    expectSameHosts();
+    const recoveredActions = page.fake.next('actions', (call) =>
+      call.args[0] === '2026-10-01' && call.args[1] === 'client_summary');
+    expect(recoveredActions.args).toEqual(['2026-10-01', 'client_summary', null, null, 50]);
+    await settle(recoveredActions, [action('IDENTITY-RECOVERED')]);
+    expectSameHosts();
+    expect(page.select(monthLabel).props.value).toBe('2026-10-01');
+    expect(page.select(featureLabel).props.value).toBe('client_summary');
+    expect(page.text()).toContain('IDENTITY-RECOVERED');
+  });
+
+  it('keeps October read-only and saves the ceiling only after opening the current month', async () => {
     const page = await boot();
     await page.change(page.select('Month'), '2026-10-01');
     const octoberLoad = page.fake.next('load');
@@ -730,51 +798,85 @@ describe('actual AI billing pages and read ownership', () => {
     await settle(octoberLoad, usage({
       month: '2026-10-01',
       is_current: false,
+      used_sar: 125,
       ceiling_sar: null,
       remaining_sar: null,
       budget_state: null,
       max_extra_sar: null,
     }));
     const octoberActions = page.fake.next('actions');
-    await settle(octoberActions, [action('OCTOBER-BEFORE-SAVE')]);
+    await settle(octoberActions, [action('HISTORICAL-OCTOBER')]);
+
+    expect(page.select('Month').props.value).toBe('2026-10-01');
+    expect(page.hosts('h3').some((node) => nodeText(node).includes('October'))).toBe(true);
+    expect(page.text()).toContain('125');
+    expect(page.text()).toContain('HISTORICAL-OCTOBER');
+    expect(page.hosts('input').some((node) => node.props.type === 'number')).toBe(false);
+    expect(page.hosts('button').some((node) => nodeText(node).trim() === 'Save')).toBe(false);
+    expect(page.hosts('p').some((node) => {
+      const text = nodeText(node);
+      return /current month/i.test(text) && /ceiling|alert/i.test(text);
+    })).toBe(true);
+    expect(page.fake.count('saveSettings')).toBe(0);
+
+    await page.click('Open current month');
+    expect(page.fake.count('saveSettings')).toBe(0);
+    const currentLoad = page.fake.next('load');
+    expect(currentLoad.args).toEqual([null]);
+    await settle(currentLoad, usage({
+      used_sar: 500,
+      provider_ceiling_sar: 360,
+      extra_sar: 200,
+      max_extra_sar: 200,
+      ceiling_sar: 500,
+      admin_ceiling_sar: 500,
+      ceiling_is_allowance: false,
+      remaining_sar: 0,
+      budget_state: 'closed',
+      settings: { ceiling_sar: 500, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 2, people: [] },
+    }));
+    await settle(page.fake.next('actions'), [action('CURRENT-NOVEMBER')]);
+
+    expect(page.select('Month').props.value).toBe('2026-11-01');
+    expect(page.hosts('h3').map((node) => nodeText(node))).toContain('This month');
+    expect(page.text()).not.toContain('125');
+    expect(page.text()).toContain('CURRENT-NOVEMBER');
+
+    await page.change(page.ceilingInput(), '400');
+    const paragraphs = page.hosts('p').map((node) => nodeText(node).trim());
+    expect(paragraphs.find((text) => text.includes('Until Wassel raises its limit')))
+      .toMatch(/AI pauses at about[\s\S]*?360(?:[.,]00)?/);
+    expect(paragraphs.find((text) => text.includes('is already used this month')))
+      .toMatch(/500(?:[.,]00)?[\s\S]*?is already used this month/);
+    expect(paragraphs.find((text) => text.includes('Already incurred beyond the allowance')))
+      .toMatch(/200(?:[.,]00)?/);
+    expect(paragraphs.find((text) => text.includes("This month's approved maximum beyond the allowance")))
+      .toMatch(/would be[\s\S]*?200(?:[.,]00)?[\s\S]*?230(?:[.,]00)?[\s\S]*?with VAT/);
 
     await page.change(page.ceilingInput(), '600');
     await page.click('Save');
     const write = page.fake.next('saveSettings');
-    expect(write.args).toEqual([600, [50, 80, 100], [], 1]);
+    expect(write.args).toEqual([600, [50, 80, 100], [], 2]);
     await settle(write, usage({
-      used_sar: 999,
+      used_sar: 500,
+      provider_ceiling_sar: 360,
+      extra_sar: 200,
+      max_extra_sar: 300,
       ceiling_sar: 600,
       admin_ceiling_sar: 600,
       ceiling_is_allowance: false,
-      remaining_sar: 600,
-      max_extra_sar: 300,
-      settings: { ceiling_sar: 600, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 2, people: [] },
+      remaining_sar: 100,
+      budget_state: 'open',
+      settings: { ceiling_sar: 600, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 3, people: [] },
     }));
+    await settle(page.fake.next('actions'), [action('CURRENT-AFTER-SAVE')]);
 
-    expect(page.select('Month').props.value).toBe('2026-10-01');
-    expect(page.text()).not.toContain('999');
-    const reread = page.fake.next('load', (call) => call !== octoberLoad && call.args[0] === '2026-10-01');
-    await settle(reread, usage({
-      month: '2026-10-01',
-      is_current: false,
-      used_sar: 42,
-      ceiling_sar: null,
-      remaining_sar: null,
-      budget_state: null,
-      max_extra_sar: null,
-      settings: { ceiling_sar: 600, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 2, people: [] },
-    }));
-    const currentActions = page.fake.next('actions', (call) => call !== octoberActions && call.args[0] === '2026-10-01');
-    await settle(currentActions, [action('OCTOBER-AFTER-SAVE')]);
-
-    expect(page.select('Month').props.value).toBe('2026-10-01');
-    const headings = page.hosts('h3').map((node) => nodeText(node));
-    expect(headings.some((heading) => heading.includes('October'))).toBe(true);
-    expect(headings).not.toContain('This month');
-    expect(page.text()).toContain('42');
-    expect(page.text()).toContain('OCTOBER-AFTER-SAVE');
-    expect(page.text()).not.toContain('999');
+    expect(page.select('Month').props.value).toBe('2026-11-01');
+    expect(page.ceilingInput().props.value).toBe('600');
+    expect(page.text()).toContain('Saved.');
+    expect(page.text()).toContain('Until Wassel raises its limit');
+    expect(page.text()).toContain('CURRENT-AFTER-SAVE');
+    expect(page.fake.count('saveSettings')).toBe(1);
   });
 
   it('keeps accepted ceiling writes authoritative over older reads and older post-write refreshes', async () => {

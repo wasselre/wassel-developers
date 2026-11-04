@@ -24,12 +24,10 @@
  *
  * Needs SUPABASE_ACCESS_TOKEN. Without --close it only reads. Usage errors exit 2.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { readOnly } from './lib/apply.mjs';
 import { runSql } from './lib/supabase.mjs';
 import { readCompanySecrets } from './lib/project.mjs';
-import { anthropicCostByWorkspace, companiesFrom, compareBill, monthBounds } from './lib/aiBilling.mjs';
+import { anthropicCostByWorkspace, companiesFrom, compareBill, exportInvoiceFile, monthBounds } from './lib/aiBilling.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => { const i = args.indexOf(`--${name}`); return i === -1 ? undefined : args[i + 1]; };
@@ -114,12 +112,10 @@ for (const company of companiesFrom(args)) {
   console.log(`  closed: ${c.invoice_number ? `invoice ${c.invoice_number}, SAR ${c.total_sar} with VAT` : 'within the allowance, no invoice'}`);
   if (c.invoice_id && connector === 'file') {
     try {
-      const [exported] = await read(`SELECT public.app_ai_invoice_export(${quote(c.invoice_id)}::uuid) AS e`);
-      const dir = join('.fleet', 'invoices');
-      mkdirSync(dir, { recursive: true });
-      const path = join(dir, `${company.slug}-${c.invoice_number}.json`);
-      writeFileSync(path, `${JSON.stringify(exported.e, null, 2)}\n`);
-      await runSql(company.ref, `SELECT public.app_ai_invoice_connector_set(${quote(c.invoice_id)}::uuid, 'file', 'pending', ${quote(path)}, NULL, NULL)`);
+      const { path } = await exportInvoiceFile({
+        slug: company.slug, invoiceId: c.invoice_id, invoiceNumber: c.invoice_number,
+        runSql: (sql) => runSql(company.ref, sql),
+      });
       console.log(`  invoice written to ${path} for the invoicing tool`);
     } catch (error) {
       unsent += 1;

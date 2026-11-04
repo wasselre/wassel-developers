@@ -3,19 +3,92 @@
  * Anthropic workspace and cost-report calls, the bill check and the spend limit a workspace
  * should carry. Nothing here prints a secret.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 export const REGISTRY = 'fleet/companies.json';
 const ANTHROPIC = 'https://api.anthropic.com';
 const ANTHROPIC_VERSION = '2023-06-01';
 
-/** Every company in the registry, or the one named by --slug / --ref. */
-export function companiesFrom(args, registryPath = REGISTRY) {
+/** An option's value is present and is not the next flag; an explicitly empty string stays empty. */
+export function optionValue(args, name) {
+  const i = args.indexOf(`--${name}`);
+  if (i === -1) return undefined;
+  const value = args[i + 1];
+  if (value === undefined || value.startsWith('--')) throw new Error(`--${name} needs a value.`);
+  return value;
+}
+
+/** Wassel's support contact: blank removes a value; a present value must be usable. */
+export function contactProblems(contact) {
+  const problems = [];
+  if (contact.email && !contact.email.includes('@')) problems.push('--support-email needs an email address containing @.');
+  if (contact.phone && !/\d/.test(contact.phone)) problems.push('--support-phone needs a phone number containing at least one digit.');
+  return problems;
+}
+
+const quote = (v) => `'${String(v).replaceAll("'", "''")}'`;
+
+const errorText = (error) => error instanceof Error ? error.message : String(error);
+const retryExport = (slug, invoiceNumber) => `Retry with: node scripts/fleet/ai-billing.mjs export --slug ${slug} --invoice ${invoiceNumber}`;
+
+/** A connector filename is local bookkeeping only; invoice numbers and slugs never become paths. */
+export function safeInvoiceFilePart(value, label) {
+  const safe = String(value ?? '').normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 120);
+  if (!safe || safe === '.' || safe === '..') throw new Error(`${label} has no safe filename characters`);
+  return safe;
+}
+
+/**
+ * Write the neutral invoice JSON for the file connector, then mark it pending. A linked tax
+ * invoice is evidence, not an export retry: leave its connector and URL untouched. The issued
+ * invoice itself is never changed by a failed local write.
+ */
+export async function exportInvoiceFile({ slug, invoiceId, invoiceNumber, runSql, fileSystem = { mkdirSync, writeFileSync } }) {
+  const retry = retryExport(slug, invoiceNumber);
+  let exported;
+  try {
+    [exported] = await runSql(`SELECT public.app_ai_invoice_export(${quote(invoiceId)}::uuid) AS e`);
+  } catch (error) {
+    console.error(`Invoice ${invoiceNumber} could not be read for file export:`, error);
+    throw new Error(`Invoice ${invoiceNumber} could not be read for export; its issued invoice is unchanged. ${retry}. Cause: ${errorText(error)}`);
+  }
+  const dir = join('.fleet', 'invoices');
+  let path;
+  try {
+    if (!exported?.e || typeof exported.e !== 'object' || Array.isArray(exported.e)) throw new Error('the database returned no invoice JSON');
+    path = join(dir, `${safeInvoiceFilePart(slug, 'Company slug')}-${safeInvoiceFilePart(invoiceNumber, 'Invoice number')}.json`);
+    fileSystem.mkdirSync(dir, { recursive: true });
+    fileSystem.writeFileSync(path, `${JSON.stringify(exported.e, null, 2)}\n`);
+  } catch (error) {
+    console.error(`Invoice ${invoiceNumber} JSON file could not be written:`, error);
+    throw new Error(`Invoice ${invoiceNumber} was issued but its JSON file was not written; its invoice and connector are unchanged. ${retry}. Cause: ${errorText(error)}`);
+  }
+  try {
+    const [current] = await runSql(`SELECT connector_status, connector_url FROM public.app_ai_invoices WHERE id = ${quote(invoiceId)}::uuid`);
+    const linked = current?.connector_status === 'sent' && !!current.connector_url;
+    if (!linked) {
+      await runSql(`SELECT public.app_ai_invoice_connector_set(${quote(invoiceId)}::uuid, 'file', 'pending', ${quote(path)}, NULL, NULL)`);
+    }
+    return { path, linked };
+  } catch (error) {
+    console.error(`Invoice ${invoiceNumber} file export status could not be saved:`, error);
+    throw new Error(`Invoice ${invoiceNumber} was written to ${path}, but its export status could not be saved; the issued invoice is intact. ${retry}. Cause: ${errorText(error)}`);
+  }
+}
+
+/** Every company in the registry, or the one named by a non-blank --slug / project --ref. */
+export function companiesFrom(args, registryPath = REGISTRY, { projectRef = true } = {}) {
   if (!existsSync(registryPath)) throw new Error(`${registryPath} is missing.`);
   const all = Object.values(JSON.parse(readFileSync(registryPath, 'utf8')).companies ?? {});
-  const pick = (name) => { const i = args.indexOf(`--${name}`); return i === -1 ? null : args[i + 1]; };
-  const slug = pick('slug');
-  const ref = pick('ref');
+  const selector = (name) => {
+    const value = optionValue(args, name);
+    if (value !== undefined && !value.trim()) throw new Error(`--${name} needs a non-blank value.`);
+    return value;
+  };
+  const slug = selector('slug');
+  // Invoice commands use --ref for bank, tax-invoice and credit-note evidence, never a project.
+  const ref = projectRef ? selector('ref') : undefined;
   const chosen = all.filter((c) => (!slug || c.slug === slug) && (!ref || c.ref === ref));
   if ((slug || ref) && !chosen.length) throw new Error(`No company ${slug ?? ref} in ${registryPath}.`);
   return chosen;
@@ -38,6 +111,115 @@ export function monthBounds(text) {
 export function spendLimitUsd({ ceilingSar, usdToSar, marginPct, headroom = 1.2 }) {
   if (!(ceilingSar > 0) || !(usdToSar > 0)) return null;
   return Math.ceil((ceilingSar / usdToSar / (1 + (marginPct ?? 0) / 100)) * headroom);
+}
+
+/** The first day of the month before `month` (YYYY-MM-DD). */
+const previousMonth = (month) => {
+  const d = new Date(`${String(month).slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Classify one fleet position independently of the report's output format. `trouble` is what makes
+ * the command exit 1; reached ceilings, manual pauses and repair windows are listed but not counted.
+ */
+export function aiPositionProblems({ slug, position: p, secrets = {}, now = new Date() }) {
+  const problems = [];
+  let needsWassel = 0;
+  if (Number(p.blocked_runner_calls ?? 0) > 0) {
+    problems.push(`${p.blocked_runner_calls} blocked runner ${p.blocked_runner_calls === 1 ? 'call' : 'calls'} this month: not charged; inspect the AI billing safeguard`);
+    needsWassel += 1;
+  }
+  if (p.reached_at) problems.push(`ceiling reached ${p.reached_at}`);
+  // A pause an admin chose is theirs; a key, an account or failing calls are Wassel's to fix.
+  const wasselPauses = p.paused.filter((f) => f.reason !== 'manual');
+  for (const f of p.paused) {
+    problems.push(`${f.feature} paused (${f.reason === 'manual' ? "the company's admin chose it" : f.reason}${f.detail ? `: ${String(f.detail).slice(0, 80)}` : ''})`);
+  }
+  for (const u of p.unknown_prices) problems.push(`no price for ${u.provider}/${u.model} (${u.calls} calls)`);
+  if (p.unclassified) problems.push(`${p.unclassified} ledger rows not classified (run ai-billing.mjs recount)`);
+  // The database closes a month two days after it ends (late calls count); before that it is not due.
+  const riyadhDay = Number(new Date(now.getTime() + 3 * 3600_000).toISOString().slice(8, 10));
+  const closable = p.open_months.filter((m) => String(m) < p.month.slice(0, 7) + '-01' && (riyadhDay >= 3 || String(m) < previousMonth(p.month)));
+  if (p.open_months.length) problems.push(`months to close: ${p.open_months.join(', ')}${closable.length ? '' : ' (not yet: two days after the month)'} (ai-statements.mjs --close)`);
+  for (const m of p.uninvoiced_months ?? []) problems.push(`${String(m.month).slice(0, 7)}: SAR ${m.extra_sar} to invoice and no live invoice (ai-billing.mjs reissue --slug ${slug} --month ${String(m.month).slice(0, 7)})`);
+  const today = now.toISOString().slice(0, 10);
+  const overdue = p.open_invoices.filter((i) => String(i.due_on) < today);
+  // Until a tax invoice is linked the reminder lasts after payment too. An older release lists
+  // only unpaid invoices, so its open-invoice rule remains the fallback.
+  const hasMissingTax = p.missing_tax_invoices !== undefined;
+  const noTaxInvoice = hasMissingTax ? p.missing_tax_invoices : p.open_invoices.filter((i) => i.connector_status !== 'sent');
+  for (const i of p.open_invoices) {
+    problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on}${String(i.due_on) < today ? ' OVERDUE' : ''}`
+      + (hasMissingTax || i.connector_status === 'sent' ? '' : ` (${i.connector_status}: issue the tax invoice, then ai-billing.mjs tax-invoice)`));
+  }
+  if (hasMissingTax) {
+    for (const i of noTaxInvoice) {
+      problems.push(`invoice ${i.number} SAR ${i.total_sar} (${i.status}, ${i.connector_status === 'pending'
+        ? 'exported to a file, waiting for the tax invoice' : i.connector_status}): ${['not_connected', 'failed'].includes(i.connector_status)
+          ? `export it first: node scripts/fleet/ai-billing.mjs export --slug ${slug} --invoice ${i.number}; then ` : ''}issue the tax invoice, then ai-billing.mjs tax-invoice`);
+    }
+  }
+  for (const i of p.void_without_credit_note ?? []) {
+    problems.push(`voided invoice ${i.number} has a linked tax invoice but no credit note: node scripts/fleet/ai-billing.mjs credit-note --slug ${slug} --invoice ${i.number} --ref <credit-note-reference> [--url <https-link>]; then node scripts/fleet/ai-billing.mjs reissue --slug ${slug} --month ${String(i.month).slice(0, 7)}`);
+  }
+  if (p.repair_until) problems.push(`repair window open until ${p.repair_until}`);
+  if (p.support_set === false) problems.push('Wassel\'s support contact is not set: the page says "contact Wassel" with no contact (ai-billing.mjs configure --support-email)');
+  needsWassel += wasselPauses.length + (closable.length ? 1 : 0) + (p.uninvoiced_months ?? []).length + overdue.length + noTaxInvoice.length
+    + (p.void_without_credit_note ?? []).length + (p.support_set === false ? 1 : 0);
+  // Before the first invoice: a ceiling above the allowance can lead to one.
+  const d = p.invoice_details;
+  if (d && Number(p.admin_ceiling_sar) > Number(p.allowance_sar) && (!d.issuer || !d.buyer || !d.prefix)) {
+    problems.push(`invoice details missing (${[!d.issuer && "Wassel's", !d.buyer && "the buyer's", !d.prefix && 'the number prefix'].filter(Boolean).join(', ')}): ai-billing.mjs configure`);
+    needsWassel += 1;
+  }
+  // The provider refuses calls past the workspace's spend limit, before the ceiling would. The
+  // company's database holds the workspace and limit; this computer's .fleet copy is the fallback.
+  if (!p.provider_workspace_id && !secrets.anthropicWorkspaceId) {
+    problems.push(`no Anthropic workspace recorded: the spend limit and the bill check cannot be checked (ai-keys.mjs --slug ${slug})`);
+    needsWassel += 1;
+  } else {
+    const needed = spendLimitUsd({ ceilingSar: Number(p.ceiling_sar), usdToSar: Number(p.usd_to_sar), marginPct: Number(p.margin_pct) });
+    const recorded = Number(p.provider_limit_usd ?? secrets.anthropicSpendLimitUsd ?? 0);
+    if (!recorded) { problems.push(`Anthropic spend limit not recorded (set it in the Console, then ai-keys.mjs --slug ${slug} --limit-set ${needed ?? '<usd>'})`); needsWassel += 1; }
+    else if (needed !== null && recorded < needed) { problems.push(`Anthropic spend limit $${recorded} is below the $${needed} the ceiling needs: raise it in the Console, then ai-keys.mjs --limit-set ${needed}`); needsWassel += 1; }
+  }
+  return { problems, trouble: p.unknown_prices.length + (p.unclassified ? 1 : 0) + needsWassel };
+}
+
+/** Run the report with injected reads, so human and JSON output always share the same exit status. */
+export async function runAiReport({ args, companies, readPosition, secretsFor = () => ({}), now = () => new Date(), log = console.log }) {
+  const rows = [];
+  for (const company of companies) {
+    try {
+      rows.push({ slug: company.slug, position: await readPosition(company) });
+    } catch (error) {
+      rows.push({ slug: company.slug, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  let trouble = 0;
+  for (const { slug, position: p, error } of rows) {
+    if (error) {
+      trouble += 1;
+      if (!args.includes('--json')) log(`${slug}: could not read: ${error}`);
+      continue;
+    }
+    if (!p) {
+      if (!args.includes('--json')) log(`${slug}: AI billing is not installed yet`);
+      continue;
+    }
+    const classified = aiPositionProblems({ slug, position: p, secrets: secretsFor(slug), now: now() });
+    trouble += classified.trouble;
+    if (args.includes('--json')) continue;
+    const share = p.ceiling_sar > 0 ? Math.round((p.used_sar / p.ceiling_sar) * 100) : 0;
+    log(`${slug} ${p.month.slice(0, 7)}: SAR ${p.used_sar} of ${p.ceiling_sar} (${share}%), allowance ${p.allowance_sar}, cost $${p.cost_usd}, `
+      + `${p.calls.billable} charged / ${p.calls.failed} failed / ${p.calls.unknown} unknown / ${p.calls.priced_late ?? 0} priced late / ${p.calls.free} Wassel / ${p.calls.refused} refused`);
+    for (const line of classified.problems) log(`  - ${line}`);
+  }
+  if (args.includes('--json')) log(JSON.stringify(rows, null, 2));
+  return trouble ? 1 : 0;
 }
 
 /** Does the ledger agree with the provider's bill? Within 2% or half a dollar, whichever is more. */

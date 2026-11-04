@@ -1,5 +1,59 @@
-import { describe, expect, it, vi } from 'vitest';
-import { anthropicCostByWorkspace, compareBill, configureScopeProblems, keyMatchesHint, monthBounds, partyProblems, spendLimitUsd, workspaceName } from './lib/aiBilling.mjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { anthropicCostByWorkspace, compareBill, companiesFrom, configureScopeProblems, contactProblems, exportInvoiceFile, keyMatchesHint, monthBounds, optionValue, partyProblems, safeInvoiceFilePart, spendLimitUsd, workspaceName } from './lib/aiBilling.mjs';
+
+const cli = vi.hoisted(() => ({
+  runSql: vi.fn(), mkdirSync: vi.fn(), writeFileSync: vi.fn(),
+  registry: { companies: { synthetic: { slug: 'synthetic', ref: 'fake-synthetic-1' } } },
+}));
+vi.mock('./lib/supabase.mjs', () => ({ runSql: cli.runSql }));
+vi.mock('./lib/project.mjs', () => ({ readCompanySecrets: () => ({}) }));
+vi.mock('./lib/apply.mjs', () => ({ readOnly: (run) => run }));
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    mkdirSync: cli.mkdirSync,
+    writeFileSync: cli.writeFileSync,
+    existsSync: (path) => path === 'fleet/companies.json' ? true : actual.existsSync(path),
+    readFileSync: (path, ...args) => path === 'fleet/companies.json' ? JSON.stringify(cli.registry) : actual.readFileSync(path, ...args),
+  };
+});
+
+function useCompanies(...companies) {
+  cli.registry = { companies: Object.fromEntries(companies.map((company) => [company.slug, company])) };
+}
+
+const originalArgv = process.argv;
+const originalExitCode = process.exitCode;
+beforeEach(() => {
+  vi.clearAllMocks();
+  cli.runSql.mockReset();
+  cli.mkdirSync.mockReset();
+  cli.writeFileSync.mockReset();
+  process.exitCode = undefined;
+  useCompanies({ slug: 'synthetic', ref: 'fake-synthetic-1' });
+});
+afterEach(() => {
+  process.argv = originalArgv;
+  process.exitCode = originalExitCode;
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+async function runCli(script, args, answerSql) {
+  cli.runSql.mockImplementation((_ref, sql) => answerSql(sql));
+  const logs = [];
+  const errors = [];
+  vi.spyOn(console, 'log').mockImplementation((line = '') => { logs.push(String(line)); });
+  vi.spyOn(console, 'error').mockImplementation((...parts) => { errors.push(parts.map(String).join(' ')); });
+  let exitCode = 0;
+  vi.spyOn(process, 'exit').mockImplementation((code) => { exitCode = Number(code ?? 0); return undefined; });
+  process.argv = [process.execPath, `scripts/fleet/${script}.mjs`, ...args];
+  vi.resetModules();
+  if (script === 'ai-billing') await import('./ai-billing.mjs');
+  else await import('./ai-statements.mjs');
+  return { exitCode, processExitCode: process.exitCode, output: [...logs, ...errors].join('\n') };
+}
 
 describe('the fleet\'s AI billing pieces', () => {
   it('never send one company\'s plan, buyer, prefix or staff to every company', () => {
@@ -67,6 +121,240 @@ describe('the fleet\'s AI billing pieces', () => {
     expect(keyMatchesHint('sk-ant-api03-R2D2xxxxxxxxxxxxigAA', 'sk-ant-api03-R2D...igAA')).toBe(true);
     expect(keyMatchesHint('sk-ant-api03-OTHERxxxxxxxxxxxzzzz', 'sk-ant-api03-R2D...igAA')).toBe(false);
     expect(keyMatchesHint(undefined, 'sk-ant-api03-R2D...igAA')).toBe(false);
+  });
+
+  it('refuse missing option values and contacts that cannot be used, but allow explicit removal', () => {
+    expect(optionValue(['configure', '--support-email', 'support@example.test'], 'support-email')).toBe('support@example.test');
+    expect(optionValue(['configure', '--support-email', ''], 'support-email')).toBe('');
+    expect(optionValue(['configure'], 'support-email')).toBeUndefined();
+    expect(() => optionValue(['configure', '--support-email'], 'support-email')).toThrow(/needs a value/);
+    expect(() => optionValue(['configure', '--support-email', '--support-phone', '+9661'], 'support-email')).toThrow(/needs a value/);
+    expect(contactProblems({ email: 'not-an-email', phone: 'not-a-phone' })).toHaveLength(2);
+    expect(contactProblems({ email: 'support@example.test', phone: '+966 11 000 0000' })).toEqual([]);
+    expect(contactProblems({ email: '', phone: '' })).toEqual([]);
+  });
+
+  it('select all companies only when company selectors are intentionally absent', () => {
+    useCompanies({ slug: 'test', ref: 'fake-test-1' }, { slug: 'mena', ref: 'fake-mena-1' });
+    expect(companiesFrom(['reprice']).map((company) => company.slug)).toEqual(['test', 'mena']);
+    expect(companiesFrom(['reprice', '--slug', 'test']).map((company) => company.slug)).toEqual(['test']);
+    expect(companiesFrom(['reprice', '--ref', 'fake-mena-1']).map((company) => company.slug)).toEqual(['mena']);
+  });
+
+  it.each([
+    [['reprice', '--slug']],
+    [['reprice', '--ref']],
+    [['plan', '--slug']],
+    [['reprice', '--slug', '--ref']],
+    [['reprice', '--ref', '--slug', 'test']],
+    [['plan', '--slug', '']],
+    [['reprice', '--slug', '   ']],
+    [['reprice', '--ref', '\t']],
+  ])('refuse a missing, next-flag or blank company selector: %j', (args) => {
+    useCompanies({ slug: 'test', ref: 'fake-test-1' }, { slug: 'mena', ref: 'fake-mena-1' });
+    expect(() => companiesFrom(args)).toThrow(/needs a (?:non-blank )?value/);
+  });
+
+  it('share one neutral file export and mark a new export pending', async () => {
+    const runSql = vi.fn()
+      .mockResolvedValueOnce([{ e: { schema: 'wassel.ai_invoice.v1', invoice_number: 'WD-TEST-202611' } }])
+      .mockResolvedValueOnce([{ connector_status: 'not_connected', connector_url: null }])
+      .mockResolvedValueOnce([]);
+    const fileSystem = { mkdirSync: vi.fn(), writeFileSync: vi.fn() };
+    const result = await exportInvoiceFile({ slug: 'test', invoiceId: 'inv-1', invoiceNumber: 'WD-TEST-202611', runSql, fileSystem });
+    expect(result).toMatchObject({ linked: false });
+    expect(result.path).toContain('test-WD-TEST-202611.json');
+    expect(fileSystem.writeFileSync).toHaveBeenCalledWith(result.path, `${JSON.stringify({ schema: 'wassel.ai_invoice.v1', invoice_number: 'WD-TEST-202611' }, null, 2)}\n`);
+    expect(runSql.mock.calls[2][0]).toContain("'file', 'pending'");
+  });
+
+  it('never downgrade a linked tax invoice when its JSON is exported again', async () => {
+    const runSql = vi.fn()
+      .mockResolvedValueOnce([{ e: { schema: 'wassel.ai_invoice.v1' } }])
+      .mockResolvedValueOnce([{ connector_status: 'sent', connector_url: 'https://invoices.example.test/tax-1' }]);
+    const fileSystem = { mkdirSync: vi.fn(), writeFileSync: vi.fn() };
+    const result = await exportInvoiceFile({ slug: 'test', invoiceId: 'inv-1', invoiceNumber: 'WD-TEST-202611', runSql, fileSystem });
+    expect(result.linked).toBe(true);
+    expect(fileSystem.writeFileSync).toHaveBeenCalledOnce();
+    expect(runSql).toHaveBeenCalledTimes(2);
+  });
+
+  it('leave an issued invoice untouched and make a failed local export recoverable', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const runSql = vi.fn().mockResolvedValueOnce([{ e: { schema: 'wassel.ai_invoice.v1' } }]);
+    const fileSystem = { mkdirSync: vi.fn(), writeFileSync: vi.fn(() => { throw new Error('disk full'); }) };
+    await expect(exportInvoiceFile({ slug: 'test', invoiceId: 'inv-1', invoiceNumber: 'WD-TEST-202611', runSql, fileSystem })).rejects.toThrow(/WD-TEST-202611.*Retry with:.*export --slug test --invoice WD-TEST-202611.*disk full/s);
+    expect(runSql).toHaveBeenCalledTimes(1);
+  });
+
+  it('keep export basenames under the invoice directory without changing invoice identity', async () => {
+    expect(safeInvoiceFilePart('../../outside', 'Invoice number')).toBe('outside');
+    expect(safeInvoiceFilePart('WD TEST/2026..R1', 'Invoice number')).toBe('WD-TEST-2026..R1');
+    expect(() => safeInvoiceFilePart('../', 'Invoice number')).toThrow(/safe filename/);
+    const runSql = vi.fn()
+      .mockResolvedValueOnce([{ e: { schema: 'wassel.ai_invoice.v1', invoice_number: '../../WD-TEST-202611-R1' } }])
+      .mockResolvedValueOnce([{ connector_status: 'not_connected', connector_url: null }])
+      .mockResolvedValueOnce([]);
+    const fileSystem = { mkdirSync: vi.fn(), writeFileSync: vi.fn() };
+    const result = await exportInvoiceFile({ slug: '../synthetic', invoiceId: 'inv-r1', invoiceNumber: '../../WD-TEST-202611-R1', runSql, fileSystem });
+    expect(result.path).toMatch(/^\.fleet[\\/]invoices[\\/]synthetic-WD-TEST-202611-R1\.json$/);
+    expect(fileSystem.writeFileSync.mock.calls[0][1]).toContain('"invoice_number": "../../WD-TEST-202611-R1"');
+    expect(runSql.mock.calls[2][0]).toContain("'inv-r1'");
+  });
+
+  it('make a database pending-save failure actionable and retryable', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const runSql = vi.fn()
+      .mockResolvedValueOnce([{ e: { schema: 'wassel.ai_invoice.v1', invoice_number: 'WD-TEST-202611-R1' } }])
+      .mockResolvedValueOnce([{ connector_status: 'not_connected', connector_url: null }])
+      .mockRejectedValueOnce(new Error('database unavailable'));
+    const fileSystem = { mkdirSync: vi.fn(), writeFileSync: vi.fn() };
+    await expect(exportInvoiceFile({ slug: 'test', invoiceId: 'inv-r1', invoiceNumber: 'WD-TEST-202611-R1', runSql, fileSystem }))
+      .rejects.toThrow(/WD-TEST-202611-R1.*export status could not be saved.*Retry with:.*WD-TEST-202611-R1.*database unavailable/s);
+    expect(fileSystem.writeFileSync).toHaveBeenCalledOnce();
+    expect(runSql).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['export', ['export', '--slug', 'synthetic', '--invoice', 'WD-SYN-202610-R1']],
+    ['reissue', ['reissue', '--slug', 'synthetic', '--month', '2026-10', '--connector', 'file']],
+    ['void --reissue', ['void', '--slug', 'synthetic', '--invoice', 'WD-SYN-202610', '--reason', 'synthetic correction', '--reissue', '--connector', 'file']],
+  ])('route %s through the shared file export', async (_command, args) => {
+    const answerSql = async (sql) => {
+      if (sql.includes('FROM public.app_ai_invoices WHERE number')) return [{ id: 'inv-old', status: 'issued', total_sar: 57.5, month: '2026-10-01', connector_status: 'not_connected', connector_url: null }];
+      if (sql.includes('app_ai_invoice_void')) return [];
+      if (sql.includes('app_ai_invoice_reissue')) return [{ i: { invoice_id: 'inv-r1', invoice_number: 'WD-SYN-202610-R1' } }];
+      if (sql.includes('app_ai_invoice_export')) return [{ e: { schema: 'wassel.ai_invoice.v1', invoice_number: 'WD-SYN-202610-R1' } }];
+      if (sql.includes('SELECT connector_status, connector_url')) return [{ connector_status: 'not_connected', connector_url: null }];
+      if (sql.includes('app_ai_invoice_connector_set')) return [];
+      throw new Error(`Unexpected synthetic SQL: ${sql}`);
+    };
+    const result = await runCli('ai-billing', args, answerSql);
+    expect(result.exitCode).toBe(0);
+    expect(result.processExitCode).not.toBe(1);
+    expect(cli.writeFileSync).toHaveBeenCalledOnce();
+    expect(String(cli.writeFileSync.mock.calls[0][0])).toContain('synthetic-WD-SYN-202610-R1.json');
+    expect(cli.runSql.mock.calls.some(([, sql]) => sql.includes("'file', 'pending'"))).toBe(true);
+  });
+
+  it('reports a committed void and reissue when the replacement JSON write fails', async () => {
+    cli.writeFileSync.mockImplementation(() => { throw new Error('synthetic disk full'); });
+    const result = await runCli('ai-billing', ['void', '--slug', 'synthetic', '--invoice', 'WD-SYN-202610', '--reason', 'synthetic correction', '--reissue', '--connector', 'file'], async (sql) => {
+      if (sql.includes('FROM public.app_ai_invoices WHERE number')) return [{ id: 'inv-old', status: 'issued', total_sar: 57.5, month: '2026-10-01', connector_status: 'not_connected', connector_url: null }];
+      if (sql.includes('app_ai_invoice_void')) return [];
+      if (sql.includes('app_ai_invoice_reissue')) return [{ i: { invoice_id: 'inv-r1', invoice_number: 'WD-SYN-202610-R1' } }];
+      if (sql.includes('app_ai_invoice_export')) return [{ e: { schema: 'wassel.ai_invoice.v1', invoice_number: 'WD-SYN-202610-R1' } }];
+      throw new Error(`Unexpected synthetic SQL: ${sql}`);
+    });
+    expect(result.processExitCode).toBe(1);
+    expect(result.output).toMatch(/WD-SYN-202610 was voided and replacement WD-SYN-202610-R1 was issued.*committed and were not rolled back.*synthetic disk full/s);
+    expect(result.output).toContain('Retry with: node scripts/fleet/ai-billing.mjs export --slug synthetic --invoice WD-SYN-202610-R1');
+    expect(cli.runSql.mock.calls.some(([, sql]) => sql.includes('app_ai_invoice_void'))).toBe(true);
+    expect(cli.runSql.mock.calls.some(([, sql]) => sql.includes('app_ai_invoice_reissue'))).toBe(true);
+  });
+
+  it('reports a committed reissue when saving the replacement connector fails', async () => {
+    const result = await runCli('ai-billing', ['reissue', '--slug', 'synthetic', '--month', '2026-10', '--connector', 'file'], async (sql) => {
+      if (sql.includes('app_ai_invoice_reissue')) return [{ i: { invoice_id: 'inv-r1', invoice_number: 'WD-SYN-202610-R1' } }];
+      if (sql.includes('app_ai_invoice_export')) return [{ e: { schema: 'wassel.ai_invoice.v1', invoice_number: 'WD-SYN-202610-R1' } }];
+      if (sql.includes('SELECT connector_status, connector_url')) return [{ connector_status: 'not_connected', connector_url: null }];
+      if (sql.includes('app_ai_invoice_connector_set')) throw new Error('synthetic connector save unavailable');
+      throw new Error(`Unexpected synthetic SQL: ${sql}`);
+    });
+    expect(result.processExitCode).toBe(1);
+    expect(cli.writeFileSync).toHaveBeenCalledOnce();
+    expect(result.output).toMatch(/replacement invoice WD-SYN-202610-R1 was issued; issuance is committed and was not rolled back.*export status could not be saved.*synthetic connector save unavailable/s);
+    expect(result.output).toContain('Retry with: node scripts/fleet/ai-billing.mjs export --slug synthetic --invoice WD-SYN-202610-R1');
+  });
+
+  it('route month close with --connector file through the same reissued-invoice export', async () => {
+    vi.stubEnv('ANTHROPIC_ADMIN_KEY', '');
+    const statement = {
+      closed_at: null, used_sar: 450, allowance_sar: 300, over_sar: 150, prepaid_sar: 0, extra_sar: 150,
+      vat_sar: 22.5, total_sar: 172.5, absorbed_sar: 0, approved_ceiling_sar: 600, cost_usd: 90, wassel_cost_usd: 0,
+      priced_late_cost_usd: 0, calls: { billable: 1, failed: 0, unknown: 0, free: 0, refused: 0 }, by_feature: [], by_supplier: [], unclassified: 0,
+    };
+    const answerSql = async (sql) => {
+      if (sql.includes('to_regprocedure')) return [{ ok: true }];
+      if (sql.includes('app_ai_month_summary')) return [{ s: statement }];
+      if (sql.includes('app_ai_fleet_position')) return [{ p: { invoice_details: { issuer: true, buyer: true }, provider_workspace_id: 'workspace-synthetic' } }];
+      if (sql.includes('app_ai_month_close')) return [{ c: { invoice_id: 'inv-r1', invoice_number: 'WD-SYN-202610-R1', total_sar: 172.5 } }];
+      if (sql.includes('app_ai_invoice_export')) return [{ e: { schema: 'wassel.ai_invoice.v1', invoice_number: 'WD-SYN-202610-R1' } }];
+      if (sql.includes('SELECT connector_status, connector_url')) return [{ connector_status: 'not_connected', connector_url: null }];
+      if (sql.includes('app_ai_invoice_connector_set')) return [];
+      throw new Error(`Unexpected synthetic SQL: ${sql}`);
+    };
+    const result = await runCli('ai-statements', ['--month', '2026-10', '--slug', 'synthetic', '--close', '--accept-unchecked', '--connector', 'file'], answerSql);
+    expect(result.exitCode).toBe(0);
+    expect(cli.writeFileSync).toHaveBeenCalledOnce();
+    expect(String(cli.writeFileSync.mock.calls[0][0])).toContain('synthetic-WD-SYN-202610-R1.json');
+    expect(cli.runSql.mock.calls.some(([, sql]) => sql.includes("'file', 'pending'"))).toBe(true);
+  });
+
+  it('refuse a credit-note URL without its reference before calling the setter', async () => {
+    const result = await runCli('ai-billing', ['void', '--slug', 'synthetic', '--invoice', 'WD-SYN-202610', '--reason', 'synthetic correction', '--credit-note-url', 'https://invoices.example.test/cn-1'], async (sql) => {
+      if (sql.includes('FROM public.app_ai_invoices WHERE number')) return [{ id: 'inv-old', status: 'issued', total_sar: 57.5, month: '2026-10-01', connector_status: 'sent', connector_url: 'https://invoices.example.test/tax-1' }];
+      throw new Error(`Unexpected synthetic SQL: ${sql}`);
+    });
+    expect(result.exitCode).toBe(2);
+    expect(result.output).toContain('--credit-note-url needs --credit-note');
+    expect(cli.runSql).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['paid', ['paid', '--slug', 'test', '--invoice', 'WD-TEST-202610', '--ref', 'BANK-TEST'], 'app_ai_invoice_mark_paid', 'BANK-TEST'],
+    ['tax-invoice', ['tax-invoice', '--slug', 'test', '--invoice', 'WD-TEST-202610', '--url', 'https://invoices.example.test/tax-1', '--ref', 'TAX-TEST'], 'app_ai_invoice_connector_set', 'TAX-TEST'],
+    ['credit-note', ['credit-note', '--slug', 'test', '--invoice', 'WD-TEST-202610', '--ref', 'CN-TEST', '--url', 'https://invoices.example.test/cn-1'], 'app_ai_invoice_credit_note_set', 'CN-TEST'],
+  ])('keep the %s evidence reference out of project selection', async (command, args, operation, reference) => {
+    useCompanies({ slug: 'test', ref: 'fake-test-1' }, { slug: 'mena', ref: 'fake-mena-1' });
+    const result = await runCli('ai-billing', args, async (sql) => {
+      if (sql.includes('FROM public.app_ai_invoices WHERE number')) return [{ id: 'inv-test', status: command === 'credit-note' ? 'void' : 'issued', total_sar: 57.5, month: '2026-10-01', connector_status: 'sent', connector_url: 'https://invoices.example.test/tax-1' }];
+      if (sql.includes(operation)) return [];
+      throw new Error(`Unexpected synthetic SQL: ${sql}`);
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.processExitCode).not.toBe(1);
+    expect(cli.runSql).toHaveBeenCalledTimes(2);
+    expect(cli.runSql.mock.calls.every(([ref]) => ref === 'fake-test-1')).toBe(true);
+    expect(cli.runSql.mock.calls.some(([, sql]) => sql.includes(`'${reference}'`))).toBe(true);
+    expect(result.output).toContain('test:');
+    expect(result.output).not.toContain('mena:');
+    if (command === 'credit-note') {
+      expect(result.output).toContain('credit note CN-TEST recorded; no void, reissue or export was performed');
+      expect(result.output).toContain('node scripts/fleet/ai-billing.mjs reissue --slug test --month 2026-10');
+    }
+  });
+
+  it.each([
+    ['paid', ['paid', '--slug', ' ', '--invoice', 'WD-TEST-202610', '--ref', 'BANK-TEST']],
+    ['credit-note', ['credit-note', '--slug', '--ref', 'CN-TEST', '--invoice', 'WD-TEST-202610']],
+  ])('refuse a malformed %s company selector before SQL', async (_command, args) => {
+    useCompanies({ slug: 'test', ref: 'fake-test-1' }, { slug: 'mena', ref: 'fake-mena-1' });
+    const result = await runCli('ai-billing', args, async (sql) => { throw new Error(`Unexpected synthetic SQL: ${sql}`); });
+    expect(result.exitCode).toBe(2);
+    expect(result.output).toMatch(/needs a (?:non-blank )?value/);
+    expect(cli.runSql).not.toHaveBeenCalled();
+  });
+
+  it('does not record credit-note evidence when a paid invoice cannot be voided', async () => {
+    const result = await runCli('ai-billing', ['void', '--slug', 'synthetic', '--invoice', 'WD-SYN-202610', '--reason', 'synthetic correction', '--credit-note', 'CN-UNRELATED'], async (sql) => {
+      if (sql.includes('FROM public.app_ai_invoices WHERE number')) return [{ id: 'inv-paid', status: 'paid', total_sar: 57.5, month: '2026-10-01', connector_status: 'sent', connector_url: 'https://invoices.example.test/tax-1' }];
+      throw new Error(`Unexpected synthetic SQL: ${sql}`);
+    });
+    expect(result.processExitCode).toBe(1);
+    expect(result.output).toContain('only an issued, unpaid invoice can be voided');
+    expect(cli.runSql).toHaveBeenCalledTimes(1);
+    expect(cli.runSql.mock.calls.some(([, sql]) => sql.includes('credit_note_set') || sql.includes('app_ai_invoice_void'))).toBe(false);
+  });
+
+  it.each([
+    ['a flag used as an option value', ['configure', '--support-email', '--support-phone', '+966110000000'], /needs a value/],
+    ['a malformed support contact', ['configure', '--support-email', 'not-an-email'], /containing @/],
+  ])('refuse %s in the billing CLI', async (_problem, args, message) => {
+    const result = await runCli('ai-billing', args, async (sql) => { throw new Error(`Unexpected synthetic SQL: ${sql}`); });
+    expect(result.exitCode).toBe(2);
+    expect(result.output).toMatch(message);
+    expect(cli.runSql).not.toHaveBeenCalled();
   });
 
   it('name each company\'s workspace after the company', () => {

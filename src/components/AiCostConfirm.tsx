@@ -10,6 +10,8 @@ const perAction = (v: number, ar: boolean) => v > 0 && v < 0.0005
   ? (ar ? 'أقل من 0.001\u00a0ر.س' : 'under 0.001\u00a0SAR')
   : `${Number(v).toLocaleString(ar ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: 3 })}\u00a0${ar ? 'ر.س' : 'SAR'}`;
 
+const perActionWords = (v: number, ar: boolean) => v > 0 && v < 0.0005 ? '' : ar ? 'نحو ' : 'about ';
+
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
@@ -86,10 +88,12 @@ export function useAiCostConfirm(api: Pick<typeof aiUsageApi, 'estimate'> = aiUs
           </div>
           : !estimate ? <p role="status" className="text-sm text-charcoal/70 mb-4">{t('Working it out…', 'جارٍ الحساب…')}</p>
           : <div className="mb-4 space-y-1 text-sm">
-            <p className="text-2xl font-bold text-chocolate">{estimate.basis === 'limit' ? t('Up to', 'بحدٍّ أقصى') : t('About', 'نحو')} {money(estimate.estimate_sar)}</p>
+            <p className="text-2xl font-bold text-chocolate">{estimate.estimate_sar > 0 && estimate.estimate_sar < 0.005
+              ? money(estimate.estimate_sar)
+              : <>{estimate.basis === 'limit' ? t('Up to', 'بحدٍّ أقصى') : t('About', 'نحو')} {money(estimate.estimate_sar)}</>}</p>
             <p className="text-xs text-charcoal/70">{estimate.basis === 'history'
-              ? t(`From what this feature's recent AI actions cost here (${countText(estimate.calls_seen, false)} seen): about ${perAction(estimate.per_unit_sar, false)} per AI action, ${countText(estimate.units, false)} of them.`,
-                `بحسب تكلفة العمليات الحديثة لهذه الميزة هنا (عددها ${countText(estimate.calls_seen, true)}): نحو ${perAction(estimate.per_unit_sar, true)} للعملية، وعدد العمليات ${countText(estimate.units, true)}.`)
+              ? t(`From what this feature's recent AI actions cost here (${countText(estimate.calls_seen, false)} seen): ${perActionWords(estimate.per_unit_sar, false)}${perAction(estimate.per_unit_sar, false)} per AI action, ${countText(estimate.units, false)} of them.`,
+                `بحسب تكلفة العمليات الحديثة لهذه الميزة هنا (عددها ${countText(estimate.calls_seen, true)}): ${perActionWords(estimate.per_unit_sar, true)}${perAction(estimate.per_unit_sar, true)} للعملية، وعدد العمليات ${countText(estimate.units, true)}.`)
               : t(`This feature has no history here yet, so this is its upper estimate: ${countText(estimate.units, false)} AI actions at most ${perAction(estimate.per_unit_sar, false)} each.`,
                 `لا سجلّ لهذه الميزة هنا بعد، فهذا أعلى تقدير: عدد العمليات ${countText(estimate.units, true)}، أقصى تكلفة للعملية ${perAction(estimate.per_unit_sar, true)}.`)}</p>
             {estimate.paused && <p className="text-red-700">{t('This feature is paused right now; the job will wait until it resumes.', 'هذه الميزة متوقفة الآن، وسينتظر العمل حتى تُستأنف.')}</p>}

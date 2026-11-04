@@ -94,6 +94,7 @@ await load('_ai_billing_notices.sql');
 await load('_ai_billing_operator.sql');
 await load('_ai_billing_contact.sql');
 await load('_ai_billing_handoffs.sql');
+await load('_ai_billing_corrections.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -128,6 +129,7 @@ const record = (row) => q(`insert into ai_usage(area, call_site, provider, model
   [row.area ?? 'sales', row.callSite ?? 'api/_lib/appAgent', row.provider ?? 'anthropic', row.model ?? 'claude-opus-5-5', row.status ?? 'ok',
    row.error ?? null, row.input ?? 0, row.output ?? 0, row.user ?? null, JSON.stringify(row.meta ?? {}), row.at ?? null]).then((r) => r[0]);
 const notices = (key) => q(`select * from notifications where kind = 'ai_billing' and dedupe_key like $1`, [key + '%']);
+const planNotices = (plan) => q(`select * from notifications where kind = 'ai_billing' and dedupe_key like 'ai_plan:%:' || $1 || ':%'`, [plan]);
 const near = (a, b, eps = 0.0001) => assert.ok(Math.abs(Number(a) - Number(b)) <= eps, `${a} is not ${b}`);
 const resetMonth = async () => {
   await db.exec(`DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_credit; DELETE FROM app_ai_payments; DELETE FROM app_ai_invoices;
@@ -296,6 +298,18 @@ await check('the raised ceiling has alerts of its own, up to its own pause', asy
   await record({ input: 15_400_000 }); // SAR 300.30 more: SAR 600.21 of 600
   assert.equal((await notices('ai_budget:' + month + ':600:100')).length, 1, 'reaching the new ceiling is announced too');
   assert.equal((await server('app_ai_reserve', 'translation', 'x', null, null, {})).reason, 'budget_reached');
+  await resetMonth();
+});
+
+await check('a raise, accrued extra use and a lower never hide the amount already due', async () => {
+  const before = await call(PEOPLE.owner, 'app_ai_usage', null);
+  await call(PEOPLE.owner, 'app_ai_settings_save', 600, [50, 80, 100], [], before.settings.version);
+  await record({ input: 20_000_000 }); // SAR 390: SAR 90 beyond the base allowance
+  const current = await call(PEOPLE.owner, 'app_ai_usage', null);
+  await call(PEOPLE.owner, 'app_ai_settings_save', 300, [50, 80, 100], [], current.settings.version);
+  const lowered = await call(PEOPLE.owner, 'app_ai_usage', null);
+  near(lowered.extra_sar, 90, 0.01); near(lowered.max_extra_sar, 90, 0.01);
+  assert.equal((await call(PEOPLE.owner, 'app_ai_usage', lastMonth)).max_extra_sar, null, 'historical months keep their semantics');
   await resetMonth();
 });
 
@@ -527,6 +541,10 @@ await check('closing a month bills use beyond the allowance from prepaid credit 
   assert.deepEqual((await server('app_ai_fleet_position')).missing_tax_invoices.map((x) => [x.number, x.status]), [[inv.number, 'paid']],
     'paying does not clear the tax-invoice reminder');
   await server('app_ai_invoice_connector_set', inv.id, 'manual', 'sent', 'tax-1', 'https://invoices.example.test/tax-1', null);
+  await server('app_ai_invoice_connector_set', inv.id, 'file', 'pending', '.fleet/invoices/retry.json', null, null);
+  const linkedAfterRetry = await one(`select connector, connector_status, connector_ref, connector_url from app_ai_invoices where id = $1`, [inv.id]);
+  assert.equal(linkedAfterRetry.connector, 'manual'); assert.equal(linkedAfterRetry.connector_status, 'sent');
+  assert.equal(linkedAfterRetry.connector_ref, 'tax-1'); assert.equal(linkedAfterRetry.connector_url, 'https://invoices.example.test/tax-1', 'an export retry cannot erase tax-invoice evidence');
   assert.deepEqual((await server('app_ai_fleet_position')).missing_tax_invoices, [], 'linking the tax invoice clears it');
   assert.ok((await notices('ai_invoice:' + inv.number + ':')).every((n) => n.read_at), 'a paid invoice\'s "due" notice closes');
   assert.match(await serverRefusal('app_ai_payment_start', 'invoice', null, inv.id, PEOPLE.owner) ?? '', /not open/);
@@ -554,6 +572,27 @@ await check('an invoice issued in error is voided and the month invoiced again',
   await resetMonth();
 });
 
+await check('a linked tax invoice requires a recorded credit note before its invoice is voided', async () => {
+  await q(`update app_ai_billing_settings set ceiling_sar = 600, invoice_prefix = 'WD-TEST', issuer = '{"name_en":"Wassel","vat_number":"300000000000003","address":"Riyadh","iban":"TEST-IBAN"}', buyer = '{"name_en":"Test Developer"}'`);
+  await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 70, true, $1)`, [inLastMonth]);
+  const fig = await server('app_ai_month_close', lastMonth, true);
+  await server('app_ai_invoice_connector_set', fig.invoice_id, 'manual', 'sent', 'TAX-1', 'https://invoices.example.test/tax-1', null);
+  assert.match(await serverRefusal('app_ai_invoice_void', fig.invoice_id, 'correcting the buyer') ?? '', /credit-note reference/);
+  assert.equal((await one(`select status from app_ai_invoices where id = $1`, [fig.invoice_id])).status, 'issued');
+  assert.match(await serverRefusal('app_ai_invoice_credit_note_set', fig.invoice_id, ' ', null) ?? '', /credit-note reference/);
+  assert.match(await serverRefusal('app_ai_invoice_credit_note_set', fig.invoice_id, 'CN-1', 'http://invoices.example.test/cn-1') ?? '', /https/);
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_invoice_credit_note_set', fig.invoice_id, 'CN-1', null) ?? '', /permission denied|Only Wassel/);
+  await server('app_ai_invoice_credit_note_set', fig.invoice_id, 'CN-1', 'https://invoices.example.test/cn-1');
+  const beforeVoid = await call(PEOPLE.owner, 'app_ai_invoice', fig.invoice_id);
+  assert.equal(beforeVoid.credit_note_ref, 'CN-1'); assert.equal(beforeVoid.credit_note_url, 'https://invoices.example.test/cn-1'); assert.ok(beforeVoid.credit_note_at);
+  await server('app_ai_invoice_void', fig.invoice_id, 'correcting the buyer');
+  assert.deepEqual((await server('app_ai_fleet_position')).void_without_credit_note, []);
+  await q(`update app_ai_invoices set credit_note_ref = null where id = $1`, [fig.invoice_id]);
+  assert.deepEqual((await server('app_ai_fleet_position')).void_without_credit_note.map((x) => x.number), [fig.invoice_number], 'a legacy void without its credit note stays visible');
+  assert.match(await serverRefusal('app_ai_invoice_reissue', lastMonth) ?? '', /credit-note reference/, 'a legacy linked invoice cannot be reissued before its credit note either');
+  await resetMonth();
+});
+
 await check('a month within its allowance closes with a statement and no invoice; months close in order', async () => {
   const twoBack = await scalar(`select ($1::date - interval '1 month')::date::text`, [lastMonth]);
   await q(`insert into ai_usage(area, call_site, provider, model, cost_usd, cost_known, created_at) values ('sales','x','anthropic','claude-opus-5-5', 1, true, app_private.ai_month_start($1::date) + interval '1 day')`, [twoBack]);
@@ -566,6 +605,7 @@ await check('a month within its allowance closes with a statement and no invoice
 });
 
 await check('Wassel tunes plans, settings and features through the fleet only', async () => {
+  await resetMonth();
   assert.match(await refusal(PEOPLE.owner, 'app_ai_billing_configure', { margin_pct: 0 }) ?? '', /permission denied|Only Wassel/);
   assert.match(await serverRefusal('app_ai_billing_configure', { nonsense: 1 }) ?? '', /Unknown AI billing setting/);
   assert.match(await serverRefusal('app_ai_billing_configure', { buyer: { legal_name: 'X' } }) ?? '', /unknown field legal_name; buyer: a name is needed/, 'details that would print blank are refused');
@@ -575,6 +615,16 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
     assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: contact }) ?? '', /support_contact is/,
       'the support contact is only an object of email and phone text');
   }
+  assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { email: 'not-an-email' } }) ?? '', /needs @/);
+  assert.match(await serverRefusal('app_ai_billing_configure', { support_contact: { phone: 'not-a-phone' } }) ?? '', /needs a digit/);
+  await server('app_ai_billing_configure', { support_contact: { email: '', phone: '' } });
+  await q(`update app_ai_billing_settings set support_contact = '{"email":5,"phone":{"number":123}}'::jsonb`);
+  assert.equal((await server('app_ai_fleet_position')).support_set, false, 'a stored non-text contact is neither configured nor printed');
+  await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error', error: '401 invalid x-api-key' });
+  const malformedNotice = (await notices('ai_paused:client_summary'))[0];
+  assert.ok(malformedNotice && !malformedNotice.body_en.includes('5') && !malformedNotice.body_en.includes('[object Object]'));
+  await db.exec(`DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_months;
+    UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL WHERE key = 'client_summary'`);
   await q(`update app_ai_billing_settings set support_contact = '[]'::jsonb`);
   assert.equal((await server('app_ai_fleet_position')).support_set, false, 'a malformed stored contact is not set');
   await server('app_ai_billing_configure', { support_contact: { email: ' ', phone: null } });
@@ -586,7 +636,7 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
   await server('app_ai_plan_set', 'growth', 'باقة النمو', 'Growth plan', 1000, true, 20);
   await q(`update app_ai_billing_settings set ceiling_sar = 600`);
   const s = await server('app_ai_billing_configure', { plan_key: 'growth', margin_pct: 25 });
-  const told = await notices('ai_plan:growth:');
+  const told = await planNotices('growth');
   assert.equal(told.length, 1, 'a new plan is told to the company');
   assert.match(told[0].body_en, /SAR 1,000 of AI a month is included. Your ceiling of SAR 600 is below it/);
   await server('app_ai_billing_configure', { provider_limit_usd: 74, support_contact: { email: 'support@example.test' } });
@@ -599,17 +649,34 @@ await check('Wassel tunes plans, settings and features through the fleet only', 
   const u = await call(PEOPLE.owner, 'app_ai_usage', null);
   near(u.allowance_sar, 1000); assert.equal(u.plan.key, 'growth');
   await server('app_ai_billing_configure', { plan_key: 'base', margin_pct: 30 });
-  const down = await notices('ai_plan:base:');
+  const down = await planNotices('base');
   assert.match(down[0]?.body_en ?? '', /ceiling of SAR 600 stays, so up to SAR 300 beyond the allowance \(SAR 345 with VAT\) can be invoiced each month/,
     'a downgrade says how much the ceiling now lets be invoiced');
   await q(`update app_ai_billing_settings set ceiling_sar = 700`);
   await server('app_ai_billing_configure', { plan_key: 'growth' });
-  const growthAgain = await notices('ai_plan:growth:');
-  assert.equal(growthAgain.length, 2, 'returning to a plan with another ceiling announces it again');
-  assert.ok(growthAgain.some((n) => n.dedupe_key.includes(':700.00:')), 'the notice key carries the ceiling it describes');
+  const growthAgain = await planNotices('growth');
+  assert.equal(growthAgain.length, 2, 'returning to a plan announces it again');
+  assert.notEqual(growthAgain[0].dedupe_key, growthAgain[1].dedupe_key, 'the notice key carries the settings version');
+  assert.equal(growthAgain.filter((n) => !n.read_at).length, 1, 'only the latest plan notice stays open');
   assert.equal((await server('app_ai_feature_configure', 'translation', 0.02, 900, 3)).hourly_cap, 900);
   const pos = await server('app_ai_fleet_position');
   assert.equal(pos.month, month); assert.ok(Array.isArray(pos.paused));
+  await resetMonth();
+});
+
+await check('base to growth to base to growth at one ceiling leaves one current plan notice', async () => {
+  await resetMonth();
+  await server('app_ai_plan_set', 'growth', 'باقة النمو', 'Growth plan', 1000, true, 20);
+  await q(`update app_ai_billing_settings set ceiling_sar = 600`);
+  await server('app_ai_billing_configure', { plan_key: 'growth' });
+  await server('app_ai_billing_configure', { plan_key: 'base' });
+  const latest = await server('app_ai_billing_configure', { plan_key: 'growth' });
+  const all = await q(`select * from notifications where kind = 'ai_billing' and dedupe_key like 'ai_plan:%' order by created_at, dedupe_key`);
+  assert.equal(all.length, 3, 'every plan change is announced, including the repeated plan');
+  assert.equal(all.filter((n) => !n.read_at).length, 1, 'previous unread plan notices close');
+  const current = all.filter((n) => !n.read_at)[0];
+  assert.match(current.title_en, /Growth plan/); assert.match(current.dedupe_key, new RegExp(`^ai_plan:${latest.version}:growth:`));
+  assert.ok(all.filter((n) => n.read_at).every((n) => n.id !== current.id));
   await resetMonth();
 });
 
@@ -624,6 +691,7 @@ await check('a recount rebuilds the month from its ledger rows', async () => {
 // ---------------------------------------------------------------- queues wait for AI budget
 const fillToCeiling = () => record({ input: 15_400_000 }); // SAR 300.30: past the 300 ceiling
 await check('file reading takes no work while the budget is closed, marks it waiting, and resumes', async () => {
+  await resetMonth();
   const fileId = uuid(901);
   await q(`insert into files(id, storage_path, kind, size_bytes) values ($1, 'a/b.pdf', 'document', 10)`, [fileId]);
   const jobId = (await one(`insert into file_enrichment_jobs(file_id) values ($1) returning id`, [fileId])).id;
@@ -632,7 +700,21 @@ await check('file reading takes no work while the budget is closed, marks it wai
   assert.equal((await one(`select waiting_for from file_enrichment_jobs where id = $1`, [jobId])).waiting_for, 'budget_reached');
   assert.deepEqual((await call(PEOPLE.owner, 'app_ai_usage', null)).waiting, { file_tagging: 1 });
   const usage = await call(PEOPLE.owner, 'app_ai_usage', null);
+  await q(`update file_enrichment_jobs set not_before = now() + interval '1 hour' where id = $1`, [jobId]);
+  const manualFile = uuid(903);
+  const finishedFile = uuid(905);
+  await q(`insert into files(id, storage_path, kind, size_bytes) values ($1, 'manual.pdf', 'document', 10), ($2, 'finished.pdf', 'document', 10)`, [manualFile, finishedFile]);
+  await q(`insert into file_enrichment_jobs(file_id, waiting_for, not_before) values ($1, 'feature_paused', now() + interval '1 hour')`, [manualFile]);
+  await q(`insert into file_enrichment_jobs(file_id, status, waiting_for, not_before, finished_at) values ($1, 'done', 'budget_reached', now() + interval '1 hour', now())`, [finishedFile]);
+  const finishedBefore = await one(`select waiting_for, not_before from file_enrichment_jobs where file_id = $1`, [finishedFile]);
+  await call(PEOPLE.owner, 'app_ai_feature_set', 'translation', false);
   await call(PEOPLE.owner, 'app_ai_settings_save', 600, [50, 80, 100], [], usage.settings.version);
+  const awakenedFile = await one(`select waiting_for, not_before from file_enrichment_jobs where id = $1`, [jobId]);
+  assert.equal(awakenedFile.waiting_for, null, 'a budget wait wakes as soon as the ceiling rises');
+  assert.equal(awakenedFile.not_before, null, 'its delayed schedule is cleared for an immediate claim');
+  assert.equal((await one(`select waiting_for from file_enrichment_jobs where file_id = $1`, [manualFile])).waiting_for, 'feature_paused', 'another feature pause is preserved');
+  assert.deepEqual(await one(`select waiting_for, not_before from file_enrichment_jobs where file_id = $1`, [finishedFile]), finishedBefore, 'a finished job is never woken or rescheduled');
+  assert.equal((await one(`select state, paused_reason from app_ai_features where key = 'translation'`)).paused_reason, 'manual', 'a manual feature pause is preserved');
   const claimed = await q(`select * from file_enrichment_claim_next('w1')`);
   assert.equal(claimed.length, 1); assert.equal(claimed[0].job_id, jobId); assert.equal(claimed[0].attempts, 1);
   // Refused mid-way: back to the queue, its attempt given back, not claimed again until its time.
@@ -642,10 +724,12 @@ await check('file reading takes no work while the budget is closed, marks it wai
   assert.equal((await q(`select * from file_enrichment_claim_next('w1')`)).length, 0);
   await q(`update file_enrichment_jobs set not_before = now() - interval '1 second' where id = $1`, [jobId]);
   assert.equal((await q(`select * from file_enrichment_claim_next('w1')`)).length, 1);
+  await db.exec(`DELETE FROM file_enrichment_jobs; DELETE FROM files WHERE id IN ('${fileId}', '${manualFile}', '${finishedFile}');`);
   await resetMonth();
 });
 
 await check('client summaries and the writer wait the same way', async () => {
+  await resetMonth();
   const client = uuid(902);
   await q(`insert into app_client_summary_queue(client_id, reason) values ($1, 'opened_no_summary')`, [client]);
   await q(`insert into mos_writing_jobs(kind) values ('write')`);
@@ -660,12 +744,28 @@ await check('client summaries and the writer wait the same way', async () => {
   assert.equal((await one(`select waiting_for from mos_writing_jobs`)).waiting_for, 'budget_reached');
   const usage = await call(PEOPLE.owner, 'app_ai_usage', null);
   assert.deepEqual(usage.waiting, { client_summary: 1, studio_writer: 1 });
+  const manualClient = uuid(904);
+  await q(`insert into app_client_summary_queue(client_id, reason, waiting_for, next_at) values ($1, 'opened_no_summary', 'hourly_cap', now() + interval '1 hour')`, [manualClient]);
+  assert.equal((await call(PEOPLE.owner, 'app_client_summary', manualClient, false)).waiting_for, 'budget_reached', 'a stored hourly reason cannot hide the live budget closure');
+  await q(`update mos_writing_jobs set waiting_for = 'budget_tight', run_after = now() + interval '1 hour' where waiting_for = 'budget_reached'`);
+  await q(`insert into mos_writing_jobs(kind, waiting_for, run_after) values ('write', 'feature_paused', now() + interval '1 hour')`);
+  await q(`insert into mos_writing_jobs(kind, status, waiting_for, run_after, finished_at) values ('write', 'done', 'budget_reached', now() + interval '1 hour', now())`);
+  const finishedWriterBefore = await one(`select waiting_for, run_after from mos_writing_jobs where status = 'done'`);
   await call(PEOPLE.owner, 'app_ai_settings_save', 600, [50, 80, 100], [], usage.settings.version);
-  await q(`update app_client_summary_queue set next_at = now() - interval '1 second'`);
+  const awakened = await one(`select * from app_client_summary_queue where client_id = $1`, [client]);
+  assert.equal(awakened.waiting_for, null); assert.ok(new Date(awakened.next_at) <= new Date(), 'the summary can be claimed immediately');
+  assert.equal((await one(`select waiting_for from app_client_summary_queue where client_id = $1`, [manualClient])).waiting_for, 'hourly_cap', 'an hourly wait is preserved');
+  const awakenedWriter = await one(`select waiting_for, run_after from mos_writing_jobs where status = 'queued' and waiting_for is null`);
+  assert.ok(awakenedWriter && new Date(awakenedWriter.run_after) <= new Date(), 'a budget-tight writer wait is due immediately');
+  assert.equal((await one(`select waiting_for from mos_writing_jobs where kind = 'write' and waiting_for = 'feature_paused'`)).waiting_for, 'feature_paused', 'a writer feature pause is preserved');
+  assert.deepEqual(await one(`select waiting_for, run_after from mos_writing_jobs where status = 'done'`), finishedWriterBefore, 'a finished writer job is preserved');
   const claimed = await server('app_client_summary_claim', 3);
   assert.equal(claimed.length, 1);
   const runningSummary = await call(PEOPLE.owner, 'app_client_summary', client, false);
   assert.equal(runningSummary.waiting_for, null); assert.deepEqual(runningSummary.ask_admins, []);
+  await q(`update app_client_summary_queue set waiting_for = 'budget_reached' where client_id = $1`, [client]);
+  assert.equal((await call(PEOPLE.owner, 'app_client_summary', client, false)).waiting_for, null, 'the card reads the live budget, not a stale stored wait');
+  await q(`update app_client_summary_queue set waiting_for = null where client_id = $1`, [client]);
   await server('app_client_summary_wait', client, 'hourly_cap', null);
   const back = await one(`select * from app_client_summary_queue where client_id = $1`, [client]);
   assert.equal(back.attempts, 0); assert.equal(back.claimed_at, null); assert.equal(back.waiting_for, 'hourly_cap');
@@ -687,10 +787,12 @@ await check('the runner\'s queue takes nothing, and a runner call is flagged, ne
   catch (e) { assert.match(String(e.message), /runner_blocked/); }
   const row = await record({ provider: 'runner', model: 'claude-runner', callSite: 'runner:mkt_visual_design_slide' });
   assert.equal(row.bill_class, 'blocked');
+  await record({ provider: 'runner', model: 'claude-runner', callSite: 'runner:mkt_visual_design_slide' });
+  assert.equal(await scalar(`select count(*)::int from system_alerts where kind = 'ai_runner_blocked' and resolved_at is null`), 1, 'exactly one open safeguard alert');
   const alert = await one(`select * from system_alerts where kind = 'ai_runner_blocked' and resolved_at is null`);
-  assert.ok(alert);
-  assert.equal(alert.detail.body_en, 'An AI call that should have been refused reached billing; Wassel has been told');
-  assert.equal(alert.detail.body_ar, 'وصل إلى الفوترة طلب ذكاء اصطناعي كان يجب رفضه، وأُبلغت وصل.');
+  assert.equal(alert.detail.body_en, "An AI call that should have been refused reached billing. It is not charged, and Wassel's AI report lists it.");
+  assert.equal(alert.detail.body_ar, 'وصل إلى الفوترة طلب ذكاء اصطناعي كان يجب رفضه. لم يُحتسب، ويسرده تقرير وصل للذكاء الاصطناعي.');
+  assert.equal(Number((await server('app_ai_fleet_position')).blocked_runner_calls), 2, 'Wassel sees this month\'s blocked runner rows');
   assert.ok(!JSON.stringify(alert.detail).includes('claude-runner') && !JSON.stringify(alert.detail).includes('runner:mkt_visual_design_slide'),
     'the company-side alert names no model or call site');
   await resetMonth();

@@ -65,7 +65,7 @@ export function LearnPage() {
   const startReading = async () => {
     const n = posts.data?.length ?? 0;
     const go = await confirmCost({ feature: "studio_writer", units: n + 1,
-      what: { ar: `قراءة ${countOf(n, true, "gen", "post")} وإيجاد أنواعها: عملية لكل منشور، وواحدة لإيجاد الأنواع`, en: `Reading ${countOf(n, false, "gen", "post")} and finding ${n === 1 ? "its type" : "their types"}: one AI action per post, and one to find the types` } });
+      what: { ar: n === 1 ? "قراءة منشور واحد وإيجاد نوعه: عملية للمنشور، وأخرى لإيجاد النوع" : `قراءة ${countOf(n, true, "gen", "post")} وإيجاد أنواعها: عملية لكل منشور، وواحدة لإيجاد الأنواع`, en: `Reading ${countOf(n, false, "gen", "post")} and finding ${n === 1 ? "its type" : "their types"}: one AI action per post, and one to find the types` } });
     if (go) await act(async () => { await api.act("run_start"); await run.reload(); }, s.text("بدأت القراءة.", "The reading started."));
   };
   const [text, setText] = useState("");

@@ -16,18 +16,27 @@ import TimelinePanel from './TimelinePanel';
 import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import { loadSavedSummary, requestSummaryRewrite, type SavedClientSummary } from '@/lib/clientSummary/client';
+import { startClientSummaryPolling } from '@/lib/clientSummary/poll';
 // The chat popup's code loads when it is first opened.
 const WhatsAppHistoryPanel = lazy(() => import('@/pages/Records/components/WhatsAppHistoryPanel'));
+
+export interface ClientSummaryApi {
+  load: (clientId: string, check: boolean) => Promise<SavedClientSummary>;
+  refresh: (clientId: string) => Promise<void>;
+}
+
+const defaultSummaryApi: ClientSummaryApi = { load: loadSavedSummary, refresh: requestSummaryRewrite };
 
 interface ClientContextCardProps {
   clientId: string | null;
   client: Record<string, unknown> | null;
   currentFollowupId: string;
   phones: string[];
+  summaryApi?: ClientSummaryApi;
 }
 
 
-export default function ClientContextCard({ clientId, client, currentFollowupId, phones }: ClientContextCardProps) {
+export default function ClientContextCard({ clientId, client, currentFollowupId, phones, summaryApi = defaultSummaryApi }: ClientContextCardProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
   const [modal, setModal] = useState<'followups' | 'calls' | 'whatsapp' | null>(null);
@@ -50,37 +59,72 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
   // follows the worker until the update lands.
   const [saved, setSaved] = useState<SavedClientSummary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const pollRef = useRef<number | null>(null);
+  const pollStopRef = useRef<(() => void) | null>(null);
+  const generationRef = useRef(0);
 
-  const stopPolling = () => { if (pollRef.current) { window.clearInterval(pollRef.current); pollRef.current = null; } };
-  const follow = useCallback((id: string) => {
-    stopPolling();
-    const started = Date.now();
-    pollRef.current = window.setInterval(() => {
-      void loadSavedSummary(id, false).then((s) => {
-        setSaved(s);
-        if (s.waiting_for || !s.pending || Date.now() - started > 4 * 60_000) stopPolling();
-      }).catch(() => stopPolling());
-    }, 8_000);
+  const stopPolling = useCallback(() => {
+    pollStopRef.current?.();
+    pollStopRef.current = null;
   }, []);
+  const follow = useCallback((id: string, generation: number) => {
+    stopPolling();
+    pollStopRef.current = startClientSummaryPolling({
+      load: () => summaryApi.load(id, false),
+      onSummary: (summary) => {
+        if (generationRef.current !== generation) return;
+        setLoadError(null);
+        setSaved(summary);
+      },
+      onError: (error) => {
+        if (generationRef.current !== generation) return;
+        console.error('Client summary polling failed; a slow retry is scheduled:', error);
+        setLoadError(error instanceof Error ? error.message : String(error));
+      },
+    });
+  }, [summaryApi, stopPolling]);
 
   useEffect(() => {
-    if (!clientId) return;
-    let live = true;
+    const generation = ++generationRef.current;
+    stopPolling();
     setSaved(null); setLoadError(null);
-    void loadSavedSummary(clientId, false)
-      .then((s) => { if (live) setSaved(s); })
-      .then(() => loadSavedSummary(clientId, true))
-      .then((s) => { if (!live) return; setSaved(s); if (s.pending && !s.waiting_for) follow(clientId); })
-      .catch((err) => { if (live) setLoadError(err instanceof Error ? err.message : String(err)); });
-    return () => { live = false; stopPolling(); };
-  }, [clientId, follow]);
+    if (!clientId) return;
+    void (async () => {
+      try {
+        const first = await summaryApi.load(clientId, false);
+        if (generationRef.current !== generation) return;
+        setSaved(first);
+        const checked = await summaryApi.load(clientId, true);
+        if (generationRef.current !== generation) return;
+        setSaved(checked);
+        if (checked.pending) follow(clientId, generation);
+      } catch (error) {
+        if (generationRef.current !== generation) return;
+        console.error('Client summary loading failed:', error);
+        setLoadError(error instanceof Error ? error.message : String(error));
+      }
+    })();
+    return () => {
+      if (generationRef.current === generation) generationRef.current += 1;
+      stopPolling();
+    };
+  }, [clientId, follow, stopPolling]);
 
   const refresh = () => {
     if (!clientId) return;
-    void requestSummaryRewrite(clientId)
-      .then(() => { setSaved((s) => (s ? { ...s, pending: true } : s)); follow(clientId); })
-      .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
+    const generation = ++generationRef.current;
+    stopPolling();
+    setLoadError(null);
+    void summaryApi.refresh(clientId)
+      .then(() => {
+        if (generationRef.current !== generation) return;
+        setSaved((s) => (s ? { ...s, pending: true } : s));
+        follow(clientId, generation);
+      })
+      .catch((error: unknown) => {
+        if (generationRef.current !== generation) return;
+        console.error('Client summary rewrite could not be queued:', error);
+        setLoadError(error instanceof Error ? error.message : String(error));
+      });
   };
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }) : '');
   const waiting = saved?.waiting_for ?? null;
@@ -93,9 +137,12 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
     ? (isAr
       ? `الذكاء الاصطناعي متوقف لبلوغ سقف هذا الشهر، فينتظر هذا الملخص. اطلب من ${adminNames} رفع السقف في استخدام الذكاء الاصطناعي، وسيُحدَّث الملخص تلقائيًا بعدها.`
       : `AI is paused for this month's ceiling, so this summary waits. Ask ${adminNames} to raise the ceiling in AI use; the summary updates by itself afterwards.`)
+    : waiting === 'hourly_cap' ? (isAr
+      ? 'الملخص غير متاح الآن لبلوغ الحد المسموح في الساعة. يستأنف التحديث تلقائيًا خلال الساعة.'
+      : 'This summary is not available right now: the hourly AI limit is reached. It resumes by itself within the hour.')
     : (isAr
-      ? 'الذكاء الاصطناعي لهذه الخاصية متوقف، فينتظر هذا الملخص. يرى مدير النظام السبب في استخدام الذكاء الاصطناعي.'
-      : 'AI for this feature is paused, so this summary waits. Your admin can see why in AI use.');
+      ? 'الذكاء الاصطناعي لهذه الميزة غير متاح الآن.'
+      : 'AI for this feature is not available right now.');
 
   const btn = 'inline-flex items-center gap-2 rounded-lg border border-sand px-3 py-2 text-sm font-semibold text-charcoal transition hover:bg-cream disabled:cursor-not-allowed disabled:opacity-40';
 
@@ -120,17 +167,20 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       {saved?.summary ? (
         <>
           <Briefing text={saved.summary} />
-          <p className={`mt-2 flex items-center gap-1.5 text-[11px] ${waiting ? 'text-charcoal/70' : 'text-charcoal/50'}`}>
+          <p role="status" className={`mt-2 flex flex-wrap items-center gap-1.5 text-[11px] ${waiting ? 'text-charcoal/70' : 'text-charcoal/50'}`}>
             {updating && <Loader2 size={11} className="animate-spin" />}
-            {waiting ? waitingMessage : updating
+            {waiting ? <>{waitingMessage} <span>{isAr ? `· محدّث حتى ${when(saved.covered_until ?? saved.generated_at)}` : `· Up to date as of ${when(saved.covered_until ?? saved.generated_at)}`}</span></> : updating
               ? (isAr ? 'يُحدَّث الملخص بآخر ما حدث…' : 'Updating with the latest activity…')
               : (isAr ? `محدّث حتى ${when(saved.covered_until ?? saved.generated_at)}` : `Up to date as of ${when(saved.covered_until ?? saved.generated_at)}`)}
           </p>
+          {loadError && <p role="alert" className="mt-2 text-xs text-terracotta">
+            {isAr ? 'تعذّر تحديث الملخص الآن. ستُعاد القراءة تلقائيًا بعد قليل.' : 'The summary could not be refreshed just now. It will retry automatically shortly.'}
+          </p>}
         </>
       ) : !saved && !loadError ? (
         <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={14} className="animate-spin" />{isAr ? 'جارٍ تحميل الملخص…' : 'Loading the summary…'}</p>
       ) : waiting ? (
-        <p className="text-sm text-charcoal/70">
+        <p role="status" className="text-sm text-charcoal/70">
           {waitingMessage}
           {fallback ? <span className="text-charcoal/50"> · {fallback}</span> : null}
         </p>

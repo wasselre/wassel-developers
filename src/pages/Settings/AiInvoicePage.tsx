@@ -79,6 +79,9 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
   const today = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
   const overdue = inv.status === 'issued' && String(inv.due_on) < today;
   const absorbed = Number(inv.statement?.absorbed_sar ?? 0);
+  const creditNoteTime = inv.credit_note_at
+    ? new Date(inv.credit_note_at).toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' })
+    : '';
 
   return (
     <div className="p-6 pb-24 max-w-3xl" dir={isAr ? 'rtl' : 'ltr'}>
@@ -90,11 +93,21 @@ export default function AiInvoicePage({ api = aiUsageApi }: { api?: AiUsageApi }
       </div>
       <article className="ai-invoice bg-white border border-sand/60 rounded-2xl p-6">
         {taxInvoice
-          ? <p className="text-sm mb-5"><a href={inv.connector_url ?? undefined} target="_blank" rel="noreferrer" className="text-copper font-bold underline">{t('Open the tax invoice from the invoicing system', 'فتح الفاتورة الضريبية من نظام الفوترة')}</a></p>
+          ? inv.status === 'void'
+            ? <p className={`text-sm rounded-xl border px-4 py-3 mb-5 ${inv.credit_note_ref ? 'border-sand/60 bg-cream text-charcoal/80' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+              {inv.credit_note_ref
+                ? t('The linked tax invoice is cancelled, with the credit-note evidence below.', 'الفاتورة الضريبية المرتبطة ملغاة، ودليل إشعار الائتمان موضح أدناه.')
+                : t('This AI invoice was voided. A tax invoice is linked, but no credit note is recorded, so its tax correction evidence is missing.', 'أُلغيت فاتورة الذكاء الاصطناعي هذه. توجد فاتورة ضريبية مرتبطة، لكن لم يُسجل إشعار ائتمان، ولذلك يفتقر تصحيحها الضريبي إلى الدليل.')}
+            </p>
+            : <p className="text-sm mb-5"><a href={inv.connector_url ?? undefined} target="_blank" rel="noreferrer" className="text-copper font-bold underline">{t('Open the tax invoice from the invoicing system', 'فتح الفاتورة الضريبية من نظام الفوترة')}</a></p>
           : <p className="text-sm rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-4 py-3 mb-5">
             {t('This is Wassel\'s invoice for your AI use. It is not a ZATCA tax invoice: the tax invoice follows from Wassel\'s invoicing system.',
               'هذه فاتورة وصل لاستخدامكم الذكاء الاصطناعي، وليست فاتورة ضريبية معتمدة من هيئة الزكاة والضريبة والجمارك؛ تتبعها الفاتورة الضريبية من نظام فوترة وصل.')}
           </p>}
+        {inv.credit_note_ref && <p className="text-sm rounded-xl border border-sand/60 bg-cream px-4 py-3 mb-5">
+          {t('Credit note', 'إشعار ائتمان')}: <bdi>{inv.credit_note_ref}</bdi>{inv.credit_note_url && <> · <a href={inv.credit_note_url} target="_blank" rel="noreferrer" className="text-copper font-bold underline">{t('Open the credit note', 'فتح إشعار ائتمان')}</a></>}
+          {creditNoteTime && <> · {t(`Recorded ${creditNoteTime}`, `سُجل في ${creditNoteTime}`)}</>}
+        </p>}
         {inv.status === 'void' && <p role="status" className="text-sm rounded-xl border border-red-200 bg-red-50 text-red-800 px-4 py-3 mb-5">
           {t('This invoice was voided and is not due. When Wassel issues a replacement, it is listed under Statements and invoices.', 'أُلغيت هذه الفاتورة وليست مستحقة. حين تصدر وصل فاتورة بديلة تجدها في قائمة الكشوف والفواتير.')}
         </p>}

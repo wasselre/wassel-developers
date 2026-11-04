@@ -15,26 +15,30 @@
  *   node scripts/fleet/ai-billing.mjs recount --slug s --month 2026-11 # rebuild a month's counter from its ledger
  *   node scripts/fleet/ai-billing.mjs paid --slug s --invoice WD-X-202611 --ref <bank reference>   # a bank transfer arrived
  *   node scripts/fleet/ai-billing.mjs tax-invoice --slug s --invoice WD-X-202611 --url <link> [--ref <tool's number>] [--connector manual]
- *   node scripts/fleet/ai-billing.mjs void --slug s --invoice WD-X-202611 --reason "<why>" [--reissue]  # unpaid only; --reissue issues its replacement
- *   node scripts/fleet/ai-billing.mjs reissue --slug s --month 2026-11                           # a new invoice after a void
+ *   node scripts/fleet/ai-billing.mjs credit-note --slug s --invoice WD-X-202611 --ref <credit-note> [--url <https>]
+ *   node scripts/fleet/ai-billing.mjs void --slug s --invoice WD-X-202611 --reason "<why>" [--credit-note <ref> [--credit-note-url <https>]] [--reissue [--connector file]]
+ *   node scripts/fleet/ai-billing.mjs reissue --slug s --month 2026-11 [--connector file]       # a new invoice after a void
+ *   node scripts/fleet/ai-billing.mjs export --slug s --invoice WD-X-202611                     # write its neutral JSON again
  *
  * Wassel's own details (legal name, VAT number, address, bank, IBAN) and each buyer's come from
  * files kept in the ignored .fleet folder, never from the repository. Needs SUPABASE_ACCESS_TOKEN.
  */
 import { readFileSync } from 'node:fs';
 import { runSql } from './lib/supabase.mjs';
-import { companiesFrom, configureScopeProblems, monthBounds, partyProblems } from './lib/aiBilling.mjs';
+import { companiesFrom, configureScopeProblems, contactProblems, exportInvoiceFile, monthBounds, optionValue, partyProblems } from './lib/aiBilling.mjs';
 
 const args = process.argv.slice(2);
 const command = args[0];
-const option = (name) => { const i = args.indexOf(`--${name}`); return i === -1 ? undefined : args[i + 1]; };
+const option = (name) => optionValue(args, name);
 const quote = (v) => `'${String(v).replaceAll("'", "''")}'`;
 const json = (v) => `${quote(JSON.stringify(v))}::jsonb`;
 const number = (name) => { const v = option(name); if (v === undefined) return undefined; const n = Number(v); if (!Number.isFinite(n)) throw new Error(`--${name} is a number`); return n; };
 const readJson = (path) => (path ? JSON.parse(readFileSync(path, 'utf8')) : undefined);
 
 async function each(fn) {
-  for (const company of companiesFrom(args)) {
+  // On invoice actions --ref is evidence, not a project selector; --slug still chooses one company.
+  const companies = companiesFrom(args, undefined, { projectRef: !['paid', 'tax-invoice', 'credit-note'].includes(command) });
+  for (const company of companies) {
     try { console.log(`${company.slug}: ${await fn(company)}`); }
     catch (error) { console.log(`${company.slug}: FAILED ${error.message}`); process.exitCode = 1; }
   }
@@ -59,6 +63,8 @@ if (command === 'configure') {
   // Invoice details are checked before they reach an invoice: a misnamed field would print blank.
   const problems = [...(patch.issuer ? partyProblems('issuer', patch.issuer) : []), ...(patch.buyer ? partyProblems('buyer', patch.buyer) : [])];
   if (problems.length) throw new Error(`Not set:\n  ${problems.join('\n  ')}`);
+  const contactIssues = contactProblems(patch.support_contact ?? {});
+  if (contactIssues.length) throw new Error(contactIssues.join(' '));
   await each(async (c) => {
     const [r] = await runSql(c.ref, `SELECT public.app_ai_billing_configure(${json(patch)}) AS s`);
     let line = `plan ${r.s.plan_key}, margin ${r.s.margin_pct}%, ${r.s.usd_to_sar} SAR/USD, VAT ${r.s.vat_pct}%, prefix ${r.s.invoice_prefix ?? '-'}, connector ${r.s.invoice_connector}`
@@ -123,14 +129,21 @@ if (command === 'configure') {
     const [r] = await runSql(c.ref, `SELECT public.app_ai_month_recount(${quote(month)}::date) AS m`);
     return `${month.slice(0, 7)} recounted: SAR ${r.m.used_sar}, ${r.m.billable_calls} charged calls`;
   });
-} else if (['paid', 'tax-invoice', 'void'].includes(command)) {
+} else if (['paid', 'tax-invoice', 'credit-note', 'void', 'export'].includes(command)) {
   // One invoice of one company, named by its number as printed on it.
   if (!option('slug') || !option('invoice')) throw new Error('Pass --slug and --invoice <number>.');
+  if (command === 'paid' && !option('ref')?.trim()) throw new Error('Pass --ref, the bank transfer\'s reference.');
+  if (command === 'credit-note' && !option('ref')?.trim()) throw new Error('Pass --ref, the credit-note reference supplied by the accountant or invoicing tool.');
+  if (command === 'credit-note' && option('url') !== undefined && !/^https:\/\//.test(option('url') ?? '')) throw new Error('--url is an https link to the credit note.');
+  if (command === 'void' && option('connector') !== undefined && option('connector') !== 'file') throw new Error('--connector is file.');
+  if (command === 'void' && option('credit-note-url') !== undefined) {
+    if (!/^https:\/\//.test(option('credit-note-url') ?? '')) throw new Error('--credit-note-url is an https link.');
+    if (!option('credit-note')?.trim()) throw new Error('--credit-note-url needs --credit-note, the reference supplied by the accountant or invoicing tool.');
+  }
   await each(async (c) => {
-    const [inv] = await runSql(c.ref, `SELECT id, status, total_sar, month FROM public.app_ai_invoices WHERE number = ${quote(option('invoice'))}`);
+    const [inv] = await runSql(c.ref, `SELECT id, status, total_sar, month, connector_status, connector_url FROM public.app_ai_invoices WHERE number = ${quote(option('invoice'))}`);
     if (!inv) throw new Error(`no invoice ${option('invoice')}`);
     if (command === 'paid') {
-      if (!option('ref')) throw new Error('Pass --ref, the bank transfer\'s reference.');
       await runSql(c.ref, `SELECT public.app_ai_invoice_mark_paid(${quote(inv.id)}::uuid, ${quote(option('ref'))})`);
       return `invoice ${option('invoice')} (SAR ${inv.total_sar}) marked paid by bank transfer; the company's admins are told`;
     }
@@ -140,23 +153,60 @@ if (command === 'configure') {
       await runSql(c.ref, `SELECT public.app_ai_invoice_connector_set(${quote(inv.id)}::uuid, ${quote(connector)}, 'sent', ${option('ref') ? quote(option('ref')) : 'NULL'}, ${quote(option('url'))}, NULL)`);
       return `invoice ${option('invoice')}: the tax invoice is linked on its page`;
     }
+    if (command === 'credit-note') {
+      await runSql(c.ref, `SELECT public.app_ai_invoice_credit_note_set(${quote(inv.id)}::uuid, ${quote(option('ref'))}, ${option('url') ? quote(option('url')) : 'NULL'})`);
+      return `invoice ${option('invoice')}: credit note ${option('ref')} recorded; no void, reissue or export was performed. For an already-void invoice, next: node scripts/fleet/ai-billing.mjs reissue --slug ${c.slug} --month ${String(inv.month).slice(0, 7)}`;
+    }
+    if (command === 'export') {
+      const written = await exportInvoiceFile({ slug: c.slug, invoiceId: inv.id, invoiceNumber: option('invoice'), runSql: (sql) => runSql(c.ref, sql) });
+      return `invoice ${option('invoice')} written to ${written.path} for the invoicing tool${written.linked ? '; its linked tax invoice was left unchanged' : '; export marked pending'}`;
+    }
+    // Do not record a credit note for a paid or already-void invoice whose void is bound to fail.
+    if (inv.status !== 'issued') throw new Error(`invoice ${option('invoice')} is ${inv.status}; only an issued, unpaid invoice can be voided. For a legacy void, use the standalone credit-note command.`);
     if (!option('reason')) throw new Error('Pass --reason: a voided invoice keeps why.');
+    const creditNote = option('credit-note');
+    const creditNoteUrl = option('credit-note-url');
+    if (creditNote !== undefined || creditNoteUrl !== undefined) {
+      await runSql(c.ref, `SELECT public.app_ai_invoice_credit_note_set(${quote(inv.id)}::uuid, ${quote(creditNote ?? '')}, ${creditNoteUrl ? quote(creditNoteUrl) : 'NULL'})`);
+    }
     await runSql(c.ref, `SELECT public.app_ai_invoice_void(${quote(inv.id)}::uuid, ${quote(option('reason'))})`);
+    const cancelledTax = inv.connector_status === 'sent' && inv.connector_url ? `; linked tax invoice ${inv.connector_url} is marked cancelled from its recorded credit-note evidence` : '';
     if (!args.includes('--reissue')) {
-      return `invoice ${option('invoice')} voided; its month has no invoice until: reissue --slug ${c.slug} --month ${String(inv.month).slice(0, 7)}`;
+      return `invoice ${option('invoice')} voided${cancelledTax}; its month has no invoice until: reissue --slug ${c.slug} --month ${String(inv.month).slice(0, 7)}`;
     }
     const [r] = await runSql(c.ref, `SELECT public.app_ai_invoice_reissue(${quote(inv.month)}::date) AS i`);
-    return `invoice ${option('invoice')} voided and replaced by ${r.i.invoice_number}`;
+    let line = `invoice ${option('invoice')} voided${cancelledTax} and replaced by ${r.i.invoice_number}`;
+    if (option('connector') === 'file') {
+      let written;
+      try {
+        written = await exportInvoiceFile({ slug: c.slug, invoiceId: r.i.invoice_id, invoiceNumber: r.i.invoice_number, runSql: (sql) => runSql(c.ref, sql) });
+      } catch (error) {
+        throw new Error(`invoice ${option('invoice')} was voided and replacement ${r.i.invoice_number} was issued; those database changes are committed and were not rolled back, but the export is unfinished. ${error instanceof Error ? error.message : String(error)}`);
+      }
+      line += `; replacement written to ${written.path} for the invoicing tool`;
+    }
+    return line;
   });
 } else if (command === 'reissue') {
   const { month } = monthBounds(option('month'));
   if (!option('slug')) throw new Error('Pass --slug.');
+  if (option('connector') !== undefined && option('connector') !== 'file') throw new Error('--connector is file.');
   await each(async (c) => {
     const [r] = await runSql(c.ref, `SELECT public.app_ai_invoice_reissue(${quote(month)}::date) AS i`);
-    return `${month.slice(0, 7)}: invoice ${r.i.invoice_number} issued in place of the voided one`;
+    let line = `${month.slice(0, 7)}: invoice ${r.i.invoice_number} issued in place of the voided one`;
+    if (option('connector') === 'file') {
+      let written;
+      try {
+        written = await exportInvoiceFile({ slug: c.slug, invoiceId: r.i.invoice_id, invoiceNumber: r.i.invoice_number, runSql: (sql) => runSql(c.ref, sql) });
+      } catch (error) {
+        throw new Error(`replacement invoice ${r.i.invoice_number} was issued; issuance is committed and was not rolled back, but the export is unfinished. ${error instanceof Error ? error.message : String(error)}`);
+      }
+      line += `; written to ${written.path} for the invoicing tool`;
+    }
+    return line;
   });
 } else {
-  console.error('Commands: configure, plan, repair, staff, reprice, recount, paid, tax-invoice, void, reissue. See the header of this file.');
+  console.error('Commands: configure, plan, repair, staff, reprice, recount, paid, tax-invoice, credit-note, void, reissue, export. See the header of this file.');
   process.exit(2);
 }
 } catch (error) {

@@ -78,8 +78,8 @@ export interface AiUsage {
   provider_ceiling_sar: number | null;
   /** Who manages AI use (can raise the ceiling), for viewers to ask. */
   admins: { name_ar: string | null; name_en: string | null }[];
-  /** Wassel's support contact, where the page says to contact Wassel. */
-  support: { email?: string; phone?: string };
+  /** Wassel's stored support contact; older rows can contain malformed values, checked before display. */
+  support: { email?: unknown; phone?: unknown };
   features: AiFeatureUse[];
   people: AiPersonUse[];
   days: AiDayUse[];
@@ -123,6 +123,9 @@ export interface AiInvoice {
   buyer: Record<string, string>;
   connector_status: 'not_connected' | 'pending' | 'sent' | 'failed';
   connector_url: string | null;
+  credit_note_ref: string | null;
+  credit_note_url: string | null;
+  credit_note_at: string | null;
   paid_at: string | null;
   paid_method: 'bank_transfer' | 'card' | null;
   statement: AiStatement | null;
@@ -227,9 +230,19 @@ export function usedShare(u: Pick<AiUsage, 'used_sar' | 'ceiling_sar'>): number 
   return Math.min(100, Math.max(0, (u.used_sar / u.ceiling_sar) * 100));
 }
 
+/** Wassel's contact as one printable line; the phone's own spaces never wrap. */
+export function aiSupportContact(support: AiUsage['support'] | null | undefined): string {
+  const storedEmail = support?.email;
+  const storedPhone = support?.phone;
+  const email = typeof storedEmail === 'string' ? storedEmail.trim() : '';
+  const phone = typeof storedPhone === 'string' ? storedPhone.trim().replace(/ /g, '\u{00a0}') : '';
+  return [email, phone].filter(Boolean).join(' · ');
+}
+
 /** What a paused feature's reason means to the company, in its words. */
 export function pauseText(reason: AiPauseReason | null, isAr: boolean, contact?: string): string {
-  const at = contact ? (isAr ? ` على \u2068${contact}\u2069` : ` at ${contact}`) : '';
+  const oneLine = contact?.replace(/ /g, '\u{00a0}');
+  const at = oneLine ? (isAr ? ` على \u2068${oneLine}\u2069` : ` at ${oneLine}`) : '';
   switch (reason) {
     case 'rejected_key': return isAr ? `مشكلة من جهة وصل. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side. It tries again every hour; if it stays paused, contact Wassel${at}`;
     case 'quota': return isAr ? `مشكلة من جهة وصل: بلغ حسابها لدى المزوّد حدّه. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side: its provider account hit its limit. It tries again every hour; if it stays paused, contact Wassel${at}`;
@@ -258,6 +271,15 @@ export function blockedText(b: AiBlocked | null, isAr: boolean, feature?: string
     case 'hourly_cap': return isAr ? 'تنتظر: بلغت الحد المسموح في الساعة' : 'Waiting: its hourly limit is reached';
     default: return '';
   }
+}
+
+/** Known settings-save refusals in the reader's language; null leaves the server's words visible. */
+export function aiSaveRefusal(message: string, isAr: boolean): string | null {
+  if (message.includes('version_mismatch')) return isAr ? 'غيّر شخص آخر هذه الإعدادات. حدّث الصفحة وحاول مرة أخرى.' : 'Someone else changed this. Refresh and try again.';
+  if (message.startsWith('Permission required')) return isAr ? 'لم يُحفظ: صلاحية إدارة استخدام الذكاء الاصطناعي مطلوبة.' : 'Not saved: permission to manage AI use is required.';
+  if (message === 'The ceiling is 0 to 10,000,000 riyals, to the halala') return isAr ? 'السقف من 0 إلى 10,000,000 ريال، حتى الهللة.' : `${message}.`;
+  if (message === 'Choose active people only') return isAr ? 'اختر أشخاصًا نشطين فقط.' : `${message}.`;
+  return null;
 }
 
 /** How an AI action shows on the page: billed, or why it was not. */

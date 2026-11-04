@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiSar, blockedText, canResume, classText, countText, instantDay, monthText, pauseText, usedShare } from './client';
+import { aiSar, aiSaveRefusal, aiSupportContact, blockedText, canResume, classText, countText, instantDay, monthText, pauseText, usedShare } from './client';
 
 describe('the AI use page helpers', () => {
   it('measure use against the ceiling, and say nothing when there is none', () => {
@@ -31,10 +31,30 @@ describe('the AI use page helpers', () => {
     expect(pauseText('rejected_key', false, 'support@example.test')).toMatch(/contact Wassel at support@example\.test$/);
   });
 
-  it('keep a phone-only contact in order inside an Arabic pause sentence', () => {
+  it('keep a phone-only contact in order and on one line inside a pause sentence', () => {
     const phone = '+966 11 000 0000';
-    expect(pauseText('quota', true, phone)).toContain(`\u2068${phone}\u2069`);
-    expect(pauseText('quota', false, phone)).toMatch(new RegExp(` at ${phone.replace('+', '\\+')}$`));
+    const oneLine = phone.replace(/ /g, '\u{00a0}');
+    expect(pauseText('quota', true, phone)).toContain(oneLine);
+    expect(pauseText('quota', false, phone)).toContain(` at ${oneLine}`);
+    expect(aiSupportContact({ email: 'support@example.test', phone })).toBe(`support@example.test · ${oneLine}`);
+  });
+
+  it('omit malformed legacy support fields and keep a valid phone on one line', () => {
+    expect(aiSupportContact({ email: 5, phone: { number: '+966110000000' } })).toBe('');
+    expect(aiSupportContact({ email: ['support@example.test'], phone: null })).toBe('');
+    expect(aiSupportContact({ email: null, phone: 966110000000 })).toBe('');
+    expect(aiSupportContact(null)).toBe('');
+    const phone = '+966\u{00a0}11 000 0000';
+    expect(aiSupportContact({ email: { legacy: true }, phone })).toBe('+966\u{00a0}11\u{00a0}000\u{00a0}0000');
+    expect(aiSupportContact({ email: ' support@example.test ', phone: 5 })).toBe('support@example.test');
+  });
+
+  it('localize known save refusals, including permission, with a full stop', () => {
+    expect(aiSaveRefusal('Permission required: AI ceiling and alerts', false)).toBe('Not saved: permission to manage AI use is required.');
+    expect(aiSaveRefusal('Permission required: AI ceiling and alerts', true)).toContain('لم يُحفظ:');
+    expect(aiSaveRefusal('The ceiling is 0 to 10,000,000 riyals, to the halala', false)).toMatch(/\.$/);
+    expect(aiSaveRefusal('Choose active people only', true)).toBe('اختر أشخاصًا نشطين فقط.');
+    expect(aiSaveRefusal('Another database refusal', false)).toBeNull();
   });
 
   it('say why a working feature waits, and what it means for the WhatsApp assistant', () => {
@@ -55,10 +75,11 @@ describe('the AI use page helpers', () => {
   });
 
   it('never show a real amount as zero, and group thousands', () => {
-    expect(aiSar(0.003, false)).toBe('under 0.01\u00a0SAR');
-    expect(aiSar(0.003, true)).toBe('أقل من 0.01\u00a0ر.س');
-    expect(aiSar(0, false)).toBe('0\u00a0SAR');
-    expect(aiSar(1234.5, false)).toBe('1,234.50\u00a0SAR');
+    const nbsp = '\u{00a0}';
+    expect(aiSar(0.003, false)).toBe(`under 0.01${nbsp}SAR`);
+    expect(aiSar(0.003, true)).toBe(`أقل من 0.01${nbsp}ر.س`);
+    expect(aiSar(0, false)).toBe(`0${nbsp}SAR`);
+    expect(aiSar(1234.5, false)).toBe(`1,234.50${nbsp}SAR`);
     expect(aiSar(null, false)).toBe('—');
     expect(countText(12345, false)).toBe('12,345');
   });

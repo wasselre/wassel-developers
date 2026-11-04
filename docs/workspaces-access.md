@@ -89,7 +89,7 @@ In the browser, once workspace access loads, `resolveActiveProfile` evaluates a 
 ## Known follow-ups
 
 - The content screen (`StudioContent.tsx`, reserved by another session) does not yet list required sizes per slot; the server names missing or extra sizes on upload and submit.
-- The Files library pages are decided per file (`wassell_can_access_file`), not by a page permission. Its search, saved views and AI review need `files.manage`.
+- The library (since 2026-11-04, [library.md](library.md)): All files opens with `files.search`, each shelf with its own key, and the search with any of them; saved views and AI review still need `files.manage`.
 - Since 2026-11-03 a file opens to whoever can see the record or property row it is attached to, by that row's own rules (`docs/files-access.md`). `wassell_can_access_file` still answers for editing and deleting only.
 - `/m/legacy/*` still reads the retired `wassell_mos_*` capabilities through a marketing API that is not in this product; the routes open with Marketing membership and stay until Marketing replaces them.
 - Keys such as `geo.review`, `market.manage`, `operations.view`, `content_intelligence.view` and `competitors.manage` open screens whose API routes this product does not have yet (Phase 2 notes them as dead calls). The permission is in place for when those screens work.

@@ -403,7 +403,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             : t(`To be invoiced at month end so far: ${money(data.extra_sar)}, plus ${data.vat_pct}% VAT.`, `يُفوتر آخر الشهر حتى الآن: ${money(data.extra_sar)}، تضاف إليه ضريبة القيمة المضافة ${data.vat_pct}٪.`)}</li>}
           {data.is_current && Number(data.max_extra_sar) > 0 && <li>{t(
             `At most ${money(data.max_extra_sar)} beyond the allowance can be invoiced this month (${money(withVat(Number(data.max_extra_sar), data.vat_pct))} with VAT), based on the highest ceiling approved this month. Lowering the ceiling controls new work; running or late-reported calls can still settle up to that retained approval.`,
-            `يمكن أن يُفوتَر هذا الشهر بحدٍّ أقصى ${money(data.max_extra_sar)} فوق المشمول (${money(withVat(Number(data.max_extra_sar), data.vat_pct))} مع ضريبة القيمة المضافة)، وفق أعلى سقف اعتُمد هذا الشهر. خفض السقف يتحكم في العمل الجديد؛ وقد تُسوّى المهام الجارية أو المتأخرة التقرير حتى ذلك الاعتماد المحتفظ به.`)}</li>}
+            `يمكن أن يُفوتَر هذا الشهر بحدٍّ أقصى ${money(data.max_extra_sar)} فوق المشمول (${money(withVat(Number(data.max_extra_sar), data.vat_pct))} مع ضريبة القيمة المضافة)، وفق أعلى سقف اعتُمد هذا الشهر. خفض السقف يحدّ من المهام الجديدة؛ أما المهام الجارية أو التي يتأخر تسجيل تكلفتها، فقد تُحتسب ضمن أعلى سقف اعتُمد هذا الشهر.`)}</li>}
           {data.absorbed_sar > 0 && <li>{t(`Not charged: ${money(data.absorbed_sar)} of AI actions that went past the approved ceiling.`,
             `غير محتسب: ${money(data.absorbed_sar)} من عمليات تجاوزت السقف المعتمد.`)}</li>}
           {data.prepaid_sar > 0 && <li>{t(`Prepaid AI credit: ${money(data.prepaid_sar)}. It raises the ceiling and stays from month to month.`,
@@ -630,7 +630,7 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
         {belowUsedAdvice && <p className="text-xs text-amber-800 mb-4" aria-live="polite">{belowUsedAdvice}</p>}</>}
     {data.is_current && (Number(data.max_extra_sar) > 0 || data.held_sar > 0) && <p className="text-xs text-charcoal/80 mb-4">{t(
       `The reported maximum uses this month's highest approved ceiling. Lowering the ceiling controls new work; running or late-reported calls can still settle up to that retained approval.`,
-      `يستند الحد الأقصى المعروض إلى أعلى سقف اعتُمد هذا الشهر. خفض السقف يتحكم في العمل الجديد؛ وقد تُسوّى المهام الجارية أو المتأخرة التقرير حتى ذلك الاعتماد المحتفظ به.`)}</p>}
+      `يستند الحد الأقصى المعروض إلى أعلى سقف اعتُمد هذا الشهر. خفض السقف يحدّ من المهام الجديدة؛ أما المهام الجارية أو التي يتأخر تسجيل تكلفتها، فقد تُحتسب ضمن أعلى سقف اعتُمد هذا الشهر.`)}</p>}
     {data.is_current && data.extra_sar > 0 && <p className="text-xs text-charcoal/80 mb-4">{t(
       `Already incurred beyond the allowance: ${money(data.extra_sar)}, plus VAT. Changing the ceiling controls future pausing; it does not remove this month's accrued charge.`,
       `المتكبّد بالفعل فوق المشمول: ${money(data.extra_sar)}، تضاف إليه الضريبة. يغيّر السقف توقف الاستخدام المستقبلي، ولا يزيل الرسم المتكبّد لهذا الشهر.`)}</p>}

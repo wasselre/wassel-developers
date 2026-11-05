@@ -572,12 +572,32 @@ describe('actual AI billing pages and read ownership', () => {
     const lines = summaryLines(section);
     const creditLine = lines.find((line) => summaryMoney(100, arabic).test(line)
       && (arabic ? /الرصيد/.test(line) : /credit/i.test(line)));
-    if (creditLine) {
-      expect(creditLine).toMatch(arabic ? /لا يُضاف|أقل من المشمول|لا يرفع/ : /not added|below the allowance|does not raise/i);
-    }
+    expect(creditLine).toBeDefined();
+    expect(creditLine!).toMatch(arabic ? /لا يُضاف|أقل من المشمول|لا يرفع/ : /not added|below the allowance|does not raise/i);
     expect(lines.some((line) => summaryMoney(100, arabic).test(line)
       && !(arabic ? /لا|ليس|لن|غير|دون/.test(line) : /\b(?:not|never|no|without|does not)\b/i.test(line))
       && (arabic ? /يرفع السقف/.test(line) : /raises (?:the ceiling|this month's current budget)/i.test(line)))).toBe(false);
+  });
+
+  it.each([
+    { language: 'en' as const, title: 'Ceiling and alerts' },
+    { language: 'ar' as const, title: 'السقف والتنبيهات' },
+  ])('explains a no-credit configured ceiling below the allowance without promising post-allowance use in $language', async ({ language, title }) => {
+    store.language = language;
+    const arabic = language === 'ar';
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      admin_ceiling_sar: 250, ceiling_sar: 250, prepaid_sar: 0, ceiling_is_allowance: false,
+      used_sar: 50, remaining_sar: 200, max_extra_sar: 0,
+      settings: { ceiling_sar: 250, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 1, people: [] },
+    }));
+    await settle(page.fake.next('actions'), []);
+    const introduction = summarySection(page, title).findAllByType('p').map((node) => nodeText(node))[0] ?? '';
+    expect(introduction).toMatch(summaryMoney(250, arabic));
+    expect(introduction).toMatch(summaryMoney(300, arabic));
+    expect(introduction).toMatch(arabic ? /أقل من المشمول/ : /below the allowance/i);
+    expect(introduction).toMatch(arabic ? /يتوقف الذكاء الاصطناعي عند السقف المضبوط/ : /AI pauses at the configured ceiling/i);
+    expect(introduction).not.toMatch(arabic ? /يستمر الاستخدام بعد المشمول/ : /Use beyond the allowance/i);
   });
 
   it.each([
@@ -831,6 +851,8 @@ describe('actual AI billing pages and read ownership', () => {
       .map((node) => nodeText(node)).find((text) => text.trim().length > 0);
     expect(alert).toBeDefined();
     expect(alert).toMatch(/not saved|changed|refresh|version|permission|try again/i);
+    expect(page.ceilingInput().props['aria-invalid']).toBeUndefined();
+    expect(page.ceilingInput().props['aria-describedby']).toBeUndefined();
     expect(page.ceilingInput().props.value).toBe('350');
     const paragraphs = ceilingParagraphs(page);
     const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text)
@@ -877,10 +899,25 @@ describe('actual AI billing pages and read ownership', () => {
       .toMatch(/would be[\s\S]*?100(?:[.,]00)?[\s\S]*?115(?:[.,]00)?[\s\S]*?with VAT/);
     const belowUsed = paragraphs.find((text) => text.includes('is already used this month'));
     expect(belowUsed).toMatch(/500(?:[.,]00)?[\s\S]*?is already used this month/);
-    expect(belowUsed).toContain('If you save, enter more than that for AI to go on.');
+    expect(belowUsed).toContain("If you save, enter more than that for AI to go on, subject to Wassel's provider limit.");
   });
 
-  it('shows only range advice for an invalid typed ceiling and performs no saved write', async () => {
+  it('qualifies below-used guidance by the provider limit in Arabic', async () => {
+    store.language = 'ar';
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({ provider_ceiling_sar: 360, used_sar: 500 }));
+    await settle(page.fake.next('actions'), []);
+
+    await page.change(page.ceilingInput(), '400');
+    const paragraphs = page.hosts('p').map((node) => nodeText(node).trim());
+    const belowUsed = paragraphs.find((text) => text.includes('استُخدم بالفعل') && text.includes('ليستمر الذكاء الاصطناعي'));
+    expect(belowUsed).toBeDefined();
+    expect(belowUsed).toContain('خاضعاً لحدّ وصل لدى المزود');
+    expect(paragraphs.some((text) => text.includes('حتى ترفع وصل حدّها'))).toBe(true);
+    expect(page.fake.count('saveSettings')).toBe(0);
+  });
+
+  it('shows only range advice for an invalid typed ceiling and refuses an attempted save', async () => {
     const page = await mount('usage');
     await settle(page.fake.next('load'), usage({ provider_ceiling_sar: 360 }));
     await settle(page.fake.next('actions'), []);
@@ -893,7 +930,14 @@ describe('actual AI billing pages and read ownership', () => {
     expect(draftAdvice.join(' ')).not.toContain('Until Wassel raises its limit');
     expect(draftAdvice.join(' ')).not.toContain('approved maximum');
     expect(draftAdvice.join(' ')).not.toContain('already used this month');
+    expect(page.ceilingInput().props['aria-invalid']).toBe(true);
+    expect(page.ceilingInput().props['aria-describedby']).toBe('ai-ceiling-range');
+    expect(page.hosts('p').some((node) => node.props.id === 'ai-ceiling-range')).toBe(true);
+
+    await page.click('Save');
     expect(page.fake.count('saveSettings')).toBe(0);
+    expect(page.ceilingInput().props['aria-invalid']).toBe(true);
+    expect(page.ceilingInput().props['aria-describedby']).toBe('ai-ceiling-range');
   });
 
   it('keeps the last healthy action rows clear throughout both pending stages of Refresh', async () => {

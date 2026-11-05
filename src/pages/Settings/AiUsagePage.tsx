@@ -590,12 +590,14 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
   const typedValid = Number.isFinite(typed) && typed >= 0 && typed <= 10_000_000 && typed === Math.round(typed * 100) / 100;
   const typedRange = typedValid ? '' : t('Enter 0 to 10,000,000 SAR, to the halala, or leave it empty.', 'أدخل من 0 إلى 10,000,000 ريال، حتى الهللة، أو اتركه فارغاً.');
   const typedMaximum = typedValid && typed > allowance ? Math.max(Number(data.max_extra_sar ?? 0), typed - allowance) : 0;
+  const providerUncovered = typedValid && providerNote(typedCurrentBudget) !== '';
   const belowUsedAdvice = typedValid && data.is_current && typedCurrentBudget < data.used_sar
     ? availableCredit > 0
       ? t(`${money(data.used_sar)} is already used this month, but this month's current budget would be ${money(typedCurrentBudget)}. Choose a higher configured ceiling so the current budget covers what is used; saving does not override provider limits, holds, or feature pauses.`, `استُخدم بالفعل ${money(data.used_sar)} هذا الشهر، بينما سيكون سقف هذا الشهر الحالي ${money(typedCurrentBudget)}. اختر سقفاً شهرياً مضبوطاً أعلى ليغطي السقف الحالي ما استُخدم؛ ولا يتجاوز الحفظ حدود المزود أو المبالغ المحجوزة أو إيقاف الميزات.`)
-      : t(`${money(data.used_sar)} is already used this month. If you save, enter more than that for AI to go on.`, `استُخدم بالفعل ${money(data.used_sar)} هذا الشهر. إذا حفظت، أدخل أكثر من ذلك ليستمر الذكاء الاصطناعي.`)
+      : providerUncovered
+        ? t(`${money(data.used_sar)} is already used this month. If you save, enter more than that for AI to go on, subject to Wassel's provider limit.`, `استُخدم بالفعل ${money(data.used_sar)} هذا الشهر. إذا حفظت، أدخل أكثر من ذلك ليستمر الذكاء الاصطناعي، مع بقاء ذلك خاضعاً لحدّ وصل لدى المزود.`)
+        : t(`${money(data.used_sar)} is already used this month. If you save, enter more than that for AI to go on.`, `استُخدم بالفعل ${money(data.used_sar)} هذا الشهر. إذا حفظت، أدخل أكثر من ذلك ليستمر الذكاء الاصطناعي.`)
     : '';
-  const providerUncovered = typedValid && providerNote(typedCurrentBudget) !== '';
   const advice = !typedValid ? null
     : typed < allowance
         ? availableCredit > 0
@@ -630,7 +632,7 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
       const limitNote = providerAdvice(Number(saved.ceiling_sar), savedCredit, savedProviderAt);
       setNotice(limitNote ? `${t('Saved.', 'تم الحفظ.')} ${limitNote}`
         : saved.budget_state === 'open' && data.budget_state !== 'open'
-          ? t(`Saved: AI goes on, up to ${money(saved.ceiling_sar)}.`, `تم الحفظ: يستمر الذكاء الاصطناعي حتى ${money(saved.ceiling_sar)}.`)
+          ? t(`Saved: the budget allows new AI work up to ${money(saved.ceiling_sar)}; feature pauses and hourly limits still apply.`, `تم الحفظ: تسمح الميزانية بمهام ذكاء اصطناعي جديدة حتى ${money(saved.ceiling_sar)}؛ وتبقى حالات إيقاف الميزات والحدود بالساعة سارية.`)
           : t('Saved.', 'تم الحفظ.'));
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
@@ -642,16 +644,19 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
     <p className="text-xs text-charcoal/70 mb-4 leading-relaxed">{availableCredit > 0
       ? t(`The configured monthly setting stays until you change it. Leave it empty to use the allowance (${money(data.allowance_sar)}). At or above the allowance, available prepaid credit raises this month's budget; below it, credit is not added. Credit is used first, and only the remaining charge is invoiced at month end with VAT.`,
         `يبقى الإعداد الشهري المضبوط حتى تغيّره. اتركه فارغاً لاستخدام المشمول (${money(data.allowance_sar)}). عند المشمول أو فوقه، يرفع الرصيد المدفوع مسبقاً المتاح ميزانية هذا الشهر؛ أما دونه فلا يُضاف الرصيد. يُستخدم الرصيد أولاً، ويُفوتر آخر الشهر الرسم المتبقي فقط مع ضريبة القيمة المضافة.`)
-      : t(`Use beyond the allowance (${money(data.allowance_sar)}) goes on only up to this ceiling, and is invoiced at month end with VAT. The ceiling holds every month until you change it. Leave it empty to stop at the allowance.`,
-        `يستمر الاستخدام بعد المشمول (${money(data.allowance_sar)}) حتى هذا السقف فقط، ويُفوتر آخر الشهر مع ضريبة القيمة المضافة. يبقى السقف كل شهر حتى تغيّره. اتركه فارغاً ليتوقف عند المشمول.`)}</p>
+      : Number(data.admin_ceiling_sar) < Number(data.allowance_sar)
+        ? t(`The configured ceiling (${money(data.admin_ceiling_sar)}) is below the allowance (${money(data.allowance_sar)}), so AI pauses at the configured ceiling before the allowance is used up. The ceiling holds every month until you change it. Leave it empty to stop at the allowance.`,
+          `السقف المضبوط (${money(data.admin_ceiling_sar)}) أقل من المشمول (${money(data.allowance_sar)})، لذلك يتوقف الذكاء الاصطناعي عند السقف المضبوط قبل استهلاك المشمول. يبقى السقف كل شهر حتى تغيّره. اتركه فارغاً ليتوقف عند المشمول.`)
+        : t(`Use beyond the allowance (${money(data.allowance_sar)}) goes on only up to this ceiling, and is invoiced at month end with VAT. The ceiling holds every month until you change it. Leave it empty to stop at the allowance.`,
+          `يستمر الاستخدام بعد المشمول (${money(data.allowance_sar)}) حتى هذا السقف فقط، ويُفوتر آخر الشهر مع ضريبة القيمة المضافة. يبقى السقف كل شهر حتى تغيّره. اتركه فارغاً ليتوقف عند المشمول.`)}</p>
     {error && <p id="ai-ceiling-error" role="alert" className="text-sm text-red-700 mb-3">{error}</p>}
     <div className="w-56 mb-1"><Field label={t('Monthly ceiling (SAR, before VAT)', 'السقف الشهري (ريال، قبل الضريبة)')}>
       <input ref={inputRef} type="number" dir="ltr" min={0} className={inputClass} value={ceiling} disabled={busy} placeholder={String(data.allowance_sar)}
-        aria-invalid={error ? true : undefined} aria-describedby={error ? 'ai-ceiling-error' : undefined}
+        aria-invalid={typedRange ? true : undefined} aria-describedby={typedRange ? 'ai-ceiling-range' : undefined}
         onChange={(e) => { setNotice(''); setError(''); setCeiling(e.target.value); }} />
     </Field></div>
     {typedRange
-      ? <p className="text-xs text-charcoal/80 mb-4" aria-live="polite">{typedRange}</p>
+      ? <p id="ai-ceiling-range" className="text-xs text-charcoal/80 mb-4" aria-live="polite">{typedRange}</p>
       : <>{typedProviderNote && <p className="text-xs text-amber-800 mb-2" aria-live="polite">{typedProviderNote}</p>}
         {advice && <p className="text-xs text-charcoal/80 mb-2" aria-live="polite">{advice}</p>}
         {belowUsedAdvice && <p className="text-xs text-amber-800 mb-4" aria-live="polite">{belowUsedAdvice}</p>}</>}

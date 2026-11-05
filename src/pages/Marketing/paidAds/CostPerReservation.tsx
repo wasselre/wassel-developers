@@ -167,16 +167,16 @@ function Behind({ from, to, model, campaign, meta, campaigns, isAr, onCorrected 
     {rows && rows.length > 0 && <div className="app-table-wrap pa-table-wrap"><table className="app-table pa-table">
       <thead><tr>{cols.map((h, i) => <th key={i}>{i === cols.length - 1 ? '' : h}</th>)}</tr></thead>
       <tbody>{rows.map((r) => <tr key={r.record_id}>
-        <td data-label={cols[0]}>{r.number ?? '—'}</td>
-        <td data-label={cols[1]}>{[r.project, r.unit && t(`وحدة ${r.unit}`, `unit ${r.unit}`)].filter(Boolean).join(' · ') || '—'}</td>
-        <td data-label={cols[2]}>{r.signed_at ? riyadhDay(new Date(r.signed_at)) : '—'}</td>
-        <td data-label={cols[3]}>{reservationStatusText(r.status, isAr)}</td>
-        <td data-label={cols[4]}>
+        <td data-label={cols[0]}><span className="pa-cell-value">{r.number ?? '—'}</span></td>
+        <td data-label={cols[1]}><span className="pa-cell-value">{[r.project, r.unit && t(`وحدة ${r.unit}`, `unit ${r.unit}`)].filter(Boolean).join(' · ') || '—'}</span></td>
+        <td data-label={cols[2]}><span className="pa-cell-value">{r.signed_at ? riyadhDay(new Date(r.signed_at)) : '—'}</span></td>
+        <td data-label={cols[3]}><span className="pa-cell-value">{reservationStatusText(r.status, isAr)}</span></td>
+        <td data-label={cols[4]}><span className="pa-cell-value">
           <strong>{r.touch?.campaign_name ?? (r.touch?.meta_campaign_id ? `Meta ${r.touch.meta_campaign_id}` : t('بلا حملة', 'No campaign'))}</strong>
           {r.touch?.meta_ad_id && <span className="app-muted block">{t('إعلان ميتا', 'Meta ad')} {r.touch.meta_ad_id}{r.touch.content_round ? ` · ${t('النسخة', 'version')} ${r.touch.content_round}` : ''}</span>}
           {r.corrections.length > 0 && <span className="app-muted block">{t('صُحّحت', 'Corrected')}: {r.corrections[0]!.reason} · {r.corrections[0]!.by ?? '—'} · {riyadhDay(new Date(r.corrections[0]!.at))}
             {' · '}{t('الأصل', 'originally')}: {r.stamped?.campaign_name ?? t('بلا حملة', 'no campaign')}</span>}
-        </td>
+        </span></td>
         <td data-label={cols[5]}>{canCorrect && <button type="button" className="app-btn" onClick={() => setFixing(fixing === r.record_id ? null : r.record_id)}><PencilLine size={13} />{t('تصحيح', 'Correct')}</button>}</td>
       </tr>)}</tbody>
     </table></div>}

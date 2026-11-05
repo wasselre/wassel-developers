@@ -168,7 +168,7 @@ function Behind({ from, to, model, campaign, meta, campaigns, isAr, onCorrected 
       <thead><tr>{cols.map((h, i) => <th key={i}>{i === cols.length - 1 ? '' : h}</th>)}</tr></thead>
       <tbody>{rows.map((r) => <tr key={r.record_id}>
         <td data-label={cols[0]}>{r.number ?? '—'}</td>
-        <td data-label={cols[1]}>{[r.project, r.unit && t(`وحدة ${r.unit}`, `unit ${r.unit}`)].filter(Boolean).join(' · ')}</td>
+        <td data-label={cols[1]}>{[r.project, r.unit && t(`وحدة ${r.unit}`, `unit ${r.unit}`)].filter(Boolean).join(' · ') || '—'}</td>
         <td data-label={cols[2]}>{r.signed_at ? riyadhDay(new Date(r.signed_at)) : '—'}</td>
         <td data-label={cols[3]}>{reservationStatusText(r.status, isAr)}</td>
         <td data-label={cols[4]}>

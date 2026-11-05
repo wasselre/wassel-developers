@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { workspacePageGrant } from '@/lib/access/pages';
 import type { MyAccess } from '@/lib/access/types';
 import type { Step, WorkspaceData } from '@/lib/marketingOS/app';
 import type { CostReport, CostReportApi } from '@/lib/campaignResults/client';
@@ -227,7 +228,7 @@ const api: WorkspaceApi = {
     if (action === 'note_add') { notes = [...notes, { id: uuid(700 + notes.length), day: String(p.day), project_id: (p.project_id as string | null) ?? null, body: String(p.body), created_by: ME, created_at: now }]; return { id: 'n' }; }
     if (action === 'note_archive') { archived = notes.find((x) => x.id === p.id) ?? null; notes = notes.filter((x) => x.id !== p.id); return { id: p.id }; }
     if (action === 'note_restore') { if (archived) notes = [...notes, archived]; archived = null; return { id: p.id }; }
-    if (action === 'rule_check') return allRules.find((item) => item.id === p.id)?.last_run ?? null;
+    if (action === 'rule_check') throw new Error('preview_only: rule_check_unavailable');
     if (action === 'rule_save') {
       if (p.id === null || p.id === undefined) {
         const id = uuid(900 + allRules.length); const at = new Date().toISOString(); const definition = p.definition as RuleDefinition;
@@ -412,6 +413,18 @@ function PreviewOnly({ ar, en }: { ar: string; en: string }) {
   </div>;
 }
 
+function PreviewPageAccess({ pageId, children }: { pageId: string; children: ReactNode }) {
+  const s = useStudio();
+  const me = useAccessStore((state) => state.me);
+  const status = useAccessStore((state) => state.status);
+  if (status !== 'ready') return <div className="mw-page"><p role="status">{s.text('جارٍ تحميل الصلاحيات…', 'Loading permissions…')}</p></div>;
+  if (!workspacePageGrant(me, pageId)) return <div className="mw-page">
+    <h1>{s.text('لا يمكن فتح هذه الصفحة', 'You cannot open this page')}</h1>
+    <p className="app-notice danger" role="alert">{s.text('دورك الحالي لا يسمح بعرضها. اختر قسمًا متاحًا من القائمة أو اطلب الصلاحية من مدير مساحة التسويق.', 'Your current role does not allow you to see it. Choose an available section from the menu or ask a marketing workspace manager for access.')}</p>
+  </div>;
+  return <>{children}</>;
+}
+
 function Preview() {
   const language = useAppStore((s) => s.language);
   const [role, setRole] = useState('owner');
@@ -429,8 +442,9 @@ function Preview() {
         <button onClick={() => useAppStore.setState({ language: 'ar' })}>العربية</button>
         <button onClick={() => useAppStore.setState({ language: 'en' })}>English</button>
         <select aria-label="Role" value={role} onChange={(e) => {
-          const next = e.target.value; setRole(next);
-          const access = ROLES[next]!; const first = visibleTabs(access)[0];
+          const next = e.target.value; const access = ROLES[next]!;
+          useAccessStore.setState({ me: access, status: 'ready' }); setRole(next);
+          const first = visibleTabs(access)[0];
           window.location.hash = `#${first ? tabDestination(first, access) : '/m'}`;
         }}>{Object.keys(ROLES).map((r) => <option key={r}>{r}</option>)}</select>
         <button type="button" onClick={() => { window.location.hash = '#/m'; }}>افتح /m بهذا الدور · Open /m with this role</button>
@@ -471,9 +485,9 @@ function Preview() {
               <Route path="/m/projects" element={<ProjectsPage />} />
               <Route path="/m/projects/:projectId" element={<ProjectPage />} />
               <Route path="/m/calendar" element={<CalendarPage />} />
-              <Route path="/m/results" element={<ResultsPage />} />
-              <Route path="/m/rules" element={<RulesPage />} />
-              <Route path="/m/rules/:ruleId" element={<RulePage />} />
+              <Route path="/m/results" element={<PreviewPageAccess pageId="marketing_results"><ResultsPage /></PreviewPageAccess>} />
+              <Route path="/m/rules" element={<PreviewPageAccess pageId="marketing_rules"><RulesPage /></PreviewPageAccess>} />
+              <Route path="/m/rules/:ruleId" element={<PreviewPageAccess pageId="marketing_rules"><RulePage /></PreviewPageAccess>} />
               <Route path="/m/campaigns" element={<PreviewCampaigns />} />
               <Route path="/m/campaigns/:campaignId" element={<PreviewCampaignDetail />} />
               <Route path="/m/content" element={<ContentTasks />} />

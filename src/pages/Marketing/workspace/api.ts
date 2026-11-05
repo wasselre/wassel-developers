@@ -110,6 +110,7 @@ export const liveWorkspaceApi: WorkspaceApi = {
 };
 
 const MESSAGES: [RegExp, string, string][] = [
+  [/preview_only: rule_check_unavailable/, 'الفحص التجريبي غير متاح في هذه المعاينة المحلية. لم تتغير القاعدة، ولم يُسجَّل فحص، ولم يُنبَّه أحد.', 'Trial checks are not available in this local preview. The rule was not changed, no check was recorded, and nobody was told.'],
   [/permission_required: ([a-z._]+)/, 'دورك لا يسمح بهذا. اطلب الصلاحية من مدير مساحة التسويق.', 'Your role does not allow this. Ask a marketing workspace manager for the permission.'],
   [/source_changed/, 'تغيّرت حقائق المشروع أثناء مراجعتك. يعرض الجدول الآن أحدثها: راجعها ثم حاول مرة أخرى.', 'The project’s facts changed while you were looking. The page now shows the latest: look again, then try again.'],
   [/version_mismatch/, 'عدّل شخص آخر هذه القاعدة للتو. راجع المحفوظ الأحدث قبل المحاولة مرة أخرى؛ لم تُستبدل مسودتك.', 'Someone else just changed this rule. Review the latest saved version before trying again; your draft was not replaced.'],

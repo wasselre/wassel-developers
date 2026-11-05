@@ -124,6 +124,8 @@ describe('facts as a developer reads them', () => {
     expect(explain(new Error('rule_invalid: recipients_required'), false)).toMatch(/needs at least one person/);
     expect(explain(new Error('rule_invalid: window_days'), true)).not.toMatch(/المظللة/);
     expect(explain(new Error('date_out_of_range: x'), false)).toMatch(/a year ago to three years ahead/);
+    expect(explain(new Error('preview_only: rule_check_unavailable'), true)).toContain('لم يُسجَّل فحص');
+    expect(explain(new Error('preview_only: rule_check_unavailable'), false)).toContain('no check was recorded');
     expect(needsReload(new Error('source_changed: x'))).toBe(true);
     expect(needsReload(new Error('permission_required: x'))).toBe(false);
   });

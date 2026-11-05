@@ -89,7 +89,7 @@ export function CostPerReservation({ days, campaignIds, projectLabel }: { days: 
               onToggle={() => setOpen(open?.campaign === c.campaign_id ? null : { campaign: c.campaign_id })} />)}
             {lines?.unlinkedMeta.map((m) => <tr key={m.meta_campaign_id}>
               <td className="app-title-cell"><strong>{m.name ?? m.meta_campaign_id}</strong><span className="app-muted block">{t('حملة ميتا غير مرتبطة بحملة في التطبيق', 'A Meta campaign no app campaign holds')}</span></td>
-              <td data-label={head[1]}><span className={`app-status ${TONE[m.spend_status]}`}>{SPEND_STATUS_LABEL[m.spend_status][isAr ? 0 : 1]}</span> {m.spend_status === 'known' ? moneyText(m.spend, currency, isAr) : `${t('على الأقل', 'at least')} ${moneyText(m.spend_known_part, currency, isAr) ?? '—'}`}</td>
+              <td data-label={head[1]}><span className={`app-status ${TONE[m.spend_status]}`}>{SPEND_STATUS_LABEL[m.spend_status][isAr ? 0 : 1]}</span> {m.spend_status === 'known' ? moneyText(m.spend, currency, isAr) : m.spend_status === 'partial' ? `${t('على الأقل', 'at least')} ${moneyText(m.spend_known_part, currency, isAr) ?? '—'}` : null}</td>
               <td data-label={head[2]}>—</td><td data-label={head[3]}>—</td><td data-label={head[4]}>{m.signed}</td><td data-label={head[5]}>—</td>
               <td data-label={head[6]}>{m.spend_status === 'known' && m.signed > 0 ? moneyText(Number(m.spend) / m.signed, currency, isAr) : '—'}</td>
               <td data-label={head[7]}><button type="button" className="app-btn" aria-expanded={open?.meta === m.meta_campaign_id}
@@ -134,20 +134,35 @@ function Behind({ from, to, model, campaign, meta, campaigns, isAr, onCorrected 
 }) {
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const api = useContext(CostReportApiContext);
+  const [requests] = useState(() => createRequestOwner<string>());
   const [rows, setRows] = useState<ReportReservation[] | null>(null);
   const [canCorrect, setCanCorrect] = useState(false);
   const [error, setError] = useState('');
   const [fixing, setFixing] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try { const r = await api.report(from, to, model, campaign, meta); setRows(r.reservations ?? []); setCanCorrect(r.can_correct); setError(''); }
-    catch (e) { setError(commerceError(e, isAr)); }
-  }, [api, from, to, model, campaign, meta, isAr]);
+  const queryKey = `${from}\u0001${to}\u0001${model}\u0001${campaign ?? ''}\u0001${meta ?? ''}`;
+  const load = useCallback(async (): Promise<boolean> => {
+    const ticket = requests.begin(queryKey);
+    if (!ticket) return false;
+    setRows(null); setCanCorrect(false); setError(''); setFixing(null);
+    const outcome = await requests.run(ticket, () => api.report(from, to, model, campaign, meta));
+    if (outcome.status === 'stale') return false;
+    if (outcome.status === 'error') { console.error('[marketing] reservations behind campaign', outcome.error); setError(commerceError(outcome.error, isAr)); return true; }
+    setRows(outcome.value.reservations ?? []); setCanCorrect(outcome.value.can_correct); setError('');
+    return true;
+  }, [requests, api, queryKey, from, to, model, campaign, meta, isAr]);
+  useLayoutEffect(() => {
+    requests.activate(queryKey);
+    return () => requests.invalidate();
+  }, [requests, queryKey]);
   useEffect(() => { void load(); }, [load]);
   const cols = [t('الحجز', 'Reservation'), t('المشروع والوحدة', 'Project and unit'), t('وُقّع', 'Signed'), t('الحالة', 'Status'), t('منسوب إلى', 'Credited to'), t('تصحيح', 'Correct')];
   return <section className="pa-local space-y-2" aria-label={t('الحجوزات خلف الرقم', 'The reservations behind the number')}>
     <h3>{t('الحجوزات الموقّعة خلف هذا الرقم', 'The signed reservations behind this number')}</h3>
-    {error && <div className="app-notice" role="alert">{error}</div>}
-    {!rows && !error && <div className="app-loading" role="status"><Loader2 size={15} className="app-spin" /></div>}
+    {error && <div className="app-notice" role="alert">
+      <p>{error}</p>
+      <button type="button" className="app-btn" onClick={() => void load()}>{t('أعد المحاولة', 'Try again')}</button>
+    </div>}
+    {!rows && !error && <div className="app-loading" role="status"><Loader2 size={15} className="app-spin" /> {t('جارٍ تحميل الحجوزات…', 'Loading reservations…')}</div>}
     {rows && rows.length === 0 && <p className="app-muted">{t('لا حجوزات موقّعة لهذه الحملة في الفترة.', 'No signed reservations for this campaign in the period.')}</p>}
     {rows && rows.length > 0 && <div className="app-table-wrap pa-table-wrap"><table className="app-table pa-table">
       <thead><tr>{cols.map((h, i) => <th key={i}>{i === cols.length - 1 ? '' : h}</th>)}</tr></thead>
@@ -165,7 +180,7 @@ function Behind({ from, to, model, campaign, meta, campaigns, isAr, onCorrected 
         <td data-label={cols[5]}>{canCorrect && <button type="button" className="app-btn" onClick={() => setFixing(fixing === r.record_id ? null : r.record_id)}><PencilLine size={13} />{t('تصحيح', 'Correct')}</button>}</td>
       </tr>)}</tbody>
     </table></div>}
-    {fixing && <Correction recordId={fixing} model={model} campaigns={campaigns} isAr={isAr} onClose={() => setFixing(null)} onDone={async () => { setFixing(null); await load(); onCorrected(); }} />}
+    {fixing && <Correction recordId={fixing} model={model} campaigns={campaigns} isAr={isAr} onClose={() => setFixing(null)} onDone={async () => { if (!await load()) return; onCorrected(); }} />}
   </section>;
 }
 

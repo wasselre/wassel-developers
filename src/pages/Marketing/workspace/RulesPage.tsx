@@ -30,6 +30,7 @@ const EMPTY: RuleDefinition = {
   level: 'campaign', window_days: 7, conditions: [{ metric: 'cost_per_conversation', op: '>', value: 50 }], min_spend: 200,
   cooldown_hours: 24, max_notices_per_day: 5, cadence_minutes: 60, include_paused: false, recipients: [],
 };
+type StoredError = { cause: unknown };
 const personName = (p: Person, ar: boolean) => (ar ? p.name_ar || p.name_en : p.name_en || p.name_ar) || p.email || '';
 
 function RunLine({ run }: { run: RuleRun | null }) {
@@ -50,18 +51,18 @@ export function RulesPage() {
   const w = useWorkspace();
   const canManage = useHas('marketing', 'rules.manage');
   const [list, setList] = useState<RuleList | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<StoredError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const { text, ar } = s;
   const load = useCallback(async () => {
     try { setList(await w.api.view<RuleList>('rules')); setError(null); }
-    catch (e) { console.error('[marketing] rules', e); setError(explain(e, ar)); }
-  }, [w.api, ar]);
+    catch (e) { console.error('[marketing] rules', e); setError({ cause: e }); }
+  }, [w.api]);
   useEffect(() => { void load(); }, [load]);
   async function run(action: string, rule: Rule) {
     setBusy(rule.id); setError(null);
     try { await w.api.act(action, { id: rule.id, expected_version: rule.version }); await load(); }
-    catch (e) { console.error('[marketing] rule', action, e); setError(explain(e, ar)); if (needsReload(e)) await load(); }
+    catch (e) { console.error('[marketing] rule', action, e); setError({ cause: e }); if (needsReload(e)) await load(); }
     finally { setBusy(null); }
   }
   const rules = list?.rules ?? null;
@@ -75,7 +76,7 @@ export function RulesPage() {
       <p className="app-notice" role="note"><BellRing size={16} aria-hidden /> {text(
         `القاعدة تقرأ أرقام ميتا، وحين تكون مفعّلة تنبّه من تختارهم داخل التطبيق. لا توقف إعلانًا ولا تشغّله ولا تغيّر ميزانية. تُفحص القواعد المفعّلة بعد كل استيراد لأرقام ميتا${list && !list.automatic ? '؛ الاستيراد عند شركتك يدوي، بالضغط على «تحديث الآن» في الحملات' : ''}. «افحص الآن» يجرّب القاعدة، ولا يُنبَّه أحد ما دامت متوقفة.`,
         `A rule reads Meta’s numbers and, while it is on, tells the people you choose in the app. It never pauses, turns on or changes a budget. Rules that are on are checked after each import of Meta’s numbers${list && !list.automatic ? '; your company imports by hand, with Refresh now on Campaigns' : ''}. Check now tries a rule; nobody is told while it is off.`)}</p>
-      {error && <div className="app-notice danger" role="alert">{error}</div>}
+      {error && <div className="app-notice danger" role="alert">{explain(error.cause, ar)}</div>}
       {!rules && !error && <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}
       {rules && rules.length === 0 && <div className="app-empty"><h3>{text('لا قواعد بعد', 'No rules yet')}</h3><p>{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة ٥٠ ريالًا خلال أسبوع لحملة أنفقت ٢٠٠ ريال على الأقل.', 'Example: tell me when a campaign that spent at least SAR 200 pays more than SAR 50 per conversation over a week.')}</p></div>}
       {rules && rules.length > 0 && (
@@ -128,14 +129,13 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
   const [people, setPeople] = useState<Person[]>([]);
   const [name, setName] = useState('');
   const [def, setDef] = useState<RuleDefinition>(EMPTY);
-  const [error, setError] = useState<string | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
+  const [error, setError] = useState<StoredError | null>(null);
+  const [readError, setReadError] = useState<StoredError | null>(null);
   const [readSettled, setReadSettled] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<RequestTicket<string> | null>(null);
   const [pending, setPending] = useState<RequestTicket<string> | null>(null);
   const unsavedRef = useRef(false);
-  const arRef = useRef(ar); arRef.current = ar;
   const textRef = useRef(text); textRef.current = text;
   const savedNoticeShown = useRef(false);
   const [archiving, setArchiving] = useState(false);
@@ -160,12 +160,12 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
       setReadSettled(true);
       if (outcome.status === 'error') {
         console.error('[marketing] rule', outcome.error);
-        setReadError(explain(outcome.error, arRef.current));
+        setReadError({ cause: outcome.error });
         return true;
       }
       if (outcome.value.kind === 'rule' && outcome.value.file.rule.id !== ruleId) {
         console.error('[marketing] rule response identity', new Error('The rule answer did not match the requested rule'));
-        setReadError(explain(new Error('rule_not_found'), arRef.current));
+        setReadError({ cause: new Error('rule_not_found') });
         return true;
       }
       if (outcome.value.kind === 'new') {
@@ -238,7 +238,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
       await load(true);
     } catch (e) {
       console.error('[marketing] save rule', e);
-      if (!await holdConflict(e) && requests.owns(ticket)) setError(explain(e, arRef.current));
+      if (!await holdConflict(e) && requests.owns(ticket)) setError({ cause: e });
     } finally { setBusy((current) => current === ticket ? null : current); }
   }
   async function act(action: string) {
@@ -257,7 +257,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
         action === 'rule_check' ? 'The rule was checked: the outcome is below.' : action === 'rule_enable' ? 'The rule is on.' : 'The rule is off.'));
     } catch (e) {
       console.error('[marketing] rule', action, e);
-      if (!await holdConflict(e) && requests.owns(ticket)) setError(explain(e, arRef.current));
+      if (!await holdConflict(e) && requests.owns(ticket)) setError({ cause: e });
     } finally { setBusy((current) => current === ticket ? null : current); }
   }
   const readOnly = !canManage;
@@ -280,9 +280,9 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
       <p className="app-muted">{text('هذه قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'This is a company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>
       {isNew && <p className="app-muted">{text('تبدأ القاعدة الجديدة متوقفة: جرّبها ثم فعّلها.', 'A new rule starts off: try it, then turn it on.')}</p>}
       {currentFile?.rule.enabled && currentFile.rule.tellable === 0 && <p className="mw-warn">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</p>}
-      {error && <div className="app-notice danger" role="alert">{error}</div>}
+      {error && <div className="app-notice danger" role="alert">{explain(error.cause, ar)}</div>}
       {readError && <div className="app-notice danger" role="alert">
-        <p>{readError}</p>
+        <p>{explain(readError.cause, ar)}</p>
         <button type="button" className="app-btn" disabled={isBusy || reading} onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
       </div>}
       {reading && <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}

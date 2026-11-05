@@ -1,6 +1,6 @@
 # Marketing workspace: one journey per project
 
-Last updated: 2026-11-04.
+Last updated: 2026-11-05.
 
 Rebuilt on 2026-11-03 from the marketing platform study (`D:/Coding/Projects/Wassel/research/2026-11-03-marketing-platforms`: eleven competitors, the source audit and its 24-ticket plan). The old workspace sorted work by tool (Paid ads, Social, Studio), so a developer could not see a project's marketing in one place, or what was waiting on them. The new one follows the developer's own path:
 
@@ -42,7 +42,7 @@ A project's marketing facts are the quotable fields of its record: name, status,
 - **Meta changes:** one unresolved change per object, enforced by the database (`app_meta_changes_one_unresolved`). A recheck confirms it, or, once 15 minutes have passed and Meta still shows the old value, records that it never happened.
 - **Queued posts** name the provider account they were queued for. A replaced account holds the post; a handed-over post is looked up on the account it went to.
 - **Numbers:** unknown, partial and zero are different. Meta's numbers say how much of the period the import covers.
-- **Read identity:** project and rule details clear another record's facts immediately on navigation and accept only the newest read or action for the mounted record. Read failures stay visible with a retry and block decisions until the current record is available. The reservation-cost report belongs to its exact period and attribution model; switching either hides the old figures and ignores their late success or failure. Rule drafts and deliberate conflict recovery keep the behavior below.
+- **Read identity:** project and rule details clear another record's facts immediately on navigation and accept only the newest read or action for the mounted record. Read failures stay visible with a retry and block decisions until the current record is available. Failed Results summary and reservation-cost reads have an adjacent **Try again** / **أعد المحاولة** control: it repeats the current period and attribution model, clears the old error and figures, shows loading and accepts only the newest attempt. Changing the period or model, or unmounting, makes a pending retry's success or failure obsolete. Rule details show neutral rule and recipient loading text, and do not conclude that nobody can open or receive a rule until the current read succeeds. Rule drafts and deliberate conflict recovery keep the behavior below.
 
 ## Rules (notify-only)
 

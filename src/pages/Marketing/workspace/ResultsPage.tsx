@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useHas } from '@/lib/access/useAccess';
 import { riyadhDay } from '@/lib/deals/deals';
@@ -9,6 +9,7 @@ import { CostPerReservation } from '../paidAds/CostPerReservation';
 import { explain } from './api';
 import { useCanOpen, useWorkspace } from './context';
 import { resultsByProject, type ProjectResult } from './results';
+import { createRequestOwner } from './requestIdentity';
 
 const PERIODS = [30, 90, 180];
 const n = (ar: boolean, v: number) => new Intl.NumberFormat(ar ? 'ar-SA' : 'en-SA').format(v);
@@ -19,23 +20,32 @@ export function ResultsPage() {
   const w = useWorkspace();
   const canReport = useHas('marketing', 'campaigns.cost_report');
   const [days, setDays] = useState(90);
-  const [report, setReport] = useState<CostReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [requests] = useState(() => createRequestOwner<string>());
+  const [reportState, setReportState] = useState<{ key: string; report: CostReport } | null>(null);
+  const [errorState, setErrorState] = useState<{ key: string; body: string } | null>(null);
   const canOpen = useCanOpen();
   const { text, ar, data } = s;
   const period = useMemo(() => periodEndingToday(days, riyadhDay(new Date())), [days]);
+  const reportKey = `${period.from}\u0001${period.to}\u0001last`;
+  const report = reportState?.key === reportKey ? reportState.report : null;
+  const error = errorState?.key === reportKey ? errorState.body : '';
   const scopedCampaignIds = useMemo(() => s.project
     ? data.campaigns.filter((c) => c.project_id === s.project).map((c) => c.id)
     : undefined, [data.campaigns, s.project]);
-  useEffect(() => {
-    if (!canReport) return;
-    let active = true;
-    setReport(null);
-    w.costReport.report(period.from, period.to, 'last')
-      .then((r) => { if (active) { setReport(r); setError(null); } })
-      .catch((e) => { console.error('[marketing] results', e); if (active) setError(explain(e, ar)); });
-    return () => { active = false; };
-  }, [w.costReport, period, canReport, ar]);
+  const load = useCallback(async () => {
+    const ticket = requests.begin(reportKey);
+    if (!ticket) return;
+    setReportState(null); setErrorState(null);
+    const outcome = await requests.run(ticket, () => w.costReport.report(period.from, period.to, 'last'));
+    if (outcome.status === 'stale') return;
+    if (outcome.status === 'error') { console.error('[marketing] results', outcome.error); setErrorState({ key: reportKey, body: explain(outcome.error, ar) }); return; }
+    setReportState({ key: reportKey, report: outcome.value }); setErrorState(null);
+  }, [requests, w.costReport, period, reportKey, ar]);
+  useLayoutEffect(() => {
+    requests.activate(reportKey);
+    return () => requests.invalidate();
+  }, [requests, reportKey]);
+  useEffect(() => { if (canReport) void load(); }, [load, canReport]);
 
   const projectOf = (campaignId: string) => data.campaigns.find((c) => c.id === campaignId)?.project_id ?? null;
   const grouped = report ? resultsByProject(report, projectOf) : [];
@@ -62,7 +72,10 @@ export function ResultsPage() {
       </div>
       {!canReport ? (
         <p className="app-notice">{text('رؤية تكلفة الحجز تحتاج صلاحية تقرير التكلفة. نتائج المنشورات متاحة في السوشال.', 'Seeing cost per reservation needs the cost report permission. Post results are under Social.')} <Link to="/m/social/results">{text('نتائج المنشورات', 'Post results')}</Link></p>
-      ) : error ? <div className="app-notice danger" role="alert">{error}</div>
+      ) : error ? <div className="app-notice danger" role="alert">
+        <p>{error}</p>
+        <button type="button" className="app-btn" onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
+      </div>
         : !report ? <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p> : (
           <>
             {report.coverage.state !== 'covered' && (

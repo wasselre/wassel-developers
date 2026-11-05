@@ -130,6 +130,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
   const [def, setDef] = useState<RuleDefinition>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
+  const [readSettled, setReadSettled] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<RequestTicket<string> | null>(null);
   const [pending, setPending] = useState<RequestTicket<string> | null>(null);
@@ -146,7 +147,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
   const load = useCallback(async (replaceDraft = false): Promise<boolean> => {
     const ticket = requests.begin(ruleId);
     if (!ticket) return false;
-    setPending(ticket); setReadError(null); setError(null);
+    setPending(ticket); setReadSettled(false); setReadError(null); setError(null);
     try {
       const outcome = await requests.run(ticket, async () => {
         if (isNew) {
@@ -156,6 +157,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
         return { kind: 'rule' as const, file: await w.api.view<RuleFile>('rule', { id: ruleId }) };
       });
       if (outcome.status === 'stale') return false;
+      setReadSettled(true);
       if (outcome.status === 'error') {
         console.error('[marketing] rule', outcome.error);
         setReadError(explain(outcome.error, arRef.current));
@@ -274,7 +276,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
   return (
     <div className="mw-page">
       <Link className="app-back" to={s.href('/m/rules')}>{text('→ القواعد', '← Rules')}</Link>
-      <h1>{isNew ? text('قاعدة جديدة', 'New rule') : currentFile?.rule.name ?? ''}</h1>
+      <h1>{isNew ? text('قاعدة جديدة', 'New rule') : currentFile?.rule.name ?? (readSettled ? text('القاعدة', 'Rule') : text('جارٍ تحميل القاعدة…', 'Loading rule…'))}</h1>
       <p className="app-muted">{text('هذه قاعدة على مستوى الشركة: يمكن أن تغطي الحملات والمجموعات الإعلانية والإعلانات في كل مشاريع الشركة.', 'This is a company-wide rule: it can cover campaigns, ad sets and ads in every company project.')}</p>
       {isNew && <p className="app-muted">{text('تبدأ القاعدة الجديدة متوقفة: جرّبها ثم فعّلها.', 'A new rule starts off: try it, then turn it on.')}</p>}
       {currentFile?.rule.enabled && currentFile.rule.tellable === 0 && <p className="mw-warn">{text('لا أحد يُنبَّه: من اخترتهم لم يعودوا يستطيعون فتح القواعد', 'Nobody is told: the people chosen can no longer open the rules')}</p>}
@@ -335,7 +337,8 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
         </div>
         <fieldset className="mw-recipients" disabled={formDisabled}>
           <legend>{text('من يُنبَّه داخل التطبيق', 'Who is told, in the app')}</legend>
-          {people.length === 0 && <p className="app-muted">{text('لا أحد يستطيع فتح القواعد بعد. أعطِ دورًا صلاحية عرض القواعد.', 'Nobody can open the rules yet. Give a role the permission to see rules.')}</p>}
+          {people.length === 0 && !readSettled && <p className="app-muted">{text('جارٍ تحميل من يمكن تنبيههم…', 'Loading recipients…')}</p>}
+          {people.length === 0 && readSettled && !readError && <p className="app-muted">{text('لا أحد يستطيع فتح القواعد بعد. أعطِ دورًا صلاحية عرض القواعد.', 'Nobody can open the rules yet. Give a role the permission to see rules.')}</p>}
           {people.map((p) => (
             <label key={p.id} className="app-check">
               <input type="checkbox" checked={def.recipients.includes(p.id)}
@@ -343,7 +346,7 @@ function RuleDetail({ ruleId, savedVersion }: { ruleId: string; savedVersion?: n
               {personName(p, ar)}
             </label>
           ))}
-          {nobody && <p className="mw-warn">{text('لم تختر أحدًا: تبقى القاعدة تجربة، ولا تُفعَّل قبل اختيار شخص واحد على الأقل.', 'Nobody is chosen: the rule stays a trial and cannot be turned on until you choose at least one person.')}</p>}
+          {readSettled && !readError && nobody && <p className="mw-warn">{text('لم تختر أحدًا: تبقى القاعدة تجربة، ولا تُفعَّل قبل اختيار شخص واحد على الأقل.', 'Nobody is chosen: the rule stays a trial and cannot be turned on until you choose at least one person.')}</p>}
         </fieldset>
         {canManage && (
           <div className="mw-rule-actions">

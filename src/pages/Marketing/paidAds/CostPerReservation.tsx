@@ -65,7 +65,10 @@ export function CostPerReservation({ days, campaignIds, projectLabel }: { days: 
       {(['last', 'first'] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={model === m} className={model === m ? 'active' : ''} onClick={() => setModel(m)}>{MODEL_LABEL[m][isAr ? 0 : 1]}</button>)}
     </div>
     <p className="app-muted flex items-start gap-1.5"><Info size={14} className="mt-0.5 shrink-0" />{MODEL_DEFINITION[model][isAr ? 0 : 1]} {SIGNED_DEFINITION[isAr ? 0 : 1]}</p>
-    {error && <div className="app-notice" role="alert">{error}</div>}
+    {error && <div className="app-notice" role="alert">
+      <p>{error}</p>
+      <button type="button" className="app-btn" onClick={() => void load()}>{t('أعد المحاولة', 'Try again')}</button>
+    </div>}
     {!report && !error && <div className="app-loading" role="status"><Loader2 size={15} className="app-spin" /> {t('جارٍ حساب التكلفة…', 'Working out the cost…')}</div>}
     {coverage && coverage.state !== 'covered' && <div className="app-notice" role="status">
       {coverage.state === 'never_imported'

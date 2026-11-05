@@ -563,35 +563,50 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
     setCeiling(settings.ceiling_sar === null ? '' : String(settings.ceiling_sar));
     setShares(settings.alert_pcts); setPeople(settings.alert_user_ids);
   }, [settings]);
-  // What the typed ceiling will do, every month until it is changed.
+  // The saved setting is recurring and raw; only this month's preview includes available credit.
   const typed = ceiling.trim() === '' ? data.allowance_sar : Number(ceiling);
   const allowance = data.allowance_sar;
+  const availableCredit = Number(data.prepaid_sar ?? 0);
+  const typedCurrentBudget = typed >= allowance ? typed + availableCredit : typed;
   const contact = aiSupportContact(data.support);
   const providerAt = data.provider_ceiling_sar !== null && data.provider_ceiling_sar !== undefined ? Math.floor(Number(data.provider_ceiling_sar)) : null;
-  const providerNote = (value: number) => providerAt !== null && value > providerAt
-    ? t(`Until Wassel raises its limit, AI pauses at about ${money(providerAt)}, not ${money(value)}: contact Wassel${contact ? ` at ${contact} before relying on this ceiling.` : '.'}`,
-      `حتى ترفع وصل حدّها، يتوقف الذكاء الاصطناعي عند نحو ${money(providerAt)} لا عند ${money(value)}: تواصل مع وصل${contact ? ` على \u2068${contact}\u2069 قبل الاعتماد على هذا السقف.` : '.'}`)
+  const providerNote = (value: number, coverage = providerAt) => coverage !== null && value > coverage
+    ? t(`Until Wassel raises its limit, AI pauses at about ${money(coverage)}, not ${money(value)}: contact Wassel${contact ? ` at ${contact} before relying on this ceiling.` : '.'}`,
+      `حتى ترفع وصل حدّها، يتوقف الذكاء الاصطناعي عند نحو ${money(coverage)} لا عند ${money(value)}: تواصل مع وصل${contact ? ` على \u2068${contact}\u2069 قبل الاعتماد على هذا السقف.` : '.'}`)
     : '';
-  const providerAdvice = (value: number) => {
-    const note = providerNote(value);
-    return note ? `${note} ${t(`For future use, once Wassel raises it, AI pauses at ${money(value)} each month.`, `للاستخدام المستقبلي، بعد أن ترفعها وصل، يتوقف الذكاء الاصطناعي عند ${money(value)} كل شهر.`)}` : '';
+  const providerAdvice = (value: number, credit = 0, coverage = providerAt) => {
+    const note = providerNote(value, coverage);
+    if (!note) return '';
+    if (credit > 0) return note;
+    return `${note} ${t(`For future use, once Wassel raises it, AI pauses at ${money(value)} each month.`, `للاستخدام المستقبلي، بعد أن ترفعها وصل، يتوقف الذكاء الاصطناعي عند ${money(value)} كل شهر.`)}`;
   };
   const typedValid = Number.isFinite(typed) && typed >= 0 && typed <= 10_000_000 && typed === Math.round(typed * 100) / 100;
   const typedRange = typedValid ? '' : t('Enter 0 to 10,000,000 SAR, to the halala, or leave it empty.', 'أدخل من 0 إلى 10,000,000 ريال، حتى الهللة، أو اتركه فارغاً.');
   const typedMaximum = typedValid && typed > allowance ? Math.max(Number(data.max_extra_sar ?? 0), typed - allowance) : 0;
-  const belowUsedAdvice = typedValid && data.is_current && typed < data.used_sar
-    ? t(`${money(data.used_sar)} is already used this month. If you save, enter more than that for AI to go on.`, `استُخدم بالفعل ${money(data.used_sar)} هذا الشهر. إذا حفظت، أدخل أكثر من ذلك ليستمر الذكاء الاصطناعي.`)
+  const belowUsedAdvice = typedValid && data.is_current && typedCurrentBudget < data.used_sar
+    ? availableCredit > 0
+      ? t(`${money(data.used_sar)} is already used this month, but this month's current budget would be ${money(typedCurrentBudget)}. Choose a higher configured ceiling so the current budget covers what is used; saving does not override provider limits, holds, or feature pauses.`, `استُخدم بالفعل ${money(data.used_sar)} هذا الشهر، بينما سيكون سقف هذا الشهر الحالي ${money(typedCurrentBudget)}. اختر سقفاً شهرياً مضبوطاً أعلى ليغطي السقف الحالي ما استُخدم؛ ولا يتجاوز الحفظ حدود المزود أو المبالغ المحجوزة أو إيقاف الميزات.`)
+      : t(`${money(data.used_sar)} is already used this month. If you save, enter more than that for AI to go on.`, `استُخدم بالفعل ${money(data.used_sar)} هذا الشهر. إذا حفظت، أدخل أكثر من ذلك ليستمر الذكاء الاصطناعي.`)
     : '';
-  const providerUncovered = typedValid && providerNote(typed) !== '';
+  const providerUncovered = typedValid && providerNote(typedCurrentBudget) !== '';
   const advice = !typedValid ? null
     : typed < allowance
-        ? t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at ${money(typed)} each month, before the allowance (${money(allowance)}) is used up.`,
-          `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر، قبل استهلاك المشمول (${money(allowance)}).`)
+        ? availableCredit > 0
+          ? t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at ${money(typed)} each month, before the allowance (${money(allowance)}) is used up. Available prepaid credit is not added while the configured ceiling is below the allowance.`,
+            `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر، قبل استهلاك المشمول (${money(allowance)}). لا يُضاف الرصيد المدفوع مسبقاً المتاح ما دام السقف المضبوط أقل من المشمول.`)
+          : t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at ${money(typed)} each month, before the allowance (${money(allowance)}) is used up.`,
+            `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر، قبل استهلاك المشمول (${money(allowance)}).`)
         : typed > allowance
-          ? t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at ${money(typed)} each month. This month's approved maximum beyond the allowance would be ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} with VAT), including anything already incurred.`,
-            `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر. وسيكون الحد الأقصى المعتمد لهذا الشهر فوق المشمول ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} مع الضريبة)، بما في ذلك ما تكبّد بالفعل.`)
-          : t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at the allowance each month.`, `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند المشمول كل شهر.`);
-  const typedProviderNote = typedValid ? providerAdvice(typed) : '';
+          ? availableCredit > 0
+            ? t(`If you save, the configured monthly setting is ${money(typed)} before prepaid credit. ${providerUncovered ? 'Once Wassel raises its limit, ' : ''}Available credit raises this month's current budget to ${money(typedCurrentBudget)}, including ${money(availableCredit)} of available credit. Future monthly budgets depend on the credit remaining after use. This month's approved maximum beyond the allowance would be ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} with VAT), based on the configured ceiling rather than credit and including anything already incurred.`,
+              `إذا حفظت، يكون السقف الشهري المضبوط ${money(typed)} قبل الرصيد المدفوع مسبقاً. ${providerUncovered ? 'بعد أن ترفع وصل حدّها، ' : ''}يرفع الرصيد المتاح سقف هذا الشهر الحالي إلى ${money(typedCurrentBudget)}، بما فيه الرصيد المتاح ${money(availableCredit)}. يتوقف سقف الأشهر التالية على الرصيد المتبقي بعد الاستخدام. وسيكون الحد الأقصى المعتمد لهذا الشهر فوق المشمول ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} مع الضريبة)، استناداً إلى السقف المضبوط لا إلى الرصيد، وبما في ذلك ما تكبّد بالفعل.`)
+            : t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at ${money(typed)} each month. This month's approved maximum beyond the allowance would be ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} with VAT), including anything already incurred.`,
+              `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند ${money(typed)} كل شهر. وسيكون الحد الأقصى المعتمد لهذا الشهر فوق المشمول ${money(typedMaximum)} (${money(withVat(typedMaximum, data.vat_pct))} مع الضريبة)، بما في ذلك ما تكبّد بالفعل.`)
+          : availableCredit > 0
+            ? t(`If you save, the configured monthly setting is the allowance (${money(allowance)}) before prepaid credit. ${providerUncovered ? 'Once Wassel raises its limit, ' : ''}Available credit raises this month's current budget to ${money(typedCurrentBudget)}, including ${money(availableCredit)} of available credit. Future monthly budgets depend on the credit remaining after use.`,
+              `إذا حفظت، يكون السقف الشهري المضبوط هو المشمول (${money(allowance)}) قبل الرصيد المدفوع مسبقاً. ${providerUncovered ? 'بعد أن ترفع وصل حدّها، ' : ''}يرفع الرصيد المتاح سقف هذا الشهر الحالي إلى ${money(typedCurrentBudget)}، بما فيه الرصيد المتاح ${money(availableCredit)}. يتوقف سقف الأشهر التالية على الرصيد المتبقي بعد الاستخدام.`)
+            : t(`If you save, ${providerUncovered ? 'once Wassel raises it, ' : ''}AI pauses at the allowance each month.`, `إذا حفظت، ${providerUncovered ? 'بعد أن ترفعها وصل، ' : ''}يتوقف الذكاء الاصطناعي عند المشمول كل شهر.`);
+  const typedProviderNote = typedValid ? providerAdvice(typedCurrentBudget, typed >= allowance ? availableCredit : 0) : '';
   const save = async () => {
     setBusy(true); setError(''); setNotice('');
     try {
@@ -603,7 +618,9 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
       const saved = await api.saveSettings(value, shares, people, settings.version);
       onSaved(saved);
       // A ceiling above what Wassel's provider limit covers is not promised: the admin is told to contact Wassel.
-      const limitNote = providerAdvice(Number(saved.admin_ceiling_sar));
+      const savedProviderAt = saved.provider_ceiling_sar !== null && saved.provider_ceiling_sar !== undefined ? Math.floor(Number(saved.provider_ceiling_sar)) : null;
+      const savedCredit = Number(saved.admin_ceiling_sar) >= Number(saved.allowance_sar) ? Number(saved.prepaid_sar ?? 0) : 0;
+      const limitNote = providerAdvice(Number(saved.ceiling_sar), savedCredit, savedProviderAt);
       setNotice(limitNote ? `${t('Saved.', 'تم الحفظ.')} ${limitNote}`
         : saved.budget_state === 'open' && data.budget_state !== 'open'
           ? t(`Saved: AI goes on, up to ${money(saved.ceiling_sar)}.`, `تم الحفظ: يستمر الذكاء الاصطناعي حتى ${money(saved.ceiling_sar)}.`)
@@ -615,8 +632,11 @@ function CeilingAndAlerts({ api, data, isAr, onSaved, inputRef }: {
     } finally { setBusy(false); }
   };
   return <div id="ai-ceiling"><Panel title={t('Ceiling and alerts', 'السقف والتنبيهات')}>
-    <p className="text-xs text-charcoal/70 mb-4 leading-relaxed">{t(`Use beyond the allowance (${money(data.allowance_sar)}) goes on only up to this ceiling, and is invoiced at month end with VAT. The ceiling holds every month until you change it. Leave it empty to stop at the allowance.`,
-      `يستمر الاستخدام بعد المشمول (${money(data.allowance_sar)}) حتى هذا السقف فقط، ويُفوتر آخر الشهر مع ضريبة القيمة المضافة. يبقى السقف كل شهر حتى تغيّره. اتركه فارغاً ليتوقف عند المشمول.`)}</p>
+    <p className="text-xs text-charcoal/70 mb-4 leading-relaxed">{availableCredit > 0
+      ? t(`The configured monthly setting stays until you change it. Leave it empty to use the allowance (${money(data.allowance_sar)}). At or above the allowance, available prepaid credit raises this month's budget; below it, credit is not added. Credit is used first, and only the remaining charge is invoiced at month end with VAT.`,
+        `يبقى الإعداد الشهري المضبوط حتى تغيّره. اتركه فارغاً لاستخدام المشمول (${money(data.allowance_sar)}). عند المشمول أو فوقه، يرفع الرصيد المدفوع مسبقاً المتاح ميزانية هذا الشهر؛ أما دونه فلا يُضاف الرصيد. يُستخدم الرصيد أولاً، ويُفوتر آخر الشهر الرسم المتبقي فقط مع ضريبة القيمة المضافة.`)
+      : t(`Use beyond the allowance (${money(data.allowance_sar)}) goes on only up to this ceiling, and is invoiced at month end with VAT. The ceiling holds every month until you change it. Leave it empty to stop at the allowance.`,
+        `يستمر الاستخدام بعد المشمول (${money(data.allowance_sar)}) حتى هذا السقف فقط، ويُفوتر آخر الشهر مع ضريبة القيمة المضافة. يبقى السقف كل شهر حتى تغيّره. اتركه فارغاً ليتوقف عند المشمول.`)}</p>
     {error && <p id="ai-ceiling-error" role="alert" className="text-sm text-red-700 mb-3">{error}</p>}
     <div className="w-56 mb-1"><Field label={t('Monthly ceiling (SAR, before VAT)', 'السقف الشهري (ريال، قبل الضريبة)')}>
       <input ref={inputRef} type="number" dir="ltr" min={0} className={inputClass} value={ceiling} disabled={busy} placeholder={String(data.allowance_sar)}

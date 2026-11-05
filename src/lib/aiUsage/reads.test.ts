@@ -456,6 +456,204 @@ afterEach(async () => {
 });
 
 describe('actual AI billing pages and read ownership', () => {
+  const lowerCreditUsage = (): AiUsage => usage({
+    allowance_sar: 300,
+    prepaid_sar: 100,
+    admin_ceiling_sar: 300,
+    ceiling_sar: 400,
+    ceiling_is_allowance: false,
+    used_sar: 409.5,
+    remaining_sar: 0,
+    budget_state: 'closed',
+    from_credit_sar: 100,
+    extra_sar: 9.5,
+    max_extra_sar: 300,
+    settings: { ceiling_sar: 300, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 1, people: [] },
+    provider_ceiling_sar: 360,
+  });
+
+  const ceilingSection = (page: MountedPage): ReactTestInstance => {
+    const section = page.hosts('section').find((candidate) =>
+      candidate.findAllByType('h3').some((heading) => nodeText(heading) === 'Ceiling and alerts'));
+    if (!section) throw new Error('Missing editable Ceiling and alerts section');
+    return section;
+  };
+
+  const ceilingParagraphs = (page: MountedPage): string[] =>
+    ceilingSection(page).findAllByType('p').map((node) => nodeText(node).trim());
+
+  it('distinguishes recurring raw 350 from the current credit-inclusive 450 budget and provider coverage', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), lowerCreditUsage());
+    await settle(page.fake.next('actions'), []);
+
+    await page.change(page.ceilingInput(), '350');
+    const paragraphs = ceilingParagraphs(page);
+    const recurring = paragraphs.find((text) => /each month|every month|recurring|configured monthly(?: setting)?/i.test(text) && /(?:^|[^\d.])350(?:[.,]00)?\s*SAR/.test(text));
+    expect(recurring).toBeDefined();
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text)
+      && /credit/i.test(text) && /(?:^|[^\d.])100(?:[.,]00)?\s*SAR/.test(text));
+    expect(current).toBeDefined();
+    expect(current).toMatch(/credit/i);
+    expect(current).toMatch(/(?:^|[^\d.])100(?:[.,]00)?\s*SAR/);
+    const provider = paragraphs.find((text) => /Wassel/.test(text) && /(?:^|[^\d.])360(?:[.,]00)?\s*SAR/.test(text));
+    expect(provider).toBeDefined();
+    expect(provider).toMatch(/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/);
+    expect(paragraphs.some((text) => /enter more than/i.test(text))).toBe(false);
+    expect(paragraphs.some((text) => /this month|current/i.test(text) && /pauses?|stops?/i.test(text)
+      && /(?:^|[^\d.])350(?:[.,]00)?\s*SAR/.test(text) && !/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text))).toBe(false);
+    expect(page.fake.calls.map((call) => call.name)).toEqual(['load', 'actions']);
+    expect(page.fake.count('saveSettings')).toBe(0);
+  });
+
+  it('uses raw 250 without adding credit and keeps below-used guidance while withholding draft provider warning', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), lowerCreditUsage());
+    await settle(page.fake.next('actions'), []);
+
+    await page.change(page.ceilingInput(), '250');
+    const paragraphs = ceilingParagraphs(page);
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])250(?:[.,]00)?\s*SAR/.test(text));
+    expect(current).toBeDefined();
+    expect(current).not.toMatch(/(?:^|[^\d.])350(?:[.,]00)?\s*SAR/);
+    expect(paragraphs.some((text) => /each month|every month|recurring/i.test(text)
+      && /(?:^|[^\d.])250(?:[.,]00)?\s*SAR/.test(text))).toBe(true);
+    expect(paragraphs.some((text) => /Wassel/.test(text) && /360/.test(text))).toBe(false);
+    const belowUsed = paragraphs.find((text) => /is already used this month/.test(text));
+    expect(belowUsed).toMatch(/409[.,]50?\s*SAR/);
+    expect(belowUsed).toMatch(/enter more than|higher configured ceiling/i);
+    expect(belowUsed).toMatch(/(?:^|[^\d.])250(?:[.,]00)?\s*SAR/);
+    expect(page.fake.count('saveSettings')).toBe(0);
+  });
+
+  it('treats an empty recurring ceiling as allowance raw 300 but discloses current credit-inclusive 400', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), lowerCreditUsage());
+    await settle(page.fake.next('actions'), []);
+
+    await page.change(page.ceilingInput(), '');
+    expect(page.ceilingInput().props.value).toBe('');
+    const paragraphs = ceilingParagraphs(page);
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])400(?:[.,]00)?\s*SAR/.test(text)
+      && /credit/i.test(text) && /(?:^|[^\d.])100(?:[.,]00)?\s*SAR/.test(text));
+    expect(current).toBeDefined();
+    expect(current).toMatch(/credit/i);
+    expect(current).toMatch(/(?:^|[^\d.])100(?:[.,]00)?\s*SAR/);
+    const provider = paragraphs.find((text) => /Wassel/.test(text) && /(?:^|[^\d.])360(?:[.,]00)?\s*SAR/.test(text));
+    expect(provider).toMatch(/(?:^|[^\d.])400(?:[.,]00)?\s*SAR/);
+    expect(paragraphs.some((text) => /this month|current/i.test(text) && /pauses?|stops?/i.test(text)
+      && /(?:^|[^\d.])300(?:[.,]00)?\s*SAR/.test(text) && !/(?:^|[^\d.])400(?:[.,]00)?\s*SAR/.test(text))).toBe(false);
+    expect(page.fake.count('saveSettings')).toBe(0);
+  });
+
+  it('bases a prospective postpaid maximum on raw 350 rather than the credit-inclusive current 450', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      prepaid_sar: 100,
+      admin_ceiling_sar: 300,
+      ceiling_sar: 400,
+      ceiling_is_allowance: false,
+      used_sar: 0,
+      remaining_sar: 400,
+      budget_state: 'open',
+      from_credit_sar: 0,
+      extra_sar: 0,
+      max_extra_sar: 0,
+      provider_ceiling_sar: null,
+      settings: { ceiling_sar: null, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 1, people: [] },
+    }));
+    await settle(page.fake.next('actions'), []);
+
+    await page.change(page.ceilingInput(), '350');
+    const paragraphs = ceilingParagraphs(page);
+    const maximum = paragraphs.find((text) => /approved maximum|maximum beyond the allowance|postpaid maximum/i.test(text));
+    expect(maximum).toBeDefined();
+    expect(maximum).toMatch(/(?:^|[^\d.])50(?:[.,]00)?\s*SAR/);
+    expect(maximum).toMatch(/57[.,]50\s*SAR[\s\S]*with VAT|with VAT[\s\S]*57[.,]50\s*SAR/);
+    expect(maximum).not.toMatch(/(?:^|[^\d.])150(?:[.,]00)?\s*SAR|172[.,]50\s*SAR/);
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text));
+    expect(current).toBeDefined();
+    expect(current).toMatch(/credit/i);
+    expect(page.fake.count('saveSettings')).toBe(0);
+  });
+
+  it('saves raw 350 and scopes the authoritative saved provider warning to current 450 without recurring-credit promises', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), { ...lowerCreditUsage(), provider_ceiling_sar: 600 });
+    await settle(page.fake.next('actions'), []);
+    await page.change(page.ceilingInput(), '350');
+    await page.click('Save');
+    const write = page.fake.next('saveSettings');
+    expect(write.args).toEqual([350, [50, 80, 100], [], 1]);
+    await settle(write, usage({
+      prepaid_sar: 100,
+      admin_ceiling_sar: 350,
+      ceiling_sar: 450,
+      ceiling_is_allowance: false,
+      used_sar: 409.5,
+      remaining_sar: 40.5,
+      budget_state: 'open',
+      from_credit_sar: 100,
+      extra_sar: 9.5,
+      max_extra_sar: 300,
+      provider_ceiling_sar: 360,
+      settings: { ceiling_sar: 350, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 2, people: [] },
+    }));
+    await settle(page.fake.next('actions'), []);
+
+    expect(page.ceilingInput().props.value).toBe('350');
+    const status = ceilingSection(page).findAll((node) => node.props.role === 'status')
+      .map((node) => nodeText(node)).find((text) => /Saved/.test(text));
+    expect(status).toBeDefined();
+    expect(status).toMatch(/Wassel/);
+    expect(status).toMatch(/(?:^|[^\d.])360(?:[.,]00)?\s*SAR/);
+    expect(status).toMatch(/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/);
+    expect(status).not.toMatch(/Saved:\s*AI goes on,\s*up to[\s\S]*450/);
+    expect(status).not.toMatch(/AI pauses at\s*450(?:[.,]00)?\s*SAR\s*(?:each|every) month/i);
+    const paragraphs = ceilingParagraphs(page);
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text)
+      && /credit/i.test(text) && /(?:^|[^\d.])100(?:[.,]00)?\s*SAR/.test(text));
+    expect(current).toBeDefined();
+    expect(current).toMatch(/credit/i);
+    expect(current).toMatch(/(?:^|[^\d.])100(?:[.,]00)?\s*SAR/);
+    expect(current).toMatch(/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/);
+    expect(current).toMatch(/configured monthly setting/i);
+    expect(current).toMatch(/(?:^|[^\d.])350(?:[.,]00)?\s*SAR/);
+    expect(current).toMatch(/future monthly budgets depend on the credit remaining after use/i);
+    expect(page.fake.count('saveSettings')).toBe(1);
+    expect(page.fake.count('startTopup')).toBe(0);
+    expect(page.fake.count('payInvoice')).toBe(0);
+  });
+
+  it('retains correct raw-350 draft guidance after a refused save without retrying or sending effective 450', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), lowerCreditUsage());
+    await settle(page.fake.next('actions'), []);
+    await page.change(page.ceilingInput(), '350');
+    await page.click('Save');
+    const write = page.fake.next('saveSettings');
+    expect(write.args).toEqual([350, [50, 80, 100], [], 1]);
+    await fail(write, 'Authoritative version_mismatch');
+
+    const alert = ceilingSection(page).findAll((node) => node.props.role === 'alert')
+      .map((node) => nodeText(node)).find((text) => text.trim().length > 0);
+    expect(alert).toBeDefined();
+    expect(alert).toMatch(/not saved|changed|refresh|version|permission|try again/i);
+    expect(page.ceilingInput().props.value).toBe('350');
+    const paragraphs = ceilingParagraphs(page);
+    const current = paragraphs.find((text) => /this month|current/i.test(text) && /(?:^|[^\d.])450(?:[.,]00)?\s*SAR/.test(text)
+      && /credit/i.test(text) && /(?:^|[^\d.])100(?:[.,]00)?\s*SAR/.test(text));
+    expect(current).toBeDefined();
+    expect(current).toMatch(/credit/i);
+    expect(current).toMatch(/(?:^|[^\d.])100(?:[.,]00)?\s*SAR/);
+    const provider = paragraphs.find((text) => /Wassel/.test(text) && /(?:^|[^\d.])360(?:[.,]00)?\s*SAR/.test(text));
+    expect(provider).toMatch(/(?:^|[^\d.])450(?:[.,]00)?\s*SAR/);
+    expect(ceilingSection(page).findAll((node) => node.props.role === 'status')
+      .some((node) => /Saved|AI goes on/.test(nodeText(node)))).toBe(false);
+    expect(page.fake.count('saveSettings')).toBe(1);
+    expect(page.fake.calls.filter((call) => call.name === 'saveSettings').every((call) => call.args[0] === 350)).toBe(true);
+  });
+
   it('explains a typed provider-short ceiling and its approved extra without promising an unconditional pause', async () => {
     const page = await mount('usage');
     await settle(page.fake.next('load'), usage({ provider_ceiling_sar: 360 }));

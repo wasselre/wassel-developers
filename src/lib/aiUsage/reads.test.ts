@@ -456,6 +456,198 @@ afterEach(async () => {
 });
 
 describe('actual AI billing pages and read ownership', () => {
+  const summarySection = (page: MountedPage, title: string): ReactTestInstance => {
+    const section = page.hosts('section').find((candidate) =>
+      candidate.findAllByType('h3').some((heading) => nodeText(heading).includes(title)));
+    if (!section) throw new Error(`Missing actual summary section ${title}`);
+    return section;
+  };
+
+  const summaryLines = (section: ReactTestInstance): string[] =>
+    [...section.findAllByType('li'), ...section.findAllByType('p')].map((node) => nodeText(node).trim());
+
+  const figureTile = (section: ReactTestInstance, label: string): ReactTestInstance => {
+    const hostLabel = section.findAllByType('div').find((node) =>
+      node.children.some((child) => typeof child === 'string' && child.trim() === label));
+    const tile = hostLabel?.parent;
+    if (!hostLabel || !tile || typeof tile.type !== 'string') throw new Error(`Missing actual figure tile ${label}`);
+    return tile;
+  };
+
+  const summaryMoney = (value: number, arabic: boolean): RegExp =>
+    new RegExp(`(?:^|[^\\d.])${value}(?:[.,]00)?\\u00a0${arabic ? 'ر\\.س' : 'SAR'}(?!\\d)`);
+
+  const hasMonthlyPromise = (lines: string[], value: number, arabic: boolean): boolean => lines.some((line) => {
+    return arabic
+      ? new RegExp(`يتوقف الذكاء الاصطناعي[\\s\\u00a0]+عند[\\s\\u00a0]*${value}(?:[.,]00)?[\\s\\u00a0]+ر\\.س[\\s\\u00a0]+كل شهر`).test(line)
+      : new RegExp(`\\bAI pauses at[\\s\\u00a0]+${value}(?:[.,]00)?[\\s\\u00a0]+SAR[\\s\\u00a0]+(?:each|every) month\\b`, 'i').test(line);
+  });
+
+  const currentCreditUsage = (): AiUsage => usage({
+    allowance_sar: 300,
+    admin_ceiling_sar: 350,
+    ceiling_sar: 450,
+    prepaid_sar: 100,
+    ceiling_is_allowance: false,
+    used_sar: 50,
+    remaining_sar: 400,
+    budget_state: 'open',
+    from_credit_sar: 0,
+    extra_sar: 0,
+    max_extra_sar: 50,
+    provider_ceiling_sar: 360,
+    settings: { ceiling_sar: 350, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 1, people: [] },
+  });
+
+  it.each([
+    { language: 'en' as const, title: 'This month', ceiling: 'Ceiling' },
+    { language: 'ar' as const, title: 'هذا الشهر', ceiling: 'السقف' },
+  ])('summary distinguishes recurring raw 350 from current 450 including credit in $language', async ({ language, title, ceiling }) => {
+    store.language = language;
+    const arabic = language === 'ar';
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), currentCreditUsage());
+    await settle(page.fake.next('actions'), []);
+    const section = summarySection(page, title);
+    const tileText = nodeText(figureTile(section, ceiling));
+    expect(tileText).toMatch(summaryMoney(450, arabic));
+    expect(tileText).toMatch(summaryMoney(100, arabic));
+    expect(tileText).toMatch(arabic ? /يشمل.*رصيد/ : /includes.*credit/i);
+    const lines = summaryLines(section);
+    expect(lines.some((line) => summaryMoney(360, arabic).test(line) && (arabic ? /وصل/ : /Wassel/).test(line))).toBe(true);
+    expect(lines.some((line) => summaryMoney(350, arabic).test(line)
+      && (arabic ? /المتكرر|المضبوط/ : /configured|recurring/i).test(line))).toBe(true);
+    expect(lines.some((line) => arabic
+      ? /الأشهر التالية/.test(line) && /الرصيد المتبقي/.test(line) && /تعتمد|يتوقف/.test(line)
+      : /future monthly/i.test(line) && /credit remaining/i.test(line) && /depend/i.test(line))).toBe(true);
+    expect(hasMonthlyPromise(lines, 450, arabic)).toBe(false);
+    expect(page.fake.calls.map((call) => call.name)).toEqual(['load', 'actions']);
+  });
+
+  it.each([
+    { language: 'en' as const, title: 'This month', ceiling: 'Ceiling' },
+    { language: 'ar' as const, title: 'هذا الشهر', ceiling: 'السقف' },
+  ])('summary distinguishes allowance configuration from current empty-ceiling credit budget in $language', async ({ language, title, ceiling }) => {
+    store.language = language;
+    const arabic = language === 'ar';
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      admin_ceiling_sar: 300, ceiling_sar: 400, prepaid_sar: 100, ceiling_is_allowance: true,
+      used_sar: 50, remaining_sar: 350, max_extra_sar: 0, provider_ceiling_sar: 360,
+    }));
+    await settle(page.fake.next('actions'), []);
+    const section = summarySection(page, title);
+    const tileText = nodeText(figureTile(section, ceiling));
+    expect(tileText).toMatch(summaryMoney(400, arabic));
+    expect(tileText).toMatch(summaryMoney(100, arabic));
+    expect(tileText).toMatch(arabic ? /يشمل.*رصيد/ : /includes.*credit/i);
+    const lines = summaryLines(section);
+    expect(lines.some((line) => summaryMoney(300, arabic).test(line)
+      && (arabic ? /المتكرر|المضبوط|المشمول/ : /configured|recurring|allowance/i).test(line)
+      && summaryMoney(400, arabic).test(line))).toBe(true);
+    expect(lines.some((line) => arabic
+      ? /الأشهر التالية/.test(line) && /الرصيد المتبقي/.test(line)
+      : /future monthly/i.test(line) && /credit remaining/i.test(line) && /depend/i.test(line))).toBe(true);
+    expect(hasMonthlyPromise(lines, 400, arabic)).toBe(false);
+  });
+
+  it.each([
+    { language: 'en' as const, title: 'This month', ceiling: 'Ceiling' },
+    { language: 'ar' as const, title: 'هذا الشهر', ceiling: 'السقف' },
+  ])('summary keeps credit out of a below-allowance current ceiling in $language', async ({ language, title, ceiling }) => {
+    store.language = language;
+    const arabic = language === 'ar';
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      admin_ceiling_sar: 250, ceiling_sar: 250, prepaid_sar: 100, ceiling_is_allowance: false,
+      used_sar: 50, remaining_sar: 200, max_extra_sar: 0, provider_ceiling_sar: 360,
+      settings: { ceiling_sar: 250, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 1, people: [] },
+    }));
+    await settle(page.fake.next('actions'), []);
+    const section = summarySection(page, title);
+    const tileText = nodeText(figureTile(section, ceiling));
+    expect(tileText).toMatch(summaryMoney(250, arabic));
+    expect(tileText).not.toMatch(summaryMoney(100, arabic));
+    expect(tileText).not.toMatch(arabic ? /يشمل.*رصيد/ : /includes.*credit/i);
+    const lines = summaryLines(section);
+    const creditLine = lines.find((line) => summaryMoney(100, arabic).test(line)
+      && (arabic ? /الرصيد/.test(line) : /credit/i.test(line)));
+    if (creditLine) {
+      expect(creditLine).toMatch(arabic ? /لا يُضاف|أقل من المشمول|لا يرفع/ : /not added|below the allowance|does not raise/i);
+    }
+    expect(lines.some((line) => summaryMoney(100, arabic).test(line)
+      && !(arabic ? /لا|ليس|لن|غير|دون/.test(line) : /\b(?:not|never|no|without|does not)\b/i.test(line))
+      && (arabic ? /يرفع السقف/.test(line) : /raises (?:the ceiling|this month's current budget)/i.test(line)))).toBe(false);
+  });
+
+  it.each([
+    { language: 'en' as const, monthLabel: 'Month', title: 'October', used: 'Used', included: 'Included in the plan', beyond: 'Beyond the allowance' },
+    { language: 'ar' as const, monthLabel: 'الشهر', title: 'أكتوبر', used: 'المستخدم', included: 'المشمول في الباقة', beyond: 'بعد المشمول' },
+  ])('historical summary shows paid credit 25 rather than the current balance 100 in $language', async ({ language, monthLabel, title, used, included, beyond }) => {
+    store.language = language;
+    const arabic = language === 'ar';
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), currentCreditUsage());
+    await settle(page.fake.next('actions'), []);
+    await page.change(page.select(monthLabel), '2026-10-01');
+    const historicalLoad = page.fake.next('load');
+    expect(historicalLoad.args).toEqual(['2026-10-01']);
+    await settle(historicalLoad, usage({
+      month: '2026-10-01', is_current: false, closed: true, used_sar: 425, over_sar: 125,
+      from_credit_sar: 25, extra_sar: 100, absorbed_sar: 0, prepaid_sar: 100,
+      ceiling_sar: null, remaining_sar: null, budget_state: null, max_extra_sar: null,
+    }));
+    await settle(page.fake.next('actions', (call) => call.args[0] === '2026-10-01'), []);
+    const section = summarySection(page, title);
+    expect(nodeText(figureTile(section, used))).toMatch(summaryMoney(425, arabic));
+    expect(nodeText(figureTile(section, included))).toMatch(summaryMoney(300, arabic));
+    expect(nodeText(figureTile(section, beyond))).toMatch(summaryMoney(125, arabic));
+    const lines = summaryLines(section);
+    expect(lines.some((line) => summaryMoney(100, arabic).test(line)
+      && (arabic ? /المفوتر:/.test(line) : /Invoiced:/i.test(line)))).toBe(true);
+    const paidCredit = lines.find((line) => summaryMoney(25, arabic).test(line)
+      && (arabic ? /دُفع من الرصيد/.test(line) : /Paid from prepaid credit/i.test(line)));
+    expect(paidCredit).toBeDefined();
+    const creditLines = lines.filter((line) => arabic ? /الرصيد/.test(line) : /credit/i.test(line));
+    expect(creditLines.some((line) => summaryMoney(100, arabic).test(line))).toBe(false);
+    expect(creditLines.some((line) => arabic ? /الرصيد المتاح|يبقى من شهر لآخر/.test(line) : /Available prepaid|stays from month to month/i.test(line))).toBe(false);
+  });
+
+  it('keeps dormant top-up and payment-return copy conditional without starting a payment', async () => {
+    const belowAllowance = (prepaid: number): AiUsage => usage({
+      admin_ceiling_sar: 250, ceiling_sar: 250, prepaid_sar: prepaid, ceiling_is_allowance: false,
+      used_sar: 50, remaining_sar: 200, max_extra_sar: 0, provider_ceiling_sar: 360, can_pay: true,
+      settings: { ceiling_sar: 250, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 1, people: [] },
+    });
+    const page = await mount('usage', '?payment=synthetic-payment');
+    await settle(page.fake.next('load'), belowAllowance(100));
+    await settle(page.fake.next('actions'), []);
+    const topUp = summarySection(page, 'Add AI credit by card');
+    const hint = summaryLines(topUp).join(' ');
+    expect(hint).toMatch(/at least the allowance|at or above the allowance/i);
+    expect(hint).toMatch(/below the allowance[^.]*not added|not added[^.]*below the allowance/i);
+    expect(hint).toMatch(/Unused credit remains/i);
+    const confirmation = page.fake.next('confirmPayment');
+    expect(confirmation.args).toEqual(['synthetic-payment']);
+    await settle(confirmation, payment('paid'));
+    const refresh = page.fake.next('load');
+    expect(refresh.args).toEqual([null]);
+    await settle(refresh, belowAllowance(150));
+    await settle(page.fake.next('actions'), []);
+    const status = page.hosts('p').find((node) => node.props.role === 'status' && /Payment received/.test(nodeText(node)));
+    expect(status).toBeDefined();
+    expect(nodeText(status!)).toMatch(summaryMoney(50, false));
+    expect(nodeText(status!)).toMatch(/credit added/i);
+    expect(nodeText(status!)).not.toMatch(/ceiling.*(?:raised|increased)|(?:raised|increased).*ceiling/i);
+    const tileText = nodeText(figureTile(summarySection(page, 'This month'), 'Ceiling'));
+    expect(tileText).toMatch(summaryMoney(250, false));
+    expect(tileText).not.toMatch(summaryMoney(150, false));
+    expect(summaryLines(summarySection(page, 'Add AI credit by card')).join(' ')).toMatch(/below the allowance[^.]*not added/i);
+    expect(page.fake.count('confirmPayment')).toBe(1);
+    expect(page.fake.count('startTopup')).toBe(0);
+    expect(page.fake.count('payInvoice')).toBe(0);
+  });
+
   const lowerCreditUsage = (): AiUsage => usage({
     allowance_sar: 300,
     prepaid_sar: 100,

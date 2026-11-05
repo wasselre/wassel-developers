@@ -282,8 +282,10 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   };
   const manage = data.can_manage && data.is_current;
   const state = data.is_current ? data.budget_state : null;
+  const currentAppliedCredit = data.is_current
+    && Number(data.admin_ceiling_sar) >= Number(data.allowance_sar) && data.prepaid_sar > 0;
   const ceilingNote = Number(data.ceiling_sar) === Number(data.allowance_sar) ? t('equal to the allowance', 'يساوي المشمول')
-    : data.prepaid_sar > 0 ? t(`includes ${money(data.prepaid_sar)} of credit`, `يشمل رصيداً قدره ${money(data.prepaid_sar)}`) : undefined;
+    : currentAppliedCredit ? t(`includes ${money(data.prepaid_sar)} of credit`, `يشمل رصيداً قدره ${money(data.prepaid_sar)}`) : undefined;
   const unknownCalls = (data.calls.unknown ?? 0) + (data.calls.priced_late ?? 0);
   const featureLabel = (f: AiFeatureUse) => (isAr ? f.label_ar : f.label_en);
   // What waits for budget now, named, so "close to the ceiling" says which work stopped.
@@ -337,7 +339,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       {payment && <p role="status" className={`text-sm rounded-xl px-4 py-3 mb-4 border ${payment.status === 'paid' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
         {payment.status === 'paid'
           ? (payment.purpose === 'topup'
-            ? t(`Payment received: ${money(payment.amount_sar)} of AI credit added, and this month's ceiling raised by it.`, `تم الدفع: أضيف ${money(payment.amount_sar)} لرصيد الذكاء الاصطناعي، ورُفع سقف هذا الشهر بمثله.`)
+            ? t(`Payment received: ${money(payment.amount_sar)} of AI credit added; unused credit remains until it is used.`, `تم الدفع: أُضيف ${money(payment.amount_sar)} إلى رصيد الذكاء الاصطناعي؛ ويبقى الرصيد غير المستخدم حتى يُستخدم.`)
             : t('Payment received: the invoice is paid.', 'تم الدفع: سُدّدت الفاتورة.'))
           : payment.status === 'failed' ? t('The payment did not go through. Nothing was charged.', 'لم تتم عملية الدفع، ولم يُخصم شيء.')
             : t('The payment is not confirmed yet. Refresh in a minute.', 'لم يتأكد الدفع بعد. حدّث الصفحة بعد دقيقة.')}
@@ -392,7 +394,9 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           {providerShort && <li className="text-amber-800">{t(
             `Until Wassel raises its limit, AI pauses at about ${money(Math.floor(Number(data.provider_ceiling_sar)))}, not ${money(data.ceiling_sar)}: contact Wassel${contact ? ` at ${contact} before relying on this ceiling.` : '.'}`,
             `حتى ترفع وصل حدّها، يتوقف الذكاء الاصطناعي عند نحو ${money(Math.floor(Number(data.provider_ceiling_sar)))} لا عند ${money(data.ceiling_sar)}: تواصل مع وصل${contact ? ` على \u2068${contact}\u2069 قبل الاعتماد على هذا السقف.` : '.'}`)}</li>}
-          {providerShort && <li className="text-amber-800">{t(`For future use, once Wassel raises it, AI pauses at ${money(data.ceiling_sar)} each month.`, `للاستخدام المستقبلي، بعد أن ترفعها وصل، يتوقف الذكاء الاصطناعي عند ${money(data.ceiling_sar)} كل شهر.`)}</li>}
+          {providerShort && <li className="text-amber-800">{currentAppliedCredit
+            ? t(`Once Wassel raises its limit, this month's current budget is ${money(data.ceiling_sar)}, including ${money(data.prepaid_sar)} of available credit. The configured recurring ceiling is ${money(data.admin_ceiling_sar)} before credit; future monthly budgets depend on the credit remaining after use.`, `بعد أن ترفع وصل حدّها، تكون ميزانية هذا الشهر الحالية ${money(data.ceiling_sar)}، بما فيها الرصيد المتاح ${money(data.prepaid_sar)}. السقف الشهري المتكرر المضبوط هو ${money(data.admin_ceiling_sar)} قبل الرصيد؛ وتعتمد ميزانيات الأشهر التالية على الرصيد المتبقي بعد الاستخدام.`)
+            : t(`For future use, once Wassel raises it, AI pauses at ${money(data.ceiling_sar)} each month.`, `للاستخدام المستقبلي، بعد أن ترفعها وصل، يتوقف الذكاء الاصطناعي عند ${money(data.ceiling_sar)} كل شهر.`)}</li>}
           {data.is_current && data.held_sar > 0 && <li>{t(`${money(data.held_sar)} is set aside for AI tasks running now; what they do not use comes back.`,
             `محجوز لمهام الذكاء الاصطناعي الجارية الآن: ${money(data.held_sar)}، ويعود ما لا تستخدمه.`)}</li>}
           {data.from_credit_sar > 0 && <li>{data.closed
@@ -406,8 +410,11 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             `يمكن أن يُفوتَر هذا الشهر بحدٍّ أقصى ${money(data.max_extra_sar)} فوق المشمول (${money(withVat(Number(data.max_extra_sar), data.vat_pct))} مع ضريبة القيمة المضافة)، وفق أعلى سقف اعتُمد هذا الشهر. خفض السقف يحدّ من المهام الجديدة؛ أما المهام الجارية أو التي يتأخر تسجيل تكلفتها، فقد تُحتسب ضمن أعلى سقف اعتُمد هذا الشهر.`)}</li>}
           {data.absorbed_sar > 0 && <li>{t(`Not charged: ${money(data.absorbed_sar)} of AI actions that went past the approved ceiling.`,
             `غير محتسب: ${money(data.absorbed_sar)} من عمليات تجاوزت السقف المعتمد.`)}</li>}
-          {data.prepaid_sar > 0 && <li>{t(`Prepaid AI credit: ${money(data.prepaid_sar)}. It raises the ceiling and stays from month to month.`,
-            `الرصيد المدفوع مسبقاً: ${money(data.prepaid_sar)}. يرفع السقف ويبقى من شهر لآخر.`)}</li>}
+          {data.is_current && data.prepaid_sar > 0 && <li>{currentAppliedCredit
+            ? t(`Available prepaid AI credit: ${money(data.prepaid_sar)}. It raises this month's current budget. Unused credit remains until it is used, and future monthly budgets depend on the credit remaining after use.`,
+              `الرصيد المتاح المدفوع مسبقاً للذكاء الاصطناعي: ${money(data.prepaid_sar)}. يرفع ميزانية هذا الشهر الحالية، ويبقى الرصيد غير المستخدم حتى يُستخدم؛ وتعتمد ميزانيات الأشهر التالية على الرصيد المتبقي بعد الاستخدام.`)
+            : t(`Available prepaid AI credit: ${money(data.prepaid_sar)}. It is not added while the configured ceiling (${money(data.admin_ceiling_sar)}) is below the allowance (${money(data.allowance_sar)}); unused credit remains until it is used.`,
+              `الرصيد المتاح المدفوع مسبقاً للذكاء الاصطناعي: ${money(data.prepaid_sar)}. لا يُضاف ما دام السقف المضبوط (${money(data.admin_ceiling_sar)}) أقل من المشمول (${money(data.allowance_sar)})؛ ويبقى الرصيد غير المستخدم حتى يُستخدم.`)}</li>}
           {data.is_current && <li>{t('Unused allowance does not carry over to the next month.', 'لا ينتقل ما لم يُستخدم من المشمول إلى الشهر التالي.')}</li>}
           {waitingTotal > 0 && <li>{t(`${count(waitingTotal)} ${waitingTotal === 1 ? "item waits in its feature's queue" : "items wait in their features' queues"}.`, `عناصر تنتظر في قوائمها: ${count(waitingTotal)}.`)}</li>}
           <li>{t(`AI actions not charged: failed ${count(data.calls.failed)} · cost not known at the time ${count(unknownCalls)} · Wassel's own work ${count(data.calls.free)}.`,
@@ -532,8 +539,8 @@ function TopUp({ api, data, isAr }: { api: AiUsageApi; data: AiUsage; isAr: bool
     catch (e) { addToast(t('The payment could not start: ', 'تعذّر بدء الدفع: ') + (e instanceof Error ? e.message : String(e)), 'error'); setBusy(false); }
   };
   return <Panel title={t('Add AI credit by card', 'إضافة رصيد ذكاء اصطناعي بالبطاقة')}
-    hint={t(`Credit raises this month's ceiling at once and stays until it is used. VAT of ${data.vat_pct}% is added at payment.`,
-      `يرفع الرصيد سقف هذا الشهر فوراً ويبقى حتى يُستخدم. تُضاف ضريبة القيمة المضافة ${data.vat_pct}٪ عند الدفع.`)}>
+    hint={t(`Credit is added to this month's current budget when the configured ceiling is at least the allowance; below the allowance it is not added. Unused credit remains until it is used. VAT of ${data.vat_pct}% is added at payment.`,
+      `يُضاف الرصيد إلى ميزانية هذا الشهر الحالية عندما يكون السقف المضبوط مساوياً للمشمول أو أعلى منه؛ أما إذا كان أقل من المشمول فلا يُضاف. ويبقى الرصيد غير المستخدم حتى يُستخدم. تُضاف ضريبة القيمة المضافة ${data.vat_pct}٪ عند الدفع.`)}>
     <div className="flex flex-wrap items-end gap-3 mb-4">
       <div className="w-48"><Field label={t('Amount (SAR, before VAT)', 'المبلغ (ريال، قبل الضريبة)')}>
         <input type="number" min={data.topup.min_sar} max={data.topup.max_sar} className={inputClass} value={amount} disabled={busy} onChange={(e) => setAmount(e.target.value)} />

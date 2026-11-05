@@ -348,6 +348,9 @@ const costReport: CostReportApi = {
       reservations: campaign ? [{
         record_id: uuid(200), number: campaign === uuid(30) ? 'R-100' : 'R-200', project: campaign === uuid(30) ? 'مشروع الواحة' : 'مشروع النخيل', unit: 'A-1', status: 'signed',
         signed_at: day(-3), sold_at: null, touch: { campaign_id: campaign, campaign_name: campaign === uuid(30) ? 'حملة إطلاق الواحة' : 'حملة إطلاق النخيل' }, stamped: null, corrections: [],
+      }] : metaCampaign === '700009' && !first ? [{
+        record_id: uuid(201), number: 'SYN-900', project: null, unit: null, status: 'signed',
+        signed_at: day(-3), sold_at: null, touch: { meta_campaign_id: '700009' }, stamped: null, corrections: [],
       }] : metaCampaign ? [] : null,
       can_correct: false,
     } satisfies CostReport;

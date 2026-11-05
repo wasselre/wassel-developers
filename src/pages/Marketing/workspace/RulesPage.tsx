@@ -50,20 +50,45 @@ export function RulesPage() {
   const s = useStudio();
   const w = useWorkspace();
   const canManage = useHas('marketing', 'rules.manage');
+  const [requests] = useState(() => createRequestOwner<string>());
   const [list, setList] = useState<RuleList | null>(null);
-  const [error, setError] = useState<StoredError | null>(null);
+  const [readError, setReadError] = useState<StoredError | null>(null);
+  const [actionError, setActionError] = useState<StoredError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [pending, setPending] = useState<RequestTicket<string> | null>(null);
   const { text, ar } = s;
+  const reading = pending !== null;
   const load = useCallback(async () => {
-    try { setList(await w.api.view<RuleList>('rules')); setError(null); }
-    catch (e) { console.error('[marketing] rules', e); setError({ cause: e }); }
-  }, [w.api]);
+    const ticket = requests.begin('rules');
+    if (!ticket) return;
+    setPending(ticket); setList(null); setReadError(null);
+    try {
+      const outcome = await requests.run(ticket, () => w.api.view<RuleList>('rules'));
+      if (outcome.status === 'stale') return;
+      if (outcome.status === 'error') { console.error('[marketing] rules', outcome.error); setReadError({ cause: outcome.error }); return; }
+      setList(outcome.value); setReadError(null);
+    } finally { setPending((current) => current === ticket ? null : current); }
+  }, [requests, w.api]);
+  useLayoutEffect(() => {
+    requests.activate('rules');
+    return () => requests.invalidate();
+  }, [requests]);
   useEffect(() => { void load(); }, [load]);
   async function run(action: string, rule: Rule) {
-    setBusy(rule.id); setError(null);
-    try { await w.api.act(action, { id: rule.id, expected_version: rule.version }); await load(); }
-    catch (e) { console.error('[marketing] rule', action, e); setError({ cause: e }); if (needsReload(e)) await load(); }
-    finally { setBusy(null); }
+    if (busy || reading || readError) return;
+    const ticket = requests.begin('rules');
+    if (!ticket) return;
+    setBusy(rule.id); setActionError(null);
+    try {
+      const outcome = await requests.run(ticket, () => w.api.act(action, { id: rule.id, expected_version: rule.version }));
+      if (outcome.status === 'stale') return;
+      if (outcome.status === 'error') {
+        console.error('[marketing] rule', action, outcome.error);
+        setActionError({ cause: outcome.error }); if (needsReload(outcome.error)) await load();
+        return;
+      }
+      await load();
+    } finally { setBusy((current) => current === rule.id ? null : current); }
   }
   const rules = list?.rules ?? null;
   return (
@@ -76,8 +101,12 @@ export function RulesPage() {
       <p className="app-notice" role="note"><BellRing size={16} aria-hidden /> {text(
         `القاعدة تقرأ أرقام ميتا، وحين تكون مفعّلة تنبّه من تختارهم داخل التطبيق. لا توقف إعلانًا ولا تشغّله ولا تغيّر ميزانية. تُفحص القواعد المفعّلة بعد كل استيراد لأرقام ميتا${list && !list.automatic ? '؛ الاستيراد عند شركتك يدوي، بالضغط على «تحديث الآن» في الحملات' : ''}. «افحص الآن» يجرّب القاعدة، ولا يُنبَّه أحد ما دامت متوقفة.`,
         `A rule reads Meta’s numbers and, while it is on, tells the people you choose in the app. It never pauses, turns on or changes a budget. Rules that are on are checked after each import of Meta’s numbers${list && !list.automatic ? '; your company imports by hand, with Refresh now on Campaigns' : ''}. Check now tries a rule; nobody is told while it is off.`)}</p>
-      {error && <div className="app-notice danger" role="alert">{explain(error.cause, ar)}</div>}
-      {!rules && !error && <p className="app-muted" role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}
+      {actionError && <div className="app-notice danger" role="alert">{explain(actionError.cause, ar)}</div>}
+      {readError && <div className="app-notice danger" role="alert">
+        <p>{explain(readError.cause, ar)}</p>
+        <button type="button" className="app-btn" disabled={busy !== null || reading} onClick={() => void load()}>{text('أعد المحاولة', 'Try again')}</button>
+      </div>}
+      {reading && <p className="app-muted" role="status">{text('جارٍ تحميل القواعد…', 'Loading rules…')}</p>}
       {rules && rules.length === 0 && <div className="app-empty"><h3>{text('لا قواعد بعد', 'No rules yet')}</h3><p>{text('مثال: نبّهني إذا تجاوزت تكلفة المحادثة ٥٠ ريالًا خلال أسبوع لحملة أنفقت ٢٠٠ ريال على الأقل.', 'Example: tell me when a campaign that spent at least SAR 200 pays more than SAR 50 per conversation over a week.')}</p></div>}
       {rules && rules.length > 0 && (
         <ul className="mw-rules">
@@ -95,8 +124,8 @@ export function RulesPage() {
                 <RunLine run={r.last_run} />
                 {canManage && (
                   <div className="mw-rule-actions">
-                    <button className="app-btn" disabled={busy === r.id} onClick={() => void run('rule_check', r)} aria-label={text(`${r.enabled ? 'افحص' : 'جرّب'} الآن: ${r.name}`, `${r.enabled ? 'Check' : 'Try'} now: ${r.name}`)}><Play size={14} aria-hidden /> {r.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</button>
-                    <button className="app-btn" disabled={busy === r.id || (!r.enabled && (nobody || r.tellable === 0))} title={!r.enabled && (nobody || r.tellable === 0) ? text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first') : undefined}
+                    <button className="app-btn" disabled={busy !== null} onClick={() => void run('rule_check', r)} aria-label={text(`${r.enabled ? 'افحص' : 'جرّب'} الآن: ${r.name}`, `${r.enabled ? 'Check' : 'Try'} now: ${r.name}`)}><Play size={14} aria-hidden /> {r.enabled ? text('افحص الآن', 'Check now') : text('جرّب الآن', 'Try now')}</button>
+                    <button className="app-btn" disabled={busy !== null || (!r.enabled && (nobody || r.tellable === 0))} title={!r.enabled && (nobody || r.tellable === 0) ? text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first') : undefined}
                       onClick={() => void run(r.enabled ? 'rule_disable' : 'rule_enable', r)} aria-label={`${r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}: ${r.name}`}>{r.enabled ? text('أوقفها', 'Turn off') : text('فعّلها', 'Turn on')}</button>
                     {!r.enabled && (nobody || r.tellable === 0) && <span className="app-muted">{text('اختر من يُنبَّه واحفظ القاعدة أولًا', 'Choose who is told and save the rule first')}</span>}
                   </div>

@@ -41,6 +41,7 @@ import { FilesTab } from "@/pages/Projects/components/ProjectExtraTabs";
 import PaymentPlansTabPane from "@/pages/Records/components/PaymentPlansTabPane";
 import RecordFormModal from "@/pages/Records/components/RecordFormModal";
 import type { AppRecord } from "@/types";
+import PartnerInventory from "./PartnerInventory";
 
 function ProjectImage({ view }: { view: ProjectView }) {
   const image = useSignedImage(view.imageRef);
@@ -65,6 +66,8 @@ export default function InventoryHome() {
   const [params, setParams] = useSearchParams();
   const backend = useInventoryState();
   const canSetDiscount = useHas("inventory", "prices.edit");
+  const canViewPartners = useHas("inventory", "partner_inventory.view");
+  const canManagePartners = useHas("inventory", "partner_inventory.manage");
   const canOverview = useCanAccessPage("pi_command_center");
   const canProjects = useCanAccessPage("pi_portfolio");
   const pm = modelByName(store.models, "all_projects");
@@ -97,7 +100,9 @@ export default function InventoryHome() {
   const [editRecord, setEditRecord] = useState<string | null | undefined>();
   const [newUnit, setNewUnit] = useState(false);
   const [discountError, setDiscountError] = useState<string | null>(null);
+  const isPartnerSection = section === "partners";
   useEffect(() => {
+    if (isPartnerSection) return;
     void refreshInventory();
     // Record changes already arrive through realtime; this poll only catches
     // hold expiries and other users' inventory events/documents.
@@ -105,7 +110,7 @@ export default function InventoryHome() {
       if (document.visibilityState === "visible") void refreshInventory();
     }, 5 * 60000);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [isPartnerSection]);
   const views = useMemo(
     () =>
       projects.map((r) =>
@@ -145,6 +150,13 @@ export default function InventoryHome() {
       label: txt("الوحدات", "Units"),
       icon: Layers,
       allowed: canProjects,
+    },
+    {
+      key: "partners",
+      page: "pi_portfolio",
+      label: txt("مخزون الشركاء", "Partner inventory"),
+      icon: Building2,
+      allowed: canProjects && canViewPartners,
     },
   ].filter((t) => t.allowed);
   const active = tabs.some((t) => t.key === section) ? section : tabs[0]?.key;
@@ -199,7 +211,7 @@ export default function InventoryHome() {
             )}
           </p>
         </div>
-        <button
+        {active !== "partners" && <button
           disabled={backend.loading}
           className="rounded-lg border border-sand bg-white px-3 py-2 text-copper hover:bg-cream disabled:opacity-40 text-sm inline-flex items-center gap-2"
           onClick={() => void refreshInventory()}
@@ -209,10 +221,10 @@ export default function InventoryHome() {
             className={backend.loading ? "animate-spin" : ""}
           />
           {txt("تحديث", "Refresh")}
-        </button>
+        </button>}
       </header>
       <nav
-        className="flex gap-2 border-b border-sand"
+        className="flex flex-wrap gap-2 border-b border-sand"
         aria-label={txt("أقسام المخزون", "Inventory sections")}
       >
         {tabs.map((t) => (
@@ -226,7 +238,10 @@ export default function InventoryHome() {
           </button>
         ))}
       </nav>
-      {backend.error && (
+      {active === "partners" && (
+        <PartnerInventory isAr={isAr} canManage={canManagePartners} />
+      )}
+      {active !== "partners" && backend.error && (
         <div
           role="alert"
           className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900"
@@ -249,7 +264,7 @@ export default function InventoryHome() {
           )}
         </p>
       )}
-      {active && !detail && (
+      {active && active !== "partners" && !detail && (
         <label className="flex items-center gap-3 text-sm">
           {txt("المشروع", "Project")}
           <select

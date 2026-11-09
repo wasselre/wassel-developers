@@ -83,6 +83,15 @@ const sqlRefusal = async (user, sql, args = []) => {
   try { await sqlAs(user, sql, args); return null; } catch (e) { return code(e); }
 };
 
+// Synthetic Saudi IBANs, worked out here so no account number is written in the source.
+const mod97 = (text) => [...(text.slice(4) + text.slice(0, 4))].map((c) => (/[0-9]/.test(c) ? c : String(c.charCodeAt(0) - 55))).join('')
+  .split('').reduce((r, d) => (r * 10 + Number(d)) % 97, 0);
+const iban = (bban) => { for (let k = 2; k < 99; k += 1) { const t = 'S' + 'A' + String(k).padStart(2, '0') + bban; if (mod97(t) === 1) return t; } throw new Error(bban); };
+const IBAN_A = iban('8' + '0'.repeat(9) + '6080101675');
+const IBAN_A_WRONG = IBAN_A.slice(0, 2) + String((Number(IBAN_A.slice(2, 4)) + 1) % 100).padStart(2, '0') + IBAN_A.slice(4);
+const IBAN_A_SPACED = IBAN_A.replace(/(.{4})/g, '$1 ').trim();
+const IBAN_B = iban('1' + '0'.repeat(18) + '1');
+
 // ---------------------------------------------------------------- people
 const U = {
   buyer: uuid(301), supplierViewer: uuid(302), ap: uuid(303), ap2: uuid(304), payeeViewer: uuid(305),
@@ -218,10 +227,10 @@ await check('G08 a change names the version it read; every change is in the hist
 });
 
 await check('G09 bank details: only Finance\'s bank key, a valid IBAN, entered once, verified by someone else, masked for others', async () => {
-  assert.equal(await refusal(U.buyer, 'app_party_bank_save', P.modern, { bank_name: 'Bank', iban: 'SA0380000000608010167519', account_name: 'Modern' }), 'permission_required');
-  assert.equal(await refusal(U.ap, 'app_party_bank_save', P.modern, { bank_name: 'Bank', iban: 'SA0480000000608010167519', account_name: 'Modern' }), 'iban_invalid');
-  const b = await call(U.ap, 'app_party_bank_save', P.modern, { bank_name: 'Al Rajhi', iban: 'SA03 8000 0000 6080 1016 7519', account_name: 'Modern Building Co' });
-  const again = await call(U.ap, 'app_party_bank_save', P.modern, { bank_name: 'Al Rajhi', iban: 'SA0380000000608010167519', account_name: 'Modern Building Co' });
+  assert.equal(await refusal(U.buyer, 'app_party_bank_save', P.modern, { bank_name: 'Bank', iban: IBAN_A, account_name: 'Modern' }), 'permission_required');
+  assert.equal(await refusal(U.ap, 'app_party_bank_save', P.modern, { bank_name: 'Bank', iban: IBAN_A_WRONG, account_name: 'Modern' }), 'iban_invalid');
+  const b = await call(U.ap, 'app_party_bank_save', P.modern, { bank_name: 'Al Rajhi', iban: IBAN_A_SPACED, account_name: 'Modern Building Co' });
+  const again = await call(U.ap, 'app_party_bank_save', P.modern, { bank_name: 'Al Rajhi', iban: IBAN_A, account_name: 'Modern Building Co' });
   assert.equal(b.id, again.id);
   assert.equal(again.repeated, true);
   assert.equal(b.status, 'pending');
@@ -233,7 +242,7 @@ await check('G09 bank details: only Finance\'s bank key, a valid IBAN, entered o
   assert.ok(!forViewer.bank[0].iban.includes('60801016'), 'the IBAN is masked');
   assert.equal(forViewer.has_verified_bank, true);
   const forAp = await call(U.ap, 'app_party_get', P.modern);
-  assert.equal(forAp.bank[0].iban, 'SA0380000000608010167519');
+  assert.equal(forAp.bank[0].iban, IBAN_A);
   assert.equal(await refusal(U.ap, 'app_party_bank_retire', b.id, ' '), 'reason_required');
   const r = await call(U.ap, 'app_party_bank_retire', b.id, 'The supplier changed banks');
   assert.equal(r.status, 'retired');
@@ -355,7 +364,7 @@ await check('G15 a file already on the record stays; adding another unseen one i
 });
 
 await check('G16 bank evidence must be a file the verifier may attach', async () => {
-  const b = await call(U.ap, 'app_party_bank_save', P.twin, { bank_name: 'SNB', iban: 'SA0910000000000000000001', account_name: 'Twin' });
+  const b = await call(U.ap, 'app_party_bank_save', P.twin, { bank_name: 'SNB', iban: IBAN_B, account_name: 'Twin' });
   assert.equal(await refusal(U.ap2, 'app_party_bank_verify', b.id, F.theirs), 'file_not_yours');
   await db.query(`insert into files(id, uploaded_by_user_id, status, original_name) values ($1, $2, 'active', 'letter.pdf')`, [uuid(9301), U.ap2]);
   const v = await call(U.ap2, 'app_party_bank_verify', b.id, uuid(9301));

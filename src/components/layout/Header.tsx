@@ -6,7 +6,14 @@ import { isAuthAvailable } from '@/lib/auth';
 import WhatsAppOwnerBell from '@/components/WhatsAppOwnerBell';
 import WhatsAppLineNotices from '@/components/WhatsAppLineNotices';
 import AiBillingNotices from '@/components/AiBillingNotices';
+// Each new workspace names its own title in its slot file (docs/shared-groundwork.md).
+import { PROCUREMENT_HEADER } from '@/lib/procurement/navigation';
+import { FINANCE_HEADER } from '@/lib/finance/navigation';
+import { LEGAL_HEADER } from '@/lib/legal/navigation';
+import { HR_HEADER } from '@/lib/hr/navigation';
 import { Languages, Menu, User, LogOut, Loader2, Eye, X } from 'lucide-react';
+
+const WORKSPACE_HEADERS = [PROCUREMENT_HEADER, FINANCE_HEADER, LEGAL_HEADER, HR_HEADER];
 
 interface HeaderProps {
   onMenuClick?: () => void;
@@ -93,6 +100,9 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
     if (path === '/sales-workspace' || path.startsWith('/sales-workspace/')) return isAr ? 'المبيعات' : 'Sales';
     if (path === '/property-management' || path.startsWith('/property-management/')) return isAr ? 'إدارة الأملاك' : 'Property management';
     if (path === '/property-portal') return isAr ? 'بوابتي' : 'My portal';
+    for (const h of WORKSPACE_HEADERS) {
+      if (path === h.route || path.startsWith(`${h.route}/`)) return isAr ? h.ar : h.en;
+    }
 
     if (path.startsWith('/model/')) {
       const modelName = params.modelName ?? path.split('/')[2];

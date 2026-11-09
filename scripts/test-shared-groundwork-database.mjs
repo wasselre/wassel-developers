@@ -376,6 +376,44 @@ await check('G16 bank evidence must be a file the verifier may attach', async ()
   assert.equal(v.status, 'verified');
 });
 
+await check('G19 a change of name or registration sends verified bank details back for a second check', async () => {
+  const before = await call(U.ap, 'app_party_get', P.twin);
+  assert.equal(before.has_verified_bank, true, 'verified in G16');
+  await call(U.buyer, 'app_party_save', P.twin, before.version, { name_en: 'Another Company Ltd', cr_number: '2050123456' }, null);
+  const after = await call(U.ap, 'app_party_get', P.twin);
+  assert.equal(after.has_verified_bank, false);
+  assert.equal(after.bank[0].status, 'pending');
+  assert.equal(after.bank[0].verified_by, null);
+  assert.ok(after.history.some((h) => h.action === 'bank_unverified' && h.details.because.includes('cr_number')));
+  assert.equal(await scalar(`select app_private.party_verified_bank($1)`, [P.twin]), null, 'no payment uses it until checked again');
+  const same = await call(U.ap, 'app_party_get', P.twin);
+  await call(U.buyer, 'app_party_save', P.twin, same.version, { city: 'Dammam' }, null);
+  assert.equal((await call(U.ap, 'app_party_get', P.twin)).bank[0].status, 'pending', 'a contact change alone does not matter');
+  assert.equal((await call(U.ap2, 'app_party_bank_verify', after.bank[0].id, null)).status, 'verified', 'a second person checks it again');
+});
+
+await check('G20 one account number on two parties is shown on both', async () => {
+  const b = await call(U.ap, 'app_party_bank_save', P.modern, { bank_name: 'SNB', iban: IBAN_B, account_name: 'Shared' });
+  assert.deepEqual(b.also_on_parties.map((p) => p.id), [P.twin]);
+  const twin = await call(U.payeeViewer, 'app_party_get', P.twin);
+  assert.deepEqual(twin.bank[0].also_on_parties.map((p) => p.id), [P.modern], 'masked readers see it too');
+});
+
+await check('G21 whoever sent a handoff does not answer or refuse it, even holding both keys; HR access goes to Technical', async () => {
+  const both = uuid(320);
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [both, 'both', 'both@example.test', uuid(100)]);
+  await giveRole('procurement', 'test_both_p', ['procurement.orders.view'], [both]);
+  await giveRole('finance', 'test_both_f', ['finance.reservations.decide'], [both]);
+  const id = (await sqlAs(both, `select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, '{"order":"PO-9"}')).id`, [uuid(7009)]))[0].id;
+  assert.equal(await sqlRefusal(both, `select app_private.handoff_answer($1, 'reserved', '{}')`, [id]), 'own_handoff');
+  assert.equal(await sqlRefusal(both, `select app_private.handoff_refuse($1, 'no_budget', 'x')`, [id]), 'own_handoff');
+  await sqlAs(U.controller, `select app_private.handoff_answer($1, 'reserved', '{}')`, [id]);
+  assert.equal(await scalar(`select status from app_handoffs where id = $1`, [id]), 'answered', 'a colleague answers it');
+  const own = (await sqlAs(PEOPLE.owner, `select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, '{"order":"PO-10"}')).id`, [uuid(7010)]))[0].id;
+  await sqlAs(PEOPLE.owner, `select app_private.handoff_answer($1, 'reserved', '{}')`, [own]);
+  assert.equal(await scalar(`select to_kind from app_handoff_types where key = 'hr_access'`), 'technical');
+});
+
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {
   // A file rule that looks up records, and records only their owner (or nobody named) can read.
   await db.exec(`

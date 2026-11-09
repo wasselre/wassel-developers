@@ -11,7 +11,7 @@ build plan https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Shared ground
 Property management (32) and around Website (35). Each row made its workspace with a Manager and a default Member role.
 Their keys, working roles and screens come in each workspace's own migrations, which give every
 new key to the Manager explicitly (the Manager was made before those keys existed). The Member
-role holds nothing, except that in Legal it may ask Legal.
+role holds nothing; Legal's own release lets its default role ask Legal.
 
 Until a workspace's own release, it shows in Settings → Workspaces with its two roles and,
 for Procurement and Finance, the party keys below; it has no screens yet, and adding members
@@ -42,7 +42,10 @@ parties are never merged. Every change is kept in `app_party_log`.
 | everyone else who reads the list | Sees IBANs masked (first and last four) and whether a verified account exists |
 
 Bank accounts (`app_party_bank`) are never edited: a change is a new account and the old one
-retired with a reason. An IBAN passes the standard modulo-97 check. The person who entered an
+retired with a reason. An IBAN passes the standard modulo-97 check. A change of a party's
+name, registration, VAT number or kind sends its verified accounts back to pending (logged as
+`bank_unverified`), so a second person checks them again before a payment can use them. An
+account number also in use on another party is listed on both (`also_on_parties`). The person who entered an
 account never verifies it (refusal `four_eyes_required`); verification may carry an evidence file
 the verifier may attach.
 
@@ -73,7 +76,7 @@ change and cannot be edited.
 | `proc_legal` | Procurement → Legal | `procurement.orders.view` | `legal.agreements.view` | `procurement.orders.issue` |
 | `legal_hold` | Legal → Finance | `legal.agreements.view` | `finance.bills.view` | `legal.clear` |
 | `hr_terms_review` | HR → Legal | `hr.cases.manage` | `legal.agreements.view` | `hr.cases.manage` |
-| `hr_access` | HR → Team & Access | `hr.cases.manage` | `users.invite` | `hr.cases.manage` |
+| `hr_access` | HR → Team & Access (Technical) | `hr.cases.manage` | `users.invite` (Technical) | `hr.cases.manage` |
 
 The keys are the workspaces' own and arrive with their releases; until a key exists only system
 owners hold it. A workspace may add types in its own migration.
@@ -86,7 +89,8 @@ Rules:
   (`handoff_payload_changed`); a newer version supersedes earlier ones still open or accepted.
   An answered handoff stays answered; the receiver settles what its answer made (a reservation,
   a request) when the newer version arrives.
-- **Only the receiver answers** (`permission_required` for anyone else). An answer may be updated
+- **Only the receiver answers** (`permission_required` for anyone else), and never the person who
+  sent it, even holding both keys (`own_handoff`; a system owner may). An answer may be updated
   as the receiver's record moves on (matched, then paid); each update is an event. A refused,
   withdrawn or superseded handoff is closed.
 - **Receiver switched off**: a holder of the type's evidence key records the date, what was seen

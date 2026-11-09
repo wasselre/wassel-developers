@@ -28,6 +28,8 @@ export interface BankAccount {
   evidence_file_id: string | null;
   retired_at: string | null;
   retire_reason: string | null;
+  /** Other parties with the same account number still in use: one account behind two payees. */
+  also_on_parties: Array<{ id: string; name_ar: string | null; name_en: string | null }>;
 }
 
 export interface Party {
@@ -94,20 +96,41 @@ export function partyRequestKey(): string {
   return `party-${crypto.randomUUID()}`;
 }
 
+/**
+ * Digits as the database checks them: Arabic keyboards type ٠-٩ (and Persian ۰-۹), which
+ * would otherwise be refused as "10 digits" for a registration typed correctly.
+ */
+export function asciiDigits(value: string): string {
+  return value.replace(/[٠-٩۰-۹]/g, (d) => String((d.charCodeAt(0) & 0x0f) % 10));
+}
+
+const NUMBER_FIELDS = ['cr_number', 'vat_number', 'phone'] as const;
+function withAsciiNumbers<T extends Record<string, unknown>>(fields: T): T {
+  const out: Record<string, unknown> = { ...fields };
+  for (const key of NUMBER_FIELDS) if (typeof out[key] === 'string') out[key] = asciiDigits(out[key] as string);
+  return out as T;
+}
+
 export const partiesApi = {
   list: (search: string | null = null, includeArchived = false, limit = 200) =>
     call<{ parties: Party[]; can: { create: boolean; trade: boolean; bank: boolean } }>('app_parties_list',
-      { p_search: search, p_include_archived: includeArchived, p_limit: limit }),
+      { p_search: search === null ? null : asciiDigits(search), p_include_archived: includeArchived, p_limit: limit }),
   get: (id: string) => call<PartyDetail>('app_party_get', { p_id: id }),
   similar: (q: { name_ar?: string | null; name_en?: string | null; cr?: string | null; vat?: string | null; exclude?: string | null }) =>
     call<SimilarParty[]>('app_party_similar', { p_name_ar: q.name_ar ?? null, p_name_en: q.name_en ?? null,
-      p_cr: q.cr ?? null, p_vat: q.vat ?? null, p_exclude: q.exclude ?? null }),
-  /** Add (id null, with a request key) or change (id and the version it was read at). */
+      p_cr: q.cr ? asciiDigits(q.cr) : null, p_vat: q.vat ? asciiDigits(q.vat) : null, p_exclude: q.exclude ?? null }),
+  /**
+   * Add (id null) or change (id and the version it was read at). An add always carries a
+   * request key, so a double click or a dropped answer never makes two parties: pass the same
+   * key again when retrying the same add.
+   */
   save: (id: string | null, version: number | null, fields: PartyFields, requestKey: string | null = null) =>
     call<PartyDetail & { repeated: boolean; similar: SimilarParty[] }>('app_party_save',
-      { p_id: id, p_version: version, p_fields: fields, p_request_key: requestKey }),
+      { p_id: id, p_version: version, p_fields: withAsciiNumbers(fields),
+        p_request_key: id === null ? requestKey ?? partyRequestKey() : requestKey }),
   addBank: (partyId: string, fields: { bank_name: string; iban: string; account_name: string }) =>
-    call<BankAccount & { repeated: boolean }>('app_party_bank_save', { p_party: partyId, p_fields: fields }),
+    call<BankAccount & { repeated: boolean }>('app_party_bank_save',
+      { p_party: partyId, p_fields: { ...fields, iban: asciiDigits(fields.iban) } }),
   verifyBank: (bankId: string, evidenceFileId: string | null = null) =>
     call<BankAccount & { repeated: boolean }>('app_party_bank_verify', { p_id: bankId, p_evidence_file_id: evidenceFileId }),
   retireBank: (bankId: string, reason: string) =>

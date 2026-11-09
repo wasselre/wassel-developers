@@ -32,6 +32,7 @@ export const GROUNDWORK_ERRORS: Words = {
   handoff_invalid: ['بيانات الإحالة غير مكتملة.', 'The handoff is incomplete.'],
   handoff_payload_changed: ['تغيّر المصدر دون نسخة جديدة؛ احفظه ثم أرسله من جديد.', 'The source changed without a new version; save it, then send again.'],
   handoff_closed: ['أُغلقت هذه الإحالة.', 'This handoff is closed.'],
+  own_handoff: ['لا يجيب مُرسل الإحالة عنها بنفسه؛ يجيب عنها زميل في الجهة المستلمة.', 'You sent this handoff, so a colleague on the receiving side answers it.'],
   invalid_direction: ['الاتجاه غير صحيح.', 'The direction is not valid.'],
   receiver_on: ['مساحة العمل المستلمة تعمل، فهي من يجيب عن هذه الإحالة داخل التطبيق.', 'The receiving workspace is on, so it answers this in the app.'],
   evidence_date_invalid: ['اختر تاريخاً لا يتجاوز اليوم.', 'Choose a date no later than today.'],

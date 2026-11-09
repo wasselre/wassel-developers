@@ -372,8 +372,8 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
            regexp_replace(
              regexp_replace(
                regexp_replace(
-                 regexp_replace(translate(lower(coalesce(p, '')), 'أإآٱةىـ', 'ااااهي'), '[ً-ْٰ]', '', 'g'),
-               '[^a-z0-9ء-ي]+', ' ', 'g'),
+                 regexp_replace(translate(lower(coalesce(p, '')), 'أإآٱةىـ', 'ااااهي'), '[' || chr(1611) || '-' || chr(1618) || chr(1648) || ']', '', 'g'),
+               '[^a-z0-9' || chr(1569) || '-' || chr(1610) || ']+', ' ', 'g'),
              '(^| )(شركه|مؤسسه|company|co|est|establishment|ltd|llc|the)(?= |$)', '\1', 'g'),
            '(^| )ال', '\1', 'g'),
          ' ', '', 'g'), '') $$;

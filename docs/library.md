@@ -1,6 +1,6 @@
 # The library
 
-Files stay in one store. Each workspace has a shelf shaped like its job, every file carries one label for how far it may go, and every shelf and action has a permission each role can be given in that workspace's settings. Owner approved the plan on 2026-11-04 (https://claude.ai/artifact/RiTsn7tfGmx1ovY6HFpQC5). Migration `20261104950000_library_reach.sql`; checks in `supabase/tests/library_reach_smoke.sql`. Who opens a file is in [files-access.md](files-access.md).
+Files stay in one store. Each workspace has a shelf shaped like its job, every file carries one label for how far it may go, and every shelf and action has a permission each role can be given in that workspace's settings. Owner approved the plan on 2026-11-04 (https://claude.ai/artifact/RiTsn7tfGmx1ovY6HFpQC5). Migration `20261109100000_library_reach.sql`; checks in `supabase/tests/library_reach_smoke.sql`. Who opens a file is in [files-access.md](files-access.md).
 
 ## The label: how far a file may go (`files.reach`)
 

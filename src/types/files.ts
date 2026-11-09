@@ -314,7 +314,7 @@ export interface BusinessFileRow {
   rights_verified?: boolean | null;
   /** Full subject set (file_subjects); document_type is the primary one. */
   subjects?: string[];
-  /** How far the file may go (migration 20261104950000_library_reach.sql). Optional so an
+  /** How far the file may go (migration 20261109100000_library_reach.sql). Optional so an
    *  older search still types. */
   reach?: FileReach;
   /** Added by someone who may not approve it: it waits at staff for an approver. */

@@ -1,6 +1,6 @@
 /**
  * How far a file may go (files.reach), and the library shelves' own reads.
- * Migration 20261104950000_library_reach.sql; the model is in docs/library.md.
+ * Migration 20261109100000_library_reach.sql; the model is in docs/library.md.
  *
  * The database decides: it sets a file's label from its type when the file is added, refuses a
  * looser label from someone who may not approve it, and every way out (chat links, the broker

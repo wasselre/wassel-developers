@@ -1,4 +1,4 @@
--- Smoke test for the file label and named papers (migration 20261104950000_library_reach.sql).
+-- Smoke test for the file label and named papers (migration 20261109100000_library_reach.sql).
 -- Production-safe: synthetic people, records and files inside one transaction that ends in
 -- ROLLBACK, so nothing is kept. Run it on the TEST company only, never on a customer's database.
 -- Each check writes one row; the last SELECT lists them, and every ok must be true.

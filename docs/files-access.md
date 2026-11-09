@@ -16,7 +16,7 @@ The stored object follows the file row: the storage read rule for `wassel-files`
 
 Viewing only. Changing a file's details goes through `app_file_edit` (system owners, `files.manage`, the uploader, or whoever looks after the shelf of its type) and its label through `app_file_reach_set`; deleting asks `wassell_can_access_file` (system owners, the uploader). See [library.md](library.md).
 
-Call recordings never open through what they are attached to. Since 2026-11-04 (migration `20261104950000_library_reach.sql`, [library.md](library.md)) restricted files are the **named** label: they open through a record to holders of the deal papers permission (`deal_papers.view`) for that record's client in their scope, and through a property row by that row's rules, portals included. Marketing's broad rules never open them.
+Call recordings never open through what they are attached to. Since 2026-11-04 (migration `20261109100000_library_reach.sql`, [library.md](library.md)) restricted files are the **named** label: they open through a record to holders of the deal papers permission (`deal_papers.view`) for that record's client in their scope, and through a property row by that row's rules, portals included. Marketing's broad rules never open them.
 
 ### Property management, row by row
 

@@ -118,3 +118,22 @@ export const partiesApi = {
 export function partyName(p: Pick<Party, 'name_ar' | 'name_en'>, isAr: boolean): string {
   return (isAr ? p.name_ar || p.name_en : p.name_en || p.name_ar) ?? '—';
 }
+
+/**
+ * An IBAN as it should sit inside Arabic or English text: isolated left-to-right, so a masked
+ * "SA03 •••• 7519" or a full number never reorders around the sentence.
+ */
+export function ibanForDisplay(iban: string): string {
+  return `⁦${iban}⁩`;
+}
+
+/** Words for each kind of change in a party's history (app_party_get().history[].action). */
+export const PARTY_ACTION_WORDS: Record<string, [ar: string, en: string]> = {
+  created: ['أُضيف الطرف', 'Party added'],
+  updated: ['عُدّلت البيانات', 'Details changed'],
+  status_archived: ['أُرشف الطرف', 'Party archived'],
+  status_active: ['أُعيد تفعيل الطرف', 'Party made active again'],
+  bank_added: ['أُضيف حساب بنكي', 'Bank account added'],
+  bank_verified: ['تم التحقق من الحساب البنكي', 'Bank account verified'],
+  bank_retired: ['أُوقف استخدام الحساب البنكي', 'Bank account no longer in use'],
+};

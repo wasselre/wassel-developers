@@ -23,8 +23,8 @@ export const GROUNDWORK_ERRORS: Words = {
   party_duplicate_vat: ['يوجد طرف مسجّل بهذا الرقم الضريبي.', 'A party with this VAT number already exists.'],
   iban_invalid: ['رقم الآيبان غير صحيح: يبدأ بـ SA ويتبعه 22 رقماً.', 'The IBAN is not valid: SA followed by 22 digits.'],
   bank_fields_required: ['أدخل اسم البنك واسم صاحب الحساب.', 'Enter the bank and the account name.'],
-  bank_retired: ['هذا الحساب موقوف.', 'This account was retired.'],
-  four_eyes_required: ['يتحقق من الحساب شخص غير الذي أدخله.', 'Someone other than the person who entered it verifies the account.'],
+  bank_retired: ['هذا الحساب لم يعد مستخدماً.', 'This account is no longer in use.'],
+  four_eyes_required: ['أدخلتَ هذا الحساب بنفسك، فيتحقق منه زميل لديه صلاحية الحسابات البنكية.', 'You entered this account, so a colleague with bank-details permission must verify it.'],
   reason_required: ['اذكر السبب.', 'Give a reason.'],
   file_not_yours: ['أرفق ملفاً رفعته بنفسك أو يمكنك فتحه.', 'Attach a file you uploaded or can already open.'],
   workspace_unknown: ['مساحة العمل غير موجودة.', 'The workspace does not exist.'],
@@ -33,11 +33,19 @@ export const GROUNDWORK_ERRORS: Words = {
   handoff_payload_changed: ['تغيّر المصدر دون نسخة جديدة؛ احفظه ثم أرسله من جديد.', 'The source changed without a new version; save it, then send again.'],
   handoff_closed: ['أُغلقت هذه الإحالة.', 'This handoff is closed.'],
   invalid_direction: ['الاتجاه غير صحيح.', 'The direction is not valid.'],
-  receiver_on: ['مساحة العمل المستلمة تعمل؛ تُرد الإحالة من داخل التطبيق.', 'The receiving workspace is on; it answers in the app.'],
+  receiver_on: ['مساحة العمل المستلمة تعمل، فهي من يجيب عن هذه الإحالة داخل التطبيق.', 'The receiving workspace is on, so it answers this in the app.'],
   evidence_date_invalid: ['اختر تاريخاً لا يتجاوز اليوم.', 'Choose a date no later than today.'],
   evidence_note_required: ['اكتب ما تم الاطلاع عليه.', 'Write down what was seen.'],
   append_only: ['لا يمكن تعديل السجل أو حذفه.', 'The history cannot be edited or removed.'],
 };
+
+/** Refusals that carry no code of ours: the database's own limits, and a lost connection. */
+const GENERIC: Array<[RegExp, [ar: string, en: string]]> = [
+  [/violates check constraint|value too long/i, ['إحدى القيم أطول من المسموح أو غير مقبولة. راجع البيانات ثم أعد الحفظ.', 'One of the values is too long or not allowed. Check the details and save again.']],
+  [/duplicate key value/i, ['أضاف شخص آخر الطرف نفسه للتو. ابحث عنه وافتحه بدلاً من إضافته مرة أخرى.', 'Someone added the same party a moment ago. Search for it and open it instead of adding it again.']],
+  [/Failed to fetch|NetworkError|Load failed|network/i, ['تعذّر الاتصال. تحقّق من الإنترنت ثم أعد المحاولة.', 'Could not connect. Check the connection and try again.']],
+  [/Supabase is not configured/i, ['التطبيق غير متصل بقاعدة بياناته. أبلغ المسؤول.', 'The app is not connected to its database. Tell your administrator.']],
+];
 
 /** The code before the colon of a database refusal, or '' for anything else. */
 export function refusalCode(e: unknown): string {
@@ -51,5 +59,7 @@ export function groundworkError(e: unknown, isAr: boolean): string {
   const code = refusalCode(e);
   const known = code ? GROUNDWORK_ERRORS[code] : undefined;
   if (known) return known[isAr ? 0 : 1];
-  return e instanceof Error ? e.message : String(e ?? '');
+  const raw = e instanceof Error ? e.message : String(e ?? '');
+  const generic = GENERIC.find(([pattern]) => pattern.test(raw));
+  return generic ? generic[1][isAr ? 0 : 1] : raw;
 }

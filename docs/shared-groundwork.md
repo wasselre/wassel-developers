@@ -7,14 +7,16 @@ build plan https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Shared ground
 
 ## The four workspaces
 
-`app_workspace_kinds` rows `procurement` (33), `finance` (34), `legal` (35) and `hr` (36), after
-Property management (32). Each row made its workspace with a Manager and a default Member role.
+`app_workspace_kinds` rows `procurement` (33), `finance` (34), `legal` (36) and `hr` (37), after
+Property management (32) and around Website (35). Each row made its workspace with a Manager and a default Member role.
 Their keys, working roles and screens come in each workspace's own migrations, which give every
 new key to the Manager explicitly (the Manager was made before those keys existed). The Member
 role holds nothing, except that in Legal it may ask Legal.
 
 Until a workspace's own release, it shows in Settings → Workspaces with its two roles and,
-for Procurement and Finance, the party keys below; it has no screens yet.
+for Procurement and Finance, the party keys below; it has no screens yet, and adding members
+gives them nothing to open. Its Manager also holds the keys every workspace kind carries
+(workspace administration, imports and exports), as every new kind does.
 
 ## Switching a workspace off
 

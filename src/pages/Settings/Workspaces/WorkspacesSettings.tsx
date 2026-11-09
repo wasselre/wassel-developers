@@ -5,7 +5,7 @@
  * caller's permissions and refuses grants beyond what the caller holds.
  */
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Megaphone, Handshake, Building2, Cpu, LayoutGrid, RefreshCw } from 'lucide-react';
+import { Megaphone, Handshake, Building2, Cpu, LayoutGrid, RefreshCw, KeyRound, Globe, ShoppingCart, Landmark, Scale, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { loadWorkspaceConfig, saveWorkspace } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
@@ -28,7 +28,10 @@ import WhatsAppLineAlertsPanel from '@/pages/Settings/components/WhatsAppLineAle
 const AssistantSettings = lazy(() => import('@/pages/Settings/WhatsAppAiPage'));
 
 /** Icons a kind may name in app_workspace_kinds; anything else shows the plain grid. */
-const KIND_ICONS: Record<string, LucideIcon> = { megaphone: Megaphone, handshake: Handshake, 'building-2': Building2, cpu: Cpu, 'layout-grid': LayoutGrid };
+const KIND_ICONS: Record<string, LucideIcon> = {
+  megaphone: Megaphone, handshake: Handshake, 'building-2': Building2, cpu: Cpu, 'layout-grid': LayoutGrid,
+  'key-round': KeyRound, globe: Globe, 'shopping-cart': ShoppingCart, landmark: Landmark, scale: Scale, users: Users,
+};
 const SECTIONS = [
   { id: 'members', en: 'Members', ar: 'الأعضاء' },
   { id: 'roles', en: 'Roles', ar: 'الأدوار' },

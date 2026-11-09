@@ -34,7 +34,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -119,9 +119,9 @@ await giveRole('finance', 'test_payee_viewer', ['finance.payees.view'], [U.payee
 await giveRole('finance', 'test_controller', ['finance.reservations.decide', 'finance.payees.view'], [U.controller]);
 
 // ---------------------------------------------------------------- workspaces
-await check('G01 the four workspaces exist after Property management, each with a Manager holding the party keys and an empty Member', async () => {
+await check('G01 the four workspaces exist after Property management (Legal and HR after Website at 35), each with a Manager holding the party keys and an empty Member', async () => {
   const kinds = await q(`select kind, sort from app_workspace_kinds where kind in ('property','procurement','finance','legal','hr') order by sort`);
-  assert.deepEqual(kinds.map((k) => `${k.kind}:${k.sort}`), ['property:32', 'procurement:33', 'finance:34', 'legal:35', 'hr:36']);
+  assert.deepEqual(kinds.map((k) => `${k.kind}:${k.sort}`), ['property:32', 'procurement:33', 'finance:34', 'legal:36', 'hr:37']);
   for (const kind of ['procurement', 'finance', 'legal', 'hr']) {
     const roles = (await q(`select r.key from app_workspace_roles r join app_workspaces w on w.id = r.workspace_id where w.kind = $1 and r.key in ('manager','member') order by r.sort`, [kind])).map((r) => r.key);
     assert.deepEqual(roles, ['manager', 'member'], kind);
@@ -133,6 +133,11 @@ await check('G01 the four workspaces exist after Property management, each with 
     join app_workspaces w on w.id = r.workspace_id where r.key = 'manager' and rp.permission_key in
     ('procurement.suppliers.view','procurement.suppliers.manage','finance.payees.view','finance.payees.bank') order by 1`)).map((r) => r.permission_key);
   assert.deepEqual(held, ['finance.payees.bank', 'finance.payees.view', 'procurement.suppliers.manage', 'procurement.suppliers.view']);
+  const labels = await q(`select key, label_en, label_ar from app_permission_catalog
+    where key in ('finance.payees.bank', 'procurement.suppliers.manage') order by key`);
+  assert.match(labels[0].label_en, /full bank details/);
+  assert.match(labels[1].label_en, /names, numbers, contact and trade details/);
+  assert.ok(labels.every((l) => /الأطراف الخارجية/.test(l.label_ar)), 'one name for the list in Arabic');
 });
 
 await check('G02 a workspace is on until switched off with a reason; the switch history cannot be edited', async () => {

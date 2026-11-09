@@ -19,8 +19,11 @@ describe('shared groundwork refusals', () => {
 
   it('reads the code before the colon and leaves other messages as they are', () => {
     expect(refusalCode(new Error('party_duplicate_cr: 1234'))).toBe('party_duplicate_cr');
-    expect(groundworkError(new Error('four_eyes_required: x'), false)).toMatch(/Someone other/);
-    expect(groundworkError(new Error('four_eyes_required: x'), true)).toMatch(/شخص غير/);
-    expect(groundworkError(new Error('Network down'), false)).toBe('Network down');
+    expect(groundworkError(new Error('four_eyes_required: x'), false)).toMatch(/a colleague with bank-details permission/);
+    expect(groundworkError(new Error('four_eyes_required: x'), true)).toMatch(/زميل لديه صلاحية/);
+    expect(groundworkError(new Error('Something else'), false)).toBe('Something else');
+    expect(groundworkError(new TypeError('Failed to fetch'), true)).toMatch(/تعذّر الاتصال/);
+    expect(groundworkError(new Error('new row for relation "app_parties" violates check constraint "app_parties_city_check"'), false)).toMatch(/too long or not allowed/);
+    expect(groundworkError(new Error('duplicate key value violates unique constraint "app_parties_cr"'), false)).toMatch(/a moment ago/);
   });
 });

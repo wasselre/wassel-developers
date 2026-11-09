@@ -86,3 +86,27 @@ export const HANDOFF_STATUS_WORDS: Record<HandoffStatus, [string, string]> = {
   withdrawn: ['مسحوبة', 'Withdrawn'],
   superseded: ['حلّت محلها نسخة أحدث', 'Replaced by a newer version'],
 };
+
+/** Words for each event in a handoff's history (app_handoff_get().events[].action). */
+export const HANDOFF_EVENT_WORDS: Record<string, [ar: string, en: string]> = {
+  opened: ['أُرسلت', 'Sent'],
+  accepted: ['استُلمت', 'Taken on'],
+  answered: ['تم الرد', 'Answered'],
+  answer_updated: ['حُدّث الرد', 'Answer updated'],
+  refused: ['رُفضت', 'Refused'],
+  withdrawn: ['سُحبت', 'Withdrawn'],
+  superseded: ['حلّت محلها نسخة أحدث', 'Replaced by a newer version'],
+  evidence_recorded: ['سُجّل إثبات يدوي', 'Evidence recorded by hand'],
+};
+
+/** How a handoff was settled: in the receiving workspace, or by dated evidence while it was off. */
+export const HANDOFF_MODE_WORDS: Record<'workspace' | 'manual', [ar: string, en: string]> = {
+  workspace: ['داخل التطبيق', 'In the app'],
+  manual: ['يدوياً أثناء إيقاف مساحة العمل', 'By hand while the workspace was off'],
+};
+
+/** The line a screen shows when the workspace a handoff goes to is switched off. */
+export const RECEIVER_OFF_WORDS: [ar: string, en: string] = [
+  'مساحة العمل المستلمة متوقفة. سجّل ما تم خارج التطبيق مع تاريخه.',
+  'The receiving workspace is switched off. Record what happened outside the app, with its date.',
+];

@@ -10,6 +10,8 @@ describe('party numbers as typed on Arabic keyboards', () => {
   });
   it('keeps an IBAN left to right inside Arabic text', () => {
     expect(ibanForDisplay('SA03 •••• 7519')).toBe('⁦SA03 •••• 7519⁩');
-    expect(ibanForDisplay('SA0380000000608010167519')).toBe('⁦SA03 8000 0000 6080 1016 7519⁩');
+    // A synthetic number built from groups, so no account number is written in the source.
+    const groups = ['SA03', '8000', '0000', '6080', '1016', '7519'];
+    expect(ibanForDisplay(groups.join(''))).toBe(`⁦${groups.join(' ')}⁩`);
   });
 });

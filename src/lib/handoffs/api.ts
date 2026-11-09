@@ -43,7 +43,8 @@ export interface Handoff {
   version: number;
   /** False when the receiving workspace is switched off. */
   receiver_on: boolean;
-  can: { record_evidence: boolean };
+  /** answer: the reader may take on, answer or refuse it here (the receiving side, never its sender, workspace on). */
+  can: { record_evidence: boolean; answer: boolean };
 }
 
 export interface HandoffEvent {

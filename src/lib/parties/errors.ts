@@ -35,7 +35,8 @@ export const GROUNDWORK_ERRORS: Words = {
   own_handoff: ['أرسلتَ هذه الإحالة بنفسك، فيجيب عنها زميل في الجهة المستلمة.', 'You sent this handoff, so a colleague on the receiving side answers it.'],
   invalid_direction: ['الاتجاه غير صحيح.', 'The direction is not valid.'],
   receiver_on: ['مساحة العمل المستلمة تعمل، فهي من يجيب عن هذه الإحالة داخل التطبيق.', 'The receiving workspace is on, so it answers this in the app.'],
-  evidence_date_invalid: ['اختر تاريخاً لا يتجاوز اليوم.', 'Choose a date no later than today.'],
+  evidence_date_invalid: ['اختر تاريخاً لا يتجاوز اليوم ولا يسبق الإحالة بأكثر من سنة.', 'Choose a date no later than today and no more than a year before the handoff.'],
+  receiver_off: ['مساحة العمل المستلمة متوقفة، فيُسجَّل ما تم خارج التطبيق مع تاريخه بدلاً من الرد هنا.', 'The receiving workspace is switched off, so record what happened outside the app, with its date, instead of answering here.'],
   evidence_note_required: ['اكتب ما تم الاطلاع عليه.', 'Write down what was seen.'],
   append_only: ['لا يمكن تعديل السجل أو حذفه.', 'The history cannot be edited or removed.'],
 };

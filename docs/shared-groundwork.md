@@ -44,7 +44,8 @@ parties are never merged. Every change is kept in `app_party_log`.
 Bank accounts (`app_party_bank`) are never edited: a change is a new account and the old one
 retired with a reason. An IBAN passes the standard modulo-97 check. A change of a party's
 name, registration, VAT number or kind sends its verified accounts back to pending (logged as
-`bank_unverified`), so a second person checks them again before a payment can use them. An
+`bank_unverified`), so a second person checks them again before a payment can use them: neither
+the person who entered the account nor the person whose change sent it back may verify it. An
 account number also in use on another party is listed on both (`also_on_parties`). The person who entered an
 account never verifies it (refusal `four_eyes_required`); verification may carry an evidence file
 the verifier may attach.
@@ -89,12 +90,15 @@ Rules:
   (`handoff_payload_changed`); a newer version supersedes earlier ones still open or accepted.
   An answered handoff stays answered; the receiver settles what its answer made (a reservation,
   a request) when the newer version arrives.
-- **Only the receiver answers** (`permission_required` for anyone else), and never the person who
-  sent it, even holding both keys (`own_handoff`; a system owner may). An answer may be updated
+- **Only the receiver takes on, answers or refuses** (`permission_required` for anyone else), and
+  never the person who sent it, even holding both keys (`own_handoff`; a system owner may). A
+  handoff tells screens `can.answer`, so the sender never sees an Answer button. An answer may be updated
   as the receiver's record moves on (matched, then paid); each update is an event. A refused,
   withdrawn or superseded handoff is closed.
-- **Receiver switched off**: a holder of the type's evidence key records the date, what was seen
-  and optionally a file (`app_handoff_record_evidence`). The caller is the named person. Evidence
+- **Receiver switched off**: the receiving workspace does not act in the app (`receiver_off`);
+  instead a holder of the type's evidence key records the date, what was seen and optionally a
+  file (`app_handoff_record_evidence`). The date may be up to a year before the handoff (an
+  emailed approval can come first), never later than today. The caller is the named person. Evidence
   settles the handoff; a later answer cannot overwrite it. While the receiver is on, evidence is
   refused (`receiver_on`).
 - **Keep sensitive content out of the payload** (employment terms, legal advice, salaries): pass

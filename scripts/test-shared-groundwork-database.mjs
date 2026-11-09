@@ -34,7 +34,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -324,9 +324,11 @@ await check('G13 with the receiving workspace off, a named holder of the manual 
   assert.equal(done.evidence.by.id, U.buyer);
   const again = await call(U.buyer, 'app_handoff_record_evidence', id, today, 'Funding approved by the CFO by email', null);
   assert.equal(again.repeated, true);
+  assert.equal(await sqlRefusal(U.controller, `select app_private.handoff_answer($1, 'reserved', '{}')`, [id]), 'receiver_off',
+    'while the receiver is off, evidence is the only path');
+  await sqlAs(U.controller, `select app_private.workspace_enabled_set('finance', true, null)`);
   assert.equal(await sqlRefusal(U.controller, `select app_private.handoff_answer($1, 'reserved', '{}')`, [id]), 'handoff_closed',
     'evidence settles it; a late answer cannot overwrite it');
-  await sqlAs(U.controller, `select app_private.workspace_enabled_set('finance', true, null)`);
 });
 
 // ---------------------------------------------------------------- files
@@ -390,6 +392,9 @@ await check('G19 a change of name or registration sends verified bank details ba
   await call(U.buyer, 'app_party_save', P.twin, same.version, { city: 'Dammam' }, null);
   assert.equal((await call(U.ap, 'app_party_get', P.twin)).bank[0].status, 'pending', 'a contact change alone does not matter');
   assert.equal((await call(U.ap2, 'app_party_bank_verify', after.bank[0].id, null)).status, 'verified', 'a second person checks it again');
+  const verified = await call(U.ap, 'app_party_get', P.twin);
+  await call(U.buyer, 'app_party_save', P.twin, verified.version, { phone: '0512345678', trade: { categories: ['steel'] } }, null);
+  assert.equal((await call(U.ap, 'app_party_get', P.twin)).bank[0].status, 'verified', 'contact and trade changes keep a verified account verified');
 });
 
 await check('G20 one account number on two parties is shown on both', async () => {
@@ -412,6 +417,35 @@ await check('G21 whoever sent a handoff does not answer or refuse it, even holdi
   const own = (await sqlAs(PEOPLE.owner, `select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, '{"order":"PO-10"}')).id`, [uuid(7010)]))[0].id;
   await sqlAs(PEOPLE.owner, `select app_private.handoff_answer($1, 'reserved', '{}')`, [own]);
   assert.equal(await scalar(`select to_kind from app_handoff_types where key = 'hr_access'`), 'technical');
+});
+
+await check('G22 the person who changed a party does not re-verify its account; the sender does not take on their handoff; can.answer; evidence within a year', async () => {
+  const changer = uuid(321);
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [changer, 'changer', 'changer@example.test', uuid(100)]);
+  await giveRole('procurement', 'test_changer_p', ['procurement.suppliers.manage'], [changer]);
+  await giveRole('finance', 'test_changer_f', ['finance.payees.bank'], [changer]);
+  const p = await call(U.ap, 'app_party_get', P.twin);
+  await call(changer, 'app_party_save', P.twin, p.version, { name_en: 'Twin Renamed Again' }, null);
+  const acct = (await call(U.ap, 'app_party_get', P.twin)).bank[0];
+  assert.equal(acct.status, 'pending');
+  assert.equal(await refusal(changer, 'app_party_bank_verify', acct.id, null), 'four_eyes_required', 'the person whose change reset it');
+  assert.equal((await call(U.ap2, 'app_party_bank_verify', acct.id, null)).status, 'verified', 'a different person');
+  const id = (await sqlAs(U.buyer, `select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, '{"order":"PO-11"}')).id`, [uuid(7011)]))[0].id;
+  const both = uuid(320);
+  const ownId = (await sqlAs(both, `select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, '{"order":"PO-12"}')).id`, [uuid(7012)]))[0].id;
+  assert.equal(await sqlRefusal(both, `select app_private.handoff_accept($1, null, null)`, [ownId]), 'own_handoff');
+  assert.equal((await call(both, 'app_handoff_get', ownId)).can.answer, false, 'the sender sees no Answer button');
+  assert.equal((await call(U.controller, 'app_handoff_get', id)).can.answer, true, 'the receiver does');
+  assert.equal((await call(U.buyer, 'app_handoff_get', id)).can.answer, false, 'the sender side without the receiving key does not');
+  await sqlAs(U.controller, `select app_private.workspace_enabled_set('finance', false, 'Closed for the audit')`);
+  assert.equal((await call(U.controller, 'app_handoff_get', id)).can.answer, false, 'not while Finance is off');
+  assert.equal(await sqlRefusal(U.controller, `select app_private.handoff_accept($1, null, null)`, [id]), 'receiver_off');
+  const opened = await scalar(`select (opened_at at time zone 'Asia/Riyadh')::date::text from app_handoffs where id = $1`, [id]);
+  const shift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  assert.equal(await refusal(U.buyer, 'app_handoff_record_evidence', id, shift(opened, -400), 'Approved long ago', null), 'evidence_date_invalid', 'a mistyped year');
+  assert.equal((await call(U.buyer, 'app_handoff_record_evidence', id, shift(opened, -30), 'Approved by email last month', null)).answered_mode, 'manual',
+    'evidence from before the handoff, within a year (D-1)');
+  await sqlAs(U.controller, `select app_private.workspace_enabled_set('finance', true, null)`);
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

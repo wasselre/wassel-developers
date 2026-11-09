@@ -9,7 +9,7 @@ import type { PersonRef } from '@/lib/parties/api';
 
 export type HandoffType =
   | 'pm_repair_buying' | 'pm_repair_cost' | 'pm_agreement_review'
-  | 'proc_funding' | 'proc_receipt' | 'proc_legal'
+  | 'proc_funding' | 'proc_order_issued' | 'proc_receipt' | 'proc_legal'
   | 'legal_hold' | 'hr_terms_review' | 'hr_access'
   // A workspace may add its own types in its migration.
   | (string & {});

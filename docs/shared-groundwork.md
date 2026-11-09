@@ -66,6 +66,7 @@ change and cannot be edited.
 | `pm_repair_cost` | Property management → Finance | `pm.repairs.route` | `finance.bills.view` | `pm.repairs.route` |
 | `pm_agreement_review` | Property management → Legal | `pm.agreements.manage` | `legal.agreements.view` | `pm.agreements.approve` |
 | `proc_funding` | Procurement → Finance | `procurement.orders.view` | `finance.reservations.decide` | `procurement.orders.issue` |
+| `proc_order_issued` | Procurement → Finance | `procurement.orders.view` | `finance.reservations.decide` | `procurement.orders.issue` |
 | `proc_receipt` | Procurement → Finance | `procurement.orders.view` | `finance.bills.view` | `procurement.receiving.inspect` |
 | `proc_legal` | Procurement → Legal | `procurement.orders.view` | `legal.agreements.view` | `procurement.orders.issue` |
 | `legal_hold` | Legal → Finance | `legal.agreements.view` | `finance.bills.view` | `legal.clear` |

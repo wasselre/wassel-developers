@@ -147,7 +147,9 @@ export function partyName(p: Pick<Party, 'name_ar' | 'name_en'>, isAr: boolean):
  * "SA03 •••• 7519" or a full number never reorders around the sentence.
  */
 export function ibanForDisplay(iban: string): string {
-  return `⁦${iban}⁩`;
+  // A full number is grouped in fours, as on a bank statement, so a second person can compare it.
+  const shown = /^SA[0-9]{22}$/.test(iban) ? iban.replace(/(.{4})(?=.)/g, '$1 ') : iban;
+  return `⁦${shown}⁩`;
 }
 
 /** Words for each kind of change in a party's history (app_party_get().history[].action). */
@@ -159,4 +161,11 @@ export const PARTY_ACTION_WORDS: Record<string, [ar: string, en: string]> = {
   bank_added: ['أُضيف حساب بنكي', 'Bank account added'],
   bank_verified: ['تم التحقق من الحساب البنكي', 'Bank account verified'],
   bank_retired: ['أُوقف استخدام الحساب البنكي', 'Bank account no longer in use'],
+  bank_unverified: ['تغيّرت بيانات الطرف، فعاد حسابه البنكي إلى انتظار التحقق', 'The party details changed, so its bank account awaits verification again'],
 };
+
+/** The warning beside an account number that is also in use on another party. */
+export const ALSO_ON_PARTIES_WORDS: [ar: string, en: string] = [
+  'رقم الحساب نفسه مسجّل لطرف آخر. تأكّد قبل التحقق أو الدفع.',
+  'The same account number is on another party. Check before verifying or paying.',
+];

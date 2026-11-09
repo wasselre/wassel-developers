@@ -26,6 +26,6 @@ describe('shared groundwork refusals', () => {
     expect(groundworkError(new Error('Something else'), false)).toBe('Something else');
     expect(groundworkError(new TypeError('Failed to fetch'), true)).toMatch(/تعذّر الاتصال/);
     expect(groundworkError(new Error('new row for relation "app_parties" violates check constraint "app_parties_city_check"'), false)).toMatch(/too long or not allowed/);
-    expect(groundworkError(new Error('duplicate key value violates unique constraint "app_parties_cr"'), false)).toMatch(/a moment ago/);
+    expect(groundworkError(new Error('duplicate key value violates unique constraint "app_parties_cr"'), false)).toMatch(/same thing a moment ago/);
   });
 });

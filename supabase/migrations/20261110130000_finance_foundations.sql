@@ -400,23 +400,23 @@ CREATE FUNCTION app_private.fin_cost_code_active(p_code text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT app_private.fin_code_id(p_code) IS NOT NULL $$;
 
--- The files a received handoff names (keys ending _file_id or _file_ids, at the top or in lines[]),
--- with their names and whether the reader can open them yet: the sender's files open through the
--- sender's rows until the shared handoff file rule ships, so a screen says "ask the sender" meanwhile.
+-- The files a received handoff names (any key ending file_id or file_ids, at any depth, found by the
+-- shared groundwork's own reader), with their names and whether the reader can open them: they open
+-- through the groundwork's handoff file rules, and a screen says "ask the sender" for one that does not.
+-- A stored payload the reader refuses lists no files rather than breaking the list it sits in.
 CREATE FUNCTION app_private.fin_handoff_files(p_payload jsonb) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  WITH ids AS (
-    SELECT DISTINCT app_private.fin_uuid(x.v) AS id FROM (
-      SELECT e.value #>> '{}' AS v FROM jsonb_each(p_payload) e WHERE e.key LIKE '%\_file\_id' AND jsonb_typeof(e.value) = 'string'
-      UNION ALL SELECT a FROM jsonb_each(p_payload) e, jsonb_array_elements_text(e.value) a WHERE e.key LIKE '%\_file\_ids' AND jsonb_typeof(e.value) = 'array'
-      UNION ALL SELECT e.value #>> '{}' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_payload->'lines') = 'array' THEN p_payload->'lines' ELSE '[]'::jsonb END) l,
-        jsonb_each(CASE WHEN jsonb_typeof(l) = 'object' THEN l ELSE '{}'::jsonb END) e WHERE e.key LIKE '%\_file\_id' AND jsonb_typeof(e.value) = 'string'
-      UNION ALL SELECT a FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_payload->'lines') = 'array' THEN p_payload->'lines' ELSE '[]'::jsonb END) l,
-        jsonb_each(CASE WHEN jsonb_typeof(l) = 'object' THEN l ELSE '{}'::jsonb END) e, jsonb_array_elements_text(e.value) a
-       WHERE e.key LIKE '%\_file\_ids' AND jsonb_typeof(e.value) = 'array') x)
-  SELECT coalesce(jsonb_agg(jsonb_build_object('file_id', f.id, 'name', f.original_name, 'can_open', app_private.file_visible_now(f.id))
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ids uuid[];
+BEGIN
+  BEGIN
+    ids := app_private.handoff_payload_file_ids(p_payload);
+  EXCEPTION WHEN SQLSTATE 'WS422' THEN
+    RETURN '[]'::jsonb;
+  END;
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('file_id', f.id, 'name', f.original_name, 'can_open', app_private.file_visible_now(f.id))
       ORDER BY f.original_name), '[]'::jsonb)
-    FROM ids JOIN public.files f ON f.id = ids.id $$;
+    FROM public.files f WHERE f.id = ANY (ids));
+END $$;
 
 CREATE FUNCTION app_private.fin_uuid_list(p jsonb) RETURNS uuid[]
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, app_private, pg_temp AS $$

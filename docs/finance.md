@@ -162,8 +162,13 @@ payment key or `finance.bills.view`; an export or import file to `finance.export
 uploaded as restricted.
 
 Files another workspace names in a handoff (a delivery's evidence, an issued order's file, a repair's
-photos) open through the shared groundwork rule `app_files_follow_groundwork` to whoever sees the handoff;
-Finance's screens show each by name and say "ask the sender for access" when it cannot be opened.
+photos, under any key ending `file_id` or `file_ids`) open through the shared groundwork rules
+`app_files_follow_groundwork` and, for named papers such as invoices and delivery notes,
+`app_files_named_groundwork` (owner, D-4), to whoever sees the handoff; a handoff withdrawn or replaced before
+anyone took it on stops opening them (D-5). Finance lists them with the groundwork's own reader
+(`app_private.handoff_payload_file_ids`); its screens show each by name and say "ask the sender for access" when
+it cannot be opened. A restricted bank letter used as bank-verification evidence opens to `finance.payees.bank`
+holders through the groundwork.
 
 ## Tests
 

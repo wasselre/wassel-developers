@@ -198,12 +198,6 @@ function OrderPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
     <p className="text-xs text-charcoal/70">{supplierName(o.supplier, isAr)} · {o.project?.name ?? '—'} · {t('رمز التكلفة', 'Cost code')} <span dir="ltr">{o.cost_code ?? '—'}</span> · {t('الشروط', 'Terms')}: {word(TERMS_MODE, o.terms_mode, isAr)}{o.standard_terms ? ` v${o.standard_terms.version}` : ''}</p>
     <AmountBlock amount={o.amount} />
-    {o.status === 'cancelled' && g.funding_handoff && <Section title={t('إبلاغ المالية بالإلغاء', 'Finance told of the cancellation')}>
-      <p className="text-xs">{g.funding_handoff.outcome ? word(OUTCOME, g.funding_handoff.outcome, isAr)
-        : ['open', 'accepted'].includes(g.funding_handoff.status) ? t('بانتظار المالية لتحرير ما حجزته لهذا الأمر.', 'Waiting for Finance to release what it holds for this order.')
-        : word(OUTCOME, g.funding_handoff.status, isAr)}</p>
-      <EvidenceForm h={g.funding_handoff} onDone={done} />
-    </Section>}
     {pending && <Section title={t('ما يلزم قبل الإصدار', 'What issue needs')}>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Gate label={t('الترسية', 'Award')} state={g.award} words={{ approved: ['معتمدة للنسخ الحالية', 'Approved for the current versions'], not_current: ['لا تطابق النطاق أو العرض الحالي', 'Not for the current scope and quote'] }} />
@@ -240,7 +234,7 @@ function OrderPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
     {mode === 'variation' && <VariationForm o={o} onDone={done} onClose={() => setMode(null)} />}
     {mode === 'revise' && <ReasonForm label={t('لماذا يُطلب من جديد', 'Why is it asked again?')} action={t('نسخة جديدة', 'New version')} onClose={() => setMode(null)}
       onSubmit={async (reason) => { await api.orderAction('revise', { order_id: o.id, version: o.version, reason }); await done(); }} />}
-    {mode === 'cancel' && <Note>{t('إن حجزت المالية مبلغاً لهذا الأمر تُبلَّغ بالإلغاء لتحرّره.', 'If Finance reserved money for this order, it is told of the cancellation so it releases it.')}</Note>}
+    {mode === 'cancel' && <Note>{t('إن حجزت المالية مبلغاً لهذا الأمر فالإلغاء يحرّره.', 'If Finance reserved money for this order, cancelling releases it.')}</Note>}
     {mode === 'cancel' && <ReasonForm label={t('سبب الإلغاء', 'Why is it cancelled?')} action={t('إلغاء المسودة', 'Cancel the draft')} onClose={() => setMode(null)}
       onSubmit={async (reason) => { await api.orderAction('cancel', { order_id: o.id, version: o.version, reason }); await done(); }} />}
     {(o.variations ?? []).length > 0 && <Section title={t('التغييرات المسعّرة', 'Priced changes')}>

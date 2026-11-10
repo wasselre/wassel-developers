@@ -79,9 +79,7 @@ const order = (id: string, number: string, status: ProcOrder['status'], blockers
   files: [{ id: 'pf1', file_id: 'f-i', kind: 'issued', name: 'PO-2026-0001-v3.pdf', mime_type: 'application/pdf', added_by: me, added_at: new Date().toISOString() }],
   can: { edit: status === 'draft', send: status === 'draft', issue: blockers.length === 1 && blockers[0] === 'awaiting_file', revise: status === 'draft', cancel: status === 'draft', propose_variation: status === 'issued', decide_variation: true, history: true },
 });
-const cancelled: ProcOrder = { ...order('o4', 'PO-2026-0004', 'cancelled', []), cancel_reason: 'Project paused' };
-cancelled.gates = { ...cancelled.gates, funding_handoff: { ...cancelled.gates.funding_handoff!, status: 'open', outcome: null, answered_mode: null } };
-const ORDERS = [order('o1', 'PO-2026-0001', 'issued', []), order('o2', 'PO-2026-0002', 'draft', ['awaiting_finance', 'awaiting_legal']), order('o3', 'PO-2026-0003', 'draft', ['awaiting_file']), cancelled];
+const ORDERS = [order('o1', 'PO-2026-0001', 'issued', []), order('o2', 'PO-2026-0002', 'draft', ['awaiting_finance', 'awaiting_legal']), order('o3', 'PO-2026-0003', 'draft', ['awaiting_file'])];
 const DELIVERY: DeliveryOrder = { id: 'o1', number: 'PO-2026-0001', issued_version: 3, supplier: SA, project, deliver_by: day(10), delivery_note: 'Gate 2', lines: lines(false), complete: false,
   receipts: [{ id: 'rc1', number: 'GRN-2026-0001', status: 'final', version: 1, delivered_on: day(-1) }] };
 const RECEIPT: Receipt = { id: 'rc1', number: 'GRN-2026-0001', order: { id: 'o1', number: 'PO-2026-0001', supplier: SA, project }, order_version: 3, status: 'final', version: 1,

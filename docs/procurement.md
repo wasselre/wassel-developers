@@ -71,7 +71,6 @@ On the shared handoff record, so a retry reuses the same handoff
 | --- | --- | --- | --- |
 | `pm_repair_buying` (in) | Property management hands over a company-paid repair | `{repair_id, unit_id, project_id, building_id, scope, need_by, approved_cost?}` | `request_created {request_id, request_number}`, then `ordered {order_id, order_number}`, then `received {order_number, accepted: true}` |
 | `proc_funding` | Send, per order version | `{order_id, order_number, order_version, project_id, cost_code, supplier_party_id, amount, lines:[{line_id, description, qty, unit, unit_price, amount}]}` | `reserved {reservation_id, amount, basis}` or `held {reason}` |
-| `proc_funding`, cancelled | Cancelling an order whose funding Finance answered in the app (a new order version) | the same keys with `cancelled: true`, `reason`, a zero `amount` and `lines: []` | Finance releases every reservation the order still holds and answers it (`released`; Finance's 20261111152000) |
 | `proc_legal` | Send, per order version, unless exempt | `{order_id, order_number, version, supplier_party_id, total, amount, terms_mode, terms_file_id, standard_terms_version}` | `cleared`, `cleared_with_conditions`, `changes_required` |
 | `proc_order_issued` | Issue, per issued version | `{order_id, order_number, order_version, funding_handoff_id, issued_file_id, amount, lines}` | `committed {...}` |
 | `proc_receipt` | Finalising or correcting a receipt, per receipt version | `{receipt_id, order_id, order_number, order_version, lines:[{order_line_id, accepted_qty}], evidence_file_ids}`, **no prices** | `matching`, `matched`, `payable`, `paid` |
@@ -100,11 +99,14 @@ On the shared handoff record, so a retry reuses the same handoff
   behalf, which would leave the handoff without who withdrew it: give order editors
   `procurement.orders.view` at `all` (the seeded Buyer, Project approver and Manager have it).
   Evidence is recorded on the groundwork's own function, which checks the evidence key.
-- **Cancelling tells Finance** (R17-B-1). Open funding and legal requests are withdrawn. If Finance
-  answered any version's funding in the app, it may still hold money for the order, so the order
-  takes a new version and Procurement opens `proc_funding` for it marked `cancelled: true`; Finance
-  releases what it holds and answers. The cancelled order shows that answer, or the evidence form
-  while Finance is off. Funding settled by dated evidence held nothing in Finance, so nothing is sent.
+- **Cancelling releases Finance's reservation** (R17-B-1, agreed with Finance). Open funding and
+  legal requests are withdrawn; then Procurement calls Finance's `app_private.fin_order_cancelled(order,
+  reason)` (Finance's 20261111152000), which releases every reservation of the order, in any version,
+  that is still reserved or held, logs it in Finance's history, and works whether Finance is on or off.
+  If Finance holds a commitment for the order it refuses (`order_committed`) and the cancel rolls back.
+  Finance's answer on the funding handoff stays as given. The order's history records how many
+  reservations were released. The call is looked up when it runs, so a database without Finance cancels
+  as before.
 - Files named in payloads use keys ending `_file_id` / `_file_ids`. They are not restricted files
   (Procurement's files open only when not restricted, below).
 

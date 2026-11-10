@@ -1,11 +1,13 @@
 -- Procurement: corrections from the joint Procurement and Finance release's reviews (round R17;
 -- docs/procurement.md).
 --
--- * R17-B-1 (with Finance, 20261111152000): cancelling an order whose funding Finance answered in the app
---   tells Finance, so it releases what it still holds for the order. The order takes a new version and
---   Procurement opens proc_funding for it with `cancelled: true`, no lines and a zero amount; Finance
---   releases every reservation of the order and answers it. Requests still open are withdrawn, as before.
---   Funding settled by dated evidence while Finance was off held nothing in Finance, so nothing is sent.
+-- * R17-B-1 (with Finance, 20261111152000): cancelling an order releases what Finance still holds for it.
+--   Requests still open are withdrawn, as before; then Procurement calls Finance's
+--   app_private.fin_order_cancelled(order, reason), agreed with Finance: it releases every reservation of
+--   the order in any version that is still reserved or held, logs it in Finance's history, and refuses
+--   (order_committed) if Finance holds a commitment for it, which rolls the cancel back. The call is
+--   resolved when it runs, so a database without Finance cancels as before. Finance's answer on the
+--   funding handoff stays as it was given.
 -- * R17-B-2: changing or cancelling an order needs the sending key (procurement.orders.view) to reach the
 --   current version's answered funding and legal handoffs too, not only the open ones. An 'own' editor no
 --   longer cancels a colleague's order once Finance or Legal has answered it.
@@ -26,11 +28,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
                         AND (h.status IN ('open', 'accepted') OR (h.status = 'answered' AND h.source_version = o.version))
                         AND NOT app_private.handoff_side_reaches(h, 'from')) $$;
 
--- R17-B-1: a cancelled order tells Finance when Finance may still hold money for it.
+-- R17-B-1: a cancelled order releases what Finance still holds for it.
 CREATE OR REPLACE FUNCTION app_private.proc_order_cancel(p jsonb) RETURNS public.app_proc_orders
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE o public.app_proc_orders := app_private.proc_order_lock(p); v_reason text := app_private.proc_text(p->>'reason', 500);
-  h public.app_handoffs; hf public.app_handoffs; told boolean;
+  h public.app_handoffs; released integer;
 BEGIN
   IF o.status <> 'draft' THEN RAISE EXCEPTION 'order_issued: an issued order is not cancelled here' USING ERRCODE = 'WS409'; END IF;
   IF v_reason IS NULL THEN RAISE EXCEPTION 'reason_required: say why it is cancelled' USING ERRCODE = 'WS422'; END IF;
@@ -38,21 +40,14 @@ BEGIN
   FOR h IN SELECT * FROM public.app_handoffs WHERE source_id = o.id AND type IN ('proc_funding', 'proc_legal') AND status IN ('open', 'accepted') LOOP
     PERFORM app_private.handoff_withdraw(h.id, 'Order cancelled: ' || v_reason);
   END LOOP;
-  -- Finance answered a version in the app: it may hold a reservation (or a hold) for any of them.
-  told := EXISTS (SELECT 1 FROM public.app_handoffs x WHERE x.type = 'proc_funding' AND x.source_id = o.id
-                    AND x.status = 'answered' AND x.answered_mode = 'workspace');
-  IF told THEN o := app_private.proc_order_new_version(o.id, 'Cancelled: ' || v_reason); END IF;
+  -- Finance releases every reservation it still holds for the order (its 20261111152000), and refuses
+  -- (order_committed) if it holds a commitment, which rolls this cancel back.
+  IF to_regprocedure('app_private.fin_order_cancelled(uuid,text)') IS NOT NULL THEN
+    EXECUTE 'SELECT app_private.fin_order_cancelled($1, $2)' INTO released USING o.id, v_reason;
+  END IF;
   UPDATE public.app_proc_orders SET status = 'cancelled', cancel_reason = v_reason, cancelled_by = app_private.proc_actor(), cancelled_at = now(),
     updated_by = app_private.proc_actor(), updated_at = now() WHERE id = o.id RETURNING * INTO o;
-  IF told THEN
-    hf := app_private.handoff_open('proc_funding', 'app_proc_orders', o.id, o.version, jsonb_build_object(
-      'order_id', o.id, 'order_number', o.number, 'order_version', o.version, 'cancelled', true, 'reason', v_reason,
-      'project_id', o.project_id, 'cost_code', o.cost_code, 'supplier_party_id', o.supplier_party_id,
-      'amount', app_private.proc_amount(0, o.vat_rate, 0, 0), 'lines', '[]'::jsonb));
-    UPDATE public.app_proc_orders SET funding_handoff_id = hf.id WHERE id = o.id RETURNING * INTO o;
-  END IF;
-  PERFORM app_private.proc_log('order', o.id, 'cancelled', jsonb_build_object('version', o.version, 'finance_told', told,
-    'funding_handoff_id', hf.id), v_reason);
+  PERFORM app_private.proc_log('order', o.id, 'cancelled', jsonb_build_object('finance_released', released), v_reason);
   RETURN o;
 END $$;
 

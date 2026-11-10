@@ -739,61 +739,48 @@ await check('P18 lists work out each person\'s scopes once and show exactly the 
   }
 });
 
-await check('P19 cancelling an order Finance answered in the app tells Finance with a new funding version marked cancelled; one never answered, or settled by evidence, sends nothing (R17-B-1)', async () => {
-  // Reserved by Finance in the app.
-  const r = await approvedRequest(U.requester, 'Cable', [['Cable', '100', 'm']]);
-  let k = await quotedPackage([r], [[S.supplierB, ['7']], [S.supplierC, ['8']]]);
-  k = await award(k, S.supplierB);
-  let o = await ord(U.buyer, 'draft', { package_id: k.id });
-  o = await terms(o);
-  o = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
-  const v = o.version;
-  await answer(U.controller, (await handoff('proc_funding', o.id, v)).id, 'reserved', { reservation_id: uuid(8701), amount: o.amount.total, basis: 'total' });
-  o = await ord(U.buyer, 'cancel', { order_id: o.id, version: o.version, reason: 'Project paused' });
+await check('P19 cancelling an order has Finance release what it holds for it; without Finance it cancels as before; a refusal from Finance rolls the cancel back (R17-B-1)', async () => {
+  const sentOrder = async (title, [item, qty, unit], price) => {
+    const r = await approvedRequest(U.requester, title, [[item, qty, unit]]);
+    let k = await quotedPackage([r], [[S.supplierB, [price]], [S.supplierC, [String(Number(price) + 1)]]]);
+    k = await award(k, S.supplierB);
+    const o = await terms(await ord(U.buyer, 'draft', { package_id: k.id }));
+    return ord(U.buyer, 'send', { order_id: o.id, version: o.version });
+  };
+  // Without Finance's function (this database has none): the cancel withdraws what is open, as before.
+  let o = await sentOrder('Conduit', ['Conduit', '30', 'm'], '3');
+  o = await ord(U.buyer, 'cancel', { order_id: o.id, version: o.version, reason: 'Duplicate' });
   assert.equal(o.status, 'cancelled');
-  assert.equal(o.version, v + 1, 'the cancellation is a new version');
-  assert.equal((await handoff('proc_legal', o.id, v)).status, 'withdrawn', 'what was still open is withdrawn');
-  assert.equal((await handoff('proc_funding', o.id, v)).status, 'answered', 'Finance\'s answer stays as given');
-  const told = await handoff('proc_funding', o.id, v + 1);
-  assert.equal(told.status, 'open');
-  assert.equal(told.opened_by, U.buyer);
-  assert.equal(told.payload.cancelled, true);
-  assert.equal(told.payload.reason, 'Project paused');
-  assert.equal(told.payload.order_version, v + 1);
-  assert.deepEqual(told.payload.lines, []);
-  assert.deepEqual(told.payload.amount, { before_vat: '0.00', vat_rate: o.amount.vat_rate, vat: '0.00', total: '0.00' });
-  await answer(U.controller, told.id, 'released', { released_total: o.amount.total });
-  const shown = await order(U.buyer, o.id);
-  assert.equal(shown.gates.funding_handoff.outcome, 'released', 'the order shows Finance\'s answer');
-  // Never answered: withdrawn, and nothing new is sent.
-  const r2 = await approvedRequest(U.requester, 'Conduit', [['Conduit', '30', 'm']]);
-  let k2 = await quotedPackage([r2], [[S.supplierB, ['3']], [S.supplierC, ['4']]]);
-  k2 = await award(k2, S.supplierB);
-  let o2 = await ord(U.buyer, 'draft', { package_id: k2.id });
-  o2 = await terms(o2);
-  o2 = await ord(U.buyer, 'send', { order_id: o2.id, version: o2.version });
-  const v2 = o2.version;
-  o2 = await ord(U.buyer, 'cancel', { order_id: o2.id, version: o2.version, reason: 'Duplicate' });
-  assert.equal(o2.version, v2);
-  assert.equal((await handoff('proc_funding', o2.id, v2)).status, 'withdrawn');
-  assert.equal(await scalar(`select count(*)::int from app_handoffs where source_id = $1 and type = 'proc_funding'`, [o2.id]), 1);
-  // Settled by dated evidence while Finance was off: Finance holds nothing, so nothing is sent.
-  const r3 = await approvedRequest(U.requester, 'Glands', [['Gland', '40', 'pc']]);
-  let k3 = await quotedPackage([r3], [[S.supplierB, ['2']], [S.supplierC, ['3']]]);
-  k3 = await award(k3, S.supplierB);
-  let o3 = await ord(U.buyer, 'draft', { package_id: k3.id });
-  o3 = await terms(o3);
-  o3 = await ord(U.buyer, 'send', { order_id: o3.id, version: o3.version });
-  await sqlAs(PEOPLE.owner, `select app_private.workspace_enabled_set('finance', false, 'Finance works outside the app this week')`);
+  assert.equal((await handoff('proc_funding', o.id, o.version)).status, 'withdrawn');
+  // With it: a stand-in for Finance's app_private.fin_order_cancelled (20261111152000) records each call.
+  await db.exec(`create table public.test_fin_cancelled(order_id uuid, reason text);
+    create function app_private.fin_order_cancelled(p_order uuid, p_reason text) returns integer
+    language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $f$
+    begin
+      if p_reason = 'Committed already' then raise exception 'order_committed: Finance holds a commitment for this order' using errcode = 'WS409'; end if;
+      insert into public.test_fin_cancelled(order_id, reason) values (p_order, p_reason);
+      return 1;
+    end $f$;`);
   try {
-    await call(U.buyer2, 'app_handoff_record_evidence', (await handoff('proc_funding', o3.id, o3.version)).id, '2026-11-05', 'Controller approved by email', null);
+    let o2 = await sentOrder('Cable', ['Cable', '100', 'm'], '7');
+    const v = o2.version;
+    await answer(U.controller, (await handoff('proc_funding', o2.id, v)).id, 'reserved', { reservation_id: uuid(8701), amount: o2.amount.total, basis: 'total' });
+    o2 = await ord(U.buyer, 'cancel', { order_id: o2.id, version: o2.version, reason: 'Project paused' });
+    assert.equal(o2.status, 'cancelled');
+    assert.equal(o2.version, v, 'a cancel makes no new version');
+    assert.deepEqual(await q('select order_id, reason from test_fin_cancelled'), [{ order_id: o2.id, reason: 'Project paused' }], 'Finance is asked once, with the order and the reason');
+    assert.equal((await handoff('proc_funding', o2.id, v)).status, 'answered', 'Finance\'s answer stays as given');
+    assert.equal((await handoff('proc_legal', o2.id, v)).status, 'withdrawn', 'what was still open is withdrawn');
+    assert.equal(await scalar(`select (details->>'finance_released')::int from app_proc_log where entity = 'order' and entity_id = $1 and action = 'cancelled'`, [o2.id]), 1,
+      'the history says how many reservations Finance released');
+    // Finance refuses (it holds a commitment): nothing is cancelled or withdrawn.
+    const o3 = await sentOrder('Glands', ['Gland', '40', 'pc'], '2');
+    assert.equal(await ordRefusal(U.buyer, 'cancel', { order_id: o3.id, version: o3.version, reason: 'Committed already' }), 'order_committed');
+    assert.equal((await order(U.buyer, o3.id)).status, 'draft');
+    assert.equal((await handoff('proc_funding', o3.id, o3.version)).status, 'open');
   } finally {
-    await sqlAs(PEOPLE.owner, `select app_private.workspace_enabled_set('finance', true, null)`);
+    await db.exec('drop function app_private.fin_order_cancelled(uuid, text); drop table public.test_fin_cancelled;');
   }
-  const v3 = o3.version;
-  o3 = await ord(U.buyer, 'cancel', { order_id: o3.id, version: o3.version, reason: 'Bought from stock' });
-  assert.equal(o3.version, v3);
-  assert.equal(await scalar(`select count(*)::int from app_handoffs where source_id = $1 and type = 'proc_funding'`, [o3.id]), 1);
 });
 
 await check('P20 an own editor does not change or cancel a colleague\'s order once Finance or Legal answered it (R17-B-2)', async () => {
@@ -813,7 +800,7 @@ await check('P20 an own editor does not change or cancel a colleague\'s order on
   assert.equal(await ordRefusal(U.ordersOwn, 'revise', { order_id: o.id, version: o.version, reason: 'Ask again' }), 'sent_out_of_reach');
   assert.equal((await order(U.buyer, o.id)).can.cancel, true);
   o = await ord(U.buyer, 'cancel', { order_id: o.id, version: o.version, reason: 'Not needed' });
-  assert.equal((await handoff('proc_funding', o.id, o.version)).payload.cancelled, true);
+  assert.equal(o.status, 'cancelled', 'a colleague who sees every order cancels it');
 });
 
 await check('P21 the requests and orders lists follow only their own key and scope; approving or buying does not widen them (R17-B-7)', async () => {

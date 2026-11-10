@@ -96,8 +96,7 @@ export const OUTCOME: Words = {
   cleared: ['أُجيز', 'Cleared'], cleared_with_conditions: ['أُجيز بشروط', 'Cleared with conditions'], changes_required: ['طُلبت تعديلات', 'Changes required'],
   matching: ['قيد المطابقة', 'Being matched'], matched: ['طوبقت الفاتورة', 'Bill matched'], payable: ['مستحقة الدفع', 'Payable'], paid: ['مدفوعة', 'Paid'],
   manual_evidence: ['إثبات يدوي', 'Evidence by hand'], request_created: ['أُنشئ طلب شراء', 'Request created'], ordered: ['صدر أمر الشراء', 'Ordered'],
-  received: ['استُلم', 'Received'], released: ['حُرّر المبلغ المحجوز', 'Reservation released'],
-  withdrawn: ['سُحب', 'Withdrawn'], superseded: ['حلّت محله نسخة أحدث', 'Replaced by a newer version'], refused: ['رُفض', 'Refused'],
+  received: ['استُلم', 'Received'],
 };
 
 /** The settings Procurement keeps, as the settings history names them. */
@@ -128,6 +127,7 @@ export const HISTORY_ACTION: Words = {
 /** Procurement's refusals (the code before the colon). Shared ones come from the groundwork's list. */
 export const PROC_ERRORS: Words = {
   procurement_off: ['المشتريات متوقفة حالياً؛ يعيد تشغيلها من لديه صلاحية الإعدادات.', 'Procurement is switched off; someone with settings permission switches it on.'],
+  order_committed: ['حوّلت المالية حجز هذا الأمر إلى التزام، فلا يُلغى من هنا.', 'Finance has committed this order’s money, so it is not cancelled here.'],
   sent_out_of_reach: ['أرسل هذا الأمر إلى المالية أو الشؤون القانونية زميلٌ خارج نطاقك؛ يغيّر شروطه أو يطلب من جديد أو يلغيه من يرى أوامر ذلك الزميل.', 'A colleague outside your reach sent this order to Finance or Legal; someone who sees that colleague\'s orders changes its terms, asks again or cancels it.'],
   title_required: ['اكتب ما المطلوب.', 'Say what is needed.'],
   date_invalid: ['التاريخ غير صحيح.', 'The date is not valid.'],

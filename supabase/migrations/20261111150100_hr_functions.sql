@@ -294,10 +294,53 @@ BEGIN
   RETURN v_out;
 END $$;
 
+-- What the caller's keys reach on HR's two handoff types, worked out once per call: each side's scope,
+-- the caller's teams and whether the receiver is live. Lists, counts and checklists then test each
+-- handoff with plain lookups (app_private.handoff_reached), as the groundwork's list does, never a
+-- permission check per row (20261111140450). A key without scopes counts as 'all' (handoff_key_scope).
+CREATE FUNCTION app_private.hr_handoff_reach() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  WITH tr AS MATERIALIZED (
+    SELECT t.key AS type, t.from_kind, t.to_kind, app_private.handoff_receiver_live(t.key) AS live,
+           app_private.handoff_key_scope(t.from_kind, t.from_key) AS s_from,
+           app_private.handoff_key_scope(t.to_kind, t.to_key) AS s_to,
+           app_private.handoff_key_scope(t.from_kind, t.manual_key) AS s_manual
+      FROM public.app_handoff_types t WHERE t.key IN ('hr_terms_review', 'hr_access'))
+  SELECT jsonb_build_object('any', auth.uid() IS NULL OR app_private.is_system_owner(), 'owner', app_private.is_system_owner(),
+    'me', app_private.app_user_id(),
+    'types', coalesce((SELECT jsonb_object_agg(tr.type, jsonb_build_object('live', tr.live,
+        'from', tr.s_from, 'to', tr.s_to, 'manual', tr.s_manual,
+        'team_from', CASE WHEN 'team' IN (tr.s_from, tr.s_manual) THEN to_jsonb(app_private.handoff_team(tr.from_kind)) END,
+        'team_to', CASE WHEN tr.s_to = 'team' THEN to_jsonb(app_private.handoff_team(tr.to_kind)) END)) FROM tr), '{}'::jsonb)) $$;
+
+-- Whether one side's key ('from', 'to', 'manual') reaches a handoff, from that worked-out reach:
+-- the answer app_private.handoff_side_reaches gives, without its permission lookups.
+CREATE FUNCTION app_private.hr_reached(h public.app_handoffs, p_reach jsonb, p_side text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT coalesce((p_reach->>'any')::boolean, false) OR app_private.handoff_reached(h, x.t->>p_side, (p_reach->>'me')::uuid,
+    CASE WHEN x.t->>p_side = 'team'
+         THEN ARRAY(SELECT jsonb_array_elements_text(x.t->(CASE p_side WHEN 'to' THEN 'team_to' ELSE 'team_from' END))::uuid) END)
+  FROM (SELECT p_reach->'types'->h.type AS t) x $$;
+
+-- What the reader may do with one of HR's handoffs, as the groundwork's handoff_json decides it:
+-- record dated evidence (the evidence key, while the receiver is off, not its sender), withdraw it
+-- (the sending key), answer it (the receiving key, not its sender unless a system owner).
+CREATE FUNCTION app_private.hr_handoff_can(h public.app_handoffs, p_reach jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT jsonb_build_object('receiver_on', x.live,
+    'can_record_evidence', h.status IN ('open', 'accepted') AND NOT x.live AND app_private.hr_reached(h, p_reach, 'manual')
+      AND h.opened_by IS DISTINCT FROM (p_reach->>'me')::uuid,
+    'can_withdraw', h.status IN ('open', 'accepted') AND app_private.hr_reached(h, p_reach, 'from'),
+    'can_answer', (h.status IN ('open', 'accepted') OR (h.status = 'answered' AND h.answered_mode = 'workspace')) AND x.live
+      AND app_private.hr_reached(h, p_reach, 'to')
+      AND (coalesce((p_reach->>'owner')::boolean, false) OR h.opened_by IS DISTINCT FROM (p_reach->>'me')::uuid))
+  FROM (SELECT coalesce((p_reach->'types'->h.type->>'live')::boolean, false) AS live) x $$;
+
 -- The state of a checklist item. Linked items are done by what came back: Team & Access's 'done',
 -- Legal's clearance of the newest terms version (or dated evidence), the receipt of the pay pack
--- that carries the leaver's last month.
-CREATE FUNCTION app_private.hr_task_state(t public.app_hr_case_tasks) RETURNS jsonb
+-- that carries the leaver's last month. p_reach is the caller's reach worked out once per call
+-- (app_private.hr_handoff_reach); without it, it is worked out here when the item has a handoff.
+CREATE FUNCTION app_private.hr_task_state(t public.app_hr_case_tasks, p_reach jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE c public.app_hr_cases; h public.app_handoffs; latest integer; done boolean := false; via text;
 BEGIN
@@ -326,14 +369,12 @@ BEGIN
     'handoff', CASE WHEN h.id IS NULL THEN NULL ELSE jsonb_build_object('id', h.id, 'type', h.type, 'status', h.status,
       'outcome', h.outcome, 'answer', h.answer, 'answered_mode', h.answered_mode, 'refusal_code', h.refusal_code, 'reason', h.reason,
       'source_version', h.source_version, 'closed_at', h.closed_at, 'closed_by', app_private.person_json(h.closed_by),
-      'evidence_by', h.evidence_by, 'evidence_date', h.evidence_date, 'evidence_note', h.evidence_note, 'evidence_file_id', h.evidence_file_id,
-      'can_record_evidence', (app_private.handoff_json(h)->'can'->>'record_evidence')::boolean,
-      -- Acting follows the acting side's own key: withdrawing takes the sending key reaching this handoff.
-      'can_withdraw', h.status IN ('open', 'accepted') AND app_private.handoff_side_reaches(h, 'from'),
-      'receiver_on', app_private.handoff_receiver_live(h.type)) END);
+      'evidence_by', h.evidence_by, 'evidence_date', h.evidence_date, 'evidence_note', h.evidence_note, 'evidence_file_id', h.evidence_file_id)
+      -- Acting follows the acting side's own key: evidence the evidence key, withdrawing the sending key.
+      || (app_private.hr_handoff_can(h, coalesce(p_reach, app_private.hr_handoff_reach())) - 'can_answer') END);
 END $$;
 
-CREATE FUNCTION app_private.hr_task_json(t public.app_hr_case_tasks) RETURNS jsonb
+CREATE FUNCTION app_private.hr_task_json(t public.app_hr_case_tasks, p_reach jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT jsonb_build_object('id', t.id, 'key', t.key, 'title_ar', t.title_ar, 'title_en', t.title_en, 'required', t.required,
     'needs_evidence', t.needs_evidence, 'link', t.link, 'owner', app_private.person_json(t.owner_user_id), 'due_on', t.due_on,
@@ -342,7 +383,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
     'files', coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.id, 'file_id', x.file_id, 'name', f.original_name) ORDER BY x.added_at)
       FROM public.app_hr_files x JOIN public.files f ON f.id = x.file_id
       WHERE x.entity = 'task' AND x.entity_id = t.id AND x.removed_at IS NULL), '[]'::jsonb))
-  || app_private.hr_task_state(t) $$;
+  || app_private.hr_task_state(t, p_reach) $$;
 
 CREATE FUNCTION app_private.hr_job_json(j public.app_hr_jobs) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -852,9 +893,11 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- joining, leaving and changes
-CREATE FUNCTION app_private.hr_case_json(c public.app_hr_cases) RETURNS jsonb
+-- p_reach: the caller's reach on HR's handoffs, worked out once per call by the list (or here, once).
+CREATE FUNCTION app_private.hr_case_json(c public.app_hr_cases, p_reach jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  WITH tasks AS (SELECT app_private.hr_task_json(t) j, t.required, t.sort, t.created_at FROM public.app_hr_case_tasks t WHERE t.case_id = c.id)
+  WITH rr AS MATERIALIZED (SELECT coalesce(p_reach, app_private.hr_handoff_reach()) AS r),
+  tasks AS (SELECT app_private.hr_task_json(t, (SELECT r FROM rr)) j, t.required, t.sort, t.created_at FROM public.app_hr_case_tasks t WHERE t.case_id = c.id)
   SELECT jsonb_build_object('id', c.id, 'kind', c.kind, 'employee', app_private.hr_brief(c.employee_id),
     'job', (SELECT app_private.hr_job_json(j) FROM public.app_hr_jobs j WHERE j.id = c.job_id),
     'target_date', c.target_date, 'reason', c.reason, 'contested', c.contested, 'note', c.note, 'status', c.status,
@@ -867,9 +910,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
         'summary_ar', t.summary_ar, 'summary_en', t.summary_en, 'created_at', t.created_at,
         'file_id', CASE WHEN app_private.hr_holds('hr.people.sensitive') OR t.created_by = app_private.hr_actor() THEN t.file_id END,
         'review', (SELECT jsonb_build_object('id', h.id, 'status', h.status, 'outcome', h.outcome, 'answer', h.answer, 'answered_mode', h.answered_mode,
-             'refusal_code', h.refusal_code, 'reason', h.reason, 'receiver_on', app_private.handoff_receiver_live(h.type),
-             'can_record_evidence', (app_private.handoff_json(h)->'can'->>'record_evidence')::boolean,
-             'can_withdraw', h.status IN ('open', 'accepted') AND app_private.handoff_side_reaches(h, 'from'))
+             'refusal_code', h.refusal_code, 'reason', h.reason)
+             || (app_private.hr_handoff_can(h, (SELECT r FROM rr)) - 'can_answer')
            FROM public.app_handoffs h WHERE h.type = 'hr_terms_review' AND h.source_table = 'app_hr_cases' AND h.source_id = c.id
             AND h.source_version = t.version ORDER BY h.opened_at DESC LIMIT 1)) ORDER BY t.version DESC)
       FROM public.app_hr_terms t WHERE t.case_id = c.id), '[]'::jsonb)) $$;
@@ -879,7 +921,9 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 DECLARE me uuid := app_private.hr_require('hr.cases.manage'); f jsonb := coalesce(p_filters, '{}'::jsonb);
   st text := coalesce(app_private.hr_text(f->>'status', 20), 'open');
 BEGIN
-  RETURN jsonb_build_object('cases', coalesce((SELECT jsonb_agg(app_private.hr_case_json(c) ORDER BY c.target_date, c.created_at) FROM public.app_hr_cases c
+  -- The caller's reach on HR's handoffs is worked out once for the whole list.
+  RETURN jsonb_build_object('cases', coalesce((WITH rr AS MATERIALIZED (SELECT app_private.hr_handoff_reach() AS r)
+      SELECT jsonb_agg(app_private.hr_case_json(c, rr.r) ORDER BY c.target_date, c.created_at) FROM public.app_hr_cases c CROSS JOIN rr
       WHERE (st = 'all' OR c.status = st) AND (f->>'kind' IS NULL OR c.kind = f->>'kind')
         AND (app_private.hr_uuid(f->>'employee_id') IS NULL OR c.employee_id = app_private.hr_uuid(f->>'employee_id'))), '[]'::jsonb));
 END $$;
@@ -945,7 +989,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE me uuid := app_private.gw_signed_in(); p jsonb := coalesce(p_payload, '{}'::jsonb); c public.app_hr_cases; t public.app_hr_case_tasks;
   e public.app_hr_employees; j public.app_hr_jobs; tm public.app_hr_terms; h public.app_handoffs; tk record; lr public.app_hr_leave_requests;
   manager boolean := app_private.hr_holds('hr.cases.manage'); rk text := app_private.hr_text(p->>'request_key', 80);
-  v_note text := app_private.hr_text(p->>'note', 1000); fid uuid := app_private.hr_uuid(p->>'file_id'); k text; n integer; d date;
+  v_note text := app_private.hr_text(p->>'note', 1000); fid uuid := app_private.hr_uuid(p->>'file_id'); k text; n integer; d date; rr jsonb;
 BEGIN
   PERFORM app_private.hr_require_on();
   IF p_action = 'open' THEN
@@ -1095,10 +1139,11 @@ BEGIN
     PERFORM app_private.hr_log('case', c.id, 'request_withdrawn', e.id, jsonb_build_object('handoff_id', h.id, 'type', h.type), v_note);
   ELSIF p_action = 'complete' THEN
     PERFORM app_private.hr_check_version(c.version, app_private.hr_num(p->>'version')::int);
-    FOR tk IN SELECT tt.*, app_private.hr_task_state(tt) s FROM public.app_hr_case_tasks tt WHERE tt.case_id = c.id LOOP
+    rr := app_private.hr_handoff_reach();
+    FOR tk IN SELECT tt.*, app_private.hr_task_state(tt, rr) s FROM public.app_hr_case_tasks tt WHERE tt.case_id = c.id LOOP
       IF tk.required AND NOT (tk.s->>'done')::boolean THEN
         RAISE EXCEPTION 'tasks_open: % required items are not done yet', (SELECT count(*) FROM public.app_hr_case_tasks y
-          WHERE y.case_id = c.id AND y.required AND NOT (app_private.hr_task_state(y)->>'done')::boolean) USING ERRCODE = 'WS409';
+          WHERE y.case_id = c.id AND y.required AND NOT (app_private.hr_task_state(y, rr)->>'done')::boolean) USING ERRCODE = 'WS409';
       END IF;
       -- Whoever recorded outside evidence does not also act on it (owner, 2026-11-10).
       IF tk.link IN ('access', 'legal') AND tk.s->'handoff'->>'answered_mode' = 'manual' AND (tk.s->'handoff'->>'evidence_by')::uuid = me THEN
@@ -1106,8 +1151,8 @@ BEGIN
       END IF;
     END LOOP;
     UPDATE public.app_hr_case_tasks tt SET status = 'done', done_by = coalesce(tt.done_by, me), done_at = coalesce(tt.done_at, now()),
-      note = coalesce(tt.note, 'via ' || (app_private.hr_task_state(tt)->>'via')), version = tt.version + 1, updated_at = now()
-     WHERE tt.case_id = c.id AND tt.link <> 'none' AND tt.status = 'open' AND (app_private.hr_task_state(tt)->>'done')::boolean;
+      note = coalesce(tt.note, 'via ' || (app_private.hr_task_state(tt, rr)->>'via')), version = tt.version + 1, updated_at = now()
+     WHERE tt.case_id = c.id AND tt.link <> 'none' AND tt.status = 'open' AND (app_private.hr_task_state(tt, rr)->>'done')::boolean;
     IF c.kind = 'joining' THEN
       INSERT INTO public.app_hr_employment_periods(employee_id, starts_on, job_id, employer, case_id, created_by)
       VALUES (e.id, c.target_date, c.job_id, e.employer, c.id, me);
@@ -1158,12 +1203,21 @@ BEGIN
   IF NOT (app_private.handoff_side('hr_access', 'to') OR app_private.hr_holds('hr.cases.manage')) THEN
     RAISE EXCEPTION 'permission_required: users.invite' USING ERRCODE = 'WS403';
   END IF;
-  RETURN coalesce((SELECT jsonb_agg(app_private.handoff_json(h) || jsonb_build_object('employee', app_private.hr_brief((h.payload->>'employee_id')::uuid),
-      'sign_in', (SELECT app_private.person_json(e.user_id) FROM public.app_hr_employees e WHERE e.id = (h.payload->>'employee_id')::uuid))
-      ORDER BY h.opened_at DESC)
-    FROM public.app_handoffs h WHERE h.type = 'hr_access' AND (p_status IS NULL OR h.status = ANY (p_status))
-      -- Each reader's scope reaches the handoffs it lists (owner, D-6).
-      AND app_private.handoff_row_visible(h)), '[]'::jsonb);
+  -- The caller's scopes and teams are worked out once per call, then each request is tested with plain
+  -- lookups; what the reader may do is the groundwork's handoff_json, from that same reach.
+  RETURN coalesce((
+    WITH rr AS MATERIALIZED (SELECT app_private.hr_handoff_reach() AS r),
+    picked AS (
+      SELECT h, app_private.hr_handoff_can(h, rr.r) AS cn FROM public.app_handoffs h CROSS JOIN rr
+       WHERE h.type = 'hr_access' AND (p_status IS NULL OR h.status = ANY (p_status))
+         -- Each reader's scope reaches the handoffs it lists: any of the type's three keys (owner, D-6).
+         AND (app_private.hr_reached(h, rr.r, 'from') OR app_private.hr_reached(h, rr.r, 'to') OR app_private.hr_reached(h, rr.r, 'manual')))
+    SELECT jsonb_agg(app_private.handoff_json_base(p.h) || jsonb_build_object('receiver_on', p.cn->'receiver_on',
+        'can', jsonb_build_object('record_evidence', p.cn->'can_record_evidence', 'answer', p.cn->'can_answer'),
+        'employee', app_private.hr_brief(((p.h).payload->>'employee_id')::uuid),
+        'sign_in', (SELECT app_private.person_json(e.user_id) FROM public.app_hr_employees e WHERE e.id = ((p.h).payload->>'employee_id')::uuid))
+      ORDER BY (p.h).opened_at DESC)
+    FROM picked p), '[]'::jsonb);
 END $$;
 
 CREATE FUNCTION public.app_hr_access_answer(p_handoff uuid, p_outcome text, p_note text DEFAULT NULL) RETURNS jsonb
@@ -1909,8 +1963,10 @@ BEGIN
       WHERE e.status <> 'left' AND s.id_expiry IS NOT NULL AND s.id_expiry <= today + 60));
   END IF;
   IF app_private.handoff_side('hr_access', 'to') THEN
-    v_out := v_out || jsonb_build_object('access_requests', (SELECT count(*)::int FROM public.app_handoffs h WHERE h.type = 'hr_access' AND h.status IN ('open', 'accepted')
-      AND app_private.handoff_side_reaches(h, 'to')));
+    -- The receiving key's reach, worked out once for the count.
+    v_out := v_out || jsonb_build_object('access_requests', (WITH rr AS MATERIALIZED (SELECT app_private.hr_handoff_reach() AS r)
+      SELECT count(*)::int FROM public.app_handoffs h CROSS JOIN rr WHERE h.type = 'hr_access' AND h.status IN ('open', 'accepted')
+        AND app_private.hr_reached(h, rr.r, 'to')));
   END IF;
   RETURN v_out || jsonb_build_object('my_tasks', (SELECT count(*)::int FROM public.app_hr_case_tasks t JOIN public.app_hr_cases c ON c.id = t.case_id
       WHERE t.owner_user_id = me AND t.status = 'open' AND t.link = 'none' AND c.status = 'open'),
@@ -1940,9 +1996,10 @@ REVOKE ALL ON FUNCTION app_private.hr_check_version(integer, integer), app_priva
   app_private.hr_balance(uuid, date), app_private.hr_balance_json(uuid, date), app_private.hr_sick_split(uuid, date, integer, uuid),
   app_private.hr_leave_check(uuid, text, date, date, date, uuid), app_private.hr_employee_json(public.app_hr_employees),
   app_private.hr_leave_full(public.app_hr_leave_requests), app_private.hr_leave_json(public.app_hr_leave_requests),
-  app_private.hr_task_state(public.app_hr_case_tasks), app_private.hr_task_json(public.app_hr_case_tasks), app_private.hr_job_json(public.app_hr_jobs),
+  app_private.hr_handoff_reach(), app_private.hr_reached(public.app_handoffs, jsonb, text), app_private.hr_handoff_can(public.app_handoffs, jsonb),
+  app_private.hr_task_state(public.app_hr_case_tasks, jsonb), app_private.hr_task_json(public.app_hr_case_tasks, jsonb), app_private.hr_job_json(public.app_hr_jobs),
   app_private.hr_assignment_json(public.app_hr_assignments), app_private.hr_tasks_template_valid(jsonb), app_private.hr_file_key(text),
-  app_private.hr_case_json(public.app_hr_cases), app_private.hr_case_seed(public.app_hr_cases), app_private.hr_send_access(public.app_hr_case_tasks, text, date),
+  app_private.hr_case_json(public.app_hr_cases, jsonb), app_private.hr_case_seed(public.app_hr_cases), app_private.hr_send_access(public.app_hr_case_tasks, text, date),
   app_private.hr_sales_absence(public.app_hr_leave_requests, boolean), app_private.hr_leave_reverse(public.app_hr_leave_requests, text),
   app_private.hr_time_json(public.app_hr_time_entries), app_private.hr_pack_lines(date), app_private.hr_pack_json(public.app_hr_pay_packs, boolean),
   app_private.hr_pack_totals(jsonb)

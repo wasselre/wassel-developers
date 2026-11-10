@@ -678,6 +678,23 @@ await check('H26 acting follows the acting side\'s key, and a key without scopes
   assert.equal(list.find((r) => r.id === h.id).can.answer, true, 'Team & Access answers with its receiving key');
   assert.equal((await call(U.custodian, 'app_hr_access_requests', ['open'])).find((r) => r.id === h.id).can.answer, false,
     'the sending side sees it but does not answer');
+  // HR's list and checklist work out scopes once per call; what they say each reader may do is what the
+  // groundwork's own reader (handoff_json, one handoff at a time) says.
+  for (const who of [U.teamAccess, U.custodian, U.casesOwn]) {
+    const one = await call(who, 'app_handoff_get', h.id);
+    const row = (await call(who, 'app_hr_access_requests', null)).find((r) => r.id === h.id);
+    assert.deepEqual({ can: row.can, receiver_on: row.receiver_on }, { can: one.can, receiver_on: one.receiver_on }, `list flags for ${who}`);
+    if (who !== U.teamAccess) {
+      const item = tasksOf((await call(who, 'app_hr_cases', { status: 'open' })).cases.find((x) => x.id === c.id)).access.handoff;
+      assert.equal(item.can_record_evidence, one.can.record_evidence, `evidence flag for ${who}`);
+      assert.equal(item.receiver_on, one.receiver_on);
+    }
+  }
+  // Today counts what the receiving key reaches; the sending side has no such count.
+  await joinRole('hr', 'employee', [U.teamAccess]);
+  const open = (await call(U.teamAccess, 'app_hr_access_requests', ['open', 'accepted'])).length;
+  assert.equal((await call(U.teamAccess, 'app_hr_today')).access_requests, open, 'the count follows the receiving key');
+  assert.equal((await call(U.custodian, 'app_hr_today')).access_requests, undefined);
   assert.equal(await refusal(U.casesOwn, 'app_hr_access_answer', h.id, 'done', null), 'permission_required', 'seeing through the sending key is not answering');
   assert.equal(await refusal(U.teamAccess, 'app_hr_case_action', 'withdraw_request', { case_id: c.id, handoff_id: h.id, note: 'not needed' }), 'not_found',
     'the receiving side does not reach HR\'s checklist, so it does not withdraw');

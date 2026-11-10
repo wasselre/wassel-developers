@@ -74,14 +74,22 @@ one linked to their sign-in).
 
 Handoffs follow each role's scope (owner, D-6). `hr.cases.manage`, the sending and evidence key of
 `hr_terms_review` and `hr_access`, is unscoped, so whoever runs checklists holds it at 'all' and sees every HR
-handoff; the access request list (`app_hr_access_requests`) applies `app_private.handoff_row_visible` like
-every other handoff list. A key without scopes counts as 'all' wherever a role holds it, whatever its role row
-stores, in HR's own checks (`hr_scope`) as in the groundwork's.
+handoff; the access request list (`app_hr_access_requests`) lists a request when any of the type's three keys
+reaches it, as every other handoff list does. A key without scopes counts as 'all' wherever a role holds it,
+whatever its role row stores, in HR's own checks (`hr_scope`) as in the groundwork's.
 
 Acting follows the acting side's own key (`app_private.handoff_side_reaches`), seeing does not: withdrawing a
 request takes the sending key (`can_withdraw` on the item), recording outside evidence the evidence key
 (`can_record_evidence`), and answering an access request Team & Access's receiving key `users.invite`
 (`can.answer`). HR's checklist people see Team & Access's requests but do not answer them.
+
+Lists and counts work out the caller's scopes once per call, never per row: `app_private.hr_handoff_reach`
+(a MATERIALIZED CTE) gives each side's scope, the caller's teams and whether the receiver is live for HR's two
+handoff types, and each handoff is then tested with the groundwork's plain lookup (`handoff_reached`, through
+`hr_reached`). The checklist list (`app_hr_cases`), the access request list, Today's count and completing a
+checklist pass that one reach down; `hr_handoff_can` turns it into the same flags as the groundwork's
+`handoff_json`, and check H26 compares them reader by reader. Single actions (withdrawing, answering) still
+ask `handoff_side_reaches` for the one handoff they act on.
 
 What each role must not do, and how it is held:
 

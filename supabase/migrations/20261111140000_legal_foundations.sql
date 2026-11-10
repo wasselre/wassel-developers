@@ -12,7 +12,7 @@
 --   default Member role may ask Legal and follow its own requests (plan: every staff member can
 --   raise a request; Roles can change that).
 -- * Its tables. No grants: browsers read and write only through the checked functions of
---   20261110140100, which refuse with a stable code before the colon (src/lib/legal/errors.ts).
+--   *_legal_functions.sql, which refuse with a stable code before the colon (words in src/lib/legal/labels.ts).
 -- * Locks: versions, clearances, notes and the log are never edited; a verified or rejected
 --   signed copy can be neither replaced nor removed (a correction is a new copy with a reason);
 --   approved standard terms only retire.
@@ -542,6 +542,9 @@ CREATE TRIGGER app_legal_standard_terms_locked BEFORE UPDATE OR DELETE ON public
 -- A Legal row takes only a file its attacher uploaded or can already open (shared groundwork).
 -- The one exception is the file a sending workspace put in a handoff Legal takes on: the intake
 -- function names it for this transaction, after checking it is in that handoff's payload.
+-- A paper the attacher uploaded for Legal is kept by Legal (app_private.file_keep): it never
+-- travels through another workspace's handoff or a bank verification, whoever names it. A file
+-- someone else uploaded, or one a workspace sent Legal, stays that workspace's.
 CREATE FUNCTION app_private.legal_file_attach_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
@@ -556,6 +559,9 @@ BEGIN
   END IF;
   IF NOT app_private.file_attachable(NEW.file_id) THEN
     RAISE EXCEPTION 'file_not_yours: Attach a file you uploaded or can already open' USING ERRCODE = 'WS403';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.files f WHERE f.id = NEW.file_id AND f.uploaded_by_user_id = app_private.app_user_id()) THEN
+    PERFORM app_private.file_keep(NEW.file_id, 'legal');
   END IF;
   RETURN NEW;
 END $$;

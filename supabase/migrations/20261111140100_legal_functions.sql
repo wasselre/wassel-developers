@@ -1,4 +1,4 @@
--- Legal, the checked functions (docs/legal.md; tables in 20261110140000_legal_foundations.sql).
+-- Legal, the checked functions (docs/legal.md; tables in *_legal_foundations.sql).
 --
 -- Browsers reach Legal only through these. Each checks its own permission and the row it acts
 -- on, refuses with a stable code before the colon (WS403 permission or rule, WS404 not found,
@@ -470,7 +470,7 @@ BEGIN
     'to_triage', CASE WHEN app_private.legal_holds_key('legal.triage') THEN jsonb_build_object(
         'requests', (SELECT count(*) FROM public.app_legal_requests r WHERE r.status = 'new' AND r.assigned_to IS NULL),
         'handoffs', (SELECT count(*) FROM public.app_handoffs h JOIN public.app_handoff_types t ON t.key = h.type
-                      WHERE t.to_kind = 'legal' AND h.status = 'open')) END,
+                      WHERE t.to_kind = 'legal' AND h.status = 'open' AND app_private.handoff_row_visible(h))) END,
     'to_clear', CASE WHEN app_private.legal_holds_key('legal.clear') THEN coalesce((SELECT jsonb_agg(app_private.legal_agreement_json(a) ORDER BY a.updated_at) FROM (
         SELECT * FROM public.app_legal_agreements a WHERE a.status = 'in_review' AND app_private.legal_agreement_visible(a.id)
           AND EXISTS (SELECT 1 FROM public.app_legal_versions v WHERE v.agreement_id = a.id) LIMIT 50) a), '[]'::jsonb) END,
@@ -636,7 +636,10 @@ DECLARE me uuid := app_private.legal_require('legal.triage'); h public.app_hando
 BEGIN
   PERFORM app_private.legal_require_on();
   SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff FOR UPDATE;
-  IF h.id IS NULL OR NOT app_private.handoff_visible(h.type) THEN RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404'; END IF;
+  -- D-6: taking on a new handoff needs the receiving key at 'all'.
+  IF h.id IS NULL OR NOT app_private.handoff_visible(h.type) OR NOT app_private.handoff_row_visible(h) THEN
+    RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404';
+  END IF;
   SELECT * INTO t FROM public.app_handoff_types WHERE key = h.type;
   IF t.to_kind <> 'legal' THEN RAISE EXCEPTION 'handoff_not_for_legal: %', h.type USING ERRCODE = 'WS422'; END IF;
   SELECT * INTO r FROM public.app_legal_requests WHERE handoff_id = h.id;
@@ -703,7 +706,8 @@ DECLARE me uuid := app_private.legal_require('legal.triage'); h public.app_hando
 BEGIN
   PERFORM app_private.legal_require_on();
   SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff;
-  IF h.id IS NULL OR NOT app_private.handoff_visible(h.type) OR (SELECT to_kind FROM public.app_handoff_types WHERE key = h.type) <> 'legal' THEN
+  IF h.id IS NULL OR NOT app_private.handoff_visible(h.type) OR NOT app_private.handoff_row_visible(h)
+     OR (SELECT to_kind FROM public.app_handoff_types WHERE key = h.type) <> 'legal' THEN
     RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404';
   END IF;
   IF why IS NULL OR char_length(why) < 3 THEN RAISE EXCEPTION 'reason_required: say why Legal does not take it on' USING ERRCODE = 'WS422'; END IF;
@@ -1038,7 +1042,9 @@ BEGIN
   IF v.id IS NULL THEN RAISE EXCEPTION 'version_required: add the agreement''s first version' USING ERRCODE = 'WS409'; END IF;
   IF v_source = 'handoff' THEN
     SELECT * INTO h FROM public.app_handoffs WHERE id = app_private.legal_uuid(f->>'handoff_id');
-    IF h.id IS NULL OR NOT app_private.handoff_visible(h.type) THEN RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404'; END IF;
+    IF h.id IS NULL OR NOT app_private.handoff_visible(h.type) OR NOT app_private.handoff_row_visible(h) THEN
+      RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404';
+    END IF;
     SELECT * INTO t FROM public.app_handoff_types WHERE key = h.type;
     IF h.status <> 'answered' OR t.to_kind = 'legal' OR h.outcome = 'held' OR (v_kind = 'finance' AND t.to_kind <> 'finance') THEN
       RAISE EXCEPTION 'decision_invalid: choose an answered decision of the other workspace' USING ERRCODE = 'WS422';

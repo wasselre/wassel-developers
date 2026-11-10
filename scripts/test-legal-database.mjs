@@ -27,7 +27,7 @@ await db.exec(`
   CREATE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
     $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
   CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
-  ALTER TABLE public.files ADD COLUMN confidentiality text DEFAULT 'internal';
+  ALTER TABLE public.files ADD COLUMN confidentiality text DEFAULT 'internal', ADD COLUMN document_type text;
   ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
   CREATE POLICY test_own ON public.files FOR SELECT TO authenticated
     USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
@@ -206,6 +206,7 @@ await check('L03 a requester sees only what Legal released: no private notes, no
   assert.equal(await opens(U.member, theirs), false, 'the reviewer\'s file does not open for the requester');
   assert.equal(await opens(U.lead, mine), true, 'Legal staff open the requester\'s file');
   assert.equal(await scalar(`select confidentiality from files where id = $1`, [theirs]), 'restricted', 'Legal uploads are named');
+  assert.equal(await scalar(`select app_private.file_kept_by($1)`, [theirs]), 'legal', 'and kept: they never travel through another workspace\'s handoff');
   const staff = await call(U.lead, 'app_legal_request_get', R.ask);
   assert.equal(staff.notes.length, 1);
 });
@@ -423,6 +424,7 @@ await check('L11 Procurement sends an order for review: one request per handoff,
   const open = async (version, total) => (await sqlAs(U.buyer, `select (app_private.handoff_open('proc_legal', 'app_proc_orders', $1, $2, $3)).id`,
     [ORDER, version, { order_id: ORDER, version, supplier_party_id: party, total, terms_file_id: terms, order_number: 'PO-0007' }]))[0].id;
   const h3 = await open(3, '11500.00');
+  assert.equal(await refusal(U.reviewer, 'app_handoff_get', h3), 'not_found', 'D-6: a reviewer at own scope does not see a new incoming handoff');
   const seen = await call(U.lead, 'app_handoff_get', h3);
   assert.equal(seen.receiver_on, true);
   assert.equal(seen.can.answer, true);
@@ -439,6 +441,7 @@ await check('L11 Procurement sends an order for review: one request per handoff,
   assert.equal((await call(U.lead, 'app_handoff_get', h3)).status, 'accepted');
   assert.equal(await opens(U.lead, terms), true, 'Legal opens the terms the sender put in the handoff');
   assert.equal(await opens(U.member, terms), false);
+  assert.equal(await scalar(`select app_private.file_kept_by($1)`, [terms]), null, 'a file Procurement sent stays Procurement\'s');
   let req = await call(U.lead, 'app_legal_request_get', r.id);
   req = await call(U.lead, 'app_legal_request_act', r.id, req.version, 'assign', { reviewer_id: U.reviewer });
   await addVersion(U.reviewer, a.id, { file_id: terms, sha256: sha(), note: 'As sent by Procurement' });

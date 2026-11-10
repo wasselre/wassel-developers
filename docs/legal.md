@@ -107,6 +107,10 @@ Rules that are not role settings:
 | `hr_terms_review` | HR → Legal | `{case_id, terms_id, terms_version}` only (no terms text) | As above |
 | `legal_hold` | Legal → Finance | `{party_id, agreement_id?, reason, state: 'on'}`; lifting sends version 2 with `state: 'lifted'` and the lift reason | Finance answers `hold_applied` / `hold_lifted` |
 
+- **Who sees them** (owner decision D-6): a role sees a Legal handoff by the scope at which it holds
+  `legal.agreements.view`: 'all' every one of the three types, 'own' only those the person worked
+  on. Taking a new one on therefore needs `legal.agreements.view` at 'all' (the Legal lead and the
+  Manager); a reviewer at 'own' works from the Legal request and agreement given to them.
 - **Intake** (`app_legal_intake`, `legal.triage`): taking a handoff on makes a request (its
   requester is the sender) and an agreement; a newer version of the same source joins the request
   already working on it and the agreement goes back to review. The file the sender put in the
@@ -147,6 +151,9 @@ What other workspaces call:
 - Every Legal attach marks the attacher's own upload `confidentiality = 'restricted'` (reach
   named), so Legal files never open through anything else they are attached to; before it is
   attached a new upload opens only to its uploader. A file someone else uploaded keeps its own label.
+- Legal keeps those papers (`app_private.file_keep(file, 'legal')`, from the attach guard): they
+  never travel through another workspace's handoff or a bank verification, whoever names them. A
+  file a workspace sent Legal, or one someone else uploaded, stays that workspace's.
 - Files a sending workspace names in a handoff (`terms_file_id`) open to Legal through the shared
   rule `app_files_follow_groundwork`; Legal also keeps the file as the request's origin file.
 - Attaching follows the shared rule (`app_private.file_attachable`): a file the attacher uploaded

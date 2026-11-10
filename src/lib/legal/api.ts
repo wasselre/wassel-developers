@@ -1,6 +1,6 @@
 /**
  * Legal (docs/legal.md). The database keeps every request, version, decision and lock and
- * decides who sees what (migrations 20261110140000-140100); this module is the typed door to
+ * decides who sees what (migrations *_legal_foundations.sql and *_legal_functions.sql); this module is the typed door to
  * its checked functions. Local QA injects a stand-in through LegalApiContext.
  */
 import { createContext } from 'react';

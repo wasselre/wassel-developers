@@ -6,6 +6,7 @@ import Modal from '@/components/ui/Modal';
 import DynamicField from './DynamicField';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord, ModelField } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 
 interface BulkEditModalProps {
   open: boolean;
@@ -120,6 +121,9 @@ export default function BulkEditModal({
     let savedCount = 0;
     let queuedCount = 0;
     const conflicts: AppRecord[] = [];
+    // Records the database refused (a permission, a rule), apart from those another user changed.
+    let refusedCount = 0;
+    let firstRefusal: { kind?: string; message?: string } | null = null;
     try {
       for (const rec of selectedRecords) {
         const result = await saveRecord(
@@ -130,8 +134,11 @@ export default function BulkEditModal({
           },
           { expectedVersion: rec.version ?? null },
         );
-        if (result.status === 'conflict') {
+        if (result.status === 'conflict' && result.kind === 'version_mismatch') {
           conflicts.push(rec);
+        } else if (result.status === 'conflict') {
+          refusedCount += 1;
+          firstRefusal ??= result;
         } else if (result.status === 'queued') {
           queuedCount += 1;
         } else {
@@ -142,7 +149,14 @@ export default function BulkEditModal({
       setApplying(false);
     }
 
-    if (conflicts.length > 0) {
+    if (refusedCount > 0 && firstRefusal) {
+      addToast(
+        isAr
+          ? `تم تحديث ${savedCount + queuedCount} سجل، ولم يُحفظ ${refusedCount}${conflicts.length ? `، وتُخطّي ${conflicts.length} عدّلها مستخدم آخر` : ''}. ${saveConflictText(firstRefusal, true)}`
+          : `Updated ${savedCount + queuedCount} records; ${refusedCount} were not saved${conflicts.length ? `, ${conflicts.length} skipped because another user changed them` : ''}. ${saveConflictText(firstRefusal, false)}`,
+        'error',
+      );
+    } else if (conflicts.length > 0) {
       addToast(
         isAr
           ? `تم تحديث ${savedCount + queuedCount} سجل، وتخطّي ${conflicts.length} لأنها عُدّلت من قبل مستخدم آخر. حدّث الصفحة لرؤية التغييرات.`

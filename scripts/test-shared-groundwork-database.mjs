@@ -34,7 +34,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -95,7 +95,7 @@ const IBAN_B = iban('1' + '0'.repeat(18) + '1');
 // ---------------------------------------------------------------- people
 const U = {
   buyer: uuid(301), supplierViewer: uuid(302), ap: uuid(303), ap2: uuid(304), payeeViewer: uuid(305),
-  controller: uuid(306), outsider: uuid(307), uploader: uuid(308),
+  controller: uuid(306), outsider: uuid(307), uploader: uuid(308), issuer: uuid(309),
 };
 for (const [name, id] of Object.entries(U)) {
   await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `${name}@example.test`, uuid(100)]);
@@ -114,6 +114,7 @@ const giveRole = async (kind, roleKey, keys, users) => {
 };
 await giveRole('procurement', 'test_buyer', ['procurement.suppliers.view', 'procurement.suppliers.manage', 'procurement.orders.view', 'procurement.orders.issue'], [U.buyer]);
 await giveRole('procurement', 'test_viewer', ['procurement.suppliers.view'], [U.supplierViewer]);
+await giveRole('procurement', 'test_issuer', ['procurement.orders.view', 'procurement.orders.issue'], [U.issuer]);
 await giveRole('finance', 'test_ap', ['finance.payees.view', 'finance.payees.bank'], [U.ap, U.ap2]);
 await giveRole('finance', 'test_payee_viewer', ['finance.payees.view'], [U.payeeViewer]);
 await giveRole('finance', 'test_controller', ['finance.reservations.decide', 'finance.payees.view'], [U.controller]);
@@ -306,23 +307,26 @@ await check('G12 the receiver accepts and answers; the sender cannot answer; ans
   await assert.rejects(db.query(`update app_handoff_events set action = 'x'`), /append_only/);
 });
 
-await check('G13 with the receiving workspace off, a named holder of the manual key records dated evidence', async () => {
+await check('G13 with the receiving workspace off, a named holder of the manual key other than the sender records dated evidence', async () => {
   const id = (await sqlAs(U.buyer, `select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, '{"order":"PO-3"}')).id`, [uuid(7003)]))[0].id;
   const today = await scalar(`select app_private.gw_today()::text`);
   assert.equal(await refusal(U.buyer, 'app_handoff_record_evidence', id, today, 'Approved by email', null), 'receiver_on');
   await sqlAs(U.controller, `select app_private.workspace_enabled_set('finance', false, 'Finance runs outside the app for now')`);
-  const listed = await call(U.buyer, 'app_handoff_get', id);
+  const listed = await call(U.issuer, 'app_handoff_get', id);
   assert.equal(listed.receiver_on, false);
   assert.equal(listed.can.record_evidence, true);
+  assert.equal((await call(U.buyer, 'app_handoff_get', id)).can.record_evidence, false, 'not for the person who sent it');
+  assert.equal(await refusal(U.buyer, 'app_handoff_record_evidence', id, today, 'Approved by email', null), 'evidence_by_sender',
+    'a second person attests it (owner, 2026-11-10)');
   assert.equal(await refusal(U.controller, 'app_handoff_record_evidence', id, today, 'Approved by email', null), 'permission_required',
     'the manual key belongs to the sending side');
-  assert.equal(await refusal(U.buyer, 'app_handoff_record_evidence', id, '2999-01-01', 'Approved by email', null), 'evidence_date_invalid');
-  assert.equal(await refusal(U.buyer, 'app_handoff_record_evidence', id, today, ' ', null), 'evidence_note_required');
-  const done = await call(U.buyer, 'app_handoff_record_evidence', id, today, 'Funding approved by the CFO by email', null);
+  assert.equal(await refusal(U.issuer, 'app_handoff_record_evidence', id, '2999-01-01', 'Approved by email', null), 'evidence_date_invalid');
+  assert.equal(await refusal(U.issuer, 'app_handoff_record_evidence', id, today, ' ', null), 'evidence_note_required');
+  const done = await call(U.issuer, 'app_handoff_record_evidence', id, today, 'Funding approved by the CFO by email', null);
   assert.equal(done.status, 'answered');
   assert.equal(done.answered_mode, 'manual');
-  assert.equal(done.evidence.by.id, U.buyer);
-  const again = await call(U.buyer, 'app_handoff_record_evidence', id, today, 'Funding approved by the CFO by email', null);
+  assert.equal(done.evidence.by.id, U.issuer);
+  const again = await call(U.issuer, 'app_handoff_record_evidence', id, today, 'Funding approved by the CFO by email', null);
   assert.equal(again.repeated, true);
   assert.equal(await sqlRefusal(U.controller, `select app_private.handoff_answer($1, 'reserved', '{}')`, [id]), 'receiver_off',
     'while the receiver is off, evidence is the only path');
@@ -442,10 +446,52 @@ await check('G22 the person who changed a party does not re-verify its account; 
   assert.equal(await sqlRefusal(U.controller, `select app_private.handoff_accept($1, null, null)`, [id]), 'receiver_off');
   const opened = await scalar(`select (opened_at at time zone 'Asia/Riyadh')::date::text from app_handoffs where id = $1`, [id]);
   const shift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-  assert.equal(await refusal(U.buyer, 'app_handoff_record_evidence', id, shift(opened, -400), 'Approved long ago', null), 'evidence_date_invalid', 'a mistyped year');
-  assert.equal((await call(U.buyer, 'app_handoff_record_evidence', id, shift(opened, -30), 'Approved by email last month', null)).answered_mode, 'manual',
+  assert.equal(await refusal(U.issuer, 'app_handoff_record_evidence', id, shift(opened, -400), 'Approved long ago', null), 'evidence_date_invalid', 'a mistyped year');
+  assert.equal((await call(U.issuer, 'app_handoff_record_evidence', id, shift(opened, -30), 'Approved by email last month', null)).answered_mode, 'manual',
     'evidence from before the handoff, within a year (D-1)');
   await sqlAs(U.controller, `select app_private.workspace_enabled_set('finance', true, null)`);
+});
+
+await check('G23 whoever changed a party while its account still waited does not verify it, nor does anyone who changed it since the last check', async () => {
+  const changer = uuid(321);
+  const p = await call(U.ap, 'app_party_get', P.modern);
+  const acct = p.bank.find((b) => b.status === 'pending');
+  assert.ok(acct, 'the account added in G20 still waits for its first check');
+  await call(changer, 'app_party_save', P.modern, p.version, { name_en: 'Modern Renamed' }, null);
+  const after = await call(U.ap, 'app_party_get', P.modern);
+  assert.ok(after.history.some((h) => h.action === 'bank_party_changed'), 'the change is logged against the account');
+  assert.equal(await refusal(changer, 'app_party_bank_verify', acct.id, null), 'four_eyes_required', 'changed it before the first check');
+  assert.equal((await call(U.ap2, 'app_party_bank_verify', acct.id, null)).status, 'verified', 'someone who changed nothing');
+  const v = await call(U.ap, 'app_party_get', P.modern);
+  await call(changer, 'app_party_save', P.modern, v.version, { cr_number: '2050999999' }, null);
+  const w = await call(U.ap, 'app_party_get', P.modern);
+  await call(U.buyer, 'app_party_save', P.modern, w.version, { name_en: 'Modern Renamed Twice' }, null);
+  assert.equal(await refusal(changer, 'app_party_bank_verify', acct.id, null), 'four_eyes_required', 'not only the latest changer');
+  assert.equal((await call(U.ap2, 'app_party_bank_verify', acct.id, null)).status, 'verified');
+});
+
+await check('G24 a receiving workspace that is not set up yet takes dated evidence from a colleague of the sender; holders of the evidence key see the handoff', async () => {
+  const agent = uuid(323), approver = uuid(324);
+  for (const [id, name] of [[agent, 'g24-pm-agent'], [approver, 'g24-pm-approver']]) {
+    await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, name + '@example.test', uuid(100)]);
+  }
+  await giveRole('property', 'test_pm_agent', ['pm.agreements.manage', 'pm.agreements.approve'], [agent]);
+  await giveRole('property', 'test_pm_approver', ['pm.agreements.approve'], [approver]);
+  const id = (await sqlAs(agent, "select (app_private.handoff_open('pm_agreement_review', 'app_pm_agreements', $1, 1, '{\"agreement\":\"A-1\"}')).id", [uuid(7020)]))[0].id;
+  assert.equal(await scalar("select count(*)::int from app_permission_catalog where key = 'legal.agreements.view'"), 0, 'Legal has not shipped its keys');
+  const seen = await call(approver, 'app_handoff_get', id);
+  assert.equal(seen.receiver_on, false, 'not set up counts as off');
+  assert.equal(seen.can.answer, false);
+  assert.equal(seen.can.record_evidence, true, 'the evidence key alone shows the handoff');
+  assert.deepEqual((await call(approver, 'app_handoffs_list', 'property', 'out', ['open'], 50)).map((h) => h.id), [id]);
+  assert.equal((await call(PEOPLE.owner, 'app_handoff_get', id)).can.answer, false, 'nobody answers in the app, system owners neither');
+  assert.equal(await sqlRefusal(PEOPLE.owner, 'select app_private.handoff_accept($1, null, null)', [id]), 'receiver_off');
+  const today = await scalar('select app_private.gw_today()::text');
+  assert.equal(await refusal(agent, 'app_handoff_record_evidence', id, today, 'Legal approved by email', null), 'evidence_by_sender');
+  assert.equal(await refusal(U.outsider, 'app_handoff_record_evidence', id, today, 'Legal approved by email', null), 'not_found');
+  const done = await call(approver, 'app_handoff_record_evidence', id, today, 'Legal approved the agreement by email', null);
+  assert.equal(done.answered_mode, 'manual');
+  assert.equal(done.evidence.by.id, approver);
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

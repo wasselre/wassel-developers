@@ -22,6 +22,7 @@ import MatchClientModal from './components/MatchClientModal';
 import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane';
 import { FilesTab, InventoryUpdateTab, CustomerDemandTab, WebsiteTab } from './components/ProjectExtraTabs';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
+import { saveConflictText } from '@/lib/parties/errors';
 
 type TabKey = 'overview' | 'units' | 'payments' | 'location' | 'files' | 'inventory-update' | 'customer-demand' | 'interest' | 'website';
 
@@ -360,7 +361,7 @@ export default function ProjectDetailPage(
             view={view} record={record} portfolioRecord={isPortfolio ? portfolioRecord : undefined} isAr={isAr}
             onSavePortfolio={isPortfolio && portfolioRecord ? async (data) => {
               const res = await saveRecord({ ...portfolioRecord, data: { ...portfolioRecord.data, ...data } });
-              addToast(res.status === 'conflict' ? (isAr ? 'تم تعديل السجل في مكان آخر — أعد التحميل' : 'Record changed elsewhere — reload') : (isAr ? 'تم الحفظ' : 'Saved'), res.status === 'conflict' ? 'error' : 'success');
+              addToast(res.status === 'conflict' ? saveConflictText(res, isAr) : (isAr ? 'تم الحفظ' : 'Saved'), res.status === 'conflict' ? 'error' : 'success');
             } : undefined}
           />
         ) : <NoMaster />)}

@@ -18,6 +18,9 @@ for Procurement and Finance, the party keys below; it has no screens yet, and ad
 gives them nothing to open. Its Manager also holds the keys every workspace kind carries
 (workspace administration, imports and exports), as every new kind does.
 
+Some permission labels are long (the party keys name the whole list). Each workspace's own UI
+review checks its labels in Roles and its screens at phone width before release.
+
 ## Switching a workspace off
 
 A workspace is on unless switched off (`app_workspace_switches`, history in
@@ -44,11 +47,12 @@ parties are never merged. Every change is kept in `app_party_log`.
 Bank accounts (`app_party_bank`) are never edited: a change is a new account and the old one
 retired with a reason. An IBAN passes the standard modulo-97 check. A change of a party's
 name, registration, VAT number or kind sends its verified accounts back to pending (logged as
-`bank_unverified`), so a second person checks them again before a payment can use them: neither
-the person who entered the account nor the person whose change sent it back may verify it. An
-account number also in use on another party is listed on both (`also_on_parties`). The person who entered an
-account never verifies it (refusal `four_eyes_required`); verification may carry an evidence file
-the verifier may attach.
+`bank_unverified`), so a second person checks them again before a payment can use them. Such a
+change while an account still waits for its first check is logged against it too
+(`bank_party_changed`). The second person is someone other than whoever entered the account and
+anyone who changed the party since the account was last verified (refusal `four_eyes_required`);
+verification may carry an evidence file the verifier may attach. An account number also in use on
+another party is listed on both (`also_on_parties`).
 
 Browser functions: `app_parties_list`, `app_party_get` (with history), `app_party_similar`,
 `app_party_save` (an add carries a request key, a change the version it read),
@@ -79,13 +83,14 @@ change and cannot be edited.
 | `hr_terms_review` | HR → Legal | `hr.cases.manage` | `legal.agreements.view` | `hr.cases.manage` |
 | `hr_access` | HR → Team & Access (Technical) | `hr.cases.manage` | `users.invite` (Technical) | `hr.cases.manage` |
 
-The keys are the workspaces' own and arrive with their releases; until a key exists only system
-owners hold it. A workspace may add types in its own migration.
+The keys are the workspaces' own and arrive with their releases. Until the receiver's key exists,
+the receiving workspace counts as not set up: nobody can answer in the app, so the handoff goes the
+evidence path (below) instead of waiting. A workspace may add types in its own migration.
 
 Rules:
 
-- **Only the two sides see a handoff**: holders of the sender's key or the receiver's key, and
-  system owners. To anyone else `app_handoff_get` answers `not_found`.
+- **Only the two sides see a handoff**: holders of the sender's key, the receiver's key or the
+  evidence key, and system owners. To anyone else `app_handoff_get` answers `not_found`.
 - **A source changes, its version changes.** The same version with other content is refused
   (`handoff_payload_changed`); a newer version supersedes earlier ones still open or accepted.
   An answered handoff stays answered; the receiver settles what its answer made (a reservation,
@@ -95,12 +100,19 @@ Rules:
   handoff tells screens `can.answer`, so the sender never sees an Answer button. An answer may be updated
   as the receiver's record moves on (matched, then paid); each update is an event. A refused,
   withdrawn or superseded handoff is closed.
-- **Receiver switched off**: the receiving workspace does not act in the app (`receiver_off`);
-  instead a holder of the type's evidence key records the date, what was seen and optionally a
-  file (`app_handoff_record_evidence`). The date may be up to a year before the handoff (an
-  emailed approval can come first), never later than today. The caller is the named person. Evidence
-  settles the handoff; a later answer cannot overwrite it. While the receiver is on, evidence is
-  refused (`receiver_on`).
+- **Receiver switched off or not set up**: the receiving workspace does not act in the app
+  (`receiver_off`); instead a holder of the type's evidence key other than the person who sent it
+  (owner, 2026-11-10; `evidence_by_sender`, system owners included) records the date, what was
+  seen and optionally a file (`app_handoff_record_evidence`). The date may be up to a year before
+  the handoff (an emailed approval can come first), never later than today. The caller is the
+  named person. Evidence records only an approval or completion that happened outside the app; an
+  outside refusal is a withdrawal with its reason. Evidence settles the handoff; a later answer
+  cannot overwrite it. A workspace that acts on manual evidence (Procurement issuing an order on
+  funding evidence) refuses the person who recorded that evidence. While the receiver is on,
+  evidence is refused (`receiver_on`).
+- **Never inside a record save**: the handoff and bank functions raise WS409 for a closed
+  handoff, a changed source and a switched-off receiver; the record store reads WS409 as a version
+  conflict, so call them from a workspace's own checked function, not from a `records` save.
 - **Keep sensitive content out of the payload** (employment terms, legal advice, salaries): pass
   ids and versions, and let the receiver read the content through its own checked function.
 
@@ -148,10 +160,18 @@ When the database refuses a record save (a permission, a rule, or the record fil
 `file_not_yours`), the save is no longer queued as if offline and retried until it is dropped.
 `isServerRefusal` in `src/stores/appStore.ts` tells a refusal (WS4xx except the version conflict
 WS409 and the storm stop WS429, 42501, 22xxx, 23xxx, P0001) from a connection or server failure,
-which still queues; the save ends as a terminal `hard_stop` carrying the database's message, and
-the record form (`RecordFormPage.tsx`) shows that reason in the person's language
-(`src/lib/parties/errors.ts`) instead of "edited by another user". Other screens that save records
-show their own message for any conflict, as before.
+which still queues; the save ends as a terminal `hard_stop` carrying the database's message.
+`saveConflictText` (`src/lib/parties/errors.ts`) words it for the person: a permission refusal,
+an inactive account, the file guard, the database's own limits, a lost connection and the app's
+own stops in Arabic and English; a rule's own sentence that has no words yet is kept, inside a
+sentence in the person's language. Only a version conflict speaks of another user's edit. The
+record form, its linked-record save, the record modal, bulk edit and the project page's website
+tab use it. A save that changed nothing on the server leaves no trace: the row in memory and on
+the device goes back to what it was (a refused new row is removed), the form keeps what was typed,
+and auto-link never links a record that was not created. Known follow-up: some Sales and client
+screens (`PreferenceProfileBar.tsx`, `SalesNotesTab.tsx`, `src/lib/clients/preferences.ts`,
+`ProjectsUnitsBrowser.tsx`, `CallResultConfirmHost.tsx`) still say "edited elsewhere" for any
+conflict; their saves ended refusals this way before this change.
 
 ## The shared files read each workspace's slot (owner, 2026-11-10)
 

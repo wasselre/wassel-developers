@@ -41,9 +41,13 @@ export interface Handoff {
   closed_by: PersonRef | null;
   closed_at: string | null;
   version: number;
-  /** False when the receiving workspace is switched off. */
+  /** False when the receiving workspace is switched off or not set up yet (its receiving permission does not exist). */
   receiver_on: boolean;
-  /** answer: the reader may take on, answer or refuse it here (the receiving side, never its sender, workspace on). */
+  /**
+   * answer: the reader may act on it here as the receiving side (never its sender; receiver on): take it on,
+   * answer or refuse it while it is open or accepted, and update the answer once answered.
+   * record_evidence: the reader may record outside evidence (receiver off; holds the evidence key; not its sender).
+   */
   can: { record_evidence: boolean; answer: boolean };
 }
 
@@ -106,8 +110,14 @@ export const HANDOFF_MODE_WORDS: Record<'workspace' | 'manual', [ar: string, en:
   manual: ['يدوياً أثناء إيقاف مساحة العمل', 'By hand while the workspace was off'],
 };
 
-/** The line a screen shows when the workspace a handoff goes to is switched off. */
+/** The line a screen shows when the workspace a handoff goes to is switched off or not set up yet. */
 export const RECEIVER_OFF_WORDS: [ar: string, en: string] = [
-  'مساحة العمل المستلمة متوقفة. سجّل ما تم خارج التطبيق مع تاريخه.',
-  'The receiving workspace is switched off. Record what happened outside the app, with its date.',
+  'مساحة العمل المستلمة متوقفة أو لم تُجهَّز بعد، فيُسجِّل زميلٌ لدى الجهة المرسِلة ما تم خارج التطبيق مع تاريخه.',
+  'The receiving workspace is switched off or not set up yet, so a colleague on the sending side records what happened outside the app, with its date.',
+];
+
+/** Under the evidence form: what evidence is for (an outside refusal is a withdrawal with its reason). */
+export const EVIDENCE_HINT_WORDS: [ar: string, en: string] = [
+  'سجّل هنا موافقةً أو إنجازاً تم خارج التطبيق فقط. إن رُفض الطلب خارج التطبيق فاسحب الإحالة واذكر السبب.',
+  'Record here only an approval or completion that happened outside the app. If it was refused outside the app, withdraw the handoff and give the reason.',
 ];

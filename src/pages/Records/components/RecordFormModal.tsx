@@ -16,6 +16,7 @@ import { supabase } from '@/lib/supabase';
 import { applyFollowupAutoStamp } from '../utils/followupAutoStamp';
 import { findDuplicateRecord, type DuplicateMatch } from '../utils/findDuplicateRecord';
 import type { AppRecord } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 
 interface RecordFormModalProps {
   /** Model to render. The modal looks it up from the store; passing the id keeps the API stable across model edits. */
@@ -213,12 +214,8 @@ export default function RecordFormModal({
         expectedVersion: resolvedRecord?.version ?? null,
       });
       if (result.status === 'conflict') {
-        addToast(
-          isAr
-            ? 'تم تعديل هذا السجل في مكان آخر — أعد التحميل قبل الحفظ'
-            : 'This record was edited elsewhere — reload before saving',
-          'error',
-        );
+        // Only a version conflict speaks of another edit; a refusal says why (the form keeps what was typed).
+        addToast(saveConflictText(result, isAr), 'error');
         return;
       }
       // 'queued' is also a non-fatal "saved locally, syncing later" path.

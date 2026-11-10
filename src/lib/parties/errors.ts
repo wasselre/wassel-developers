@@ -24,7 +24,7 @@ export const GROUNDWORK_ERRORS: Words = {
   iban_invalid: ['رقم الآيبان غير صحيح: يبدأ بـ SA ويتبعه 22 رقماً. راجع الأرقام كما في كشف البنك.', 'The IBAN is not valid: SA followed by 22 digits. Check the digits against the bank statement.'],
   bank_fields_required: ['أدخل اسم البنك واسم صاحب الحساب.', 'Enter the bank and the account name.'],
   bank_retired: ['هذا الحساب لم يعد مستخدماً.', 'This account is no longer in use.'],
-  four_eyes_required: ['أدخلتَ هذا الحساب بنفسك، فيتحقق منه زميل لديه صلاحية الحسابات البنكية.', 'You entered this account, so a colleague with bank-details permission must verify it.'],
+  four_eyes_required: ['أدخلتَ هذا الحساب أو غيّرتَ بيانات الطرف بنفسك، فيتحقق منه زميل لديه صلاحية الحسابات البنكية.', 'You entered this account or changed this party\'s details, so a colleague with bank-details permission must verify it.'],
   reason_required: ['اذكر السبب.', 'Give a reason.'],
   file_not_yours: ['أرفق ملفاً رفعته بنفسك أو يمكنك فتحه.', 'Attach a file you uploaded or can already open.'],
   workspace_unknown: ['مساحة العمل غير موجودة.', 'The workspace does not exist.'],
@@ -36,13 +36,16 @@ export const GROUNDWORK_ERRORS: Words = {
   invalid_direction: ['الاتجاه غير صحيح.', 'The direction is not valid.'],
   receiver_on: ['مساحة العمل المستلمة تعمل، فهي من يجيب عن هذه الإحالة داخل التطبيق.', 'The receiving workspace is on, so it answers this in the app.'],
   evidence_date_invalid: ['اختر تاريخاً لا يتجاوز اليوم ولا يسبق الإحالة بأكثر من سنة.', 'Choose a date no later than today and no more than a year before the handoff.'],
-  receiver_off: ['مساحة العمل المستلمة متوقفة، فيُسجَّل ما تم خارج التطبيق مع تاريخه بدلاً من الرد هنا.', 'The receiving workspace is switched off, so record what happened outside the app, with its date, instead of answering here.'],
+  receiver_off: ['مساحة العمل المستلمة متوقفة أو لم تُجهَّز بعد، فلا يُرد عليها هنا؛ يُسجَّل ما تم خارج التطبيق مع تاريخه بدلاً من ذلك.', 'The receiving workspace is switched off or not set up yet, so it cannot be answered here; what happened outside the app is recorded with its date instead.'],
+  evidence_by_sender: ['أرسلتَ هذه الإحالة بنفسك، فيسجّل الإثبات زميل آخر لديه الصلاحية.', 'You sent this handoff, so another colleague with the permission records the evidence.'],
   evidence_note_required: ['اكتب ما تم الاطلاع عليه.', 'Write down what was seen.'],
   append_only: ['لا يمكن تعديل السجل أو حذفه.', 'The history cannot be edited or removed.'],
 };
 
-/** Refusals that carry no code of ours: the database's own limits, and a lost connection. */
+/** Refusals that carry no code of ours: the database's own limits and permission checks, and a lost connection. */
 const GENERIC: Array<[RegExp, [ar: string, en: string]]> = [
+  [/^Permission required|permission denied|row-level security|access denied|membership required/i, ['ليست لديك صلاحية لهذا الإجراء.', 'You do not have permission for this.']],
+  [/^Active account required/i, ['حسابك غير مفعّل، فلا يمكنك الحفظ. أبلغ المسؤول.', 'Your account is not active, so you cannot save. Tell your administrator.']],
   [/violates check constraint|value too long/i, ['إحدى القيم أطول من المسموح أو غير مقبولة. راجع البيانات ثم أعد الحفظ.', 'One of the values is too long or not allowed. Check the details and save again.']],
   [/duplicate key value/i, ['أضاف شخص آخر الشيء نفسه للتو. حدّث الصفحة وافتحه بدلاً من إضافته مرة أخرى.', 'Someone added the same thing a moment ago. Refresh, then open it instead of adding it again.']],
   [/Failed to fetch|NetworkError when attempting|Load failed|network request failed/i, ['تعذّر الاتصال. تحقّق من الإنترنت ثم أعد المحاولة.', 'Could not connect. Check the connection and try again.']],
@@ -64,4 +67,47 @@ export function groundworkError(e: unknown, isAr: boolean): string {
   const raw = e instanceof Error ? e.message : String(e ?? '');
   const generic = GENERIC.find(([pattern]) => pattern.test(raw));
   return generic ? generic[1][isAr ? 0 : 1] : raw;
+}
+
+const SAVE_PAUSED: [ar: string, en: string] = ['توقّف الحفظ بعد تكرار التعارض. حدّث الصفحة للمتابعة.', 'Saving paused after repeated conflicts. Reload the page to continue.'];
+
+/** The app's own stops on a record save (src/stores/appStore.ts) and the breaker, worded. */
+const SAVE_STOPS: Array<[RegExp, [ar: string, en: string]]> = [
+  [/^A required update is loading/i, ['يُحمَّل تحديث مطلوب للتطبيق. حدّث الصفحة للمتابعة؛ تعديلاتك باقية في النموذج.', 'A required update of the app is loading. Reload to continue; your changes are kept in the form.']],
+  [/still loading/i, ['البيانات التي يعتمد عليها هذا الحفظ ما زالت تُحمَّل. أعد المحاولة بعد لحظة.', 'The data this save depends on is still loading. Try again in a moment.']],
+  [/conflict_storm_blocked|save paused after repeated|blocked after repeated/i, SAVE_PAUSED],
+];
+
+const EDITED_ELSEWHERE: [ar: string, en: string] = [
+  'تم تعديل هذا السجل من مستخدم آخر — حدّث الصفحة لمشاهدة التغييرات قبل الحفظ.',
+  'This record was just edited by another user — reload to see their changes before re-saving.',
+];
+const LINKED_EDITED_ELSEWHERE: [ar: string, en: string] = [
+  'تم تعديل سجل مرتبط من مستخدم آخر — حدّث الصفحة قبل الحفظ.',
+  'A linked record was just edited by another user — reload before saving.',
+];
+
+/**
+ * What a record save that did not go through tells the person, on every screen that saves
+ * records. Only a version conflict speaks of another user's edit; a save the database refused
+ * says why, in the person's language; a reason that has no words yet (a rule's own sentence)
+ * is shown as it came, inside a sentence in the person's language.
+ */
+export function saveConflictText(result: { kind?: string; message?: string }, isAr: boolean, linked = false): string {
+  const pick = (w: [ar: string, en: string]) => w[isAr ? 0 : 1];
+  const raw = (result.message ?? '').trim();
+  if (result.kind === 'version_mismatch' || refusalCode(new Error(raw)) === 'version_mismatch') {
+    return pick(linked ? LINKED_EDITED_ELSEWHERE : EDITED_ELSEWHERE);
+  }
+  if (result.kind === 'wedged' || result.kind === 'storm_blocked') return pick(SAVE_PAUSED);
+  const code = refusalCode(new Error(raw));
+  const known = (code ? GROUNDWORK_ERRORS[code] : undefined)
+    ?? (SAVE_STOPS.find(([pattern]) => pattern.test(raw)) ?? GENERIC.find(([pattern]) => pattern.test(raw)))?.[1];
+  const subject = linked ? ['لم يُحفظ سجل مرتبط', 'A linked record was not saved'] : ['لم يُحفظ السجل', 'The record was not saved'];
+  if (known) return isAr ? `${subject[0]}: ${known[0]}` : `${subject[1]}: ${known[1]}`;
+  // A rule's own sentence: kept, isolated so it reads correctly inside an Arabic line.
+  const reason = raw ? `⁨${raw}⁩` : '';
+  return isAr
+    ? `${subject[0]}؛ رفضه النظام.${reason ? ` السبب: ${reason}` : ''}`
+    : `${subject[1]}: the system refused it.${reason ? ` Reason: ${reason}` : ''}`;
 }

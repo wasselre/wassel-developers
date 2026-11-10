@@ -162,6 +162,7 @@ export const PARTY_ACTION_WORDS: Record<string, [ar: string, en: string]> = {
   bank_verified: ['تم التحقق من الحساب البنكي', 'Bank account verified'],
   bank_retired: ['أُوقف استخدام الحساب البنكي', 'Bank account no longer in use'],
   bank_unverified: ['تغيّرت بيانات الطرف، فعاد حسابه البنكي إلى انتظار التحقق', 'The party details changed, so its bank account awaits verification again'],
+  bank_party_changed: ['تغيّرت بيانات الطرف قبل التحقق من حسابه البنكي، فيتحقق منه شخص آخر', 'The party details changed before its bank account was verified, so someone else verifies it'],
 };
 
 /** The warning beside an account number that is also in use on another party. */

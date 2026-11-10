@@ -1,16 +1,16 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GROUNDWORK_ERRORS, groundworkError, refusalCode } from './errors';
+import { GROUNDWORK_ERRORS, groundworkError, refusalCode, saveConflictText } from './errors';
 
-const migrations = readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_fixes(_2)?)?\.sql$/.test(n));
+const migrations = readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_fixes(_[23])?)?\.sql$/.test(n));
 
 describe('shared groundwork refusals', () => {
   it('words every code the migration raises, in Arabic and English', () => {
-    expect(migrations.length).toBe(3);
+    expect(migrations.length).toBe(4);
     const sql = migrations.map((m) => readFileSync(`supabase/migrations/${m}`, 'utf8')).join('\n');
     // A code ends at its colon, or at the closing quote when no detail follows (phone_invalid).
     const codes = new Set([...sql.matchAll(/RAISE EXCEPTION '([a-z][a-z0-9_]*)(?::|')/g)].map((m) => m[1]));
-    expect(codes.has('phone_invalid') && codes.has('own_handoff') && codes.has('receiver_off')).toBe(true);
+    expect(codes.has('phone_invalid') && codes.has('own_handoff') && codes.has('receiver_off') && codes.has('evidence_by_sender')).toBe(true);
     expect(codes.size).toBeGreaterThan(20);
     for (const code of codes) {
       expect(GROUNDWORK_ERRORS[code], code).toBeDefined();
@@ -27,5 +27,38 @@ describe('shared groundwork refusals', () => {
     expect(groundworkError(new TypeError('Failed to fetch'), true)).toMatch(/تعذّر الاتصال/);
     expect(groundworkError(new Error('new row for relation "app_parties" violates check constraint "app_parties_city_check"'), false)).toMatch(/too long or not allowed/);
     expect(groundworkError(new Error('duplicate key value violates unique constraint "app_parties_cr"'), false)).toMatch(/same thing a moment ago/);
+  });
+});
+
+describe('a record save that did not go through', () => {
+  const refused = (message: string) => ({ kind: 'hard_stop', message });
+
+  it('speaks of another user only for a version conflict', () => {
+    expect(saveConflictText({ kind: 'version_mismatch', message: 'version_mismatch: record was edited' }, false)).toMatch(/edited by another user/);
+    expect(saveConflictText({ kind: 'version_mismatch' }, true, true)).toMatch(/سجل مرتبط من مستخدم آخر/);
+    for (const message of ['Permission required to save this record', 'Permission required: clients.edit', 'Sales record access denied',
+      'Active account required', 'file_not_yours: Attach a file you uploaded or can already open', 'Appointment time is required']) {
+      expect(saveConflictText(refused(message), false), message).not.toMatch(/another user|elsewhere/);
+      expect(saveConflictText(refused(message), true), message).not.toMatch(/مستخدم آخر/);
+    }
+  });
+
+  it("says why, in the person's language", () => {
+    expect(saveConflictText(refused('Permission required to save this record'), false)).toBe('The record was not saved: You do not have permission for this.');
+    expect(saveConflictText(refused('Permission required to save this record'), true)).toBe('لم يُحفظ السجل: ليست لديك صلاحية لهذا الإجراء.');
+    expect(saveConflictText(refused('Active account required'), false)).toMatch(/account is not active/);
+    expect(saveConflictText(refused('file_not_yours: Attach a file you uploaded or can already open'), true)).toMatch(/أرفق ملفاً رفعته بنفسك/);
+    expect(saveConflictText(refused('TypeError: Failed to fetch'), false)).toMatch(/Could not connect/);
+    expect(saveConflictText(refused('A required update is loading — reload to continue. Your changes are kept in the form.'), true)).toMatch(/يُحمَّل تحديث مطلوب/);
+    expect(saveConflictText(refused('The data this save depends on is still loading — try again in a moment.'), false)).toMatch(/still loading/);
+    expect(saveConflictText({ kind: 'wedged', message: 'save paused after repeated version conflicts — reload the page to continue' }, true)).toMatch(/توقّف الحفظ/);
+  });
+
+  it("keeps a rule's own sentence, inside a sentence in the person's language", () => {
+    const ar = saveConflictText(refused('Appointment time is required'), true);
+    expect(ar).toMatch(/^لم يُحفظ السجل؛ رفضه النظام\. السبب: /);
+    expect(ar).toContain('⁨Appointment time is required⁩');
+    expect(saveConflictText(refused('Appointment time is required'), false)).toBe('The record was not saved: the system refused it. Reason: ⁨Appointment time is required⁩');
+    expect(saveConflictText(refused(''), false)).toBe('The record was not saved: the system refused it.');
   });
 });

@@ -189,15 +189,17 @@ export function useAutoLink({ model, formData, setFormData }: UseAutoLinkArgs): 
               updated_at: new Date().toISOString(),
             };
             // Mark BEFORE the await so a re-fire during the save can't
-            // double-create. If saveRecord fails we'll clear it below so
-            // the user can retry.
+            // double-create (a save that does not go through keeps it; see below).
             lastCreatedFor.current.set(f.id, needle);
             const result = await useAppStore.getState().saveRecord(newRecord);
-            if (result?.status === 'conflict' || result?.status === 'queued') {
-              // Either path stamped the in-memory store with the new id,
-              // so the lookup link below is still useful — the queued
-              // write will replay on next initialize().
+            if (result?.status === 'conflict') {
+              // Not created (refused, or saving is stopped): link nothing. The mark stays, so
+              // the same value is not sent again on every later change of the form (a refusal
+              // would repeat); another value is tried as usual. The store removed the unsaved row.
+              return;
             }
+            // 'queued' stamped the in-memory store with the new id, so the lookup link
+            // below is still useful — the queued write replays on the next initialize().
             // Stale-token check after the save too.
             if (tokenCounter.current.get(f.id) !== myToken) return;
             setFormData((prev) => {

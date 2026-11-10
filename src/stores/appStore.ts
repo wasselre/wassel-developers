@@ -1132,6 +1132,18 @@ export function isServerRefusal(error: { code?: string | null } | null | undefin
   return /^(WS4\d\d|42501|2[23][0-9A-Z]{3}|P0001)$/.test(code);
 }
 
+/**
+ * A model's rows after a save that changed nothing on the server (the database refused it, or the
+ * breaker stopped it): the row is put back as it was, and a refused new row is removed. Only when
+ * the row in memory is still the one this save wrote, so a later change is never undone; null
+ * when there is nothing to put back.
+ */
+export function rowsAfterUnsavedWrite(list: AppRecord[], written: AppRecord, previous: AppRecord | undefined): AppRecord[] | null {
+  const idx = list.findIndex((r) => r.id === written.id);
+  if (idx < 0 || list[idx] !== written) return null;
+  return previous ? list.map((r, i) => (i === idx ? previous : r)) : list.filter((_, i) => i !== idx);
+}
+
 async function supabaseRecordUpsert(
   record: AppRecord,
   opts: { expectedVersion?: number | null } = {},
@@ -4540,6 +4552,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     //    'conflict' } and can react (e.g. abort a fan-out, summarize
     //    bulk-edit conflicts).
     const result = await supabaseRecordUpsert(sentRecord, { expectedVersion });
+
+    // A save that changed nothing on the server (refused, or stopped by the breaker) leaves no trace
+    // in memory or on the device, so lists show only what is saved; the form keeps what the person
+    // typed. A version conflict re-reads the live row below instead.
+    if (result.status === 'conflict' && result.kind !== 'version_mismatch') {
+      set((s) => {
+        const next = rowsAfterUnsavedWrite(s.records[record.model_id] ?? [], finalRecord, previousRecord);
+        if (!next) return {};
+        saveLocalRecordsForModel(record.model_id, next);
+        return { records: { ...s.records, [record.model_id]: next } };
+      });
+    }
 
     // Sales triggers may stamp allocation metadata and generate related work.
     // Read the canonical rows the save can touch — the record, its client and

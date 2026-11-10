@@ -22,13 +22,21 @@
 --   its files and their own repairs, and they add the after photo and complete it, without the
 --   repairs view key. Nobody else outside the scope gains anything.
 --
+-- Corrections from the three reviews of 2026-11-10 (round 1 and 2) are folded in: a bill is
+-- checked again when posted and a quote never goes below what is billed; Finance alone makes a
+-- repair's bill (closed repairs too) and lists what is left to bill; cancelling a repair cancels
+-- its draft bill; someone on file with the buyer's phone is linked only when the user says so;
+-- owners before a resale end the day before when asked; a unit's manager and building can be set
+-- later (unit_assign); only property staff (pm_is_staff) are managers or assignees.
+--
 -- No new permission: each step is checked by the key that already decides it
--- (pm.properties.manage, pm.ownership.manage, pm.parties.manage, pm.finance.manage); an
--- assignee's access comes from the assignment. Additive and backward compatible: one new table
--- with row security and no grants, one index and one trigger on bills, new functions, and five
--- functions replaced with their earlier behaviour kept (app_pm_property_action,
--- app_pm_maintenance_action, app_pm_maintenance, app_pm_request, pm_request_visible) plus
--- pm_entity_visible, whose repair branches now follow pm_request_visible. No company data.
+-- (pm.properties.manage, pm.ownership.manage, pm.parties.manage, pm.maintenance.manage,
+-- pm.finance.manage); an assignee's access comes from the assignment. Additive and backward
+-- compatible: one new table with row security and no grants, one index and one trigger on bills,
+-- new functions, and six functions replaced with their earlier behaviour kept apart from the
+-- rules above (app_pm_property_action, app_pm_maintenance_action, app_pm_maintenance,
+-- app_pm_request, app_pm_staff, pm_request_visible) plus pm_entity_visible, whose repair branches
+-- now follow pm_request_visible. No company data.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
@@ -183,6 +191,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
             WHERE m.workspace_id = app_private.pm_ws() AND m.user_id = p_user AND m.status = 'active' AND r.key NOT LIKE '%\_portal')
            AND app_private.user_scope(app_private.pm_ws(), p_user, 'pm.today.view') <> 'none')) $$;
 
+-- The people who can be put in charge of buildings and units: the same property staff the saves
+-- accept (app_pm_staff of 20261103100100 offered keyless members the saves now refuse).
+CREATE OR REPLACE FUNCTION public.app_pm_staff() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  PERFORM app_private.pm_require('pm.properties.view');
+  RETURN coalesce((SELECT jsonb_agg(app_private.pm_user_name(x.id) ORDER BY x.name, x.id) FROM (
+    SELECT DISTINCT u.id, coalesce(nullif(u.name_ar, ''), u.name_en) AS name FROM public.users u
+     WHERE u.is_active AND app_private.pm_is_staff(u.id)
+       AND (EXISTS (SELECT 1 FROM public.app_workspace_members m WHERE m.workspace_id = app_private.pm_ws() AND m.user_id = u.id AND m.status = 'active')
+         OR EXISTS (SELECT 1 FROM public.app_system_owners o WHERE o.user_id = u.id))) x), '[]'::jsonb);
+END $$;
+
 -- The people a repair can be assigned to (the triage form's list).
 CREATE FUNCTION public.app_pm_assignees() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -276,7 +297,9 @@ BEGIN
   RETURN jsonb_build_object('found', true, 'visible', true,
     'client', jsonb_build_object('id', client, 'name', b->>'name', 'phone', b->>'phone'), 'sold_on', b->'sold_on', 'from', since,
     'party', CASE WHEN x.id IS NULL THEN NULL ELSE jsonb_build_object('id', x.id, 'name', app_private.pm_party_name(x)) END,
-    'phone_match', CASE WHEN same_phone.id IS NULL THEN NULL ELSE jsonb_build_object('id', same_phone.id, 'name', app_private.pm_party_name(same_phone),
+    'phone_match', CASE WHEN same_phone.id IS NULL THEN NULL ELSE jsonb_build_object(
+      'id', CASE WHEN app_private.pm_party_visible(same_phone) THEN same_phone.id END,
+      'name', CASE WHEN app_private.pm_party_visible(same_phone) THEN app_private.pm_party_name(same_phone) END,
       'linked_elsewhere', same_phone.client_id IS NOT NULL) END,
     'owners', others,
     'free_share', greatest(100 - CASE WHEN unit IS NULL THEN 0 ELSE app_private.pm_peak_share(unit, since, NULL) END, 0),
@@ -312,6 +335,9 @@ BEGIN
     END IF;
     IF NOT creating THEN
       SELECT * INTO old_b FROM public.app_pm_buildings z WHERE z.id = app_private.lz_uuid(p->>'id') AND z.workspace_id = ws;
+    END IF;
+    IF app_private.lz_uuid(p->>'manager_user_id') IS NOT NULL AND NOT app_private.pm_is_staff(app_private.lz_uuid(p->>'manager_user_id')) THEN
+      RAISE EXCEPTION 'manager_not_staff: Choose someone who works in property management' USING ERRCODE = 'WS422';
     END IF;
     b := app_private.pm_building_save(p);
     IF jsonb_array_length(matches) > 0 THEN
@@ -351,6 +377,9 @@ BEGIN
     creating := app_private.lz_uuid(p->>'id') IS NULL;
     IF creating THEN PERFORM pg_advisory_xact_lock(hashtextextended('app-pm-property-new:' || ws::text, 0)); END IF;
     -- The unit's own checks first (name, facts, building, manager); a refusal below undoes the save.
+    IF app_private.lz_uuid(p->>'manager_user_id') IS NOT NULL AND NOT app_private.pm_is_staff(app_private.lz_uuid(p->>'manager_user_id')) THEN
+      RAISE EXCEPTION 'manager_not_staff: Choose someone who works in property management' USING ERRCODE = 'WS422';
+    END IF;
     u := app_private.pm_unit_save(p);
     IF creating AND u.inventory_unit_id IS NULL THEN
       matches := app_private.pm_unit_matches(p || jsonb_build_object('id', u.id));
@@ -458,10 +487,12 @@ BEGIN
         SELECT * INTO x FROM public.app_pm_parties z WHERE z.workspace_id = ws AND z.status = 'active' AND z.phone = phone_ FOR UPDATE;
         IF x.id IS NOT NULL THEN
           IF coalesce(p->>'phone_match', '') NOT IN ('same', 'different') THEN
-            RAISE EXCEPTION 'buyer_phone_on_file: % has this phone; say whether that is the buyer', app_private.pm_party_name(x) USING ERRCODE = 'WS409';
+            RAISE EXCEPTION 'buyer_phone_on_file: % has this phone; say whether that is the buyer',
+              CASE WHEN app_private.pm_party_visible(x) THEN app_private.pm_party_name(x) ELSE 'Someone in People' END USING ERRCODE = 'WS409';
           END IF;
           IF p->>'phone_match' = 'same' AND x.client_id IS NOT NULL THEN
-            RAISE EXCEPTION 'buyer_phone_linked: % has this phone and is linked to another Sales client', app_private.pm_party_name(x) USING ERRCODE = 'WS409';
+            RAISE EXCEPTION 'buyer_phone_linked: % has this phone and is linked to another Sales client',
+              CASE WHEN app_private.pm_party_visible(x) THEN app_private.pm_party_name(x) ELSE 'Someone in People' END USING ERRCODE = 'WS409';
           END IF;
           -- Not the buyer: the buyer's record is made without the phone the other person holds.
           IF p->>'phone_match' = 'different' THEN x := NULL; phone_ := NULL; END IF;
@@ -490,8 +521,11 @@ BEGIN
         IF EXISTS (SELECT 1 FROM public.app_pm_ownership z WHERE z.pm_unit_id = u.id AND z.party_id <> x.id AND z.effective_from >= since) THEN
           RAISE EXCEPTION 'ownership_after_sale: An owner is recorded from the sale date or later; end that ownership first' USING ERRCODE = 'WS409';
         END IF;
+        IF EXISTS (SELECT 1 FROM public.app_pm_ownership z WHERE z.pm_unit_id = u.id AND z.party_id <> x.id AND z.effective_to IS NOT NULL AND z.effective_to >= since) THEN
+          RAISE EXCEPTION 'ownership_ends_after_sale: An owner''s recorded end falls after the sale date; correct that ownership first' USING ERRCODE = 'WS409';
+        END IF;
         FOR o IN SELECT * FROM public.app_pm_ownership z WHERE z.pm_unit_id = u.id AND z.party_id <> x.id
-            AND (z.effective_to IS NULL OR z.effective_to >= since) ORDER BY z.effective_from FOR UPDATE LOOP
+            AND z.effective_to IS NULL ORDER BY z.effective_from FOR UPDATE LOOP
           UPDATE public.app_pm_ownership SET effective_to = since - 1, ended_by = actor, ended_at = now(),
             end_reason = 'Sold: the buyer in Sales owns it from ' || since::text WHERE id = o.id;
           PERFORM app_private.pm_log('ownership', o.id, 'ownership_ended', u.id, jsonb_build_object('party_id', o.party_id, 'to', since - 1, 'for', 'sold_to_buyer'),
@@ -544,6 +578,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE approved numeric; billed numeric;
 BEGIN
   IF NEW.request_id IS NULL OR NEW.status IN ('cancelled', 'paid') THEN RETURN NEW; END IF;
+  IF EXISTS (SELECT 1 FROM public.app_pm_requests q WHERE q.id = NEW.request_id AND q.status = 'cancelled')
+     AND (TG_OP = 'INSERT' OR (OLD.status = 'draft' AND NEW.status = 'posted')) THEN
+    RAISE EXCEPTION 'request_state: This repair is cancelled' USING ERRCODE = 'WS409';
+  END IF;
   -- Posting a draft checks again, against the quote approved then.
   IF TG_OP = 'UPDATE' AND NEW.amount = OLD.amount AND NEW.request_id IS NOT DISTINCT FROM OLD.request_id
      AND NOT (OLD.status = 'draft' AND NEW.status = 'posted') THEN
@@ -699,8 +737,9 @@ BEGIN
       'building', (SELECT coalesce(nullif(b2.name_ar, ''), b2.name_en) FROM public.app_pm_buildings b2 WHERE b2.id = coalesce(r.building_id,
         (SELECT u.building_id FROM public.app_pm_units u WHERE u.id = r.pm_unit_id))),
       'contractor', (SELECT app_private.pm_party_name(c) FROM public.app_pm_parties c WHERE c.id = q.contractor_party_id),
-      'quote_version', q.version_no, 'approved', q.amount, 'billed', x.billed, 'left', q.amount - x.billed)
-      ORDER BY r.completed_at NULLS LAST, r.created_at, r.id)
+      'quote_version', q.version_no, 'approved', q.amount, 'billed', x.billed, 'left', q.amount - x.billed,
+      'done', r.status IN ('completed', 'closed'))
+      ORDER BY (r.status IN ('completed', 'closed')) DESC, r.completed_at NULLS LAST, r.created_at, r.id)
     FROM public.app_pm_requests r
     JOIN public.app_pm_quotes q ON q.request_id = r.id AND q.status = 'approved'
     CROSS JOIN LATERAL (SELECT coalesce(sum(z.amount), 0) AS billed FROM public.app_pm_bills z WHERE z.request_id = r.id AND z.status <> 'cancelled') x
@@ -864,6 +903,15 @@ BEGIN
 
   ELSIF p_action = 'cancel' THEN
     IF why IS NULL THEN RAISE EXCEPTION 'reason_required: Write the reason' USING ERRCODE = 'WS422'; END IF;
+    -- Work that will not happen is not charged: a draft bill goes with the repair; a posted one is
+    -- owed already, so Finance corrects it first (an adjustment) and the repair is cancelled after.
+    IF EXISTS (SELECT 1 FROM public.app_pm_bills z WHERE z.request_id = r.id AND z.status = 'posted') THEN
+      RAISE EXCEPTION 'bill_posted: A bill on this repair is already posted; Finance corrects it before the repair is cancelled' USING ERRCODE = 'WS409';
+    END IF;
+    FOR bl IN SELECT * FROM public.app_pm_bills z WHERE z.request_id = r.id AND z.status = 'draft' FOR UPDATE LOOP
+      UPDATE public.app_pm_bills SET status = 'cancelled', cancel_reason = 'Repair cancelled: ' || why WHERE id = bl.id;
+      PERFORM app_private.pm_log('bill', bl.id, 'bill_cancelled', r.pm_unit_id, jsonb_build_object('request_id', r.id, 'with_repair', true), 'Repair cancelled: ' || why);
+    END LOOP;
     UPDATE public.app_pm_quotes SET status = 'withdrawn' WHERE request_id = r.id AND status = 'submitted';
     UPDATE public.app_pm_requests SET status = 'cancelled', cancel_reason = why, version = version + 1, updated_by = actor, updated_at = now() WHERE id = r.id;
     PERFORM app_private.pm_log('request', r.id, 'request_cancelled', r.pm_unit_id, '{}', why);

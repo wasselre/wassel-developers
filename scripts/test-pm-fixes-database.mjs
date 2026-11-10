@@ -430,6 +430,77 @@ await check('request keys: never cut, so two long keys never answer each other',
   assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Long Key Hall', request_key: 'short' }), 'request_key');
 });
 
+// ---------------------------------------------------------------- 7. corrections from review round 2
+await check('a cancelled repair charges nobody: its draft bill goes with it, a posted bill stops the cancel, nothing is posted after', async () => {
+  const r = await repair('Replace the heater', '400');
+  const draft = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r });
+  const listed = (await call(U.acct, 'app_pm_repairs_to_bill'));
+  assert.ok(!listed.some((x) => x.id === r), 'with a bill open it is off the list');
+  await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r, reason: 'Owner fixed it himself' });
+  assert.equal(await scalar(`select status from app_pm_bills where id = $1`, [draft.bill_id]), 'cancelled', 'the draft went with the repair');
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_post', { id: draft.bill_id }), 'bill_state');
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_save', { supplier_party_id: S.contractor, request_id: r, amount: '10', bill_date: today,
+    basis: 'unit', units: [S.apt4], description: 'Late invoice' }), 'request_state', 'no bill for a cancelled repair, however it is made');
+  // A posted bill is owed: the repair is not cancelled under it.
+  const r2 = await repair('Fix the gate', '200');
+  const posted = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r2 });
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: posted.bill_id });
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed' }), 'bill_posted');
+  // Finished work comes first on Finance's list, and says so.
+  const r3 = await repair('Seal the window', '150');
+  await call(U.maint, 'app_pm_maintenance_action', 'photo_link', { id: r3, item_key: 'after', file_id: await file(U.maint) });
+  await call(U.maint, 'app_pm_maintenance_action', 'complete', { id: r3, note: 'Sealed' });
+  const r4 = await repair('Paint the door', '120');
+  const list = await call(U.acct, 'app_pm_repairs_to_bill');
+  const at = (id) => list.findIndex((x) => x.id === id);
+  assert.ok(at(r3) >= 0 && at(r4) >= 0 && at(r3) < at(r4), 'done work first');
+  assert.deepEqual([list[at(r3)].done, list[at(r4)].done], [true, false]);
+});
+
+await check('the manager pickers and the saves agree: only property staff run a building or a unit', async () => {
+  const staff = (await call(U.boss, 'app_pm_staff')).map((p) => p.id);
+  assert.ok(staff.includes(U.mgr1) && staff.includes(U.leasing));
+  assert.ok(!staff.includes(U.clerk), 'the clerk\'s role opens no Today page');
+  assert.ok(!staff.includes(PEOPLE.agent));
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Staff Flat', manager_user_id: PEOPLE.agent }), 'manager_not_staff');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Staff Hall', manager_user_id: U.clerk }), 'manager_not_staff');
+  assert.equal(await scalar(`select count(*)::int from app_pm_units where label = 'Staff Flat'`), 0);
+});
+
+await check('the buyer step names the person on file only to someone who may see them', async () => {
+  // A third sold unit whose buyer's phone a person the clerk cannot see holds; the clerk adds owners here.
+  const SOLD5 = uuid(905), CLIENT5 = uuid(954);
+  await db.exec(`SET session_replication_role = replica`);
+  await rec(SOLD5, 'units', { project_id: PROJECT, unit_code: 'CH-105', unit_number: '105', unit_status: 'sold' });
+  await rec(CLIENT5, 'clients', { client_name: 'Nora Buyer', phone_number: '0556660000', client_owner: U.clerk });
+  await rec(uuid(964), 'reservations', { unit_id: SOLD5, client_id: CLIENT5, reservation_status: 'sold', sold_at: '2026-10-07T08:00:00Z' });
+  await db.exec(`SET session_replication_role = origin`);
+  await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Hidden Tenant Name', phone: '0556660000' });
+  const ownerOnly = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort)
+    values ($1, 'test_owner_clerk', 'Owner clerk', 'Owner clerk', 'test', 61) returning id`, [PM]);
+  for (const k of ['pm.ownership.manage', 'pm.properties.manage', 'pm.today.view']) {
+    await db.query('insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, $3)', [ownerOnly, k, 'all']);
+  }
+  await member(PM, U.clerk, ownerOnly);
+  await member(SALES, U.clerk, salesRole);
+  const offer = await call(U.clerk, 'app_pm_sold_buyer', SOLD5);
+  assert.deepEqual(offer.phone_match, { id: null, name: null, linked_elsewhere: false }, 'that someone has the phone, not who');
+  const seen = await call(PEOPLE.owner, 'app_pm_sold_buyer', SOLD5);
+  assert.equal(seen.phone_match.name, 'Hidden Tenant Name', 'someone who sees People is told who');
+  assert.equal(await refusal(U.clerk, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: (await call(U.boss, 'app_pm_property_action', 'unit_save',
+    { inventory_unit_id: SOLD5, manager_user_id: U.mgr1 })).id }), 'unit_not_found', 'the clerk does not see the unit itself either');
+});
+
+await check('ending the owners before a resale shortens only ownerships still open; one that ended after the sale is left as it was', async () => {
+  const short = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Short Owner' })).id;
+  const unit = await scalar(`select id from app_pm_units where inventory_unit_id = $1 and status = 'active'`, [uuid(905)]);
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: short, share: '100', effective_from: '2026-01-01', effective_to: day(-1) });
+  const rows = async () => q(`select effective_to::text t, end_reason, ended_by from app_pm_ownership where pm_unit_id = $1`, [unit]);
+  const before = await rows();
+  assert.equal(await refusal(PEOPLE.owner, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: unit, phone_match: 'different', end_current: true }), 'ownership_ends_after_sale');
+  assert.deepEqual(await rows(), before, 'its end, reason and who ended it are kept');
+});
+
 await check('what stayed as it was: imports and keyless saves, and the old refusals in their old order', async () => {
   assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', {}), 'unit_identity');
   assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Bad', area: '-3' }), 'unit_facts');

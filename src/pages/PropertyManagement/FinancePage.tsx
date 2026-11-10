@@ -210,9 +210,9 @@ function RepairsToBill({ onBilled }: { onBilled: () => Promise<void> }) {
     <Refusal text={error} />
     {data && list.length === 0 && <p className="text-xs text-charcoal/60">{t('لا شيء.', 'Nothing.')}</p>}
     <ul className="space-y-1 text-xs">{list.map((r) => <li key={String(r.id)} className="flex flex-wrap items-center gap-2">
-      <strong className="min-w-0 break-words">{text(r.title)}</strong> {text(r.unit ?? r.building)} · {text(r.contractor)}
-      · {t('المعتمد', 'approved')} {sar(r.approved, isAr)} · {t('فُوتر', 'billed')} {sar(r.billed, isAr)} · {t('المتبقي', 'left')} <strong>{sar(r.left, isAr)}</strong>
-      {r.status === 'closed' || r.status === 'completed' ? <Pill tone="good" text={t('منجز', 'Done')} /> : null}
+      <strong className="min-w-0 break-words">{text(r.title)}</strong> <bdi>{text(r.unit ?? r.building)}</bdi>{' · '}<bdi>{text(r.contractor)}</bdi>
+      {' · '}{t('المعتمد', 'approved')} {sar(r.approved, isAr)}{' · '}{t('فُوتر', 'billed')} {sar(r.billed, isAr)}{' · '}{t('المتبقي', 'left')} <strong>{sar(r.left, isAr)}</strong>
+      {r.done ? <Pill tone="good" text={t('العمل منجز', 'Work done')} /> : <Pill tone="warn" text={t('العمل لم يُنجز بعد', 'Work not finished')} />}
       <button type="button" className="app-secondary" disabled={busy}
         onClick={() => void act(() => api.maintenanceAction('bill_from_request', { id: r.id }), async () => { await reload(); await onBilled(); })}>{t('صنع الفاتورة', 'Make the bill')}</button>
     </li>)}</ul>

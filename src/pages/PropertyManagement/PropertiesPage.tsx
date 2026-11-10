@@ -52,21 +52,21 @@ export default function PropertiesPage() {
   const staff = usePmLoad((api) => api.staff(), []);
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<'building' | 'unit' | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
   const [buildingHistory, setBuildingHistory] = useState(false);
   const set = (k: string, v: string) => { setFilters((f) => ({ ...f, [k]: v })); if (k === 'building') setBuildingHistory(false); };
-  const saved = (message: string) => { setForm(null); setNotice(message); void reload(); };
+  const saved = (message: string, warn = false) => { setForm(null); setNotice({ text: message, warn }); void reload(); };
 
   return <section className="space-y-4" aria-label={t('الأملاك', 'Properties')}>
     <Heading eyebrow={t('إدارة الأملاك', 'PROPERTY MANAGEMENT')} title={t('الأملاك', 'Properties')}
       text={t('الوحدات التي تديرها الشركة، بحالاتها الأربع: الإشغال والعقد والجاهزية والتسويق.', 'The units the company manages, with their four states: occupancy, lease, readiness and marketing.')}
       onReload={() => void reload()} loading={loading}>
       {data?.can.manage && <>
-        <button type="button" className="app-secondary" onClick={() => { setNotice(''); setForm(form === 'building' ? null : 'building'); }}><Building2 size={14} />{t('مبنى', 'Building')}</button>
-        <button type="button" className="app-secondary" onClick={() => { setNotice(''); setForm(form === 'unit' ? null : 'unit'); }}><Plus size={14} />{t('وحدة', 'Unit')}</button>
+        <button type="button" className="app-secondary" onClick={() => { setNotice(null); setForm(form === 'building' ? null : 'building'); }}><Building2 size={14} />{t('مبنى', 'Building')}</button>
+        <button type="button" className="app-secondary" onClick={() => { setNotice(null); setForm(form === 'unit' ? null : 'unit'); }}><Plus size={14} />{t('وحدة', 'Unit')}</button>
       </>}
     </Heading>
-    {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+    {notice && <p role="status" className={`rounded-lg p-3 text-sm ${notice.warn ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}</p>}
     {form === 'building' && <BuildingForm staff={staff.data ?? []} onDone={saved} />}
     {form === 'unit' && <UnitForm staff={staff.data ?? []} buildings={data?.buildings ?? []} canOwnership={Boolean(data?.can.ownership)} onDone={saved} />}
 
@@ -327,21 +327,24 @@ function BuyerFields({ buyer, value, onChange }: { buyer: SoldBuyer; value: Buye
   const set = (patch: Partial<BuyerChoice>) => onChange({ ...value, ...patch });
   const match = buyer.phone_match;
   const owners = buyer.owners ?? [];
-  const dayBefore = new Date(Date.parse(`${value.from}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(value.from) ? Date.parse(`${value.from}T00:00:00Z`) : NaN;
+  const dayBefore = Number.isNaN(start) ? null : new Date(start - 86400000).toISOString().slice(0, 10);
   return <div className="w-full space-y-2">
     {match && <fieldset className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-2">
-      <legend className="px-1 font-semibold text-amber-900">{t(`في الأشخاص من يحمل هذا الجوال: ${text(match.name)}`, `${text(match.name)} in People has this phone`)}</legend>
+      <legend className="px-1 font-semibold text-amber-900">{match.name ? <>{t('في الأشخاص من يحمل هذا الجوال:', 'Someone in People has this phone:')} <bdi>{text(match.name)}</bdi></>
+        : t('في الأشخاص شخص يحمل هذا الجوال', 'Someone in People has this phone')}</legend>
       {match.linked_elsewhere
         ? <p>{t('وهو مرتبط بعميل آخر في المبيعات، فسيُسجّل المشتري شخصاً مستقلاً بلا هذا الجوال.', 'They are linked to another Sales client, so the buyer is added as a separate person without this phone.')}</p>
         : <label className="flex items-center gap-2"><input type="radio" name="buyer-phone-match" checked={value.phoneMatch === 'same'} onChange={() => set({ phoneMatch: 'same' })} required />
-          {t(`نعم، ${text(match.name)} هو المشتري نفسه`, `Yes, ${text(match.name)} is the buyer`)}</label>}
+          {match.name ? t(`نعم، ${text(match.name)} هو المشتري نفسه`, `Yes, ${text(match.name)} is the buyer`) : t('نعم، هو المشتري نفسه', 'Yes, that person is the buyer')}</label>}
       <label className="flex items-center gap-2"><input type="radio" name="buyer-phone-match" checked={value.phoneMatch === 'different'} onChange={() => set({ phoneMatch: 'different' })} required />
         {t('لا، شخص آخر: سجّل المشتري بلا هذا الجوال', 'No, someone else: add the buyer without this phone')}</label>
     </fieldset>}
     {owners.length > 0 && <div className="space-y-1">
-      <p>{t('مُسجّل مالكاً من تاريخ البيع:', 'Recorded as owner from the sale date:')} {owners.map((o) => `${text(o.name)} ${String(o.share)}%`).join(isAr ? '، ' : ', ')}</p>
+      <p>{t('المالك في تاريخ البيع:', 'Owner on the sale date:')} {owners.map((o, i) => <span key={o.ownership_id}>{i > 0 ? (isAr ? '، ' : ', ') : ''}<bdi>{text(o.name)}</bdi> {String(o.share)}%</span>)}</p>
       <label className="flex items-center gap-2"><input type="checkbox" checked={value.endCurrent} onChange={(e) => set({ endCurrent: e.target.checked })} />
-        {t(`تنتهي حصصهم في ${dayText(dayBefore, true)}، اليوم السابق لبدء حصة المشتري`, `Their shares end on ${dayText(dayBefore, false)}, the day before the buyer's starts`)}</label>
+        {dayBefore ? t(`تنتهي حصصهم في ${dayText(dayBefore, true)}، اليوم السابق لبدء حصة المشتري`, `Their shares end on ${dayText(dayBefore, false)}, the day before the buyer's starts`)
+          : t('تنتهي حصصهم في اليوم السابق لبدء حصة المشتري', 'Their shares end the day before the buyer\'s starts')}</label>
     </div>}
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1">{t('حصة المشتري %', 'The buyer\'s share %')}<input className="form-input w-24 text-xs" type="number" min={0.0001} max={100} step="any" value={value.share}
@@ -410,7 +413,7 @@ function BuildingForm({ staff, onDone }: { staff: Person[]; onDone: (message: st
   </form>;
 }
 
-function UnitForm({ staff, buildings, canOwnership, onDone }: { staff: Person[]; buildings: Row[]; canOwnership: boolean; onDone: (message: string) => void }) {
+function UnitForm({ staff, buildings, canOwnership, onDone }: { staff: Person[]; buildings: Row[]; canOwnership: boolean; onDone: (message: string, warn?: boolean) => void }) {
   const t = useT();
   const isAr = useIsAr();
   const api = useContext(PmApiContext);
@@ -458,6 +461,7 @@ function UnitForm({ staff, buildings, canOwnership, onDone }: { staff: Person[];
     if (!inCharge) payload.confirm_no_manager = true;
     const saved = await api.property('unit_save', payload);
     let message = saved.repeated ? t('هذه الوحدة محفوظة من قبل.', 'This unit was already saved.') : t('حُفظت الوحدة.', 'The unit is saved.');
+    let warn = false;
     if (offer && addBuyer) {
       try {
         await api.property('buyer_owner_add', { pm_unit_id: saved.id, request_key: buyerKey, ...buyerPayload(buyerValue) });
@@ -466,9 +470,10 @@ function UnitForm({ staff, buildings, canOwnership, onDone }: { staff: Person[];
         // The unit is kept: say so, and where to add the owner.
         message = t(`حُفظت الوحدة، ولم يُضف المالك: ${pmError(e, true)} أضفه من قسم الملاك في الوحدة.`,
           `The unit is saved, but the owner was not added: ${pmError(e, false)} Add them from the unit's Owners section.`);
+        warn = true;
       }
     }
-    onDone(message);
+    onDone(message, warn);
   });
   return <form className="grid gap-2 rounded-xl border border-[#e3ccb866] bg-white p-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
     <div className="flex flex-wrap gap-3 sm:col-span-3" role="radiogroup" aria-label={t('نوع الوحدة', 'Kind of unit')}>

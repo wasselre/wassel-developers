@@ -93,7 +93,8 @@ const api: PmApi = {
       owners: inv === 'inv2' ? [{ ownership_id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }] : [], free_share: inv === 'inv2' ? 0 : 100, can: { add: true } }
     : { found: false }),
   assignees: async () => [{ id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }, { id: 'lea', name: 'موظف تأجير', name_en: 'Leasing agent' }],
-  repairsToBill: async () => off([{ id: 'r3', title: 'AC filter', unit: 'Court 5', contractor: 'Cool Air Co', status: 'closed', approved: 900, billed: 800, left: 100, quote_version: 2 }]),
+  repairsToBill: async () => off([{ id: 'r3', title: 'AC filter', unit: 'Court 5', contractor: 'Cool Air Co', status: 'closed', done: true, approved: 900, billed: 800, left: 100, quote_version: 2 },
+    { id: 'r4', title: 'Paint the door', unit: 'Apartment 12', contractor: 'Cool Air Co', status: 'approved', done: false, approved: 120, billed: 0, left: 120, quote_version: 1 }]),
   parties: async () => ({ total: 3, can: { manage: true, identity: false }, parties: [
     { id: 'pa', name: 'مالك أ', phone: '966501234567', roles: ['owner'], has_portal: true },
     { id: 'pt', name: 'مستأجر ت', phone: '966561112222', roles: ['tenant', 'buyer'], has_portal: false },

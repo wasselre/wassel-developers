@@ -118,7 +118,7 @@ browser only hides what the database refuses.
 | Key | Scoped | Opens | Seeded to |
 | --- | --- | --- | --- |
 | `procurement.today.view` | own / team / all | Today | requester (own), buyer, approver, inspector (own), Manager |
-| `procurement.requests.view` | own (raised by you) / team / all | Requests; taking on repairs (the receiving key of `pm_repair_buying`) | requester (own), buyer, approver, Manager |
+| `procurement.requests.view` | own (raised by you) / team / all | Requests; with `procurement.packages.manage`, taking on repairs (it is the receiving key of `pm_repair_buying`) | requester (own), buyer, approver, Manager |
 | `procurement.requests.create` | | Raise requests, edit them until approved | requester, Manager |
 | `procurement.requests.approve` | | Approve or reject the need | approver, Manager |
 | `procurement.packages.manage` | | Packages, quotes, comparison, recommendation; set a request's project and cost code before packaging | buyer, Manager |

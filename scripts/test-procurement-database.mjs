@@ -435,6 +435,8 @@ await check('P07 a company-paid repair from Property management makes one reques
   const list = await call(U.buyer, 'app_proc_requests', {});
   assert.equal(list.incoming.length, 2);
   assert.equal(await refusal(U.inspector, 'app_proc_request_action', 'take_repair', { handoff_id: hc }), 'permission_required');
+  assert.equal(await refusal(U.requester, 'app_proc_request_action', 'take_repair', { handoff_id: hc }), 'permission_required', 'a buyer takes repairs on');
+  assert.equal((await call(U.requester, 'app_proc_requests', {})).incoming.length, 0);
   const taken = await req(U.buyer, 'take_repair', { handoff_id: hc });
   const twice = await req(U.buyer, 'take_repair', { handoff_id: hc });
   assert.equal(taken.request.id, twice.request.id);

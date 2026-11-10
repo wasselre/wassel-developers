@@ -357,9 +357,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE me uuid := app_private.proc_require('procurement.requests.view'); h public.app_handoffs; r public.app_proc_requests;
   v_repair uuid; v_bearer text; v_live text; v_scope text; v_unit text; v_building text; v_project uuid; v_cost text;
 BEGIN
-  IF NOT (app_private.proc_holds('procurement.requests.create') OR app_private.proc_holds('procurement.packages.manage')) THEN
-    RAISE EXCEPTION 'permission_required: procurement.packages.manage' USING ERRCODE = 'WS403';
-  END IF;
+  -- The buyer takes repairs on: the person who will package and buy them.
+  PERFORM app_private.proc_require('procurement.packages.manage');
   PERFORM app_private.proc_require_on();
   h := app_private.handoff_lock(app_private.proc_uuid(p->>'handoff_id'));
   IF h.type <> 'pm_repair_buying' THEN RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404'; END IF;
@@ -404,7 +403,7 @@ BEGIN
       unit_label = coalesce(v_unit, unit_label), building = coalesce(v_building, building), project_id = coalesce(v_project, project_id),
       version = version + 1, updated_by = me, updated_at = now()
      WHERE id = r.id RETURNING * INTO r;
-    PERFORM app_private.proc_request_lines_set(r.id, jsonb_build_array(jsonb_build_object('description', left(v_scope, 300), 'qty', '1', 'unit', 'job')));
+    PERFORM app_private.proc_request_lines_set(r.id, jsonb_build_array(jsonb_build_object('description', left(v_scope, 300), 'qty', '1', 'unit', 'عمل · job')));
     PERFORM app_private.proc_log('request', r.id, 'repair_revised', jsonb_build_object('handoff_id', h.id, 'source_version', h.source_version));
   ELSE
     INSERT INTO public.app_proc_requests(number, title, origin, project_id, building, unit_label, pm_repair_id, pm_handoff_id, need_by, notes,
@@ -414,7 +413,7 @@ BEGIN
       CASE WHEN h.payload->>'approved_cost' IS NOT NULL THEN 'Approved cost in Property management / التكلفة المعتمدة في إدارة الأملاك: ' || (h.payload->>'approved_cost') END,
       'approved', h.opened_by, now(), h.opened_by, now(), 'property', me, me)
     RETURNING * INTO r;
-    PERFORM app_private.proc_request_lines_set(r.id, jsonb_build_array(jsonb_build_object('description', left(v_scope, 300), 'qty', '1', 'unit', 'job')));
+    PERFORM app_private.proc_request_lines_set(r.id, jsonb_build_array(jsonb_build_object('description', left(v_scope, 300), 'qty', '1', 'unit', 'عمل · job')));
     PERFORM app_private.proc_log('request', r.id, 'repair_taken', jsonb_build_object('handoff_id', h.id, 'repair_id', v_repair, 'number', r.number));
   END IF;
   PERFORM app_private.handoff_accept(h.id, 'app_proc_requests', r.id);
@@ -428,9 +427,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE h public.app_handoffs; v_reason text := app_private.proc_text(p->>'reason', 500);
 BEGIN
   PERFORM app_private.proc_require('procurement.requests.view');
-  IF NOT (app_private.proc_holds('procurement.requests.create') OR app_private.proc_holds('procurement.packages.manage')) THEN
-    RAISE EXCEPTION 'permission_required: procurement.packages.manage' USING ERRCODE = 'WS403';
-  END IF;
+  PERFORM app_private.proc_require('procurement.packages.manage');
   PERFORM app_private.proc_require_on();
   IF v_reason IS NULL THEN RAISE EXCEPTION 'reason_required: say why it is refused' USING ERRCODE = 'WS422'; END IF;
   SELECT * INTO h FROM public.app_handoffs WHERE id = app_private.proc_uuid(p->>'handoff_id');

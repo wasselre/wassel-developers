@@ -263,6 +263,7 @@ await check('L04 clear v2, upload v3 with a new price: signing waits until v3 is
   assert.equal(d.badges.finance.version_no, 2);
   assert.equal(d.can.decide, false, 'not for a reviewer');
   assert.equal((await detail(U.signatory, A.main)).can.decide, true, 'the signatory may decide on v2');
+  assert.ok((await call(U.signatory, 'app_legal_today')).to_sign.some((x) => x.id === A.main), 'and finds it on Today');
 
   const v3 = await upload(U.reviewer, 'services-v3.pdf');
   d = await addVersion(U.reviewer, A.main, { file_id: v3, sha256: sha(), amounts: { before_vat: '1200.00', vat_rate: '15.00', vat: '180.00', total: '1380.00' } });

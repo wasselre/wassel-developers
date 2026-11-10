@@ -476,8 +476,8 @@ BEGIN
           AND EXISTS (SELECT 1 FROM public.app_legal_versions v WHERE v.agreement_id = a.id) LIMIT 50) a), '[]'::jsonb) END,
     'to_sign', CASE WHEN app_private.legal_holds_key('legal.execution.decide') THEN coalesce((SELECT jsonb_agg(app_private.legal_agreement_json(a) ORDER BY a.updated_at) FROM (
         SELECT * FROM public.app_legal_agreements a WHERE a.status = 'cleared' AND a.execution_required AND app_private.legal_agreement_visible(a.id)
-          AND app_private.legal_current_link((app_private.legal_current_version(a.id)).id, 'business') IS NOT NULL
-          AND app_private.legal_current_link((app_private.legal_current_version(a.id)).id, 'finance') IS NOT NULL LIMIT 50) a), '[]'::jsonb) END,
+          AND (app_private.legal_current_link((app_private.legal_current_version(a.id)).id, 'business')).id IS NOT NULL
+          AND (app_private.legal_current_link((app_private.legal_current_version(a.id)).id, 'finance')).id IS NOT NULL LIMIT 50) a), '[]'::jsonb) END,
     'to_verify', CASE WHEN app_private.legal_holds_key('legal.evidence.verify') THEN coalesce((SELECT jsonb_agg(jsonb_build_object(
         'agreement', app_private.legal_agreement_json(a), 'copy', app_private.legal_signed_copy_json(s)) ORDER BY s.uploaded_at)
         FROM public.app_legal_signed_copies s JOIN public.app_legal_agreements a ON a.id = s.agreement_id

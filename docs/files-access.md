@@ -10,6 +10,8 @@ A file opens to whoever can see what it is attached to. Owner request, 2026-11-0
 | It is attached to a record they can see: `files.record_id`, or a `file_links` row | The record's own row security (model grants, Sales scopes, projects), through `app_private.file_record_ids` |
 | It hangs on a property management row they can see as staff | The scope rule of the screen that shows that row: `app_private.pm_entity_visible` |
 | It hangs on a row one of their open portals shows | `app_private.pm_entity_portal_visible`, only while that portal is switched on |
+| A handoff between workspaces names it (its payload or its recorded evidence), and they see that handoff | `app_files_follow_groundwork` through `app_private.file_groundwork_visible` ([shared groundwork](shared-groundwork.md#files-attaching-only-what-one-may-open)); never a restricted file or a call recording |
+| It is the evidence of a bank account's verification, and they hold `finance.payees.bank` | The same rule |
 | It is a marketing file, a call recording, or they are a system owner | The rules those already had (unchanged) |
 
 The stored object follows the file row: the storage read rule for `wassel-files` asks whether the person can see a `files` row for that object.

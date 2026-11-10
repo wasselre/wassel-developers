@@ -27,7 +27,7 @@ await db.exec(`
   CREATE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
     $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
   CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
-  ALTER TABLE public.files ADD COLUMN confidentiality text;
+  ALTER TABLE public.files ADD COLUMN confidentiality text, ADD COLUMN document_type text;
   ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
   CREATE POLICY test_own ON public.files FOR SELECT TO authenticated
     USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
@@ -585,7 +585,7 @@ await check('PP05b an issued order version replaced before Finance took it on st
   assert.equal(await opens(U.buyer, p.signed), true, 'its uploader still opens it');
 });
 
-await check('PP05c an order withdrawn before Finance took it on stops opening its files to Finance (D-5)', async () => {
+await check('PP05c Finance opens only the files a handoff names; an order withdrawn before Finance took it on leaves Finance nothing to open (D-5)', async () => {
   const LINES = [{ description: 'Door handles', qty: '60', unit: 'pc', unit_price: '45.00' }];
   const { order: d } = await draftOrder({ title: 'Door handles', lines: LINES, supplier: SUP.stone });
   const terms = await upload(U.buyer, 'supplier-terms.pdf');
@@ -593,7 +593,7 @@ await check('PP05c an order withdrawn before Finance took it on stops opening it
   o = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
   const hf = await handoff('proc_funding', o.id, o.version);
   assert.equal(hf.status, 'open');
-  assert.equal(await opens(U.controller, terms), true, 'while Finance is asked, its receiver opens the order\'s files');
+  assert.equal(await opens(U.controller, terms), false, 'the funding request names no file, so Finance does not open the order\'s terms (Procurement opens order files only through the handoffs that name them)');
   await ord(U.buyer, 'cancel', { order_id: o.id, version: o.version, reason: 'Sent to the wrong supplier' });
   assert.equal((await handoffById(hf.id)).status, 'withdrawn', 'cancelling withdraws the funding request');
   assert.equal(await scalar(`select count(*)::int from app_handoff_events where handoff_id = $1 and action in ('accepted', 'answered', 'refused', 'evidence_recorded')`, [hf.id]), 0,
@@ -601,11 +601,8 @@ await check('PP05c an order withdrawn before Finance took it on stops opening it
   const rule = async (fn) => (await browserSql(U.controller, `select app_private.${fn}($1) v`, [terms]))[0].v;
   const through = { groundwork: await rule('file_groundwork_visible'), procurement: await rule('file_proc_visible') };
   assert.equal(through.groundwork, false, 'the groundwork\'s handoff rule does not open it to Finance');
-  assert.equal(await opens(U.controller, terms), false,
-    'DEFECT (Procurement): withdrawn before Finance took it on, yet the order\'s file still opens to Finance through app_files_follow_procurement: '
-    + 'proc_entity_visible (supabase/migrations/20261110120000_procurement_foundations.sql:712-716) opens an order\'s files to the receiving side of any '
-    + 'proc_funding/proc_order_issued/proc_legal handoff on it, whatever its status, and does not apply app_private.handoff_files_open (D-5); '
-    + `the same holds for receipts (:721-722). Opened through ${JSON.stringify(through)}`);
+  assert.equal(through.procurement, false, 'nor does Procurement\'s own rule');
+  assert.equal(await opens(U.controller, terms), false, 'withdrawn untouched: still nothing for Finance to open');
 });
 
 await check('PP06 retries: one order version sent twice is one handoff and reserved twice is one reservation; a new order version replaces the old funding and releases what it reserved', async () => {

@@ -35,7 +35,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -544,7 +544,42 @@ await check('G26 files a handoff names open to whoever sees the handoff; the sen
   assert.equal(await sees(U.ap, letter), true, 'the bank evidence file opens to a bank-detail holder');
   assert.equal(await sees(U.payeeViewer, letter), false, 'not to someone who sees masked accounts only');
   await db.query("update files set confidentiality = 'restricted' where id = $1", [spec]);
-  assert.equal(await sees(U.controller, spec), false, 'a restricted file never opens this way');
+  assert.equal(await sees(U.controller, spec), true, 'a named paper from Procurement travels with the handoff (D-4)');
+  await db.query("update files set confidentiality = 'restricted' where id = $1", [letter]);
+  assert.equal(await sees(U.ap, letter), true, 'a restricted bank letter opens to bank-detail holders (D-4)');
+  assert.equal(await sees(U.payeeViewer, letter), false);
+});
+
+await check('G27 named papers never travel from HR or Legal; a handoff withdrawn before anyone took it on closes its files; files are found at any depth', async () => {
+  const sees = async (user, file) => (await browserSql(user, 'select count(*)::int n from files where id = $1', [file]))[0].n === 1;
+  const techie = uuid(325);
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [techie, 'g27-techie', 'g27-techie@example.test', uuid(100)]);
+  await db.query("insert into app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) values ('users.invite', 'technical', false, false, 'Invite users', 'دعوة المستخدمين', 1) on conflict (key) do nothing");
+  await giveRole('technical', 'test_g27_access', ['users.invite'], [techie]);
+  const hrPaper = uuid(9601), hrNote = uuid(9602), early = uuid(9603), worked = uuid(9604), deep = uuid(9605), bare = uuid(9606);
+  for (const [id, conf] of [[hrPaper, 'restricted'], [hrNote, null], [early, null], [worked, null], [deep, null], [bare, null]]) {
+    await db.query("insert into files(id, uploaded_by_user_id, status, original_name, confidentiality) values ($1, $2, 'active', 'doc.pdf', $3)", [id, U.buyer, conf]);
+  }
+  // HR (sent here by a worker, as HR's own function would) never passes on a named paper.
+  await sqlAs(null, "select app_private.handoff_open('hr_access', 'app_hr_cases', $1, 1, $2)", [uuid(7040), { person: 'E-1', letter_file_id: hrPaper, note_file_id: hrNote }]);
+  assert.equal(await sees(techie, hrNote), true, 'an ordinary file from HR opens to the receiver');
+  assert.equal(await sees(techie, hrPaper), false, 'a named paper from HR does not (D-4)');
+  // Withdrawn before anyone took it on: closed. Withdrawn after it was taken on: stays.
+  const first = (await sqlAs(U.buyer, "select (app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)).id", [uuid(7041), { order: 'PO-41', issued_file_id: early }]))[0].id;
+  assert.equal(await sees(U.controller, early), true);
+  await sqlAs(U.buyer, "select app_private.handoff_withdraw($1, 'Sent by mistake')", [first]);
+  assert.equal(await sees(U.controller, early), false, 'withdrawn before anyone took it on (D-5)');
+  const second = (await sqlAs(U.buyer, "select (app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)).id", [uuid(7042), { order: 'PO-42', issued_file_id: worked }]))[0].id;
+  await sqlAs(U.controller, "select app_private.handoff_accept($1, null, null)", [second]);
+  await sqlAs(U.buyer, "select app_private.handoff_withdraw($1, 'The order was cancelled')", [second]);
+  assert.equal(await sees(U.controller, worked), true, 'once taken on, its files stay as part of the record');
+  // Any depth, any letter case, a bare file_id key.
+  const third = (await sqlAs(U.buyer, "select (app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)).id",
+    [uuid(7043), { order: 'PO-43', file_id: bare, items: [{ parts: [{ Photo_FILE_ID: deep }] }] }]))[0].id;
+  assert.deepEqual((await q('select file_id from app_handoff_files where handoff_id = $1 order by file_id', [third])).map((r) => r.file_id).sort(), [bare, deep].sort());
+  assert.equal(await sees(U.controller, deep), true);
+  assert.equal(await sqlRefusal(U.buyer, "select app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)",
+    [uuid(7044), { order: 'PO-44', items: [{ spec_FILE_IDS: ['x'] }] }]), 'handoff_invalid', 'a nested value that is not a file id');
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

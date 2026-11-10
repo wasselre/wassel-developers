@@ -149,21 +149,22 @@ only hides what the person cannot use.
 | `finance.history.view` | | Change history | Controller, AP |
 | `finance.settings` | | Settings, export layout, switching Finance off, a project's basis | Manager |
 
-Handoffs follow the owner's rule D-6, as the shared groundwork applies it. Seeing one follows the scope at which a
-role holds any of its type's keys (sending, receiving, evidence): with `finance.bills.view` at 'all' a person sees every
-delivery, repair cost and legal hold sent to Finance; at 'team' those their team sent or worked on; at 'own' those they
-sent or worked on, so an own-scope clerk does not see new ones. Acting on one (taking it on, registering a repair's
-bill, applying a legal hold, deciding funding, committing an order) follows Finance's receiving key alone
-(`app_private.handoff_side_reaches(h, 'to')`, through `app_private.fin_may_act` and the groundwork's own checks): a
-person who sees it only through another workspace's key is refused `permission_required`. Whoever takes incoming
-handoffs on holds the key at 'all' (all three seeded roles do); a lead can take them on and an own-scope clerk then
-works the bill. `finance.reservations.decide` is unscoped, so its holders reach every funding request and issued
-order; `finance.costs.view` alone is none of their keys, so it shows Finance's own commitments but not the requests.
+Handoffs follow the owner's rule D-6 through Finance's receiving key. Finance's lists and Today's counts show, and
+its actions (taking a handoff on, registering a repair's bill, applying a legal hold, deciding funding, committing an
+order) act on, what that key reaches: with `finance.bills.view` at 'all' every delivery, repair cost and legal hold
+sent to Finance; at 'team' those the person's Finance team sent or worked on; at 'own' those they sent or worked on,
+so an own-scope clerk does not see new ones. A handoff someone sees only through another workspace's key (a Property
+router who is also an own-scope Finance clerk, say) stays in that workspace's list and the groundwork's
+`app_handoffs_list`; taking it on in Finance is refused `permission_required` (`app_private.fin_may_act`, which checks
+`app_private.handoff_side_reaches(h, 'to')`, beside the groundwork's own checks). Whoever takes incoming handoffs on
+holds the key at 'all' (all three seeded roles do); a lead can take them on and an own-scope clerk then works the bill.
+`finance.reservations.decide` is unscoped, so its holders reach every funding request and issued order;
+`finance.costs.view` alone does not, so it shows Finance's own commitments but not the requests.
 
-Finance's lists and Today's counts work out each type's scopes and the caller's teams once per call
+The lists and counts work out each type's receiving scope and the caller's team once per call
 (`app_private.fin_reach_of`, a plpgsql function the planner never runs per row) and test each row with the
-groundwork's `app_private.handoff_reached` (`fin_seen`, `fin_handoff_row`), the way `app_handoffs_list` does; check
-F21 holds the number of scope lookups steady as rows are added.
+groundwork's `app_private.handoff_reached` (`fin_receives`, `fin_handoff_row`), the way `app_handoffs_list` does;
+check F21 holds the number of scope lookups steady as rows are added.
 
 The workspace page `finance` opens for whoever holds any of these; each section checks its own page. The
 receiving keys arrived with the functions that answer every type naming them. Other workspaces' checked

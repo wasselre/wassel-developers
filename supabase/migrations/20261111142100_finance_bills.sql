@@ -890,7 +890,7 @@ BEGIN
         ORDER BY h.opened_at DESC)
       FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['proc_receipt']) r ON r.type = h.type
       WHERE h.type = 'proc_receipt' AND h.status IN ('open', 'accepted', 'answered')
-        AND h.opened_at > now() - interval '400 days' AND app_private.fin_seen(h, r)), '[]'::jsonb),
+        AND h.opened_at > now() - interval '400 days' AND app_private.fin_receives(h, r)), '[]'::jsonb),
     'repairs', coalesce((SELECT jsonb_agg(app_private.fin_handoff_row(h, r) || jsonb_build_object(
         'files', app_private.fin_handoff_files(h.payload),
         'contractor', app_private.party_label(app_private.fin_uuid(h.payload->>'contractor_party_id')),
@@ -899,14 +899,14 @@ BEGIN
           FROM public.app_fin_bills b WHERE b.repair_handoff_id = h.id AND b.status <> 'cancelled')) ORDER BY h.opened_at DESC)
       FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['pm_repair_cost']) r ON r.type = h.type
       WHERE h.type = 'pm_repair_cost' AND h.status IN ('open', 'accepted', 'answered')
-        AND h.opened_at > now() - interval '400 days' AND app_private.fin_seen(h, r)), '[]'::jsonb),
+        AND h.opened_at > now() - interval '400 days' AND app_private.fin_receives(h, r)), '[]'::jsonb),
     'legal_holds', coalesce((SELECT jsonb_agg(app_private.fin_handoff_row(h, r) || jsonb_build_object(
         'party', app_private.party_label(app_private.fin_uuid(h.payload->>'party_id')),
         'in_force', EXISTS (SELECT 1 FROM app_private.fin_legal_holds(app_private.fin_uuid(h.payload->>'party_id')) x WHERE x.id = h.id))
         ORDER BY h.opened_at DESC)
       FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['legal_hold']) r ON r.type = h.type
       WHERE h.type = 'legal_hold' AND h.status IN ('open', 'accepted', 'answered')
-        AND app_private.fin_seen(h, r)), '[]'::jsonb),
+        AND app_private.fin_receives(h, r)), '[]'::jsonb),
     'can', jsonb_build_object('take', app_private.fin_holds('finance.bills.register') AND app_private.handoff_receiver_live('proc_receipt'),
       'legal', (app_private.fin_holds('finance.bills.resolve') OR app_private.fin_holds('finance.bills.register')) AND app_private.handoff_receiver_live('legal_hold')));
 END $$;

@@ -777,15 +777,17 @@ await check('F20 D-6: incoming handoffs follow the scope of finance.bills.view; 
   assert.ok(Number(today.deliveries_waiting) >= 1);
 });
 
-await check('F21 acting follows the receiving key and lists work out scopes once per call: a repair seen through the sending key is not taken on; the funding list follows D-6', async () => {
+await check('F21 Finance lists and acts through its receiving key, scopes worked out once per call: a repair seen through the sending key is neither listed nor taken on; the funding list follows D-6', async () => {
   // U.member holds finance.bills.view at own and finance.bills.register (F20); now also Property's sending key at all.
   await giveRole('property', 'test_router_member', ['pm.repairs.route'], [U.member]);
   const repair = uuid(7901);
   const h = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 1, { repair_id: repair, unit_id: uuid(7902), project_id: P2, contractor_party_id: S2,
     amount: amt('500.00', '15.00', '75.00', '575.00'), evidence_file_ids: [] });
-  const seen = (await call(U.member, 'app_fin_bill_inbox')).repairs.find((r) => r.id === h.id);
-  assert.ok(seen, 'seen through the sending key');
-  assert.equal(seen.can.answer, false, 'but not answered through it');
+  assert.equal((await call(U.member, 'app_fin_bill_inbox')).repairs.some((r) => r.id === h.id), false,
+    "Finance's list follows its receiving key, not Property's sending key (R15-B-3)");
+  const seen = (await call(U.member, 'app_handoffs_list', 'property', 'out', null, 100)).find((r) => r.id === h.id);
+  assert.ok(seen, "the groundwork's list shows it through the sending key");
+  assert.equal(seen.can.answer, false, 'but not to answer');
   assert.equal(await refusal(U.member, 'app_fin_repair_take', h.id), 'permission_required');
   const file = await upload(U.member, 'repair-2.pdf');
   assert.equal(await refusal(U.member, 'app_fin_bill_register', { source: 'repair', repair_handoff_id: h.id, party_id: S2, bill_number: 'R-9', bill_date: '2026-11-04',
@@ -825,7 +827,7 @@ await check('F21 acting follows the receiving key and lists work out scopes once
     }
     const after = await measure();
     assert.deepEqual(after, before, 'as many scope lookups with 30 more handoffs');
-    assert.ok(before.every((n) => n > 0 && n <= 9), `three lookups per handoff type per call (${before})`);
+    assert.ok(before.every((n) => n > 0 && n <= 6), `at most two lookups per handoff type per call (${before})`);
   } finally {
     await db.exec(`DROP FUNCTION app_private.handoff_key_scope(text, text);
       ALTER FUNCTION app_private.handoff_key_scope_counted(text, text) RENAME TO handoff_key_scope;`);

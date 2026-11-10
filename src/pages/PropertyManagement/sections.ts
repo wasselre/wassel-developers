@@ -12,7 +12,8 @@ export const PM_SECTIONS: readonly PmSection[] = [
   { key: 'agreements', page: 'pm_agreements', icon: FileSignature, ar: 'اتفاقيات الإدارة', en: 'Agreements' },
   { key: 'leasing', page: 'pm_leasing', icon: ClipboardList, ar: 'التأجير والعقود', en: 'Leasing' },
   { key: 'rent', page: 'pm_rent', icon: Wallet, ar: 'التحصيل', en: 'Rent' },
-  { key: 'finance', page: 'pm_finance', icon: Landmark, ar: 'المالية', en: 'Finance' },
+  // Property management's own ledger, named apart from the Finance workspace (UI-6).
+  { key: 'finance', page: 'pm_finance', icon: Landmark, ar: 'مالية الأملاك', en: 'Property finance' },
   { key: 'maintenance', page: 'pm_maintenance', icon: Wrench, ar: 'الصيانة', en: 'Maintenance' },
   { key: 'ejar', page: 'pm_ejar', icon: ScrollText, ar: 'إيجار', en: 'Ejar' },
   { key: 'papers', page: 'pm_papers', icon: Files, ar: 'الأوراق', en: 'Papers' },

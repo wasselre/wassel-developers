@@ -99,7 +99,7 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
   const upload = (file: File) => act(async () => { const fileId = await api.upload(file); await api.maintenanceAction('photo_link', { id, item_key: 'after', file_id: fileId }); }, reload);
   const makeBill = () => act(async () => {
     await api.maintenanceAction('bill_from_request', { id });
-    setNotice(t('صُنعت فاتورة المورد مسودةً في المالية.', 'The supplier bill was made as a draft in Finance.'));
+    setNotice(t('صُنعت فاتورة المورد مسودةً في مالية الأملاك.', 'The supplier bill was made as a draft in Property finance.'));
   }, done);
   return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
     {text(r.description) && <p className="text-xs">{text(r.description)}</p>}
@@ -160,7 +160,7 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
         {sar(b.amount, isAr)} <Pill tone={b.status === 'paid' ? 'good' : b.status === 'cancelled' ? 'quiet' : 'warn'} text={word(STATUS, String(b.status), isAr)} />
         {Number(b.paid ?? 0) > 0 && b.status !== 'paid' ? <span>{t('مدفوع', 'paid')} {sar(b.paid, isAr)}</span> : null}
       </li>)}</ul>
-      {openBill && <p>{t('فاتورة لم تُسدّد بعد؛ تُكمل أو تُلغى في', 'A bill not paid yet; it is finished or cancelled in')} <Link className="underline" to="/property-management/finance">{t('المالية', 'Finance')}</Link>.</p>}
+      {openBill && <p>{t('فاتورة لم تُسدّد بعد؛ تُكمل أو تُلغى في', 'A bill not paid yet; it is finished or cancelled in')} <Link className="underline" to="/property-management/finance">{t('مالية الأملاك', 'Property finance')}</Link>.</p>}
       {approved && !openBill && left <= 0 && <p>{t('فُوتر العرض المعتمد كاملاً.', 'The approved quote is billed in full.')}</p>}
     </div>}
     {notice && <p role="status" className="text-xs text-[#6B4226]">{notice}</p>}

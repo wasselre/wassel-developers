@@ -21,8 +21,8 @@ export default function FinancePage() {
   const [mode, setMode] = useState<'bill' | 'opening' | 'close' | 'reopen' | 'statement' | null>(null);
   const { busy, error: actError, act } = useAct();
   const can = (data?.can ?? {}) as Record<string, boolean>;
-  return <section className="space-y-4" aria-label={t('المالية', 'Finance')}>
-    <Heading eyebrow={t('إدارة الأملاك', 'PROPERTY MANAGEMENT')} title={t('المالية', 'Finance')}
+  return <section className="space-y-4" aria-label={t('مالية الأملاك', 'Property finance')}>
+    <Heading eyebrow={t('إدارة الأملاك', 'PROPERTY MANAGEMENT')} title={t('مالية الأملاك', 'Property finance')}
       text={t('كل قيد متوازن ولا يتغير بعد ترحيله؛ التصحيح قيد جديد.', 'Every entry balances and never changes once posted; a correction is a new entry.')} onReload={() => void reload()} loading={loading}>
       <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(async () => setRecon(await api.reconcile()))}><Scale size={14} />{t('مطابقة', 'Reconcile')}</button>
     </Heading>

@@ -32,6 +32,8 @@ function CostTable({ costs }: { costs: Costs }) {
           {l.over_budget && <Pill tone="bad" text={t('تجاوز الميزانية', 'Over budget')} />}
         </div>
         <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-xs">
+          <dt className="sr-only">{t('البند', 'Figure')}</dt>
+          <dd className="text-end text-[10px] uppercase tracking-wide text-charcoal/55">{t('قبل الضريبة · الإجمالي', 'Before VAT · Total')}</dd>
           {FIGURES.map((f) => <div key={f} className="contents"><dt className="text-charcoal/70">{word(FIGURE, f, isAr)}</dt><dd className="text-end"><PairText pair={l[f]} strong={strong} /></dd></div>)}
           <dt className="font-semibold">{word(FIGURE, 'available', isAr)}</dt>
           <dd className="text-end"><PairText pair={l.available} strong={strong} /></dd>
@@ -80,7 +82,7 @@ function BudgetEditor({ project, budget, codes, onDone, defaultRate }: { project
     </div>
     <Field label={t('ملاحظة النسخة', 'Version note')}><input className="form-input w-full text-xs" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></Field>
     <div className="flex flex-wrap items-center gap-2">
-      <button type="submit" className="app-primary" disabled={busy || lines.length === 0}>{t('حفظ المسودة', 'Save draft')}</button>
+      <button type="submit" className="app-button" disabled={busy || lines.length === 0}>{t('حفظ المسودة', 'Save draft')}</button>
       <span className="text-[11px] text-charcoal/60">{t('يعتمدها شخص غيرك.', 'Someone else approves it.')}</span>
     </div>
     <Refusal text={error} />
@@ -115,7 +117,7 @@ function BudgetPanel({ project, codes, defaultRate }: { project: string; codes: 
       {v.status === 'draft' && <div className="mt-2 flex flex-wrap gap-2">
         {data.can.approve && (v.prepared_by?.id === data.can.me
           ? <span className="text-charcoal/60">{t('أعددتَ هذه المسودة، فيعتمدها زميل.', 'You prepared this draft, so a colleague approves it.')}</span>
-          : <button type="button" className="app-primary" disabled={busy} onClick={() => void act(() => api.approveBudget(v.id, v.version), reload)}><Check size={14} />{t('اعتماد النسخة', 'Approve version')}</button>)}
+          : <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.approveBudget(v.id, v.version), reload)}><Check size={14} />{t('اعتماد النسخة', 'Approve version')}</button>)}
         {(data.can.draft || data.can.approve) && <button type="button" className="app-secondary" onClick={() => setDiscarding(v.id)}>{t('استبعاد', 'Discard')}</button>}
       </div>}
       {discarding === v.id && <ReasonForm label={t('سبب الاستبعاد', 'Why it is discarded')} action={t('استبعاد', 'Discard')} onClose={() => setDiscarding(null)}
@@ -155,7 +157,7 @@ function FundingCard({ h, codes, canDecide, onDone }: { h: FundingRequest; codes
         <select className="form-input text-xs" value={code} onChange={(e) => setCode(e.target.value)}>
           <option value="">{t('اختر', 'Choose')}</option>{codes.map((c) => <option key={c.id} value={c.code}>{c.code} · {nameOf(c, isAr)}</option>)}
         </select></Field>}
-      {res?.status !== 'reserved' && <button type="button" className="app-primary" disabled={busy || (!h.cost_code_known && !code)}
+      {res?.status !== 'reserved' && <button type="button" className="app-button" disabled={busy || (!h.cost_code_known && !code)}
         onClick={() => void act(() => api.decideFunding(h.id, 'reserve', null, code || null), onDone)}><Check size={14} />{t('حجز المبلغ', 'Reserve')}</button>}
       <button type="button" className="app-secondary" onClick={() => setHolding(true)}><PauseCircle size={14} />{t('إيقاف مع السبب', 'Hold with a reason')}</button>
     </div>}
@@ -179,7 +181,7 @@ function OrderCard({ h, canDecide, onDone }: { h: IssuedOrder; canDecide: boolea
     <AmountLines amount={p.amount as never} />
     {h.commitment && Number(h.commitment.released_remainder.total) > 0 && <p>{t('أُفرج عن المتبقي من الحجز', 'Released from the reservation')}: <PairText pair={h.commitment.released_remainder} /></p>}
     <HandoffFiles files={h.files} />
-    {!h.commitment && canDecide && h.can.answer && <button type="button" className="app-primary" disabled={busy} onClick={() => void act(() => api.commit(h.id), onDone)}>
+    {!h.commitment && canDecide && h.can.answer && <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.commit(h.id), onDone)}>
       <Check size={14} />{t('تحويل الحجز إلى التزام', 'Commit the reservation')}</button>}
     <Refusal text={error} />
   </li>;

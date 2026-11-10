@@ -61,7 +61,7 @@ function ImportForm({ onDone }: { onDone: () => Promise<void> }) {
 function BatchCard({ e }: { e: ExportBatch }) {
   const api = useFinApi(); const t = useT(); const isAr = useIsAr();
   return <li className="space-y-1 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-    <div className="flex flex-wrap items-center gap-2"><strong>{e.ref}</strong><span>{day(e.created_at, isAr)}</span><span>{e.row_count} {t('فاتورة', 'bills')}</span>
+    <div className="flex flex-wrap items-center gap-2"><strong>{e.ref}</strong><span>{day(e.created_at, isAr)}</span><span>{e.row_count} {t('فاتورة', e.row_count === 1 ? 'bill' : 'bills')}</span>
       <Pill text={`${t('التنسيق', 'Layout')} v${e.layout_version} · ${e.layout.file_type.toUpperCase()}`} />
       <span className="ms-auto tabular-nums">{money(e.totals.total, isAr)}</span></div>
     <div className="flex flex-wrap gap-1">{e.bills.map((b) => <Pill key={b.id} tone={b.posted ? 'good' : 'warn'} text={`${b.ref} · ${b.posted ? t('مرحّلة', 'posted') : t('بلا رقم', 'no number')}`} />)}</div>
@@ -104,10 +104,10 @@ export default function ExportsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="app-secondary" onClick={() => setChosen(chosen.length === cands.data!.bills.length ? [] : cands.data!.bills.map((b) => b.id))}>
             {chosen.length === cands.data.bills.length ? t('إلغاء الاختيار', 'Clear') : t('اختيار الكل', 'Choose all')}</button>
-          <button type="button" className="app-primary" disabled={busy || chosen.length === 0 || !cands.data.can.run} onClick={() => void run()}><Upload size={14} />{t('إنشاء ملف التصدير', 'Make the export file')}</button>
+          <button type="button" className="app-button" disabled={busy || chosen.length === 0 || !cands.data.can.run} onClick={() => void run()}><Upload size={14} />{t('إنشاء ملف التصدير', 'Make the export file')}</button>
         </div>
       </>}
-      {made && <Note>{t('الدفعة', 'Batch')} {made.ref}: {made.row_count} {t('فاتورة', 'bills')} · {money(made.totals.total, isAr)}.
+      {made && <Note>{t('الدفعة', 'Batch')} {made.ref}: {made.row_count} {t('فاتورة', made.row_count === 1 ? 'bill' : 'bills')} · {money(made.totals.total, isAr)}.
         {' '}<button type="button" className="underline" onClick={() => void api.openFile(made.file_id)}>{t('تنزيل الملف', 'Download the file')}</button></Note>}
       <Refusal text={error} />
     </Section>}

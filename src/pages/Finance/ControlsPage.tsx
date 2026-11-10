@@ -29,7 +29,7 @@ function SettingsPanel({ s, onDone }: { s: FinanceSettings; onDone: () => Promis
         <input className="form-input w-full text-xs" inputMode="decimal" value={f.price_tolerance} onChange={(e) => setF({ ...f, price_tolerance: e.target.value })} /></Field>
       <Field label={t('الفترة مقفلة حتى', 'Closed until')} hint={t('الترحيل بتاريخ قبله يُعلَّم ولا يُغيَّر تاريخه.', 'A posting dated before it is flagged; its date is never moved.')}>
         <input type="date" className="form-input w-full text-xs" value={f.closed_until} onChange={(e) => setF({ ...f, closed_until: e.target.value })} /></Field>
-      <div className="sm:col-span-2"><button type="submit" className="app-primary" disabled={busy || !s.can.settings}>{t('حفظ الإعدادات', 'Save settings')}</button></div>
+      <div className="sm:col-span-2"><button type="submit" className="app-button" disabled={busy || !s.can.settings}>{t('حفظ الإعدادات', 'Save settings')}</button></div>
     </form>
     <Refusal text={error} />
     <div className="flex flex-wrap items-center gap-2 border-t border-[#e3ccb855] pt-2 text-xs">
@@ -59,7 +59,7 @@ function LimitsPanel({ s, onDone }: { s: FinanceSettings; onDone: () => Promise<
         <Field label={isAr ? r.name_ar : r.name_en} hint={s.approval_limits[r.key] ? `${t('الآن', 'Now')}: ${money(s.approval_limits[r.key], isAr)}` : t('الآن: بلا حد', 'Now: no limit')}>
           <input className="form-input w-44 text-xs" inputMode="decimal" value={lim[r.key] ?? ''} disabled={!s.can.limits} onChange={(e) => setLim({ ...lim, [r.key]: e.target.value })} /></Field>
       </div>)}
-      {s.can.limits && <button type="submit" className="app-primary" disabled={busy}>{t('حفظ الحدود', 'Save limits')}</button>}
+      {s.can.limits && <button type="submit" className="app-button" disabled={busy}>{t('حفظ الحدود', 'Save limits')}</button>}
     </form>}
     <Refusal text={error} />
   </Section>;
@@ -100,7 +100,7 @@ function LayoutPanel({ s, onDone }: { s: FinanceSettings; onDone: () => Promise<
       </li>)}</ul>
       {unused.length > 0 && <Field label={t('إضافة عمود', 'Add a column')}><select className="form-input w-64 max-w-full text-xs" value="" onChange={(e) => e.target.value && setCols([...cols, { key: e.target.value, header: EXPORT_FIELDS[e.target.value]![1] }])}>
         <option value="">{t('اختر', 'Choose')}</option>{unused.map((k) => <option key={k} value={k}>{word(EXPORT_FIELDS, k, isAr)}</option>)}</select></Field>}
-      {s.can.settings && <button type="submit" className="app-primary" disabled={busy}>{t('حفظ التنسيق', 'Save the layout')}</button>}
+      {s.can.settings && <button type="submit" className="app-button" disabled={busy}>{t('حفظ التنسيق', 'Save the layout')}</button>}
     </form>
     <Refusal text={error} />
   </Section>;
@@ -123,7 +123,7 @@ function CodesPanel() {
       <Field label={t('الرمز', 'Code')}><input className="form-input w-28 text-xs" dir="ltr" value={f.code} maxLength={30} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} required /></Field>
       <Field label={t('الاسم بالعربية', 'Arabic name')}><input className="form-input w-44 text-xs" value={f.name_ar} onChange={(e) => setF({ ...f, name_ar: e.target.value })} /></Field>
       <Field label={t('الاسم بالإنجليزية', 'English name')}><input className="form-input w-44 text-xs" value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} /></Field>
-      <button type="submit" className="app-primary" disabled={busy}><Plus size={14} />{t('إضافة', 'Add')}</button>
+      <button type="submit" className="app-button" disabled={busy}><Plus size={14} />{t('إضافة', 'Add')}</button>
     </form>}
     <p className="text-[11px] text-charcoal/60">{t('لا تُحذف البنود؛ تُوقف مع السبب.', 'Codes are never deleted, only retired with a reason.')}</p>
     <ul className="space-y-1">{data.codes.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2 text-xs">

@@ -30,7 +30,7 @@ function AddParty({ onDone, onClose }: { onDone: (id: string) => Promise<void>; 
       <Field label={t('الرقم الضريبي (15 رقماً)', 'VAT number (15 digits)')}><input className="form-input w-full text-xs" inputMode="numeric" value={f.vat_number} onChange={(e) => set('vat_number', e.target.value)} /></Field>
       <Field label={t('الجوال', 'Phone')}><input className="form-input w-full text-xs" inputMode="tel" value={f.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
     </div>
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-primary" disabled={busy}>{t('إضافة', 'Add')}</button>
+    <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy}>{t('إضافة', 'Add')}</button>
       <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
@@ -48,7 +48,7 @@ function AddBank({ partyId, onDone, onClose }: { partyId: string; onDone: () => 
       <Field label={t('اسم صاحب الحساب', 'Account name')}><input className="form-input w-full text-xs" value={f.account_name} onChange={(e) => setF({ ...f, account_name: e.target.value })} required /></Field>
     </div>
     <p className="text-[11px] text-charcoal/60">{t('يتحقق منه زميل غيرك قبل أي سداد.', 'A colleague other than you verifies it before any payment.')}</p>
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-primary" disabled={busy}>{t('إضافة الحساب', 'Add the account')}</button>
+    <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy}>{t('إضافة الحساب', 'Add the account')}</button>
       <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
@@ -86,7 +86,7 @@ function PartyPage({ id, onBack }: { id: string; onBack: () => void }) {
         {b.also_on_parties?.length > 0 && <p className="text-amber-800">{ALSO_ON_PARTIES_WORDS[isAr ? 0 : 1]} ({b.also_on_parties.map((x) => partyName(x, isAr)).join('، ')})</p>}
         {detail.can.bank && b.status === 'pending' && (verifying === b.id
           ? <div className="flex flex-wrap items-end gap-2"><FilePick label={t('إثبات التحقق (اختياري)', 'Verification evidence (optional)')} fileId={evidence} onChange={(fid) => setEvidence(fid)} />
-              <button type="button" className="app-primary" disabled={busy} onClick={() => void act(() => api.parties.verifyBank(b.id, evidence), async () => { setVerifying(null); setEvidence(null); await reload(); })}>
+              <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.parties.verifyBank(b.id, evidence), async () => { setVerifying(null); setEvidence(null); await reload(); })}>
                 <ShieldCheck size={14} />{t('تأكيد التحقق', 'Confirm verification')}</button>
               <button type="button" className="app-secondary" onClick={() => setVerifying(null)}>{t('إلغاء', 'Close')}</button></div>
           : <div className="flex flex-wrap items-center gap-2"><button type="button" className="app-secondary" onClick={() => setVerifying(b.id)}><Check size={14} />{t('التحقق من الحساب', 'Verify the account')}</button>
@@ -116,7 +116,7 @@ export default function PayeesPage() {
     <Heading eyebrow={t('المالية', 'FINANCE')} title={t('المستفيدون', 'Payees')}
       text={t('قائمة الأطراف الخارجية المشتركة. المالية تملك الحسابات البنكية: يُدخلها شخص ويتحقق منها آخر.', 'The shared list of outside parties. Finance owns bank details: one person enters an account and another verifies it.')}
       onReload={() => void reload()} loading={loading}>
-      {data?.can.create && <button type="button" className="app-primary" onClick={() => setAdding(true)}><Plus size={14} />{t('طرف خارجي', 'Outside party')}</button>}
+      {data?.can.create && <button type="button" className="app-button" onClick={() => setAdding(true)}><Plus size={14} />{t('طرف خارجي', 'Outside party')}</button>}
     </Heading>
     {adding && <AddParty onClose={() => setAdding(false)} onDone={async (id) => { setAdding(false); setSelected(id); }} />}
     {data && !data.can.create && data.can.bank && <Note>{t('يُضاف الموردون من المشتريات ما دامت تعمل؛ تضيف المالية الأطراف حين تتوقف المشتريات.', 'Suppliers are added in Procurement while it runs; Finance adds parties when Procurement is switched off.')}</Note>}

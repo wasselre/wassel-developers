@@ -1,13 +1,180 @@
 # Finance
 
-Not released yet. The Finance workspace is being built from the workspace build plan
-(https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Finance"); its workspace kind
-`finance` already exists (docs/shared-groundwork.md). This page is rewritten to match what ships.
+The Finance workspace (owner, 2026-11-09; workspace build plan
+https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Finance"). The Finance controller sets
+project budgets by cost code and reserves money before an order goes out; the AP accountant matches
+each supplier bill to its order and its accepted delivery; approved bills go to the company's
+accounting system as an import file; the accounting system's bill number and the bank's payment
+evidence come back. **Wassel never moves money.** It is its own workspace kind (`finance`, sort 34),
+separate from Property Management's Finance tab, which keeps owners' and tenants' money.
+
+Migrations `*_finance_foundations.sql`, `*_finance_bills.sql`, `*_finance_payments.sql` (block
+130000). Database checks: `scripts/test-finance-database.mjs` (PGlite, the real migrations, synthetic
+data; run with the unit tests by `scripts/finance-database.test.mjs`). Screens: `src/pages/Finance`;
+client: `src/lib/finance`; local preview with synthetic data: `/finance-preview.html?section=bills&lang=en&role=ap`
+(`role`: manager, controller, ap, treasury; `procurement=off` shows the manual path).
+
+## VAT, shown everywhere
+
+Every amount Finance stores and shows has four parts: before VAT, the VAT rate, VAT and the total.
+VAT is worked out in one place, `app_private.fin_amount`: the amount before VAT times the rate, rounded
+to the halala. Amounts leave the database as strings with two decimals; the browser only shows them
+(`src/lib/finance/money.ts`), and previews a form's VAT with the same rule before the database answers.
+Amounts another workspace sends (`{before_vat, vat_rate, vat, total}`) are kept as sent, once before VAT
+plus VAT equals the total.
+
+Whether VAT counts against the budget is the **budget basis**, a company setting (Controls) that starts
+as the total including VAT. A project may override it (Project costs). Every budget table shows both
+columns, the basis in force is printed above it, and "available" follows the basis.
+
+## Who uses it
+
+| Role (seeded) | Holds | Never |
+| --- | --- | --- |
+| Finance controller | Today, project costs, drafting and approving budget versions, funding decisions and commitments, bills (all), bill approval within its limit, cost codes, approval limits, history, payees and bank details | Approves a budget or bill it prepared |
+| AP accountant | Today (own), project costs, bills (all), registering and correcting bills, resolving price, no-order and duplicate holds, exports, postings, payment requests, history, payees and bank details | Approves bills or payments |
+| Treasury approver | Today, bills (all, so its steps update the handoffs), payment approval and evidence, payees (masked) | Bank details, approving its own request |
+| Manager | Every Finance key, settings included | — |
+| Member (default) | Nothing | — |
+
+Payroll is outside the app in v1; HR's payroll reviewer works in HR.
+
+## Sections
+
+One route, `/finance/:section`, each section opened by its own page grant (`src/lib/finance/pageGrants.ts`):
+
+- **Today** — what needs the person now, in their keys and scope (`app_fin_today`).
+- **Project costs** — per project and cost code: approved budget, reserved, committed, approved but not
+  posted, posted, paid and billed outside orders, each before VAT and total, and available on the basis
+  (`app_fin_costs`). Budget versions (`app_fin_budget*`). Procurement's funding requests and issued
+  orders (`app_fin_funding`, `app_fin_funding_decide`, `app_fin_commit`).
+- **Bills** — accepted deliveries, company-paid repairs and legal holds sent to Finance
+  (`app_fin_bill_inbox`, `app_fin_receipt_take`, `app_fin_repair_take`, `app_fin_legal_hold_take`); the bill
+  list; registering a bill; a bill's page with ordered, accepted and billed quantities side by side, every
+  hold with its owner, its versions, approvals and files (`app_fin_bill*`, `app_fin_hold_resolve`).
+- **Payments** — posted bills to request payment for, requests waiting for a second person's approval,
+  approved payments waiting for evidence (`app_fin_payment*`).
+- **Exports & reconcile** — the export file, typing or importing the accounting system's numbers, and what
+  is stuck between steps (`app_fin_export*`, `app_fin_posting_record`, `app_fin_postings_import`, `app_fin_reconcile`).
+- **Payees** — the shared party list as payees; bank details owned by Finance (`partiesApi`).
+- **Controls** — settings, approval limits, the export layout, cost codes, switching Finance off, history.
+
+## The money's path
+
+1. **Budget.** A cost code list (`app_fin_cost_codes`; codes are retired with a reason, never deleted). A
+   project's budget is versioned: a draft is prepared by one person and approved by another
+   (`four_eyes_required`); approving a new version marks the earlier one replaced, which stays as it was.
+2. **Funding (`proc_funding`).** The controller reserves the order's amount against the approved budget
+   line for its cost code (refused `budget_exceeded` above what is available on the basis), or holds it with a
+   reason Procurement sees. A request whose cost code Finance does not know can be given one; a request
+   Finance cannot read is refused (`funding_invalid`). Retrying the request is the same handoff and the same
+   reservation. A new order version releases what the earlier one reserved. Answers: `reserved {reservation_id,
+   amount, basis}` or `held {reason}`.
+3. **Issued order (`proc_order_issued`).** Its reservation becomes one commitment (one per order version) and
+   any remainder is released; the order's lines and prices are copied onto the commitment for matching. An
+   order whose funding was settled by evidence while Finance was off is committed without a reservation and
+   marked so. Answer: `committed {commitment_id, reservation_id, released_remainder}`.
+4. **Delivery (`proc_receipt`, no prices).** Taken on when Finance knows the issued order and version, else
+   refused `receipt_order_unknown`.
+5. **Bill.** Registered once per supplier and normalised bill number (case, spaces, punctuation, Arabic digits
+   and leading zeros ignored; refused `bill_duplicate`), with its file. A corrected bill is a new version.
+   Matching sets holds:
+   - quantity: more billed (here and on other bills of the order) than accepted — cleared only by a corrected
+     bill or a further delivery;
+   - price: a unit price above the order's (plus the company's tolerance), or a repair bill above its approved
+     cost — resolved with a reason;
+   - no order: a bill outside any order while Procurement runs — resolved with a reason;
+   - possible duplicate: same supplier, total and date — resolved with a reason;
+   - legal: a Legal hold in force on the supplier — cleared only when Legal lifts it. Approval reads the holds
+     in force even before Finance applies the handoff.
+
+   Approval runs matching again, needs every hold resolved, is within the approver's limit, and is never by
+   whoever registered or corrected the bill. Deliveries are answered `matching`, then `matched` (approved),
+   `payable` (posted), `paid` (paid in full); a repair `bill_registered`, `approved`, `posted
+   {accounting_bill_number}`, `paid {paid_total}`.
+6. **Export.** The browser builds the file in the company's layout from `app_fin_export_prepare`, saves it
+   through the normal upload, and records the batch (`app_fin_export_record`). The same bills (same versions,
+   same layout version) return the same batch; a bill goes in one batch only.
+7. **Posting.** The accounting system's number and date, typed or imported from its file by Finance's reference
+   (`FB-000123`); one posting per bill and one bill per number. A date on or before the closed-until date is
+   flagged, never moved. Only a posting makes a cost show as posted.
+8. **Payment.** A request on a posted bill, up to what is outstanding (open requests count), to the supplier's
+   verified bank account and not while Legal holds the supplier; approved by someone other than the requester
+   (refused if the account is no longer verified); then the evidence: date, the bank's or accounting system's
+   reference and optionally its file. A payment never exceeds what is outstanding.
+
+With **Procurement switched off** (or not set up) a bill is registered against uploaded order and receipt files
+and marked manual (`source = 'manual'`). With **Finance switched off** (Controls, with a reason) Finance does
+not act in the app (`finance_off`), and handoffs to it go the shared evidence path.
+
+**Legal holds** must name the supplier (`party_id`): a hold that names only an agreement is refused
+`hold_party_required`, because Finance's bills are per supplier.
+
+## Settings
+
+`app_workspaces.settings->'finance'` over product defaults (`app_private.fin_settings`): `budget_basis`
+(`total`), `default_vat_rate` (`15.00`), `approval_limits` per role key (empty: no limit), `price_tolerance`
+(`0.00`), `closed_until` (none), `currency` (`SAR`), `export_layout` (`version`, `file_type` csv or xlsx,
+`delimiter`, `date_format`, `columns` with headers). A layout change is a new layout version; a batch keeps
+the layout it was made with. The layout waits for a sample import file from the company's accounting
+system; the default is a CSV with common columns.
 
 ## Access
 
-Its permissions, their roles and where each is checked.
+Keys (`app_permission_catalog`, kind `finance`), seeded to the Manager and the working roles in the same
+migrations. The database checks every one in Finance's functions (`app_private.fin_require`); the browser
+only hides what the person cannot use.
+
+| Key | Scoped | Opens | Seeded to |
+| --- | --- | --- | --- |
+| `finance.today.view` | yes | Today (`finance_today`) | Controller (all), AP (own), Treasury (all) |
+| `finance.costs.view` | | Project costs (`finance_costs`) | Controller, AP |
+| `finance.budgets.manage` / `.approve` | | Drafting / approving budget versions | Controller |
+| `finance.reservations.decide` | | Funding answers and commitments (receiving key of `proc_funding`, `proc_order_issued`) | Controller |
+| `finance.bills.view` | yes (own: bills you registered) | Bills (`finance_bills`); receiving key of `pm_repair_cost`, `proc_receipt`, `legal_hold` | Controller, AP, Treasury |
+| `finance.bills.register` / `.resolve` / `.approve` | | Registering and correcting; resolving holds; approving within limit | AP / AP / Controller |
+| `finance.exports.run` | | Exports & reconcile (`finance_exports`) | AP |
+| `finance.postings.record` | | The accounting system's numbers | AP |
+| `finance.payments.request` / `.approve` / `.record` | | Payments (`finance_payments`) | AP / Treasury / Treasury |
+| `finance.payees.view` / `.bank` (shared groundwork) | | Payees (`finance_payees`); bank details | Controller, AP, Treasury (view); Controller, AP (bank) |
+| `finance.cost_codes.manage` | | Cost codes | Controller |
+| `finance.limits.manage` | | Approval limits | Controller |
+| `finance.history.view` | | Change history | Controller, AP |
+| `finance.settings` | | Settings, export layout, switching Finance off, a project's basis | Manager |
+
+The workspace page `finance` opens for whoever holds any of these; each section checks its own page. The
+receiving keys arrived with the functions that answer every type naming them. Other workspaces' checked
+functions may call `app_private.fin_cost_code_active(code)` and `app_private.fin_cost_code_list()`.
 
 ## Files
 
-How its files are uploaded, attached and opened.
+A Finance file is attached by a Finance function after `app_private.file_attachable` (the person uploaded it
+or can already open it): a bill's copy and, for a manual bill, its order and receipt; a payment's evidence;
+an export file; a postings import file. Each is a row of `app_fin_files`. The read rule
+`app_files_follow_finance` on `files` opens such a file to whoever sees what it hangs on
+(`app_private.file_finance_visible`): a bill under `finance.bills.view` (own or all); a payment to holders of a
+payment key or `finance.bills.view`; an export or import file to `finance.exports.run` or
+`finance.postings.record`. Restricted files and call recordings never open this way. Finance's files are not
+uploaded as restricted.
+
+Files another workspace names in a handoff (a delivery's evidence, an issued order's file, a repair's
+photos) open through the shared groundwork rule `app_files_follow_groundwork` to whoever sees the handoff;
+Finance's screens show each by name and say "ask the sender for access" when it cannot be opened.
+
+## Tests
+
+`scripts/test-finance-database.mjs` covers the plan's acceptance scenarios: reserving SAR 10,000 and
+retrying (one reservation, one commitment); 40 panels received and 100 billed (a 60-panel quantity hold,
+approval refused); a corrected bill for 40 approved, exported twice (one batch), posted twice (one posting),
+paid SAR 2,000 with SAR 2,000 outstanding; switching the basis (both columns, totals follow); the preparer
+approving their own bill and Legal approving funds (both refused); a repeated bill number (refused); a manual
+bill with Procurement off. It also covers price, duplicate, no-order and legal holds, repairs, limits, the own
+scope, the file rule (`file_visible_now` and `file_attachable` equal the person's own query), exports,
+postings in a closed period, payments and Finance switched off. Unit tests: `src/lib/finance/finance.test.ts`.
+
+## Known follow-ups
+
+- The export layout's default columns wait for a sample import file from the company's accounting system.
+- A live connection to the accounting system, bank transfers, e-invoicing, retention and progress claims,
+  foreign currency and payroll are not in v1.
+- New Finance read functions read from the primary (they are not in `READ_ONLY_RPCS`).

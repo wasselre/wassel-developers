@@ -107,7 +107,7 @@ function RegisterBill({ onDone, onClose, procurementLive, codes, repairs, defaul
     <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">{t('تسجيل فاتورة مورد', 'Register a supplier bill')}</h4>
       <button type="button" className="app-secondary" onClick={onClose}><X size={14} />{t('إغلاق', 'Close')}</button></div>
     <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('مصدر الفاتورة', 'Where the bill comes from')}>
-      {sources.map((s) => <button key={s} type="button" role="radio" aria-checked={source === s} className={source === s ? 'app-primary' : 'app-secondary'}
+      {sources.map((s) => <button key={s} type="button" role="radio" aria-checked={source === s} className={source === s ? 'app-button' : 'app-secondary'}
         onClick={() => { setSource(s); setLines([]); setOrder(null); }}>{word(BILL_SOURCE, s, isAr)}</button>)}
     </div>
     {source === 'manual' && <Note>{t('المشتريات متوقفة: أرفق صورة أمر الشراء وسند الاستلام، وتُعلَّم الفاتورة يدوية.', 'Procurement is off: attach the order and the receipt; the bill is marked manual.')}</Note>}
@@ -160,7 +160,7 @@ function RegisterBill({ onDone, onClose, procurementLive, codes, repairs, defaul
     </div>
     <Field label={t('ملاحظة', 'Note')}><input className="form-input w-full text-xs" value={f.note} maxLength={1000} onChange={(e) => set('note', e.target.value)} /></Field>
     <div className="flex flex-wrap items-center gap-2">
-      <button type="submit" className="app-primary" disabled={busy || !supplier || !file}><FilePlus2 size={14} />{t('تسجيل الفاتورة', 'Register the bill')}</button>
+      <button type="submit" className="app-button" disabled={busy || !supplier || !file}><FilePlus2 size={14} />{t('تسجيل الفاتورة', 'Register the bill')}</button>
       {(!supplier || !file) && <span className="text-[11px] text-charcoal/60">{t('اختر المورد وأرفق الفاتورة.', 'Choose the supplier and attach the bill.')}</span>}
     </div>
     <Refusal text={error} />
@@ -192,7 +192,7 @@ function CorrectBill({ bill, onDone, onClose }: { bill: BillDetail; onDone: () =
     </div>
     <FilePick label={t('الفاتورة المصحّحة كما وصلت', 'The corrected bill as received')} fileId={file} onChange={(id) => setFile(id)} />
     <Field label={t('ما الذي تغيّر', 'What changed')}><input className="form-input w-full text-xs" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></Field>
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-primary" disabled={busy || !file}>{t('حفظ النسخة المصحّحة', 'Save the corrected version')}</button>
+    <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy || !file}>{t('حفظ النسخة المصحّحة', 'Save the corrected version')}</button>
       <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
@@ -284,7 +284,7 @@ function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
     </Section>}
     <Section title={t('الإجراءات', 'Actions')}>
       <div className="flex flex-wrap items-center gap-2">
-        {b.can.approve && <button type="button" className="app-primary" disabled={busy || !!b.can.approve_blocked_by} onClick={() => void act(() => api.approveBill(b.id, b.version), reload)}>
+        {b.can.approve && <button type="button" className="app-button" disabled={busy || !!b.can.approve_blocked_by} onClick={() => void act(() => api.approveBill(b.id, b.version), reload)}>
           <Check size={14} />{t('اعتماد الفاتورة', 'Approve the bill')}</button>}
         {b.can.approve && <span className="text-[11px] text-charcoal/60">{t('حد اعتمادك', 'Your limit')}: {limitText}</span>}
         {b.can.approve && b.can.approve_blocked_by && <span className="text-[11px] text-red-700">{BLOCKED[b.can.approve_blocked_by]?.[isAr ? 0 : 1]}</span>}
@@ -384,14 +384,14 @@ export default function BillsPage() {
     <Heading eyebrow={t('المالية', 'FINANCE')} title={t('فواتير الموردين', 'Supplier bills')}
       text={t('تُطابَق كل فاتورة مع أمرها واستلامها أو مع تكلفة الصيانة المعتمدة، ولا تُعتمد حتى تُعالَج إيقافاتها.', 'Each bill is matched to its order and delivery, or to the approved repair cost, and is approved only once its holds are resolved.')}
       onReload={() => { void list.reload(); setRefresh((x) => x + 1); }} loading={list.loading}>
-      {list.data?.can.register && <button type="button" className="app-primary" onClick={() => setRegistering(true)}><FilePlus2 size={14} />{t('تسجيل فاتورة', 'Register a bill')}</button>}
+      {list.data?.can.register && <button type="button" className="app-button" onClick={() => setRegistering(true)}><FilePlus2 size={14} />{t('تسجيل فاتورة', 'Register a bill')}</button>}
     </Heading>
     {registering && list.data && <RegisterBill procurementLive={list.data.can.procurement_live} codes={codes.data?.codes ?? []} repairs={inbox.data?.repairs ?? []}
       defaultRate={settings.data?.default_vat_rate ?? '15.00'} onClose={() => setRegistering(false)}
       onDone={async (id) => { setRegistering(false); open(id); }} />}
     <Inbox refresh={refresh} onRegisterRepair={() => setRegistering(true)} />
     <div className="flex flex-wrap items-center gap-2">
-      {FILTERS.map((f) => <button key={f.key} type="button" className={filter === f.key ? 'app-primary' : 'app-secondary'} onClick={() => setFilter(f.key)}>{isAr ? f.ar : f.en}</button>)}
+      {FILTERS.map((f) => <button key={f.key} type="button" className={filter === f.key ? 'app-button' : 'app-secondary'} onClick={() => setFilter(f.key)}>{isAr ? f.ar : f.en}</button>)}
       <input className="form-input w-56 max-w-full text-xs" placeholder={t('بحث: مرجع، رقم، مورد، أمر', 'Search: reference, number, supplier, order')} value={search} onChange={(e) => setSearch(e.target.value)} />
     </div>
     <Refusal text={list.error} />

@@ -34,7 +34,7 @@ await db.exec(`
 await load('_workspace_kinds.sql');
 await load('_property_management_foundations.sql');
 // Every shared groundwork migration, in order, whatever its number.
-for (const name of readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_fixes(_\d+)?)?\.sql$/.test(n)).sort()) {
+for (const name of readdirSync('supabase/migrations').filter((n) => /_shared_groundwork[a-z0-9_]*\.sql$/.test(n)).sort()) {
   await load(name.slice(name.indexOf('_')));
 }
 // The keys the sending workspaces' own migrations add; here only so their people can hold them.
@@ -311,7 +311,7 @@ await check('F-S2 receipt of 40 panels, bill for 100 at SAR 100: the bill holds 
   const inbox = await call(U.ap, 'app_fin_bill_inbox');
   const seen = inbox.receipts.find((r) => r.id === receipt1.id);
   assert.equal(seen.order_known, true);
-  assert.deepEqual(seen.files.map((f) => [f.name, f.can_open]), [['delivery-note.pdf', false]], 'named, and the sender is asked for access until the shared rule ships');
+  assert.deepEqual(seen.files.map((f) => [f.name, f.can_open]), [['delivery-note.pdf', true]], 'the file the sender named opens to the receiving side (shared rule)');
   const taken = await call(U.ap, 'app_fin_receipt_take', receipt1.id);
   assert.equal(taken.status, 'accepted');
   const file = await upload(U.ap, 'inv-0100.pdf');

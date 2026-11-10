@@ -25,7 +25,7 @@ function RequestForm({ bill, onDone, onClose }: { bill: PayableBill; onDone: () 
       <Field label={t('المبلغ (ر.س)', 'Amount (SAR)')} hint={`${t('يمكن طلب', 'Can be asked for')}: ${money(bill.askable, isAr)}`}>
         <input className="form-input w-40 text-xs" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       <Field label={t('ملاحظة', 'Note')}><input className="form-input w-56 max-w-full text-xs" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
-      <button type="submit" className="app-primary" disabled={busy}><Send size={14} />{t('طلب السداد', 'Request payment')}</button>
+      <button type="submit" className="app-button" disabled={busy}><Send size={14} />{t('طلب السداد', 'Request payment')}</button>
       <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
     </div>
     <Refusal text={error} />
@@ -44,7 +44,7 @@ function RecordForm({ request, onDone, onClose }: { request: PaymentRequest; onD
       <Field label={t('مرجع البنك أو النظام المحاسبي', 'Bank or accounting reference')}><input className="form-input w-full text-xs" value={reference} minLength={3} maxLength={80} onChange={(e) => setReference(e.target.value)} required /></Field>
       <FilePick label={t('إشعار البنك (اختياري)', 'Bank advice (optional)')} fileId={file} onChange={(id) => setFile(id)} />
     </div>
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-primary" disabled={busy}><Check size={14} />{t('تسجيل السداد', 'Record the payment')}</button>
+    <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy}><Check size={14} />{t('تسجيل السداد', 'Record the payment')}</button>
       <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
@@ -74,11 +74,11 @@ function RequestCard({ r, me, can, onDone }: { r: PaymentRequest; me: string; ca
       {r.status === 'requested' && can.approve && (mine
         ? <span className="text-charcoal/60">{t('طلبتَ هذا السداد بنفسك، فيعتمده زميل.', 'You asked for this payment, so a colleague approves it.')}</span>
         : <>
-          <button type="button" className="app-primary" disabled={busy || r.legal_hold || !r.bank_still_verified} onClick={() => void act(() => api.decidePayment(r.id, 'approve', null, r.version), onDone)}>
+          <button type="button" className="app-button" disabled={busy || r.legal_hold || !r.bank_still_verified} onClick={() => void act(() => api.decidePayment(r.id, 'approve', null, r.version), onDone)}>
             <Check size={14} />{t('اعتماد', 'Approve')}</button>
           <button type="button" className="app-secondary" onClick={() => setMode('reject')}><X size={14} />{t('رفض', 'Reject')}</button>
         </>)}
-      {r.status === 'approved' && can.record && <button type="button" className="app-primary" onClick={() => setMode('record')}>{t('تسجيل الإثبات', 'Record the evidence')}</button>}
+      {r.status === 'approved' && can.record && <button type="button" className="app-button" onClick={() => setMode('record')}>{t('تسجيل الإثبات', 'Record the evidence')}</button>}
       {(r.status === 'requested' || r.status === 'approved') && (can.request || can.approve) && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء الطلب', 'Cancel request')}</button>}
     </div>}
     {mode === 'reject' && <ReasonForm label={t('سبب الرفض', 'Why it is rejected')} action={t('رفض', 'Reject')} onClose={() => setMode('none')}

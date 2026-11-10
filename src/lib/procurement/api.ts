@@ -89,6 +89,8 @@ export interface ProcOrder {
   standard_terms?: { id: string; version: string; sha256: string; approved_at: string } | null;
   current_standard_terms?: { id: string; version: string; sha256: string; approved_at: string } | null;
   terms_file_id?: string | null; delivery_note?: string | null; funding_mode?: string | null; legal_mode?: string | null; issued_file_id?: string | null;
+  /** False while Finance or Legal hold a request for this order that someone outside your reach sent. */
+  sent_reached?: boolean;
   cancel_reason?: string | null; issued_handoff?: { id: string; status: string; outcome: string | null; answered_mode: string | null; version: number } | null;
   lines?: OrderLine[]; versions?: Array<{ version: number; reason: string | null; by: PersonRef | null; at: string; amount: Amount }>;
   variations?: Variation[];

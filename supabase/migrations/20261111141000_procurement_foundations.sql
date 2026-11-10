@@ -692,6 +692,40 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
                     WHERE pr.package_id = o.package_id AND pr.removed_at IS NULL AND x IS NOT NULL), '{}')
     FROM public.app_proc_orders o WHERE o.id = p_order $$;
 
+-- The caller's reach in Procurement, worked out once per call, so a list tests each row with plain
+-- lookups instead of the permission functions (as the groundwork's handoff list, 20261111140450): every
+-- Procurement key's scope, and the caller's team when a scope is 'team'. The tests below read it; given
+-- no context they ask the permission functions, as a single row's check does.
+CREATE FUNCTION app_private.proc_ctx() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  WITH s AS MATERIALIZED (
+    SELECT c.key, app_private.proc_scope(c.key) AS scope FROM public.app_permission_catalog c WHERE c.key LIKE 'procurement.%')
+  SELECT jsonb_build_object('me', app_private.proc_actor(),
+    'scopes', coalesce((SELECT jsonb_object_agg(s.key, s.scope) FROM s), '{}'::jsonb),
+    'team', CASE WHEN EXISTS (SELECT 1 FROM s WHERE s.scope = 'team')
+      THEN (SELECT coalesce(jsonb_agg(u.id), '[]'::jsonb) FROM app_private.team_user_ids(app_private.workspace_of_kind('procurement')) u(id))
+      ELSE '[]'::jsonb END) $$;
+
+CREATE FUNCTION app_private.proc_scope_in(p_ctx jsonb, p_key text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT CASE WHEN p_ctx IS NULL THEN app_private.proc_scope(p_key) ELSE coalesce(p_ctx->'scopes'->>p_key, 'none') END $$;
+
+CREATE FUNCTION app_private.proc_has(p_ctx jsonb, p_key text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT app_private.proc_scope_in(p_ctx, p_key) <> 'none' $$;
+
+-- proc_sees from a context: is a row of these people within the caller's scope on a key?
+CREATE FUNCTION app_private.proc_reaches(p_ctx jsonb, p_key text, p_people uuid[]) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT CASE
+    WHEN p_ctx IS NULL THEN app_private.proc_sees(p_key, p_people)
+    WHEN coalesce(p_ctx->'scopes'->>p_key, 'none') = 'all' THEN true
+    WHEN coalesce(p_ctx->'scopes'->>p_key, 'none') NOT IN ('own', 'team') OR (p_ctx->>'me') IS NULL THEN false
+    WHEN (p_ctx->>'me')::uuid = ANY (coalesce(p_people, '{}')) THEN true
+    ELSE p_ctx->'scopes'->>p_key = 'team'
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(p_ctx->'team') t(id) WHERE t.id::uuid = ANY (coalesce(p_people, '{}')))
+  END $$;
+
 -- Who sees a procurement row (and so the files on it), under each row's own Procurement key.
 -- Finance and Legal open the files a handoff names through the groundwork's rule
 -- (app_files_follow_groundwork), which also closes them when the handoff closes untouched.
@@ -738,7 +772,8 @@ REVOKE ALL ON FUNCTION app_private.proc_quote_frozen(), app_private.proc_file_at
   app_private.proc_price_text(numeric), app_private.proc_qty_text(numeric), app_private.proc_settings(), app_private.proc_next_number(text),
   app_private.proc_standard_terms(), app_private.proc_attach(text, uuid, uuid, text), app_private.proc_files_json(text, uuid),
   app_private.proc_lock(text), app_private.proc_request_people(uuid), app_private.proc_order_people(uuid),
-  app_private.proc_entity_visible(text, uuid)
+  app_private.proc_ctx(), app_private.proc_scope_in(jsonb, text), app_private.proc_has(jsonb, text),
+  app_private.proc_reaches(jsonb, text, uuid[]), app_private.proc_entity_visible(text, uuid)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION app_private.file_proc_visible(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION app_private.file_proc_visible(uuid) TO authenticated;

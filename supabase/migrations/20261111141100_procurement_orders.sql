@@ -161,7 +161,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
       'qty', app_private.proc_qty_text(l.qty), 'unit', l.unit, 'notes', l.notes) ORDER BY l.line_no), '[]'::jsonb)
     FROM public.app_proc_request_lines l WHERE l.request_id = p_request AND l.status = 'active' $$;
 
-CREATE FUNCTION app_private.proc_request_json(r public.app_proc_requests, p_detail boolean DEFAULT false) RETURNS jsonb
+CREATE FUNCTION app_private.proc_request_json(r public.app_proc_requests, p_detail boolean DEFAULT false, p_ctx jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.proc_actor(); mine boolean; ever_packaged boolean; live_pkg uuid; j jsonb;
 BEGIN
@@ -179,14 +179,17 @@ BEGIN
   IF p_detail THEN
     j := j || jsonb_build_object('notes', r.notes, 'files', app_private.proc_files_json('request', r.id),
       'can', jsonb_build_object(
-        'edit', mine AND app_private.proc_holds('procurement.requests.create') AND r.status IN ('draft', 'submitted') AND NOT ever_packaged,
-        'set_cost', app_private.proc_holds('procurement.packages.manage') AND r.status IN ('draft', 'submitted', 'approved') AND live_pkg IS NULL,
-        'submit', mine AND app_private.proc_holds('procurement.requests.create') AND r.status = 'draft',
-        'approve', app_private.proc_holds('procurement.requests.approve') AND r.status = 'submitted' AND NOT mine,
+        'edit', mine AND app_private.proc_has(p_ctx, 'procurement.requests.create') AND r.status IN ('draft', 'submitted') AND NOT ever_packaged,
+        'set_cost', app_private.proc_has(p_ctx, 'procurement.packages.manage') AND r.status IN ('draft', 'submitted', 'approved') AND live_pkg IS NULL,
+        'submit', mine AND app_private.proc_has(p_ctx, 'procurement.requests.create') AND r.status = 'draft',
+        'approve', app_private.proc_has(p_ctx, 'procurement.requests.approve') AND r.status = 'submitted' AND NOT mine,
         'cancel', r.status NOT IN ('cancelled', 'rejected') AND live_pkg IS NULL
-          AND ((mine AND app_private.proc_holds('procurement.requests.create')) OR app_private.proc_holds('procurement.packages.manage')),
-        'sync_repair', app_private.proc_scope('procurement.requests.view') = 'all' AND r.pm_handoff_id IS NOT NULL,
-        'history', app_private.proc_holds('procurement.history.view')));
+          AND ((mine AND app_private.proc_has(p_ctx, 'procurement.requests.create')) OR app_private.proc_has(p_ctx, 'procurement.packages.manage')),
+        -- Answering Property management follows the receiving key's own reach on its handoff (20261111140400).
+        'sync_repair', CASE WHEN r.pm_handoff_id IS NULL THEN false
+          WHEN app_private.proc_scope_in(p_ctx, 'procurement.requests.view') = 'all' THEN true
+          ELSE coalesce(app_private.handoff_side_reaches((SELECT h FROM public.app_handoffs h WHERE h.id = r.pm_handoff_id), 'to'), false) END,
+        'history', app_private.proc_has(p_ctx, 'procurement.history.view')));
   END IF;
   RETURN j;
 END $$;
@@ -371,6 +374,10 @@ BEGIN
   PERFORM app_private.proc_require_on();
   h := app_private.handoff_lock(app_private.proc_uuid(p->>'handoff_id'));
   IF h.type <> 'pm_repair_buying' THEN RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404'; END IF;
+  -- Acting follows the acting side's own key (20261111140400): the receiving key reaches this handoff.
+  IF NOT app_private.handoff_side_reaches(h, 'to') THEN
+    RAISE EXCEPTION 'permission_required: procurement.requests.view' USING ERRCODE = 'WS403';
+  END IF;
   IF h.status IN ('accepted', 'answered') AND h.target_id IS NOT NULL THEN
     SELECT * INTO r FROM public.app_proc_requests WHERE id = h.target_id;
     RETURN jsonb_build_object('taken', true, 'repeated', true, 'request', app_private.proc_request_json(r, true));
@@ -444,6 +451,9 @@ BEGIN
   IF v_reason IS NULL THEN RAISE EXCEPTION 'reason_required: say why it is refused' USING ERRCODE = 'WS422'; END IF;
   SELECT * INTO h FROM public.app_handoffs WHERE id = app_private.proc_uuid(p->>'handoff_id');
   IF h.id IS NULL OR h.type <> 'pm_repair_buying' THEN RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404'; END IF;
+  IF NOT app_private.handoff_side_reaches(h, 'to') THEN
+    RAISE EXCEPTION 'permission_required: procurement.requests.view' USING ERRCODE = 'WS403';
+  END IF;
   h := app_private.handoff_refuse(h.id, 'refused_by_procurement', v_reason);
   PERFORM app_private.proc_log('handoff', h.id, 'repair_refused', jsonb_build_object('code', 'refused_by_procurement'), v_reason);
   RETURN jsonb_build_object('refused', true, 'code', 'refused_by_procurement');
@@ -878,10 +888,27 @@ END $$;
 
 -- A new version of an order: what was sent for the earlier one is withdrawn, so Finance and
 -- Legal never answer a version that no longer exists.
+-- Does the caller's sending key reach every handoff this order has waiting with Finance or Legal?
+-- A new version or a cancellation withdraws them, and withdrawing follows the sending side's own
+-- key (20261111140400): at 'own' the ones you sent or worked on, at 'team' your team's.
+CREATE FUNCTION app_private.proc_order_sent_reached(p_order uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT NOT EXISTS (SELECT 1 FROM public.app_handoffs h WHERE h.type IN ('proc_funding', 'proc_legal') AND h.source_id = p_order
+                       AND h.status IN ('open', 'accepted') AND NOT app_private.handoff_side_reaches(h, 'from')) $$;
+
+CREATE FUNCTION app_private.proc_order_require_sent_reached(p_order uuid) RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF NOT app_private.proc_order_sent_reached(p_order) THEN
+    RAISE EXCEPTION 'sent_out_of_reach: someone outside your reach sent this order to Finance or Legal' USING ERRCODE = 'WS403';
+  END IF;
+END $$;
+
 CREATE FUNCTION app_private.proc_order_new_version(p_order uuid, p_reason text) RETURNS public.app_proc_orders
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE o public.app_proc_orders; h public.app_handoffs;
 BEGIN
+  PERFORM app_private.proc_order_require_sent_reached(p_order);
   UPDATE public.app_proc_orders SET version = version + 1, updated_by = app_private.proc_actor(), updated_at = now() WHERE id = p_order;
   o := app_private.proc_order_totals(p_order);
   INSERT INTO public.app_proc_order_versions(order_id, version, snapshot, reason, created_by)
@@ -894,9 +921,11 @@ BEGIN
 END $$;
 
 -- Is the order on Legal's current standard terms, at or under the exemption limit?
-CREATE FUNCTION app_private.proc_order_exempt(o public.app_proc_orders) RETURNS jsonb
+CREATE FUNCTION app_private.proc_order_exempt(o public.app_proc_orders, p_ctx jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE cur jsonb := app_private.proc_standard_terms(); lim numeric := app_private.proc_num(app_private.proc_settings()->>'legal_exemption_limit');
+DECLARE cur jsonb := CASE WHEN p_ctx ? 'gates' THEN nullif(p_ctx->'gates'->'terms', 'null'::jsonb) ELSE app_private.proc_standard_terms() END;
+  lim numeric := app_private.proc_num(CASE WHEN p_ctx ? 'gates' THEN p_ctx->'gates'->>'limit'
+                                           ELSE app_private.proc_settings()->>'legal_exemption_limit' END);
 BEGIN
   IF o.terms_mode <> 'standard' THEN RETURN jsonb_build_object('exempt', false, 'why', 'custom_terms'); END IF;
   IF cur IS NULL THEN RETURN jsonb_build_object('exempt', false, 'why', 'no_standard_terms'); END IF;
@@ -908,15 +937,24 @@ BEGIN
   RETURN jsonb_build_object('exempt', true, 'why', 'standard_terms_within_limit', 'limit', to_char(lim, 'FM999999999990.00'));
 END $$;
 
+-- What every order's gates read, worked out once for a list: Legal's current terms, the exemption
+-- limit, and whether Finance and Legal answer in the app.
+CREATE FUNCTION app_private.proc_gate_ctx() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT jsonb_build_object('gates', jsonb_build_object('terms', app_private.proc_standard_terms(),
+    'limit', app_private.proc_settings()->>'legal_exemption_limit',
+    'funding_live', app_private.handoff_receiver_live('proc_funding'), 'legal_live', app_private.handoff_receiver_live('proc_legal'))) $$;
+
 CREATE FUNCTION app_private.proc_order_handoff(p_order uuid, p_version integer, p_type text) RETURNS public.app_handoffs
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT h.* FROM public.app_handoffs h WHERE h.type = p_type AND h.source_id = p_order AND h.source_version = p_version $$;
 
 -- What stands between an order version and its issue, with a code for each blocker.
-CREATE FUNCTION app_private.proc_order_gates(o public.app_proc_orders) RETURNS jsonb
+CREATE FUNCTION app_private.proc_order_gates(o public.app_proc_orders, p_ctx jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE a public.app_proc_awards; hf public.app_handoffs; hl public.app_handoffs; ex jsonb; v_award text; v_fund text; v_legal text;
   blockers text[] := '{}'; pending boolean := o.status = 'draft' OR (o.status = 'issued' AND o.version > o.issued_version);
+  fund_live boolean; legal_live boolean;
 BEGIN
   SELECT * INTO a FROM public.app_proc_awards WHERE id = o.award_id;
   v_award := CASE WHEN a.status = 'approved' AND app_private.proc_award_current(a) THEN 'approved'
@@ -928,7 +966,7 @@ BEGIN
                  WHEN hf.status = 'answered' AND hf.outcome = 'held' THEN 'held'
                  WHEN hf.status IN ('open', 'accepted') THEN 'waiting'
                  ELSE hf.status END;
-  ex := app_private.proc_order_exempt(o);
+  ex := app_private.proc_order_exempt(o, p_ctx);
   IF (ex->>'exempt')::boolean THEN v_legal := 'exempt';
   ELSE
     hl := app_private.proc_order_handoff(o.id, o.version, 'proc_legal');
@@ -951,19 +989,25 @@ BEGIN
     ELSIF v_legal NOT IN ('exempt', 'cleared', 'manual') THEN blockers := array_append(blockers, 'legal_closed'::text); END IF;
     IF cardinality(blockers) = 0 THEN blockers := array_append(blockers, 'awaiting_file'::text); END IF;
   END IF;
+  IF hf.id IS NOT NULL THEN
+    fund_live := CASE WHEN p_ctx ? 'gates' THEN (p_ctx->'gates'->>'funding_live')::boolean ELSE app_private.handoff_receiver_live('proc_funding') END;
+  END IF;
+  IF hl.id IS NOT NULL THEN
+    legal_live := CASE WHEN p_ctx ? 'gates' THEN (p_ctx->'gates'->>'legal_live')::boolean ELSE app_private.handoff_receiver_live('proc_legal') END;
+  END IF;
   RETURN jsonb_build_object('award', v_award, 'funding', v_fund, 'legal', v_legal, 'exemption', ex, 'blockers', to_jsonb(blockers),
     'ready', pending AND blockers = ARRAY['awaiting_file'],
     'funding_handoff', CASE WHEN hf.id IS NULL THEN NULL ELSE jsonb_build_object('id', hf.id, 'status', hf.status, 'outcome', hf.outcome,
-      'answer', hf.answer, 'answered_mode', hf.answered_mode, 'receiver_on', app_private.handoff_receiver_live('proc_funding'),
+      'answer', hf.answer, 'answered_mode', hf.answered_mode, 'receiver_on', fund_live,
       'evidence_by', app_private.person_json(hf.evidence_by), 'evidence_date', hf.evidence_date, 'reason', hf.reason) END,
     'legal_handoff', CASE WHEN hl.id IS NULL THEN NULL ELSE jsonb_build_object('id', hl.id, 'status', hl.status, 'outcome', hl.outcome,
-      'answer', hl.answer, 'answered_mode', hl.answered_mode, 'receiver_on', app_private.handoff_receiver_live('proc_legal'),
+      'answer', hl.answer, 'answered_mode', hl.answered_mode, 'receiver_on', legal_live,
       'evidence_by', app_private.person_json(hl.evidence_by), 'evidence_date', hl.evidence_date, 'reason', hl.reason) END);
 END $$;
 
-CREATE FUNCTION app_private.proc_order_json(o public.app_proc_orders, p_detail boolean DEFAULT false) RETURNS jsonb
+CREATE FUNCTION app_private.proc_order_json(o public.app_proc_orders, p_detail boolean DEFAULT false, p_ctx jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE j jsonb; g jsonb := app_private.proc_order_gates(o); v_received text; issuer boolean; hi public.app_handoffs;
+DECLARE j jsonb; g jsonb := app_private.proc_order_gates(o, p_ctx); v_received text; issuer boolean; hi public.app_handoffs; reach boolean;
 BEGIN
   SELECT CASE WHEN o.status <> 'issued' THEN NULL
               WHEN NOT EXISTS (SELECT 1 FROM public.app_proc_order_lines l JOIN app_private.proc_line_totals(o.id) t ON t.order_line_id = l.id WHERE t.delivered > 0) THEN 'not_delivered'
@@ -978,8 +1022,10 @@ BEGIN
     'created_by', app_private.person_json(o.created_by));
   IF p_detail THEN
     hi := app_private.proc_order_handoff(o.id, o.issued_version, 'proc_order_issued');
-    issuer := app_private.proc_holds('procurement.orders.issue') AND app_private.proc_holds('procurement.orders.view');
+    issuer := app_private.proc_has(p_ctx, 'procurement.orders.issue') AND app_private.proc_has(p_ctx, 'procurement.orders.view');
+    reach := app_private.proc_order_sent_reached(o.id);
     j := j || jsonb_build_object('standard_terms', o.standard_terms, 'current_standard_terms', app_private.proc_standard_terms(),
+      'sent_reached', reach,
       'terms_file_id', o.terms_file_id, 'delivery_note', o.delivery_note, 'funding_mode', o.funding_mode, 'legal_mode', o.legal_mode,
       'issued_file_id', o.issued_file_id, 'cancel_reason', o.cancel_reason,
       'issued_handoff', CASE WHEN hi.id IS NULL THEN NULL ELSE jsonb_build_object('id', hi.id, 'status', hi.status, 'outcome', hi.outcome,
@@ -1001,12 +1047,12 @@ BEGIN
         'edit', issuer AND o.status = 'draft',
         'send', issuer AND (o.status = 'draft' OR (o.status = 'issued' AND o.version > o.issued_version)),
         'issue', issuer AND (g->>'ready')::boolean,
-        'revise', issuer AND (o.status = 'draft' OR (o.status = 'issued' AND o.version > o.issued_version)),
-        'cancel', issuer AND o.status = 'draft',
+        'revise', issuer AND reach AND (o.status = 'draft' OR (o.status = 'issued' AND o.version > o.issued_version)),
+        'cancel', issuer AND reach AND o.status = 'draft',
         'propose_variation', issuer AND o.status = 'issued' AND o.version = o.issued_version
           AND NOT EXISTS (SELECT 1 FROM public.app_proc_variations x WHERE x.order_id = o.id AND x.status = 'proposed'),
-        'decide_variation', app_private.proc_holds('procurement.awards.approve'),
-        'history', app_private.proc_holds('procurement.history.view')));
+        'decide_variation', app_private.proc_has(p_ctx, 'procurement.awards.approve'),
+        'history', app_private.proc_has(p_ctx, 'procurement.history.view')));
   END IF;
   RETURN j;
 END $$;
@@ -1025,6 +1071,9 @@ BEGIN
   IF k.status = 'cancelled' THEN RAISE EXCEPTION 'package_closed: %', k.status USING ERRCODE = 'WS409'; END IF;
   SELECT * INTO a FROM public.app_proc_awards WHERE package_id = k.id AND status = 'approved';
   o := app_private.proc_package_order(k.id);
+  IF o.id IS NOT NULL AND NOT app_private.proc_sees('procurement.orders.view', app_private.proc_order_people(o.id)) THEN
+    RAISE EXCEPTION 'not_found: order' USING ERRCODE = 'WS404';
+  END IF;
   IF o.id IS NOT NULL AND (o.status = 'issued' OR o.award_id = a.id) THEN RETURN o; END IF;
   IF a.id IS NULL OR NOT app_private.proc_award_current(a) THEN RAISE EXCEPTION 'award_not_current: approve an award on the current scope and quote first' USING ERRCODE = 'WS409'; END IF;
   PERFORM app_private.proc_supplier_usable(a.supplier_party_id);
@@ -1067,7 +1116,10 @@ BEGIN
   PERFORM app_private.proc_require('procurement.orders.view');
   PERFORM app_private.proc_require_on();
   SELECT * INTO o FROM public.app_proc_orders WHERE id = app_private.proc_uuid(p->>'order_id') FOR UPDATE;
-  IF o.id IS NULL THEN RAISE EXCEPTION 'not_found: order' USING ERRCODE = 'WS404'; END IF;
+  -- Acting on an order follows the caller's own scope on orders, as seeing it does.
+  IF o.id IS NULL OR NOT app_private.proc_sees('procurement.orders.view', app_private.proc_order_people(o.id)) THEN
+    RAISE EXCEPTION 'not_found: order' USING ERRCODE = 'WS404';
+  END IF;
   IF (p->>'version')::integer IS DISTINCT FROM o.version THEN RAISE EXCEPTION 'stale_version: read it again' USING ERRCODE = 'WS409'; END IF;
   RETURN o;
 END $$;
@@ -1210,6 +1262,7 @@ DECLARE o public.app_proc_orders := app_private.proc_order_lock(p); v_reason tex
 BEGIN
   IF o.status <> 'draft' THEN RAISE EXCEPTION 'order_issued: an issued order is not cancelled here' USING ERRCODE = 'WS409'; END IF;
   IF v_reason IS NULL THEN RAISE EXCEPTION 'reason_required: say why it is cancelled' USING ERRCODE = 'WS422'; END IF;
+  PERFORM app_private.proc_order_require_sent_reached(o.id);
   FOR h IN SELECT * FROM public.app_handoffs WHERE source_id = o.id AND type IN ('proc_funding', 'proc_legal') AND status IN ('open', 'accepted') LOOP
     PERFORM app_private.handoff_withdraw(h.id, 'Order cancelled: ' || v_reason);
   END LOOP;
@@ -1331,7 +1384,7 @@ REVOKE ALL ON FUNCTION app_private.proc_project_json(uuid), app_private.proc_tra
   app_private.proc_supplier_usable(uuid), app_private.proc_line_totals(uuid), app_private.proc_request_package(uuid),
   app_private.proc_package_order(uuid), app_private.proc_request_received(uuid, uuid), app_private.proc_request_stage(public.app_proc_requests),
   app_private.proc_repair_desired(public.app_proc_requests), app_private.proc_repair_sync(uuid), app_private.proc_repair_json(public.app_proc_requests),
-  app_private.proc_request_lines_json(uuid), app_private.proc_request_json(public.app_proc_requests, boolean),
+  app_private.proc_request_lines_json(uuid), app_private.proc_request_json(public.app_proc_requests, boolean, jsonb),
   app_private.proc_request_lines_set(uuid, jsonb), app_private.proc_cost_code(text), app_private.proc_is_project(uuid), app_private.proc_project_id(text),
   app_private.proc_request_save(jsonb), app_private.proc_request_step(text, jsonb), app_private.proc_repair_take(jsonb),
   app_private.proc_repair_refuse(jsonb), app_private.proc_void_awards(uuid, uuid, text), app_private.proc_package_lines(uuid),
@@ -1339,9 +1392,10 @@ REVOKE ALL ON FUNCTION app_private.proc_project_json(uuid), app_private.proc_tra
   app_private.proc_quote_withdraw(jsonb), app_private.proc_quote_adjust(jsonb), app_private.proc_award_current(public.app_proc_awards),
   app_private.proc_award_recommend(jsonb), app_private.proc_award_decide(jsonb), app_private.proc_award_withdraw(jsonb),
   app_private.proc_award_json(public.app_proc_awards), app_private.proc_comparison(uuid), app_private.proc_order_lines_json(uuid, boolean),
-  app_private.proc_order_snapshot(public.app_proc_orders), app_private.proc_order_totals(uuid), app_private.proc_order_new_version(uuid, text),
-  app_private.proc_order_exempt(public.app_proc_orders), app_private.proc_order_handoff(uuid, integer, text),
-  app_private.proc_order_gates(public.app_proc_orders), app_private.proc_order_json(public.app_proc_orders, boolean),
+  app_private.proc_order_snapshot(public.app_proc_orders), app_private.proc_order_totals(uuid), app_private.proc_order_sent_reached(uuid),
+  app_private.proc_order_require_sent_reached(uuid), app_private.proc_order_new_version(uuid, text),
+  app_private.proc_order_exempt(public.app_proc_orders, jsonb), app_private.proc_gate_ctx(), app_private.proc_order_handoff(uuid, integer, text),
+  app_private.proc_order_gates(public.app_proc_orders, jsonb), app_private.proc_order_json(public.app_proc_orders, boolean, jsonb),
   app_private.proc_order_draft(jsonb), app_private.proc_order_lock(jsonb), app_private.proc_order_update(jsonb), app_private.proc_order_revise(jsonb),
   app_private.proc_order_send(jsonb), app_private.proc_order_issue(jsonb), app_private.proc_order_cancel(jsonb),
   app_private.proc_variation_propose(jsonb), app_private.proc_variation_decide(jsonb)

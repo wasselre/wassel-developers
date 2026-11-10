@@ -86,6 +86,15 @@ On the shared handoff record, so a retry reuses the same handoff
   management `ordered` and `received`; someone who cannot answer it (an inspector without
   `procurement.requests.view`) leaves the update waiting, the request shows it, and a buyer sends
   it with «إبلاغ إدارة الأملاك / Update Property management».
+- **Acting follows the acting side's own key** (groundwork, 20261111140400). Taking on, refusing
+  and updating a repair needs `procurement.requests.view` to reach that handoff
+  (`handoff_side_reaches(h, 'to')`; taking on a new one needs it at `all`). A new order version and
+  a cancellation withdraw what the order has waiting with Finance and Legal, so they need
+  `procurement.orders.view`, the sending key, to reach those handoffs: at `own` the ones you sent or
+  worked on, at `team` your team's. Otherwise they are refused with `sent_out_of_reach`, the order
+  shows why, and its new-version and cancel buttons stay hidden; a delivery note, which withdraws
+  nothing, can still be changed. Evidence is recorded on the groundwork's own function, which
+  checks the evidence key.
 - Files named in payloads use keys ending `_file_id` / `_file_ids`. They are not restricted files
   (Procurement's files open only when not restricted, below).
 
@@ -113,7 +122,14 @@ verified account exists.
 Every key is a row of `app_permission_catalog` (kind `procurement`) with Arabic and English labels,
 checked in the database functions (`app_private.proc_require`, `proc_holds`, `proc_sees`) and
 opened in the browser by `PROCUREMENT_PAGE_GRANTS` (`src/lib/procurement/pageGrants.ts`). The
-browser only hides what the database refuses.
+browser only hides what the database refuses. Acting on an order follows the same scope as seeing
+it: an order outside your `procurement.orders.view` scope is not found for any action either.
+
+Lists work out the caller's scope on every Procurement key, their team, and what the orders' gates
+read (Legal's current terms, the exemption limit, whether Finance and Legal are on) once per call
+(`app_private.proc_ctx`, `proc_gate_ctx`), then test each row with plain lookups (`proc_reaches`,
+`proc_has`), as the groundwork's handoff list does (20261111140450). The PGlite checks prove each
+list shows exactly the rows, and the same row content, that each row's own read shows.
 
 | Key | Scoped | Opens | Seeded to |
 | --- | --- | --- | --- |

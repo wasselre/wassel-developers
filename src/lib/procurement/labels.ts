@@ -106,6 +106,7 @@ export const HISTORY_ACTION: Words = {
 /** Procurement's refusals (the code before the colon). Shared ones come from the groundwork's list. */
 export const PROC_ERRORS: Words = {
   procurement_off: ['المشتريات متوقفة حالياً؛ يعيد تشغيلها من لديه صلاحية الإعدادات.', 'Procurement is switched off; someone with settings permission switches it on.'],
+  sent_out_of_reach: ['أرسل هذا الأمر إلى المالية أو الشؤون القانونية زميلٌ خارج نطاقك؛ يغيّر شروطه أو يطلب من جديد أو يلغيه من يرى أوامر ذلك الزميل.', 'A colleague outside your reach sent this order to Finance or Legal; someone who sees that colleague\'s orders changes its terms, asks again or cancels it.'],
   title_required: ['اكتب ما المطلوب.', 'Say what is needed.'],
   date_invalid: ['التاريخ غير صحيح.', 'The date is not valid.'],
   lines_required: ['أضف بنداً واحداً على الأقل.', 'Add at least one line.'],

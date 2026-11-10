@@ -276,17 +276,20 @@ END $$;
 CREATE FUNCTION public.app_proc_requests(p_filters jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE f jsonb := coalesce(p_filters, '{}'::jsonb); me uuid := app_private.proc_actor(); wide boolean; q text := lower(nullif(btrim(f->>'search'), ''));
+  c jsonb := app_private.proc_ctx(); intake boolean;
 BEGIN
   IF me IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
-  IF NOT (app_private.proc_holds('procurement.requests.view') OR app_private.proc_holds('procurement.packages.manage')
-          OR app_private.proc_holds('procurement.requests.approve')) THEN
+  IF NOT (app_private.proc_has(c, 'procurement.requests.view') OR app_private.proc_has(c, 'procurement.packages.manage')
+          OR app_private.proc_has(c, 'procurement.requests.approve')) THEN
     RAISE EXCEPTION 'permission_required: procurement.requests.view' USING ERRCODE = 'WS403';
   END IF;
-  wide := app_private.proc_holds('procurement.packages.manage') OR app_private.proc_holds('procurement.requests.approve');
+  wide := app_private.proc_has(c, 'procurement.packages.manage') OR app_private.proc_has(c, 'procurement.requests.approve');
+  -- Taking repairs on: the buyer who sees every request (D-6).
+  intake := app_private.proc_scope_in(c, 'procurement.requests.view') = 'all' AND app_private.proc_has(c, 'procurement.packages.manage');
   RETURN jsonb_build_object(
     'requests', coalesce((SELECT jsonb_agg(app_private.proc_request_json(r) ORDER BY r.created_at DESC) FROM (
       SELECT r.* FROM public.app_proc_requests r
-       WHERE (wide OR app_private.proc_sees('procurement.requests.view', ARRAY[r.requested_by, r.created_by]))
+       WHERE (wide OR app_private.proc_reaches(c, 'procurement.requests.view', ARRAY[r.requested_by, r.created_by]))
          AND (coalesce(f->>'status', '') = '' OR r.status = f->>'status')
          AND (coalesce(f->>'origin', '') = '' OR r.origin = f->>'origin')
          AND (NOT coalesce((f->>'mine')::boolean, false) OR me IN (r.requested_by, r.created_by))
@@ -294,11 +297,20 @@ BEGIN
          AND (q IS NULL OR position(q IN lower(r.number || ' ' || r.title || ' ' || coalesce(r.cost_code, ''))) > 0)
        ORDER BY r.created_at DESC LIMIT 300) r), '[]'::jsonb),
     -- Company-paid repairs from Property management waiting to be taken on.
-    'incoming', CASE WHEN app_private.proc_scope('procurement.requests.view') = 'all' AND app_private.proc_holds('procurement.packages.manage') THEN coalesce((SELECT jsonb_agg(app_private.handoff_json(h) ORDER BY h.opened_at)
-      FROM public.app_handoffs h WHERE h.type = 'pm_repair_buying' AND h.status = 'open'), '[]'::jsonb) ELSE '[]'::jsonb END,
-    'can', jsonb_build_object('create', app_private.proc_holds('procurement.requests.create'),
-      'take_repairs', app_private.proc_scope('procurement.requests.view') = 'all'
-        AND app_private.proc_holds('procurement.packages.manage'),
+    -- Each handoff as the groundwork's list shows it (handoff_json), with the type's switch and evidence
+    -- scope worked out once (20261111140450); the receiving key is at 'all' here, so it reaches every one.
+    'incoming', CASE WHEN intake THEN coalesce((
+      WITH t AS MATERIALIZED (
+        SELECT app_private.handoff_receiver_live(ty.key) AS live, app_private.app_user_id() AS me, app_private.is_system_owner() AS owner,
+               app_private.handoff_key_scope(ty.from_kind, ty.manual_key) AS s_manual, ty.from_kind
+          FROM public.app_handoff_types ty WHERE ty.key = 'pm_repair_buying'),
+      tm AS MATERIALIZED (SELECT t.*, CASE WHEN t.s_manual = 'team' THEN app_private.handoff_team(t.from_kind) END AS team FROM t)
+      SELECT jsonb_agg(app_private.handoff_json_base(h) || jsonb_build_object('receiver_on', tm.live, 'can', jsonb_build_object(
+          'record_evidence', NOT tm.live AND (tm.owner OR app_private.handoff_reached(h, tm.s_manual, tm.me, tm.team))
+            AND h.opened_by IS DISTINCT FROM tm.me,
+          'answer', tm.live AND (tm.owner OR h.opened_by IS DISTINCT FROM tm.me))) ORDER BY h.opened_at)
+        FROM public.app_handoffs h CROSS JOIN tm WHERE h.type = 'pm_repair_buying' AND h.status = 'open'), '[]'::jsonb) ELSE '[]'::jsonb END,
+    'can', jsonb_build_object('create', app_private.proc_has(c, 'procurement.requests.create'), 'take_repairs', intake,
       'on', app_private.workspace_on('procurement')));
 END $$;
 
@@ -325,6 +337,10 @@ BEGIN
       PERFORM app_private.proc_require('procurement.requests.view');
       SELECT * INTO r FROM public.app_proc_requests WHERE id = app_private.proc_uuid(p->>'id');
       IF r.id IS NULL OR NOT app_private.proc_entity_visible('request', r.id) THEN RAISE EXCEPTION 'not_found: request' USING ERRCODE = 'WS404'; END IF;
+      IF r.pm_handoff_id IS NOT NULL
+         AND NOT app_private.handoff_side_reaches((SELECT h FROM public.app_handoffs h WHERE h.id = r.pm_handoff_id), 'to') THEN
+        RAISE EXCEPTION 'permission_required: procurement.requests.view' USING ERRCODE = 'WS403';
+      END IF;
       x := app_private.proc_repair_sync(r.id);
       IF (x->>'pending')::boolean THEN RAISE EXCEPTION '%: Property management was not updated', x->>'reason' USING ERRCODE = 'WS403'; END IF;
       SELECT * INTO r FROM public.app_proc_requests WHERE id = r.id;
@@ -333,9 +349,9 @@ BEGIN
   RETURN app_private.proc_request_json(r, true);
 END $$;
 
-CREATE FUNCTION app_private.proc_package_json(k public.app_proc_packages, p_detail boolean DEFAULT false) RETURNS jsonb
+CREATE FUNCTION app_private.proc_package_json(k public.app_proc_packages, p_detail boolean DEFAULT false, p_ctx jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE a public.app_proc_awards; o public.app_proc_orders; j jsonb; mgr boolean := app_private.proc_holds('procurement.packages.manage');
+DECLARE a public.app_proc_awards; o public.app_proc_orders; j jsonb; mgr boolean := app_private.proc_has(p_ctx, 'procurement.packages.manage');
 BEGIN
   SELECT * INTO a FROM public.app_proc_awards WHERE package_id = k.id AND status IN ('recommended', 'approved');
   o := app_private.proc_package_order(k.id);
@@ -365,31 +381,32 @@ BEGIN
       'can', jsonb_build_object('edit', mgr AND k.status = 'open', 'quote', mgr AND k.status = 'open' AND o.status IS DISTINCT FROM 'issued',
         'recommend', mgr AND k.status = 'open' AND a.id IS NULL,
         'withdraw_award', mgr AND a.id IS NOT NULL AND o.status IS DISTINCT FROM 'issued',
-        'decide_award', app_private.proc_holds('procurement.awards.approve') AND a.status = 'recommended',
-        'draft_order', app_private.proc_holds('procurement.orders.issue') AND app_private.proc_holds('procurement.orders.view')
-          AND a.status = 'approved' AND (o.id IS NULL OR (o.status = 'draft' AND o.award_id IS DISTINCT FROM a.id)),
+        'decide_award', app_private.proc_has(p_ctx, 'procurement.awards.approve') AND a.status = 'recommended',
+        'draft_order', app_private.proc_has(p_ctx, 'procurement.orders.issue') AND app_private.proc_has(p_ctx, 'procurement.orders.view')
+          AND a.status = 'approved' AND (o.id IS NULL OR (o.status = 'draft' AND o.award_id IS DISTINCT FROM a.id
+            AND app_private.proc_reaches(p_ctx, 'procurement.orders.view', app_private.proc_order_people(o.id)))),
         'cancel', mgr AND k.status = 'open' AND o.id IS NULL,
-        'history', app_private.proc_holds('procurement.history.view')));
+        'history', app_private.proc_has(p_ctx, 'procurement.history.view')));
   END IF;
   RETURN j;
 END $$;
 
 CREATE FUNCTION public.app_proc_packages(p_filters jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE f jsonb := coalesce(p_filters, '{}'::jsonb);
+DECLARE f jsonb := coalesce(p_filters, '{}'::jsonb); c jsonb := app_private.proc_ctx();
 BEGIN
   IF app_private.proc_actor() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
-  IF NOT (app_private.proc_holds('procurement.packages.manage') OR app_private.proc_holds('procurement.awards.approve')) THEN
+  IF NOT (app_private.proc_has(c, 'procurement.packages.manage') OR app_private.proc_has(c, 'procurement.awards.approve')) THEN
     RAISE EXCEPTION 'permission_required: procurement.packages.manage' USING ERRCODE = 'WS403';
   END IF;
   RETURN jsonb_build_object(
-    'packages', coalesce((SELECT jsonb_agg(app_private.proc_package_json(k) ORDER BY k.created_at DESC) FROM (
+    'packages', coalesce((SELECT jsonb_agg(app_private.proc_package_json(k, false, c) ORDER BY k.created_at DESC) FROM (
       SELECT * FROM public.app_proc_packages k WHERE (coalesce((f->>'closed')::boolean, false) OR k.status = 'open')
        ORDER BY k.created_at DESC LIMIT 200) k), '[]'::jsonb),
     -- Approved requests no package holds yet, for the next package.
-    'ready_requests', CASE WHEN app_private.proc_holds('procurement.packages.manage') THEN coalesce((SELECT jsonb_agg(app_private.proc_request_json(r) ORDER BY r.created_at)
+    'ready_requests', CASE WHEN app_private.proc_has(c, 'procurement.packages.manage') THEN coalesce((SELECT jsonb_agg(app_private.proc_request_json(r) ORDER BY r.created_at)
       FROM public.app_proc_requests r WHERE r.status = 'approved' AND app_private.proc_request_package(r.id) IS NULL), '[]'::jsonb) ELSE '[]'::jsonb END,
-    'can', jsonb_build_object('create', app_private.proc_holds('procurement.packages.manage'), 'on', app_private.workspace_on('procurement')));
+    'can', jsonb_build_object('create', app_private.proc_has(c, 'procurement.packages.manage'), 'on', app_private.workspace_on('procurement')));
 END $$;
 
 CREATE FUNCTION public.app_proc_package(p_id uuid) RETURNS jsonb
@@ -422,21 +439,21 @@ END $$;
 
 CREATE FUNCTION public.app_proc_orders(p_filters jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE f jsonb := coalesce(p_filters, '{}'::jsonb); wide boolean;
+DECLARE f jsonb := coalesce(p_filters, '{}'::jsonb); wide boolean; c jsonb := app_private.proc_ctx() || app_private.proc_gate_ctx();
 BEGIN
   IF app_private.proc_actor() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
-  IF NOT (app_private.proc_holds('procurement.orders.view') OR app_private.proc_holds('procurement.awards.approve')) THEN
+  IF NOT (app_private.proc_has(c, 'procurement.orders.view') OR app_private.proc_has(c, 'procurement.awards.approve')) THEN
     RAISE EXCEPTION 'permission_required: procurement.orders.view' USING ERRCODE = 'WS403';
   END IF;
-  wide := app_private.proc_holds('procurement.awards.approve');
+  wide := app_private.proc_has(c, 'procurement.awards.approve');
   RETURN jsonb_build_object(
-    'orders', coalesce((SELECT jsonb_agg(app_private.proc_order_json(o) ORDER BY o.created_at DESC) FROM (
+    'orders', coalesce((SELECT jsonb_agg(app_private.proc_order_json(o, false, c) ORDER BY o.created_at DESC) FROM (
       SELECT * FROM public.app_proc_orders o
-       WHERE (wide OR app_private.proc_sees('procurement.orders.view', app_private.proc_order_people(o.id)))
+       WHERE (wide OR app_private.proc_reaches(c, 'procurement.orders.view', app_private.proc_order_people(o.id)))
          AND (coalesce(f->>'status', '') = '' OR o.status = f->>'status')
          AND (coalesce((f->>'closed')::boolean, false) OR o.status <> 'cancelled')
        ORDER BY o.created_at DESC LIMIT 300) o), '[]'::jsonb),
-    'can', jsonb_build_object('issue', app_private.proc_holds('procurement.orders.issue'), 'on', app_private.workspace_on('procurement')));
+    'can', jsonb_build_object('issue', app_private.proc_has(c, 'procurement.orders.issue'), 'on', app_private.workspace_on('procurement')));
 END $$;
 
 CREATE FUNCTION public.app_proc_order(p_id uuid) RETURNS jsonb
@@ -474,10 +491,11 @@ END $$;
 -- Issued orders waiting for deliveries, for the receiving inspector: quantities only.
 CREATE FUNCTION public.app_proc_deliveries(p_filters jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE f jsonb := coalesce(p_filters, '{}'::jsonb); inspector boolean := app_private.proc_holds('procurement.receiving.inspect');
+DECLARE f jsonb := coalesce(p_filters, '{}'::jsonb); c jsonb := app_private.proc_ctx();
+  inspector boolean := app_private.proc_has(c, 'procurement.receiving.inspect');
 BEGIN
   IF app_private.proc_actor() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
-  IF NOT (inspector OR app_private.proc_holds('procurement.orders.view')) THEN
+  IF NOT (inspector OR app_private.proc_has(c, 'procurement.orders.view')) THEN
     RAISE EXCEPTION 'permission_required: procurement.receiving.inspect' USING ERRCODE = 'WS403';
   END IF;
   RETURN jsonb_build_object('orders', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.id, 'number', o.number, 'issued_version', o.issued_version,
@@ -488,10 +506,10 @@ BEGIN
           'delivered_on', r.delivered_on) ORDER BY r.created_at DESC) FROM public.app_proc_receipts r WHERE r.order_id = o.id AND r.status <> 'void'), '[]'::jsonb))
       ORDER BY o.deliver_by NULLS LAST, o.issued_at)
     FROM public.app_proc_orders o
-   WHERE o.status = 'issued' AND (inspector OR app_private.proc_sees('procurement.orders.view', app_private.proc_order_people(o.id)))
+   WHERE o.status = 'issued' AND (inspector OR app_private.proc_reaches(c, 'procurement.orders.view', app_private.proc_order_people(o.id)))
      AND (coalesce((f->>'complete')::boolean, false) OR EXISTS (SELECT 1 FROM public.app_proc_order_lines l JOIN app_private.proc_line_totals(o.id) t
           ON t.order_line_id = l.id WHERE t.accepted < l.issued_qty OR t.held > 0))), '[]'::jsonb),
-    'can', jsonb_build_object('receive', inspector, 'correct', app_private.proc_holds('procurement.receiving.correct'), 'on', app_private.workspace_on('procurement')));
+    'can', jsonb_build_object('receive', inspector, 'correct', app_private.proc_has(c, 'procurement.receiving.correct'), 'on', app_private.workspace_on('procurement')));
 END $$;
 
 CREATE FUNCTION public.app_proc_receipt(p_id uuid) RETURNS jsonb
@@ -584,20 +602,20 @@ END $$;
 -- What waits for the caller's approval.
 CREATE FUNCTION public.app_proc_approvals() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE me uuid := app_private.proc_actor(); req boolean := app_private.proc_holds('procurement.requests.approve');
-  aw boolean := app_private.proc_holds('procurement.awards.approve');
+DECLARE me uuid := app_private.proc_actor(); c jsonb := app_private.proc_ctx() || app_private.proc_gate_ctx();
+  req boolean := app_private.proc_has(c, 'procurement.requests.approve'); aw boolean := app_private.proc_has(c, 'procurement.awards.approve');
 BEGIN
   IF me IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
   IF NOT (req OR aw) THEN RAISE EXCEPTION 'permission_required: procurement.awards.approve' USING ERRCODE = 'WS403'; END IF;
   RETURN jsonb_build_object(
-    'requests', CASE WHEN req THEN coalesce((SELECT jsonb_agg(app_private.proc_request_json(r, true) ORDER BY r.submitted_at)
+    'requests', CASE WHEN req THEN coalesce((SELECT jsonb_agg(app_private.proc_request_json(r, true, c) ORDER BY r.submitted_at)
       FROM public.app_proc_requests r WHERE r.status = 'submitted'), '[]'::jsonb) ELSE '[]'::jsonb END,
     'awards', CASE WHEN aw THEN coalesce((SELECT jsonb_agg(app_private.proc_award_json(a) || jsonb_build_object('package',
-        app_private.proc_package_json(k), 'comparison', app_private.proc_comparison(k.id),
+        app_private.proc_package_json(k, false, c), 'comparison', app_private.proc_comparison(k.id),
         'mine', a.recommended_by = me OR EXISTS (SELECT 1 FROM public.app_proc_package_requests pr JOIN public.app_proc_requests r ON r.id = pr.request_id
           WHERE pr.package_id = k.id AND pr.removed_at IS NULL AND me IN (r.requested_by, r.created_by))) ORDER BY a.recommended_at)
       FROM public.app_proc_awards a JOIN public.app_proc_packages k ON k.id = a.package_id WHERE a.status = 'recommended'), '[]'::jsonb) ELSE '[]'::jsonb END,
-    'variations', CASE WHEN aw THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id', v.id, 'order', app_private.proc_order_json(o), 'base_version', v.base_version,
+    'variations', CASE WHEN aw THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id', v.id, 'order', app_private.proc_order_json(o, false, c), 'base_version', v.base_version,
         'changes', v.changes, 'reason', v.reason, 'delta_before_vat', to_char(v.delta_before_vat, 'FM999999999990.00'),
         'delta_vat', to_char(app_private.proc_vat(v.delta_before_vat, o.vat_rate), 'FM999999999990.00'), 'priced', v.priced,
         'proposed_by', app_private.person_json(v.proposed_by), 'proposed_at', v.proposed_at, 'mine', v.proposed_by = me) ORDER BY v.proposed_at)
@@ -607,29 +625,31 @@ END $$;
 
 CREATE FUNCTION public.app_proc_today() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE me uuid := app_private.proc_require('procurement.today.view'); s text := app_private.proc_scope('procurement.today.view');
-  orders_on boolean := app_private.proc_holds('procurement.orders.view'); inspect boolean := app_private.proc_holds('procurement.receiving.inspect');
+DECLARE me uuid := app_private.proc_require('procurement.today.view'); c jsonb := app_private.proc_ctx() || app_private.proc_gate_ctx();
+  s text := app_private.proc_scope_in(c, 'procurement.today.view');
+  orders_on boolean := app_private.proc_has(c, 'procurement.orders.view'); inspect boolean := app_private.proc_has(c, 'procurement.receiving.inspect');
+  intake boolean := app_private.proc_scope_in(c, 'procurement.requests.view') = 'all';
 BEGIN
   RETURN jsonb_build_object('scope', s,
     'workspaces', jsonb_build_object('procurement', app_private.workspace_on('procurement'),
-      'finance', app_private.handoff_receiver_live('proc_funding'), 'legal', app_private.handoff_receiver_live('proc_legal')),
+      'finance', (c->'gates'->>'funding_live')::boolean, 'legal', (c->'gates'->>'legal_live')::boolean),
     'my_requests', (SELECT coalesce(jsonb_object_agg(x.stage, x.n), '{}'::jsonb) FROM (
       SELECT app_private.proc_request_stage(r)->>'stage' AS stage, count(*) AS n FROM public.app_proc_requests r
        WHERE me IN (r.requested_by, r.created_by) AND r.status NOT IN ('cancelled') GROUP BY 1) x),
     'to_approve', jsonb_build_object(
-      'requests', CASE WHEN app_private.proc_holds('procurement.requests.approve') THEN (SELECT count(*) FROM public.app_proc_requests r
+      'requests', CASE WHEN app_private.proc_has(c, 'procurement.requests.approve') THEN (SELECT count(*) FROM public.app_proc_requests r
         WHERE r.status = 'submitted' AND r.requested_by IS DISTINCT FROM me AND r.created_by IS DISTINCT FROM me) ELSE 0 END,
-      'awards', CASE WHEN app_private.proc_holds('procurement.awards.approve') THEN (SELECT count(*) FROM public.app_proc_awards a WHERE a.status = 'recommended' AND a.recommended_by <> me) ELSE 0 END,
-      'variations', CASE WHEN app_private.proc_holds('procurement.awards.approve') THEN (SELECT count(*) FROM public.app_proc_variations v WHERE v.status = 'proposed' AND v.proposed_by <> me) ELSE 0 END),
-    'incoming_repairs', CASE WHEN app_private.proc_scope('procurement.requests.view') = 'all' AND app_private.proc_holds('procurement.packages.manage') THEN (SELECT count(*) FROM public.app_handoffs h WHERE h.type = 'pm_repair_buying' AND h.status = 'open') ELSE 0 END,
-    'repair_updates_waiting', CASE WHEN app_private.proc_scope('procurement.requests.view') = 'all' THEN (SELECT count(*) FROM public.app_proc_requests r
+      'awards', CASE WHEN app_private.proc_has(c, 'procurement.awards.approve') THEN (SELECT count(*) FROM public.app_proc_awards a WHERE a.status = 'recommended' AND a.recommended_by <> me) ELSE 0 END,
+      'variations', CASE WHEN app_private.proc_has(c, 'procurement.awards.approve') THEN (SELECT count(*) FROM public.app_proc_variations v WHERE v.status = 'proposed' AND v.proposed_by <> me) ELSE 0 END),
+    'incoming_repairs', CASE WHEN intake AND app_private.proc_has(c, 'procurement.packages.manage') THEN (SELECT count(*) FROM public.app_handoffs h WHERE h.type = 'pm_repair_buying' AND h.status = 'open') ELSE 0 END,
+    'repair_updates_waiting', CASE WHEN intake THEN (SELECT count(*) FROM public.app_proc_requests r
       WHERE r.pm_handoff_id IS NOT NULL AND r.status <> 'cancelled' AND (app_private.proc_repair_json(r)->>'pending_update')::boolean) ELSE 0 END,
-    'ready_to_package', CASE WHEN app_private.proc_holds('procurement.packages.manage') THEN (SELECT count(*) FROM public.app_proc_requests r
+    'ready_to_package', CASE WHEN app_private.proc_has(c, 'procurement.packages.manage') THEN (SELECT count(*) FROM public.app_proc_requests r
       WHERE r.status = 'approved' AND app_private.proc_request_package(r.id) IS NULL) ELSE 0 END,
     'orders_waiting', CASE WHEN orders_on THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.id, 'number', o.number, 'version', o.version,
-        'supplier', app_private.proc_supplier_json(o.supplier_party_id), 'blockers', app_private.proc_order_gates(o)->'blockers') ORDER BY o.created_at)
+        'supplier', app_private.proc_supplier_json(o.supplier_party_id), 'blockers', app_private.proc_order_gates(o, c)->'blockers') ORDER BY o.created_at)
       FROM public.app_proc_orders o WHERE (o.status = 'draft' OR (o.status = 'issued' AND o.version > o.issued_version))
-        AND (s = 'all' OR app_private.proc_sees('procurement.today.view', app_private.proc_order_people(o.id)))), '[]'::jsonb) ELSE '[]'::jsonb END,
+        AND app_private.proc_reaches(c, 'procurement.today.view', app_private.proc_order_people(o.id))), '[]'::jsonb) ELSE '[]'::jsonb END,
     'deliveries_open', CASE WHEN orders_on OR inspect THEN (SELECT count(*) FROM public.app_proc_orders o WHERE o.status = 'issued'
       AND EXISTS (SELECT 1 FROM public.app_proc_order_lines l JOIN app_private.proc_line_totals(o.id) t ON t.order_line_id = l.id WHERE t.accepted < l.issued_qty)) ELSE 0 END,
     'held_lines', CASE WHEN orders_on OR inspect THEN (SELECT count(*) FROM public.app_proc_receipt_lines rl JOIN public.app_proc_receipts r ON r.id = rl.receipt_id
@@ -749,7 +769,7 @@ END $$;
 REVOKE ALL ON FUNCTION app_private.proc_receipt_lines_json(uuid), app_private.proc_accepted_elsewhere(uuid, uuid),
   app_private.proc_receipt_json(public.app_proc_receipts, boolean), app_private.proc_receipt_save(jsonb), app_private.proc_receipt_send(public.app_proc_receipts),
   app_private.proc_receipt_repairs(uuid), app_private.proc_receipt_finalise(jsonb), app_private.proc_receipt_correct(jsonb),
-  app_private.proc_receipt_discard(jsonb), app_private.proc_package_json(public.app_proc_packages, boolean), app_private.proc_trade_clean(jsonb)
+  app_private.proc_receipt_discard(jsonb), app_private.proc_package_json(public.app_proc_packages, boolean, jsonb), app_private.proc_trade_clean(jsonb)
   FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION public.app_proc_projects(text), public.app_proc_requests(jsonb), public.app_proc_request(uuid),

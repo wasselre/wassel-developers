@@ -102,7 +102,7 @@ const browserRefusal = async (user, sql, args = []) => {
 const U = {
   requester: uuid(401), requester2: uuid(402), buyer: uuid(403), buyer2: uuid(404), approver: uuid(405), inspector: uuid(406),
   manager: uuid(407), approverRequester: uuid(408), controller: uuid(409), ap: uuid(410), lawyer: uuid(411), pmUser: uuid(412),
-  outsider: uuid(413), uploader: uuid(414), buyerOwn: uuid(415),
+  outsider: uuid(413), uploader: uuid(414), buyerOwn: uuid(415), ordersOwn: uuid(416),
 };
 for (const [name, id] of Object.entries(U)) {
   await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `proc-${name}@example.test`, uuid(100)]);
@@ -140,6 +140,10 @@ await testRole('property', 'test_router', ['pm.repairs.route'], [U.pmUser]);
   const r = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort) values ($1, 'test_buyer_own', 'x', 'x', 'test', 91) returning id`, [w]);
   await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'procurement.requests.view', 'own'), ($1, 'procurement.packages.manage', 'all')`, [r]);
   await join('procurement', 'test_buyer_own', [U.buyerOwn]);
+  // A buyer who issues orders but sees only their own (acting on a handoff follows the acting side's key).
+  const o = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort) values ($1, 'test_orders_own', 'x', 'x', 'test', 92) returning id`, [w]);
+  await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'procurement.orders.view', 'own'), ($1, 'procurement.orders.issue', 'all')`, [o]);
+  await join('procurement', 'test_orders_own', [U.ordersOwn]);
 }
 
 // Projects, suppliers and files.
@@ -445,6 +449,10 @@ await check('P07 a company-paid repair from Property management makes one reques
   const hc = await open(companyRepair); const ho = await open(ownerRepair);
   const list = await call(U.buyer, 'app_proc_requests', {});
   assert.equal(list.incoming.length, 2);
+  for (const id of [hc, ho]) {
+    const shown = (await sqlAs(U.buyer, 'select app_private.handoff_json(h) v from app_handoffs h where h.id = $1', [id]))[0].v;
+    assert.deepEqual(list.incoming.find((x) => x.id === id), shown, 'the list shows the handoff as the groundwork does');
+  }
   assert.equal(await refusal(U.inspector, 'app_proc_request_action', 'take_repair', { handoff_id: hc }), 'permission_required');
   assert.equal(await refusal(U.buyerOwn, 'app_proc_request_action', 'take_repair', { handoff_id: hc }), 'permission_required', 'taking repairs needs every request in view');
   assert.equal((await call(U.buyerOwn, 'app_proc_requests', {})).can.take_repairs, false);
@@ -640,6 +648,84 @@ await check('P16 projects are All Projects records; a draft order cancelled unto
   await sameAsQuery(U.lawyer); await sameAsQuery(U.controller);
 });
 
+await check('P17 acting follows the acting side\'s own key: an order sent by someone outside your reach is changed or cancelled by someone who reaches it; orders outside your scope are not acted on', async () => {
+  const r = await approvedRequest(U.requester, 'Paint', [['Paint', '10', 'tin']]);
+  let k = await quotedPackage([r], [[S.supplierB, ['20']], [S.supplierC, ['21']]]);
+  k = await award(k, S.supplierB);
+  let o = await ord(U.ordersOwn, 'draft', { package_id: k.id });
+  o = await terms(o); // a colleague who sees every order sets the terms and sends it
+  o = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
+  let mine = await order(U.ordersOwn, o.id);
+  assert.equal(mine.sent_reached, false);
+  assert.equal(mine.can.revise, false);
+  assert.equal(mine.can.cancel, false);
+  assert.equal(await ordRefusal(U.ordersOwn, 'revise', { order_id: o.id, version: o.version, reason: 'Ask again' }), 'sent_out_of_reach');
+  assert.equal(await ordRefusal(U.ordersOwn, 'cancel', { order_id: o.id, version: o.version, reason: 'Not needed' }), 'sent_out_of_reach');
+  assert.equal(await ordRefusal(U.ordersOwn, 'update', { order_id: o.id, version: o.version, terms_mode: 'custom', terms_file_id: await upload(U.ordersOwn, 'other.pdf') }),
+    'sent_out_of_reach', 'new terms are a new version, which withdraws what the colleague sent');
+  const noted = await ord(U.ordersOwn, 'update', { order_id: o.id, version: o.version, delivery_note: 'Gate 2' });
+  assert.equal(noted.version, o.version, 'a delivery note changes no version and withdraws nothing');
+  assert.equal((await handoff('proc_funding', o.id, o.version)).status, 'open');
+  assert.equal((await order(U.buyer, o.id)).can.revise, true);
+  o = await ord(U.buyer, 'revise', { order_id: o.id, version: o.version, reason: 'Ask again' });
+  assert.equal((await handoff('proc_funding', o.id, o.version - 1)).status, 'withdrawn');
+  // Sent by them, it is theirs to cancel.
+  o = await ord(U.ordersOwn, 'send', { order_id: o.id, version: o.version });
+  mine = await order(U.ordersOwn, o.id);
+  assert.equal(mine.sent_reached, true);
+  assert.equal(mine.can.cancel, true);
+  o = await ord(U.ordersOwn, 'cancel', { order_id: o.id, version: o.version, reason: 'Bought elsewhere' });
+  assert.equal(o.status, 'cancelled');
+  assert.equal((await handoff('proc_funding', o.id, o.version)).status, 'withdrawn');
+  // An order they do not see is not acted on either.
+  const r2 = await approvedRequest(U.requester2, 'Sealant', [['Sealant', '4', 'tube']]);
+  let k2 = await quotedPackage([r2], [[S.supplierB, ['9']], [S.supplierC, ['10']]]);
+  k2 = await award(k2, S.supplierB);
+  const other = await ord(U.buyer, 'draft', { package_id: k2.id });
+  assert.equal(await refusal(U.ordersOwn, 'app_proc_order', other.id), 'not_found');
+  assert.equal(await ordRefusal(U.ordersOwn, 'update', { order_id: other.id, version: other.version, delivery_note: 'x' }), 'not_found');
+  assert.equal(await ordRefusal(U.ordersOwn, 'cancel', { order_id: other.id, version: other.version, reason: 'x' }), 'not_found');
+  assert.equal(await ordRefusal(U.ordersOwn, 'draft', { package_id: k2.id }), 'not_found');
+  const listed = (await call(U.ordersOwn, 'app_proc_orders', { closed: true })).orders.map((x) => x.id);
+  assert.ok(listed.includes(o.id) && !listed.includes(other.id));
+});
+
+await check('P18 lists work out each person\'s scopes once and show exactly what each row\'s own read shows', async () => {
+  const people = ['requester', 'requester2', 'approverRequester', 'buyer', 'buyerOwn', 'ordersOwn', 'approver', 'manager', 'inspector', 'outsider'];
+  const opens = async (user, fn, id) => (await refusal(user, fn, id)) === null;
+  const listOr = async (user, fn) => { try { return await call(user, fn, { closed: true }); } catch { return null; } };
+  const strip = (x, keys) => Object.fromEntries(Object.entries(x).filter(([key]) => !keys.includes(key)));
+  const requestIds = (await q('select id from app_proc_requests')).map((x) => x.id);
+  const orderIds = (await q('select id from app_proc_orders')).map((x) => x.id);
+  const packageIds = (await q('select id from app_proc_packages')).map((x) => x.id);
+  for (const name of people) {
+    const user = U[name];
+    const requests = await listOr(user, 'app_proc_requests');
+    const shown = new Set((requests?.requests ?? []).map((x) => x.id));
+    for (const id of requestIds) assert.equal(shown.has(id), await opens(user, 'app_proc_request', id), `${name} request ${id}`);
+    const orders = await listOr(user, 'app_proc_orders');
+    const listedOrders = new Set((orders?.orders ?? []).map((x) => x.id));
+    for (const id of orderIds) assert.equal(listedOrders.has(id), await opens(user, 'app_proc_order', id), `${name} order ${id}`);
+    const packages = await listOr(user, 'app_proc_packages');
+    const listedPackages = new Set((packages?.packages ?? []).map((x) => x.id));
+    for (const id of packageIds) assert.equal(listedPackages.has(id), await opens(user, 'app_proc_package', id), `${name} package ${id}`);
+  }
+  // Each row as the list builds it equals the same row's own read, gates and repair state included.
+  for (const name of ['buyer', 'ordersOwn', 'approver']) {
+    for (const x of (await call(U[name], 'app_proc_orders', { closed: true })).orders) {
+      const one = await order(U[name], x.id);
+      assert.deepEqual(x.gates, one.gates, `${name} order ${x.number}`);
+      assert.deepEqual(x, strip(one, Object.keys(one).filter((key) => !(key in x))));
+    }
+  }
+  for (const x of (await call(U.buyer, 'app_proc_requests', { closed: true })).requests) {
+    assert.deepEqual(x, strip(await call(U.buyer, 'app_proc_request', x.id), ['notes', 'files', 'can']));
+  }
+  for (const x of (await call(U.buyer, 'app_proc_packages', { closed: true })).packages) {
+    assert.deepEqual(x, strip(await call(U.buyer, 'app_proc_package', x.id), ['scopes', 'comparison', 'quote_history', 'awards', 'files', 'can']));
+  }
+});
+
 await check('P15 browsers cannot read Procurement\'s tables or call its internal functions', async () => {
   const denied = /permission denied/;
   for (const t of ['app_proc_requests', 'app_proc_quotes', 'app_proc_orders', 'app_proc_order_lines', 'app_proc_receipts', 'app_proc_log', 'app_proc_files']) {
@@ -647,6 +733,9 @@ await check('P15 browsers cannot read Procurement\'s tables or call its internal
   }
   assert.match(String(await browserRefusal(U.manager, `select app_private.proc_order_issue('{}')`)), denied);
   assert.match(String(await browserRefusal(U.manager, `select app_private.proc_repair_sync($1)`, [uuid(1)])), denied);
+  const exposed = await q(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'app_private' and p.proname like 'proc\\_%' and has_function_privilege('authenticated', p.oid, 'EXECUTE')`);
+  assert.deepEqual(exposed.map((x) => x.f), [], 'every internal Procurement function is closed to browsers');
 });
 
 console.log(`${passed} procurement checks passed, ${failed} failed`);

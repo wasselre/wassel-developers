@@ -12,7 +12,7 @@ import { sar } from '@/lib/commerce/format';
 import { EVIDENCE_HINT_WORDS, RECEIVER_OFF_WORDS } from '@/lib/handoffs/api';
 import { ProcApiContext, procRequestKey, type DeliveryOrder, type GateHandoff, type ProcOrder, type Receipt } from '@/lib/procurement/api';
 import { orderPdfFile } from '@/lib/procurement/orderDocument';
-import { BLOCKERS, EXEMPTION_WHY, FUNDING_STATE, LEGAL_STATE, ORDER_STATUS, OUTCOME, RECEIPT_STATUS, RECEIVING, TERMS_MODE, VARIATION_STATUS, personName, supplierName, word } from '@/lib/procurement/labels';
+import { BLOCKERS, EXEMPTION_WHY, FUNDING_STATE, LEGAL_STATE, ORDER_STATUS, OUTCOME, PROC_ERRORS, RECEIPT_STATUS, RECEIVING, TERMS_MODE, VARIATION_STATUS, personName, supplierName, word } from '@/lib/procurement/labels';
 import { AmountBlock, Day, Empty, Files, Heading, HistoryButton, Loading, Note, OffBanner, Pill, ReasonForm, Refusal, Section, When, asciiNumber, riyadhToday, useAct, useIsAr, useProcLoad, useT } from './parts';
 
 export default function OrdersPage() {
@@ -224,6 +224,7 @@ function OrderPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
       {can.cancel && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء المسودة', 'Cancel the draft')}</button>}
       {can.history && <HistoryButton entity="order" id={o.id} />}
     </div>
+    {o.sent_reached === false && (can.edit || can.send) && <p className="text-xs text-charcoal/70">{word(PROC_ERRORS, 'sent_out_of_reach', isAr)}</p>}
     {mode === 'terms' && <TermsForm o={o} onDone={done} />}
     {mode === 'variation' && <VariationForm o={o} onDone={done} onClose={() => setMode(null)} />}
     {mode === 'revise' && <ReasonForm label={t('لماذا يُطلب من جديد', 'Why is it asked again?')} action={t('نسخة جديدة', 'New version')} onClose={() => setMode(null)}

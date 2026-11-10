@@ -1,7 +1,7 @@
 -- Procurement: corrections from the joint Procurement and Finance release's reviews (round R17;
 -- docs/procurement.md).
 --
--- * R17-B-1 (with Finance, 20261111152000): cancelling an order releases what Finance still holds for it.
+-- * R17-B-1 (with Finance, 20261111162000): cancelling an order releases what Finance still holds for it.
 --   Requests still open are withdrawn, as before; then Procurement calls Finance's
 --   app_private.fin_order_cancelled(order, reason), agreed with Finance: it releases every reservation of
 --   the order in any version that is still reserved or held, logs it in Finance's history, and refuses
@@ -40,7 +40,7 @@ BEGIN
   FOR h IN SELECT * FROM public.app_handoffs WHERE source_id = o.id AND type IN ('proc_funding', 'proc_legal') AND status IN ('open', 'accepted') LOOP
     PERFORM app_private.handoff_withdraw(h.id, 'Order cancelled: ' || v_reason);
   END LOOP;
-  -- Finance releases every reservation it still holds for the order (its 20261111152000), and refuses
+  -- Finance releases every reservation it still holds for the order (its 20261111162000), and refuses
   -- (order_committed) if it holds a commitment, which rolls this cancel back.
   IF to_regprocedure('app_private.fin_order_cancelled(uuid,text)') IS NOT NULL THEN
     EXECUTE 'SELECT app_private.fin_order_cancelled($1, $2)' INTO released USING o.id, v_reason;

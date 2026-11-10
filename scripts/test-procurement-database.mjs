@@ -752,7 +752,7 @@ await check('P19 cancelling an order has Finance release what it holds for it; w
   o = await ord(U.buyer, 'cancel', { order_id: o.id, version: o.version, reason: 'Duplicate' });
   assert.equal(o.status, 'cancelled');
   assert.equal((await handoff('proc_funding', o.id, o.version)).status, 'withdrawn');
-  // With it: a stand-in for Finance's app_private.fin_order_cancelled (20261111152000) records each call.
+  // With it: a stand-in for Finance's app_private.fin_order_cancelled (20261111162000) records each call.
   await db.exec(`create table public.test_fin_cancelled(order_id uuid, reason text);
     create function app_private.fin_order_cancelled(p_order uuid, p_reason text) returns integer
     language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $f$

@@ -101,7 +101,7 @@ On the shared handoff record, so a retry reuses the same handoff
   Evidence is recorded on the groundwork's own function, which checks the evidence key.
 - **Cancelling releases Finance's reservation** (R17-B-1, agreed with Finance). Open funding and
   legal requests are withdrawn; then Procurement calls Finance's `app_private.fin_order_cancelled(order,
-  reason)` (Finance's 20261111152000), which releases every reservation of the order, in any version,
+  reason)` (Finance's 20261111162000), which releases every reservation of the order, in any version,
   that is still reserved or held, logs it in Finance's history, and works whether Finance is on or off.
   If Finance holds a commitment for the order it refuses (`order_committed`) and the cancel rolls back.
   Finance's answer on the funding handoff stays as given. The order's history records how many

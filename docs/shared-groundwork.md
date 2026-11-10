@@ -117,18 +117,19 @@ Rules:
   seen and optionally a file (`app_handoff_record_evidence`). The date may be up to a year before
   the handoff (an emailed approval can come first), never later than today. The caller is the
   named person. Evidence records only an approval or completion that happened outside the app; an
-  outside refusal is a withdrawal with its reason, by the sending side. Evidence settles the
-  handoff; a later answer cannot overwrite it. Every action that relies on manual evidence refuses
-  the person who recorded it: Procurement's order issue (its `proc_funding` and `proc_legal`
-  evidence), Property's management-agreement approval (its `pm_agreement_review` evidence), and any
+  outside refusal is a withdrawal with its reason, by the sending side. Its files then stop opening
+  to the other side. Evidence settles the handoff; a later answer cannot overwrite it. Every action
+  that relies on manual evidence refuses the person who recorded it: Procurement's order issue (its
+  `proc_funding` and `proc_legal` evidence), Property's management-agreement approval (its
+  `pm_agreement_review` evidence), and any
   later one. Holders of the evidence key see the type's handoffs, so a payload carries nothing
   they should not see. The sender's own screen shows `EVIDENCE_BY_COLLEAGUE_WORDS`
   (`src/lib/handoffs/api.ts`): a colleague with the evidence key records it, and if nobody else
   holds that key, it is given to a colleague or the handoff is withdrawn. While the receiver is on,
   evidence is refused (`receiver_on`).
 - **Files a handoff names open to whoever sees it**, see Files below. Name a file in a payload under
-  a key ending in `_file_id` (one id) or `_file_ids` (a list), at the top level or on a line of
-  `lines`.
+  a key named `file_id`/`file_ids` or ending in `_file_id`/`_file_ids`, in any letter case and at
+  any depth (a key like `profile_id` is not one).
 - **Never inside a record save**: the handoff and bank functions raise WS409 for a closed
   handoff, a changed source and a switched-off receiver; the record store reads WS409 as a version
   conflict, so call them from a workspace's own checked function, not from a `records` save.
@@ -163,20 +164,22 @@ Files the groundwork itself passes on (migrations `*_shared_groundwork_handoff_f
 papers, `app_files_named_groundwork`):
 - **Files named in a handoff** open to whoever sees that handoff (`handoff_visible`): every holder of
   that type's sending, receiving or evidence key, at any scope and across every handoff of the type,
-  not only the person who takes it on; and system owners. They are the payload's keys ending in
-  `file_id` or `file_ids`, at any depth and in any letter case, and the evidence file recorded on it;
-  they are listed in `app_handoff_files`. The sender names only a file it can already open
-  (`file_not_yours`), and a value that is not a file id is refused (`handoff_invalid`).
+  not only the person who takes it on; and system owners. They are the payload's keys named
+  `file_id`/`file_ids` or ending in `_file_id`/`_file_ids`, at any depth and in any letter case, and
+  the evidence file recorded on it; they are listed in `app_handoff_files`. The sender names only a
+  file it can already open (`file_not_yours`), and a value that is not a file id is refused
+  (`handoff_invalid`).
 - **Named papers travel too** (owner, 2026-11-10, D-4). A file is a named paper (restricted) by its
   document type: today national IDs, reservation forms, sales contracts, payment receipts, bank
-  letters, leases, ownership deeds, invoices and owner statements, or when someone marks it so. A named
-  paper named in a handoff opens to whoever sees the handoff, **unless Legal or HR sent it**: theirs
-  follow their own rules.
+  letters, leases, ownership deeds, invoices and owner statements, or when someone marks it so (the
+  library shows these as «لأشخاص محددين» / “Named people”). A named paper listed in a handoff opens
+  to whoever sees the handoff, **unless Legal or HR sent it**: theirs follow their own rules.
 - **The evidence file of a bank verification**, named paper or not (a bank letter usually is), opens
   to holders of `finance.payees.bank`.
-- **A handoff sent by mistake** (D-5): one withdrawn, or replaced by a newer version, before anyone
-  accepted, answered, refused or recorded evidence on it stops opening its files. Once someone has
-  worked on it, its files stay open as part of the record.
+- **A handoff withdrawn before anyone worked on it** (D-5): one withdrawn (sent by mistake, or
+  refused outside the app) or replaced by a newer version before anyone accepted, answered, refused
+  or recorded evidence on it no longer opens its files through that handoff; a newer version opens
+  the files it names. Once someone has worked on it, its files stay open as part of the record.
 - Call recordings never open this way.
 
 A workspace that lets colleagues open its own files adds its own read rule in its own migration, in

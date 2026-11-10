@@ -251,9 +251,10 @@ Known follow-ups, all older than this work except bulk edit's repeated subject, 
   The key is declared in `linkedCreate.ts` while `src/types/index.ts` is held by another session;
   move it into `ModelField` once that file is free. A typed phone that belongs to a client the person
   cannot open, and the appointment's project, client and date rules, are worded in both languages.
-- Open: the appointment form marks its project optional while the sales rules require it, so a
-  missing project is found only on Save (now worded). Marking `project_id` required on the
-  appointments model is a settings change for the owner.
+- Fixed 2026-11-10 (owner: "Yes, mark it required"): the appointment form asks for the project
+  before Save, as the sales rules already require (migration `*_appointment_project_required.sql`,
+  matched by the field's settings), so a phone-first appointment no longer creates its new client
+  and then fails for a missing project.
 - Open: the record form keeps no draft and the sidebar does not ask before leaving it, so an
   appointment typed and left to add a client in Sales → New client is lost.
 

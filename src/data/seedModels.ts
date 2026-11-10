@@ -1386,7 +1386,9 @@ const appointmentsModel: AppModel = {
             label_ar: 'المشروع',
             label_en: 'Project',
             type: 'lookup',
-            required: false,
+            // The sales rules refuse an appointment without a project, so the form asks for it
+            // before Save (migration *_appointment_project_required.sql; owner 2026-11-10).
+            required: true,
             order: 4,
             section_id: apptBaseSectionId,
             width: 'half',

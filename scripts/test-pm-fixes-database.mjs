@@ -621,6 +621,58 @@ await check('part 2: the approved cost goes to Finance once the contractor is on
   await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'owner' });
 });
 
+// Counts the groundwork's scope lookups while body runs; lists must not run them per row (docs/shared-groundwork.md).
+const countingScopes = async (body) => {
+  await db.exec(`ALTER FUNCTION app_private.handoff_key_scope(text, text) RENAME TO handoff_key_scope_counted;
+    CREATE FUNCTION app_private.handoff_key_scope(p_kind text, p_key text) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $f$
+    BEGIN
+      PERFORM set_config('test.scope_calls', (coalesce(nullif(current_setting('test.scope_calls', true), ''), '0')::int + 1)::text, false);
+      RETURN app_private.handoff_key_scope_counted(p_kind, p_key);
+    END $f$;
+    GRANT EXECUTE ON FUNCTION app_private.handoff_key_scope(text, text) TO authenticated;`);
+  const lookups = async (user, fn, ...args) => {
+    await db.exec(`SELECT set_config('test.scope_calls', '0', false)`);
+    const out = await call(user, fn, ...args);
+    return [Number(await scalar(`select current_setting('test.scope_calls', true)`)), out];
+  };
+  try {
+    await body(lookups);
+  } finally {
+    await db.exec(`DROP FUNCTION app_private.handoff_key_scope(text, text);
+      ALTER FUNCTION app_private.handoff_key_scope_counted(text, text) RENAME TO handoff_key_scope;`);
+  }
+};
+
+await check('part 2: every cost send names its repair, so Finance keeps one live bill per repair (R17-B-6); the panels work out scopes once per call', async () => {
+  const r = await officeRepair('Fix the chiller', '400');
+  const quote = async (amount) => {
+    await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: r, amount, scope: `Chiller, ${amount}` });
+    await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: r, route: 'owner', owner_party_id: S.owner4, evidence: 'Owner agreed by phone' });
+  };
+  const first = await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r });
+  await quote('450');
+  const second = await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r });
+  assert.notEqual(second.handoff_id, first.handoff_id, 'a new approved cost is a new version');
+  const sent = await q(`select source_table, source_id, source_version, status, payload->>'repair_id' as repair, (payload->>'quote_version')::int as quote
+    from app_handoffs where type = 'pm_repair_cost' and source_id = $1 order by source_version`, [r]);
+  assert.deepEqual(sent.map((x) => [x.source_table, x.source_id, x.repair, x.source_version, x.quote]),
+    [['app_pm_requests', r, r, 1, 1], ['app_pm_requests', r, r, 2, 2]], "each version names the repair as Finance's one-bill key");
+  assert.equal(sent[0].status, 'superseded');
+
+  // Once per call: the groundwork's scope lookups do not grow with the handoffs listed.
+  await countingScopes(async (lookups) => {
+    const [before, panel] = await lookups(U.maint, 'app_pm_request_routing', r);
+    assert.deepEqual(panel.handoffs.map((h) => [h.id, h.visible]), [[second.handoff_id, true], [first.handoff_id, true]]);
+    await quote('480');
+    await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r });
+    const [after, more] = await lookups(U.maint, 'app_pm_request_routing', r);
+    assert.equal(more.handoffs.length, 3);
+    assert.equal(after, before, 'as many scope lookups with one more handoff');
+    assert.ok(before > 0 && before <= 6, `three keys for each of the two repair types, once (${before})`);
+  });
+});
+
 await check('part 2: a warranty repair records its claim and is never billed while the claim stands', async () => {
   const r = await repair('Cracked tile', '120');
   await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'warranty' });
@@ -684,6 +736,11 @@ await check('part 2: an agreement goes to Legal; approval waits for the answer a
   assert.equal(await scalar(`select status from app_pm_agreements where id = $1`, [ag]), 'active');
   const review = await call(U.mgr1, 'app_pm_agreement_review', ag);
   assert.deepEqual([review.handoffs[0].status, review.handoffs[0].answered_mode, review.receiver_on], ['answered', 'manual', false]);
+  await countingScopes(async (lookups) => {
+    const [n, again] = await lookups(U.mgr1, 'app_pm_agreement_review', ag);
+    assert.equal(again.handoffs[0].visible, true);
+    assert.ok(n > 0 && n <= 3, `three keys for the review type, once (${n})`);
+  });
 });
 
 await check('part 2 (R13): a posted bill on a cancelled repair is corrected by reversing its entry, and leaves the list', async () => {

@@ -189,9 +189,10 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
         {Number(b.paid ?? 0) > 0 && b.status !== 'paid' ? <span>{t('مدفوع', 'paid')} {sar(b.paid, isAr)}</span> : null}
       </li>)}</ul>
       {openBill && <p>{openBill.status === 'posted'
-        ? t('فاتورة مُرحّلة لم تُسدّد بعد؛ تسدّدها أو تصحّحها بقيد تسوية', 'A posted bill not paid yet; it is paid, or corrected with an adjustment, in')
+        ? t('فاتورة مُرحّلة لم تُسدّد بعد؛ تُسدَّد في', 'A posted bill not paid yet; it is paid in')
         : t('فاتورة مسودة؛ تُرحَّل أو تُلغى في', 'A draft bill; it is posted or cancelled in')}{' '}
         <Link className="underline" to="/property-management/finance">{t('مالية الأملاك', 'Property finance')}</Link>.
+        {openBill.status === 'posted' ? ` ${t('إن لم تعد مستحقة، تُلغى الصيانة ثم تُصحَّح الفاتورة هناك.', 'If it is no longer owed, the repair is cancelled and the bill corrected there.')}` : ''}
         {openBill.status === 'posted' && left > 0 ? ` ${t('يُفوتر ما تبقّى بعد سدادها.', 'What is left is billed once it is paid.')}` : ''}</p>}
       {approved && !openBill && left <= 0 && <p>{t('فُوتر العرض المعتمد كاملاً.', 'The approved quote is billed in full.')}</p>}
     </div>}
@@ -205,7 +206,7 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
       onSubmit={async (reason) => {
         const result = await api.maintenanceAction(mode, { id, reason });
         // A posted bill is owed already: cancelling the repair leaves it to Finance to correct.
-        if (Number(result.posted_bills ?? 0) > 0) setNotice(t('أُلغي الطلب. عليه فاتورة مُرحّلة؛ تصححها المالية بقيد تسوية.', 'The repair is cancelled. A bill on it is already posted; Finance corrects it with an adjustment.'));
+        if (Number(result.posted_bills ?? 0) > 0) setNotice(t('أُلغي الطلب. عليه فاتورة مُرحّلة؛ تصحّحها مالية الأملاك بعكس قيدها.', 'The repair is cancelled. A bill on it is already posted; Property finance corrects it by reversing its entry.'));
         await done();
       }} />}
     <p className="text-xs text-charcoal/60">{t('الصور', 'Photos')}: {((r.photos as Row[]) ?? []).length}{r.reopened ? ` · ${t('أُعيد فتحه', 'reopened')} ${String(r.reopened)}` : ''}</p>

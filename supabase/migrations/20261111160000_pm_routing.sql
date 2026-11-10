@@ -243,6 +243,7 @@ END $$;
 CREATE FUNCTION public.app_pm_request_routing(p_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE r public.app_pm_requests; rent boolean := coalesce((app_private.pm_settings()->>'rent_enabled')::boolean, false);
+  me uuid := app_private.app_user_id(); everyone boolean := auth.uid() IS NULL OR app_private.is_system_owner();
 BEGIN
   IF app_private.pm_actor() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
   SELECT * INTO r FROM public.app_pm_requests WHERE id = p_id AND workspace_id = app_private.pm_ws();
@@ -251,13 +252,30 @@ BEGIN
     RAISE EXCEPTION 'request_not_found: This request is not available' USING ERRCODE = 'WS404';
   END IF;
   RETURN jsonb_build_object('cost_bearer', r.cost_bearer,
-    'handoffs', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', h.id, 'type', h.type, 'status', h.status, 'outcome', h.outcome,
-        'answer', CASE WHEN app_private.handoff_row_visible(h) THEN h.answer
-          ELSE (SELECT coalesce(jsonb_object_agg(k, h.answer->k), '{}'::jsonb) FROM unnest(ARRAY['request_number', 'order_number', 'accepted']) k WHERE h.answer ? k) END,
-        'answered_mode', h.answered_mode, 'source_version', h.source_version, 'opened_at', h.opened_at, 'opened_by', app_private.pm_user_name(h.opened_by),
-        'evidence_date', h.evidence_date, 'evidence_by', app_private.pm_user_name(h.evidence_by), 'reason', h.reason, 'visible', app_private.handoff_row_visible(h))
-        ORDER BY h.opened_at DESC, h.id), '[]'::jsonb)
-      FROM public.app_handoffs h WHERE h.source_table = 'app_pm_requests' AND h.source_id = r.id AND h.type IN ('pm_repair_buying', 'pm_repair_cost')),
+    -- Scopes once per call, plain lookups per row (docs/shared-groundwork.md, R11-B-1, R15-B-1).
+    'handoffs', (WITH tr AS MATERIALIZED (
+        SELECT t.key AS type, t.from_kind, t.to_kind,
+               app_private.handoff_key_scope(t.from_kind, t.from_key) AS s_from,
+               app_private.handoff_key_scope(t.to_kind, t.to_key) AS s_to,
+               app_private.handoff_key_scope(t.from_kind, t.manual_key) AS s_manual
+          FROM public.app_handoff_types t WHERE t.key IN ('pm_repair_buying', 'pm_repair_cost')),
+      tk AS MATERIALIZED (
+        SELECT tr.*, CASE WHEN 'team' IN (tr.s_from, tr.s_manual) THEN app_private.handoff_team(tr.from_kind) END AS team_from,
+               CASE WHEN tr.s_to = 'team' THEN app_private.handoff_team(tr.to_kind) END AS team_to
+          FROM tr),
+      seen AS (
+        SELECT h, (everyone OR coalesce(app_private.handoff_reached(h, tk.s_from, me, tk.team_from)
+               OR app_private.handoff_reached(h, tk.s_to, me, tk.team_to)
+               OR app_private.handoff_reached(h, tk.s_manual, me, tk.team_from), false)) AS visible
+          FROM public.app_handoffs h LEFT JOIN tk ON tk.type = h.type
+         WHERE h.source_table = 'app_pm_requests' AND h.source_id = r.id AND h.type IN ('pm_repair_buying', 'pm_repair_cost'))
+      SELECT coalesce(jsonb_agg(jsonb_build_object('id', (s.h).id, 'type', (s.h).type, 'status', (s.h).status, 'outcome', (s.h).outcome,
+        'answer', CASE WHEN s.visible THEN (s.h).answer
+          ELSE (SELECT coalesce(jsonb_object_agg(k, (s.h).answer->k), '{}'::jsonb) FROM unnest(ARRAY['request_number', 'order_number', 'accepted']) k WHERE (s.h).answer ? k) END,
+        'answered_mode', (s.h).answered_mode, 'source_version', (s.h).source_version, 'opened_at', (s.h).opened_at, 'opened_by', app_private.pm_user_name((s.h).opened_by),
+        'evidence_date', (s.h).evidence_date, 'evidence_by', app_private.pm_user_name((s.h).evidence_by), 'reason', (s.h).reason, 'visible', s.visible)
+        ORDER BY (s.h).opened_at DESC, (s.h).id), '[]'::jsonb)
+      FROM seen s),
     'warranty', (SELECT coalesce(jsonb_agg((to_jsonb(c) - 'workspace_id') || jsonb_build_object('contractor',
         (SELECT app_private.pm_party_name(z) FROM public.app_pm_parties z WHERE z.id = c.contractor_party_id)) ORDER BY c.created_at DESC), '[]'::jsonb)
       FROM public.app_pm_warranty_claims c WHERE c.request_id = r.id),
@@ -328,17 +346,35 @@ END $$;
 CREATE FUNCTION public.app_pm_agreement_review(p_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE a public.app_pm_agreements;
+  me uuid := app_private.app_user_id(); everyone boolean := auth.uid() IS NULL OR app_private.is_system_owner();
 BEGIN
   PERFORM app_private.pm_require('pm.agreements.view');
   SELECT * INTO a FROM public.app_pm_agreements WHERE id = p_id AND workspace_id = app_private.pm_ws();
   IF a.id IS NULL OR NOT app_private.pm_agreement_visible(a.id) THEN RAISE EXCEPTION 'agreement_not_found: This agreement is not available' USING ERRCODE = 'WS404'; END IF;
   RETURN jsonb_build_object('version', a.version,
-    'handoffs', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', h.id, 'status', h.status, 'outcome', h.outcome, 'answered_mode', h.answered_mode,
-        'answer', CASE WHEN app_private.handoff_row_visible(h) THEN h.answer ELSE '{}'::jsonb END, 'source_version', h.source_version,
-        'opened_at', h.opened_at, 'opened_by', app_private.pm_user_name(h.opened_by), 'evidence_date', h.evidence_date,
-        'evidence_by', app_private.pm_user_name(h.evidence_by), 'reason', h.reason, 'visible', app_private.handoff_row_visible(h))
-        ORDER BY h.opened_at DESC, h.id), '[]'::jsonb)
-      FROM public.app_handoffs h WHERE h.type = 'pm_agreement_review' AND h.source_table = 'app_pm_agreements' AND h.source_id = a.id),
+    -- Scopes once per call, plain lookups per row (docs/shared-groundwork.md, R11-B-1, R15-B-1).
+    'handoffs', (WITH tr AS MATERIALIZED (
+        SELECT t.key AS type, t.from_kind, t.to_kind,
+               app_private.handoff_key_scope(t.from_kind, t.from_key) AS s_from,
+               app_private.handoff_key_scope(t.to_kind, t.to_key) AS s_to,
+               app_private.handoff_key_scope(t.from_kind, t.manual_key) AS s_manual
+          FROM public.app_handoff_types t WHERE t.key IN ('pm_agreement_review')),
+      tk AS MATERIALIZED (
+        SELECT tr.*, CASE WHEN 'team' IN (tr.s_from, tr.s_manual) THEN app_private.handoff_team(tr.from_kind) END AS team_from,
+               CASE WHEN tr.s_to = 'team' THEN app_private.handoff_team(tr.to_kind) END AS team_to
+          FROM tr),
+      seen AS (
+        SELECT h, (everyone OR coalesce(app_private.handoff_reached(h, tk.s_from, me, tk.team_from)
+               OR app_private.handoff_reached(h, tk.s_to, me, tk.team_to)
+               OR app_private.handoff_reached(h, tk.s_manual, me, tk.team_from), false)) AS visible
+          FROM public.app_handoffs h LEFT JOIN tk ON tk.type = h.type
+         WHERE h.type = 'pm_agreement_review' AND h.source_table = 'app_pm_agreements' AND h.source_id = a.id)
+      SELECT coalesce(jsonb_agg(jsonb_build_object('id', (s.h).id, 'status', (s.h).status, 'outcome', (s.h).outcome, 'answered_mode', (s.h).answered_mode,
+        'answer', CASE WHEN s.visible THEN (s.h).answer ELSE '{}'::jsonb END, 'source_version', (s.h).source_version,
+        'opened_at', (s.h).opened_at, 'opened_by', app_private.pm_user_name((s.h).opened_by), 'evidence_date', (s.h).evidence_date,
+        'evidence_by', app_private.pm_user_name((s.h).evidence_by), 'reason', (s.h).reason, 'visible', s.visible)
+        ORDER BY (s.h).opened_at DESC, (s.h).id), '[]'::jsonb)
+      FROM seen s),
     'receiver_on', app_private.handoff_receiver_live('pm_agreement_review'),
     'can', jsonb_build_object('send', app_private.pm_holds('pm.agreements.manage')));
 END $$;

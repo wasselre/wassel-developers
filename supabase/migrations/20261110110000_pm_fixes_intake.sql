@@ -25,7 +25,7 @@
 -- Corrections from the three reviews of 2026-11-10 (round 1 and 2) are folded in: a bill is
 -- checked again when posted and a quote never goes below what is billed; Finance alone makes a
 -- repair's bill (closed repairs too) and lists what is left to bill; cancelling a repair cancels
--- its draft bill; someone on file with the buyer's phone is linked only when the user says so;
+-- its draft bill and says when a posted one needs Finance's correction; someone on file with the buyer's phone is linked only when the user says so;
 -- owners before a resale end the day before when asked; a unit's manager and building can be set
 -- later (unit_assign); only property staff (pm_is_staff) are managers or assignees.
 --
@@ -903,18 +903,18 @@ BEGIN
 
   ELSIF p_action = 'cancel' THEN
     IF why IS NULL THEN RAISE EXCEPTION 'reason_required: Write the reason' USING ERRCODE = 'WS422'; END IF;
-    -- Work that will not happen is not charged: a draft bill goes with the repair; a posted one is
-    -- owed already, so Finance corrects it first (an adjustment) and the repair is cancelled after.
-    IF EXISTS (SELECT 1 FROM public.app_pm_bills z WHERE z.request_id = r.id AND z.status = 'posted') THEN
-      RAISE EXCEPTION 'bill_posted: A bill on this repair is already posted; Finance corrects it before the repair is cancelled' USING ERRCODE = 'WS409';
-    END IF;
+    -- Work that will not happen is not charged: a draft bill goes with the repair. A posted bill is
+    -- owed already; the repair is cancelled all the same, and the answer says so, so Finance
+    -- corrects that bill with an adjustment.
     FOR bl IN SELECT * FROM public.app_pm_bills z WHERE z.request_id = r.id AND z.status = 'draft' FOR UPDATE LOOP
-      UPDATE public.app_pm_bills SET status = 'cancelled', cancel_reason = 'Repair cancelled: ' || why WHERE id = bl.id;
-      PERFORM app_private.pm_log('bill', bl.id, 'bill_cancelled', r.pm_unit_id, jsonb_build_object('request_id', r.id, 'with_repair', true), 'Repair cancelled: ' || why);
+      UPDATE public.app_pm_bills SET status = 'cancelled', cancel_reason = left('Repair cancelled: ' || why, 500) WHERE id = bl.id;
+      PERFORM app_private.pm_log('bill', bl.id, 'bill_cancelled', r.pm_unit_id, jsonb_build_object('request_id', r.id, 'with_repair', true), left('Repair cancelled: ' || why, 500));
     END LOOP;
+    n := (SELECT count(*) FROM public.app_pm_bills z WHERE z.request_id = r.id AND z.status = 'posted');
     UPDATE public.app_pm_quotes SET status = 'withdrawn' WHERE request_id = r.id AND status = 'submitted';
     UPDATE public.app_pm_requests SET status = 'cancelled', cancel_reason = why, version = version + 1, updated_by = actor, updated_at = now() WHERE id = r.id;
-    PERFORM app_private.pm_log('request', r.id, 'request_cancelled', r.pm_unit_id, '{}', why);
+    PERFORM app_private.pm_log('request', r.id, 'request_cancelled', r.pm_unit_id, jsonb_build_object('posted_bills', n), why);
+    RETURN jsonb_build_object('ok', true, 'posted_bills', n);
 
   ELSIF p_action = 'bill_from_request' THEN
     -- The supplier's bill from the approved quote. One bill is owed at a time: asking again

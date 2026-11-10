@@ -182,7 +182,6 @@ const ERRORS: Words = {
   bill_open_exists: ['لهذا الطلب فاتورة لم تُسدّد بعد؛ أكملها أو ألغِها أولاً.', 'This repair already has a bill that is not paid; finish or cancel it first.'],
   quote_below_billed: ['ما فُوتر على هذا الطلب أكبر من العرض الجديد؛ ألغِ مسودة الفاتورة أولاً إن كان العمل أقل.', 'The repair is already billed more than this quote; cancel the draft bill first if the work is smaller.'],
   quote_pending: ['عرض السعر الحالي لم يُعتمد بعد.', 'The current quote is not approved yet.'],
-  bill_posted: ['على هذا الطلب فاتورة مُرحّلة؛ تصححها المالية قبل إلغاء الطلب.', 'A bill on this repair is already posted; Finance corrects it before the repair is cancelled.'],
   ownership_ends_after_sale: ['لمالك سابق نهاية مسجّلة بعد تاريخ البيع؛ صحّح تلك الملكية أولاً.', 'An owner\'s recorded end falls after the sale date; correct that ownership first.'],
   // Units, buildings and people.
   party_not_found: ['هذا الشخص غير متاح.', 'This person is not available.'],

@@ -166,7 +166,12 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
     {mode === 'complete' && <ReasonForm label={t('ما الذي أُنجز (مع صورة بعد العمل)', 'What was done (with an after photo)')} action={t('إنجاز', 'Complete')} onClose={() => setMode(null)}
       onSubmit={async (note) => { await api.maintenanceAction('complete', { id, note }); await done(); }} />}
     {(mode === 'reopen' || mode === 'cancel') && <ReasonForm label={t('السبب', 'Reason')} action={t('تأكيد', 'Confirm')} onClose={() => setMode(null)}
-      onSubmit={async (reason) => { await api.maintenanceAction(mode, { id, reason }); await done(); }} />}
+      onSubmit={async (reason) => {
+        const result = await api.maintenanceAction(mode, { id, reason });
+        // A posted bill is owed already: cancelling the repair leaves it to Finance to correct.
+        if (Number(result.posted_bills ?? 0) > 0) setNotice(t('أُلغي الطلب. عليه فاتورة مُرحّلة؛ تصححها المالية بقيد تسوية.', 'The repair is cancelled. A bill on it is already posted; Finance corrects it with an adjustment.'));
+        await done();
+      }} />}
     <p className="text-xs text-charcoal/60">{t('الصور', 'Photos')}: {((r.photos as Row[]) ?? []).length}{r.reopened ? ` · ${t('أُعيد فتحه', 'reopened')} ${String(r.reopened)}` : ''}</p>
     <Refusal text={actError} />
   </div>;

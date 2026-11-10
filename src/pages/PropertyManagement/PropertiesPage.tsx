@@ -198,7 +198,10 @@ function AssignForm({ unit, staff, buildings, onDone }: { unit: UnitDetail; staf
   const isAr = useIsAr();
   const api = useContext(PmApiContext);
   const [building, setBuilding] = useState(String((unit as Row).building_id ?? unit.building?.id ?? ''));
-  const [manager, setManager] = useState(String((unit as Row).own_manager_id ?? ''));
+  const own = String((unit as Row).own_manager_id ?? '');
+  // A manager who no longer works in property management is not offered again: choose someone else.
+  const gone = Boolean(own) && !staff.some((s) => s.id === own);
+  const [manager, setManager] = useState(gone ? '' : own);
   const [viewers, setViewers] = useState<UnitViewers | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const { busy, error, act } = useAct();
@@ -217,6 +220,7 @@ function AssignForm({ unit, staff, buildings, onDone }: { unit: UnitDetail; staf
     <label className="grid gap-1 text-xs">{t('المسؤول', 'Manager')}<select className="form-input text-xs" value={manager} onChange={(e) => pick(setManager)(e.target.value)}>
       <option value="">{buildingManager ? t(`مسؤول المبنى: ${personName(buildingManager, true)}`, `The building's manager: ${personName(buildingManager, false)}`) : t('لا أحد', 'Nobody')}</option>
       {staff.map((s) => <option key={s.id} value={s.id}>{personName(s, isAr)}</option>)}</select></label>
+    {gone && <p className="text-xs text-amber-900 sm:col-span-3">{t(`${personName(unit.manager, true)} لم يعد يعمل في إدارة الأملاك؛ اختر مسؤولاً جديداً.`, `${personName(unit.manager, false)} no longer works in property management; choose a new manager.`)}</p>}
     {viewers && !inCharge && <NoManagerNotice viewers={viewers} confirmed={confirmed} setConfirmed={setConfirmed} />}
     <div className="sm:col-span-3"><button type="submit" className={SAVE_CLASS} disabled={busy || (Boolean(viewers) && !inCharge && !confirmed)}>{t('حفظ', 'Save')}</button><Refusal text={error} /></div>
   </form>;

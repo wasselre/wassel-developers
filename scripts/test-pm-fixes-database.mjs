@@ -436,16 +436,21 @@ await check('a cancelled repair charges nobody: its draft bill goes with it, a p
   const draft = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r });
   const listed = (await call(U.acct, 'app_pm_repairs_to_bill'));
   assert.ok(!listed.some((x) => x.id === r), 'with a bill open it is off the list');
-  await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r, reason: 'Owner fixed it himself' });
+  // A long reason still fits the bill's own reason.
+  await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r, reason: 'Owner fixed it himself. '.repeat(20).slice(0, 495) });
   assert.equal(await scalar(`select status from app_pm_bills where id = $1`, [draft.bill_id]), 'cancelled', 'the draft went with the repair');
   assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_post', { id: draft.bill_id }), 'bill_state');
   assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_save', { supplier_party_id: S.contractor, request_id: r, amount: '10', bill_date: today,
     basis: 'unit', units: [S.apt4], description: 'Late invoice' }), 'request_state', 'no bill for a cancelled repair, however it is made');
-  // A posted bill is owed: the repair is not cancelled under it.
+  const kept = await scalar(`select cancel_reason from app_pm_bills where id = $1`, [draft.bill_id]);
+  assert.ok(kept.startsWith('Repair cancelled: ') && kept.length > 480 && kept.length <= 500, 'cut to the bill reason\'s 500 characters');
+  // A posted bill is owed already: the repair is cancelled all the same and the answer says Finance must correct it.
   const r2 = await repair('Fix the gate', '200');
   const posted = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r2 });
   await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: posted.bill_id });
-  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed' }), 'bill_posted');
+  const cancelled = await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed after all' });
+  assert.deepEqual([cancelled.ok, cancelled.posted_bills], [true, 1]);
+  assert.equal(await scalar(`select status from app_pm_bills where id = $1`, [posted.bill_id]), 'posted', 'the posted bill stays for Finance to correct');
   // Finished work comes first on Finance's list, and says so.
   const r3 = await repair('Seal the window', '150');
   await call(U.maint, 'app_pm_maintenance_action', 'photo_link', { id: r3, item_key: 'after', file_id: await file(U.maint) });

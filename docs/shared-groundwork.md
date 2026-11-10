@@ -201,29 +201,26 @@ tab use it. A save that changed nothing on the server leaves no trace: the row i
 the device goes back to what it was (a refused new row is removed), the form keeps what was typed,
 and auto-link while typing links nothing that was not created.
 
-The older screens that saved records were brought onto the same rule afterwards (2026-11-10):
-- A linked record created on Save (`createMissingLinkedRecords`, such as a new client from an
-  appointment's phone) that is refused comes back as `failed`: the form links nothing, shows no
-  "created" popup, says why (`saveConflictText(failed, isAr, true)`) and does not save the record.
-- A refused create while typing (`useAutoLink`) says why once, and is not sent again for the same value.
-- Bulk edit (`bulkEditOutcome`, `src/pages/Records/utils/bulkEditOutcome.ts`) shows one toast. When
-  nothing went through it stays open with the values and the list shows no "0 updated"; a refusal
-  gives its reason once after the count (`saveRefusalReason`), without a second "the record was not saved".
-- The client option saves (`src/lib/matching/clientOptions.ts`) and the follow-up completion
-  (`completeFollowup.ts`, `logInteractionCompletion.ts`) hand the store's outcome to the screen as
-  `conflict`; a refused new option hands back no id. The preference saves, sales notes, preference
-  profiles, the chat projects browser, the follow-up workspace, the call-result confirmation, the
-  WhatsApp and logged-interaction completions, the follow-up finder, the new-client page and the
-  contact, officer and search-request forms word a failed save with `saveConflictText`. The follow-up
-  workspace re-arms its version only after another user's edit. `src/pages/refusedSaveWording.test.ts`
-  keeps them from going back.
-
 Known follow-ups, all older than this work:
-- `src/pages/ProjectFinder/ProjectFinderPage.tsx` and `src/pages/Clients/components/tabs/ClientOptionsTab.tsx`
-  say only "could not save" for a refused option change; `src/pages/Sales/components/AiApprovalsSection.tsx`
-  shows the result's raw reason. Each can word `res.conflict` with `saveConflictText`.
-- Bulk edit closes after a run that saved some records and refused others, so the refused records'
-  values are typed again.
+- Fixed 2026-11-10: a linked record created on Save (`src/pages/Records/utils/createMissingLinkedRecords.ts`,
+  such as a new client from an appointment's phone) that is refused comes back as `failed`; the form
+  links nothing, shows no "created" popup, says why (`saveConflictText(failed, isAr, true)`) and does
+  not save the record.
+- Fixed 2026-11-10: a refused create while typing (`useAutoLink`) says why once. Bulk edit shows one
+  toast (`src/pages/Records/utils/bulkEditOutcome.ts`): when nothing went through it stays open with
+  the values and the list shows no "0 updated"; a refusal gives its reason once after the count
+  (`saveRefusalReason`), without a second "the record was not saved".
+- Fixed 2026-11-10: the screens that said "edited elsewhere" for any conflict, showed the database's
+  English or said "try again" word a failed save with `saveConflictText`. The client option saves
+  (`src/lib/matching/clientOptions.ts`) and the follow-up completion (`completeFollowup.ts`,
+  `logInteractionCompletion.ts`) hand the store's outcome to the screen as `conflict`, and a refused
+  new option hands back no id. `src/pages/refusedSaveWording.test.ts` keeps these screens from going back.
+- Open: `src/pages/ProjectFinder/ProjectFinderPage.tsx` and
+  `src/pages/Clients/components/tabs/ClientOptionsTab.tsx` say only "could not save" for a refused
+  option change, and `src/pages/Sales/components/AiApprovalsSection.tsx` shows the result's raw
+  reason; each can word `res.conflict` with `saveConflictText`.
+- Open: bulk edit closes after a run that saved some records and refused others, so the values are
+  typed again to retry the refused ones.
 
 ## The shared files read each workspace's slot (owner, 2026-11-10)
 

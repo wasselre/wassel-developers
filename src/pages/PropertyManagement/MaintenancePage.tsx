@@ -118,7 +118,7 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
   const upload = (file: File) => act(async () => { const fileId = await api.upload(file); await api.maintenanceAction('photo_link', { id, item_key: 'after', file_id: fileId }); }, reload);
   const makeBill = () => act(async () => {
     await api.maintenanceAction('bill_from_request', { id });
-    setNotice(t('صُنعت فاتورة المورد مسودةً في مالية الأملاك.', 'The supplier bill was made as a draft in Property finance.'));
+    setNotice(t('أُنشئت فاتورة المورد مسودةً في مالية الأملاك.', 'The supplier bill was made as a draft in Property finance.'));
   }, done);
   return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
     {text(r.description) && <p className="text-xs">{text(r.description)}</p>}
@@ -126,15 +126,22 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
       {t('المقاول', 'Contractor')}: {text((r.contractor as Row | null)?.name) || '—'} · {t('يتحمل التكلفة', 'Cost borne by')}: {r.cost_bearer ? word(COST_BEARER, String(r.cost_bearer), isAr) : '—'}
       {' · '}{t('المكلّف', 'Assigned to')}: {text(isAr ? assignee?.name : assignee?.name_en ?? assignee?.name) || '—'}</p>
     {can.assignee && !can.manage && <p className="rounded-lg bg-[#f2eef9] p-2 text-xs text-[#6B4226]">{status === 'completed'
-      ? t('سجّلت إنجازه؛ يغلقه المكتب.', 'You recorded it as done; the office closes it.')
-      : ['closed', 'cancelled'].includes(status) ? t('هذا الطلب مغلق.', 'This repair is closed.')
+      ? t('سُجّل إنجازه؛ يغلقه المكتب.', 'It is recorded as done; the office closes it.')
+      : status === 'cancelled' ? t('أُلغي هذا الطلب.', 'This repair was cancelled.')
+      : status === 'closed' ? t('هذا الطلب مغلق.', 'This repair is closed.')
       : live ? t('هذا الطلب مُسند إليك. عرض السعر بانتظار الاعتماد؛ سجّل الإنجاز بعد اعتماده.', 'This repair is assigned to you. Its quote is waiting for approval; record that it is done once it is approved.')
       : t('هذا الطلب مُسند إليك: أضف صورة بعد العمل ثم سجّل الإنجاز.', 'This repair is assigned to you: add an after photo, then record that it is done.')}</p>}
     {can.manage && !['closed', 'cancelled'].includes(status) && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.maintenanceAction('triage', { id, ...triage }), done); }}>
       <label className="grid gap-1 text-xs">{t('المقاول', 'Contractor')}<select className="form-input text-xs" value={value('contractor_party_id', (r.contractor as Row | null)?.id)} onChange={(e) => setTriage({ ...triage, contractor_party_id: e.target.value })}>
-        {!r.contractor && <option value="">—</option>}{contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)} {c.trade ? `· ${text(c.trade)}` : ''}</option>)}</select></label>
+        {!r.contractor && <option value="">—</option>}
+        {Boolean(r.contractor) && !contractors.some((c) => String(c.id) === String((r.contractor as Row).id)) && <option value={String((r.contractor as Row).id)} disabled>
+          {text((r.contractor as Row).name)} {t('(لم يعد في قائمة المقاولين)', '(no longer on the contractors list)')}</option>}
+        {contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)} {c.trade ? `· ${text(c.trade)}` : ''}</option>)}</select></label>
       {(assignees.data ?? []).length > 0 && <label className="grid gap-1 text-xs">{t('يُسند إلى', 'Assign to')}<select className="form-input text-xs" value={value('assigned_to', r.assigned_to)} onChange={(e) => setTriage({ ...triage, assigned_to: e.target.value })}>
-        {!r.assigned_to && <option value="">—</option>}{(assignees.data ?? []).map((s) => <option key={s.id} value={s.id}>{isAr ? s.name : s.name_en ?? s.name}</option>)}</select></label>}
+        {!r.assigned_to && <option value="">—</option>}
+        {Boolean(r.assigned_to) && !(assignees.data ?? []).some((s) => s.id === String(r.assigned_to)) && <option value={String(r.assigned_to)} disabled>
+          {text(isAr ? assignee?.name : assignee?.name_en ?? assignee?.name) || '—'} {t('(لم يعد ضمن موظفي الأملاك)', '(no longer property staff)')}</option>}
+        {(assignees.data ?? []).map((s) => <option key={s.id} value={s.id}>{isAr ? s.name : s.name_en ?? s.name}</option>)}</select></label>}
       <label className="grid gap-1 text-xs">{t('يتحمل التكلفة', 'Cost borne by')}<select className="form-input text-xs disabled:opacity-60" value={value('cost_bearer', r.cost_bearer)} disabled={Boolean(bearerFixed)}
         title={bearerFixed || undefined} onChange={(e) => setTriage({ ...triage, cost_bearer: e.target.value })}>
         {!r.cost_bearer && <option value="">—</option>}<option value="owner">{t('المالك', 'Owner')}</option><option value="tenant">{t('المستأجر', 'Tenant')}</option><option value="office">{t('المكتب (الشركة)', 'The office (the company)')}</option><option value="warranty">{t('الضمان', 'Warranty')}</option></select></label>
@@ -181,7 +188,11 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
         {sar(b.amount, isAr)} <Pill tone={b.status === 'paid' ? 'good' : b.status === 'cancelled' ? 'quiet' : 'warn'} text={word(STATUS, String(b.status), isAr)} />
         {Number(b.paid ?? 0) > 0 && b.status !== 'paid' ? <span>{t('مدفوع', 'paid')} {sar(b.paid, isAr)}</span> : null}
       </li>)}</ul>
-      {openBill && <p>{t('فاتورة لم تُسدّد بعد؛ تُكمل أو تُلغى في', 'A bill not paid yet; it is finished or cancelled in')} <Link className="underline" to="/property-management/finance">{t('مالية الأملاك', 'Property finance')}</Link>.</p>}
+      {openBill && <p>{openBill.status === 'posted'
+        ? t('فاتورة مُرحّلة لم تُسدّد بعد؛ تسدّدها أو تصحّحها بقيد تسوية', 'A posted bill not paid yet; it is paid, or corrected with an adjustment, in')
+        : t('فاتورة مسودة؛ تُرحَّل أو تُلغى في', 'A draft bill; it is posted or cancelled in')}{' '}
+        <Link className="underline" to="/property-management/finance">{t('مالية الأملاك', 'Property finance')}</Link>.
+        {openBill.status === 'posted' && left > 0 ? ` ${t('يُفوتر ما تبقّى بعد سدادها.', 'What is left is billed once it is paid.')}` : ''}</p>}
       {approved && !openBill && left <= 0 && <p>{t('فُوتر العرض المعتمد كاملاً.', 'The approved quote is billed in full.')}</p>}
     </div>}
     {notice && <p role="status" className="text-xs text-[#6B4226]">{notice}</p>}

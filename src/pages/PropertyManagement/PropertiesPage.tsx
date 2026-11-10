@@ -238,6 +238,8 @@ function AssignForm({ unit, staff, buildings, onDone }: { unit: UnitDetail; staf
       <option value="">—</option>{buildings.map((x) => <option key={String(x.id)} value={String(x.id)}>{text(isAr ? x.name : x.name_en)}</option>)}</select></label>
     <label className="grid gap-1 text-xs">{t('المسؤول', 'Manager')}<select className="form-input text-xs" value={manager} onChange={(e) => pick(setManager)(e.target.value)}>
       <option value="">{buildingManager ? t(`مسؤول المبنى: ${personName(buildingManager, true)}`, `The building's manager: ${personName(buildingManager, false)}`) : t('لا أحد', 'Nobody')}</option>
+      {Boolean(own) && !staff.some((s) => s.id === own) && <option value={own} disabled>
+        {personName(unit.manager, isAr)}{gone ? ` ${t('(لم يعد ضمن موظفي الأملاك)', '(no longer property staff)')}` : ''}</option>}
       {staff.map((s) => <option key={s.id} value={s.id}>{personName(s, isAr)}</option>)}</select></label>
     {matches && matches.length > 0 && <MatchList matches={matches} reason={reason} setReason={setReason} />}
     {gone && <p className="text-xs text-amber-900 sm:col-span-3">{t(`${personName(unit.manager, true)} لم يعد يعمل في إدارة الأملاك؛ اختر مسؤولاً جديداً.`, `${personName(unit.manager, false)} no longer works in property management; choose a new manager.`)}</p>}
@@ -306,7 +308,8 @@ function MatchList({ matches, reason, setReason }: { matches: PropertyMatch[]; r
       <Pill tone="warn" text={word(MATCH_WHY, m.why, isAr)} />
     </li>)}</ul>
     <label className="grid gap-1">{t('إن كان جديداً فعلاً، اكتب لماذا في ثلاثة أحرف على الأقل (يُحفظ في السجل)', 'If it really is new, write why in at least 3 letters (kept in the history)')}
-      <input className="form-input text-xs" value={reason} minLength={3} maxLength={500} required onChange={(e) => setReason(e.target.value)} /></label>
+      <input className="form-input text-xs" value={reason} minLength={3} maxLength={500} required
+        onChange={(e) => { e.target.setCustomValidity(e.target.value.trim().length >= 3 ? '' : t('اكتب ثلاثة أحرف على الأقل، دون عدّ المسافات.', 'Write at least 3 letters; spaces do not count.')); setReason(e.target.value); }} /></label>
   </div>;
 }
 

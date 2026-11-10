@@ -371,9 +371,83 @@ END $$;
 CREATE TRIGGER app_pm_agreements_legal_gate BEFORE UPDATE OF status ON public.app_pm_agreements
   FOR EACH ROW EXECUTE FUNCTION app_private.pm_agreement_legal_gate();
 
+-- ---------------------------------------------------------------- a posted bill on a cancelled repair, corrected
+-- R13-B-1: a posted bill left on a cancelled repair is corrected in one step: its own entry is
+-- reversed (the owners' account gets the amount back and the supplier is owed nothing), the bill is
+-- marked corrected with the reason, and it leaves the list of bills to correct. A bill partly paid
+-- is not corrected here: money already went to the supplier.
+ALTER TABLE public.app_pm_bills
+  ADD COLUMN IF NOT EXISTS corrected_at timestamptz,
+  ADD COLUMN IF NOT EXISTS corrected_by uuid REFERENCES public.users(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS correction_journal_id uuid REFERENCES public.app_pm_journals(id),
+  ADD COLUMN IF NOT EXISTS correction_note text CHECK (char_length(correction_note) <= 500);
+
+CREATE FUNCTION public.app_pm_bill_correct(p_bill uuid, p_note text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ws uuid := app_private.pm_ws(); actor uuid := app_private.pm_actor(); b public.app_pm_bills; r public.app_pm_requests;
+  j uuid; note_ text := app_private.pm_text(p_note, 400);
+BEGIN
+  IF actor IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
+  PERFORM app_private.pm_require('pm.finance.manage');
+  PERFORM app_private.pm_money_on();
+  SELECT * INTO b FROM public.app_pm_bills WHERE id = p_bill AND workspace_id = ws FOR UPDATE;
+  IF b.id IS NULL THEN RAISE EXCEPTION 'bill_not_found: This bill is not available' USING ERRCODE = 'WS404'; END IF;
+  IF b.corrected_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'id', b.id, 'journal_id', b.correction_journal_id, 'repeated', true);
+  END IF;
+  SELECT * INTO r FROM public.app_pm_requests WHERE id = b.request_id;
+  IF b.status <> 'posted' OR b.journal_id IS NULL OR r.status IS DISTINCT FROM 'cancelled' THEN
+    RAISE EXCEPTION 'bill_not_correctable: Only a posted bill on a cancelled repair is corrected here' USING ERRCODE = 'WS409';
+  END IF;
+  IF b.paid > 0 THEN
+    RAISE EXCEPTION 'bill_partly_paid: Part of this bill is paid already, so it is not corrected here (paid %)', b.paid USING ERRCODE = 'WS409';
+  END IF;
+  IF note_ IS NULL OR char_length(note_) < 3 THEN RAISE EXCEPTION 'reason_required: Write why the bill is no longer owed' USING ERRCODE = 'WS422'; END IF;
+  j := app_private.pm_reverse(b.journal_id, app_private.pm_today(), 'Bill corrected, repair cancelled: ' || note_);
+  UPDATE public.app_pm_bills SET corrected_at = now(), corrected_by = actor, correction_journal_id = j, correction_note = note_ WHERE id = b.id;
+  PERFORM app_private.pm_log('bill', b.id, 'bill_corrected', r.pm_unit_id, jsonb_build_object('journal_id', j, 'request_id', r.id, 'amount', b.amount), note_);
+  RETURN jsonb_build_object('ok', true, 'id', b.id, 'journal_id', j, 'repeated', false);
+END $$;
+
+-- A corrected bill is settled by its reversal: it is not paid, and its correction stays.
+CREATE FUNCTION app_private.pm_bill_corrected_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF NEW.paid IS DISTINCT FROM OLD.paid OR NEW.status IS DISTINCT FROM OLD.status
+     OR NEW.corrected_at IS DISTINCT FROM OLD.corrected_at OR NEW.correction_journal_id IS DISTINCT FROM OLD.correction_journal_id THEN
+    RAISE EXCEPTION 'bill_corrected: This bill was corrected and its entry reversed; it is not paid or changed' USING ERRCODE = 'WS409';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER app_pm_bills_corrected_guard BEFORE UPDATE ON public.app_pm_bills
+  FOR EACH ROW WHEN (OLD.corrected_at IS NOT NULL) EXECUTE FUNCTION app_private.pm_bill_corrected_guard();
+
+-- The list keeps corrected bills for 90 days, marked, so Property finance sees what is still to
+-- correct and what was corrected, with its reversal.
+CREATE OR REPLACE FUNCTION public.app_pm_cancelled_repair_bills() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF NOT (app_private.pm_holds('pm.finance.view') OR app_private.pm_holds('pm.finance.manage')) THEN
+    PERFORM app_private.pm_require('pm.finance.view');
+  END IF;
+  PERFORM app_private.pm_money_on();
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id', b.id, 'amount', b.amount, 'paid', b.paid, 'bill_date', b.bill_date,
+      'description', b.description, 'supplier', (SELECT app_private.pm_party_name(s) FROM public.app_pm_parties s WHERE s.id = b.supplier_party_id),
+      'request_id', r.id, 'title', r.title, 'cancel_reason', r.cancel_reason, 'cancelled_at', r.updated_at,
+      'unit', (SELECT app_private.pm_unit_facts(u)->>'label' FROM public.app_pm_units u WHERE u.id = r.pm_unit_id),
+      'corrected_at', b.corrected_at, 'corrected_by', app_private.pm_user_name(b.corrected_by), 'correction_note', b.correction_note,
+      'correction_journal_id', b.correction_journal_id)
+      ORDER BY (b.corrected_at IS NOT NULL), r.updated_at DESC, b.id)
+    FROM public.app_pm_bills b JOIN public.app_pm_requests r ON r.id = b.request_id
+   WHERE b.workspace_id = app_private.pm_ws() AND b.status = 'posted' AND r.status = 'cancelled'
+     AND (b.corrected_at IS NULL OR b.corrected_at > now() - interval '90 days')), '[]'::jsonb);
+END $$;
+
 -- ---------------------------------------------------------------- grants
 REVOKE ALL ON FUNCTION app_private.pm_amount(numeric, numeric, boolean), app_private.pm_request_routed(uuid, text),
-  app_private.pm_agreement_legal_gate() FROM PUBLIC, anon, authenticated;
+  app_private.pm_agreement_legal_gate(), app_private.pm_bill_corrected_guard() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.app_pm_bill_correct(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_pm_bill_correct(uuid, text) TO authenticated;
 REVOKE ALL ON FUNCTION public.app_pm_warranty_action(text, jsonb), public.app_pm_route_action(text, jsonb), public.app_pm_request_routing(uuid),
   public.app_pm_contractor_link(uuid, uuid), public.app_pm_agreement_review_action(text, jsonb), public.app_pm_agreement_review(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_pm_warranty_action(text, jsonb), public.app_pm_route_action(text, jsonb), public.app_pm_request_routing(uuid),
@@ -455,6 +529,8 @@ BEGIN
 
   ELSIF p_action = 'quote_add' THEN
     -- A new price or scope is a new version; whatever the last one had, approval included, stays with it.
+    -- Finished work is reopened first, with its reason, before it takes a new quote (R13-B-2).
+    IF r.status = 'completed' THEN RAISE EXCEPTION 'request_state: Reopen the finished work before a new quote' USING ERRCODE = 'WS409'; END IF;
     amt := app_private.pm_money(p->>'amount');
     IF amt IS NULL THEN RAISE EXCEPTION 'payment_amount: Write the amount in SAR, with at most two decimals' USING ERRCODE = 'WS422'; END IF;
     IF app_private.pm_text(p->>'scope', 2000) IS NULL THEN RAISE EXCEPTION 'quote_scope: Write what the work covers' USING ERRCODE = 'WS422'; END IF;

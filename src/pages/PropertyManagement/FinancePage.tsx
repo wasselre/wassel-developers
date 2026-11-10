@@ -7,7 +7,7 @@
 import { useContext, useState } from 'react';
 import { CheckCircle2, Plus, Scale } from 'lucide-react';
 import { dayText, sar } from '@/lib/commerce/format';
-import { STATUS, word } from '@/lib/propertyManagement/labels';
+import { STATUS, storedText, word } from '@/lib/propertyManagement/labels';
 import { PmApiContext, type Row } from '@/lib/propertyManagement/api';
 import { Heading, Loading, Pill, Refusal, Section, riyadhToday, text, useAct, useIsAr, usePmLoad, useT } from './parts';
 import { SmallForm } from './RentPage';
@@ -21,6 +21,10 @@ export default function FinancePage() {
   const [mode, setMode] = useState<'bill' | 'opening' | 'close' | 'reopen' | 'statement' | null>(null);
   const { busy, error: actError, act } = useAct();
   const can = (data?.can ?? {}) as Record<string, boolean>;
+  // Posted bills left on cancelled repairs: those still to correct, and those corrected (their entry reversed).
+  const cancelled = usePmLoad((a) => (data ? a.cancelledRepairBills() : Promise.resolve([])), [Boolean(data)]);
+  const corrected = new Set((cancelled.data ?? []).filter((b) => b.corrected_at).map((b) => String(b.id)));
+  const reloadAll = async () => { await Promise.all([reload(), cancelled.reload()]); };
   return <section className="space-y-4" aria-label={t('مالية الأملاك', 'Property finance')}>
     <Heading eyebrow={t('إدارة الأملاك', 'PROPERTY MANAGEMENT')} title={t('مالية الأملاك', 'Property finance')}
       text={t('كل قيد متوازن ولا يتغير بعد ترحيله؛ التصحيح قيد جديد.', 'Every entry balances and never changes once posted; a correction is a new entry.')} onReload={() => void reload()} loading={loading}>
@@ -50,13 +54,14 @@ export default function FinancePage() {
       </Section>
       {mode === 'statement' && <Statement owners={(data.owners as Row[]) ?? []} onClose={() => setMode(null)} onIssued={reload} />}
       {can.manage && <RepairsToBill onBilled={reload} />}
-      <CancelledRepairBills />
+      <CancelledRepairBills bills={cancelled.data ?? []} canManage={Boolean(can.manage)} onDone={reloadAll} />
       <Section title={t('الفواتير والتكاليف المشتركة', 'Bills and shared costs')} actions={can.manage && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'bill' ? null : 'bill')}><Plus size={13} />{t('فاتورة', 'Bill')}</button>}>
         {mode === 'bill' && <BillForm onDone={async () => { setMode(null); await reload(); }} />}
         <ul className="space-y-1 text-xs">{((data.bills as Row[]) ?? []).map((b) => <li key={String(b.id)} className="flex flex-wrap items-center gap-2">
           <strong>{text(b.description)}</strong> {text(b.supplier)} · {sar(b.amount, isAr)} · {t('مدفوع', 'paid')} {sar(b.paid, isAr)} · {dayText(b.bill_date, isAr)} <Pill text={word(STATUS, String(b.status), isAr)} />
           {can.manage && b.status === 'draft' && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.financeAction('bill_post', { id: b.id }), reload)}>{t('ترحيل', 'Post')}</button>}
-          {can.manage && b.status === 'posted' && <BillPay bill={String(b.id)} left={String(Number(b.amount) - Number(b.paid))} onDone={reload} />}
+          {corrected.has(String(b.id)) ? <Pill tone="info" text={t('صُحّحت وعُكس قيدها', 'Corrected, entry reversed')} />
+            : can.manage && b.status === 'posted' && <BillPay bill={String(b.id)} left={String(Number(b.amount) - Number(b.paid))} onDone={reload} />}
           <span className="text-charcoal/50">{((b.parts as Row[]) ?? []).map((p) => sar(p.amount, isAr)).join(' + ')}</span>
         </li>)}</ul>
       </Section>
@@ -222,21 +227,58 @@ function RepairsToBill({ onBilled }: { onBilled: () => Promise<void> }) {
 }
 
 /**
- * Posted bills still owed on a repair that was cancelled (app_pm_cancelled_repair_bills): cancelling
- * the repair left them to Finance, who corrects each with an adjustment. Shown only when there are some.
+ * Posted bills left on repairs that were cancelled (R9, R13-B-1). Property finance corrects an unpaid
+ * one in one step: its entry is reversed, the owners get the amount back and the supplier is owed
+ * nothing, and it leaves the list; corrected ones stay listed apart for 90 days. A bill partly paid
+ * is refused with the amount paid, since money already went to the supplier.
  */
-function CancelledRepairBills() {
+function CancelledRepairBills({ bills, canManage, onDone }: { bills: Row[]; canManage: boolean; onDone: () => Promise<void> }) {
   const isAr = useIsAr();
   const t = useT();
-  const { data } = usePmLoad((a) => a.cancelledRepairBills(), []);
-  const list = data ?? [];
-  if (list.length === 0) return null;
+  const [open, setOpen] = useState<string | null>(null);
+  const toCorrect = bills.filter((b) => !b.corrected_at);
+  const done = bills.filter((b) => b.corrected_at);
+  if (bills.length === 0) return null;
+  const line = (b: Row) => <>
+    <strong className="min-w-0 break-words">{text(b.title)}</strong> <bdi>{text(b.unit)}</bdi>{' · '}<bdi>{text(b.supplier)}</bdi>
+    {' · '}{sar(b.amount, isAr)}{Number(b.paid ?? 0) > 0 ? <>{' · '}{t('مدفوع', 'paid')} {sar(b.paid, isAr)}</> : null}
+  </>;
   return <Section title={t('فواتير مُرحّلة على صيانة أُلغيت', 'Posted bills on cancelled repairs')}>
-    <p className="text-xs text-amber-900">{t('أُلغي العمل بعد ترحيل فاتورته؛ صحّح كل فاتورة بقيد تسوية إن لم تعد مستحقة.', 'The work was cancelled after its bill was posted; correct each bill with an adjustment if it is no longer owed.')}</p>
-    <ul className="space-y-1 text-xs">{list.map((b) => <li key={String(b.id)} className="flex flex-wrap items-center gap-2">
-      <strong className="min-w-0 break-words">{text(b.title)}</strong> <bdi>{text(b.unit)}</bdi>{' · '}<bdi>{text(b.supplier)}</bdi>
-      {' · '}{sar(b.amount, isAr)}{Number(b.paid ?? 0) > 0 ? <>{' · '}{t('مدفوع', 'paid')} {sar(b.paid, isAr)}</> : null}
-      {b.cancel_reason ? <span className="text-charcoal/60">({text(b.cancel_reason)})</span> : null}
-    </li>)}</ul>
+    {toCorrect.length > 0 && <>
+      <p className="text-xs text-amber-900">{t('أُلغي العمل بعد ترحيل فاتورته. إن لم تعد مستحقة فصحّحها: يُعكس قيدها فيعود المبلغ إلى حساب الملاك ولا يُستحق للمورد شيء.',
+        'The work was cancelled after its bill was posted. If it is no longer owed, correct it: its entry is reversed, the amount goes back to the owners and the supplier is owed nothing.')}</p>
+      <ul className="space-y-2 text-xs">{toCorrect.map((b) => <li key={String(b.id)} className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">{line(b)}
+          {b.cancel_reason ? <span className="text-charcoal/60">({storedText(text(b.cancel_reason), isAr)})</span> : null}
+          {canManage && <button type="button" className="app-secondary" onClick={() => setOpen(open === b.id ? null : String(b.id))}>{t('تصحيح', 'Correct')}</button>}</div>
+        {open === b.id && <CorrectForm bill={String(b.id)} paid={Number(b.paid ?? 0)} onDone={async () => { setOpen(null); await onDone(); }} onClose={() => setOpen(null)} />}
+      </li>)}</ul>
+    </>}
+    {toCorrect.length === 0 && <p className="text-xs text-charcoal/70">{t('لا شيء ينتظر التصحيح.', 'Nothing is waiting to be corrected.')}</p>}
+    {done.length > 0 && <details className="text-xs">
+      <summary className="cursor-pointer">{t('صُحّحت خلال ٩٠ يوماً', 'Corrected in the last 90 days')} ({done.length})</summary>
+      <ul className="mt-1 space-y-1">{done.map((b) => <li key={String(b.id)} className="flex flex-wrap items-center gap-2">{line(b)}
+        <Pill tone="info" text={t('صُحّحت وعُكس قيدها', 'Corrected, entry reversed')} />
+        <span className="text-charcoal/60">{text(b.correction_note)}{b.corrected_by ? ` · ${text(isAr ? (b.corrected_by as Row).name : (b.corrected_by as Row).name_en ?? (b.corrected_by as Row).name)}` : ''}</span>
+      </li>)}</ul>
+    </details>}
   </Section>;
+}
+
+function CorrectForm({ bill, paid, onDone, onClose }: { bill: string; paid: number; onDone: () => Promise<void>; onClose: () => void }) {
+  const t = useT();
+  const api = useContext(PmApiContext);
+  const [note, setNote] = useState('');
+  const { busy, error, act } = useAct();
+  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void act(() => api.billCorrect(bill, note), onDone); }}>
+    <label className="grid gap-1 text-xs sm:col-span-3">{t('لماذا لم تعد مستحقة؟ (يُحفظ في السجل)', 'Why is it no longer owed? (kept in the history)')}
+      <input className="form-input text-xs" value={note} minLength={3} maxLength={400} required
+        onChange={(e) => { e.target.setCustomValidity(e.target.value.trim().length >= 3 ? '' : t('اكتب ثلاثة أحرف على الأقل، دون عدّ المسافات.', 'Write at least 3 letters; spaces do not count.')); setNote(e.target.value); }} /></label>
+    {paid > 0 && <p className="text-xs text-amber-900 sm:col-span-3">{t('سُدّد جزء منها، فلا تُصحَّح هنا: ما دُفع للمورد يُسوّى معه أولاً.', 'Part of it is paid, so it is not corrected here: what the supplier was paid is settled with them first.')}</p>}
+    <div className="flex flex-wrap gap-2 sm:col-span-3">
+      <button type="submit" className="app-secondary" disabled={busy || paid > 0}>{t('تصحيح وعكس القيد', 'Correct and reverse the entry')}</button>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+    </div>
+    <div className="sm:col-span-3"><Refusal text={error} /></div>
+  </form>;
 }

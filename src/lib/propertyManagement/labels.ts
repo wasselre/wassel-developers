@@ -131,6 +131,7 @@ export const HISTORY_ACTIONS: Words = {
   warranty_opened: ['فُتحت مطالبة ضمان', 'Warranty claim opened'], warranty_accepted: ['قبل الضامن المطالبة', 'Warranty accepted the claim'],
   warranty_refused: ['رفض الضامن المطالبة', 'Warranty refused the claim'], warranty_closed: ['أُغلقت مطالبة الضمان', 'Warranty claim closed'],
   shared_party_linked: ['رُبط بقائمة الموردين المشتركة', 'Linked to the shared supplier list'], shared_party_unlinked: ['فُك ربطه بالقائمة المشتركة', 'Unlinked from the shared list'],
+  bill_corrected: ['صُحّحت الفاتورة وعُكس قيدها', 'Bill corrected, its entry reversed'],
   sent_to_legal: ['أُرسلت إلى الشؤون القانونية', 'Sent to Legal'], legal_review_withdrawn: ['سُحبت المراجعة القانونية', 'Legal review withdrawn'],
   party_created: ['أُضيف الشخص', 'Person added'], party_added: ['أُضيف الشخص', 'Person added'], party_updated: ['عُدّل الشخص', 'Person changed'],
   party_archived: ['أُرشف الشخص', 'Person archived'], party_client_unlinked: ['فُك ربطه بعميل المبيعات', 'Unlinked from the Sales client'],
@@ -151,7 +152,7 @@ export const HISTORY_ACTIONS: Words = {
   request_completed: ['أُنجز العمل', 'Work completed'], request_closed: ['أُغلق الطلب', 'Repair closed'], request_reopened: ['أُعيد فتح الطلب', 'Repair reopened'],
   request_cancelled: ['أُلغي الطلب', 'Repair cancelled'], quote_added: ['أُضيف عرض سعر', 'Quote added'], quote_approved: ['اعتُمد عرض سعر', 'Quote approved'],
   quote_rejected: ['رُفض عرض سعر', 'Quote rejected'], quote_rejected_by_owner: ['رفض المالك عرض السعر', 'Quote rejected by the owner'],
-  bill_made: ['صُنعت فاتورة المورد', 'Supplier bill made'], bill_drafted: ['صيغت فاتورة', 'Bill drafted'], bill_posted: ['رُحّلت فاتورة', 'Bill posted'],
+  bill_made: ['أُنشئت فاتورة المورد', 'Supplier bill made'], bill_drafted: ['صيغت فاتورة', 'Bill drafted'], bill_posted: ['رُحّلت فاتورة', 'Bill posted'],
   bill_paid: ['سُددت فاتورة', 'Bill paid'], bill_cancelled: ['أُلغيت فاتورة', 'Bill cancelled'],
   receipt_recorded: ['سُجّل مقبوض', 'Receipt recorded'], receipt_verified: ['تُحقق من مقبوض', 'Receipt verified'], receipt_rejected: ['رُفض مقبوض', 'Receipt rejected'],
   receipt_reversed: ['عُكس مقبوض', 'Receipt reversed'], receipt_duplicate_ignored: ['تُجوهل مقبوض مكرر', 'Repeated receipt ignored'],
@@ -163,7 +164,7 @@ export const HISTORY_ACTIONS: Words = {
   period_closed: ['أُقفل الشهر', 'Month closed'], period_reopened: ['أُعيد فتح الشهر', 'Month reopened'], statement_issued: ['صدر كشف حساب', 'Statement issued'],
   deposit_proposed: ['اقتُرحت تسوية التأمين', 'Deposit settlement proposed'], deposit_approved: ['اعتُمدت تسوية التأمين', 'Deposit settlement approved'],
   deposit_disputed: ['اعتُرض على تسوية التأمين', 'Deposit settlement disputed'], deposit_settled: ['سُوّي التأمين', 'Deposit settled'], deposit_cancelled: ['أُلغيت تسوية التأمين', 'Deposit settlement cancelled'],
-  import_previewed: ['عوين استيراد', 'Import previewed'], import_applied: ['طُبّق استيراد', 'Import applied'], import_reverted: ['تُراجع عن استيراد', 'Import undone'],
+  import_previewed: ['عُرضت معاينة الاستيراد', 'Import previewed'], import_applied: ['طُبّق استيراد', 'Import applied'], import_reverted: ['تُراجع عن استيراد', 'Import undone'],
   settings_saved: ['حُفظت الإعدادات', 'Settings saved'],
 };
 /** A history action in words; one with none says that a change was recorded, never the code. */
@@ -255,7 +256,7 @@ const ERRORS: Words = {
   buyer_phone_on_file: ['يوجد في الأشخاص من يحمل جوال المشتري؛ حدّد هل هو المشتري نفسه.', 'Someone in People already has the buyer\'s phone; say whether they are the buyer.'],
   buyer_phone_linked: ['جوال المشتري مسجّل لشخص مرتبط بعميل آخر في المبيعات؛ أضف المشتري سجلاً مستقلاً.', 'The buyer\'s phone belongs to someone linked to another Sales client; add the buyer as a separate person.'],
   ownership_after_sale: ['مسجّل مالك يبدأ في تاريخ البيع أو بعده؛ أنهِ ملكيته أولاً.', 'An owner is recorded from the sale date or later; end that ownership first.'],
-  bill_open_exists: ['لهذا الطلب فاتورة لم تُسدّد بعد؛ أكملها أو ألغِها أولاً.', 'This repair already has a bill that is not paid; finish or cancel it first.'],
+  bill_open_exists: ['لهذا الطلب فاتورة لم تُسدّد بعد: تُسدَّد المُرحّلة أو تُصحَّح بقيد تسوية، وتُرحَّل المسودة أو تُلغى، ثم يُفوتر ما تبقّى.', 'This repair already has a bill that is not paid: a posted one is paid or corrected with an adjustment, a draft is posted or cancelled; then what is left is billed.'],
   quote_below_billed: ['العرض الجديد يحل محل السابق وهو السعر الكامل للطلب، فلا يقل عمّا فُوتر عليه.', 'A new quote replaces the old one and is the repair\'s whole price, so it cannot be less than what is already billed.'],
   quote_pending: ['عرض السعر الحالي لم يُعتمد بعد.', 'The current quote is not approved yet.'],
   ownership_ends_after_sale: ['لمالك سابق نهاية مسجّلة بعد تاريخ البيع؛ صحّح تلك الملكية أولاً.', 'An owner\'s recorded end falls after the sale date; correct that ownership first.'],
@@ -361,6 +362,9 @@ const ERRORS: Words = {
   legal_review_open: ['لم ترد الشؤون القانونية بعد؛ انتظر ردها أو اسحب الإحالة.', 'Legal has not answered yet; wait for it or withdraw the review.'],
   legal_review_stale: ['تغيّرت الاتفاقية بعد أن راجعتها الشؤون القانونية؛ أرسلها لها من جديد.', 'The agreement changed after Legal saw it; send it to Legal again.'],
   legal_changes_required: ['طلبت الشؤون القانونية تعديلات؛ عدّل الاتفاقية وأرسلها من جديد.', 'Legal asked for changes; change the agreement and send it again.'],
+  bill_not_correctable: ['لا تُصحَّح هنا إلا فاتورة مُرحّلة على صيانة أُلغيت.', 'Only a posted bill on a cancelled repair is corrected here.'],
+  bill_partly_paid: ['سُدّد جزء من هذه الفاتورة، فلا تُصحَّح هنا: ما دُفع للمورد يُسوّى معه أولاً.', 'Part of this bill is paid already, so it is not corrected here: what the supplier was paid is settled with them first.'],
+  bill_corrected: ['صُحّحت هذه الفاتورة وعُكس قيدها؛ لا تُسدَّد ولا تتغيّر.', 'This bill was corrected and its entry reversed; it is not paid or changed.'],
   evidence_recorder: ['سجّلتَ ردّ الشؤون القانونية بنفسك، فيعتمد الاتفاقية شخص آخر.', 'You recorded Legal\'s answer, so someone else approves the agreement.'],
 };
 
@@ -407,6 +411,9 @@ export function pmError(e: unknown, isAr: boolean): string {
   const amounts = [...rest.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
   if (code === 'bill_over_approved' && amounts.length >= 2) {
     return `${known[isAr ? 0 : 1]} ${isAr ? `(المجموع ${amounts[0]}، والمعتمد ${amounts[1]} ر.س)` : `(together ${amounts[0]}, approved ${amounts[1]} SAR)`}`;
+  }
+  if (code === 'bill_partly_paid' && amounts.length >= 1) {
+    return `${known[isAr ? 0 : 1]} ${isAr ? `(مدفوع ${amounts[0]} ر.س)` : `(paid ${amounts[0]} SAR)`}`;
   }
   if (code === 'charge_over' && amounts.length >= 1) {
     return `${known[isAr ? 0 : 1]} ${isAr ? `(فُوتر ${amounts[0]} ر.س)` : `(billed ${amounts[0]} SAR)`}`;

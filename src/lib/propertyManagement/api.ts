@@ -172,6 +172,8 @@ export interface PmApi {
   repairsToBill: () => Promise<Row[]>;
   /** Posted bills still owed on a cancelled repair, for Finance to correct. */
   cancelledRepairBills: () => Promise<Row[]>;
+  /** Corrects a posted, unpaid bill on a cancelled repair: its entry is reversed and it is marked corrected (R13-B-1). */
+  billCorrect: (bill: string, note: string) => Promise<Row>;
   parties: (filters: Row, offset?: number) => Promise<{ total: number; parties: Row[]; can: Record<string, boolean> }>;
   party: (id: string) => Promise<Row>;
   partyAction: (action: string, payload: Row) => Promise<Row>;
@@ -244,6 +246,7 @@ export const supabasePmApi: PmApi = {
   assignees: () => call('app_pm_assignees'),
   repairsToBill: () => call('app_pm_repairs_to_bill'),
   cancelledRepairBills: () => call('app_pm_cancelled_repair_bills'),
+  billCorrect: (bill, note) => call('app_pm_bill_correct', { p_bill: bill, p_note: note }),
   parties: (filters, offset = 0) => call('app_pm_parties', { p_filters: filters, p_limit: 200, p_offset: offset }),
   party: (id) => call('app_pm_party', { p_id: id }),
   partyAction: (action, payload) => call('app_pm_party_action', { p_action: action, p_payload: payload }),

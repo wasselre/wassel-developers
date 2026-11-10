@@ -686,6 +686,45 @@ await check('part 2: an agreement goes to Legal; approval waits for the answer a
   assert.deepEqual([review.handoffs[0].status, review.handoffs[0].answered_mode, review.receiver_on], ['answered', 'manual', false]);
 });
 
+await check('part 2 (R13): a posted bill on a cancelled repair is corrected by reversing its entry, and leaves the list', async () => {
+  const gate = await scalar(`select b.id from app_pm_bills b join app_pm_requests r on r.id = b.request_id where r.title = 'Fix the gate' and b.status = 'posted'`);
+  const posted = await scalar(`select journal_id from app_pm_bills where id = $1`, [gate]);
+  assert.equal(await refusal(U.maint, 'app_pm_bill_correct', gate, 'Reversed'), 'permission_required');
+  assert.equal(await refusal(U.acct, 'app_pm_bill_correct', gate, '  a '), 'reason_required');
+  const done = await call(U.acct, 'app_pm_bill_correct', gate, 'The gate work was cancelled, nothing is owed');
+  assert.deepEqual([done.repeated, (await call(U.acct, 'app_pm_bill_correct', gate, 'again')).repeated], [false, true]);
+  // The bill's own entry is reversed: line for line, debit for credit.
+  const rev = (await q(`select source, reverses_id from app_pm_journals where id = $1`, [done.journal_id]))[0];
+  assert.deepEqual(rev, { source: 'reversal', reverses_id: posted });
+  assert.equal(await scalar(`select sum(debit - credit)::text from app_pm_journal_lines where journal_id in ($1, $2) and account = 'supplier_payable'`, [posted, done.journal_id]), '0.00');
+  const listed = await call(U.acct, 'app_pm_cancelled_repair_bills');
+  assert.equal(listed.filter((x) => !x.corrected_at).length, 0, 'nothing is left to correct');
+  assert.equal(listed.find((x) => x.id === gate).correction_journal_id, done.journal_id);
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_pay', { id: gate, amount: '200', reference: 'TRF-1' }), 'bill_corrected');
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'bill_corrected'`, [gate]), 1);
+  // A bill partly paid before the repair was cancelled is not corrected here.
+  const r = await repair('Replace the lock', '100');
+  const part = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r });
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: part.bill_id });
+  await call(U.acct, 'app_pm_finance_action', 'bill_pay', { id: part.bill_id, amount: '40', reference: 'TRF-2' });
+  await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r, reason: 'Owner changed the lock himself' });
+  assert.equal(await refusal(U.acct, 'app_pm_bill_correct', part.bill_id, 'Not owed'), 'bill_partly_paid');
+  // A bill on a repair that was not cancelled is paid as usual, not corrected here.
+  const live = await repair('Paint the rail', '60');
+  const open = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: live });
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: open.bill_id });
+  assert.equal(await refusal(U.acct, 'app_pm_bill_correct', open.bill_id, 'Wrong bill'), 'bill_not_correctable');
+});
+
+await check('part 2 (R13): finished work is reopened, with its reason, before it takes a new quote', async () => {
+  const r = await repair('Seal the skylight', '90');
+  await call(U.maint, 'app_pm_maintenance_action', 'photo_link', { id: r, item_key: 'after', file_id: await file(U.maint) });
+  await call(U.maint, 'app_pm_maintenance_action', 'complete', { id: r, note: 'Sealed' });
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: r, amount: '120', scope: 'More sealant' }), 'request_state');
+  await call(U.maint, 'app_pm_maintenance_action', 'reopen', { id: r, reason: 'Still leaking' });
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: r, amount: '120', scope: 'More sealant' });
+});
+
 await check('what stayed as it was: imports and keyless saves, and the old refusals in their old order', async () => {
   assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', {}), 'unit_identity');
   assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Bad', area: '-3' }), 'unit_facts');

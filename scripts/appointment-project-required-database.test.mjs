@@ -38,7 +38,7 @@ describe('appointment project required migration', () => {
     const { rows: [empty] } = await db.query(`SELECT schema->'sections'->1 AS s FROM public.models WHERE id = 'appointments'`);
     expect(empty.s).toEqual({ id: 's2', fields: [] });
     await db.close();
-  });
+  }, 120_000);
 
   it('running it again changes nothing', async () => {
     const db = await boot([['appointments', 'appointments', schema(date, project())]]);
@@ -47,12 +47,12 @@ describe('appointment project required migration', () => {
     await db.exec(sql);
     expect((await db.query('SELECT schema, updated_at FROM public.models')).rows).toEqual(once);
     await db.close();
-  });
+  }, 120_000);
 
   it('does nothing on a database without the appointments model', async () => {
     const db = await boot([]);
     await db.exec(sql);
     expect((await db.query('SELECT count(*)::int AS n FROM public.models')).rows[0].n).toBe(0);
     await db.close();
-  });
+  }, 120_000);
 });

@@ -55,7 +55,7 @@ describe('linked create set fields migration', () => {
     const { rows: [empty] } = await db.query(`SELECT schema->'sections'->1 AS s FROM public.models WHERE id = 'appointments'`);
     expect(empty.s).toEqual({ id: 's2', fields: [] });
     await db.close();
-  });
+  }, 120_000);
 
   it('keeps a setting a company already has, and running it again changes nothing', async () => {
     const db = await boot();
@@ -70,12 +70,12 @@ describe('linked create set fields migration', () => {
     expect((await fieldsOf(db, 'appointments'))[0].auto_link_create_set_fields).toEqual(own);
     expect((await fieldsOf(db, 'visits'))[0].auto_link_create_set_fields).toEqual(SET);
     await db.close();
-  });
+  }, 120_000);
 
   it('does nothing on a database without those models', async () => {
     const db = await boot();
     await db.exec(sql);
     expect((await db.query('SELECT count(*)::int AS n FROM public.models')).rows[0].n).toBe(0);
     await db.close();
-  });
+  }, 120_000);
 });

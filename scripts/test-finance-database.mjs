@@ -1,0 +1,503 @@
+// Local PGlite checks for the Finance workspace (migrations *_finance_*.sql, docs/finance.md):
+// cost codes, versioned budgets with the VAT basis, funding reservations and commitments from
+// Procurement's handoffs, supplier bills matched to orders, receipts and repairs, holds, approval
+// limits and four eyes, the accounting export, postings and payments. The acceptance scenarios of
+// the build plan's Finance tab are checked one by one (F-S1 ... F-S7). Synthetic data only: no
+// environment files, remote database or provider calls.
+// Run with: node scripts/test-finance-database.mjs
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { bootAssistantDatabase, uuid } from './lib/assistant-database.mjs';
+
+const db = await bootAssistantDatabase();
+const load = async (suffix) => {
+  const name = readdirSync('supabase/migrations').find((n) => n.endsWith(suffix));
+  if (!name) throw new Error(`No migration ${suffix}`);
+  const sql = readFileSync('supabase/migrations/' + name, 'utf8');
+  try { await db.exec(sql); }
+  catch (e) { console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
+};
+
+// What the real chain has and this test database does not (as in the shared groundwork's checks):
+// the file field types file_links reads, hand-made document links, and read rules on files.
+await db.exec(`
+  CREATE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
+    $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
+  CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
+  ALTER TABLE public.files ADD COLUMN confidentiality text;
+  ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY test_own ON public.files FOR SELECT TO authenticated
+    USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
+  GRANT SELECT ON public.files TO authenticated;
+  GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
+`);
+await load('_workspace_kinds.sql');
+await load('_property_management_foundations.sql');
+// Every shared groundwork migration, in order, whatever its number.
+for (const name of readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_fixes(_\d+)?)?\.sql$/.test(n)).sort()) {
+  await load(name.slice(name.indexOf('_')));
+}
+// The keys the sending workspaces' own migrations add; here only so their people can hold them.
+await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
+  ('procurement.orders.view', 'procurement', true, false, 'See orders', 'عرض الأوامر', 1),
+  ('procurement.orders.issue', 'procurement', false, false, 'Issue orders', 'إصدار الأوامر', 2),
+  ('procurement.receiving.inspect', 'procurement', false, false, 'Inspect deliveries', 'فحص التوريدات', 3),
+  ('legal.agreements.view', 'legal', true, false, 'See agreements', 'عرض الاتفاقيات', 1),
+  ('legal.clear', 'legal', false, false, 'Clear', 'إجازة', 2)
+  ON CONFLICT (key) DO NOTHING;
+  INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort)
+  SELECT 'pm.repairs.route', 'property', false, false, 'Route repairs', 'توجيه الصيانة', 90
+   WHERE NOT EXISTS (SELECT 1 FROM app_permission_catalog WHERE key = 'pm.repairs.route');`);
+for (const suffix of ['_finance_foundations.sql', '_finance_bills.sql', '_finance_payments.sql']) {
+  if (readdirSync('supabase/migrations').some((n) => n.endsWith(suffix))) await load(suffix);
+}
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+let passed = 0; let failed = 0;
+const check = async (name, fn) => {
+  try { await fn(); passed += 1; console.log('ok', name); }
+  catch (e) { failed += 1; console.error('FAIL', name, '\n ', e.message); process.exitCode = 1; }
+};
+const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user ?? ''}',false);`);
+const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
+const value = (a) => (Array.isArray(a) && a.length && a.every((x) => typeof x === 'string') ? `{${a.join(',')}}`
+  : a !== null && typeof a === 'object' ? JSON.stringify(a) : a);
+/** Calls public.<fn>(...args) as a person; returns its value or throws the database's refusal. */
+const call = async (user, fn, ...args) => {
+  await as(user);
+  try {
+    const res = await db.query(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) as v`, args.map(value));
+    return res.rows[0]?.v;
+  } finally { await reset(); }
+};
+/** Runs SQL as a sending workspace's checked function would: as its owner, with the person signed in. */
+const sqlAs = async (user, sql, args = []) => {
+  await db.exec(`SELECT set_config('test.auth_uid','${user ?? ''}',false);`);
+  try { return (await db.query(sql, args.map(value))).rows; } finally { await reset(); }
+};
+const browserSql = async (user, sql, args = []) => {
+  await as(user);
+  try { return (await db.query(sql, args.map(value))).rows; } finally { await reset(); }
+};
+const code = (e) => String(e.message).split(':')[0];
+const refusal = async (user, fn, ...args) => {
+  try { await call(user, fn, ...args); return null; } catch (e) { return code(e); }
+};
+const browserRefusal = async (user, sql, args = []) => {
+  try { await browserSql(user, sql, args); return null; } catch (e) { return String(e.message); }
+};
+
+// ---------------------------------------------------------------- people and their roles
+const U = {
+  controller: uuid(401), controller2: uuid(402), ap: uuid(403), ap2: uuid(404), treasury: uuid(405), manager: uuid(406),
+  buyer: uuid(407), issuer: uuid(408), inspector: uuid(409), pm: uuid(410), lawyer: uuid(411), outsider: uuid(412), member: uuid(413),
+};
+for (const [name, id] of Object.entries(U)) {
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `fin-${name}@example.test`, uuid(100)]);
+}
+const ws = async (kind) => scalar('select id from app_workspaces where kind = $1', [kind]);
+/** Puts people in a workspace role that already exists (Finance's seeded roles). */
+const inRole = async (kind, roleKey, users) => {
+  const w = await ws(kind);
+  const role = await scalar('select id from app_workspace_roles where workspace_id = $1 and key = $2', [w, roleKey]);
+  assert.ok(role, `role ${kind}/${roleKey} exists`);
+  for (const u of users) {
+    const m = await scalar(`insert into app_workspace_members(workspace_id, user_id, status) values ($1, $2, 'active')
+      on conflict (workspace_id, user_id) do update set status = 'active' returning id`, [w, u]);
+    await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2) on conflict do nothing', [m, role]);
+  }
+};
+/** A test role with exactly these keys, for the sending workspaces. */
+const giveRole = async (kind, roleKey, keys, users) => {
+  const w = await ws(kind);
+  const role = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort)
+    values ($1, $2, $2, $2, 'test', 50) returning id`, [w, roleKey]);
+  for (const k of keys) await db.query('insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, $3)', [role, k, 'all']);
+  for (const u of users) {
+    const m = await scalar(`insert into app_workspace_members(workspace_id, user_id, status) values ($1, $2, 'active')
+      on conflict (workspace_id, user_id) do update set status = 'active' returning id`, [w, u]);
+    await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2)', [m, role]);
+  }
+};
+await inRole('finance', 'finance_controller', [U.controller, U.controller2]);
+await inRole('finance', 'ap_accountant', [U.ap, U.ap2]);
+await inRole('finance', 'treasury_approver', [U.treasury]);
+await inRole('finance', 'manager', [U.manager]);
+await giveRole('procurement', 'test_buyer', ['procurement.orders.view', 'procurement.suppliers.view', 'procurement.suppliers.manage'], [U.buyer]);
+await giveRole('procurement', 'test_issuer', ['procurement.orders.view', 'procurement.orders.issue'], [U.issuer]);
+await giveRole('procurement', 'test_inspector', ['procurement.orders.view', 'procurement.receiving.inspect'], [U.inspector]);
+await giveRole('property', 'test_router', ['pm.repairs.route'], [U.pm]);
+await giveRole('legal', 'test_lawyer', ['legal.agreements.view', 'legal.clear'], [U.lawyer]);
+
+// ---------------------------------------------------------------- synthetic world
+const PROJECT_MODEL = await scalar(`select id from models where name = 'all_projects'`);
+const project = async (name) => scalar(`insert into records(model_id, data) values ($1, $2) returning id`, [PROJECT_MODEL, JSON.stringify({ project_name: name })]);
+const P1 = await project('Narjis Gardens');
+const P2 = await project('Yasmin Court');
+let fileNo = 9000;
+/** A file uploaded by this person. */
+const upload = async (user, name = 'bill.pdf') => {
+  fileNo += 1;
+  const id = uuid(fileNo);
+  await db.query(`insert into files(id, uploaded_by_user_id, status, original_name) values ($1, $2, 'active', $3)`, [id, user, name]);
+  return id;
+};
+const supplier = async (fields, key) => (await call(U.buyer, 'app_party_save', null, null, fields, key)).id;
+const S1 = await supplier({ kind: 'company', name_en: 'Panels Trading Co.', name_ar: 'شركة الألواح التجارية', cr_number: '1010000001', vat_number: '300000000000013' }, 'party-req-000001');
+const S2 = await supplier({ kind: 'company', name_en: 'Cool Air Contracting', name_ar: 'مؤسسة الهواء البارد', cr_number: '1010000002' }, 'party-req-000002');
+const S3 = await supplier({ kind: 'company', name_en: 'Disputed Steel', name_ar: 'حديد متنازع عليه', cr_number: '1010000003' }, 'party-req-000003');
+
+/** Procurement sends a handoff the way its checked function would. */
+const send = async (user, type, table, source, version, payload) =>
+  (await sqlAs(user, `select (app_private.handoff_open($1, $2, $3, $4, $5)).*`, [type, table, source, version, payload]))[0];
+const amt = (before, rate, vat, total) => ({ before_vat: before, vat_rate: rate, vat, total });
+
+// ---------------------------------------------------------------- checks
+await check('F01 the Finance keys, roles and Manager: every key labelled in both languages, the Manager holds them all, the default role nothing', async () => {
+  const keys = await q(`select key, label_en, label_ar from app_permission_catalog where workspace_kind = 'finance' order by sort`);
+  assert.ok(keys.length >= 9, 'Finance keys exist');
+  for (const k of keys) assert.ok(k.label_en && k.label_ar, `${k.key} has both labels`);
+  const missing = await q(`select c.key from app_permission_catalog c where c.workspace_kind = 'finance' and not exists (
+      select 1 from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id join app_workspaces w on w.id = r.workspace_id
+       where w.kind = 'finance' and r.key = 'manager' and rp.permission_key = c.key)`);
+  assert.deepEqual(missing, [], 'the Manager holds every Finance key');
+  const member = await scalar(`select count(*)::int from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+    join app_workspaces w on w.id = r.workspace_id where w.kind = 'finance' and r.key = 'member'`);
+  assert.equal(member, 0);
+  const roles = (await q(`select r.key from app_workspace_roles r join app_workspaces w on w.id = r.workspace_id where w.kind = 'finance' order by r.sort`)).map((r) => r.key);
+  for (const r of ['finance_controller', 'ap_accountant', 'treasury_approver']) assert.ok(roles.includes(r), r);
+});
+
+await check('F02 cost codes: one per code for good, retired with a reason, never deleted; only the key holder adds them', async () => {
+  assert.equal(await refusal(U.ap, 'app_fin_cost_code_save', null, null, { code: 'CIV-01', name_en: 'Civil works' }, 'cc-0'), 'permission_required');
+  const a = await call(U.controller, 'app_fin_cost_code_save', null, null, { code: 'civ-01', name_en: 'Civil works', name_ar: 'أعمال مدنية' }, 'cc-1');
+  const again = await call(U.controller, 'app_fin_cost_code_save', null, null, { code: 'civ-01', name_en: 'Civil works' }, 'cc-1');
+  assert.equal(a.code, 'CIV-01');
+  assert.equal(again.id, a.id);
+  assert.equal(again.repeated, true);
+  assert.equal(await refusal(U.controller, 'app_fin_cost_code_save', null, null, { code: 'CIV-01', name_en: 'Copy' }, 'cc-2'), 'code_exists');
+  await call(U.controller, 'app_fin_cost_code_save', null, null, { code: 'MEP-02', name_en: 'Mechanical and electrical', name_ar: 'أعمال كهروميكانيكية' }, 'cc-3');
+  await call(U.controller, 'app_fin_cost_code_save', null, null, { code: 'MNT-03', name_en: 'Maintenance', name_ar: 'صيانة' }, 'cc-4');
+  const old = await call(U.controller, 'app_fin_cost_code_save', null, null, { code: 'OLD-99', name_en: 'Old code' }, 'cc-5');
+  assert.equal(await refusal(U.controller, 'app_fin_cost_code_save', old.id, old.version, { status: 'retired' }), 'reason_required');
+  const retired = await call(U.controller, 'app_fin_cost_code_save', old.id, old.version, { status: 'retired', retire_reason: 'Merged into CIV-01' });
+  assert.equal(retired.status, 'retired');
+  assert.equal(await refusal(U.controller, 'app_fin_cost_code_save', old.id, old.version, { name_en: 'x' }), 'stale_version');
+  const list = await call(U.buyer, 'app_fin_cost_codes', false);
+  assert.deepEqual(list.codes.map((c) => c.code), ['CIV-01', 'MEP-02', 'MNT-03'], 'Procurement sees the active codes');
+  assert.equal(await refusal(U.outsider, 'app_fin_cost_codes', false), 'permission_required');
+  assert.equal(await scalar(`select app_private.fin_cost_code_active('civ-01')`), true);
+  assert.equal(await scalar(`select app_private.fin_cost_code_active('OLD-99')`), false);
+});
+
+const budgetFor = async (projectId, lines, preparer = U.controller, approver = U.controller2) => {
+  const draft = await call(preparer, 'app_fin_budget_draft_save', projectId, null, null, lines, 'Initial budget', `bud-${projectId}-${Math.random()}`);
+  return call(approver, 'app_fin_budget_approve', draft.id, draft.version);
+};
+
+await check('F03 a budget version is drafted by one person and approved by another; a change is a new version and the original stays', async () => {
+  const draft = await call(U.controller, 'app_fin_budget_draft_save', P1, null, null,
+    [{ cost_code: 'CIV-01', before_vat: '100000.00', vat_rate: '15' }, { cost_code: 'MEP-02', before_vat: '20000', vat_rate: '15.00' }], 'v1', 'bud-p1-1');
+  assert.equal(draft.version_no, 1);
+  assert.deepEqual(draft.lines.map((l) => [l.cost_code.code, l.before_vat, l.vat, l.total]),
+    [['CIV-01', '100000.00', '15000.00', '115000.00'], ['MEP-02', '20000.00', '3000.00', '23000.00']]);
+  assert.equal(await refusal(U.controller, 'app_fin_budget_approve', draft.id, draft.version), 'four_eyes_required');
+  assert.equal(await refusal(U.ap, 'app_fin_budget_approve', draft.id, draft.version), 'permission_required');
+  const v1 = await call(U.controller2, 'app_fin_budget_approve', draft.id, draft.version);
+  assert.equal(v1.status, 'approved');
+  const d2 = await call(U.controller2, 'app_fin_budget_draft_save', P1, null, null,
+    [{ cost_code: 'CIV-01', before_vat: '120000.00', vat_rate: '15' }, { cost_code: 'MEP-02', before_vat: '20000', vat_rate: '15' }, { cost_code: 'MNT-03', before_vat: '10000', vat_rate: '15' }], 'v2', 'bud-p1-2');
+  await call(U.controller, 'app_fin_budget_approve', d2.id, d2.version);
+  const b = await call(U.controller, 'app_fin_budget', P1);
+  assert.deepEqual(b.versions.map((v) => [v.version_no, v.status]), [[2, 'approved'], [1, 'replaced']]);
+  assert.equal(b.versions[1].lines[0].before_vat, '100000.00', 'the original stays as it was');
+  assert.equal(await refusal(U.controller, 'app_fin_budget_draft_save', P1, b.versions[1].id, b.versions[1].version, [{ cost_code: 'CIV-01', before_vat: '1' }], null, null), 'budget_not_draft');
+});
+await budgetFor(P2, [{ cost_code: 'CIV-01', before_vat: '50000.00', vat_rate: '15' }, { cost_code: 'MNT-03', before_vat: '20000.00', vat_rate: '15' }]);
+
+const ORDER1 = uuid(7001);
+const lines1 = [{ line_id: 'L1', description: 'Façade panels', qty: '100', unit: 'panel', unit_price: '100.00', amount: '10000.00' }];
+let fund1; let res1;
+await check('F-S1 reserve SAR 10,000 for an order and retry the request: one reservation, which becomes one commitment when the order is issued', async () => {
+  fund1 = await send(U.buyer, 'proc_funding', 'app_proc_orders', ORDER1, 1, { order_id: ORDER1, order_number: 'PO-0001', order_version: 1, project_id: P1,
+    cost_code: 'CIV-01', supplier_party_id: S1, amount: amt('10000.00', '0.00', '0.00', '10000.00'), lines: lines1 });
+  const retry = await send(U.buyer, 'proc_funding', 'app_proc_orders', ORDER1, 1, { order_id: ORDER1, order_number: 'PO-0001', order_version: 1, project_id: P1,
+    cost_code: 'CIV-01', supplier_party_id: S1, amount: amt('10000.00', '0.00', '0.00', '10000.00'), lines: lines1 });
+  assert.equal(retry.id, fund1.id, 'the retried request is the same handoff');
+  res1 = await call(U.controller, 'app_fin_funding_decide', fund1.id, 'reserve', null, null);
+  const again = await call(U.controller, 'app_fin_funding_decide', fund1.id, 'reserve', null, null);
+  assert.equal(again.id, res1.id);
+  assert.equal(again.repeated, true);
+  assert.equal(await scalar(`select count(*)::int from app_fin_reservations where order_id = $1`, [ORDER1]), 1, 'one reservation');
+  const h = await call(U.buyer, 'app_handoff_get', fund1.id);
+  assert.equal(h.status, 'answered');
+  assert.equal(h.outcome, 'reserved');
+  assert.equal(h.answer.reservation_id, res1.id);
+  assert.equal(h.answer.amount.total, '10000.00');
+  assert.equal(h.answer.basis, 'total');
+  const costs = await call(U.controller, 'app_fin_costs', P1);
+  const civ = costs.lines.find((l) => l.cost_code.code === 'CIV-01');
+  assert.equal(civ.reserved.total, '10000.00');
+  assert.equal(civ.available.total, '128000.00', '138,000 approved less 10,000 reserved');
+  const issued = await send(U.issuer, 'proc_order_issued', 'app_proc_orders', ORDER1, 1, { order_id: ORDER1, order_number: 'PO-0001', order_version: 1,
+    funding_handoff_id: fund1.id, issued_file_id: null, amount: amt('10000.00', '0.00', '0.00', '10000.00'), lines: lines1 });
+  const c = await call(U.controller, 'app_fin_commit', issued.id);
+  const c2 = await call(U.controller, 'app_fin_commit', issued.id);
+  assert.equal(c2.id, c.id);
+  assert.equal(await scalar(`select count(*)::int from app_fin_commitments where order_id = $1`, [ORDER1]), 1, 'one commitment');
+  assert.equal(await scalar(`select status from app_fin_reservations where id = $1`, [res1.id]), 'committed');
+  const after = (await call(U.controller, 'app_fin_costs', P1)).lines.find((l) => l.cost_code.code === 'CIV-01');
+  assert.equal(after.reserved.total, '0.00');
+  assert.equal(after.committed.total, '10000.00');
+  assert.equal(after.available.total, '128000.00', 'committed once, not twice');
+  const ih = await call(U.issuer, 'app_handoff_get', issued.id);
+  assert.equal(ih.outcome, 'committed');
+  assert.equal(ih.answer.commitment_id, c.id);
+});
+
+await check('F04 funding rules: the sender does not answer, a hold needs a reason, a request over the budget is refused, an unreadable request goes back', async () => {
+  const order = uuid(7002);
+  const h = await send(U.controller, 'proc_funding', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0002', order_version: 1, project_id: P1,
+    cost_code: 'MEP-02', supplier_party_id: S1, amount: amt('30000.00', '15.00', '4500.00', '34500.00'), lines: [] }).catch(() => null);
+  assert.equal(h, null, 'a Finance person who holds no Procurement key cannot send');
+  const req = await send(U.buyer, 'proc_funding', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0002', order_version: 1, project_id: P1,
+    cost_code: 'MEP-02', supplier_party_id: S1, amount: amt('30000.00', '15.00', '4500.00', '34500.00'), lines: [] });
+  assert.equal(await refusal(U.controller, 'app_fin_funding_decide', req.id, 'reserve', null, null), 'budget_exceeded', '34,500 against 23,000');
+  assert.equal(await refusal(U.controller, 'app_fin_funding_decide', req.id, 'hold', ' ', null), 'reason_required');
+  assert.equal(await refusal(U.ap, 'app_fin_funding_decide', req.id, 'hold', 'no', null), 'permission_required');
+  assert.equal(await refusal(U.lawyer, 'app_fin_funding_decide', req.id, 'reserve', null, null), 'permission_required', 'Legal cannot approve funds');
+  const held = await call(U.controller, 'app_fin_funding_decide', req.id, 'hold', 'Above the approved MEP budget; a new budget version is coming', null);
+  assert.equal(held.status, 'held');
+  assert.equal((await call(U.buyer, 'app_handoff_get', req.id)).outcome, 'held');
+  const bad = uuid(7003);
+  const junk = await send(U.buyer, 'proc_funding', 'app_proc_orders', bad, 1, { order_id: bad, order_version: 1, project_id: P1, cost_code: 'CIV-01', amount: amt('10', '0', '1', '99') });
+  const out = await call(U.controller, 'app_fin_funding_decide', junk.id, 'reserve', null, null);
+  assert.equal(out.code, 'funding_invalid');
+  assert.equal((await call(U.buyer, 'app_handoff_get', junk.id)).status, 'refused');
+  const unknown = uuid(7004);
+  const uk = await send(U.buyer, 'proc_funding', 'app_proc_orders', unknown, 1, { order_id: unknown, order_version: 1, project_id: P1, cost_code: 'XYZ-77',
+    supplier_party_id: S1, amount: amt('100.00', '15.00', '15.00', '115.00'), lines: [] });
+  assert.equal(await refusal(U.controller, 'app_fin_funding_decide', uk.id, 'reserve', null, null), 'cost_code_unknown');
+  const chosen = await call(U.controller, 'app_fin_funding_decide', uk.id, 'reserve', null, 'MNT-03');
+  assert.equal(chosen.cost_code.code, 'MNT-03', 'the controller may choose the code');
+});
+
+await check('F05 a new order version releases what the earlier version reserved', async () => {
+  const order = uuid(7005);
+  const pay = (v, total) => ({ order_id: order, order_number: 'PO-0005', order_version: v, project_id: P2, cost_code: 'CIV-01', supplier_party_id: S1,
+    amount: amt(total, '0.00', '0.00', total), lines: [] });
+  const v1 = await send(U.buyer, 'proc_funding', 'app_proc_orders', order, 1, pay(1, '5000.00'));
+  const r1 = await call(U.controller, 'app_fin_funding_decide', v1.id, 'reserve', null, null);
+  const v2 = await send(U.buyer, 'proc_funding', 'app_proc_orders', order, 2, pay(2, '6000.00'));
+  assert.equal((await call(U.buyer, 'app_handoff_get', v1.id)).status, 'answered', 'an answered request stays answered');
+  const r2 = await call(U.controller, 'app_fin_funding_decide', v2.id, 'reserve', null, null);
+  assert.equal(await scalar(`select status from app_fin_reservations where id = $1`, [r1.id]), 'released');
+  assert.equal(r2.status, 'reserved');
+  const civ = (await call(U.controller, 'app_fin_costs', P2)).lines.find((l) => l.cost_code.code === 'CIV-01');
+  assert.equal(civ.reserved.total, '6000.00', 'only the current version counts');
+});
+
+// ---------------------------------------------------------------- bills
+const R1 = uuid(7101);
+let receipt1; let bill1;
+const billFields = (extra) => ({ source: 'order', party_id: S1, bill_number: 'INV-0100', bill_date: '2026-11-01', vat_rate: '0', ...extra });
+await check('F-S2 receipt of 40 panels, bill for 100 at SAR 100: the bill holds the 60-panel difference and cannot be approved', async () => {
+  const evidence = await upload(U.inspector, 'delivery-note.pdf');
+  receipt1 = await send(U.inspector, 'proc_receipt', 'app_proc_receipts', R1, 1, { receipt_id: R1, order_id: ORDER1, order_number: 'PO-0001', order_version: 1,
+    lines: [{ order_line_id: 'L1', accepted_qty: '40' }], evidence_file_ids: [evidence] });
+  const inbox = await call(U.ap, 'app_fin_bill_inbox');
+  const seen = inbox.receipts.find((r) => r.id === receipt1.id);
+  assert.equal(seen.order_known, true);
+  assert.deepEqual(seen.files.map((f) => [f.name, f.can_open]), [['delivery-note.pdf', false]], 'named, and the sender is asked for access until the shared rule ships');
+  const taken = await call(U.ap, 'app_fin_receipt_take', receipt1.id);
+  assert.equal(taken.status, 'accepted');
+  const file = await upload(U.ap, 'inv-0100.pdf');
+  bill1 = await call(U.ap, 'app_fin_bill_register', billFields({ order_id: ORDER1, file_id: file,
+    lines: [{ order_line_id: 'L1', qty: '100', unit_price: '100.00' }] }), 'bill-req-0001');
+  const again = await call(U.ap, 'app_fin_bill_register', billFields({ order_id: ORDER1, file_id: file,
+    lines: [{ order_line_id: 'L1', qty: '100', unit_price: '100.00' }] }), 'bill-req-0001');
+  assert.equal(again.id, bill1.id, 'a retried submit is one bill');
+  assert.equal(bill1.status, 'on_hold');
+  assert.equal(bill1.amount.total, '10000.00');
+  const hold = bill1.holds.find((h) => h.kind === 'quantity');
+  assert.equal(Number(hold.details.difference), 60);
+  assert.equal(hold.resolvable, false);
+  const line = bill1.order_lines[0];
+  assert.deepEqual([Number(line.ordered_qty), Number(line.accepted_qty), Number(line.billed_qty)], [100, 40, 100], 'ordered, accepted and billed side by side');
+  assert.equal(await refusal(U.controller, 'app_fin_bill_approve', bill1.id, bill1.version), 'holds_open');
+  assert.equal(await refusal(U.ap, 'app_fin_hold_resolve', hold.id, 'Accepting the rest'), 'hold_needs_correction');
+  assert.equal((await call(U.inspector, 'app_handoff_get', receipt1.id)).outcome, 'matching');
+});
+
+await check('F-S3a a corrected bill for 40 is a new version: matched and approved, the receipt answered as matched', async () => {
+  const file = await upload(U.ap, 'inv-0100-corrected.pdf');
+  const v2 = await call(U.ap, 'app_fin_bill_correct', bill1.id, bill1.version, { file_id: file, vat_rate: '0', lines: [{ order_line_id: 'L1', qty: '40', unit_price: '100.00' }],
+    note: 'Supplier reissued for the delivered quantity' });
+  assert.equal(v2.version_no, 2);
+  assert.equal(v2.status, 'ready');
+  assert.equal(v2.amount.total, '4000.00');
+  assert.equal(v2.versions.length, 2, 'the first version stays in the history');
+  assert.equal(await refusal(U.ap, 'app_fin_bill_approve', v2.id, v2.version), 'permission_required');
+  const ok = await call(U.controller, 'app_fin_bill_approve', v2.id, v2.version);
+  assert.equal(ok.status, 'approved');
+  assert.equal(ok.approvals.length, 1);
+  assert.equal((await call(U.inspector, 'app_handoff_get', receipt1.id)).outcome, 'matched');
+  bill1 = ok;
+});
+
+await check('F-S5 whoever registered or corrected a bill does not approve it; Legal does not approve funds or bills', async () => {
+  const file = await upload(U.manager, 'inv-0200.pdf');
+  const b = await call(U.manager, 'app_fin_bill_register', { source: 'other', party_id: S2, bill_number: 'CA-200', bill_date: '2026-11-02', cost_code: 'MNT-03',
+    project_id: P2, before_vat: '500.00', vat_rate: '15', file_id: file }, 'bill-req-0002');
+  assert.equal(b.amount.vat, '75.00');
+  assert.deepEqual(b.holds.map((h) => h.kind), ['no_order']);
+  assert.equal(b.can.approve_blocked_by, 'four_eyes_required');
+  assert.equal(await refusal(U.manager, 'app_fin_bill_approve', b.id, b.version), 'four_eyes_required');
+  assert.equal(await refusal(U.lawyer, 'app_fin_bill_approve', b.id, b.version), 'permission_required');
+  assert.equal(await refusal(U.ap, 'app_fin_hold_resolve', b.holds[0].id, ''), 'reason_required');
+  const resolved = await call(U.ap, 'app_fin_hold_resolve', b.holds[0].id, 'Monthly service, no purchase order by policy');
+  assert.equal(resolved.status, 'ready');
+  const approved = await call(U.controller, 'app_fin_bill_approve', b.id, resolved.version);
+  assert.equal(approved.status, 'approved');
+  const mnt = (await call(U.controller, 'app_fin_costs', P2)).lines.find((l) => l.cost_code.code === 'MNT-03');
+  assert.equal(mnt.billed_outside_orders.total, '575.00', 'a bill outside any order takes from the budget once approved');
+  assert.equal(mnt.approved_not_posted.total, '575.00');
+});
+
+await check('F-S6 a bill whose number repeats for the same supplier is refused as a duplicate (spaces, case and leading zeros ignored)', async () => {
+  const file = await upload(U.ap, 'copy.pdf');
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', billFields({ order_id: ORDER1, file_id: file, bill_number: 'inv 100',
+    lines: [{ order_line_id: 'L1', qty: '1', unit_price: '100.00' }] }), 'bill-req-0003'), 'bill_duplicate');
+  assert.equal(await scalar(`select app_private.fin_bill_number_norm('INV-0012')`), await scalar(`select app_private.fin_bill_number_norm('inv 12')`));
+  assert.notEqual(await scalar(`select app_private.fin_bill_number_norm('INV-120')`), await scalar(`select app_private.fin_bill_number_norm('INV-12')`));
+});
+
+await check('F06 a higher unit price than ordered holds as price, resolved with a reason; a bill against an unknown order line is refused', async () => {
+  const order = uuid(7006);
+  const ls = [{ line_id: 'A', description: 'Cable', qty: '10', unit: 'roll', unit_price: '50.00', amount: '500.00' }];
+  const f = await send(U.buyer, 'proc_funding', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0006', order_version: 1, project_id: P1,
+    cost_code: 'MEP-02', supplier_party_id: S1, amount: amt('500.00', '15.00', '75.00', '575.00'), lines: ls });
+  await call(U.controller, 'app_fin_funding_decide', f.id, 'reserve', null, null);
+  const iss = await send(U.issuer, 'proc_order_issued', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0006', order_version: 1,
+    funding_handoff_id: f.id, amount: amt('500.00', '15.00', '75.00', '575.00'), lines: ls });
+  await call(U.controller2, 'app_fin_commit', iss.id);
+  await send(U.inspector, 'proc_receipt', 'app_proc_receipts', uuid(7106), 1, { receipt_id: uuid(7106), order_id: order, order_version: 1, lines: [{ order_line_id: 'A', accepted_qty: '10' }] });
+  const file = await upload(U.ap, 'cable.pdf');
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', { source: 'order', party_id: S1, bill_number: 'C-1', bill_date: '2026-11-03', order_id: order, file_id: file,
+    vat_rate: '15', lines: [{ order_line_id: 'Z', qty: '1', unit_price: '1' }] }, 'bill-req-0004'), 'order_line_unknown');
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', { source: 'order', party_id: S2, bill_number: 'C-1', bill_date: '2026-11-03', order_id: order, file_id: file,
+    vat_rate: '15', lines: [{ order_line_id: 'A', qty: '1', unit_price: '1' }] }, 'bill-req-0005'), 'supplier_mismatch');
+  const b = await call(U.ap, 'app_fin_bill_register', { source: 'order', party_id: S1, bill_number: 'C-1', bill_date: '2026-11-03', order_id: order, file_id: file,
+    vat_rate: '15', lines: [{ order_line_id: 'A', qty: '10', unit_price: '55.00' }] }, 'bill-req-0006');
+  assert.deepEqual(b.holds.filter((h) => h.status === 'open').map((h) => h.kind), ['price']);
+  assert.equal(b.amount.total, '632.50');
+  const ok = await call(U.ap2, 'app_fin_hold_resolve', b.holds[0].id, 'Copper surcharge agreed by email with the buyer');
+  assert.equal(ok.status, 'ready');
+  const rematched = await call(U.ap, 'app_fin_bill_rematch', b.id);
+  assert.equal(rematched.status, 'ready', 'a hold a person resolved stays resolved for this version');
+});
+
+await check('F07 a company-paid repair: its approved cost is the matching basis; the repair is told registered and approved', async () => {
+  const repair = uuid(7201);
+  const h = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 1, { repair_id: repair, unit_id: uuid(7202), project_id: P2, contractor_party_id: S2,
+    amount: amt('2000.00', '15.00', '300.00', '2300.00'), evidence_file_ids: [] });
+  assert.equal((await call(U.ap, 'app_fin_repair_take', h.id)).status, 'accepted');
+  const file = await upload(U.ap, 'repair.pdf');
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', { source: 'repair', repair_handoff_id: h.id, party_id: S1, bill_number: 'R-1', bill_date: '2026-11-04',
+    cost_code: 'MNT-03', before_vat: '2000.00', vat_rate: '15', file_id: file }, 'bill-req-0007'), 'supplier_mismatch');
+  const b = await call(U.ap, 'app_fin_bill_register', { source: 'repair', repair_handoff_id: h.id, party_id: S2, bill_number: 'R-1', bill_date: '2026-11-04',
+    cost_code: 'MNT-03', before_vat: '2500.00', vat_rate: '15', file_id: file }, 'bill-req-0008');
+  assert.deepEqual(b.holds.map((x) => [x.kind, x.owner_kind]), [['price', 'property']], 'more than the approved cost');
+  assert.equal((await call(U.pm, 'app_handoff_get', h.id)).outcome, 'bill_registered');
+  const fixed = await call(U.ap, 'app_fin_bill_correct', b.id, b.version, { file_id: file, before_vat: '2000.00', vat_rate: '15' });
+  assert.equal(fixed.status, 'ready');
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', { source: 'repair', repair_handoff_id: h.id, party_id: S2, bill_number: 'R-2', bill_date: '2026-11-04',
+    cost_code: 'MNT-03', before_vat: '1.00', vat_rate: '15', file_id: file }, 'bill-req-0009'), 'repair_billed');
+  await call(U.controller, 'app_fin_bill_approve', b.id, fixed.version);
+  const told = await call(U.pm, 'app_handoff_get', h.id);
+  assert.equal(told.outcome, 'approved');
+  assert.equal(told.answer.bill_id, b.id);
+});
+
+await check('F08 a legal hold on a supplier blocks approval until Legal lifts it, even before Finance applies it', async () => {
+  const matter = uuid(7301);
+  const on = await send(U.lawyer, 'legal_hold', 'app_legal_matters', matter, 1, { party_id: S3, reason: 'Dispute over a delivery', state: 'on' });
+  const file = await upload(U.ap, 'steel.pdf');
+  const b = await call(U.ap, 'app_fin_bill_register', { source: 'other', party_id: S3, bill_number: 'ST-9', bill_date: '2026-11-05', cost_code: 'CIV-01',
+    project_id: P1, before_vat: '1000.00', vat_rate: '15', file_id: file }, 'bill-req-0010');
+  assert.deepEqual(b.holds.map((h) => h.kind).sort(), ['legal', 'no_order']);
+  const legal = b.holds.find((h) => h.kind === 'legal');
+  assert.equal(await refusal(U.ap, 'app_fin_hold_resolve', legal.id, 'We checked'), 'hold_legal');
+  await call(U.ap, 'app_fin_hold_resolve', b.holds.find((h) => h.kind === 'no_order').id, 'Steel for site repairs bought before the order system');
+  assert.equal(await refusal(U.controller, 'app_fin_bill_approve', b.id, (await call(U.ap, 'app_fin_bill', b.id)).version), 'holds_open');
+  const applied = await call(U.ap, 'app_fin_legal_hold_take', on.id);
+  assert.equal(applied.outcome, 'hold_applied');
+  const lifted = await send(U.lawyer, 'legal_hold', 'app_legal_matters', matter, 2, { party_id: S3, reason: 'Settled', state: 'lifted' });
+  const taken = await call(U.ap, 'app_fin_legal_hold_take', lifted.id);
+  assert.equal(taken.outcome, 'hold_lifted');
+  const now = await call(U.ap, 'app_fin_bill', b.id);
+  assert.equal(now.status, 'ready');
+  assert.equal(now.holds.find((h) => h.kind === 'legal').resolution, 'Lifted by Legal');
+  await call(U.controller, 'app_fin_bill_approve', b.id, now.version);
+  const vague = await send(U.lawyer, 'legal_hold', 'app_legal_matters', uuid(7302), 1, { agreement_id: uuid(7303), reason: 'Agreement dispute', state: 'on' });
+  assert.equal((await call(U.ap, 'app_fin_legal_hold_take', vague.id)).refusal_code, 'hold_party_required');
+});
+
+await check('F09 approval limits per role: above the limit is refused, the limit in force is shown', async () => {
+  assert.equal(await refusal(U.ap, 'app_fin_settings_save', { approval_limits: { finance_controller: '1000.00' } }), 'permission_required');
+  await call(U.controller, 'app_fin_settings_save', { approval_limits: { finance_controller: '1000' } });
+  const file = await upload(U.ap, 'big.pdf');
+  const b = await call(U.ap, 'app_fin_bill_register', { source: 'other', party_id: S2, bill_number: 'CA-300', bill_date: '2026-11-06', cost_code: 'MNT-03',
+    project_id: P2, before_vat: '2000.00', vat_rate: '15', file_id: file }, 'bill-req-0011');
+  const r = await call(U.ap, 'app_fin_hold_resolve', b.holds[0].id, 'Service contract, no order');
+  assert.equal((await call(U.controller, 'app_fin_bill', b.id)).can.approve_blocked_by, 'over_limit');
+  assert.equal(await refusal(U.controller, 'app_fin_bill_approve', b.id, r.version), 'over_limit');
+  const byManager = await call(U.manager, 'app_fin_bill_approve', b.id, r.version);
+  assert.equal(byManager.approvals[0].limit, null, 'the Manager has no limit set');
+  await call(U.controller, 'app_fin_settings_save', { approval_limits: {} });
+});
+
+await check('F-S7 with Procurement switched off, a bill is registered against uploaded order and receipt files and marked manual', async () => {
+  const file = await upload(U.ap, 'manual-bill.pdf'); const orderFile = await upload(U.ap, 'order.pdf'); const receiptFile = await upload(U.ap, 'receipt.pdf');
+  const fields = { source: 'manual', party_id: S2, bill_number: 'M-1', bill_date: '2026-11-06', cost_code: 'CIV-01', project_id: P1, before_vat: '300.00', vat_rate: '15',
+    file_id: file, order_file_id: orderFile, receipt_file_id: receiptFile };
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', fields, 'bill-req-0012'), 'procurement_on');
+  await sqlAs(U.buyer, `select app_private.workspace_enabled_set('procurement', false, 'Buying on paper this month')`);
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', { ...fields, receipt_file_id: null }, 'bill-req-0013'), 'manual_files_required');
+  const b = await call(U.ap, 'app_fin_bill_register', fields, 'bill-req-0014');
+  assert.equal(b.manual, true);
+  assert.equal(b.status, 'ready');
+  assert.deepEqual(b.files.map((f) => f.kind).sort(), ['bill', 'order', 'receipt']);
+  await sqlAs(U.buyer, `select app_private.workspace_enabled_set('procurement', true, null)`);
+});
+
+await check('F10 a delivery whose order Finance does not know goes back; bills follow the own scope of finance.bills.view', async () => {
+  const stray = await send(U.inspector, 'proc_receipt', 'app_proc_receipts', uuid(7107), 1, { receipt_id: uuid(7107), order_id: uuid(7999), order_version: 1, lines: [] });
+  const out = await call(U.ap, 'app_fin_receipt_take', stray.id);
+  assert.equal(out.status, 'refused');
+  assert.equal(out.refusal_code, 'receipt_order_unknown');
+  await giveRole('finance', 'test_own_bills', ['finance.bills.view'], [U.member]);
+  await db.query(`update app_workspace_role_permissions set scope = 'own' where permission_key = 'finance.bills.view'
+    and role_id = (select id from app_workspace_roles where key = 'test_own_bills')`);
+  assert.deepEqual((await call(U.member, 'app_fin_bills', {})).bills, [], 'own: only bills they registered');
+  assert.equal(await refusal(U.member, 'app_fin_bill', bill1.id), 'not_found');
+  assert.ok((await call(U.treasury, 'app_fin_bills', {})).bills.length >= 5);
+});
+
+await check('F11 a Finance file opens to whoever sees its bill, the same in the files rule, file_visible_now and file_attachable', async () => {
+  const fileId = (await call(U.ap, 'app_fin_bill', bill1.id)).versions[0].file_id;
+  for (const [user, expected] of [[U.ap, true], [U.controller, true], [U.treasury, true], [U.member, false], [U.outsider, false], [U.buyer, false]]) {
+    const selected = (await browserSql(user, 'select count(*)::int n from files where id = $1', [fileId]))[0].n === 1;
+    const visible = (await sqlAs(user, 'select app_private.file_visible_now($1) v', [fileId]))[0].v;
+    const attachable = (await sqlAs(user, 'select app_private.file_attachable($1) v', [fileId]))[0].v;
+    assert.equal(selected, expected, `the files rule for ${user}`);
+    assert.equal(visible, selected, `file_visible_now matches the person's own query (${user})`);
+    assert.equal(attachable, selected, `file_attachable matches (${user})`);
+  }
+  const notMine = await upload(U.outsider, 'someone-else.pdf');
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', { source: 'other', party_id: S2, bill_number: 'X-1', bill_date: '2026-11-06', cost_code: 'CIV-01',
+    before_vat: '1.00', vat_rate: '15', file_id: notMine }, 'bill-req-0015'), 'file_not_yours');
+});
+
+console.log(`\n${passed} finance checks passed, ${failed} failed`);

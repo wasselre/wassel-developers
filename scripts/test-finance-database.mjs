@@ -184,8 +184,10 @@ await check('F02 cost codes: one per code for good, retired with a reason, never
   const retired = await call(U.controller, 'app_fin_cost_code_save', old.id, old.version, { status: 'retired', retire_reason: 'Merged into CIV-01' });
   assert.equal(retired.status, 'retired');
   assert.equal(await refusal(U.controller, 'app_fin_cost_code_save', old.id, old.version, { name_en: 'x' }), 'stale_version');
-  const list = await call(U.buyer, 'app_fin_cost_codes', false);
-  assert.deepEqual(list.codes.map((c) => c.code), ['CIV-01', 'MEP-02', 'MNT-03'], 'Procurement sees the active codes');
+  const list = await call(U.ap, 'app_fin_cost_codes', false);
+  assert.deepEqual(list.codes.map((c) => c.code), ['CIV-01', 'MEP-02', 'MNT-03'], 'the active codes');
+  assert.equal(await refusal(U.buyer, 'app_fin_cost_codes', false), 'permission_required', 'Procurement reads them through its own checked functions');
+  assert.deepEqual((await sqlAs(U.buyer, `select app_private.fin_cost_code_list() v`))[0].v.map((c) => c.code), ['CIV-01', 'MEP-02', 'MNT-03']);
   assert.equal(await refusal(U.outsider, 'app_fin_cost_codes', false), 'permission_required');
   assert.equal(await scalar(`select app_private.fin_cost_code_active('civ-01')`), true);
   assert.equal(await scalar(`select app_private.fin_cost_code_active('OLD-99')`), false);

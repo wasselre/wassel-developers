@@ -571,21 +571,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
   SELECT jsonb_build_object('id', c.id, 'code', c.code, 'name_ar', c.name_ar, 'name_en', c.name_en, 'status', c.status,
     'retire_reason', c.retire_reason, 'version', c.version, 'updated_at', c.updated_at) $$;
 
--- Readable by Finance and by Procurement's people who choose a code for a request or an order.
+-- Readable by Finance's people who work with codes. Procurement shows them on its request and order
+-- forms through its own checked functions, with app_private.fin_cost_code_list().
 CREATE FUNCTION public.app_fin_cost_codes(p_include_retired boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
-  PERFORM app_private.gw_signed_in();
-  IF NOT (app_private.fin_holds('finance.costs.view') OR app_private.fin_holds('finance.cost_codes.manage')
-          OR app_private.fin_holds('finance.budgets.manage') OR app_private.fin_holds('finance.reservations.decide')
-          OR app_private.fin_holds('finance.bills.register')
-          OR app_private.has('procurement', 'procurement.requests.view') OR app_private.has('procurement', 'procurement.orders.view')) THEN
-    RAISE EXCEPTION 'permission_required: finance.costs.view' USING ERRCODE = 'WS403';
-  END IF;
+  PERFORM app_private.fin_require('finance.costs.view', 'finance.cost_codes.manage', 'finance.budgets.manage', 'finance.reservations.decide',
+    'finance.bills.register');
   RETURN jsonb_build_object('codes', coalesce((SELECT jsonb_agg(app_private.fin_cost_code_row(c) ORDER BY c.status, c.code)
       FROM public.app_fin_cost_codes c WHERE coalesce(p_include_retired, false) OR c.status = 'active'), '[]'::jsonb),
     'can', jsonb_build_object('manage', app_private.fin_holds('finance.cost_codes.manage')));
 END $$;
+
+-- For other workspaces' checked functions (Procurement's request and order forms): the active codes.
+CREATE FUNCTION app_private.fin_cost_code_list() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('code', c.code, 'name_ar', c.name_ar, 'name_en', c.name_en) ORDER BY c.code), '[]'::jsonb)
+    FROM public.app_fin_cost_codes c WHERE c.status = 'active' $$;
 
 -- Add (id null, with a request key) or change (id and the version read). A code's letters never
 -- change once added: retire it and add another.
@@ -1062,7 +1064,7 @@ REVOKE ALL ON FUNCTION app_private.fin_scope(text), app_private.fin_holds(text),
   app_private.fin_cost_code_active(text), app_private.fin_handoff_files(jsonb), app_private.fin_uuid_list(jsonb),
   app_private.fin_attach(text, uuid, uuid, text), app_private.fin_latest_handoff(text, uuid),
   app_private.fin_answer(uuid, text, jsonb, text, uuid), app_private.fin_lock_project(uuid),
-  app_private.fin_cost_code_row(public.app_fin_cost_codes), app_private.fin_cost_lines(uuid), app_private.fin_bill_figures(uuid),
+  app_private.fin_cost_code_row(public.app_fin_cost_codes), app_private.fin_cost_code_list(), app_private.fin_cost_lines(uuid), app_private.fin_bill_figures(uuid),
   app_private.fin_available(uuid, uuid), app_private.fin_budget_version_json(public.app_fin_budget_versions),
   app_private.fin_reservation_json(public.app_fin_reservations), app_private.fin_commitment_json(public.app_fin_commitments)
   FROM PUBLIC, anon, authenticated;

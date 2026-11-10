@@ -717,4 +717,17 @@ await check('F17 an order issued by evidence while Finance was off: its bill mat
   assert.equal(Number(after.reserved.total) - Number(before.reserved.total), -3450);
 });
 
+await check('F18 a restricted delivery note named deep in a receipt reaches Finance through the groundwork rule (D-4), and nobody outside the handoff', async () => {
+  const note = await upload(U.inspector, 'restricted-delivery-note.pdf');
+  await db.query(`update files set confidentiality = 'restricted' where id = $1`, [note]);
+  const r = await send(U.inspector, 'proc_receipt', 'app_proc_receipts', uuid(7601), 1, { receipt_id: uuid(7601), order_id: ORDER1, order_number: 'PO-0001', order_version: 1,
+    lines: [{ order_line_id: 'L1', accepted_qty: '0', checks: { Photo_File_IDs: [note] } }] });
+  const seen = (await call(U.ap, 'app_fin_bill_inbox')).receipts.find((x) => x.id === r.id);
+  assert.deepEqual(seen.files.map((f) => [f.name, f.can_open]), [['restricted-delivery-note.pdf', true]], 'listed at any depth and opened by the receiving side');
+  assert.equal((await browserSql(U.ap, 'select count(*)::int n from files where id = $1', [note]))[0].n, 1);
+  for (const u of [U.outsider, U.lawyer, U.pm]) {
+    assert.equal((await browserSql(u, 'select count(*)::int n from files where id = $1', [note]))[0].n, 0, 'nobody outside the handoff opens it');
+  }
+});
+
 console.log(`\n${passed} finance checks passed, ${failed} failed`);

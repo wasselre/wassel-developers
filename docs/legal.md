@@ -1,13 +1,151 @@
 # Legal
 
-Not released yet. The Legal workspace is being built from the workspace build plan
-(https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Legal"); its workspace kind
-`legal` already exists (docs/shared-groundwork.md). This page is rewritten to match what ships.
+Anyone can ask Legal; Legal keeps every version of an agreement, clears one exact version, and
+the signatory decides execution. The signed copy is uploaded once and locked, duties get an owner
+and a Riyadh date, restricted matters stay with named people, and Legal approves the standard
+purchase terms Procurement's exemption reads. Built from the workspace build plan
+(https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Legal"; owner, 2026-11-09).
+
+Migrations `supabase/migrations/*_legal_foundations.sql` (keys, roles, tables, locks, the file
+rule) and `*_legal_functions.sql` (every checked function). Database checks:
+`scripts/test-legal-database.mjs` (run with the unit tests by `scripts/legal-database.test.mjs`).
+Client: `src/lib/legal` (`api.ts`, `labels.ts`); screens: `src/pages/Legal`; local preview with
+synthetic data: `legal-preview.html` (`?section=agreements&as=lead|reviewer|signatory|member&lang=en`).
+
+Not in v1: e-signature, online drafting or clause libraries, government filings, notices to anyone
+outside the company, automatic reading of legal files by AI. No `/api` path, cron, worker or
+outbound request: screens call the checked database functions only.
+
+## What it holds
+
+| Table | Holds | Rule |
+| --- | --- | --- |
+| `app_legal_requests` | A question to Legal, from anyone or from a handoff Legal took on: its origin (workspace, record, version), requester, reviewer, status, the summary released to the requester | A retry with the same request key returns the same request |
+| `app_legal_agreements`, `app_legal_versions` | Agreements, each numbered version's file, its SHA-256 fingerprint (worked out on the uploader's device), its redline base, its price with VAT | A version is never edited; a new one voids the earlier clearance for signing |
+| `app_legal_issues` | Clause issues on a version and their resolution | Clearing outright waits until none is open |
+| `app_legal_clearances` | Cleared, cleared with conditions, or changes required, on one exact pack | Never edited; a new decision supersedes |
+| `app_legal_decision_links` | The business and Finance decisions on one version (an answered handoff, or recorded by hand) | Signing waits until both exist for the current version |
+| `app_legal_executions` | The signatory's decision on the exact pack | Any later change to text, party or annex voids it and returns the agreement to review |
+| `app_legal_signed_copies` | The signed copy, its fingerprint, who checked it | Waits in reconciliation; once verified, locked (no replace, no delete); a correction is a new copy with a reason |
+| `app_legal_obligations` | Duties with an owner, a Riyadh due date and evidence | Reminders appear on Today only |
+| `app_legal_matters`, `app_legal_matter_people` | Restricted matters and who may see them | A project or party named on one grants nothing |
+| `app_legal_standard_terms` | Standard purchase terms, versioned | One approved at a time; approved ones only retire |
+| `app_legal_holds` | Legal holds on a supplier or agreement, sent to Finance | Lifting is a new version |
+| `app_legal_notes`, `app_legal_files`, `app_legal_log` | Private notes, every Legal file on the row it hangs on, every change | Notes and the log are never edited |
+
+**The pack.** What a clearance and a signature are about: the current version's file and
+fingerprint, its annexes and their fingerprints, the other side (party or name), and the sending
+record's version. A clearance and a signatory's decision each store the pack's SHA-256; the person
+deciding sends the pack they saw, and a change in between is refused (`pack_changed`). A clearance
+stops counting for signing the moment the pack changes, and the agreement shows "In review" again.
+
+**Signing.** The signatory decides only when Legal cleared the exact pack and the business and
+Finance decisions exist on the current version. Never by whoever cleared it (`own_clearance`), nor
+by whoever recorded one of those decisions by hand (`evidence_by_self`, owner ruling 2026-11-10).
+A refusal needs a reason and stands until the pack changes.
+
+**Signed copy.** Uploaded after the signatory accepted the pack; it waits in reconciliation until
+someone other than its uploader checks every page, every signature and that it matches the cleared
+version (`four_eyes_required`). Marked incomplete, it keeps waiting with what is missing. Verified,
+it is locked by trigger (`signed_copy_locked`) and its file cannot be deleted (foreign key); other
+copies of the same pack still waiting are settled as rejected. A correction is a new copy that
+names the verified one, with a reason, and is checked again.
 
 ## Access
 
-Its permissions, their roles and where each is checked.
+Every section and action has its own key (kind `legal`), checked by the database in every
+function and by the browser for what it shows (`src/lib/legal/pageGrants.ts`, `useCanAccessPage`,
+`useHas`). System owners pass every check and can open everything, matters and files included
+(ruling 6); the screens say so and promise no legal privilege.
+
+| Key | Scoped | Opens | Seeded to |
+| --- | --- | --- | --- |
+| `legal.today.view` | | Today | Everyone (Member), every working role |
+| `legal.requests.create` | | Ask Legal | Everyone (Member), every working role |
+| `legal.requests.view` | yes (own: raised by you or given to you) | Requests | Member own, reviewer own, lead all, signatory own |
+| `legal.triage` | | Take on handoffs, assign reviewers, ask for missing facts, close | Lead |
+| `legal.agreements.view` | yes (own: the ones you review or own) | Agreements; also the receiving key of `pm_agreement_review`, `proc_legal`, `hr_terms_review` and the sending key of `legal_hold` | Reviewer own, lead all, signatory all |
+| `legal.review` | | Upload versions, redlines and annexes, record issues and private notes, release a summary on your request | Reviewer, lead |
+| `legal.clear` | | Clear a version or ask for changes (answers the handoff); evidence key of `legal_hold` | Lead |
+| `legal.execution.decide` | | The signatory's decision | Signatory |
+| `legal.evidence.verify` | | Verify, mark incomplete or reject signed copies | Lead |
+| `legal.obligations.view` | yes (own: yours) | Obligations | Reviewer own, lead all, signatory own |
+| `legal.obligations.manage` | | Add and waive duties | Lead |
+| `legal.matters.view` | | Open the matters you are named on | Reviewer, lead |
+| `legal.matters.manage` | | Create matters; as a matter's lead, choose its people | Lead |
+| `legal.holds.manage` | | Place and lift legal holds | Lead |
+| `legal.standard_terms.view` / `.approve` | | Standard terms; add and approve them | Reviewer, lead, signatory / lead |
+| `legal.history.view` | | The change history in each detail | Lead |
+| `legal.settings` | | Settings and the workspace switch | Manager |
+
+The Manager holds every key. The roles seeded are Legal reviewer, Legal lead and Signatory; a lead
+does not sign unless also a signatory, a reviewer neither clears nor signs, a signatory does not
+clear. The default Member role may ask Legal and follow its own requests (plan); change it in
+Settings → Workspaces → Legal → Roles.
+
+Rules that are not role settings:
+
+- **A requester sees only what Legal released**: the summary, and the decision on the agreement
+  Legal made from their request (its conditions or the changes asked for). Private notes, the
+  change history and other people's files stay on the staff side.
+- **Restricted matters open only to their named people** who hold a matters key, whatever else the
+  role says; to anyone else `app_legal_matter_get` answers `not_found`. Only a matter's leads choose
+  its people, and a matter keeps one lead.
+- **A duty's owner sees and closes it** (an assignee completes their own step); only a holder of
+  `legal.obligations.manage` waives one.
+- **Standard terms are approved by someone other than whoever added them** (`own_draft`; system
+  owners excepted).
+- **Switched off** (Settings, with a reason), nothing in Legal changes (`workspace_off`) and
+  handoffs to Legal go the evidence path on the sending side (docs/shared-groundwork.md).
+
+## Handoffs
+
+| Type | Direction | Payload | Legal's answer |
+| --- | --- | --- | --- |
+| `proc_legal` | Procurement → Legal | `{order_id \| agreement_id, version, supplier_party_id, total, terms_file_id, standard_terms_version?}` | `cleared {clearance_id, version, legal_version_no, agreement_id}`, `cleared_with_conditions {…, conditions}` or `changes_required {…, notes}`; `version` is the sending record's version |
+| `pm_agreement_review` | Property management → Legal | The agreement's id and version (Property management decides; `number`, `title` and `terms_file_id` are read when present) | As above; once the signed copy is verified the answer is updated with `signed_copy {id, file_id, sha256, verified_at}` |
+| `hr_terms_review` | HR → Legal | `{case_id, terms_id, terms_version}` only (no terms text) | As above |
+| `legal_hold` | Legal → Finance | `{party_id?, agreement_id?, reason, state: 'on'}`; lifting sends version 2 with `state: 'lifted'` and the lift reason | Finance answers `hold_applied` / `hold_lifted` |
+
+- **Intake** (`app_legal_intake`, `legal.triage`): taking a handoff on makes a request (its
+  requester is the sender) and an agreement; a newer version of the same source joins the request
+  already working on it and the agreement goes back to review. The file the sender put in the
+  payload is kept as the request's origin file. Order terms and employment terms are cleared, not
+  signed here; management and supplier agreements are signed.
+- **Answering** happens inside Legal's own functions (clearance, signed-copy verification), never in
+  a records save. The sender of a handoff never answers it (`own_handoff`, shared groundwork).
+- **Refusing** (`app_legal_intake_refuse`, code `not_for_legal`) is for a misdirected handoff.
+- Legal advice never travels in a payload or an answer: only ids, versions, conditions and the
+  changes asked for, which are written for the sender to read.
+
+What other workspaces call:
+
+- `app_private.legal_standard_terms_current() → {id, version, sha256, approved_at} | null`:
+  Procurement's exemption (an order on that exact version within Procurement's limit setting, which
+  starts empty, skips Legal). Retiring the current terms returns null: every order comes to Legal.
+- `app_private.legal_reviews_handoff(handoff uuid) → boolean`: for HR's own read rules ("the
+  reviewer gets access to that case only, while it is open"): true for the assigned reviewer of
+  the open Legal request made from that handoff, or a holder of `legal.clear` who sees it, until
+  Legal answers.
 
 ## Files
 
-How its files are uploaded, attached and opened.
+- Every Legal file sits in `app_legal_files` on the row it hangs on: a request, an agreement, a
+  version (the version file, its redline, its annexes), a signed copy, a decision's evidence, a
+  matter, a duty's evidence, the standard terms. One read rule on `public.files`
+  (`app_files_legal`, through `app_private.legal_file_visible`) opens it to whoever sees that row:
+  a request's files to its Legal staff (a requester sees what they added), an agreement's to who
+  sees the agreement, a matter's to its named people, a duty's to who sees the duty, the standard
+  terms to holders of their keys. A verified signed copy of a Property management agreement also
+  opens to whoever sees that agreement in Property management (`pm_entity_visible`), so Property
+  management shows it as a link from the handoff's answer.
+- Legal uploads use the file type `legal_document` (named from the start) and every Legal attach
+  marks the attacher's own upload `confidentiality = 'restricted'`, so Legal files never open
+  through anything else they are attached to. A file someone else uploaded keeps its own label.
+- Attaching follows the shared rule (`app_private.file_attachable`): a file the attacher uploaded
+  or can already open (`file_not_yours` otherwise). The one exception is the file a sending
+  workspace put in a handoff Legal takes on, which the intake function attaches after checking it
+  is in that payload.
+- Versions, annexes, signed copies and the standard terms' files are part of the record: they are
+  never removed, and their `files` rows cannot be deleted while Legal holds them (foreign keys).
+  Working attachments can be taken off by whoever added them or Legal staff.

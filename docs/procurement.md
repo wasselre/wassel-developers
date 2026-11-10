@@ -159,7 +159,9 @@ receipt handoffs, which carry no prices.
   `procurement.orders.view` (by scope), approvers, and the receiving side of their funding, legal
   and issued handoffs (Finance, Legal); receipts to inspectors, `procurement.orders.view` (by
   scope) and the receiving side of `proc_receipt`. A restricted file never opens through
-  Procurement. The PGlite checks prove that `file_visible_now` and `file_attachable` equal each
+  Procurement. Files named in a handoff's payload (`terms_file_id`, `issued_file_id`,
+  `evidence_file_ids`) also open to whoever sees that handoff, through the groundwork's own rule
+  (`app_files_follow_groundwork`). The PGlite checks prove that `file_visible_now` and `file_attachable` equal each
   person's own query for these files. The rule is additive: no existing rule on `files` changes.
 
 ## Not in v1

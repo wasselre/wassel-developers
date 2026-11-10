@@ -24,7 +24,7 @@ export const GROUNDWORK_ERRORS: Words = {
   iban_invalid: ['رقم الآيبان غير صحيح: يبدأ بـ SA ويتبعه 22 رقماً. راجع الأرقام كما في كشف البنك.', 'The IBAN is not valid: SA followed by 22 digits. Check the digits against the bank statement.'],
   bank_fields_required: ['أدخل اسم البنك واسم صاحب الحساب.', 'Enter the bank and the account name.'],
   bank_retired: ['هذا الحساب لم يعد مستخدماً.', 'This account is no longer in use.'],
-  four_eyes_required: ['أدخلتَ هذا الحساب أو غيّرتَ بيانات الطرف بنفسك، فيتحقق منه زميل لديه صلاحية الحسابات البنكية.', 'You entered this account or changed this party\'s details, so a colleague with bank-details permission must verify it.'],
+  four_eyes_required: ['أضفتَ هذا الطرف أو غيّرتَ بياناته أو أدخلتَ هذا الحساب بنفسك، فيتحقق منه زميل لديه صلاحية الحسابات البنكية.', 'You added or changed this party, or entered this account yourself, so a colleague with bank-details permission must verify it.'],
   reason_required: ['اذكر السبب.', 'Give a reason.'],
   file_not_yours: ['أرفق ملفاً رفعته بنفسك أو يمكنك فتحه.', 'Attach a file you uploaded or can already open.'],
   workspace_unknown: ['مساحة العمل غير موجودة.', 'The workspace does not exist.'],

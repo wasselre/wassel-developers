@@ -2,11 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GROUNDWORK_ERRORS, groundworkError, refusalCode, saveConflictText } from './errors';
 
-const migrations = readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_fixes(_[234])?)?\.sql$/.test(n));
+const migrations = readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_[a-z0-9_]+)?\.sql$/.test(n));
 
 describe('shared groundwork refusals', () => {
   it('words every code the migration raises, in Arabic and English', () => {
-    expect(migrations.length).toBe(5);
+    expect(migrations.length).toBe(6);
     const sql = migrations.map((m) => readFileSync(`supabase/migrations/${m}`, 'utf8')).join('\n');
     // A code ends at its colon, or at the closing quote when no detail follows (phone_invalid).
     const codes = new Set([...sql.matchAll(/RAISE EXCEPTION '([a-z][a-z0-9_]*)(?::|')/g)].map((m) => m[1]));

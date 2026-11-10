@@ -50,11 +50,13 @@ name, registration, VAT number or kind sends its verified accounts back to pendi
 `bank_unverified`), so a second person checks them again before a payment can use them. Such a
 change while an account still waits for its first check is logged against it too
 (`bank_party_changed`). The second person is someone other than whoever entered the account,
-anyone who changed the party since this account was last verified, and whoever set or changed the
-party's name, registration, VAT number or kind (adding the party counts) since any of its accounts
-was last verified (refusal `four_eyes_required`); verification may carry an evidence file the
-verifier may attach. An account number also in use on
-another party is listed on both (`also_on_parties`).
+anyone who changed the party since someone else last verified this account, and whoever set or
+changed the party's name, registration, VAT number or kind (adding the party counts) since someone
+else last verified any of its accounts (refusal `four_eyes_required`). So in a team of two bank
+holders, whoever adds a party also enters its first account and the other verifies it. Verification
+may carry an evidence file the verifier may attach; that file then opens to holders of
+`finance.payees.bank` (see Files). An account number also in use on another party is listed on
+both (`also_on_parties`).
 
 Browser functions: `app_parties_list`, `app_party_get` (with history), `app_party_similar`,
 `app_party_save` (an add carries a request key, a change the version it read),
@@ -79,7 +81,7 @@ change and cannot be edited.
 | `pm_agreement_review` | Property management → Legal | `pm.agreements.manage` | `legal.agreements.view` | `pm.agreements.approve` |
 | `proc_funding` | Procurement → Finance | `procurement.orders.view` | `finance.reservations.decide` | `procurement.orders.issue` |
 | `proc_order_issued` | Procurement → Finance | `procurement.orders.view` | `finance.reservations.decide` | `procurement.orders.issue` |
-| `proc_receipt` | Procurement → Finance | `procurement.orders.view` | `finance.bills.view` | `procurement.receiving.inspect` |
+| `proc_receipt` | Procurement → Finance | `procurement.orders.view` today; `procurement.receiving.inspect` from Procurement's release (decision D-3: inspectors send it and see no prices) | `finance.bills.view` | `procurement.receiving.inspect` |
 | `proc_legal` | Procurement → Legal | `procurement.orders.view` | `legal.agreements.view` | `procurement.orders.issue` |
 | `legal_hold` | Legal → Finance | `legal.agreements.view` | `finance.bills.view` | `legal.clear` |
 | `hr_terms_review` | HR → Legal | `hr.cases.manage` | `legal.agreements.view` | `hr.cases.manage` |
@@ -118,9 +120,13 @@ Rules:
   the person who recorded it: Procurement's order issue (its `proc_funding` and `proc_legal`
   evidence), Property's management-agreement approval (its `pm_agreement_review` evidence), and any
   later one. Holders of the evidence key see the type's handoffs, so a payload carries nothing
-  they should not see. When the sender is the only holder of the evidence key, nobody can record
-  it: the screen tells the sender to have the key given to a colleague, or to withdraw. While the
-  receiver is on, evidence is refused (`receiver_on`).
+  they should not see. The sender's own screen shows `EVIDENCE_BY_COLLEAGUE_WORDS`
+  (`src/lib/handoffs/api.ts`): a colleague with the evidence key records it, and if nobody else
+  holds that key, it is given to a colleague or the handoff is withdrawn. While the receiver is on,
+  evidence is refused (`receiver_on`).
+- **Files a handoff names open to whoever sees it**, see Files below. Name a file in a payload under
+  a key ending in `_file_id` (one id) or `_file_ids` (a list), at the top level or on a line of
+  `lines`.
 - **Never inside a record save**: the handoff and bank functions raise WS409 for a closed
   handoff, a changed source and a switched-off receiver; the record store reads WS409 as a version
   conflict, so call them from a workspace's own checked function, not from a `records` save.
@@ -149,6 +155,20 @@ The guard closes the gap that was listed in `docs/files-access.md`: a record sav
 names a file the record did not name before, or a `document_links` row, is refused with
 `file_not_yours` unless `file_attachable` allows it. Files already on a record stay. Every new
 workspace uses `file_attachable` in its own attach guards beside its own tables.
+
+Files the groundwork itself passes on (migration `*_shared_groundwork_handoff_files.sql`, read rule
+`app_files_follow_groundwork`):
+- **Files named in a handoff** open to whoever sees that handoff (`handoff_visible`: its sending,
+  receiving and evidence keys, and system owners). These are the payload's `_file_id` and `_file_ids`
+  keys, at the top level and on each of `lines`, and the evidence file recorded on it; they are
+  listed in `app_handoff_files`. The sender names only a file it can already open
+  (`file_not_yours`), and a value that is not a file id is refused (`handoff_invalid`).
+- **The evidence file of a bank verification** opens to holders of `finance.payees.bank`.
+- Neither opens a restricted file or a call recording. Legal's and HR's restricted files follow
+  their own rules.
+
+A workspace that lets colleagues open its own files adds its own read rule in its own migration, in
+the shape of `app_files_follow_property`.
 
 ## Slots in the shared files
 
@@ -181,10 +201,15 @@ tab use it. A save that changed nothing on the server leaves no trace: the row i
 the device goes back to what it was (a refused new row is removed), the form keeps what was typed,
 and auto-link while typing links nothing that was not created.
 
-Known follow-ups, all older than this work:
+Known follow-ups (the session "Record screens: honest refused-save messages" is fixing them):
 - A linked record created on Save (`src/pages/Records/utils/createMissingLinkedRecords.ts`, such as
   a new client from an appointment's phone) is linked and announced even when its save is refused.
-- Bulk edit closes and clears after refusals; a refused auto-link while typing says nothing.
+- Bulk edit closes and clears after refusals and shows a green "0 records updated" beside the
+  refusal (both older); its refusal toast repeats its subject ("N were not saved. The record was not
+  saved: …", from this work). A refused auto-link while typing says nothing.
+- `src/pages/Sales/ManualClientPage.tsx` shows the database's refusal raw, in English;
+  `ContactIntakeModal.tsx`, `OfficerIntakeModal.tsx` and `LogUnansweredRequestModal.tsx` say "try
+  again" to a refusal.
 - Some screens still say "edited elsewhere" for any conflict: `PreferenceProfileBar.tsx`,
   `SalesNotesTab.tsx`, `src/lib/clients/preferences.ts`, `ProjectsUnitsBrowser.tsx`,
   `CallResultConfirmHost.tsx`, `FollowUpWorkspacePage.tsx` and `CompleteWhatsAppFollowupModal.tsx`

@@ -116,6 +116,15 @@ export const RECEIVER_OFF_WORDS: [ar: string, en: string] = [
   'The receiving workspace is switched off or not set up yet, so a colleague on the sending side records what happened outside the app, with its date.',
 ];
 
+/**
+ * For the sender while its handoff waits for outside evidence (receiver off or not set up): the
+ * sender never records it; a colleague holding the evidence key does.
+ */
+export const EVIDENCE_BY_COLLEAGUE_WORDS: [ar: string, en: string] = [
+  'يسجّل الإثبات زميلٌ لديه صلاحيته غيرك. إن لم يكن لدى أحد غيرك هذه الصلاحية فاطلب منحها لزميل، أو اسحب الإحالة.',
+  'A colleague with the evidence permission records this, not you. If nobody else holds it, ask for it to be given to a colleague, or withdraw the handoff.',
+];
+
 /** Under the evidence form: what evidence is for (an outside refusal is a withdrawal with its reason). */
 export const EVIDENCE_HINT_WORDS: [ar: string, en: string] = [
   'سجّل هنا موافقةً أو إنجازاً تم خارج التطبيق فقط. إن رُفض الطلب خارج التطبيق فتسحب الجهة المرسِلة الإحالة وتذكر السبب.',

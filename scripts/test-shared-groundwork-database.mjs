@@ -24,6 +24,7 @@ await db.exec(`
     $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
   CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
   CREATE TABLE public.test_file_grants(file_id uuid, user_id uuid);
+  ALTER TABLE public.files ADD COLUMN confidentiality text;
   ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
   CREATE POLICY test_own ON public.files FOR SELECT TO authenticated
     USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
@@ -34,7 +35,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -509,6 +510,41 @@ await check('G25 whoever set or changed a party\'s identity does not verify its 
   const a3 = await call(U.ap, 'app_party_bank_save', party.id, { bank_name: 'SNB', iban: ibanFor('4'), account_name: 'Order Check' });
   assert.equal(await refusal(changer, 'app_party_bank_verify', a3.id, null), 'four_eyes_required', 'changed just before the account was entered');
   assert.equal((await call(U.ap2, 'app_party_bank_verify', a3.id, null)).status, 'verified');
+});
+
+await check('G26 files a handoff names open to whoever sees the handoff; the sender names only files it can open; bank evidence opens to bank-detail holders', async () => {
+  const sees = async (user, file) => (await browserSql(user, 'select count(*)::int n from files where id = $1', [file]))[0].n === 1;
+  const order = uuid(9501), spec = uuid(9502), proof = uuid(9503);
+  for (const [id, by] of [[order, U.buyer], [spec, U.buyer], [proof, U.issuer]]) {
+    await db.query("insert into files(id, uploaded_by_user_id, status, original_name) values ($1, $2, 'active', 'doc.pdf')", [id, by]);
+  }
+  assert.equal(await sees(U.controller, order), false, 'before the handoff Finance cannot open it');
+  assert.equal(await sqlRefusal(U.buyer, "select app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)",
+    [uuid(7030), { order: 'PO-30', issued_file_id: F.theirs }]), 'file_not_yours', 'the sender names only a file it can open');
+  assert.equal(await sqlRefusal(U.buyer, "select app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)",
+    [uuid(7030), { order: 'PO-30', issued_file_id: 'not-a-file' }]), 'handoff_invalid');
+  const id = (await sqlAs(U.buyer, "select (app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)).id",
+    [uuid(7030), { order: 'PO-30', issued_file_id: order, lines: [{ line_id: 'L1', spec_file_ids: [spec] }] }]))[0].id;
+  assert.equal(await sees(U.controller, order), true, 'the receiver opens the issued order');
+  assert.equal(await sees(U.controller, spec), true, 'and a file named on a line');
+  assert.equal((await sqlAs(U.controller, 'select app_private.file_visible_now($1) v', [order]))[0].v, true, 'the attach guard agrees');
+  assert.equal(await sees(U.outsider, order), false);
+  assert.equal(await sees(U.ap, order), false, 'another Finance key does not see the handoff, so not its files');
+  await sqlAs(U.controller, "select app_private.workspace_enabled_set('finance', false, 'Closed for the audit')");
+  const today = await scalar('select app_private.gw_today()::text');
+  await call(U.issuer, 'app_handoff_record_evidence', id, today, 'Commitment confirmed by email', proof);
+  assert.equal(await sees(U.buyer, proof), true, 'the evidence file opens to the sending side');
+  await sqlAs(U.controller, "select app_private.workspace_enabled_set('finance', true, null)");
+  const letter = uuid(9504);
+  await db.query("insert into files(id, uploaded_by_user_id, status, original_name) values ($1, $2, 'active', 'letter.pdf')", [letter, U.ap2]);
+  const payee = await call(U.buyer, 'app_party_save', null, null, { name_en: 'Evidence Payee Co', cr_number: '4030222333' }, 'g26-party');
+  const acct = await call(U.ap, 'app_party_bank_save', payee.id, { bank_name: 'SNB', iban: iban('5' + '0'.repeat(18) + '5'), account_name: 'Evidence Payee' });
+  assert.equal(await sees(U.ap, letter), false, 'before it is the evidence of a verification');
+  await call(U.ap2, 'app_party_bank_verify', acct.id, letter);
+  assert.equal(await sees(U.ap, letter), true, 'the bank evidence file opens to a bank-detail holder');
+  assert.equal(await sees(U.payeeViewer, letter), false, 'not to someone who sees masked accounts only');
+  await db.query("update files set confidentiality = 'restricted' where id = $1", [spec]);
+  assert.equal(await sees(U.controller, spec), false, 'a restricted file never opens this way');
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

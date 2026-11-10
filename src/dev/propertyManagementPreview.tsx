@@ -3,7 +3,8 @@
  * synthetic data, with no backend. The rules themselves are checked against the real
  * migrations in scripts/test-property-management-database.mjs; this page is for how the
  * screens look and behave in both languages and at phone width.
- * Open /property-management-preview.html?section=properties&lang=en&rent=1
+ * Open /property-management-preview.html?section=properties&lang=en&rent=1 (&assignee=1: a repair's
+ * assignee with no maintenance keys, as the Today page shows it)
  */
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -19,6 +20,8 @@ import '@/index.css';
 const params = new URLSearchParams(window.location.search);
 const ME = 'qa-user';
 let rentOn = params.get('rent') === '1';
+// ?assignee=1: the person a repair is assigned to, holding no maintenance keys.
+const assigneeOnly = params.get('assignee') === '1';
 const today = new Date().toISOString().slice(0, 10);
 const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const log: string[] = [];
@@ -68,6 +71,24 @@ const api: PmApi = {
   property: ok.bind(null, 'property') as PmApi['property'],
   staff: async () => [{ id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }],
   inventorySearch: async () => [{ id: 'inv9', code: 'NT-109', number: '109', project: 'Narjis Towers', sales_status: 'sold', managed: false }],
+  // Anything named "Narjis" or numbered B1 looks like the tower already on file; one more match is hidden.
+  propertyMatches: async (kind, fields) => {
+    await ok('propertyMatches', { kind, fields });
+    const words = `${String(fields.name_ar ?? '')} ${String(fields.name_en ?? '')} ${String(fields.label ?? '')} ${String(fields.building_number ?? '')}`.toLowerCase();
+    if (kind === 'building' && /narjis|نرجس|b1/.test(words)) return [
+      { kind: 'building', id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1', district: 'النرجس', city: 'الرياض', why: 'name_district', visible: true },
+      { kind: 'building', why: 'building_number', visible: false }];
+    if (kind === 'unit' && /apartment 12|12/.test(words)) return [
+      { kind: 'unit', id: 'u1', label: 'Apartment 12', unit_number: '12', building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' }, why: 'unit_number', visible: true }];
+    return [];
+  },
+  unitViewers: async () => ({ manager: null, from_building: false, everyone: false, people: [
+    { id: ME, name: 'مدير الأملاك', name_en: 'Property manager', system_owner: false },
+    { id: 'acct', name: 'محاسب الأملاك', name_en: 'Property accountant', system_owner: false },
+    { id: 'owner', name: 'مالك النظام', name_en: 'System owner', system_owner: true }] }),
+  soldBuyer: async (inv) => (inv === 'inv2' || inv === 'inv9'
+    ? { found: true, visible: true, client: { id: 'c1', name: 'سارة المشترية', phone: '0551112233' }, sold_on: day(-40), party: null, owner: false, can: { add: true } }
+    : { found: false }),
   parties: async () => ({ total: 3, can: { manage: true, identity: false }, parties: [
     { id: 'pa', name: 'مالك أ', phone: '966501234567', roles: ['owner'], has_portal: true },
     { id: 'pt', name: 'مستأجر ت', phone: '966561112222', roles: ['tenant', 'buyer'], has_portal: false },
@@ -121,13 +142,15 @@ const api: PmApi = {
   financeAction: ok.bind(null, 'financeAction') as PmApi['financeAction'],
   ownerStatement: async () => off({ opening: 0, rent_accrued: 15000, fees: -1207.5, expenses: -300, settlements: 0, closing: 13492.5, position: { available: 12992.5 }, lines: [] }),
   reconcile: async () => off({ ok: true, checks: [{ check: 'journals_balance', expected: 12, processed: 12, ok: true }, { check: 'tenant_ledger', expected: 3, processed: 3, ok: true }] }),
-  maintenance: async () => ({ can: { manage: true, approve: true }, contractors: [{ id: 'pc', name: 'Cool Air Co', trade: 'AC' }],
+  maintenance: async () => ({ can: { manage: !assigneeOnly, approve: !assigneeOnly, view: !assigneeOnly }, contractors: assigneeOnly ? [] : [{ id: 'pc', name: 'Cool Air Co', trade: 'AC' }],
     requests: [{ id: 'r1', title: 'Water leak', unit: 'NT-101', urgency: 'emergency', status: 'awaiting_approval', quote: { amount: 5000, version_no: 2 }, blocks_letting: false },
       { id: 'r2', title: 'Broken window', unit: 'Apartment 12', urgency: 'high', status: 'triaged', blocks_letting: true }] }),
   request: async (id) => ({ id, title: 'Water leak', description: 'Under the kitchen sink', status: 'awaiting_approval', urgency: 'emergency', office_limit: 1000, cost_bearer: 'owner',
     contractor: { id: 'pc', name: 'Cool Air Co' }, owners: [{ party_id: 'pa', name: 'مالك أ', share: 100 }], photos: [], reopened: 0,
     quotes: [{ id: 'q2', version_no: 2, amount: 5000, scope: 'Replace the pipe', status: 'submitted' }, { id: 'q1', version_no: 1, amount: 800, scope: 'Seal', status: 'superseded' }],
-    can: { manage: true, approve: true } }),
+    assignee: { id: ME, name: 'مدير الأملاك', name_en: 'Property manager' },
+    bills: rentOn ? [{ id: 'bl2', amount: 800, status: 'posted', paid: 300, bill_date: today }] : null,
+    can: { manage: !assigneeOnly, approve: !assigneeOnly, complete: true, assignee: true, view: !assigneeOnly, bill: rentOn && !assigneeOnly } }),
   maintenanceAction: ok.bind(null, 'maintenanceAction') as PmApi['maintenanceAction'],
   deposits: async () => off([{ id: 'ds1', lease: 'L-001', unit: 'Apartment 12', held: 3000, refund: 2750, status: 'disputed', deductions: [{ reason: 'Broken door, half', amount: 250 }], dispute_reason: 'Door was broken at move-in' }]),
   depositAction: ok.bind(null, 'depositAction') as PmApi['depositAction'],

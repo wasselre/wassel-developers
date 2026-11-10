@@ -1,11 +1,14 @@
 /**
  * Property management → «اليوم»: what needs a person now, in the caller's scope
- * (app_pm_today). Every list links to the section that acts on it.
+ * (app_pm_today). Every list links to the section that acts on it. Repairs assigned to the
+ * person open here, for their step, whether or not they hold the maintenance keys.
  */
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { dayText } from '@/lib/commerce/format';
 import { EJAR_STATE, REQUEST_STATUS, URGENCY, word } from '@/lib/propertyManagement/labels';
 import { Heading, Loading, Pill, Refusal, Section, usePmLoad, useIsAr, useT } from './parts';
+import { RequestPanel } from './MaintenancePage';
 import type { Row } from '@/lib/propertyManagement/api';
 
 type List = Row[];
@@ -22,6 +25,7 @@ export default function TodayPage() {
     <Refusal text={error} />
     {!d && !error && <Loading />}
     {d && <div className="grid gap-3 lg:grid-cols-2">
+      <MyRepairs />
       <Section title={t('عقود تنتهي قريباً', 'Leases ending soon')} actions={<Link className="text-xs underline" to="/property-management/leasing">{t('التأجير', 'Leasing')}</Link>}>
         {list('leases_ending').length === 0 ? <p className="text-xs text-charcoal/60">{t('لا شيء.', 'Nothing.')}</p> :
           <ul className="space-y-1 text-sm">{list('leases_ending').map((l) => <li key={String(l.id)}>{String(l.number)} · {String(l.unit ?? '')} · {dayText(l.ends_on, isAr)}</li>)}</ul>}
@@ -71,4 +75,25 @@ export default function TodayPage() {
       </Section> : <Section title={t('التحصيل والمالية', 'Rent and finance')}><p className="text-xs text-charcoal/60">{t('متوقفة حتى يعتمد المحاسب القواعد.', 'Off until the accountant approves the rules.')}</p></Section>}
     </div>}
   </section>;
+}
+
+/** The repairs assigned to the signed-in person, to open and complete here (rule 2: an assignee works their step). */
+function MyRepairs() {
+  const isAr = useIsAr();
+  const t = useT();
+  const { data, error, reload } = usePmLoad((api) => api.maintenance({ assigned: 'me' }), []);
+  const [open, setOpen] = useState<string | null>(null);
+  const list = (data?.requests as List | undefined) ?? [];
+  // A refusal here means nothing is assigned to them and they hold no repairs key.
+  if (error || list.length === 0) return null;
+  return <div className="lg:col-span-2"><Section title={t('صيانة مسندة إليك', 'Repairs assigned to you')}>
+    <ul className="space-y-2 text-sm">{list.map((r) => <li key={String(r.id)} className="rounded-lg border border-[#e3ccb866] p-2">
+      <button type="button" className="flex w-full flex-wrap items-center gap-2 text-start" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : String(r.id))}>
+        <Pill tone={r.urgency === 'emergency' ? 'bad' : r.urgency === 'high' ? 'warn' : 'quiet'} text={word(URGENCY, String(r.urgency), isAr)} />
+        <strong className="min-w-0 break-words text-[#6B4226]">{String(r.title)}</strong><span className="text-xs">{String(r.unit ?? r.building ?? '')}</span>
+        <Pill tone="info" text={word(REQUEST_STATUS, String(r.status), isAr)} />
+      </button>
+      {open === r.id && <RequestPanel id={String(r.id)} contractors={(data?.contractors as List | undefined) ?? []} onChanged={() => void reload()} />}
+    </li>)}</ul>
+  </Section></div>;
 }

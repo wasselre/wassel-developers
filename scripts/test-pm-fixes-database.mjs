@@ -1,0 +1,325 @@
+// Local PGlite checks for the property management fixes (migration *_pm_fixes_intake.sql,
+// docs/property-management.md, "Fixes of November 2026"): search before creating, safe
+// retries, a unit always has someone in charge, a sold unit's buyer offered as owner, one bill
+// per repair, and the assignee opening their repair. It loads the property management chain and
+// the shared groundwork first, as the real chain does. Synthetic data only: no environment
+// files, remote database or provider calls.
+// Run with: node scripts/test-pm-fixes-database.mjs
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { bootAssistantDatabase, PEOPLE, uuid } from './lib/assistant-database.mjs';
+
+const db = await bootAssistantDatabase();
+const load = async (suffix) => {
+  const name = readdirSync('supabase/migrations').find((n) => n.endsWith(suffix));
+  if (!name) throw new Error(`No migration ${suffix}`);
+  const sql = readFileSync('supabase/migrations/' + name, 'utf8');
+  try { await db.exec(sql); }
+  catch (e) { console.error('MIGRATION FAILED:', suffix, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : ''); process.exit(1); }
+};
+
+// What the real chain has and this test database does not (as scripts/test-shared-groundwork-database.mjs).
+await db.exec(`
+  CREATE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
+    $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
+  CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
+  ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY test_own ON public.files FOR SELECT TO authenticated USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
+  GRANT SELECT ON public.files TO authenticated;
+  GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
+`);
+await load('_workspace_kinds.sql');
+for (const suffix of ['_property_management_foundations.sql', '_property_management_portfolio.sql', '_property_management_leasing.sql',
+  '_property_management_money.sql', '_property_management_maintenance.sql', '_property_management_ejar_portals.sql',
+  '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql',
+  '_pm_fixes_intake.sql']) await load(suffix);
+
+const q = async (sql, args = []) => (await db.query(sql, args)).rows;
+const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
+let passed = 0;
+const check = async (name, fn) => {
+  try { await fn(); passed += 1; console.log('ok', name); }
+  catch (e) { console.error('FAIL', name, '\n ', e.message); process.exitCode = 1; }
+};
+const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user ?? ''}',false);`);
+const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
+const value = (a) => (Array.isArray(a) && a.length && a.every((x) => typeof x === 'string') ? `{${a.join(',')}}`
+  : a !== null && typeof a === 'object' ? JSON.stringify(a) : a);
+/** Calls public.<fn>(...args) as a person; returns its value or throws the database's refusal. */
+const call = async (user, fn, ...args) => {
+  await as(user);
+  try {
+    const res = await db.query(`select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) as v`, args.map(value));
+    return res.rows[0]?.v;
+  } finally { await reset(); }
+};
+const code = (e) => String(e.message).split(':')[0];
+const refusal = async (user, fn, ...args) => {
+  try { await call(user, fn, ...args); return null; } catch (e) { return code(e); }
+};
+/** Runs SQL as the database's owner with a person signed in, as a checked function would. */
+const sqlAs = async (user, sql, args = []) => {
+  await db.exec(`SELECT set_config('test.auth_uid','${user ?? ''}',false);`);
+  try { return (await db.query(sql, args.map(value))).rows; } finally { await reset(); }
+};
+
+// ---------------------------------------------------------------- people
+const U = {
+  boss: uuid(401), mgr1: uuid(402), mgr2: uuid(403), leasing: uuid(404), leasing2: uuid(405), maint: uuid(406), acct: uuid(407), clerk: uuid(408),
+};
+for (const [name, id] of Object.entries(U)) {
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `${name}@example.test`, uuid(100)]);
+}
+const PM = await scalar(`select id from app_workspaces where kind = 'property'`);
+const role = async (key) => scalar('select id from app_workspace_roles where workspace_id = $1 and key = $2', [PM, key]);
+const member = async (ws, user, roleId) => {
+  const m = await scalar(`insert into app_workspace_members(workspace_id, user_id, status) values ($1, $2, 'active')
+    on conflict (workspace_id, user_id) do update set status = 'active' returning id`, [ws, user]);
+  await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2) on conflict do nothing', [m, roleId]);
+};
+for (const [user, key] of [[U.boss, 'manager'], [U.mgr1, 'property_manager'], [U.mgr2, 'property_manager'], [U.leasing, 'leasing_agent'],
+  [U.leasing2, 'leasing_agent'], [U.maint, 'maintenance_coordinator'], [U.acct, 'accountant']]) {
+  await member(PM, user, await role(key));
+}
+// A clerk who adds buildings and units but sees only those they run.
+const clerkRole = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort)
+  values ($1, 'test_clerk', 'Clerk', 'Clerk', 'test', 60) returning id`, [PM]);
+for (const [k, s] of [['pm.properties.manage', 'all'], ['pm.properties.view', 'own']]) {
+  await db.query('insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, $3)', [clerkRole, k, s]);
+}
+await member(PM, U.clerk, clerkRole);
+// The boss also works in Sales, seeing their own clients.
+const SALES = await scalar(`select id from app_workspaces where kind = 'sales'`);
+const salesRole = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort)
+  values ($1, 'test_seller', 'Seller', 'Seller', 'test', 60) returning id`, [SALES]);
+await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'clients.view', 'own')`, [salesRole]);
+await member(SALES, U.boss, salesRole);
+
+// The developer's inventory and Sales: two sold units, each with a buyer on a sold reservation.
+const PROJECT = uuid(900), SOLD = uuid(901), SOLD2 = uuid(902), CLIENT = uuid(950), CLIENT2 = uuid(951), RES = uuid(960), RES2 = uuid(961);
+await db.exec(`SET session_replication_role = replica`);
+const rec = (id, model, data) => db.query(`INSERT INTO records(id, model_id, data) SELECT $1, id, $2 FROM models WHERE name = $3`, [id, JSON.stringify(data), model]);
+await rec(PROJECT, 'all_projects', { project_name: 'Cedar Hills' });
+await rec(SOLD, 'units', { project_id: PROJECT, unit_code: 'CH-101', unit_number: '101', unit_status: 'sold' });
+await rec(SOLD2, 'units', { project_id: PROJECT, unit_code: 'CH-102', unit_number: '102', unit_status: 'sold' });
+await rec(CLIENT, 'clients', { client_name: 'سارة المشترية', phone_number: '0551112233', client_owner: U.boss });
+await rec(CLIENT2, 'clients', { client_name: 'Omar Buyer', phone_number: '0559998877', client_owner: U.boss });
+await rec(RES, 'reservations', { unit_id: SOLD, client_id: CLIENT, reservation_status: 'sold', sold_at: '2026-10-01T21:30:00Z' });
+await rec(RES2, 'reservations', { unit_id: SOLD2, client_id: CLIENT2, reservation_status: 'sold', sold_at: '2026-10-05T08:00:00Z' });
+await db.exec(`SET session_replication_role = origin`);
+let fileNo = 7000;
+const file = async (by) => { const id = uuid(fileNo++); await db.query(`insert into files(id, uploaded_by_user_id, original_name, mime_type) values ($1, $2, 'after.jpg', 'image/jpeg')`, [id, by]); return id; };
+const key = (n) => `pm-test-key-${String(n).padStart(4, '0')}`;
+const S = {};
+
+// ---------------------------------------------------------------- 1. search before creating, safe to retry
+await check('a building saved twice with one request key is one building', async () => {
+  const fields = { name_en: 'Cedar Court', building_number: '7421', city: 'Riyadh', district: 'Al Malqa', manager_user_id: U.mgr1, request_key: key(1) };
+  const first = await call(U.boss, 'app_pm_property_action', 'building_save', fields);
+  const again = await call(U.boss, 'app_pm_property_action', 'building_save', fields);
+  assert.equal(again.id, first.id);
+  assert.equal(again.repeated, true);
+  assert.equal(await scalar(`select count(*)::int from app_pm_buildings where name_en = 'Cedar Court'`), 1);
+  assert.equal(await refusal(U.clerk, 'app_pm_property_action', 'building_save', fields), 'request_key_used', 'someone else\'s key is refused, not answered');
+  S.cedar = first.id;
+});
+
+await check('Cedar Court added again: the search shows the first, and a second needs a reason kept in the history', async () => {
+  const twin = { name_en: 'cedar  COURT', district: 'al malqa', city: 'Riyadh', request_key: key(2) };
+  const matches = await call(U.boss, 'app_pm_property_matches', 'building', twin);
+  assert.equal(matches.length, 1);
+  assert.deepEqual([matches[0].id, matches[0].why, matches[0].visible], [S.cedar, 'name_district', true]);
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', twin), 'possible_duplicate');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', { ...twin, duplicate_reason: 'no' }), 'possible_duplicate', 'a reason has some words');
+  // The same building number in the same city, written another way, is a match too.
+  const byNumber = await call(U.boss, 'app_pm_property_matches', 'building', { name_en: 'Tower 2', building_number: '٧٤-٢١', city: 'riyadh' });
+  assert.deepEqual(byNumber.map((m) => m.why), ['building_number']);
+  assert.equal((await call(U.boss, 'app_pm_property_matches', 'building', { name_en: 'Tower 2', building_number: '7421', city: 'Jeddah' })).length, 0,
+    'the same number in another city is another building');
+  const forced = await call(U.boss, 'app_pm_property_action', 'building_save', { ...twin, manager_user_id: U.mgr2, duplicate_reason: 'A second building of the same name across the street' });
+  const log = await q(`select action, reason, details from app_pm_log where entity = 'building' and entity_id = $1 order by id`, [forced.id]);
+  assert.deepEqual(log.map((l) => l.action), ['building_created', 'created_despite_matches']);
+  assert.equal(log[1].reason, 'A second building of the same name across the street');
+  assert.deepEqual(log[1].details.ids, [S.cedar]);
+  S.cedar2 = forced.id;
+});
+
+await check('a match the person may not open is counted, not named', async () => {
+  // The clerk sees only units they run, so neither Cedar Court is theirs to open.
+  const matches = await call(U.clerk, 'app_pm_property_matches', 'building', { name_en: 'Cedar Court' });
+  assert.equal(matches.length, 2);
+  assert.ok(matches.every((m) => m.visible === false && !('id' in m) && !('name' in m)));
+  assert.equal(await refusal(U.leasing, 'app_pm_property_matches', 'building', { name_en: 'Cedar Court' }), 'permission_required');
+});
+
+await check('a unit in no inventory: the same unit number in the building is a likely duplicate', async () => {
+  const first = await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Apartment 4', unit_number: '4', building_id: S.cedar, request_key: key(3) });
+  const again = await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Apartment 4', unit_number: '4', building_id: S.cedar, request_key: key(3) });
+  assert.equal(again.id, first.id, 'a repeat returns the first unit');
+  assert.equal(await scalar(`select count(*)::int from app_pm_units where building_id = $1`, [S.cedar]), 1);
+  const matches = await call(U.boss, 'app_pm_property_matches', 'unit', { label: 'Flat four', unit_number: ' 4 ', building_id: S.cedar });
+  assert.deepEqual(matches.map((m) => [m.id, m.why]), [[first.id, 'unit_number']]);
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Flat four', unit_number: '4', building_id: S.cedar }), 'possible_duplicate');
+  assert.equal(await scalar(`select count(*)::int from app_pm_units where building_id = $1`, [S.cedar]), 1, 'the refused unit was not kept');
+  assert.equal((await call(U.boss, 'app_pm_property_matches', 'unit', { label: 'Apartment 4', unit_number: '4', building_id: S.cedar2 })).length, 0,
+    'the same number in another building is another unit');
+  assert.equal((await call(U.boss, 'app_pm_property_matches', 'unit', { inventory_unit_id: SOLD })).length, 0, 'a developer\'s unit is not searched');
+  S.apt4 = first.id;
+});
+
+// ---------------------------------------------------------------- 2. a unit always has someone in charge
+await check('a unit with no building and no manager: the confirmation names who will see it', async () => {
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Villa 9' }), 'unit_no_manager');
+  assert.equal(await scalar(`select count(*)::int from app_pm_units where label = 'Villa 9'`), 0);
+  const viewers = await call(U.boss, 'app_pm_unit_viewers', null, null);
+  assert.equal(viewers.manager, null);
+  const ids = viewers.people.map((p) => p.id);
+  for (const u of [U.boss, U.leasing, U.maint, U.acct]) assert.ok(ids.includes(u), `${u} sees every unit`);
+  for (const u of [U.mgr1, U.mgr2, U.clerk]) assert.ok(!ids.includes(u), `${u} sees only their own units`);
+  assert.ok(viewers.people.some((p) => p.id === PEOPLE.owner && p.system_owner === true), 'system owners are named as such');
+  assert.equal(viewers.everyone, false);
+  const saved = await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Villa 9', confirm_no_manager: true });
+  assert.ok(saved.id);
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'no_manager_confirmed'`, [saved.id]), 1);
+  // A building with a manager puts someone in charge; one without does not.
+  const fromBuilding = await call(U.boss, 'app_pm_unit_viewers', S.cedar, null);
+  assert.deepEqual([fromBuilding.manager?.id, fromBuilding.from_building], [U.mgr1, true]);
+  const bare = (await call(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Bare Block', district: 'Al Yasmin', request_key: key(4) })).id;
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Bare 1', building_id: bare }), 'unit_no_manager');
+  assert.ok((await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Bare 1', building_id: bare, manager_user_id: U.mgr2 })).id);
+});
+
+// ---------------------------------------------------------------- 3. a sold unit's buyer as its owner
+await check('a sold unit: the buyer is offered only to someone who sees that client in Sales', async () => {
+  S.sold = (await call(U.boss, 'app_pm_property_action', 'unit_save', { inventory_unit_id: SOLD, building_id: S.cedar, request_key: key(5) })).id;
+  const offer = await call(U.boss, 'app_pm_sold_buyer', SOLD);
+  assert.deepEqual([offer.found, offer.visible, offer.client.id, offer.client.name, offer.sold_on, offer.owner, offer.party],
+    [true, true, CLIENT, 'سارة المشترية', '2026-10-02', false, null], 'the sale on 1 October 21:30 UTC is 2 October in Riyadh');
+  assert.equal(offer.can.add, true);
+  const hidden = await call(U.clerk, 'app_pm_sold_buyer', SOLD);
+  assert.deepEqual(hidden, { found: true, visible: false }, 'someone outside Sales learns only that a buyer is recorded');
+  assert.equal(await refusal(U.leasing, 'app_pm_sold_buyer', SOLD), 'permission_required');
+  assert.deepEqual(await call(U.boss, 'app_pm_sold_buyer', uuid(999)), { found: false });
+});
+
+await check('accepting the buyer makes one linked owner record, and repeating it makes nothing', async () => {
+  const added = await call(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold, share: '100' });
+  assert.deepEqual([added.party_created, added.repeated], [true, false]);
+  const party = (await q(`select * from app_pm_parties where client_id = $1`, [CLIENT]));
+  assert.equal(party.length, 1);
+  assert.deepEqual([party[0].name_ar, party[0].phone, party[0].id], ['سارة المشترية', '966551112233', added.party_id]);
+  const own = await q(`select share::text, effective_from::text from app_pm_ownership where pm_unit_id = $1`, [S.sold]);
+  assert.deepEqual(own, [{ share: '100.0000', effective_from: '2026-10-02' }]);
+  const again = await call(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold, share: '100' });
+  assert.deepEqual([again.repeated, again.party_id, again.ownership_id], [true, added.party_id, added.ownership_id]);
+  assert.equal(await scalar(`select count(*)::int from app_pm_parties where client_id = $1`, [CLIENT]), 1);
+  assert.equal(await scalar(`select count(*)::int from app_pm_ownership where pm_unit_id = $1`, [S.sold]), 1);
+  assert.equal((await call(U.boss, 'app_pm_sold_buyer', SOLD)).owner, true);
+  assert.equal(await refusal(U.clerk, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold }), 'unit_not_found', 'the clerk does not see the unit');
+});
+
+await check('a buyer already on file by phone is linked, not made twice; a smaller share is kept as typed', async () => {
+  const known = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Omar B.', phone: '+966 55 999 8877' })).id;
+  S.sold2 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { inventory_unit_id: SOLD2, manager_user_id: U.mgr1 })).id;
+  const added = await call(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold2, share: '50', request_key: key(6) });
+  assert.deepEqual([added.party_created, added.party_id], [false, known]);
+  assert.equal(await scalar(`select client_id from app_pm_parties where id = $1`, [known]), CLIENT2);
+  assert.equal(await scalar(`select share::text from app_pm_ownership where pm_unit_id = $1`, [S.sold2]), '50.0000');
+  const keyed = await call(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold2, share: '50', request_key: key(6) });
+  assert.equal(keyed.ownership_id, added.ownership_id);
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.apt4 }), 'buyer_not_found');
+});
+
+// ---------------------------------------------------------------- 4. one bill per repair
+await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved by the accountant on 2026-11-10 (fixture)' });
+await check('a bill made twice from a repair is one bill; bills never pass the approved quote', async () => {
+  const owner = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner of Apartment 4', phone: '0501110000' })).id;
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.apt4, party_id: owner, share: '100', effective_from: '2026-01-01' });
+  const contractor = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Cool Air Co', phone: '0503330000', is_contractor: true })).id;
+  const repair = async (title, amount) => {
+    const id = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title, category: 'ac' })).id;
+    await call(U.maint, 'app_pm_maintenance_action', 'triage', { id, contractor_party_id: contractor, cost_bearer: 'owner' });
+    await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id, amount, scope: title });
+    await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id, route: 'owner', owner_party_id: owner, evidence: 'Owner agreed by phone, 10 Nov 11:00' });
+    return id;
+  };
+  const r1 = await repair('AC not cooling', '800');
+  const first = await call(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r1 });
+  const second = await call(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r1 });
+  assert.deepEqual([second.bill_id, second.repeated, first.repeated], [first.bill_id, true, false]);
+  assert.equal(await scalar(`select count(*)::int from app_pm_bills where request_id = $1`, [r1]), 1);
+  // Paid in full, the repair is billed: nothing more can be billed on that quote.
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: first.bill_id });
+  await call(U.acct, 'app_pm_finance_action', 'bill_pay', { id: first.bill_id, amount: '800' });
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r1 }), 'repair_billed');
+
+  // Part now and the rest later: the second bill defaults to what is left and cannot pass it.
+  const r2 = await repair('Replace thermostat', '900');
+  const part = await call(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r2, amount: '500' });
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r2, amount: '100' }), null, 'asking again returns the open bill');
+  assert.equal(await scalar(`select count(*)::int from app_pm_bills where request_id = $1`, [r2]), 1);
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: part.bill_id });
+  await call(U.acct, 'app_pm_finance_action', 'bill_pay', { id: part.bill_id, amount: '500' });
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r2, amount: '401' }), 'bill_over_approved');
+  const rest = await call(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r2 });
+  assert.equal(Number(rest.amount), 400);
+  // However a bill names the repair, the total stays within the approved quote.
+  await call(U.acct, 'app_pm_finance_action', 'bill_cancel', { id: rest.bill_id, reason: 'Wrong date' });
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_save', { supplier_party_id: contractor, request_id: r2, amount: '450',
+    bill_date: '2026-11-10', basis: 'unit', units: [S.apt4], description: 'Direct bill' }), 'bill_over_approved');
+  const noQuote = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title: 'Door hinge' })).id;
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_save', { supplier_party_id: contractor, request_id: noQuote, amount: '10',
+    bill_date: '2026-11-10', basis: 'unit', units: [S.apt4], description: 'No quote' }), 'quote_not_approved');
+  const seen = await call(U.boss, 'app_pm_request', r2);
+  assert.deepEqual(seen.bills.map((b) => b.status), ['paid', 'cancelled']);
+  assert.equal(seen.can.bill, true);
+  assert.equal((await call(U.maint, 'app_pm_request', r2)).bills, null, 'bills show to whoever works with property money');
+});
+
+// ---------------------------------------------------------------- 5. the assignee opens their repair
+await check('a repair assigned to someone without the repairs view key opens for them, and for nobody else outside the scope', async () => {
+  // Apartment 4 is in Cedar Court, which mgr1 runs.
+  const id = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title: 'Let the plumber in', assigned_to: U.leasing })).id;
+  assert.equal(await scalar(`select count(*)::int from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+    where r.id = $1 and rp.permission_key like 'pm.maintenance.%'`, [await role('leasing_agent')]), 0, 'a leasing agent holds no repairs key');
+  const opened = await call(U.leasing, 'app_pm_request', id);
+  assert.deepEqual([opened.title, opened.can.assignee, opened.can.complete, opened.can.manage, opened.can.view], ['Let the plumber in', true, true, false, false]);
+  assert.deepEqual(opened.owners, [], 'the owners stay with those who hold the key');
+  const list = await call(U.leasing, 'app_pm_maintenance', {});
+  assert.deepEqual(list.requests.map((r) => r.id), [id], 'only their own repair');
+  assert.deepEqual(list.contractors, []);
+  assert.deepEqual((await call(U.leasing, 'app_pm_maintenance', { assigned: 'me' })).requests.map((r) => r.id), [id]);
+  // Their step: the after photo and the completion. Nothing else.
+  assert.equal(await refusal(U.leasing, 'app_pm_maintenance_action', 'quote_add', { id, amount: '50', scope: 'Visit' }), 'permission_required');
+  await call(U.leasing, 'app_pm_maintenance_action', 'photo_link', { id, item_key: 'after', file_id: await file(U.leasing) });
+  await call(U.leasing, 'app_pm_maintenance_action', 'complete', { id, note: 'Plumber came at 10 and fixed the tap' });
+  assert.equal(await scalar(`select status from app_pm_requests where id = $1`, [id]), 'completed');
+  assert.equal((await sqlAs(U.leasing, `select app_private.pm_entity_visible('request', $1) as v`, [id]))[0].v, true, 'its files open for them');
+
+  // Nobody else outside the scope gains anything.
+  assert.equal(await refusal(U.leasing2, 'app_pm_request', id), 'permission_required');
+  assert.equal(await refusal(U.leasing2, 'app_pm_maintenance', {}), 'permission_required');
+  assert.equal(await refusal(U.leasing2, 'app_pm_maintenance_action', 'complete', { id, note: 'Not mine' }), 'permission_required');
+  assert.equal((await sqlAs(U.leasing2, `select app_private.pm_entity_visible('request', $1) as v`, [id]))[0].v, false);
+  assert.equal(await refusal(U.mgr2, 'app_pm_request', id), 'request_not_found', 'a manager of other units does not see it');
+  assert.equal((await call(U.mgr1, 'app_pm_request', id)).id, id, 'the unit\'s own manager still does');
+  assert.equal(await refusal(U.leasing, 'app_pm_maintenance_action', 'triage', { id, assigned_to: uuid(98765) }), 'permission_required');
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'triage', { id: (await call(U.maint, 'app_pm_maintenance_action', 'request_save',
+    { pm_unit_id: S.apt4, title: 'Paint' })).id, assigned_to: uuid(98765) }), 'assignee_not_found');
+});
+
+await check('what stayed as it was: imports and keyless saves, and the old refusals in their old order', async () => {
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', {}), 'unit_identity');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Bad', area: '-3' }), 'unit_facts');
+  assert.equal(await refusal(U.leasing, 'app_pm_property_action', 'building_save', { name_en: 'X' }), 'permission_required');
+  assert.ok((await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Apartment 5', unit_number: '5', building_id: S.cedar })).id);
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { inventory_unit_id: SOLD, building_id: S.cedar }), 'unit_duplicate');
+  // An import keeps its own path: a unit with nobody in charge and a name already in use are
+  // imported as before (its source keys stop repeats).
+  const preview = await call(U.boss, 'app_pm_import_preview', 'fixture.csv', [{ key: 'row-1', unit_label: 'Villa 9', owner_name: 'Imported Owner', owner_phone: '0507770000', owner_share: '100' }]);
+  await call(U.boss, 'app_pm_import_apply', preview.id);
+  assert.equal(await scalar(`select count(*)::int from app_pm_units where label = 'Villa 9'`), 2);
+  assert.equal(await scalar(`select count(*)::int from app_pm_request_keys where actor_id = $1`, [U.boss]), 6, 'one kept answer per keyed request');
+});
+
+console.log(`\n${passed} pm fixes checks passed`);

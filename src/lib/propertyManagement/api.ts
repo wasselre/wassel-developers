@@ -55,6 +55,40 @@ export interface Portfolio {
   can: Record<string, boolean>;
 }
 
+/** A likely duplicate of a new building or unit (app_pm_property_matches); one the person may not open is counted, not named. */
+export interface PropertyMatch {
+  kind: 'building' | 'unit';
+  why: 'building_number' | 'name_district' | 'unit_number' | 'unit_name';
+  visible: boolean;
+  id?: string;
+  name?: string | null;
+  name_en?: string | null;
+  number?: string | null;
+  city?: string | null;
+  district?: string | null;
+  label?: string | null;
+  unit_number?: string | null;
+  building?: { id: string; name: string | null; name_en: string | null; number: string | null } | null;
+}
+/** Who will be in charge of a unit and who sees every unit (app_pm_unit_viewers). */
+export interface UnitViewers {
+  manager: Person | null;
+  from_building: boolean;
+  people: Array<Person & { system_owner: boolean }>;
+  /** The workspace's default role shows every unit: the whole company sees it. */
+  everyone: boolean;
+}
+/** The buyer on a sold developer's unit (app_pm_sold_buyer), named only to someone who sees that client in Sales. */
+export interface SoldBuyer {
+  found: boolean;
+  visible?: boolean;
+  client?: { id: string; name: string | null; phone: string | null };
+  sold_on?: string | null;
+  party?: { id: string; name: string | null } | null;
+  owner?: boolean;
+  can?: { add: boolean };
+}
+
 const client = () => { if (!supabase) throw new Error('Supabase is not configured'); return supabase; };
 async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await client().rpc(fn, args);
@@ -62,7 +96,7 @@ async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<
   return data as T;
 }
 
-/** A request key for writes a dropped connection may repeat (receipts, Ejar steps). */
+/** A request key for writes a dropped connection may repeat (receipts, Ejar steps, building and unit saves). */
 export function requestKey(): string {
   return `pm-${crypto.randomUUID()}`;
 }
@@ -76,6 +110,10 @@ export interface PmApi {
   property: (action: string, payload: Row) => Promise<Row>;
   staff: () => Promise<Person[]>;
   inventorySearch: (q: string) => Promise<Row[]>;
+  /** Likely duplicates to show before a new building or unit in no inventory is saved. */
+  propertyMatches: (kind: 'building' | 'unit', fields: Row) => Promise<PropertyMatch[]>;
+  unitViewers: (building: string | null, manager: string | null) => Promise<UnitViewers>;
+  soldBuyer: (inventoryUnit: string) => Promise<SoldBuyer>;
   parties: (filters: Row, offset?: number) => Promise<{ total: number; parties: Row[]; can: Record<string, boolean> }>;
   party: (id: string) => Promise<Row>;
   partyAction: (action: string, payload: Row) => Promise<Row>;
@@ -128,6 +166,9 @@ export const supabasePmApi: PmApi = {
   property: (action, payload) => call('app_pm_property_action', { p_action: action, p_payload: payload }),
   staff: () => call('app_pm_staff'),
   inventorySearch: (q) => call('app_pm_inventory_search', { p_query: q }),
+  propertyMatches: (kind, fields) => call('app_pm_property_matches', { p_kind: kind, p_fields: fields }),
+  unitViewers: (building, manager) => call('app_pm_unit_viewers', { p_building: building, p_manager: manager }),
+  soldBuyer: (inventoryUnit) => call('app_pm_sold_buyer', { p_inventory_unit: inventoryUnit }),
   parties: (filters, offset = 0) => call('app_pm_parties', { p_filters: filters, p_limit: 200, p_offset: offset }),
   party: (id) => call('app_pm_party', { p_id: id }),
   partyAction: (action, payload) => call('app_pm_party_action', { p_action: action, p_payload: payload }),

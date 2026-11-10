@@ -12,6 +12,7 @@ Migrations, in order:
 | `20261103100300_property_management_money.sql` | 3, rent and owner money, **switched off** |
 | `20261103100400_property_management_maintenance.sql` | 4, repairs with versioned quotes and approval limits, and deposits at move-out |
 | `20261103100500_property_management_ejar_portals.sql` | 5, the Ejar ledger (manual), 6, the owner, tenant and contractor portals, and the Today page |
+| `20261110110000_pm_fixes_intake.sql` | Fixes, part 1 (November 2026): search before creating, safe retries, a unit always has someone in charge, a sold unit's buyer as owner, one bill per repair, the assignee opens their repair. See "Fixes of November 2026" below |
 
 All six are additive and backward compatible. Every table has row security on and no grants: browsers read and write only through the `app_pm_*` functions, which check the permission and the caller's scope, write to `app_pm_log` (append-only), and refuse with a stable code before a colon (`unit_not_found: …`) and a `WS4xx` SQLSTATE. `src/lib/propertyManagement/labels.ts` (`pmError`) words every refusal in Arabic and English.
 
@@ -116,16 +117,40 @@ No working role holds an approval key: `pm.agreements.approve`, `pm.leases.appro
 - **Portals.** A portal needs the person's sign-in linked to their record (`app_pm_portal_link`), the portal role, and that portal switched on. Linking refuses anyone with staff access elsewhere and marks the person removed from other workspaces, so no default role reaches them. Owner A never reaches owner B's units, requests, quotes or statements, even by guessing ids (PM12).
 - **Imports.** `app_pm_import_preview` → `app_pm_import_apply` → `app_pm_import_revert`. Preview first; a file with errors is refused; a repeated row adds nothing (source keys); an import is undone only while nothing has been done to what it made. Columns: `IMPORT_COLUMNS` in `src/lib/propertyManagement/csv.ts`.
 
+## Fixes of November 2026
+
+The owner approved the business workspace build on 9 November 2026 (build plan https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Property Management"). Part 1 fixes what the review of the live workspace found; it needs nothing from the other workspaces and works with money on or off. No new permission: each step is checked by the key that already decides it.
+
+| Fix | What happens | Where |
+| --- | --- | --- |
+| Search before creating | Before a new building, or a new unit in no inventory, is saved, the form lists what it may repeat (`app_pm_property_matches`): the same building number (in the same city when both name one), the same name in the same district (when both name one), the same unit number in the same building, the same unit name in the same building. Names and numbers are compared loosely (`pm_norm`: case, alef and yaa forms, taa marbuta, Arabic digits, marks and spacing do not count). One the person may not open is counted, not named. Saving anyway needs a reason of at least 3 characters (`duplicate_reason`), kept in the history as `created_despite_matches`; without one the save is refused `possible_duplicate`. Creates take a workspace lock, so two people adding the same building at once meet each other. | `app_pm_property_action` `building_save`, `unit_save`; `BuildingForm`, `UnitForm` |
+| Saving is safe to retry | Building and unit saves, and adding a buyer as owner, carry a `request_key` (8 to 80 characters, `requestKey()`); a repeat by the same person returns the first result with `repeated: true` (`app_pm_request_keys`). Someone else's key is refused `request_key_used`. A refused save keeps nothing, so a retry after a refusal saves normally. | `app_private.pm_key_seen`, `pm_key_keep` |
+| A unit always has someone in charge | A unit whose own manager and building's manager are both empty is saved only with `confirm_no_manager: true` (refusal `unit_no_manager`). Before asking, the form shows who will see it (`app_pm_unit_viewers`): the people whose role shows every unit (`pm.properties.view` at all) and the system owners, or "everyone" when the default role shows every unit. The confirmation is logged (`no_manager_confirmed`). Imports keep their own path. | `unit_save`; `NoManagerNotice` |
+| A sold unit's buyer is offered as the owner | For a developer's unit, `app_pm_sold_buyer` reads the client on its latest sold reservation in Sales (`reservation_status = 'sold'`), and names them only to someone who sees that client in Sales (`sales_client_scope(…, 'clients.view')`); anyone else learns that a buyer is recorded. `buyer_owner_add` (needs `pm.ownership.manage`, and `pm.parties.manage` when a person record must be made) finds the person linked to that client, else the person with the same phone (and links them), else makes one linked to the client, then adds their share (100 unless changed) from the day of the sale in Riyadh. Repeating it adds nothing. The unit form offers it when a sold unit is linked; the unit's Owners section offers it while the buyer is not an owner. | `buyer_owner_add`; `BuyerOffer` |
+| One bill per repair | A repair has at most one bill owed (draft or posted) at a time (`app_pm_bills_one_open`); making the bill again returns it (`repeated: true`). A new bill defaults to what is left of the approved quote, and every bill naming a repair, however it is made, is refused when the repair's bills that are not cancelled would come to more than the approved quote (`bill_over_approved`, trigger `app_pm_bills_request_guard`) or when no quote is approved (`quote_not_approved`). A repair billed in full is refused `repair_billed`. The repair shows its bills to whoever holds `pm.finance.view` or `pm.finance.manage`. | `bill_from_request`; `RequestPanel` |
+| The assigned person opens their repair | Rule 2 of `docs/workspaces-access.md`: the person a repair is assigned to opens it (`pm_request_visible`), sees its files (`pm_entity_visible`), finds it under "Repairs assigned to you" on the Today page (open to every working role through `pm.today.view`), adds the after photo and completes it, without `pm.maintenance.view` or `pm.maintenance.manage`. Every other action keeps its key. Someone neither assigned nor holding the key is refused as before; the scope rules for everyone else are unchanged. Repairs can now be assigned from the triage form (an active person, else `assignee_not_found`). | `app_pm_request`, `app_pm_maintenance` (`assigned: "me"`), `app_pm_maintenance_action` `photo_link`, `complete`; `TodayPage` |
+
+The assignee change is made in the repair's own visibility (`pm_request_visible`), not in the shared `pm_sees`, because `pm_sees` is also handed a row's creator in place of an assignee (leases, inspections, unassigned repairs) and widening it would open those rows to their creators without a key.
+
+### Access
+
+No new key. `app_pm_property_matches` and `app_pm_unit_viewers` need `pm.properties.manage`; `app_pm_sold_buyer` needs `pm.properties.manage` or `pm.ownership.manage`, and names the buyer only under the caller's Sales scope; `buyer_owner_add` needs `pm.ownership.manage` (and `pm.parties.manage` to make a person). An assignee's access to their repair comes from the assignment, not a key.
+
+### Files
+
+A repair's photos and its quotes' files now open for the person the repair is assigned to (`pm_entity_visible` follows `pm_request_visible`), as well as for those who see the repair under `pm.maintenance.view`.
+
 ## Screens
 
 `/property-management/:section` (`src/pages/PropertyManagement/`), one sidebar row. Sections: Today, Properties, People, Management agreements, Leasing and leases, Rent, Finance, Maintenance, Ejar, Import, Settings. Each opens by its own key (`pm_*` in `PAGE_GRANTS`) and shows only the actions the role holds. `/property-portal` is the portal. Rent and Finance say they are off until the switch is on.
 
-Every screen reads and writes through `PmApi` (`src/lib/propertyManagement/api.ts`), one RPC per method, provided by `PmApiContext`. The preview, `property-management-preview.html` (`src/dev/propertyManagementPreview.tsx`), injects an in-memory API with synthetic data; `?section=`, `?lang=ar|en` and `?rent=0|1` switch what it shows.
+Every screen reads and writes through `PmApi` (`src/lib/propertyManagement/api.ts`), one RPC per method, provided by `PmApiContext`. The preview, `property-management-preview.html` (`src/dev/propertyManagementPreview.tsx`), injects an in-memory API with synthetic data; `?section=`, `?lang=ar|en` and `?rent=0|1` switch what it shows, and `?assignee=1` shows a repair's assignee with no maintenance keys. In the preview a building named "Narjis" or numbered B1, and a unit named or numbered 12, look like ones on file.
 
 ## Checks
 
 ```powershell
 node scripts/test-property-management-database.mjs   # 48 checks on PGlite, PM01 to PM22 included
+node scripts/test-pm-fixes-database.mjs              # 11 checks on PGlite for the fixes of November 2026, over the groundwork
 npx vitest run src/lib/propertyManagement            # labels, refusals, CSV parsing
 node scripts/verify.mjs --full
 ```

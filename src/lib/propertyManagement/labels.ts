@@ -93,10 +93,22 @@ export const BLOCKERS: Words = {
   no_marketing_authority: ['الاتفاقية لا تجيز التسويق', 'The agreement does not allow marketing'], not_approved_for_marketing: ['لم تُعتمد للتسويق', 'Not approved for marketing'],
   not_ready: ['الوحدة غير جاهزة', 'The unit is not ready'], lease_running: ['عليها عقد معتمد أو ساري', 'A lease holds it'], lease_active: ['عليها عقد ساري', 'A lease is running'],
 };
+/** Change history actions the fixes of November 2026 add, worded for the history list. */
+export const HISTORY_ACTIONS: Words = {
+  created_despite_matches: ['أُضيف رغم وجود ما يشبهه', 'Added although it looked like one on file'],
+  no_manager_confirmed: ['حُفظت بلا مسؤول بعد التأكيد', 'Saved with nobody in charge, confirmed'],
+  buyer_owner_added: ['أُضيف المشتري مالكاً', 'Buyer added as owner'],
+};
 export const ALERTS: Words = {
   no_manager: ['بلا مسؤول', 'No manager'], no_owner: ['المالك غير مسجل', 'No owner recorded'], no_agreement: ['بلا اتفاقية', 'No agreement'],
   occupancy_unknown: ['الإشغال غير معروف', 'Occupancy unknown'], move_out_open: ['خروج لم يكتمل', 'Move-out open'], lease_past_end: ['عقد تجاوز نهايته', 'Lease past its end'],
   ejar_number_missing: ['رقم إيجار ناقص', 'Ejar number missing'], repair_open: ['صيانة مفتوحة', 'Open repair'],
+};
+
+/** Why a building or unit looks like one already on file (app_pm_property_matches). */
+export const MATCH_WHY: Words = {
+  building_number: ['رقم المبنى نفسه', 'Same building number'], name_district: ['الاسم نفسه في الحي نفسه', 'Same name in the same district'],
+  unit_number: ['رقم الوحدة نفسه في المبنى', 'Same unit number in the building'], unit_name: ['اسم الوحدة نفسه', 'Same unit name'],
 };
 
 const ERRORS: Words = {
@@ -139,6 +151,22 @@ const ERRORS: Words = {
   ejar_connector_unavailable: ['لا يوجد ربط مع إيجار بعد؛ سجّل خطواتك على موقع إيجار.', 'There is no Ejar connection yet; record the steps you take on Ejar\'s site.'],
   import_errors: ['في الملف صفوف بها أخطاء.', 'The file has rows with errors.'],
   import_touched: ['تغيّرت بيانات منذ الاستيراد؛ لا يمكن التراجع.', 'Data changed since the import, so it cannot be undone.'],
+  // The fixes of November 2026 (migration 20261110110000).
+  possible_duplicate: ['يبدو أن هذا مسجّل من قبل؛ راجع ما يشبهه، واكتب لماذا هو جديد إن كان كذلك.', 'This looks like one already on file; check the matches, and write why it is new if it is.'],
+  unit_no_manager: ['لا أحد مسؤول عن هذه الوحدة؛ اختر مسؤولاً أو مبنى له مسؤول، أو أكّد من سيراها.', 'Nobody is in charge of this unit; choose a manager or a building with one, or confirm who will see it.'],
+  request_key_used: ['أرسل شخص آخر هذا الطلب نفسه؛ افتح النموذج من جديد.', 'Someone else already sent this request; open the form again.'],
+  request_key: ['تعذّر التعرف على الطلب؛ افتح النموذج من جديد.', 'The request could not be recognised; open the form again.'],
+  unit_duplicate: ['وحدة المطور هذه مُدارة من قبل.', 'This developer\'s unit is already managed.'],
+  building_duplicate: ['في هذا المشروع مبنى بالرقم نفسه.', 'This project already has a building with this number.'],
+  buyer_not_found: ['لا يوجد حجز مُباع في المبيعات يذكر مشترياً لهذه الوحدة.', 'No sold reservation in Sales names a buyer for this unit.'],
+  client_out_of_scope: ['هذا العميل ليس من عملائك في المبيعات.', 'This client is not one of yours in Sales.'],
+  client_linked: ['هذا العميل مرتبط بشخص آخر.', 'This client is already linked to another person.'],
+  party_name: ['اكتب الاسم بالعربية أو الإنجليزية.', 'Write the name in Arabic or English.'],
+  quote_not_approved: ['اعتمد عرض سعر أولاً.', 'Approve a quote first.'],
+  repair_billed: ['فواتير هذا الطلب بلغت عرض السعر المعتمد؛ أضف عرضاً جديداً لعمل إضافي.', 'Bills on this repair already reach the approved quote; add a new quote for more work.'],
+  assignee_not_found: ['اختر شخصاً نشطاً.', 'Choose an active person.'],
+  request_not_found: ['هذا الطلب غير متاح.', 'This request is not available.'],
+  unit_not_found: ['هذه الوحدة غير متاحة.', 'This unit is not available.'],
 };
 
 export function word(words: Words, code: string | null | undefined, isAr: boolean): string {

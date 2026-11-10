@@ -20,15 +20,17 @@ describe('counting records', () => {
 describe('the end of a bulk edit', () => {
   it('stays open, keeps the values and shows no "updated" toast when nothing was saved', () => {
     expect(bulkEditOutcome({ ...none, refused: 3, reason: why }, false))
-      .toEqual({ applied: 0, keepOpen: true, toast: { message: `3 records were not saved: ${why}`, tone: 'error' } });
+      .toEqual({ applied: 0, keepOpen: true, toast: { message: `3 records were not saved; for the first: ${why}`, tone: 'error' } });
     expect(bulkEditOutcome({ ...none, refused: 1, reason: whyAr }, true).toast?.message).toBe(`لم يُحفظ سجل واحد: ${whyAr}`);
-    expect(bulkEditOutcome({ ...none, refused: 5, reason: whyAr }, true).toast?.message).toBe(`لم يُحفظ 5 سجلات: ${whyAr}`);
+    // With several refused, the reason shown is said to be the first one's.
+    expect(bulkEditOutcome({ ...none, refused: 5, reason: whyAr }, true).toast?.message).toBe(`لم يُحفظ 5 سجلات؛ سبب أولها: ${whyAr}`);
   });
 
   it('when another user changed every selected record, keeps the values and says what applying again does', () => {
     const allEdited = bulkEditOutcome({ ...none, edited: 2 }, false);
     expect(allEdited.keepOpen).toBe(true);
-    expect(allEdited.toast?.message).toBe('No records were updated: another user just changed what you selected. Your values are kept here: apply again to replace their change, or cancel to review it first.');
+    expect(allEdited.toast?.message).toBe('No records were updated: another user just changed what you selected. Your values are kept here: apply again to replace their change, or cancel to review it first (cancelling clears your values).');
+    expect(bulkEditOutcome({ ...none, edited: 2 }, true).toast?.message).toContain('(الإلغاء يمسح القيم).');
     expect(bulkEditOutcome({ ...none, edited: 2 }, true).toast?.message).toMatch(/^لم يُحدَّث أي سجل: .*القيم باقية هنا/);
   });
 
@@ -37,15 +39,17 @@ describe('the end of a bulk edit', () => {
     expect(some.keepOpen).toBe(false);
     expect(some.applied).toBe(2);
     expect(some.toast).toEqual({
-      message: `Updated 2 records. 3 records were not saved: ${why} 1 record was skipped because another user just changed it; reload to see the changes. The records that were not updated stay selected.`,
+      message: `Updated 2 records. 3 records were not saved; for the first: ${why} 1 record was skipped because another user just changed it; the list now shows their change. The records that were not updated stay selected.`,
       tone: 'error',
     });
     expect(some.toast?.message).not.toMatch(/The record was not saved/);
     const ar = bulkEditOutcome({ ...none, saved: 1, refused: 2, reason: whyAr }, true).toast?.message;
-    expect(ar).toBe(`تم تحديث سجل واحد. لم يُحفظ سجلان: ${whyAr} بقيت السجلات التي لم تُحدَّث محددة.`);
+    expect(ar).toBe(`تم تحديث سجل واحد. لم يُحفظ سجلان؛ سبب أولها: ${whyAr} بقيت السجلات التي لم تُحدَّث محددة.`);
     expect(ar).not.toMatch(/لم يُحفظ السجل/);
     expect(bulkEditOutcome({ ...none, saved: 1, edited: 1 }, false).toast?.message)
-      .toBe('Updated 1 record. 1 record was skipped because another user just changed it; reload to see the changes. The records that were not updated stay selected.');
+      .toBe('Updated 1 record. 1 record was skipped because another user just changed it; the list now shows their change. The records that were not updated stay selected.');
+    // No reload is asked for: it would clear the selection the list keeps.
+    expect(bulkEditOutcome({ ...none, saved: 1, edited: 2 }, true).toast?.message).not.toMatch(/حدّث الصفحة/);
   });
 
   it("leaves a clean run to the list's own \"N updated\", and tells about records waiting to sync", () => {
@@ -54,6 +58,11 @@ describe('the end of a bulk edit', () => {
       applied: 3, keepOpen: false, toast: { message: 'Updated 1 record; 2 records are queued for sync.', tone: 'info' },
     });
     expect(bulkEditOutcome({ ...none, queued: 3 }, false).toast?.message).toBe('3 records are saved on this device and queued for sync.');
-    expect(bulkEditOutcome({ ...none, queued: 3 }, true).toast?.message).toBe('حُفظ 3 سجلات على الجهاز، وينتظر المزامنة عند توفر الاتصال.');
+    // The verbs agree with the count.
+    expect([1, 2, 3].map((n) => bulkEditOutcome({ ...none, queued: n }, true).toast?.message)).toEqual([
+      'حُفظ سجل واحد على الجهاز، وينتظر المزامنة عند توفر الاتصال.',
+      'حُفظ سجلان على الجهاز، وينتظران المزامنة عند توفر الاتصال.',
+      'حُفظت 3 سجلات على الجهاز، وتنتظر المزامنة عند توفر الاتصال.',
+    ]);
   });
 });

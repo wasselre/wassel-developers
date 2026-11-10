@@ -3,11 +3,14 @@ import { MAPS_CONFIG_DEFAULT } from '@/types';
 import type { AppModel, FieldOption, ModelGroup } from '@/types';
 import { OUTCOME_CATALOG } from '@/lib/salesProcess/outcomes';
 
-// A client created from an appointment's or a visit's typed phone gets its first action from the
-// phone field's own settings: the sales rules refuse a new client without one, and the appointment
-// or visit is the client's first work (migration *_linked_create_set_fields.sql). Spread as plain
-// JSON until `auto_link_create_set_fields` moves into ModelField (src/pages/Records/utils/linkedCreate.ts).
-const NEW_CLIENT_FIRST_ACTION = { auto_link_create_set_fields: [{ to: 'initial_action', value: 'none' }] };
+// A client created from an appointment's or a visit's typed phone gets its first action and where
+// it came from from the phone field's own settings: the sales rules refuse a new client without a
+// first action, and the appointment or visit is the client's first work (migrations
+// *_linked_create_set_fields.sql, *_linked_create_client_project.sql). Spread as plain JSON until
+// `auto_link_create_set_fields` moves into ModelField (src/pages/Records/utils/linkedCreate.ts).
+const newClientFirstAction = (creationSource: string) => ({
+  auto_link_create_set_fields: [{ to: 'initial_action', value: 'none' }, { to: 'creation_source', value: creationSource }],
+});
 
 // --- Groups ---
 // Stable, deterministic ID for the Projects group. DO NOT CHANGE — returning users'
@@ -1333,8 +1336,8 @@ const appointmentsModel: AppModel = {
             auto_link_create_timing: 'on_save',
             // Seed the new client's name from the appointment's typed
             // client_name (beyond the phone, which is always copied).
-            auto_link_create_copy_fields: [{ from: 'client_name', to: 'client_name' }],
-            ...NEW_CLIENT_FIRST_ACTION,
+            auto_link_create_copy_fields: [{ from: 'client_name', to: 'client_name' }, { from: 'project_id', to: 'main_project_id' }],
+            ...newClientFirstAction('manual'),
             auto_fill_from_lookup_field_id: apptClientFieldId,
             auto_fill_source_field_name: 'phone_number',
           },
@@ -2466,8 +2469,8 @@ const visitsModel: AppModel = {
             auto_link_create_if_missing: true,
             auto_link_create_timing: 'on_save',
             auto_link_create_min_length: 9,
-            auto_link_create_copy_fields: [{ from: 'name', to: 'client_name' }],
-            ...NEW_CLIENT_FIRST_ACTION,
+            auto_link_create_copy_fields: [{ from: 'name', to: 'client_name' }, { from: 'project_id', to: 'main_project_id' }],
+            ...newClientFirstAction('walk_in_visit'),
             // Forward auto-fill: when the user picks a client_id directly,
             // pull the client's phone_number into this editable field.
             auto_fill_from_lookup_field_id: visitsClientFieldId,

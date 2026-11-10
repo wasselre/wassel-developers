@@ -27,6 +27,7 @@ const SCREENS: Record<string, string[]> = {
   'src/pages/Clients/components/AddOptionModal.tsx': [],
   'src/pages/Followups/components/BookingProjectPreferences.tsx': ['or save conflict'],
   'src/pages/Projects/components/UnitsInventory.tsx': ['const { unit } = await saveUnitToClient'],
+  'src/pages/Followups/components/QuickAppointmentModal.tsx': ["addToast(isAr ? 'لم يُحفظ الموعد — أعد المحاولة'"],
 };
 
 describe('record screens tell a refusal from another user\'s edit', () => {
@@ -47,6 +48,10 @@ describe('record screens tell a refusal from another user\'s edit', () => {
     const stop = form.indexOf('if (linkedFailure) {');
     expect(stop).toBeGreaterThan(0);
     expect(form.slice(stop, stop + 700)).toMatch(/linkedCreateFailureText\(linkedFailure, createdLinked, isAr\)[\s\S]*return false;/);
+    // A client the Save created is named when the record's own save then stops (refused, or changed by another user).
+    expect(form).toContain("addToast(saveConflictText(result, isAr) + linkedCreatedClause(createdLinked, isAr), 'error');");
+    const sameFields = form.indexOf('reload to see their changes before saving.');
+    expect(form.slice(sameFields, sameFields + 250)).toContain('+ linkedCreatedClause(createdLinked, isAr)');
     // The stop comes before the record itself is saved.
     expect(stop).toBeLessThan(form.indexOf('const result = await saveRecord(record, { expectedVersion });'));
   });

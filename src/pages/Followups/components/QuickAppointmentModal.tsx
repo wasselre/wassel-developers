@@ -16,6 +16,7 @@ import { bookingProjectLookupValue } from '@/lib/matching/bookingProjects';
 import { withDefaultVisitTime } from '@/lib/appointments/defaultVisitTime';
 import { appointmentTimeWithOffset } from '@/lib/appointments/appointmentTime';
 import type { AppRecord, ModelField } from '@/types';
+import { saveRefusalReason } from '@/lib/parties/errors';
 
 // Project + units are one control (ProjectUnitsSummaryButton → the chat's
 // Projects & Units browser); only the date is a plain field.
@@ -127,7 +128,10 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     // Only a saved appointment exists: a queued or refused save must not be
     // reported as created (a result recorded against it would be refused).
     if (res.status !== 'saved') {
-      addToast(isAr ? 'لم يُحفظ الموعد — أعد المحاولة' : 'The appointment was not saved — try again', 'error');
+      // A refusal says why (trying again would be refused again); an offline save may be retried.
+      addToast(res.status === 'conflict'
+        ? (isAr ? `لم يُحفظ الموعد: ${saveRefusalReason(res, true)}` : `The appointment was not saved: ${saveRefusalReason(res, false)}`)
+        : (isAr ? 'لم يُحفظ الموعد — أعد المحاولة' : 'The appointment was not saved — try again'), 'error');
       return;
     }
     onSaved(recordId);

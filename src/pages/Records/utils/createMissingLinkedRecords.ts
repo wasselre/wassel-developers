@@ -37,16 +37,31 @@ export interface CreateMissingResult {
  * exists and stays linked in the form for the next Save.
  */
 export function linkedCreateFailureText(failed: LinkedCreateFailure, created: readonly CreatedLinkedRecord[], isAr: boolean): string {
-  // Linked: a phone that belongs to a client this person cannot open is said as such.
+  // Linked: a phone that belongs to a client not in this person's list is said as such.
   const reason = saveRefusalReason(failed, isAr, true);
-  const names = created.map((c) => `⁨${c.label}⁩`);
-  const kept = names.length === 0 ? ''
-    : isAr
-      ? ` ${names.length === 1 ? 'أُنشئ' : 'أُنشئت'} ${names.join('، ')} ورُبط في النموذج، فيُحفظ معه في المرة القادمة.`
-      : ` ${names.join(', ')} ${names.length === 1 ? 'was created and stays' : 'were created and stay'} linked in the form for the next save.`;
   return isAr
-    ? `لم يُحفظ السجل: تعذّر إنشاء السجل المرتبط — ${reason}${kept}`
-    : `The record was not saved: its linked record could not be created — ${reason}${kept}`;
+    ? `لم يُحفظ السجل: تعذّر إنشاء السجل المرتبط — ${reason}${linkedCreatedClause(created, isAr)}`
+    : `The record was not saved: its linked record could not be created — ${lowerFirst(reason)}${linkedCreatedClause(created, isAr)}`;
+}
+
+/** A sentence's first letter in lower case after a dash ("— you do not have …"). */
+function lowerFirst(text: string): string {
+  return /^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+}
+
+/**
+ * Names the linked records this Save created before it stopped (empty when none): they exist and
+ * stay linked in the form, so the next Save uses them. Said after any message that stops the Save.
+ */
+export function linkedCreatedClause(created: readonly CreatedLinkedRecord[], isAr: boolean): string {
+  if (created.length === 0) return '';
+  const names = created.map((c) => `⁨${c.label}⁩`);
+  if (isAr) {
+    return created.length === 1
+      ? ` أُنشئ ${names[0]} ويبقى مرتبطاً في النموذج للحفظ القادم.`
+      : ` أُنشئت ${names.join('، ')} وتبقى مرتبطة في النموذج للحفظ القادم.`;
+  }
+  return ` ${names.join(', ')} ${created.length === 1 ? 'was created and stays' : 'were created and stay'} linked in the form for the next save.`;
 }
 
 type SaveRecordFn = (record: AppRecord, opts?: SaveRecordOpts) => Promise<SaveResult>;

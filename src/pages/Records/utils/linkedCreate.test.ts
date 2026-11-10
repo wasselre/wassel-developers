@@ -29,3 +29,20 @@ describe('the record a lookup creates when nothing matches', () => {
     expect(linkedCreateData(field(), 'phone_number', '+966551234567', { any: 1 })).toEqual({ phone_number: '+966551234567' });
   });
 });
+
+describe('the seeded appointments and visits phone fields', () => {
+  it("give a client created from the typed phone its first action, source and the record's project", async () => {
+    const { SEED_MODELS } = await import('@/data/seedModels');
+    const phoneOf = (model: string) => SEED_MODELS.find((m) => m.name === model)!.schema.sections
+      .flatMap((s) => s.fields)
+      .find((f) => f.type === 'phone' && f.auto_link_create_if_missing) as LinkedCreateField;
+    const appt = phoneOf('appointments');
+    const visit = phoneOf('visits');
+    expect(linkedCreateData(appt, 'phone_number', '+966551234567', { client_name: 'Sara', project_id: 'p1' }))
+      .toEqual({ phone_number: '+966551234567', initial_action: 'none', creation_source: 'manual', client_name: 'Sara', main_project_id: 'p1' });
+    expect(linkedCreateData(visit, 'phone_number', '+966551234567', { name: 'Huda', project_id: 'p2' }))
+      .toEqual({ phone_number: '+966551234567', initial_action: 'none', creation_source: 'walk_in_visit', client_name: 'Huda', main_project_id: 'p2' });
+    // A visit without a project creates the client without one.
+    expect(linkedCreateData(visit, 'phone_number', '+966551234567', { name: 'Huda' })).not.toHaveProperty('main_project_id');
+  });
+});

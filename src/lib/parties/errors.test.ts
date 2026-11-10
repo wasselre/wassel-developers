@@ -70,8 +70,8 @@ describe('a record save that did not go through', () => {
   it("words the sales rules a record form can meet, and a hidden client's phone on a linked create", () => {
     const phone = refused('This phone already belongs to a client; open the existing record');
     expect(saveConflictText(phone, false)).toBe("The record was not saved: This phone already belongs to a client; open that record, or ask its owner or a manager if you can't.");
-    expect(saveConflictText(phone, false, true)).toBe("A linked record was not saved: This phone belongs to a client you can't open; ask their owner or a manager.");
-    expect(saveRefusalReason(phone, true, true)).toBe('هذا الرقم مسجّل لعميل لا يمكنك فتحه؛ اطلب من مسؤوله أو المدير.');
+    expect(saveConflictText(phone, false, true)).toBe('A linked record was not saved: This phone belongs to a client who is not in your list; ask their owner or a manager.');
+    expect(saveRefusalReason(phone, true, true)).toBe('هذا الرقم مسجّل لعميل ليس في قائمتك؛ اطلب من مسؤوله أو المدير.');
     expect(saveRefusalReason(refused('Choose the appointment project'), false)).toBe("Choose the appointment's project.");
     expect(saveConflictText(refused('Choose the appointment project'), true)).toBe('لم يُحفظ السجل: اختر مشروع الموعد.');
     expect(saveRefusalReason(refused('Choose the appointment client'), true)).toBe('اختر عميل الموعد.');

@@ -59,7 +59,7 @@ import { Users, Home, Megaphone, CreditCard } from 'lucide-react';
 import { useAutoLink } from './hooks/useAutoLink';
 import { useAutoFill } from './hooks/useAutoFill';
 import { useFieldDefaults } from './hooks/useFieldDefaults';
-import { createMissingLinkedRecords, linkedCreateFailureText, pendingOnSaveLookupNames, type CreatedLinkedRecord } from './utils/createMissingLinkedRecords';
+import { createMissingLinkedRecords, linkedCreatedClause, linkedCreateFailureText, pendingOnSaveLookupNames, type CreatedLinkedRecord } from './utils/createMissingLinkedRecords';
 import { findDuplicateRecord, type DuplicateMatch } from './utils/findDuplicateRecord';
 import DuplicateWarningModal from './components/DuplicateWarningModal';
 import { buildCreatePrefill, buildPrefill, findLatestMatch } from './utils/recordButtonActions';
@@ -1299,9 +1299,11 @@ function GenericRecordFormPage() {
             return field ? (isAr ? field.label_ar : field.label_en) : name;
           }).join('، ');
           addToast(
-            isAr
+            (isAr
               ? `عدّل مستخدم آخر نفس الحقول (${labels}) أثناء فتح السجل — حدّث الصفحة لمشاهدة التغييرات قبل الحفظ.`
-              : `Another user changed the same fields (${labels}) while this record was open — reload to see their changes before saving.`,
+              : `Another user changed the same fields (${labels}) while this record was open — reload to see their changes before saving.`)
+              // A linked record this Save created exists and stays linked in the form.
+              + linkedCreatedClause(createdLinked, isAr),
             'error',
           );
           return false;
@@ -1325,8 +1327,10 @@ function GenericRecordFormPage() {
       // must NOT re-arm a retry.
       if (result.kind === 'version_mismatch') resyncPendingRef.current = true;
       // A save the database refused (a permission, a rule, the file guard) says why, in the
-      // person's language; only a version conflict speaks of another user's edit.
-      addToast(saveConflictText(result, isAr), 'error');
+      // person's language; only a version conflict speaks of another user's edit. A linked record
+      // this Save created (a new client from the typed phone) exists, stays linked in the form for
+      // the next Save, and is named, since its "created" popup comes only after a saved record.
+      addToast(saveConflictText(result, isAr) + linkedCreatedClause(createdLinked, isAr), 'error');
       return false;
     }
     setIsDirty(false);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppModel, AppRecord, SaveResult } from '@/types';
-import { createMissingLinkedRecords, linkedCreateFailureText } from './createMissingLinkedRecords';
+import { createMissingLinkedRecords, linkedCreatedClause, linkedCreateFailureText } from './createMissingLinkedRecords';
 
 // An appointment whose typed phone creates the client on Save when none matches.
 const model = {
@@ -75,7 +75,7 @@ describe('a linked record created on Save', () => {
     expect(res.patch).toEqual({ client_id: clientId });
     expect(res.created).toEqual([{ id: clientId, label: 'Sara', modelId: 'm-clients' }]);
     expect(linkedCreateFailureText(res.failed!, res.created, false)).toBe(
-      'The record was not saved: its linked record could not be created — You do not have permission for this. ⁨Sara⁩ was created and stays linked in the form for the next save.',
+      'The record was not saved: its linked record could not be created — you do not have permission for this. ⁨Sara⁩ was created and stays linked in the form for the next save.',
     );
     expect(linkedCreateFailureText(res.failed!, [], true)).toBe('لم يُحفظ السجل: تعذّر إنشاء السجل المرتبط — ليست لديك صلاحية لهذا الإجراء.');
   });
@@ -83,7 +83,16 @@ describe('a linked record created on Save', () => {
   it("says a refused new client's phone belongs to a client the person cannot open", () => {
     const hidden: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'This phone already belongs to a client; open the existing record' };
     expect(linkedCreateFailureText(hidden as never, [], false)).toBe(
-      "The record was not saved: its linked record could not be created — This phone belongs to a client you can't open; ask their owner or a manager.",
+      'The record was not saved: its linked record could not be created — this phone belongs to a client who is not in your list; ask their owner or a manager.',
     );
+  });
+
+  it('names the linked records a stopped Save created, in both languages, with the verbs agreeing', () => {
+    const one = [{ id: 'c1', label: 'Sara', modelId: 'm-clients' }];
+    const two = [...one, { id: 'c2', label: 'Huda', modelId: 'm-clients' }];
+    expect(linkedCreatedClause([], true)).toBe('');
+    expect(linkedCreatedClause(one, true)).toBe(' أُنشئ ⁨Sara⁩ ويبقى مرتبطاً في النموذج للحفظ القادم.');
+    expect(linkedCreatedClause(two, true)).toBe(' أُنشئت ⁨Sara⁩، ⁨Huda⁩ وتبقى مرتبطة في النموذج للحفظ القادم.');
+    expect(linkedCreatedClause(two, false)).toBe(' ⁨Sara⁩, ⁨Huda⁩ were created and stay linked in the form for the next save.');
   });
 });

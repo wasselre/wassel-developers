@@ -89,10 +89,11 @@ const SALES_RULES: Array<[RegExp, [ar: string, en: string]]> = [
 
 /**
  * A linked record created on the person's behalf (a new client from a typed phone): the form
- * found no client with that phone, so one that exists is a client this person cannot open.
+ * found no client with that phone among the clients it has loaded, so the one that exists is,
+ * most likely, not in this person's list (or not loaded yet).
  */
 const LINKED_RULES: Array<[RegExp, [ar: string, en: string]]> = [
-  [/^This phone already belongs to a client/i, ['هذا الرقم مسجّل لعميل لا يمكنك فتحه؛ اطلب من مسؤوله أو المدير.', "This phone belongs to a client you can't open; ask their owner or a manager."]],
+  [/^This phone already belongs to a client/i, ['هذا الرقم مسجّل لعميل ليس في قائمتك؛ اطلب من مسؤوله أو المدير.', 'This phone belongs to a client who is not in your list; ask their owner or a manager.']],
 ];
 
 const EDITED_ELSEWHERE: [ar: string, en: string] = [

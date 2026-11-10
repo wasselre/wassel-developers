@@ -53,14 +53,17 @@ export function bulkEditOutcome(t: BulkEditTally, isAr: boolean): BulkEditOutcom
   const keepOpen = applied === 0 && t.refused + t.edited > 0;
   const updated = isAr ? `تم تحديث ${arRecords(applied, true)}.` : `Updated ${enRecords(applied)}.`;
   const stillSelected = isAr ? ' بقيت السجلات التي لم تُحدَّث محددة.' : ' The records that were not updated stay selected.';
+  // The store has already read the other user's version, so the list shows it; a reload would
+  // only clear the selection kept below.
   const editedBy = isAr
-    ? `تُخطّي ${arRecords(t.edited)} بسبب تعديل مستخدم آخر؛ حدّث الصفحة لرؤية التغييرات.`
-    : `${enRecords(t.edited)} ${t.edited === 1 ? 'was' : 'were'} skipped because another user just changed ${t.edited === 1 ? 'it' : 'them'}; reload to see the changes.`;
+    ? `تُخطّي ${arRecords(t.edited)} بسبب تعديل مستخدم آخر؛ تعرض القائمة الآن تعديله.`
+    : `${enRecords(t.edited)} ${t.edited === 1 ? 'was' : 'were'} skipped because another user just changed ${t.edited === 1 ? 'it' : 'them'}; the list now shows their change.`;
 
   if (t.refused > 0) {
-    const notSaved = isAr
-      ? `لم يُحفظ ${arRecords(t.refused)}: ${t.reason}`
-      : `${enRecords(t.refused)} ${t.refused === 1 ? 'was' : 'were'} not saved: ${t.reason}`;
+    // One reason is shown, the first refusal's; with several, it says whose it is.
+    const notSaved = t.refused === 1
+      ? (isAr ? `لم يُحفظ ${arRecords(1)}: ${t.reason}` : `1 record was not saved: ${t.reason}`)
+      : (isAr ? `لم يُحفظ ${arRecords(t.refused)}؛ سبب أولها: ${t.reason}` : `${enRecords(t.refused)} were not saved; for the first: ${t.reason}`);
     const parts = [applied > 0 ? updated : '', notSaved, t.edited > 0 ? editedBy : ''].filter(Boolean);
     return { applied, keepOpen, toast: { message: parts.join(' ') + (applied > 0 ? stillSelected : ''), tone: 'error' } };
   }
@@ -71,8 +74,8 @@ export function bulkEditOutcome(t: BulkEditTally, isAr: boolean): BulkEditOutcom
     const message = applied > 0
       ? `${updated} ${editedBy}${stillSelected}`
       : (isAr
-        ? 'لم يُحدَّث أي سجل: عدّل مستخدم آخر ما اخترته للتو. القيم باقية هنا: طبّق مرة أخرى لتحل محل تعديله، أو ألغِ لمراجعة تغييراته أولاً.'
-        : 'No records were updated: another user just changed what you selected. Your values are kept here: apply again to replace their change, or cancel to review it first.');
+        ? 'لم يُحدَّث أي سجل: عدّل مستخدم آخر ما اخترته للتو. القيم باقية هنا: طبّق مرة أخرى لتحل محل تعديله، أو ألغِ لمراجعة تغييراته أولاً (الإلغاء يمسح القيم).'
+        : 'No records were updated: another user just changed what you selected. Your values are kept here: apply again to replace their change, or cancel to review it first (cancelling clears your values).');
     return { applied, keepOpen, toast: { message, tone: 'error' } };
   }
 
@@ -80,7 +83,7 @@ export function bulkEditOutcome(t: BulkEditTally, isAr: boolean): BulkEditOutcom
     const message = isAr
       ? (t.saved > 0
         ? `تم تحديث ${arRecords(t.saved, true)}، وينتظر ${arRecords(t.queued)} المزامنة عند توفر الاتصال.`
-        : `حُفظ ${arRecords(t.queued)} على الجهاز، وينتظر المزامنة عند توفر الاتصال.`)
+        : `${t.queued <= 2 ? 'حُفظ' : 'حُفظت'} ${arRecords(t.queued)} على الجهاز، ${t.queued === 1 ? 'وينتظر' : t.queued === 2 ? 'وينتظران' : 'وتنتظر'} المزامنة عند توفر الاتصال.`)
       : (t.saved > 0
         ? `Updated ${enRecords(t.saved)}; ${enRecords(t.queued)} ${t.queued === 1 ? 'is' : 'are'} queued for sync.`
         : `${enRecords(t.queued)} ${t.queued === 1 ? 'is' : 'are'} saved on this device and queued for sync.`);

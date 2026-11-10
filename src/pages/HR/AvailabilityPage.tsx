@@ -1,14 +1,15 @@
 /**
  * HR → «التوفر»: who is free when, for the people the reader sees (hr.availability.view, by
  * scope), never why someone is away; project assignments with dates (hr.assignments.manage), which
- * grant no access to the project; and cover: an approved absence on an assignment asks the project
- * team whether cover is in place or a replacement is needed.
+ * grant no access to the project; and cover: an approved absence on an assignment asks whether
+ * cover is in place or a replacement is needed, decided with hr.cover.plan (line managers for the
+ * people they manage, HR for everyone; each row's can_decide).
  */
 import { useContext, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { HrApiContext, requestKey, type Row } from '@/lib/hr/api';
 import { COVER_STATUS, word } from '@/lib/hr/labels';
-import { addDays, dayText, rangeText, riyadhToday } from '@/lib/hr/format';
+import { addDays, dayText, numberText, rangeText, riyadhToday } from '@/lib/hr/format';
 import { useHas } from '@/lib/access/useAccess';
 import { Empty, Field, Heading, Loading, Pill, ReasonForm, Refusal, Section, personName, text, useAct, useHrLoad, useIsAr, useT } from './parts';
 
@@ -45,7 +46,7 @@ function Calendar({ data, from, to }: { data: Row; from: string; to: string }) {
     <div className="overflow-x-auto">
       <table className="min-w-full border-separate border-spacing-0 text-[11px]">
         <thead><tr><th className="sticky start-0 bg-white p-1 text-start">{t('الموظف', 'Employee')}</th>
-          {days.map((d) => <th key={d} className={`p-0.5 text-center font-normal ${weekend.has(isoDow(d)) || holidays.has(d) ? 'text-charcoal/40' : ''}`}>{Number(d.slice(8))}</th>)}</tr></thead>
+          {days.map((d) => <th key={d} title={dayText(d, isAr)} className={`p-0.5 text-center font-normal ${weekend.has(isoDow(d)) || holidays.has(d) ? 'text-charcoal/40' : ''}`}>{numberText(Number(d.slice(8)), isAr)}</th>)}</tr></thead>
         <tbody>{people.map((p) => {
           const away = (p.away as Row[]) ?? [];
           const assigned = (p.assignments as Row[]) ?? [];
@@ -55,18 +56,21 @@ function Calendar({ data, from, to }: { data: Row; from: string; to: string }) {
               const off = away.some((a) => String(a.from) <= d && d <= String(a.to));
               const on = assigned.some((a) => String(a.from_date) <= d && (!a.to_date || d <= String(a.to_date)));
               const rest = weekend.has(isoDow(d)) || holidays.has(d);
-              return <td key={d} title={off ? t('غائب', 'Away') : on ? t('على مشروع', 'On a project') : t('متاح', 'Free')}
-                className={`h-5 min-w-[18px] border border-white ${off ? 'bg-amber-300' : rest ? 'bg-slate-100' : on ? 'bg-[#e9dccf]' : 'bg-emerald-100'}`} />;
+              // A letter beside the colour, so the grid reads on a phone and without colour: غ/A away, م/P on a project, ر/R rest.
+              const state = off ? t('غائب', 'Away') : rest ? t('راحة أو عطلة', 'Rest day or holiday') : on ? t('على مشروع', 'On a project') : t('متاح', 'Free');
+              return <td key={d} title={`${dayText(d, isAr)} · ${state}`} aria-label={`${dayText(d, isAr)} · ${state}`}
+                className={`h-5 min-w-[18px] border border-white text-center text-[9px] leading-5 text-charcoal/80 ${off ? 'bg-amber-300' : rest ? 'bg-slate-100' : on ? 'bg-[#e9dccf]' : 'bg-emerald-100'}`}>
+                {off ? t('غ', 'A') : rest ? t('ر', 'R') : on ? t('م', 'P') : ''}</td>;
             })}
           </tr>;
         })}</tbody>
       </table>
     </div>
     <p className="flex flex-wrap gap-3 text-[11px] text-charcoal/70">
-      <span><span className="me-1 inline-block h-3 w-3 bg-emerald-100 align-middle" />{t('متاح', 'Free')}</span>
-      <span><span className="me-1 inline-block h-3 w-3 bg-[#e9dccf] align-middle" />{t('على مشروع', 'On a project')}</span>
-      <span><span className="me-1 inline-block h-3 w-3 bg-amber-300 align-middle" />{t('غائب', 'Away')}</span>
-      <span><span className="me-1 inline-block h-3 w-3 bg-slate-100 align-middle" />{t('راحة أو عطلة', 'Rest day or holiday')}</span>
+      <span><span className="me-1 inline-block h-3 w-3 bg-emerald-100 align-middle" />{t('متاح (فارغ)', 'Free (blank)')}</span>
+      <span><span className="me-1 inline-block h-3 w-3 bg-[#e9dccf] align-middle text-center text-[8px] leading-3">{t('م', 'P')}</span>{t('على مشروع', 'On a project')}</span>
+      <span><span className="me-1 inline-block h-3 w-3 bg-amber-300 align-middle text-center text-[8px] leading-3">{t('غ', 'A')}</span>{t('غائب', 'Away')}</span>
+      <span><span className="me-1 inline-block h-3 w-3 bg-slate-100 align-middle text-center text-[8px] leading-3">{t('ر', 'R')}</span>{t('راحة أو عطلة', 'Rest day or holiday')}</span>
     </p>
   </Section>;
 }
@@ -75,7 +79,7 @@ function CoverSection({ cover, can, people, onChanged }: { cover: Row[]; can: bo
   const t = useT();
   return <Section title={t('التغطية', 'Cover')}>
     <ul className="space-y-2">{cover.map((c) => <CoverRow key={String(c.id)} c={c} can={can} people={people} onChanged={onChanged} />)}</ul>
-    {!can && <p className="text-[11px] text-charcoal/60">{t('يقرر التغطية من يدير التعيينات.', 'Whoever runs assignments decides cover.')}</p>}
+    <p className="text-[11px] text-charcoal/60">{t('يقرر التغطية المدير المباشر لمن يديرهم، والموارد البشرية للجميع.', 'Line managers decide cover for the people they manage, and HR for everyone.')}</p>
 
   </Section>;
 }
@@ -96,7 +100,7 @@ function CoverRow({ c, can, people, onChanged }: { c: Row; can: boolean; people:
       <Pill tone={c.status === 'accepted' ? 'good' : 'warn'} text={word(COVER_STATUS, String(c.status), isAr)} />
       {c.cover_employee ? <span>{t('يغطيه', 'Covered by')} {personName(c.cover_employee as Row, isAr)}</span> : null}
     </div>
-    {can && <div className="flex flex-wrap gap-2">
+    {can && c.can_decide !== false && <div className="flex flex-wrap gap-2">
       <button type="button" className="app-secondary" onClick={() => setChoose('accepted')}>{t('التغطية مؤكدة', 'Cover in place')}</button>
       <button type="button" className="app-secondary" onClick={() => setChoose('replacement_needed')}>{t('يحتاج بديلاً', 'Replacement needed')}</button>
     </div>}

@@ -64,6 +64,18 @@ export function daysText(n: number | string | null | undefined, isAr: boolean): 
   return `${numberText(v, false)} ${Math.abs(v) === 1 ? 'day' : 'days'}`;
 }
 
+export function monthsText(n: number | string | null | undefined, isAr: boolean): string {
+  const v = Number(n ?? 0);
+  if (isAr) return v === 1 ? 'شهر واحد' : v === 2 ? 'شهران' : `${numberText(v, true)} ${v >= 3 && v <= 10 ? 'أشهر' : 'شهراً'}`;
+  return `${numberText(v, false)} ${Math.abs(v) === 1 ? 'month' : 'months'}`;
+}
+
+/** An amount in riyals, grouped as people read it: «١٨٬٠٠٠ ريال», «SAR 18,000». */
+export function moneyText(n: number | string | null | undefined, isAr: boolean): string {
+  if (n === null || n === undefined || n === '') return '—';
+  return isAr ? `${numberText(n, true)} ريال` : `SAR ${numberText(n, false)}`;
+}
+
 /** Minutes as hours and minutes: 450 → 7:30. */
 export function minutesText(m: number | string | null | undefined, isAr: boolean): string {
   const v = Math.max(0, Math.round(Number(m ?? 0)));

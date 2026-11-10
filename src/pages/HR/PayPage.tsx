@@ -9,7 +9,7 @@ import { useContext, useState } from 'react';
 import { Download, Snowflake } from 'lucide-react';
 import { HrApiContext, requestKey, type HrApi, type Row } from '@/lib/hr/api';
 import { PACK_KIND, PACK_STATUS, word } from '@/lib/hr/labels';
-import { dayText, minutesText, momentText, monthText, numberText, previousMonth, riyadhMonth } from '@/lib/hr/format';
+import { dayText, minutesText, moneyText, momentText, monthText, numberText, previousMonth, riyadhMonth } from '@/lib/hr/format';
 import { packCsv, packFileName } from '@/lib/hr/packExport';
 import { hrError } from '@/lib/hr/errors';
 import { Empty, Field, FileLink, Heading, Loading, Note, OwnersNote, Pill, Refusal, Section, personName, text, useAct, useHrLoad, useIsAr, useT } from './parts';
@@ -121,7 +121,7 @@ function PackPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
             <td className="p-1"><strong>{personName(r, isAr)}</strong> <span className="text-charcoal/60">{text(r.employee_number)}</span>
               {r.final ? <> <Pill tone="warn" text={t('آخر شهر', 'Final month')} /></> : null}{r.previous ? <> <Pill tone="info" text={t('تغيّر', 'Changed')} /></> : null}</td>
             <td className="p-1">{r.from ? `${dayText(String(r.from), isAr)} – ${dayText(String(r.to), isAr)}` : '—'}</td>
-            <td className="p-1" dir="ltr">{text(r.basic_salary) || '—'}</td><td className="p-1" dir="ltr">{text(r.allowances_total) || '—'}</td>
+            <td className="p-1 whitespace-nowrap">{moneyText(text(r.basic_salary), isAr)}</td><td className="p-1 whitespace-nowrap">{moneyText(text(r.allowances_total), isAr)}</td>
             <td className="p-1">{numberText(Number(r.annual_leave_days ?? 0), isAr)}</td><td className="p-1">{numberText(Number(r.paid_leave_days ?? 0), isAr)}</td>
             <td className="p-1">{numberText(Number(r.three_quarter_pay_days ?? 0), isAr)}</td><td className="p-1">{numberText(Number(r.unpaid_days ?? 0), isAr)}</td>
             <td className="p-1">{minutesText(Number(r.worked_minutes ?? 0), isAr)}</td><td className="p-1">{minutesText(Number(r.overtime_minutes ?? 0), isAr)}</td>

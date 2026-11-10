@@ -69,7 +69,8 @@ const CASES: HrCase[] = [
   { id: 'c2', kind: 'leaving', employee: brief(E1) as never, job: null, target_date: day(16), reason: 'resignation', contested: false, note: null, status: 'open', open_required: 2, ready: false, version: 2, terms: [],
     tasks: [task('m1', 'notice', 'خطاب الاستقالة أو إنهاء الخدمة', 'Resignation or termination letter', { status: 'done', done: true }),
       task('m2', 'access', 'إيقاف حساب الدخول إلى التطبيق', 'App sign-in removed', { link: 'access', handoff: { id: 'h3', status: 'answered', outcome: 'done', answer: {}, answered_mode: 'workspace', refusal_code: null, reason: null, source_version: 1, closed_at: new Date().toISOString(), closed_by: person('u-ta', 'الفريق والصلاحيات'), evidence_by: null, can_record_evidence: false, receiver_on: true }, done: true, status: 'done' }),
-      task('m3', 'final_pay', 'استلام حزمة الرواتب لآخر شهر', 'Last month\'s pay pack received', { link: 'final_pay' })] as never },
+      task('m3', 'final_pay', 'استلام حزمة الرواتب لآخر شهر', 'Last month\'s pay pack received', { link: 'final_pay' })] as never,
+    can: { manage: true, terms: true } },
 ];
 
 const line = (e: Row, extra: Row = {}) => ({ employee_id: e.id, employee_number: e.employee_number, name_ar: e.name_ar, name_en: e.name_en, employer: 'Test Developer Co.', status: e.status,
@@ -127,7 +128,8 @@ const api: HrApi = {
   saveSensitive: async (e, v, f) => ok('saveSensitive', { e, v, f }),
   addFile: async (e, k, f) => ok('addFile', { e, k, f }),
   removeFile: async (id, r) => ok('removeFile', { id, r }),
-  staff: async () => [{ id: 'u2', name: 'فهد', name_en: 'Fahad', email: 'fahad@example.test', employee_id: 'e2' }, { id: 'u9', name: 'مستخدم جديد', name_en: 'New user', email: 'new@example.test', employee_id: null }],
+  staff: async () => [{ id: 'u2', name: 'فهد', name_en: 'Fahad', email: 'fahad@example.test', employee_id: 'e2', sees_items: true },
+    { id: 'u9', name: 'مستخدم جديد', name_en: 'New user', email: 'new@example.test', employee_id: null, sees_items: false }],
   places: async () => ({ projects: [{ id: 'pj', name: 'Synthetic Tower' }], buildings: [{ id: 'b1', name: 'برج تجريبي', name_en: 'Trial Tower' }] }),
   jobs: async () => ({ can: { request: role !== 'employee', approve: role === 'manager' || role === 'custodian' }, jobs: [
     { id: 'j1', number: 'J-0001', title_ar: 'مشرف موقع', title_en: 'Site supervisor', department: 'Projects', project: { id: 'pj', name: 'Synthetic Tower' }, start_date: day(14), headcount: 2, budget: '180000.00',
@@ -151,7 +153,8 @@ const api: HrApi = {
   availability: async (from) => ({ from, to: from, holidays: [], weekend: [5, 6], can: { cover: role === 'manager' || role === 'custodian' },
     people: [E2, E3, MGR].map((e, i) => ({ employee: brief(e), manager: null, away: i === 1 ? [{ from: day(3), to: day(7) }] : i === 0 ? [{ from: day(10), to: day(12) }] : [],
       assignments: i < 2 ? [{ id: `a${i}`, from_date: day(-30), to_date: null, project: { id: 'pj', name: 'Synthetic Tower' }, role: 'Site engineer' }] : [] })),
-    cover: [{ id: 'cv1', status: 'needed', note: null, version: 1, employee: brief(E3), from: day(3), to: day(7), assignment: { project: { name: 'Synthetic Tower' }, role: 'Site engineer' }, cover_employee: null }] }),
+    cover: [{ id: 'cv1', status: 'needed', note: null, version: 1, employee: brief(E3), from: day(3), to: day(7), assignment: { project: { name: 'Synthetic Tower' }, role: 'Site engineer' }, cover_employee: null,
+      can_decide: role === 'manager' || role === 'custodian' }] }),
   coverDecide: async (id, v, s, c, n) => ok('coverDecide', { id, v, s, c, n }),
   leave: async () => ({ requests: LEAVE, can: { validate: full, approve: true, enter_for_others: full } }),
   leavePreview: async (_e, type, from) => ({ type, starts_on: from ?? day(1), ends_on: type === 'iddah_muslim' ? day(130) : from ?? day(1), default_ends_on: type === 'iddah_muslim' ? day(130) : from ?? day(1),

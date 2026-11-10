@@ -8,7 +8,7 @@ import { useContext, useState } from 'react';
 import { Plus, UserMinus } from 'lucide-react';
 import { HrApiContext, requestKey, type Employee, type HrFileKind, type LeaveRequest, type Row } from '@/lib/hr/api';
 import { CASE_KIND, CASE_REASON, CASE_STATUS, EMPLOYEE_STATUS, FILE_KIND, ID_TYPE, LEAVE_CATEGORY, LEAVE_STATUS, word } from '@/lib/hr/labels';
-import { balanceText, dayText, daysText, numberText, paySplitText, rangeText, riyadhToday } from '@/lib/hr/format';
+import { balanceText, dayText, daysText, moneyText, numberText, paySplitText, rangeText, riyadhToday } from '@/lib/hr/format';
 import { Code, Empty, Field, FileLink, Heading, HistoryList, Loading, Note, OwnersNote, Pill, ReasonForm, Refusal, Section, UploadButton, personName, text, useAct, useHrLoad, useIsAr, useT } from './parts';
 
 const STATUS_TONE: Record<string, 'good' | 'warn' | 'quiet' | 'info'> = { joining: 'info', active: 'good', leaving: 'warn', left: 'quiet' };
@@ -137,15 +137,15 @@ function PersonPanel({ id, people, onChanged }: { id: string; people: Employee[]
 
     {sens && mode !== 'sensitive' && <Section title={t('الراتب والبنك والهوية', 'Salary, bank and ID')}>
       <div className="grid gap-1 text-xs sm:grid-cols-3">
-        <p>{t('الراتب الأساسي', 'Basic salary')}: <strong>{sens.basic_salary ? `${numberText(String(sens.basic_salary), isAr)} ${t('ريال', 'SAR')}` : '—'}</strong></p>
-        <p>{t('البدلات', 'Allowances')}: <strong>{((sens.allowances as Row[]) ?? []).map((a) => `${isAr ? a.name_ar ?? a.name_en : a.name_en ?? a.name_ar} ${numberText(String(a.amount), isAr)}`).join(isAr ? '، ' : ', ') || '—'}</strong></p>
+        <p>{t('الراتب الأساسي', 'Basic salary')}: <strong>{sens.basic_salary ? moneyText(String(sens.basic_salary), isAr) : '—'}</strong></p>
+        <p>{t('البدلات', 'Allowances')}: <strong>{((sens.allowances as Row[]) ?? []).map((a) => `${isAr ? a.name_ar ?? a.name_en : a.name_en ?? a.name_ar} ${moneyText(String(a.amount), isAr)}`).join(isAr ? '، ' : ', ') || '—'}</strong></p>
         <p>{t('البنك', 'Bank')}: <strong>{text(sens.bank_name) || '—'}</strong> <span dir="ltr">{text(sens.iban)}</span></p>
         <p>{t('الهوية', 'ID')}: <strong>{sens.id_type ? `${word(ID_TYPE, String(sens.id_type), isAr)} ` : ''}<span dir="ltr">{text(sens.id_number) || '—'}</span></strong></p>
         <p>{t('تنتهي في', 'Expires')}: <strong>{dayText(sens.id_expiry as string, isAr)}</strong></p>
         <p>{t('الجنسية', 'Nationality')}: <strong>{text(sens.nationality) || '—'}</strong></p>
       </div>
       {((sens.terms as Row[]) ?? []).length > 0 && <ul className="text-xs">{(sens.terms as Row[]).map((tm) => <li key={String(tm.id)} className="flex flex-wrap gap-2">
-        {t('شروط التوظيف، النسخة', 'Employment terms, version')} {String(tm.version)} · {dayText(tm.effective_from as string, isAr)}
+        {t('شروط التوظيف، النسخة', 'Employment terms, version')} {numberText(Number(tm.version), isAr)} · {dayText(tm.effective_from as string, isAr)}
         <FileLink fileId={String(tm.file_id)} name={t('فتح', 'Open')} />
       </li>)}</ul>}
     </Section>}

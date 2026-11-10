@@ -67,6 +67,10 @@ export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () 
   const { busy, error, act } = useAct();
   const chosen = (types.data ?? []).find((x) => x.key === type);
   const needsEvent = Boolean((chosen?.rules as Row | undefined)?.event_required);
+  // HR entering leave for someone else: the words speak about that person, not to them.
+  const forOther = Boolean(employee);
+  // A medical note goes up as a health paper (opened with hr.people.health); any other paper as an HR document.
+  const medical = chosen?.pay === 'tiered' || ['sick', 'maternity'].includes(String(chosen?.key ?? ''));
   const preview = async () => {
     setCheckError('');
     try { const c = await api.leavePreview(employee ?? null, type, from || null, to || null, event || null); setCheck(c); if (!to) setTo(c.ends_on); }
@@ -82,11 +86,12 @@ export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () 
     {needsEvent && <Field label={t('تاريخ المناسبة', 'Date of the event')}><input type="date" className="form-input text-xs" value={event} onChange={(e) => { setEvent(e.target.value); if (!from || from < e.target.value) setFrom(e.target.value); setTo(''); setCheck(null); }} required /></Field>}
     <Field label={t('أول يوم', 'First day')}><input type="date" className="form-input text-xs" value={from} onChange={(e) => { setFrom(e.target.value); setTo(''); setCheck(null); }} required /></Field>
     <Field label={t('آخر يوم', 'Last day')}><input type="date" className="form-input text-xs" value={to} min={from} onChange={(e) => { setTo(e.target.value); setCheck(null); }} /></Field>
-    <Field label={t('السبب (يراه أنت والموارد البشرية فقط)', 'Reason (only you and HR see it)')} wide><input className="form-input text-xs" value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} /></Field>
+    <Field label={forOther ? t('السبب (يراه الموظف والموارد البشرية فقط)', 'Reason (only the employee and HR see it)') : t('السبب (يراه أنت والموارد البشرية فقط)', 'Reason (only you and HR see it)')} wide><input className="form-input text-xs" value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} /></Field>
     {chosen && <p className="text-[11px] text-charcoal/70 sm:col-span-2 lg:col-span-3">{text(isAr ? chosen.conditions_ar : chosen.conditions_en)} · {t('المادة', 'Article')} {text(chosen.article)}</p>}
     <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-3">
       <button type="button" className="app-secondary" onClick={() => void preview()}>{t('احسب الأيام', 'Work out the days')}</button>
-      <UploadButton label={file ? file.name : t('إرفاق مستند (مثل تقرير طبي)', 'Attach a paper (a medical note)')} type="health" onUploaded={(id, name) => setFile({ id, name })} />
+      <UploadButton key={medical ? 'health' : 'document'} label={file ? file.name : medical ? t('إرفاق تقرير طبي', 'Attach a medical note') : t('إرفاق مستند', 'Attach a paper')}
+        type={medical ? 'health' : 'document'} onUploaded={(id, name) => setFile({ id, name })} />
     </div>
     {check && <div className="space-y-1 rounded-lg bg-cream/40 p-2 text-xs sm:col-span-2 lg:col-span-3">
       <p><strong>{rangeText(check.starts_on, check.ends_on, isAr)}</strong> · {daysText(check.days, isAr)} · {paySplitText(check.pay_split as Record<string, unknown>, isAr)}</p>
@@ -98,7 +103,9 @@ export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () 
       <div className="flex flex-wrap gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('إرسال الطلب', 'Send the request')}</button>
         <button type="button" className="app-secondary" onClick={onDone}>{t('إلغاء', 'Cancel')}</button></div>
       <Refusal text={checkError || error} />
-      <p className="text-[11px] text-charcoal/50">{t('يعتمد مديرك المباشر التواريخ دون أن يرى السبب أو النوع، ثم تراجعها الموارد البشرية.', 'Your line manager approves the dates without seeing the reason or type, then HR checks it.')}</p>
+      <p className="text-[11px] text-charcoal/50">{forOther
+        ? t('يعتمد المدير المباشر للموظف التواريخ دون أن يرى السبب أو النوع، ثم تراجعها الموارد البشرية.', 'The employee\'s line manager approves the dates without seeing the reason or type, then HR checks it.')
+        : t('يعتمد مديرك المباشر التواريخ دون أن يرى السبب أو النوع، ثم تراجعها الموارد البشرية.', 'Your line manager approves the dates without seeing the reason or type, then HR checks it.')}</p>
     </div>
   </form>;
 }

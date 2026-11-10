@@ -12,7 +12,9 @@ import { HrApiContext, requestKey, type CaseTask, type Employee, type HrCase, ty
 import { CASE_KIND, CASE_REASON, JOB_STATUS, REVIEW_OUTCOME, TASK_LINK, WORKSPACE_NAMES, word } from '@/lib/hr/labels';
 import { dayText, numberText, riyadhToday } from '@/lib/hr/format';
 import { Code, Empty, Field, FileLink, Heading, HistoryList, Loading, OwnersNote, Quote, Pill, ReasonForm, Refusal, Section, UploadButton, personName, text, useAct, useHrLoad, useIsAr, useT } from './parts';
-import { useHas } from '@/lib/access/useAccess';
+import { useAccessStore, useHas } from '@/lib/access/useAccess';
+
+type StaffPick = { id: string; name: string | null; name_en?: string | null; sees_items?: boolean };
 
 export default function JobsPage() {
   const t = useT();
@@ -127,7 +129,8 @@ function CasesSection({ jobs, onChanged }: { jobs: Row[]; onChanged: () => void 
       <button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-sm" onClick={() => setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id}>
         <strong className="text-[#6B4226]">{word(CASE_KIND, c.kind, isAr)} · {personName(c.employee, isAr)} <Code>{c.employee.employee_number}</Code></strong>
         <span className="text-xs text-charcoal/70">{dayText(c.target_date, isAr)}</span>
-        {c.status === 'open' && <Pill tone={c.ready ? 'good' : 'warn'} text={c.ready ? t('جاهزة', 'Ready') : t(`البنود المطلوبة المتبقية: ${numberText(c.open_required, true)}`, `${c.open_required} required items left`)} />}
+        {c.status === 'open' && <Pill tone={c.ready ? 'good' : 'warn'} text={c.ready ? t('جاهزة', 'Ready')
+          : t(`البنود المطلوبة المتبقية: ${numberText(c.open_required, true)}`, `${numberText(c.open_required, false)} required ${c.open_required === 1 ? 'item' : 'items'} left`)} />}
         {c.contested && <Pill tone="bad" text={t('محل خلاف', 'Contested')} />}
       </button>
       {open === c.id && <CasePanel id={c.id} onChanged={() => { void reload(); onChanged(); }} />}
@@ -170,13 +173,16 @@ export function CasePanel({ id, onChanged }: { id: string; onChanged: () => void
   const { data: c, error, reload } = useHrLoad((a) => a.caseGet(id), [id]);
   const staff = useHrLoad((a) => a.staff().catch(() => []), []);
   const canHistory = useHas('hr', 'hr.history.view');
+  // The company's own workspaces (rule 2: companies differ only through settings), from the access store.
+  const workspaces = useAccessStore((s) => s.me?.workspaces) ?? [];
   const [mode, setMode] = useState<'access' | 'item' | 'cancel' | null>(null);
-  const [ws, setWs] = useState('sales');
+  const [ws, setWs] = useState('');
   const { busy, error: actError, act } = useAct();
   const done = async () => { await reload(); onChanged(); };
   if (error) return <Refusal text={error} />;
   if (!c) return <Loading />;
-  const manage = c.can?.manage !== false;
+  // The buttons follow what the server says this reader may do; nothing when it does not say.
+  const manage = c.can?.manage === true;
   const open = c.status === 'open';
   const accessTask = c.tasks.find((x) => x.link === 'access');
   // A sign-in is asked for once; again only after Team & Access refused it or HR withdrew it.
@@ -198,8 +204,9 @@ export function CasePanel({ id, onChanged }: { id: string; onChanged: () => void
     {mode === 'access' && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => {
       e.preventDefault(); void act(() => api.caseAction('request_access', { case_id: c.id, workspace_kind: c.kind === 'leaving' ? null : ws }), async () => { setMode(null); await done(); });
     }}>
-      {c.kind !== 'leaving' && <Field label={t('مساحة العمل المطلوبة', 'Workspace asked for')}><select className="form-input text-xs" value={ws} onChange={(e) => setWs(e.target.value)}>
-        {['sales', 'marketing', 'inventory', 'property', 'procurement', 'finance', 'legal', 'hr', 'technical'].map((k) => <option key={k} value={k}>{word(WORKSPACE_NAMES, k, isAr)}</option>)}</select></Field>}
+      {c.kind !== 'leaving' && <Field label={t('مساحة العمل المطلوبة', 'Workspace asked for')}><select className="form-input text-xs" value={ws} onChange={(e) => setWs(e.target.value)} required>
+        <option value="">—</option>
+        {workspaces.map((w) => <option key={w.id} value={w.kind}>{(isAr ? w.name_ar || w.name_en : w.name_en || w.name_ar) || word(WORKSPACE_NAMES, w.kind, isAr)}</option>)}</select></Field>}
       <button type="submit" className="app-secondary" disabled={busy}><Send size={13} />{t('إرسال إلى الفريق والصلاحيات', 'Send to Team & Access')}</button>
       <p className="w-full text-[11px] text-charcoal/60">{t('يُرسل رقم الموظف والتاريخ ومساحة العمل فقط، دون الراتب أو الشروط.', 'Only the employee number, the date and the workspace are sent, never salary or terms.')}</p>
     </form>}
@@ -213,7 +220,7 @@ export function CasePanel({ id, onChanged }: { id: string; onChanged: () => void
   </div>;
 }
 
-function TaskRow({ task, c, manage, staff, onChanged }: { task: CaseTask; c: HrCase; manage: boolean; staff: Array<{ id: string; name: string | null; name_en?: string | null }>; onChanged: () => void }) {
+function TaskRow({ task, c, manage, staff, onChanged }: { task: CaseTask; c: HrCase; manage: boolean; staff: StaffPick[]; onChanged: () => void }) {
   const t = useT();
   const isAr = useIsAr();
   const api = useContext(HrApiContext);
@@ -253,9 +260,12 @@ function TaskRow({ task, c, manage, staff, onChanged }: { task: CaseTask; c: HrC
     </div>
     {mode === 'assign' && <form className="mt-1 flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.caseAction('task_assign', { task_id: task.id, owner_user_id: owner || null, due_on: due || null }), () => { setMode(null); onChanged(); }); }}>
       <Field label={t('المسؤول', 'Owner')}><select className="form-input text-xs" value={owner} onChange={(e) => setOwner(e.target.value)}>
-        <option value="">—</option>{staff.map((u) => <option key={u.id} value={u.id}>{personName(u, isAr)}</option>)}</select></Field>
+        <option value="">—</option>{staff.map((u) => <option key={u.id} value={u.id} disabled={u.sees_items === false && u.id !== task.owner?.id}>
+          {personName(u, isAr)}{u.sees_items === false ? ` (${t('لا يرى بنود الموارد البشرية', 'cannot see HR items')})` : ''}</option>)}</select></Field>
       <Field label={t('قبل تاريخ', 'Due by')}><input type="date" className="form-input text-xs" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
       <button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button>
+      <p className="w-full text-[11px] text-charcoal/60">{t('يُسند البند لمن يرى «شؤوني» في الموارد البشرية أو يدير القوائم؛ أعطِ غيرهم دوراً في الموارد البشرية أولاً.',
+        'An item goes to someone who opens My HR or runs checklists; give anyone else a role in HR first.')}</p>
     </form>}
     {mode === 'skip' && <ReasonForm label={t('لماذا لا يلزم؟', 'Why is it not needed?')} action={t('غير مطلوب', 'Not needed')} onClose={() => setMode(null)} onSubmit={async (n) => { await api.caseAction('task_not_needed', { task_id: task.id, note: n }); setMode(null); onChanged(); }} />}
     {mode === 'reopen' && <ReasonForm label={t('لماذا يُعاد فتحه؟', 'Why is it reopened?')} action={t('إعادة فتح', 'Reopen')} onClose={() => setMode(null)} onSubmit={async (n) => { await api.caseAction('task_reopen', { task_id: task.id, note: n }); setMode(null); onChanged(); }} />}
@@ -312,7 +322,9 @@ function TermsBlock({ c, onChanged }: { c: HrCase; onChanged: () => void }) {
   if (c.terms.length === 0) return null;
   const newest = c.terms[0]!;
   const review = newest.review;
-  const sendable = c.status === 'open' && (!review || ['refused', 'withdrawn', 'superseded'].includes(review.status));
+  // Legal reviews each version once: after a refusal or a withdrawal, HR adds a new version and sends that.
+  const sendable = c.status === 'open' && c.can?.terms === true && !review;
+  const closed = Boolean(review && ['refused', 'withdrawn', 'superseded'].includes(review.status));
   return <Section title={t('شروط التوظيف والمراجعة القانونية', 'Employment terms and Legal review')}>
     <ul className="space-y-1 text-xs">{c.terms.map((tm) => <li key={tm.id} className="flex flex-wrap items-center gap-2">
       <strong>{t('النسخة', 'Version')} {numberText(tm.version, isAr)}</strong>
@@ -325,6 +337,7 @@ function TermsBlock({ c, onChanged }: { c: HrCase; onChanged: () => void }) {
     </li>)}</ul>
     {sendable && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.caseAction('send_terms_review', { case_id: c.id, terms_id: newest.id }), onChanged)}>
       <Send size={13} />{t(`إرسال النسخة ${numberText(newest.version, true)} إلى الشؤون القانونية`, `Send version ${newest.version} to Legal`)}</button>}
+    {c.status === 'open' && closed && <p className="text-[11px] text-amber-800">{t('لا تُراجَع النسخة نفسها مرتين: أضف نسخة جديدة من الشروط ثم أرسلها.', 'The same version is not reviewed twice: add a new version of the terms, then send it.')}</p>}
     <p className="text-[11px] text-charcoal/60">{t('يُرسل رقم القائمة ورقم الشروط ونسختها فقط؛ تقرأ الشؤون القانونية الشروط لهذه القائمة وحدها.', 'Only the checklist, the terms and their version are sent; Legal reads the terms for this checklist only.')}</p>
     <Refusal text={error} />
   </Section>;

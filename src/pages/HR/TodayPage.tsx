@@ -15,7 +15,7 @@ const CARDS: Array<{ key: string; section: string; ar: string; en: string; warn?
   { key: 'reviews_back', section: 'jobs', ar: 'مراجعات قانونية عادت بملاحظات', en: 'Legal reviews back with changes', warn: true },
   { key: 'packs_to_receive', section: 'pay', ar: 'حزم رواتب تنتظر استلامك', en: 'Pay packs waiting for your receipt' },
   { key: 'cover_needed', section: 'availability', ar: 'غيابات تحتاج تغطية', en: 'Absences that need cover' },
-  { key: 'ids_expiring', section: 'people', ar: 'هويات تنتهي خلال 60 يوماً', en: 'IDs expiring within 60 days', warn: true },
+  { key: 'ids_expiring', section: 'people', ar: 'هويات تنتهي خلال ٦٠ يوماً', en: 'IDs expiring within 60 days', warn: true },
   { key: 'access_requests', section: 'access', ar: 'طلبات دخول تنتظر الفريق والصلاحيات', en: 'Access requests for Team & Access' },
   { key: 'my_tasks', section: 'my', ar: 'بنود أُسندت إليك', en: 'Items given to you' },
   { key: 'my_leave_waiting', section: 'my', ar: 'طلبات إجازتك بانتظار الاعتماد', en: 'Your leave requests waiting' },

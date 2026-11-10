@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HR_ERRORS, hrError } from './errors';
-import { addDays, balanceText, daysText, minutesText, parseHours, paySplitText, previousMonth, riyadhToday } from './format';
+import { addDays, balanceText, daysText, minutesText, moneyText, monthsText, parseHours, paySplitText, previousMonth, riyadhToday } from './format';
 import { csvCell, packCsv, packFileName } from './packExport';
 import { HR_PAGE_GRANTS } from './pageGrants';
 import { HR_CUSTOM_PAGES } from './navigation';
@@ -43,6 +43,17 @@ describe('HR words for days, hours and balances', () => {
     expect(balanceText({ year_start: '2026-01-01', year_end: '2026-12-31', entitlement: 21, adjustments: 0, used: 1, balance: 20, pending: 0, available: 20 }, false))
       .toBe('20 days left of 21');
     expect(paySplitText({ full: 10, three_quarters: 10, none: 0 }, false)).toBe('10 days Full pay · 10 days Three-quarter pay');
+  });
+
+  it('says months and riyals with Arabic digits and plurals (R19-U-6)', () => {
+    expect(monthsText(1, false)).toBe('1 month');
+    expect(monthsText(4, false)).toBe('4 months');
+    expect(monthsText(4, true)).toBe('٤ أشهر');
+    expect(monthsText(2, true)).toBe('شهران');
+    expect(daysText(3, true)).toBe('٣ أيام');
+    expect(moneyText('12500.00', true)).toBe('١٢٬٥٠٠ ريال');
+    expect(moneyText('12500.00', false)).toBe('SAR 12,500');
+    expect(moneyText('', true)).toBe('—');
   });
 
   it('counts Riyadh days', () => {

@@ -8,7 +8,7 @@ import { useContext, useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { HrApiContext, type Row } from '@/lib/hr/api';
 import { COUNTING, PAY, word } from '@/lib/hr/labels';
-import { dayText, momentText } from '@/lib/hr/format';
+import { dayText, daysText, momentText, monthsText } from '@/lib/hr/format';
 import { useHas } from '@/lib/access/useAccess';
 import { Field, Heading, HistoryList, Loading, Note, Pill, ReasonForm, Refusal, Section, personName, text, useAct, useHrLoad, useIsAr, useT } from './parts';
 
@@ -146,7 +146,8 @@ function Policies() {
     <ul className="space-y-2">{data?.map((lt) => <li key={String(lt.key)} className="min-w-0 rounded-lg border border-[#e3ccb844] p-2 text-xs">
       <button type="button" className="flex w-full flex-wrap items-center gap-2 text-start" onClick={() => setOpen(open === lt.key ? null : String(lt.key))} aria-expanded={open === lt.key}>
         <strong className="text-[#6B4226]">{text(isAr ? lt.name_ar : lt.name_en)}</strong>
-        <span>{Number(lt.length_months) ? `${Number(lt.length_months)} ${t('أشهر', 'months')} ` : ''}{Number(lt.length_days) ? `${Number(lt.length_days)} ${t('يوماً', 'days')}` : ''}</span>
+        <span>{[Number(lt.length_months) ? monthsText(Number(lt.length_months), isAr) : '', Number(lt.length_days) ? daysText(Number(lt.length_days), isAr) : '']
+          .filter(Boolean).join(isAr ? ' و' : ' and ')}</span>
         <Pill text={word(PAY, String(lt.pay), isAr)} /><Pill text={word(COUNTING, String(lt.counting), isAr)} />
         <span className="text-charcoal/60">{t('المادة', 'Article')} {text(lt.article)}</span>
         {!lt.active && <Pill tone="warn" text={t('موقوف', 'Off')} />}

@@ -66,6 +66,8 @@ export interface HrCase extends Row {
     review: null | { id: string; status: string; outcome: string | null; answer: Row; answered_mode: string | null; refusal_code: string | null;
       reason: string | null; receiver_on: boolean; can_record_evidence: boolean; can_withdraw?: boolean } }>;
   can?: { manage: boolean; terms: boolean };
+  /** Read by an item's owner who does not run checklists: kind, date, person and their own items only. */
+  limited?: boolean;
 }
 
 export interface Pack extends Row {
@@ -107,7 +109,8 @@ export interface HrApi {
   saveSensitive: (employee: string, version: number, fields: Row) => Promise<Row>;
   addFile: (employee: string, kind: HrFileKind, file: string) => Promise<Row>;
   removeFile: (id: string, reason: string) => Promise<Row>;
-  staff: () => Promise<Array<Person & { email: string | null; employee_id: string | null }>>;
+  /** sees_items: whether a checklist item given to them shows anywhere they can open (My HR or the checklists). */
+  staff: () => Promise<Array<Person & { email: string | null; employee_id: string | null; sees_items?: boolean }>>;
   places: () => Promise<{ projects: Array<{ id: string; name: string }>; buildings: Array<{ id: string; name: string; name_en: string | null }> }>;
   jobs: (filters: Row) => Promise<{ jobs: Row[]; can: Record<string, boolean> }>;
   jobAction: (action: string, payload: Row) => Promise<Row>;

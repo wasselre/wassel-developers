@@ -407,13 +407,19 @@ END $$;
 
 -- D-6 (owner, 2026-11-10): handoffs follow the role's scope of the receiving key. 'all' sees every handoff of
 -- the type; 'team' those its team sent or worked on; 'own' those the person sent or worked on (an event of
--- theirs). Finance's lists and take actions use it beside the groundwork's own check.
+-- theirs). Finance's lists and take actions use it beside the groundwork's own check; with the groundwork's
+-- D-6 migration in, it is the groundwork's app_private.handoff_row_visible for a holder of the key.
 CREATE FUNCTION app_private.fin_handoff_in_scope(h public.app_handoffs, p_key text) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE s text; me uuid := app_private.app_user_id();
 BEGIN
   IF h.id IS NULL THEN RETURN false; END IF;
   IF auth.uid() IS NULL OR app_private.is_system_owner() THEN RETURN true; END IF;
+  -- The groundwork's own rule once its D-6 migration is in (it ships before Finance); the lines below
+  -- are the same rule for the receiving key alone, for a database without it.
+  IF to_regprocedure('app_private.handoff_row_visible(public.app_handoffs)') IS NOT NULL THEN
+    RETURN app_private.has('finance', p_key) AND app_private.handoff_row_visible(h);
+  END IF;
   s := app_private.can('finance', p_key);
   IF s = 'all' THEN RETURN true; END IF;
   IF s = 'none' OR me IS NULL THEN RETURN false; END IF;

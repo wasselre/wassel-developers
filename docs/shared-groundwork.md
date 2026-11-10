@@ -229,45 +229,56 @@ and auto-link while typing links nothing that was not created.
 Known follow-ups, all older than this work except bulk edit's repeated subject, which came from 8601c51:
 - Fixed 2026-11-10: a linked record created on Save (`src/pages/Records/utils/createMissingLinkedRecords.ts`,
   such as a new client from an appointment's phone) that is refused comes back as `failed`. The form
-  does not save the record and says so, with the reason (`linkedCreateFailureText`); a linked record
-  created before it in the same Save stays linked in the form and is named.
+  does not save the record and says so, with the reason (`linkedCreateFailureText`). A linked record
+  this Save created stays linked in the form for the next Save and is named (`linkedCreatedClause`),
+  also when the record's own save is then refused or meets another user's change.
 - Fixed 2026-11-10: a refused create while typing (`useAutoLink`) says why once. When bulk edit's
   saves are refused it shows one toast (`src/pages/Records/utils/bulkEditOutcome.ts`), counted in
   Arabic and English: when nothing went through it stays open with the values and the list shows no
-  "0 updated"; the reason comes once after the count (`saveRefusalReason`), without the repeated
-  subject from 8601c51; after a partly refused run the records that were not updated stay selected.
+  "0 updated"; the reason comes once after the count (`saveRefusalReason`; with several refused it is
+  said to be the first one's), without the repeated subject from 8601c51; after a partly refused run
+  the records that were not updated stay selected, and no reload (which would clear them) is asked for.
 - Fixed 2026-11-10: the screens that said "edited elsewhere" for any conflict, showed the database's
   English or said "try again" word a failed save with `saveConflictText` or `saveRefusalReason`,
-  among them the visit, lead intake, add-option, booking preferences and units inventory screens
-  (which no longer announces a refused project option as added). The client option saves
+  among them the visit, appointment, lead intake, add-option, booking preferences and units inventory
+  screens (which no longer announces a refused project option as added). The client option saves
   (`src/lib/matching/clientOptions.ts`) and the follow-up completion (`completeFollowup.ts`,
   `logInteractionCompletion.ts`) hand the store's outcome to the screen as `conflict`; a refused new
   option hands back no id; logging an interaction creates its task before cancelling the open one.
   The duplicate-key words say one already exists. `src/pages/refusedSaveWording.test.ts` keeps these
   screens from going back.
+- Fixed 2026-11-10 (owner: "Yes, fix it there"): a new client created from an appointment's or a
+  visit's typed phone was always refused by the sales rules (no first action). A lookup's
+  create-if-missing now carries constants from the field's own settings,
+  `auto_link_create_set_fields` beside `auto_link_create_copy_fields`
+  (`src/pages/Records/utils/linkedCreate.ts`). The appointments and visits phone fields set
+  `initial_action: 'none'` and a `creation_source` ('manual', 'walk_in_visit'), and copy the record's
+  project into the client's `main_project_id`, as the visit form does (migrations
+  `*_linked_create_set_fields.sql` and `*_linked_create_client_project.sql`, matched by the fields'
+  settings; a value already there is kept). The Model Builder is closed, so until it reopens these
+  settings change through migrations. The key is declared in `linkedCreate.ts` while
+  `src/types/index.ts` is held by another session; move it into `ModelField` once that file is free.
+  A typed phone that belongs to a client not in the person's list, and the appointment's project,
+  client and date rules, are worded in both languages.
+- Fixed 2026-11-10 (owner: "Yes, mark it required"): the appointment form asks for the project
+  before Save, as the sales rules already require (migration `*_appointment_project_required.sql`,
+  matched by the field's settings), so a phone-first appointment no longer creates its new client
+  and then fails for a missing project.
 - Open: `src/pages/Chats/components/ChatDetail.tsx` (claimed by another session),
   `src/pages/ProjectFinder/ProjectFinderPage.tsx` and `src/pages/Clients/components/tabs/ClientOptionsTab.tsx`
   say only "could not save" for a refused option change; each can word `res.conflict` with
   `saveConflictText`. `src/pages/Sales/components/AiApprovalsSection.tsx` shows the raw reason, but
   no screen uses it.
-- Open: the store adds its own English toast on a version conflict and when saving is paused
-  (`src/stores/appStore.ts`), beside the screen's own words.
-- Open: when another user changed every selected record, bulk edit keeps the values, but reviewing
-  their change means cancelling, which drops the values.
-- Fixed 2026-11-10 (owner: "Yes, fix it there"): a new client created from an appointment's or a
-  visit's typed phone was always refused by the sales rules (no first action). A lookup's
-  create-if-missing now carries constants from the field's own settings,
-  `auto_link_create_set_fields` beside `auto_link_create_copy_fields`
-  (`src/pages/Records/utils/linkedCreate.ts`); the appointments and visits phone fields set
-  `initial_action: 'none'`, as the visit form does (migration
-  `*_linked_create_set_fields.sql`, matched by the fields' settings, a value a company set is kept).
-  The key is declared in `linkedCreate.ts` while `src/types/index.ts` is held by another session;
-  move it into `ModelField` once that file is free. A typed phone that belongs to a client the person
-  cannot open, and the appointment's project, client and date rules, are worded in both languages.
-- Fixed 2026-11-10 (owner: "Yes, mark it required"): the appointment form asks for the project
-  before Save, as the sales rules already require (migration `*_appointment_project_required.sql`,
-  matched by the field's settings), so a phone-first appointment no longer creates its new client
-  and then fails for a missing project.
+- Open: the store adds its own English toast on a version conflict and when saving is paused, and
+  every toast leaves after 3 seconds, even a long error (`src/stores/appStore.ts`).
+- Open: bulk edit keeps the values only when nothing went through. After a partly refused run the
+  records not updated stay selected but their values are typed again; when another user changed every
+  selected record, reviewing their change means cancelling, which clears the values. "Apply again"
+  right after such a conflict can meet the store's one re-read per record and stop saving in the tab
+  (`appStore.ts`, `reachedReloadCap`); the modal could skip records whose re-read has not landed.
+- Open: a client created on Save whose record is then refused keeps `initial_action: 'none'` and no
+  task. The message names it and the form keeps the link for the next Save, but if the person leaves,
+  nobody is asked to contact it.
 - Open: the record form keeps no draft and the sidebar does not ask before leaving it, so an
   appointment typed and left to add a client in Sales → New client is lost.
 

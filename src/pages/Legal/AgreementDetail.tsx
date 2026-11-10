@@ -12,6 +12,7 @@ import {
   SYSTEM_REASONS, amountsText, partyName, personName, riyadhDateTime, riyadhDay, riyadhToday, shortSha, word,
 } from '@/lib/legal/labels';
 import { HoldForm, HoldList } from './HoldsPanel';
+import HrTermsPanel from './HrTermsPanel';
 import { ObligationForm, ObligationRow } from './ObligationsPage';
 import {
   FileLink, FileList, Loading, Notice, PartySelect, PersonSelect, Pill, Refusal, Section, TextForm, UploadButton, useAct, useIsAr, useLegalLoad, useT,
@@ -67,6 +68,7 @@ export default function AgreementPanel({ id, onChanged }: { id: string; onChange
     {form === 'cancel' && <TextForm label={t('سبب الإلغاء', 'Why it is cancelled')} action={t('إلغاء الاتفاقية', 'Cancel the agreement')} onClose={() => setForm(null)}
       onSubmit={(v) => api.saveAgreement(a.id, a.version, { cancel_reason: v }).then(done)} />}
 
+    {a.handoff?.type === 'hr_terms_review' && <HrTermsPanel handoffId={a.handoff.id} />}
     <VersionsSection a={a} onDone={done} />
     {current && <IssuesSection a={a} onDone={done} />}
     {a.can.clear && current && <ClearForm a={a} onDone={done} />}

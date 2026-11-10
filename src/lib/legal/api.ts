@@ -113,6 +113,13 @@ export interface Today {
   to_triage: { requests: number; handoffs: number } | null; to_clear: Agreement[] | null; to_sign: Agreement[] | null;
   to_verify: Array<{ agreement: Agreement; copy: SignedCopy }> | null; obligations: Obligation[]; can: { ask: boolean };
 }
+/** What HR shows Legal's reviewer for an hr_terms_review handoff (app_hr_terms_for_review). */
+export interface HrTermsForReview {
+  handoff_id: string;
+  case: { id: string; kind: string; reason: string | null; contested: boolean | null; target_date: string | null; note: string | null } | null;
+  employee: Row | null; employer: string | null;
+  terms: { id: string; version: number; effective_from: string | null; file_id: string | null; file_name: string | null; summary_ar: string | null; summary_en: string | null } | null;
+}
 export interface LegalSettings {
   settings: { obligation_notice_days: number; request_due_days: number }; enabled: boolean;
   switch: { enabled: boolean; reason: string | null; changed_by: Person | null; changed_at: string } | null;
@@ -162,10 +169,10 @@ export interface LegalApi {
   saveSettings: (fields: Row, enabled: boolean | null, reason: string | null) => Promise<LegalSettings>;
   people: (purpose: 'reviewer' | 'anyone') => Promise<Person[]>;
   parties: (search: string | null) => Promise<PartyLabel[]>;
-  /** Uploads a Legal file (named from the start) and returns its id and fingerprint. */
+  /** HR's reader for the terms under an hr_terms_review handoff (HR's checked function). */
+  hrTerms: (handoffId: string) => Promise<HrTermsForReview>;
+  /** Uploads a file for Legal and returns its id and the fingerprint worked out on this device. */
   upload: (file: File) => Promise<{ id: string; sha256: string }>;
-  /** The SHA-256 of a file the person can already open (a file someone sent Legal). */
-  fingerprintOf: (fileId: string) => Promise<string>;
   openFile: (fileId: string) => Promise<void>;
 }
 
@@ -235,19 +242,14 @@ export const supabaseLegalApi: LegalApi = {
   saveSettings: (fields, enabled, reason) => call('app_legal_settings_save', { p_fields: fields, p_enabled: enabled, p_reason: reason }),
   people: (purpose) => call('app_legal_people', { p_purpose: purpose }),
   parties: (search) => call('app_legal_parties', { p_search: search }),
-  // A Legal file is named from the start (file type legal_document) and, once on a Legal row,
-  // opens only to whoever sees that row (docs/legal.md#files).
+  // Until it is attached a new upload opens only to its uploader; Legal's attach marks it named
+  // (restricted), and from then on it opens only to whoever sees its Legal row (docs/legal.md#files).
   upload: async (file) => {
     const sha256 = await sha256Hex(file);
-    const row = await uploadFile(file, { documentType: 'legal_document' });
+    const row = await uploadFile(file, {});
     return { id: row.id, sha256 };
   },
-  fingerprintOf: async (fileId) => {
-    const { url } = await signDownloadUrl(fileId);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('file_unreadable: the file could not be read');
-    return sha256Hex(await res.arrayBuffer());
-  },
+  hrTerms: (id) => call('app_hr_terms_for_review', { p_handoff: id }),
   openFile: async (fileId) => { window.open((await signDownloadUrl(fileId)).url, '_blank', 'noopener'); },
 };
 export const LegalApiContext = createContext<LegalApi>(supabaseLegalApi);

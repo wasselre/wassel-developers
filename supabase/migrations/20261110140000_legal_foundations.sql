@@ -17,11 +17,12 @@
 --   signed copy can be neither replaced nor removed (a correction is a new copy with a reason);
 --   approved standard terms only retire.
 -- * Files: every Legal file is kept in app_legal_files and opens only to whoever sees the Legal
---   row it hangs on (policy app_files_legal on public.files); Legal's own uploads are named
---   (confidentiality 'restricted'), so they never open through anything else.
+--   row it hangs on (read rule app_files_follow_legal on public.files, restricted files included);
+--   Legal's own uploads are named (confidentiality 'restricted') when they are attached, so they
+--   never open through anything else.
 --
--- Additive and backward compatible: no existing table, function or row changes, except one
--- new read rule on public.files and one new file type row (coordinated with the library area).
+-- Additive and backward compatible: no existing table, function or row changes; one new read
+-- rule on public.files, in the shape the workspaces agreed (docs/shared-groundwork.md).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
@@ -416,7 +417,7 @@ CREATE TABLE public.app_legal_notes (
 CREATE INDEX app_legal_notes_entity ON public.app_legal_notes(entity, entity_id, created_at);
 
 -- Every file Legal holds, on the row it hangs on. A file opens to whoever sees that row
--- (app_private.legal_file_visible), never through anything else it is attached to.
+-- (app_private.file_legal_visible), never through anything else it is attached to.
 CREATE TABLE public.app_legal_files (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   entity text NOT NULL CHECK (entity IN ('request', 'agreement', 'version', 'signed_copy', 'decision_link', 'matter', 'obligation', 'standard_terms')),
@@ -710,7 +711,7 @@ END $$;
 -- a duty's evidence to who sees the duty, the standard terms to holders of their keys. A
 -- verified signed copy of a Property Management agreement also opens to who sees that agreement
 -- there (plan: "shown in Property Management as a link").
-CREATE FUNCTION app_private.legal_file_visible(p_file uuid) RETURNS boolean
+CREATE FUNCTION app_private.file_legal_visible(p_file uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE x public.app_legal_files; me uuid; agreement uuid;
 BEGIN
@@ -790,20 +791,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
                     AND (r.assigned_to = app_private.legal_actor()
                          OR (app_private.legal_holds_key('legal.clear') AND app_private.legal_request_visible(r.id)))) $$;
 
--- ---------------------------------------------------------------- files: the read rule and the type
--- (coordinated with the library area: one more permissive read rule, and one file type whose
--- files are named from the start).
-CREATE POLICY app_files_legal ON public.files FOR SELECT TO authenticated
-  USING (app_private.legal_file_visible(id));
-
-DO $type$
-BEGIN
-  IF to_regclass('public.file_document_types') IS NULL THEN RETURN; END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'file_document_types' AND column_name = 'default_reach') THEN
-    EXECUTE $sql$INSERT INTO public.file_document_types(value, label_ar, label_en, applies_to_kinds, default_confidentiality, sort, active, default_reach)
-      VALUES ('legal_document', 'مستند قانوني', 'Legal document', '{}', 'restricted', 700, true, 'named') ON CONFLICT (value) DO NOTHING$sql$;
-  END IF;
-END $type$;
+-- ---------------------------------------------------------------- files: the read rule
+-- A file on a Legal row opens to whoever sees that row. Legal's files are restricted, so this rule
+-- covers restricted files on purpose (unlike the Property, Procurement and Finance rules); call
+-- recordings never open this way.
+CREATE POLICY app_files_follow_legal ON public.files FOR SELECT TO authenticated
+  USING (storage_bucket IS DISTINCT FROM 'call-recordings' AND app_private.file_legal_visible(id));
 
 REVOKE ALL ON FUNCTION app_private.legal_set_once(), app_private.legal_signed_copy_guard(), app_private.legal_standard_terms_guard(),
   app_private.legal_file_attach_guard(), app_private.legal_actor(), app_private.legal_scope(text), app_private.legal_holds_key(text),
@@ -811,12 +804,12 @@ REVOKE ALL ON FUNCTION app_private.legal_set_once(), app_private.legal_signed_co
   app_private.legal_settings(), app_private.legal_text(text, integer), app_private.legal_uuid(text), app_private.legal_date(text),
   app_private.legal_sha(text), app_private.legal_log(text, uuid, text, jsonb, text, uuid, uuid, uuid),
   app_private.legal_request_visible(uuid), app_private.legal_request_staff(uuid), app_private.legal_agreement_visible(uuid),
-  app_private.legal_matter_visible(uuid), app_private.legal_obligation_visible(uuid), app_private.legal_file_visible(uuid),
+  app_private.legal_matter_visible(uuid), app_private.legal_obligation_visible(uuid), app_private.file_legal_visible(uuid),
   app_private.legal_attach(text, uuid, uuid, text, text, text), app_private.legal_standard_terms_current(),
   app_private.legal_reviews_handoff(uuid)
   FROM PUBLIC, anon, authenticated;
 -- The file read rule runs as the signed-in person.
-GRANT EXECUTE ON FUNCTION app_private.legal_file_visible(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION app_private.file_legal_visible(uuid) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

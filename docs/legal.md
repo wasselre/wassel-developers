@@ -105,7 +105,7 @@ Rules that are not role settings:
 | `proc_legal` | Procurement → Legal | `{order_id \| agreement_id, version, supplier_party_id, total, terms_file_id, standard_terms_version?}` | `cleared {clearance_id, version, legal_version_no, agreement_id}`, `cleared_with_conditions {…, conditions}` or `changes_required {…, notes}`; `version` is the sending record's version |
 | `pm_agreement_review` | Property management → Legal | The agreement's id and version (Property management decides; `number`, `title` and `terms_file_id` are read when present) | As above; once the signed copy is verified the answer is updated with `signed_copy {id, file_id, sha256, verified_at}` |
 | `hr_terms_review` | HR → Legal | `{case_id, terms_id, terms_version}` only (no terms text) | As above |
-| `legal_hold` | Legal → Finance | `{party_id?, agreement_id?, reason, state: 'on'}`; lifting sends version 2 with `state: 'lifted'` and the lift reason | Finance answers `hold_applied` / `hold_lifted` |
+| `legal_hold` | Legal → Finance | `{party_id, agreement_id?, reason, state: 'on'}`; lifting sends version 2 with `state: 'lifted'` and the lift reason | Finance answers `hold_applied` / `hold_lifted` |
 
 - **Intake** (`app_legal_intake`, `legal.triage`): taking a handoff on makes a request (its
   requester is the sender) and an agreement; a newer version of the same source joins the request
@@ -117,35 +117,43 @@ Rules that are not role settings:
 - **Refusing** (`app_legal_intake_refuse`, code `not_for_legal`) is for a misdirected handoff.
 - Legal advice never travels in a payload or an answer: only ids, versions, conditions and the
   changes asked for, which are written for the sender to read.
+- **A hold always names a supplier on the shared list**, because Finance holds payments per
+  supplier: a hold on an agreement carries that agreement's other side, and an agreement whose other
+  side is only a typed name cannot be held until it is set (`hold_party_required`).
+- **HR terms** are read through HR's own `app_hr_terms_for_review(handoff)` (the request and the
+  agreement show them on demand); HR decides who reads them and until when. Legal keeps no copy.
 
 What other workspaces call:
 
 - `app_private.legal_standard_terms_current() → {id, version, sha256, approved_at} | null`:
   Procurement's exemption (an order on that exact version within Procurement's limit setting, which
   starts empty, skips Legal). Retiring the current terms returns null: every order comes to Legal.
-- `app_private.legal_reviews_handoff(handoff uuid) → boolean`: for HR's own read rules ("the
-  reviewer gets access to that case only, while it is open"): true for the assigned reviewer of
-  the open Legal request made from that handoff, or a holder of `legal.clear` who sees it, until
-  Legal answers.
+- `app_private.legal_reviews_handoff(handoff uuid) → boolean`: available to HR's read rules if HR
+  wants to narrow "the reviewer gets access to that case only" to the assigned reviewer (or a
+  holder of `legal.clear` who sees the request) until Legal answers.
 
 ## Files
 
 - Every Legal file sits in `app_legal_files` on the row it hangs on: a request, an agreement, a
   version (the version file, its redline, its annexes), a signed copy, a decision's evidence, a
   matter, a duty's evidence, the standard terms. One read rule on `public.files`
-  (`app_files_legal`, through `app_private.legal_file_visible`) opens it to whoever sees that row:
+  (`app_files_follow_legal`, through `app_private.file_legal_visible`; restricted files included,
+  call recordings never) opens it to whoever sees that row:
   a request's files to its Legal staff (a requester sees what they added), an agreement's to who
   sees the agreement, a matter's to its named people, a duty's to who sees the duty, the standard
   terms to holders of their keys. A verified signed copy of a Property management agreement also
   opens to whoever sees that agreement in Property management (`pm_entity_visible`), so Property
   management shows it as a link from the handoff's answer.
-- Legal uploads use the file type `legal_document` (named from the start) and every Legal attach
-  marks the attacher's own upload `confidentiality = 'restricted'`, so Legal files never open
-  through anything else they are attached to. A file someone else uploaded keeps its own label.
+- Every Legal attach marks the attacher's own upload `confidentiality = 'restricted'` (reach
+  named), so Legal files never open through anything else they are attached to; before it is
+  attached a new upload opens only to its uploader. A file someone else uploaded keeps its own label.
+- Files a sending workspace names in a handoff (`terms_file_id`) open to Legal through the shared
+  rule `app_files_follow_groundwork`; Legal also keeps the file as the request's origin file.
 - Attaching follows the shared rule (`app_private.file_attachable`): a file the attacher uploaded
   or can already open (`file_not_yours` otherwise). The one exception is the file a sending
   workspace put in a handoff Legal takes on, which the intake function attaches after checking it
-  is in that payload.
+  is in that payload. Checked person by person: `app_private.file_visible_now` gives exactly what
+  the person's own query on `files` finds (scenario L17).
 - Versions, annexes, signed copies and the standard terms' files are part of the record: they are
   never removed, and their `files` rows cannot be deleted while Legal holds them (foreign keys).
   Working attachments can be taken off by whoever added them or Legal staff.

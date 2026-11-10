@@ -123,7 +123,6 @@ export const LEGAL_ERRORS: Words = {
   file_required: ['اختر الملف.', 'Choose the file.'],
   file_unknown: ['الملف غير موجود.', 'That file does not exist.'],
   fingerprint_required: ['تعذّر حساب بصمة الملف. أعد رفعه.', 'The file\'s fingerprint could not be worked out. Upload it again.'],
-  file_unreadable: ['تعذّرت قراءة الملف لحساب بصمته.', 'The file could not be read to work out its fingerprint.'],
   base_version_unknown: ['يجب أن تكون نسخة التعديلات مقارنةً بنسخة سابقة.', 'A redline must be against an earlier version.'],
   amounts_invalid: ['أدخل المبلغ قبل الضريبة ونسبتها وقيمتها والإجمالي، والإجمالي يساوي المبلغ قبل الضريبة مع الضريبة.', 'Enter before VAT, the VAT rate, VAT and the total; the total equals before VAT plus VAT.'],
   issue_required: ['اكتب البند والملاحظة عليه.', 'Write the clause and the issue.'],
@@ -155,10 +154,16 @@ export const LEGAL_ERRORS: Words = {
   standard_terms_not_approved: ['تتوقف النسخة المعتمدة الحالية فقط.', 'Only the current approved version retires.'],
   hold_target_required: ['اختر مورداً أو اتفاقية.', 'Choose a supplier or an agreement.'],
   hold_exists: ['يوجد إيقاف سارٍ عليه بالفعل.', 'There is already a hold on it.'],
+  hold_party_required: ['الإيقاف يكون على مورد من القائمة المشتركة؛ حدّد الطرف الآخر للاتفاقية أولاً.', 'A hold names a supplier on the shared list; give the agreement its other side first.'],
 };
+
+const NOT_YET: [ar: string, en: string] = ['هذا الجزء من مساحة العمل الأخرى غير متاح بعد.', 'That part of the other workspace is not available yet.'];
 
 /** A refusal in the person's words. */
 export function legalError(e: unknown, isAr: boolean): string {
+  const raw0 = e instanceof Error ? e.message : String(e ?? '');
+  // Another workspace's reader that has not shipped yet (PostgREST: no such function).
+  if (/Could not find the function|function .* does not exist/i.test(raw0)) return NOT_YET[isAr ? 0 : 1];
   const c = refusalCode(e);
   const known = c ? LEGAL_ERRORS[c] : undefined;
   if (known) {

@@ -9,6 +9,7 @@ import { Plus } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { LegalApiContext, requestKey, type LegalRequestDetail, type RequestStatus } from '@/lib/legal/api';
 import { DECISION, HISTORY_ACTION, ORIGIN, REQUEST_KIND, REQUEST_STATUS, personName, riyadhDateTime, riyadhDay, riyadhToday, word } from '@/lib/legal/labels';
+import HrTermsPanel from './HrTermsPanel';
 import { Empty, FileList, Heading, Loading, Notice, PersonSelect, Pill, Refusal, Section, TextForm, UploadButton, useAct, useIsAr, useLegalLoad, useT } from './parts';
 
 const STATUS_TONE: Record<string, 'good' | 'warn' | 'info' | 'quiet'> = { new: 'info', needs_info: 'warn', in_review: 'info', answered: 'good', closed: 'quiet', withdrawn: 'quiet' };
@@ -116,6 +117,7 @@ function RequestPanel({ id, onChanged }: { id: string; onChanged: () => void }) 
         {r.info_reply && <><br /><strong>{t('الرد', 'Reply')}:</strong> {r.info_reply}</>}
       </Notice>}
     </Section>
+    {r.staff && r.handoff?.type === 'hr_terms_review' && <HrTermsPanel handoffId={r.handoff.id} />}
     <Section title={t('ما أتاحته الشؤون القانونية', 'What Legal released')}>
       {!r.summary && !r.decision && <p className="text-xs text-charcoal/60">{t('لا شيء بعد.', 'Nothing yet.')}</p>}
       {r.summary && <p className="whitespace-pre-wrap break-words text-sm">{r.summary}</p>}

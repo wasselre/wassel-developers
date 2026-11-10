@@ -36,8 +36,11 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql',
-  '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql']) await load(suffix);
+await load('_property_management_foundations.sql');
+// Every groundwork migration, in order, whatever later ones are added.
+for (const name of readdirSync('supabase/migrations').filter((n) => /_shared_groundwork[a-z0-9_]*\.sql$/.test(n)).sort()) {
+  await load(name.slice(name.indexOf('_')));
+}
 await db.exec(`
   CREATE TABLE public.test_pm_visible(user_id uuid, agreement_id uuid);
   CREATE FUNCTION app_private.pm_entity_visible(p_entity text, p_id uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -533,6 +536,23 @@ await check('L14 a legal hold goes to Finance; lifting it is a new version; with
   assert.equal(lifted.handoff.source_version, 2);
   assert.deepEqual(lifted.handoff.payload, { party_id: party, reason: 'Settled', state: 'lifted' });
   assert.equal((await call(U.lead, 'app_handoff_get', hold.handoff.id)).status, 'answered', 'the first version keeps its answer');
+  const onAgreement = await call(U.lead, 'app_legal_hold_place', { agreement_id: A.annex, reason: 'Disputed variation' }, key('hold'));
+  assert.deepEqual(onAgreement.handoff.payload, { party_id: party, agreement_id: A.annex, reason: 'Disputed variation', state: 'on' },
+    'the hold of an agreement names its other side: Finance holds payments per supplier');
+  assert.equal(await refusal(U.lead, 'app_legal_hold_place', { agreement_id: A.self, reason: 'No party on the list' }, key('hold')), 'hold_party_required');
+});
+
+await check('L17 a Legal file opens exactly as the person\'s own query on files finds it', async () => {
+  const sample = (await q(`select distinct file_id from app_legal_files order by file_id`)).map((r) => r.file_id);
+  assert.ok(sample.length > 10);
+  for (const user of [U.member, U.reviewer, U.reviewer2, U.lead, U.lead2, U.signatory, U.pmViewer, U.outsider]) {
+    for (const file of sample) {
+      await as(user);
+      let own;
+      try { own = (await db.query('select count(*)::int n from files where id = $1', [file])).rows[0].n === 1; } finally { await reset(); }
+      assert.equal(await opens(user, file), own, `file_visible_now matches the person's own query (${user} / ${file})`);
+    }
+  }
 });
 
 // ---------------------------------------------------------------- duties

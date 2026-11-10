@@ -55,7 +55,7 @@ function EvidenceForm({ handoffId, onDone, onClose }: { handoffId: string; onDon
   </form>;
 }
 
-/** Places a hold on a supplier, an agreement, or both; from a matter it remembers the matter. */
+/** Places a hold on a supplier, or on an agreement and its other side; from a matter it remembers the matter. */
 export function HoldForm({ agreementId, partyId, matterId, onDone, onClose }: { agreementId?: string | null; partyId?: string | null; matterId?: string | null; onDone: () => void; onClose: () => void }) {
   const t = useT();
   const api = useContext(LegalApiContext);
@@ -64,14 +64,16 @@ export function HoldForm({ agreementId, partyId, matterId, onDone, onClose }: { 
   const [reason, setReason] = useState('');
   const { busy, error, act } = useAct();
   return <form className="grid gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault();
-    void act(() => api.placeHold({ party_id: party || null, agreement_id: agreementId ?? null, matter_id: matterId ?? null, reason }, key), onDone); }}>
+    void act(() => api.placeHold({ party_id: agreementId ? null : party || null, agreement_id: agreementId ?? null, matter_id: matterId ?? null, reason }, key), onDone); }}>
     {!agreementId && <PartySelect value={party} onChange={setParty} label={t('المورد', 'Supplier')} />}
-    {agreementId && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(party)} disabled={!partyId}
-      onChange={(e) => setParty(e.target.checked ? partyId ?? '' : '')} />{t('وعلى الطرف الآخر كله، لا هذه الاتفاقية فقط', 'And on the other side as a whole, not only this agreement')}</label>}
+    {agreementId && (partyId
+      ? <p className="text-xs">{t('يقع الإيقاف على هذه الاتفاقية وطرفها الآخر في القائمة المشتركة.', 'The hold is on this agreement and its other side on the shared list.')}</p>
+      : <Notice tone="warn">{t('لا طرف لهذه الاتفاقية من القائمة المشتركة؛ حدّده أولاً من «تعديل»، فالمالية توقف الدفعات لكل مورد.',
+        'This agreement has no other side from the shared list; set it first under Edit, because Finance holds payments per supplier.')}</Notice>)}
     <label className="grid gap-1 text-xs">{t('السبب كما تقرؤه المالية (وقائع لا استشارة)', 'The reason, as Finance reads it (facts, not advice)')}
       <input className="form-input text-xs" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} required /></label>
     <Notice>{t('لا تعتمد المالية أي دفعة عليه حتى يُرفع الإيقاف.', 'Finance approves no payment against it until the hold is lifted.')}</Notice>
-    <div className="flex gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('وضع الإيقاف', 'Place the hold')}</button>
+    <div className="flex gap-2"><button type="submit" className="app-secondary" disabled={busy || (Boolean(agreementId) && !partyId) || (!agreementId && !party)}>{t('وضع الإيقاف', 'Place the hold')}</button>
       <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;

@@ -1295,7 +1295,7 @@ DECLARE me uuid := app_private.legal_require(NULL); x public.app_legal_files;
 BEGIN
   PERFORM app_private.legal_require_on();
   SELECT * INTO x FROM public.app_legal_files WHERE id = p_legal_file FOR UPDATE;
-  IF x.id IS NULL OR NOT app_private.legal_file_visible(x.file_id) THEN RAISE EXCEPTION 'not_found: file' USING ERRCODE = 'WS404'; END IF;
+  IF x.id IS NULL OR NOT app_private.file_legal_visible(x.file_id) THEN RAISE EXCEPTION 'not_found: file' USING ERRCODE = 'WS404'; END IF;
   IF x.kind NOT IN ('attachment', 'evidence') OR x.entity NOT IN ('request', 'agreement', 'matter') THEN
     RAISE EXCEPTION 'legal_record_locked: this file is part of the record' USING ERRCODE = 'WS403';
   END IF;
@@ -1623,8 +1623,13 @@ BEGIN
   SELECT * INTO x FROM public.app_legal_holds WHERE placed_by = me AND request_key = k;
   IF x.id IS NOT NULL THEN RETURN app_private.legal_hold_json(x) || jsonb_build_object('repeated', true); END IF;
   IF v_party IS NULL AND v_agreement IS NULL THEN RAISE EXCEPTION 'hold_target_required: choose a supplier or an agreement' USING ERRCODE = 'WS422'; END IF;
-  IF v_party IS NOT NULL AND NOT app_private.party_exists(v_party) THEN RAISE EXCEPTION 'party_unknown: that party is not on the list' USING ERRCODE = 'WS422'; END IF;
   IF v_agreement IS NOT NULL AND NOT app_private.legal_agreement_visible(v_agreement) THEN RAISE EXCEPTION 'not_found: agreement' USING ERRCODE = 'WS404'; END IF;
+  -- Finance holds payments per supplier: a hold always names one, an agreement's hold its other side.
+  v_party := coalesce(v_party, (SELECT a.party_id FROM public.app_legal_agreements a WHERE a.id = v_agreement));
+  IF v_party IS NULL THEN
+    RAISE EXCEPTION 'hold_party_required: a hold names a supplier on the shared list; give the agreement its other side first' USING ERRCODE = 'WS422';
+  END IF;
+  IF NOT app_private.party_exists(v_party) THEN RAISE EXCEPTION 'party_unknown: that party is not on the list' USING ERRCODE = 'WS422'; END IF;
   IF v_matter IS NOT NULL AND NOT app_private.legal_matter_visible(v_matter) THEN RAISE EXCEPTION 'not_found: matter' USING ERRCODE = 'WS404'; END IF;
   IF why IS NULL OR char_length(why) < 3 THEN RAISE EXCEPTION 'reason_required: say why, in words Finance may read' USING ERRCODE = 'WS422'; END IF;
   SELECT * INTO x FROM public.app_legal_holds y WHERE y.state = 'on' AND y.party_id IS NOT DISTINCT FROM v_party AND y.agreement_id IS NOT DISTINCT FROM v_agreement;

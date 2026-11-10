@@ -167,8 +167,10 @@ const api: LegalApi = {
   saveSettings: async () => ({ settings: { obligation_notice_days: 14, request_due_days: 5 }, enabled: true, switch: null }),
   people: async () => [ME, REVIEWER],
   parties: async () => [PARTY],
+  hrTerms: async (id) => ({ handoff_id: id, case: { id: 'case1', kind: 'leaving', reason: 'Resignation', contested: true, target_date: day(20), note: null },
+    employee: { employee_number: 'E-001', name_ar: 'موظف تجريبي', name_en: 'Test Employee' }, employer: 'Main company',
+    terms: { id: 'tm1', version: 2, effective_from: day(5), file_id: 'f-hr', file_name: 'final-settlement-terms.pdf', summary_ar: 'تسوية نهائية مع إشعار ٣٠ يوماً', summary_en: 'Final settlement with 30 days notice' } }),
   upload: async (file) => ({ id: `qa-${file.name}`, sha256: sha(file.size % 250) }),
-  fingerprintOf: async () => sha(1),
   openFile: async () => { window.alert('Synthetic file'); },
 };
 

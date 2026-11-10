@@ -33,7 +33,8 @@ describe('Finance money on screen', () => {
 
   it('words Finance refusals and falls back to the groundwork words', () => {
     expect(finError(new Error('holds_open: 1 hold(s) to resolve first'), false)).toBe('Resolve the open holds first.');
-    expect(finError(new Error('four_eyes_required: x'), true)).toContain('زميل');
+    expect(finError(new Error('four_eyes_required: x'), false)).toBe('Someone other than the person who prepared, registered, corrected or asked for it approves it.');
+    expect(finError(new Error('iban_invalid: x'), true)).toContain('الآيبان');
   });
 });
 

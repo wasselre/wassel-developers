@@ -68,8 +68,11 @@ One route, `/finance/:section`, each section opened by its own page grant (`src/
    line for its cost code (refused `budget_exceeded` above what is available on the basis), or holds it with a
    reason Procurement sees. A request whose cost code Finance does not know can be given one; a request
    Finance cannot read is refused (`funding_invalid`). Retrying the request is the same handoff and the same
-   reservation. A new order version releases what the earlier one reserved. Answers: `reserved {reservation_id,
-   amount, basis}` or `held {reason}`.
+   reservation. A new order version releases what the earlier one reserved. Cancelling a draft order in
+   Procurement releases every reservation still reserved or held for it, in the same transaction: Procurement's
+   cancel calls `app_private.fin_order_cancelled(order_id, reason)` (R17-B-1), which logs each release with the
+   reason, releases nothing a second time, and refuses `order_committed` for an order Finance has committed.
+   Answers: `reserved {reservation_id, amount, basis}` or `held {reason}`.
 3. **Issued order (`proc_order_issued`).** Its reservation becomes one commitment (one per order version) and
    any remainder is released; the order's lines and prices are copied onto the commitment for matching. An
    order whose funding was settled by evidence while Finance was off is committed without a reservation and
@@ -98,7 +101,10 @@ One route, `/finance/:section`, each section opened by its own page grant (`src/
    registered first). A delivery is `matching {bill_id, bill_ids}` while a covering bill awaits approval or part of
    it has no bill yet, then `matched` (approved), `payable` (posted), `paid` (paid in full); a delivery no bill covers
    is left as it is, and one whose bill was cancelled goes back to `matching` with no bill. A repair is answered
-   `bill_registered`, `approved`, `posted {accounting_bill_number}`, `paid {paid_total}`.
+   `bill_registered`, `approved`, `posted {accounting_bill_number}`, `paid {paid_total}`. One repair has one live
+   bill, whichever handoff version or sender names its `repair_id` (`repair_billed`; the existing bill is corrected
+   instead, R17-B-6). Deliveries and the matching table show each order line's number and description, taken from
+   the issued order's lines (R17-U-1).
 6. **Export.** The browser builds the file in the company's layout from `app_fin_export_prepare`, saves it
    through the normal upload, and records the batch (`app_fin_export_record`). The same bills (same versions,
    same layout version) return the same batch; a bill goes in one batch only.
@@ -108,7 +114,9 @@ One route, `/finance/:section`, each section opened by its own page grant (`src/
 8. **Payment.** A request on a posted bill, up to what is outstanding (open requests count), to the supplier's
    verified bank account and not while Legal holds the supplier; approved by someone other than the requester
    (refused if the account is no longer verified); then the evidence: date, the bank's or accounting system's
-   reference and optionally its file. A payment never exceeds what is outstanding.
+   reference and optionally its file. Recording the evidence checks again that Legal does not hold the supplier and
+   that the account is still verified (R17-B-4). A payment never exceeds what is outstanding. Approving a bill or a
+   payment takes a second step that restates the amount (and, for a payment, the account).
 
 With **Procurement switched off** (or not set up) a bill is registered against uploaded order and receipt files
 and marked manual (`source = 'manual'`). With **Finance switched off** (Controls, with a reason) Finance does
@@ -137,7 +145,7 @@ only hides what the person cannot use.
 | `finance.today.view` | yes | Today (`finance_today`) | Controller (all), AP (own), Treasury (all) |
 | `finance.costs.view` | | Project costs (`finance_costs`) | Controller, AP |
 | `finance.budgets.manage` / `.approve` | | Drafting / approving budget versions | Controller |
-| `finance.reservations.decide` | | Funding answers and commitments (receiving key of `proc_funding`, `proc_order_issued`) | Controller |
+| `finance.reservations.decide` | yes (D-6: requests and orders sent or worked on by you or your team) | Funding answers and commitments (receiving key of `proc_funding`, `proc_order_issued`) | Controller (all) |
 | `finance.bills.view` | yes (own: bills you registered) | Bills (`finance_bills`); receiving key of `pm_repair_cost`, `proc_receipt`, `legal_hold` | Controller, AP, Treasury (all) |
 | `finance.bills.register` / `.resolve` / `.approve` | | Registering and correcting; resolving holds; approving within limit | AP / AP / Controller |
 | `finance.exports.run` | | Exports & reconcile (`finance_exports`) | AP |
@@ -158,13 +166,18 @@ router who is also an own-scope Finance clerk, say) stays in that workspace's li
 `app_handoffs_list`; taking it on in Finance is refused `permission_required` (`app_private.fin_may_act`, which checks
 `app_private.handoff_side_reaches(h, 'to')`, beside the groundwork's own checks). Whoever takes incoming handoffs on
 holds the key at 'all' (all three seeded roles do); a lead can take them on and an own-scope clerk then works the bill.
-`finance.reservations.decide` is unscoped, so its holders reach every funding request and issued order;
-`finance.costs.view` alone does not, so it shows Finance's own commitments but not the requests.
+`finance.reservations.decide` is scoped since R17-B-5, so funding requests and issued orders follow D-6 too; the
+seeded roles hold it at 'all'. `finance.costs.view` alone does not reach them, so it shows Finance's own commitments
+but not the requests.
 
 The lists and counts work out each type's receiving scope and the caller's team once per call
 (`app_private.fin_reach_of`, a plpgsql function the planner never runs per row) and test each row with the
 groundwork's `app_private.handoff_reached` (`fin_receives`, `fin_handoff_row`), the way `app_handoffs_list` does;
-check F21 holds the number of scope lookups steady as rows are added.
+check F21 holds the number of scope lookups steady as rows are added. Bills are seen at the scope of
+`finance.bills.view` against whoever registered them: the bills, payments, reconcile, export and Today lists work
+that scope and team out once per call (`app_private.fin_bill_reach`, `fin_bill_reached`) instead of asking per row;
+the inbox builds the issued orders once per call, and the funding list works out each project and cost code's
+available amount once (R17-B-3, check F23).
 
 The workspace page `finance` opens for whoever holds any of these; each section checks its own page. The
 receiving keys arrived with the functions that answer every type naming them. Other workspaces' checked
@@ -199,7 +212,10 @@ paid SAR 2,000 with SAR 2,000 outstanding; switching the basis (both columns, to
 approving their own bill and Legal approving funds (both refused); a repeated bill number (refused); a manual
 bill with Procurement off. It also covers price, duplicate, no-order and legal holds, repairs, limits, the own
 scope, the file rule (`file_visible_now` and `file_attachable` equal the person's own query), exports,
-postings in a closed period, payments and Finance switched off. Unit tests: `src/lib/finance/finance.test.ts`.
+postings in a closed period, payments and Finance switched off, and the R17 corrections (F22–F25: cancelling
+releases the reservation, scoped funding, scope worked out once per call, line numbers, the payment re-checks, one
+bill per repair). The joint `scripts/test-purchase-to-pay-database.mjs` runs Procurement and Finance together.
+Unit tests: `src/lib/finance/finance.test.ts`.
 
 ## Known follow-ups
 
@@ -207,3 +223,5 @@ postings in a closed period, payments and Finance switched off. Unit tests: `src
 - A live connection to the accounting system, bank transfers, e-invoicing, retention and progress claims,
   foreign currency and payroll are not in v1.
 - New Finance read functions read from the primary (they are not in `READ_ONLY_RPCS`).
+- Bank verification takes no evidence, or any file (R17-B-8): whether it must be a bank letter is the owner's
+  decision, recorded by the parent.

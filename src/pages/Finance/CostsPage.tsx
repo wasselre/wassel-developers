@@ -12,7 +12,7 @@ import { BASIS, BUDGET_STATUS, FIGURE, RESERVATION_STATUS, word } from '@/lib/fi
 import { money, vatPreview } from '@/lib/finance/money';
 import { HANDOFF_STATUS_WORDS } from '@/lib/handoffs/api';
 import { AmountLines, Empty, Field, HandoffFiles, Heading, Loading, Note, PairText, Pill, ReasonForm, Refusal, Section, day, nameOf, personName,
-  useAct, useFinApi, useFinLoad, useIsAr, useT } from './parts';
+  useAct, useFinApi, useFinLoad, useIsAr, useMe, useT } from './parts';
 
 const FIGURES: CostFigure[] = ['budget', 'reserved', 'committed', 'approved_not_posted', 'posted', 'paid', 'billed_outside_orders'];
 
@@ -71,9 +71,9 @@ function BudgetEditor({ project, budget, codes, onDone, defaultRate }: { project
           </select>
         </Field>
         <Field label={t('قبل الضريبة (ر.س)', 'Before VAT (SAR)')} hint={p ? `${t('الضريبة', 'VAT')} ${money(p.vat, isAr)} · ${t('الإجمالي', 'Total')} ${money(p.total, isAr)}` : undefined}>
-          <input className="form-input w-full text-xs" inputMode="decimal" value={l.before_vat} onChange={(e) => set(i, { before_vat: e.target.value })} required />
+          <input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={l.before_vat} onChange={(e) => set(i, { before_vat: e.target.value })} required />
         </Field>
-        <Field label={t('الضريبة %', 'VAT %')}><input className="form-input w-full text-xs" inputMode="decimal" value={l.vat_rate} onChange={(e) => set(i, { vat_rate: e.target.value })} required /></Field>
+        <Field label={t('الضريبة %', 'VAT %')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={l.vat_rate} onChange={(e) => set(i, { vat_rate: e.target.value })} required /></Field>
         <button type="button" className="app-secondary" aria-label={t('حذف السطر', 'Remove line')} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
       </div>;
     })}
@@ -128,7 +128,7 @@ function BudgetPanel({ project, codes, defaultRate }: { project: string; codes: 
 }
 
 function FundingCard({ h, codes, canDecide, onDone }: { h: FundingRequest; codes: CostCode[]; canDecide: boolean; onDone: () => Promise<void> }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
+  const api = useFinApi(); const t = useT(); const isAr = useIsAr(); const me = useMe();
   const [code, setCode] = useState<string>('');
   const [holding, setHolding] = useState(false);
   const { busy, error, act } = useAct();
@@ -161,7 +161,9 @@ function FundingCard({ h, codes, canDecide, onDone }: { h: FundingRequest; codes
         onClick={() => void act(() => api.decideFunding(h.id, 'reserve', null, code || null), onDone)}><Check size={14} />{t('حجز المبلغ', 'Reserve')}</button>}
       <button type="button" className="app-secondary" onClick={() => setHolding(true)}><PauseCircle size={14} />{t('إيقاف مع السبب', 'Hold with a reason')}</button>
     </div>}
-    {!h.can.answer && h.status === 'open' && <p className="text-charcoal/60">{h.receiver_on ? t('أرسلتَ هذا الطلب بنفسك، فيجيب عنه زميل.', 'You sent this request, so a colleague answers it.') : t('المالية متوقفة؛ يُسجَّل الرد لدى المشتريات بإثبات.', 'Finance is off; Procurement records the answer with evidence.')}</p>}
+    {!h.can.answer && h.status === 'open' && (!h.receiver_on
+      ? <p className="text-charcoal/60">{t('المالية متوقفة؛ يُسجَّل الرد لدى المشتريات بإثبات.', 'Finance is off; Procurement records the answer with evidence.')}</p>
+      : !!me && h.opened_by?.id === me && <p className="text-charcoal/60">{t('أرسلتَ هذا الطلب بنفسك، فيجيب عنه زميل.', 'You sent this request, so a colleague answers it.')}</p>)}
     {holding && <ReasonForm label={t('سبب الإيقاف (يصل إلى المشتريات)', 'Why it is held (Procurement sees this)')} action={t('إيقاف', 'Hold')} onClose={() => setHolding(false)}
       onSubmit={async (r) => { await api.decideFunding(h.id, 'hold', r, code || null); setHolding(false); await onDone(); }} />}
     <Refusal text={error} />

@@ -26,12 +26,12 @@ function AddParty({ onDone, onClose }: { onDone: (id: string) => Promise<void>; 
         <option value="company">{t('شركة', 'Company')}</option><option value="person">{t('فرد', 'Person')}</option></select></Field>
       <Field label={t('الاسم بالعربية', 'Name in Arabic')}><input className="form-input w-full text-xs" value={f.name_ar} onChange={(e) => set('name_ar', e.target.value)} /></Field>
       <Field label={t('الاسم بالإنجليزية', 'Name in English')}><input className="form-input w-full text-xs" value={f.name_en} onChange={(e) => set('name_en', e.target.value)} /></Field>
-      <Field label={t('السجل التجاري (10 أرقام)', 'Commercial registration (10 digits)')}><input className="form-input w-full text-xs" inputMode="numeric" value={f.cr_number} onChange={(e) => set('cr_number', e.target.value)} /></Field>
-      <Field label={t('الرقم الضريبي (15 رقماً)', 'VAT number (15 digits)')}><input className="form-input w-full text-xs" inputMode="numeric" value={f.vat_number} onChange={(e) => set('vat_number', e.target.value)} /></Field>
-      <Field label={t('الجوال', 'Phone')}><input className="form-input w-full text-xs" inputMode="tel" value={f.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
+      <Field label={t('السجل التجاري (10 أرقام)', 'Commercial registration (10 digits)')}><input className="form-input w-full text-xs" dir="ltr" inputMode="numeric" value={f.cr_number} onChange={(e) => set('cr_number', e.target.value)} /></Field>
+      <Field label={t('الرقم الضريبي (15 رقماً)', 'VAT number (15 digits)')}><input className="form-input w-full text-xs" dir="ltr" inputMode="numeric" value={f.vat_number} onChange={(e) => set('vat_number', e.target.value)} /></Field>
+      <Field label={t('الجوال', 'Phone')}><input className="form-input w-full text-xs" dir="ltr" inputMode="tel" value={f.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
     </div>
     <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy}>{t('إضافة', 'Add')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
 }
@@ -49,7 +49,7 @@ function AddBank({ partyId, onDone, onClose }: { partyId: string; onDone: () => 
     </div>
     <p className="text-[11px] text-charcoal/60">{t('يتحقق منه زميل غيرك قبل أي سداد.', 'A colleague other than you verifies it before any payment.')}</p>
     <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy}>{t('إضافة الحساب', 'Add the account')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
 }
@@ -71,9 +71,9 @@ function PartyPage({ id, onBack }: { id: string; onBack: () => void }) {
       <h3 className="text-base font-semibold">{partyName(detail, isAr)}</h3>{detail.status === 'archived' && <Pill text={t('مؤرشف', 'Archived')} />}</div>
     <Section title={t('البيانات', 'Details')}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-charcoal/60">{t('السجل التجاري', 'CR number')}</dt><dd>{detail.cr_number ?? '—'}</dd>
-        <dt className="text-charcoal/60">{t('الرقم الضريبي', 'VAT number')}</dt><dd>{detail.vat_number ?? '—'}</dd>
-        <dt className="text-charcoal/60">{t('الجوال', 'Phone')}</dt><dd>{detail.phone ?? '—'}</dd>
+        <dt className="text-charcoal/60">{t('السجل التجاري', 'CR number')}</dt><dd><span dir="ltr">{detail.cr_number ?? '—'}</span></dd>
+        <dt className="text-charcoal/60">{t('الرقم الضريبي', 'VAT number')}</dt><dd><span dir="ltr">{detail.vat_number ?? '—'}</span></dd>
+        <dt className="text-charcoal/60">{t('الجوال', 'Phone')}</dt><dd><span dir="ltr">{detail.phone ?? '—'}</span></dd>
       </dl>
     </Section>
     <Section title={t('الحسابات البنكية', 'Bank accounts')} actions={detail.can.bank && !adding && <button type="button" className="app-secondary" onClick={() => setAdding(true)}><Plus size={14} />{t('حساب', 'Account')}</button>}>
@@ -88,7 +88,7 @@ function PartyPage({ id, onBack }: { id: string; onBack: () => void }) {
           ? <div className="flex flex-wrap items-end gap-2"><FilePick label={t('إثبات التحقق (اختياري)', 'Verification evidence (optional)')} fileId={evidence} onChange={(fid) => setEvidence(fid)} />
               <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.parties.verifyBank(b.id, evidence), async () => { setVerifying(null); setEvidence(null); await reload(); })}>
                 <ShieldCheck size={14} />{t('تأكيد التحقق', 'Confirm verification')}</button>
-              <button type="button" className="app-secondary" onClick={() => setVerifying(null)}>{t('إلغاء', 'Close')}</button></div>
+              <button type="button" className="app-secondary" onClick={() => setVerifying(null)}>{t('إغلاق', 'Close')}</button></div>
           : <div className="flex flex-wrap items-center gap-2"><button type="button" className="app-secondary" onClick={() => setVerifying(b.id)}><Check size={14} />{t('التحقق من الحساب', 'Verify the account')}</button>
               <span className="text-[11px] text-charcoal/60">{t('يتحقق منه شخص غير من أدخله وغير من أضاف الطرف أو غيّر بياناته منذ آخر تحقق.', 'Verified by someone other than who entered it, and other than who added this party or changed its details since its accounts were last verified.')}</span></div>)}
         {detail.can.bank && b.status !== 'retired' && (retiring === b.id
@@ -127,7 +127,7 @@ export default function PayeesPage() {
       <button type="button" className="w-full space-y-1 rounded-xl border border-[#e3ccb866] bg-white p-3 text-start text-xs hover:border-[#6B4226]" onClick={() => setSelected(p.id)}>
         <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{partyName(p, isAr)}</strong>
           <Pill tone={p.has_verified_bank ? 'good' : 'warn'} text={p.has_verified_bank ? t('حساب متحقق منه', 'Verified account') : t('بلا حساب متحقق منه', 'No verified account')} /></div>
-        <p className="text-charcoal/70">{p.cr_number ? `${t('سجل', 'CR')} ${p.cr_number}` : ''}{p.vat_number ? ` · ${t('ضريبي', 'VAT')} ${p.vat_number}` : ''}</p>
+        <p className="text-charcoal/70">{p.cr_number && <>{t('سجل', 'CR')} <span dir="ltr">{p.cr_number}</span></>}{p.vat_number && <>{p.cr_number ? ' · ' : ''}{t('ضريبي', 'VAT')} <span dir="ltr">{p.vat_number}</span></>}</p>
       </button></li>)}</ul>)}
   </section>;
 }

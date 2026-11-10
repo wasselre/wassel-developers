@@ -83,7 +83,7 @@ export interface Hold {
 export interface BillLine { line_no: number; order_line_id: string | null; description: string | null; qty: number; unit: string | null; unit_price: string; amount: string }
 export interface BillVersion { id: string; version_no: number; status: 'current' | 'replaced'; file_id: string; note: string | null; created_by: PersonRef | null; created_at: string; amount: Amount; lines: BillLine[] }
 export interface OrderLineMatch {
-  order_line_id: string; description: string | null; unit: string | null; ordered_qty: string | null; order_unit_price: string | null;
+  order_line_id: string; line_no: number | null; description: string | null; unit: string | null; ordered_qty: string | null; order_unit_price: string | null;
   accepted_qty: number; billed_qty: number; billed_unit_price: string | null; billed_elsewhere: number;
 }
 export interface ApprovalLimit { limit: string | null; roles: string[] }
@@ -98,7 +98,9 @@ export interface BillDetail extends BillRow {
   can: { correct: boolean; cancel: boolean; resolve: boolean; approve: boolean; approve_blocked_by: string | null; limit: ApprovalLimit };
 }
 export interface BillList { bills: BillRow[]; can: { register: boolean; resolve: boolean; approve: boolean; procurement_live: boolean; limit: ApprovalLimit } }
-export type DeliveryIn = Handoff & { files: HandoffFile[]; order_known: boolean; bills: Array<{ id: string; ref: string; status: BillStatus }> };
+/** A delivery line with its order line's number and description, from the issued order. */
+export interface DeliveryLine { order_line_id: string; accepted_qty: string | null; line_no: number | null; description: string | null; unit: string | null }
+export type DeliveryIn = Handoff & { files: HandoffFile[]; order_known: boolean; lines?: DeliveryLine[]; bills: Array<{ id: string; ref: string; status: BillStatus }> };
 export type RepairIn = Handoff & { files: HandoffFile[]; contractor: PartyLabel | null; project: ProjectRef | null; bill: { id: string; ref: string; status: BillStatus } | null };
 export type LegalHoldIn = Handoff & { party: PartyLabel | null; in_force: boolean };
 export interface BillInbox { receipts: DeliveryIn[]; repairs: RepairIn[]; legal_holds: LegalHoldIn[]; can: { take: boolean; legal: boolean } }
@@ -133,7 +135,8 @@ export interface ImportResult { rows: Array<{ row: number; reference: string; bi
 
 export interface PaymentRequest {
   id: string; ref: string; bill: BillRow; amount: string; status: 'requested' | 'approved' | 'rejected' | 'paid' | 'cancelled'; note: string | null;
-  bank: { id: string; bank_name: string; account_name: string; iban: string; iban_masked: boolean; status: string } | null; bank_still_verified: boolean;
+  bank: { id: string; bank_name: string; account_name: string; iban: string; iban_masked: boolean; status: string;
+    also_on_parties?: Array<{ id: string; name_ar: string | null; name_en: string | null }> } | null; bank_still_verified: boolean;
   requested_by: PersonRef | null; requested_at: string; decided_by: PersonRef | null; decided_at: string | null; decision_reason: string | null;
   payment: { id: string; amount: string; paid_on: string; reference: string; evidence_file_id: string | null; recorded_by: PersonRef | null; recorded_at: string } | null;
   legal_hold: boolean; version: number;

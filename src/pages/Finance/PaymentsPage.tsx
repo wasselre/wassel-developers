@@ -9,7 +9,7 @@ import { finRequestKey, type PayableBill, type PaymentRequest } from '@/lib/fina
 import { PAYMENT_STATUS, word } from '@/lib/finance/labels';
 import { money } from '@/lib/finance/money';
 import { ALSO_ON_PARTIES_WORDS, ibanForDisplay } from '@/lib/parties/api';
-import { Empty, Field, FilePick, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName, riyadhToday,
+import { ConfirmStep, Empty, Field, FilePick, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName, riyadhToday,
   useAct, useFinApi, useFinLoad, useIsAr, useT, type Tone } from './parts';
 
 const TONE: Record<string, Tone> = { requested: 'warn', approved: 'info', rejected: 'bad', paid: 'good', cancelled: 'quiet' };
@@ -23,10 +23,10 @@ function RequestForm({ bill, onDone, onClose }: { bill: PayableBill; onDone: () 
   return <form className="space-y-2 rounded-lg bg-cream/30 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.requestPayment(bill.id, amount, note || null, key), onDone); }}>
     <div className="flex flex-wrap items-end gap-2">
       <Field label={t('المبلغ (ر.س)', 'Amount (SAR)')} hint={`${t('يمكن طلب', 'Can be asked for')}: ${money(bill.askable, isAr)}`}>
-        <input className="form-input w-40 text-xs" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
+        <input className="form-input w-40 text-xs" dir="ltr" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       <Field label={t('ملاحظة', 'Note')}><input className="form-input w-56 max-w-full text-xs" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
       <button type="submit" className="app-button" disabled={busy}><Send size={14} />{t('طلب السداد', 'Request payment')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button>
     </div>
     <Refusal text={error} />
   </form>;
@@ -45,14 +45,14 @@ function RecordForm({ request, onDone, onClose }: { request: PaymentRequest; onD
       <FilePick label={t('إشعار البنك (اختياري)', 'Bank advice (optional)')} fileId={file} onChange={(id) => setFile(id)} />
     </div>
     <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy}><Check size={14} />{t('تسجيل السداد', 'Record the payment')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
 }
 
 function RequestCard({ r, me, can, onDone }: { r: PaymentRequest; me: string; can: { approve: boolean; record: boolean; request: boolean; on: boolean }; onDone: () => Promise<void> }) {
   const api = useFinApi(); const t = useT(); const isAr = useIsAr();
-  const [mode, setMode] = useState<'none' | 'reject' | 'record' | 'cancel'>('none');
+  const [mode, setMode] = useState<'none' | 'reject' | 'record' | 'cancel' | 'approve'>('none');
   const { busy, error, act } = useAct();
   const mine = r.requested_by?.id === me;
   return <li className="space-y-2 rounded-lg border border-[#e3ccb866] p-3 text-xs">
@@ -64,6 +64,7 @@ function RequestCard({ r, me, can, onDone }: { r: PaymentRequest; me: string; ca
     </div>
     {r.bank && <p>{r.bank.bank_name} · {r.bank.account_name} · {ibanForDisplay(r.bank.iban)}
       {!r.bank_still_verified && <> · <span className="text-red-700">{t('لم يعد متحققاً منه', 'no longer verified')}</span></>}</p>}
+    {(r.bank?.also_on_parties?.length ?? 0) > 0 && <p className="text-amber-800">{ALSO_ON_PARTIES_WORDS[isAr ? 0 : 1]} ({(r.bank?.also_on_parties ?? []).map((x) => nameOf(x, isAr)).join(isAr ? '، ' : ', ')})</p>}
     <p className="text-charcoal/70">{t('طلبه', 'Requested by')} {personName(r.requested_by, isAr)} · {day(r.requested_at, isAr)}
       {r.decided_by && ` · ${r.status === 'rejected' ? t('رفضه', 'rejected by') : t('اعتمده', 'approved by')} ${personName(r.decided_by, isAr)}`}</p>
     {r.decision_reason && <p className="text-charcoal/70">{r.decision_reason}</p>}
@@ -74,13 +75,16 @@ function RequestCard({ r, me, can, onDone }: { r: PaymentRequest; me: string; ca
       {r.status === 'requested' && can.approve && (mine
         ? <span className="text-charcoal/60">{t('طلبتَ هذا السداد بنفسك، فيعتمده زميل.', 'You asked for this payment, so a colleague approves it.')}</span>
         : <>
-          <button type="button" className="app-button" disabled={busy || r.legal_hold || !r.bank_still_verified} onClick={() => void act(() => api.decidePayment(r.id, 'approve', null, r.version), onDone)}>
-            <Check size={14} />{t('اعتماد', 'Approve')}</button>
+          {mode !== 'approve' && <button type="button" className="app-button" disabled={busy || r.legal_hold || !r.bank_still_verified} onClick={() => setMode('approve')}>
+            <Check size={14} />{t('اعتماد', 'Approve')}</button>}
           <button type="button" className="app-secondary" onClick={() => setMode('reject')}><X size={14} />{t('رفض', 'Reject')}</button>
         </>)}
       {r.status === 'approved' && can.record && <button type="button" className="app-button" onClick={() => setMode('record')}>{t('تسجيل الإثبات', 'Record the evidence')}</button>}
       {(r.status === 'requested' || r.status === 'approved') && (can.request || can.approve) && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء الطلب', 'Cancel request')}</button>}
     </div>}
+    {mode === 'approve' && <ConfirmStep busy={busy} action={t('نعم، اعتمد السداد', 'Yes, approve the payment')} onBack={() => setMode('none')}
+      onConfirm={() => void act(() => api.decidePayment(r.id, 'approve', null, r.version), async () => { setMode('none'); await onDone(); })}
+      text={<>{t('اعتماد سداد', 'Approve paying')} <strong>{money(r.amount, isAr)}</strong> {t('إلى', 'to')} {r.bank ? <>{r.bank.account_name} · {ibanForDisplay(r.bank.iban)}</> : '—'}{t('؟', '?')}</>} />}
     {mode === 'reject' && <ReasonForm label={t('سبب الرفض', 'Why it is rejected')} action={t('رفض', 'Reject')} onClose={() => setMode('none')}
       onSubmit={async (why) => { await api.decidePayment(r.id, 'reject', why, r.version); setMode('none'); await onDone(); }} />}
     {mode === 'cancel' && <ReasonForm label={t('سبب الإلغاء', 'Why it is cancelled')} action={t('إلغاء الطلب', 'Cancel request')} onClose={() => setMode('none')}
@@ -119,7 +123,6 @@ export default function PaymentsPage() {
       <Section title={t('طلبات قيد العمل', 'Requests in progress')}>
         {open.length === 0 ? <Empty text={t('لا طلبات مفتوحة.', 'No open requests.')} /> :
           <ul className="space-y-2">{open.map((r) => <RequestCard key={r.id} r={r} me={data.can.me} can={data.can} onDone={reload} />)}</ul>}
-        <p className="text-[11px] text-charcoal/60">{ALSO_ON_PARTIES_WORDS[isAr ? 0 : 1]}</p>
       </Section>
       {closed.length > 0 && <Section title={t('السجل', 'History')}>
         <ul className="space-y-2">{closed.slice(0, 30).map((r) => <RequestCard key={r.id} r={r} me={data.can.me} can={data.can} onDone={reload} />)}</ul>

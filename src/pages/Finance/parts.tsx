@@ -4,7 +4,7 @@
  * pills, and a file picker that uploads through the normal upload.
  */
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { FileUp, Loader2, Paperclip, RefreshCw } from 'lucide-react';
+import { Check, FileUp, Loader2, Paperclip, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { FinApiContext, type Amount, type FinApi, type HandoffFile, type Pair } from '@/lib/finance/api';
 import { finError } from '@/lib/finance/labels';
@@ -181,6 +181,24 @@ export function HandoffFiles({ files }: { files: HandoffFile[] | undefined }) {
 }
 
 /** A small inline form that asks for one line of text (a reason, a note) before acting. */
+/** The signed-in person's id, to tell their own items from colleagues'. */
+export function useMe(): string | null {
+  return useAppStore((s) => s.currentUserId) ?? null;
+}
+
+/** A second step before a step that cannot be undone: it restates what will happen (the amount, the account),
+ *  then the person confirms or goes back. */
+export function ConfirmStep({ text, action, busy, onConfirm, onBack }: { text: ReactNode; action: string; busy?: boolean; onConfirm: () => void; onBack: () => void }) {
+  const t = useT();
+  return <div role="group" aria-label={action} className="space-y-2 rounded-lg border border-[#e3ccb8] bg-cream/40 p-2 text-xs">
+    <p>{text}</p>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="app-button" disabled={busy} onClick={onConfirm}><Check size={14} />{action}</button>
+      <button type="button" className="app-secondary" onClick={onBack}>{t('رجوع', 'Back')}</button>
+    </div>
+  </div>;
+}
+
 export function ReasonForm({ label, action, onSubmit, onClose, minLength = 3 }: { label: string; action: string; onSubmit: (reason: string) => Promise<unknown>; onClose: () => void; minLength?: number }) {
   const t = useT(); const isAr = useIsAr();
   const [reason, setReason] = useState('');
@@ -192,7 +210,7 @@ export function ReasonForm({ label, action, onSubmit, onClose, minLength = 3 }: 
   }}>
     <label className="grid min-w-[200px] flex-1 gap-1 text-xs">{label}<input className="form-input w-full text-xs" value={reason} maxLength={500} minLength={minLength} onChange={(e) => setReason(e.target.value)} required /></label>
     <button type="submit" className="app-secondary" disabled={busy}>{action}</button>
-    <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+    <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button>
     {error && <p role="alert" className="w-full text-xs text-red-700">{error}</p>}
   </form>;
 }

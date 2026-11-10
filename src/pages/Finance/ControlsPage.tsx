@@ -24,9 +24,9 @@ function SettingsPanel({ s, onDone }: { s: FinanceSettings; onDone: () => Promis
       <Field label={t('أساس الميزانية', 'Budget basis')} hint={t('هل تُحسب الضريبة من الميزانية؟ يمكن لكل مشروع أن يختار غيره من صفحة تكاليفه.', 'Does VAT count against the budget? A project can choose otherwise.')}>
         <select className="form-input w-full text-xs" value={f.budget_basis} onChange={(e) => setF({ ...f, budget_basis: e.target.value as FinanceSettings['budget_basis'] })}>
           <option value="total">{word(BASIS, 'total', isAr)}</option><option value="before_vat">{word(BASIS, 'before_vat', isAr)}</option></select></Field>
-      <Field label={t('نسبة الضريبة المقترحة %', 'VAT rate offered %')}><input className="form-input w-full text-xs" inputMode="decimal" value={f.default_vat_rate} onChange={(e) => setF({ ...f, default_vat_rate: e.target.value })} /></Field>
+      <Field label={t('نسبة الضريبة المقترحة %', 'VAT rate offered %')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={f.default_vat_rate} onChange={(e) => setF({ ...f, default_vat_rate: e.target.value })} /></Field>
       <Field label={t('هامش السعر المقبول (ر.س لكل وحدة)', 'Price tolerance (SAR per unit)')} hint={t('فرق سعر الوحدة عن الأمر الذي لا يوقف الفاتورة.', 'How far a unit price may exceed the order before the bill holds.')}>
-        <input className="form-input w-full text-xs" inputMode="decimal" value={f.price_tolerance} onChange={(e) => setF({ ...f, price_tolerance: e.target.value })} /></Field>
+        <input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={f.price_tolerance} onChange={(e) => setF({ ...f, price_tolerance: e.target.value })} /></Field>
       <Field label={t('الفترة مقفلة حتى', 'Closed until')} hint={t('الترحيل بتاريخ قبله يُعلَّم ولا يُغيَّر تاريخه.', 'A posting dated before it is flagged; its date is never moved.')}>
         <input type="date" className="form-input w-full text-xs" value={f.closed_until} onChange={(e) => setF({ ...f, closed_until: e.target.value })} /></Field>
       <div className="sm:col-span-2"><button type="submit" className="app-button" disabled={busy || !s.can.settings}>{t('حفظ الإعدادات', 'Save settings')}</button></div>
@@ -57,7 +57,7 @@ function LimitsPanel({ s, onDone }: { s: FinanceSettings; onDone: () => Promise<
     }}>
       {approvers.map((r) => <div key={r.key} className="flex flex-wrap items-end gap-2">
         <Field label={isAr ? r.name_ar : r.name_en} hint={s.approval_limits[r.key] ? `${t('الآن', 'Now')}: ${money(s.approval_limits[r.key], isAr)}` : t('الآن: بلا حد', 'Now: no limit')}>
-          <input className="form-input w-44 text-xs" inputMode="decimal" value={lim[r.key] ?? ''} disabled={!s.can.limits} onChange={(e) => setLim({ ...lim, [r.key]: e.target.value })} /></Field>
+          <input className="form-input w-44 text-xs" dir="ltr" inputMode="decimal" value={lim[r.key] ?? ''} disabled={!s.can.limits} onChange={(e) => setLim({ ...lim, [r.key]: e.target.value })} /></Field>
       </div>)}
       {s.can.limits && <button type="submit" className="app-button" disabled={busy}>{t('حفظ الحدود', 'Save limits')}</button>}
     </form>}
@@ -170,7 +170,7 @@ export default function ControlsPage() {
       {canLimits && <LimitsPanel s={data} onDone={reload} />}
       {canSettings && <div className="lg:col-span-2"><LayoutPanel s={data} onDone={reload} /></div>}
     </div>}
-    {canSettings && data && <Note>{t('ينتظر التنسيق نموذج ملف الاستيراد من نظامكم المحاسبي؛ التنسيق الافتراضي ملف CSV بأعمدة شائعة.', 'The layout waits for a sample import file from your accounting system; the default is a CSV with common columns.')}</Note>}
+    {canSettings && data && (data.export_layout?.version ?? 1) <= 1 && <Note>{t('ينتظر التنسيق نموذج ملف الاستيراد من نظامكم المحاسبي؛ التنسيق الافتراضي ملف CSV بأعمدة شائعة.', 'The layout waits for a sample import file from your accounting system; the default is a CSV with common columns.')}</Note>}
     {canCodes && <CodesPanel />}
     {canHistory && <HistoryPanel />}
   </section>;

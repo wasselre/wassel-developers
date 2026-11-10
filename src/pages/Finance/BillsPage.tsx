@@ -12,7 +12,7 @@ import { BILL_SOURCE, BILL_STATUS, HOLD_KIND, HOLD_OWNER, word } from '@/lib/fin
 import { lineAmount, money, qtyText, toHalalas, fromHalalas, vatPreview } from '@/lib/finance/money';
 import { HANDOFF_STATUS_WORDS } from '@/lib/handoffs/api';
 import { partyName, type Party } from '@/lib/parties/api';
-import { AmountLines, Empty, Field, FilePick, HandoffFiles, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName,
+import { AmountLines, ConfirmStep, Empty, Field, FilePick, HandoffFiles, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName,
   riyadhToday, useAct, useFinApi, useFinLoad, useIsAr, useT, type Tone } from './parts';
 
 const STATUS_TONE: Record<string, Tone> = { on_hold: 'bad', ready: 'warn', registered: 'warn', approved: 'good', exported: 'info', posted: 'info', part_paid: 'info', paid: 'good', cancelled: 'quiet' };
@@ -49,12 +49,12 @@ function LinesEditor({ lines, setLines, orderLines }: { lines: BillLineInput[]; 
           set(i, { order_line_id: e.target.value, description: o ? String(o.description ?? '') : l.description, unit_price: o ? String(o.unit_price ?? '') : l.unit_price });
         }} required>
           <option value="">{t('اختر', 'Choose')}</option>
-          {orderLines.map((o) => <option key={String(o.line_id)} value={String(o.line_id)}>{String(o.line_id)} · {String(o.description ?? '')} · {qtyText(o.qty)} × {money(o.unit_price, isAr)}</option>)}
+          {orderLines.map((o, idx) => <option key={String(o.line_id)} value={String(o.line_id)}>{String(o.line_no ?? idx + 1)}. {String(o.description ?? '')} · {qtyText(o.qty)} × {money(o.unit_price, isAr)}</option>)}
         </select></Field>
         : <Field label={t('الوصف', 'Description')}><input className="form-input w-full text-xs" value={l.description ?? ''} onChange={(e) => set(i, { description: e.target.value })} /></Field>}
-      <Field label={t('الكمية', 'Quantity')}><input className="form-input w-full text-xs" inputMode="decimal" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} required /></Field>
+      <Field label={t('الكمية', 'Quantity')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} required /></Field>
       <Field label={t('سعر الوحدة (ر.س)', 'Unit price (SAR)')} hint={lineAmount(l.qty, l.unit_price) ? money(lineAmount(l.qty, l.unit_price), isAr) : undefined}>
-        <input className="form-input w-full text-xs" inputMode="decimal" value={l.unit_price} onChange={(e) => set(i, { unit_price: e.target.value })} required /></Field>
+        <input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={l.unit_price} onChange={(e) => set(i, { unit_price: e.target.value })} required /></Field>
       <button type="button" className="app-secondary" aria-label={t('حذف السطر', 'Remove line')} onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
     </div>)}
     <button type="button" className="app-secondary" onClick={() => setLines([...lines, { order_line_id: '', description: '', qty: '', unit_price: '' }])}><Plus size={14} />{t('سطر', 'Line')}</button>
@@ -145,12 +145,12 @@ function RegisterBill({ onDone, onClose, procurementLive, codes, repairs, defaul
         </select></Field>}
     </div>}
     {source === 'order' ? (order && <LinesEditor lines={lines} setLines={setLines} orderLines={order.lines} />) : <>
-      {lines.length === 0 && <Field label={t('المبلغ قبل الضريبة (ر.س)', 'Amount before VAT (SAR)')}><input className="form-input w-48 max-w-full text-xs" inputMode="decimal" value={f.before_vat} onChange={(e) => set('before_vat', e.target.value)} required /></Field>}
+      {lines.length === 0 && <Field label={t('المبلغ قبل الضريبة (ر.س)', 'Amount before VAT (SAR)')}><input className="form-input w-48 max-w-full text-xs" dir="ltr" inputMode="decimal" value={f.before_vat} onChange={(e) => set('before_vat', e.target.value)} required /></Field>}
       {lines.length === 0 ? <button type="button" className="app-secondary" onClick={() => setLines([{ description: '', qty: '1', unit_price: f.before_vat }])}><Plus size={14} />{t('تفصيل بالأسطر', 'Itemise in lines')}</button>
         : <LinesEditor lines={lines} setLines={setLines} />}
     </>}
     <div className="grid gap-3 sm:grid-cols-[minmax(0,0.4fr)_minmax(0,1fr)] sm:items-end">
-      <Field label={t('نسبة الضريبة %', 'VAT rate %')}><input className="form-input w-full text-xs" inputMode="decimal" value={f.vat_rate} onChange={(e) => set('vat_rate', e.target.value)} required /></Field>
+      <Field label={t('نسبة الضريبة %', 'VAT rate %')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={f.vat_rate} onChange={(e) => set('vat_rate', e.target.value)} required /></Field>
       <div className="rounded-lg bg-white/70 p-2 text-xs">{p ? <AmountLines amount={{ before_vat: p.before_vat, vat_rate: f.vat_rate, vat: p.vat, total: p.total }} /> : t('يظهر المبلغ عند إدخاله.', 'The amount shows once entered.')}</div>
     </div>
     <div className="grid gap-3 sm:grid-cols-3">
@@ -185,15 +185,15 @@ function CorrectBill({ bill, onDone, onClose }: { bill: BillDetail; onDone: () =
   }}>
     <p className="text-xs font-semibold">{t('فاتورة مصحّحة: نسخة جديدة، وتبقى السابقة في السجل.', 'A corrected bill: a new version; the earlier one stays in the history.')}</p>
     {lines.length > 0 || bill.source === 'order' ? <LinesEditor lines={lines} setLines={setLines} orderLines={orderLines} />
-      : <Field label={t('المبلغ قبل الضريبة', 'Amount before VAT')}><input className="form-input w-48 max-w-full text-xs" inputMode="decimal" value={beforeVat} onChange={(e) => setBeforeVat(e.target.value)} required /></Field>}
+      : <Field label={t('المبلغ قبل الضريبة', 'Amount before VAT')}><input className="form-input w-48 max-w-full text-xs" dir="ltr" inputMode="decimal" value={beforeVat} onChange={(e) => setBeforeVat(e.target.value)} required /></Field>}
     <div className="grid gap-2 sm:grid-cols-[minmax(0,0.4fr)_minmax(0,1fr)] sm:items-end">
-      <Field label={t('نسبة الضريبة %', 'VAT rate %')}><input className="form-input w-full text-xs" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
+      <Field label={t('نسبة الضريبة %', 'VAT rate %')}><input className="form-input w-full text-xs" dir="ltr" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
       <div className="text-xs">{p && <AmountLines amount={{ before_vat: p.before_vat, vat_rate: rate, vat: p.vat, total: p.total }} />}</div>
     </div>
     <FilePick label={t('الفاتورة المصحّحة كما وصلت', 'The corrected bill as received')} fileId={file} onChange={(id) => setFile(id)} />
     <Field label={t('ما الذي تغيّر', 'What changed')}><input className="form-input w-full text-xs" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></Field>
     <div className="flex flex-wrap gap-2"><button type="submit" className="app-button" disabled={busy || !file}>{t('حفظ النسخة المصحّحة', 'Save the corrected version')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
 }
@@ -207,7 +207,7 @@ const BLOCKED: Record<string, [string, string]> = {
 function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
   const api = useFinApi(); const t = useT(); const isAr = useIsAr();
   const { data: b, error, loading, reload } = useFinLoad((a) => a.bill(id), [id]);
-  const [mode, setMode] = useState<'none' | 'correct' | 'cancel'>('none');
+  const [mode, setMode] = useState<'none' | 'correct' | 'cancel' | 'approve'>('none');
   const [resolving, setResolving] = useState<string | null>(null);
   const { busy, error: actError, act } = useAct();
   const Back = isAr ? ArrowRight : ArrowLeft;
@@ -274,7 +274,7 @@ function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
         <tbody>{b.order_lines.map((l) => {
           const over = Number(l.billed_qty) + Number(l.billed_elsewhere) > Number(l.accepted_qty);
           return <tr key={l.order_line_id} className="border-t border-[#e3ccb855]">
-            <td className="p-1">{l.order_line_id} · {l.description}</td><td className="p-1 text-center">{qtyText(l.ordered_qty)}</td>
+            <td className="p-1">{l.line_no ?? '—'}. {l.description ?? '—'}</td><td className="p-1 text-center">{qtyText(l.ordered_qty)}</td>
             <td className="p-1 text-center">{qtyText(l.accepted_qty)}</td><td className={`p-1 text-center ${over ? 'font-semibold text-red-700' : ''}`}>{qtyText(l.billed_qty)}</td>
             <td className="p-1 text-center">{qtyText(l.billed_elsewhere)}</td><td className="p-1 text-center">{money(l.order_unit_price, isAr)}</td>
             <td className="p-1 text-center">{l.billed_unit_price ? money(l.billed_unit_price, isAr) : '—'}</td>
@@ -284,10 +284,13 @@ function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
     </Section>}
     <Section title={t('الإجراءات', 'Actions')}>
       <div className="flex flex-wrap items-center gap-2">
-        {b.can.approve && <button type="button" className="app-button" disabled={busy || !!b.can.approve_blocked_by} onClick={() => void act(() => api.approveBill(b.id, b.version), reload)}>
+        {b.can.approve && mode !== 'approve' && <button type="button" className="app-button" disabled={busy || !!b.can.approve_blocked_by} onClick={() => setMode('approve')}>
           <Check size={14} />{t('اعتماد الفاتورة', 'Approve the bill')}</button>}
         {b.can.approve && <span className="text-[11px] text-charcoal/60">{t('حد اعتمادك', 'Your limit')}: {limitText}</span>}
         {b.can.approve && b.can.approve_blocked_by && <span className="text-[11px] text-red-700">{BLOCKED[b.can.approve_blocked_by]?.[isAr ? 0 : 1]}</span>}
+        {b.can.approve && mode === 'approve' && <ConfirmStep busy={busy} action={t('نعم، اعتمد', 'Yes, approve')} onBack={() => setMode('none')}
+          onConfirm={() => void act(() => api.approveBill(b.id, b.version), async () => { setMode('none'); await reload(); })}
+          text={<>{t('اعتماد', 'Approve')} {b.ref} · {nameOf(b.supplier, isAr)} {t('بمبلغ', 'for')} <strong>{money(b.amount?.total, isAr)}</strong>{t('؟ لا يُتراجع عن الاعتماد.', '? An approval is not undone.')}</>} />}
         {b.can.correct && <button type="button" className="app-secondary" onClick={() => setMode('correct')}>{t('فاتورة مصحّحة', 'Corrected bill')}</button>}
         {b.can.correct && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.rematchBill(b.id), reload)}><RotateCcw size={14} />{t('مطابقة من جديد', 'Match again')}</button>}
         {b.can.cancel && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء التسجيل', 'Cancel the registration')}</button>}
@@ -323,11 +326,12 @@ function Inbox({ onRegisterRepair, refresh }: { onRegisterRepair: () => void; re
   return <div className="grid gap-3 lg:grid-cols-3">
     <Section title={t('استلامات من المشتريات', 'Deliveries from Procurement')}>
       {receipts.length === 0 ? <Empty text={t('لا شيء جديد.', 'Nothing new.')} /> : <ul className="space-y-2">{receipts.map((r) => {
-        const p = r.payload as { order_number?: string; lines?: Array<{ order_line_id: string; accepted_qty: string }> };
+        const p = r.payload as { order_number?: string };
         return <li key={r.id} className="rounded-lg border border-[#e3ccb866] p-2 text-xs">
           <div className="flex flex-wrap items-center gap-2"><strong>{p.order_number ?? '—'}</strong><Pill tone={r.status === 'open' ? 'warn' : 'info'} text={HANDOFF_STATUS_WORDS[r.status][isAr ? 0 : 1]} />
             {!r.order_known && <Pill tone="bad" text={t('أمر غير معروف', 'Unknown order')} />}</div>
-          <p className="mt-1">{(p.lines ?? []).map((l) => `${l.order_line_id}: ${qtyText(l.accepted_qty)}`).join(' · ')}</p>
+          <ul className="mt-1 space-y-0.5">{(r.lines ?? []).map((l) => <li key={l.order_line_id}>
+            {l.line_no ? `${l.line_no}. ` : ''}{l.description ?? t('سطر لا يعرفه الأمر', 'A line the order does not have')}: <span dir="ltr">{qtyText(l.accepted_qty)}</span>{l.unit ? ` ${l.unit}` : ''}</li>)}</ul>
           <HandoffFiles files={r.files} />
           {r.status === 'open' && data.can.take && r.can.answer && <button type="button" className="app-secondary mt-1" disabled={busy}
             onClick={() => void act(() => api.takeReceipt(r.id), reload)}>{r.order_known ? t('استلام', 'Take on') : t('ردّ: الأمر غير معروف', 'Send back: order unknown')}</button>}

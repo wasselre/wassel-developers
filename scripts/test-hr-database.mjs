@@ -36,7 +36,7 @@ await load('_workspace_kinds.sql');
 await load('_property_management_foundations.sql');
 // Every groundwork migration, in order, as the parent asks; then HR's own.
 for (const name of readdirSync('supabase/migrations').filter((n) => /_shared_groundwork/.test(n)).sort()) await load(name.slice(14));
-for (const suffix of ['_hr_workspace.sql', '_hr_functions.sql']) await load(suffix);
+for (const suffix of ['_hr_workspace.sql', '_hr_functions.sql', '_hr_fixes_r19.sql']) await load(suffix);
 // Since 20261102100300 (not in this test chain) the invitation key belongs to Technical, Team & Access's workspace.
 await db.exec(`UPDATE app_permission_catalog SET workspace_kind = 'technical' WHERE key = 'users.invite'`);
 
@@ -85,6 +85,7 @@ const day = (base, n) => { const d = new Date(`${base}T00:00:00Z`); d.setUTCDate
 const U = {
   owner: PEOPLE.owner, custodian: uuid(401), custodian2: uuid(402), lineManager: uuid(403), staff: uuid(404), payroll: uuid(405),
   teamAccess: uuid(406), legal: uuid(407), outsider: uuid(408), sensitiveOnly: uuid(409), linked: uuid(410), leaver: uuid(411), legal2: uuid(412), casesOwn: uuid(413),
+  techOnly: uuid(414), healthOnly: uuid(415),
 };
 for (const [name, id] of Object.entries(U)) {
   if (id === PEOPLE.owner) continue;
@@ -126,19 +127,22 @@ const E = {};
 // ---------------------------------------------------------------- the workspace
 await check('H01 HR keys, roles and seeds: the Manager holds every key, the Member none, each role what the plan gives it', async () => {
   const keys = await q(`select key, scoped, label_en, label_ar from app_permission_catalog where workspace_kind = 'hr' order by sort`);
-  assert.equal(keys.length, 20);
+  assert.equal(keys.length, 21);
   assert.ok(keys.every((k) => k.label_en.length > 5 && /[؀-ۿ]/.test(k.label_ar)), 'Arabic and English labels');
   assert.deepEqual(keys.filter((k) => k.scoped).map((k) => k.key),
-    ['hr.today.view', 'hr.people.view', 'hr.availability.view', 'hr.leave.approve', 'hr.time.approve']);
+    ['hr.today.view', 'hr.people.view', 'hr.availability.view', 'hr.leave.approve', 'hr.time.approve', 'hr.cover.plan']);
   const held = async (role) => (await q(`select rp.permission_key k from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
     join app_workspaces w on w.id = r.workspace_id where w.kind = 'hr' and r.key = $1 and rp.permission_key like 'hr.%' order by 1`, [role])).map((r) => r.k);
-  assert.equal((await held('manager')).length, 20);
+  assert.equal((await held('manager')).length, 21);
   assert.deepEqual(await held('member'), []);
   const custodian = await held('hr_custodian');
-  for (const k of ['hr.people.sensitive', 'hr.jobs.approve', 'hr.cases.manage', 'hr.leave.validate', 'hr.paypacks.prepare']) assert.ok(custodian.includes(k), k);
+  for (const k of ['hr.people.sensitive', 'hr.jobs.approve', 'hr.cases.manage', 'hr.leave.validate', 'hr.paypacks.prepare', 'hr.cover.plan']) assert.ok(custodian.includes(k), k);
   assert.ok(!custodian.includes('hr.paypacks.receive'), 'the custodian does not release pay');
   const manager = await held('line_manager');
-  for (const k of ['hr.people.sensitive', 'hr.people.health', 'hr.leave.validate']) assert.ok(!manager.includes(k), k);
+  for (const k of ['hr.people.sensitive', 'hr.people.health', 'hr.leave.validate', 'hr.assignments.manage']) assert.ok(!manager.includes(k), k);
+  // R19-B-5: line managers plan cover for the people they manage.
+  assert.equal(await scalar(`select rp.scope from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+    where r.key = 'line_manager' and rp.permission_key = 'hr.cover.plan'`), 'team');
   assert.deepEqual(await held('payroll_reviewer'), ['hr.paypacks.receive', 'hr.today.view']);
   assert.deepEqual(await held('employee'), ['hr.leave.request', 'hr.people.view', 'hr.time.record', 'hr.today.view']);
   const types = await q(`select key, article from app_hr_leave_types order by sort`);
@@ -343,12 +347,29 @@ await check('H11 joining: ready only when every required item is done; the sign-
   await call(U.custodian, 'app_hr_case_action', 'task_done', { task_id: t.contract.id, file_id: contract });
   assert.equal(await sees(U.custodian2, contract), true, 'checklist evidence opens to whoever runs checklists');
   assert.equal(await sees(U.lineManager, contract), false);
-  // An item given to someone outside HR: they complete their own item.
-  await call(U.custodian, 'app_hr_case_action', 'task_assign', { task_id: t.bank.id, owner_user_id: U.outsider, due_on: day(today, 7) });
-  const myTasks = (await call(U.outsider, 'app_hr_my')).tasks;
+  // R19-B-2: an item goes only to someone who will see it (runs checklists or opens My HR), and the picker says who.
+  assert.equal(await refusal(U.custodian, 'app_hr_case_action', 'task_assign', { task_id: t.bank.id, owner_user_id: U.outsider, due_on: day(today, 7) }), 'owner_cannot_see');
+  assert.equal(await refusal(U.custodian, 'app_hr_case_action', 'task_add', { case_id: c.id, title_ar: 'بند', title_en: 'Item', owner_user_id: U.teamAccess }), 'owner_cannot_see');
+  const picker = await call(U.custodian, 'app_hr_staff');
+  for (const u of picker) {
+    const sees = (await sqlAs(U.custodian, `select exists (select 1 from unnest(array['hr.cases.manage','hr.leave.request','hr.time.record']) k
+      where app_private.user_scope(app_private.workspace_of_kind('hr'), $1, k) <> 'none') v`, [u.id]))[0].v;
+    assert.equal(u.sees_items, sees, `the picker and the guard agree for ${u.id}`);
+  }
+  assert.equal(picker.find((u) => u.id === U.outsider).sees_items, false);
+  assert.equal(picker.find((u) => u.id === U.staff).sees_items, true);
+  await call(U.custodian, 'app_hr_case_action', 'task_assign', { task_id: t.bank.id, owner_user_id: U.staff, due_on: day(today, 7) });
+  const myTasks = (await call(U.staff, 'app_hr_my')).tasks;
   assert.deepEqual(myTasks.map((x) => x.key), ['bank']);
-  await call(U.outsider, 'app_hr_case_action', 'task_done', { task_id: t.bank.id });
-  assert.equal(await refusal(U.outsider, 'app_hr_case_action', 'task_done', { task_id: t.identity.id }), 'not_found', 'only their own item');
+  // The item's owner reads the checklist's kind, date and person and their own item: no job, budget, terms or answers.
+  const seen = await call(U.staff, 'app_hr_case', c.id);
+  assert.equal(seen.limited, true); assert.deepEqual(seen.tasks.map((x) => x.key), ['bank']);
+  assert.equal(seen.job, undefined); assert.deepEqual(seen.terms, []); assert.equal(seen.note, undefined); assert.equal(seen.can.manage, false);
+  assert.equal(seen.tasks[0].handoff, undefined);
+  const after = await call(U.staff, 'app_hr_case_action', 'task_done', { task_id: t.bank.id });
+  assert.equal(after.limited, true, 'what the action returns is the same narrow view');
+  assert.equal(await refusal(U.staff, 'app_hr_case_action', 'task_done', { task_id: t.identity.id }), 'not_found', 'only their own item');
+  assert.equal(await refusal(U.outsider, 'app_hr_case', c.id), 'not_found');
   await call(U.custodian, 'app_hr_case_action', 'task_done', { task_id: t.identity.id, file_id: await file(U.custodian) });
   c = await call(U.custodian, 'app_hr_case_action', 'request_access', { case_id: c.id, workspace_kind: 'sales', date: day(today, 14) });
   t = tasksOf(c);
@@ -564,9 +585,16 @@ await check('H19 assignments grant nothing; approved leave asks the project team
   assert.ok(!JSON.stringify(av).includes('Surgery') && !JSON.stringify(av).includes('sick'), 'no reason and no type');
   assert.ok(!av.people.some((x) => x.employee.employee_number === 'E-003'), 'only the people they manage');
   assert.equal(av.cover.length, 1); assert.equal(av.cover[0].status, 'needed');
-  assert.equal(await refusal(U.lineManager, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'accepted', null, null), 'permission_required');
-  const cv = await call(U.custodian, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'accepted', E.e5, 'E-005 covers the site');
+  // R19-B-5: line managers plan cover for the people they manage, from among them; HR for everyone.
+  assert.equal(av.can.cover, true); assert.equal(av.cover[0].can_decide, true);
+  assert.equal(await refusal(U.lineManager, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'accepted', E.e3, null), 'invalid_field',
+    'the cover comes from the people they manage');
+  assert.equal(await refusal(U.staff, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'accepted', null, null), 'permission_required');
+  const lmCover = await call(U.lineManager, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'replacement_needed', null, 'Needs someone on site');
+  assert.equal(lmCover.status, 'replacement_needed');
+  const cv = await call(U.custodian, 'app_hr_cover_decide', lmCover.id, lmCover.version, 'accepted', E.e3, 'E-003 covers the site');
   assert.equal(cv.status, 'accepted');
+  assert.equal((await call(U.lineManager, 'app_hr_today')).cover_needed, 0);
   const ended = await call(U.custodian, 'app_hr_assignment_action', 'end', { id: a.id, version: a.version, to_date: day(today, 90), reason: 'Phase handed over' });
   assert.equal(ended.status, 'ended');
   assert.ok((await q(`select 1 from app_hr_log where entity = 'assignment' and entity_id = $1 and action = 'ended'`, [a.id])).length === 1, 'the dated history is kept');
@@ -702,6 +730,117 @@ await check('H26 acting follows the acting side\'s key, and a key without scopes
   assert.equal(tasksOf(c).access.handoff.status, 'withdrawn');
   assert.equal(tasksOf(c).access.handoff.can_withdraw, false, 'a closed request is not withdrawn again');
   await call(U.custodian, 'app_hr_case_action', 'cancel', { case_id: c.id, note: 'Synthetic check done' });
+});
+
+// ---------------------------------------------------------------- round R19 corrections
+await check('H28 a kept HR paper named as evidence on an HR handoff opens only by its own rule (R19-B-3)', async () => {
+  const health = await file(U.custodian, 'restricted', 'health-note.pdf');
+  await call(U.custodian, 'app_hr_file_add', E.e2, 'health', health);
+  assert.equal(await scalar(`select kept_by from app_file_kept where file_id = $1`, [health]), 'hr');
+  const fresh = await file(U.custodian2, 'restricted', 'emailed-clearance.pdf');
+  const h = await scalar(`select id from app_handoffs where type = 'hr_access' order by opened_at limit 1`);
+  // Named as evidence on HR's own handoff, as recording evidence names a paper.
+  await db.query(`insert into app_handoff_files(handoff_id, file_id, named_as) values ($1, $2, 'evidence'), ($1, $3, 'evidence')`, [h, health, fresh]);
+  assert.equal(await sees(U.casesOwn, health), false, 'running checklists does not open a kept health paper');
+  assert.equal((await sqlAs(U.casesOwn, 'select app_private.hr_file_visible($1) v', [health]))[0].v, false);
+  assert.equal(await sees(U.custodian2, health), true, 'it opens by its own rule: hr.people.health');
+  assert.equal(await sees(U.casesOwn, fresh), true, 'evidence nobody keeps still opens to whoever runs checklists');
+  assert.equal(await sees(U.lineManager, fresh), false);
+});
+
+await check('H29 Today counts a review back with changes only while it is the newest version\'s; Legal reads no HR note; summaries follow the terms file (R19-B-4, B-7, B-2)', async () => {
+  const back = async () => (await call(U.custodian, 'app_hr_today')).reviews_back;
+  const base = await back();
+  const p = await call(U.custodian, 'app_hr_person_save', null, null, { employee_number: 'E-011', name_en: 'Terms Change', status: 'active', starts_on: '2022-01-01' }, null);
+  let c = await call(U.custodian, 'app_hr_case_action', 'open', { kind: 'change', employee_id: p.id, target_date: day(today, 9), reason: 'terms_change', note: 'Private HR note' });
+  c = await call(U.custodian, 'app_hr_case_action', 'add_terms', { case_id: c.id, file_id: await file(U.custodian, 'restricted', 'change-v1.pdf'), summary_en: 'Basic 9999' });
+  c = await call(U.custodian, 'app_hr_case_action', 'send_terms_review', { case_id: c.id, terms_id: c.terms[0].id });
+  const h1 = c.terms[0].review.id;
+  const forLegal = await call(U.custodian, 'app_hr_terms_for_review', h1);
+  assert.equal(forLegal.case.note, null, 'HR\'s free-text note stays in HR');
+  assert.equal(forLegal.case.id, c.id); assert.equal(forLegal.terms.version, c.terms[0].version);
+  // A role that runs checklists without hr.people.sensitive sees neither the summary nor the file.
+  const narrow = await call(U.casesOwn, 'app_hr_case', c.id);
+  assert.equal(narrow.terms[0].summary_en, null); assert.equal(narrow.terms[0].file_id, null);
+  assert.equal((await call(U.custodian, 'app_hr_case', c.id)).terms[0].summary_en, 'Basic 9999');
+  await sqlAs(U.legal, `select app_private.handoff_answer($1, 'changes_required', '{"notes": "Notice period"}')`, [h1]);
+  assert.equal(await back(), base + 1, 'changes required on the newest version');
+  c = await call(U.custodian, 'app_hr_case_action', 'add_terms', { case_id: c.id, file_id: await file(U.custodian, 'restricted', 'change-v2.pdf') });
+  assert.equal(await back(), base, 'a newer version is in: nothing is back any more');
+  c = await call(U.custodian, 'app_hr_case_action', 'send_terms_review', { case_id: c.id, terms_id: c.terms[0].id });
+  await sqlAs(U.legal, `select app_private.handoff_refuse($1, 'not_ours', 'Send it to the lawyer')`, [c.terms[0].review.id]);
+  assert.equal(await back(), base + 1, 'refused counts');
+  // One review per terms version (the groundwork's rule): sending again means a new version.
+  const again = await call(U.custodian, 'app_hr_case_action', 'send_terms_review', { case_id: c.id, terms_id: c.terms[0].id });
+  assert.equal(again.terms[0].review.status, 'refused', 'the same version is not reviewed twice');
+  c = await call(U.custodian, 'app_hr_case_action', 'add_terms', { case_id: c.id, file_id: await file(U.custodian, 'restricted', 'change-v3.pdf') });
+  c = await call(U.custodian, 'app_hr_case_action', 'send_terms_review', { case_id: c.id, terms_id: c.terms[0].id });
+  await sqlAs(U.legal, `select app_private.handoff_answer($1, 'cleared_with_conditions',
+    '{"clearance_id": "00000000-0000-4000-8000-000000000778", "version": 3, "conditions": "Sign the annex"}')`, [c.terms[0].review.id]);
+  assert.equal(await back(), base, 'a clearance with conditions is a clearance');
+  await call(U.custodian, 'app_hr_case_action', 'cancel', { case_id: c.id, note: 'Synthetic check done' });
+});
+
+await check('H30 Team & Access open Today for their requests; health papers open the People list (R19-B-6, U-3)', async () => {
+  await joinRole('technical', 'test_team_access', [U.techOnly]);
+  const today2 = await call(U.techOnly, 'app_hr_today');
+  assert.equal(typeof today2.access_requests, 'number');
+  assert.equal(today2.leave_to_approve, undefined, 'nothing else');
+  assert.equal(await refusal(U.techOnly, 'app_hr_people', {}), 'permission_required');
+  assert.equal(await refusal(U.outsider, 'app_hr_today'), 'permission_required');
+  await giveRole('hr', 'test_health_only', ['hr.people.health'], [U.healthOnly]);
+  const list = await call(U.healthOnly, 'app_hr_people', {});
+  const all = await call(U.custodian, 'app_hr_people', {});
+  assert.deepEqual(list.people.map((x) => x.id).sort(), all.people.map((x) => x.id).sort(), 'the list opens as the page does');
+  const e2 = await call(U.healthOnly, 'app_hr_person', E.e2);
+  assert.ok(e2.files.length >= 1 && e2.files.every((f) => f.kind === 'health'), 'health papers only');
+  assert.equal(e2.sensitive, undefined);
+});
+
+await check('H27 lists and counts work out the reach once per call, and it is the one-row checks\' reach (R19-B-1)', async () => {
+  // The reach agrees with hr_scope, hr_sees and hr_is_me, key by key and person by person.
+  for (const user of [U.owner, U.custodian, U.lineManager, U.staff, U.payroll, U.teamAccess, U.legal, U.outsider, U.sensitiveOnly, U.linked, U.casesOwn, U.healthOnly]) {
+    const diff = await sqlAs(user, `with c as materialized (select app_private.hr_ctx() cx)
+      select k.key, e.id from app_permission_catalog k cross join app_hr_employees e cross join c
+       where k.key like 'hr.%' and (
+         (c.cx->'keys'->>k.key) is distinct from app_private.hr_scope(k.key)
+         or app_private.hr_c_sees(c.cx, k.key, e.id) is distinct from app_private.hr_sees(k.key, e.id)
+         or (app_private.hr_c_ids(c.cx, k.key) is null or e.id = any (app_private.hr_c_ids(c.cx, k.key))) is distinct from app_private.hr_sees(k.key, e.id)
+         or app_private.hr_c_is_me(c.cx, e.id) is distinct from app_private.hr_is_me(e.id))`);
+    assert.deepEqual(diff, [], `the reach of ${user}`);
+  }
+  // Permission lookups per call do not grow with the rows: the same number before and after 300 more people,
+  // each with a leave waiting, a day recorded and an open joining checklist (all rolled back).
+  await db.exec(`SET track_functions = 'all'`);
+  const counted = `select coalesce(sum(pg_stat_get_xact_function_calls(p.oid)), 0)::int n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+    where s.nspname = 'app_private' and p.proname in ('hr_scope', 'hr_holds', 'hr_sees', 'hr_is_me', 'hr_team_ids', 'hr_my_employee_ids',
+      'can_in', 'user_scope', 'user_role_ids', 'team_user_ids', 'handoff_key_scope', 'handoff_side_reaches', 'handoff_row_visible')`;
+  const lookups = async (user, fn, ...args) => {
+    const before = await scalar(counted);
+    await call(user, fn, ...args);
+    return (await scalar(counted)) - before;
+  };
+  const calls = [[U.lineManager, 'app_hr_today'], [U.lineManager, 'app_hr_leave', {}], [U.lineManager, 'app_hr_people', {}],
+    [U.lineManager, 'app_hr_time', {}], [U.lineManager, 'app_hr_availability', today, day(today, 27)], [U.custodian, 'app_hr_today'],
+    [U.custodian, 'app_hr_people', {}], [U.custodian, 'app_hr_cases', { status: 'open' }], [U.custodian, 'app_hr_jobs', {}],
+    [U.custodian, 'app_hr_assignments', {}], [U.custodian, 'app_hr_leave', {}], [U.staff, 'app_hr_my']];
+  await db.exec('BEGIN');
+  try {
+    const small = [];
+    for (const [u, fn, ...a] of calls) small.push(await lookups(u, fn, ...a));
+    await db.query(`with e as (insert into app_hr_employees(employee_number, name_en, status, manager_id)
+        select 'S-' || g, 'Synthetic ' || g, 'active', $1 from generate_series(1, 300) g returning id),
+      l as (insert into app_hr_leave_requests(employee_id, type_key, starts_on, ends_on, days) select id, 'annual', $2::date, $2::date, 1 from e returning 1),
+      t as (insert into app_hr_time_entries(employee_id, work_date, original_minutes, minutes) select id, $3::date, 480, 480 from e returning 1)
+      insert into app_hr_cases(kind, employee_id, job_id, target_date) select 'joining', id, $4, $2::date from e`, [E.mgr, day(today, 40), today, E.job]);
+    const large = [];
+    for (const [u, fn, ...a] of calls) large.push(await lookups(u, fn, ...a));
+    // Each count is the nested calls of a few checks (hr_holds → hr_scope → can_in → user_scope → user_role_ids), once per call.
+    assert.deepEqual(large, small, `permission lookups per call at 300 more people (${calls.map((x) => x[1]).join(', ')}: ${small.join(', ')})`);
+    const lm = await call(U.lineManager, 'app_hr_today');
+    assert.ok(lm.leave_to_approve >= 300 && lm.time_to_approve >= 300, 'the counts did grow');
+    assert.ok((await call(U.custodian, 'app_hr_cases', { status: 'open' })).cases.length >= 300);
+  } finally { await db.exec('ROLLBACK'); }
 });
 
 console.log(`\n${passed} HR checks passed, ${failed} failed`);

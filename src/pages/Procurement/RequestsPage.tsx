@@ -71,6 +71,9 @@ function Incoming({ items, canTake, onChanged }: { items: Row[]; canTake: boolea
           }, onChanged)}>{t('استلام وإنشاء طلب', 'Take on as a request')}</button>
           <button type="button" className="app-secondary" onClick={() => setRefusing(String(h.id))}>{t('رفض', 'Refuse')}</button>
         </div>}
+        {canTake && !(h.can as { answer?: boolean } | undefined)?.answer && <p className="mt-1 text-xs text-charcoal/70">{(h as { receiver_on?: boolean }).receiver_on === false
+          ? t('المشتريات متوقفة، فلا تُستلم الآن.', 'Procurement is off, so it cannot be taken on now.')
+          : t('أرسلتَ هذه الصيانة من إدارة الأملاك، فيستلمها زميل آخر.', 'You sent this repair from Property management, so a colleague takes it on.')}</p>}
         {refusing === h.id && <ReasonForm label={t('سبب الرفض (يصل لإدارة الأملاك)', 'Why it is refused (Property management sees this)')} action={t('رفض', 'Refuse')} onClose={() => setRefusing(null)}
           onSubmit={async (reason) => { await api.requestAction('refuse_repair', { handoff_id: h.id, reason }); setRefusing(null); onChanged(); }} />}
       </li>;
@@ -158,7 +161,8 @@ function RequestPanel({ id, onChanged }: { id: string; onChanged: () => void }) 
       {r.order && <div><dt className="text-charcoal/60">{t('أمر الشراء', 'Order')}</dt><dd>{r.order.number}</dd></div>}
       {r.decision_note && <div className="sm:col-span-3"><dt className="text-charcoal/60">{t('ملاحظة القرار', 'Decision note')}</dt><dd>{r.decision_note}</dd></div>}
       {r.cancel_reason && <div className="sm:col-span-3"><dt className="text-charcoal/60">{t('سبب الإلغاء', 'Why cancelled')}</dt><dd>{r.cancel_reason}</dd></div>}
-      {r.notes && <div className="sm:col-span-3"><dt className="text-charcoal/60">{t('ملاحظات', 'Notes')}</dt><dd className="break-words">{r.notes}</dd></div>}
+      {/* Each line takes its own direction: a repair's cost is an Arabic line and an English line (R22-U-3). */}
+      {r.notes && <div className="sm:col-span-3"><dt className="text-charcoal/60">{t('ملاحظات', 'Notes')}</dt><dd className="whitespace-pre-line break-words [unicode-bidi:plaintext]">{r.notes}</dd></div>}
     </dl>
     <div className="overflow-x-auto"><table className="w-full min-w-[320px] text-xs">
       <thead><tr className="text-start text-charcoal/60"><th className="p-1 text-start">#</th><th className="p-1 text-start">{t('الوصف', 'Description')}</th><th className="p-1 text-start">{t('الكمية', 'Qty')}</th><th className="p-1 text-start">{t('الوحدة', 'Unit')}</th></tr></thead>

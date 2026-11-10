@@ -342,6 +342,7 @@ await check('P03 an order waits for Finance; with Finance switched off a colleag
   assert.equal(hi.payload.issued_file_id, file);
   assert.equal(hi.payload.funding_handoff_id, hf.id);
   assert.equal(hi.payload.lines[0].unit_price, '95.00');
+  assert.deepEqual(hi.payload.lines.map((l) => l.line_no), o.lines.filter((l) => Number(l.qty) > 0).map((l) => l.line_no), 'each issued line carries its line number (R22-U-6)');
   await sqlAs(PEOPLE.owner, `select app_private.workspace_enabled_set('finance', true, null)`);
   S.rebarOrder = o;
 });
@@ -815,20 +816,42 @@ await check('P21 the requests and orders lists follow only their own key and sco
   assert.equal(await refusal(U.inspector, 'app_proc_requests', {}), 'permission_required');
 });
 
-await check('P22 a repair\'s approved cost from Property management reads in words on the request, as an amount in four parts or a plain figure', async () => {
+await check('P22 a repair\'s approved cost reads as an Arabic line and an English line with grouped figures, and follows a newer version of the repair (R22-R-1, R22-U-3)', async () => {
   const repair = uuid(7703);
   await db.query(`insert into app_pm_requests values ($1, 'office')`, [repair]);
-  const amount = { before_vat: '4200.00', vat_rate: '15.00', vat: '630.00', total: '4830.00' };
-  const hid = (await sqlAs(U.pmUser, `select (app_private.handoff_open('pm_repair_buying', 'app_pm_requests', $1, 1, $2)).id v`,
-    [repair, { repair_id: repair, unit_id: null, project_id: PROJECT2, building_id: null, scope: 'Repaint the stairwell', need_by: '2026-12-10', approved_cost: amount }]))[0].v;
-  const taken = await req(U.buyer, 'take_repair', { handoff_id: hid });
-  const notes = (await call(U.buyer, 'app_proc_request', taken.request.id)).notes;
-  assert.ok(!notes.includes('{'), 'no raw JSON in the note');
-  assert.match(notes, /4830\.00 SAR with VAT/);
-  assert.match(notes, /4200\.00 before VAT/);
-  assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note('"4200.00"'::jsonb) v`))[0].v,
-    'Approved cost in Property management / التكلفة المعتمدة في إدارة الأملاك: 4200.00');
+  const send = async (version, amount) => (await sqlAs(U.pmUser, `select (app_private.handoff_open('pm_repair_buying', 'app_pm_requests', $1, $2, $3)).id v`,
+    [repair, version, { repair_id: repair, unit_id: null, project_id: PROJECT2, building_id: null, scope: 'Repaint the stairwell', need_by: '2026-12-10', approved_cost: amount }]))[0].v;
+  const taken = await req(U.buyer, 'take_repair', { handoff_id: await send(1, { before_vat: '4200.00', vat_rate: '15.00', vat: '630.00', total: '4830.00' }) });
+  const notes = async () => (await call(U.buyer, 'app_proc_request', taken.request.id)).notes;
+  assert.equal(await notes(), 'التكلفة المعتمدة في إدارة الأملاك: 4,830.00 ر.س شامل الضريبة (4,200.00 ر.س قبل الضريبة، والضريبة 630.00 ر.س بنسبة 15%)\n'
+    + 'Approved cost in Property management: SAR 4,830.00 with VAT (SAR 4,200.00 before VAT, VAT SAR 630.00 at 15%)');
+  // A newer version of the repair, with a new approved cost, refreshes the note.
+  await req(U.buyer, 'take_repair', { handoff_id: await send(2, { before_vat: '10000.00', vat_rate: '15.00', vat: '1500.00', total: '11500.00' }) });
+  assert.match(await notes(), /^التكلفة المعتمدة في إدارة الأملاك: 11,500\.00 ر\.س/);
+  assert.match(await notes(), /\nApproved cost in Property management: SAR 11,500\.00 with VAT \(SAR 10,000\.00 before VAT/);
+  // A note that is not the generated one is left alone.
+  await db.query(`update app_proc_requests set notes = 'Gate code at the guard house' where id = $1`, [taken.request.id]);
+  await req(U.buyer, 'take_repair', { handoff_id: await send(3, { before_vat: '1.00', vat_rate: '15.00', vat: '0.15', total: '1.15' }) });
+  assert.equal(await notes(), 'Gate code at the guard house');
+  assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note('"4200"'::jsonb) v`))[0].v,
+    'التكلفة المعتمدة في إدارة الأملاك: 4,200.00 ر.س\nApproved cost in Property management: SAR 4,200.00');
   assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note(null) v`))[0].v, null);
+});
+
+await check('P23 funded and issued lines carry their line number; sending a version again returns the requests it was sent with, even ones sent before lines had it (R22-U-6)', async () => {
+  const r = await approvedRequest(U.requester, 'Paint and primer', [['Paint', '10', 'tin'], ['Primer', '5', 'tin']]);
+  let k = await quotedPackage([r], [[S.supplierB, ['20', '15']], [S.supplierC, ['21', '16']]]);
+  k = await award(k, S.supplierB);
+  let o = await terms(await ord(U.buyer, 'draft', { package_id: k.id }));
+  o = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
+  const hf = await handoff('proc_funding', o.id, o.version);
+  assert.deepEqual(hf.payload.lines.map((l) => l.line_no), [1, 2]);
+  // As if sent before this migration: the stored request has no line numbers.
+  await db.query(`update app_handoffs set payload = jsonb_set(payload, '{lines}', (select jsonb_agg(l - 'line_no') from jsonb_array_elements(payload->'lines') l)) where id = $1`, [hf.id]);
+  const again = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
+  assert.equal(again.version, o.version);
+  assert.equal(await scalar(`select count(*)::int from app_handoffs where type = 'proc_funding' and source_id = $1`, [o.id]), 1, 'the same request, not a second one');
+  assert.equal((await handoff('proc_funding', o.id, o.version)).payload.lines[0].line_no, undefined, 'kept as it was sent');
 });
 
 await check('P15 browsers cannot read Procurement\'s tables or call its internal functions', async () => {

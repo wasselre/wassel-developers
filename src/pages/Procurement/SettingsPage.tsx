@@ -75,7 +75,7 @@ export default function SettingsPage() {
       <Section title={t('سجل الإعدادات', 'Settings history')}>
         {data.history.length === 0 && <p className="text-xs text-charcoal/60">{t('لا تغييرات بعد.', 'No changes yet.')}</p>}
         <ul className="space-y-1 text-xs">{data.history.map((h, i) => <li key={i}><When value={h.at} /> · {personName(h.by, isAr)} · {word(HISTORY_ACTION, h.action, isAr)}
-          {Object.entries(h.details ?? {}).map(([k, v]) => <span key={k} className="ms-1">· {word(SETTING_WORDS, k, isAr)}: {settingValue((v as { from?: unknown })?.from, isAr)} {changeArrow(isAr)} {settingValue((v as { to?: unknown })?.to, isAr)}</span>)}{h.reason ? ` · ${h.reason}` : ''}</li>)}</ul>
+          {Object.entries(h.details ?? {}).map(([k, v]) => <span key={k} className="ms-1">· {word(SETTING_WORDS, k, isAr)}: <bdi>{settingValue((v as { from?: unknown })?.from, isAr)}</bdi> {changeArrow(isAr)} <bdi>{settingValue((v as { to?: unknown })?.to, isAr)}</bdi></span>)}{h.reason ? ` · ${h.reason}` : ''}</li>)}</ul>
       </Section>
     </>}
   </section>;

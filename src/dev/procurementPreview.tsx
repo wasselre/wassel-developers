@@ -41,6 +41,7 @@ const REQUESTS = [
   request('r1', 'PR-2026-0001', 'Rebar for level 3', 'ordered', { package: { id: 'k1', number: 'RFQ-2026-0001' }, order: { id: 'o1', number: 'PO-2026-0001', status: 'issued' } }),
   request('r2', 'PR-2026-0002', 'Cement bags for the podium slab, with a long title that has to wrap on a phone', 'submitted'),
   request('r3', 'PR-2026-0003', 'Replace the lobby AC unit', 'approved', { origin: 'repair', cost_code: null,
+    notes: 'التكلفة المعتمدة في إدارة الأملاك: 11,500.00 ر.س شامل الضريبة (10,000.00 ر.س قبل الضريبة، والضريبة 1,500.00 ر.س بنسبة 15%)\nApproved cost in Property management: SAR 11,500.00 with VAT (SAR 10,000.00 before VAT, VAT SAR 1,500.00 at 15%)',
     repair: { repair_id: 'pm1', handoff_id: 'h-r', handoff_status: 'answered', outcome: 'request_created', wanted: 'request_created', pending_update: false } }),
 ];
 const quote = (q: string, s: Supplier, price: string, amt: string, a: Amount, lowest: boolean): ComparedQuote => ({
@@ -102,7 +103,9 @@ const api: ProcApi = {
   saveSettings: (s) => ok('saveSettings', s, null as never),
   projects: async () => [project, { id: 'p2', name: 'فلل تجريبية' }],
   requests: async () => ({ requests: REQUESTS, incoming: [{ id: 'h-in', type: 'pm_repair_buying', status: 'open', opened_by: colleague, can: { answer: true, record_evidence: false },
-    payload: { scope: 'Replace the cracked water tank on the roof of building B4', need_by: day(5), approved_cost: '4200.00' } }], can: { create: true, take_repairs: true, on: true } }),
+    payload: { scope: 'Replace the cracked water tank on the roof of building B4', need_by: day(5), approved_cost: '4200.00' } },
+    { id: 'h-in-2', type: 'pm_repair_buying', status: 'open', opened_by: me, can: { answer: false, record_evidence: false }, receiver_on: true,
+      payload: { scope: 'Fix the gate motor', need_by: day(3) } }], can: { create: true, take_repairs: true, on: true } }),
   request: async (id) => REQUESTS.find((r) => r.id === id) ?? REQUESTS[0]!,
   requestAction: (action, payload) => ok(`request ${action}`, payload, { refused: false }),
   packages: async () => ({ packages: [PACKAGE], ready_requests: [REQUESTS[2]!], can: { create: true, on: true } }),

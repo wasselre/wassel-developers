@@ -91,7 +91,6 @@ export function Section({ title, children, actions }: { title: string; children:
   </section>;
 }
 
-/** A small inline form that asks for one reason (or note) before acting. */
 /**
  * A step that cannot be undone: the first press says what it will do, with the amount; only the
  * second does it (R17-U-9).
@@ -112,6 +111,7 @@ export function QtyUnit({ qty, unit }: { qty: string | number | null | undefined
   return <span className="whitespace-nowrap"><bdi dir="ltr">{qty ?? '—'}</bdi>{unit ? <> {unit}</> : null}</span>;
 }
 
+/** A small inline form that asks for one reason (or note) before acting. */
 export function ReasonForm({ label, action, onSubmit, onClose, optional = false }: { label: string; action: string; onSubmit: (reason: string) => Promise<unknown>; onClose: () => void; optional?: boolean }) {
   const t = useT();
   const isAr = useIsAr();

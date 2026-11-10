@@ -55,7 +55,10 @@ const task = (id: string, key: string, ar: string, en: string, extra: Row = {}) 
 const CASES: HrCase[] = [
   { id: 'c1', kind: 'joining', employee: brief(E5) as never, job: { id: 'j1', number: 'J-0001', title: 'مشرف موقع' }, target_date: day(14), reason: null, contested: false, note: null,
     status: 'open', open_required: 2, ready: false, version: 3, terms: [{ id: 't1', version: 1, effective_from: day(14), summary_ar: null, summary_en: 'Standard terms', file_id: 'f-terms',
-      review: { id: 'h2', status: 'open', outcome: null, answer: {}, answered_mode: null, refusal_code: null, reason: null, receiver_on: false, can_record_evidence: true } }],
+      // ?terms=changes shows the newest version back from Legal with changes asked.
+      review: params.get('terms') === 'changes'
+        ? { id: 'h2', status: 'answered', outcome: 'changes_required', answer: { notes: 'Notice period' }, answered_mode: 'workspace', refusal_code: null, reason: null, receiver_on: true, can_record_evidence: false }
+        : { id: 'h2', status: 'open', outcome: null, answer: {}, answered_mode: null, refusal_code: null, reason: null, receiver_on: false, can_record_evidence: true } }],
     tasks: [
       task('k1', 'contract', 'توقيع عقد العمل', 'Employment contract signed', { needs_evidence: true, status: 'done', done: true, files: [{ id: 'x', file_id: 'f-contract', name: 'contract-signed.pdf' }] }),
       task('k2', 'identity', 'استلام صورة الهوية أو الإقامة', 'ID or iqama copy received', { needs_evidence: true }),
@@ -151,7 +154,7 @@ const api: HrApi = {
   assignments: async () => ({ can: { manage: true }, assignments: [{ id: 'a1', employee: brief(E2), project: { id: 'pj', name: 'Synthetic Tower' }, building: null, role: 'Site engineer', from_date: day(-30), to_date: null, status: 'active', version: 1 }] }),
   assignmentAction: async (a, p) => ok('assignmentAction', { a, p }),
   availability: async (from) => ({ from, to: from, holidays: [], weekend: [5, 6], can: { cover: role === 'manager' || role === 'custodian' },
-    people: [E2, E3, MGR].map((e, i) => ({ employee: brief(e), manager: null, away: i === 1 ? [{ from: day(3), to: day(7) }] : i === 0 ? [{ from: day(10), to: day(12) }] : [],
+    people: [E2, E3, MGR].map((e, i) => ({ employee: brief(e), manager: null, can_cover: role === 'manager' || role === 'custodian', away: i === 1 ? [{ from: day(3), to: day(7) }] : i === 0 ? [{ from: day(10), to: day(12) }] : [],
       assignments: i < 2 ? [{ id: `a${i}`, from_date: day(-30), to_date: null, project: { id: 'pj', name: 'Synthetic Tower' }, role: 'Site engineer' }] : [] })),
     cover: [{ id: 'cv1', status: 'needed', note: null, version: 1, employee: brief(E3), from: day(3), to: day(7), assignment: { project: { name: 'Synthetic Tower' }, role: 'Site engineer' }, cover_employee: null,
       can_decide: role === 'manager' || role === 'custodian' }] }),

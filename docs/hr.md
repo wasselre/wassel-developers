@@ -8,8 +8,9 @@ of each month it freezes a pay-input pack for the payroll reviewer, who records 
 worked out outside the app.
 
 Migrations `supabase/migrations/*_hr_workspace.sql` (keys, roles, tables, leave policy, file rule),
-`*_hr_functions.sql` (the checked functions) and `*_hr_fixes_r19.sql` (the corrections of review round R19:
-the reach once per call, item owners, kept evidence, Today's counts, the cover key). Checks: `scripts/test-hr-database.mjs` (PGlite, the real
+`*_hr_functions.sql` (the checked functions), `*_hr_fixes_r19.sql` (the corrections of review round R19:
+the reach once per call, item owners, kept evidence, Today's counts, the cover key) and `*_hr_fixes_r23.sql`
+(round R23: nobody decides cover for their own absence; who may be named as cover). Checks: `scripts/test-hr-database.mjs` (PGlite, the real
 migrations, synthetic data; run with the unit tests by `scripts/hr-database.test.mjs`) and
 `src/lib/hr/hr.test.ts`. Screens: `src/pages/HR`; client, words and refusals: `src/lib/hr`. Local QA on
 synthetic data: `/hr-preview.html?role=manager|custodian|line|employee|payroll|access&lang=ar|en&section=…`.
@@ -55,7 +56,7 @@ role in HR's Roles settings.
 | `hr.cases.manage` | | Checklists; sends `hr_terms_review` and `hr_access`; records their evidence | Manager, HR custodian |
 | `hr.assignments.manage` | | Project assignments with dates | Manager, HR custodian |
 | `hr.availability.view` | yes | Availability, without reasons | Manager, HR custodian (all), Line manager (team) |
-| `hr.cover.plan` | yes | Decide who covers an absence on a project, from among the people it reaches (R19-B-5) | Manager, every role holding `hr.assignments.manage` (all), Line manager (team) |
+| `hr.cover.plan` | yes | Decide who covers an absence on a project, from among the people it reaches (R19-B-5); never one's own absence (`own_request`, R23-B-1); Availability's `can_cover` says who may be named (R23-U-2) | Manager, every role holding `hr.assignments.manage` (all), Line manager (team) |
 | `hr.leave.request` | | Ask for your own leave | Manager, Line manager, Employee |
 | `hr.leave.approve` | yes | Approve leave of the people you manage | Manager (all), Line manager (team) |
 | `hr.leave.validate` | | Check leave against the policy, see reasons and papers, enter leave for others, adjust a balance | Manager, HR custodian |
@@ -150,7 +151,7 @@ rule never opens an HR file (owner decision D-4: Legal's and HR's own rules deci
 | ID copy, contract, document on a person; employment terms | `hr.people.sensitive` |
 | Health paper | `hr.people.health` |
 | Checklist evidence | `hr.cases.manage` |
-| Leave paper (a medical note uploads as a health paper, any other as an HR document) | `hr.leave.validate` (and its uploader, the employee) |
+| Leave paper (a medical note is labelled a health document, any other an HR document; the label does not change who opens it) | `hr.leave.validate` (and its uploader, the employee): checking a sick leave against the policy needs its medical report, so HR's leave checkers open it without `hr.people.health` (R23-U-4) |
 | Pay pack export | `hr.paypacks.prepare`, `hr.paypacks.receive` |
 | Dated evidence recorded on HR's own handoffs (`hr_terms_review`, `hr_access`) | `hr.cases.manage`, while no workspace keeps that file (the groundwork's handoff rule leaves files of handoffs HR sent to HR's rules, owner D-4). A kept HR paper named as evidence opens only by its own row's rule (R19-B-3) |
 | Employment terms under Legal review | also Legal's reviewer of that `hr_terms_review`, for that case and version only, while the review is with Legal and the checklist is open (`app_private.hr_legal_reviews`: Legal's `legal_reviews_handoff`, the assigned reviewer; a chain without Legal's functions, as HR's PGlite checks, falls back to holders of `legal.agreements.view`). Legal reads ids, the terms and dates through `app_hr_terms_for_review`, never HR's checklist note (R19-B-7) |

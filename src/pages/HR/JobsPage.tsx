@@ -324,7 +324,9 @@ function TermsBlock({ c, onChanged }: { c: HrCase; onChanged: () => void }) {
   const review = newest.review;
   // Legal reviews each version once: after a refusal or a withdrawal, HR adds a new version and sends that.
   const sendable = c.status === 'open' && c.can?.terms === true && !review;
-  const closed = Boolean(review && ['refused', 'withdrawn', 'superseded'].includes(review.status));
+  // After a refusal, a withdrawal or Legal asking for changes, the next step is a new version (R23-U-3).
+  const closed = Boolean(review && (['refused', 'withdrawn', 'superseded'].includes(review.status)
+    || (review.status === 'answered' && review.outcome === 'changes_required')));
   return <Section title={t('شروط التوظيف والمراجعة القانونية', 'Employment terms and Legal review')}>
     <ul className="space-y-1 text-xs">{c.terms.map((tm) => <li key={tm.id} className="flex flex-wrap items-center gap-2">
       <strong>{t('النسخة', 'Version')} {numberText(tm.version, isAr)}</strong>
@@ -337,7 +339,9 @@ function TermsBlock({ c, onChanged }: { c: HrCase; onChanged: () => void }) {
     </li>)}</ul>
     {sendable && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.caseAction('send_terms_review', { case_id: c.id, terms_id: newest.id }), onChanged)}>
       <Send size={13} />{t(`إرسال النسخة ${numberText(newest.version, true)} إلى الشؤون القانونية`, `Send version ${newest.version} to Legal`)}</button>}
-    {c.status === 'open' && closed && <p className="text-[11px] text-amber-800">{t('لا تُراجَع النسخة نفسها مرتين: أضف نسخة جديدة من الشروط ثم أرسلها.', 'The same version is not reviewed twice: add a new version of the terms, then send it.')}</p>}
+    {c.status === 'open' && closed && <p className="text-[11px] text-amber-800">{review?.outcome === 'changes_required'
+      ? t('طلبت الشؤون القانونية تعديلات: أضف نسخة جديدة من الشروط بعد تعديلها ثم أرسلها.', 'Legal asked for changes: add a new version of the terms with them, then send it.')
+      : t('لا تُراجَع النسخة نفسها مرتين: أضف نسخة جديدة من الشروط ثم أرسلها.', 'The same version is not reviewed twice: add a new version of the terms, then send it.')}</p>}
     <p className="text-[11px] text-charcoal/60">{t('يُرسل رقم القائمة ورقم الشروط ونسختها فقط؛ تقرأ الشؤون القانونية الشروط لهذه القائمة وحدها.', 'Only the checklist, the terms and their version are sent; Legal reads the terms for this checklist only.')}</p>
     <Refusal text={error} />
   </Section>;

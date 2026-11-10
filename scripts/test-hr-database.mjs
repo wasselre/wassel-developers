@@ -36,7 +36,7 @@ await load('_workspace_kinds.sql');
 await load('_property_management_foundations.sql');
 // Every groundwork migration, in order, as the parent asks; then HR's own.
 for (const name of readdirSync('supabase/migrations').filter((n) => /_shared_groundwork/.test(n)).sort()) await load(name.slice(14));
-for (const suffix of ['_hr_workspace.sql', '_hr_functions.sql', '_hr_fixes_r19.sql']) await load(suffix);
+for (const suffix of ['_hr_workspace.sql', '_hr_functions.sql', '_hr_fixes_r19.sql', '_hr_fixes_r23.sql']) await load(suffix);
 // Since 20261102100300 (not in this test chain) the invitation key belongs to Technical, Team & Access's workspace.
 await db.exec(`UPDATE app_permission_catalog SET workspace_kind = 'technical' WHERE key = 'users.invite'`);
 
@@ -587,8 +587,9 @@ await check('H19 assignments grant nothing; approved leave asks the project team
   assert.equal(av.cover.length, 1); assert.equal(av.cover[0].status, 'needed');
   // R19-B-5: line managers plan cover for the people they manage, from among them; HR for everyone.
   assert.equal(av.can.cover, true); assert.equal(av.cover[0].can_decide, true);
-  assert.equal(await refusal(U.lineManager, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'accepted', E.e3, null), 'invalid_field',
-    'the cover comes from the people they manage');
+  assert.equal(await refusal(U.lineManager, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'accepted', E.e3, null), 'cover_not_reached',
+    'the cover comes from the people they manage, with its own words (R23-U-2)');
+  assert.ok(av.people.every((x) => x.can_cover === true), 'everyone the line manager sees is someone they may name');
   assert.equal(await refusal(U.staff, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'accepted', null, null), 'permission_required');
   const lmCover = await call(U.lineManager, 'app_hr_cover_decide', av.cover[0].id, av.cover[0].version, 'replacement_needed', null, 'Needs someone on site');
   assert.equal(lmCover.status, 'replacement_needed');
@@ -795,6 +796,30 @@ await check('H30 Team & Access open Today for their requests; health papers open
   const e2 = await call(U.healthOnly, 'app_hr_person', E.e2);
   assert.ok(e2.files.length >= 1 && e2.files.every((f) => f.kind === 'health'), 'health papers only');
   assert.equal(e2.sensitive, undefined);
+});
+
+await check('H31 nobody decides cover for their own absence; the picker offers only people the reader may name (R23-B-1, U-2)', async () => {
+  await call(U.custodian, 'app_hr_assignment_action', 'save', { employee_id: E.mgr, project_id: project, role: 'Project manager', from_date: today });
+  const start = day(today, 84);
+  const r = await call(U.lineManager, 'app_hr_leave_action', 'request', { type: 'annual', starts_on: start, ends_on: day(start, 2) });
+  await call(U.owner, 'app_hr_leave_action', 'approve', { id: r.id, version: r.version });
+  const av = await call(U.lineManager, 'app_hr_availability', start, day(start, 3));
+  const own = av.cover.find((x) => x.employee.id === E.mgr);
+  assert.ok(own, 'the line manager\'s own absence asks for cover');
+  assert.equal(own.can_decide, false, 'but not of them');
+  assert.equal(await refusal(U.lineManager, 'app_hr_cover_decide', own.id, own.version, 'accepted', null, null), 'own_request');
+  assert.equal((await call(U.lineManager, 'app_hr_today')).cover_needed, 0, 'nor does it wait on their Today');
+  assert.ok((await call(U.custodian, 'app_hr_today')).cover_needed >= 1);
+  // A role a company builds: availability for everyone, cover for the team only. The picker's flag follows cover's reach.
+  const role = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort)
+    values ($1, 'test_cover_team', 'test_cover_team', 'test_cover_team', 'test', 92) returning id`, [await ws('hr')]);
+  await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'hr.availability.view', 'all'), ($1, 'hr.cover.plan', 'team')`, [role]);
+  await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2)', [await member('hr', U.healthOnly), role]);
+  const wide = await call(U.healthOnly, 'app_hr_availability', start, day(start, 3));
+  assert.ok(wide.people.length >= 3 && wide.people.every((x) => x.can_cover === false), 'they see everyone and may name no one');
+  assert.ok(wide.cover.every((x) => x.can_decide === false));
+  const cv = await call(U.custodian, 'app_hr_cover_decide', own.id, own.version, 'accepted', E.e2, 'E-002 covers');
+  assert.equal(cv.status, 'accepted', 'HR decides it');
 });
 
 await check('H27 lists and counts work out the reach once per call, and it is the one-row checks\' reach (R19-B-1)', async () => {

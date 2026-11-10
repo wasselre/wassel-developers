@@ -27,7 +27,8 @@ export default function AvailabilityPage() {
     <Refusal text={error} />
     {seesAvailability && !data && !error && <Loading />}
     {data && <Calendar data={data} from={from} to={to} />}
-    {data && (data.cover as Row[]).length > 0 && <CoverSection cover={data.cover as Row[]} can={Boolean((data.can as Row).cover)} people={(data.people as Row[]).map((p) => p.employee as Row)} onChanged={() => void reload()} />}
+    {data && (data.cover as Row[]).length > 0 && <CoverSection cover={data.cover as Row[]} can={Boolean((data.can as Row).cover)}
+      people={(data.people as Row[]).filter((p) => p.can_cover === true).map((p) => p.employee as Row)} onChanged={() => void reload()} />}
     {manages && <AssignmentsSection onChanged={() => void reload()} />}
 
   </section>;
@@ -100,7 +101,7 @@ function CoverRow({ c, can, people, onChanged }: { c: Row; can: boolean; people:
       <Pill tone={c.status === 'accepted' ? 'good' : 'warn'} text={word(COVER_STATUS, String(c.status), isAr)} />
       {c.cover_employee ? <span>{t('يغطيه', 'Covered by')} {personName(c.cover_employee as Row, isAr)}</span> : null}
     </div>
-    {can && c.can_decide !== false && <div className="flex flex-wrap gap-2">
+    {can && c.can_decide === true && <div className="flex flex-wrap gap-2">
       <button type="button" className="app-secondary" onClick={() => setChoose('accepted')}>{t('التغطية مؤكدة', 'Cover in place')}</button>
       <button type="button" className="app-secondary" onClick={() => setChoose('replacement_needed')}>{t('يحتاج بديلاً', 'Replacement needed')}</button>
     </div>}

@@ -9,7 +9,8 @@ import { groundworkError, refusalCode } from '@/lib/parties/errors';
 type Words = Record<string, [ar: string, en: string]>;
 
 export const HR_ERRORS: Words = {
-  hr_off: ['مساحة الموارد البشرية متوقفة، فتنتظر التغييرات حتى يشغّلها من يملك إعداداتها. القراءة متاحة.', 'HR is switched off, so changes wait until whoever holds its settings switches it on. You can still read.'],
+  hr_off: ['مساحة الموارد البشرية متوقفة، فلم يُحفظ هذا التغيير. يشغّلها من يملك إعداداتها؛ القراءة متاحة.', 'HR is switched off, so this change was not saved. Whoever holds its settings can switch it on; you can still read.'],
+  cover_not_reached: ['اختر من يغطي من بين من تخطط لتغطيتهم.', 'Pick the cover among the people you plan cover for.'],
   version_conflict: ['غيّر شخص آخر هذا للتو. حدّث الصفحة ثم أعد المحاولة.', 'Someone else just changed this. Refresh, then try again.'],
   invalid_field: ['إحدى القيم غير صحيحة. راجع البيانات.', 'One of the values is not valid. Check the details.'],
   invalid_action: ['إجراء غير معروف.', 'An unknown action.'],

@@ -69,7 +69,8 @@ export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () 
   const needsEvent = Boolean((chosen?.rules as Row | undefined)?.event_required);
   // HR entering leave for someone else: the words speak about that person, not to them.
   const forOther = Boolean(employee);
-  // A medical note goes up as a health paper (opened with hr.people.health); any other paper as an HR document.
+  // The upload type only labels the paper (a health document or an HR document). A leave paper opens by the
+  // leave's own rule, kind 'leave': the employee and HR's leave checkers (hr.leave.validate), docs/hr.md.
   const medical = chosen?.pay === 'tiered' || ['sick', 'maternity'].includes(String(chosen?.key ?? ''));
   const preview = async () => {
     setCheckError('');
@@ -81,7 +82,7 @@ export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () 
     void act(() => api.leaveAction('request', { employee_id: employee ?? null, type, starts_on: from || null, ends_on: to || null, event_date: event || null,
       reason: reason || null, file_id: file?.id ?? null, request_key: key }), onDone);
   }}>
-    <Field label={t('نوع الإجازة', 'Leave type')}><select className="form-input text-xs" value={type} onChange={(e) => { setType(e.target.value); setTo(''); setCheck(null); }}>
+    <Field label={t('نوع الإجازة', 'Leave type')}><select className="form-input text-xs" value={type} onChange={(e) => { setType(e.target.value); setTo(''); setCheck(null); setFile(null); }}>
       {(types.data ?? []).filter((x) => x.active).map((x) => <option key={String(x.key)} value={String(x.key)}>{text(isAr ? x.name_ar : x.name_en)}</option>)}</select></Field>
     {needsEvent && <Field label={t('تاريخ المناسبة', 'Date of the event')}><input type="date" className="form-input text-xs" value={event} onChange={(e) => { setEvent(e.target.value); if (!from || from < e.target.value) setFrom(e.target.value); setTo(''); setCheck(null); }} required /></Field>}
     <Field label={t('أول يوم', 'First day')}><input type="date" className="form-input text-xs" value={from} onChange={(e) => { setFrom(e.target.value); setTo(''); setCheck(null); }} required /></Field>

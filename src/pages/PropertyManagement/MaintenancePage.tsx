@@ -108,11 +108,19 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
   // Who pays is fixed while the repair is with Procurement or Finance, while a warranty claim stands,
   // and once the owners' account is billed (the server refuses those changes; the form says why).
   const route = routing.data;
-  const routed = (route?.handoffs ?? []).some((h) => ['open', 'accepted', 'answered'].includes(h.status));
+  const held = (route?.handoffs ?? []).filter((h) => h.live);
   const claimLive = (route?.warranty ?? []).some((w) => w.status === 'open' || w.status === 'accepted');
-  const bearerFixed = routed ? t('أُحيل الطلب إلى المشتريات أو المالية؛ اسحب الإحالة لتغيير من يدفع.', 'The repair went to Procurement or Finance; withdraw that to change who pays.')
-    : claimLive ? t('مطالبة الضمان قائمة؛ يتغيّر من يدفع بعد أن يرفضها الضامن.', 'A warranty claim stands; who pays changes once the warranty refuses it.')
-    : (openBill || billed > 0) && ['owner', 'tenant'].includes(String(r.cost_bearer)) ? t('فُوتر على حساب الملاك؛ ألغِ الفاتورة لتغيير من يدفع.', 'It is billed through the owners\' account; cancel the bill to change who pays.') : '';
+  const actedBy = (h: { type?: string }) => (h.type === 'pm_repair_cost' ? t('المالية', 'Finance') : t('المشتريات', 'Procurement'));
+  const outside = held.find((h) => h.status === 'answered' && h.answered_mode === 'manual');
+  const acted = held.find((h) => h.status === 'answered' && h.answered_mode !== 'manual');
+  const bearerFixed = outside ? t('سُجّل أنه تمّ خارج التطبيق، فيبقى من يدفع كما هو.', 'It was recorded as done outside the app, so who pays stays as it is.')
+    : acted ? t(`تصرّفت ${actedBy(acted)} في الإحالة؛ يبقى من يدفع كما هو حتى تُلغي ما أنشأته هناك.`, `${actedBy(acted)} already acted on it; who pays stays as it is until they cancel what they made there.`)
+    : held.length > 0 ? t('أُحيل الطلب إلى المشتريات أو المالية؛ اسحب الإحالة لتغيير من يدفع.', 'The repair went to Procurement or Finance; withdraw that to change who pays.')
+    : claimLive ? t('مطالبة الضمان قائمة؛ يتغيّر من يدفع بعد أن يرفضها الضامن.', 'A warranty claim stands; who pays changes once the warranty refuses it.') : '';
+  // Billed through the owners' account: owner and tenant still swap; the company and the warranty wait (as the server says).
+  const ownersBilled = (openBill || billed > 0) && ['owner', 'tenant'].includes(String(r.cost_bearer));
+  const billedNote = ownersBilled ? t('فُوتر على حساب الملاك، فلا يصير على الشركة أو الضمان: تُلغى الفاتورة إن كانت مسودة، وتُسدَّد إن رُحّلت، وإن لم تعد مستحقة يُلغى الطلب ثم تُصحَّح.',
+    'It is billed through the owners\' account, so it does not become the company\'s or the warranty\'s: a draft bill is cancelled, a posted one is paid, and one no longer owed is corrected once the repair is cancelled.') : '';
   // The form starts from what the repair already has, so leaving a field alone changes nothing.
   const value = (k: string, current: unknown) => triage[k] ?? text(current);
   const upload = (file: File) => act(async () => { const fileId = await api.upload(file); await api.maintenanceAction('photo_link', { id, item_key: 'after', file_id: fileId }); }, reload);
@@ -144,9 +152,10 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
         {(assignees.data ?? []).map((s) => <option key={s.id} value={s.id}>{isAr ? s.name : s.name_en ?? s.name}</option>)}</select></label>}
       <label className="grid gap-1 text-xs">{t('يتحمل التكلفة', 'Cost borne by')}<select className="form-input text-xs disabled:opacity-60" value={value('cost_bearer', r.cost_bearer)} disabled={Boolean(bearerFixed)}
         title={bearerFixed || undefined} onChange={(e) => setTriage({ ...triage, cost_bearer: e.target.value })}>
-        {!r.cost_bearer && <option value="">—</option>}<option value="owner">{t('المالك', 'Owner')}</option><option value="tenant">{t('المستأجر', 'Tenant')}</option><option value="office">{t('المكتب (الشركة)', 'The office (the company)')}</option><option value="warranty">{t('الضمان', 'Warranty')}</option></select></label>
+        {!r.cost_bearer && <option value="">—</option>}<option value="owner">{t('المالك', 'Owner')}</option><option value="tenant">{t('المستأجر', 'Tenant')}</option>
+        <option value="office" disabled={ownersBilled}>{t('المكتب (الشركة)', 'The office (the company)')}</option><option value="warranty" disabled={ownersBilled}>{t('الضمان', 'Warranty')}</option></select></label>
       <button type="submit" className="app-secondary disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || Object.keys(triage).length === 0}>{t('حفظ التغييرات', 'Save changes')}</button>
-      {bearerFixed && <p className="w-full text-xs text-charcoal/70">{bearerFixed}</p>}
+      {(bearerFixed || billedNote) && <p className="w-full text-xs text-charcoal/70">{bearerFixed || billedNote}</p>}
     </form>}
     <Section title={t('عروض الأسعار', 'Quotes')} actions={can.manage && !['completed', 'closed', 'cancelled'].includes(status) && <button type="button" className="app-secondary" onClick={() => setMode('quote')}><Plus size={13} />{t('عرض سعر', 'Quote')}</button>}>
       <ul className="space-y-1 text-xs">{quotes.map((q) => <li key={String(q.id)} className="flex flex-wrap items-center gap-2">
@@ -205,8 +214,11 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
     {(mode === 'reopen' || mode === 'cancel') && <ReasonForm label={t('السبب', 'Reason')} action={t('تأكيد', 'Confirm')} onClose={() => setMode(null)}
       onSubmit={async (reason) => {
         const result = await api.maintenanceAction(mode, { id, reason });
-        // A posted bill is owed already: cancelling the repair leaves it to Finance to correct.
-        if (Number(result.posted_bills ?? 0) > 0) setNotice(t('أُلغي الطلب. عليه فاتورة مُرحّلة؛ تصحّحها مالية الأملاك بعكس قيدها.', 'The repair is cancelled. A bill on it is already posted; Property finance corrects it by reversing its entry.'));
+        // What went with it, and what is left to settle: a posted bill (Property finance corrects it), a way recorded outside the app.
+        const notes = [Number(result.withdrawn ?? 0) > 0 ? t('سُحبت إحالته إلى المشتريات أو المالية بالسبب نفسه.', 'Its handoff to Procurement or Finance was withdrawn with the same reason.') : '',
+          Number(result.posted_bills ?? 0) > 0 ? t('عليه فاتورة مُرحّلة؛ تصحّحها مالية الأملاك بعكس قيدها.', 'A bill on it is already posted; Property finance corrects it by reversing its entry.') : '',
+          Number(result.outside ?? 0) > 0 ? t('سُجّل أن جزءاً منه تمّ خارج التطبيق؛ يُسوّى ذلك خارجه أيضاً.', 'Part of it was recorded as done outside the app; settle that outside the app too.') : ''].filter(Boolean);
+        if (mode === 'cancel' && notes.length > 0) setNotice(`${t('أُلغي الطلب.', 'The repair is cancelled.')} ${notes.join(' ')}`);
         await done();
       }} />}
     <p className="text-xs text-charcoal/60">{t('الصور', 'Photos')}: {((r.photos as Row[]) ?? []).length}{r.reopened ? ` · ${t('أُعيد فتحه', 'reopened')} ${String(r.reopened)}` : ''}</p>
@@ -246,7 +258,7 @@ function RoutingSection({ id, request: r, routing, approved, billed, contractors
   const status = String(r.status);
   const shut = ['closed', 'cancelled'].includes(status);
   const bearer = routing.cost_bearer;
-  const liveOf = (type: string) => routing.handoffs.find((h) => h.type === type && ['open', 'accepted', 'answered'].includes(h.status));
+  const liveOf = (type: string) => routing.handoffs.find((h) => h.type === type && h.live);
   const buying = liveOf('pm_repair_buying');
   const cost = liveOf('pm_repair_cost');
   const claims = routing.warranty;
@@ -265,11 +277,11 @@ function RoutingSection({ id, request: r, routing, approved, billed, contractors
     <HandoffList handoffs={routing.handoffs} receiverOn={(h) => (h.type === 'pm_repair_cost' ? routing.receiver_on.finance : routing.receiver_on.procurement)}
       onChanged={onChanged} onWithdraw={routing.can.route ? withdraw : undefined} />
     {bearer === 'office' && routing.can.route && !shut && <div className="flex flex-wrap gap-2">
-      {!cost && !buying && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'buying' ? null : 'buying')}>{t('إحالة إلى المشتريات للشراء', 'Send to Procurement to buy')}</button>}
+      {!cost && !buying && approved && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'buying' ? null : 'buying')}>{t('إحالة إلى المشتريات للشراء', 'Send to Procurement to buy')}</button>}
       {!buying && approved && !cost && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'cost' ? null : 'cost')}>{t('إحالة التكلفة المعتمدة إلى المالية', 'Send the approved cost to Finance')}</button>}
-      {!buying && !approved && !cost && <p className="text-xs text-charcoal/60">{t('تُحال التكلفة إلى المالية بعد اعتماد عرض السعر.', 'The cost goes to Finance once a quote is approved.')}</p>}
+      {!buying && !approved && !cost && <p className="text-xs text-charcoal/60">{t('يُحال الطلب إلى المشتريات أو المالية بعد اعتماد عرض السعر.', 'The repair goes to Procurement or Finance once a quote is approved.')}</p>}
     </div>}
-    {mode === 'buying' && <BuyingForm title={text(r.title)} onSubmit={(v) => api.routeAction('send_buying', { id, ...v })} onDone={done} onClose={() => setMode(null)} />}
+    {mode === 'buying' && approved && <BuyingForm title={text(r.title)} onSubmit={(v) => api.routeAction('send_buying', { id, ...v })} onDone={done} onClose={() => setMode(null)} />}
     {mode === 'cost' && approved && <CostForm amount={approved.amount} onSubmit={(v) => api.routeAction('send_cost', { id, ...v })} onDone={done} onClose={() => setMode(null)} />}
 
     {(bearer === 'warranty' || claims.length > 0) && <div className="space-y-2">
@@ -327,11 +339,12 @@ function CostForm({ amount, onSubmit, onDone, onClose }: { amount: unknown; onSu
   const [rate, setRate] = useState('15');
   const { busy, error, act } = useAct();
   return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void act(() => onSubmit({ includes_vat: includes, vat_rate: rate }), onDone); }}>
-    <p className="text-xs sm:col-span-3">{t('العرض المعتمد', 'The approved quote')}: <strong>{sar(amount, isAr)}</strong>. {t('تحسب قاعدة البيانات المبلغ قبل الضريبة والضريبة والإجمالي.', 'The database works out the amount before VAT, the VAT and the total.')}</p>
+    <p className="text-xs sm:col-span-3">{t('العرض المعتمد', 'The approved quote')}: <strong>{sar(amount, isAr)}</strong>. {t('يُحسب المبلغ قبل الضريبة والضريبة والإجمالي عند الإحالة.', 'The amount before VAT, the VAT and the total are worked out when it is sent.')}</p>
     <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={includes} onChange={(e) => setIncludes(e.target.checked)} />{t('المبلغ يشمل الضريبة', 'The amount includes VAT')}</label>
     <label className="grid gap-1 text-xs">{t('نسبة الضريبة ٪', 'VAT rate %')}<input className="form-input text-xs" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} required /></label>
     <FormButtons busy={busy} action={t('إحالة', 'Send')} onClose={onClose} />
-    <p className="text-xs text-charcoal/60 sm:col-span-3">{t('يحتاج المقاول أن يكون مربوطاً بقائمة الموردين المشتركة (صفحة الأشخاص).', 'The contractor must be linked to the shared supplier list (People page).')}</p>
+    <p className="text-xs text-charcoal/60 sm:col-span-3">{t('يحتاج المقاول أن يكون مربوطاً بقائمة الموردين المشتركة (صفحة الأشخاص). يربطه من يدير أشخاص الأملاك ويرى قائمة الموردين في المشتريات أو المالية.',
+      'The contractor must be linked to the shared supplier list (People page). Someone who manages Property\'s people and sees the supplier list in Procurement or Finance links it.')}</p>
     <div className="sm:col-span-3"><Refusal text={error} /></div>
   </form>;
 }
@@ -348,10 +361,11 @@ function WarrantyClaim({ contractors, onSubmit, onDone, onClose }: { contractors
       {Object.keys(WARRANTY_AGAINST).map((k) => <option key={k} value={k}>{word(WARRANTY_AGAINST, k, isAr)}</option>)}</select></label>
     {f.against === 'contractor' && <label className="grid gap-1 text-xs">{t('المقاول', 'Contractor')}<select className="form-input text-xs" value={f.contractor_party_id} onChange={(e) => set('contractor_party_id', e.target.value)}>
       <option value="">—</option>{contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)}</option>)}</select></label>}
-    <label className="grid gap-1 text-xs">{t('مرجع المطالبة لديه', 'Their claim reference')}<input className="form-input text-xs" value={f.reference} maxLength={120} onChange={(e) => set('reference', e.target.value)} /></label>
+    <label className="grid gap-1 text-xs">{f.against === 'contractor' ? t('مرجع المطالبة لديه (اختياري)', 'Their claim reference (optional)') : t('مرجع المطالبة لديه', 'Their claim reference')}
+      <input className="form-input text-xs" value={f.reference} maxLength={120} onChange={(e) => set('reference', e.target.value)} required={f.against !== 'contractor'} /></label>
     <label className="grid gap-1 text-xs">{t('تاريخ المطالبة', 'Claimed on')}<input type="date" className="form-input text-xs" value={f.opened_on} max={riyadhToday()} onChange={(e) => set('opened_on', e.target.value)} required /></label>
     <label className="grid gap-1 text-xs sm:col-span-2">{t('ملاحظة (اختياري)', 'Note (optional)')}<input className="form-input text-xs" value={f.note} maxLength={2000} onChange={(e) => set('note', e.target.value)} /></label>
-    <p className="text-xs text-charcoal/60 sm:col-span-3">{t('اختر المقاول أو اكتب المرجع.', 'Choose the contractor or write the reference.')}</p>
+    {f.against === 'contractor' && <p className="text-xs text-charcoal/60 sm:col-span-3">{t('اختر المقاول أو اكتب المرجع.', 'Choose the contractor or write the reference.')}</p>}
     <FormButtons busy={busy} action={t('فتح المطالبة', 'Open the claim')} onClose={onClose} />
     <div className="sm:col-span-3"><Refusal text={error} /></div>
   </form>;

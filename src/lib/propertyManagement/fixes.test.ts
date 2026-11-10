@@ -3,7 +3,7 @@
 // and history actions are worded in both languages.
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HISTORY_ACTIONS, MATCH_WHY, historyWord, pmError, storedText, word } from './labels';
+import { HISTORY_ACTIONS, LEGAL_OUTCOME, MATCH_WHY, historyWord, pmError, storedText, word } from './labels';
 
 const migration = (): string => {
   const dir = 'supabase/migrations/';
@@ -17,7 +17,7 @@ describe('property management fixes: words', () => {
     // The fixes' migration, the portfolio and maintenance doors it replaces or calls, and the bill
     // step of the money migration that a repair's bill goes through.
     const dir = 'supabase/migrations/';
-    const sources = readdirSync(dir).filter((n) => /_property_management_(portfolio|maintenance)\.sql$|_pm_fixes_intake\.sql$|_pm_routing\.sql$/.test(n))
+    const sources = readdirSync(dir).filter((n) => /_property_management_(portfolio|maintenance)\.sql$|_pm_fixes_intake\.sql$|_pm_routing\.sql$|_pm_fixes_r21\.sql$/.test(n))
       .map((n) => readFileSync(dir + n, 'utf8'));
     const money = readFileSync(dir + (readdirSync(dir).find((n) => n.endsWith('_property_management_money.sql')) ?? ''), 'utf8');
     const billStep = money.slice(money.indexOf("IF p_action = 'bill_save' THEN"), money.indexOf("ELSIF p_action = 'settlement_propose' THEN"));
@@ -25,7 +25,8 @@ describe('property management fixes: words', () => {
     // Raised while the migration itself runs, never to a person.
     codes.delete('pm_fixes_open_bills');
     expect(codes.size).toBeGreaterThan(95);
-    for (const code of ['not_company_paid', 'contractor_not_linked', 'warranty_claim_open', 'legal_review_open', 'evidence_recorder']) expect(codes.has(code), code).toBe(true);
+    for (const code of ['not_company_paid', 'contractor_not_linked', 'warranty_claim_open', 'legal_review_open', 'evidence_recorder',
+      'route_acted_on', 'route_outside', 'route_withdraw_key', 'legal_review_refused']) expect(codes.has(code), code).toBe(true);
     for (const code of codes) {
       // A blocked state and a completion carry their own codes after the colon, which have words too;
       // a phone match carries the name of the person on file, which is shown as it is.
@@ -86,5 +87,21 @@ describe('property management fixes: words', () => {
       expect(word(HISTORY_ACTIONS, action, true), action).toMatch(/[؀-ۿ]/);
       expect(word(HISTORY_ACTIONS, action, false), action).not.toBe(action);
     }
+  });
+
+  it('R21: what Procurement or Finance acted on, and the refusals with more than one reason, say what to do', () => {
+    const procurement = 'route_acted_on: Procurement already acted on it as PR-2026-0042; ask them to cancel it there, then come back here';
+    expect(pmError(new Error(procurement), false)).toBe('Procurement already acted on it (request PR-2026-0042); ask them to cancel it there, then come back here.');
+    expect(pmError(new Error(procurement), true)).toContain('PR-2026-0042');
+    expect(pmError(new Error('route_acted_on: Procurement already acted on it as a request; ask them to cancel it there, then come back here'), false)).not.toContain('(request');
+    expect(pmError(new Error('route_acted_on: Finance already acted on it with a bill; ask them to cancel the bill there, then come back here'), false)).toContain('cancel the bill there');
+    expect(pmError(new Error('request_state: Reopen the finished work before a new quote'), false)).toBe('Reopen the finished work before a new quote.');
+    expect(pmError(new Error('request_state: This request is closed'), false)).toBe('This request is closed, or its state does not allow this.');
+    expect(pmError(new Error('agreement_state: Only a draft or an active agreement is reviewed'), true)).toBe('لا يُرسل إلى الشؤون القانونية إلا مسودة أو اتفاقية سارية.');
+    expect(pmError(new Error('contractor_not_found: The quote names no contractor'), false)).toContain("choose the repair's contractor first");
+    expect(pmError(new Error("evidence_recorder: You recorded Legal's answer, so someone else activates the agreement"), false)).toContain('activates');
+    expect(pmError(new Error('bearer_billed: raw'), false)).toContain('a posted one is paid');
+    expect(word(LEGAL_OUTCOME, 'manual_evidence', false)).toBe('Recorded by hand');
+    expect(storedText('Bill corrected, repair cancelled: Not owed', true)).toBe('صُحّحت الفاتورة، أُلغي طلب الصيانة: Not owed');
   });
 });

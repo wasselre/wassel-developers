@@ -106,6 +106,7 @@ export const LEGAL_OUTCOME: Words = {
   cleared: ['أجازتها الشؤون القانونية', 'Cleared by Legal'],
   cleared_with_conditions: ['أجازتها بشروط', 'Cleared with conditions'],
   changes_required: ['طلبت تعديلات', 'Changes required'],
+  manual_evidence: ['سُجّل الرد يدوياً', 'Recorded by hand'],
 };
 export const WARRANTY_STATUS: Words = {
   open: ['بانتظار رد الضامن', 'Waiting for the warranty'], accepted: ['يغطيها الضمان', 'Covered by the warranty'],
@@ -178,6 +179,8 @@ export function storedText(value: string | null | undefined, isAr: boolean): str
   const v = value ?? '';
   const sold = /^Sold: the buyer in Sales owns it from (\d{4}-\d{2}-\d{2})$/.exec(v);
   if (sold) return isAr ? `بيعت: يملكها المشتري في المبيعات من ${sold[1]}` : v;
+  const corrected = /^Bill corrected, repair cancelled: ([\s\S]*)$/.exec(v);
+  if (corrected) return isAr ? `صُحّحت الفاتورة، أُلغي طلب الصيانة: ${corrected[1]}` : v;
   const cancelled = /^Repair cancelled: ([\s\S]*)$/.exec(v);
   if (cancelled) return isAr ? `أُلغي طلب الصيانة: ${cancelled[1]}` : v;
   return v;
@@ -299,7 +302,7 @@ const ERRORS: Words = {
   not_emergency: ['لا يتجاوز حدَّ المكتب دون المالك إلا الطارئ.', 'Only an emergency can go past the limit without the owner.'],
   approval_route: ['اختر طريقة اعتماد العرض.', 'Choose how the quote was approved.'],
   photo_kind: ['اختر قبل العمل أو بعده أو إثباتاً.', 'Choose before, after or evidence.'],
-  cost_bearer: ['لا تُصدر فاتورة على المالك إلا لتكلفة يتحملها المالك.', 'Only a cost the owner bears is billed to the owner.'],
+  cost_bearer: ['لا يُفوتر على حساب الملاك إلا طلب يدفعه المالك أو المستأجر.', 'Only a repair the owner or the tenant pays is billed through the owners\' account.'],
   payment_amount: ['اكتب المبلغ بالريال بخانتين عشريتين على الأكثر.', 'Write the amount in SAR, with at most two decimals.'],
   bill_date: ['اختر تاريخ الفاتورة.', 'Choose the bill\'s date.'],
   bill_basis: ['اختر طريقة توزيع التكلفة.', 'Choose how the cost is split.'],
@@ -345,7 +348,8 @@ const ERRORS: Words = {
   // Routing by who pays, warranty claims and Legal's review (part 2 of the November 2026 fixes).
   not_company_paid: ['لا يُحال إلى المشتريات أو المالية إلا طلب تتحمّل الشركة تكلفته.', 'Only a repair the company pays goes to Procurement or Finance.'],
   repair_routed: ['أُحيل هذا الطلب إلى المشتريات أو المالية؛ اسحب تلك الإحالة أولاً.', 'This repair went to Procurement or Finance; withdraw that first.'],
-  contractor_not_linked: ['اربط المقاول بقائمة الموردين المشتركة أولاً (صفحة الأشخاص).', 'Link the contractor to the shared supplier list first (People page).'],
+  contractor_not_linked: ['اربط المقاول بقائمة الموردين المشتركة أولاً (صفحة الأشخاص). يربطه من يدير أشخاص الأملاك ويرى قائمة الموردين في المشتريات أو المالية.',
+    'Link the contractor to the shared supplier list first (People page). Someone who manages Property\'s people and sees the supplier list in Procurement or Finance links it.'],
   handoff_not_found: ['هذه الإحالة غير متاحة.', 'This handoff is not available.'],
   vat_rate: ['نسبة الضريبة من ٠ إلى ١٠٠٪.', 'The VAT rate is 0 to 100 percent.'],
   shared_party_not_found: ['اختر جهة نشطة من القائمة المشتركة.', 'Choose an active party on the shared list.'],
@@ -354,7 +358,11 @@ const ERRORS: Words = {
   warranty_not_found: ['هذه المطالبة غير متاحة.', 'This claim is not available.'],
   warranty_state: ['لا تسمح حالة المطالبة بذلك.', 'The claim\'s state does not allow this.'],
   warranty_claim_open: ['مطالبة الضمان ما زالت مفتوحة؛ يتغيّر من يتحمّل التكلفة بعد أن يرفضها الضامن.', 'The warranty claim is still open; who pays changes once the warranty refuses it.'],
-  bearer_billed: ['فُوتر هذا الطلب على حساب المالك؛ ألغِ تلك الفاتورة أولاً.', 'This repair is billed through the owner\'s account; cancel that bill first.'],
+  bearer_billed: ['فُوتر هذا الطلب على حساب الملاك، فلا يصير على الشركة أو الضمان: تُلغى الفاتورة إن كانت مسودة، وتُسدَّد إن رُحّلت، وإن لم تعد مستحقة يُلغى الطلب ثم تُصحَّح. يبقى التبديل بين المالك والمستأجر ممكناً.',
+    'This repair is billed through the owners\' account, so it does not become the company\'s or the warranty\'s: a draft bill is cancelled, a posted one is paid, and one no longer owed is corrected once the repair is cancelled. Owner and tenant can still be swapped.'],
+  route_acted_on: ['تصرّفت الجهة المستلمة في هذه الإحالة؛ اطلب منها إلغاء ما أنشأته هناك، ثم عُد إليه هنا.', 'The receiving workspace already acted on it; ask them to cancel what they made there, then come back here.'],
+  route_outside: ['سُجّل أنه تمّ خارج التطبيق، فلا يُسحب ولا يتغيّر من يدفع.', 'It was recorded as done outside the app, so it is not withdrawn and who pays stays as it is.'],
+  route_withdraw_key: ['أُحيل هذا الطلب إلى المشتريات أو المالية؛ يلغيه من يملك صلاحية الإحالة، فتُسحب الإحالة معه.', 'This repair went to Procurement or Finance; someone who may send repairs there cancels it, so that is withdrawn with it.'],
   not_tenant_paid: ['لا يُحمَّل المستأجر إلا طلباً يتحمّل هو تكلفته.', 'Only a repair the tenant pays is charged to the tenant.'],
   no_lease: ['لا يوجد عقد إيجار للوحدة يُحمَّل عليه المبلغ.', 'The unit has no lease to charge.'],
   not_billed: ['أنشئ فاتورة المقاول أولاً.', 'Make the contractor\'s bill first.'],
@@ -362,10 +370,11 @@ const ERRORS: Words = {
   legal_review_open: ['لم ترد الشؤون القانونية بعد؛ انتظر ردها أو اسحب الإحالة.', 'Legal has not answered yet; wait for it or withdraw the review.'],
   legal_review_stale: ['تغيّرت الاتفاقية بعد أن راجعتها الشؤون القانونية؛ أرسلها لها من جديد.', 'The agreement changed after Legal saw it; send it to Legal again.'],
   legal_changes_required: ['طلبت الشؤون القانونية تعديلات؛ عدّل الاتفاقية وأرسلها من جديد.', 'Legal asked for changes; change the agreement and send it again.'],
+  legal_review_refused: ['رفضت الشؤون القانونية استلام المراجعة؛ أرسلها من جديد قبل التفعيل.', 'Legal refused to take the review on; send it again before activating.'],
   bill_not_correctable: ['لا تُصحَّح هنا إلا فاتورة مُرحّلة على صيانة أُلغيت.', 'Only a posted bill on a cancelled repair is corrected here.'],
   bill_partly_paid: ['سُدّد جزء من هذه الفاتورة، فلا تُصحَّح هنا: ما دُفع للمورد يُسوّى معه أولاً.', 'Part of this bill is paid already, so it is not corrected here: what the supplier was paid is settled with them first.'],
   bill_corrected: ['صُحّحت هذه الفاتورة وعُكس قيدها؛ لا تُسدَّد ولا تتغيّر.', 'This bill was corrected and its entry reversed; it is not paid or changed.'],
-  evidence_recorder: ['سجّلتَ ردّ الشؤون القانونية بنفسك، فيعتمد الاتفاقية شخص آخر.', 'You recorded Legal\'s answer, so someone else approves the agreement.'],
+  evidence_recorder: ['سجّلتَ ردّ الشؤون القانونية بنفسك، فيفعّل الاتفاقية شخص آخر.', 'You recorded Legal\'s answer, so someone else activates the agreement.'],
 };
 
 /** The exact sentence behind a refusal code that the database raises for more than one reason. */
@@ -374,6 +383,15 @@ const ERROR_DETAILS: Record<string, Words> = {
     'Choose who gives the warranty': ['اختر من يعطي الضمان.', 'Choose who gives the warranty.'],
     'Name who gives the warranty, or write their reference': ['اختر الضامن أو اكتب مرجع المطالبة لديه.', 'Name who gives the warranty, or write their reference.'],
     'Say whether the warranty covers it': ['حدّد هل يغطيه الضمان.', 'Say whether the warranty covers it.'],
+  },
+  request_state: {
+    'Reopen the finished work before a new quote': ['أعد فتح العمل المنجز قبل عرض سعر جديد.', 'Reopen the finished work before a new quote.'],
+  },
+  agreement_state: {
+    'Only a draft or an active agreement is reviewed': ['لا يُرسل إلى الشؤون القانونية إلا مسودة أو اتفاقية سارية.', 'Only a draft or an active agreement goes to Legal.'],
+  },
+  contractor_not_found: {
+    'The quote names no contractor': ['لا يذكر العرض المعتمد مقاولاً؛ اختر مقاول الطلب أولاً.', 'The approved quote names no contractor; choose the repair\'s contractor first.'],
   },
   warranty_state: {
     'This claim was already answered': ['رُدّ على هذه المطالبة من قبل.', 'This claim was already answered.'],
@@ -402,6 +420,18 @@ export function pmError(e: unknown, isAr: boolean): string {
   if (code === 'state_blocked') return `${known[isAr ? 0 : 1]} ${rest.split(',').map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ')}`;
   if (code === 'completion_evidence') return `${known[isAr ? 0 : 1]} ${isAr ? 'ينقص' : 'Missing'}: ${rest.split(',').map((m) => word(MISSING_ITEMS, m.trim(), isAr)).join(isAr ? '، ' : ', ')}.`;
   if (code === 'inspection_incomplete') return `${known[isAr ? 0 : 1]} ${rest}`;
+  if (code === 'route_acted_on') {
+    const number = /acted on it as (\S+);/.exec(rest)?.[1];
+    if (rest.startsWith('Procurement')) {
+      const what = number && number !== 'a' ? number : '';
+      return isAr ? `تصرّفت المشتريات في هذه الإحالة${what ? ` (طلب الشراء ${what})` : ''}؛ اطلب منهم إلغاءه هناك، ثم عُد إليه هنا.`
+        : `Procurement already acted on it${what ? ` (request ${what})` : ''}; ask them to cancel it there, then come back here.`;
+    }
+    if (rest.startsWith('Finance')) {
+      return isAr ? 'تصرّفت المالية في هذه الإحالة (سجّلت لها فاتورة)؛ اطلب منهم إلغاء الفاتورة هناك، ثم عُد إليه هنا.'
+        : 'Finance already acted on it (it registered a bill); ask them to cancel the bill there, then come back here.';
+    }
+  }
   // The person already on file is named, so the user can tell whether it is the buyer.
   if (code === 'buyer_phone_on_file' || code === 'buyer_phone_linked') {
     const who = rest.split(' has this phone')[0]?.trim();

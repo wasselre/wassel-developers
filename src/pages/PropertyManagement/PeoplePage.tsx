@@ -175,8 +175,8 @@ function SharedLink({ party, open, onOpen, onDone }: { party: Row; open: boolean
       {can && <button type="button" className="app-secondary" onClick={onOpen}>{shared ? t('تغيير', 'Change') : t('ربط', 'Link')}</button>}
       {can && shared && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.contractorLink(String(party.id), null), onDone)}>{t('فك الربط', 'Unlink')}</button>}
     </div>
-    {!shared && !can && <p className="text-charcoal/70">{t('يربطه من يرى قائمة الموردين المشتركة في المشتريات أو المالية. تُحال تكلفة إصلاح تدفعه الشركة إلى المالية بعد ربطه.',
-      'Someone who sees the shared supplier list in Procurement or Finance links it. A company-paid repair\'s cost goes to Finance once it is linked.')}</p>}
+    {!shared && !can && <p className="text-charcoal/70">{t('يربطه من يدير أشخاص الأملاك ويرى قائمة الموردين المشتركة في المشتريات أو المالية؛ إن لم يجمعهما دور، يمنحهما المالك لدور واحد في إعدادات الأدوار. تُحال تكلفة إصلاح تدفعه الشركة إلى المالية بعد ربطه.',
+      'Someone who manages Property\'s people and sees the shared supplier list in Procurement or Finance links it; if no role has both, the owner gives one role both in Roles settings. A company-paid repair\'s cost goes to Finance once it is linked.')}</p>}
     {open && can && <div className="space-y-1">
       <input className="form-input w-full text-xs" placeholder={t('ابحث بالاسم أو السجل التجاري أو الرقم الضريبي', 'Search by name, CR or VAT number')} value={q} onChange={(e) => setQ(e.target.value)} />
       <ul>{(hits.data ?? []).map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2 py-1">

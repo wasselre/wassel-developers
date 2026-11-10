@@ -120,6 +120,12 @@ export interface PmHandoff {
   reason: string | null;
   /** The reader may open the handoff itself (handoffsApi.get): its evidence form, history and files. */
   visible: boolean;
+  /** A repair's: it still holds the repair (waiting, or answered and not cancelled by the receiver; R21-B-2). */
+  live?: boolean;
+  /** A repair's: the receiver cancelled or rejected the request or bill it made from it. */
+  receiver_cancelled?: boolean;
+  /** An agreement review's: the agreement's version it was sent with (each send is the handoff's next version). */
+  agreement_version?: number;
 }
 
 /** A repair's way out of Property Management: Procurement or Finance, the warranty, or the tenant. */
@@ -137,6 +143,10 @@ export interface RepairRouting {
 export interface AgreementReview {
   version: number;
   handoffs: PmHandoff[];
+  /** Why activation waits for Legal, for this reader; null when it does not. */
+  hold: 'open' | 'refused' | 'stale' | 'changes_required' | 'recorder' | null;
+  /** The latest live review covers the agreement's version and terms: nothing to send again. */
+  current: boolean;
   receiver_on: boolean;
   can: { send: boolean };
 }

@@ -37,6 +37,7 @@ for (const name of readdirSync('supabase/migrations').filter((n) => n.includes('
 await load('_pm_fixes_intake.sql');
 await load('_pm_fixes_r9.sql');
 await load('_pm_routing.sql');
+await load('_pm_fixes_r21.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -579,12 +580,17 @@ await check('part 2: a company-paid repair is sent for buying once; an owner-pai
   assert.equal(await refusal(U.maint, 'app_pm_route_action', 'send_buying', { id: owners }), 'not_company_paid');
   const r = await officeRepair('Lobby lights', null);
   assert.equal(await refusal(U.leasing, 'app_pm_route_action', 'send_buying', { id: r }), 'permission_required');
+  // Property approves the work before Procurement records it as approved by Property (R21-B-6).
+  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'send_buying', { id: r }), 'quote_not_approved');
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: r, amount: '350', scope: 'Six LED panels' });
+  await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: r, route: 'owner', owner_party_id: S.owner4, evidence: 'Owner agreed by phone' });
   const first = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r, scope: 'Six LED panels for the lobby', need_by: day(10) });
   const again = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r });
   assert.deepEqual([again.handoff_id, again.repeated, first.repeated], [first.handoff_id, true, false]);
   assert.equal(await scalar(`select count(*)::int from app_handoffs where source_id = $1 and type = 'pm_repair_buying'`, [r]), 1);
   const h = (await q(`select payload, status from app_handoffs where id = $1`, [first.handoff_id]))[0];
-  assert.deepEqual([h.status, h.payload.repair_id, h.payload.scope, h.payload.need_by], ['open', r, 'Six LED panels for the lobby', day(10)]);
+  assert.deepEqual([h.status, h.payload.repair_id, h.payload.scope, h.payload.need_by, h.payload.quote_version, h.payload.approved_cost.before_vat],
+    ['open', r, 'Six LED panels for the lobby', day(10), 1, '350.00']);
   // It went one way: no cost handoff, no change of who pays, and no bill here.
   assert.equal(await refusal(U.maint, 'app_pm_route_action', 'send_cost', { id: r }), 'repair_routed');
   assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'owner' }), 'repair_routed');
@@ -593,7 +599,9 @@ await check('part 2: a company-paid repair is sent for buying once; an owner-pai
   await call(U.boss, 'app_handoff_record_evidence', first.handoff_id, today, 'Bought by head office on PO 77', null);
   const seen = await call(U.maint, 'app_pm_request_routing', r);
   assert.deepEqual([seen.handoffs[0].status, seen.handoffs[0].answered_mode, seen.receiver_on.procurement], ['answered', 'manual', false]);
-  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'withdraw', { id: r, handoff_id: first.handoff_id, reason: 'Mistake' }), 'handoff_closed');
+  // Recorded as done outside the app: nothing here undoes it (R21-B-2).
+  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'withdraw', { id: r, handoff_id: first.handoff_id, reason: 'Mistake' }), 'route_outside');
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'owner' }), 'route_outside');
 });
 
 await check('part 2: the approved cost goes to Finance once the contractor is on the shared list', async () => {
@@ -741,6 +749,109 @@ await check('part 2: an agreement goes to Legal; approval waits for the answer a
     assert.equal(again.handoffs[0].visible, true);
     assert.ok(n > 0 && n <= 3, `three keys for the review type, once (${n})`);
   });
+});
+
+const refusalText = async (user, fn, ...args) => {
+  try { await call(user, fn, ...args); return null; } catch (e) { return String(e.message); }
+};
+
+await check('R21: cancelling a repair withdraws what still waits; what Procurement or Finance acted on is cancelled there first', async () => {
+  // Stand-ins for Procurement's requests and Finance's bills: Property reads only their state, by name.
+  await db.exec(`CREATE TABLE public.app_proc_requests (id uuid PRIMARY KEY, status text NOT NULL);
+    CREATE TABLE public.app_fin_bills (id uuid PRIMARY KEY, status text NOT NULL);`);
+  const answer = (handoff, table, target, outcome, ans) => db.query(`update app_handoffs set status = 'answered', answered_mode = 'workspace', outcome = $2,
+    answer = $3, target_table = $4, target_id = $5 where id = $1`, [handoff, outcome, JSON.stringify(ans), table, target]);
+  const r = await officeRepair('Fix the intercom', '200');
+  const sent = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r });
+  // Cancelling withdraws it, which takes the routing key.
+  assert.equal(await refusal(U.mgr1, 'app_pm_maintenance_action', 'cancel', { id: r, reason: 'The tenant fixed it' }), 'route_withdraw_key');
+  const done = await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r, reason: 'The tenant fixed it' });
+  assert.deepEqual([done.withdrawn, done.outside], [1, 0]);
+  assert.deepEqual(await q(`select status, reason from app_handoffs where id = $1`, [sent.handoff_id]),
+    [{ status: 'withdrawn', reason: 'Repair cancelled: The tenant fixed it' }]);
+
+  // Procurement made a request from it: the repair is not cancelled, nor its way changed, until that is cancelled there.
+  const r2 = await officeRepair('Replace the gate motor', '900');
+  const s2 = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r2 });
+  const PR = uuid(7001);
+  await db.query(`insert into app_proc_requests values ($1, 'approved')`, [PR]);
+  await answer(s2.handoff_id, 'app_proc_requests', PR, 'request_created', { request_id: PR, request_number: 'PR-2026-0042' });
+  for (const [fn, action, extra] of [['app_pm_maintenance_action', 'cancel', { reason: 'Not needed' }], ['app_pm_route_action', 'withdraw', { handoff_id: s2.handoff_id, reason: 'Mistake' }],
+    ['app_pm_maintenance_action', 'triage', { cost_bearer: 'owner' }], ['app_pm_route_action', 'send_cost', {}]]) {
+    const text = await refusalText(U.maint, fn, action, { id: r2, ...extra });
+    assert.ok(text?.startsWith('route_acted_on: Procurement') && text.includes('PR-2026-0042'), `${action}: ${text}`);
+  }
+  assert.equal((await call(U.maint, 'app_pm_request_routing', r2)).handoffs[0].live, true);
+  // Procurement cancels its request: the handoff no longer holds the repair, which is sent again or cancelled.
+  await db.query(`update app_proc_requests set status = 'cancelled' where id = $1`, [PR]);
+  const panel = await call(U.maint, 'app_pm_request_routing', r2);
+  assert.deepEqual([panel.handoffs[0].live, panel.handoffs[0].receiver_cancelled], [false, true]);
+  const again = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r2 });
+  assert.deepEqual([again.repeated, await scalar(`select source_version from app_handoffs where id = $1`, [again.handoff_id])], [false, 2]);
+  assert.equal((await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed after all' })).withdrawn, 1);
+
+  // Finance registered a bill for its cost: cancelled there first, in Finance's words.
+  const r3 = await officeRepair('Fix the boiler valve', '450');
+  const s3 = await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r3 });
+  const BILL = uuid(7002);
+  await db.query(`insert into app_fin_bills values ($1, 'registered')`, [BILL]);
+  await answer(s3.handoff_id, 'app_fin_bills', BILL, 'bill_registered', { bill_id: BILL });
+  assert.ok((await refusalText(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r3, reason: 'Not needed' }))?.startsWith('route_acted_on: Finance'));
+  await db.query(`update app_fin_bills set status = 'cancelled' where id = $1`, [BILL]);
+  assert.equal((await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r3, reason: 'Not needed' })).withdrawn, 0);
+
+  // Recorded as done outside the app: the repair is cancelled and the record stays.
+  const lobby = await scalar(`select id from app_pm_requests where title = 'Lobby lights'`);
+  assert.equal((await call(U.maint, 'app_pm_maintenance_action', 'cancel', { id: lobby, reason: 'Done by head office' })).outside, 1);
+});
+
+await check('R21: a cost resent with the other VAT reading is a new version; the same reading is the same handoff', async () => {
+  const r = await officeRepair('Fix the pump seal', '300');
+  const a = await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r, includes_vat: true });
+  const b = await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r, includes_vat: false });
+  assert.deepEqual([b.repeated, b.handoff_id === a.handoff_id], [false, false]);
+  assert.equal(await scalar(`select status from app_handoffs where id = $1`, [a.handoff_id]), 'superseded');
+  assert.equal((await scalar(`select payload from app_handoffs where id = $1`, [b.handoff_id])).amount.total, '345.00');
+  assert.equal((await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r, includes_vat: false })).handoff_id, b.handoff_id);
+});
+
+await check("R21: Legal's clearance covers the terms; a review Legal refused, or one withdrawn, is sent again", async () => {
+  // A unit of its own: one active agreement per unit at a time.
+  const unit = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Apartment 21', unit_number: '21', building_id: S.cedar })).id;
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.owner4, share: '100', effective_from: '2026-01-01' });
+  const ag = (await call(U.mgr1, 'app_pm_agreement_action', 'save', { number: 'MA-LGL-2', owner_party_id: S.owner4, starts_on: today, units: [unit],
+    terms: { fee_basis: 'none' } })).id;
+  const detail = await call(U.boss, 'app_pm_agreement', ag);
+  await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: ag, terms_id: detail.terms[0].id });
+  const h1 = (await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag })).handoff_id;
+  assert.equal((await call(U.mgr1, 'app_pm_agreement_review', ag)).hold, 'open');
+  await call(U.boss, 'app_handoff_record_evidence', h1, today, 'Cleared by the lawyer by email', null);
+  let review = await call(U.mgr1, 'app_pm_agreement_review', ag);
+  assert.deepEqual([review.hold, review.current, review.handoffs[0].agreement_version], [null, true, review.version]);
+  // New fee terms after Legal cleared it: Legal has not seen them (R21-B-4).
+  await call(U.mgr1, 'app_pm_agreement_action', 'terms_add', { id: ag, effective_from: day(30), fee_basis: 'fixed_monthly', fee_fixed: '500' });
+  review = await call(U.mgr1, 'app_pm_agreement_review', ag);
+  assert.deepEqual([review.hold, review.current], ['stale', false]);
+  assert.equal(await refusal(PEOPLE.owner, 'app_pm_agreement_action', 'activate', { id: ag }), 'legal_review_stale');
+  // Sent again on the same agreement version: the handoff's next version.
+  const h2 = (await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag })).handoff_id;
+  assert.notEqual(h2, h1);
+  // Legal refuses to take it on (R21-B-5): activation waits until it is sent again.
+  await db.query(`update app_handoffs set status = 'refused', refusal_code = 'not_ours', reason = 'Send it with the signed copy', closed_at = now() where id = $1`, [h2]);
+  assert.equal((await call(U.mgr1, 'app_pm_agreement_review', ag)).hold, 'refused');
+  assert.equal(await refusal(PEOPLE.owner, 'app_pm_agreement_action', 'activate', { id: ag }), 'legal_review_refused');
+  const h3 = (await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag })).handoff_id;
+  assert.ok(h3 !== h2 && h3 !== h1);
+  // Withdrawn by its sender, and sent again: also a new handoff, not the withdrawn one.
+  await call(U.mgr1, 'app_pm_agreement_review_action', 'withdraw', { id: ag, handoff_id: h3, reason: 'Wrong file' });
+  const h4 = (await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag })).handoff_id;
+  assert.ok(![h1, h2, h3].includes(h4));
+  assert.equal((await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag })).repeated, true, 'sent once while it waits');
+  await call(U.boss, 'app_handoff_record_evidence', h4, today, 'Cleared with the new fee', null);
+  // Legal asked for nothing more: activated by someone other than the recorder (D-2).
+  assert.equal(await refusal(U.boss, 'app_pm_agreement_action', 'activate', { id: ag }), 'evidence_recorder');
+  await call(PEOPLE.owner, 'app_pm_agreement_action', 'activate', { id: ag });
+  assert.equal(await scalar(`select status from app_pm_agreements where id = $1`, [ag]), 'active');
 });
 
 await check('part 2 (R13): a posted bill on a cancelled repair is corrected by reversing its entry, and leaves the list', async () => {

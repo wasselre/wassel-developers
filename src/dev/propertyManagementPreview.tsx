@@ -51,6 +51,8 @@ const LEASES = [lease('l1', 'L-001', 'ended', { pm_unit_id: 'u1', unit: 'Apartme
 
 // Part 2: who pays decides where a repair goes. r2 the company (with Procurement), r3 the warranty, r5 the tenant.
 const BEARER: Record<string, string> = { r1: 'owner', r2: 'office', r3: 'warranty', r5: 'tenant' };
+// &acted=1: Procurement has already made its request from r2's buying handoff (R21-B-2).
+const acted = params.get('acted') === '1';
 const QA_PERSON = { id: ME, name: 'مدير الأملاك', name_en: 'Property manager' };
 const COLLEAGUE = { id: 'qa-colleague', name: 'زميل المكتب', name_en: 'Office colleague' };
 const HANDOFF_BASE = { status: 'open', outcome: null, answer: {}, answered_mode: null, source_version: 1, opened_at: new Date(Date.now() - 3600000).toISOString(),
@@ -177,8 +179,13 @@ const api: PmApi = {
   maintenanceAction: ok.bind(null, 'maintenanceAction') as PmApi['maintenanceAction'],
   routing: async (id) => ({ cost_bearer: BEARER[id] ?? 'owner', receiver_on: { procurement: false, finance: false },
     can: { route: !assigneeOnly, warranty: !assigneeOnly, charge: rentOn && !assigneeOnly },
-    handoffs: id === 'r2' ? [handoff('h1', { type: 'pm_repair_buying' }),
-      handoff('h0', { type: 'pm_repair_cost', status: 'withdrawn', reason: 'Bought by head office instead', opened_by: QA_PERSON, opened_at: new Date(Date.now() - 86400000 * 2).toISOString() })] : [],
+    handoffs: id === 'r2' ? [acted
+      ? handoff('h1', { type: 'pm_repair_buying', status: 'answered', answered_mode: 'workspace', outcome: 'request_created', answer: { request_number: 'PR-2026-0042' }, live: true, receiver_cancelled: false })
+      : handoff('h1', { type: 'pm_repair_buying', live: true, receiver_cancelled: false }),
+      handoff('h00', { type: 'pm_repair_cost', status: 'answered', answered_mode: 'workspace', outcome: 'bill_registered', live: false, receiver_cancelled: true,
+        opened_by: QA_PERSON, opened_at: new Date(Date.now() - 86400000).toISOString() }),
+      handoff('h0', { type: 'pm_repair_cost', status: 'withdrawn', reason: 'Repair cancelled: Bought by head office instead', live: false, receiver_cancelled: false,
+        opened_by: QA_PERSON, opened_at: new Date(Date.now() - 86400000 * 2).toISOString() })] : [],
     warranty: id === 'r3' ? [{ id: 'w1', status: 'open', against: 'developer', reference: 'AS-2026-114', opened_on: day(-3), contractor: null, note: null, answer_note: null }] : [],
     tenant_charge: null }),
   routeAction: ok.bind(null, 'routeAction') as PmApi['routeAction'],
@@ -186,8 +193,10 @@ const api: PmApi = {
   contractorLink: async (party, shared) => ok('contractorLink', { party, shared }),
   sharedParties: async (q) => [{ id: 'sp1', kind: 'company', name_ar: 'شركة الهواء البارد للتجارة', name_en: 'Cool Air Trading', cr_number: '1010101010', vat_number: '300000000000003', status: 'active', q }] as never,
   agreementReview: async (id) => ({ version: 2, receiver_on: false, can: { send: true },
-    handoffs: id === 'a2' ? [handoff('h8', { source_version: 2 })]
-      : [handoff('h9', { status: 'answered', answered_mode: 'manual', source_version: 2, evidence_by: QA_PERSON, evidence_date: day(-1) })] }),
+    hold: id === 'a2' ? 'open' : 'recorder', current: true,
+    handoffs: id === 'a2' ? [handoff('h8', { source_version: 2, agreement_version: 2 })]
+      : [handoff('h9', { status: 'answered', answered_mode: 'manual', outcome: 'manual_evidence', source_version: 3, agreement_version: 2, evidence_by: QA_PERSON, evidence_date: day(-1) }),
+        handoff('h7', { status: 'refused', reason: 'Send it with the signed copy', source_version: 2, agreement_version: 2, opened_at: new Date(Date.now() - 86400000 * 2).toISOString() })] }),
   agreementReviewAction: ok.bind(null, 'agreementReviewAction') as PmApi['agreementReviewAction'],
   handoff: async (id) => ({ id, can: { record_evidence: id !== 'h9', answer: false },
     events: [{ at: new Date(Date.now() - 3600000).toISOString(), action: 'opened', from: null, to: 'open', details: {}, by: COLLEAGUE }] }) as never,

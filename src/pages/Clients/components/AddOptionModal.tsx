@@ -13,6 +13,7 @@ import {
 } from '@/lib/projects/projectView';
 import { buildOptionFacts } from '@/lib/matching/optionFacts';
 import type { AppModel, AppRecord } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 
 interface Props {
   clientId: string;
@@ -178,7 +179,8 @@ export default function AddOptionModal({ clientId, isAr, onClose }: Props) {
     } else if (res.outcome === 'eliminated_exists') {
       addToast(L('هذا الخيار مستبعد سابقاً لهذا العميل — أعد تفعيله من قائمة الخيارات.', 'This option was eliminated for this client — reactivate it from the options list.'), 'error');
     } else {
-      addToast(L('تعذّرت إضافة الخيار.', 'Could not add the option.'), 'error');
+      // A refusal says why; only a version conflict is another user's edit.
+      addToast(res.conflict ? saveConflictText(res.conflict, isAr) : L('تعذّرت إضافة الخيار.', 'Could not add the option.'), 'error');
     }
   }
 

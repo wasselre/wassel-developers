@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Screens that save records word a save that did not go through with `saveConflictText`
- * (src/lib/parties/errors.ts): only a version conflict speaks of another user's edit, and a
+ * Screens that save records word a save that did not go through with `saveConflictText`, or with
+ * `saveRefusalReason` after a subject of their own (src/lib/parties/errors.ts): only a version
+ * conflict speaks of another user's edit, and a
  * refusal says why in the person's language. These screens used to call every conflict an edit
  * made elsewhere, or showed the database's English, or asked to try again.
  */
@@ -21,13 +22,18 @@ const SCREENS: Record<string, string[]> = {
   'src/pages/Clients/components/LogUnansweredRequestModal.tsx': ['Could not save — reload and try again'],
   'src/pages/Chats/components/CompleteWhatsAppFollowupModal.tsx': [],
   'src/pages/Chats/components/LogInteractionModal.tsx': [],
+  'src/pages/Followups/components/QuickVisitModal.tsx': ["res.status === 'conflict' && res.message ? res.message"],
+  'src/pages/Chats/components/LeadIntakeModal.tsx': ['addToast(result.message ??'],
+  'src/pages/Clients/components/AddOptionModal.tsx': [],
+  'src/pages/Followups/components/BookingProjectPreferences.tsx': ['or save conflict'],
+  'src/pages/Projects/components/UnitsInventory.tsx': ['const { unit } = await saveUnitToClient'],
 };
 
 describe('record screens tell a refusal from another user\'s edit', () => {
   for (const [file, retired] of Object.entries(SCREENS)) {
     it(file, () => {
       const source = readFileSync(file, 'utf8');
-      expect(source).toContain('saveConflictText(');
+      expect(source).toMatch(/saveConflictText\(|saveRefusalReason\(/);
       for (const text of retired) expect(source, text).not.toContain(text);
       // A screen that keeps its own words for another user's edit says them only for a version conflict.
       for (const line of source.split('\n').filter((l) => /edited elsewhere|مكان آخر|مستخدم آخر/.test(l))) {
@@ -40,7 +46,7 @@ describe('record screens tell a refusal from another user\'s edit', () => {
     const form = readFileSync('src/pages/Records/RecordFormPage.tsx', 'utf8');
     const stop = form.indexOf('if (linkedFailure) {');
     expect(stop).toBeGreaterThan(0);
-    expect(form.slice(stop, stop + 400)).toMatch(/saveConflictText\(linkedFailure, isAr, true\)[\s\S]*return false;/);
+    expect(form.slice(stop, stop + 700)).toMatch(/linkedCreateFailureText\(linkedFailure, createdLinked, isAr\)[\s\S]*return false;/);
     // The stop comes before the record itself is saved.
     expect(stop).toBeLessThan(form.indexOf('const result = await saveRecord(record, { expectedVersion });'));
   });
@@ -52,6 +58,9 @@ describe('record screens tell a refusal from another user\'s edit', () => {
     expect(modal).toMatch(/if \(outcome\.keepOpen\) \{[\s\S]*?return;/);
     const list = readFileSync('src/pages/Records/RecordListPage.tsx', 'utf8');
     expect(list).toContain("if (count > 0 && !reported) addToast(t('records.bulk_edit_updated', { count }), 'success');");
+    // After a partly refused run, the records that were not updated stay selected.
+    expect(list).toContain('setSelectedIds(new Set(notUpdatedIds));');
+    expect(modal).toContain('[...refused, ...conflicts].map((r) => r.id)');
   });
 
   it('the follow-up completion and the option saves hand the store\'s outcome to the screen', () => {

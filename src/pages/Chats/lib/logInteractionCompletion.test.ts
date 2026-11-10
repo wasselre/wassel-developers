@@ -24,10 +24,23 @@ describe('Chats interaction completion shares the authoritative follow-up path',
     expect(await completeLoggedInteraction({ ...args, taskAction: 'cancel', outcomeKey: 'recontact_later' })).toMatchObject({ ok: false, reason: 'validation' });
     expect(save).not.toHaveBeenCalled();
   });
-  it('stops when cancellation conflicts instead of creating another task', async () => {
-    const { save, args } = setup(); save.mockResolvedValue({ status: 'conflict', message: 'New version' });
-    expect(await completeLoggedInteraction({ ...args, taskAction: 'cancel' })).toMatchObject({ ok: false, reason: 'conflict', conflict: { message: 'New version' } });
+  it('creates the replacement before cancelling, so a refused creation cancels nothing', async () => {
+    const refusal: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'Permission required to save this record' };
+    const { save, args } = setup(); save.mockResolvedValue(refusal);
+    expect(await completeLoggedInteraction({ ...args, taskAction: 'cancel' })).toEqual({ ok: false, reason: 'conflict', conflict: refusal });
     expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0].id).toBe('stable-interaction');
+  });
+  it('stops when the cancellation conflicts, keeping the new task for the retry', async () => {
+    const { save, rows, args } = setup();
+    save.mockImplementationOnce(async (row: AppRecord) => { rows.set(row.id, { ...row, version: 1 }); return { status: 'saved' }; })
+      .mockResolvedValueOnce({ status: 'conflict', kind: 'version_mismatch', message: 'New version' });
+    expect(await completeLoggedInteraction({ ...args, taskAction: 'cancel' })).toMatchObject({ ok: false, reason: 'conflict', conflict: { message: 'New version' } });
+    expect(save.mock.calls.map(([row]) => [row.id, row.data.followup_status])).toEqual([['stable-interaction', 'open'], ['current-task', 'cancelled']]);
+    // The retry reuses the created task and cancels, then completes it.
+    save.mockClear();
+    expect(await completeLoggedInteraction({ ...args, taskAction: 'cancel' })).toMatchObject({ ok: true });
+    expect(save.mock.calls.map(([row]) => [row.id, row.data.followup_status])).toEqual([['current-task', 'cancelled'], ['stable-interaction', 'completed']]);
   });
   it("carries a refused task creation's reason instead of asking to refresh", async () => {
     const refusal: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'Permission required to save this record' };

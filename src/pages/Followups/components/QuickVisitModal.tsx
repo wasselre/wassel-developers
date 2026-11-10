@@ -14,6 +14,7 @@ import { useAppStore } from '@/stores/appStore';
 import type { AppRecord, ModelField } from '@/types';
 import { riyadhNowWithOffset, withRiyadhOffset } from '@/lib/time/riyadhInput';
 import { normalizePhone } from '@/lib/phone';
+import { saveRefusalReason } from '@/lib/parties/errors';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
 
 // Project visited (+ units) is one control (ProjectUnitsSummaryButton → the
@@ -133,7 +134,10 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
         } }, { expectedVersion: null });
         if (res.status !== 'saved') {
           setSaving(false);
-          addToast(res.status === 'conflict' && res.message ? res.message : (isAr ? 'لم يُنشأ العميل — أعد المحاولة' : 'The client was not created — try again'), 'error');
+          // A refusal says why in the person's language; the database's own sentence is never shown raw.
+          addToast(res.status === 'conflict'
+            ? (isAr ? `لم يُنشأ العميل: ${saveRefusalReason(res, true)}` : `The client was not created: ${saveRefusalReason(res, false)}`)
+            : (isAr ? 'لم يُنشأ العميل — أعد المحاولة' : 'The client was not created — try again'), 'error');
           return;
         }
         clientId = id;
@@ -148,7 +152,9 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
     setSaving(false);
     // Only a saved visit exists: a queued or refused save is not reported as recorded.
     if (res.status !== 'saved') {
-      addToast(isAr ? 'لم تُحفظ الزيارة — أعد المحاولة' : 'The visit was not saved — try again', 'error');
+      addToast(res.status === 'conflict'
+        ? (isAr ? `لم تُحفظ الزيارة: ${saveRefusalReason(res, true)}` : `The visit was not saved: ${saveRefusalReason(res, false)}`)
+        : (isAr ? 'لم تُحفظ الزيارة — أعد المحاولة' : 'The visit was not saved — try again'), 'error');
       return;
     }
     addToast(pickClient && newClient && !existingForPhone

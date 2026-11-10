@@ -17,6 +17,7 @@ import ProjectDetailPage from '@/pages/Projects/ProjectDetailPage';
 import UnitDrawer from '@/pages/Projects/components/UnitDrawer';
 import { resolveProjectView } from '@/lib/projects/projectView';
 import Modal from '@/components/ui/Modal';
+import { saveRefusalReason } from '@/lib/parties/errors';
 
 const EMPTY: AppRecord[] = [];
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
@@ -139,8 +140,12 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
       }
       if (!selectedUnits.length) results.push(await saveProjectToClient(client.id, project, 'follow_up'));
       const blocked = results.some(r => !r.ok || r.outcome === 'eliminated_exists');
+      // A save that did not go through says why; only a version conflict is another user's edit.
+      const conflict = results.find(r => r.conflict)?.conflict;
       setSaveMessage(blocked
-        ? L('لم تُحفظ كل الخيارات. راجع خيارات العميل؛ قد يكون أحدها مستبعداً أو تعارض الحفظ.', 'Not all choices were saved. Check client options for an eliminated choice or save conflict.')
+        ? conflict
+          ? L(`لم تُحفظ كل الخيارات: ${saveRefusalReason(conflict, true)}`, `Not all choices were saved: ${saveRefusalReason(conflict, false)}`)
+          : L('لم تُحفظ كل الخيارات. راجع خيارات العميل؛ قد يكون أحدها مستبعداً.', 'Not all choices were saved. Check client options for an eliminated choice.')
         : results.some(r => r.outcome === 'queued')
           ? L('محفوظ محلياً — ينتظر المزامنة', 'Saved locally — awaiting sync')
           : L('حُفظ الاختيار في خيارات العميل', 'Selection saved to client options'));
@@ -153,8 +158,11 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
     try {
       const pair = await saveUnitToClient(client.id, openUnit.raw, 'follow_up');
       const results = [pair.unit, ...(pair.project ? [pair.project] : [])];
+      const conflict = results.find(result => result.conflict)?.conflict;
       setUnitSaveMessage(results.some(result => !result.ok || result.outcome === 'eliminated_exists')
-        ? L('لم تُحفظ الوحدة ومشروعها بالكامل. راجع خيارات العميل؛ قد يوجد خيار مستبعد أو تعارض حفظ.', 'The unit and project were not both saved. Check client options for an eliminated choice or save conflict.')
+        ? conflict
+          ? L(`لم تُحفظ الوحدة ومشروعها بالكامل: ${saveRefusalReason(conflict, true)}`, `The unit and project were not both saved: ${saveRefusalReason(conflict, false)}`)
+          : L('لم تُحفظ الوحدة ومشروعها بالكامل. راجع خيارات العميل؛ قد يوجد خيار مستبعد.', 'The unit and project were not both saved. Check client options for an eliminated choice.')
         : results.some(result => result.outcome === 'queued')
           ? L('محفوظ محلياً — ينتظر المزامنة', 'Saved locally — awaiting sync')
           : L('أُضيفت الوحدة ومشروعها إلى خيارات العميل', 'Unit and project added to client options'));

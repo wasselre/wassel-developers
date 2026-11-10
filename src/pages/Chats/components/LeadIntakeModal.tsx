@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { UserPlus, Loader2, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission } from '@/hooks/usePermission';
+import { saveConflictText } from '@/lib/parties/errors';
 import { normalizeWhatsAppPhone } from '@/lib/whatsappSetup/config';
 
 /** Manual capture chooses the initial action BEFORE the checked client save.
@@ -32,7 +33,8 @@ export default function LeadIntakeModal({ phone, suggestedName, lastInboundAt, o
         intake_origin: 'whatsapp', initial_action: action, main_project_id: project || null,
         initial_whatsapp_received_at: lastInboundAt,
       } }, { expectedVersion: null });
-      if (result.status === 'conflict') { addToast(result.message ?? t('Refresh and open the existing client if this phone was already captured.', 'حدّث المحادثة وافتح العميل الحالي إذا كان الرقم مسجلاً.'), 'error'); return; }
+      // A refusal says why in the person's language (a phone already captured is the duplicate wording).
+      if (result.status === 'conflict') { addToast(saveConflictText(result, ar), 'error'); return; }
       addToast(result.status === 'queued'
         ? t('Saved locally; client linking and routing await sync.', 'حُفظ محلياً؛ الربط والتوزيع ينتظران المزامنة.')
         : t('Client saved. Sales routing determines the task assignment.', 'تم حفظ العميل. نظام المبيعات يحدد توزيع المهمة.'), result.status === 'queued' ? 'info' : 'success');

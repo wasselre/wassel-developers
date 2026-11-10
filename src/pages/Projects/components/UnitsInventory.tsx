@@ -18,6 +18,7 @@ import UnitDrawer from './UnitDrawer';
 import UnitCompareModal from './UnitCompareModal';
 import UnitFilterPrefsPrompt from './UnitFilterPrefsPrompt';
 import { useApplyViewScope } from '@/hooks/usePermission';
+import { saveConflictText, saveRefusalReason } from '@/lib/parties/errors';
 import { buildInventoryTablePdf } from '@/lib/inventory/inventoryPdf';
 import { isOpenForSale, linkedId, STATUS_OPTIONS } from '@/lib/inventory/commercial';
 
@@ -136,8 +137,17 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
     if (!clientId || savingUnitId) return;
     setSavingUnitId(u.id);
     try {
-      const { unit } = await saveUnitToClient(clientId, u.raw);
-      if (unit.outcome === 'created' || unit.outcome === 'queued' || unit.outcome === 'updated') {
+      const { unit, project } = await saveUnitToClient(clientId, u.raw);
+      const unitIn = unit.outcome === 'created' || unit.outcome === 'queued' || unit.outcome === 'updated';
+      if (unitIn && project?.conflict) {
+        // The unit is in, its project is not: say so, and why, instead of announcing both.
+        addToast(
+          isAr
+            ? `أُضيفت الوحدة إلى خيارات العميل، ولم يُضف مشروعها: ${saveRefusalReason(project.conflict, true)}`
+            : `The unit was added to the client’s options, but its project was not: ${saveRefusalReason(project.conflict, false)}`,
+          'error',
+        );
+      } else if (unitIn) {
         addToast(
           isAr ? 'أُضيفت الوحدة ومشروعها إلى خيارات العميل' : 'Unit (and its project) added to the client’s options',
           'success',
@@ -150,10 +160,12 @@ export default function UnitsInventory({ projectId, projectName, isAr, project, 
           'error',
         );
       } else {
-        // conflict / error — the store already surfaced the Supabase failure;
-        // this toast tells the rep what THEIR action did (fail-loudly rule).
+        // conflict / error — this toast tells the rep what THEIR action did (fail-loudly rule):
+        // a refusal says why; only a version conflict is another user's edit.
         addToast(
-          isAr ? 'تعذّر إضافة الوحدة لخيارات العميل' : 'Could not add the unit to the client’s options',
+          unit.conflict
+            ? saveConflictText(unit.conflict, isAr)
+            : isAr ? 'تعذّر إضافة الوحدة لخيارات العميل' : 'Could not add the unit to the client’s options',
           'error',
         );
       }

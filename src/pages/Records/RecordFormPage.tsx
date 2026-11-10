@@ -59,7 +59,7 @@ import { Users, Home, Megaphone, CreditCard } from 'lucide-react';
 import { useAutoLink } from './hooks/useAutoLink';
 import { useAutoFill } from './hooks/useAutoFill';
 import { useFieldDefaults } from './hooks/useFieldDefaults';
-import { createMissingLinkedRecords, pendingOnSaveLookupNames, type CreatedLinkedRecord } from './utils/createMissingLinkedRecords';
+import { createMissingLinkedRecords, linkedCreateFailureText, pendingOnSaveLookupNames, type CreatedLinkedRecord } from './utils/createMissingLinkedRecords';
 import { findDuplicateRecord, type DuplicateMatch } from './utils/findDuplicateRecord';
 import DuplicateWarningModal from './components/DuplicateWarningModal';
 import { buildCreatePrefill, buildPrefill, findLatestMatch } from './utils/recordButtonActions';
@@ -1267,9 +1267,12 @@ function GenericRecordFormPage() {
       saveRecord,
     });
     if (linkedFailure) {
-      // The linked record was not created (refused, or saving is stopped): nothing to link or
-      // announce, and this record is not saved pointing at it. The form keeps what was typed.
-      addToast(saveConflictText(linkedFailure, isAr, true), 'error');
+      // The linked record was not created (refused, or saving is stopped): this record is not
+      // saved pointing at it, and the form keeps what was typed. A linked record created before
+      // it in this Save exists, so the form keeps its link (the next Save uses it, no second
+      // create) and the message names it.
+      if (Object.keys(linkedPatch).length > 0) setFormData((prev) => ({ ...prev, ...linkedPatch }));
+      addToast(linkedCreateFailureText(linkedFailure, createdLinked, isAr), 'error');
       return false;
     }
     if (Object.keys(linkedPatch).length > 0) {

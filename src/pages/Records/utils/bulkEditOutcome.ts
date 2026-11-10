@@ -26,50 +26,65 @@ export interface BulkEditOutcome {
 }
 
 /**
+ * "N records" in Arabic, counted as Arabic counts: one, two, three to ten, eleven to ninety-nine.
+ * `genitive` after a noun ("تم تحديث سجلين"), nominative as a subject ("لم يُحفظ سجلان").
+ */
+export function arRecords(n: number, genitive = false): string {
+  if (n === 1) return 'سجل واحد';
+  if (n === 2) return genitive ? 'سجلين' : 'سجلان';
+  const rest = n % 100;
+  if (rest >= 3 && rest <= 10) return `${n} سجلات`;
+  if (rest >= 11 && rest <= 99) return `${n} سجلاً`;
+  return `${n} سجل`;
+}
+
+/** "1 record", "3 records". */
+export function enRecords(n: number): string {
+  return `${n} ${n === 1 ? 'record' : 'records'}`;
+}
+
+/**
  * The end of a bulk edit run, in the person's words. A refusal gives its reason once, after the
  * count that names what was not saved, and never says "the record was not saved" a second time.
+ * After a run that saved some records, the ones that were not saved stay selected in the list.
  */
 export function bulkEditOutcome(t: BulkEditTally, isAr: boolean): BulkEditOutcome {
   const applied = t.saved + t.queued;
   const keepOpen = applied === 0 && t.refused + t.edited > 0;
+  const updated = isAr ? `تم تحديث ${arRecords(applied, true)}.` : `Updated ${enRecords(applied)}.`;
+  const stillSelected = isAr ? ' بقيت السجلات التي لم تُحدَّث محددة.' : ' The records that were not updated stay selected.';
+  const editedBy = isAr
+    ? `تُخطّي ${arRecords(t.edited)} بسبب تعديل مستخدم آخر؛ حدّث الصفحة لرؤية التغييرات.`
+    : `${enRecords(t.edited)} ${t.edited === 1 ? 'was' : 'were'} skipped because another user just changed ${t.edited === 1 ? 'it' : 'them'}; reload to see the changes.`;
 
   if (t.refused > 0) {
-    const edited = t.edited > 0
-      ? (isAr
-        ? ` وتُخطّي ${t.edited} عدّلها مستخدم آخر؛ حدّث الصفحة لرؤية تغييراته.`
-        : ` ${t.edited} skipped because another user changed them; reload to see their edits.`)
-      : '';
     const notSaved = isAr
-      ? `لم يُحفظ ${t.refused} سجل: ${t.reason}`
-      : `${t.refused} ${t.refused === 1 ? 'record was' : 'records were'} not saved: ${t.reason}`;
-    const message = applied > 0
-      ? (isAr ? `تم تحديث ${applied} سجل. ${notSaved}${edited}` : `Updated ${applied} ${applied === 1 ? 'record' : 'records'}. ${notSaved}${edited}`)
-      : `${notSaved}${edited}`;
-    return { applied, keepOpen, toast: { message, tone: 'error' } };
+      ? `لم يُحفظ ${arRecords(t.refused)}: ${t.reason}`
+      : `${enRecords(t.refused)} ${t.refused === 1 ? 'was' : 'were'} not saved: ${t.reason}`;
+    const parts = [applied > 0 ? updated : '', notSaved, t.edited > 0 ? editedBy : ''].filter(Boolean);
+    return { applied, keepOpen, toast: { message: parts.join(' ') + (applied > 0 ? stillSelected : ''), tone: 'error' } };
   }
 
   if (t.edited > 0) {
+    // Nothing went through: the modal keeps the values. Applying again writes them over the
+    // other user's change (the store has read their version); cancelling shows the change first.
     const message = applied > 0
-      ? (isAr
-        ? `تم تحديث ${applied} سجل، وتخطّي ${t.edited} لأنها عُدّلت من قبل مستخدم آخر. حدّث الصفحة لرؤية التغييرات.`
-        : `Updated ${applied} records, skipped ${t.edited} that were just changed by another user. Reload to see their edits.`)
+      ? `${updated} ${editedBy}${stillSelected}`
       : (isAr
-        ? `لم يُحدَّث أي سجل: عدّل مستخدم آخر ${t.edited} منها للتو. راجع تغييراته ثم طبّق مرة أخرى.`
-        : `No records were updated: another user just changed ${t.edited} of them. Check their changes, then apply again.`);
+        ? 'لم يُحدَّث أي سجل: عدّل مستخدم آخر ما اخترته للتو. القيم باقية هنا: طبّق مرة أخرى لتحل محل تعديله، أو ألغِ لمراجعة تغييراته أولاً.'
+        : 'No records were updated: another user just changed what you selected. Your values are kept here: apply again to replace their change, or cancel to review it first.');
     return { applied, keepOpen, toast: { message, tone: 'error' } };
   }
 
   if (t.queued > 0) {
-    return {
-      applied,
-      keepOpen,
-      toast: {
-        message: isAr
-          ? `تم تحديث ${t.saved} سجل، ${t.queued} في انتظار المزامنة عند توفر الاتصال.`
-          : `Updated ${t.saved} records, ${t.queued} queued for sync.`,
-        tone: 'info',
-      },
-    };
+    const message = isAr
+      ? (t.saved > 0
+        ? `تم تحديث ${arRecords(t.saved, true)}، وينتظر ${arRecords(t.queued)} المزامنة عند توفر الاتصال.`
+        : `حُفظ ${arRecords(t.queued)} على الجهاز، وينتظر المزامنة عند توفر الاتصال.`)
+      : (t.saved > 0
+        ? `Updated ${enRecords(t.saved)}; ${enRecords(t.queued)} ${t.queued === 1 ? 'is' : 'are'} queued for sync.`
+        : `${enRecords(t.queued)} ${t.queued === 1 ? 'is' : 'are'} saved on this device and queued for sync.`);
+    return { applied, keepOpen, toast: { message, tone: 'info' } };
   }
 
   return { applied, keepOpen, toast: null };

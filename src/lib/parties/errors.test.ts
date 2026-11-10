@@ -27,7 +27,8 @@ describe('shared groundwork refusals', () => {
     expect(groundworkError(new Error('Something else'), false)).toBe('Something else');
     expect(groundworkError(new TypeError('Failed to fetch'), true)).toMatch(/تعذّر الاتصال/);
     expect(groundworkError(new Error('new row for relation "app_parties" violates check constraint "app_parties_city_check"'), false)).toMatch(/too long or not allowed/);
-    expect(groundworkError(new Error('duplicate key value violates unique constraint "app_parties_cr"'), false)).toMatch(/same thing a moment ago/);
+    expect(groundworkError(new Error('duplicate key value violates unique constraint "app_parties_cr"'), false)).toBe('One already exists. Refresh, then open it instead of adding it again.');
+    expect(groundworkError(new Error('duplicate key value violates unique constraint "app_parties_cr"'), true)).toMatch(/^يوجد مثله مسبقاً/);
   });
 });
 
@@ -69,9 +70,10 @@ describe('a record save that did not go through', () => {
   it('gives the reason alone for a line that already names what was not saved', () => {
     expect(saveRefusalReason(refused('Permission required to save this record'), false)).toBe('You do not have permission for this.');
     expect(saveRefusalReason(refused('Permission required to save this record'), true)).toBe('ليست لديك صلاحية لهذا الإجراء.');
-    expect(saveRefusalReason(refused('Appointment time is required'), false)).toBe('The system refused it. Reason: ⁨Appointment time is required⁩');
-    expect(saveRefusalReason(refused('Appointment time is required'), true)).toBe('رفضه النظام. السبب: ⁨Appointment time is required⁩');
-    expect(saveRefusalReason(refused(''), false)).toBe('The system refused it.');
+    // It follows a count ("3 records were not saved: …"), so it names no single record.
+    expect(saveRefusalReason(refused('Appointment time is required'), false)).toBe('The system refused the save. Reason: ⁨Appointment time is required⁩');
+    expect(saveRefusalReason(refused('Appointment time is required'), true)).toBe('رفض النظام الحفظ. السبب: ⁨Appointment time is required⁩');
+    expect(saveRefusalReason(refused(''), false)).toBe('The system refused the save.');
     expect(saveRefusalReason({ kind: 'storm_blocked', message: 'conflict_storm_blocked' }, false)).toMatch(/Saving paused/);
     for (const message of ['Permission required to save this record', 'Appointment time is required']) {
       expect(saveRefusalReason(refused(message), false)).not.toMatch(/The record was not saved/);

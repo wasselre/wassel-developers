@@ -47,7 +47,7 @@ const GENERIC: Array<[RegExp, [ar: string, en: string]]> = [
   [/^Permission required|permission denied|row-level security|access denied|membership required/i, ['ليست لديك صلاحية لهذا الإجراء.', 'You do not have permission for this.']],
   [/^Active account required/i, ['حسابك غير مفعّل، فلا يمكنك الحفظ. أبلغ المسؤول.', 'Your account is not active, so you cannot save. Tell your administrator.']],
   [/violates check constraint|value too long/i, ['إحدى القيم أطول من المسموح أو غير مقبولة. راجع البيانات ثم أعد الحفظ.', 'One of the values is too long or not allowed. Check the details and save again.']],
-  [/duplicate key value/i, ['أضاف شخص آخر الشيء نفسه للتو. حدّث الصفحة وافتحه بدلاً من إضافته مرة أخرى.', 'Someone added the same thing a moment ago. Refresh, then open it instead of adding it again.']],
+  [/duplicate key value/i, ['يوجد مثله مسبقاً. حدّث الصفحة وافتحه بدلاً من إضافته مرة أخرى.', 'One already exists. Refresh, then open it instead of adding it again.']],
   [/Failed to fetch|NetworkError when attempting|Load failed|network request failed/i, ['تعذّر الاتصال. تحقّق من الإنترنت ثم أعد المحاولة.', 'Could not connect. Check the connection and try again.']],
   [/Supabase is not configured/i, ['التطبيق غير متصل بقاعدة بياناته. أبلغ المسؤول.', 'The app is not connected to its database. Tell your administrator.']],
 ];
@@ -141,6 +141,6 @@ export function saveRefusalReason(result: SaveFailure, isAr: boolean): string {
   if ('known' in why) return why.known[isAr ? 0 : 1];
   const reason = isolated(why.sentence);
   return isAr
-    ? `رفضه النظام.${reason ? ` السبب: ${reason}` : ''}`
-    : `The system refused it.${reason ? ` Reason: ${reason}` : ''}`;
+    ? `رفض النظام الحفظ.${reason ? ` السبب: ${reason}` : ''}`
+    : `The system refused the save.${reason ? ` Reason: ${reason}` : ''}`;
 }

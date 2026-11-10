@@ -1,6 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import { normalizePhone } from '@/lib/phone';
 import type { AppModel, AppRecord, SaveRecordOpts, SaveResult } from '@/types';
+import { saveRefusalReason } from '@/lib/parties/errors';
 
 /** One record that was created (or matched) so the form can link + announce it. */
 export interface CreatedLinkedRecord {
@@ -22,10 +23,28 @@ export interface CreateMissingResult {
   created: CreatedLinkedRecord[];
   /**
    * Set when a linked create did not go through. Nothing was created for it, so the caller
-   * must not link it, announce it, or save the record that would point at it: word it with
-   * `saveConflictText(failed, isAr, true)` and stop the save.
+   * must not link it or save the record that would point at it: word it with
+   * {@link linkedCreateFailureText} and stop the save. `patch` and `created` still hold what
+   * was linked or created before it, so the form can keep those links for the next Save.
    */
   failed?: LinkedCreateFailure;
+}
+
+/**
+ * What the form says when a linked create on Save did not go through: this record was not
+ * saved, and why. A linked record created before it in the same Save is named, because it
+ * exists and stays linked in the form for the next Save.
+ */
+export function linkedCreateFailureText(failed: LinkedCreateFailure, created: readonly CreatedLinkedRecord[], isAr: boolean): string {
+  const reason = saveRefusalReason(failed, isAr);
+  const names = created.map((c) => `⁨${c.label}⁩`);
+  const kept = names.length === 0 ? ''
+    : isAr
+      ? ` ${names.length === 1 ? 'أُنشئ' : 'أُنشئت'} ${names.join('، ')} ورُبط في النموذج، فيُحفظ معه في المرة القادمة.`
+      : ` ${names.join(', ')} ${names.length === 1 ? 'was created and stays' : 'were created and stay'} linked in the form for the next save.`;
+  return isAr
+    ? `لم يُحفظ السجل: تعذّر إنشاء السجل المرتبط — ${reason}${kept}`
+    : `The record was not saved: its linked record could not be created — ${reason}${kept}`;
 }
 
 type SaveRecordFn = (record: AppRecord, opts?: SaveRecordOpts) => Promise<SaveResult>;

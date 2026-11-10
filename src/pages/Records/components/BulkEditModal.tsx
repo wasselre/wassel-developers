@@ -18,10 +18,11 @@ interface BulkEditModalProps {
   /**
    * Fires after at least one record's change went through (saved or queued). `reported` is true
    * when the modal already told the person what happened (some records not saved, or waiting to
-   * sync), so the caller adds no "N updated" of its own. When nothing went through it does not
-   * fire: the modal stays open with its values.
+   * sync), so the caller adds no "N updated" of its own. `notUpdatedIds` are the records that were
+   * refused or changed by another user: the caller keeps them selected. When nothing went through
+   * it does not fire: the modal stays open with its values.
    */
-  onApplied: (updatedCount: number, reported: boolean) => void;
+  onApplied: (updatedCount: number, reported: boolean, notUpdatedIds: string[]) => void;
 }
 
 // Field types that can't be bulk-edited because they're derived or auto-assigned.
@@ -128,7 +129,7 @@ export default function BulkEditModal({
     let queuedCount = 0;
     const conflicts: AppRecord[] = [];
     // Records the database refused (a permission, a rule), apart from those another user changed.
-    let refusedCount = 0;
+    const refused: AppRecord[] = [];
     let firstRefusal: { kind?: string; message?: string } | null = null;
     try {
       for (const rec of selectedRecords) {
@@ -143,7 +144,7 @@ export default function BulkEditModal({
         if (result.status === 'conflict' && result.kind === 'version_mismatch') {
           conflicts.push(rec);
         } else if (result.status === 'conflict') {
-          refusedCount += 1;
+          refused.push(rec);
           firstRefusal ??= result;
         } else if (result.status === 'queued') {
           queuedCount += 1;
@@ -158,7 +159,7 @@ export default function BulkEditModal({
     const outcome = bulkEditOutcome({
       saved: savedCount,
       queued: queuedCount,
-      refused: refusedCount,
+      refused: refused.length,
       edited: conflicts.length,
       reason: firstRefusal ? saveRefusalReason(firstRefusal, isAr) : '',
     }, isAr);
@@ -169,7 +170,7 @@ export default function BulkEditModal({
       return;
     }
 
-    if (outcome.applied > 0) onApplied(outcome.applied, outcome.toast !== null);
+    if (outcome.applied > 0) onApplied(outcome.applied, outcome.toast !== null, [...refused, ...conflicts].map((r) => r.id));
     reset();
     onClose();
   };

@@ -547,6 +547,9 @@ await check('P11 files on Procurement rows open to the people who see those rows
   const secret = await upload(U.requester, 'restricted.pdf');
   await db.query(`update files set confidentiality = 'restricted' where id = $1`, [secret]);
   await call(U.requester, 'app_proc_file_action', 'attach', { entity: 'request', entity_id: r.id, file_id: secret, kind: 'specification' });
+  // Procurement's own rule never opens a restricted file. This one is named in no handoff, so the
+  // groundwork's handoff rule (which may open named papers, owner decision D-4) does not apply to it.
+  assert.equal(await scalar(`select count(*)::int from app_handoff_files where file_id = $1`, [secret]), 0);
   assert.equal((await browserSql(U.buyer, 'select count(*)::int n from files where id = $1', [secret]))[0].n, 0);
 });
 

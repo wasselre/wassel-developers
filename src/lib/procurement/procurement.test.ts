@@ -3,8 +3,8 @@ import { PROCUREMENT_PAGE_GRANTS } from './pageGrants';
 import { PROCUREMENT_CUSTOM_PAGES } from './navigation';
 import { PROCUREMENT_SECTIONS } from '@/pages/Procurement/sections';
 import { tradeOf, type ProcOrder } from './api';
-import { BLOCKERS, PROC_ERRORS, procError, word } from './labels';
-import { orderSheetHtml } from './orderDocument';
+import { BLOCKERS, PROC_ERRORS, changeArrow, procError, procSar, word } from './labels';
+import { orderSheetHtml, pageBreaks } from './orderDocument';
 
 describe('procurement words', () => {
   it('words every refusal and blocker in Arabic and English', () => {
@@ -53,11 +53,31 @@ describe('the issued order sheet', () => {
         delivered: '0', accepted: '0', held: '0', rejected: '0', open: '0' }],
     } as unknown as ProcOrder;
     const html = orderSheetHtml(order, { display_name_ar: 'شركة', display_name_en: 'Company', legal_name_ar: '', legal_name_en: '', logo_path: null, website: '',
-      support_phone: '', support_email: '', address_ar: '', address_en: '', primary_color: '#000' });
+      support_phone: '', support_email: '', address_ar: '', address_en: '', primary_color: '#1d4ed8' });
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('Supplier &amp; Sons');
     expect(html).toContain('1,150.00');
     expect(html).toContain('VAT 15%');
+    expect(html).toContain('border-bottom:2px solid #1d4ed8'); // the company's colour
+    expect(html).not.toContain('#6B4226');
+  });
+
+  it('breaks pages between rows, and cuts a row only when it is taller than a page', () => {
+    expect(pageBreaks(250, 100, [40, 90, 130, 170, 220, 250])).toEqual([90, 170, 250]);
+    expect(pageBreaks(250, 100, [60, 240])).toEqual([60, 160, 250]);
+    expect(pageBreaks(80, 100, [40])).toEqual([80]);
+  });
+});
+
+describe('amounts and changes inside Arabic (R17-U-3, U-4)', () => {
+  it('keeps an amount whole: isolated, with a no-break space before the currency', () => {
+    expect(procSar('1311.25', true)).toBe('\u20681,311.25\u00a0ر.س\u2069');
+    expect(procSar('-40', false)).toBe('\u2068-40\u00a0SAR\u2069');
+    expect(procSar(null, true)).toBe('—');
+  });
+  it('points the change arrow the way the line reads', () => {
+    expect(changeArrow(true)).toBe('←');
+    expect(changeArrow(false)).toBe('→');
   });
 });

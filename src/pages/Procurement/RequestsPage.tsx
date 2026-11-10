@@ -64,7 +64,7 @@ function Incoming({ items, canTake, onChanged }: { items: Row[]; canTake: boolea
       return <li key={String(h.id)} className="rounded-lg bg-[#f7f2ec] p-2">
         <p className="break-words font-semibold">{text(p.scope)}</p>
         <p className="text-xs text-charcoal/70">{t('أرسلها', 'Sent by')} {personName(h.opened_by as never, isAr)}{p.need_by ? <> · {t('مطلوب قبل', 'need by')} <Day value={text(p.need_by)} /></> : null}</p>
-        {canTake && <div className="mt-2 flex flex-wrap gap-2">
+        {canTake && (h.can as { answer?: boolean } | undefined)?.answer && <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(async () => {
             const res = await api.requestAction('take_repair', { handoff_id: h.id });
             setResult(res.refused ? t('رُفضت: الصيانة ليست على حساب الشركة أو قيد الشراء.', 'Refused: the repair is not company-paid, or is already being bought.') : t('أُنشئ طلب شراء.', 'A request was created.'));
@@ -116,7 +116,7 @@ function RequestForm({ existing, onDone, onClose }: { existing?: ProcRequest; on
     </fieldset>
     <div className="flex flex-wrap gap-2 sm:col-span-3">
       <button type="submit" className="app-secondary" disabled={busy}>{existing ? t('حفظ التعديل', 'Save changes') : t('حفظ كمسودة', 'Save as draft')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button>
     </div>
     <div className="sm:col-span-3"><Refusal text={error} /></div>
   </form>;
@@ -151,7 +151,7 @@ function RequestPanel({ id, onChanged }: { id: string; onChanged: () => void }) 
   const can = r.can!;
   return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
     <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
-      <div><dt className="text-charcoal/60">{t('صاحب الاحتياج', 'Needed by')}</dt><dd>{personName(r.requested_by, isAr)}</dd></div>
+      <div><dt className="text-charcoal/60">{t('صاحب الاحتياج', 'Requested by')}</dt><dd>{personName(r.requested_by, isAr)}</dd></div>
       <div><dt className="text-charcoal/60">{t('المبنى أو الوحدة', 'Building or unit')}</dt><dd>{[r.building, r.unit_label].filter(Boolean).join(' · ') || '—'}</dd></div>
       <div><dt className="text-charcoal/60">{t('الاعتماد', 'Approval')}</dt><dd>{r.approved_by ? <>{personName(r.approved_by, isAr)}{r.approval_mode === 'property' ? ` (${t('اعتمدته إدارة الأملاك', 'approved in Property management')})` : ''}</> : '—'}</dd></div>
       {r.package && <div><dt className="text-charcoal/60">{t('الحزمة', 'Package')}</dt><dd>{r.package.number}</dd></div>}

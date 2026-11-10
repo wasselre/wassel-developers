@@ -30,7 +30,7 @@ export default function SuppliersPage() {
       <button type="button" className="flex w-full flex-wrap items-center gap-2 text-start" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>
         <strong className="min-w-0 break-words text-[#6B4226]">{supplierName(p, isAr)}</strong>
         <Pill tone={trade.status === 'approved' ? 'good' : trade.status === 'suspended' ? 'bad' : 'quiet'} text={word(TRADE_STATUS, trade.status, isAr)} />
-        {p.cr_number && <span className="text-xs" dir="ltr">CR {p.cr_number}</span>}
+        {p.cr_number && <span className="text-xs">{t('س.ت', 'CR')} <bdi dir="ltr">{p.cr_number}</bdi></span>}
         {(trade.categories ?? []).map((c) => <Pill key={c} tone="info" text={c} />)}
         <Pill tone={p.has_verified_bank ? 'good' : 'quiet'} text={p.has_verified_bank ? t('حساب بنكي متحقق منه', 'Verified bank account') : t('لا حساب متحقق منه', 'No verified bank account')} />
       </button>
@@ -61,7 +61,7 @@ function AddSupplier({ onDone, onClose }: { onDone: () => Promise<void>; onClose
     <label className="grid gap-1 text-xs">{t('المدينة', 'City')}<input className="form-input text-xs" value={f.city} maxLength={120} onChange={(e) => setF({ ...f, city: e.target.value })} /></label>
     {similar.length > 0 && <div className="sm:col-span-2"><Note tone="warn">{t('أُضيف المورد. أطراف بأسماء مشابهة (لا تُدمج):', 'The supplier was added. Parties with similar names (never merged):')} {similar.map((s) => supplierName(s, isAr)).join('، ')}</Note>
       <button type="button" className="app-secondary mt-1" onClick={() => void onDone()}>{t('تم', 'Done')}</button></div>}
-    <div className="flex flex-wrap gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy || similar.length > 0}>{t('إضافة', 'Add')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+    <div className="flex flex-wrap gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy || similar.length > 0}>{t('إضافة', 'Add')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
     <div className="sm:col-span-2"><Refusal text={error} /></div>
   </form>;
 }

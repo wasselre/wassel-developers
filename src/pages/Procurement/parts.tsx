@@ -6,9 +6,9 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FileText, History, Loader2, Paperclip, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { dayText, sar } from '@/lib/commerce/format';
+import { dayText } from '@/lib/commerce/format';
 import { ProcApiContext, type Amount, type HistoryEntry, type ProcApi, type ProcFile } from '@/lib/procurement/api';
-import { FILE_KIND, HISTORY_ACTION, personName, procError, word } from '@/lib/procurement/labels';
+import { FILE_KIND, HISTORY_ACTION, personName, procError, word, procSar as sar } from '@/lib/procurement/labels';
 
 export function useIsAr(): boolean {
   return useAppStore((s) => s.language) === 'ar';
@@ -92,6 +92,26 @@ export function Section({ title, children, actions }: { title: string; children:
 }
 
 /** A small inline form that asks for one reason (or note) before acting. */
+/**
+ * A step that cannot be undone: the first press says what it will do, with the amount; only the
+ * second does it (R17-U-9).
+ */
+export function ConfirmButton({ label, question, busy, onConfirm }: { label: string; question: string; busy?: boolean; onConfirm: () => void }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <button type="button" className="app-secondary" disabled={busy} onClick={() => setAsking(true)}>{label}</button>;
+  return <span role="group" className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-amber-50 p-2 text-xs">
+    <span className="min-w-0 break-words">{question}</span>
+    <button type="button" className="app-primary" disabled={busy} onClick={() => { setAsking(false); onConfirm(); }}>{t('تأكيد', 'Confirm')}</button>
+    <button type="button" className="app-secondary" onClick={() => setAsking(false)}>{t('رجوع', 'Back')}</button>
+  </span>;
+}
+
+/** A quantity and its unit: only the number is isolated, so an Arabic unit reads in its place (R17-U-5). */
+export function QtyUnit({ qty, unit }: { qty: string | number | null | undefined; unit?: string | null }) {
+  return <span className="whitespace-nowrap"><bdi dir="ltr">{qty ?? '—'}</bdi>{unit ? <> {unit}</> : null}</span>;
+}
+
 export function ReasonForm({ label, action, onSubmit, onClose, optional = false }: { label: string; action: string; onSubmit: (reason: string) => Promise<unknown>; onClose: () => void; optional?: boolean }) {
   const t = useT();
   const isAr = useIsAr();

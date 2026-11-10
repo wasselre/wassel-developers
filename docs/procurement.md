@@ -71,6 +71,7 @@ On the shared handoff record, so a retry reuses the same handoff
 | --- | --- | --- | --- |
 | `pm_repair_buying` (in) | Property management hands over a company-paid repair | `{repair_id, unit_id, project_id, building_id, scope, need_by, approved_cost?}` | `request_created {request_id, request_number}`, then `ordered {order_id, order_number}`, then `received {order_number, accepted: true}` |
 | `proc_funding` | Send, per order version | `{order_id, order_number, order_version, project_id, cost_code, supplier_party_id, amount, lines:[{line_id, description, qty, unit, unit_price, amount}]}` | `reserved {reservation_id, amount, basis}` or `held {reason}` |
+| `proc_funding`, cancelled | Cancelling an order whose funding Finance answered in the app (a new order version) | the same keys with `cancelled: true`, `reason`, a zero `amount` and `lines: []` | Finance releases every reservation the order still holds and answers it (`released`; Finance's 20261111152000) |
 | `proc_legal` | Send, per order version, unless exempt | `{order_id, order_number, version, supplier_party_id, total, amount, terms_mode, terms_file_id, standard_terms_version}` | `cleared`, `cleared_with_conditions`, `changes_required` |
 | `proc_order_issued` | Issue, per issued version | `{order_id, order_number, order_version, funding_handoff_id, issued_file_id, amount, lines}` | `committed {...}` |
 | `proc_receipt` | Finalising or correcting a receipt, per receipt version | `{receipt_id, order_id, order_number, order_version, lines:[{order_line_id, accepted_qty}], evidence_file_ids}`, **no prices** | `matching`, `matched`, `payable`, `paid` |
@@ -91,12 +92,19 @@ On the shared handoff record, so a retry reuses the same handoff
   (`handoff_side_reaches(h, 'to')`; taking on a new one needs it at `all`). A new order version and
   a cancellation withdraw what the order has waiting with Finance and Legal, so they need
   `procurement.orders.view`, the sending key, to reach those handoffs: at `own` the ones you sent or
-  worked on, at `team` your team's. Otherwise they are refused with `sent_out_of_reach`, the order
+  worked on, at `team` your team's. Answered ones count too while they answer the order's current
+  version (R17-B-2), so an `own` editor does not cancel a colleague's order once Finance or Legal
+  has answered it. Otherwise they are refused with `sent_out_of_reach`, the order
   shows why, and its new-version and cancel buttons stay hidden; a delivery note, which withdraws
   nothing, can still be changed. Procurement does not withdraw them signed out on the editor's
   behalf, which would leave the handoff without who withdrew it: give order editors
-  `procurement.orders.view` at `all` (the seeded Buyer, Project approver and Manager have it). Evidence is recorded on the groundwork's own function, which
-  checks the evidence key.
+  `procurement.orders.view` at `all` (the seeded Buyer, Project approver and Manager have it).
+  Evidence is recorded on the groundwork's own function, which checks the evidence key.
+- **Cancelling tells Finance** (R17-B-1). Open funding and legal requests are withdrawn. If Finance
+  answered any version's funding in the app, it may still hold money for the order, so the order
+  takes a new version and Procurement opens `proc_funding` for it marked `cancelled: true`; Finance
+  releases what it holds and answers. The cancelled order shows that answer, or the evidence form
+  while Finance is off. Funding settled by dated evidence held nothing in Finance, so nothing is sent.
 - Files named in payloads use keys ending `_file_id` / `_file_ids`. They are not restricted files
   (Procurement's files open only when not restricted, below).
 
@@ -127,11 +135,18 @@ opened in the browser by `PROCUREMENT_PAGE_GRANTS` (`src/lib/procurement/pageGra
 browser only hides what the database refuses. Acting on an order follows the same scope as seeing
 it: an order outside your `procurement.orders.view` scope is not found for any action either.
 
+Each list follows its own key and that key's scope alone (R17-B-7): Requests by
+`procurement.requests.view`, Orders by `procurement.orders.view`, and their pages open by those
+keys. Holding `procurement.packages.manage`, `procurement.requests.approve` or
+`procurement.awards.approve` does not widen them. What a buyer or approver needs from other rows comes
+through their own lists: a package shows its requests, Approvals shows what waits for the approver
+(with the order behind a priced change), and an approver can still open that order.
+
 Lists work out the caller's scope on every Procurement key, their team, and what the orders' gates
 read (Legal's current terms, the exemption limit, whether Finance and Legal are on) once per call
 (`app_private.proc_ctx`, `proc_gate_ctx`), then test each row with plain lookups (`proc_reaches`,
 `proc_has`), as the groundwork's handoff list does (20261111140450). The PGlite checks prove each
-list shows exactly the rows, and the same row content, that each row's own read shows.
+list shows exactly the rows its own key's scope covers, each with the same content as its own read.
 
 | Key | Scoped | Opens | Seeded to |
 | --- | --- | --- | --- |

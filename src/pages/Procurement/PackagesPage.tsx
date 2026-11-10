@@ -6,10 +6,10 @@
 import { useContext, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { sar } from '@/lib/commerce/format';
+import { procSar as sar } from '@/lib/procurement/labels';
 import { ProcApiContext, procRequestKey, type ComparedQuote, type ProcPackage } from '@/lib/procurement/api';
-import { AWARD_STATUS, AWARD_VOID, PACKAGE_STATUS, QUOTE_STATUS, TRADE_STATUS, VAT_BASIS, personName, supplierName, word } from '@/lib/procurement/labels';
-import { AmountBlock, Day, Empty, Files, Heading, HistoryButton, Loading, Note, OffBanner, Pill, ReasonForm, Refusal, Section, asciiNumber, riyadhToday, useAct, useIsAr, useProcLoad, useT } from './parts';
+import { AWARD_STATUS, AWARD_VOID, PACKAGE_STATUS, QUOTE_STATUS, TRADE_STATUS, VAT_BASIS, personName, supplierName, word, changeArrow } from '@/lib/procurement/labels';
+import { AmountBlock, asciiNumber, Day, Empty, Files, Heading, HistoryButton, Loading, Note, OffBanner, Pill, QtyUnit, ReasonForm, Refusal, riyadhToday, Section, useAct, useIsAr, useProcLoad, useT } from './parts';
 
 export default function PackagesPage() {
   const t = useT();
@@ -76,7 +76,7 @@ function PackageForm({ ready, existing, onDone, onClose }: { ready: Array<{ id: 
     <label className="grid gap-1 text-xs">{t('ملف نطاق العمل', 'Scope file')}<input type="file" className="text-xs" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
     {existing && <label className="grid gap-1 text-xs">{t('سبب تغيير النطاق', 'Why the scope changes')}<input className="form-input text-xs" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>}
     {existing && <Note tone="warn">{t('تغيير الطلبات أو نطاق العمل ينشئ نسخة جديدة من النطاق ويلغي الترسية على النسخة السابقة.', 'Changing the requests or the scope makes a new scope version and voids the award on the earlier one.')}</Note>}
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+    <div className="flex flex-wrap gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
 }
@@ -118,13 +118,13 @@ function QuoteForm({ k, replaces, onDone, onClose }: { k: ProcPackage; replaces?
     <div className="overflow-x-auto"><table className="w-full min-w-[360px] text-xs">
       <thead><tr className="text-charcoal/60"><th className="p-1 text-start">{t('البند', 'Line')}</th><th className="p-1 text-start">{t('الكمية', 'Qty')}</th><th className="p-1 text-start">{t('سعر الوحدة كما كتبه المورد', 'Unit price as written')}</th></tr></thead>
       <tbody>{lines.map((l) => <tr key={l.request_line_id} className="border-t border-slate-100">
-        <td className="p-1 break-words">{l.request_number} · {l.description}</td><td className="p-1" dir="ltr">{l.qty} {l.unit}</td>
+        <td className="p-1 break-words">{l.request_number} · {l.description}</td><td className="p-1"><QtyUnit qty={l.qty} unit={l.unit} /></td>
         <td className="p-1"><input className="form-input w-28 text-xs" inputMode="decimal" dir="ltr" placeholder={t('فارغ: لم يسعّر', 'empty: not quoted')} value={prices[l.request_line_id] ?? ''}
           onChange={(e) => setPrices({ ...prices, [l.request_line_id]: e.target.value })} /></td>
       </tr>)}</tbody>
     </table></div>
     <label className="grid gap-1 text-xs">{t('ملف العرض الأصلي', 'The original quote file')}<input type="file" className="text-xs" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
-    <div className="flex flex-wrap gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ العرض', 'Save the quote')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+    <div className="flex flex-wrap gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ العرض', 'Save the quote')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إغلاق', 'Close')}</button></div>
     <Refusal text={error} />
   </form>;
 }
@@ -149,9 +149,9 @@ function Comparison({ k, onAdjust, onRevise, onWithdraw, onRecommend }: { k: Pro
       </tr></thead>
       <tbody>
         {lines.map((l) => <tr key={l.request_line_id} className="border-t border-slate-100">
-          <td className="p-1 break-words">{l.description} <span className="text-charcoal/60" dir="ltr">({l.qty} {l.unit})</span></td>
+          <td className="p-1 break-words">{l.description} <span className="text-charcoal/60">(<QtyUnit qty={l.qty} unit={l.unit} />)</span></td>
           {quotes.map((q) => { const c = q.lines[l.request_line_id]; return <td key={q.quote_id} className="p-1">
-            {c?.amount ? <><span title={t('كما كتبه المورد', 'As written')} dir="ltr">{c.unit_price_quoted}</span> → <strong>{sar(c.amount, isAr)}</strong></> : <span className="text-red-700">{t('لم يسعّر', 'Not quoted')}</span>}
+            {c?.amount ? <><bdi title={t('كما كتبه المورد', 'As written')} dir="ltr">{c.unit_price_quoted}</bdi> {changeArrow(isAr)} <strong>{sar(c.amount, isAr)}</strong></> : <span className="text-red-700">{t('لم يسعّر', 'Not quoted')}</span>}
           </td>; })}
         </tr>)}
         <tr className="border-t-2 border-slate-200"><td className="p-1 font-semibold">{t('قبل الضريبة (كما ورد)', 'Before VAT (as received)')}</td>{quotes.map((q) => <td key={q.quote_id} className="p-1">{sar(q.amount.before_vat, isAr)}</td>)}</tr>

@@ -6,21 +6,21 @@
  */
 import { useContext, useMemo, useState } from 'react';
 import { FileUp, Plus } from 'lucide-react';
-import { companyProfileNow } from '@/lib/companyProfile/client';
+import { companyLogoUrl, companyProfileNow } from '@/lib/companyProfile/client';
 import { useHas } from '@/lib/access/useAccess';
-import { sar } from '@/lib/commerce/format';
+import { procSar as sar } from '@/lib/procurement/labels';
 import { EVIDENCE_HINT_WORDS, RECEIVER_OFF_WORDS } from '@/lib/handoffs/api';
 import { ProcApiContext, procRequestKey, type DeliveryOrder, type GateHandoff, type ProcOrder, type Receipt } from '@/lib/procurement/api';
 import { orderPdfFile } from '@/lib/procurement/orderDocument';
 import { BLOCKERS, EXEMPTION_WHY, FUNDING_STATE, LEGAL_STATE, ORDER_STATUS, OUTCOME, PROC_ERRORS, RECEIPT_STATUS, RECEIVING, TERMS_MODE, VARIATION_STATUS, personName, supplierName, word } from '@/lib/procurement/labels';
-import { AmountBlock, Day, Empty, Files, Heading, HistoryButton, Loading, Note, OffBanner, Pill, ReasonForm, Refusal, Section, When, asciiNumber, riyadhToday, useAct, useIsAr, useProcLoad, useT } from './parts';
+import { AmountBlock, asciiNumber, ConfirmButton, Day, Empty, Files, Heading, HistoryButton, Loading, Note, OffBanner, Pill, QtyUnit, ReasonForm, Refusal, riyadhToday, Section, useAct, useIsAr, useProcLoad, useT, When } from './parts';
 
 export default function OrdersPage() {
   const t = useT();
   const viewsOrders = useHas('procurement', 'procurement.orders.view');
-  const approves = useHas('procurement', 'procurement.awards.approve');
   const receives = useHas('procurement', 'procurement.receiving.inspect');
-  const seesOrders = viewsOrders || approves;
+  // The orders list follows procurement.orders.view alone (R17-B-7).
+  const seesOrders = viewsOrders;
   const [tab, setTab] = useState<'orders' | 'deliveries'>(seesOrders ? 'orders' : 'deliveries');
   const shown = seesOrders ? tab : 'deliveries';
   return <section className="space-y-4" aria-label={t('الأوامر والاستلام', 'Orders & deliveries')}>
@@ -92,7 +92,7 @@ function EvidenceForm({ h, onDone }: { h: GateHandoff; onDone: () => Promise<voi
 function Gate({ label, state, words, h, extra }: { label: string; state: string; words: Record<string, [string, string]>; h?: GateHandoff | null; extra?: string }) {
   const isAr = useIsAr();
   const t = useT();
-  const ok = ['approved', 'reserved', 'manual', 'exempt', 'cleared', 'ok'].includes(state);
+  const ok = ['approved', 'reserved', 'manual', 'exempt', 'cleared', 'ok', 'awaiting_file'].includes(state);
   return <div className="rounded-lg border border-slate-100 p-2 text-xs">
     <p className="font-semibold">{label}</p>
     <Pill tone={ok ? 'good' : 'warn'} text={word(words, state, isAr)} />
@@ -104,6 +104,7 @@ function Gate({ label, state, words, h, extra }: { label: string; state: string;
 
 function IssueForm({ o, onDone }: { o: ProcOrder; onDone: () => Promise<void> }) {
   const t = useT();
+  const isAr = useIsAr();
   const api = useContext(ProcApiContext);
   const key = useMemo(() => procRequestKey(), []);
   const [file, setFile] = useState<File | null>(null);
@@ -112,14 +113,18 @@ function IssueForm({ o, onDone }: { o: ProcOrder; onDone: () => Promise<void> })
     const fileId = await api.upload(await make());
     await api.orderAction('issue', { order_id: o.id, version: o.version, file_id: fileId, request_key: key });
   }, onDone);
+  const question = t(`إصدار ${o.number} (النسخة ${o.version}) إلى ${supplierName(o.supplier, true)} بإجمالي ${sar(o.amount.total, true)} شامل الضريبة؟ لا يمكن التراجع عن الإصدار.`,
+    `Issue ${o.number} (version ${o.version}) to ${supplierName(o.supplier, false)} for ${sar(o.amount.total, false)} with VAT? Issuing cannot be undone.`);
   return <div className="space-y-2 rounded-lg bg-emerald-50 p-2 text-xs">
     <p>{t('اكتملت البوابات. يُحفظ ملف الأمر أولاً ثم يظهر الأمر صادراً.', 'Every gate is met. The order file is saved first; only then does the order show Issued.')}</p>
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className="app-secondary" disabled={busy} onClick={() => void issue(async () => orderPdfFile(o, await companyProfileNow()))}>{t('إنشاء ملف الأمر وإصداره', 'Make the order PDF and issue')}</button>
+      <ConfirmButton label={t('إنشاء ملف الأمر وإصداره', 'Make the order PDF and issue')} busy={busy} question={question}
+        onConfirm={() => void issue(async () => { const company = await companyProfileNow(); return orderPdfFile(o, company, companyLogoUrl(company)); })} />
       <span>{t('أو', 'or')}</span>
       <label className="app-secondary cursor-pointer"><FileUp size={13} />{file ? file.name : t('اختيار ملف موقّع', 'Choose a signed file')}<input type="file" className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
-      {file && <button type="button" className="app-secondary" disabled={busy} onClick={() => void issue(async () => file)}>{t('إصدار بهذا الملف', 'Issue with this file')}</button>}
+      {file && <ConfirmButton label={t('إصدار بهذا الملف', 'Issue with this file')} busy={busy} question={question} onConfirm={() => void issue(async () => file)} />}
     </div>
+    <p className="text-charcoal/70">{isAr ? 'ملف الأمر يحمل هوية الشركة من ملفها التعريفي.' : 'The order file carries the company\'s identity from its company profile.'}</p>
     <Refusal text={error} />
   </div>;
 }
@@ -193,6 +198,12 @@ function OrderPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
     <p className="text-xs text-charcoal/70">{supplierName(o.supplier, isAr)} · {o.project?.name ?? '—'} · {t('رمز التكلفة', 'Cost code')} <span dir="ltr">{o.cost_code ?? '—'}</span> · {t('الشروط', 'Terms')}: {word(TERMS_MODE, o.terms_mode, isAr)}{o.standard_terms ? ` v${o.standard_terms.version}` : ''}</p>
     <AmountBlock amount={o.amount} />
+    {o.status === 'cancelled' && g.funding_handoff && <Section title={t('إبلاغ المالية بالإلغاء', 'Finance told of the cancellation')}>
+      <p className="text-xs">{g.funding_handoff.outcome ? word(OUTCOME, g.funding_handoff.outcome, isAr)
+        : ['open', 'accepted'].includes(g.funding_handoff.status) ? t('بانتظار المالية لتحرير ما حجزته لهذا الأمر.', 'Waiting for Finance to release what it holds for this order.')
+        : word(OUTCOME, g.funding_handoff.status, isAr)}</p>
+      <EvidenceForm h={g.funding_handoff} onDone={done} />
+    </Section>}
     {pending && <Section title={t('ما يلزم قبل الإصدار', 'What issue needs')}>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Gate label={t('الترسية', 'Award')} state={g.award} words={{ approved: ['معتمدة للنسخ الحالية', 'Approved for the current versions'], not_current: ['لا تطابق النطاق أو العرض الحالي', 'Not for the current scope and quote'] }} />
@@ -212,7 +223,7 @@ function OrderPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
         <th className="p-1 text-start">{t('سعر الوحدة قبل الضريبة', 'Unit price before VAT')}</th><th className="p-1 text-start">{t('المبلغ قبل الضريبة', 'Amount before VAT')}</th>
         <th className="p-1 text-start">{t('المُسلَّم', 'Delivered')}</th><th className="p-1 text-start">{t('المقبول', 'Accepted')}</th><th className="p-1 text-start">{t('المحجوز', 'Held')}</th><th className="p-1 text-start">{t('المرفوض', 'Rejected')}</th></tr></thead>
       <tbody>{(o.lines ?? []).map((l) => <tr key={l.id} className="border-t border-slate-100">
-        <td className="p-1">{l.line_no}</td><td className="p-1 break-words">{l.description}</td><td className="p-1" dir="ltr">{l.qty} {l.unit}{l.issued_qty !== l.qty && o.status === 'issued' ? ` (${t('الصادر', 'issued')} ${l.issued_qty})` : ''}</td>
+        <td className="p-1">{l.line_no}</td><td className="p-1 break-words">{l.description}</td><td className="p-1"><QtyUnit qty={l.qty} unit={l.unit} />{l.issued_qty !== l.qty && o.status === 'issued' ? <> ({t('الصادر', 'issued')} <bdi dir="ltr">{l.issued_qty}</bdi>)</> : null}</td>
         <td className="p-1" dir="ltr">{l.unit_price}</td><td className="p-1">{sar(l.amount, isAr)}</td><td className="p-1" dir="ltr">{l.delivered}</td><td className="p-1" dir="ltr">{l.accepted}</td>
         <td className="p-1" dir="ltr">{Number(l.held) > 0 ? <strong className="text-amber-700">{l.held}</strong> : l.held}</td><td className="p-1" dir="ltr">{l.rejected}</td></tr>)}</tbody>
     </table></div>
@@ -229,6 +240,7 @@ function OrderPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
     {mode === 'variation' && <VariationForm o={o} onDone={done} onClose={() => setMode(null)} />}
     {mode === 'revise' && <ReasonForm label={t('لماذا يُطلب من جديد', 'Why is it asked again?')} action={t('نسخة جديدة', 'New version')} onClose={() => setMode(null)}
       onSubmit={async (reason) => { await api.orderAction('revise', { order_id: o.id, version: o.version, reason }); await done(); }} />}
+    {mode === 'cancel' && <Note>{t('إن حجزت المالية مبلغاً لهذا الأمر تُبلَّغ بالإلغاء لتحرّره.', 'If Finance reserved money for this order, it is told of the cancellation so it releases it.')}</Note>}
     {mode === 'cancel' && <ReasonForm label={t('سبب الإلغاء', 'Why is it cancelled?')} action={t('إلغاء المسودة', 'Cancel the draft')} onClose={() => setMode(null)}
       onSubmit={async (reason) => { await api.orderAction('cancel', { order_id: o.id, version: o.version, reason }); await done(); }} />}
     {(o.variations ?? []).length > 0 && <Section title={t('التغييرات المسعّرة', 'Priced changes')}>
@@ -236,7 +248,9 @@ function OrderPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
         <Pill tone={v.status === 'approved' ? 'good' : v.status === 'proposed' ? 'warn' : 'quiet'} text={word(VARIATION_STATUS, v.status, isAr)} /> {t('الفرق قبل الضريبة', 'Difference before VAT')} {sar(v.delta_before_vat, isAr)} · {v.reason} · {personName(v.proposed_by, isAr)}
         {v.applied_version && <> · {t('النسخة', 'version')} {v.applied_version}</>}
         {v.status === 'proposed' && can.decide_variation && <div className="mt-1 flex flex-wrap gap-2">
-          <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.orderAction('variation_decide', { variation_id: v.id, decision: 'approve' }), done)}>{t('اعتماد', 'Approve')}</button>
+          <ConfirmButton label={t('اعتماد', 'Approve')} busy={busy}
+            question={t(`اعتماد التغيير بفرق ${sar(v.delta_before_vat, true)} قبل الضريبة؟ يُرسل الأمر للتمويل والمراجعة من جديد.`, `Approve the change, a difference of ${sar(v.delta_before_vat, false)} before VAT? The order goes to funding and review again.`)}
+            onConfirm={() => void act(() => api.orderAction('variation_decide', { variation_id: v.id, decision: 'approve' }), done)} />
           <button type="button" className="app-secondary" onClick={() => setMode({ reject: v.id })}>{t('رفض', 'Reject')}</button>
         </div>}
         {typeof mode === 'object' && mode?.reject === v.id && <ReasonForm label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض', 'Reject')} onClose={() => setMode(null)}
@@ -277,7 +291,7 @@ function Deliveries({ canReceive }: { canReceive: boolean }) {
         {o.complete && <Pill tone="good" text={t('استُلم كاملاً', 'Fully received')} />}</div>
       <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[420px] text-xs">
         <thead><tr className="text-charcoal/60"><th className="p-1 text-start">{t('البند', 'Line')}</th><th className="p-1 text-start">{t('المطلوب', 'Ordered')}</th><th className="p-1 text-start">{t('المقبول', 'Accepted')}</th><th className="p-1 text-start">{t('المحجوز', 'Held')}</th><th className="p-1 text-start">{t('المتبقي', 'Open')}</th></tr></thead>
-        <tbody>{o.lines.map((l) => <tr key={l.id} className="border-t border-slate-100"><td className="p-1 break-words">{l.description}</td><td className="p-1" dir="ltr">{l.issued_qty} {l.unit}</td><td className="p-1" dir="ltr">{l.accepted}</td><td className="p-1" dir="ltr">{l.held}</td><td className="p-1" dir="ltr">{l.open}</td></tr>)}</tbody>
+        <tbody>{o.lines.map((l) => <tr key={l.id} className="border-t border-slate-100"><td className="p-1 break-words">{l.description}</td><td className="p-1"><QtyUnit qty={l.issued_qty} unit={l.unit} /></td><td className="p-1" dir="ltr">{l.accepted}</td><td className="p-1" dir="ltr">{l.held}</td><td className="p-1" dir="ltr">{l.open}</td></tr>)}</tbody>
       </table></div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
         {canReceive && <button type="button" className="app-secondary" onClick={() => setReceiving(receiving === o.id ? null : o.id)}><Plus size={13} />{t('تسجيل تسليم', 'Record a delivery')}</button>}
@@ -315,7 +329,7 @@ function ReceiptForm({ order, existing, onDone, onClose }: { order: DeliveryOrde
     <div className="overflow-x-auto"><table className="w-full min-w-[520px]">
       <thead><tr className="text-charcoal/60"><th className="p-1 text-start">{t('البند', 'Line')}</th><th className="p-1 text-start">{t('المُسلَّم', 'Delivered')}</th><th className="p-1 text-start">{t('المحجوز', 'Held')}</th><th className="p-1 text-start">{t('المرفوض', 'Rejected')}</th><th className="p-1 text-start">{t('السبب', 'Reason')}</th></tr></thead>
       <tbody>{order.lines.map((l) => <tr key={l.id} className="border-t border-slate-100">
-        <td className="p-1 break-words">{l.description} <span dir="ltr">({t('متبقٍ', 'open')} {l.open} {l.unit})</span></td>
+        <td className="p-1 break-words">{l.description} <span>({t('متبقٍ', 'open')} <QtyUnit qty={l.open} unit={l.unit} />)</span></td>
         {(['delivered', 'held', 'rejected'] as const).map((k) => <td key={k} className="p-1"><input className="form-input w-20 text-xs" inputMode="decimal" dir="ltr" value={q[l.id]?.[k] ?? ''}
           onChange={(e) => setQ({ ...q, [l.id]: { ...q[l.id]!, [k]: e.target.value } })} /></td>)}
         <td className="p-1"><input className="form-input w-32 text-xs" maxLength={500} value={q[l.id]?.reason ?? ''} onChange={(e) => setQ({ ...q, [l.id]: { ...q[l.id]!, reason: e.target.value } })} /></td>
@@ -366,8 +380,12 @@ function ReceiptPanel({ id, order, onChanged }: { id: string; order: DeliveryOrd
       onAttach={can.edit ? async (file) => { await api.fileAction('attach', { entity: 'receipt', entity_id: r.id, file_id: await api.upload(file), kind: 'delivery' }); await reload(); } : undefined} />
     <div className="flex flex-wrap gap-2">
       {can.edit && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'edit' ? null : 'edit')}>{t('تعديل المسودة', 'Edit the draft')}</button>}
-      {can.finalise && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.receiptAction('finalise', { id: r.id, version: r.version }), done)}>{t('اعتماد الاستلام وإرساله للمالية', 'Finalise and send to Finance')}</button>}
-      {can.edit && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.receiptAction('discard', { id: r.id }), done)}>{t('إلغاء المسودة', 'Discard the draft')}</button>}
+      {can.finalise && <ConfirmButton label={t('اعتماد الاستلام وإرساله للمالية', 'Finalise and send to Finance')} busy={busy}
+        question={t(`اعتماد ${r.number} وإرسال الكميات المقبولة للمالية؟ لا تتغير بعدها إلا بتصحيح.`, `Finalise ${r.number} and send the accepted quantities to Finance? After this only a correction changes them.`)}
+        onConfirm={() => void act(() => api.receiptAction('finalise', { id: r.id, version: r.version }), done)} />}
+      {can.edit && <ConfirmButton label={t('حذف المسودة', 'Discard the draft')} busy={busy}
+        question={t(`حذف مسودة ${r.number}؟`, `Discard the draft ${r.number}?`)}
+        onConfirm={() => void act(() => api.receiptAction('discard', { id: r.id }), done)} />}
       {can.correct && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'correct' ? null : 'correct')}>{t('تصحيح', 'Correct')}</button>}
       {can.history && <HistoryButton entity="receipt" id={r.id} />}
     </div>

@@ -4,10 +4,18 @@
  * that turns Procurement off or on. Every change is kept in the history below.
  */
 import { useContext, useEffect, useState } from 'react';
-import { sar } from '@/lib/commerce/format';
+import { procSar as sar } from '@/lib/procurement/labels';
 import { ProcApiContext } from '@/lib/procurement/api';
-import { HISTORY_ACTION, personName, word } from '@/lib/procurement/labels';
+import { HISTORY_ACTION, personName, word, changeArrow, SETTING_WORDS } from '@/lib/procurement/labels';
 import { Heading, Loading, Note, Refusal, Section, When, asciiNumber, useAct, useIsAr, useProcLoad, useT } from './parts';
+
+/** A setting's old or new value in words: never raw JSON (R17-U-11). */
+function settingValue(v: unknown, isAr: boolean): string {
+  if (v === null || v === undefined || v === '') return isAr ? 'فارغ' : 'empty';
+  if (typeof v === 'boolean') return v ? (isAr ? 'نعم' : 'yes') : (isAr ? 'لا' : 'no');
+  if (typeof v === 'object') return Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${String(x)}`).join('، ');
+  return String(v);
+}
 
 export default function SettingsPage() {
   const t = useT();
@@ -67,7 +75,7 @@ export default function SettingsPage() {
       <Section title={t('سجل الإعدادات', 'Settings history')}>
         {data.history.length === 0 && <p className="text-xs text-charcoal/60">{t('لا تغييرات بعد.', 'No changes yet.')}</p>}
         <ul className="space-y-1 text-xs">{data.history.map((h, i) => <li key={i}><When value={h.at} /> · {personName(h.by, isAr)} · {word(HISTORY_ACTION, h.action, isAr)}
-          {Object.entries(h.details ?? {}).map(([k, v]) => <span key={k} className="ms-1" dir="ltr">{k}: {JSON.stringify((v as { from?: unknown })?.from ?? null)} → {JSON.stringify((v as { to?: unknown })?.to ?? null)}</span>)}{h.reason ? ` · ${h.reason}` : ''}</li>)}</ul>
+          {Object.entries(h.details ?? {}).map(([k, v]) => <span key={k} className="ms-1">· {word(SETTING_WORDS, k, isAr)}: {settingValue((v as { from?: unknown })?.from, isAr)} {changeArrow(isAr)} {settingValue((v as { to?: unknown })?.to, isAr)}</span>)}{h.reason ? ` · ${h.reason}` : ''}</li>)}</ul>
       </Section>
     </>}
   </section>;

@@ -79,7 +79,9 @@ const order = (id: string, number: string, status: ProcOrder['status'], blockers
   files: [{ id: 'pf1', file_id: 'f-i', kind: 'issued', name: 'PO-2026-0001-v3.pdf', mime_type: 'application/pdf', added_by: me, added_at: new Date().toISOString() }],
   can: { edit: status === 'draft', send: status === 'draft', issue: blockers.length === 1 && blockers[0] === 'awaiting_file', revise: status === 'draft', cancel: status === 'draft', propose_variation: status === 'issued', decide_variation: true, history: true },
 });
-const ORDERS = [order('o1', 'PO-2026-0001', 'issued', []), order('o2', 'PO-2026-0002', 'draft', ['awaiting_finance', 'awaiting_legal']), order('o3', 'PO-2026-0003', 'draft', ['awaiting_file'])];
+const cancelled: ProcOrder = { ...order('o4', 'PO-2026-0004', 'cancelled', []), cancel_reason: 'Project paused' };
+cancelled.gates = { ...cancelled.gates, funding_handoff: { ...cancelled.gates.funding_handoff!, status: 'open', outcome: null, answered_mode: null } };
+const ORDERS = [order('o1', 'PO-2026-0001', 'issued', []), order('o2', 'PO-2026-0002', 'draft', ['awaiting_finance', 'awaiting_legal']), order('o3', 'PO-2026-0003', 'draft', ['awaiting_file']), cancelled];
 const DELIVERY: DeliveryOrder = { id: 'o1', number: 'PO-2026-0001', issued_version: 3, supplier: SA, project, deliver_by: day(10), delivery_note: 'Gate 2', lines: lines(false), complete: false,
   receipts: [{ id: 'rc1', number: 'GRN-2026-0001', status: 'final', version: 1, delivered_on: day(-1) }] };
 const RECEIPT: Receipt = { id: 'rc1', number: 'GRN-2026-0001', order: { id: 'o1', number: 'PO-2026-0001', supplier: SA, project }, order_version: 3, status: 'final', version: 1,
@@ -101,14 +103,17 @@ const api: ProcApi = {
     history: [{ at: new Date().toISOString(), by: me, action: 'changed', details: { legal_exemption_limit: { from: null, to: '5000.00' } }, reason: null }] }),
   saveSettings: (s) => ok('saveSettings', s, null as never),
   projects: async () => [project, { id: 'p2', name: 'فلل تجريبية' }],
-  requests: async () => ({ requests: REQUESTS, incoming: [{ id: 'h-in', type: 'pm_repair_buying', status: 'open', opened_by: colleague,
+  requests: async () => ({ requests: REQUESTS, incoming: [{ id: 'h-in', type: 'pm_repair_buying', status: 'open', opened_by: colleague, can: { answer: true, record_evidence: false },
     payload: { scope: 'Replace the cracked water tank on the roof of building B4', need_by: day(5), approved_cost: '4200.00' } }], can: { create: true, take_repairs: true, on: true } }),
   request: async (id) => REQUESTS.find((r) => r.id === id) ?? REQUESTS[0]!,
   requestAction: (action, payload) => ok(`request ${action}`, payload, { refused: false }),
   packages: async () => ({ packages: [PACKAGE], ready_requests: [REQUESTS[2]!], can: { create: true, on: true } }),
   package: async () => PACKAGE,
   packageAction: (action, payload) => ok(`package ${action}`, payload, PACKAGE),
-  approvals: async () => ({ requests: [REQUESTS[1]!], awards: [{ ...PACKAGE.award!, package: PACKAGE, comparison: PACKAGE.comparison, mine: false }], variations: [], can: { requests: true, awards: true, on: true } }),
+  approvals: async () => ({ requests: [REQUESTS[1]!], awards: [{ ...PACKAGE.award!, package: PACKAGE, comparison: PACKAGE.comparison, mine: false }],
+    variations: [{ id: 'v1', order: ORDERS[0]!, base_version: 3, changes: [{ line_id: 'l1', description: 'حديد تسليح 12 مم', from_qty: '12', qty: '14', from_unit_price: '95.00', unit_price: '97.50' }],
+      reason: 'Level 3 slab needs more rebar', delta_before_vat: '225.00', delta_vat: '33.75', priced: true, proposed_by: colleague, proposed_at: day(-1), mine: false }],
+    can: { requests: true, awards: true, on: true } }),
   orders: async () => ({ orders: ORDERS, can: { issue: true, on: true } }),
   order: async (id) => ORDERS.find((o) => o.id === id) ?? ORDERS[0]!,
   orderAction: (action, payload) => ok(`order ${action}`, payload, ORDERS[0]!),

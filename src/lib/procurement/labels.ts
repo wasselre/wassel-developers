@@ -2,9 +2,21 @@
  * The words for every state, gate and refusal Procurement shows, in Arabic and English. A code
  * with no entry is shown as it came, so nothing is hidden or reworded into something it is not.
  */
+import { sar } from '@/lib/commerce/format';
 import { groundworkError, refusalCode } from '@/lib/parties/errors';
 
 type Words = Record<string, [ar: string, en: string]>;
+
+/** An amount in SAR that stays whole inside Arabic: isolated, with a no-break space before the currency (R17-U-4). */
+export function procSar(v: unknown, isAr: boolean): string {
+  const s = sar(v, isAr);
+  if (s === '—') return s;
+  const cut = s.lastIndexOf(' ');
+  return `\u2068${s.slice(0, cut)}\u00a0${s.slice(cut + 1)}\u2069`;
+}
+
+/** The arrow from an old value to a new one, pointing the way the line reads (R17-U-3). */
+export const changeArrow = (isAr: boolean) => (isAr ? '←' : '→');
 
 export function word(words: Words, code: string | null | undefined, isAr: boolean): string {
   if (!code) return '—';
@@ -84,7 +96,17 @@ export const OUTCOME: Words = {
   cleared: ['أُجيز', 'Cleared'], cleared_with_conditions: ['أُجيز بشروط', 'Cleared with conditions'], changes_required: ['طُلبت تعديلات', 'Changes required'],
   matching: ['قيد المطابقة', 'Being matched'], matched: ['طوبقت الفاتورة', 'Bill matched'], payable: ['مستحقة الدفع', 'Payable'], paid: ['مدفوعة', 'Paid'],
   manual_evidence: ['إثبات يدوي', 'Evidence by hand'], request_created: ['أُنشئ طلب شراء', 'Request created'], ordered: ['صدر أمر الشراء', 'Ordered'],
-  received: ['استُلم', 'Received'],
+  received: ['استُلم', 'Received'], released: ['حُرّر المبلغ المحجوز', 'Reservation released'],
+  withdrawn: ['سُحب', 'Withdrawn'], superseded: ['حلّت محله نسخة أحدث', 'Replaced by a newer version'], refused: ['رُفض', 'Refused'],
+};
+
+/** The settings Procurement keeps, as the settings history names them. */
+export const SETTING_WORDS: Words = {
+  legal_exemption_limit: ['حد الإعفاء من المراجعة القانونية', 'Legal exemption limit'],
+  single_source_reason_required: ['سبب المصدر الوحيد مطلوب', 'Single-source reason required'],
+  default_vat_rate: ['نسبة الضريبة المعتادة', 'Usual VAT rate'],
+  order_prefix: ['بادئة أوامر الشراء', 'Order prefix'], request_prefix: ['بادئة الطلبات', 'Request prefix'],
+  package_prefix: ['بادئة الحزم', 'Package prefix'], receipt_prefix: ['بادئة الاستلامات', 'Receipt prefix'],
 };
 
 /** History entries (app_proc_log.action). */

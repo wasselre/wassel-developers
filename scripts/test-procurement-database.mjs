@@ -102,7 +102,7 @@ const browserRefusal = async (user, sql, args = []) => {
 const U = {
   requester: uuid(401), requester2: uuid(402), buyer: uuid(403), buyer2: uuid(404), approver: uuid(405), inspector: uuid(406),
   manager: uuid(407), approverRequester: uuid(408), controller: uuid(409), ap: uuid(410), lawyer: uuid(411), pmUser: uuid(412),
-  outsider: uuid(413), uploader: uuid(414), buyerOwn: uuid(415), ordersOwn: uuid(416),
+  outsider: uuid(413), uploader: uuid(414), buyerOwn: uuid(415), ordersOwn: uuid(416), approverOwn: uuid(417),
 };
 for (const [name, id] of Object.entries(U)) {
   await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `proc-${name}@example.test`, uuid(100)]);
@@ -144,6 +144,11 @@ await testRole('property', 'test_router', ['pm.repairs.route'], [U.pmUser]);
   const o = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort) values ($1, 'test_orders_own', 'x', 'x', 'test', 92) returning id`, [w]);
   await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'procurement.orders.view', 'own'), ($1, 'procurement.orders.issue', 'all')`, [o]);
   await join('procurement', 'test_orders_own', [U.ordersOwn]);
+  // An approver whose own lists are set to 'own' (R17-B-7: approving does not widen them).
+  const a = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort) values ($1, 'test_approver_own', 'x', 'x', 'test', 93) returning id`, [w]);
+  await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'procurement.requests.view', 'own'),
+    ($1, 'procurement.orders.view', 'own'), ($1, 'procurement.requests.approve', 'all'), ($1, 'procurement.awards.approve', 'all')`, [a]);
+  await join('procurement', 'test_approver_own', [U.approverOwn]);
 }
 
 // Projects, suppliers and files.
@@ -690,8 +695,8 @@ await check('P17 acting follows the acting side\'s own key: an order sent by som
   assert.ok(listed.includes(o.id) && !listed.includes(other.id));
 });
 
-await check('P18 lists work out each person\'s scopes once and show exactly what each row\'s own read shows', async () => {
-  const people = ['requester', 'requester2', 'approverRequester', 'buyer', 'buyerOwn', 'ordersOwn', 'approver', 'manager', 'inspector', 'outsider'];
+await check('P18 lists work out each person\'s scopes once and show exactly the rows their own key\'s scope covers, each as its own read shows it', async () => {
+  const people = ['requester', 'requester2', 'approverRequester', 'buyer', 'buyerOwn', 'ordersOwn', 'approverOwn', 'approver', 'manager', 'inspector', 'outsider'];
   const opens = async (user, fn, id) => (await refusal(user, fn, id)) === null;
   const listOr = async (user, fn) => { try { return await call(user, fn, { closed: true }); } catch { return null; } };
   const strip = (x, keys) => Object.fromEntries(Object.entries(x).filter(([key]) => !keys.includes(key)));
@@ -700,12 +705,20 @@ await check('P18 lists work out each person\'s scopes once and show exactly what
   const packageIds = (await q('select id from app_proc_packages')).map((x) => x.id);
   for (const name of people) {
     const user = U[name];
+    // The scope each list's own key gives, asked one row at a time (without the once-per-call context).
+    const covers = async (sql, id) => (await sqlAs(user, `select ${sql} v`, [id]))[0].v;
     const requests = await listOr(user, 'app_proc_requests');
     const shown = new Set((requests?.requests ?? []).map((x) => x.id));
-    for (const id of requestIds) assert.equal(shown.has(id), await opens(user, 'app_proc_request', id), `${name} request ${id}`);
+    for (const id of requestIds) {
+      assert.equal(shown.has(id), await covers(`app_private.proc_sees('procurement.requests.view', app_private.proc_request_people($1))`, id), `${name} request ${id}`);
+      if (shown.has(id)) assert.ok(await opens(user, 'app_proc_request', id), `${name} opens request ${id}`);
+    }
     const orders = await listOr(user, 'app_proc_orders');
     const listedOrders = new Set((orders?.orders ?? []).map((x) => x.id));
-    for (const id of orderIds) assert.equal(listedOrders.has(id), await opens(user, 'app_proc_order', id), `${name} order ${id}`);
+    for (const id of orderIds) {
+      assert.equal(listedOrders.has(id), await covers(`app_private.proc_sees('procurement.orders.view', app_private.proc_order_people($1))`, id), `${name} order ${id}`);
+      if (listedOrders.has(id)) assert.ok(await opens(user, 'app_proc_order', id), `${name} opens order ${id}`);
+    }
     const packages = await listOr(user, 'app_proc_packages');
     const listedPackages = new Set((packages?.packages ?? []).map((x) => x.id));
     for (const id of packageIds) assert.equal(listedPackages.has(id), await opens(user, 'app_proc_package', id), `${name} package ${id}`);
@@ -724,6 +737,95 @@ await check('P18 lists work out each person\'s scopes once and show exactly what
   for (const x of (await call(U.buyer, 'app_proc_packages', { closed: true })).packages) {
     assert.deepEqual(x, strip(await call(U.buyer, 'app_proc_package', x.id), ['scopes', 'comparison', 'quote_history', 'awards', 'files', 'can']));
   }
+});
+
+await check('P19 cancelling an order Finance answered in the app tells Finance with a new funding version marked cancelled; one never answered, or settled by evidence, sends nothing (R17-B-1)', async () => {
+  // Reserved by Finance in the app.
+  const r = await approvedRequest(U.requester, 'Cable', [['Cable', '100', 'm']]);
+  let k = await quotedPackage([r], [[S.supplierB, ['7']], [S.supplierC, ['8']]]);
+  k = await award(k, S.supplierB);
+  let o = await ord(U.buyer, 'draft', { package_id: k.id });
+  o = await terms(o);
+  o = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
+  const v = o.version;
+  await answer(U.controller, (await handoff('proc_funding', o.id, v)).id, 'reserved', { reservation_id: uuid(8701), amount: o.amount.total, basis: 'total' });
+  o = await ord(U.buyer, 'cancel', { order_id: o.id, version: o.version, reason: 'Project paused' });
+  assert.equal(o.status, 'cancelled');
+  assert.equal(o.version, v + 1, 'the cancellation is a new version');
+  assert.equal((await handoff('proc_legal', o.id, v)).status, 'withdrawn', 'what was still open is withdrawn');
+  assert.equal((await handoff('proc_funding', o.id, v)).status, 'answered', 'Finance\'s answer stays as given');
+  const told = await handoff('proc_funding', o.id, v + 1);
+  assert.equal(told.status, 'open');
+  assert.equal(told.opened_by, U.buyer);
+  assert.equal(told.payload.cancelled, true);
+  assert.equal(told.payload.reason, 'Project paused');
+  assert.equal(told.payload.order_version, v + 1);
+  assert.deepEqual(told.payload.lines, []);
+  assert.deepEqual(told.payload.amount, { before_vat: '0.00', vat_rate: o.amount.vat_rate, vat: '0.00', total: '0.00' });
+  await answer(U.controller, told.id, 'released', { released_total: o.amount.total });
+  const shown = await order(U.buyer, o.id);
+  assert.equal(shown.gates.funding_handoff.outcome, 'released', 'the order shows Finance\'s answer');
+  // Never answered: withdrawn, and nothing new is sent.
+  const r2 = await approvedRequest(U.requester, 'Conduit', [['Conduit', '30', 'm']]);
+  let k2 = await quotedPackage([r2], [[S.supplierB, ['3']], [S.supplierC, ['4']]]);
+  k2 = await award(k2, S.supplierB);
+  let o2 = await ord(U.buyer, 'draft', { package_id: k2.id });
+  o2 = await terms(o2);
+  o2 = await ord(U.buyer, 'send', { order_id: o2.id, version: o2.version });
+  const v2 = o2.version;
+  o2 = await ord(U.buyer, 'cancel', { order_id: o2.id, version: o2.version, reason: 'Duplicate' });
+  assert.equal(o2.version, v2);
+  assert.equal((await handoff('proc_funding', o2.id, v2)).status, 'withdrawn');
+  assert.equal(await scalar(`select count(*)::int from app_handoffs where source_id = $1 and type = 'proc_funding'`, [o2.id]), 1);
+  // Settled by dated evidence while Finance was off: Finance holds nothing, so nothing is sent.
+  const r3 = await approvedRequest(U.requester, 'Glands', [['Gland', '40', 'pc']]);
+  let k3 = await quotedPackage([r3], [[S.supplierB, ['2']], [S.supplierC, ['3']]]);
+  k3 = await award(k3, S.supplierB);
+  let o3 = await ord(U.buyer, 'draft', { package_id: k3.id });
+  o3 = await terms(o3);
+  o3 = await ord(U.buyer, 'send', { order_id: o3.id, version: o3.version });
+  await sqlAs(PEOPLE.owner, `select app_private.workspace_enabled_set('finance', false, 'Finance works outside the app this week')`);
+  try {
+    await call(U.buyer2, 'app_handoff_record_evidence', (await handoff('proc_funding', o3.id, o3.version)).id, '2026-11-05', 'Controller approved by email', null);
+  } finally {
+    await sqlAs(PEOPLE.owner, `select app_private.workspace_enabled_set('finance', true, null)`);
+  }
+  const v3 = o3.version;
+  o3 = await ord(U.buyer, 'cancel', { order_id: o3.id, version: o3.version, reason: 'Bought from stock' });
+  assert.equal(o3.version, v3);
+  assert.equal(await scalar(`select count(*)::int from app_handoffs where source_id = $1 and type = 'proc_funding'`, [o3.id]), 1);
+});
+
+await check('P20 an own editor does not change or cancel a colleague\'s order once Finance or Legal answered it (R17-B-2)', async () => {
+  const r = await approvedRequest(U.requester, 'Tiles', [['Tile', '200', 'm2']]);
+  let k = await quotedPackage([r], [[S.supplierB, ['11']], [S.supplierC, ['12']]]);
+  k = await award(k, S.supplierB);
+  let o = await ord(U.ordersOwn, 'draft', { package_id: k.id });
+  o = await terms(o);
+  o = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
+  await answer(U.controller, (await handoff('proc_funding', o.id, o.version)).id, 'reserved', { reservation_id: uuid(8702), amount: o.amount.total, basis: 'total' });
+  await answer(U.lawyer, (await handoff('proc_legal', o.id, o.version)).id, 'cleared', { clearance_id: uuid(8803), version: o.version });
+  const mine = await order(U.ordersOwn, o.id);
+  assert.equal(mine.sent_reached, false, 'answered by Finance and Legal, still the colleague\'s');
+  assert.equal(mine.can.cancel, false);
+  assert.equal(mine.can.revise, false);
+  assert.equal(await ordRefusal(U.ordersOwn, 'cancel', { order_id: o.id, version: o.version, reason: 'Not needed' }), 'sent_out_of_reach');
+  assert.equal(await ordRefusal(U.ordersOwn, 'revise', { order_id: o.id, version: o.version, reason: 'Ask again' }), 'sent_out_of_reach');
+  assert.equal((await order(U.buyer, o.id)).can.cancel, true);
+  o = await ord(U.buyer, 'cancel', { order_id: o.id, version: o.version, reason: 'Not needed' });
+  assert.equal((await handoff('proc_funding', o.id, o.version)).payload.cancelled, true);
+});
+
+await check('P21 the requests and orders lists follow only their own key and scope; approving or buying does not widen them (R17-B-7)', async () => {
+  assert.deepEqual((await call(U.approverOwn, 'app_proc_orders', { closed: true })).orders, [], 'awards.approve does not open every order with prices');
+  assert.deepEqual((await call(U.approverOwn, 'app_proc_requests', { closed: true })).requests, [], 'requests.approve does not widen requests');
+  let sub = await req(U.requester2, 'save', { title: 'Gloves', project_id: PROJECT, cost_code: 'CC-100', lines: [{ description: 'Glove', qty: '10', unit: 'pair' }] });
+  sub = await req(U.requester2, 'submit', { id: sub.id, version: sub.version });
+  assert.ok((await call(U.approverOwn, 'app_proc_approvals')).requests.some((x) => x.id === sub.id), 'what waits for their approval is in their approvals list');
+  assert.ok(!(await call(U.approverOwn, 'app_proc_requests', { closed: true })).requests.some((x) => x.id === sub.id));
+  assert.deepEqual((await call(U.buyerOwn, 'app_proc_requests', { closed: true })).requests, [], 'packages.manage does not widen requests');
+  assert.equal(await refusal(U.inspector, 'app_proc_orders', {}), 'permission_required', 'the inspector opens Deliveries, not orders');
+  assert.equal(await refusal(U.inspector, 'app_proc_requests', {}), 'permission_required');
 });
 
 await check('P15 browsers cannot read Procurement\'s tables or call its internal functions', async () => {

@@ -210,3 +210,22 @@ What other workspaces call:
 - Versions, annexes, signed copies and the standard terms' files are part of the record: they are
   never removed, and their `files` rows cannot be deleted while Legal holds them (foreign keys).
   Working attachments can be taken off by whoever added them or Legal staff.
+
+## Open
+
+Left from the last review of this build (round R20, nits; the review limit was reached):
+
+- R20-U-1: the cancel-blocked line and the `answered_to_sender` words say "Legal's answer" also when
+  the sender's answer is an outside approval recorded while Legal was off. Neutral words to use:
+  «لدى الجهة المرسِلة ردٌّ على هذه الاتفاقية وتبني عليه، فلا يمكن إلغاؤها هنا؛ …» / "The sending
+  workspace already has an answer about this agreement and acts on it, so it cannot be cancelled
+  here; …" (`labels.ts`, `AgreementDetail.tsx`; code only).
+- R20-B-1: settling an issue on a signed agreement by a direct call that leaves out `severity` resets
+  it to medium (`app_legal_issue_save` defaults `severity`); take the issue's own severity when none
+  is given. The screen always sends it.
+- R20-B-2: `upload()` in `src/lib/legal/api.ts` treats every failed mark as "not marked", not only a
+  refusal; a network failure there leaves a paper uploaded for Legal unmarked, so it keeps its own
+  label. Catch only refusals (a WS403 code) and surface anything else.
+- Linking Finance's own answer needs a key that sees that handoff (see "Decisions linked from a
+  handoff" above); no Legal role holds one, so Legal records Finance's decision by hand until the
+  groundwork lets Legal's reviewers see answered Finance handoffs for linking.

@@ -24,7 +24,7 @@ await db.exec(`
     $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
   CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
   CREATE TABLE public.test_file_grants(file_id uuid, user_id uuid);
-  ALTER TABLE public.files ADD COLUMN confidentiality text;
+  ALTER TABLE public.files ADD COLUMN confidentiality text, ADD COLUMN document_type text;
   ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
   CREATE POLICY test_own ON public.files FOR SELECT TO authenticated
     USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
@@ -35,7 +35,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql', '_shared_groundwork_handoff_scope.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -545,7 +545,7 @@ await check('G26 files a handoff names open to whoever sees the handoff; the sen
   assert.equal(await sees(U.payeeViewer, letter), false, 'not to someone who sees masked accounts only');
   await db.query("update files set confidentiality = 'restricted' where id = $1", [spec]);
   assert.equal(await sees(U.controller, spec), true, 'a named paper from Procurement travels with the handoff (D-4)');
-  await db.query("update files set confidentiality = 'restricted' where id = $1", [letter]);
+  await db.query("update files set confidentiality = 'restricted', document_type = 'bank_letter' where id = $1", [letter]);
   assert.equal(await sees(U.ap, letter), true, 'a restricted bank letter opens to bank-detail holders (D-4)');
   assert.equal(await sees(U.payeeViewer, letter), false);
 });
@@ -580,6 +580,64 @@ await check('G27 named papers never travel from HR or Legal; a handoff withdrawn
   assert.equal(await sees(U.controller, deep), true);
   assert.equal(await sqlRefusal(U.buyer, "select app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)",
     [uuid(7044), { order: 'PO-44', items: [{ spec_FILE_IDS: ['x'] }] }]), 'handoff_invalid', 'a nested value that is not a file id');
+});
+
+await check('G28 handoffs follow the role scope (own, team, all); a replaced untouched version closes its files; only a bank letter opens as bank evidence; Legal and HR papers never travel', async () => {
+  const sees = async (user, file) => (await browserSql(user, 'select count(*)::int n from files where id = $1', [file]))[0].n === 1;
+  const ownBuyer = uuid(326), ownCtl = uuid(327);
+  for (const [id, name] of [[ownBuyer, 'g28-own-buyer'], [ownCtl, 'g28-own-controller']]) {
+    await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, name + '@example.test', uuid(100)]);
+  }
+  const scopedRole = async (kind, key, scope, user) => {
+    const w = await ws(kind);
+    const role = await scalar("insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort) values ($1, $2, $2, $2, 'test', 51) returning id", [w, 'g28-' + key + '-' + scope]);
+    await db.query('insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, $3)', [role, key, scope]);
+    const m = await scalar("insert into app_workspace_members(workspace_id, user_id, status) values ($1, $2, 'active') on conflict (workspace_id, user_id) do update set status = 'active' returning id", [w, user]);
+    await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2)', [m, role]);
+  };
+  await scopedRole('procurement', 'procurement.orders.view', 'own', ownBuyer);
+  await scopedRole('finance', 'finance.reservations.decide', 'own', ownCtl);
+  const fA = uuid(9701), fB = uuid(9702), mine = uuid(9703), kept = uuid(9704), idCard = uuid(9705), bankLetter = uuid(9706);
+  for (const [id, by] of [[fA, U.buyer], [fB, U.buyer], [mine, ownBuyer], [kept, U.buyer], [idCard, U.ap2], [bankLetter, U.ap2]]) {
+    await db.query("insert into files(id, uploaded_by_user_id, status, original_name) values ($1, $2, 'active', 'doc.pdf')", [id, by]);
+  }
+  // Own scope: a buyer sees the handoffs of what they sent, not a colleague's.
+  const theirs = (await sqlAs(U.buyer, "select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, $2)).id", [uuid(7050), { order: 'PO-50', quote_file_id: fA }]))[0].id;
+  const own = (await sqlAs(ownBuyer, "select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, $2)).id", [uuid(7051), { order: 'PO-51', quote_file_id: mine }]))[0].id;
+  assert.deepEqual((await call(ownBuyer, 'app_handoffs_list', 'procurement', 'out', null, 50)).map((h) => h.id), [own], 'only their own');
+  assert.equal(await refusal(ownBuyer, 'app_handoff_get', theirs), 'not_found');
+  assert.equal(await sees(ownBuyer, fA), false, "a colleague's handoff file stays closed to own scope");
+  // Own scope on the receiving side: a new incoming handoff needs 'all' to be picked up.
+  assert.equal(await refusal(ownCtl, 'app_handoff_get', theirs), 'not_found');
+  assert.equal(await sqlRefusal(ownCtl, 'select app_private.handoff_accept($1, null, null)', [theirs]), 'not_found');
+  assert.equal(await sees(ownCtl, fA), false);
+  await sqlAs(U.controller, 'select app_private.handoff_accept($1, null, null)', [theirs]);
+  assert.equal(await sees(U.controller, fA), true, "'all' picks it up and opens its file");
+  // A version replaced before anyone took it on closes its files; the newer version opens its own.
+  await sqlAs(U.buyer, "select app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)", [uuid(7052), { order: 'PO-52', issued_file_id: fA }]);
+  await sqlAs(U.buyer, "select app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 2, $2)", [uuid(7052), { order: 'PO-52', issued_file_id: fB }]);
+  assert.equal(await scalar("select status from app_handoffs where type = 'proc_order_issued' and source_id = $1 and source_version = 1", [uuid(7052)]), 'superseded');
+  assert.equal(await sees(U.controller, fB), true, 'the newer version opens its file');
+  // fA is also on the funding handoff the controller accepted above, so check the replaced version alone:
+  assert.equal(await scalar("select app_private.handoff_files_open(h) from app_handoffs h where type = 'proc_order_issued' and source_id = $1 and source_version = 1", [uuid(7052)]), false,
+    'the replaced, untouched version no longer opens its files (D-5)');
+  // Legal and HR keep their papers: never through another workspace's handoff.
+  await db.query("select app_private.file_keep($1, 'hr')", [kept]);
+  await sqlAs(U.buyer, "select app_private.handoff_open('proc_order_issued', 'app_proc_orders', $1, 1, $2)", [uuid(7053), { order: 'PO-53', issued_file_id: kept }]);
+  assert.equal(await sees(U.controller, kept), false, 'a paper HR keeps does not travel, whoever names it');
+  await db.query("update files set confidentiality = 'restricted' where id = $1", [kept]);
+  assert.equal(await sees(U.controller, kept), false, 'nor as a named paper');
+  // Bank evidence: a named paper opens to bank-detail holders only as a bank letter (D-7).
+  const payee = await call(U.buyer, 'app_party_save', null, null, { name_en: 'Scope Payee Co', cr_number: '4030444555' }, 'g28-party');
+  const a1 = await call(U.ap, 'app_party_bank_save', payee.id, { bank_name: 'SNB', iban: iban('6' + '0'.repeat(18) + '6'), account_name: 'Scope Payee' });
+  await db.query("update files set confidentiality = 'restricted', document_type = 'national_id' where id = $1", [idCard]);
+  await call(U.ap2, 'app_party_bank_verify', a1.id, idCard);
+  assert.equal(await sees(U.ap, idCard), false, 'an ID card used as evidence stays closed');
+  const a2 = await call(U.ap, 'app_party_bank_save', payee.id, { bank_name: 'SNB', iban: iban('7' + '0'.repeat(18) + '7'), account_name: 'Scope Payee' });
+  await db.query("update files set confidentiality = 'restricted', document_type = 'bank_letter' where id = $1", [bankLetter]);
+  await call(U.ap2, 'app_party_bank_verify', a2.id, bankLetter);
+  assert.equal(await sees(U.ap, bankLetter), true, 'a bank letter opens to bank-detail holders');
+  assert.equal(await sees(U.payeeViewer, bankLetter), false);
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

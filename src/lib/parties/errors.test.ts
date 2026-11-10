@@ -2,11 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GROUNDWORK_ERRORS, groundworkError, refusalCode, saveConflictText } from './errors';
 
-const migrations = readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_fixes(_[23])?)?\.sql$/.test(n));
+const migrations = readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_fixes(_[234])?)?\.sql$/.test(n));
 
 describe('shared groundwork refusals', () => {
   it('words every code the migration raises, in Arabic and English', () => {
-    expect(migrations.length).toBe(4);
+    expect(migrations.length).toBe(5);
     const sql = migrations.map((m) => readFileSync(`supabase/migrations/${m}`, 'utf8')).join('\n');
     // A code ends at its colon, or at the closing quote when no detail follows (phone_invalid).
     const codes = new Set([...sql.matchAll(/RAISE EXCEPTION '([a-z][a-z0-9_]*)(?::|')/g)].map((m) => m[1]));
@@ -60,5 +60,8 @@ describe('a record save that did not go through', () => {
     expect(ar).toContain('⁨Appointment time is required⁩');
     expect(saveConflictText(refused('Appointment time is required'), false)).toBe('The record was not saved: the system refused it. Reason: ⁨Appointment time is required⁩');
     expect(saveConflictText(refused(''), false)).toBe('The record was not saved: the system refused it.');
+    // A code of another area that has no words yet: its sentence, without the code.
+    expect(saveConflictText(refused('sale_needs_evidence: Only a confirmed reservation can be sold'), false))
+      .toBe('The record was not saved: the system refused it. Reason: ⁨Only a confirmed reservation can be sold⁩');
   });
 });

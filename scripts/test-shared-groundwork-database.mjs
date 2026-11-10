@@ -34,7 +34,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -492,6 +492,23 @@ await check('G24 a receiving workspace that is not set up yet takes dated eviden
   const done = await call(approver, 'app_handoff_record_evidence', id, today, 'Legal approved the agreement by email', null);
   assert.equal(done.answered_mode, 'manual');
   assert.equal(done.evidence.by.id, approver);
+});
+
+await check('G25 whoever set or changed a party\'s identity does not verify its accounts until someone else has verified one since, whichever came first', async () => {
+  const changer = uuid(321);
+  const ibanFor = (d) => iban(d + '0'.repeat(18) + d);
+  const party = await call(changer, 'app_party_save', null, null, { name_en: 'Order Check Co', cr_number: '4030111222' }, 'g25-party');
+  const a1 = await call(U.ap, 'app_party_bank_save', party.id, { bank_name: 'SNB', iban: ibanFor('2'), account_name: 'Order Check' });
+  assert.equal(await refusal(changer, 'app_party_bank_verify', a1.id, null), 'four_eyes_required', 'the person who added the party');
+  assert.equal((await call(U.ap2, 'app_party_bank_verify', a1.id, null)).status, 'verified');
+  const a2 = await call(U.ap, 'app_party_bank_save', party.id, { bank_name: 'SNB', iban: ibanFor('3'), account_name: 'Order Check' });
+  assert.equal((await call(changer, 'app_party_bank_verify', a2.id, null)).status, 'verified',
+    'someone else verified an account after the identity was set');
+  const p2 = await call(U.ap, 'app_party_get', party.id);
+  await call(changer, 'app_party_save', party.id, p2.version, { name_en: 'Order Check Renamed', cr_number: '4030111333' }, null);
+  const a3 = await call(U.ap, 'app_party_bank_save', party.id, { bank_name: 'SNB', iban: ibanFor('4'), account_name: 'Order Check' });
+  assert.equal(await refusal(changer, 'app_party_bank_verify', a3.id, null), 'four_eyes_required', 'changed just before the account was entered');
+  assert.equal((await call(U.ap2, 'app_party_bank_verify', a3.id, null)).status, 'verified');
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

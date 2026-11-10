@@ -49,9 +49,11 @@ retired with a reason. An IBAN passes the standard modulo-97 check. A change of 
 name, registration, VAT number or kind sends its verified accounts back to pending (logged as
 `bank_unverified`), so a second person checks them again before a payment can use them. Such a
 change while an account still waits for its first check is logged against it too
-(`bank_party_changed`). The second person is someone other than whoever entered the account and
-anyone who changed the party since the account was last verified (refusal `four_eyes_required`);
-verification may carry an evidence file the verifier may attach. An account number also in use on
+(`bank_party_changed`). The second person is someone other than whoever entered the account,
+anyone who changed the party since this account was last verified, and whoever set or changed the
+party's name, registration, VAT number or kind (adding the party counts) since any of its accounts
+was last verified (refusal `four_eyes_required`); verification may carry an evidence file the
+verifier may attach. An account number also in use on
 another party is listed on both (`also_on_parties`).
 
 Browser functions: `app_parties_list`, `app_party_get` (with history), `app_party_similar`,
@@ -85,7 +87,12 @@ change and cannot be edited.
 
 The keys are the workspaces' own and arrive with their releases. Until the receiver's key exists,
 the receiving workspace counts as not set up: nobody can answer in the app, so the handoff goes the
-evidence path (below) instead of waiting. A workspace may add types in its own migration.
+evidence path (below) instead of waiting. Several types share a receiving key
+(`finance.bills.view`: `pm_repair_cost`, `proc_receipt`, `legal_hold`; `legal.agreements.view`:
+`pm_agreement_review`, `proc_legal`, `hr_terms_review`; `finance.reservations.decide`:
+`proc_funding`, `proc_order_issued`), and adding the key turns on answering for all of them at
+once, so a workspace adds it only in the release whose checked functions answer every one. A
+workspace may add types in its own migration.
 
 Rules:
 
@@ -106,10 +113,14 @@ Rules:
   seen and optionally a file (`app_handoff_record_evidence`). The date may be up to a year before
   the handoff (an emailed approval can come first), never later than today. The caller is the
   named person. Evidence records only an approval or completion that happened outside the app; an
-  outside refusal is a withdrawal with its reason. Evidence settles the handoff; a later answer
-  cannot overwrite it. A workspace that acts on manual evidence (Procurement issuing an order on
-  funding evidence) refuses the person who recorded that evidence. While the receiver is on,
-  evidence is refused (`receiver_on`).
+  outside refusal is a withdrawal with its reason, by the sending side. Evidence settles the
+  handoff; a later answer cannot overwrite it. Every action that relies on manual evidence refuses
+  the person who recorded it: Procurement's order issue (its `proc_funding` and `proc_legal`
+  evidence), Property's management-agreement approval (its `pm_agreement_review` evidence), and any
+  later one. Holders of the evidence key see the type's handoffs, so a payload carries nothing
+  they should not see. When the sender is the only holder of the evidence key, nobody can record
+  it: the screen tells the sender to have the key given to a colleague, or to withdraw. While the
+  receiver is on, evidence is refused (`receiver_on`).
 - **Never inside a record save**: the handoff and bank functions raise WS409 for a closed
   handoff, a changed source and a switched-off receiver; the record store reads WS409 as a version
   conflict, so call them from a workspace's own checked function, not from a `records` save.
@@ -168,10 +179,17 @@ sentence in the person's language. Only a version conflict speaks of another use
 record form, its linked-record save, the record modal, bulk edit and the project page's website
 tab use it. A save that changed nothing on the server leaves no trace: the row in memory and on
 the device goes back to what it was (a refused new row is removed), the form keeps what was typed,
-and auto-link never links a record that was not created. Known follow-up: some Sales and client
-screens (`PreferenceProfileBar.tsx`, `SalesNotesTab.tsx`, `src/lib/clients/preferences.ts`,
-`ProjectsUnitsBrowser.tsx`, `CallResultConfirmHost.tsx`) still say "edited elsewhere" for any
-conflict; their saves ended refusals this way before this change.
+and auto-link while typing links nothing that was not created.
+
+Known follow-ups, all older than this work:
+- A linked record created on Save (`src/pages/Records/utils/createMissingLinkedRecords.ts`, such as
+  a new client from an appointment's phone) is linked and announced even when its save is refused.
+- Bulk edit closes and clears after refusals; a refused auto-link while typing says nothing.
+- Some screens still say "edited elsewhere" for any conflict: `PreferenceProfileBar.tsx`,
+  `SalesNotesTab.tsx`, `src/lib/clients/preferences.ts`, `ProjectsUnitsBrowser.tsx`,
+  `CallResultConfirmHost.tsx`, `FollowUpWorkspacePage.tsx` and `CompleteWhatsAppFollowupModal.tsx`
+  (through `src/pages/Followups/lib/completeFollowup.ts`), and `SuggestedProjectsView.tsx` (through
+  `src/lib/matching/clientOptions.ts`).
 
 ## The shared files read each workspace's slot (owner, 2026-11-10)
 

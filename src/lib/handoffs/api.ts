@@ -118,6 +118,6 @@ export const RECEIVER_OFF_WORDS: [ar: string, en: string] = [
 
 /** Under the evidence form: what evidence is for (an outside refusal is a withdrawal with its reason). */
 export const EVIDENCE_HINT_WORDS: [ar: string, en: string] = [
-  'سجّل هنا موافقةً أو إنجازاً تم خارج التطبيق فقط. إن رُفض الطلب خارج التطبيق فاسحب الإحالة واذكر السبب.',
-  'Record here only an approval or completion that happened outside the app. If it was refused outside the app, withdraw the handoff and give the reason.',
+  'سجّل هنا موافقةً أو إنجازاً تم خارج التطبيق فقط. إن رُفض الطلب خارج التطبيق فتسحب الجهة المرسِلة الإحالة وتذكر السبب.',
+  'Record here only an approval or completion that happened outside the app. If it was refused outside the app, the sending side withdraws the handoff and gives the reason.',
 ];

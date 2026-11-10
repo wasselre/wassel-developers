@@ -36,7 +36,7 @@ export const GROUNDWORK_ERRORS: Words = {
   invalid_direction: ['الاتجاه غير صحيح.', 'The direction is not valid.'],
   receiver_on: ['مساحة العمل المستلمة تعمل، فهي من يجيب عن هذه الإحالة داخل التطبيق.', 'The receiving workspace is on, so it answers this in the app.'],
   evidence_date_invalid: ['اختر تاريخاً لا يتجاوز اليوم ولا يسبق الإحالة بأكثر من سنة.', 'Choose a date no later than today and no more than a year before the handoff.'],
-  receiver_off: ['مساحة العمل المستلمة متوقفة أو لم تُجهَّز بعد، فلا يُرد عليها هنا؛ يُسجَّل ما تم خارج التطبيق مع تاريخه بدلاً من ذلك.', 'The receiving workspace is switched off or not set up yet, so it cannot be answered here; what happened outside the app is recorded with its date instead.'],
+  receiver_off: ['مساحة العمل المستلمة متوقفة أو لم تُجهَّز بعد، فلا يُرد على هذه الإحالة هنا؛ يُسجَّل ما تم خارج التطبيق مع تاريخه بدلاً من ذلك.', 'The receiving workspace is switched off or not set up yet, so this handoff cannot be answered here; what happened outside the app is recorded with its date instead.'],
   evidence_by_sender: ['أرسلتَ هذه الإحالة بنفسك، فيسجّل الإثبات زميل آخر لديه الصلاحية.', 'You sent this handoff, so another colleague with the permission records the evidence.'],
   evidence_note_required: ['اكتب ما تم الاطلاع عليه.', 'Write down what was seen.'],
   append_only: ['لا يمكن تعديل السجل أو حذفه.', 'The history cannot be edited or removed.'],
@@ -105,8 +105,10 @@ export function saveConflictText(result: { kind?: string; message?: string }, is
     ?? (SAVE_STOPS.find(([pattern]) => pattern.test(raw)) ?? GENERIC.find(([pattern]) => pattern.test(raw)))?.[1];
   const subject = linked ? ['لم يُحفظ سجل مرتبط', 'A linked record was not saved'] : ['لم يُحفظ السجل', 'The record was not saved'];
   if (known) return isAr ? `${subject[0]}: ${known[0]}` : `${subject[1]}: ${known[1]}`;
-  // A rule's own sentence: kept, isolated so it reads correctly inside an Arabic line.
-  const reason = raw ? `⁨${raw}⁩` : '';
+  // A rule's own sentence: kept (without a code of ours that has no words yet), isolated so it
+  // reads correctly inside an Arabic line.
+  const sentence = code ? raw.slice(raw.indexOf(':') + 1).trim() : raw;
+  const reason = sentence ? `⁨${sentence}⁩` : '';
   return isAr
     ? `${subject[0]}؛ رفضه النظام.${reason ? ` السبب: ${reason}` : ''}`
     : `${subject[1]}: the system refused it.${reason ? ` Reason: ${reason}` : ''}`;

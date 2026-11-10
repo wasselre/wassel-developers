@@ -500,4 +500,177 @@ await check('F11 a Finance file opens to whoever sees its bill, the same in the 
     before_vat: '1.00', vat_rate: '15', file_id: notMine }, 'bill-req-0015'), 'file_not_yours');
 });
 
+// ---------------------------------------------------------------- exports, postings and payments
+await check('F-S3b the approved bill is exported twice (one batch) and given its bill number twice (one posting); pay SAR 2,000: SAR 2,000 is outstanding', async () => {
+  const prep = await call(U.ap, 'app_fin_export_prepare', [bill1.id]);
+  assert.equal(prep.existing, null);
+  assert.equal(prep.rows.length, 1);
+  const row = prep.rows[0];
+  assert.equal(row.reference, bill1.ref);
+  assert.equal(row.supplier_vat, '300000000000013');
+  assert.deepEqual([row.before_vat, row.vat, row.total], ['4000.00', '0.00', '4000.00']);
+  const file = await upload(U.ap, 'export-1.csv');
+  const batch = await call(U.ap, 'app_fin_export_record', [bill1.id], prep.layout.version, file, 'export-1.csv');
+  const again = await call(U.ap, 'app_fin_export_record', [bill1.id], prep.layout.version, await upload(U.ap, 'export-1b.csv'), 'export-1b.csv');
+  assert.equal(again.id, batch.id, 'one batch');
+  assert.equal(again.repeated, true);
+  assert.equal((await call(U.ap, 'app_fin_export_prepare', [bill1.id])).existing.id, batch.id, 'preparing again finds the batch');
+  assert.equal(await scalar(`select count(*)::int from app_fin_exports`), 1);
+  assert.equal(await refusal(U.ap, 'app_fin_payment_request', bill1.id, '100.00', null, null), 'bill_not_posted', 'only posted bills are paid');
+  const posted = await call(U.ap, 'app_fin_posting_record', bill1.id, 'AP-2026-0001', '2026-11-08');
+  const twice = await call(U.ap, 'app_fin_posting_record', bill1.id, 'ap-2026-0001', '2026-11-08');
+  assert.equal(posted.status, 'posted');
+  assert.equal(twice.repeated, true);
+  assert.equal(await scalar(`select count(*)::int from app_fin_postings where bill_id = $1`, [bill1.id]), 1, 'one posting');
+  assert.equal(await refusal(U.ap, 'app_fin_posting_record', bill1.id, 'AP-2026-0099', '2026-11-08'), 'posting_exists');
+  assert.equal((await call(U.inspector, 'app_handoff_get', receipt1.id)).outcome, 'payable');
+  assert.equal(await refusal(U.ap, 'app_fin_payment_request', bill1.id, '2000.00', null, null), 'bank_unverified');
+  const ibanFor = (bban) => { const mod = (t) => [...(t.slice(4) + t.slice(0, 4))].map((c) => (/[0-9]/.test(c) ? c : String(c.charCodeAt(0) - 55))).join('')
+    .split('').reduce((r, d) => (r * 10 + Number(d)) % 97, 0); for (let k = 2; k < 99; k += 1) { const t = 'S' + 'A' + String(k).padStart(2, '0') + bban; if (mod(t) === 1) return t; } throw new Error(bban); };
+  const acct = await call(U.ap, 'app_party_bank_save', S1, { bank_name: 'Test Bank', iban: ibanFor('2' + '0'.repeat(15) + '4321'), account_name: 'Panels Trading Co.' });
+  await call(U.controller, 'app_party_bank_verify', acct.id, null);
+  const req = await call(U.ap, 'app_fin_payment_request', bill1.id, '2000.00', 'First half', 'pay-req-000001');
+  assert.equal(req.bank.iban_masked, false, 'the AP accountant holds the bank key');
+  assert.equal(await refusal(U.ap, 'app_fin_payment_request', bill1.id, '2500.00', null, 'pay-req-000002'), 'amount_over_outstanding', 'open requests count as asked');
+  assert.equal(await refusal(U.ap, 'app_fin_payment_decide', req.id, 'approve', null, null), 'permission_required');
+  const treasuryView = (await call(U.treasury, 'app_fin_payments', {})).requests.find((r) => r.id === req.id);
+  assert.equal(treasuryView.bank.iban_masked, true, 'treasury sees the account masked');
+  const approved = await call(U.treasury, 'app_fin_payment_decide', req.id, 'approve', null, null);
+  assert.equal(approved.status, 'approved');
+  assert.equal(await refusal(U.treasury, 'app_fin_payment_record', req.id, '2026-11-09', 'x', null), 'reference_required');
+  const evidence = await upload(U.treasury, 'bank-advice.pdf');
+  const paid = await call(U.treasury, 'app_fin_payment_record', req.id, '2026-11-09', 'TRF-889201', evidence);
+  assert.equal(paid.status, 'paid');
+  const bill = await call(U.ap, 'app_fin_bill', bill1.id);
+  assert.equal(bill.status, 'part_paid');
+  assert.equal(bill.paid, '2000.00');
+  const payable = (await call(U.ap, 'app_fin_payments', {})).payable.find((b) => b.id === bill1.id);
+  assert.equal(payable.outstanding, '2000.00', 'SAR 2,000 is outstanding');
+  assert.equal((await call(U.inspector, 'app_handoff_get', receipt1.id)).outcome, 'payable', 'the delivery is paid when its bill is paid in full');
+  const civ = (await call(U.controller, 'app_fin_costs', P1)).lines.find((l) => l.cost_code.code === 'CIV-01');
+  assert.equal(civ.posted.total, '4000.00');
+  assert.equal(civ.paid.total, '2000.00');
+});
+
+await check('F12 payments: the requester does not approve; a rejection needs a reason; a payment never exceeds what is outstanding; legal holds stop payment requests', async () => {
+  const req = await call(U.manager, 'app_fin_payment_request', bill1.id, '2000.00', null, 'pay-req-000003');
+  assert.equal(await refusal(U.manager, 'app_fin_payment_decide', req.id, 'approve', null, null), 'four_eyes_required');
+  assert.equal(await refusal(U.treasury, 'app_fin_payment_decide', req.id, 'reject', '', null), 'reason_required');
+  await call(U.treasury, 'app_fin_payment_decide', req.id, 'reject', 'Waiting for the supplier statement', null);
+  assert.equal(await refusal(U.treasury, 'app_fin_payment_record', req.id, '2026-11-09', 'TRF-1', null), 'request_not_approved');
+  await call(U.lawyer, 'app_handoffs_list', 'finance', 'in', null, 10);
+  const matter = uuid(7310);
+  await send(U.lawyer, 'legal_hold', 'app_legal_matters', matter, 1, { party_id: S1, reason: 'Claim on a delivery', state: 'on' });
+  assert.equal(await refusal(U.ap, 'app_fin_payment_request', bill1.id, '100.00', null, 'pay-req-000004'), 'legal_hold_active');
+  await send(U.lawyer, 'legal_hold', 'app_legal_matters', matter, 2, { party_id: S1, reason: 'Withdrawn claim', state: 'lifted' });
+  const last = await call(U.ap, 'app_fin_payment_request', bill1.id, '2000.00', null, 'pay-req-000005');
+  await call(U.treasury, 'app_fin_payment_decide', last.id, 'approve', null, null);
+  await call(U.treasury, 'app_fin_payment_record', last.id, '2026-11-10', 'TRF-889202', null);
+  assert.equal((await call(U.ap, 'app_fin_bill', bill1.id)).status, 'paid');
+  assert.equal(await refusal(U.ap, 'app_fin_payment_request', bill1.id, '0.01', null, 'pay-req-000006'), 'bill_not_posted');
+  assert.equal((await call(U.inspector, 'app_handoff_get', receipt1.id)).outcome, 'paid');
+  const rec = await call(U.ap, 'app_fin_reconcile');
+  assert.ok(rec.payments_without_evidence.some((p) => p.reference === 'TRF-889202'), 'a payment without its file is listed');
+});
+
+await check('F-S4 switching the budget basis between total and before VAT: both columns always show, and the totals follow the basis', async () => {
+  const before = (await call(U.controller, 'app_fin_costs', P2)).lines.find((l) => l.cost_code.code === 'MNT-03');
+  assert.equal(before.budget.before_vat, '20000.00');
+  assert.equal(before.budget.total, '23000.00');
+  assert.equal(await refusal(U.controller, 'app_fin_settings_save', { budget_basis: 'before_vat' }), 'permission_required', 'the basis is the Manager\'s setting');
+  await call(U.manager, 'app_fin_settings_save', { budget_basis: 'before_vat' });
+  const after = await call(U.controller, 'app_fin_costs', P2);
+  const mnt = after.lines.find((l) => l.cost_code.code === 'MNT-03');
+  assert.equal(after.basis, 'before_vat');
+  assert.equal(after.basis_source, 'company');
+  assert.equal(mnt.available_on_basis, mnt.available.before_vat, 'the totals follow the basis');
+  assert.ok(mnt.available.total && mnt.available.before_vat, 'both columns show');
+  await call(U.manager, 'app_fin_project_basis_set', P2, 'total');
+  const override = await call(U.controller, 'app_fin_costs', P2);
+  assert.equal(override.basis, 'total');
+  assert.equal(override.basis_source, 'project');
+  assert.equal(override.lines.find((l) => l.cost_code.code === 'MNT-03').available_on_basis, mnt.available.total);
+  await call(U.manager, 'app_fin_project_basis_set', P2, null);
+  await call(U.manager, 'app_fin_settings_save', { budget_basis: 'total' });
+});
+
+await check('F13 postings: imported back by reference, a closed-period date is flagged and never moved, numbers are one per bill', async () => {
+  const file = await upload(U.ap, 'mnt.pdf');
+  const b = await call(U.ap, 'app_fin_bill_register', { source: 'other', party_id: S2, bill_number: 'CA-400', bill_date: '2026-11-01', cost_code: 'MNT-03',
+    project_id: P2, before_vat: '100.00', vat_rate: '15', file_id: file }, 'bill-req-0016');
+  await call(U.ap, 'app_fin_hold_resolve', b.holds[0].id, 'Cleaning service, no order');
+  const ready = await call(U.ap, 'app_fin_bill', b.id);
+  await call(U.controller, 'app_fin_bill_approve', b.id, ready.version);
+  await call(U.manager, 'app_fin_settings_save', { closed_until: '2026-10-31' });
+  const importFile = await upload(U.ap, 'postings.csv');
+  const out = await call(U.ap, 'app_fin_postings_import', [
+    { reference: b.ref, accounting_number: 'AP-2026-0002', posting_date: '2026-10-30' },
+    { reference: 'FB-999999', accounting_number: 'AP-2026-0003', posting_date: '2026-11-01' },
+    { reference: bill1.ref, accounting_number: 'AP-2026-0002', posting_date: '2026-11-01' }], importFile);
+  assert.deepEqual(out.rows.map((r) => r.result), ['posted', 'refused', 'refused']);
+  assert.equal(out.rows[0].in_closed_period, true);
+  assert.equal(out.rows[1].code, 'not_found');
+  assert.equal(out.rows[2].code, 'posting_exists');
+  const p = await q(`select posting_date::text d, in_closed_period from app_fin_postings where bill_id = $1`, [b.id]);
+  assert.deepEqual(p, [{ d: '2026-10-30', in_closed_period: true }], 'the date stays as the accounting system gave it');
+  assert.equal((await call(U.ap, 'app_fin_reconcile')).closed_period_postings.length, 1);
+  await call(U.manager, 'app_fin_settings_save', { closed_until: null });
+});
+
+await check('F14 the export layout is a company setting: a change is a new version, unknown columns are refused, a bill goes in one batch only', async () => {
+  assert.equal(await refusal(U.manager, 'app_fin_settings_save', { export_layout: { file_type: 'csv', date_format: 'YYYY-MM-DD', columns: [{ key: 'iban', header: 'IBAN' }] } }), 'layout_invalid');
+  const s = await call(U.manager, 'app_fin_settings_save', { export_layout: { file_type: 'xlsx', date_format: 'DD/MM/YYYY', delimiter: ';',
+    columns: [{ key: 'reference', header: 'Ref' }, { key: 'supplier_vat', header: 'VAT No' }, { key: 'total', header: 'Amount' }] } });
+  assert.equal(s.export_layout.version, 2);
+  assert.equal(s.export_layout.file_type, 'xlsx');
+  const cands = await call(U.ap, 'app_fin_export_candidates');
+  assert.equal(cands.layout.version, 2);
+  const ids = cands.bills.map((b) => b.id);
+  assert.ok(ids.length >= 2);
+  const prep = await call(U.ap, 'app_fin_export_prepare', ids);
+  assert.equal(await refusal(U.ap, 'app_fin_export_record', ids, 1, await upload(U.ap, 'old.xlsx'), 'old.xlsx'), 'layout_changed');
+  const batch = await call(U.ap, 'app_fin_export_record', ids, prep.layout.version, await upload(U.ap, 'new.xlsx'), 'new.xlsx');
+  assert.equal(batch.row_count, ids.length);
+  assert.equal(await refusal(U.ap, 'app_fin_export_prepare', [ids[0]]), 'bill_already_exported');
+  assert.equal(await refusal(U.treasury, 'app_fin_export_prepare', ids), 'permission_required');
+});
+
+await check('F15 Today shows each person what their keys act on; browsers cannot reach the tables or internal functions', async () => {
+  const ap = await call(U.ap, 'app_fin_today');
+  assert.equal(ap.scope, 'own');
+  assert.ok('bills_on_hold' in ap && 'exported_not_posted' in ap && !('payments_to_approve' in ap));
+  const treasury = await call(U.treasury, 'app_fin_today');
+  assert.ok('payments_to_approve' in treasury && !('funding_waiting' in treasury));
+  const controller = await call(U.controller, 'app_fin_today');
+  assert.ok('funding_waiting' in controller && 'bills_to_approve' in controller && 'budgets_to_approve' in controller);
+  assert.equal(await refusal(U.member, 'app_fin_today'), 'permission_required');
+  assert.equal(await refusal(U.outsider, 'app_fin_costs', P1), 'permission_required');
+  const denied = /permission denied/;
+  for (const t of ['app_fin_bills', 'app_fin_reservations', 'app_fin_payments', 'app_fin_log', 'app_fin_postings']) {
+    assert.match(String(await browserRefusal(U.manager, `select * from ${t}`)), denied, t);
+  }
+  assert.match(String(await browserRefusal(U.manager, `select app_private.fin_match($1)`, [bill1.id])), denied);
+  await assert.rejects(db.query(`update app_fin_log set reason = 'x'`), /append_only/);
+  const hist = await call(U.controller, 'app_fin_history', 'bill', bill1.id, 50);
+  assert.ok(hist.some((h) => h.action === 'approved') && hist.some((h) => h.action === 'posted'));
+  assert.equal(await refusal(U.treasury, 'app_fin_history', null, null, 10), 'permission_required');
+});
+
+await check('F16 with Finance switched off, handoffs to it go the evidence path and Finance does not act in the app', async () => {
+  assert.equal(await refusal(U.controller, 'app_fin_switch', false, 'Year-end close outside the app'), 'permission_required');
+  await call(U.manager, 'app_fin_switch', false, 'Year-end close outside the app');
+  const order = uuid(7401);
+  const f = await send(U.buyer, 'proc_funding', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0401', order_version: 1, project_id: P1,
+    cost_code: 'CIV-01', supplier_party_id: S1, amount: amt('100.00', '15.00', '15.00', '115.00'), lines: [] });
+  assert.equal(await refusal(U.controller, 'app_fin_funding_decide', f.id, 'reserve', null, null), 'finance_off');
+  const viaIssuer = await call(U.issuer, 'app_handoff_get', f.id);
+  assert.equal(viaIssuer.can.record_evidence, true);
+  await call(U.issuer, 'app_handoff_record_evidence', f.id, '2026-11-09', 'Funding approved by the CFO by email', null);
+  await call(U.manager, 'app_fin_switch', true, null);
+  const iss = await send(U.issuer, 'proc_order_issued', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0401', order_version: 1,
+    funding_handoff_id: f.id, amount: amt('100.00', '15.00', '15.00', '115.00'), lines: [] });
+  const c = await call(U.controller, 'app_fin_commit', iss.id);
+  assert.equal(c.funding_by_evidence, true, 'committed without a reservation, marked as funded by evidence');
+});
+
 console.log(`\n${passed} finance checks passed, ${failed} failed`);

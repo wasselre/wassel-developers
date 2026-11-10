@@ -336,6 +336,8 @@ DECLARE b public.app_fin_bills; h public.app_handoffs; pn text;
 BEGIN
   SELECT * INTO b FROM public.app_fin_bills WHERE id = p_bill;
   IF b.source = 'order' THEN
+    -- A delivery is paid when its bill is paid in full.
+    IF p_step = 'paid' AND b.status <> 'paid' THEN RETURN; END IF;
     FOR h IN SELECT * FROM app_private.fin_order_receipts(b.order_id) LOOP
       PERFORM app_private.fin_answer(h.id, CASE p_step WHEN 'registered' THEN 'matching' WHEN 'approved' THEN 'matched'
         WHEN 'posted' THEN 'payable' WHEN 'paid' THEN 'paid' ELSE NULL END, jsonb_build_object('bill_id', b.id), 'app_fin_bills', b.id);

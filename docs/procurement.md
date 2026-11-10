@@ -142,6 +142,11 @@ evidence (groundwork, `evidence_by_sender`).
 The receiving inspector holds no key that shows prices: deliveries and receipts list quantities
 only (`app_proc_deliveries`, `app_proc_receipt`), and the only handoffs inspectors see are
 receipt handoffs, which carry no prices.
+A receiving inspector needs only `procurement.receiving.inspect` (plus `procurement.today.view`
+for the Today page): it opens Deliveries, records and finalises receipts, and sends `proc_receipt`
+(its sender and evidence key). The inspector who sent a receipt does not record evidence for it;
+another inspector does (D-2). Every issued order version opens `proc_order_issued` with its lines
+and prices, whether Finance is on or off, so Finance can price any receipt from it.
 
 ## Files
 

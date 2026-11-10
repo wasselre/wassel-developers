@@ -1,7 +1,7 @@
 /**
  * HR (docs/hr.md). The database keeps every fact and does the leave arithmetic: the days a
  * request counts, its default end, the annual balance and the sick-pay tiers
- * (migrations 20261110150000 and 20261110150100). This module is the typed door to its checked
+ * (migrations *_hr_workspace.sql and *_hr_functions.sql). This module is the typed door to its checked
  * functions; local QA injects a stand-in through HrApiContext (src/dev/hrPreview.tsx).
  */
 import { createContext } from 'react';

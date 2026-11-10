@@ -1,4 +1,4 @@
--- HR, the checked functions (docs/hr.md; tables in 20261110150000_hr_workspace.sql).
+-- HR, the checked functions (docs/hr.md; tables in *_hr_workspace.sql).
 --
 -- Every browser call goes through one of these. Each checks its own HR key (scoped own / team /
 -- all where it decides how many people someone sees), refuses with a stable code before the colon
@@ -1156,7 +1156,9 @@ BEGIN
   RETURN coalesce((SELECT jsonb_agg(app_private.handoff_json(h) || jsonb_build_object('employee', app_private.hr_brief((h.payload->>'employee_id')::uuid),
       'sign_in', (SELECT app_private.person_json(e.user_id) FROM public.app_hr_employees e WHERE e.id = (h.payload->>'employee_id')::uuid))
       ORDER BY h.opened_at DESC)
-    FROM public.app_handoffs h WHERE h.type = 'hr_access' AND (p_status IS NULL OR h.status = ANY (p_status))), '[]'::jsonb);
+    FROM public.app_handoffs h WHERE h.type = 'hr_access' AND (p_status IS NULL OR h.status = ANY (p_status))
+      -- Each reader's scope reaches the handoffs it lists (owner, D-6).
+      AND app_private.handoff_row_visible(h)), '[]'::jsonb);
 END $$;
 
 CREATE FUNCTION public.app_hr_access_answer(p_handoff uuid, p_outcome text, p_note text DEFAULT NULL) RETURNS jsonb

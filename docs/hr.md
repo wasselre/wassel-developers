@@ -72,6 +72,11 @@ and for Team & Access with Technical's `users.invite` (its only section is Acces
 plus the people in the reader's teams of the HR workspace. "Own" is the reader's own employee record (the
 one linked to their sign-in).
 
+Handoffs follow each role's scope (owner, D-6). `hr.cases.manage`, the sending and evidence key of
+`hr_terms_review` and `hr_access`, is unscoped, so whoever runs checklists holds it at 'all' and sees every HR
+handoff; the access request list (`app_hr_access_requests`) applies `app_private.handoff_row_visible` like
+every other handoff list.
+
 What each role must not do, and how it is held:
 
 - A line manager never sees salary, bank, ID or health material, nor a leave's reason, type or papers:
@@ -94,7 +99,9 @@ open only to their uploader, system owners and the read rule below; no broad rul
 
 Attaching (`app_hr_files`, `app_hr_terms.file_id`, `app_hr_pay_packs.export_file_id`) goes through
 `app_private.hr_file_attach_guard`: the file must be one the person uploaded or can already open
-(`app_private.file_attachable`, `file_not_yours`), and it must be named (`file_not_restricted`).
+(`app_private.file_attachable`, `file_not_yours`), and it must be named (`file_not_restricted`). Every
+paper HR attaches is then kept by HR (`app_private.file_keep(file, 'hr')`): it never travels through another
+workspace's handoff or a bank verification, whoever names it (owner decision with D-6).
 
 Read rule `app_files_follow_hr` on `files` (`confidentiality = 'restricted'`, never call recordings,
 and `app_private.hr_file_visible`): a named file on an HR row opens by that row's rule. The PGlite checks

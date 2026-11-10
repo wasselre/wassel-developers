@@ -25,7 +25,7 @@ await db.exec(`
   CREATE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
     $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
   CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
-  ALTER TABLE public.files ADD COLUMN confidentiality text DEFAULT 'restricted';
+  ALTER TABLE public.files ADD COLUMN confidentiality text DEFAULT 'restricted', ADD COLUMN document_type text;
   ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
   CREATE POLICY test_own ON public.files FOR SELECT TO authenticated
     USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
@@ -638,6 +638,10 @@ await check('H25 the HR read rule is what file_visible_now and file_attachable s
       assert.equal(attach, own || (await scalar('select uploaded_by_user_id = $2 from files where id = $1', [f, user])) || user === U.owner, `file_attachable (${user} / ${f})`);
     }
   }
+  // HR keeps every paper it attaches (owner, D-6 release): no other workspace's handoff or bank check opens it.
+  const kept = await q(`select f.file_id, k.kept_by from (select file_id from app_hr_files union select file_id from app_hr_terms
+    union select export_file_id from app_hr_pay_packs where export_file_id is not null) f left join app_file_kept k on k.file_id = f.file_id`);
+  assert.ok(kept.length >= 10 && kept.every((r) => r.kept_by === 'hr'), 'every HR paper is listed as kept by HR');
   const open = await file(U.custodian, 'internal', 'not-hr.pdf');
   // Past the attach guard (which refuses it), to show the read rule would not open it either.
   await db.exec(`ALTER TABLE app_hr_files DISABLE TRIGGER app_hr_files_attach_guard`);

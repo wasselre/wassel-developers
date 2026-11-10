@@ -23,7 +23,7 @@
 --
 -- An employee record never creates a sign-in and a linked sign-in never grants access: access is
 -- a separate request to Team & Access (handoff hr_access). No grants on the tables: browsers read
--- and write only through the checked functions in 20261110150100, which refuse with WS4xx codes.
+-- and write only through the checked functions in *_hr_functions.sql, which refuse with WS4xx codes.
 -- Additive and backward compatible: no existing table, function or row changes, except new rows
 -- in the permission catalogue, the HR roles, the file types and one more read rule on files.
 BEGIN;
@@ -748,7 +748,9 @@ CREATE POLICY app_files_follow_hr ON public.files FOR SELECT TO authenticated
   USING (confidentiality = 'restricted' AND storage_bucket IS DISTINCT FROM 'call-recordings' AND app_private.hr_file_visible(id));
 
 -- Attaching opens a file to everyone the row's rule lets in, so a person attaches only a file
--- they uploaded or can already open (shared groundwork). HR files go up named.
+-- they uploaded or can already open (shared groundwork). HR files go up named, and HR keeps them
+-- (app_private.file_keep): they never travel through another workspace's handoff or a bank
+-- verification, whoever names them (owner, D-6 release).
 CREATE FUNCTION app_private.hr_file_attach_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE f uuid := nullif(to_jsonb(NEW)->>TG_ARGV[0], '')::uuid; named text;
@@ -763,6 +765,7 @@ BEGIN
   IF named IS NOT NULL AND named <> 'restricted' THEN
     RAISE EXCEPTION 'file_not_restricted: Upload this file again from HR so it is kept for named people only' USING ERRCODE = 'WS422';
   END IF;
+  PERFORM app_private.file_keep(f, 'hr');
   RETURN NEW;
 END $$;
 CREATE TRIGGER app_hr_files_attach_guard BEFORE INSERT ON public.app_hr_files

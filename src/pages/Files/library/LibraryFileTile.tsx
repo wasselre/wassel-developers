@@ -57,7 +57,7 @@ export default function LibraryFileTile({ file, types, thumbUrl, fullUrl, active
       >
         <div className={`relative h-32 flex items-center justify-center ${accent.bg}`}>
           {thumbUrl ? (
-            <ThumbImg src={thumbUrl} fallbackSrc={fullUrl} className="w-full h-full object-cover" />
+            <ThumbImg src={thumbUrl} fallbackSrc={file.kind === 'image' ? fullUrl : null} className="w-full h-full object-cover" />
           ) : (
             <Icon size={30} className={accent.fg} aria-hidden />
           )}

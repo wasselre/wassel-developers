@@ -19,7 +19,8 @@ export async function privateFileUrl(client: SupabaseClient, fileId: string, dow
 /**
  * Many files at once: one read of their rows, then one signing call per bucket, instead of two
  * requests per file (a 48-file Library page used to make about 96). A file's small preview is
- * signed when it has one. The same caller and the same row security decide every file; one the
+ * signed when it has one; only an image falls back to its original, because a PDF or video in an
+ * <img> shows a broken picture (its tile keeps the kind icon until its poster exists). The same caller and the same row security decide every file; one the
  * caller cannot read or sign is simply left out.
  */
 export async function privateFileUrls(client: SupabaseClient, fileIds: string[]): Promise<{ full: Record<string, string>; thumb: Record<string, string> }> {
@@ -27,9 +28,9 @@ export async function privateFileUrls(client: SupabaseClient, fileIds: string[])
   const thumb: Record<string, string> = {};
   const ids = [...new Set(fileIds)];
   for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await client.from('files').select('id,storage_bucket,storage_path,thumb_path').in('id', ids.slice(i, i + 100));
+    const { data, error } = await client.from('files').select('id,storage_bucket,storage_path,thumb_path,kind').in('id', ids.slice(i, i + 100));
     if (error) throw error;
-    const rows = (data ?? []) as Array<{ id: string; storage_bucket: string; storage_path: string; thumb_path: string | null }>;
+    const rows = (data ?? []) as Array<{ id: string; storage_bucket: string; storage_path: string; thumb_path: string | null; kind: string | null }>;
     const byBucket = new Map<string, Set<string>>();
     for (const r of rows) {
       const set = byBucket.get(r.storage_bucket) ?? new Set<string>();
@@ -47,7 +48,8 @@ export async function privateFileUrls(client: SupabaseClient, fileIds: string[])
       const url = signedBy.get(`${r.storage_bucket}|${r.storage_path}`);
       if (url) full[r.id] = url;
       const small = r.thumb_path ? signedBy.get(`${r.storage_bucket}|${r.thumb_path}`) : undefined;
-      if (small ?? url) thumb[r.id] = (small ?? url)!;
+      const preview = small ?? (r.kind === 'image' ? url : undefined);
+      if (preview) thumb[r.id] = preview;
     }
   }
   return { full, thumb };

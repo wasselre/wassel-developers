@@ -118,11 +118,21 @@ export const RECEIVER_OFF_WORDS: [ar: string, en: string] = [
 
 /**
  * For the sender while its handoff waits for outside evidence (receiver off or not set up): the
- * sender never records it; a colleague holding the evidence key does.
+ * sender never records it; a colleague holding the evidence key at «الفريق» (in the sender's team)
+ * or «الكل» does. At «الخاص» a colleague never sees the sender's handoff (D-6).
  */
 export const EVIDENCE_BY_COLLEAGUE_WORDS: [ar: string, en: string] = [
-  'يسجّل الإثبات زميلٌ لديه صلاحيته غيرك. إن لم يكن لدى أحد غيرك هذه الصلاحية فاطلب منحها لزميل، أو اسحب الإحالة.',
-  'A colleague with the evidence permission records this, not you. If nobody else holds it, ask for it to be given to a colleague, or withdraw the handoff.',
+  'يسجّل الإثبات زميلٌ غيرك لديه صلاحيته بمستوى «الفريق» (في فريقك) أو «الكل». إن لم يكن لدى أحد غيرك هذه الصلاحية فاطلب منحها لزميل بأحد هذين المستويين، أو اسحب الإحالة.',
+  'A colleague other than you records this, holding the evidence permission at “Team” (in your team) or “All”. If nobody else does, ask for it to be given to a colleague at one of those, or withdraw the handoff.',
+];
+
+/**
+ * Above an incoming list for a person whose receiving permission is below «الكل»: they see only the
+ * handoffs they or their team already worked on (D-6). Show it when the list is empty, or always.
+ */
+export const INCOMING_SCOPE_WORDS: [ar: string, en: string] = [
+  'تظهر هنا الإحالات التي عملتَ عليها أنت أو فريقك فقط. لرؤية كل الإحالات الواردة الجديدة يحتاج دورك صلاحية الاستلام بمستوى «الكل».',
+  'Only handoffs you or your team already worked on show here. To see every new incoming handoff, your role needs the receiving permission at “All”.',
 ];
 
 /** Under the evidence form: what evidence is for (an outside refusal is a withdrawal with its reason). */

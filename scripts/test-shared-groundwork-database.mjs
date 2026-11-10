@@ -35,7 +35,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql', '_shared_groundwork_handoff_scope.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql', '_shared_groundwork_handoff_scope.sql', '_shared_groundwork_handoff_scope_2.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -607,10 +607,9 @@ await check('G28 handoffs follow the role scope (own, team, all); a replaced unt
   assert.deepEqual((await call(ownBuyer, 'app_handoffs_list', 'procurement', 'out', null, 50)).map((h) => h.id), [own], 'only their own');
   assert.equal(await refusal(ownBuyer, 'app_handoff_get', theirs), 'not_found');
   assert.equal(await sees(ownBuyer, fA), false, "a colleague's handoff file stays closed to own scope");
-  // Own scope on the receiving side: a new incoming handoff needs 'all' to be picked up.
-  assert.equal(await refusal(ownCtl, 'app_handoff_get', theirs), 'not_found');
-  assert.equal(await sqlRefusal(ownCtl, 'select app_private.handoff_accept($1, null, null)', [theirs]), 'not_found');
-  assert.equal(await sees(ownCtl, fA), false);
+  // A key without scopes counts as 'all' whatever its role row stores (R11-U-4): finance.reservations.decide
+  // stored at 'own' still sees the new incoming handoff. The receiving side at 'own' is G29's, on a scoped key.
+  assert.equal((await call(ownCtl, 'app_handoff_get', theirs)).id, theirs);
   await sqlAs(U.controller, 'select app_private.handoff_accept($1, null, null)', [theirs]);
   assert.equal(await sees(U.controller, fA), true, "'all' picks it up and opens its file");
   // A version replaced before anyone took it on closes its files; the newer version opens its own.
@@ -638,6 +637,59 @@ await check('G28 handoffs follow the role scope (own, team, all); a replaced unt
   await call(U.ap2, 'app_party_bank_verify', a2.id, bankLetter);
   assert.equal(await sees(U.ap, bankLetter), true, 'a bank letter opens to bank-detail holders');
   assert.equal(await sees(U.payeeViewer, bankLetter), false);
+});
+
+await check('G29 acting follows the acting side\'s own key; team scope; the fast list returns exactly what the rule allows', async () => {
+  await db.query("insert into app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) values ('finance.bills.view', 'finance', true, false, 'See bills', 'عرض الفواتير', 5) on conflict (key) do nothing");
+  await db.query("insert into app_handoff_types(key, from_kind, to_kind, from_key, to_key, manual_key, label_en, label_ar, sort) values ('g29_bill', 'procurement', 'finance', 'procurement.orders.view', 'finance.bills.view', 'procurement.orders.issue', 'Test bill', 'فاتورة اختبار', 990)");
+  const P = { dual: uuid(341), recvAll: uuid(342), sendOwn: uuid(343), recvOwn: uuid(344), recvTeam: uuid(345), mate: uuid(346), outsider: uuid(347) };
+  for (const [name, id] of Object.entries(P)) {
+    await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, 'g29-' + name, 'g29-' + name + '@example.test', uuid(100)]);
+  }
+  const grant = async (kind, key, scope, user, teamId = null) => {
+    const w = await ws(kind);
+    const role = await scalar("insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort) values ($1, $2, $2, $2, 'test', 52) returning id", [w, 'g29-' + key + '-' + scope + '-' + user.slice(-4)]);
+    await db.query('insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, $3)', [role, key, scope]);
+    const m = await scalar("insert into app_workspace_members(workspace_id, user_id, status, team_id) values ($1, $2, 'active', $3) on conflict (workspace_id, user_id) do update set status = 'active', team_id = coalesce(excluded.team_id, app_workspace_members.team_id) returning id", [w, user, teamId]);
+    await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2)', [m, role]);
+  };
+  const team = await scalar("insert into app_workspace_teams(workspace_id, name_en, name_ar) values ($1, 'G29 team', 'فريق') returning id", [await ws('finance')]);
+  await grant('procurement', 'procurement.orders.view', 'all', P.dual); await grant('finance', 'finance.bills.view', 'own', P.dual);
+  await grant('finance', 'finance.bills.view', 'all', P.recvAll);
+  await grant('procurement', 'procurement.orders.view', 'own', P.sendOwn); await grant('finance', 'finance.bills.view', 'all', P.sendOwn);
+  await grant('finance', 'finance.bills.view', 'own', P.recvOwn);
+  await grant('finance', 'finance.bills.view', 'team', P.recvTeam, team); await grant('finance', 'finance.bills.view', 'all', P.mate, team);
+  const open = async (user, n) => (await sqlAs(user, "select (app_private.handoff_open('g29_bill', 'app_proc_orders', $1, 1, $2)).id", [uuid(7100 + n), { order: 'G29-' + n }]))[0].id;
+  const h1 = await open(U.buyer, 1), h2 = await open(P.sendOwn, 2), h3 = await open(U.buyer, 3);
+  const listed = async (user) => Object.fromEntries((await call(user, 'app_handoffs_list', null, null, null, 500)).filter((h) => h.type === 'g29_bill').map((h) => [h.id, h]));
+  const accept = (user, id) => sqlRefusal(user, 'select app_private.handoff_accept($1, null, null)', [id]);
+  const withdraw = (user, id) => sqlRefusal(user, "select app_private.handoff_withdraw($1, 'g29')", [id]);
+  // Sending key at 'all', receiving key at 'own': sees a colleague's new handoff, cannot take it on (R11-B-2).
+  assert.ok((await listed(P.dual))[h1], 'seen through the sending key');
+  assert.equal((await listed(P.dual))[h1].can.answer, false, 'no Answer button through the sending key');
+  assert.equal((await call(P.dual, 'app_handoff_get', h1)).can.answer, false);
+  assert.equal(await accept(P.dual, h1), 'permission_required');
+  // Receiving at 'own' sees nothing new; at 'all' takes it on.
+  assert.equal((await listed(P.recvOwn))[h1], undefined);
+  assert.equal(await accept(P.recvOwn, h1), 'not_found');
+  assert.equal((await listed(P.recvAll))[h1].can.answer, true);
+  // Sending at 'own', receiving at 'all': may take on a colleague's handoff, may not withdraw it; withdraws its own.
+  assert.equal(await withdraw(P.sendOwn, h1), 'permission_required');
+  assert.equal(await withdraw(P.sendOwn, h2), null);
+  assert.equal(await accept(P.sendOwn, h3), null);
+  // Team: nothing new for the team member until a teammate takes it on; then it sees it, may answer it.
+  assert.equal((await listed(P.recvTeam))[h1], undefined);
+  assert.equal(await accept(P.recvTeam, h1), 'not_found');
+  assert.equal(await accept(P.mate, h1), null);
+  assert.equal((await listed(P.recvTeam))[h1].can.answer, true, "a teammate's handoff is the team's");
+  assert.equal(await sqlRefusal(P.recvTeam, "select app_private.handoff_refuse($1, 'g29_no', 'not ours')", [h1]), null);
+  // The fast list returns exactly what the per-row rule allows, with the same Answer flag, for everyone.
+  for (const user of [...Object.values(P), U.buyer, U.controller, U.ap]) {
+    const rule = (await sqlAs(user, "select h.id, app_private.handoff_json(h)->'can'->>'answer' answer from app_handoffs h where app_private.handoff_row_visible(h)")).map((r) => [r.id, r.answer === 'true']);
+    const list = (await call(user, 'app_handoffs_list', null, null, null, 500)).map((h) => [h.id, h.can.answer]);
+    const sort = (a) => a.sort((x, y) => x[0].localeCompare(y[0]));
+    assert.deepEqual(sort(list), sort(rule), 'list and rule agree for ' + user);
+  }
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

@@ -201,20 +201,29 @@ tab use it. A save that changed nothing on the server leaves no trace: the row i
 the device goes back to what it was (a refused new row is removed), the form keeps what was typed,
 and auto-link while typing links nothing that was not created.
 
-Known follow-ups (the session "Record screens: honest refused-save messages" is fixing them):
-- A linked record created on Save (`src/pages/Records/utils/createMissingLinkedRecords.ts`, such as
-  a new client from an appointment's phone) is linked and announced even when its save is refused.
-- Bulk edit closes and clears after refusals and shows a green "0 records updated" beside the
-  refusal (both older); its refusal toast repeats its subject ("N were not saved. The record was not
-  saved: …", from this work). A refused auto-link while typing says nothing.
-- `src/pages/Sales/ManualClientPage.tsx` shows the database's refusal raw, in English;
-  `ContactIntakeModal.tsx`, `OfficerIntakeModal.tsx` and `LogUnansweredRequestModal.tsx` say "try
-  again" to a refusal.
-- Some screens still say "edited elsewhere" for any conflict: `PreferenceProfileBar.tsx`,
-  `SalesNotesTab.tsx`, `src/lib/clients/preferences.ts`, `ProjectsUnitsBrowser.tsx`,
-  `CallResultConfirmHost.tsx`, `FollowUpWorkspacePage.tsx` and `CompleteWhatsAppFollowupModal.tsx`
-  (through `src/pages/Followups/lib/completeFollowup.ts`), and `SuggestedProjectsView.tsx` (through
-  `src/lib/matching/clientOptions.ts`).
+The older screens that saved records were brought onto the same rule afterwards (2026-11-10):
+- A linked record created on Save (`createMissingLinkedRecords`, such as a new client from an
+  appointment's phone) that is refused comes back as `failed`: the form links nothing, shows no
+  "created" popup, says why (`saveConflictText(failed, isAr, true)`) and does not save the record.
+- A refused create while typing (`useAutoLink`) says why once, and is not sent again for the same value.
+- Bulk edit (`bulkEditOutcome`, `src/pages/Records/utils/bulkEditOutcome.ts`) shows one toast. When
+  nothing went through it stays open with the values and the list shows no "0 updated"; a refusal
+  gives its reason once after the count (`saveRefusalReason`), without a second "the record was not saved".
+- The client option saves (`src/lib/matching/clientOptions.ts`) and the follow-up completion
+  (`completeFollowup.ts`, `logInteractionCompletion.ts`) hand the store's outcome to the screen as
+  `conflict`; a refused new option hands back no id. The preference saves, sales notes, preference
+  profiles, the chat projects browser, the follow-up workspace, the call-result confirmation, the
+  WhatsApp and logged-interaction completions, the follow-up finder, the new-client page and the
+  contact, officer and search-request forms word a failed save with `saveConflictText`. The follow-up
+  workspace re-arms its version only after another user's edit. `src/pages/refusedSaveWording.test.ts`
+  keeps them from going back.
+
+Known follow-ups, all older than this work:
+- `src/pages/ProjectFinder/ProjectFinderPage.tsx` and `src/pages/Clients/components/tabs/ClientOptionsTab.tsx`
+  say only "could not save" for a refused option change; `src/pages/Sales/components/AiApprovalsSection.tsx`
+  shows the result's raw reason. Each can word `res.conflict` with `saveConflictText`.
+- Bulk edit closes after a run that saved some records and refused others, so the refused records'
+  values are typed again.
 
 ## The shared files read each workspace's slot (owner, 2026-11-10)
 

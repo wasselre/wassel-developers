@@ -26,7 +26,13 @@ describe('Chats interaction completion shares the authoritative follow-up path',
   });
   it('stops when cancellation conflicts instead of creating another task', async () => {
     const { save, args } = setup(); save.mockResolvedValue({ status: 'conflict', message: 'New version' });
-    expect(await completeLoggedInteraction({ ...args, taskAction: 'cancel' })).toMatchObject({ ok: false, reason: 'conflict' });
+    expect(await completeLoggedInteraction({ ...args, taskAction: 'cancel' })).toMatchObject({ ok: false, reason: 'conflict', conflict: { message: 'New version' } });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+  it("carries a refused task creation's reason instead of asking to refresh", async () => {
+    const refusal: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'Permission required to save this record' };
+    const { save, args } = setup(); save.mockResolvedValue(refusal);
+    expect(await completeLoggedInteraction({ ...args, openTask: null })).toEqual({ ok: false, reason: 'conflict', conflict: refusal });
     expect(save).toHaveBeenCalledTimes(1);
   });
   it('does not complete a new task while its creation is only queued offline', async () => {

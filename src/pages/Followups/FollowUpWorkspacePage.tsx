@@ -10,6 +10,7 @@ import { getFollowUpTypeConfig } from '@/lib/salesProcess';
 import { completeFollowUp } from './lib/completeFollowup';
 import { cancelSuggestionsForFollowup } from '@/lib/callSuggestions/client';
 import type { AppRecord } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 import { resolveFollowupContext } from './lib/followupContext';
 import { useQualificationDraft } from './hooks/useQualificationDraft';
 import MissionHeader from './components/MissionHeader';
@@ -191,8 +192,10 @@ export default function FollowUpWorkspacePage() {
 
     if (!result.ok) {
       if (result.reason === 'conflict') {
-        conflictedRef.current = true; // adopt the re-fetched version next render so a retry succeeds
-        addToast(isAr ? 'تم تعديل هذا السجل من مستخدم آخر — حدّث الصفحة قبل الحفظ.' : 'This record was just edited by someone else — reload before saving.', 'error');
+        // Only another user's edit re-fetches the row: adopt that version next render so a
+        // retry succeeds. A refusal changed nothing, so there is no newer version to adopt.
+        if (result.conflict.kind === 'version_mismatch') conflictedRef.current = true;
+        addToast(saveConflictText(result.conflict, isAr), 'error');
       } else {
         addToast(isAr ? result.message_ar : result.message_en, 'error');
       }

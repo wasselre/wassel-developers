@@ -47,6 +47,7 @@ import {
   type CallResultSuggestion,
 } from '@/lib/callSuggestions/client';
 import type { AppRecord } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 
 /** Property options shown to jog the rep's memory. */
 interface OptionCard { id: string; name: string; status: string | null; isMain: boolean; score: number | null }
@@ -265,7 +266,7 @@ export default function CallResultConfirmHost() {
       setSaving(false);
       addToast(
         result.reason === 'conflict'
-          ? (isAr ? 'تم تعديل هذه المتابعة من مكان آخر — حدّث الصفحة.' : 'This follow-up was just edited elsewhere — reload.')
+          ? saveConflictText(result.conflict, isAr)
           : (isAr ? result.message_ar : result.message_en),
         'error',
       );

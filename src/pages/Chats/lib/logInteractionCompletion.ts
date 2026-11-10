@@ -19,13 +19,13 @@ export async function completeLoggedInteraction(args: Omit<CompleteFollowUpArgs,
   if (!task) {
     if (args.openTask && args.taskAction === 'cancel') {
       const cancel = await args.saveRecord({ ...args.openTask, data: { ...args.openTask.data, followup_status: 'cancelled', cancel_reason: 'superseded_by_logged_interaction', cancelled_at: new Date().toISOString() } }, { expectedVersion: args.openTask.version ?? null });
-      if (cancel.status === 'conflict') return { ok: false, reason: 'conflict' };
+      if (cancel.status === 'conflict') return { ok: false, reason: 'conflict', conflict: cancel };
       if (cancel.status === 'queued') return { ok: false, reason: 'pending' };
     }
     task = args.readTask(args.newTask.id) ?? null;
     if (!task) {
       const create = await args.saveRecord(args.newTask, { expectedVersion: null });
-      if (create.status === 'conflict') return { ok: false, reason: 'conflict' };
+      if (create.status === 'conflict') return { ok: false, reason: 'conflict', conflict: create };
       if (create.status === 'queued') return { ok: false, reason: 'pending' };
       task = args.readTask(args.newTask.id) ?? null;
       if (!task) return { ok: false, reason: 'missing_task' };

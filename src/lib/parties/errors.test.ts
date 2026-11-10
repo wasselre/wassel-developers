@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GROUNDWORK_ERRORS, groundworkError, refusalCode, saveConflictText } from './errors';
+import { GROUNDWORK_ERRORS, groundworkError, refusalCode, saveConflictText, saveRefusalReason } from './errors';
 
 const migrations = readdirSync('supabase/migrations').filter((n) => /_shared_groundwork(_[a-z0-9_]+)?\.sql$/.test(n));
 
@@ -63,5 +63,18 @@ describe('a record save that did not go through', () => {
     // A code of another area that has no words yet: its sentence, without the code.
     expect(saveConflictText(refused('sale_needs_evidence: Only a confirmed reservation can be sold'), false))
       .toBe('The record was not saved: the system refused it. Reason: ⁨Only a confirmed reservation can be sold⁩');
+  });
+
+  it('gives the reason alone for a line that already names what was not saved', () => {
+    expect(saveRefusalReason(refused('Permission required to save this record'), false)).toBe('You do not have permission for this.');
+    expect(saveRefusalReason(refused('Permission required to save this record'), true)).toBe('ليست لديك صلاحية لهذا الإجراء.');
+    expect(saveRefusalReason(refused('Appointment time is required'), false)).toBe('The system refused it. Reason: ⁨Appointment time is required⁩');
+    expect(saveRefusalReason(refused('Appointment time is required'), true)).toBe('رفضه النظام. السبب: ⁨Appointment time is required⁩');
+    expect(saveRefusalReason(refused(''), false)).toBe('The system refused it.');
+    expect(saveRefusalReason({ kind: 'storm_blocked', message: 'conflict_storm_blocked' }, false)).toMatch(/Saving paused/);
+    for (const message of ['Permission required to save this record', 'Appointment time is required']) {
+      expect(saveRefusalReason(refused(message), false)).not.toMatch(/The record was not saved/);
+      expect(saveRefusalReason(refused(message), true)).not.toMatch(/لم يُحفظ السجل/);
+    }
   });
 });

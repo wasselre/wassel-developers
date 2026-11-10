@@ -12,11 +12,20 @@ export interface CreatedLinkedRecord {
   modelId: string;
 }
 
+/** A linked create that did not go through: refused by the database, or stopped by the store. */
+export type LinkedCreateFailure = Extract<SaveResult, { status: 'conflict' }>;
+
 export interface CreateMissingResult {
   /** lookup-field slug → resolved record id. Merge into the saved record's data. */
   patch: Record<string, unknown>;
   /** records actually CREATED (not pre-existing matches) — drives the popup. */
   created: CreatedLinkedRecord[];
+  /**
+   * Set when a linked create did not go through. Nothing was created for it, so the caller
+   * must not link it, announce it, or save the record that would point at it: word it with
+   * `saveConflictText(failed, isAr, true)` and stop the save.
+   */
+  failed?: LinkedCreateFailure;
 }
 
 type SaveRecordFn = (record: AppRecord, opts?: SaveRecordOpts) => Promise<SaveResult>;
@@ -100,6 +109,10 @@ export function pendingOnSaveLookupNames(
  * created records. Creating BEFORE the parent save means the link is attached in
  * a single write — and because creation only happens here (not on keystroke), a
  * half-typed phone never spawns a stray client.
+ *
+ * A create that does not go through (the database refused it, or the store stopped it) ends
+ * the loop and comes back as `failed`, with no link to it. A record created earlier in the same
+ * loop is in the store, so the next Save matches it instead of creating it again.
  */
 export async function createMissingLinkedRecords({
   model,
@@ -160,11 +173,12 @@ export async function createMissingLinkedRecords({
       created_at: nowIso,
       updated_at: nowIso,
     };
-    // saveRecord surfaces its own failures (toast) and persists to the retry
-    // queue on 'queued'/'conflict' — in every outcome the in-memory store now
-    // holds the new id, so linking to it is correct. We do NOT swallow errors:
-    // saveRecord never throws, it returns a status.
-    await saveRecord(newRecord);
+    // saveRecord never throws, it returns a status. 'queued' (offline) keeps the new row in
+    // the store and in the retry queue, so linking to it is correct. 'conflict' means it was
+    // not created: the database refused it (a permission, a rule) and the store removed the
+    // row, or the store stopped the save. Linking that id would point at nothing, so stop.
+    const saved = await saveRecord(newRecord);
+    if (saved.status === 'conflict') return { patch, created, failed: saved };
     patch[lookupField.name] = newId;
 
     // Prefer a copied human field (e.g. client_name) for the popup label.

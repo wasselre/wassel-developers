@@ -87,29 +87,60 @@ const LINKED_EDITED_ELSEWHERE: [ar: string, en: string] = [
   'A linked record was just edited by another user — reload before saving.',
 ];
 
+type SaveFailure = { kind?: string; message?: string };
+type SaveReason =
+  /** A sentence of its own, with no subject before it (another user's edit, saving paused). */
+  | { whole: [ar: string, en: string] }
+  /** Our own words for why. */
+  | { known: [ar: string, en: string] }
+  /** A rule's own sentence that has no words yet (may be empty). */
+  | { sentence: string };
+
+/** Why a record save did not go through, read once for both wordings below. */
+function saveReason(result: SaveFailure, linked: boolean): SaveReason {
+  const raw = (result.message ?? '').trim();
+  const code = refusalCode(new Error(raw));
+  if (result.kind === 'version_mismatch' || code === 'version_mismatch') {
+    return { whole: linked ? LINKED_EDITED_ELSEWHERE : EDITED_ELSEWHERE };
+  }
+  if (result.kind === 'wedged' || result.kind === 'storm_blocked') return { whole: SAVE_PAUSED };
+  const known = (code ? GROUNDWORK_ERRORS[code] : undefined)
+    ?? (SAVE_STOPS.find(([pattern]) => pattern.test(raw)) ?? GENERIC.find(([pattern]) => pattern.test(raw)))?.[1];
+  if (known) return { known };
+  // A rule's own sentence: kept (without a code of ours that has no words yet).
+  return { sentence: code ? raw.slice(raw.indexOf(':') + 1).trim() : raw };
+}
+
+/** A rule's own sentence, isolated so it reads correctly inside an Arabic line. */
+const isolated = (sentence: string) => (sentence ? `⁨${sentence}⁩` : '');
+
 /**
  * What a record save that did not go through tells the person, on every screen that saves
  * records. Only a version conflict speaks of another user's edit; a save the database refused
  * says why, in the person's language; a reason that has no words yet (a rule's own sentence)
  * is shown as it came, inside a sentence in the person's language.
  */
-export function saveConflictText(result: { kind?: string; message?: string }, isAr: boolean, linked = false): string {
-  const pick = (w: [ar: string, en: string]) => w[isAr ? 0 : 1];
-  const raw = (result.message ?? '').trim();
-  if (result.kind === 'version_mismatch' || refusalCode(new Error(raw)) === 'version_mismatch') {
-    return pick(linked ? LINKED_EDITED_ELSEWHERE : EDITED_ELSEWHERE);
-  }
-  if (result.kind === 'wedged' || result.kind === 'storm_blocked') return pick(SAVE_PAUSED);
-  const code = refusalCode(new Error(raw));
-  const known = (code ? GROUNDWORK_ERRORS[code] : undefined)
-    ?? (SAVE_STOPS.find(([pattern]) => pattern.test(raw)) ?? GENERIC.find(([pattern]) => pattern.test(raw)))?.[1];
+export function saveConflictText(result: SaveFailure, isAr: boolean, linked = false): string {
+  const why = saveReason(result, linked);
+  if ('whole' in why) return why.whole[isAr ? 0 : 1];
   const subject = linked ? ['لم يُحفظ سجل مرتبط', 'A linked record was not saved'] : ['لم يُحفظ السجل', 'The record was not saved'];
-  if (known) return isAr ? `${subject[0]}: ${known[0]}` : `${subject[1]}: ${known[1]}`;
-  // A rule's own sentence: kept (without a code of ours that has no words yet), isolated so it
-  // reads correctly inside an Arabic line.
-  const sentence = code ? raw.slice(raw.indexOf(':') + 1).trim() : raw;
-  const reason = sentence ? `⁨${sentence}⁩` : '';
+  if ('known' in why) return isAr ? `${subject[0]}: ${why.known[0]}` : `${subject[1]}: ${why.known[1]}`;
+  const reason = isolated(why.sentence);
   return isAr
     ? `${subject[0]}؛ رفضه النظام.${reason ? ` السبب: ${reason}` : ''}`
     : `${subject[1]}: the system refused it.${reason ? ` Reason: ${reason}` : ''}`;
+}
+
+/**
+ * Why a record save did not go through, without a subject of its own: for a line that already
+ * names what was not saved, such as bulk edit's "3 records were not saved: …".
+ */
+export function saveRefusalReason(result: SaveFailure, isAr: boolean): string {
+  const why = saveReason(result, false);
+  if ('whole' in why) return why.whole[isAr ? 0 : 1];
+  if ('known' in why) return why.known[isAr ? 0 : 1];
+  const reason = isolated(why.sentence);
+  return isAr
+    ? `رفضه النظام.${reason ? ` السبب: ${reason}` : ''}`
+    : `The system refused it.${reason ? ` Reason: ${reason}` : ''}`;
 }

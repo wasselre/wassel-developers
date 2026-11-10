@@ -6,7 +6,8 @@ import Modal from '@/components/ui/Modal';
 import DynamicField from './DynamicField';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord, ModelField } from '@/types';
-import { saveConflictText } from '@/lib/parties/errors';
+import { saveRefusalReason } from '@/lib/parties/errors';
+import { bulkEditOutcome } from '../utils/bulkEditOutcome';
 
 interface BulkEditModalProps {
   open: boolean;
@@ -14,8 +15,13 @@ interface BulkEditModalProps {
   model: AppModel;
   /** Records the user has selected in the list view. */
   selectedRecords: AppRecord[];
-  /** Fires after records are saved. The caller decides toasts/selection reset. */
-  onApplied: (updatedCount: number) => void;
+  /**
+   * Fires after at least one record's change went through (saved or queued). `reported` is true
+   * when the modal already told the person what happened (some records not saved, or waiting to
+   * sync), so the caller adds no "N updated" of its own. When nothing went through it does not
+   * fire: the modal stays open with its values.
+   */
+  onApplied: (updatedCount: number, reported: boolean) => void;
 }
 
 // Field types that can't be bulk-edited because they're derived or auto-assigned.
@@ -115,8 +121,8 @@ export default function BulkEditModal({
     //    { status: 'conflict' }. We collect those rather than silently
     //    overwriting.
     // 3. The end-of-run toast tells the user what actually happened
-    //    (saved / queued / conflict). The previous code rolled all
-    //    outcomes into a single "Edited N" with no per-row visibility.
+    //    (saved / queued / refused / conflict), once (bulkEditOutcome). When
+    //    nothing went through, the modal stays open and keeps the values.
     setApplying(true);
     let savedCount = 0;
     let queuedCount = 0;
@@ -149,30 +155,21 @@ export default function BulkEditModal({
       setApplying(false);
     }
 
-    if (refusedCount > 0 && firstRefusal) {
-      addToast(
-        isAr
-          ? `تم تحديث ${savedCount + queuedCount} سجل، ولم يُحفظ ${refusedCount}${conflicts.length ? `، وتُخطّي ${conflicts.length} عدّلها مستخدم آخر` : ''}. ${saveConflictText(firstRefusal, true)}`
-          : `Updated ${savedCount + queuedCount} records; ${refusedCount} were not saved${conflicts.length ? `, ${conflicts.length} skipped because another user changed them` : ''}. ${saveConflictText(firstRefusal, false)}`,
-        'error',
-      );
-    } else if (conflicts.length > 0) {
-      addToast(
-        isAr
-          ? `تم تحديث ${savedCount + queuedCount} سجل، وتخطّي ${conflicts.length} لأنها عُدّلت من قبل مستخدم آخر. حدّث الصفحة لرؤية التغييرات.`
-          : `Updated ${savedCount + queuedCount} records, skipped ${conflicts.length} that were just changed by another user. Reload to see their edits.`,
-        'error',
-      );
-    } else if (queuedCount > 0) {
-      addToast(
-        isAr
-          ? `تم تحديث ${savedCount} سجل، ${queuedCount} في انتظار المزامنة عند توفر الاتصال.`
-          : `Updated ${savedCount} records, ${queuedCount} queued for sync.`,
-        'info',
-      );
+    const outcome = bulkEditOutcome({
+      saved: savedCount,
+      queued: queuedCount,
+      refused: refusedCount,
+      edited: conflicts.length,
+      reason: firstRefusal ? saveRefusalReason(firstRefusal, isAr) : '',
+    }, isAr);
+    if (outcome.toast) addToast(outcome.toast.message, outcome.toast.tone);
+    if (outcome.keepOpen) {
+      // Nothing changed on the server: back to the form with the values as they were typed.
+      setConfirming(false);
+      return;
     }
 
-    onApplied(savedCount + queuedCount);
+    if (outcome.applied > 0) onApplied(outcome.applied, outcome.toast !== null);
     reset();
     onClose();
   };

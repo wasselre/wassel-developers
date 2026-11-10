@@ -30,6 +30,7 @@ import type { AppRecord } from '@/types';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { preferencesDirty, saveClientPreferences } from '@/lib/clients/preferences';
+import { saveConflictText } from '@/lib/parties/errors';
 import { requestPreferenceGaps } from '@/lib/clients/requestReadiness';
 import { describeAsk } from '@/lib/officeOutreach/message';
 import { clientRequestFacts } from '@/pages/Sales/requests/requestData';
@@ -131,7 +132,7 @@ export default function LogUnansweredRequestModal({ clientId, isAr, onClose, onC
       };
       const res = await saveRecord(record);
       if (res.status === 'conflict') {
-        addToast(L('تعذّر الحفظ — أعد تحميل الصفحة وحاول مجدداً.', 'Could not save — reload and try again.'), 'error');
+        addToast(saveConflictText(res, isAr), 'error');
         return;
       }
       addToast(

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { X, Loader2, Clock } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
 import { followupReason } from '@/lib/salesProcess/followupReason';
@@ -143,7 +144,10 @@ export default function CompleteWhatsAppFollowupModal({
     }
     if (!result.ok) {
       setSaving(false);
-      addToast(result.reason === 'validation' ? (isAr ? result.message_ar : result.message_en) : (isAr ? 'تم تعديل المتابعة من مكان آخر — افتح المهمة وأكملها.' : 'This follow-up was edited elsewhere — open the task to complete it.'), 'error');
+      addToast(result.reason === 'validation' ? (isAr ? result.message_ar : result.message_en)
+        // Another user's edit: finish it from the task. A refusal says why.
+        : result.conflict.kind === 'version_mismatch' ? (isAr ? 'تم تعديل المتابعة من مكان آخر — افتح المهمة وأكملها.' : 'This follow-up was edited elsewhere — open the task to complete it.')
+        : saveConflictText(result.conflict, isAr), 'error');
       return;
     }
     if (result.queued) {

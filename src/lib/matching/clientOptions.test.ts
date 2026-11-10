@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { AppRecord } from '@/types';
+import type { AppRecord, SaveResult } from '@/types';
 
 // Client options land a moment after the first paint (lazyModels
 // .PAINT_DEFERRED_MODEL_NAMES). Every write here decides from the store's
 // options, so it must wait for them — never create a duplicate or a second
 // main option from a list that is still loading.
-const saveRecord = vi.fn(async (_r: AppRecord, _o?: unknown) => ({ status: 'saved' as const }));
+const saveRecord = vi.fn(async (_r: AppRecord, _o?: unknown): Promise<SaveResult> => ({ status: 'saved' }));
 const deleteRecord = vi.fn();
 vi.mock('@/stores/appStore', async () => {
   const { create } = await import('zustand');
@@ -22,7 +22,8 @@ vi.mock('@/stores/appStore', async () => {
 });
 
 import { useAppStore } from '@/stores/appStore';
-import { deleteClientOption, saveClientOption, setMainOption } from './clientOptions';
+import { deleteClientOption, saveClientOption, setMainOption, updateOptionStatus } from './clientOptions';
+import { saveConflictText } from '@/lib/parties/errors';
 
 const option = (id: string, data: Record<string, unknown>, version = 1): AppRecord => ({
   id, model_id: 'm-options', version,
@@ -97,5 +98,34 @@ describe('client option writes wait for the options', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("an option save that did not go through carries the store's outcome", () => {
+  const refusal: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'Permission required to save this record' };
+  const edited: SaveResult = { status: 'conflict', kind: 'version_mismatch', message: 'version_mismatch: record was edited' };
+
+  beforeEach(optionsLand);
+
+  it('a refused new option hands back no id to link, and the refusal says why', async () => {
+    saveRecord.mockResolvedValueOnce(refusal);
+    const res = await saveClientOption({ clientId: 'c1', sourceType: 'project', sourceId: 'p9' });
+    expect(res).toEqual({ ok: false, outcome: 'conflict', reason: 'hard_stop', conflict: refusal });
+    expect(saveConflictText(res.conflict!, false)).toBe('The record was not saved: You do not have permission for this.');
+    expect(saveConflictText(res.conflict!, false)).not.toMatch(/another user|elsewhere/);
+  });
+
+  it("another user's edit of an existing option is still worded as one", async () => {
+    saveRecord.mockResolvedValueOnce(edited);
+    const res = await saveClientOption({ clientId: 'c1', sourceType: 'project', sourceId: 'p2', matchScore: 70 });
+    expect(res).toMatchObject({ ok: false, outcome: 'conflict', optionId: 'o2', reason: 'version_mismatch', conflict: edited });
+    expect(saveConflictText(res.conflict!, false)).toMatch(/edited by another user/);
+  });
+
+  it('a status change and "make main" carry the refusal too', async () => {
+    saveRecord.mockResolvedValueOnce(refusal);
+    expect(await updateOptionStatus('o2', 'presented')).toEqual({ ok: false, status: 'conflict', reason: 'hard_stop', conflict: refusal });
+    saveRecord.mockResolvedValueOnce({ status: 'saved' }).mockResolvedValueOnce(refusal);
+    expect(await setMainOption('c1', 'o2')).toEqual({ ok: false, reason: 'hard_stop', conflict: refusal });
   });
 });

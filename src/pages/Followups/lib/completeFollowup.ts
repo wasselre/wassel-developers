@@ -45,9 +45,13 @@ export interface CompleteFollowUpArgs {
   phoneCallsRecords?: readonly AppRecord[];
 }
 
+/** A save that did not go through: a version conflict, or the database's refusal. Word it with
+ *  `saveConflictText` (src/lib/parties/errors.ts); only a version conflict is another user's edit. */
+export type FollowUpSaveConflict = Extract<SaveResult, { status: 'conflict' }>;
+
 export type CompleteFollowUpResult =
   | { ok: false; reason: 'validation'; message_ar: string; message_en: string }
-  | { ok: false; reason: 'conflict' }
+  | { ok: false; reason: 'conflict'; conflict: FollowUpSaveConflict }
   | { ok: true; queued: boolean; data: Record<string, unknown> };
 
 export async function completeFollowUp(args: CompleteFollowUpArgs): Promise<CompleteFollowUpResult> {
@@ -87,7 +91,7 @@ export async function completeFollowUp(args: CompleteFollowUpArgs): Promise<Comp
 
   const toSave: AppRecord = { ...record, data: finalData, updated_at: new Date().toISOString() };
   const saveResult = await saveRecord(toSave, { expectedVersion });
-  if (saveResult.status === 'conflict') return { ok: false, reason: 'conflict' };
+  if (saveResult.status === 'conflict') return { ok: false, reason: 'conflict', conflict: saveResult };
 
   // The checked database completion stamps reverse call evidence in the same
   // transaction. A second browser write could race versions or lose coverage.

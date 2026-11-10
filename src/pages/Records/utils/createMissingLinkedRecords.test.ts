@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AppModel, AppRecord, SaveResult } from '@/types';
+import { createMissingLinkedRecords } from './createMissingLinkedRecords';
+
+// An appointment whose typed phone creates the client on Save when none matches.
+const model = {
+  id: 'm-visits',
+  name: 'visits',
+  schema: {
+    sections: [{
+      id: 's1',
+      fields: [
+        { id: 'f-client', name: 'client_id', type: 'lookup', lookup_model_id: 'm-clients' },
+        {
+          id: 'f-phone', name: 'phone', type: 'phone',
+          auto_link_create_if_missing: true, auto_link_create_timing: 'on_save',
+          auto_link_lookup_field_id: 'f-client', auto_link_target_field_name: 'phone_number',
+          auto_link_normalize: 'phone', auto_link_create_min_length: 9,
+          auto_link_create_copy_fields: [{ from: 'name', to: 'client_name' }],
+        },
+        { id: 'f-name', name: 'name', type: 'text' },
+      ],
+    }],
+  },
+} as unknown as AppModel;
+
+const formData = { phone: '0551234567', name: 'Sara' };
+const client = (phone: string): AppRecord => ({ id: 'c-existing', model_id: 'm-clients', data: { phone_number: phone }, created_at: '', updated_at: '' });
+
+describe('a linked record created on Save', () => {
+  it('is not linked or announced when the database refuses it, and says why through `failed`', async () => {
+    const refusal: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'Permission required to save this record' };
+    const saveRecord = vi.fn(async () => refusal);
+    const res = await createMissingLinkedRecords({ model, formData, records: {}, saveRecord });
+    expect(saveRecord).toHaveBeenCalledTimes(1);
+    expect(res.failed).toEqual(refusal);
+    expect(res.patch).toEqual({});
+    expect(res.created).toEqual([]);
+  });
+
+  it('is linked and announced when it is saved, or queued while offline', async () => {
+    for (const outcome of [{ status: 'saved' }, { status: 'queued', reason: 'offline' }] as SaveResult[]) {
+      const saveRecord = vi.fn(async (_r: AppRecord) => outcome);
+      const res = await createMissingLinkedRecords({ model, formData, records: {}, saveRecord });
+      const createdId = saveRecord.mock.calls[0]![0].id;
+      expect(res.failed).toBeUndefined();
+      expect(res.patch).toEqual({ client_id: createdId });
+      expect(res.created).toEqual([{ id: createdId, label: 'Sara', modelId: 'm-clients' }]);
+      expect(saveRecord.mock.calls[0]![0].data).toMatchObject({ client_name: 'Sara' });
+    }
+  });
+
+  it('links an existing match without creating anything', async () => {
+    const saveRecord = vi.fn(async () => ({ status: 'saved' }) as SaveResult);
+    const res = await createMissingLinkedRecords({ model, formData, records: { 'm-clients': [client('+966551234567')] }, saveRecord });
+    expect(saveRecord).not.toHaveBeenCalled();
+    expect(res).toEqual({ patch: { client_id: 'c-existing' }, created: [] });
+  });
+});

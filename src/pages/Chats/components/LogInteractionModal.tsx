@@ -4,6 +4,7 @@ import { v4 as uuid } from 'uuid';
 import { X, Loader2, PhoneIncoming, PhoneOutgoing, MessageCircle, Building2, NotebookPen } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 import {
   getFollowUpTypeConfig, getOutcome, requiredFieldSlugs, buildFieldLabels,
 } from '@/lib/salesProcess';
@@ -167,6 +168,7 @@ export default function LogInteractionModal({
       if (!result.ok) {
         addToast(result.reason === 'validation' ? (isAr ? result.message_ar : result.message_en)
           : result.reason === 'pending' ? (isAr ? 'حفظ المهمة معلق؛ زامن ثم أعد تسجيل النتيجة.' : 'Task save is pending; sync before recording the outcome.')
+          : result.reason === 'conflict' && result.conflict.kind !== 'version_mismatch' ? saveConflictText(result.conflict, isAr)
           : (isAr ? 'حدّث المهمة قبل تسجيل التواصل؛ لم تُحفظ النتيجة.' : 'Refresh the task before logging this interaction; the outcome was not saved.'), result.reason === 'pending' ? 'info' : 'error');
         return;
       }

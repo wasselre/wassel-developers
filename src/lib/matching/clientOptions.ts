@@ -27,7 +27,7 @@
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
 import { modelsPending, whenModelsReady } from '@/lib/bootReadiness';
-import type { AppModel, AppRecord } from '@/types';
+import type { AppModel, AppRecord, SaveResult } from '@/types';
 
 export const CLIENT_OPTIONS_MODEL = 'client_property_options';
 
@@ -85,17 +85,28 @@ export type SaveOptionOutcome =
   | 'queued'
   | 'error';
 
+/**
+ * The store's own outcome of a save that did not go through: a version conflict, or a save the
+ * database refused (`kind: 'hard_stop'` with its message). Word it with `saveConflictText`
+ * (`src/lib/parties/errors.ts`); only a version conflict is another user's edit.
+ */
+export type OptionSaveConflict = Extract<SaveResult, { status: 'conflict' }>;
+
 export interface SaveOptionResult {
   ok: boolean;
   outcome: SaveOptionOutcome;
   optionId?: string;
   reason?: string;
+  /** Set when `outcome` is 'conflict'. */
+  conflict?: OptionSaveConflict;
 }
 
 export interface SimpleResult {
   ok: boolean;
   status?: 'saved' | 'queued' | 'conflict' | 'error';
   reason?: string;
+  /** Set when `status` is 'conflict'. */
+  conflict?: OptionSaveConflict;
 }
 
 /** Shared status display metadata — single source for labels + badge colors. */
@@ -176,10 +187,10 @@ function optionById(optionId: string): AppRecord | undefined {
   return (state.records[model.id] ?? []).find((r) => r.id === optionId);
 }
 
-function mapSaveStatus(status: 'saved' | 'queued' | 'conflict'): SimpleResult {
-  if (status === 'saved') return { ok: true, status: 'saved' };
-  if (status === 'queued') return { ok: true, status: 'queued' };
-  return { ok: false, status: 'conflict', reason: 'version_mismatch' };
+function mapSaveStatus(res: SaveResult): SimpleResult {
+  if (res.status === 'saved') return { ok: true, status: 'saved' };
+  if (res.status === 'queued') return { ok: true, status: 'queued' };
+  return { ok: false, status: 'conflict', reason: res.kind ?? 'conflict', conflict: res };
 }
 
 /**
@@ -222,12 +233,13 @@ export async function saveClientOption(input: SaveOptionInput): Promise<SaveOpti
       updated_at: nowIso(),
     };
     const res = await state.saveRecord(updated, { expectedVersion: existing.version ?? null });
-    const m = mapSaveStatus(res.status);
+    const m = mapSaveStatus(res);
     return {
       ok: m.ok,
       outcome: m.status === 'conflict' ? 'conflict' : m.status === 'queued' ? 'queued' : 'updated',
       optionId: existing.id,
       reason: m.reason,
+      conflict: m.conflict,
     };
   }
 
@@ -260,7 +272,8 @@ export async function saveClientOption(input: SaveOptionInput): Promise<SaveOpti
   const res = await state.saveRecord(record);
   if (res.status === 'saved') return { ok: true, outcome: 'created', optionId: id };
   if (res.status === 'queued') return { ok: true, outcome: 'queued', optionId: id };
-  return { ok: false, outcome: 'conflict', optionId: id, reason: 'version_mismatch' };
+  // Not created: a refused new row is removed by the store, so no id is handed back to link.
+  return { ok: false, outcome: 'conflict', reason: res.kind ?? 'conflict', conflict: res };
 }
 
 export interface BulkSaveSummary {
@@ -346,7 +359,7 @@ async function patchOption(optionId: string, patch: Partial<ClientOptionData>): 
     updated_at: nowIso(),
   };
   const res = await useAppStore.getState().saveRecord(updated, { expectedVersion: rec.version ?? null });
-  return mapSaveStatus(res.status);
+  return mapSaveStatus(res);
 }
 
 /**
@@ -364,6 +377,7 @@ export async function setMainOption(clientId: string, optionId: string): Promise
 
   let ok = true;
   let lastReason: string | undefined;
+  let lastConflict: OptionSaveConflict | undefined;
 
   // Demote siblings.
   for (const sib of getClientOptions(clientId)) {
@@ -374,13 +388,13 @@ export async function setMainOption(clientId: string, optionId: string): Promise
     const patch: Partial<ClientOptionData> = { is_main: false };
     if (wasMainFocus) patch.status = 'suitable';
     const r = await patchOption(sib.id, patch);
-    if (!r.ok) { ok = false; lastReason = r.reason; }
+    if (!r.ok) { ok = false; lastReason = r.reason; lastConflict = r.conflict ?? lastConflict; }
   }
 
   // Promote the target.
   const r = await patchOption(optionId, { is_main: true, status: 'main_focus' });
-  if (!r.ok) { ok = false; lastReason = r.reason; }
-  return { ok, reason: lastReason };
+  if (!r.ok) { ok = false; lastReason = r.reason; lastConflict = r.conflict ?? lastConflict; }
+  return { ok, reason: lastReason, conflict: lastConflict };
 }
 
 /** Eliminate an option: status='eliminated' + store the (required) reason notes, clear main. */

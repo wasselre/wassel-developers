@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { X, Loader2, UserCheck } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { saveConflictText } from '@/lib/parties/errors';
 import { matchRecordByPhone, phoneFieldSlugs } from '@/lib/haberchat/normalize';
 
 /**
@@ -72,7 +73,7 @@ export default function OfficerIntakeModal({
     });
     setSaving(false);
     if (res.status === 'conflict') {
-      addToast(isAr ? 'تعذر حفظ المسؤول — حاول مجددًا' : 'Could not save the officer — try again', 'error');
+      addToast(saveConflictText(res, isAr), 'error');
       return;
     }
     addToast(isAr ? 'تمت إضافة مسؤول المشروع' : 'Project officer added', 'success');

@@ -23,6 +23,7 @@
  */
 
 import type { AppRecord, SaveRecordOpts, SaveResult, ToastType } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 
 /**
  * Keys that ride along with every preference save but are NOT plain preference
@@ -129,10 +130,8 @@ export async function saveClientPreferences(
     return {
       ok: false,
       status: 'conflict',
-      message: L(
-        'تم تعديل بيانات العميل في مكان آخر — أعد تحميل الصفحة قبل الحفظ.',
-        'Client was edited elsewhere — reload before saving.',
-      ),
+      // Only a version conflict speaks of another user's edit; a refusal says why.
+      message: saveConflictText(res, isAr),
       tone: 'error',
       nextVersion: expectedVersion,
     };

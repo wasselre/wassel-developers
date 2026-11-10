@@ -1260,12 +1260,18 @@ function GenericRecordFormPage() {
     //     create for an invalid form, and before the parent save so the link is
     //     attached in a single write.
     const dataToSave: Record<string, unknown> = { ...formData };
-    const { patch: linkedPatch, created: createdLinked } = await createMissingLinkedRecords({
+    const { patch: linkedPatch, created: createdLinked, failed: linkedFailure } = await createMissingLinkedRecords({
       model,
       formData: dataToSave,
       records,
       saveRecord,
     });
+    if (linkedFailure) {
+      // The linked record was not created (refused, or saving is stopped): nothing to link or
+      // announce, and this record is not saved pointing at it. The form keeps what was typed.
+      addToast(saveConflictText(linkedFailure, isAr, true), 'error');
+      return false;
+    }
     if (Object.keys(linkedPatch).length > 0) {
       Object.assign(dataToSave, linkedPatch);
       setFormData((prev) => ({ ...prev, ...linkedPatch }));

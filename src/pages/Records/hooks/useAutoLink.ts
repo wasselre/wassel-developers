@@ -4,6 +4,7 @@ import { useAppStore } from '@/stores/appStore';
 import { supabase } from '@/lib/supabase';
 import { normalizePhone } from '@/lib/phone';
 import type { AppModel, AppRecord, ModelField } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 
 interface UseAutoLinkArgs {
   model: AppModel | null | undefined;
@@ -193,9 +194,10 @@ export function useAutoLink({ model, formData, setFormData }: UseAutoLinkArgs): 
             lastCreatedFor.current.set(f.id, needle);
             const result = await useAppStore.getState().saveRecord(newRecord);
             if (result?.status === 'conflict') {
-              // Not created (refused, or saving is stopped): link nothing. The mark stays, so
-              // the same value is not sent again on every later change of the form (a refusal
-              // would repeat); another value is tried as usual. The store removed the unsaved row.
+              // Not created (refused, or saving is stopped): link nothing, and say why once. The
+              // mark stays, so the same value is not sent (or announced) again on every later
+              // change of the form; another value is tried as usual. The store removed the row.
+              addToast(saveConflictText(result, isAr, true), 'error');
               return;
             }
             // 'queued' stamped the in-memory store with the new id, so the lookup link

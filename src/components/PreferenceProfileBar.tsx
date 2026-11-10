@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Layers, Plus, Pencil, Trash2, Check, X, Loader2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppModel, AppRecord } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 import {
   readProfiles,
   profileKeys,
@@ -72,10 +73,7 @@ export default function PreferenceProfileBar({
     const res = await saveRecord(next, { expectedVersion });
     setBusy(false);
     if (res.status === 'conflict') {
-      addToast(
-        isAr ? 'تم تعديل العميل في مكان آخر — أعد التحميل قبل الحفظ.' : 'Client was edited elsewhere — reload before saving.',
-        'error',
-      );
+      addToast(saveConflictText(res, isAr), 'error');
       return;
     }
     const nextVersion = res.status === 'saved' && expectedVersion !== null ? expectedVersion + 1 : expectedVersion;

@@ -15,8 +15,9 @@ import {
 import {
   saveClientOption, eliminateOption, reactivateOption, bulkSaveOptions, updateOptionStatus,
   finderSourceToOptionType, findClientOption, CLIENT_OPTION_STATUS_META,
-  type ClientOptionStatus, type SaveOptionInput,
+  type ClientOptionStatus, type SaveOptionInput, type OptionSaveConflict,
 } from '@/lib/matching/clientOptions';
+import { saveConflictText } from '@/lib/parties/errors';
 import {
   refineGroups, totalInGroups, buildFinderTabs, DISPLAY_TAB_KEYS, DISPLAY_TAB_LABELS,
   REFINE_DEFAULT, FETCH_FLOOR,
@@ -618,6 +619,10 @@ export default function SuggestedProjectsView({
     });
   }
 
+  // A save that did not go through says why; only a version conflict is another user's edit.
+  const optionFailText = (conflict: OptionSaveConflict | undefined, ar: string, en: string) =>
+    conflict ? saveConflictText(conflict, isAr) : L(ar, en);
+
   async function onSaveOption(item: FinderMatch) {
     if (!clientRec?.id) return noClient();
     setSaveStates((s) => ({ ...s, [item.project_id]: 'saving' }));
@@ -634,9 +639,7 @@ export default function SuggestedProjectsView({
       }
     } else {
       setSaveStates((s) => ({ ...s, [item.project_id]: 'idle' }));
-      addToast(res.outcome === 'conflict'
-        ? L('تم تعديل البيانات من مستخدم آخر — حدّث الصفحة وأعد المحاولة.', 'Edited elsewhere — reload and retry.')
-        : L('تعذّر حفظ الخيار.', 'Could not save the option.'), 'error');
+      addToast(optionFailText(res.conflict, 'تعذّر حفظ الخيار.', 'Could not save the option.'), 'error');
     }
   }
 
@@ -668,9 +671,11 @@ export default function SuggestedProjectsView({
     setEliminating(true);
     const ensured = await saveClientOption({ clientId: clientRec.id, ...matchToInput(eliminateTarget), addedFrom: 'project_finder' });
     let ok = ensured.ok;
+    let conflict = ensured.conflict;
     if (ensured.optionId) {
       const res = await eliminateOption(ensured.optionId, eliminateNotes.trim());
       ok = res.ok;
+      conflict = res.conflict;
     }
     setEliminating(false);
     if (ok) {
@@ -679,7 +684,7 @@ export default function SuggestedProjectsView({
       setEliminateTarget(null);
       setEliminateNotes('');
     } else {
-      addToast(L('تعذّر استبعاد الخيار.', 'Could not eliminate the option.'), 'error');
+      addToast(optionFailText(conflict, 'تعذّر استبعاد الخيار.', 'Could not eliminate the option.'), 'error');
     }
   }
 
@@ -689,7 +694,7 @@ export default function SuggestedProjectsView({
     if (!existing) return;
     const res = await reactivateOption(existing.id);
     if (res.ok) setSavedAny(true);
-    addToast(res.ok ? L('تمت إعادة تفعيل الخيار.', 'Option reactivated.') : L('تعذّرت إعادة التفعيل.', 'Could not reactivate.'), res.ok ? 'success' : 'error');
+    addToast(res.ok ? L('تمت إعادة تفعيل الخيار.', 'Option reactivated.') : optionFailText(res.conflict, 'تعذّرت إعادة التفعيل.', 'Could not reactivate.'), res.ok ? 'success' : 'error');
   }
 
   // Inline status pick from a card. 'eliminated' routes through the reason modal
@@ -702,15 +707,17 @@ export default function SuggestedProjectsView({
     setSaveStates((s) => ({ ...s, [item.project_id]: 'saving' }));
     const ensured = await saveClientOption({ clientId: clientRec.id, ...matchToInput(item), addedFrom: 'follow_up', status });
     let ok = ensured.ok;
+    let conflict = ensured.conflict;
     if (ensured.optionId) {
       const res = await updateOptionStatus(ensured.optionId, status);
       ok = res.ok;
+      conflict = res.conflict;
     }
     setSaveStates((s) => ({ ...s, [item.project_id]: 'idle' }));
     if (ok) setSavedAny(true);
     const label = isAr ? CLIENT_OPTION_STATUS_META[status].ar : CLIENT_OPTION_STATUS_META[status].en;
     addToast(
-      ok ? L(`تم ضبط الحالة: ${label}`, `Status set: ${label}`) : L('تعذّر ضبط الحالة.', 'Could not set status.'),
+      ok ? L(`تم ضبط الحالة: ${label}`, `Status set: ${label}`) : optionFailText(conflict, 'تعذّر ضبط الحالة.', 'Could not set status.'),
       ok ? 'success' : 'error',
     );
   }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission } from '@/hooks/usePermission';
+import { saveConflictText } from '@/lib/parties/errors';
 import './sales.css';
 export default function ManualClientPage() {
     const { models, records, saveRecord, language, addToast } = useAppStore();
@@ -24,7 +25,7 @@ export default function ManualClientPage() {
         const at = new Date().toISOString();
         const result = await saveRecord({ id, model_id: model.id, created_at: at, updated_at: at, data: { client_name: name.trim(), phone_number: phone, creation_source: 'manual', main_project_id: project || null, initial_action: action, initial_action_at: when ? new Date(when + '+03:00').toISOString() : null } }, { expectedVersion: null });
         if (result.status === 'conflict') {
-            addToast(result.message ?? 'Could not create client', 'error');
+            addToast(saveConflictText(result, isAr), 'error');
             return;
         }
         addToast(result.status === 'queued' ? (isAr ? 'حُفظ محلياً؛ ينتظر المزامنة' : 'Saved locally; awaiting sync') : (isAr ? 'تم إنشاء العميل' : 'Client created'), 'success');

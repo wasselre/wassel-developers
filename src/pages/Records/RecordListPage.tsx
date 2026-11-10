@@ -925,8 +925,9 @@ export default function RecordListPage() {
           onClose={() => setBulkEditOpen(false)}
           model={model}
           selectedRecords={modelRecords.filter((r) => selectedIds.has(r.id))}
-          onApplied={(count) => {
-            addToast(t('records.bulk_edit_updated', { count }), 'success');
+          onApplied={(count, reported) => {
+            // The modal already said what happened when some records were not saved or wait to sync.
+            if (count > 0 && !reported) addToast(t('records.bulk_edit_updated', { count }), 'success');
             setSelectedIds(new Set());
           }}
         />

@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useRecordDraft } from '@/hooks/useRecordDraft';
 import DynamicField from '@/pages/Records/components/DynamicField';
 import type { AppModel, AppRecord } from '@/types';
+import { saveConflictText } from '@/lib/parties/errors';
 import { fieldBySlug, isOverdue, hasNoNextAction, isClosedWon, isLostOrUnqualified, type ClientView, type ClientViewCtx } from '../../lib/clientView';
 import { formatDateTime, lifecycleHealthDisplay, lifecycleHealthExplanation } from '../../lib/lifecycleDisplay';
 import { HealthBadge, VisitRatingStars, Dash } from '../clientChips';
@@ -74,7 +75,7 @@ export default function SalesNotesTab({ view, client, clientsModel, ctx, isAr, c
     const res = await saveRecord(next, { expectedVersion: versionRef.current?.version ?? null });
     setSaving(false);
     if (res.status === 'conflict') {
-      addToast(isAr ? 'تم تعديل العميل في مكان آخر — أعد التحميل.' : 'Client was edited elsewhere — reload before saving.', 'error');
+      addToast(saveConflictText(res, isAr), 'error');
       return;
     }
     addToast(isAr ? 'تم حفظ الملاحظات' : 'Notes saved', res.status === 'queued' ? 'info' : 'success');

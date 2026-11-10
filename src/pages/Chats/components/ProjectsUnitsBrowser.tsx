@@ -14,6 +14,7 @@ import {
 } from '@/lib/projects/projectView';
 import { useSignedImage } from '@/lib/projects/useSignedImage';
 import { saveProjectToClient } from '@/lib/matching/saveUnitOption';
+import { saveConflictText } from '@/lib/parties/errors';
 import { useModelsPending } from '@/lib/bootReadiness';
 import { recordTitle } from '@/lib/documents/links';
 import { normalizePhone } from '@/lib/phone';
@@ -335,12 +336,12 @@ export default function ProjectsUnitsBrowser({ clientId: clientIdProp, chatWid: 
       setAddState('idle');
       addToast(L('هذا المشروع مستبعد سابقاً لهذا العميل — أعِد تفعيله من قائمة الخيارات.', 'This project was eliminated for this client — reactivate it from the options list.'), 'error');
     } else {
-      // conflict / error — the store already surfaced the Supabase failure; this
-      // toast tells the rep what THEIR action did, per the fail-loudly rule.
+      // conflict / error — this toast tells the rep what THEIR action did, per the
+      // fail-loudly rule: only a version conflict is another user's edit, a refusal says why.
       setAddState('idle');
       addToast(
-        res.outcome === 'conflict'
-          ? L('تم تعديل بطاقة العميل من مكان آخر — حدّث الصفحة وأعد المحاولة', 'The client was edited elsewhere — reload and retry')
+        res.conflict
+          ? saveConflictText(res.conflict, isAr)
           : L('تعذر إضافة المشروع لخيارات العميل', 'Could not add the project to the client’s options'),
         'error',
       );

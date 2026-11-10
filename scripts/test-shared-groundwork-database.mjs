@@ -35,7 +35,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql', '_shared_groundwork_handoff_scope.sql', '_shared_groundwork_handoff_scope_2.sql', '_shared_groundwork_handoff_scope_3.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql', '_shared_groundwork_handoff_scope.sql', '_shared_groundwork_handoff_scope_2.sql', '_shared_groundwork_handoff_scope_3.sql', '_shared_groundwork_handoff_files_3.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -696,6 +696,38 @@ await check('G30 the handoff list works out the scopes once per call: both its s
   const src = await scalar("select prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'app_handoffs_list'");
   assert.match(src, /WITH tr AS MATERIALIZED \(/);
   assert.match(src, /tk AS MATERIALIZED \(/);
+});
+
+await check('G31 the handoff file rules give the per-row rule\'s answer for every person and file, with each type\'s scopes worked out once (R15-B-1)', async () => {
+  for (const fn of ['file_groundwork_visible', 'file_groundwork_named_visible']) {
+    const src = await scalar("select prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app_private' and p.proname = $1", [fn]);
+    assert.match(src, /tr AS MATERIALIZED \(/, fn + ' works out the scopes once');
+  }
+  const files = (await q('select distinct file_id from app_handoff_files')).map((r) => r.file_id);
+  assert.ok(files.length >= 5, 'the earlier checks named files in handoffs');
+  const people = (await q('select id from users where is_active order by id limit 40')).map((r) => r.id);
+  // The rule as released before: kept papers never; a file named in an open handoff the person sees (any key, D-6);
+  // bank evidence for bank-detail holders. Named papers: not from Legal or HR, bank evidence only as a bank letter.
+  const ruleSql = (named) => "select app_private.file_kept_by($1) is null and (exists (select 1 from app_handoff_files hf join app_handoffs h on h.id = hf.handoff_id"
+    + (named ? " join app_handoff_types t on t.key = h.type" : '')
+    + " where hf.file_id = $1" + (named ? " and t.from_kind not in ('legal','hr')" : '')
+    + " and app_private.handoff_files_open(h) and app_private.handoff_row_visible(h))"
+    + " or (" + (named ? "$2 = 'bank_letter' and " : '') + "exists (select 1 from app_party_bank b where b.evidence_file_id = $1) and app_private.has('finance','finance.payees.bank'))) v";
+  let compared = 0;
+  for (const user of people) {
+    for (const file of files) {
+      for (const docType of ['bank_letter', 'national_id']) {
+        const fast = (await sqlAs(user, 'select app_private.file_groundwork_named_visible($1, $2) v', [file, docType]))[0].v;
+        const rule = (await sqlAs(user, ruleSql(true), [file, docType]))[0].v;
+        assert.equal(fast, rule, 'named ' + docType + ' ' + user + ' ' + file);
+      }
+      const fast = (await sqlAs(user, 'select app_private.file_groundwork_visible($1) v', [file]))[0].v;
+      const rule = (await sqlAs(user, ruleSql(false), [file]))[0].v;
+      assert.equal(fast, rule, user + ' ' + file);
+      compared += 1;
+    }
+  }
+  assert.ok(compared >= 50, 'compared ' + compared);
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

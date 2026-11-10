@@ -51,5 +51,6 @@ describe('client page render budget', () => {
     } finally {
       useAppStore.setState(original);
     }
-  });
+    // Renders 11257 clients: about 2 s alone, over vitest's 5 s default under a loaded full run (review R15-R-2).
+  }, 60_000);
 });

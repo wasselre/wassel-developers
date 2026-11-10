@@ -106,8 +106,11 @@ Rules:
   those the person sent or worked on (worked on: any event they recorded on it). A key without
   scopes counts as “All”, whatever scope its role row stores. System owners see every handoff. To
   anyone else `app_handoff_get` answers `not_found`, and so do taking it on, answering, refusing,
-  withdrawing and recording evidence (without the key at all: `permission_required`; receiving
-  workspace off: `receiver_off`). So whoever picks up new incoming handoffs holds the receiving key at
+  withdrawing and recording evidence, each after its own earlier checks: taking on, answering and
+  refusing check `receiver_off`, then `permission_required` (no receiving key), `not_found`,
+  `permission_required` (the receiving key does not reach it) and `own_handoff`; withdrawing checks
+  `permission_required`, `not_found`, `permission_required`; recording evidence checks `not_found`,
+  `permission_required`, `handoff_closed`, `receiver_on` and `evidence_by_sender`. So whoever picks up new incoming handoffs holds the receiving key at
   “All”. At “Team” or “Own”, the receiving side sees a handoff only once someone in its team, or the
   person, has worked on it.
 - **Acting follows the acting side's own key** (review R11-B-2): taking on, answering and refusing
@@ -136,8 +139,9 @@ Rules:
   `pm_agreement_review` evidence), and any
   later one. Holders of the evidence key see the type's handoffs at their scope, so a payload
   carries nothing they should not see. The sender's own screen shows `EVIDENCE_BY_COLLEAGUE_WORDS`
-  (`src/lib/handoffs/api.ts`): a colleague holding the evidence key at “Team” (in the sender's team)
-  or “All” records it, and if nobody else
+  (`src/lib/handoffs/api.ts`): a colleague holding the evidence key records it (for a key with levels,
+  at “Team” in the sender's team or “All”: `EVIDENCE_BY_COLLEAGUE_SCOPED_WORDS`; most evidence keys
+  have none), and if nobody else
   holds that key, it is given to a colleague or the handoff is withdrawn. While the receiver is on,
   evidence is refused (`receiver_on`).
 - **Files a handoff names open to whoever sees it**, see Files below. Name a file in a payload under
@@ -157,9 +161,20 @@ target_id)`, `handoff_refuse(id, code, reason)`, `handoff_withdraw(id, reason)`.
 `app_handoff_record_evidence(id, date, note, file)`. Client: `src/lib/handoffs/api.ts`. A
 workspace's own checked function that acts on a handoff for one side checks
 `app_private.handoff_side_reaches(h, 'to' | 'from' | 'manual')`; one that only shows it checks
-`app_private.handoff_row_visible(h)`. Above an incoming list for someone below “All”, show
-`INCOMING_SCOPE_WORDS`. The list works out the caller's scopes and team once per call
-(`*_shared_groundwork_handoff_scope_2.sql`, review R11-B-1).
+`app_private.handoff_row_visible(h)`. Above an incoming list for someone whose receiving key has
+levels and is held below “All”, show `INCOMING_SCOPE_WORDS` («الفريق») or `INCOMING_SCOPE_OWN_WORDS`
+(«الخاص»); not for someone who sees the handoffs through the sending key.
+
+**Lists and counts never run these checks per row** (reviews R11-B-1, R15-B-1): `handoff_row_visible`
+and `handoff_side_reaches` each look up permissions (about 1 ms per key), so a list of a few hundred
+handoffs takes seconds and a signed-in query stops at 8 s. Work out the caller's scope once per call
+with `app_private.handoff_key_scope(kind, key)` (and `app_private.handoff_team(kind)` when it is
+'team'), then test each row with `app_private.handoff_reached(h, scope, app_private.app_user_id(),
+team)`, as `app_handoffs_list` and the file rules do. Put the per-call values in a CTE marked
+`MATERIALIZED`: Postgres inlines a CTE referenced once, and the lookups then run per row again
+(`*_shared_groundwork_handoff_scope_3.sql`, `*_shared_groundwork_handoff_files_3.sql`). The follow-up
+`*_shared_groundwork_handoff_scope_2.sql` adds five functions (`handoff_key_scope`, `handoff_reached`,
+`handoff_team`, `handoff_side_reaches`, `handoff_json_base`) and replaces six; its header miscounts them.
 
 ## Files: attaching only what one may open
 
@@ -178,7 +193,8 @@ names a file the record did not name before, or a `document_links` row, is refus
 workspace uses `file_attachable` in its own attach guards beside its own tables.
 
 Files the groundwork itself passes on (migrations `*_shared_groundwork_handoff_files.sql`,
-`*_shared_groundwork_handoff_files_2.sql` and `*_shared_groundwork_handoff_scope.sql`; read rules
+`*_shared_groundwork_handoff_files_2.sql`, `*_shared_groundwork_handoff_scope.sql` and
+`*_shared_groundwork_handoff_files_3.sql`, which works out each type's scopes once per check; read rules
 `app_files_follow_groundwork` and, for named papers, `app_files_named_groundwork`):
 - **Files named in a handoff** open to whoever sees that handoff at their role's scope (D-6, above),
   not only the person who takes it on; and to system owners. They are the payload's keys named
@@ -286,13 +302,19 @@ Known follow-ups, all older than this work except bulk edit's repeated subject, 
 - Open: the store adds its own English toast on a version conflict and when saving is paused, and
   every toast leaves after 3 seconds, even a long error (`src/stores/appStore.ts`).
 - Open: bulk edit keeps the values only when nothing went through. After a partly refused run the
-  records not updated stay selected but their values are typed again; when another user changed every
+  records not updated stay selected but their values must be typed again; when another user changed every
   selected record, reviewing their change means cancelling, which clears the values. "Apply again"
   right after such a conflict can meet the store's one re-read per record and stop saving in the tab
   (`appStore.ts`, `reachedReloadCap`); the modal could skip records whose re-read has not landed.
 - Open: a client created on Save whose record is then refused keeps `initial_action: 'none'` and no
-  task. The message names it and the form keeps the link for the next Save, but if the person leaves,
-  nobody is asked to contact it.
+  task. The record form's message names it and the form keeps the link for the next Save, but if the
+  person leaves, nobody is asked to contact it.
+- Open (review R14): after a message that asks for a reload (the "same fields" stop, a version
+  conflict, saving paused), the created-client sentence should only say the client was created;
+  Arabic «أولهما» for two refusals; "A …" sentences keep their capital after the dash;
+  QuickVisitModal does not name a client it created when the visit is then refused; the quick visit
+  and appointment forms tell an offline save "not saved — try again"
+  (`src/pages/Followups/components/QuickVisitModal.tsx`, `QuickAppointmentModal.tsx`).
 - Open: the record form keeps no draft and the sidebar does not ask before leaving it, so an
   appointment typed and left to add a client in Sales → New client is lost.
 

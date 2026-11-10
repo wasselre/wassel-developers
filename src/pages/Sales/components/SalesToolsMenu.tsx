@@ -107,10 +107,11 @@ export default function SalesToolsMenu() {
         className="px-3 py-2"
         aria-haspopup="menu"
         aria-expanded={menuOpen}
+        aria-label={isAr ? 'أدوات' : 'Tools'}
         onClick={() => setMenuOpen((o) => !o)}
       >
         <Wrench size={15} />
-        {isAr ? 'أدوات' : 'Tools'}
+        <span className="app-tools-label">{isAr ? 'أدوات' : 'Tools'}</span>
         <ChevronDown size={14} className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
       </Button>
 

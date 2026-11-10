@@ -16,7 +16,11 @@
 @media(max-width:767.98px){
   .app-section-bar{gap:8px;margin-bottom:16px}
   .app-section-bar>nav>button{padding:0 11px;font-size:13px;gap:6px}
-  .app-section-bar.field>nav>button{font-size:15px}
+  /* Three field tabs and Tools fit a 360px phone: labels only, and Tools keeps just its icon. */
+  .app-section-bar.field>nav>button{font-size:14px;min-width:0;padding:0 6px}
+  .app-section-bar.field>nav>button>svg{display:none}
+  .app-section-bar.field>nav>button>span{overflow:hidden;text-overflow:ellipsis}
+  .app-section-bar.field .app-tools-label{display:none}
   /* The brand row is decoration; on a phone the tabs come first, at the same
      place and width as above the WhatsApp inbox (the page already has side padding). */
   .app-sales-workspace>.app-sales-head{display:none}

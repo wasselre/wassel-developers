@@ -495,7 +495,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const emptyKey = sysView?.key ?? 'all';
 
   return (
-    <div className="p-6 max-w-(--breakpoint-2xl) mx-auto">
+    <div className="app-library p-6 max-w-(--breakpoint-2xl) mx-auto">
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4 mb-5">
         <div>
@@ -557,7 +557,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
             )}
           </div>
 
-          {sysView && (
+          {/* A shelf that explains itself in its header does not repeat the view's hint. */}
+          {sysView && !(shelf?.hintAr || shelf?.hintEn) && (
             <p className="text-xs text-charcoal/45" dir="auto">
               {isAr ? sysView.hint_ar : sysView.hint_en}
             </p>

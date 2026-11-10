@@ -13,8 +13,8 @@ export default function SalesKit() {
       shelf={{
         titleAr: 'حقيبة المبيعات',
         titleEn: 'Sales kit',
-        hintAr: 'ما يمكن إرساله للعملاء لكل مشروع. اختر مشروعاً من «مرتبط بسجل» لتضييق النتائج، وأرسل من المحادثة كالمعتاد.',
-        hintEn: 'What may go to clients, by project. Pick a project under "Linked record" to narrow it, and send from the conversation as usual.',
+        hintAr: 'ما يمكن إرساله للعملاء لكل مشروع. اختر مشروعاً من «اختر من جميع المشاريع» لتضييق النتائج، وأرسل من المحادثة كالمعتاد.',
+        hintEn: 'What may go to clients, by project. Narrow it to one project with "Pick from All Projects", and send from the conversation as usual.',
         readOnly: true,
       }}
     />

@@ -46,6 +46,8 @@ Owner change, 2026-11-10: the simple view also offers **Sales kit**, still gated
 - The Sales workspace shows three tabs, **My Work**, **Sales kit** and **WhatsApp**, as one
   full-width switch, with **Tools** (أدوات) beside them: record a visit, book an
   appointment, new client, and so on.
+  On a phone the three tabs show their names without icons and Tools shows only
+  its icon, so all of it fits a 360px screen.
 - My Work shows the rep's own work only: no «Team» switch, and «New client» is
   in Tools.
 - The menu button at the top of the screen still opens the sidebar with every

@@ -9,8 +9,9 @@ purchase terms Procurement's exemption reads. Built from the workspace build pla
 Migrations `supabase/migrations/*_legal_foundations.sql` (keys, roles, tables, locks, the file
 rule), `*_legal_functions.sql` (every checked function), `*_legal_fixes_r12.sql` (corrections
 from the release reviews: signed agreements stand, amendments, decisions about this agreement,
-papers uploaded for Legal) and `*_legal_fixes_r16.sql` (one amendment at a time, Finance decisions
-that approved, papers marked at upload, Today's counts). Database checks:
+papers uploaded for Legal), `*_legal_fixes_r16.sql` (one amendment at a time, Finance decisions
+that approved, papers marked at upload, Today's counts) and `*_legal_fixes_r18.sql` (no cancelling
+once the sender has Legal's answer, settled issues after signing, the upload mark's rule). Database checks:
 `scripts/test-legal-database.mjs` (run with the unit tests by `scripts/legal-database.test.mjs`).
 Client: `src/lib/legal` (`api.ts`, `labels.ts`); screens: `src/pages/Legal`; local preview with
 synthetic data: `legal-preview.html` (`?section=agreements&as=lead|reviewer|signatory|member&lang=en`).
@@ -54,7 +55,11 @@ made in Legal, a handoff whose payload names its other side. Legal's own `legal_
 (`decision_invalid`). A Finance decision counts only when Finance approved
 (`app_private.legal_finance_approves`: `proc_funding` reserved, `proc_order_issued` committed,
 `pm_repair_cost` approved, posted or paid, or an approval recorded by hand while Finance was not set
-up). A decision a signatory used cannot be replaced (`link_in_use`).
+up). A decision a signatory used cannot be replaced (`link_in_use`). Linking one needs seeing that
+handoff: Finance's answers are seen by holders of the type's keys (Finance's receiving key, or the
+sending workspace's keys, e.g. Procurement's for `proc_funding`), and no Legal role holds those, so a
+Legal reviewer without them records Finance's decision by hand, with who decided, the date and what
+was seen (R18-B-4).
 
 **A signed agreement stands.** Once a signed copy is verified, a new version, an annex, a change of
 the other side or of signing, cancelling, a new clearance and new decisions are refused
@@ -65,7 +70,7 @@ another; the form keeps one request key, so a second click returns the same amen
 amendment opens in the list. A newer version a sender sends about a signed agreement opens an
 amendment the same way (or joins the open one), and the sender's earlier answer keeps the signed
 copy. A signed agreement takes no new clause issue (`agreement_signed`; `can.raise_issue`); its
-open issues can still be resolved.
+open issues can still be settled (resolved or risk accepted), but none is reopened or rewritten.
 
 **Signed copy.** Uploaded after the signatory accepted the pack; it waits in reconciliation until
 someone other than its uploader checks every page, every signature and that it matches the cleared
@@ -149,6 +154,10 @@ Rules that are not role settings:
   told: the form says the sending workspace reads it. Someone who may not answer the sender (they
   sent it, or their receiving reach does not cover it) is refused in Legal's words
   (`handoff_colleague`), and a colleague does it.
+- Once Legal has answered the sender with a clearance (or the sender recorded an outside approval
+  while Legal was off), the agreement is not cancelled (`answered_to_sender`; `can.cancel_blocked`):
+  the sender's own gate rests on that answer. The sender changes or withdraws its work; a newer
+  version from it reopens the agreement. After "changes required" Legal may still cancel.
 - A new request with no due date gets one from the usual answer time in Settings (0 sets none).
 - Legal advice never travels in a payload or an answer: only ids, versions, conditions and the
   changes asked for, which are written for the sender to read.
@@ -186,9 +195,8 @@ What other workspaces call:
   never travel through another workspace's handoff or a bank verification, whoever names them. Only
   a file uploaded for Legal counts: Legal's upload form marks it right after upload
   (`app_legal_upload_mark`, table `app_legal_uploads`: the uploader's own file from the last 15
-  minutes, on no record or folder, in no handoff and kept by no workspace; only someone who may
-  attach in Legal marks: a holder of a key that attaches, or the requester of an open request, the
-  owner of an agreement that stands or of an open duty), and at attach it must
+  minutes, on no record or folder, in no handoff and kept by no workspace, by anyone not removed
+  from Legal while Legal is on; a refused mark leaves the stored file unmarked), and at attach it must
   still be on no record or folder and kept by no other workspace (`app_private.legal_fresh_upload`).
   Any other file attached to Legal keeps its own label and stays its workspace's, like a file a
   workspace sent Legal or one someone else uploaded.

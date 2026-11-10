@@ -4,7 +4,7 @@
  * decision on the exact pack and the signed copy. Holders of legal.holds.manage also see the
  * holds in force here.
  */
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { LegalApiContext, requestKey, type AgreementDetail, type AgreementStatus } from '@/lib/legal/api';
@@ -24,8 +24,17 @@ export default function AgreementsPage() {
   const { data, error, loading, reload } = useLegalLoad((api) => api.agreements({ status: status ? [status] : null, search: search.trim() || null }), [status, search]);
   const openId = params.get('open');
   const setOpen = (id: string | null) => { const p = new URLSearchParams(params); if (id) p.set('open', id); else p.delete('open'); setParams(p, { replace: true }); };
-  // A new agreement or amendment opens in the list: clear the filters that could hide it, then reload (R16-U-1).
-  const openNew = (id: string) => { setOpen(id); if (status || search) { setStatus(''); setSearch(''); } else void reload(); };
+  // A new agreement or amendment opens in the list: clear the filters that could hide it, reload, and
+  // bring it into view once it is listed (R16-U-1, R18-U-1: the list is newest first).
+  const scrollTo = useRef<string | null>(null);
+  const openNew = (id: string) => { scrollTo.current = id; setOpen(id); if (status || search) { setStatus(''); setSearch(''); } else void reload(); };
+  useEffect(() => {
+    const id = scrollTo.current;
+    if (!id || !data?.agreements.some((a) => a.id === id)) return;
+    scrollTo.current = null;
+    // Instant (the list is in the DOM by now): a smooth scroll is cut short when the opened panel grows meanwhile.
+    document.getElementById(`legal-agreement-${id}`)?.scrollIntoView({ block: 'start' });
+  }, [data]);
   return <section className="space-y-4" aria-label={t('الاتفاقيات', 'Agreements')}>
     <Heading eyebrow={t('الشؤون القانونية', 'LEGAL')} title={t('الاتفاقيات', 'Agreements')} onReload={() => void reload()} loading={loading}
       text={t('كل نسخة مرقّمة ومحفوظة. الإجازة لنسخة واحدة بعينها، وأي تغيير لاحق في النص أو الطرف أو الملاحق يعيدها للمراجعة.',
@@ -47,7 +56,7 @@ export default function AgreementsPage() {
     <Refusal text={error} />
     {!data && !error && <Loading />}
     {data && data.agreements.length === 0 && <Empty text={t('لا توجد اتفاقيات تراها.', 'No agreements you can see.')} />}
-    <ul className="grid gap-2">{data?.agreements.map((a) => <li key={a.id} className="min-w-0 rounded-xl border border-[#e3ccb866] bg-white p-3">
+    <ul className="grid gap-2">{data?.agreements.map((a) => <li key={a.id} id={`legal-agreement-${a.id}`} className="min-w-0 scroll-mt-4 rounded-xl border border-[#e3ccb866] bg-white p-3">
       <button type="button" className="flex w-full flex-wrap items-center gap-2 text-start" aria-expanded={openId === a.id} onClick={() => setOpen(openId === a.id ? null : a.id)}>
         <strong className="text-sm text-[#6B4226]">{a.number}</strong>
         <span className="min-w-0 grow basis-48 break-words text-sm">{a.title}</span>

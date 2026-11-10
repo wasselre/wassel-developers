@@ -97,7 +97,7 @@ export interface AgreementDetail extends Agreement {
   badges: { version_no: number | null; legal: Clearance | null; business: DecisionLink | null; finance: DecisionLink | null; execution: Execution | null };
   obligations: Obligation[]; holds: Hold[]; files: LegalFile[]; notes: Note[] | null; history: HistoryRow[] | null;
   can: Record<'edit' | 'edit_pack' | 'amend' | 'assign' | 'add_version' | 'issue' | 'raise_issue' | 'clear' | 'link' | 'link_business' | 'decide' | 'add_signed_copy' | 'verify'
-    | 'note' | 'attach' | 'hold' | 'obligation' | 'cancel', boolean> & { decide_blocked: string | null };
+    | 'note' | 'attach' | 'hold' | 'obligation' | 'cancel', boolean> & { decide_blocked: string | null; cancel_blocked?: string | null };
   repeated?: boolean;
 }
 export interface Matter {
@@ -259,7 +259,8 @@ export const supabaseLegalApi: LegalApi = {
   upload: async (file) => {
     const sha256 = await sha256Hex(file);
     const row = await uploadFile(file, {});
-    await call('app_legal_upload_mark', { p_file: row.id });
+    // The file is stored either way: a refused mark leaves it unmarked, so it keeps its own label (R18-B-3).
+    try { await call('app_legal_upload_mark', { p_file: row.id }); } catch { /* not marked */ }
     return { id: row.id, sha256 };
   },
   switches: () => handoffsApi.switches(),

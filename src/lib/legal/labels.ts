@@ -158,6 +158,8 @@ export const LEGAL_ERRORS: Words = {
   amends_invalid: ['يُعدَّل بالتعديل ما وُقّع فقط؛ غيّر هذه الاتفاقية مباشرة.', 'Only a signed agreement is amended; change this one directly.'],
   copy_by_uploader: ['رفعتَ هذه النسخة بنفسك، فيتحقق منها زميل آخر.', 'You uploaded this copy, so a colleague checks it.'],
   decision_date_invalid: ['اختر تاريخاً لا يتجاوز اليوم ولا يسبقه بأكثر من سنة.', 'Choose a date no later than today and no more than a year ago.'],
+  answered_to_sender: ['أرسلت الشؤون القانونية ردّها إلى الجهة المرسِلة وتبني عليه؛ تعدّل الجهة عملها أو تسحبه أولاً.',
+    "Legal's answer has gone to the sending workspace, which acts on it; the sender changes or withdraws its work first."],
   amendment_open: ['يوجد تعديل مفتوح على هذه الاتفاقية؛ أكمله أو ألغه أولاً.', 'An amendment of this agreement is already open; finish or cancel it first.'],
   handoff_colleague: ['لا يمكنك الرد على الجهة التي أرسلتها (أرسلتها بنفسك، أو لا يشملها نطاق استلامك)، فيُتمّ هذا زميل يستطيع الرد عليها.',
     'You cannot answer the workspace that sent it (you sent it, or your receiving reach does not cover it), so a colleague who can answer it does this.'],

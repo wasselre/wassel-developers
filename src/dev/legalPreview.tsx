@@ -150,7 +150,7 @@ const api: LegalApi = {
       if (amendmentsOf(fields.amends_id).some((x) => x.status !== 'cancelled' && x.status !== 'signed')) throw new Error('amendment_open: already open');
       const next = agreement(`am${AMENDMENTS.size + 1}`, `LA-00${20 + AMENDMENTS.size}`, String(fields.title ?? ''), 'draft',
         { amends_id: fields.amends_id, version_no: null, origin: { kind: 'legal', table: null, id: null, version: null, handoff_id: null } });
-      AMENDMENTS.set(key, next); AGREEMENTS.push(next);
+      AMENDMENTS.set(key, next); AGREEMENTS.unshift(next); // newest first, as the server lists them
       return { ...detail(next), repeated: false };
     }
     return detail(AGREEMENTS.find((a) => a.id === id) ?? AGREEMENTS[0]!);

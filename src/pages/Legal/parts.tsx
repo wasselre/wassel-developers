@@ -25,10 +25,20 @@ export function useLegalLoad<T>(fn: (api: LegalApi) => Promise<T>, deps: unknown
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // Only the latest call's answer lands: an older reload answering last never overwrites it (R18-U-2).
+  const latest = useRef(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const reload = useCallback(async () => {
+    const call = ++latest.current;
     setLoading(true);
-    try { setData(await fn(api)); setError(''); } catch (e) { setError(legalError(e, isAr)); } finally { setLoading(false); }
+    try {
+      const value = await fn(api);
+      if (call === latest.current) { setData(value); setError(''); }
+    } catch (e) {
+      if (call === latest.current) setError(legalError(e, isAr));
+    } finally {
+      if (call === latest.current) setLoading(false);
+    }
   }, [api, isAr, ...deps]);
   useEffect(() => { void reload(); }, [reload]);
   return { data, error, loading, reload, setData };

@@ -67,12 +67,15 @@ export default function AgreementPanel({ id, onChanged, onOpen }: { id: string; 
       {a.can.obligation && <button type="button" className="app-secondary" onClick={() => setForm(form === 'duty' ? null : 'duty')}>{t('التزام', 'Duty')}</button>}
       {a.can.cancel && <button type="button" className="app-secondary" onClick={() => setForm(form === 'cancel' ? null : 'cancel')}>{t('إلغاء الاتفاقية', 'Cancel the agreement')}</button>}
     </div>
+    {a.can.cancel_blocked === 'answered_to_sender' && <p className="text-[11px] text-charcoal/60">{t(
+      'أرسلت الشؤون القانونية ردّها إلى الجهة المرسِلة وتبني عليه، فلا تُلغى الاتفاقية هنا؛ تعدّل الجهة عملها أو تسحبه، ونسخة أحدث منها تعيد فتحها.',
+      "Legal's answer has gone to the sending workspace, which acts on it, so the agreement is not cancelled here; the sender changes or withdraws its work, and a newer version from it reopens this.")}</p>}
     <Refusal text={actError} />
     {form === 'edit' && <EditForm a={a} onDone={done} onClose={() => setForm(null)} />}
     {form === 'assign' && <AssignForm a={a} onDone={done} onClose={() => setForm(null)} />}
     {form === 'amend' && <TextForm label={t('عنوان التعديل', 'The amendment\'s title')} initial={`${a.title} — ${t('تعديل', 'amendment')}`} action={t('بدء التعديل', 'Start')}
       onClose={() => setForm(null)} onSubmit={(v) => api.saveAgreement(null, null, { title: v, amends_id: a.id }, amendKey)
-        .then((x) => { setForm(null); onChanged(); if (onOpen) onOpen(x.id); else navigate(`/legal/agreements?open=${x.id}`); })} />}
+        .then((x) => { setForm(null); if (onOpen) onOpen(x.id); else { onChanged(); navigate(`/legal/agreements?open=${x.id}`); } })} />}
     {form === 'note' && <TextForm long label={t('ملاحظة خاصة (لا تخرج من الشؤون القانونية)', 'Private note (stays within Legal)')} action={t('حفظ', 'Save')}
       onClose={() => setForm(null)} onSubmit={(v) => api.addNote('agreement', a.id, v).then(() => reload())} />}
     {form === 'hold' && <HoldForm agreementId={a.id} partyId={a.party?.id ?? null} onDone={() => { setForm(null); void reload(); onChanged(); }} onClose={() => setForm(null)} />}

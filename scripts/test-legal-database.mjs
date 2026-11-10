@@ -379,6 +379,10 @@ await check('L09 a restricted matter opens only to its named people; guessing it
   assert.equal((await call(PEOPLE.owner, 'app_legal_matter_get', m.id)).owners_can_open, true, 'system owners open everything, and the screen says so');
   assert.equal(await refusal(U.reviewer, 'app_legal_matter_person_set', m.id, d.version, U.member2, 'member', false), 'permission_required', 'a member of the matter does not choose its people');
   assert.equal(await refusal(U.lead, 'app_legal_matter_person_set', m.id, d.version, U.lead, null, true), 'last_lead');
+  assert.equal(await refusal(U.lead, 'app_legal_obligation_save', null, null, { title: 'Answer the claim', owner_id: U.lead2, due_on: today, matter_id: m.id }, key('mduty')),
+    'owner_not_on_matter', 'the duty of a matter stays with its named people');
+  const duty = await call(U.lead, 'app_legal_obligation_save', null, null, { title: 'Answer the claim', owner_id: U.reviewer, due_on: today, matter_id: m.id }, key('mduty'));
+  assert.equal(duty.matter.id, m.id);
   d = await call(U.lead, 'app_legal_matter_person_set', m.id, d.version, U.reviewer, null, true);
   assert.equal(await refusal(U.reviewer, 'app_legal_matter_get', m.id), 'not_found', 'taken off, they lose it');
   assert.equal(await opens(U.reviewer, f), false);

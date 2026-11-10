@@ -150,6 +150,7 @@ export const LEGAL_ERRORS: Words = {
   matter_lead_required: ['يغيّرها مسؤول القضية فقط.', 'Only a lead of this matter changes it.'],
   last_lead: ['سمِّ مسؤولاً آخر للقضية أولاً.', 'Name another lead first.'],
   obligation_closed: ['هذا الالتزام مغلق.', 'This duty is closed.'],
+  owner_not_on_matter: ['اختر مسؤولاً مسمّى في القضية.', 'Choose an owner who is named on the matter.'],
   own_draft: ['أضفتَ هذه الشروط بنفسك، فيعتمدها شخص آخر.', 'You added these terms, so someone else approves them.'],
   standard_terms_not_approved: ['تتوقف النسخة المعتمدة الحالية فقط.', 'Only the current approved version retires.'],
   hold_target_required: ['اختر مورداً أو اتفاقية.', 'Choose a supplier or an agreement.'],

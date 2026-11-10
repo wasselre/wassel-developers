@@ -1483,6 +1483,11 @@ BEGIN
   IF v_due IS NULL THEN RAISE EXCEPTION 'due_invalid: a due date' USING ERRCODE = 'WS422'; END IF;
   IF v_agreement IS NOT NULL AND NOT app_private.legal_agreement_visible(v_agreement) THEN RAISE EXCEPTION 'not_found: agreement' USING ERRCODE = 'WS404'; END IF;
   IF v_matter IS NOT NULL AND NOT app_private.legal_matter_visible(v_matter) THEN RAISE EXCEPTION 'not_found: matter' USING ERRCODE = 'WS404'; END IF;
+  -- A matter's duty stays with its named people: its owner is one of them.
+  IF v_matter IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.app_legal_matter_people mp
+      WHERE mp.matter_id = v_matter AND mp.user_id = v_owner AND mp.removed_at IS NULL) THEN
+    RAISE EXCEPTION 'owner_not_on_matter: choose someone named on the matter' USING ERRCODE = 'WS422';
+  END IF;
   IF p_id IS NULL THEN
     INSERT INTO public.app_legal_obligations(agreement_id, matter_id, title, detail, owner_id, due_on, request_key, created_by, updated_by)
     VALUES (v_agreement, v_matter, v_title, app_private.legal_text(f->>'detail', 2000), v_owner, v_due, k, me, me) RETURNING * INTO o;

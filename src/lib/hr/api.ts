@@ -56,7 +56,7 @@ export interface CaseTask extends Row {
   handoff: null | { id: string; status: string; outcome: string | null; answer: Row; answered_mode: string | null; refusal_code: string | null;
     reason: string | null; source_version: number; closed_at: string | null; closed_by: Person | null; evidence_by: string | null;
     evidence_date?: string | null; evidence_note?: string | null; evidence_file_id?: string | null;
-    can_record_evidence: boolean; receiver_on: boolean };
+    can_record_evidence: boolean; can_withdraw?: boolean; receiver_on: boolean };
 }
 
 export interface HrCase extends Row {
@@ -64,7 +64,7 @@ export interface HrCase extends Row {
   note: string | null; status: 'open' | 'done' | 'cancelled'; tasks: CaseTask[]; open_required: number; ready: boolean; version: number;
   terms: Array<{ id: string; version: number; effective_from: string | null; summary_ar: string | null; summary_en: string | null; file_id: string | null;
     review: null | { id: string; status: string; outcome: string | null; answer: Row; answered_mode: string | null; refusal_code: string | null;
-      reason: string | null; receiver_on: boolean; can_record_evidence: boolean } }>;
+      reason: string | null; receiver_on: boolean; can_record_evidence: boolean; can_withdraw?: boolean } }>;
   can?: { manage: boolean; terms: boolean };
 }
 

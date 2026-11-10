@@ -75,7 +75,13 @@ one linked to their sign-in).
 Handoffs follow each role's scope (owner, D-6). `hr.cases.manage`, the sending and evidence key of
 `hr_terms_review` and `hr_access`, is unscoped, so whoever runs checklists holds it at 'all' and sees every HR
 handoff; the access request list (`app_hr_access_requests`) applies `app_private.handoff_row_visible` like
-every other handoff list.
+every other handoff list. A key without scopes counts as 'all' wherever a role holds it, whatever its role row
+stores, in HR's own checks (`hr_scope`) as in the groundwork's.
+
+Acting follows the acting side's own key (`app_private.handoff_side_reaches`), seeing does not: withdrawing a
+request takes the sending key (`can_withdraw` on the item), recording outside evidence the evidence key
+(`can_record_evidence`), and answering an access request Team & Access's receiving key `users.invite`
+(`can.answer`). HR's checklist people see Team & Access's requests but do not answer them.
 
 What each role must not do, and how it is held:
 

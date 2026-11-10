@@ -565,10 +565,15 @@ CREATE FUNCTION app_private.hr_actor() RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT app_private.app_user_id() $$;
 
--- none / own / team / all for an HR key; system owners hold every key.
+-- none / own / team / all for an HR key; system owners hold every key, and a key without scopes
+-- counts as 'all' wherever a role holds it, whatever its role row stores (as the groundwork's handoffs do).
 CREATE FUNCTION app_private.hr_scope(p_key text) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT CASE WHEN app_private.is_system_owner() THEN 'all' ELSE app_private.can('hr', p_key) END $$;
+  SELECT CASE WHEN app_private.is_system_owner() THEN 'all'
+              WHEN x.s = 'none' THEN 'none'
+              WHEN coalesce((SELECT c.scoped FROM public.app_permission_catalog c WHERE c.key = p_key), false) THEN x.s
+              ELSE 'all' END
+  FROM (SELECT app_private.can('hr', p_key) AS s) x $$;
 
 CREATE FUNCTION app_private.hr_holds(p_key text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$

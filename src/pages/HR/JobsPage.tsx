@@ -248,7 +248,7 @@ function TaskRow({ task, c, manage, staff, onChanged }: { task: CaseTask; c: HrC
       {manage && task.link === 'none' && task.status === 'open' && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'assign' ? null : 'assign')}>{t('إسناد', 'Assign')}</button>}
       {manage && task.link === 'none' && task.status === 'open' && !task.required && <button type="button" className="app-secondary" onClick={() => setMode('skip')}>{t('غير مطلوب', 'Not needed')}</button>}
       {manage && task.link === 'none' && task.status !== 'open' && <button type="button" className="app-secondary" onClick={() => setMode('reopen')}>{t('إعادة فتح', 'Reopen')}</button>}
-      {manage && h && ['open', 'accepted'].includes(h.status) && <button type="button" className="app-secondary" onClick={() => setMode('withdraw')}>{t('سحب الطلب', 'Withdraw the request')}</button>}
+      {manage && h?.can_withdraw && <button type="button" className="app-secondary" onClick={() => setMode('withdraw')}>{t('سحب الطلب', 'Withdraw the request')}</button>}
       {manage && h?.can_record_evidence && !task.done && <button type="button" className="app-secondary" onClick={() => setMode('evidence')}>{t('تسجيل ما تم خارج التطبيق', 'Record what happened outside the app')}</button>}
     </div>
     {mode === 'assign' && <form className="mt-1 flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.caseAction('task_assign', { task_id: task.id, owner_user_id: owner || null, due_on: due || null }), () => { setMode(null); onChanged(); }); }}>

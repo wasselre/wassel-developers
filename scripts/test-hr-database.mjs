@@ -84,7 +84,7 @@ const day = (base, n) => { const d = new Date(`${base}T00:00:00Z`); d.setUTCDate
 // ---------------------------------------------------------------- people and roles
 const U = {
   owner: PEOPLE.owner, custodian: uuid(401), custodian2: uuid(402), lineManager: uuid(403), staff: uuid(404), payroll: uuid(405),
-  teamAccess: uuid(406), legal: uuid(407), outsider: uuid(408), sensitiveOnly: uuid(409), linked: uuid(410), leaver: uuid(411), legal2: uuid(412),
+  teamAccess: uuid(406), legal: uuid(407), outsider: uuid(408), sensitiveOnly: uuid(409), linked: uuid(410), leaver: uuid(411), legal2: uuid(412), casesOwn: uuid(413),
 };
 for (const [name, id] of Object.entries(U)) {
   if (id === PEOPLE.owner) continue;
@@ -656,6 +656,35 @@ await check('H24 browsers cannot read HR tables or call the internal functions',
   }
   assert.match(String(await browserRefusal(U.custodian, `select app_private.hr_pack_lines(current_date)`)), /permission denied/);
   assert.match(String(await browserRefusal(U.custodian, `select app_private.hr_sales_absence(null::app_hr_leave_requests, true)`)), /permission denied/);
+});
+
+await check('H26 acting follows the acting side\'s key, and a key without scopes held at \'own\' counts as \'all\'', async () => {
+  // A role row that stores the unscoped hr.cases.manage at 'own' still reaches every HR handoff (groundwork, review round 9).
+  const role = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort)
+    values ($1, 'test_cases_own', 'test_cases_own', 'test_cases_own', 'test', 91) returning id`, [await ws('hr')]);
+  await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'hr.cases.manage', 'own'), ($1, 'hr.people.view', 'own')`, [role]);
+  await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2)', [await member('hr', U.casesOwn), role]);
+  assert.equal((await sqlAs(U.casesOwn, `select app_private.hr_scope('hr.cases.manage') s`))[0].s, 'all');
+  assert.equal((await sqlAs(U.casesOwn, `select app_private.hr_scope('hr.people.view') s`))[0].s, 'own', 'a scoped key keeps its scope');
+  const p = await call(U.custodian, 'app_hr_person_save', null, null, { employee_number: 'E-009', name_en: 'Scope Case', status: 'active', starts_on: '2023-02-01' }, null);
+  let c = await call(U.custodian, 'app_hr_case_action', 'open', { kind: 'change', employee_id: p.id, target_date: day(today, 5), reason: 'terms_change' });
+  c = await call(U.custodian, 'app_hr_case_action', 'request_access', { case_id: c.id, workspace_kind: 'sales' });
+  const h = tasksOf(c).access.handoff;
+  assert.equal(h.can_withdraw, true, 'the sender may withdraw');
+  // Sent by someone else and never worked on by this person, yet the 'own' row of an unscoped key reaches it.
+  c = await call(U.casesOwn, 'app_hr_case', c.id);
+  assert.equal(tasksOf(c).access.handoff.can_withdraw, true);
+  const list = await call(U.teamAccess, 'app_hr_access_requests', ['open']);
+  assert.equal(list.find((r) => r.id === h.id).can.answer, true, 'Team & Access answers with its receiving key');
+  assert.equal((await call(U.custodian, 'app_hr_access_requests', ['open'])).find((r) => r.id === h.id).can.answer, false,
+    'the sending side sees it but does not answer');
+  assert.equal(await refusal(U.casesOwn, 'app_hr_access_answer', h.id, 'done', null), 'permission_required', 'seeing through the sending key is not answering');
+  assert.equal(await refusal(U.teamAccess, 'app_hr_case_action', 'withdraw_request', { case_id: c.id, handoff_id: h.id, note: 'not needed' }), 'not_found',
+    'the receiving side does not reach HR\'s checklist, so it does not withdraw');
+  c = await call(U.casesOwn, 'app_hr_case_action', 'withdraw_request', { case_id: c.id, handoff_id: h.id, note: 'Asked for the wrong workspace' });
+  assert.equal(tasksOf(c).access.handoff.status, 'withdrawn');
+  assert.equal(tasksOf(c).access.handoff.can_withdraw, false, 'a closed request is not withdrawn again');
+  await call(U.custodian, 'app_hr_case_action', 'cancel', { case_id: c.id, note: 'Synthetic check done' });
 });
 
 console.log(`\n${passed} HR checks passed, ${failed} failed`);

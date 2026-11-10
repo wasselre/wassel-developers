@@ -328,6 +328,8 @@ BEGIN
       'source_version', h.source_version, 'closed_at', h.closed_at, 'closed_by', app_private.person_json(h.closed_by),
       'evidence_by', h.evidence_by, 'evidence_date', h.evidence_date, 'evidence_note', h.evidence_note, 'evidence_file_id', h.evidence_file_id,
       'can_record_evidence', (app_private.handoff_json(h)->'can'->>'record_evidence')::boolean,
+      -- Acting follows the acting side's own key: withdrawing takes the sending key reaching this handoff.
+      'can_withdraw', h.status IN ('open', 'accepted') AND app_private.handoff_side_reaches(h, 'from'),
       'receiver_on', app_private.handoff_receiver_live(h.type)) END);
 END $$;
 
@@ -866,7 +868,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
         'file_id', CASE WHEN app_private.hr_holds('hr.people.sensitive') OR t.created_by = app_private.hr_actor() THEN t.file_id END,
         'review', (SELECT jsonb_build_object('id', h.id, 'status', h.status, 'outcome', h.outcome, 'answer', h.answer, 'answered_mode', h.answered_mode,
              'refusal_code', h.refusal_code, 'reason', h.reason, 'receiver_on', app_private.handoff_receiver_live(h.type),
-             'can_record_evidence', (app_private.handoff_json(h)->'can'->>'record_evidence')::boolean)
+             'can_record_evidence', (app_private.handoff_json(h)->'can'->>'record_evidence')::boolean,
+             'can_withdraw', h.status IN ('open', 'accepted') AND app_private.handoff_side_reaches(h, 'from'))
            FROM public.app_handoffs h WHERE h.type = 'hr_terms_review' AND h.source_table = 'app_hr_cases' AND h.source_id = c.id
             AND h.source_version = t.version ORDER BY h.opened_at DESC LIMIT 1)) ORDER BY t.version DESC)
       FROM public.app_hr_terms t WHERE t.case_id = c.id), '[]'::jsonb)) $$;
@@ -1085,6 +1088,8 @@ BEGIN
         OR (h.type = 'hr_access' AND h.source_id IN (SELECT id FROM public.app_hr_case_tasks WHERE case_id = c.id))) THEN
       RAISE EXCEPTION 'not_found: request' USING ERRCODE = 'WS404';
     END IF;
+    -- Withdrawing follows the sending key reaching this handoff, not seeing it through another key.
+    IF NOT app_private.handoff_side_reaches(h, 'from') THEN RAISE EXCEPTION 'permission_required: hr.cases.manage' USING ERRCODE = 'WS403'; END IF;
     IF v_note IS NULL THEN RAISE EXCEPTION 'reason_required: say why it is withdrawn' USING ERRCODE = 'WS422'; END IF;
     h := app_private.handoff_withdraw(h.id, v_note);
     PERFORM app_private.hr_log('case', c.id, 'request_withdrawn', e.id, jsonb_build_object('handoff_id', h.id, 'type', h.type), v_note);
@@ -1166,7 +1171,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE me uuid := app_private.gw_signed_in(); h public.app_handoffs; v_note text := app_private.hr_text(p_note, 1000);
 BEGIN
   SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff AND type = 'hr_access';
-  IF h.id IS NULL OR NOT app_private.handoff_visible('hr_access') THEN RAISE EXCEPTION 'not_found: request' USING ERRCODE = 'WS404'; END IF;
+  IF h.id IS NULL OR NOT app_private.handoff_row_visible(h) THEN RAISE EXCEPTION 'not_found: request' USING ERRCODE = 'WS404'; END IF;
+  -- Answering follows the receiving key reaching this request (users.invite), not seeing it as its sender.
+  IF NOT app_private.handoff_side_reaches(h, 'to') THEN RAISE EXCEPTION 'permission_required: users.invite' USING ERRCODE = 'WS403'; END IF;
   IF p_outcome = 'done' THEN
     -- The groundwork checks the receiving key, that the sender does not answer, and that Team & Access is on.
     h := app_private.handoff_answer(h.id, 'done', jsonb_build_object('note', v_note, 'by', me, 'date', app_private.gw_today()));
@@ -1902,7 +1909,8 @@ BEGIN
       WHERE e.status <> 'left' AND s.id_expiry IS NOT NULL AND s.id_expiry <= today + 60));
   END IF;
   IF app_private.handoff_side('hr_access', 'to') THEN
-    v_out := v_out || jsonb_build_object('access_requests', (SELECT count(*)::int FROM public.app_handoffs h WHERE h.type = 'hr_access' AND h.status IN ('open', 'accepted')));
+    v_out := v_out || jsonb_build_object('access_requests', (SELECT count(*)::int FROM public.app_handoffs h WHERE h.type = 'hr_access' AND h.status IN ('open', 'accepted')
+      AND app_private.handoff_side_reaches(h, 'to')));
   END IF;
   RETURN v_out || jsonb_build_object('my_tasks', (SELECT count(*)::int FROM public.app_hr_case_tasks t JOIN public.app_hr_cases c ON c.id = t.case_id
       WHERE t.owner_user_id = me AND t.status = 'open' AND t.link = 'none' AND c.status = 'open'),

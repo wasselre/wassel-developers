@@ -104,10 +104,16 @@ Rules:
   sending, receiving or evidence key at a scope, set in Roles: at «الكل» / “All” it sees every
   handoff of the type; at «الفريق» / “Team”, those its team sent or worked on; at «الخاص» / “Own”,
   those the person sent or worked on (worked on: any event they recorded on it). A key without
-  scopes counts as “All”. System owners see every handoff. To anyone else `app_handoff_get` answers
-  `not_found`, and so do taking it on, answering, refusing, withdrawing and recording evidence. So
-  whoever picks up new incoming handoffs holds the receiving key at “All”; at “Own” a person sees
-  only what they have already sent or worked on.
+  scopes counts as “All”, whatever scope its role row stores. System owners see every handoff. To
+  anyone else `app_handoff_get` answers `not_found`, and so do taking it on, answering, refusing,
+  withdrawing and recording evidence (without the key at all: `permission_required`; receiving
+  workspace off: `receiver_off`). So whoever picks up new incoming handoffs holds the receiving key at
+  “All”. At “Team” or “Own”, the receiving side sees a handoff only once someone in its team, or the
+  person, has worked on it.
+- **Acting follows the acting side's own key** (review R11-B-2): taking on, answering and refusing
+  need the receiving key's scope to reach the handoff; withdrawing, the sending key's; recording
+  evidence, the evidence key's. Seeing it through another key is not enough (`permission_required`),
+  and a handoff's `can.answer` and `can.record_evidence` follow the same rule.
 - **A source changes, its version changes.** The same version with other content is refused
   (`handoff_payload_changed`); a newer version supersedes earlier ones still open or accepted.
   An answered handoff stays answered; the receiver settles what its answer made (a reservation,
@@ -130,7 +136,8 @@ Rules:
   `pm_agreement_review` evidence), and any
   later one. Holders of the evidence key see the type's handoffs at their scope, so a payload
   carries nothing they should not see. The sender's own screen shows `EVIDENCE_BY_COLLEAGUE_WORDS`
-  (`src/lib/handoffs/api.ts`): a colleague with the evidence key records it, and if nobody else
+  (`src/lib/handoffs/api.ts`): a colleague holding the evidence key at “Team” (in the sender's team)
+  or “All” records it, and if nobody else
   holds that key, it is given to a colleague or the handoff is withdrawn. While the receiver is on,
   evidence is refused (`receiver_on`).
 - **Files a handoff names open to whoever sees it**, see Files below. Name a file in a payload under
@@ -147,7 +154,12 @@ Internal functions for the workspaces' own checked functions (not callable from 
 `handoff_accept(id, target_table, target_id)`, `handoff_answer(id, outcome, answer, target_table,
 target_id)`, `handoff_refuse(id, code, reason)`, `handoff_withdraw(id, reason)`. Browser functions:
 `app_handoffs_list(kind, direction, statuses, limit)`, `app_handoff_get(id)` (with its events),
-`app_handoff_record_evidence(id, date, note, file)`. Client: `src/lib/handoffs/api.ts`.
+`app_handoff_record_evidence(id, date, note, file)`. Client: `src/lib/handoffs/api.ts`. A
+workspace's own checked function that acts on a handoff for one side checks
+`app_private.handoff_side_reaches(h, 'to' | 'from' | 'manual')`; one that only shows it checks
+`app_private.handoff_row_visible(h)`. Above an incoming list for someone below “All”, show
+`INCOMING_SCOPE_WORDS`. The list works out the caller's scopes and team once per call
+(`*_shared_groundwork_handoff_scope_2.sql`, review R11-B-1).
 
 ## Files: attaching only what one may open
 
@@ -180,16 +192,18 @@ Files the groundwork itself passes on (migrations `*_shared_groundwork_handoff_f
   library shows these as «لأشخاص محددين» / “Named people”). A named paper listed in a handoff opens
   to whoever sees the handoff, **unless Legal or HR sent it**: theirs follow their own rules.
 - **Legal's and HR's own papers stay theirs** (review R8-B-2). A file Legal or HR keeps never opens
-  through another workspace's handoff or a bank verification, whoever names it. Their own checked
-  functions and attach guards list each file they keep in `app_file_kept`
+  through any handoff (Legal's and HR's own included) or a bank verification, whoever names it. Their
+  own checked functions and attach guards list each file they keep in `app_file_kept`
   (`app_private.file_keep(file, 'legal' | 'hr')`), and the groundwork's file rules skip it.
 - **The evidence file of a bank verification** opens to holders of `finance.payees.bank`. A named
   paper opens this way only when its document type is bank letter (owner, 2026-11-10, D-7); an
-  ordinary file always does.
-- **A handoff withdrawn before anyone worked on it** (D-5): one withdrawn (sent by mistake, or
-  refused outside the app) or replaced by a newer version before anyone accepted, answered, refused
+  ordinary file always does. The document type is read when the file is opened, so changing the type
+  of a file already used as bank evidence changes who opens it.
+- **A handoff withdrawn or replaced before anyone took it on** (D-5): one withdrawn (sent by mistake,
+  or refused outside the app) or replaced by a newer version before anyone accepted, answered, refused
   or recorded evidence on it no longer opens its files through that handoff; a newer version opens
-  the files it names. Once someone has worked on it, its files stay open as part of the record.
+  the files it names. Once someone has taken it on, answered, refused or recorded evidence on it, its
+  files keep opening through it to whoever sees it.
 - Call recordings never open this way.
 
 A workspace that lets colleagues open its own files adds its own read rule in its own migration, in

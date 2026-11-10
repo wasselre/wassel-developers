@@ -7,6 +7,7 @@ import { useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { HANDOFF_STATUS_WORDS, INCOMING_SCOPE_WORDS, RECEIVER_OFF_WORDS } from '@/lib/handoffs/api';
 import { useCan, useHas } from '@/lib/access/useAccess';
+import { useAppStore } from '@/stores/appStore';
 import { LegalApiContext } from '@/lib/legal/api';
 import { AGREEMENT_STATUS, ORIGIN, REQUEST_STATUS, personName, riyadhDateTime, word } from '@/lib/legal/labels';
 import { Empty, Heading, Loading, Pill, Refusal, Section, TextForm, useAct, useIsAr, useLegalLoad, useT } from './parts';
@@ -18,8 +19,10 @@ export default function ReviewQueuePage() {
   const api = useContext(LegalApiContext);
   const triage = useHas('legal', 'legal.triage');
   const todayOpen = useHas('legal', 'legal.today.view');
-  // Below 'all', new incoming handoffs do not show here (owner decision D-6).
-  const narrowReach = useCan('legal', 'legal.agreements.view') !== 'all';
+  // Below 'all' on the (scoped) receiving key, new incoming handoffs do not show here (owner decision D-6).
+  const reach = useCan('legal', 'legal.agreements.view');
+  const narrowReach = reach === 'own' || reach === 'team';
+  const me = useAppStore((s) => s.currentUserId);
   const incoming = useLegalLoad((a) => (triage ? a.incoming() : Promise.resolve([])), [triage]);
   const unassigned = useLegalLoad((a) => (triage ? a.requests({ scope: 'unassigned' }) : Promise.resolve(null)), [triage]);
   const today = useLegalLoad((a) => (todayOpen ? a.today() : Promise.resolve(null)), [todayOpen]);
@@ -43,7 +46,8 @@ export default function ReviewQueuePage() {
             (r) => navigate(`/legal/requests?open=${(r as { id: string }).id}`))}>{t('استلام', 'Take on')}</button>}
           {h.can.answer && <button type="button" className="app-secondary" onClick={() => setRefusing(refusing === h.id ? null : h.id)}>{t('ليست للشؤون القانونية', 'Not for Legal')}</button>}
           {!h.can.answer && <span className="text-[11px] text-charcoal/60">{!h.receiver_on ? RECEIVER_OFF_WORDS[isAr ? 0 : 1]
-            : t('أرسلتها بنفسك، فيستلمها زميل.', 'You sent it, so a colleague takes it on.')}</span>}
+            : h.opened_by?.id === me ? t('أرسلتها بنفسك، فيستلمها زميل.', 'You sent it, so a colleague takes it on.')
+              : t('يحتاج استلامها صلاحية الاستلام بمستوى «الكل».', 'Taking it on needs the receiving permission at “All”.')}</span>}
         </div>
         {refusing === h.id && <TextForm label={t('السبب (يقرؤه المرسل)', 'Reason (the sender reads it)')} action={t('رفض', 'Refuse')} onClose={() => setRefusing(null)}
           onSubmit={(v) => api.intakeRefuse(h.id, v).then(() => incoming.reload())} />}

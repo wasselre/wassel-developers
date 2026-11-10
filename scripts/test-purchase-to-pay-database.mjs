@@ -301,8 +301,10 @@ await check('PP01 one purchase end to end: request, quote at 15% VAT, award, fun
   assertAmount(hf.payload.amount, ORDER, 'proc_funding');
   assert.equal(hf.payload.lines.length, 2);
   for (const l of hf.payload.lines) {
-    assert.deepEqual(Object.keys(l).sort(), ['amount', 'description', 'line_id', 'qty', 'unit', 'unit_price']);
+    // Each line carries its order line number, so Finance numbers lines as the order does (R22-U-6).
+    assert.deepEqual(Object.keys(l).sort(), ['amount', 'description', 'line_id', 'line_no', 'qty', 'unit', 'unit_price']);
     const want = LINES.find((x) => x.description === l.description);
+    assert.equal(l.line_no, hf.payload.lines.indexOf(l) + 1, 'lines in order, numbered from 1');
     assert.deepEqual([l.qty, l.unit, l.unit_price], [want.qty, want.unit, want.unit_price]);
     assert.equal(l.amount, sar(Number(want.qty) * cents(want.unit_price)), 'a line\'s amount is qty x unit price');
     assert.equal(l.line_id, lineId(o, l.description), 'line_id is the order line');

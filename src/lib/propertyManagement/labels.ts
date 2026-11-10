@@ -108,6 +108,17 @@ export const LEGAL_OUTCOME: Words = {
   changes_required: ['طلبت تعديلات', 'Changes required'],
   manual_evidence: ['سُجّل الرد يدوياً', 'Recorded by hand'],
 };
+/** What Procurement or Finance answered on a repair's handoff. */
+export const REPAIR_OUTCOME: Words = {
+  request_created: ['أنشأت المشتريات طلب شراء', 'Procurement made a purchase request'],
+  ordered: ['أصدرت المشتريات أمر شراء', 'Procurement issued an order'],
+  received: ['استلمت المشتريات المطلوب', 'Procurement received it'],
+  bill_registered: ['سجّلت المالية فاتورة المقاول', 'Finance registered the contractor\'s bill'],
+  approved: ['اعتمدت المالية الفاتورة', 'Finance approved the bill'],
+  posted: ['رحّلت المالية الفاتورة', 'Finance posted the bill'],
+  paid: ['سدّدت المالية الفاتورة', 'Finance paid the bill'],
+  billed_earlier: ['فوترت المالية الصيانة قبل هذه التكلفة', 'Finance billed this repair before this cost'],
+};
 export const WARRANTY_STATUS: Words = {
   open: ['بانتظار رد الضامن', 'Waiting for the warranty'], accepted: ['يغطيها الضمان', 'Covered by the warranty'],
   refused: ['رفضها الضامن', 'Refused by the warranty'], closed: ['أُغلقت', 'Closed'],
@@ -361,6 +372,7 @@ const ERRORS: Words = {
   bearer_billed: ['فُوتر هذا الطلب على حساب الملاك، فلا يصير على الشركة أو الضمان: تُلغى الفاتورة إن كانت مسودة، وتُسدَّد إن رُحّلت، وإن لم تعد مستحقة يُلغى الطلب ثم تُصحَّح. يبقى التبديل بين المالك والمستأجر ممكناً.',
     'This repair is billed through the owners\' account, so it does not become the company\'s or the warranty\'s: a draft bill is cancelled, a posted one is paid, and one no longer owed is corrected once the repair is cancelled. Owner and tenant can still be swapped.'],
   route_acted_on: ['تصرّفت الجهة المستلمة في هذه الإحالة؛ اطلب منها إلغاء ما أنشأته هناك، ثم عُد إليه هنا.', 'The receiving workspace already acted on it; ask them to cancel what they made there, then come back here.'],
+  route_committed: ['التزمت الجهة المستلمة بما أنشأته، فيبقى الطلب كما هو: أكمله.', 'The receiving workspace has committed what it made, so the repair stays as it is: complete it.'],
   route_outside: ['سُجّل أنه تمّ خارج التطبيق، فلا يُسحب ولا يتغيّر من يدفع.', 'It was recorded as done outside the app, so it is not withdrawn and who pays stays as it is.'],
   route_withdraw_key: ['أُحيل هذا الطلب إلى المشتريات أو المالية؛ يلغيه من يملك صلاحية الإحالة، فتُسحب الإحالة معه.', 'This repair went to Procurement or Finance; someone who may send repairs there cancels it, so that is withdrawn with it.'],
   not_tenant_paid: ['لا يُحمَّل المستأجر إلا طلباً يتحمّل هو تكلفته.', 'Only a repair the tenant pays is charged to the tenant.'],
@@ -368,7 +380,7 @@ const ERRORS: Words = {
   not_billed: ['أنشئ فاتورة المقاول أولاً.', 'Make the contractor\'s bill first.'],
   charge_over: ['المبلغ أكبر مما فُوتر على الطلب.', 'The charge is more than the repair was billed.'],
   legal_review_open: ['لم ترد الشؤون القانونية بعد؛ انتظر ردها أو اسحب الإحالة.', 'Legal has not answered yet; wait for it or withdraw the review.'],
-  legal_review_stale: ['تغيّرت الاتفاقية بعد أن راجعتها الشؤون القانونية؛ أرسلها لها من جديد.', 'The agreement changed after Legal saw it; send it to Legal again.'],
+  legal_review_stale: ['تغيّرت الاتفاقية أو شروطها بعد أن راجعتها الشؤون القانونية؛ أرسلها لها من جديد.', 'The agreement or its terms changed after Legal saw it; send it to Legal again.'],
   legal_changes_required: ['طلبت الشؤون القانونية تعديلات؛ عدّل الاتفاقية وأرسلها من جديد.', 'Legal asked for changes; change the agreement and send it again.'],
   legal_review_refused: ['رفضت الشؤون القانونية استلام المراجعة؛ أرسلها من جديد قبل التفعيل.', 'Legal refused to take the review on; send it again before activating.'],
   bill_not_correctable: ['لا تُصحَّح هنا إلا فاتورة مُرحّلة على صيانة أُلغيت.', 'Only a posted bill on a cancelled repair is corrected here.'],
@@ -386,6 +398,8 @@ const ERROR_DETAILS: Record<string, Words> = {
   },
   request_state: {
     'Reopen the finished work before a new quote': ['أعد فتح العمل المنجز قبل عرض سعر جديد.', 'Reopen the finished work before a new quote.'],
+    'Complete the work first': ['سجّل إنجاز العمل أولاً، ثم أغلق الطلب.', 'Record the work as done first, then close the repair.'],
+    'Only finished work can be reopened': ['لا يُعاد فتح إلا عمل مُنجز أو مُغلق.', 'Only finished or closed work is reopened.'],
   },
   agreement_state: {
     'Only a draft or an active agreement is reviewed': ['لا يُرسل إلى الشؤون القانونية إلا مسودة أو اتفاقية سارية.', 'Only a draft or an active agreement goes to Legal.'],
@@ -420,6 +434,17 @@ export function pmError(e: unknown, isAr: boolean): string {
   if (code === 'state_blocked') return `${known[isAr ? 0 : 1]} ${rest.split(',').map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ')}`;
   if (code === 'completion_evidence') return `${known[isAr ? 0 : 1]} ${isAr ? 'ينقص' : 'Missing'}: ${rest.split(',').map((m) => word(MISSING_ITEMS, m.trim(), isAr)).join(isAr ? '، ' : ', ')}.`;
   if (code === 'inspection_incomplete') return `${known[isAr ? 0 : 1]} ${rest}`;
+  if (code === 'route_committed') {
+    if (rest.startsWith('Procurement')) {
+      const order = /ordered it as (\S+),/.exec(rest)?.[1];
+      const what = order && order !== 'an' ? order : '';
+      return isAr ? `طلبت المشتريات الشراء${what ? ` (أمر الشراء ${what})` : ''}، فيبقى الطلب كما هو: أكمله.`
+        : `Procurement has ordered it${what ? ` (order ${what})` : ''}, so the repair stays as it is: complete it.`;
+    }
+    if (rest.startsWith('Finance')) {
+      return isAr ? 'اعتمدت المالية الفاتورة، فيبقى الطلب كما هو: أكمله.' : 'Finance has approved the bill, so the repair stays as it is: complete it.';
+    }
+  }
   if (code === 'route_acted_on') {
     const number = /acted on it as (\S+);/.exec(rest)?.[1];
     if (rest.startsWith('Procurement')) {

@@ -122,8 +122,10 @@ export interface PmHandoff {
   visible: boolean;
   /** A repair's: it still holds the repair (waiting, or answered and not cancelled by the receiver; R21-B-2). */
   live?: boolean;
-  /** A repair's: the receiver cancelled or rejected the request or bill it made from it. */
+  /** A repair's: the receiver cancelled the request or bill it made from it. */
   receiver_cancelled?: boolean;
+  /** A repair's: Procurement ordered it or Finance approved its bill, so the repair stays and is completed (R24-U-2). */
+  committed?: boolean;
   /** An agreement review's: the agreement's version it was sent with (each send is the handoff's next version). */
   agreement_version?: number;
 }

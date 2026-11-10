@@ -113,10 +113,19 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
   const actedBy = (h: { type?: string }) => (h.type === 'pm_repair_cost' ? t('المالية', 'Finance') : t('المشتريات', 'Procurement'));
   const outside = held.find((h) => h.status === 'answered' && h.answered_mode === 'manual');
   const acted = held.find((h) => h.status === 'answered' && h.answered_mode !== 'manual');
+  const committed = held.find((h) => h.committed);
+  const committedText = committed ? (committed.type === 'pm_repair_cost'
+    ? t('اعتمدت المالية الفاتورة، فيبقى الطلب كما هو: أكمله.', 'Finance has approved the bill, so the repair stays as it is: complete it.')
+    : t('طلبت المشتريات الشراء، فيبقى الطلب كما هو: أكمله.', 'Procurement has ordered it, so the repair stays as it is: complete it.')) : '';
   const bearerFixed = outside ? t('سُجّل أنه تمّ خارج التطبيق، فيبقى من يدفع كما هو.', 'It was recorded as done outside the app, so who pays stays as it is.')
+    : committedText ? committedText
     : acted ? t(`تصرّفت ${actedBy(acted)} في الإحالة؛ يبقى من يدفع كما هو حتى تُلغي ما أنشأته هناك.`, `${actedBy(acted)} already acted on it; who pays stays as it is until they cancel what they made there.`)
     : held.length > 0 ? t('أُحيل الطلب إلى المشتريات أو المالية؛ اسحب الإحالة لتغيير من يدفع.', 'The repair went to Procurement or Finance; withdraw that to change who pays.')
     : claimLive ? t('مطالبة الضمان قائمة؛ يتغيّر من يدفع بعد أن يرفضها الضامن.', 'A warranty claim stands; who pays changes once the warranty refuses it.') : '';
+  const waiting = held.some((h) => h.status === 'open' || h.status === 'accepted');
+  const cancelBlock = committedText
+    || (acted ? t(`تصرّفت ${actedBy(acted)} في الإحالة؛ اطلب منها إلغاء ما أنشأته هناك، ثم ألغِ الطلب هنا.`, `${actedBy(acted)} already acted on it; ask them to cancel what they made there, then cancel the repair here.`) : '')
+    || (waiting && route && !route.can.route ? t('أُحيل الطلب إلى المشتريات أو المالية؛ يلغيه من يملك صلاحية الإحالة، فتُسحب الإحالة معه.', 'The repair went to Procurement or Finance; someone who may send repairs there cancels it, so that is withdrawn with it.') : '');
   // Billed through the owners' account: owner and tenant still swap; the company and the warranty wait (as the server says).
   const ownersBilled = (openBill || billed > 0) && ['owner', 'tenant'].includes(String(r.cost_bearer));
   const billedNote = ownersBilled ? t('فُوتر على حساب الملاك، فلا يصير على الشركة أو الضمان: تُلغى الفاتورة إن كانت مسودة، وتُسدَّد إن رُحّلت، وإن لم تعد مستحقة يُلغى الطلب ثم تُصحَّح.',
@@ -184,7 +193,9 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
         {can.manage && <button type="button" className="app-secondary" onClick={() => setMode('schedule')}>{t('جدولة', 'Schedule')}</button>}
         {/* The server refuses completion while a quote waits (quote_pending); the button waits too. */}
         {!live && <button type="button" className="app-secondary" onClick={() => setMode('complete')}>{t('إنجاز', 'Complete')}</button>}
-        {can.manage && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء', 'Cancel')}</button>}
+        {can.manage && <button type="button" className="app-secondary disabled:cursor-not-allowed disabled:opacity-50" disabled={Boolean(cancelBlock)} title={cancelBlock || undefined}
+          onClick={() => setMode('cancel')}>{t('إلغاء', 'Cancel')}</button>}
+        {can.manage && cancelBlock && <p className="w-full text-xs text-charcoal/70">{t('لا يُلغى الآن', 'Not cancelled now')}: {cancelBlock}</p>}
       </>}
       {can.manage && status === 'completed' && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.maintenanceAction('close', { id }), done)}>{t('إغلاق', 'Close')}</button>}
       {can.manage && ['completed', 'closed'].includes(status) && <button type="button" className="app-secondary" onClick={() => setMode('reopen')}>{t('إعادة فتح', 'Reopen')}</button>}
@@ -361,8 +372,8 @@ function WarrantyClaim({ contractors, onSubmit, onDone, onClose }: { contractors
       {Object.keys(WARRANTY_AGAINST).map((k) => <option key={k} value={k}>{word(WARRANTY_AGAINST, k, isAr)}</option>)}</select></label>
     {f.against === 'contractor' && <label className="grid gap-1 text-xs">{t('المقاول', 'Contractor')}<select className="form-input text-xs" value={f.contractor_party_id} onChange={(e) => set('contractor_party_id', e.target.value)}>
       <option value="">—</option>{contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)}</option>)}</select></label>}
-    <label className="grid gap-1 text-xs">{f.against === 'contractor' ? t('مرجع المطالبة لديه (اختياري)', 'Their claim reference (optional)') : t('مرجع المطالبة لديه', 'Their claim reference')}
-      <input className="form-input text-xs" value={f.reference} maxLength={120} onChange={(e) => set('reference', e.target.value)} required={f.against !== 'contractor'} /></label>
+    <label className="grid gap-1 text-xs">{f.against === 'contractor' && f.contractor_party_id ? t('مرجع المطالبة لديه (اختياري)', 'Their claim reference (optional)') : t('مرجع المطالبة لديه', 'Their claim reference')}
+      <input className="form-input text-xs" value={f.reference} maxLength={120} onChange={(e) => set('reference', e.target.value)} required={f.against !== 'contractor' || !f.contractor_party_id} /></label>
     <label className="grid gap-1 text-xs">{t('تاريخ المطالبة', 'Claimed on')}<input type="date" className="form-input text-xs" value={f.opened_on} max={riyadhToday()} onChange={(e) => set('opened_on', e.target.value)} required /></label>
     <label className="grid gap-1 text-xs sm:col-span-2">{t('ملاحظة (اختياري)', 'Note (optional)')}<input className="form-input text-xs" value={f.note} maxLength={2000} onChange={(e) => set('note', e.target.value)} /></label>
     {f.against === 'contractor' && <p className="text-xs text-charcoal/60 sm:col-span-3">{t('اختر المقاول أو اكتب المرجع.', 'Choose the contractor or write the reference.')}</p>}

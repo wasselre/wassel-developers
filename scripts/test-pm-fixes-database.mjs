@@ -38,6 +38,7 @@ await load('_pm_fixes_intake.sql');
 await load('_pm_fixes_r9.sql');
 await load('_pm_routing.sql');
 await load('_pm_fixes_r21.sql');
+await load('_pm_fixes_r24.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -585,7 +586,8 @@ await check('part 2: a company-paid repair is sent for buying once; an owner-pai
   await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: r, amount: '350', scope: 'Six LED panels' });
   await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: r, route: 'owner', owner_party_id: S.owner4, evidence: 'Owner agreed by phone' });
   const first = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r, scope: 'Six LED panels for the lobby', need_by: day(10) });
-  const again = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r });
+  // Sent again with the same content: the same handoff (R24-B-3: anything else is a new version).
+  const again = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r, scope: 'Six LED panels for the lobby', need_by: day(10) });
   assert.deepEqual([again.handoff_id, again.repeated, first.repeated], [first.handoff_id, true, false]);
   assert.equal(await scalar(`select count(*)::int from app_handoffs where source_id = $1 and type = 'pm_repair_buying'`, [r]), 1);
   const h = (await q(`select payload, status from app_handoffs where id = $1`, [first.handoff_id]))[0];
@@ -852,6 +854,77 @@ await check("R21: Legal's clearance covers the terms; a review Legal refused, or
   assert.equal(await refusal(U.boss, 'app_pm_agreement_action', 'activate', { id: ag }), 'evidence_recorder');
   await call(PEOPLE.owner, 'app_pm_agreement_action', 'activate', { id: ag });
   assert.equal(await scalar(`select status from app_pm_agreements where id = $1`, [ag]), 'active');
+});
+
+await check('R24: a repair Procurement ordered, or whose bill Finance approved, stays and is completed; a corrected need-by is a new version', async () => {
+  const answer = (handoff, table, target, outcome, ans) => db.query(`update app_handoffs set status = 'answered', answered_mode = 'workspace', outcome = $2,
+    answer = $3, target_table = $4, target_id = $5 where id = $1`, [handoff, outcome, JSON.stringify(ans), table, target]);
+  // A corrected need-by day reaches Procurement as a new version (R24-B-3); the same content is the same handoff.
+  const r = await officeRepair('Fix the roof drain', '700');
+  const a = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r, scope: 'Roof drain', need_by: day(5) });
+  assert.equal((await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r, scope: 'Roof drain', need_by: day(5) })).handoff_id, a.handoff_id);
+  const b = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r, scope: 'Roof drain', need_by: day(9) });
+  assert.deepEqual([b.repeated, b.handoff_id === a.handoff_id], [false, false]);
+  // Procurement made the request, then ordered it: the repair stays and is completed (R24-U-2).
+  const PR = uuid(7101);
+  await db.query(`insert into app_proc_requests values ($1, 'approved')`, [PR]);
+  await answer(b.handoff_id, 'app_proc_requests', PR, 'request_created', { request_id: PR, request_number: 'PR-2026-0077' });
+  assert.ok((await refusalText(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r, reason: 'Not needed' }))?.startsWith('route_acted_on: Procurement'));
+  await answer(b.handoff_id, 'app_proc_requests', PR, 'ordered', { request_id: PR, request_number: 'PR-2026-0077', order_number: 'PO-2026-0031' });
+  for (const [fn, action, extra] of [['app_pm_maintenance_action', 'cancel', { reason: 'Not needed' }], ['app_pm_maintenance_action', 'triage', { cost_bearer: 'owner' }],
+    ['app_pm_route_action', 'withdraw', { handoff_id: b.handoff_id, reason: 'Mistake' }]]) {
+    const text = await refusalText(U.maint, fn, action, { id: r, ...extra });
+    assert.ok(text?.startsWith('route_committed: Procurement') && text.includes('PO-2026-0031'), `${action}: ${text}`);
+  }
+  const row = (await call(U.maint, 'app_pm_request_routing', r)).handoffs[0];
+  assert.deepEqual([row.live, row.committed, row.receiver_cancelled], [true, true, false]);
+
+  // Finance's bill: cancelled there while it is not approved; once approved, the repair stays.
+  const r2 = await officeRepair('Fix the roof hatch', '650');
+  const s2 = await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r2 });
+  const BILL = uuid(7102);
+  await db.query(`insert into app_fin_bills values ($1, 'ready')`, [BILL]);
+  await answer(s2.handoff_id, 'app_fin_bills', BILL, 'bill_registered', { bill_id: BILL });
+  assert.ok((await refusalText(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed' }))?.startsWith('route_acted_on: Finance'));
+  await db.query(`update app_fin_bills set status = 'approved' where id = $1`, [BILL]);
+  assert.ok((await refusalText(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed' }))?.startsWith('route_committed: Finance'));
+  assert.equal((await call(U.maint, 'app_pm_request_routing', r2)).handoffs[0].committed, true);
+});
+
+await check('R24: a review Legal refused never covers, so it is sent again even after the new terms are rejected; the terms go with it', async () => {
+  const unit = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Apartment 22', unit_number: '22', building_id: S.cedar })).id;
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: unit, party_id: S.owner4, share: '100', effective_from: '2026-01-01' });
+  const ag = (await call(U.mgr1, 'app_pm_agreement_action', 'save', { number: 'MA-LGL-3', owner_party_id: S.owner4, starts_on: today, units: [unit],
+    terms: { fee_basis: 'percent_of_collected', fee_percent: '7.5', can_collect_rent: true, repair_limit: '1500' } })).id;
+  const first = (await call(U.boss, 'app_pm_agreement', ag)).terms[0].id;
+  await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: ag, terms_id: first });
+  const h1 = (await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag })).handoff_id;
+  const payload = await scalar(`select payload from app_handoffs where id = $1`, [h1]);
+  assert.deepEqual([payload.terms_id, payload.terms.fee_basis, Number(payload.terms.fee_percent), payload.terms.can_collect_rent, Number(payload.terms.repair_limit)],
+    [first, 'percent_of_collected', 7.5, true, 1500], 'Legal sees the terms it clears (R24-B-5)');
+  await call(U.boss, 'app_handoff_record_evidence', h1, today, 'Cleared by the lawyer', null);
+  // New terms (stale), sent again, refused by Legal, and the new terms rejected: the agreement is as Legal cleared it, but the latest review is refused.
+  const added = (await call(U.mgr1, 'app_pm_agreement_action', 'terms_add', { id: ag, effective_from: day(30), fee_basis: 'fixed_monthly', fee_fixed: '400' })).id;
+  const h2 = (await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag })).handoff_id;
+  await db.query(`update app_handoffs set status = 'refused', refusal_code = 'not_ours', reason = 'Wrong owner', closed_at = now() where id = $1`, [h2]);
+  await call(U.boss, 'app_pm_agreement_action', 'terms_reject', { id: ag, terms_id: added, reason: 'Fee stays as it was' });
+  const review = await call(U.mgr1, 'app_pm_agreement_review', ag);
+  assert.deepEqual([review.hold, review.current], ['refused', false]);
+  const h3 = await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag });
+  assert.ok(![h1, h2].includes(h3.handoff_id) && h3.repeated === false, 'a new review, not the one Legal cleared before');
+  assert.equal((await call(U.mgr1, 'app_pm_agreement_review', ag)).hold, 'open');
+});
+
+await check('R24: the supplier bill takes the repair\'s contractor when the quote names none', async () => {
+  const id = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title: 'Fix the letterbox', category: 'other' })).id;
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id, cost_bearer: 'owner' });
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id, amount: '90', scope: 'Letterbox' });
+  await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id, route: 'owner', owner_party_id: S.owner4, evidence: 'Owner agreed by phone' });
+  assert.equal(await scalar(`select contractor_party_id from app_pm_quotes where request_id = $1 and status = 'approved'`, [id]), null);
+  assert.equal(await refusal(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id }), 'contractor_not_found');
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id, contractor_party_id: S.contractor });
+  const bill = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id });
+  assert.equal(await scalar(`select supplier_party_id from app_pm_bills where id = $1`, [bill.bill_id]), S.contractor);
 });
 
 await check('part 2 (R13): a posted bill on a cancelled repair is corrected by reversing its entry, and leaves the list', async () => {

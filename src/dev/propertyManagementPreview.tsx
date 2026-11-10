@@ -53,6 +53,8 @@ const LEASES = [lease('l1', 'L-001', 'ended', { pm_unit_id: 'u1', unit: 'Apartme
 const BEARER: Record<string, string> = { r1: 'owner', r2: 'office', r3: 'warranty', r5: 'tenant' };
 // &acted=1: Procurement has already made its request from r2's buying handoff (R21-B-2).
 const acted = params.get('acted') === '1';
+// &committed=1: Procurement has also ordered it, so the repair stays and is completed (R24-U-2).
+const committed = params.get('committed') === '1';
 const QA_PERSON = { id: ME, name: 'مدير الأملاك', name_en: 'Property manager' };
 const COLLEAGUE = { id: 'qa-colleague', name: 'زميل المكتب', name_en: 'Office colleague' };
 const HANDOFF_BASE = { status: 'open', outcome: null, answer: {}, answered_mode: null, source_version: 1, opened_at: new Date(Date.now() - 3600000).toISOString(),
@@ -179,7 +181,10 @@ const api: PmApi = {
   maintenanceAction: ok.bind(null, 'maintenanceAction') as PmApi['maintenanceAction'],
   routing: async (id) => ({ cost_bearer: BEARER[id] ?? 'owner', receiver_on: { procurement: false, finance: false },
     can: { route: !assigneeOnly, warranty: !assigneeOnly, charge: rentOn && !assigneeOnly },
-    handoffs: id === 'r2' ? [acted
+    handoffs: id === 'r2' ? [committed
+      ? handoff('h1', { type: 'pm_repair_buying', status: 'answered', answered_mode: 'workspace', outcome: 'ordered',
+        answer: { request_number: 'PR-2026-0042', order_number: 'PO-2026-0031' }, live: true, receiver_cancelled: false, committed: true })
+      : acted
       ? handoff('h1', { type: 'pm_repair_buying', status: 'answered', answered_mode: 'workspace', outcome: 'request_created', answer: { request_number: 'PR-2026-0042' }, live: true, receiver_cancelled: false })
       : handoff('h1', { type: 'pm_repair_buying', live: true, receiver_cancelled: false }),
       handoff('h00', { type: 'pm_repair_cost', status: 'answered', answered_mode: 'workspace', outcome: 'bill_registered', live: false, receiver_cancelled: true,

@@ -172,8 +172,8 @@ function LegalReviewSection({ id, status, review, onChanged }: { id: string; sta
   const sentBefore = review.handoffs.length > 0;
   return <Section title={t('مراجعة الشؤون القانونية', 'Legal review')} actions={canSend && <button type="button" className="app-secondary" disabled={busy}
     onClick={() => void act(() => api.agreementReviewAction('send', { id }), onChanged)}>{sentBefore ? t('إرسال هذه النسخة إلى الشؤون القانونية', 'Send this version to Legal') : t('إرسال إلى الشؤون القانونية', 'Send to Legal')}</button>}>
-    {review.handoffs.length === 0 && <p className="text-xs text-charcoal/70">{t('لم تُرسل إلى الشؤون القانونية. إن أُرسلت، لا تُفعّل إلا بعد ردها على النسخة نفسها.',
-      'Not sent to Legal. Once sent, it is activated only after Legal answers on that same version.')}</p>}
+    {review.handoffs.length === 0 && <p className="text-xs text-charcoal/70">{t('لم تُرسل إلى الشؤون القانونية. إن أُرسلت، لا تُفعّل إلا بعد ردها على النسخة نفسها وشروطها.',
+      'Not sent to Legal. Once sent, it is activated only after Legal answers on that same version and its terms.')}</p>}
     <HandoffList handoffs={review.handoffs} receiverOn={review.receiver_on} showVersion onChanged={onChanged}
       onWithdraw={review.can.send ? (x, reason) => api.agreementReviewAction('withdraw', { id, handoff_id: x.id, reason }) : undefined} />
     <p className="text-xs text-charcoal/60">{t('النسخة الحالية', 'Current version')}: {review.version}</p>

@@ -11,7 +11,7 @@ import {
   EVIDENCE_BY_COLLEAGUE_WORDS, EVIDENCE_HINT_WORDS, HANDOFF_EVENT_WORDS, HANDOFF_MODE_WORDS, HANDOFF_STATUS_WORDS, RECEIVER_OFF_WORDS,
 } from '@/lib/handoffs/api';
 import { PmApiContext, type PmApi, type PmHandoff, type Person } from '@/lib/propertyManagement/api';
-import { HANDOFF_TYPE, LEGAL_OUTCOME, pmError, storedText, word } from '@/lib/propertyManagement/labels';
+import { HANDOFF_TYPE, LEGAL_OUTCOME, REPAIR_OUTCOME, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 
 export function useIsAr(): boolean {
   return useAppStore((s) => s.language) === 'ar';
@@ -173,15 +173,20 @@ function HandoffItem({ h, receiverOn, onChanged, onWithdraw, showVersion }: {
       {showVersion && <strong className="text-[#6B4226]">{t('النسخة', 'Version')} {h.agreement_version ?? h.source_version}</strong>}
       <Pill tone={HANDOFF_TONE[h.status] ?? 'quiet'} text={HANDOFF_STATUS_WORDS[h.status]?.[isAr ? 0 : 1] ?? h.status} />
       {h.outcome && legal && <Pill tone={h.outcome === 'changes_required' ? 'warn' : h.outcome === 'manual_evidence' ? 'info' : 'good'} text={word(LEGAL_OUTCOME, h.outcome, isAr)} />}
+      {h.outcome && !legal && REPAIR_OUTCOME[h.outcome] && <Pill tone="info" text={word(REPAIR_OUTCOME, h.outcome, isAr)} />}
       <span className="text-charcoal/60">{t('أُرسلت', 'Sent')} {momentText(h.opened_at, isAr)}{h.opened_by ? ` · ${personText(h.opened_by, isAr)}` : ''}</span>
     </div>
     {numbers.length > 0 && <p>{numbers.join(' · ')}</p>}
+    {h.outcome === 'billed_earlier' && answer.below_bill === true && <p>{t('والتكلفة الجديدة أقل من الفاتورة.', 'The new cost is below the bill.')}</p>}
     {text(answer.conditions) && <p>{t('الشروط', 'Conditions')}: {text(answer.conditions)}</p>}
     {text(answer.notes) && <p>{t('التعديلات المطلوبة', 'Changes asked for')}: {text(answer.notes)}</p>}
     {h.status === 'answered' && h.answered_mode && <p className="text-charcoal/70">{HANDOFF_MODE_WORDS[h.answered_mode][isAr ? 0 : 1]}
       {h.evidence_by ? ` · ${t('سجّله', 'recorded by')} ${personText(h.evidence_by, isAr)}` : ''}{h.evidence_date ? ` · ${dayText(h.evidence_date, isAr)}` : ''}</p>}
     {h.reason && ['withdrawn', 'refused'].includes(h.status) && <p>{t('السبب', 'Reason')}: {storedText(h.reason, isAr)}</p>}
-    {h.type && h.status === 'answered' && h.answered_mode !== 'manual' && (h.receiver_cancelled
+    {h.type && h.status === 'answered' && h.answered_mode !== 'manual' && (h.committed
+      ? <p className="text-charcoal/70">{h.type === 'pm_repair_cost' ? t('اعتمدت المالية الفاتورة، فيبقى الطلب كما هو ويُكمَل.', 'Finance approved the bill, so the repair stays as it is and is completed.')
+        : t('طلبت المشتريات الشراء، فيبقى الطلب كما هو ويُكمَل.', 'Procurement has ordered it, so the repair stays as it is and is completed.')}</p>
+      : h.receiver_cancelled
       ? <p className="text-charcoal/70">{h.type === 'pm_repair_cost' ? t('ألغت المالية ما أنشأته منها، فلم تعد تمسك الطلب.', 'Finance cancelled what it made from it, so it no longer holds the repair.')
         : t('ألغت المشتريات ما أنشأته منها، فلم تعد تمسك الطلب.', 'Procurement cancelled what it made from it, so it no longer holds the repair.')}</p>
       : <p className="text-charcoal/70">{h.type === 'pm_repair_cost' ? t('تصرّفت فيها المالية؛ لا تُسحب، وإن لزم إلغاؤها تُلغى الفاتورة هناك.', 'Finance acted on it; it is not withdrawn: if it must be undone, the bill is cancelled there.')

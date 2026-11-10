@@ -3,7 +3,7 @@
 // and history actions are worded in both languages.
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HISTORY_ACTIONS, LEGAL_OUTCOME, MATCH_WHY, historyWord, pmError, storedText, word } from './labels';
+import { HISTORY_ACTIONS, LEGAL_OUTCOME, MATCH_WHY, REPAIR_OUTCOME, historyWord, pmError, storedText, word } from './labels';
 
 const migration = (): string => {
   const dir = 'supabase/migrations/';
@@ -17,7 +17,7 @@ describe('property management fixes: words', () => {
     // The fixes' migration, the portfolio and maintenance doors it replaces or calls, and the bill
     // step of the money migration that a repair's bill goes through.
     const dir = 'supabase/migrations/';
-    const sources = readdirSync(dir).filter((n) => /_property_management_(portfolio|maintenance)\.sql$|_pm_fixes_intake\.sql$|_pm_routing\.sql$|_pm_fixes_r21\.sql$/.test(n))
+    const sources = readdirSync(dir).filter((n) => /_property_management_(portfolio|maintenance)\.sql$|_pm_fixes_intake\.sql$|_pm_routing\.sql$|_pm_fixes_r21\.sql$|_pm_fixes_r24\.sql$/.test(n))
       .map((n) => readFileSync(dir + n, 'utf8'));
     const money = readFileSync(dir + (readdirSync(dir).find((n) => n.endsWith('_property_management_money.sql')) ?? ''), 'utf8');
     const billStep = money.slice(money.indexOf("IF p_action = 'bill_save' THEN"), money.indexOf("ELSIF p_action = 'settlement_propose' THEN"));
@@ -26,7 +26,7 @@ describe('property management fixes: words', () => {
     codes.delete('pm_fixes_open_bills');
     expect(codes.size).toBeGreaterThan(95);
     for (const code of ['not_company_paid', 'contractor_not_linked', 'warranty_claim_open', 'legal_review_open', 'evidence_recorder',
-      'route_acted_on', 'route_outside', 'route_withdraw_key', 'legal_review_refused']) expect(codes.has(code), code).toBe(true);
+      'route_acted_on', 'route_outside', 'route_withdraw_key', 'legal_review_refused', 'route_committed']) expect(codes.has(code), code).toBe(true);
     for (const code of codes) {
       // A blocked state and a completion carry their own codes after the colon, which have words too;
       // a phone match carries the name of the person on file, which is shown as it is.
@@ -103,5 +103,19 @@ describe('property management fixes: words', () => {
     expect(pmError(new Error('bearer_billed: raw'), false)).toContain('a posted one is paid');
     expect(word(LEGAL_OUTCOME, 'manual_evidence', false)).toBe('Recorded by hand');
     expect(storedText('Bill corrected, repair cancelled: Not owed', true)).toBe('صُحّحت الفاتورة، أُلغي طلب الصيانة: Not owed');
+  });
+
+  it("R24: a repair Procurement ordered or whose bill Finance approved stays, and the receivers' answers read in words", () => {
+    const ordered = 'route_committed: Procurement has ordered it as PO-2026-0031, so the repair stays as it is; complete it';
+    expect(pmError(new Error(ordered), false)).toBe('Procurement has ordered it (order PO-2026-0031), so the repair stays as it is: complete it.');
+    expect(pmError(new Error(ordered), true)).toContain('PO-2026-0031');
+    expect(pmError(new Error('route_committed: Finance has approved the bill, so the repair stays as it is; complete it'), false))
+      .toBe('Finance has approved the bill, so the repair stays as it is: complete it.');
+    expect(pmError(new Error('request_state: Complete the work first'), false)).toBe('Record the work as done first, then close the repair.');
+    expect(pmError(new Error('legal_review_stale: x'), false)).toContain('or its terms');
+    for (const outcome of ['request_created', 'ordered', 'received', 'bill_registered', 'approved', 'posted', 'paid', 'billed_earlier']) {
+      expect(word(REPAIR_OUTCOME, outcome, true), outcome).toMatch(/[؀-ۿ]/);
+      expect(word(REPAIR_OUTCOME, outcome, false), outcome).not.toBe(outcome);
+    }
   });
 });

@@ -93,7 +93,9 @@ On the shared handoff record, so a retry reuses the same handoff
   `procurement.orders.view`, the sending key, to reach those handoffs: at `own` the ones you sent or
   worked on, at `team` your team's. Otherwise they are refused with `sent_out_of_reach`, the order
   shows why, and its new-version and cancel buttons stay hidden; a delivery note, which withdraws
-  nothing, can still be changed. Evidence is recorded on the groundwork's own function, which
+  nothing, can still be changed. Procurement does not withdraw them signed out on the editor's
+  behalf, which would leave the handoff without who withdrew it: give order editors
+  `procurement.orders.view` at `all` (the seeded Buyer, Project approver and Manager have it). Evidence is recorded on the groundwork's own function, which
   checks the evidence key.
 - Files named in payloads use keys ending `_file_id` / `_file_ids`. They are not restricted files
   (Procurement's files open only when not restricted, below).
@@ -139,7 +141,7 @@ list shows exactly the rows, and the same row content, that each row's own read 
 | `procurement.requests.approve` | | Approve or reject the need | approver, Manager |
 | `procurement.packages.manage` | | Packages, quotes, comparison, recommendation; set a request's project and cost code before packaging | buyer, Manager |
 | `procurement.awards.approve` | | Approve awards and priced changes | approver, Manager |
-| `procurement.orders.view` | own (drafted or issued by you, or carrying your requests) / team / all | Orders with prices; sender key of `proc_funding`, `proc_order_issued`, `proc_legal` | buyer, approver, Manager |
+| `procurement.orders.view` | own (drafted or issued by you, or carrying your requests) / team / all | Orders with prices; sender key of `proc_funding`, `proc_order_issued`, `proc_legal`. Order editors who change or cancel orders their colleagues sent for funding need it at `all` (`team` covers a teammate's): see "Acting follows the acting side's own key" | buyer, approver, Manager |
 | `procurement.orders.issue` | | Draft, send, issue and change orders; evidence key of `proc_funding`, `proc_order_issued`, `proc_legal` | buyer, Manager |
 | `procurement.receiving.inspect` | | Deliveries without prices; sender and evidence key of `proc_receipt` | inspector, Manager |
 | `procurement.receiving.correct` | | Correct a final receipt with a reason | Manager |

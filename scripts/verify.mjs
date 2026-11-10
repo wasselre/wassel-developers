@@ -11,6 +11,13 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { cpus } from 'node:os';
+
+// The tests run beside the typecheck and the build, and about a dozen database tests each start
+// their own PGlite process. At one test worker per core the machine starves and tests with tight
+// time limits fail although they pass alone (2026-11-10: 22 cores, 249 files). Half the cores, at
+// most 8, runs every test faster than that and reliably.
+const testWorkers = Math.max(2, Math.min(8, Math.floor(cpus().length / 2)));
 
 const full = process.argv.includes('--full');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -29,7 +36,7 @@ const tasks = [
   ['guards', 'node scripts/check-isolation.mjs && node scripts/audit-isolation.mjs && node scripts/check-service-clients.mjs && node scripts/check-retryable-sqlstate.mjs && node scripts/product/check-access.mjs && node scripts/product/check-services.mjs && node scripts/fleet/check-chain.mjs'],
   ['neutral', 'node scripts/product/check-neutral.mjs'],
   ['typecheck', 'npx tsc -p tsconfig.api.json'],
-  ['tests', full || !base ? 'npx vitest run' : `npx vitest run --changed ${base} --passWithNoTests`],
+  ['tests', full || !base ? `npx vitest run --maxWorkers=${testWorkers}` : `npx vitest run --changed ${base} --passWithNoTests --maxWorkers=${testWorkers}`],
 ];
 if (touches('scripts/session', 'scripts/ship.mjs', 'scripts/verify.mjs')) tasks.push(['session tools', 'node --test scripts/session-tool-checks.mjs']);
 if (touches('worker/')) {

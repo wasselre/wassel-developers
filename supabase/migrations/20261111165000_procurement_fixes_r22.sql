@@ -2,6 +2,7 @@
 --
 -- * R22-R-1 / R22-U-3: a repair's approved cost reads as two whole lines, one Arabic and one English, with
 --   grouped figures, and is refreshed when Property management sends a newer version of the repair.
+--   A newer version without a need-by date keeps the date the request already has (R24-B-2).
 -- * R22-U-6: an order's lines carry `line_no` in the funding and issued-order handoffs (the order
 --   snapshot), so Finance numbers lines as the order does after a priced change sets one to zero. Sending a
 --   version that was already sent returns its existing requests instead of opening them again, so a version
@@ -95,7 +96,8 @@ BEGIN
     -- The approved cost may have changed with the new version (R22-R-1). A repair request's note holds
     -- only the generated cost (an approved request's notes are not edited by hand), so it is refreshed
     -- while it still starts as generated, in this format or 20261111161000's.
-    UPDATE public.app_proc_requests SET title = left(v_scope, 160), pm_handoff_id = h.id, need_by = app_private.proc_date(h.payload->>'need_by'),
+    UPDATE public.app_proc_requests SET title = left(v_scope, 160), pm_handoff_id = h.id,
+      need_by = coalesce(app_private.proc_date(h.payload->>'need_by'), need_by),
       notes = CASE WHEN notes IS NULL OR starts_with(notes, 'التكلفة المعتمدة في إدارة الأملاك: ')
                      OR starts_with(notes, 'Approved cost in Property management') THEN app_private.proc_cost_note(h.payload->'approved_cost')
                    ELSE notes END,

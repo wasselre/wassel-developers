@@ -816,7 +816,7 @@ await check('P21 the requests and orders lists follow only their own key and sco
   assert.equal(await refusal(U.inspector, 'app_proc_requests', {}), 'permission_required');
 });
 
-await check('P22 a repair\'s approved cost reads as an Arabic line and an English line with grouped figures, and follows a newer version of the repair (R22-R-1, R22-U-3)', async () => {
+await check('P22 a repair\'s approved cost reads as an Arabic line and an English line with grouped figures, and follows a newer version of the repair, which keeps the need-by date when it carries none (R22-R-1, R22-U-3, R24-B-2)', async () => {
   const repair = uuid(7703);
   await db.query(`insert into app_pm_requests values ($1, 'office')`, [repair]);
   const send = async (version, amount) => (await sqlAs(U.pmUser, `select (app_private.handoff_open('pm_repair_buying', 'app_pm_requests', $1, $2, $3)).id v`,
@@ -833,6 +833,12 @@ await check('P22 a repair\'s approved cost reads as an Arabic line and an Englis
   await db.query(`update app_proc_requests set notes = 'Gate code at the guard house' where id = $1`, [taken.request.id]);
   await req(U.buyer, 'take_repair', { handoff_id: await send(3, { before_vat: '1.00', vat_rate: '15.00', vat: '0.15', total: '1.15' }) });
   assert.equal(await notes(), 'Gate code at the guard house');
+  // A newer version that carries no need-by date keeps the date the request has (R24-B-2).
+  const undated = (await sqlAs(U.pmUser, `select (app_private.handoff_open('pm_repair_buying', 'app_pm_requests', $1, 4, $2)).id v`,
+    [repair, { repair_id: repair, unit_id: null, project_id: PROJECT2, building_id: null, scope: 'Repaint the stairwell',
+      approved_cost: { before_vat: '2.00', vat_rate: '15.00', vat: '0.30', total: '2.30' } }]))[0].v;
+  await req(U.buyer, 'take_repair', { handoff_id: undated });
+  assert.equal((await call(U.buyer, 'app_proc_request', taken.request.id)).need_by, '2026-12-10');
   assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note('"4200"'::jsonb) v`))[0].v,
     'التكلفة المعتمدة في إدارة الأملاك: 4,200.00 ر.س\nApproved cost in Property management: SAR 4,200.00');
   assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note(null) v`))[0].v, null);

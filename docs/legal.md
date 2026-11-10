@@ -186,7 +186,9 @@ What other workspaces call:
   never travel through another workspace's handoff or a bank verification, whoever names them. Only
   a file uploaded for Legal counts: Legal's upload form marks it right after upload
   (`app_legal_upload_mark`, table `app_legal_uploads`: the uploader's own file from the last 15
-  minutes, on no record or folder, in no handoff and kept by no workspace), and at attach it must
+  minutes, on no record or folder, in no handoff and kept by no workspace; only someone who may
+  attach in Legal marks: a holder of a key that attaches, or the requester of an open request, the
+  owner of an agreement that stands or of an open duty), and at attach it must
   still be on no record or folder and kept by no other workspace (`app_private.legal_fresh_upload`).
   Any other file attached to Legal keeps its own label and stays its workspace's, like a file a
   workspace sent Legal or one someone else uploaded.

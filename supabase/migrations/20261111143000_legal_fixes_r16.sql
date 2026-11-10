@@ -37,13 +37,22 @@ REVOKE ALL ON public.app_legal_uploads FROM PUBLIC, anon, authenticated;
 -- Legal's upload form calls this right after the bytes land. Only the uploader's own file, uploaded
 -- in the last 15 minutes, on no record or library folder, sent through no handoff and kept by no
 -- workspace, is marked; anything else stays its workspace's (the answer is false, not a refusal).
+-- Who may: exactly who may attach a paper in Legal (app_legal_file_attach, version_add, annex_set,
+-- signed_copy_add, decision_link_add, obligation_close, standard_terms_add): a holder of a key that
+-- attaches, or the requester of an open request, the owner of an agreement that stands, or the
+-- owner of an open duty (an assignee completes their own step).
 CREATE FUNCTION public.app_legal_upload_mark(p_file uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.legal_require(NULL); f public.files;
 BEGIN
   PERFORM app_private.legal_require_on();
-  IF NOT EXISTS (SELECT 1 FROM public.app_permission_catalog c WHERE c.key LIKE 'legal.%' AND app_private.legal_holds_key(c.key)) THEN
-    RAISE EXCEPTION 'permission_required: a Legal permission' USING ERRCODE = 'WS403';
+  IF NOT (EXISTS (SELECT 1 FROM unnest(ARRAY['legal.requests.create', 'legal.triage', 'legal.review', 'legal.clear', 'legal.evidence.verify',
+              'legal.execution.decide', 'legal.obligations.manage', 'legal.matters.view', 'legal.matters.manage', 'legal.standard_terms.approve']) k
+                 WHERE app_private.legal_holds_key(k))
+          OR EXISTS (SELECT 1 FROM public.app_legal_requests r WHERE r.requester_id = me AND r.status NOT IN ('closed', 'withdrawn', 'answered'))
+          OR EXISTS (SELECT 1 FROM public.app_legal_agreements a WHERE a.owner_id = me AND a.status <> 'cancelled')
+          OR EXISTS (SELECT 1 FROM public.app_legal_obligations o WHERE o.owner_id = me AND o.status = 'open')) THEN
+    RAISE EXCEPTION 'permission_required: legal.requests.create' USING ERRCODE = 'WS403';
   END IF;
   SELECT * INTO f FROM public.files x WHERE x.id = p_file;
   IF f.id IS NULL OR f.uploaded_by_user_id IS DISTINCT FROM me THEN

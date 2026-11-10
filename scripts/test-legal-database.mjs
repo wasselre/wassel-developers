@@ -854,7 +854,9 @@ await check('L28 only a paper marked at upload by Legal\'s form becomes Legal\'s
   await db.query(`update files set created_at = now() - interval '1 hour' where id = $1`, [old]);
   assert.equal(await call(U.reviewer, 'app_legal_upload_mark', old), false, 'nor an earlier upload');
   assert.equal(await refusal(U.reviewer, 'app_legal_upload_mark', files['member-lease.pdf']), 'file_not_yours', 'nor someone else\'s file');
-  assert.equal(await refusal(U.outsider, 'app_legal_upload_mark', old), 'permission_required');
+  assert.equal(await refusal(U.outsider, 'app_legal_upload_mark', old), 'permission_required', 'someone who attaches nothing in Legal');
+  const ownersPaper = await upload(U.buyer, 'owner-evidence.pdf', false);
+  assert.equal(await call(U.buyer, 'app_legal_upload_mark', ownersPaper), true, 'the owner of an agreement, with no Legal key, attaches its business evidence');
   const order = uuid(7616);
   const hl = (await sqlAs(U.lead2, `select (app_private.handoff_open('proc_legal', 'app_proc_orders', $1, 1, $2)).id`,
     [order, { order_id: order, version: 1, supplier_party_id: party, total: '90.00' }]))[0].id;

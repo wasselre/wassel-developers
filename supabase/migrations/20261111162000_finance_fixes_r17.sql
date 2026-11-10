@@ -9,9 +9,12 @@
 -- * R17-B-4: recording a payment re-checks the Legal hold and that the account is still verified.
 -- * R17-B-5: finance.reservations.decide is scoped, so D-6 applies to funding requests and issued orders. Every
 --   role that holds it holds it at 'all', so no one's access changes.
--- * R17-B-6: one repair has one live bill, whichever handoff version or source names it.
+-- * R17-B-6: one repair has one live bill, whichever handoff version or source names it. Property sends a new
+--   approved cost as a new version of the same repair (PM part 2, 20261111160000): taking it on moves a bill not
+--   yet approved onto it (matched again against the new cost, the new version answered), and the inbox and Today
+--   find a repair's bill by the repair, not by the handoff.
 --
--- New: 2 types, 6 functions, 1 column, 1 index, 1 trigger. Replaces 11 functions. Backward compatible; the only
+-- New: 2 types, 6 functions, 1 column, 1 index, 1 trigger. Replaces 12 functions. Backward compatible; the only
 -- data written fills the new column.
 
 BEGIN;
@@ -72,6 +75,42 @@ BEGIN
 END $$;
 CREATE TRIGGER a0_fin_bill_repair_once BEFORE INSERT OR UPDATE OF repair_handoff_id, status ON public.app_fin_bills
   FOR EACH ROW EXECUTE FUNCTION app_private.fin_bill_repair_once();
+
+-- A company-paid repair taken on. A new approved cost comes as a new version of the same repair: a bill for the repair
+-- that is not approved yet moves onto the new version, is matched again against the new cost (a price hold opens or
+-- clears) and the new version is answered bill_registered. A bill already approved stays on the version it was
+-- approved against; the inbox shows it next to the new version.
+CREATE OR REPLACE FUNCTION public.app_fin_repair_take(p_handoff uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE me uuid := app_private.fin_require('finance.bills.register'); h public.app_handoffs; b public.app_fin_bills; moved uuid;
+BEGIN
+  PERFORM app_private.fin_require_on();
+  SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff;
+  IF h.id IS NULL OR h.type <> 'pm_repair_cost' THEN RAISE EXCEPTION 'not_found: repair' USING ERRCODE = 'WS404'; END IF;
+  PERFORM app_private.fin_may_act(h, 'repair');
+  IF h.status IN ('accepted', 'answered') THEN RETURN app_private.handoff_json(h) || jsonb_build_object('repeated', true); END IF;
+  PERFORM app_private.handoff_receiver_may_act(h);
+  IF h.status <> 'open' THEN RAISE EXCEPTION 'handoff_closed: %', h.status USING ERRCODE = 'WS409'; END IF;
+  IF app_private.fin_amount_parts(h.payload->'amount') IS NULL THEN
+    h := app_private.handoff_refuse(h.id, 'repair_cost_invalid', 'Finance could not read the approved cost of this repair');
+    RETURN app_private.handoff_json(h) || jsonb_build_object('repeated', false);
+  END IF;
+  h := app_private.handoff_accept(h.id, NULL, NULL);
+  SELECT * INTO b FROM public.app_fin_bills x
+   WHERE x.repair_id = coalesce(app_private.fin_uuid(h.payload->>'repair_id'), h.id) AND x.status <> 'cancelled'
+     AND x.repair_handoff_id IS DISTINCT FROM h.id
+   FOR UPDATE;
+  IF b.id IS NOT NULL AND b.status IN ('registered', 'on_hold', 'ready') THEN
+    UPDATE public.app_fin_bills SET repair_handoff_id = h.id, version = version + 1, updated_by = me, updated_at = now() WHERE id = b.id;
+    PERFORM app_private.fin_log('bill', b.id, 'repair_version_moved', jsonb_build_object('from', b.repair_handoff_id, 'to', h.id,
+      'repair_id', h.payload->>'repair_id'));
+    PERFORM app_private.fin_match(b.id);
+    PERFORM app_private.fin_bill_tell(b.id, 'registered');
+    moved := b.id;
+  END IF;
+  PERFORM app_private.fin_log('handoff', h.id, 'repair_taken', jsonb_build_object('repair_id', h.payload->>'repair_id', 'moved_bill', moved));
+  RETURN app_private.handoff_json((SELECT x FROM public.app_handoffs x WHERE x.id = h.id)) || jsonb_build_object('repeated', false, 'moved_bill', moved);
+END $$;
 
 -- ---------------------------------------------------------------- R17-B-3: the reader's bill scope, once per call
 -- Bills are seen at the scope of finance.bills.view against whoever registered them (as app_private.sees decides).
@@ -181,8 +220,10 @@ BEGIN
         'files', app_private.fin_handoff_files(h.payload),
         'contractor', app_private.party_label(app_private.fin_uuid(h.payload->>'contractor_party_id')),
         'project', app_private.fin_project_json(app_private.fin_uuid(h.payload->>'project_id')),
-        'bill', (SELECT jsonb_build_object('id', b.id, 'ref', app_private.fin_bill_ref(b.ref_no), 'status', b.status)
-          FROM public.app_fin_bills b WHERE b.repair_handoff_id = h.id AND b.status <> 'cancelled')) ORDER BY h.opened_at DESC)
+        'bill', (SELECT jsonb_build_object('id', b.id, 'ref', app_private.fin_bill_ref(b.ref_no), 'status', b.status,
+            'this_version', b.repair_handoff_id = h.id)
+          FROM public.app_fin_bills b WHERE b.repair_id = coalesce(app_private.fin_uuid(h.payload->>'repair_id'), h.id)
+           AND b.status <> 'cancelled')) ORDER BY h.opened_at DESC)
       FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['pm_repair_cost']) r ON r.type = h.type
       WHERE h.type = 'pm_repair_cost' AND h.status IN ('open', 'accepted', 'answered')
         AND h.opened_at > now() - interval '400 days' AND app_private.fin_receives(h, r)), '[]'::jsonb),
@@ -426,7 +467,8 @@ BEGIN
                               AND app_private.fin_receives(h, r)),
       'repairs_waiting', (SELECT count(*) FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['pm_repair_cost']) r ON r.type = h.type
                            WHERE h.type = 'pm_repair_cost' AND h.status IN ('open', 'accepted')
-                           AND NOT EXISTS (SELECT 1 FROM public.app_fin_bills b WHERE b.repair_handoff_id = h.id AND b.status <> 'cancelled')
+                           AND (h.status = 'open' OR NOT EXISTS (SELECT 1 FROM public.app_fin_bills b
+                                 WHERE b.repair_id = coalesce(app_private.fin_uuid(h.payload->>'repair_id'), h.id) AND b.status <> 'cancelled'))
                            AND app_private.fin_receives(h, r)),
       'legal_holds_waiting', (SELECT count(*) FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['legal_hold']) r ON r.type = h.type
                                WHERE h.type = 'legal_hold' AND h.status IN ('open', 'accepted')

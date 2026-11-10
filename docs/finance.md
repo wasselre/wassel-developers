@@ -103,7 +103,10 @@ One route, `/finance/:section`, each section opened by its own page grant (`src/
    is left as it is, and one whose bill was cancelled goes back to `matching` with no bill. A repair is answered
    `bill_registered`, `approved`, `posted {accounting_bill_number}`, `paid {paid_total}`. One repair has one live
    bill, whichever handoff version or sender names its `repair_id` (`repair_billed`; the existing bill is corrected
-   instead, R17-B-6). Deliveries and the matching table show each order line's number and description, taken from
+   instead, R17-B-6). Property sends a new approved cost as a new version of the same repair: the inbox shows the
+   repair's bill next to it, and taking it on moves a bill not yet approved onto the new version, matches it again
+   against the new cost and answers the new version `bill_registered`. A bill approved before the new cost stays as it
+   is (a further bill for a difference is not in v1). Deliveries and the matching table show each order line's number and description, taken from
    the issued order's lines (R17-U-1).
 6. **Export.** The browser builds the file in the company's layout from `app_fin_export_prepare`, saves it
    through the normal upload, and records the batch (`app_fin_export_record`). The same bills (same versions,

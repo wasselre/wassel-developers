@@ -101,7 +101,9 @@ export interface BillList { bills: BillRow[]; can: { register: boolean; resolve:
 /** A delivery line with its order line's number and description, from the issued order. */
 export interface DeliveryLine { order_line_id: string; accepted_qty: string | null; line_no: number | null; description: string | null; unit: string | null }
 export type DeliveryIn = Handoff & { files: HandoffFile[]; order_known: boolean; lines?: DeliveryLine[]; bills: Array<{ id: string; ref: string; status: BillStatus }> };
-export type RepairIn = Handoff & { files: HandoffFile[]; contractor: PartyLabel | null; project: ProjectRef | null; bill: { id: string; ref: string; status: BillStatus } | null };
+/** A repair's bill is found by the repair: `this_version` is false when it was registered against an earlier approved cost. */
+export type RepairIn = Handoff & { files: HandoffFile[]; contractor: PartyLabel | null; project: ProjectRef | null;
+  bill: { id: string; ref: string; status: BillStatus; this_version?: boolean } | null };
 export type LegalHoldIn = Handoff & { party: PartyLabel | null; in_force: boolean };
 export interface BillInbox { receipts: DeliveryIn[]; repairs: RepairIn[]; legal_holds: LegalHoldIn[]; can: { take: boolean; legal: boolean } }
 

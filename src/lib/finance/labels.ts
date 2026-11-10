@@ -133,6 +133,7 @@ export const HISTORY_ACTION: Words = {
   created: ['أُضيف', 'Added'], updated: ['عُدّل', 'Changed'], retired: ['أُوقف', 'Retired'], reactivated: ['أُعيد تفعيله', 'Made active again'],
   draft_saved: ['حُفظت المسودة', 'Draft saved'], approved: ['اعتُمد', 'Approved'], discarded: ['استُبعد', 'Discarded'], basis_set: ['تغيّر الأساس', 'Basis changed'],
   reserved: ['حُجز', 'Reserved'], held: ['أُوقف التمويل', 'Funding held'], released: ['أُفرج عنه', 'Released'], refused_invalid: ['أُعيد لعدم وضوحه', 'Sent back as unreadable'],
+  repair_version_moved: ['نُقلت إلى التكلفة المعتمدة الجديدة', 'Moved to the new approved cost'],
   committed: ['صار التزاماً', 'Committed'], replaced: ['حلّت محله نسخة أحدث', 'Replaced'], registered: ['سُجّلت', 'Registered'], corrected: ['صُحّحت', 'Corrected'],
   cancelled: ['أُلغيت', 'Cancelled'], resolved: ['عولج', 'Resolved'], exported: ['صُدّرت', 'Exported'], posted: ['رُحّلت', 'Posted'], imported: ['استُوردت الأرقام', 'Numbers imported'],
   requested: ['طُلب السداد', 'Payment requested'], rejected: ['رُفض', 'Rejected'], recorded: ['سُجّل السداد', 'Payment recorded'],

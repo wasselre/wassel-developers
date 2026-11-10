@@ -941,6 +941,35 @@ await check('F25 one repair has one live bill, whichever handoff version or send
   assert.equal(await refusal(U.ap, 'app_fin_bill_register', { ...fields(other.id, 2), file_id: await upload(U.ap, 'r22.pdf') }, 'bill-req-0252'), 'repair_billed',
     'another sender naming the same repair');
   assert.equal(await scalar(`select count(*)::int from app_fin_bills where repair_id = $1 and status <> 'cancelled'`, [repair]), 1);
+  const shown = (await call(U.ap, 'app_fin_bill_inbox')).repairs.find((r) => r.id === v2.id);
+  assert.equal(shown.bill.this_version, false, 'the bill shows next to the new cost');
+  assert.ok(!['registered', 'on_hold', 'ready'].includes(shown.bill.status), `approved before the new cost (${shown.bill.status}), so it stays as it is`);
+  assert.notEqual(await scalar('select repair_handoff_id from app_fin_bills where repair_id = $1 and status <> \'cancelled\'', [repair]), v2.id, 'not moved');
+});
+
+await check('F26 a new approved cost for a repair billed but not yet approved moves the bill to it, matched again and answered (PM part 2)', async () => {
+  const repair = uuid(7970);
+  const pay = (cost, quote) => ({ repair_id: repair, unit_id: uuid(7202), project_id: P2, contractor_party_id: S2, quote_version: quote,
+    amount: amt(cost, '15.00', (Number(cost) * 0.15).toFixed(2), (Number(cost) * 1.15).toFixed(2)), evidence_file_ids: [] });
+  const v1 = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 1, pay('1000.00', 1));
+  await call(U.ap, 'app_fin_repair_take', v1.id);
+  const b = await call(U.ap, 'app_fin_bill_register', { source: 'repair', repair_handoff_id: v1.id, party_id: S2, bill_number: 'R-70',
+    bill_date: '2026-11-04', cost_code: 'MNT-03', before_vat: '1200.00', vat_rate: '15', file_id: await upload(U.ap, 'r70.pdf') }, 'bill-req-0261');
+  assert.deepEqual(b.holds.map((h) => h.kind), ['price'], 'more than the first approved cost');
+  const waitingBefore = Number((await call(U.ap, 'app_fin_today')).repairs_waiting);
+  const v2 = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 2, pay('1200.00', 2));
+  const shown = (await call(U.ap, 'app_fin_bill_inbox')).repairs.find((r) => r.id === v2.id);
+  assert.deepEqual([shown.bill.id, shown.bill.this_version], [b.id, false], 'the inbox shows the bill next to the new cost');
+  assert.equal(Number((await call(U.ap, 'app_fin_today')).repairs_waiting), waitingBefore + 1, 'the new cost waits to be taken on');
+  const taken = await call(U.ap, 'app_fin_repair_take', v2.id);
+  assert.equal(taken.moved_bill, b.id);
+  assert.equal((await call(U.ap, 'app_fin_bill', b.id)).status, 'ready', 'matched again against the new cost, the price hold clears');
+  const told = await call(U.pm, 'app_handoff_get', v2.id);
+  assert.deepEqual([told.outcome, told.answer.bill_id], ['bill_registered', b.id], 'the new version is answered');
+  assert.equal(Number((await call(U.ap, 'app_fin_today')).repairs_waiting), waitingBefore, 'nothing waits once it is taken on');
+  assert.equal((await call(U.ap, 'app_fin_bill_inbox')).repairs.find((r) => r.id === v2.id).bill.this_version, true);
+  const log = await q(`select action from app_fin_log where entity = 'bill' and entity_id = $1`, [b.id]);
+  assert.ok(log.some((l) => l.action === 'repair_version_moved'));
 });
 
 console.log(`\n${passed} finance checks passed, ${failed} failed`);

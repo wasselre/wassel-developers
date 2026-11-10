@@ -313,14 +313,15 @@ function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
   </div>;
 }
 
-function Inbox({ onRegisterRepair, refresh }: { onRegisterRepair: () => void; refresh: number }) {
+function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: () => void; onOpenBill: (id: string) => void; refresh: number }) {
   const api = useFinApi(); const t = useT(); const isAr = useIsAr();
   const { data, error, reload } = useFinLoad((a) => a.billInbox(), [refresh]);
   const { busy, error: actError, act } = useAct();
   if (error) return <Refusal text={error} />;
   if (!data) return <Loading />;
   const receipts = data.receipts.filter((r) => r.status === 'open' || r.bills.length === 0);
-  const repairs = data.repairs.filter((r) => !r.bill);
+  // A repair waits while it has no bill, or when a new approved cost arrived for a repair billed on an earlier one.
+  const repairs = data.repairs.filter((r) => !r.bill || (r.bill.this_version === false && r.status !== 'answered'));
   const holds = data.legal_holds.filter((h) => h.status !== 'answered' || h.in_force);
   if (receipts.length + repairs.length + holds.length === 0) return null;
   return <div className="grid gap-3 lg:grid-cols-3">
@@ -343,9 +344,11 @@ function Inbox({ onRegisterRepair, refresh }: { onRegisterRepair: () => void; re
         <div className="flex flex-wrap items-center gap-2"><strong>{nameOf(r.contractor, isAr)}</strong><span>{r.project?.name ?? '—'}</span></div>
         <AmountLines amount={r.payload.amount as never} />
         <HandoffFiles files={r.files} />
+        {r.bill && <p className="mt-1 text-amber-800">{t('تكلفة معتمدة جديدة لصيانة لها فاتورة', 'A new approved cost for a repair already billed')}: {r.bill.ref} · {word(BILL_STATUS, r.bill.status, isAr)}. {['registered', 'on_hold', 'ready'].includes(r.bill.status) ? t('استلامها ينقل الفاتورة إليها ويطابقها من جديد.', 'Taking it on moves the bill to it and matches it again.') : t('اعتُمدت الفاتورة قبل هذه التكلفة، فتبقى كما هي.', 'The bill was approved before this cost, so it stays as it is.')}</p>}
         <div className="mt-1 flex flex-wrap gap-2">
           {r.status === 'open' && data.can.take && r.can.answer && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.takeRepair(r.id), reload)}>{t('استلام', 'Take on')}</button>}
-          {data.can.take && <button type="button" className="app-secondary" onClick={onRegisterRepair}>{t('تسجيل فاتورة المقاول', 'Register the contractor\'s bill')}</button>}
+          {data.can.take && !r.bill && <button type="button" className="app-secondary" onClick={onRegisterRepair}>{t('تسجيل فاتورة المقاول', 'Register the contractor\'s bill')}</button>}
+          {r.bill && <button type="button" className="app-secondary" onClick={() => onOpenBill(r.bill!.id)}>{t('فتح الفاتورة', 'Open the bill')} {r.bill.ref}</button>}
         </div>
       </li>)}</ul>}
     </Section>
@@ -393,7 +396,7 @@ export default function BillsPage() {
     {registering && list.data && <RegisterBill procurementLive={list.data.can.procurement_live} codes={codes.data?.codes ?? []} repairs={inbox.data?.repairs ?? []}
       defaultRate={settings.data?.default_vat_rate ?? '15.00'} onClose={() => setRegistering(false)}
       onDone={async (id) => { setRegistering(false); open(id); }} />}
-    <Inbox refresh={refresh} onRegisterRepair={() => setRegistering(true)} />
+    <Inbox refresh={refresh} onRegisterRepair={() => setRegistering(true)} onOpenBill={(id) => open(id)} />
     <div className="flex flex-wrap items-center gap-2">
       {FILTERS.map((f) => <button key={f.key} type="button" className={filter === f.key ? 'app-button' : 'app-secondary'} onClick={() => setFilter(f.key)}>{isAr ? f.ar : f.en}</button>)}
       <input className="form-input w-56 max-w-full text-xs" placeholder={t('بحث: مرجع، رقم، مورد، أمر', 'Search: reference, number, supplier, order')} value={search} onChange={(e) => setSearch(e.target.value)} />

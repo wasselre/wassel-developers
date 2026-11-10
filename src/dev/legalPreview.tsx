@@ -56,7 +56,7 @@ const requestDetail = (r: LegalRequest): LegalRequestDetail => ({
 const agreement = (id: string, number: string, title: string, status: Agreement['status'], extra: Partial<Agreement> = {}): Agreement => ({
   id, number, title, kind: 'supplier_agreement', status, party: PARTY, counterparty: null,
   origin: { kind: 'procurement', table: 'app_proc_orders', id: 'po7', version: 3, handoff_id: 'h1' }, owner: BUYER, reviewer: REVIEWER,
-  execution_required: true, version_no: 3, on_hold: id === 'a2', updated_at: now, version: 9, ...extra,
+  execution_required: true, version_no: 3, on_hold: id === 'a2', amends_id: null, updated_at: now, version: 9, ...extra,
 });
 const AGREEMENTS: Agreement[] = [
   agreement('a1', 'LA-0003', 'Framework supply agreement 2026', AS === 'signatory' ? 'cleared' : 'executed'),
@@ -82,6 +82,7 @@ const detail = (a: Agreement): AgreementDetail => {
     decided_by_name: kind === 'finance' ? 'المدير المالي' : 'Projects director', decided_on: day(-1), note: `${kind} approved by email`, evidence_file_id: null,
     recorded_by: REVIEWER, recorded_at: now, voided_at: null, void_reason: null });
   return { ...a, request: { id: 'r2', number: 'LR-0013', subject: a.title, status: 'in_review', summary: null }, handoff: null,
+    signed: false, amends: null, amendments: [],
     pack: { version_no: 3 }, pack_sha256: sha(33), versions,
     issues: [{ id: 'i1', version_no: 3, clause: '7.2', issue: 'Liability is uncapped for indirect losses', severity: 'high', status: a.status === 'in_review' ? 'open' : 'resolved',
       resolution: a.status === 'in_review' ? null : 'Capped at the contract value', raised_by: REVIEWER, raised_at: now, resolved_by: null, resolved_at: null, version: 1 }],
@@ -90,12 +91,12 @@ const detail = (a: Agreement): AgreementDetail => {
     executions: executed ? [{ id: 'e1', version_no: 3, clearance_id: 'c3', pack_sha256: sha(33), decision: 'accepted', reason: null, decided_by: { id: 's', name: 'المفوّض', name_en: 'Signatory' }, decided_at: now, voided_at: null, void_reason: null }] : [],
     signed_copies: executed ? [{ id: 'sc1', execution_id: 'e1', version_no: 3, file_id: 'f-signed', file_name: 'signed-scan-partial.pdf', sha256: sha(44), status: 'reconciliation', note: null,
       corrects_id: null, correction_reason: null, checks: { complete: false, signatures: true, matches_version: true }, check_note: 'Page 4 is missing', uploaded_by: REVIEWER, uploaded_at: now,
-      verified_by: null, verified_at: null, rejected_by: null, rejected_at: null, reject_reason: null, version: 2 }] : [],
+      verified_by: null, verified_at: null, rejected_by: null, rejected_at: null, reject_reason: null, version: 2, can_check: lead }] : [],
     badges: { version_no: 3, legal: a.status === 'in_review' ? null : clearance, business: a.status === 'in_review' ? null : link('business', 3),
       finance: a.status === 'in_review' ? null : link('finance', 3), execution: null },
     obligations: OBLIGATIONS.slice(0, 1), holds: [], files: [], notes: isStaff ? [] : null,
     history: lead ? [{ at: now, by: REVIEWER, entity: 'agreement', action: 'version_added', details: {}, reason: null }] : null,
-    can: { edit: isStaff, assign: lead, add_version: isStaff, issue: isStaff, clear: lead, link: isStaff, link_business: isStaff,
+    can: { edit: isStaff, edit_pack: isStaff, amend: false, assign: lead, add_version: isStaff, issue: isStaff, clear: lead, link: isStaff, link_business: isStaff,
       decide: AS === 'signatory' && a.status === 'cleared', decide_blocked: AS === 'signatory' && a.status !== 'cleared' ? 'not_cleared' : null,
       add_signed_copy: executed && isStaff, verify: lead, note: isStaff, attach: isStaff, hold: lead, obligation: lead, cancel: lead } };
 };
@@ -129,7 +130,8 @@ const api: LegalApi = {
   intakeRefuse: fail('handoff_closed'),
   agreements: async () => ({ agreements: AS === 'member' ? [] : AGREEMENTS, holds: lead ? [{ id: 'hd1', party: PARTY, agreement: null, matter_id: null, reason: 'Delivery dispute under review',
     state: 'on', lift_reason: null, version: 1, placed_by: ME, placed_at: now, lifted_by: null, lifted_at: null,
-    handoff: { ...handoff('hh', 'legal_hold', 'إيقاف قانوني', 'Legal hold', 'legal', 1), to_kind: 'finance', receiver_on: false, can: { record_evidence: false, answer: false } } }] : null,
+    handoff: { ...handoff('hh', 'legal_hold', 'إيقاف قانوني', 'Legal hold', 'legal', 1), to_kind: 'finance', receiver_on: false, can: { record_evidence: false, answer: false } },
+    can: { lift: lead } }] : null,
     can: { create: isStaff, hold: lead } }),
   agreement: async (id) => detail(AGREEMENTS.find((a) => a.id === id) ?? AGREEMENTS[0]!),
   saveAgreement: async (id) => detail(AGREEMENTS.find((a) => a.id === id) ?? AGREEMENTS[0]!),
@@ -154,9 +156,9 @@ const api: LegalApi = {
   closeObligation: async () => ({ ...OBLIGATIONS[0]!, status: 'done' }),
   standardTerms: async () => ({ current: { id: 't2', version: 2, sha256: sha(22), approved_at: now }, can: { add: lead, approve: lead },
     terms: [{ id: 't3', version_no: 3, title: 'Purchase terms 2027 (draft)', file_id: 'f-t3', file_name: 'terms-v3.pdf', sha256: sha(23), note: null, status: 'draft', created_by: ME, created_at: now,
-      approved_by: null, approved_at: null, retired_by: null, retired_at: null, retire_reason: null },
+      approved_by: null, approved_at: null, retired_by: null, retired_at: null, retire_reason: null, can_approve: false, can_retire: false },
     { id: 't2', version_no: 2, title: 'الشروط القياسية للشراء ٢٠٢٦', file_id: 'f-t2', file_name: 'terms-v2.pdf', sha256: sha(22), note: null, status: 'approved', created_by: REVIEWER, created_at: now,
-      approved_by: ME, approved_at: now, retired_by: null, retired_at: null, retire_reason: null }] }),
+      approved_by: ME, approved_at: now, retired_by: null, retired_at: null, retire_reason: null, can_approve: false, can_retire: lead }] }),
   addStandardTerms: fail('own_draft'),
   decideStandardTerms: fail('own_draft'),
   holds: async () => [],
@@ -167,6 +169,7 @@ const api: LegalApi = {
   saveSettings: async () => ({ settings: { obligation_notice_days: 14, request_due_days: 5 }, enabled: true, switch: null }),
   people: async () => [ME, REVIEWER],
   parties: async () => [PARTY],
+  switches: async () => [{ kind: 'legal', enabled: params.get('off') !== '1', reason: null }],
   hrTerms: async (id) => ({ handoff_id: id, case: { id: 'case1', kind: 'leaving', reason: 'Resignation', contested: true, target_date: day(20), note: null },
     employee: { employee_number: 'E-001', name_ar: 'موظف تجريبي', name_en: 'Test Employee' }, employer: 'Main company',
     terms: { id: 'tm1', version: 2, effective_from: day(5), file_id: 'f-hr', file_name: 'final-settlement-terms.pdf', summary_ar: 'تسوية نهائية مع إشعار ٣٠ يوماً', summary_en: 'Final settlement with 30 days notice' } }),

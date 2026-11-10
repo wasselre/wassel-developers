@@ -7,7 +7,9 @@ purchase terms Procurement's exemption reads. Built from the workspace build pla
 (https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Legal"; owner, 2026-11-09).
 
 Migrations `supabase/migrations/*_legal_foundations.sql` (keys, roles, tables, locks, the file
-rule) and `*_legal_functions.sql` (every checked function). Database checks:
+rule), `*_legal_functions.sql` (every checked function) and `*_legal_fixes_r12.sql` (corrections
+from the release reviews: signed agreements stand, amendments, decisions about this agreement,
+papers uploaded for Legal). Database checks:
 `scripts/test-legal-database.mjs` (run with the unit tests by `scripts/legal-database.test.mjs`).
 Client: `src/lib/legal` (`api.ts`, `labels.ts`); screens: `src/pages/Legal`; local preview with
 synthetic data: `legal-preview.html` (`?section=agreements&as=lead|reviewer|signatory|member&lang=en`).
@@ -41,8 +43,21 @@ stops counting for signing the moment the pack changes, and the agreement shows 
 
 **Signing.** The signatory decides only when Legal cleared the exact pack and the business and
 Finance decisions exist on the current version. Never by whoever cleared it (`own_clearance`), nor
-by whoever recorded one of those decisions by hand (`evidence_by_self`, owner ruling 2026-11-10).
-A refusal needs a reason and stands until the pack changes.
+by whoever recorded one of those decisions by hand, or the outside evidence behind a linked handoff
+answered by hand (`evidence_by_self`, owner ruling D-2). A refusal needs a reason and stands until
+the pack changes.
+
+**Decisions linked from a handoff** must be answered decisions of another workspace about this
+agreement: the handoff's source is the agreement's source record, or its payload names the
+agreement's other side. Legal's own `legal_hold` never counts (`decision_invalid`). A decision a
+signatory used cannot be replaced (`link_in_use`).
+
+**A signed agreement stands.** Once a signed copy is verified, a new version, an annex, a change of
+the other side or of signing, cancelling, a new clearance and new decisions are refused
+(`agreement_signed`); the title, kind, owner and reviewer may still be corrected. A change is an
+amendment: a new agreement that names the signed one (`amends_id`) and starts from its other side
+and owner. A newer version a sender sends about a signed agreement opens an amendment the same way,
+and the sender's earlier answer keeps the signed copy.
 
 **Signed copy.** Uploaded after the signatory accepted the pack; it waits in reconciliation until
 someone other than its uploader checks every page, every signature and that it matches the cleared
@@ -85,6 +100,7 @@ Settings → Workspaces → Legal → Roles.
 
 Rules that are not role settings:
 
+- **Whoever may ask Legal follows their own requests**, with or without `legal.requests.view`.
 - **A requester sees only what Legal released**: the summary, and the decision on the agreement
   Legal made from their request (its conditions or the changes asked for). Private notes, the
   change history and other people's files stay on the staff side.
@@ -119,6 +135,10 @@ Rules that are not role settings:
 - **Answering** happens inside Legal's own functions (clearance, signed-copy verification), never in
   a records save. The sender of a handoff never answers it (`own_handoff`, shared groundwork).
 - **Refusing** (`app_legal_intake_refuse`, code `not_for_legal`) is for a misdirected handoff.
+- **Closing** a request, or **cancelling** an agreement, that came from a handoff still waiting
+  refuses that handoff with the reason (`closed_by_legal`, `cancelled_by_legal`), so the sender is
+  told.
+- A new request with no due date gets one from the usual answer time in Settings (0 sets none).
 - Legal advice never travels in a payload or an answer: only ids, versions, conditions and the
   changes asked for, which are written for the sender to read.
 - **A hold always names a supplier on the shared list**, because Finance holds payments per
@@ -152,8 +172,10 @@ What other workspaces call:
   named), so Legal files never open through anything else they are attached to; before it is
   attached a new upload opens only to its uploader. A file someone else uploaded keeps its own label.
 - Legal keeps those papers (`app_private.file_keep(file, 'legal')`, from the attach guard): they
-  never travel through another workspace's handoff or a bank verification, whoever names them. A
-  file a workspace sent Legal, or one someone else uploaded, stays that workspace's.
+  never travel through another workspace's handoff or a bank verification, whoever names them. Only
+  a file uploaded for Legal counts (the attacher's own upload, linked nowhere else:
+  `app_private.legal_fresh_upload`); an earlier file attached to Legal keeps its own label and stays
+  its workspace's, like a file a workspace sent Legal or one someone else uploaded.
 - Files a sending workspace names in a handoff (`terms_file_id`) open to Legal through the shared
   rule `app_files_follow_groundwork`; Legal also keeps the file as the request's origin file.
 - Attaching follows the shared rule (`app_private.file_attachable`): a file the attacher uploaded

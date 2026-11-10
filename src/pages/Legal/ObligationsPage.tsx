@@ -78,7 +78,7 @@ export function ObligationForm({ agreementId, matterId, onDone, onClose }: { agr
     <PersonSelect purpose="anyone" value={f.owner_id} onChange={(v) => setF({ ...f, owner_id: v })} label={t('المسؤول', 'Owner')} required />
     <label className="grid gap-1 text-xs">{t('الموعد (الرياض)', 'Due (Riyadh)')}<input type="date" className="form-input text-xs" value={f.due_on} onChange={(e) => setF({ ...f, due_on: e.target.value })} required /></label>
     <label className="grid gap-1 text-xs sm:col-span-2">{t('التفاصيل (اختياري)', 'Detail (optional)')}<textarea className="form-input text-xs" rows={2} value={f.detail} onChange={(e) => setF({ ...f, detail: e.target.value })} /></label>
-    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
     <div className="sm:col-span-2"><Refusal text={error} /></div>
   </form>;
 }

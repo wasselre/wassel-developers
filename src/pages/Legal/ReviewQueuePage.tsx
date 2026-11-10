@@ -17,16 +17,17 @@ export default function ReviewQueuePage() {
   const navigate = useNavigate();
   const api = useContext(LegalApiContext);
   const triage = useHas('legal', 'legal.triage');
+  const todayOpen = useHas('legal', 'legal.today.view');
   const incoming = useLegalLoad((a) => (triage ? a.incoming() : Promise.resolve([])), [triage]);
   const unassigned = useLegalLoad((a) => (triage ? a.requests({ scope: 'unassigned' }) : Promise.resolve(null)), [triage]);
-  const today = useLegalLoad((a) => a.today(), []);
+  const today = useLegalLoad((a) => (todayOpen ? a.today() : Promise.resolve(null)), [todayOpen]);
   const [refusing, setRefusing] = useState<string | null>(null);
   const { busy, error, act } = useAct();
   const reloadAll = () => { void incoming.reload(); void unassigned.reload(); void today.reload(); };
   return <section className="space-y-4" aria-label={t('قائمة المراجعة', 'Review queue')}>
     <Heading eyebrow={t('الشؤون القانونية', 'LEGAL')} title={t('قائمة المراجعة', 'Review queue')} onReload={reloadAll} loading={incoming.loading || today.loading}
       text={t('ما يصل من مساحات العمل الأخرى، وما ينتظر مراجعاً أو قراراً.', 'What other workspaces send, and what waits for a reviewer or a decision.')} />
-    <Refusal text={error || incoming.error || today.error} />
+    <Refusal text={error || incoming.error || unassigned.error || today.error} />
     {triage && <Section title={t('واردة من مساحات العمل الأخرى', 'Incoming from other workspaces')}>
       {!incoming.data && <Loading />}
       {incoming.data && incoming.data.length === 0 && <Empty text={t('لا شيء وارد.', 'Nothing incoming.')} />}

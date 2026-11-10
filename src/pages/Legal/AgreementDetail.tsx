@@ -6,9 +6,10 @@
  */
 import { useContext, useMemo, useState } from 'react';
 import { handoffsApi, type Handoff } from '@/lib/handoffs/api';
-import { LegalApiContext, type AgreementDetail, type Decision, type DecisionLink, type SignedCopy } from '@/lib/legal/api';
+import { useNavigate } from 'react-router-dom';
+import { LegalApiContext, requestKey, type AgreementDetail, type Decision, type DecisionLink, type SignedCopy } from '@/lib/legal/api';
 import {
-  AGREEMENT_KIND, COPY_STATUS, OUTCOME, DECISION, EXECUTION, HISTORY_ACTION, ISSUE_STATUS, LINK_KIND, LINK_SOURCE, ORIGIN, SEVERITY,
+  AGREEMENT_KIND, AGREEMENT_STATUS, COPY_STATUS, OUTCOME, DECISION, EXECUTION, HISTORY_ACTION, ISSUE_STATUS, LINK_KIND, LINK_SOURCE, ORIGIN, SEVERITY,
   SYSTEM_REASONS, amountsText, partyName, personName, riyadhDateTime, riyadhDay, riyadhToday, shortSha, word,
 } from '@/lib/legal/labels';
 import { HoldForm, HoldList } from './HoldsPanel';
@@ -24,6 +25,7 @@ export default function AgreementPanel({ id, onChanged }: { id: string; onChange
   const t = useT();
   const isAr = useIsAr();
   const api = useContext(LegalApiContext);
+  const navigate = useNavigate();
   const { data: a, error, reload, setData } = useLegalLoad((x) => x.agreement(id), [id]);
   const [form, setForm] = useState<string | null>(null);
   const { busy, error: actError, act } = useAct();
@@ -48,10 +50,15 @@ export default function AgreementPanel({ id, onChanged }: { id: string; onChange
     <Badges a={a} />
 
     {a.pack && current && <p className="text-[11px] text-charcoal/60">{t('الحزمة الحالية', 'Current pack')}: {t('النسخة', 'version')} {current.version_no} ·
-      {' '}<span className="font-mono" dir="ltr" title={a.pack_sha256 ?? ''}>{shortSha(a.pack_sha256)}</span> · {t(`${current.annexes.length} ملحق`, `${current.annexes.length} annexes`)}</p>}
+      {' '}<span className="font-mono" dir="ltr" title={a.pack_sha256 ?? ''}>{shortSha(a.pack_sha256)}</span> · {t('الملاحق', 'Annexes')}: {current.annexes.length}</p>}
+    {a.amends && <p className="text-xs">{t('تعديل على', 'Amends')} {a.amends.number}: {a.amends.title}</p>}
+    {a.signed && <Notice>{t('هذه الاتفاقية موقّعة ونسختها محققة، فلا تتغير. أي تغيير يكون تعديلاً عليها في اتفاقية جديدة.',
+      'This agreement is signed and its copy verified, so it does not change. Any change is an amendment, in a new agreement.')}</Notice>}
+    {a.amendments.length > 0 && <p className="text-xs">{t('التعديلات', 'Amendments')}: {a.amendments.map((x) => `${x.number} (${word(AGREEMENT_STATUS, x.status, isAr)})`).join(isAr ? '، ' : ', ')}</p>}
 
     <div className="flex flex-wrap gap-2">
-      {a.can.edit && <button type="button" className="app-secondary" onClick={() => setForm(form === 'edit' ? null : 'edit')}>{t('تعديل', 'Edit')}</button>}
+      {a.can.edit && <button type="button" className="app-secondary" onClick={() => setForm(form === 'edit' ? null : 'edit')}>{t('تعديل البيانات', 'Edit details')}</button>}
+      {a.can.amend && <button type="button" className="app-secondary" onClick={() => setForm(form === 'amend' ? null : 'amend')}>{t('بدء تعديل عليها', 'Start an amendment')}</button>}
       {a.can.assign && <button type="button" className="app-secondary" onClick={() => setForm(form === 'assign' ? null : 'assign')}>{t('المراجع', 'Reviewer')}</button>}
       {a.can.note && <button type="button" className="app-secondary" onClick={() => setForm(form === 'note' ? null : 'note')}>{t('ملاحظة خاصة', 'Private note')}</button>}
       {a.can.hold && <button type="button" className="app-secondary" onClick={() => setForm(form === 'hold' ? null : 'hold')}>{t('إيقاف قانوني', 'Legal hold')}</button>}
@@ -61,6 +68,9 @@ export default function AgreementPanel({ id, onChanged }: { id: string; onChange
     <Refusal text={actError} />
     {form === 'edit' && <EditForm a={a} onDone={done} onClose={() => setForm(null)} />}
     {form === 'assign' && <AssignForm a={a} onDone={done} onClose={() => setForm(null)} />}
+    {form === 'amend' && <TextForm label={t('عنوان التعديل', 'The amendment\'s title')} initial={`${a.title} — ${t('تعديل', 'amendment')}`} action={t('بدء التعديل', 'Start')}
+      onClose={() => setForm(null)} onSubmit={(v) => api.saveAgreement(null, null, { title: v, amends_id: a.id }, requestKey('legal-amendment'))
+        .then((x) => navigate(`/legal/agreements?open=${x.id}`))} />}
     {form === 'note' && <TextForm long label={t('ملاحظة خاصة (لا تخرج من الشؤون القانونية)', 'Private note (stays within Legal)')} action={t('حفظ', 'Save')}
       onClose={() => setForm(null)} onSubmit={(v) => api.addNote('agreement', a.id, v).then(() => reload())} />}
     {form === 'hold' && <HoldForm agreementId={a.id} partyId={a.party?.id ?? null} onDone={() => { setForm(null); void reload(); onChanged(); }} onClose={() => setForm(null)} />}
@@ -134,18 +144,21 @@ function EditForm({ a, onDone, onClose }: { a: AgreementDetail; onDone: (x: unkn
   const [f, setF] = useState({ title: a.title, kind: a.kind, party_id: a.party?.id ?? '', counterparty: a.counterparty ?? '', owner_id: a.owner?.id ?? '', execution_required: a.execution_required });
   const { busy, error, act } = useAct();
   return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault();
-    void act(() => api.saveAgreement(a.id, a.version, { title: f.title, kind: f.kind, party_id: f.party_id || null, counterparty: f.counterparty || null,
-      owner_id: f.owner_id || null, execution_required: f.execution_required }), onDone); }}>
+    void act(() => api.saveAgreement(a.id, a.version, a.can.edit_pack
+      ? { title: f.title, kind: f.kind, party_id: f.party_id || null, counterparty: f.counterparty || null, owner_id: f.owner_id || null, execution_required: f.execution_required }
+      : { title: f.title, kind: f.kind, owner_id: f.owner_id || null }), onDone); }}>
     <label className="grid gap-1 text-xs sm:col-span-2">{t('العنوان', 'Title')}<input className="form-input text-xs" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required /></label>
     <label className="grid gap-1 text-xs">{t('النوع', 'Kind')}<select className="form-input text-xs" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
       {Object.keys(AGREEMENT_KIND).map((k) => <option key={k} value={k}>{word(AGREEMENT_KIND, k, isAr)}</option>)}</select></label>
     <PersonSelect purpose="anyone" value={f.owner_id} onChange={(v) => setF({ ...f, owner_id: v })} label={t('المالك في العمل', 'Business owner')} />
-    <PartySelect value={f.party_id} onChange={(v) => setF({ ...f, party_id: v })} label={t('الطرف الآخر من القائمة', 'The other side, from the list')} />
-    <label className="grid gap-1 text-xs">{t('أو اسمه', 'Or its name')}<input className="form-input text-xs" value={f.counterparty} onChange={(e) => setF({ ...f, counterparty: e.target.value })} /></label>
-    <label className="flex items-center gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={f.execution_required} onChange={(e) => setF({ ...f, execution_required: e.target.checked })} />
-      {t('يوقّعها المفوّض بالتوقيع هنا', 'The signatory signs it here')}</label>
-    <Notice tone="warn">{t('تغيير الطرف الآخر يعيد الاتفاقية للمراجعة.', 'Changing the other side returns the agreement to review.')}</Notice>
-    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+    {a.can.edit_pack && <>
+      <PartySelect value={f.party_id} onChange={(v) => setF({ ...f, party_id: v })} label={t('الطرف الآخر من القائمة', 'The other side, from the list')} />
+      <label className="grid gap-1 text-xs">{t('أو اسمه', 'Or its name')}<input className="form-input text-xs" value={f.counterparty} onChange={(e) => setF({ ...f, counterparty: e.target.value })} /></label>
+      <label className="flex items-center gap-2 text-xs sm:col-span-2"><input type="checkbox" checked={f.execution_required} onChange={(e) => setF({ ...f, execution_required: e.target.checked })} />
+        {t('يوقّعها المفوّض بالتوقيع هنا', 'The signatory signs it here')}</label>
+      <Notice tone="warn">{t('تغيير الطرف الآخر يعيد الاتفاقية للمراجعة.', 'Changing the other side returns the agreement to review.')}</Notice>
+    </>}
+    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ', 'Save')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
     <div className="sm:col-span-2"><Refusal text={error} /></div>
   </form>;
 }
@@ -158,15 +171,19 @@ function AssignForm({ a, onDone, onClose }: { a: AgreementDetail; onDone: (x: un
   return <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.saveAgreement(a.id, a.version, { reviewer_id: who }), onDone); }}>
     <PersonSelect purpose="reviewer" value={who} onChange={setWho} label={t('المراجع', 'Reviewer')} required />
     <button type="submit" className="app-secondary" disabled={busy || !who}>{t('إسناد', 'Assign')}</button>
-    <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+    <button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button>
     <Refusal text={error} />
   </form>;
 }
 
 /** Works out VAT and the total from the amount before VAT and the rate, so they always add up. */
+function latin(v: string): string {
+  return v.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/[,،]/g, '');
+}
+
 function money(before: string, rate: string): { before_vat: string; vat_rate: string; vat: string; total: string } | null {
-  const b = Number(before.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/,/g, ''));
-  const r = Number(rate || '0');
+  const b = Number(latin(before));
+  const r = Number(latin(rate || '0'));
   if (!before.trim() || !Number.isFinite(b) || b < 0 || !Number.isFinite(r) || r < 0 || r > 100) return null;
   const vat = Math.round(b * r) / 100;
   return { before_vat: b.toFixed(2), vat_rate: r.toFixed(2), vat: vat.toFixed(2), total: (Math.round(b * 100) / 100 + vat).toFixed(2) };
@@ -211,7 +228,7 @@ function VersionsSection({ a, onDone }: { a: AgreementDetail; onDone: (x: unknow
     <ul className="grid gap-2">{a.versions.map((v) => <li key={v.id} className="min-w-0 rounded-lg border border-[#e3ccb866] p-2 text-xs">
       <div className="flex flex-wrap items-center gap-2"><strong>{t('النسخة', 'Version')} {v.version_no}</strong>
         {v === current && <Pill tone="info" text={t('الحالية', 'Current')} />}
-        {v.issues_open > 0 && <Pill tone="warn" text={t(`${v.issues_open} ملاحظة مفتوحة`, `${v.issues_open} open issues`)} />}</div>
+        {v.issues_open > 0 && <Pill tone="warn" text={`${t('ملاحظات مفتوحة', 'Open issues')}: ${v.issues_open}`} />}</div>
       <FileLink fileId={v.file_id} name={v.file_name} sha={v.sha256} />
       {v.redline_file_id && <p>{t('التعديلات مقارنةً بالنسخة', 'Redline against version')} {v.base_version_no}: <FileLink fileId={v.redline_file_id} /></p>}
       {v.amounts && <p>{amountsText(v.amounts, isAr)}</p>}
@@ -279,7 +296,7 @@ function ClearForm({ a, onDone }: { a: AgreementDetail; onDone: (x: unknown) => 
     <form className="grid gap-2" onSubmit={(e) => { e.preventDefault();
       void act(() => api.clear(a.id, a.version, a.pack_sha256 ?? '', decision, decision === 'cleared_with_conditions' ? conditions : null, notes || null), onDone); }}>
       <p className="text-xs">{t('تقرّر على النسخة', 'You decide on version')} {v.version_no} · <span className="font-mono" dir="ltr">{shortSha(v.sha256)}</span>
-        {' '}· {t(`${v.annexes.length} ملحق`, `${v.annexes.length} annexes`)} · {a.party ? partyName(a.party, isAr) : a.counterparty}
+        {' '}· {t('الملاحق', 'Annexes')}: {v.annexes.length} · {a.party ? partyName(a.party, isAr) : a.counterparty}
         {a.origin.version ? ` · ${t('نسخة المصدر', 'source version')} ${a.origin.version}` : ''}</p>
       <div className="flex flex-wrap gap-3 text-xs">{(Object.keys(DECISION) as Decision[]).map((d) => <label key={d} className="flex items-center gap-1">
         <input type="radio" name={`decision-${a.id}`} checked={decision === d} onChange={() => setDecision(d)} />{word(DECISION, d, isAr)}</label>)}</div>
@@ -345,15 +362,22 @@ function LinkForm({ a, kind, onDone, onClose }: { a: AgreementDetail; kind: 'bus
     </div>
     {source === 'manual' ? <>
       <label className="grid gap-1 text-xs">{t('من قرّر', 'Who decided')}<input className="form-input text-xs" value={f.decided_by_name} maxLength={160} onChange={(e) => setF({ ...f, decided_by_name: e.target.value })} required /></label>
-      <label className="grid gap-1 text-xs">{t('تاريخ القرار', 'Decided on')}<input type="date" max={riyadhToday()} className="form-input text-xs" value={f.decided_on} onChange={(e) => setF({ ...f, decided_on: e.target.value })} required /></label>
+      <label className="grid gap-1 text-xs">{t('تاريخ القرار', 'Decided on')}<input type="date" min={yearAgo()} max={riyadhToday()} className="form-input text-xs" value={f.decided_on} onChange={(e) => setF({ ...f, decided_on: e.target.value })} required /></label>
       <label className="grid gap-1 text-xs sm:col-span-2">{t('ما اطّلعت عليه', 'What you saw')}<input className="form-input text-xs" value={f.note} maxLength={1000} onChange={(e) => setF({ ...f, note: e.target.value })} required /></label>
       <div className="flex flex-wrap items-center gap-2 sm:col-span-2"><UploadButton label={t('إرفاق إثبات (اختياري)', 'Attach evidence (optional)')} onUploaded={(x) => setFile(x)} />{file && <span className="break-all text-xs">{file.name}</span>}</div>
       <p className="text-[11px] text-charcoal/60 sm:col-span-2">{t('من يسجّل قراراً يدوياً لا يقرّر توقيع هذه الحزمة.', 'Whoever records a decision by hand does not decide the signing of this pack.')}</p>
     </> : <label className="grid gap-1 text-xs sm:col-span-2">{t('الرد', 'The answer')}<select className="form-input text-xs" value={f.handoff_id} onChange={(e) => setF({ ...f, handoff_id: e.target.value })} required>
       <option value="">—</option>{options.map((h) => <option key={h.id} value={h.id}>{isAr ? h.label_ar : h.label_en} · {word(OUTCOME, h.outcome, isAr)} · {riyadhDateTime(h.closed_at, isAr)}</option>)}</select></label>}
-    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
     <div className="sm:col-span-2"><Refusal text={error} /></div>
   </form>;
+}
+
+/** A year before today in Riyadh, the earliest date a decision recorded by hand may carry. */
+function yearAgo(): string {
+  const d = new Date(`${riyadhToday()}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 366);
+  return d.toISOString().slice(0, 10);
 }
 
 const BLOCKED: Record<string, [string, string]> = {
@@ -361,7 +385,7 @@ const BLOCKED: Record<string, [string, string]> = {
   decisions_missing: ['بانتظار قرار الجهة المالكة وقرار المالية على هذه النسخة.', 'Waiting for the business and Finance decisions on this version.'],
   already_decided: ['قُرّر توقيع هذه الحزمة.', 'The signing of this pack has been decided.'],
   own_clearance: ['أجزتَ هذه الحزمة بنفسك، فيقرّر مفوّض آخر.', 'You cleared this pack, so another signatory decides.'],
-  evidence_by_self: ['سجّلتَ أحد قراراتها يدوياً، فيقرّر مفوّض آخر.', 'You recorded one of its decisions by hand, so another signatory decides.'],
+  evidence_by_self: ['سجّلتَ أحد قراراتها أو الإثبات الخارجي لأحدها، فيقرّر مفوّض آخر.', 'You recorded one of its decisions, or the outside evidence behind one, so another signatory decides.'],
 };
 
 function SignSection({ a, onDone, busy, run }: { a: AgreementDetail; onDone: (x: unknown) => void; busy: boolean; run: (fn: () => Promise<unknown>) => Promise<boolean> }) {
@@ -378,7 +402,7 @@ function SignSection({ a, onDone, busy, run }: { a: AgreementDetail; onDone: (x:
     {a.can.decide_blocked && !a.can.decide && BLOCKED[a.can.decide_blocked] && <Notice>{BLOCKED[a.can.decide_blocked]![isAr ? 0 : 1]}</Notice>}
     {a.can.decide && <div className="grid gap-2">
       <Notice>{t('تقرّر على هذه الحزمة بعينها', 'You decide on this exact pack')}: {t('النسخة', 'version')} {v.version_no} (<span className="font-mono" dir="ltr">{shortSha(v.sha256)}</span>),
-        {' '}{t(`${v.annexes.length} ملحق`, `${v.annexes.length} annexes`)}, {a.party ? partyName(a.party, isAr) : a.counterparty}
+        {' '}{t('الملاحق', 'annexes')}: {v.annexes.length}, {a.party ? partyName(a.party, isAr) : a.counterparty}
         {v.amounts ? `, ${amountsText(v.amounts, isAr)}` : ''}. {t('أي تغيير لاحق يعيدها للمراجعة.', 'Any later change returns it to review.')}</Notice>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="app-secondary" disabled={busy} onClick={() => void run(() => api.decide(a.id, a.version, a.pack_sha256 ?? '', 'accepted', null))}>{t('قبول التوقيع', 'Accept for signing')}</button>
@@ -410,7 +434,7 @@ function SignedCopiesSection({ a, onDone }: { a: AgreementDetail; onDone: (x: un
       <span className="break-all text-xs">{correcting.name}</span>
       <label className="grid min-w-0 flex-1 basis-56 gap-1 text-xs">{t('سبب التصحيح', 'Why it is corrected')}<input className="form-input text-xs" value={reason} onChange={(e) => setReason(e.target.value)} required /></label>
       <button type="submit" className="app-secondary" disabled={busy}>{t('إضافة التصحيح', 'Add the correction')}</button>
-      <button type="button" className="app-secondary" onClick={() => setCorrecting(null)}>{t('إلغاء', 'Close')}</button>
+      <button type="button" className="app-secondary" onClick={() => setCorrecting(null)}>{t('تراجع', 'Back')}</button>
     </form>}
     <Refusal text={error} />
     <ul className="grid gap-2">{a.signed_copies.map((s) => <CopyRow key={s.id} a={a} s={s} onDone={onDone} />)}</ul>
@@ -434,7 +458,9 @@ function CopyRow({ a, s, onDone }: { a: AgreementDetail; s: SignedCopy; onDone: 
     {s.reject_reason && <p className="break-words">{t('سبب الرفض', 'Rejected because')}: {word(SYSTEM_REASONS, s.reject_reason, isAr)}</p>}
     <p className="text-[11px] text-charcoal/60">{t('رفعها', 'Uploaded by')} {personName(s.uploaded_by, isAr)} · {riyadhDateTime(s.uploaded_at, isAr)}
       {s.verified_at ? ` · ${t('تحقق منها', 'verified by')} ${personName(s.verified_by, isAr)} · ${riyadhDateTime(s.verified_at, isAr)}` : ''}</p>
-    {s.status === 'reconciliation' && a.can.verify && <form className="mt-2 grid gap-1" onSubmit={(e) => e.preventDefault()}>
+    {s.status === 'reconciliation' && !s.can_check && a.can.verify && s.uploaded_by && <p className="mt-1 text-[11px] text-charcoal/60">
+      {t('يتحقق منها زميل غير من رفعها.', 'Someone other than its uploader checks it.')}</p>}
+    {s.can_check && <form className="mt-2 grid gap-1" onSubmit={(e) => e.preventDefault()}>
       {([['complete', t('كل الصفحات موجودة', 'Every page is there')], ['signatures', t('كل التوقيعات موجودة', 'Every signature is there')],
         ['matches_version', t('تطابق النسخة المجازة', 'It matches the cleared version')]] as const).map(([k, label]) =>
         <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={checks[k]} onChange={(e) => setChecks({ ...checks, [k]: e.target.checked })} />{label}</label>)}

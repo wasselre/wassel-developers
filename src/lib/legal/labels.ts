@@ -131,7 +131,7 @@ export const LEGAL_ERRORS: Words = {
   issues_open: ['توجد ملاحظات بنود مفتوحة: احلّها أو اقبل الخطر، أو أجز بشروط.', 'Clause issues are still open: resolve or accept them, or clear with conditions.'],
   conditions_required: ['اكتب الشروط.', 'Write the conditions.'],
   notes_required: ['اكتب التعديلات المطلوبة.', 'Write the changes required.'],
-  decision_invalid: ['اختر رداً مسجّلاً لمساحة العمل الأخرى على هذا القرار.', 'Choose an answered decision of the other workspace.'],
+  decision_invalid: ['اختر رداً مسجّلاً لمساحة عمل أخرى عن هذه الاتفاقية أو طرفها الآخر.', 'Choose an answered decision of another workspace about this agreement or its other side.'],
   decision_details_required: ['اكتب من قرّر وتاريخ القرار وما اطّلعت عليه.', 'Write who decided, the date and what you saw.'],
   link_in_use: ['وقّع المفوّض على هذا القرار؛ أضف نسخة جديدة بدلاً من ذلك.', 'The signatory decided on this; add a new version instead.'],
   execution_not_needed: ['تُجاز هذه الاتفاقية فقط ولا توقّع هنا.', 'This agreement is cleared, not signed here.'],
@@ -139,7 +139,7 @@ export const LEGAL_ERRORS: Words = {
   not_cleared: ['لم تُجز الشؤون القانونية هذه النسخة بعينها.', 'Legal has not cleared this exact version.'],
   decisions_missing: ['بانتظار قرار الجهة المالكة وقرار المالية على هذه النسخة.', 'Waiting for the business and Finance decisions on this version.'],
   own_clearance: ['أجزتَ هذه الحزمة بنفسك، فيقرّر مفوّض آخر توقيعها.', 'You cleared this pack, so another signatory decides.'],
-  evidence_by_self: ['سجّلتَ أحد قراراتها يدوياً، فيقرّر مفوّض آخر توقيعها.', 'You recorded one of its decisions by hand, so another signatory decides.'],
+  evidence_by_self: ['سجّلتَ أحد قراراتها أو الإثبات الخارجي لأحدها، فيقرّر مفوّض آخر توقيعها.', 'You recorded one of its decisions, or the outside evidence behind one, so another signatory decides.'],
   not_executed: ['لم يقبل المفوّض بالتوقيع هذه الحزمة بعينها.', 'The signatory has not accepted this exact pack.'],
   signed_copy_locked: ['النسخة الموقّعة المحققة لا تُستبدل؛ أضف نسخة تصحيحية مع السبب.', 'A verified signed copy cannot be replaced; add a correction with a reason.'],
   correction_invalid: ['التصحيح يشير إلى النسخة المحققة الحالية.', 'A correction names the current verified copy.'],
@@ -154,6 +154,10 @@ export const LEGAL_ERRORS: Words = {
   standard_terms_not_approved: ['تتوقف النسخة المعتمدة الحالية فقط.', 'Only the current approved version retires.'],
   hold_target_required: ['اختر مورداً أو اتفاقية.', 'Choose a supplier or an agreement.'],
   hold_exists: ['يوجد إيقاف سارٍ عليه بالفعل.', 'There is already a hold on it.'],
+  agreement_signed: ['هذه الاتفاقية موقّعة ولا تتغير؛ أنشئ تعديلاً عليها.', 'This agreement is signed and does not change; start an amendment.'],
+  amends_invalid: ['يُعدَّل بالتعديل ما وُقّع فقط؛ غيّر هذه الاتفاقية مباشرة.', 'Only a signed agreement is amended; change this one directly.'],
+  copy_by_uploader: ['رفعتَ هذه النسخة بنفسك، فيتحقق منها زميل آخر.', 'You uploaded this copy, so a colleague checks it.'],
+  decision_date_invalid: ['اختر تاريخاً لا يتجاوز اليوم ولا يسبقه بأكثر من سنة.', 'Choose a date no later than today and no more than a year ago.'],
   hold_party_required: ['الإيقاف يكون على مورد من القائمة المشتركة؛ حدّد الطرف الآخر للاتفاقية أولاً.', 'A hold names a supplier on the shared list; give the agreement its other side first.'],
 };
 

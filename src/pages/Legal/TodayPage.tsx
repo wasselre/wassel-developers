@@ -7,7 +7,13 @@ import { Plus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { Agreement, LegalRequest, Obligation } from '@/lib/legal/api';
 import { AGREEMENT_STATUS, REQUEST_STATUS, personName, riyadhDay, word } from '@/lib/legal/labels';
-import { Empty, Heading, Loading, Notice, Pill, Refusal, Section, useIsAr, useLegalLoad, useT } from './parts';
+import { Empty, Heading, Loading, Pill, Refusal, Section, useIsAr, useLegalLoad, useT } from './parts';
+
+function addDays(day: string, n: number): string {
+  const d = new Date(`${day.slice(0, 10)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
 
 export default function TodayPage() {
   const t = useT();
@@ -35,22 +41,20 @@ export default function TodayPage() {
     </Heading>
     <Refusal text={error} />
     {!data && !error && <Loading />}
-    {data && !data.legal_on && <Notice tone="warn">{t('الشؤون القانونية متوقفة من إعداداتها: ما يصلها من مساحات العمل الأخرى يُسجَّل بإثبات مؤرخ لدى الجهة المرسِلة.',
-      'Legal is switched off in its settings: what other workspaces send it is settled by dated evidence on the sending side.')}</Notice>}
     {data && <div className="grid gap-3 lg:grid-cols-2">
       <Section title={t('طلباتي', 'My requests')}>
         {data.my_requests.length ? <ul className="grid gap-2">{data.my_requests.map(requestRow)}</ul> : <Empty text={t('لا توجد طلبات مفتوحة لك.', 'You have no open requests.')} />}
       </Section>
       <Section title={t('الالتزامات المستحقة', 'Duties due')}>
         {data.obligations.length ? <ul className="grid gap-2">{data.obligations.map(dutyRow)}</ul>
-          : <Empty text={t(`لا شيء مستحق خلال ${data.notice_days} يوماً.`, `Nothing due within ${data.notice_days} days.`)} />}
+          : <Empty text={`${t('لا شيء مستحق قبل', 'Nothing due before')} ${riyadhDay(addDays(data.today, data.notice_days), isAr)}.`} />}
       </Section>
       {(data.assigned.length > 0 || data.reviewing.length > 0) && <Section title={t('أُسندت إليّ', 'Given to me')}>
         <ul className="grid gap-2">{data.assigned.map(requestRow)}{data.reviewing.map(agreementRow)}</ul>
       </Section>}
       {data.to_triage && <Section title={t('للاستلام والتوزيع', 'To take on and assign')}>
         <button type="button" className="app-secondary" onClick={() => navigate('/legal/review')}>
-          {t(`${data.to_triage.handoffs} إحالة واردة · ${data.to_triage.requests} طلب دون مراجع`, `${data.to_triage.handoffs} incoming handoffs · ${data.to_triage.requests} requests with no reviewer`)}
+          {t('إحالات واردة', 'Incoming handoffs')}: {data.to_triage.handoffs} · {t('طلبات دون مراجع', 'Requests with no reviewer')}: {data.to_triage.requests}
         </button>
       </Section>}
       {data.to_clear && data.to_clear.length > 0 && <Section title={t('بانتظار الإجازة', 'Waiting for clearance')}><ul className="grid gap-2">{data.to_clear.map(agreementRow)}</ul></Section>}

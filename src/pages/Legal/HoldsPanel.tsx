@@ -26,9 +26,10 @@ export function HoldList({ holds, onChanged }: { holds: Hold[]; onChanged: () =>
     <p className="text-[11px] text-charcoal/60">{personName(h.placed_by, isAr)} · {riyadhDateTime(h.placed_at, isAr)}
       {h.lifted_at ? ` · ${t('رُفع', 'lifted')} ${riyadhDateTime(h.lifted_at, isAr)}` : ''}</p>
     {h.handoff && <p className="text-[11px]">{t('لدى المالية', 'At Finance')}: {HANDOFF_STATUS_WORDS[h.handoff.status][isAr ? 0 : 1]}{h.handoff.outcome ? ` · ${word(OUTCOME, h.handoff.outcome, isAr)}` : ''}</p>}
-    {h.handoff && !h.handoff.receiver_on && h.handoff.status !== 'answered' && <p className="text-[11px] text-amber-900">{RECEIVER_OFF_WORDS[isAr ? 0 : 1]}</p>}
+    {h.handoff && !h.handoff.receiver_on && h.handoff.status !== 'answered' && <p className="text-[11px] text-amber-900">{RECEIVER_OFF_WORDS[isAr ? 0 : 1]}
+      {!h.handoff.can.record_evidence && ` ${t('يسجّله زميل لديه صلاحية الإجازة غير من وضع الإيقاف.', 'A colleague who holds the clearing permission, not the person who placed the hold, records it.')}`}</p>}
     <div className="mt-1 flex flex-wrap gap-2">
-      {h.state === 'on' && <button type="button" className="app-secondary" onClick={() => setLifting(h.id)}>{t('رفع الإيقاف', 'Lift the hold')}</button>}
+      {h.can?.lift && <button type="button" className="app-secondary" onClick={() => setLifting(h.id)}>{t('رفع الإيقاف', 'Lift the hold')}</button>}
       {h.handoff?.can.record_evidence && <button type="button" className="app-secondary" onClick={() => setEvidence(h.id)}>{t('تسجيل ما تم لدى المالية', 'Record what Finance did')}</button>}
     </div>
     {lifting === h.id && <TextForm label={t('سبب الرفع (تقرؤه المالية)', 'Why it is lifted (Finance reads it)')} action={t('رفع', 'Lift')} onClose={() => setLifting(null)}
@@ -50,7 +51,7 @@ function EvidenceForm({ handoffId, onDone, onClose }: { handoffId: string; onDon
     <label className="grid gap-1 text-xs">{t('ما اطّلعت عليه', 'What you saw')}<textarea className="form-input text-xs" rows={2} value={note} onChange={(e) => setNote(e.target.value)} required /></label>
     <div className="flex flex-wrap items-center gap-2"><UploadButton label={t('إرفاق إثبات', 'Attach evidence')} onUploaded={(f) => setFile(f)} />{file && <span className="break-all text-xs">{file.name}</span>}</div>
     <p className="text-[11px] text-charcoal/60">{EVIDENCE_HINT_WORDS[isAr ? 0 : 1]}</p>
-    <div className="flex gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+    <div className="flex gap-2"><button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
     <Refusal text={error} />
   </form>;
 }
@@ -72,9 +73,10 @@ export function HoldForm({ agreementId, partyId, matterId, onDone, onClose }: { 
         'This agreement has no other side from the shared list; set it first under Edit, because Finance holds payments per supplier.')}</Notice>)}
     <label className="grid gap-1 text-xs">{t('السبب كما تقرؤه المالية (وقائع لا استشارة)', 'The reason, as Finance reads it (facts, not advice)')}
       <input className="form-input text-xs" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} required /></label>
-    <Notice>{t('لا تعتمد المالية أي دفعة عليه حتى يُرفع الإيقاف.', 'Finance approves no payment against it until the hold is lifted.')}</Notice>
+    <Notice>{t('ترسَل للمالية، فلا تعتمد أي دفعة عليه حتى يُرفع الإيقاف. إن لم تكن المالية مجهّزة بعد، يسجّل زميل لديه صلاحية الإجازة ما فعلته المالية خارج التطبيق.',
+      'It goes to Finance, which approves no payment against it until the hold is lifted. While Finance is not set up, a colleague who holds the clearing permission records what Finance did outside the app.')}</Notice>
     <div className="flex gap-2"><button type="submit" className="app-secondary" disabled={busy || (Boolean(agreementId) && !partyId) || (!agreementId && !party)}>{t('وضع الإيقاف', 'Place the hold')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
     <Refusal text={error} />
   </form>;
 }

@@ -33,7 +33,7 @@ export default function MattersPage() {
     <ul className="grid gap-2">{data?.matters.map((m) => <li key={m.id} className="min-w-0 rounded-xl border border-[#e3ccb866] bg-white p-3">
       <button type="button" className="flex w-full flex-wrap items-center gap-2 text-start" aria-expanded={openId === m.id} onClick={() => setOpen(openId === m.id ? null : m.id)}>
         <strong className="text-sm text-[#6B4226]">{m.number}</strong><span className="min-w-0 grow basis-48 break-words text-sm">{m.title}</span>
-        <span className="text-[11px] text-charcoal/60">{word(MATTER_KIND, m.kind, isAr)}{m.my_role ? ` · ${word(MATTER_ROLE, m.my_role, isAr)}` : ''} · {t(`${m.people_count} أشخاص`, `${m.people_count} people`)}</span>
+        <span className="text-[11px] text-charcoal/60">{word(MATTER_KIND, m.kind, isAr)}{m.my_role ? ` · ${word(MATTER_ROLE, m.my_role, isAr)}` : ''} · {t('الأشخاص', 'People')}: {m.people_count}</span>
         <Pill tone={m.status === 'open' ? 'info' : 'quiet'} text={word(MATTER_STATUS, m.status, isAr)} />
       </button>
       {openId === m.id && <MatterPanel id={m.id} onChanged={() => void reload()} />}
@@ -56,7 +56,7 @@ function MatterForm({ onDone, onClose }: { onDone: (m: MatterDetail) => void; on
     <PartySelect value={f.party_id} onChange={(v) => setF({ ...f, party_id: v })} label={t('الطرف الآخر (اختياري)', 'The other side (optional)')} />
     <label className="grid gap-1 text-xs sm:col-span-2">{t('الملخص (خاص بأشخاص القضية)', 'Summary (for the matter\'s people only)')}<textarea className="form-input text-xs" rows={3} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} /></label>
     <p className="text-[11px] text-charcoal/60 sm:col-span-2">{t('تكون أنت مسؤول القضية الأول، وتختار من يُسمّى فيها.', 'You become its first lead and choose who is named on it.')}</p>
-    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('فتح القضية', 'Open the matter')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+    <div className="flex gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('فتح القضية', 'Open the matter')}</button><button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
     <div className="sm:col-span-2"><Refusal text={error} /></div>
   </form>;
 }

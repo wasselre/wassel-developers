@@ -87,7 +87,7 @@ function RequestForm({ onDone, onClose }: { onDone: (id: string) => void; onClos
     </div>
     <div className="flex flex-wrap gap-2 sm:col-span-2">
       <button type="submit" className="app-secondary" disabled={busy}>{t('إرسال للشؤون القانونية', 'Send to Legal')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button>
     </div>
     <div className="sm:col-span-2"><Refusal text={error} /></div>
   </form>;

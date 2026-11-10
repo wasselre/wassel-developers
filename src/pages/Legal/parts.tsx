@@ -108,7 +108,7 @@ export function TextForm({ label, action, onSubmit, onClose, long = false, initi
         : <input className="form-input w-full text-xs" value={value} maxLength={500} onChange={(e) => setValue(e.target.value)} required />}
     </label>
     <button type="submit" className="app-secondary" disabled={busy}>{action}</button>
-    <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+    <button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button>
     {error && <p role="alert" className="w-full text-xs text-red-700">{error}</p>}
   </form>;
 }

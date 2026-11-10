@@ -52,7 +52,10 @@ await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, e
   ('procurement.orders.view', 'procurement', true, false, 'See orders', 'عرض الأوامر', 1),
   ('procurement.orders.issue', 'procurement', false, false, 'Issue orders', 'إصدار الأوامر', 2),
   ('hr.cases.manage', 'hr', false, false, 'Cases', 'الحالات', 1)`);
-for (const suffix of ['_legal_foundations.sql', '_legal_functions.sql']) await load(suffix);
+// Every Legal migration, in order (foundations, functions, then the corrections).
+for (const name of readdirSync('supabase/migrations').filter((n) => /^\d{14}_legal_[a-z0-9_]+\.sql$/.test(n)).sort()) {
+  await load(name.slice(name.indexOf('_')));
+}
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -321,7 +324,7 @@ await check('L06 a partial signed copy waits; the full copy is verified by a sec
   const full = await upload(U.lead2, 'signed-full.pdf');
   d = await call(U.lead2, 'app_legal_signed_copy_add', A.main, d.version, { file_id: full, sha256: sha() });
   const fullCopy = d.signed_copies.find((s) => s.file_id === full);
-  assert.equal(await refusal(U.lead2, 'app_legal_signed_copy_check', fullCopy.id, fullCopy.version, 'verify', { complete: true, signatures: true, matches_version: true }, null), 'four_eyes_required');
+  assert.equal(await refusal(U.lead2, 'app_legal_signed_copy_check', fullCopy.id, fullCopy.version, 'verify', { complete: true, signatures: true, matches_version: true }, null), 'copy_by_uploader');
   d = await call(U.lead, 'app_legal_signed_copy_check', fullCopy.id, fullCopy.version, 'verify', { complete: true, signatures: true, matches_version: true }, 'All 12 pages, both signatures');
   assert.equal(d.status, 'signed');
   assert.equal(d.signed_copies.find((s) => s.id === waiting.id).status, 'rejected', 'the partial copy is settled');
@@ -472,11 +475,13 @@ await check('L11 Procurement sends an order for review: one request per handoff,
 });
 
 const PMA = uuid(7201);
+const PM = {};
 await check('L12 a Property Management agreement is signed: one signed copy, opened from Property Management as a link (scenario 5)', async () => {
   const h = (await sqlAs(U.pmAgent, `select (app_private.handoff_open('pm_agreement_review', 'app_pm_agreements', $1, 1, $2)).id`,
     [PMA, { agreement_id: PMA, number: 'MA-0012', version: 1 }]))[0].id;
   const r = await call(U.lead, 'app_legal_intake', h);
   const a = await detail(U.lead, r.agreement_id);
+  PM.agreement = a.id; PM.handoff = h;
   assert.equal(a.kind, 'management_agreement');
   assert.equal(a.execution_required, true);
   const versionFile = await upload(U.lead, 'ma-0012.pdf');
@@ -601,6 +606,121 @@ await check('L16 browsers reach nothing directly; a file one cannot open is refu
   const back = await call(PEOPLE.owner, 'app_legal_settings_save', {}, true, null);
   assert.equal(back.enabled, true);
   assert.equal(back.settings.obligation_notice_days, 7);
+});
+
+// ---------------------------------------------------------------- corrections from the release reviews (R12)
+await check('L18 a signed agreement does not change; a change is an amendment that names it; the sender keeps its signed copy (R12-B-1)', async () => {
+  let d = await detail(U.reviewer, A.main);
+  assert.equal(d.signed, true);
+  assert.equal(d.can.add_version, false);
+  assert.equal(d.can.amend, true);
+  assert.equal(await refusal(U.reviewer, 'app_legal_version_add', A.main, d.version, { file_id: await upload(U.reviewer, 'after-signing.pdf'), sha256: sha() }), 'agreement_signed');
+  assert.equal(await refusal(U.reviewer, 'app_legal_annex_set', A.main, d.version, await upload(U.reviewer, 'late-annex.pdf'), sha(), false), 'agreement_signed');
+  assert.equal(await refusal(U.reviewer, 'app_legal_agreement_save', A.main, d.version, { counterparty: 'Someone else' }, null), 'agreement_signed');
+  assert.equal(await refusal(U.lead, 'app_legal_agreement_save', A.main, d.version, { cancel_reason: 'No longer needed' }, null), 'agreement_signed');
+  assert.equal(await refusal(U.lead, 'app_legal_clear', A.main, d.version, d.pack_sha256, 'changes_required', null, 'Reopen it'), 'agreement_signed');
+  assert.equal(await refusal(U.reviewer, 'app_legal_decision_link_add', A.main, d.version, manual('finance')), 'agreement_signed');
+  d = await call(U.reviewer, 'app_legal_agreement_save', A.main, d.version, { title: 'Facility services agreement (signed)' }, null);
+  assert.equal(d.status, 'signed', 'a new title is not a new pack');
+  const amendment = await call(U.reviewer, 'app_legal_agreement_save', null, null, { title: 'Facility services: amendment 1', amends_id: A.main }, key('amend'));
+  assert.equal(amendment.amends.id, A.main);
+  assert.equal(amendment.party.id, party, 'it starts from the other side of the original');
+  assert.ok((await detail(U.reviewer, A.main)).amendments.some((x) => x.id === amendment.id));
+  assert.equal(await refusal(U.reviewer, 'app_legal_agreement_save', null, null, { title: 'Amending an unsigned one', amends_id: amendment.id }, key('amend')), 'amends_invalid');
+  const h2 = (await sqlAs(U.pmAgent, `select (app_private.handoff_open('pm_agreement_review', 'app_pm_agreements', $1, 2, $2)).id`,
+    [PMA, { agreement_id: PMA, number: 'MA-0012', version: 2 }]))[0].id;
+  const r2 = await call(U.lead, 'app_legal_intake', h2);
+  assert.equal(r2.joined, false, 'a newer version of a signed agreement does not reopen it');
+  assert.equal((await detail(U.lead, r2.agreement_id)).amends.id, PM.agreement);
+  assert.equal((await detail(U.lead, PM.agreement)).status, 'signed');
+  assert.ok((await call(U.pmAgent, 'app_handoff_get', PM.handoff)).answer.signed_copy, 'the first answer keeps its signed copy');
+});
+
+const Y = {};
+await check('L19 a decision linked from a handoff is about this agreement and never Legal\'s own hold; whoever recorded its evidence does not sign (R12-B-2)', async () => {
+  const created = await call(U.lead, 'app_legal_agreement_save', null, null, { title: 'Spare parts supply', kind: 'supplier_agreement', party_id: party }, key('agr'));
+  Y.id = created.id;
+  await addVersion(U.lead, Y.id, { file_id: await upload(U.lead, 'spares-v1.pdf'), sha256: sha() });
+  await clear(U.lead, Y.id, 'cleared');
+  const legalHold = await scalar(`select id from app_handoffs where type = 'legal_hold' and status = 'answered' order by opened_at limit 1`);
+  let d = await detail(U.lead, Y.id);
+  assert.equal(await refusal(U.lead, 'app_legal_decision_link_add', Y.id, d.version, { kind: 'finance', source: 'handoff', handoff_id: legalHold }),
+    'decision_invalid', 'Legal\'s own hold is no Finance decision');
+  await giveRole('procurement', 'test_issuer_ls', ['procurement.orders.issue'], [U.leadSigner]);
+  const funding = async (order, partyId) => {
+    const id = (await sqlAs(U.buyer, `select (app_private.handoff_open('proc_funding', 'app_proc_orders', $1, 1, $2)).id`,
+      [order, { order_id: order, supplier_party_id: partyId, total: '500.00' }]))[0].id;
+    await call(U.leadSigner, 'app_handoff_record_evidence', id, today, 'The CFO approved the funding by email', null);
+    return id;
+  };
+  const unrelated = await funding(uuid(7502), uuid(6099));
+  assert.equal(await refusal(U.leadSigner, 'app_legal_decision_link_add', Y.id, d.version, { kind: 'finance', source: 'handoff', handoff_id: unrelated }),
+    'decision_invalid', 'a decision about another supplier and order');
+  const about = await funding(uuid(7501), party);
+  d = await call(U.leadSigner, 'app_legal_decision_link_add', Y.id, d.version, { kind: 'finance', source: 'handoff', handoff_id: about });
+  assert.equal(d.badges.finance.source, 'handoff');
+  await link(U.lead2, Y.id, manual('business'));
+  assert.equal((await detail(U.leadSigner, Y.id)).can.decide_blocked, 'evidence_by_self');
+  assert.equal(await decideRefusal(U.leadSigner, Y.id), 'evidence_by_self', 'the signatory recorded the outside evidence behind its Finance decision');
+  assert.equal((await decide(U.signatory, Y.id, 'accepted')).status, 'executed', 'another signatory signs');
+});
+
+await check('L20 each signed copy, hold and set of terms says what the reader may do (R12-U-1, U-2, U-9)', async () => {
+  let d = await detail(U.lead, Y.id);
+  d = await call(U.lead, 'app_legal_signed_copy_add', Y.id, d.version, { file_id: await upload(U.lead, 'spares-signed.pdf'), sha256: sha() });
+  const copy = d.signed_copies[0];
+  assert.equal(copy.can_check, false, 'not for the person who uploaded it');
+  assert.equal((await detail(U.lead2, Y.id)).signed_copies[0].can_check, true);
+  assert.equal((await detail(U.signatory, Y.id)).signed_copies[0].can_check, false, 'nor for someone who does not check copies');
+  assert.equal(await refusal(U.lead, 'app_legal_signed_copy_check', copy.id, copy.version, 'verify', { complete: true, signatures: true, matches_version: true }, null), 'copy_by_uploader');
+  const onAnnex = (await detail(U.signatory, A.annex)).holds.filter((h) => h.state === 'on');
+  assert.ok(onAnnex.length > 0 && onAnnex.every((h) => h.can.lift === false), 'a signatory sees the hold but does not lift it');
+  assert.ok((await call(U.lead, 'app_legal_holds_list', 'on')).every((h) => h.can.lift === true));
+  const t3 = await call(U.lead, 'app_legal_standard_terms_add', { title: 'Purchase terms 2027', file_id: await upload(U.lead, 'terms-v3.pdf'), sha256: sha() }, key('terms'));
+  assert.equal(t3.can_approve, false, 'not on their own draft');
+  assert.equal((await call(U.lead2, 'app_legal_standard_terms_list')).terms.find((t) => t.id === t3.id).can_approve, true);
+});
+
+await check('L21 closing or cancelling work from a handoff tells its sender; the answer time sets a due date; whoever may ask follows their own requests (R12-B-3, B-5, U-10)', async () => {
+  const send = async (order) => (await sqlAs(U.buyer, `select (app_private.handoff_open('proc_legal', 'app_proc_orders', $1, 1, $2)).id`,
+    [order, { order_id: order, version: 1, supplier_party_id: party, total: '900.00' }]))[0].id;
+  const hA = await send(uuid(7601));
+  const rA = await call(U.lead, 'app_legal_intake', hA);
+  const req = await call(U.lead, 'app_legal_request_get', rA.id);
+  await call(U.lead, 'app_legal_request_act', rA.id, req.version, 'close', { reason: 'Settled with the supplier by phone' });
+  const closed = await call(U.buyer, 'app_handoff_get', hA);
+  assert.equal(closed.status, 'refused');
+  assert.equal(closed.refusal_code, 'closed_by_legal');
+  assert.equal(closed.reason, 'Settled with the supplier by phone');
+  const hB = await send(uuid(7602));
+  const rB = await call(U.lead, 'app_legal_intake', hB);
+  const aB = await detail(U.lead, rB.agreement_id);
+  await call(U.lead, 'app_legal_agreement_save', aB.id, aB.version, { cancel_reason: 'The order was dropped' }, null);
+  assert.equal((await call(U.buyer, 'app_handoff_get', hB)).refusal_code, 'cancelled_by_legal');
+  const dated = await call(U.member2, 'app_legal_request_submit', { subject: 'Lease renewal', question: 'Can we renew on the same terms?' }, key('due'));
+  assert.equal(dated.due_on, shift(today, 5), 'the usual answer time (5 days) gives the due date');
+  const memberRole = `select r.id from app_workspace_roles r join app_workspaces w on w.id = r.workspace_id where w.kind = 'legal' and r.key = 'member'`;
+  await db.query(`delete from app_workspace_role_permissions where permission_key = 'legal.requests.view' and role_id = (${memberRole})`);
+  try {
+    const own = await call(U.member2, 'app_legal_request_submit', { subject: 'Ask only', question: 'May I follow this?' }, key('own'));
+    assert.equal((await call(U.member2, 'app_legal_request_get', own.id)).id, own.id, 'asking is enough to follow your own request');
+    assert.equal(await refusal(U.member, 'app_legal_request_get', own.id), 'not_found');
+  } finally {
+    await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) select (${memberRole}), 'legal.requests.view', 'own'`);
+  }
+});
+
+await check('L22 Legal keeps only papers uploaded for it; an earlier file attached to Legal keeps its own label (R12-B-4)', async () => {
+  const earlier = await upload(U.member2, 'earlier-contract.pdf');
+  await db.query(`insert into document_links(file_id) values ($1)`, [earlier]);
+  const fresh = await upload(U.member2, 'fresh-for-legal.pdf');
+  const r = await call(U.member2, 'app_legal_request_submit', { subject: 'Contract question', question: 'Is clause 4 enforceable?' }, key('b4'));
+  await call(U.member2, 'app_legal_file_attach', 'request', r.id, earlier, null, null);
+  await call(U.member2, 'app_legal_file_attach', 'request', r.id, fresh, null, null);
+  assert.equal(await scalar(`select confidentiality from files where id = $1`, [earlier]), 'internal');
+  assert.equal(await scalar(`select app_private.file_kept_by($1)`, [earlier]), null);
+  assert.equal(await scalar(`select confidentiality from files where id = $1`, [fresh]), 'restricted');
+  assert.equal(await scalar(`select app_private.file_kept_by($1)`, [fresh]), 'legal');
 });
 
 console.log(`\n${passed} legal checks passed, ${failed} failed`);

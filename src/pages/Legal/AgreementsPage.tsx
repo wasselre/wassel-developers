@@ -77,7 +77,7 @@ function AgreementForm({ onDone, onClose }: { onDone: (a: AgreementDetail) => vo
     <label className="grid gap-1 text-xs sm:col-span-2">{t('أو اسمه إن لم يكن في القائمة', 'Or its name, when it is not on the list')}
       <input className="form-input text-xs" value={f.counterparty} maxLength={200} onChange={(e) => setF({ ...f, counterparty: e.target.value })} /></label>
     <div className="flex flex-wrap gap-2 sm:col-span-2"><button type="submit" className="app-secondary" disabled={busy}>{t('فتح الاتفاقية', 'Open the agreement')}</button>
-      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button></div>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('تراجع', 'Back')}</button></div>
     <div className="sm:col-span-2"><Refusal text={error} /></div>
   </form>;
 }

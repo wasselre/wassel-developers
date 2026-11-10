@@ -8,7 +8,7 @@ import {
 import { LEGAL_PAGE_GRANTS } from './pageGrants';
 import { LEGAL_SECTIONS } from '@/pages/Legal/sections';
 
-const sql = readdirSync('supabase/migrations').filter((n) => /_legal_(foundations|functions)\.sql$/.test(n))
+const sql = readdirSync('supabase/migrations').filter((n) => /^\d{14}_legal_[a-z0-9_]+\.sql$/.test(n)).sort()
   .map((n) => readFileSync(`supabase/migrations/${n}`, 'utf8')).join('\n');
 
 describe('Legal words', () => {

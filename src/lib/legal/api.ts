@@ -40,7 +40,8 @@ export interface HistoryRow { at: string; by: Person | null; entity: string; act
 export interface Agreement {
   id: string; number: string; title: string; kind: string; status: AgreementStatus; party: PartyLabel | null; counterparty: string | null;
   origin: { kind: string; table: string | null; id: string | null; version: number | null; handoff_id: string | null };
-  owner: Person | null; reviewer: Person | null; execution_required: boolean; version_no: number | null; on_hold: boolean; updated_at: string; version: number;
+  owner: Person | null; reviewer: Person | null; execution_required: boolean; version_no: number | null; on_hold: boolean; amends_id: string | null;
+  updated_at: string; version: number;
 }
 export interface Version {
   id: string; version_no: number; file_id: string; file_name: string | null; sha256: string; base_version_no: number | null; redline_file_id: string | null;
@@ -66,6 +67,8 @@ export interface SignedCopy {
   checks: { complete?: boolean; signatures?: boolean; matches_version?: boolean } | null; check_note: string | null;
   uploaded_by: Person | null; uploaded_at: string; verified_by: Person | null; verified_at: string | null;
   rejected_by: Person | null; rejected_at: string | null; reject_reason: string | null; version: number;
+  /** The reader may check this waiting copy: holds the verify permission and did not upload it. */
+  can_check: boolean;
 }
 export interface Issue {
   id: string; version_no: number; clause: string; issue: string; severity: 'low' | 'medium' | 'high'; status: 'open' | 'resolved' | 'accepted_risk';
@@ -81,14 +84,19 @@ export interface Hold {
   id: string; party: PartyLabel | null; agreement: { id: string; number: string; title: string } | null; matter_id: string | null;
   reason: string; state: 'on' | 'lifted'; lift_reason: string | null; version: number; placed_by: Person | null; placed_at: string;
   lifted_by: Person | null; lifted_at: string | null; handoff: Handoff | null;
+  can: { lift: boolean };
 }
 export interface AgreementDetail extends Agreement {
   request: { id: string; number: string; subject: string; status: RequestStatus; summary: string | null } | null;
   handoff: Handoff | null; pack: Row | null; pack_sha256: string | null;
+  /** A verified signed copy exists: the agreement no longer changes; a change is an amendment. */
+  signed: boolean;
+  amends: { id: string; number: string; title: string } | null;
+  amendments: Array<{ id: string; number: string; title: string; status: AgreementStatus }>;
   versions: Version[]; issues: Issue[]; clearances: Clearance[]; links: DecisionLink[]; executions: Execution[]; signed_copies: SignedCopy[];
   badges: { version_no: number | null; legal: Clearance | null; business: DecisionLink | null; finance: DecisionLink | null; execution: Execution | null };
   obligations: Obligation[]; holds: Hold[]; files: LegalFile[]; notes: Note[] | null; history: HistoryRow[] | null;
-  can: Record<'edit' | 'assign' | 'add_version' | 'issue' | 'clear' | 'link' | 'link_business' | 'decide' | 'add_signed_copy' | 'verify'
+  can: Record<'edit' | 'edit_pack' | 'amend' | 'assign' | 'add_version' | 'issue' | 'clear' | 'link' | 'link_business' | 'decide' | 'add_signed_copy' | 'verify'
     | 'note' | 'attach' | 'hold' | 'obligation' | 'cancel', boolean> & { decide_blocked: string | null };
   repeated?: boolean;
 }
@@ -106,6 +114,7 @@ export interface StandardTerms {
   id: string; version_no: number; title: string; file_id: string; file_name: string | null; sha256: string; note: string | null;
   status: 'draft' | 'approved' | 'retired'; created_by: Person | null; created_at: string; approved_by: Person | null; approved_at: string | null;
   retired_by: Person | null; retired_at: string | null; retire_reason: string | null;
+  can_approve: boolean; can_retire: boolean;
 }
 export interface Today {
   today: string; notice_days: number; legal_on: boolean; system_owner: boolean;
@@ -169,6 +178,8 @@ export interface LegalApi {
   saveSettings: (fields: Row, enabled: boolean | null, reason: string | null) => Promise<LegalSettings>;
   people: (purpose: 'reviewer' | 'anyone') => Promise<Person[]>;
   parties: (search: string | null) => Promise<PartyLabel[]>;
+  /** Which workspaces are switched on (shared groundwork). */
+  switches: () => Promise<Array<{ kind: string; enabled: boolean; reason: string | null }>>;
   /** HR's reader for the terms under an hr_terms_review handoff (HR's checked function). */
   hrTerms: (handoffId: string) => Promise<HrTermsForReview>;
   /** Uploads a file for Legal and returns its id and the fingerprint worked out on this device. */
@@ -249,6 +260,7 @@ export const supabaseLegalApi: LegalApi = {
     const row = await uploadFile(file, {});
     return { id: row.id, sha256 };
   },
+  switches: () => handoffsApi.switches(),
   hrTerms: (id) => call('app_hr_terms_for_review', { p_handoff: id }),
   openFile: async (fileId) => { window.open((await signDownloadUrl(fileId)).url, '_blank', 'noopener'); },
 };

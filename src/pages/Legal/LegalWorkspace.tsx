@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
-import { useIsAr, useT } from './parts';
+import { Notice, useIsAr, useLegalLoad, useT } from './parts';
 import { LEGAL_SECTIONS, type LegalSection } from './sections';
 // The workspace look (headings, buttons, colours) is the Sales workspace's, as Property
 // management's is, loaded here so a person who opens Legal first gets it too.
@@ -46,6 +46,8 @@ export default function LegalWorkspace() {
     review: useCanAccessPage('legal_review'), obligations: useCanAccessPage('legal_obligations'), matters: useCanAccessPage('legal_matters'),
     terms: useCanAccessPage('legal_terms'), settings: useCanAccessPage('legal_settings'),
   };
+  const switches = useLegalLoad((api) => api.switches(), []);
+  const legalOff = switches.data?.find((s) => s.kind === 'legal')?.enabled === false;
   const me = useAccessStore((s) => s.me);
   const status = useAccessStore((s) => s.status);
   const visible = LEGAL_SECTIONS.filter((s) => access[s.id]);
@@ -60,6 +62,8 @@ export default function LegalWorkspace() {
     {/* Ruling 6: the app's own wording promises no legal privilege. */}
     <p className="mt-2 text-[11px] text-charcoal/60">{t('ملفات الشؤون القانونية وملاحظاتها لا تظهر إلا لمن يحق له، ومالكو النظام يستطيعون فتح كل شيء في التطبيق؛ لا يضمن التطبيق سرية المراسلات القانونية.',
       'Legal\'s files and notes open only to the people they are for, and system owners can open everything in the app; the app does not guarantee legal privilege.')}</p>
+    {legalOff && <div className="mt-2"><Notice tone="warn">{t('الشؤون القانونية متوقفة من إعداداتها، فلا يتغير فيها شيء الآن؛ ما يصلها من مساحات العمل الأخرى يُسجَّل بإثبات مؤرخ لدى الجهة المرسِلة.',
+      'Legal is switched off in its settings, so nothing changes in it now; what other workspaces send it is settled by dated evidence on the sending side.')}</Notice></div>}
     <div className="mt-3">
       <Suspense fallback={null}>
         {active === 'today' && <TodayPage />}

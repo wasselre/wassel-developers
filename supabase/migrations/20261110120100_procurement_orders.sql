@@ -185,7 +185,7 @@ BEGIN
         'approve', app_private.proc_holds('procurement.requests.approve') AND r.status = 'submitted' AND NOT mine,
         'cancel', r.status NOT IN ('cancelled', 'rejected') AND live_pkg IS NULL
           AND ((mine AND app_private.proc_holds('procurement.requests.create')) OR app_private.proc_holds('procurement.packages.manage')),
-        'sync_repair', app_private.proc_holds('procurement.requests.view') AND r.pm_handoff_id IS NOT NULL,
+        'sync_repair', app_private.proc_scope('procurement.requests.view') = 'all' AND r.pm_handoff_id IS NOT NULL,
         'history', app_private.proc_holds('procurement.history.view')));
   END IF;
   RETURN j;
@@ -220,12 +220,17 @@ BEGIN
   RETURN v;
 END $$;
 
+-- A project is an All Projects record, as everywhere since 20261011120000 and in Finance's budgets.
+CREATE FUNCTION app_private.proc_is_project(p_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.records r JOIN public.models m ON m.id = r.model_id WHERE r.id = p_id AND m.name = 'all_projects') $$;
+
 CREATE FUNCTION app_private.proc_project_id(p text) RETURNS uuid
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v uuid := app_private.proc_uuid(p);
 BEGIN
   IF nullif(btrim(coalesce(p, '')), '') IS NULL THEN RETURN NULL; END IF;
-  IF v IS NULL OR NOT EXISTS (SELECT 1 FROM public.records r WHERE r.id = v) THEN RAISE EXCEPTION 'project_unknown: choose a project from the list' USING ERRCODE = 'WS422'; END IF;
+  IF v IS NULL OR NOT app_private.proc_is_project(v) THEN RAISE EXCEPTION 'project_unknown: choose a project from the list' USING ERRCODE = 'WS422'; END IF;
   RETURN v;
 END $$;
 
@@ -357,8 +362,12 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE me uuid := app_private.proc_require('procurement.requests.view'); h public.app_handoffs; r public.app_proc_requests;
   v_repair uuid; v_bearer text; v_live text; v_scope text; v_unit text; v_building text; v_project uuid; v_cost text;
 BEGIN
-  -- The buyer takes repairs on: the person who will package and buy them.
+  -- The buyer takes repairs on: the person who will package and buy them, seeing every request
+  -- (handoffs follow each role's scope, owner decision D-6).
   PERFORM app_private.proc_require('procurement.packages.manage');
+  IF app_private.proc_scope('procurement.requests.view') <> 'all' THEN
+    RAISE EXCEPTION 'permission_required: procurement.requests.view (all)' USING ERRCODE = 'WS403';
+  END IF;
   PERFORM app_private.proc_require_on();
   h := app_private.handoff_lock(app_private.proc_uuid(p->>'handoff_id'));
   IF h.type <> 'pm_repair_buying' THEN RAISE EXCEPTION 'not_found: handoff' USING ERRCODE = 'WS404'; END IF;
@@ -391,7 +400,7 @@ BEGIN
       INTO v_building USING app_private.proc_uuid(h.payload->>'building_id');
   END IF;
   v_project := app_private.proc_uuid(h.payload->>'project_id');
-  IF v_project IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.records x WHERE x.id = v_project) THEN v_project := NULL; END IF;
+  IF v_project IS NOT NULL AND NOT app_private.proc_is_project(v_project) THEN v_project := NULL; END IF;
   SELECT * INTO r FROM public.app_proc_requests WHERE pm_repair_id = v_repair AND status <> 'cancelled' FOR UPDATE;
   IF r.id IS NOT NULL THEN
     IF EXISTS (SELECT 1 FROM public.app_proc_package_requests pr WHERE pr.request_id = r.id) THEN
@@ -428,6 +437,9 @@ DECLARE h public.app_handoffs; v_reason text := app_private.proc_text(p->>'reaso
 BEGIN
   PERFORM app_private.proc_require('procurement.requests.view');
   PERFORM app_private.proc_require('procurement.packages.manage');
+  IF app_private.proc_scope('procurement.requests.view') <> 'all' THEN
+    RAISE EXCEPTION 'permission_required: procurement.requests.view (all)' USING ERRCODE = 'WS403';
+  END IF;
   PERFORM app_private.proc_require_on();
   IF v_reason IS NULL THEN RAISE EXCEPTION 'reason_required: say why it is refused' USING ERRCODE = 'WS422'; END IF;
   SELECT * INTO h FROM public.app_handoffs WHERE id = app_private.proc_uuid(p->>'handoff_id');
@@ -1320,7 +1332,7 @@ REVOKE ALL ON FUNCTION app_private.proc_project_json(uuid), app_private.proc_tra
   app_private.proc_package_order(uuid), app_private.proc_request_received(uuid, uuid), app_private.proc_request_stage(public.app_proc_requests),
   app_private.proc_repair_desired(public.app_proc_requests), app_private.proc_repair_sync(uuid), app_private.proc_repair_json(public.app_proc_requests),
   app_private.proc_request_lines_json(uuid), app_private.proc_request_json(public.app_proc_requests, boolean),
-  app_private.proc_request_lines_set(uuid, jsonb), app_private.proc_cost_code(text), app_private.proc_project_id(text),
+  app_private.proc_request_lines_set(uuid, jsonb), app_private.proc_cost_code(text), app_private.proc_is_project(uuid), app_private.proc_project_id(text),
   app_private.proc_request_save(jsonb), app_private.proc_request_step(text, jsonb), app_private.proc_repair_take(jsonb),
   app_private.proc_repair_refuse(jsonb), app_private.proc_void_awards(uuid, uuid, text), app_private.proc_package_lines(uuid),
   app_private.proc_package_save(jsonb), app_private.proc_package_cancel(jsonb), app_private.proc_quote_save(jsonb),

@@ -692,8 +692,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
                     WHERE pr.package_id = o.package_id AND pr.removed_at IS NULL AND x IS NOT NULL), '{}')
     FROM public.app_proc_orders o WHERE o.id = p_order $$;
 
--- Who sees a procurement row (and so the files on it). The receiving side of a handoff that
--- carries the row also sees the files it names (Finance its order and delivery files, Legal its terms).
+-- Who sees a procurement row (and so the files on it), under each row's own Procurement key.
+-- Finance and Legal open the files a handoff names through the groundwork's rule
+-- (app_files_follow_groundwork), which also closes them when the handoff closes untouched.
 CREATE FUNCTION app_private.proc_entity_visible(p_entity text, p_id uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE pkg uuid; ord uuid;
@@ -710,16 +711,11 @@ BEGIN
     WHEN 'order', 'variation' THEN
       ord := CASE WHEN p_entity = 'order' THEN p_id ELSE (SELECT v.order_id FROM public.app_proc_variations v WHERE v.id = p_id) END;
       RETURN app_private.proc_sees('procurement.orders.view', app_private.proc_order_people(ord))
-          OR app_private.proc_holds('procurement.awards.approve')
-          OR EXISTS (SELECT 1 FROM public.app_handoffs h JOIN public.app_handoff_types t ON t.key = h.type
-                      WHERE h.source_id = ord AND h.type IN ('proc_funding', 'proc_order_issued', 'proc_legal')
-                        AND app_private.has(t.to_kind, t.to_key));
+          OR app_private.proc_holds('procurement.awards.approve');
     WHEN 'receipt' THEN
       ord := (SELECT r.order_id FROM public.app_proc_receipts r WHERE r.id = p_id);
       RETURN app_private.proc_holds('procurement.receiving.inspect')
-          OR app_private.proc_sees('procurement.orders.view', app_private.proc_order_people(ord))
-          OR EXISTS (SELECT 1 FROM public.app_handoffs h JOIN public.app_handoff_types t ON t.key = h.type
-                      WHERE h.source_id = p_id AND h.type = 'proc_receipt' AND app_private.has(t.to_kind, t.to_key));
+          OR app_private.proc_sees('procurement.orders.view', app_private.proc_order_people(ord));
     ELSE RETURN false;
   END CASE;
 END $$;

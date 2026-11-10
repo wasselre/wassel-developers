@@ -269,7 +269,7 @@ BEGIN
   END IF;
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name) ORDER BY z.name) FROM (
     SELECT r.id, coalesce(r.data->>'project_name', r.data->>'name') AS name FROM public.records r JOIN public.models m ON m.id = r.model_id
-     WHERE m.name = 'our_projects' AND (needle = '' OR position(needle IN lower(coalesce(r.data->>'project_name', r.data->>'name', ''))) > 0)
+     WHERE m.name = 'all_projects' AND (needle = '' OR position(needle IN lower(coalesce(r.data->>'project_name', r.data->>'name', ''))) > 0)
      ORDER BY 2 LIMIT 50) z), '[]'::jsonb);
 END $$;
 
@@ -294,10 +294,10 @@ BEGIN
          AND (q IS NULL OR position(q IN lower(r.number || ' ' || r.title || ' ' || coalesce(r.cost_code, ''))) > 0)
        ORDER BY r.created_at DESC LIMIT 300) r), '[]'::jsonb),
     -- Company-paid repairs from Property management waiting to be taken on.
-    'incoming', CASE WHEN app_private.proc_holds('procurement.requests.view') AND app_private.proc_holds('procurement.packages.manage') THEN coalesce((SELECT jsonb_agg(app_private.handoff_json(h) ORDER BY h.opened_at)
+    'incoming', CASE WHEN app_private.proc_scope('procurement.requests.view') = 'all' AND app_private.proc_holds('procurement.packages.manage') THEN coalesce((SELECT jsonb_agg(app_private.handoff_json(h) ORDER BY h.opened_at)
       FROM public.app_handoffs h WHERE h.type = 'pm_repair_buying' AND h.status = 'open'), '[]'::jsonb) ELSE '[]'::jsonb END,
     'can', jsonb_build_object('create', app_private.proc_holds('procurement.requests.create'),
-      'take_repairs', app_private.proc_holds('procurement.requests.view')
+      'take_repairs', app_private.proc_scope('procurement.requests.view') = 'all'
         AND app_private.proc_holds('procurement.packages.manage'),
       'on', app_private.workspace_on('procurement')));
 END $$;
@@ -621,8 +621,8 @@ BEGIN
         WHERE r.status = 'submitted' AND r.requested_by IS DISTINCT FROM me AND r.created_by IS DISTINCT FROM me) ELSE 0 END,
       'awards', CASE WHEN app_private.proc_holds('procurement.awards.approve') THEN (SELECT count(*) FROM public.app_proc_awards a WHERE a.status = 'recommended' AND a.recommended_by <> me) ELSE 0 END,
       'variations', CASE WHEN app_private.proc_holds('procurement.awards.approve') THEN (SELECT count(*) FROM public.app_proc_variations v WHERE v.status = 'proposed' AND v.proposed_by <> me) ELSE 0 END),
-    'incoming_repairs', CASE WHEN app_private.proc_holds('procurement.requests.view') AND app_private.proc_holds('procurement.packages.manage') THEN (SELECT count(*) FROM public.app_handoffs h WHERE h.type = 'pm_repair_buying' AND h.status = 'open') ELSE 0 END,
-    'repair_updates_waiting', CASE WHEN app_private.proc_holds('procurement.requests.view') THEN (SELECT count(*) FROM public.app_proc_requests r
+    'incoming_repairs', CASE WHEN app_private.proc_scope('procurement.requests.view') = 'all' AND app_private.proc_holds('procurement.packages.manage') THEN (SELECT count(*) FROM public.app_handoffs h WHERE h.type = 'pm_repair_buying' AND h.status = 'open') ELSE 0 END,
+    'repair_updates_waiting', CASE WHEN app_private.proc_scope('procurement.requests.view') = 'all' THEN (SELECT count(*) FROM public.app_proc_requests r
       WHERE r.pm_handoff_id IS NOT NULL AND r.status <> 'cancelled' AND (app_private.proc_repair_json(r)->>'pending_update')::boolean) ELSE 0 END,
     'ready_to_package', CASE WHEN app_private.proc_holds('procurement.packages.manage') THEN (SELECT count(*) FROM public.app_proc_requests r
       WHERE r.status = 'approved' AND app_private.proc_request_package(r.id) IS NULL) ELSE 0 END,

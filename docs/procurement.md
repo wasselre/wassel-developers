@@ -118,7 +118,7 @@ browser only hides what the database refuses.
 | Key | Scoped | Opens | Seeded to |
 | --- | --- | --- | --- |
 | `procurement.today.view` | own / team / all | Today | requester (own), buyer, approver, inspector (own), Manager |
-| `procurement.requests.view` | own (raised by you) / team / all | Requests; with `procurement.packages.manage`, taking on repairs (it is the receiving key of `pm_repair_buying`) | requester (own), buyer, approver, Manager |
+| `procurement.requests.view` | own (raised by you) / team / all | Requests; at `all` with `procurement.packages.manage`, taking on repairs (it is the receiving key of `pm_repair_buying`, and handoffs follow the role's scope, D-6) | requester (own), buyer, approver, Manager |
 | `procurement.requests.create` | | Raise requests, edit them until approved | requester, Manager |
 | `procurement.requests.approve` | | Approve or reject the need | approver, Manager |
 | `procurement.packages.manage` | | Packages, quotes, comparison, recommendation; set a request's project and cost code before packaging | buyer, Manager |
@@ -161,13 +161,17 @@ and prices, whether Finance is on or off, so Finance can price any receipt from 
   (`app_private.file_proc_visible` → `proc_entity_visible`): requests to their viewers under
   `procurement.requests.view` (by scope) and to buyers and approvers; packages and quotes to
   `procurement.packages.manage` and `procurement.awards.approve`; orders and changes to
-  `procurement.orders.view` (by scope), approvers, and the receiving side of their funding, legal
-  and issued handoffs (Finance, Legal); receipts to inspectors, `procurement.orders.view` (by
-  scope) and the receiving side of `proc_receipt`. A restricted file never opens through
-  Procurement. Files named in a handoff's payload (`terms_file_id`, `issued_file_id`,
-  `evidence_file_ids`) also open to whoever sees that handoff, through the groundwork's own rule
-  (`app_files_follow_groundwork`). The PGlite checks prove that `file_visible_now` and `file_attachable` equal each
-  person's own query for these files. The rule is additive: no existing rule on `files` changes.
+  `procurement.orders.view` (by scope) and approvers; receipts to inspectors and
+  `procurement.orders.view` (by scope). A restricted file never opens through this rule. The rule
+  is additive: no existing rule on `files` changes.
+- **Finance and Legal** open only the files a handoff names (`terms_file_id` in `proc_legal`,
+  `issued_file_id` in `proc_order_issued`, `evidence_file_ids` in `proc_receipt`), through the
+  groundwork's own rule (`app_files_follow_groundwork`), and only while that handoff is live or was
+  acted on: a draft order cancelled before anyone answered closes its terms to Legal again. Finance
+  never sees an order's terms. Under owner decision D-4 that rule also carries a restricted paper a
+  handoff names.
+- The PGlite checks prove that `file_visible_now` and `file_attachable` equal each person's own
+  query for these files.
 
 ## Not in v1
 

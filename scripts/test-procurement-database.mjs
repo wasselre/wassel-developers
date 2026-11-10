@@ -101,7 +101,7 @@ const browserRefusal = async (user, sql, args = []) => {
 const U = {
   requester: uuid(401), requester2: uuid(402), buyer: uuid(403), buyer2: uuid(404), approver: uuid(405), inspector: uuid(406),
   manager: uuid(407), approverRequester: uuid(408), controller: uuid(409), ap: uuid(410), lawyer: uuid(411), pmUser: uuid(412),
-  outsider: uuid(413), uploader: uuid(414),
+  outsider: uuid(413), uploader: uuid(414), buyerOwn: uuid(415),
 };
 for (const [name, id] of Object.entries(U)) {
   await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `proc-${name}@example.test`, uuid(100)]);
@@ -133,11 +133,21 @@ await testRole('finance', 'test_controller', ['finance.reservations.decide'], [U
 await testRole('finance', 'test_ap', ['finance.bills.view'], [U.ap]);
 await testRole('legal', 'test_lawyer', ['legal.agreements.view'], [U.lawyer]);
 await testRole('property', 'test_router', ['pm.repairs.route'], [U.pmUser]);
+// A buyer who sees only their own requests (D-6: handoffs follow the role's scope).
+{
+  const w = await ws('procurement');
+  const r = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort) values ($1, 'test_buyer_own', 'x', 'x', 'test', 91) returning id`, [w]);
+  await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'procurement.requests.view', 'own'), ($1, 'procurement.packages.manage', 'all')`, [r]);
+  await join('procurement', 'test_buyer_own', [U.buyerOwn]);
+}
 
 // Projects, suppliers and files.
+// Projects are All Projects records (as Finance funds them, and every lookup since 20261011120000).
+const ALL = await scalar(`select id from models where name = 'all_projects'`);
 const OUR = await scalar(`select id from models where name = 'our_projects'`);
-const PROJECT = await scalar(`insert into records(model_id, data) values ($1, '{"project_name":"Synthetic Tower"}') returning id`, [OUR]);
-const PROJECT2 = await scalar(`insert into records(model_id, data) values ($1, '{"project_name":"Synthetic Villas"}') returning id`, [OUR]);
+const PROJECT = await scalar(`insert into records(model_id, data) values ($1, '{"project_name":"Synthetic Tower"}') returning id`, [ALL]);
+const PROJECT2 = await scalar(`insert into records(model_id, data) values ($1, '{"project_name":"Synthetic Villas"}') returning id`, [ALL]);
+const BROKERED = await scalar(`insert into records(model_id, data) values ($1, '{"project_name":"Marketed for others"}') returning id`, [OUR]);
 let fileNo = 0;
 const upload = async (user, name = 'doc.pdf') => {
   fileNo += 1;
@@ -435,6 +445,8 @@ await check('P07 a company-paid repair from Property management makes one reques
   const list = await call(U.buyer, 'app_proc_requests', {});
   assert.equal(list.incoming.length, 2);
   assert.equal(await refusal(U.inspector, 'app_proc_request_action', 'take_repair', { handoff_id: hc }), 'permission_required');
+  assert.equal(await refusal(U.buyerOwn, 'app_proc_request_action', 'take_repair', { handoff_id: hc }), 'permission_required', 'taking repairs needs every request in view');
+  assert.equal((await call(U.buyerOwn, 'app_proc_requests', {})).can.take_repairs, false);
   assert.equal(await refusal(U.requester, 'app_proc_request_action', 'take_repair', { handoff_id: hc }), 'permission_required', 'a buyer takes repairs on');
   assert.equal((await call(U.requester, 'app_proc_requests', {})).incoming.length, 0);
   const taken = await req(U.buyer, 'take_repair', { handoff_id: hc });
@@ -601,6 +613,30 @@ await check('P14 Today and Approvals show each person what waits for them; histo
   const hist = await call(U.buyer, 'app_proc_history', 'order', S.rebarOrder.id);
   assert.ok(hist.some((h) => h.action === 'issued') && hist.some((h) => h.action === 'reissued'));
   await assert.rejects(db.query(`update app_proc_log set reason = 'x'`), /append_only/);
+});
+
+await check('P16 projects are All Projects records; a draft order cancelled untouched no longer opens its terms to Legal, and Finance never opened them', async () => {
+  const listed = await call(U.requester, 'app_proc_projects', '');
+  assert.deepEqual(listed.map((p) => p.id).sort(), [PROJECT, PROJECT2].sort(), 'only All Projects are offered');
+  assert.equal(await refusal(U.requester, 'app_proc_request_action', 'save', { title: 'Wrong project', project_id: BROKERED,
+    lines: [{ description: 'x', qty: '1', unit: 'pc' }] }), 'project_unknown');
+  const r = await approvedRequest(U.requester, 'Door handles', [['Handle', '20', 'pc']]);
+  let k = await quotedPackage([r], [[S.supplierB, ['15']], [S.supplierC, ['16']]]);
+  k = await award(k, S.supplierB);
+  let o = await ord(U.buyer, 'draft', { package_id: k.id });
+  o = await ord(U.buyer, 'update', { order_id: o.id, version: o.version, terms_mode: 'custom', terms_file_id: await upload(U.buyer, 'handles-terms.pdf') });
+  o = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
+  const termsFile = (await order(U.buyer, o.id)).terms_file_id;
+  const opens = async (user) => (await browserSql(user, 'select count(*)::int n from files where id = $1', [termsFile]))[0].n === 1;
+  const sameAsQuery = async (user) => assert.equal((await sqlAs(user, 'select app_private.file_visible_now($1) v', [termsFile]))[0].v, await opens(user));
+  assert.equal(await opens(U.lawyer), true, 'Legal opens the terms it is asked to clear');
+  assert.equal(await opens(U.controller), false, 'Finance is not asked about terms');
+  await sameAsQuery(U.lawyer); await sameAsQuery(U.controller); await sameAsQuery(U.buyer2);
+  await ord(U.buyer, 'cancel', { order_id: o.id, version: o.version, reason: 'Bought from stock instead' });
+  assert.equal(await opens(U.lawyer), false, 'withdrawn before anyone answered: the terms close again');
+  assert.equal(await opens(U.controller), false);
+  assert.equal(await opens(U.buyer2), true, 'buyers still see the cancelled order\'s files');
+  await sameAsQuery(U.lawyer); await sameAsQuery(U.controller);
 });
 
 await check('P15 browsers cannot read Procurement\'s tables or call its internal functions', async () => {

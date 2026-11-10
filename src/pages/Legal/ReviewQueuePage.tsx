@@ -5,8 +5,8 @@
  */
 import { useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HANDOFF_STATUS_WORDS, RECEIVER_OFF_WORDS } from '@/lib/handoffs/api';
-import { useHas } from '@/lib/access/useAccess';
+import { HANDOFF_STATUS_WORDS, INCOMING_SCOPE_WORDS, RECEIVER_OFF_WORDS } from '@/lib/handoffs/api';
+import { useCan, useHas } from '@/lib/access/useAccess';
 import { LegalApiContext } from '@/lib/legal/api';
 import { AGREEMENT_STATUS, ORIGIN, REQUEST_STATUS, personName, riyadhDateTime, word } from '@/lib/legal/labels';
 import { Empty, Heading, Loading, Pill, Refusal, Section, TextForm, useAct, useIsAr, useLegalLoad, useT } from './parts';
@@ -18,6 +18,8 @@ export default function ReviewQueuePage() {
   const api = useContext(LegalApiContext);
   const triage = useHas('legal', 'legal.triage');
   const todayOpen = useHas('legal', 'legal.today.view');
+  // Below 'all', new incoming handoffs do not show here (owner decision D-6).
+  const narrowReach = useCan('legal', 'legal.agreements.view') !== 'all';
   const incoming = useLegalLoad((a) => (triage ? a.incoming() : Promise.resolve([])), [triage]);
   const unassigned = useLegalLoad((a) => (triage ? a.requests({ scope: 'unassigned' }) : Promise.resolve(null)), [triage]);
   const today = useLegalLoad((a) => (todayOpen ? a.today() : Promise.resolve(null)), [todayOpen]);
@@ -29,6 +31,7 @@ export default function ReviewQueuePage() {
       text={t('ما يصل من مساحات العمل الأخرى، وما ينتظر مراجعاً أو قراراً.', 'What other workspaces send, and what waits for a reviewer or a decision.')} />
     <Refusal text={error || incoming.error || unassigned.error || today.error} />
     {triage && <Section title={t('واردة من مساحات العمل الأخرى', 'Incoming from other workspaces')}>
+      {narrowReach && <p className="text-[11px] text-amber-900">{INCOMING_SCOPE_WORDS[isAr ? 0 : 1]}</p>}
       {!incoming.data && <Loading />}
       {incoming.data && incoming.data.length === 0 && <Empty text={t('لا شيء وارد.', 'Nothing incoming.')} />}
       <ul className="grid gap-2">{incoming.data?.map((h) => <li key={h.id} className="min-w-0 rounded-lg border border-[#e3ccb866] p-2 text-xs">

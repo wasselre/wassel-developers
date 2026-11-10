@@ -180,7 +180,6 @@ export function HandoffFiles({ files }: { files: HandoffFile[] | undefined }) {
   </li>)}</ul>;
 }
 
-/** A small inline form that asks for one line of text (a reason, a note) before acting. */
 /** The signed-in person's id, to tell their own items from colleagues'. */
 export function useMe(): string | null {
   return useAppStore((s) => s.currentUserId) ?? null;
@@ -199,6 +198,7 @@ export function ConfirmStep({ text, action, busy, onConfirm, onBack }: { text: R
   </div>;
 }
 
+/** A small inline form that asks for one line of text (a reason, a note) before acting. */
 export function ReasonForm({ label, action, onSubmit, onClose, minLength = 3 }: { label: string; action: string; onSubmit: (reason: string) => Promise<unknown>; onClose: () => void; minLength?: number }) {
   const t = useT(); const isAr = useIsAr();
   const [reason, setReason] = useState('');

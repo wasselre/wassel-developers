@@ -74,6 +74,8 @@ export interface BillRow {
   id: string; ref: string; supplier: PartyLabel | null; bill_number: string; bill_date: string; due_date: string | null; project: ProjectRef | null;
   cost_code: CostCode | null; source: BillSource; manual: boolean; order_id: string | null; order_number: string | null; status: BillStatus;
   amount: Amount; version_no: number; open_holds: number; hold_kinds: HoldKind[]; paid: string; registered_by: PersonRef | null; registered_at: string; version: number;
+  /** Property management's latest approved total for a repair whose bill was approved before it, and whether it is below the bill. */
+  repair_cost_now?: string | null; repair_cost_below?: boolean;
 }
 export interface Hold {
   id: string; version_id: string; kind: HoldKind; line_key: string; details: Record<string, unknown>; owner_kind: 'finance' | 'procurement' | 'property' | 'legal';

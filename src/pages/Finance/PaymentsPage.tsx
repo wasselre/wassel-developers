@@ -79,7 +79,10 @@ function RequestCard({ r, me, can, onDone }: { r: PaymentRequest; me: string; ca
             <Check size={14} />{t('اعتماد', 'Approve')}</button>}
           <button type="button" className="app-secondary" onClick={() => setMode('reject')}><X size={14} />{t('رفض', 'Reject')}</button>
         </>)}
-      {r.status === 'approved' && can.record && <button type="button" className="app-button" onClick={() => setMode('record')}>{t('تسجيل الإثبات', 'Record the evidence')}</button>}
+      {r.status === 'approved' && can.record && <button type="button" className="app-button" disabled={r.legal_hold || !r.bank_still_verified}
+        onClick={() => setMode('record')}>{t('تسجيل الإثبات', 'Record the evidence')}</button>}
+      {r.status === 'approved' && can.record && r.legal_hold && <span className="w-full text-red-700">{t('انتظر حتى يرفع القسم القانوني الإيقاف، أو ألغِ هذا الطلب.', 'Wait until Legal lifts the hold, or cancel this request.')}</span>}
+      {r.status === 'approved' && can.record && !r.legal_hold && !r.bank_still_verified && <span className="w-full text-red-700">{t('ألغِ هذا الطلب، واطلب التحقق من الحساب، ثم اطلب السداد من جديد.', 'Cancel this request, have the account verified, then ask again.')}</span>}
       {(r.status === 'requested' || r.status === 'approved') && (can.request || can.approve) && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء الطلب', 'Cancel request')}</button>}
     </div>}
     {mode === 'approve' && <ConfirmStep busy={busy} action={t('نعم، اعتمد السداد', 'Yes, approve the payment')} onBack={() => setMode('none')}
@@ -116,6 +119,7 @@ export default function PaymentsPage() {
               <span className="ms-auto tabular-nums">{t('المتبقي', 'Outstanding')} <strong>{money(b.outstanding, isAr)}</strong></span></div>
             {!b.has_verified_bank && <p className="text-amber-800">{t('لا حساب بنكي متحقق منه للمورد؛ أضفه في قسم المستفيدين ويتحقق منه زميل.', 'The supplier has no verified bank account; add it under Payees and a colleague verifies it.')}</p>}
             {b.legal_hold && <p className="text-red-700">{t('على المورد إيقاف قانوني.', 'Legal holds this supplier.')}</p>}
+            {b.repair_cost_below && <p className="text-amber-800">{t('تكلفة الصيانة المعتمدة الآن', 'The repair\'s approved cost is now')} {money(b.repair_cost_now, isAr)}{t('، ', ', ')}{t('أقل من الفاتورة: اتفق مع المقاول على إشعار دائن، أو سدّد حتى التكلفة المعتمدة فقط.', 'below the bill: agree a credit note with the contractor, or pay only up to the approved cost.')}</p>}
             {asking === b.id ? <RequestForm bill={b} onClose={() => setAsking(null)} onDone={async () => { setAsking(null); await reload(); }} />
               : Number(b.askable) > 0 && b.has_verified_bank && !b.legal_hold && data.can.on && <button type="button" className="app-secondary" onClick={() => setAsking(b.id)}>{t('طلب السداد', 'Request payment')}</button>}
           </li>)}</ul>}

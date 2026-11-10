@@ -127,7 +127,7 @@ export default function PayeesPage() {
       <button type="button" className="w-full space-y-1 rounded-xl border border-[#e3ccb866] bg-white p-3 text-start text-xs hover:border-[#6B4226]" onClick={() => setSelected(p.id)}>
         <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{partyName(p, isAr)}</strong>
           <Pill tone={p.has_verified_bank ? 'good' : 'warn'} text={p.has_verified_bank ? t('حساب متحقق منه', 'Verified account') : t('بلا حساب متحقق منه', 'No verified account')} /></div>
-        <p className="text-charcoal/70">{p.cr_number && <>{t('سجل', 'CR')} <span dir="ltr">{p.cr_number}</span></>}{p.vat_number && <>{p.cr_number ? ' · ' : ''}{t('ضريبي', 'VAT')} <span dir="ltr">{p.vat_number}</span></>}</p>
+        <p className="text-charcoal/70">{p.cr_number && <>{t('س.ت', 'CR')} <span dir="ltr">{p.cr_number}</span></>}{p.vat_number && <>{p.cr_number ? ' · ' : ''}{t('ضريبي', 'VAT')} <span dir="ltr">{p.vat_number}</span></>}</p>
       </button></li>)}</ul>)}
   </section>;
 }

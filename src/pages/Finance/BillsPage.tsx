@@ -13,7 +13,7 @@ import { lineAmount, money, qtyText, toHalalas, fromHalalas, vatPreview } from '
 import { HANDOFF_STATUS_WORDS } from '@/lib/handoffs/api';
 import { partyName, type Party } from '@/lib/parties/api';
 import { AmountLines, ConfirmStep, Empty, Field, FilePick, HandoffFiles, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName,
-  riyadhToday, useAct, useFinApi, useFinLoad, useIsAr, useT, type Tone } from './parts';
+  riyadhToday, useAct, useFinApi, useFinLoad, useIsAr, useMe, useT, type Tone } from './parts';
 
 const STATUS_TONE: Record<string, Tone> = { on_hold: 'bad', ready: 'warn', registered: 'warn', approved: 'good', exported: 'info', posted: 'info', part_paid: 'info', paid: 'good', cancelled: 'quiet' };
 const FILTERS: Array<{ key: string; ar: string; en: string; status: string[] | null }> = [
@@ -234,6 +234,8 @@ function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
           {b.order_number && <><dt className="text-charcoal/60">{t('أمر الشراء', 'Order')}</dt><dd>{b.order_number}</dd></>}
           <dt className="text-charcoal/60">{t('سجّلها', 'Registered by')}</dt><dd>{personName(b.registered_by, isAr)} · {day(b.registered_at, isAr)}</dd>
           <dt className="text-charcoal/60">{t('المسدد', 'Paid')}</dt><dd>{money(b.paid, isAr)}</dd>
+          {b.repair_cost_below && <><dt className="text-charcoal/60">{t('تكلفة الصيانة الآن', 'Repair cost now')}</dt>
+            <dd className="text-amber-800">{money(b.repair_cost_now, isAr)} · {t('أقل من الفاتورة: اتفق مع المقاول على إشعار دائن، أو سدّد حتى التكلفة المعتمدة فقط.', 'below the bill: agree a credit note with the contractor, or pay only up to the approved cost.')}</dd></>}
         </dl>
         <AmountLines amount={b.amount} />
         {b.files.length > 0 && <ul className="flex flex-wrap gap-2 text-xs">{b.files.map((f) => <li key={f.file_id + f.kind}>
@@ -314,14 +316,20 @@ function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
 }
 
 function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: () => void; onOpenBill: (id: string) => void; refresh: number }) {
-  const api = useFinApi(); const t = useT(); const isAr = useIsAr();
+  const api = useFinApi(); const t = useT(); const isAr = useIsAr(); const me = useMe();
   const { data, error, reload } = useFinLoad((a) => a.billInbox(), [refresh]);
   const { busy, error: actError, act } = useAct();
   if (error) return <Refusal text={error} />;
   if (!data) return <Loading />;
   const receipts = data.receipts.filter((r) => r.status === 'open' || r.bills.length === 0);
   // A repair waits while it has no bill, or when a new approved cost arrived for a repair billed on an earlier one.
-  const repairs = data.repairs.filter((r) => !r.bill || (r.bill.this_version === false && r.status !== 'answered'));
+  const repairs = data.repairs.filter((r) => !r.bill || (r.bill.this_version === false && r.status === 'open'));
+  /** Why a person who may take incoming handoffs on sees no button on this one. */
+  const whyNot = (h: { status: string; receiver_on: boolean; opened_by: { id: string } | null; can: { answer: boolean } }) =>
+    h.status !== 'open' || !data.can.take || h.can.answer ? null
+      : !h.receiver_on ? t('المالية متوقفة؛ يُسجَّل الرد بإثبات لدى المُرسِل.', 'Finance is off; the sender records the answer with evidence.')
+      : h.opened_by?.id === me ? t('أرسلتَ هذه بنفسك، فيستلمها زميل.', 'You sent this, so a colleague takes it on.')
+      : t('يستلمها من يصل دوره في المالية إليها.', 'Someone whose Finance role reaches it takes it on.');
   const holds = data.legal_holds.filter((h) => h.status !== 'answered' || h.in_force);
   if (receipts.length + repairs.length + holds.length === 0) return null;
   return <div className="grid gap-3 lg:grid-cols-3">
@@ -336,6 +344,7 @@ function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: ()
           <HandoffFiles files={r.files} />
           {r.status === 'open' && data.can.take && r.can.answer && <button type="button" className="app-secondary mt-1" disabled={busy}
             onClick={() => void act(() => api.takeReceipt(r.id), reload)}>{r.order_known ? t('استلام', 'Take on') : t('ردّ: الأمر غير معروف', 'Send back: order unknown')}</button>}
+          {whyNot(r) && <p className="mt-1 text-charcoal/60">{whyNot(r)}</p>}
         </li>;
       })}</ul>}
     </Section>
@@ -344,7 +353,8 @@ function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: ()
         <div className="flex flex-wrap items-center gap-2"><strong>{nameOf(r.contractor, isAr)}</strong><span>{r.project?.name ?? '—'}</span></div>
         <AmountLines amount={r.payload.amount as never} />
         <HandoffFiles files={r.files} />
-        {r.bill && <p className="mt-1 text-amber-800">{t('تكلفة معتمدة جديدة لصيانة لها فاتورة', 'A new approved cost for a repair already billed')}: {r.bill.ref} · {word(BILL_STATUS, r.bill.status, isAr)}. {['registered', 'on_hold', 'ready'].includes(r.bill.status) ? t('استلامها ينقل الفاتورة إليها ويطابقها من جديد.', 'Taking it on moves the bill to it and matches it again.') : t('اعتُمدت الفاتورة قبل هذه التكلفة، فتبقى كما هي.', 'The bill was approved before this cost, so it stays as it is.')}</p>}
+        {r.bill && <p className="mt-1 text-amber-800">{t('تكلفة معتمدة جديدة لصيانة لها فاتورة', 'A new approved cost for a repair already billed')}: {r.bill.ref} · {word(BILL_STATUS, r.bill.status, isAr)}. {['registered', 'on_hold', 'ready'].includes(r.bill.status) ? t('استلامها ينقل الفاتورة إليها ويطابقها من جديد.', 'Taking it on moves the bill to it and matches it again.') : t('اعتُمدت الفاتورة قبل هذه التكلفة: استلمها لتُبلِغ إدارة الأملاك، ولا تتغير الفاتورة المعتمدة.', 'The bill was approved before this cost: take it on to tell Property management; the approved bill does not change.')}</p>}
+        {whyNot(r) && <p className="mt-1 text-charcoal/60">{whyNot(r)}</p>}
         <div className="mt-1 flex flex-wrap gap-2">
           {r.status === 'open' && data.can.take && r.can.answer && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.takeRepair(r.id), reload)}>{t('استلام', 'Take on')}</button>}
           {data.can.take && !r.bill && <button type="button" className="app-secondary" onClick={onRegisterRepair}>{t('تسجيل فاتورة المقاول', 'Register the contractor\'s bill')}</button>}

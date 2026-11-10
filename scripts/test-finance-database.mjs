@@ -972,4 +972,41 @@ await check('F26 a new approved cost for a repair billed but not yet approved mo
   assert.ok(log.some((l) => l.action === 'repair_version_moved'));
 });
 
+await check('F27 a new approved cost after the repair\'s bill was approved is answered billed_earlier, and a lower one flags the bill (R22-B-1)', async () => {
+  const repair = uuid(7980);
+  const pay = (cost, quote) => ({ repair_id: repair, unit_id: uuid(7202), project_id: P2, contractor_party_id: S2, quote_version: quote,
+    amount: amt(cost, '15.00', (Number(cost) * 0.15).toFixed(2), (Number(cost) * 1.15).toFixed(2)), evidence_file_ids: [] });
+  const v1 = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 1, pay('1000.00', 1));
+  await call(U.ap, 'app_fin_repair_take', v1.id);
+  const b = await call(U.ap, 'app_fin_bill_register', { source: 'repair', repair_handoff_id: v1.id, party_id: S2, bill_number: 'R-80',
+    bill_date: '2026-11-05', cost_code: 'MNT-03', before_vat: '1000.00', vat_rate: '15', file_id: await upload(U.ap, 'r80.pdf') }, 'bill-req-0271');
+  await call(U.controller, 'app_fin_bill_approve', b.id, (await call(U.ap, 'app_fin_bill', b.id)).version);
+  const row = async () => (await call(U.ap, 'app_fin_bills', { search: 'R-80' })).bills.find((x) => x.id === b.id);
+
+  const v2 = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 2, pay('900.00', 2));
+  const taken = await call(U.ap, 'app_fin_repair_take', v2.id);
+  assert.equal(taken.moved_bill, null, 'an approved bill does not move');
+  const told = await call(U.pm, 'app_handoff_get', v2.id);
+  assert.equal(told.status, 'answered', 'Property management hears back');
+  assert.equal(told.outcome, 'billed_earlier');
+  assert.deepEqual([told.answer.bill_id, told.answer.bill_total, told.answer.approved_total, told.answer.below_bill], [b.id, '1150.00', '1035.00', true]);
+  assert.deepEqual([(await row()).repair_cost_now, (await row()).repair_cost_below], ['1035.00', true], 'the bill is flagged');
+  assert.equal((await call(U.ap, 'app_fin_bill', b.id)).status, 'approved', 'the approved bill does not change');
+
+  const v3 = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 3, pay('1000.00', 3));
+  await call(U.ap, 'app_fin_repair_take', v3.id);
+  assert.equal((await call(U.pm, 'app_handoff_get', v3.id)).answer.below_bill, false);
+  assert.deepEqual([(await row()).repair_cost_now, (await row()).repair_cost_below], ['1150.00', false], 'back to the billed cost, no flag');
+
+  // A version taken on before this release and left unanswered is answered when it is taken on again.
+  const v4 = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 4, pay('1100.00', 4));
+  await sqlAs(U.ap, 'select app_private.handoff_accept($1, null, null)', [v4.id]);
+  assert.equal((await call(U.pm, 'app_handoff_get', v4.id)).status, 'accepted');
+  const again = await call(U.ap, 'app_fin_repair_take', v4.id);
+  assert.equal(again.repeated, true);
+  assert.equal((await call(U.pm, 'app_handoff_get', v4.id)).outcome, 'billed_earlier');
+  const actions = (await q(`select action from app_fin_log where entity = 'bill' and entity_id = $1`, [b.id])).map((l) => l.action);
+  assert.ok(actions.includes('repair_cost_below_bill') && actions.includes('repair_cost_after_approval'), 'the history says what happened');
+});
+
 console.log(`\n${passed} finance checks passed, ${failed} failed`);

@@ -26,8 +26,8 @@ describe('Finance money on screen', () => {
   });
 
   it('always shows two decimals, isolated so it reads correctly in Arabic', () => {
-    expect(money('4000', false)).toBe('⁦4,000.00⁩ SAR');
-    expect(money('4000.5', true)).toBe('⁦4,000.50⁩ ر.س');
+    expect(money('4000', false)).toBe('⁦4,000.00⁩ SAR');
+    expect(money('4000.5', true)).toBe('⁦4,000.50⁩\u00a0ر.س');
     expect(money(null, false)).toBe('—');
   });
 

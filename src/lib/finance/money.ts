@@ -45,7 +45,7 @@ export function money(v: unknown, isAr: boolean): string {
   const h = toHalalas(v);
   if (h === null) return '—';
   const text = (h / 100).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `⁦${text}⁩ ${isAr ? 'ر.س' : 'SAR'}`;
+  return `⁦${text}⁩\u00a0${isAr ? 'ر.س' : 'SAR'}`;
 }
 
 /** A rate as "15.00%". */

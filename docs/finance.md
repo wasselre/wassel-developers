@@ -106,7 +106,10 @@ One route, `/finance/:section`, each section opened by its own page grant (`src/
    instead, R17-B-6). Property sends a new approved cost as a new version of the same repair: the inbox shows the
    repair's bill next to it, and taking it on moves a bill not yet approved onto the new version, matches it again
    against the new cost and answers the new version `bill_registered`. A bill approved before the new cost stays as it
-   is (a further bill for a difference is not in v1). Deliveries and the matching table show each order line's number and description, taken from
+   is, and the new version is answered `billed_earlier {bill_id, bill_ref, bill_number, bill_status, bill_total,
+   approved_total, below_bill}` so Property management hears back (R22-B-1). The bill keeps Property's latest approved
+   total (`repair_cost_now`), and the bill page and the payable list flag it when that total is below the bill: a
+   credit note, or paying only up to the approved cost, is Finance's call. A further bill for a difference is not in v1. Deliveries and the matching table show each order line's number and description, taken from
    the issued order's lines (R17-U-1).
 6. **Export.** The browser builds the file in the company's layout from `app_fin_export_prepare`, saves it
    through the normal upload, and records the batch (`app_fin_export_record`). The same bills (same versions,
@@ -118,7 +121,8 @@ One route, `/finance/:section`, each section opened by its own page grant (`src/
    verified bank account and not while Legal holds the supplier; approved by someone other than the requester
    (refused if the account is no longer verified); then the evidence: date, the bank's or accounting system's
    reference and optionally its file. Recording the evidence checks again that Legal does not hold the supplier and
-   that the account is still verified (R17-B-4). A payment never exceeds what is outstanding. Approving a bill or a
+   that the account is still verified (R17-B-4); the screen offers it only then, and says the next step otherwise
+   (wait for Legal or cancel; cancel, have the account verified and ask again; R22-U-1). A payment never exceeds what is outstanding. Approving a bill or a
    payment takes a second step that restates the amount (and, for a payment, the account).
 
 With **Procurement switched off** (or not set up) a bill is registered against uploaded order and receipt files

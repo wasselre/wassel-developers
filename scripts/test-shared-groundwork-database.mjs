@@ -35,7 +35,7 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql', '_shared_groundwork_handoff_scope.sql', '_shared_groundwork_handoff_scope_2.sql']) await load(suffix);
+for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_shared_groundwork_fixes_4.sql', '_shared_groundwork_handoff_files.sql', '_shared_groundwork_handoff_files_2.sql', '_shared_groundwork_handoff_scope.sql', '_shared_groundwork_handoff_scope_2.sql', '_shared_groundwork_handoff_scope_3.sql']) await load(suffix);
 
 // Keys the workspaces' own migrations will add; here only so people can hold them.
 await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
@@ -690,6 +690,12 @@ await check('G29 acting follows the acting side\'s own key; team scope; the fast
     const sort = (a) => a.sort((x, y) => x[0].localeCompare(y[0]));
     assert.deepEqual(sort(list), sort(rule), 'list and rule agree for ' + user);
   }
+});
+
+await check('G30 the handoff list works out the scopes once per call: both its scope CTEs are materialized (R11-B-1; inlined, they ran per row and the list took seconds)', async () => {
+  const src = await scalar("select prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'app_handoffs_list'");
+  assert.match(src, /WITH tr AS MATERIALIZED \(/);
+  assert.match(src, /tk AS MATERIALIZED \(/);
 });
 
 await check('G18 a file that follows a record is attachable only by someone who can see that record, exactly as their own query would find it', async () => {

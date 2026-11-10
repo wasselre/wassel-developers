@@ -19,6 +19,7 @@ import {
 } from '@/lib/formulaEngine';
 import { countRenameImpact, type RenameImpact } from '@/lib/fieldRename';
 import { countRecordsWithFieldData, isTypeChangeLossy } from '@/lib/fieldDataImpact';
+import type { LinkedCreateField } from '@/pages/Records/utils/linkedCreate';
 import type {
   ModelField, FieldType, FieldWidth, FieldOption, FieldOptionGroup, AppModel,
   SectionMirrorControlMode, SectionMirrorFieldMode, TableColumn, TableColumnType, LocationLevel,
@@ -508,6 +509,10 @@ export default function FieldEditor({ field, sectionId, model, defaultType, onSa
       auto_link_create_min_length: field?.auto_link_create_min_length,
       auto_link_create_timing: field?.auto_link_create_timing,
       auto_link_create_copy_fields: field?.auto_link_create_copy_fields,
+      // Not on ModelField yet (src/pages/Records/utils/linkedCreate.ts): spread so the
+      // Builder keeps a field's create constants when it is edited.
+      ...((field as LinkedCreateField | undefined)?.auto_link_create_set_fields
+        ? { auto_link_create_set_fields: (field as LinkedCreateField).auto_link_create_set_fields } : {}),
       auto_fill_from_lookup_field_id: field?.auto_fill_from_lookup_field_id,
       auto_fill_source_field_name: field?.auto_fill_source_field_name,
       default_dynamic: field?.default_dynamic,

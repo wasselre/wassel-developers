@@ -38,6 +38,7 @@ const model = {
           id: 'f-phone', name: 'phone', type: 'phone', auto_link_lookup_field_id: 'f-client',
           auto_link_target_field_name: 'phone_number', auto_link_normalize: 'phone',
           auto_link_create_if_missing: true, auto_link_create_min_length: 9,
+          auto_link_create_set_fields: [{ to: 'initial_action', value: 'none' }],
         },
       ],
     }],
@@ -79,5 +80,6 @@ describe('a linked record created while typing', () => {
     expect(store.toasts).toEqual([]);
     const created = (store.saveRecord as ReturnType<typeof vi.fn>).mock.calls[0]![0] as AppRecord;
     expect(typed.form()).toEqual({ phone: '0551234567', client_id: created.id });
+    expect(created.data).toEqual({ phone_number: '+966551234567', initial_action: 'none' });
   });
 });

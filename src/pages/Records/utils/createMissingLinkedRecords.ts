@@ -2,6 +2,7 @@ import { v4 as uuid } from 'uuid';
 import { normalizePhone } from '@/lib/phone';
 import type { AppModel, AppRecord, SaveRecordOpts, SaveResult } from '@/types';
 import { saveRefusalReason } from '@/lib/parties/errors';
+import { linkedCreateData, type LinkedCreateField } from './linkedCreate';
 
 /** One record that was created (or matched) so the form can link + announce it. */
 export interface CreatedLinkedRecord {
@@ -36,7 +37,8 @@ export interface CreateMissingResult {
  * exists and stays linked in the form for the next Save.
  */
 export function linkedCreateFailureText(failed: LinkedCreateFailure, created: readonly CreatedLinkedRecord[], isAr: boolean): string {
-  const reason = saveRefusalReason(failed, isAr);
+  // Linked: a phone that belongs to a client this person cannot open is said as such.
+  const reason = saveRefusalReason(failed, isAr, true);
   const names = created.map((c) => `⁨${c.label}⁩`);
   const kept = names.length === 0 ? ''
     : isAr
@@ -177,12 +179,10 @@ export async function createMissingLinkedRecords({
       continue;
     }
 
-    // No match → create a new minimal target record.
-    const data: Record<string, unknown> = { [targetField]: needle };
-    for (const cp of f.auto_link_create_copy_fields ?? []) {
-      const sv = formData[cp.from];
-      if (sv !== undefined && sv !== null && sv !== '') data[cp.to] = sv;
-    }
+    // No match → create a new minimal target record: the matched value, the field's own
+    // constants (auto_link_create_set_fields, e.g. a new client's first action) and the copied
+    // form values.
+    const data = linkedCreateData(f as LinkedCreateField, targetField, needle, formData);
     const newId = uuid();
     const nowIso = new Date().toISOString();
     const newRecord: AppRecord = {

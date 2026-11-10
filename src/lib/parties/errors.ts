@@ -78,6 +78,23 @@ const SAVE_STOPS: Array<[RegExp, [ar: string, en: string]]> = [
   [/conflict_storm_blocked|save paused after repeated|blocked after repeated/i, SAVE_PAUSED],
 ];
 
+/** The sales rules' own refusals (app_private.sales_save) that a record form can meet, worded. */
+const SALES_RULES: Array<[RegExp, [ar: string, en: string]]> = [
+  [/^This phone already belongs to a client/i, ['هذا الرقم مسجّل لعميل موجود؛ افتح سجله، أو اطلب من مسؤوله أو المدير إن لم تستطع فتحه.', "This phone already belongs to a client; open that record, or ask its owner or a manager if you can't."]],
+  [/^Choose the appointment project/i, ['اختر مشروع الموعد.', "Choose the appointment's project."]],
+  [/^Choose the appointment client/i, ['اختر عميل الموعد.', "Choose the appointment's client."]],
+  [/^Choose the appointment date and time/i, ['اختر تاريخ الموعد ووقته.', "Choose the appointment's date and time."]],
+  [/^Choose the manual client initial action/i, ['اختر الإجراء الأول للعميل.', "Choose the client's first action."]],
+];
+
+/**
+ * A linked record created on the person's behalf (a new client from a typed phone): the form
+ * found no client with that phone, so one that exists is a client this person cannot open.
+ */
+const LINKED_RULES: Array<[RegExp, [ar: string, en: string]]> = [
+  [/^This phone already belongs to a client/i, ['هذا الرقم مسجّل لعميل لا يمكنك فتحه؛ اطلب من مسؤوله أو المدير.', "This phone belongs to a client you can't open; ask their owner or a manager."]],
+];
+
 const EDITED_ELSEWHERE: [ar: string, en: string] = [
   'تم تعديل هذا السجل من مستخدم آخر — حدّث الصفحة لمشاهدة التغييرات قبل الحفظ.',
   'This record was just edited by another user — reload to see their changes before re-saving.',
@@ -104,8 +121,9 @@ function saveReason(result: SaveFailure, linked: boolean): SaveReason {
     return { whole: linked ? LINKED_EDITED_ELSEWHERE : EDITED_ELSEWHERE };
   }
   if (result.kind === 'wedged' || result.kind === 'storm_blocked') return { whole: SAVE_PAUSED };
+  const lists = linked ? [LINKED_RULES, SAVE_STOPS, GENERIC, SALES_RULES] : [SAVE_STOPS, GENERIC, SALES_RULES];
   const known = (code ? GROUNDWORK_ERRORS[code] : undefined)
-    ?? (SAVE_STOPS.find(([pattern]) => pattern.test(raw)) ?? GENERIC.find(([pattern]) => pattern.test(raw)))?.[1];
+    ?? lists.map((list) => list.find(([pattern]) => pattern.test(raw))).find(Boolean)?.[1];
   if (known) return { known };
   // A rule's own sentence: kept (without a code of ours that has no words yet).
   return { sentence: code ? raw.slice(raw.indexOf(':') + 1).trim() : raw };
@@ -133,10 +151,11 @@ export function saveConflictText(result: SaveFailure, isAr: boolean, linked = fa
 
 /**
  * Why a record save did not go through, without a subject of its own: for a line that already
- * names what was not saved, such as bulk edit's "3 records were not saved: …".
+ * names what was not saved, such as bulk edit's "3 records were not saved: …". `linked` is a
+ * linked record the form created on the person's behalf (a new client from a typed phone).
  */
-export function saveRefusalReason(result: SaveFailure, isAr: boolean): string {
-  const why = saveReason(result, false);
+export function saveRefusalReason(result: SaveFailure, isAr: boolean, linked = false): string {
+  const why = saveReason(result, linked);
   if ('whole' in why) return why.whole[isAr ? 0 : 1];
   if ('known' in why) return why.known[isAr ? 0 : 1];
   const reason = isolated(why.sentence);

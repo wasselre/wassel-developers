@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { normalizePhone } from '@/lib/phone';
 import type { AppModel, AppRecord, ModelField } from '@/types';
 import { saveConflictText } from '@/lib/parties/errors';
+import { linkedCreateData, type LinkedCreateField } from '../utils/linkedCreate';
 
 interface UseAutoLinkArgs {
   model: AppModel | null | undefined;
@@ -185,7 +186,9 @@ export function useAutoLink({ model, formData, setFormData }: UseAutoLinkArgs): 
             const newRecord: AppRecord = {
               id: newId,
               model_id: targetModelId,
-              data: { [targetField]: needle },
+              // The field's own constants ride along (e.g. a new client's first action), as on
+              // Save; no form values are copied while typing, as before.
+              data: linkedCreateData(f as LinkedCreateField, targetField, needle, {}),
               created_at: new Date().toISOString(),
               updated_at: new Date().toISOString(),
             };

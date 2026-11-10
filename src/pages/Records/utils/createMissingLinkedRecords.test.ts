@@ -17,6 +17,7 @@ const model = {
           auto_link_lookup_field_id: 'f-client', auto_link_target_field_name: 'phone_number',
           auto_link_normalize: 'phone', auto_link_create_min_length: 9,
           auto_link_create_copy_fields: [{ from: 'name', to: 'client_name' }],
+          auto_link_create_set_fields: [{ to: 'initial_action', value: 'none' }],
         },
         { id: 'f-name', name: 'name', type: 'text' },
       ],
@@ -46,7 +47,8 @@ describe('a linked record created on Save', () => {
       expect(res.failed).toBeUndefined();
       expect(res.patch).toEqual({ client_id: createdId });
       expect(res.created).toEqual([{ id: createdId, label: 'Sara', modelId: 'm-clients' }]);
-      expect(saveRecord.mock.calls[0]![0].data).toMatchObject({ client_name: 'Sara' });
+      // The phone field's own settings give the new client the first action the sales rules require.
+      expect(saveRecord.mock.calls[0]![0].data).toEqual({ phone_number: '+966551234567', client_name: 'Sara', initial_action: 'none' });
     }
   });
 
@@ -76,5 +78,12 @@ describe('a linked record created on Save', () => {
       'The record was not saved: its linked record could not be created — You do not have permission for this. ⁨Sara⁩ was created and stays linked in the form for the next save.',
     );
     expect(linkedCreateFailureText(res.failed!, [], true)).toBe('لم يُحفظ السجل: تعذّر إنشاء السجل المرتبط — ليست لديك صلاحية لهذا الإجراء.');
+  });
+
+  it("says a refused new client's phone belongs to a client the person cannot open", () => {
+    const hidden: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'This phone already belongs to a client; open the existing record' };
+    expect(linkedCreateFailureText(hidden as never, [], false)).toBe(
+      "The record was not saved: its linked record could not be created — This phone belongs to a client you can't open; ask their owner or a manager.",
+    );
   });
 });

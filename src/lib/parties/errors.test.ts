@@ -67,6 +67,18 @@ describe('a record save that did not go through', () => {
       .toBe('The record was not saved: the system refused it. Reason: ⁨Only a confirmed reservation can be sold⁩');
   });
 
+  it("words the sales rules a record form can meet, and a hidden client's phone on a linked create", () => {
+    const phone = refused('This phone already belongs to a client; open the existing record');
+    expect(saveConflictText(phone, false)).toBe("The record was not saved: This phone already belongs to a client; open that record, or ask its owner or a manager if you can't.");
+    expect(saveConflictText(phone, false, true)).toBe("A linked record was not saved: This phone belongs to a client you can't open; ask their owner or a manager.");
+    expect(saveRefusalReason(phone, true, true)).toBe('هذا الرقم مسجّل لعميل لا يمكنك فتحه؛ اطلب من مسؤوله أو المدير.');
+    expect(saveRefusalReason(refused('Choose the appointment project'), false)).toBe("Choose the appointment's project.");
+    expect(saveConflictText(refused('Choose the appointment project'), true)).toBe('لم يُحفظ السجل: اختر مشروع الموعد.');
+    expect(saveRefusalReason(refused('Choose the appointment client'), true)).toBe('اختر عميل الموعد.');
+    expect(saveRefusalReason(refused('Choose the appointment date and time'), false)).toBe("Choose the appointment's date and time.");
+    expect(saveRefusalReason(refused('Choose the manual client initial action'), false)).toBe("Choose the client's first action.");
+  });
+
   it('gives the reason alone for a line that already names what was not saved', () => {
     expect(saveRefusalReason(refused('Permission required to save this record'), false)).toBe('You do not have permission for this.');
     expect(saveRefusalReason(refused('Permission required to save this record'), true)).toBe('ليست لديك صلاحية لهذا الإجراء.');

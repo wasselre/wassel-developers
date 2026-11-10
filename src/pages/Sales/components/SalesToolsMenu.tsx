@@ -112,7 +112,7 @@ export default function SalesToolsMenu() {
       >
         <Wrench size={15} />
         <span className="app-tools-label">{isAr ? 'أدوات' : 'Tools'}</span>
-        <ChevronDown size={14} className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown size={14} className={`app-tools-chevron transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
       </Button>
 
       {menuOpen && (

@@ -1,0 +1,60 @@
+/**
+ * HR's refusals in the person's words. The database puts a stable code before the colon
+ * (migrations *_hr_workspace.sql, *_hr_functions.sql); a code HR does not word here is worded by
+ * the shared groundwork (handoffs, files, generic database limits), and anything else is shown
+ * as it came.
+ */
+import { groundworkError, refusalCode } from '@/lib/parties/errors';
+
+type Words = Record<string, [ar: string, en: string]>;
+
+export const HR_ERRORS: Words = {
+  hr_off: ['مساحة الموارد البشرية متوقفة. شغّلها من إعداداتها أولاً.', 'HR is switched off. Switch it on in its settings first.'],
+  version_conflict: ['غيّر شخص آخر هذا للتو. حدّث الصفحة ثم أعد المحاولة.', 'Someone else just changed this. Refresh, then try again.'],
+  invalid_field: ['إحدى القيم غير صحيحة. راجع البيانات.', 'One of the values is not valid. Check the details.'],
+  invalid_action: ['إجراء غير معروف.', 'An unknown action.'],
+  name_required: ['أدخل الاسم بالعربية أو بالإنجليزية.', 'Enter the name in Arabic or English.'],
+  employee_number_taken: ['رقم الموظف هذا لموظف آخر.', 'This employee number belongs to another employee.'],
+  login_taken: ['حساب الدخول هذا مربوط بموظف آخر.', 'This sign-in is linked to another employee.'],
+  manager_invalid: ['اختر مديراً مباشراً من الموظفين، لا يكون أحد من يديرهم هذا الموظف.', 'Pick a line manager among the employees, never one of the people this employee manages.'],
+  iban_invalid: ['رقم الآيبان غير صحيح: SA ويتبعه 22 رقماً.', 'The IBAN is not valid: SA followed by 22 digits.'],
+  file_not_restricted: ['ارفع هذا الملف من شاشة الموارد البشرية ليُحفظ لأشخاص محددين فقط.', 'Upload this file from HR so it is kept for named people only.'],
+  job_not_approved: ['اختر وظيفة اعتمدتها الموارد البشرية.', 'Pick a job HR has approved.'],
+  job_full: ['كل الأماكن في هذه الوظيفة مشغولة.', 'Every place in this job is taken.'],
+  job_in_use: ['توجد قائمة انضمام مفتوحة لهذه الوظيفة.', 'A joining checklist is open for this job.'],
+  own_job: ['اقترحتَ هذه الوظيفة بنفسك، فيعتمدها زميل آخر.', 'You proposed this job, so a colleague decides it.'],
+  status_invalid: ['لا يمكن هذا الإجراء في الحالة الحالية.', 'This cannot be done in its current state.'],
+  case_open: ['لدى هذا الموظف قائمة مفتوحة من النوع نفسه.', 'This person already has an open checklist of this kind.'],
+  case_closed: ['أُغلقت هذه القائمة.', 'This checklist is closed.'],
+  task_linked: ['يكتمل هذا البند بالرد الذي ينتظره، لا يدوياً.', 'This item is done by the answer it waits for, not by hand.'],
+  task_required: ['البند المطلوب يُنجز ولا يُتخطى.', 'A required item is done, not skipped.'],
+  tasks_open: ['لم تكتمل كل البنود المطلوبة بعد.', 'Not every required item is done yet.'],
+  evidence_required: ['أرفق المستند الذي يثبت الإنجاز.', 'Attach the paper that shows it is done.'],
+  evidence_by_self: ['سجّلتَ الإثبات بنفسك، فيكمل القائمة زميل آخر.', 'You recorded the evidence, so a colleague completes this checklist.'],
+  terms_not_found: ['أضف الشروط إلى هذه القائمة أولاً.', 'Add the terms to this checklist first.'],
+  terms_outdated: ['أرسل أحدث نسخة من الشروط.', 'Send the newest version of the terms.'],
+  employee_not_active: ['هذا لمن بدأ العمل ولم يغادر.', 'This is for people who have started and not left.'],
+  leave_type_unknown: ['نوع الإجازة غير معروف أو موقوف.', 'This leave type is unknown or switched off.'],
+  event_date_required: ['هذه الإجازة تُحسب من تاريخ المناسبة؛ أدخله.', 'This leave counts from the date of the event; enter it.'],
+  dates_invalid: ['التواريخ غير صحيحة: آخر يوم في أول يوم أو بعده، وخلال سنة.', 'The dates are not valid: the last day is on or after the first, within a year.'],
+  leave_no_days: ['كل الأيام في هذه التواريخ أيام راحة أو عطل.', 'Every day in these dates is a rest day or a holiday.'],
+  leave_too_long: ['هذه الإجازة أطول من حدّها في السياسة.', 'This leave is longer than the policy allows.'],
+  leave_not_eligible: ['لم تكتمل مدة الخدمة المطلوبة لهذه الإجازة.', 'The service this leave needs is not complete yet.'],
+  leave_once_taken: ['هذه الإجازة تُعطى مرة واحدة وقد أُخذت.', 'This leave is given once and has been taken.'],
+  leave_overlaps: ['توجد إجازة أخرى في بعض هذه الأيام.', 'Another leave covers some of these days.'],
+  balance_short: ['الرصيد في هذه السنة لا يكفي.', 'The balance left this leave year is not enough.'],
+  own_request: ['لا تعتمد طلبك بنفسك؛ يقرّره زميل آخر.', 'You do not decide your own request; a colleague does.'],
+  time_future: ['يُسجَّل الوقت لليوم أو ليوم سابق.', 'Time is recorded for today or an earlier day.'],
+  time_exists: ['هذا اليوم مسجّل؛ اطلب تصحيحه.', 'This day is recorded; ask for a correction.'],
+  correction_open: ['يوجد طلب تصحيح لهذا اليوم بانتظار القرار.', 'A correction of this day is waiting for a decision.'],
+  period_future: ['يُجمَّد الشهر بعد أن يبدأ.', 'A month is frozen once it has begun.'],
+  export_missing: ['ليس للحزمة ملف تصدير بعد.', 'The pack has no export yet.'],
+  reference_required: ['أدخل مرجع الرواتب.', 'Enter the payroll reference.'],
+  four_eyes_required: ['جمّدتَ هذه الحزمة بنفسك، فيسجّل استلامها زميل آخر.', 'You froze this pack, so a colleague records its receipt.'],
+};
+
+/** A refusal in the person's words, HR's first, then the shared groundwork's. */
+export function hrError(e: unknown, isAr: boolean): string {
+  const known = HR_ERRORS[refusalCode(e)];
+  return known ? known[isAr ? 0 : 1] : groundworkError(e, isAr);
+}

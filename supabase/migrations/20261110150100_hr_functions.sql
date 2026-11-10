@@ -1909,7 +1909,10 @@ BEGIN
   RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('at', l.at, 'by', app_private.person_json(l.actor_id), 'entity', l.entity, 'entity_id', l.entity_id,
       'action', l.action, 'details', l.details, 'reason', l.reason) ORDER BY l.at DESC, l.id DESC) FROM (
     SELECT * FROM public.app_hr_log l
-     WHERE (p_entity = 'employee' AND l.employee_id = p_id) OR (p_entity <> 'employee' AND l.entity = p_entity AND (p_id IS NULL OR l.entity_id = p_id))
+     WHERE (p_entity = 'employee' AND l.employee_id = p_id)
+        -- Settings and the leave policy share one history.
+        OR (p_entity = 'settings' AND l.entity IN ('settings', 'leave_type'))
+        OR (p_entity NOT IN ('employee', 'settings') AND l.entity = p_entity AND (p_id IS NULL OR l.entity_id = p_id))
      ORDER BY l.at DESC, l.id DESC LIMIT least(greatest(coalesce(p_limit, 100), 1), 500)) l), '[]'::jsonb);
 END $$;
 

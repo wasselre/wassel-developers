@@ -33,7 +33,7 @@ SET LOCAL check_function_bodies = off;
 -- ---------------------------------------------------------------- permissions
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
  ('hr.today.view', 'hr', true, false, 'See the HR Today page', 'عرض صفحة اليوم في الموارد البشرية', 1),
- ('hr.people.view', 'hr', true, false, 'See employee records (own: yourself; team: the people you manage)', 'عرض سجلات الموظفين (الخاص: نفسك؛ الفريق: من تديرهم)', 2),
+ ('hr.people.view', 'hr', true, false, 'See employee records (own: yourself, team: the people you manage)', 'عرض سجلات الموظفين (الخاص: نفسك؛ الفريق: من تديرهم)', 2),
  ('hr.people.manage', 'hr', false, false, 'Add and edit employee records and link them to a sign-in', 'إضافة سجلات الموظفين وتعديلها وربطها بحساب دخول', 3),
  ('hr.people.sensitive', 'hr', false, false, 'See and edit salary, bank and ID details, and open contracts and ID copies', 'عرض الراتب والحساب البنكي والهوية وتعديلها وفتح العقود وصور الهويات', 4),
  ('hr.people.health', 'hr', false, false, 'Open health documents', 'فتح المستندات الصحية', 5),

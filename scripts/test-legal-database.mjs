@@ -723,4 +723,20 @@ await check('L22 Legal keeps only papers uploaded for it; an earlier file attach
   assert.equal(await scalar(`select app_private.file_kept_by($1)`, [fresh]), 'legal');
 });
 
+await check('L23 Today counts the incoming handoffs the receiving key reaches, not those seen through the sending key (R15-B-2)', async () => {
+  const open = await scalar(`select count(*)::int from app_handoffs h join app_handoff_types t on t.key = h.type where t.to_kind = 'legal' and h.status = 'open'`);
+  assert.ok(open > 0, 'open handoffs to Legal exist');
+  assert.equal((await call(U.lead, 'app_legal_today')).to_triage.handoffs, open, 'the lead, at All');
+  const narrow = uuid(420);
+  await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [narrow, 'narrow', 'narrow@example.test', uuid(100)]);
+  const role = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar, description, sort) values ($1, 'test_triage_own', 'x', 'x', 'test', 60) returning id`, [await ws('legal')]);
+  for (const [k, scope] of [['legal.today.view', 'all'], ['legal.triage', 'all'], ['legal.agreements.view', 'own']]) {
+    await db.query('insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, $2, $3)', [role, k, scope]);
+  }
+  await db.query('insert into app_workspace_member_roles(member_id, role_id) values ($1, $2)', [await member('legal', narrow), role]);
+  await giveRole('procurement', 'test_narrow_sender', ['procurement.orders.view'], [narrow]);
+  assert.ok((await call(narrow, 'app_handoffs_list', 'legal', 'in', ['open'], 50)).length > 0, 'they see open handoffs through the sending key');
+  assert.equal((await call(narrow, 'app_legal_today')).to_triage.handoffs, 0, 'but cannot take them on, so none is counted');
+});
+
 console.log(`\n${passed} legal checks passed, ${failed} failed`);

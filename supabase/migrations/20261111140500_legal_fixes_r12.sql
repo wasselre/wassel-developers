@@ -17,7 +17,8 @@
 --   each copy says whether the reader may check it (can_check).
 -- * R12-U-2: each hold says whether the reader may lift it (can.lift); standard terms say whether
 --   the reader may approve or retire them.
--- * R12-U-5 / B-7: Today counts only the requests and handoffs the person can see and act on.
+-- * R12-U-5 / B-7, R15-B-2: Today counts only the requests the person can see and the handoffs their
+--   receiving key reaches (its reach worked out once per call, then a plain test per row).
 -- * R12-U-7: a decision recorded by hand has its own date refusal (decision_date_invalid).
 -- * R12-U-10: whoever may ask Legal follows their own requests.
 -- * Groundwork 20261111140400: taking on and refusing a handoff need the receiving key's own reach
@@ -291,8 +292,12 @@ BEGIN
     'to_triage', CASE WHEN app_private.legal_holds_key('legal.triage') THEN jsonb_build_object(
         'requests', (SELECT count(*) FROM public.app_legal_requests r WHERE r.assigned_to IS NULL AND r.status NOT IN ('closed', 'withdrawn')
                       AND app_private.legal_request_visible(r.id)),
-        'handoffs', (SELECT count(*) FROM public.app_handoffs h JOIN public.app_handoff_types t ON t.key = h.type
-                      WHERE t.to_kind = 'legal' AND h.status = 'open' AND app_private.handoff_side_reaches(h, 'to'))) END,
+        'handoffs', (WITH reach AS MATERIALIZED (
+                        SELECT x.scope, app_private.app_user_id() AS me, CASE WHEN x.scope = 'team' THEN app_private.handoff_team('legal') END AS team
+                          FROM (SELECT app_private.handoff_key_scope('legal', 'legal.agreements.view') AS scope) x)
+                      SELECT count(*) FROM public.app_handoffs h JOIN public.app_handoff_types t ON t.key = h.type CROSS JOIN reach r
+                       WHERE t.to_kind = 'legal' AND t.to_key = 'legal.agreements.view' AND h.status = 'open'
+                         AND app_private.handoff_reached(h, r.scope, r.me, r.team))) END,
     'to_clear', CASE WHEN app_private.legal_holds_key('legal.clear') THEN coalesce((SELECT jsonb_agg(app_private.legal_agreement_json(a) ORDER BY a.updated_at) FROM (
         SELECT * FROM public.app_legal_agreements a WHERE a.status = 'in_review' AND app_private.legal_agreement_visible(a.id)
           AND EXISTS (SELECT 1 FROM public.app_legal_versions v WHERE v.agreement_id = a.id) LIMIT 50) a), '[]'::jsonb) END,

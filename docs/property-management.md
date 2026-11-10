@@ -150,7 +150,7 @@ Built on 10 November 2026 on the shared groundwork (handoffs and the shared part
 | Legal reviews an agreement | `pm.agreements.manage` sends the exact version to Legal (`app_pm_agreement_review_action` `send`, handoff `pm_agreement_review`: ids, version, number, owner, dates, files and the latest terms; Legal reads the rest itself) and withdraws it with a reason. Once sent, activating waits for Legal's answer on that version (`legal_review_open`), refuses a version changed since (`legal_review_stale`) and Legal's `changes_required` (`legal_changes_required`), and, when Legal's answer was recorded as outside evidence, refuses the person who recorded it (`evidence_recorder`, owner decision D-2: the evidence key is `pm.agreements.approve`). An agreement never sent to Legal is activated as before. The answer words follow Legal's own: cleared, cleared with conditions, changes required. | trigger `app_pm_agreements_legal_gate`, `app_pm_agreement_review`; `LegalReviewSection` in `AgreementsPage` |
 | A new repair is safe to retry | `request_save` for a new repair carries a `request_key` (one per opening of the form): a repeat by the same person returns the first repair (`repeated`), someone else's key is refused `request_key_used` (R9-B-5). | `app_private.pm_request_create` |
 
-The page under the Finance tab is Property Management's own ledger, so its heading reads «مالية الأملاك» / "Property finance", and the repair screens say "Property finance" for it and "Finance" only for the Finance workspace. The tab's own label is in a shared file and waits for the coordinating session.
+Part 2 keeps that naming: its repair screens say "Property finance" for Property Management's own ledger (the tab and page renamed with R9, UI-6) and "Finance" only for the Finance workspace a company-paid cost goes to.
 
 The assignee change is made in the repair's own visibility (`pm_request_visible`), not in the shared `pm_sees`, because `pm_sees` is also handed a row's creator in place of an assignee (leases, inspections, unassigned repairs) and widening it would open those rows to their creators without a key.
 
@@ -189,5 +189,4 @@ At the release the same day the six migrations were applied to the test company 
 - The Ejar connector, once Ejar answers; until then `ejar_mode` stays `manual`.
 - Turn money on only with the accountant's written rules in `rent_rules_note`.
 - Reminders (`app_pm_reminders`) list who is due; nothing sends them yet.
-- The Finance tab's label in the section list (a shared file): «مالية الأملاك» / "Property finance", with the coordinating session.
 - When Procurement and Finance answer repair handoffs themselves, the repair shows their request and order numbers; anything else they answer shows only to those who see the handoff.

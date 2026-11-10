@@ -1119,6 +1119,19 @@ function salesRecordRpc(modelId: string): string {
   return name && SALES_MODEL_NAMES.has(name) ? 'app_sales_record_save' : 'record_save';
 }
 
+/**
+ * The database answered and said no — a permission, a rule, a guard such as the record file
+ * guard (`file_not_yours`). A retry can never succeed, so the write is not queued as if offline;
+ * the save ends as a terminal hard_stop carrying the database's message, and the form shows its
+ * reason. Version conflicts (WS409, 40001), the storm stop (WS429) and connection or server
+ * failures (no code, PGRST00x, 08xxx, 5xx) keep their own handling.
+ */
+export function isServerRefusal(error: { code?: string | null } | null | undefined): boolean {
+  const code = error?.code ?? '';
+  if (!code || code === 'WS409' || code === 'WS429' || code === '40001') return false;
+  return /^(WS4\d\d|42501|2[23][0-9A-Z]{3}|P0001)$/.test(code);
+}
+
 async function supabaseRecordUpsert(
   record: AppRecord,
   opts: { expectedVersion?: number | null } = {},
@@ -1192,7 +1205,11 @@ async function supabaseRecordUpsert(
           p_data: record.data,
           p_created_by: record.created_by_user_id ?? null,
         });
-        if (error) {
+        if (error && isServerRefusal(error)) {
+          const msg = error.message ?? String(error);
+          console.warn('[records] save refused by the database:', msg);
+          outcome = { status: 'conflict', kind: 'hard_stop', message: msg };
+        } else if (error) {
           const msg = error.message ?? String(error);
           reportSupabaseError('records', 'upsert', msg);
           enqueuePendingWrite({
@@ -1340,6 +1357,10 @@ async function supabaseRecordUpsert(
               reportSupabaseError('records', 'upsert', msg);
             }
             outcome = { status: 'conflict', kind: 'version_mismatch', message: msg };
+          } else if (isServerRefusal(error)) {
+            const msg = error.message ?? String(error);
+            console.warn('[records] save refused by the database:', msg);
+            outcome = { status: 'conflict', kind: 'hard_stop', message: msg };
           } else {
             const msg = error.message ?? String(error);
             reportSupabaseError('records', 'upsert', msg);

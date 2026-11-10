@@ -2,6 +2,11 @@ import type { ComponentType } from 'react';
 import type { LucideProps } from 'lucide-react';
 import { BarChart3, LineChart, UserCheck, ListChecks, Compass, Radar, Calculator, DatabaseZap, ClipboardList as ClipboardListIcon, MessageSquareText, Boxes, LayoutDashboard, Star, Building2, Users, RefreshCw, Wrench, Briefcase, Megaphone, Globe, Handshake, KeyRound, DoorOpen } from 'lucide-react';
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
+// The new workspaces' rows: each workspace session edits only its own file (docs/shared-groundwork.md).
+import { PROCUREMENT_CUSTOM_PAGES, type ProcurementPageId } from '@/lib/procurement/navigation';
+import { FINANCE_CUSTOM_PAGES, type FinancePageId } from '@/lib/finance/navigation';
+import { LEGAL_CUSTOM_PAGES, type LegalPageId } from '@/lib/legal/navigation';
+import { HR_CUSTOM_PAGES, type HrPageId } from '@/lib/hr/navigation';
 
 /**
  * Registry of custom (non-model) app pages whose sidebar visibility + route
@@ -81,7 +86,11 @@ export type CustomPageId =
   | 'pm_imports'
   | 'pm_settings'
   | 'pm_papers'
-  | 'property_portal';
+  | 'property_portal'
+  | ProcurementPageId
+  | FinancePageId
+  | LegalPageId
+  | HrPageId;
 
 export interface CustomPageDef {
   id: CustomPageId;
@@ -562,6 +571,11 @@ export const CUSTOM_PAGES: CustomPageDef[] = [
     icon: DoorOpen,
     default_access: 'admin',
   },
+  // Procurement, Finance, Legal and HR (docs/shared-groundwork.md): one file per workspace.
+  ...PROCUREMENT_CUSTOM_PAGES,
+  ...FINANCE_CUSTOM_PAGES,
+  ...LEGAL_CUSTOM_PAGES,
+  ...HR_CUSTOM_PAGES,
 ];
 
 export function getCustomPage(pageId: string): CustomPageDef | undefined {

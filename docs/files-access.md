@@ -50,6 +50,21 @@ On the test company and Mena every workspace has a default role, so every active
 
 ## Known limits
 
-- A record's file fields can name any file id, and `file_links` follows them. A person who knew the id of a file they could not see could put it on a record they edit and open it there. File ids are random and appear only on rows the person can already see; closing this needs the record save to check each file it names.
 - The marketing upload rule (a Marketing participant) still lets a file be attached at upload to a record the uploader cannot see. That only shows the uploader's own file to that record's viewers.
 - A property manager holds no `pm.properties.manage`, so only the workspace's manager can attach files to a unit; managers attach to leases, inspections and repairs.
+
+## A record names only files its saver may open (shared groundwork)
+
+A record's file fields could name any file id, and `file_links` follows them, so a person who knew
+the id of a file they could not see could put it on a record they edit and open it there. Since the
+shared groundwork, a record save by any path (trigger `zz_records_file_guard`) and a hand-made
+`document_links` row (trigger `zz_document_links_file_guard`) that name a file not named before
+are refused with `file_not_yours`, unless the saver uploaded it, can already open it, or is a
+system owner; nobody signed in (imports, workers) is not stopped. Files already on a record stay.
+"Can already open" applies the live read rules of `files` as the person meets them
+(`app_private.file_visible_now`, [shared groundwork](shared-groundwork.md#files-attaching-only-what-one-may-open)).
+
+New workspaces attach files through `app_private.file_attachable` in their own guards, beside
+these rules and without changing Property Management's; their own file rules are in their pages,
+under "Files": [Procurement](procurement.md#files), [Finance](finance.md#files),
+[Legal](legal.md#files), [HR](hr.md#files).

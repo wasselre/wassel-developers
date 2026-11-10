@@ -124,6 +124,11 @@ import RequireWorkflowView from '@/components/guards/RequireWorkflowView';
 import Login from '@/pages/Login';
 import ResetPassword from '@/pages/auth/ResetPassword';
 import MfaSetup from '@/pages/auth/MfaSetup';
+// The new workspaces' routes: each workspace session edits only its own file (docs/shared-groundwork.md).
+import { procurementRoutes } from '@/pages/Procurement/routes';
+import { financeRoutes } from '@/pages/Finance/routes';
+import { legalRoutes } from '@/pages/Legal/routes';
+import { hrRoutes } from '@/pages/HR/routes';
 
 /**
  * Auth gate. Renders children only when:
@@ -448,6 +453,11 @@ export default function App() {
           <Route path="/sales-workspace" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
           <Route path="/sales-workspace/:section" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
           <Route path="/sales-workspace/whatsapp/:recordId" element={<RequirePageAccess pageId="sales_workspace"><SalesWorkspace /></RequirePageAccess>} />
+          {/* Procurement, Finance, Legal and HR: each workspace's routes live in its own file. */}
+          {procurementRoutes}
+          {financeRoutes}
+          {legalRoutes}
+          {hrRoutes}
           {/* Property management (docs/property-management.md): sections open by their own keys inside. */}
           <Route path="/property-management" element={<RequirePageAccess pageId="property_management"><PropertyWorkspace /></RequirePageAccess>} />
           <Route path="/property-management/:section" element={<RequirePageAccess pageId="property_management"><PropertyWorkspace /></RequirePageAccess>} />

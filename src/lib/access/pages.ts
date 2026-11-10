@@ -1,6 +1,12 @@
 import type { MyAccess, WorkspaceKind } from './types';
 import { scopeFor } from './useAccess';
 
+// The new workspaces' pages: each workspace session edits only its own file (docs/shared-groundwork.md).
+import { PROCUREMENT_PAGE_GRANTS } from '@/lib/procurement/pageGrants';
+import { FINANCE_PAGE_GRANTS } from '@/lib/finance/pageGrants';
+import { LEGAL_PAGE_GRANTS } from '@/lib/legal/pageGrants';
+import { HR_PAGE_GRANTS } from '@/lib/hr/pageGrants';
+
 export interface PageGrant {
   kind: WorkspaceKind;
   /** No key: being a member of the workspace opens the page; its tabs carry their own keys. */
@@ -120,6 +126,11 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   pm_settings: { kind: 'property', key: 'pm.settings' },
   pm_papers: { kind: 'property', key: 'pm.papers.view' },
   property_portal: { kind: 'property', key: 'pm.portal.owner', or: [['property', 'pm.portal.tenant'], ['property', 'pm.portal.contractor']] },
+  // Procurement, Finance, Legal and HR (docs/shared-groundwork.md): one file per workspace.
+  ...PROCUREMENT_PAGE_GRANTS,
+  ...FINANCE_PAGE_GRANTS,
+  ...LEGAL_PAGE_GRANTS,
+  ...HR_PAGE_GRANTS,
 };
 
 /** Every app page decided by workspace permissions. */

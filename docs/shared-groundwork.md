@@ -142,18 +142,21 @@ same file:
 
 The workspaces are Procurement (`procurement`), Finance (`finance`), Legal (`legal`) and HR (`hr`).
 
-## Known limits (open owner decisions, 2026-11-09)
+## A refused record save says why (owner, 2026-11-10)
 
-- **A refused record save is shown wrongly.** When the database refuses a record save, the record
-  screens do not show the refusal: for Sales records the form says the record "was just edited by
-  another user"; for other records the save is queued as if offline and dropped after five retries
-  (`src/stores/appStore.ts`, record save). This holds for every server refusal, and the record
-  file guard above (`file_not_yours`) is one more. It is rare for the guard: file pickers offer only
-  files the person can open, and uploaders and system owners pass. It can still happen with a save
-  queued offline after the person lost access to a file, an import run by a person, or a stale
-  device copy. The fix belongs in `appStore.ts`, reserved by another session; it waits for the
-  owner. No workspace screen should save file fields outside the pickers until it is fixed.
-- **The shared files are not wired yet.** The workspaces' slot files exist, but `src/App.tsx`,
-  `src/lib/access/pages.ts`, `src/lib/customPages.ts`, `scripts/product/check-access.mjs` and the
-  shared docs do not read them yet (other sessions hold those files); `docs/files-access.md` still
-  lists the gap this guard closes.
+When the database refuses a record save (a permission, a rule, or the record file guard's
+`file_not_yours`), the save is no longer queued as if offline and retried until it is dropped.
+`isServerRefusal` in `src/stores/appStore.ts` tells a refusal (WS4xx except the version conflict
+WS409 and the storm stop WS429, 42501, 22xxx, 23xxx, P0001) from a connection or server failure,
+which still queues; the save ends as a terminal `hard_stop` carrying the database's message, and
+the record form (`RecordFormPage.tsx`) shows that reason in the person's language
+(`src/lib/parties/errors.ts`) instead of "edited by another user". Other screens that save records
+show their own message for any conflict, as before.
+
+## The shared files read each workspace's slot (owner, 2026-11-10)
+
+`src/App.tsx` renders each workspace's routes, `src/lib/access/pages.ts` and
+`src/lib/customPages.ts` spread its page grants and sidebar rows, `Header.tsx` reads its title,
+and `scripts/product/check-access.mjs` (`WORKSPACE_SLOTS`) checks all of them and fails when a
+slot is not wired in. `docs/workspaces-access.md` and `docs/files-access.md` point to each
+workspace's own page.

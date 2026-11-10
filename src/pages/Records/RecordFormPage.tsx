@@ -68,6 +68,7 @@ import { useCanEditRecord, useCanViewRecord, useFieldPermissionResolver, usePerm
 import { isButtonVisible } from '@/lib/permissions';
 import { readReturnAddress } from '@/lib/navigation/returnOrigin';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
+import { GROUNDWORK_ERRORS, groundworkError, refusalCode } from '@/lib/parties/errors';
 
 /**
  * Drives the "new client created" popup shown after a save that auto-created a
@@ -1319,6 +1320,18 @@ function GenericRecordFormPage() {
       // storm_blocked/wedged/hard_stop are terminal (the tab is reloading) and
       // must NOT re-arm a retry.
       if (result.kind === 'version_mismatch') resyncPendingRef.current = true;
+      // A save the database refused (a permission, a rule, the file guard) says why, in the
+      // person's language; only a version conflict speaks of another user's edit.
+      const refused = result.kind === 'hard_stop' ? refusalCode(new Error(result.message)) : '';
+      if (refused && refused !== 'version_mismatch') {
+        addToast(
+          GROUNDWORK_ERRORS[refused]
+            ? groundworkError(new Error(result.message), isAr)
+            : (isAr ? `لم يُحفظ السجل: ${result.message}` : `The record was not saved: ${result.message}`),
+          'error',
+        );
+        return false;
+      }
       addToast(
         isAr
           ? 'تم تعديل هذا السجل من مستخدم آخر — حدّث الصفحة لمشاهدة التغييرات قبل الحفظ.'

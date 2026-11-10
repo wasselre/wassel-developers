@@ -48,6 +48,36 @@ export const TAB_SOURCES = [
   { file: 'src/pages/Settings/WhatsAppSettingsPage.tsx', list: 'tabs' },
 ];
 
+/**
+ * The new workspaces' own files in the shared areas (docs/shared-groundwork.md): routes that
+ * src/App.tsx renders, page grants that pages.ts spreads, sidebar rows that customPages.ts
+ * spreads, and the tab list. A slot's tab list may be empty until its workspace has tabs.
+ */
+export const WORKSPACE_SLOTS = [
+  { name: 'Procurement', routes: 'src/pages/Procurement/routes.tsx', render: '{procurementRoutes}', grants: 'src/lib/procurement/pageGrants.ts', spread: '...PROCUREMENT_PAGE_GRANTS',
+    pages: 'src/lib/procurement/navigation.ts', rows: '...PROCUREMENT_CUSTOM_PAGES', tabs: { file: 'src/pages/Procurement/sections.ts', list: 'PROCUREMENT_SECTIONS' } },
+  { name: 'Finance', routes: 'src/pages/Finance/routes.tsx', render: '{financeRoutes}', grants: 'src/lib/finance/pageGrants.ts', spread: '...FINANCE_PAGE_GRANTS',
+    pages: 'src/lib/finance/navigation.ts', rows: '...FINANCE_CUSTOM_PAGES', tabs: { file: 'src/pages/Finance/sections.ts', list: 'FINANCE_SECTIONS' } },
+  { name: 'Legal', routes: 'src/pages/Legal/routes.tsx', render: '{legalRoutes}', grants: 'src/lib/legal/pageGrants.ts', spread: '...LEGAL_PAGE_GRANTS',
+    pages: 'src/lib/legal/navigation.ts', rows: '...LEGAL_CUSTOM_PAGES', tabs: { file: 'src/pages/Legal/sections.ts', list: 'LEGAL_SECTIONS' } },
+  { name: 'HR', routes: 'src/pages/HR/routes.tsx', render: '{hrRoutes}', grants: 'src/lib/hr/pageGrants.ts', spread: '...HR_PAGE_GRANTS',
+    pages: 'src/lib/hr/navigation.ts', rows: '...HR_CUSTOM_PAGES', tabs: { file: 'src/pages/HR/sections.ts', list: 'HR_SECTIONS' } },
+];
+
+/** A slot is wired in: App.tsx renders its routes, pages.ts and customPages.ts spread its lists. */
+export function slotProblems(slots, read) {
+  const problems = [];
+  const app = read('src/App.tsx'); const pages = read('src/lib/access/pages.ts'); const custom = read('src/lib/customPages.ts');
+  for (const slot of slots) {
+    if (!app.includes(slot.render)) problems.push(`src/App.tsx does not render ${slot.name}'s routes (${slot.render})`);
+    if (!pages.includes(slot.spread)) problems.push(`src/lib/access/pages.ts does not spread ${slot.name}'s pages (${slot.spread})`);
+    if (!custom.includes(slot.rows)) problems.push(`src/lib/customPages.ts does not spread ${slot.name}'s rows (${slot.rows})`);
+    const entries = tabEntries(read(slot.tabs.file), slot.tabs.list);
+    if (entries === null) problems.push(`${slot.tabs.file}: tab list ${slot.tabs.list} not found`);
+  }
+  return problems;
+}
+
 /** api/ entry points with no signed-in person, or none needed. */
 export const API_WITHOUT_PERMISSION = {
   'api/version.ts': 'public: the deployed commit and nothing else',
@@ -263,17 +293,27 @@ export function checkRepository(root) {
     .map((f) => [`supabase/migrations/${f}`, read(`supabase/migrations/${f}`)]);
   const catalog = parseCatalog(migrations);
   const grants = parsePageGrants(read('src/lib/access/pages.ts'));
+  const slotPageProblems = [];
+  for (const slot of WORKSPACE_SLOTS) {
+    for (const [id, grant] of parsePageGrants(read(slot.grants))) {
+      if (grants.has(id)) slotPageProblems.push(`${slot.grants}: page ${id} is already in PAGE_GRANTS`);
+      grants.set(id, grant);
+    }
+  }
   const isTest = (path) => /\.test\.|__tests__/.test(path);
   const code = ['src', 'api', 'supabase/functions'].flatMap((dir) => walk(join(root, dir).replaceAll('\\', '/'), (p) => /\.tsx?$/.test(p) && !isTest(p) && !p.includes('/src/dev/')))
     .map(rel);
   const api = walk(join(root, 'api').replaceAll('\\', '/'), (p) => /\.ts$/.test(p) && !isTest(p) && !/\/api\/_lib\//.test(p)).map(rel);
   const used = [...code.flatMap((f) => usedKeys(f, read(f))), ...migrations.flatMap(([f, sql]) => usedKeys(f, sql))];
-  const customPages = [...read('src/lib/customPages.ts').matchAll(/^\s+id:\s*'([a-z_]+)',/gm)].map((m) => m[1]);
+  const customPages = ['src/lib/customPages.ts', ...WORKSPACE_SLOTS.map((slot) => slot.pages)]
+    .flatMap((file) => [...read(file).matchAll(/^\s+id:\s*'([a-z_]+)',/gm)].map((m) => m[1]));
   const named = new Set(code.flatMap((f) => [...read(f).matchAll(/\b(?:useCanAccessPage|workspacePageGrant)\(\s*["']([a-z_]+)["']|\bpageId="([a-z_]+)"/g)].map((m) => m[1] ?? m[2])));
   const pageProblems = [...new Set([...customPages, ...named])].filter((id) => !grants.has(id) && !RETIRED_PAGES[id]).map((id) => `page ${id} has no entry in PAGE_GRANTS`);
   return [
-    ...routeProblems(parseRoutes(read('src/App.tsx')), grants),
-    ...tabProblems(TAB_SOURCES, grants, read),
+    ...routeProblems([read('src/App.tsx'), ...WORKSPACE_SLOTS.map((slot) => read(slot.routes))].flatMap(parseRoutes), grants),
+    ...tabProblems([...TAB_SOURCES, ...WORKSPACE_SLOTS.map((slot) => slot.tabs).filter((t) => tabEntries(read(t.file), t.list)?.length)], grants, read),
+    ...slotProblems(WORKSPACE_SLOTS, read),
+    ...slotPageProblems,
     ...apiProblems(api, read),
     ...keyProblems(used, catalog),
     ...grantKeyProblems(grants, catalog),

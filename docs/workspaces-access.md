@@ -93,3 +93,12 @@ In the browser, once workspace access loads, `resolveActiveProfile` evaluates a 
 - Since 2026-11-03 a file opens to whoever can see the record or property row it is attached to, by that row's own rules (`docs/files-access.md`). `wassell_can_access_file` still answers for editing and deleting only.
 - `/m/legacy/*` still reads the retired `wassell_mos_*` capabilities through a marketing API that is not in this product; the routes open with Marketing membership and stay until Marketing replaces them.
 - Keys such as `geo.review`, `market.manage`, `operations.view`, `content_intelligence.view` and `competitors.manage` open screens whose API routes this product does not have yet (Phase 2 notes them as dead calls). The permission is in place for when those screens work.
+
+## Procurement, Finance, Legal and HR
+
+Each of these workspaces documents its own permissions, roles and checks in its own page, under
+"Access": [Procurement](procurement.md#access), [Finance](finance.md#access),
+[Legal](legal.md#access), [HR](hr.md#access). What they share (the party list's keys, handoffs
+and who sees them, workspace switches) is in [the shared groundwork](shared-groundwork.md). Their
+pages, tabs and sidebar rows live in their own files, which `scripts/product/check-access.mjs`
+reads like the shared ones (`WORKSPACE_SLOTS`).

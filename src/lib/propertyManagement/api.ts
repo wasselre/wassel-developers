@@ -127,6 +127,8 @@ export interface PmApi {
   assignees: () => Promise<Person[]>;
   /** Finance's list of repairs with an approved, owner-paid quote not yet billed in full. */
   repairsToBill: () => Promise<Row[]>;
+  /** Posted bills still owed on a cancelled repair, for Finance to correct. */
+  cancelledRepairBills: () => Promise<Row[]>;
   parties: (filters: Row, offset?: number) => Promise<{ total: number; parties: Row[]; can: Record<string, boolean> }>;
   party: (id: string) => Promise<Row>;
   partyAction: (action: string, payload: Row) => Promise<Row>;
@@ -184,6 +186,7 @@ export const supabasePmApi: PmApi = {
   soldBuyer: (inventoryUnit) => call('app_pm_sold_buyer', { p_inventory_unit: inventoryUnit }),
   assignees: () => call('app_pm_assignees'),
   repairsToBill: () => call('app_pm_repairs_to_bill'),
+  cancelledRepairBills: () => call('app_pm_cancelled_repair_bills'),
   parties: (filters, offset = 0) => call('app_pm_parties', { p_filters: filters, p_limit: 200, p_offset: offset }),
   party: (id) => call('app_pm_party', { p_id: id }),
   partyAction: (action, payload) => call('app_pm_party_action', { p_action: action, p_payload: payload }),

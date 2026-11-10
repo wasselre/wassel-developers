@@ -50,6 +50,7 @@ export default function FinancePage() {
       </Section>
       {mode === 'statement' && <Statement owners={(data.owners as Row[]) ?? []} onClose={() => setMode(null)} onIssued={reload} />}
       {can.manage && <RepairsToBill onBilled={reload} />}
+      <CancelledRepairBills />
       <Section title={t('الفواتير والتكاليف المشتركة', 'Bills and shared costs')} actions={can.manage && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'bill' ? null : 'bill')}><Plus size={13} />{t('فاتورة', 'Bill')}</button>}>
         {mode === 'bill' && <BillForm onDone={async () => { setMode(null); await reload(); }} />}
         <ul className="space-y-1 text-xs">{((data.bills as Row[]) ?? []).map((b) => <li key={String(b.id)} className="flex flex-wrap items-center gap-2">
@@ -214,8 +215,28 @@ function RepairsToBill({ onBilled }: { onBilled: () => Promise<void> }) {
       {' · '}{t('المعتمد', 'approved')} {sar(r.approved, isAr)}{' · '}{t('فُوتر', 'billed')} {sar(r.billed, isAr)}{' · '}{t('المتبقي', 'left')} <strong>{sar(r.left, isAr)}</strong>
       {r.done ? <Pill tone="good" text={t('العمل منجز', 'Work done')} /> : <Pill tone="warn" text={t('العمل لم يُنجز بعد', 'Work not finished')} />}
       <button type="button" className="app-secondary" disabled={busy}
-        onClick={() => void act(() => api.maintenanceAction('bill_from_request', { id: r.id }), async () => { await reload(); await onBilled(); })}>{t('صنع الفاتورة', 'Make the bill')}</button>
+        onClick={() => void act(() => api.maintenanceAction('bill_from_request', { id: r.id }), async () => { await reload(); await onBilled(); })}>{t('إنشاء الفاتورة', 'Make the bill')}</button>
     </li>)}</ul>
     <Refusal text={actError} />
+  </Section>;
+}
+
+/**
+ * Posted bills still owed on a repair that was cancelled (app_pm_cancelled_repair_bills): cancelling
+ * the repair left them to Finance, who corrects each with an adjustment. Shown only when there are some.
+ */
+function CancelledRepairBills() {
+  const isAr = useIsAr();
+  const t = useT();
+  const { data } = usePmLoad((a) => a.cancelledRepairBills(), []);
+  const list = data ?? [];
+  if (list.length === 0) return null;
+  return <Section title={t('فواتير مُرحّلة على صيانة أُلغيت', 'Posted bills on cancelled repairs')}>
+    <p className="text-xs text-amber-900">{t('أُلغي العمل بعد ترحيل فاتورته؛ صحّح كل فاتورة بقيد تسوية إن لم تعد مستحقة.', 'The work was cancelled after its bill was posted; correct each bill with an adjustment if it is no longer owed.')}</p>
+    <ul className="space-y-1 text-xs">{list.map((b) => <li key={String(b.id)} className="flex flex-wrap items-center gap-2">
+      <strong className="min-w-0 break-words">{text(b.title)}</strong> <bdi>{text(b.unit)}</bdi>{' · '}<bdi>{text(b.supplier)}</bdi>
+      {' · '}{sar(b.amount, isAr)}{Number(b.paid ?? 0) > 0 ? <>{' · '}{t('مدفوع', 'paid')} {sar(b.paid, isAr)}</> : null}
+      {b.cancel_reason ? <span className="text-charcoal/60">({text(b.cancel_reason)})</span> : null}
+    </li>)}</ul>
   </Section>;
 }

@@ -92,6 +92,7 @@ const api: PmApi = {
       phone_match: inv === 'inv9' ? { id: 'pt', name: 'مستأجر ت', linked_elsewhere: false } : null,
       owners: inv === 'inv2' ? [{ ownership_id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }] : [], free_share: inv === 'inv2' ? 0 : 100, can: { add: true } }
     : { found: false }),
+  cancelledRepairBills: async () => off([{ id: 'bl9', title: 'Fix the gate', unit: 'Court 5', supplier: 'Cool Air Co', amount: 200, paid: 0, cancel_reason: 'Not needed after all' }]),
   assignees: async () => [{ id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }, { id: 'lea', name: 'موظف تأجير', name_en: 'Leasing agent' }],
   repairsToBill: async () => off([{ id: 'r3', title: 'AC filter', unit: 'Court 5', contractor: 'Cool Air Co', status: 'closed', done: true, approved: 900, billed: 800, left: 100, quote_version: 2 },
     { id: 'r4', title: 'Paint the door', unit: 'Apartment 12', contractor: 'Cool Air Co', status: 'approved', done: false, approved: 120, billed: 0, left: 120, quote_version: 1 }]),

@@ -16,7 +16,10 @@ import { Building2, History, Plus, UserCheck, Users } from 'lucide-react';
 import { dayText } from '@/lib/commerce/format';
 import { STATUS_OPTIONS } from '@/lib/inventory/commercial';
 import { PmApiContext, requestKey, type Person, type PropertyMatch, type Row, type SoldBuyer, type Unit, type UnitDetail, type UnitViewers } from '@/lib/propertyManagement/api';
-import { ALERTS, BLOCKERS, HISTORY_ACTIONS, KEYS, LEASE_STATE, MARKETING, MATCH_WHY, OCCUPANCY, READINESS, pmError, word } from '@/lib/propertyManagement/labels';
+import { ALERTS, BLOCKERS, KEYS, LEASE_STATE, MARKETING, MATCH_WHY, OCCUPANCY, READINESS, historyWord, pmError, storedText, word } from '@/lib/propertyManagement/labels';
+
+/** A refusal that says the save found likely duplicates the form had not shown yet (someone saved one meanwhile). */
+const isDuplicateRefusal = (e: unknown) => String(e instanceof Error ? e.message : e).startsWith('possible_duplicate');
 import { Empty, Heading, Loading, Pill, ReasonForm, Refusal, Section, riyadhToday, text, useAct, useIsAr, usePmLoad, useT } from './parts';
 
 const STATE_TONE: Record<string, 'good' | 'warn' | 'bad' | 'info' | 'quiet'> = {
@@ -180,7 +183,7 @@ function UnitPanel({ id, staff, buildings, onChanged }: { id: string; staff: Per
       {d.inventory?.sales_status === 'sold' && d.can.ownership && <BuyerOffer unit={d.id} inventory={d.inventory.id} onDone={done} />}
       <ul className="space-y-1">{(d.ownership_history as Row[]).map((o) => <li key={String(o.id)} className="flex flex-wrap items-center gap-2 text-xs">
         <strong>{text(o.name)}</strong> {String(o.share)}% · {dayText(o.since, isAr)} {o.until ? `→ ${dayText(o.until, isAr)}` : ''}
-        {o.end_reason ? <span className="text-charcoal/60">({text(o.end_reason)})</span> : null}
+        {o.end_reason ? <span className="text-charcoal/60">({storedText(text(o.end_reason), isAr)})</span> : null}
         {d.can.ownership && !o.until && <EndOwnership unit={d.id} ownership={String(o.id)} onDone={done} />}
       </li>)}</ul>
       {ownerForm && <OwnershipForm unit={d.id} onDone={async () => { setOwnerForm(false); await done(); }} />}
@@ -200,18 +203,34 @@ function AssignForm({ unit, staff, buildings, onDone }: { unit: UnitDetail; staf
   const [building, setBuilding] = useState(String((unit as Row).building_id ?? unit.building?.id ?? ''));
   const own = String((unit as Row).own_manager_id ?? '');
   // A manager who no longer works in property management is not offered again: choose someone else.
-  const gone = Boolean(own) && !staff.some((s) => s.id === own);
-  const [manager, setManager] = useState(gone ? '' : own);
+  // Decided only from a staff list that has loaded, so a list that failed never empties the manager.
+  const gone = Boolean(own) && staff.length > 0 && !staff.some((s) => s.id === own);
+  const [picked, setPicked] = useState<string | null>(null);
+  const manager = picked ?? (gone ? '' : own);
+  const setManager = (v: string) => setPicked(v);
   const [viewers, setViewers] = useState<UnitViewers | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [matches, setMatches] = useState<PropertyMatch[] | null>(null);
+  const [reason, setReason] = useState('');
   const { busy, error, act } = useAct();
   const b = buildings.find((x) => String(x.id) === building);
   const buildingManager = (b?.manager as Person | null | undefined) ?? null;
   const inCharge = Boolean(manager || buildingManager);
-  const pick = (setter: (v: string) => void) => (v: string) => { setter(v); setViewers(null); setConfirmed(false); };
+  const pick = (setter: (v: string) => void) => (v: string) => { setter(v); setViewers(null); setConfirmed(false); setMatches(null); };
+  const moving = Boolean(building) && building !== String((unit as Row).building_id ?? unit.building?.id ?? '');
+  const search = () => api.propertyMatches('unit', { id: unit.id, building_id: building, label: unit.label, unit_number: unit.unit_number });
   const save = () => act(async () => {
+    let seen = matches;
+    if (moving && seen === null) { seen = await search(); setMatches(seen); if (seen.length > 0) return; }
     if (!inCharge && !confirmed) { setViewers(await api.unitViewers(building || null, null)); return; }
-    await api.property('unit_assign', { pm_unit_id: unit.id, building_id: building || null, manager_user_id: manager || null, ...(inCharge ? {} : { confirm_no_manager: true }) });
+    try {
+      await api.property('unit_assign', { pm_unit_id: unit.id, building_id: building || null, manager_user_id: manager || null,
+        ...(inCharge ? {} : { confirm_no_manager: true }), ...(seen && seen.length > 0 ? { duplicate_reason: reason } : {}) });
+    } catch (e) {
+      // Someone added a likely duplicate meanwhile: show it and ask for the reason.
+      if (isDuplicateRefusal(e)) { setMatches(await search()); return; }
+      throw e;
+    }
     await onDone();
   });
   return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -220,6 +239,7 @@ function AssignForm({ unit, staff, buildings, onDone }: { unit: UnitDetail; staf
     <label className="grid gap-1 text-xs">{t('المسؤول', 'Manager')}<select className="form-input text-xs" value={manager} onChange={(e) => pick(setManager)(e.target.value)}>
       <option value="">{buildingManager ? t(`مسؤول المبنى: ${personName(buildingManager, true)}`, `The building's manager: ${personName(buildingManager, false)}`) : t('لا أحد', 'Nobody')}</option>
       {staff.map((s) => <option key={s.id} value={s.id}>{personName(s, isAr)}</option>)}</select></label>
+    {matches && matches.length > 0 && <MatchList matches={matches} reason={reason} setReason={setReason} />}
     {gone && <p className="text-xs text-amber-900 sm:col-span-3">{t(`${personName(unit.manager, true)} لم يعد يعمل في إدارة الأملاك؛ اختر مسؤولاً جديداً.`, `${personName(unit.manager, false)} no longer works in property management; choose a new manager.`)}</p>}
     {viewers && !inCharge && <NoManagerNotice viewers={viewers} confirmed={confirmed} setConfirmed={setConfirmed} />}
     <div className="sm:col-span-3"><button type="submit" className={SAVE_CLASS} disabled={busy || (Boolean(viewers) && !inCharge && !confirmed)}>{t('حفظ', 'Save')}</button><Refusal text={error} /></div>
@@ -235,8 +255,8 @@ export function HistoryList({ entity, id }: { entity: string; id: string }) {
   return <ol className="max-h-72 space-y-1 overflow-y-auto text-xs">
     {data.map((h) => <li key={String(h.id)} className="border-b border-[#e3ccb833] pb-1">
       <span className="text-charcoal/60">{new Date(String(h.at)).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</span> ·{' '}
-      <strong>{word(HISTORY_ACTIONS, String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
-      {h.reason ? <span> · {text(h.reason)}</span> : null}
+      <strong>{historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
+      {h.reason ? <span> · {storedText(text(h.reason), isAr)}</span> : null}
     </li>)}
   </ol>;
 }
@@ -298,7 +318,7 @@ function NoManagerNotice({ viewers, confirmed, setConfirmed }: { viewers: UnitVi
   return <div className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs sm:col-span-3" role="status">
     <strong className="block text-amber-900">{t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.')}</strong>
     {viewers.everyone
-      ? <p>{t('سيراها كل من في الشركة، لأن الدور الافتراضي يعرض كل الوحدات.', 'Everyone in the company will see it: the default role shows every unit.')}</p>
+      ? <p>{t('سيراها كل من في مساحة العمل هذه، لأن دورها الافتراضي يعرض كل الوحدات.', 'Everyone in this workspace will see it: its default role shows every unit.')}</p>
       : <><p>{t('لن يراها إلا من يرى كل الوحدات:', 'Only the people who see every unit will see it:')}</p>
         <p className="break-words font-semibold">{names.length ? names.join(isAr ? '، ' : ', ') : t('لا أحد', 'Nobody')}</p></>}
     {!viewers.you_see && !viewers.everyone && <p className="font-semibold text-amber-900">{t('ولن تراها أنت بعد حفظها.', 'You will not see it yourself once it is saved.')}</p>}
@@ -367,7 +387,7 @@ function BuyerOffer({ unit, inventory, onDone }: { unit: string; inventory: stri
   const [key] = useState(requestKey);
   const { busy, error, act } = useAct();
   if (!data?.found || data.owner) return null;
-  if (!data.visible) return <p className="text-xs text-charcoal/60">{t('المشتري مسجّل في المبيعات وليس من عملائك؛ اطلب من مدير المكتب إضافته مالكاً.', 'The buyer is recorded in Sales but is not one of your clients; ask the office manager to add them as the owner.')}</p>;
+  if (!data.visible) return <p className="text-xs text-charcoal/60">{t('المشتري مسجّل في المبيعات وليس من عملائك؛ اطلب إضافته مالكاً ممن يرى هذا العميل في المبيعات ويسجّل الملكية.', 'The buyer is recorded in Sales but is not one of your clients; ask someone who sees this client in Sales and records owners to add them.')}</p>;
   const value = choice ?? buyerChoice(data);
   return <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2 text-xs" onSubmit={(e) => { e.preventDefault();
     void act(() => api.property('buyer_owner_add', { pm_unit_id: unit, request_key: key, ...buyerPayload(value) }), onDone); }}>
@@ -402,7 +422,13 @@ function BuildingForm({ staff, onDone }: { staff: Person[]; onDone: (message: st
       setMatches(seen);
       if (seen.length > 0) return;
     }
-    await api.property('building_save', seen.length > 0 ? { ...payload, duplicate_reason: reason } : payload);
+    try {
+      await api.property('building_save', seen.length > 0 ? { ...payload, duplicate_reason: reason } : payload);
+    } catch (e) {
+      // Someone added a likely duplicate meanwhile: show it and ask for the reason.
+      if (isDuplicateRefusal(e)) { setMatches(await api.propertyMatches('building', payload)); return; }
+      throw e;
+    }
     onDone(t('حُفظ المبنى.', 'The building is saved.'));
   });
   return <form className="grid gap-2 rounded-xl border border-[#e3ccb866] bg-white p-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -463,7 +489,14 @@ function UnitForm({ staff, buildings, canOwnership, onDone }: { staff: Person[];
     if ((firstSearch && seen.length > 0) || (!inCharge && !confirmed)) return;
     if (seen.length > 0) payload.duplicate_reason = reason;
     if (!inCharge) payload.confirm_no_manager = true;
-    const saved = await api.property('unit_save', payload);
+    let saved: Row;
+    try {
+      saved = await api.property('unit_save', payload);
+    } catch (e) {
+      // Someone added a likely duplicate meanwhile: show it and ask for the reason.
+      if (isDuplicateRefusal(e)) { setMatches(await api.propertyMatches('unit', payload)); return; }
+      throw e;
+    }
     let message = saved.repeated ? t('هذه الوحدة محفوظة من قبل.', 'This unit was already saved.') : t('حُفظت الوحدة.', 'The unit is saved.');
     let warn = false;
     if (offer && addBuyer) {
@@ -491,12 +524,13 @@ function UnitForm({ staff, buildings, canOwnership, onDone }: { staff: Person[];
           {text(r.code ?? r.number)} · {text(r.project)} · {salesStatus(r.sales_status, isAr)}{r.managed ? t(' (مُدارة)', ' (managed)') : ''}</option>)}
       </select></label>
       {buyer.data?.found && <div className="space-y-2 rounded-lg bg-cream/40 p-2 text-xs sm:col-span-3">
-        {!buyer.data.visible ? <p className="text-charcoal/60">{t('المشتري مسجّل في المبيعات وليس من عملائك؛ اطلب من مدير المكتب إضافته مالكاً بعد الحفظ.', 'The buyer is recorded in Sales but is not one of your clients; after saving, ask the office manager to add them as the owner.')}</p>
+        {!buyer.data.visible ? <p className="text-charcoal/60">{t('المشتري مسجّل في المبيعات وليس من عملائك؛ بعد الحفظ اطلب إضافته مالكاً ممن يرى هذا العميل في المبيعات ويسجّل الملكية.', 'The buyer is recorded in Sales but is not one of your clients; after saving, ask someone who sees this client in Sales and records owners to add them.')}</p>
           : <><BuyerLine buyer={buyer.data} />
             {offer ? <>
               <label className="flex items-center gap-1"><input type="checkbox" checked={addBuyer} onChange={(e) => setAddBuyer(e.target.checked)} />{t('إضافة المشتري مالكاً عند الحفظ', 'Add the buyer as owner when saving')}</label>
               {addBuyer && <BuyerFields buyer={offer} value={buyerValue} onChange={setChoice} />}
-            </> : buyer.data.owner ? <p className="text-charcoal/60">{t('مسجّل مالكاً لهذه الوحدة.', 'Already recorded as this unit\'s owner.')}</p> : null}</>}
+            </> : buyer.data.owner ? <p className="text-charcoal/60">{t('مسجّل مالكاً لهذه الوحدة.', 'Already recorded as this unit\'s owner.')}</p>
+              : <p className="text-charcoal/60">{t('إضافة شخص جديد تحتاج صلاحية إضافة الأشخاص وتسجيل الملكية.', 'Adding a new person needs the permissions to add people and record ownership.')}</p>}</>}
       </div>}
     </> : ([['label', t('اسم الوحدة', 'Unit name')], ['unit_number', t('رقم الوحدة', 'Unit number')], ['floor', t('الدور', 'Floor')], ['area', t('المساحة م²', 'Area m²')],
       ['bedrooms', t('الغرف', 'Bedrooms')], ['unit_type', t('النوع', 'Type')]] as const).map(([k, label]) =>

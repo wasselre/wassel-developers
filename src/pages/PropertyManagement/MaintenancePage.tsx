@@ -106,16 +106,18 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
     <p className="text-xs">{r.office_limit !== undefined && <>{t('حد المكتب', 'Office limit')}: <strong>{sar(r.office_limit, isAr)}</strong> · </>}
       {t('المقاول', 'Contractor')}: {text((r.contractor as Row | null)?.name) || '—'} · {t('يتحمل التكلفة', 'Cost borne by')}: {r.cost_bearer ? word(COST_BEARER, String(r.cost_bearer), isAr) : '—'}
       {' · '}{t('المكلّف', 'Assigned to')}: {text(isAr ? assignee?.name : assignee?.name_en ?? assignee?.name) || '—'}</p>
-    {can.assignee && !can.manage && <p className="rounded-lg bg-[#f2eef9] p-2 text-xs text-[#6B4226]">{live
-      ? t('هذا الطلب مُسند إليك. عرض السعر بانتظار الاعتماد؛ سجّل الإنجاز بعد اعتماده.', 'This repair is assigned to you. Its quote is waiting for approval; record that it is done once it is approved.')
+    {can.assignee && !can.manage && <p className="rounded-lg bg-[#f2eef9] p-2 text-xs text-[#6B4226]">{status === 'completed'
+      ? t('سجّلت إنجازه؛ يغلقه المكتب.', 'You recorded it as done; the office closes it.')
+      : ['closed', 'cancelled'].includes(status) ? t('هذا الطلب مغلق.', 'This repair is closed.')
+      : live ? t('هذا الطلب مُسند إليك. عرض السعر بانتظار الاعتماد؛ سجّل الإنجاز بعد اعتماده.', 'This repair is assigned to you. Its quote is waiting for approval; record that it is done once it is approved.')
       : t('هذا الطلب مُسند إليك: أضف صورة بعد العمل ثم سجّل الإنجاز.', 'This repair is assigned to you: add an after photo, then record that it is done.')}</p>}
     {can.manage && !['closed', 'cancelled'].includes(status) && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.maintenanceAction('triage', { id, ...triage }), done); }}>
       <label className="grid gap-1 text-xs">{t('المقاول', 'Contractor')}<select className="form-input text-xs" value={value('contractor_party_id', (r.contractor as Row | null)?.id)} onChange={(e) => setTriage({ ...triage, contractor_party_id: e.target.value })}>
-        <option value="">—</option>{contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)} {c.trade ? `· ${text(c.trade)}` : ''}</option>)}</select></label>
+        {!r.contractor && <option value="">—</option>}{contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)} {c.trade ? `· ${text(c.trade)}` : ''}</option>)}</select></label>
       {(assignees.data ?? []).length > 0 && <label className="grid gap-1 text-xs">{t('يُسند إلى', 'Assign to')}<select className="form-input text-xs" value={value('assigned_to', r.assigned_to)} onChange={(e) => setTriage({ ...triage, assigned_to: e.target.value })}>
-        <option value="">—</option>{(assignees.data ?? []).map((s) => <option key={s.id} value={s.id}>{isAr ? s.name : s.name_en ?? s.name}</option>)}</select></label>}
+        {!r.assigned_to && <option value="">—</option>}{(assignees.data ?? []).map((s) => <option key={s.id} value={s.id}>{isAr ? s.name : s.name_en ?? s.name}</option>)}</select></label>}
       <label className="grid gap-1 text-xs">{t('يتحمل التكلفة', 'Cost borne by')}<select className="form-input text-xs" value={value('cost_bearer', r.cost_bearer)} onChange={(e) => setTriage({ ...triage, cost_bearer: e.target.value })}>
-        <option value="">—</option><option value="owner">{t('المالك', 'Owner')}</option><option value="tenant">{t('المستأجر', 'Tenant')}</option><option value="office">{t('المكتب', 'Office')}</option><option value="warranty">{t('الضمان', 'Warranty')}</option></select></label>
+        {!r.cost_bearer && <option value="">—</option>}<option value="owner">{t('المالك', 'Owner')}</option><option value="tenant">{t('المستأجر', 'Tenant')}</option><option value="office">{t('المكتب', 'Office')}</option><option value="warranty">{t('الضمان', 'Warranty')}</option></select></label>
       <button type="submit" className="app-secondary disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || Object.keys(triage).length === 0}>{t('حفظ التغييرات', 'Save changes')}</button>
     </form>}
     <Section title={t('عروض الأسعار', 'Quotes')} actions={can.manage && !['completed', 'closed', 'cancelled'].includes(status) && <button type="button" className="app-secondary" onClick={() => setMode('quote')}><Plus size={13} />{t('عرض سعر', 'Quote')}</button>}>
@@ -123,7 +125,7 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
         <strong>v{String(q.version_no)}</strong> {sar(q.amount, isAr)} · {text(q.scope)} <Pill tone={q.status === 'approved' ? 'good' : q.status === 'submitted' ? 'warn' : 'quiet'} text={word(STATUS, String(q.status), isAr)} />
         {q.approval_route ? <span>{word(QUOTE_ROUTE, String(q.approval_route), isAr)} {q.owner ? `· ${text(q.owner)}` : ''} {q.approval_evidence ? `· ${text(q.approval_evidence)}` : ''}</span> : null}
       </li>)}</ul>
-      {mode === 'quote' && <SmallForm fields={[['amount', t('المبلغ', 'Amount')], ['scope', t('ما يشمله العمل', 'What the work covers')]]} onSubmit={(v) => api.maintenanceAction('quote_add', { id, ...v })} onDone={done} />}
+      {mode === 'quote' && <SmallForm fields={[['amount', t('السعر الكامل للعمل (يحل محل العرض الحالي)', 'The work\'s whole price (it replaces the current quote)')], ['scope', t('ما يشمله العمل', 'What the work covers')]]} onSubmit={(v) => api.maintenanceAction('quote_add', { id, ...v })} onDone={done} />}
       {live && can.approve && <div className="flex flex-wrap gap-2">
         <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.maintenanceAction('quote_approve', { id, route: 'office_limit' }), done)}>{t('اعتماد ضمن حد المكتب', 'Approve within the office\'s limit')}</button>
         <button type="button" className="app-secondary" onClick={() => setMode('owner')}>{t('سجّل موافقة المالك', 'Record the owner\'s approval')}</button>

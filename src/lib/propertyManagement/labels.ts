@@ -105,7 +105,57 @@ export const HISTORY_ACTIONS: Words = {
   occupancy_changed: ['تغيّر الإشغال', 'Occupancy changed'], readiness_changed: ['تغيّرت الجاهزية', 'Readiness changed'],
   keys_with_changed: ['تغيّر من معه المفاتيح', 'Keys changed hands'], marketing_changed: ['تغيّرت حالة التسويق', 'Marketing changed'],
   file_linked: ['أُرفق ملف', 'File attached'], party_client_linked: ['رُبط بعميل في المبيعات', 'Linked to a Sales client'],
+  changed_despite_matches: ['عُدّل رغم شبهه بآخر', 'Changed although it looked like one on file'],
+  party_created: ['أُضيف الشخص', 'Person added'], party_added: ['أُضيف الشخص', 'Person added'], party_updated: ['عُدّل الشخص', 'Person changed'],
+  party_archived: ['أُرشف الشخص', 'Person archived'], party_client_unlinked: ['فُك ربطه بعميل المبيعات', 'Unlinked from the Sales client'],
+  portal_linked: ['رُبط بالبوابة', 'Portal sign-in linked'], portal_unlinked: ['فُك ربط البوابة', 'Portal sign-in unlinked'],
+  agreement_created: ['أُنشئت الاتفاقية', 'Agreement drafted'], agreement_updated: ['عُدّلت الاتفاقية', 'Agreement changed'],
+  agreement_activated: ['فُعّلت الاتفاقية', 'Agreement started'], agreement_ended: ['انتهت الاتفاقية', 'Agreement ended'], agreement_cancelled: ['أُلغيت الاتفاقية', 'Agreement cancelled'],
+  terms_drafted: ['صيغت شروط', 'Terms drafted'], terms_approved: ['اعتُمدت شروط', 'Terms approved'], terms_rejected: ['رُفضت شروط', 'Terms rejected'],
+  enquiry_created: ['أُضيف استفسار', 'Enquiry added'], enquiry_updated: ['عُدّل استفسار', 'Enquiry changed'], enquiry_from_client: ['استفسار من عميل المبيعات', 'Enquiry from a Sales client'],
+  viewing_booked: ['حُجزت معاينة', 'Viewing booked'], application_submitted: ['قُدّم طلب', 'Application submitted'],
+  lease_drafted: ['صيغ عقد', 'Lease drafted'], lease_started: ['بدأ العقد', 'Lease started'], lease_cancelled: ['أُلغي العقد', 'Lease cancelled'],
+  amendment_drafted: ['صيغ تعديل على العقد', 'Lease amendment drafted'], version_submitted: ['قُدّمت نسخة للاعتماد', 'Version submitted'],
+  version_approved: ['اعتُمدت نسخة', 'Version approved'], version_rejected: ['رُفضت نسخة', 'Version rejected'], version_edited: ['عُدّلت نسخة', 'Version changed'],
+  moved_in: ['سكن المستأجر', 'Tenant moved in'], moved_out: ['خرج المستأجر', 'Tenant moved out'],
+  ejar_number_typed: ['أُدخل رقم إيجار', 'Ejar number typed'], ejar_requested: ['طُلبت خطوة إيجار', 'Ejar step requested'], ejar_capability_set: ['عُدّلت قدرة إيجار', 'Ejar capability changed'],
+  inspection_started: ['بدأ فحص', 'Inspection started'], inspection_completed: ['اكتمل فحص', 'Inspection completed'], inspection_cancelled: ['أُلغي فحص', 'Inspection cancelled'],
+  template_saved: ['حُفظ نموذج فحص', 'Inspection template saved'],
+  request_created: ['أُنشئ طلب صيانة', 'Repair request created'], request_triaged: ['صُنّف طلب الصيانة', 'Repair triaged'], request_scheduled: ['جُدول العمل', 'Work scheduled'],
+  request_completed: ['أُنجز العمل', 'Work completed'], request_closed: ['أُغلق الطلب', 'Repair closed'], request_reopened: ['أُعيد فتح الطلب', 'Repair reopened'],
+  request_cancelled: ['أُلغي الطلب', 'Repair cancelled'], quote_added: ['أُضيف عرض سعر', 'Quote added'], quote_approved: ['اعتُمد عرض سعر', 'Quote approved'],
+  quote_rejected: ['رُفض عرض سعر', 'Quote rejected'], quote_rejected_by_owner: ['رفض المالك عرض السعر', 'Quote rejected by the owner'],
+  bill_made: ['صُنعت فاتورة المورد', 'Supplier bill made'], bill_drafted: ['صيغت فاتورة', 'Bill drafted'], bill_posted: ['رُحّلت فاتورة', 'Bill posted'],
+  bill_paid: ['سُددت فاتورة', 'Bill paid'], bill_cancelled: ['أُلغيت فاتورة', 'Bill cancelled'],
+  receipt_recorded: ['سُجّل مقبوض', 'Receipt recorded'], receipt_verified: ['تُحقق من مقبوض', 'Receipt verified'], receipt_rejected: ['رُفض مقبوض', 'Receipt rejected'],
+  receipt_reversed: ['عُكس مقبوض', 'Receipt reversed'], receipt_duplicate_ignored: ['تُجوهل مقبوض مكرر', 'Repeated receipt ignored'],
+  dues_accrued: ['استُحقت مبالغ', 'Dues accrued'], credit_applied: ['طُبّق رصيد دائن', 'Credit applied'], promise_added: ['سُجّل وعد سداد', 'Promise to pay recorded'],
+  dispute_added: ['سُجّل اعتراض', 'Dispute recorded'], adjustment_posted: ['رُحّل قيد تسوية', 'Adjustment posted'], schedule_made: ['أُعد جدول الدفعات', 'Payment schedule made'],
+  settlement_proposed: ['اقتُرحت تسوية', 'Settlement proposed'], settlement_approved: ['اعتُمدت تسوية', 'Settlement approved'],
+  settlement_recorded: ['سُجّلت تسوية', 'Settlement recorded'], settlement_cancelled: ['أُلغيت تسوية', 'Settlement cancelled'],
+  opening_entered: ['أُدخل رصيد افتتاحي', 'Opening balance entered'], opening_signed_off: ['اعتُمد رصيد افتتاحي', 'Opening balance signed off'],
+  period_closed: ['أُقفل الشهر', 'Month closed'], period_reopened: ['أُعيد فتح الشهر', 'Month reopened'], statement_issued: ['صدر كشف حساب', 'Statement issued'],
+  deposit_proposed: ['اقتُرحت تسوية التأمين', 'Deposit settlement proposed'], deposit_approved: ['اعتُمدت تسوية التأمين', 'Deposit settlement approved'],
+  deposit_disputed: ['اعتُرض على تسوية التأمين', 'Deposit settlement disputed'], deposit_settled: ['سُوّي التأمين', 'Deposit settled'], deposit_cancelled: ['أُلغيت تسوية التأمين', 'Deposit settlement cancelled'],
+  import_previewed: ['عوين استيراد', 'Import previewed'], import_applied: ['طُبّق استيراد', 'Import applied'], import_reverted: ['تُراجع عن استيراد', 'Import undone'],
+  settings_saved: ['حُفظت الإعدادات', 'Settings saved'],
 };
+/** A history action in words; one with none says that a change was recorded, never the code. */
+export function historyWord(code: string | null | undefined, isAr: boolean): string {
+  const known = code ? HISTORY_ACTIONS[code] : undefined;
+  return known ? known[isAr ? 0 : 1] : (isAr ? 'تغيير مسجّل' : 'Recorded change');
+}
+
+/** Sentences the database stores in English for a person to read, in the person's language. */
+export function storedText(value: string | null | undefined, isAr: boolean): string {
+  const v = value ?? '';
+  const sold = /^Sold: the buyer in Sales owns it from (\d{4}-\d{2}-\d{2})$/.exec(v);
+  if (sold) return isAr ? `بيعت: يملكها المشتري في المبيعات من ${sold[1]}` : v;
+  const cancelled = /^Repair cancelled: ([\s\S]*)$/.exec(v);
+  if (cancelled) return isAr ? `أُلغي طلب الصيانة: ${cancelled[1]}` : v;
+  return v;
+}
+
 export const ALERTS: Words = {
   no_manager: ['بلا مسؤول', 'No manager'], no_owner: ['المالك غير مسجل', 'No owner recorded'], no_agreement: ['بلا اتفاقية', 'No agreement'],
   occupancy_unknown: ['الإشغال غير معروف', 'Occupancy unknown'], move_out_open: ['خروج لم يكتمل', 'Move-out open'], lease_past_end: ['عقد تجاوز نهايته', 'Lease past its end'],
@@ -114,8 +164,8 @@ export const ALERTS: Words = {
 
 /** Why a building or unit looks like one already on file (app_pm_property_matches). */
 export const MATCH_WHY: Words = {
-  building_number: ['رقم المبنى نفسه', 'Same building number'], name_district: ['الاسم نفسه في الحي نفسه', 'Same name in the same district'],
-  unit_number: ['رقم الوحدة نفسه في المبنى', 'Same unit number in the building'], unit_name: ['اسم الوحدة نفسه', 'Same unit name'],
+  building_number: ['رقم المبنى نفسه', 'Same building number'], name_district: ['الاسم نفسه، والحي نفسه أو غير مذكور', 'Same name, in the same district or with none given'],
+  unit_number: ['رقم الوحدة نفسه في المبنى', 'Same unit number in the building'], unit_name: ['اسم الوحدة نفسه في المبنى نفسه', 'Same unit name in the same building'],
 };
 
 const ERRORS: Words = {
@@ -143,7 +193,7 @@ const ERRORS: Words = {
   inspection_incomplete: ['الفحص ناقص.', 'The inspection is not complete.'],
   completion_evidence: ['الإنجاز يحتاج صورة بعد العمل وملاحظة.', 'Completion needs an after photo and a note.'],
   over_office_limit: ['المبلغ يتجاوز صلاحية المكتب؛ يعتمده المالك.', 'Above the office\'s limit: the owner approves it.'],
-  bill_over_approved: ['الفاتورة أكبر من عرض السعر المعتمد.', 'The bill is more than the approved quote.'],
+  bill_over_approved: ['فواتير هذا الطلب معاً ستتجاوز عرض السعر المعتمد.', 'The repair\'s bills together would come to more than the approved quote.'],
   four_eyes: ['يعتمد شخص آخر ما أدخلته أنت.', 'Someone else approves what you entered.'],
   period_closed: ['هذا الشهر مقفل.', 'This month is closed.'],
   reconciliation_failed: ['أصلح ما تظهره المطابقة قبل الإقفال.', 'Fix what the reconciliation shows before closing.'],
@@ -170,7 +220,7 @@ const ERRORS: Words = {
   client_linked: ['هذا العميل مرتبط بشخص آخر.', 'This client is already linked to another person.'],
   party_name: ['اكتب الاسم بالعربية أو الإنجليزية.', 'Write the name in Arabic or English.'],
   quote_not_approved: ['اعتمد عرض سعر أولاً.', 'Approve a quote first.'],
-  repair_billed: ['فواتير هذا الطلب بلغت عرض السعر المعتمد؛ أضف عرضاً جديداً لعمل إضافي.', 'Bills on this repair already reach the approved quote; add a new quote for more work.'],
+  repair_billed: ['فواتير هذا الطلب بلغت عرض السعر المعتمد. لعمل إضافي اطلب من الصيانة عرضاً جديداً بالسعر الكامل للطلب.', 'Bills on this repair already reach the approved quote. For more work, ask Maintenance for a new quote with the repair\'s whole price.'],
   assignee_not_found: ['اختر شخصاً نشطاً.', 'Choose an active person.'],
   request_not_found: ['هذا الطلب غير متاح.', 'This request is not available.'],
   unit_not_found: ['هذه الوحدة غير متاحة.', 'This unit is not available.'],
@@ -180,7 +230,7 @@ const ERRORS: Words = {
   buyer_phone_linked: ['جوال المشتري مسجّل لشخص مرتبط بعميل آخر في المبيعات؛ أضف المشتري سجلاً مستقلاً.', 'The buyer\'s phone belongs to someone linked to another Sales client; add the buyer as a separate person.'],
   ownership_after_sale: ['مسجّل مالك يبدأ في تاريخ البيع أو بعده؛ أنهِ ملكيته أولاً.', 'An owner is recorded from the sale date or later; end that ownership first.'],
   bill_open_exists: ['لهذا الطلب فاتورة لم تُسدّد بعد؛ أكملها أو ألغِها أولاً.', 'This repair already has a bill that is not paid; finish or cancel it first.'],
-  quote_below_billed: ['ما فُوتر على هذا الطلب أكبر من العرض الجديد؛ ألغِ مسودة الفاتورة أولاً إن كان العمل أقل.', 'The repair is already billed more than this quote; cancel the draft bill first if the work is smaller.'],
+  quote_below_billed: ['العرض الجديد يحل محل السابق وهو السعر الكامل للطلب، فلا يقل عمّا فُوتر عليه.', 'A new quote replaces the old one and is the repair\'s whole price, so it cannot be less than what is already billed.'],
   quote_pending: ['عرض السعر الحالي لم يُعتمد بعد.', 'The current quote is not approved yet.'],
   ownership_ends_after_sale: ['لمالك سابق نهاية مسجّلة بعد تاريخ البيع؛ صحّح تلك الملكية أولاً.', 'An owner\'s recorded end falls after the sale date; correct that ownership first.'],
   // Units, buildings and people.
@@ -288,7 +338,15 @@ export function pmError(e: unknown, isAr: boolean): string {
   // The person already on file is named, so the user can tell whether it is the buyer.
   if (code === 'buyer_phone_on_file' || code === 'buyer_phone_linked') {
     const who = rest.split(' has this phone')[0]?.trim();
-    return who ? `${known[isAr ? 0 : 1]} (${who})` : known[isAr ? 0 : 1];
+    return who && who !== 'Someone in People' ? `${known[isAr ? 0 : 1]} (${who})` : known[isAr ? 0 : 1];
+  }
+  // The amounts after the colon: the repair's bills together, and the approved quote or what is billed.
+  const amounts = [...rest.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
+  if (code === 'bill_over_approved' && amounts.length >= 2) {
+    return `${known[isAr ? 0 : 1]} ${isAr ? `(المجموع ${amounts[0]}، والمعتمد ${amounts[1]} ر.س)` : `(together ${amounts[0]}, approved ${amounts[1]} SAR)`}`;
+  }
+  if (code === 'quote_below_billed' && amounts.length >= 1) {
+    return `${known[isAr ? 0 : 1]} ${isAr ? `(فُوتر ${amounts[0]} ر.س)` : `(billed ${amounts[0]} SAR)`}`;
   }
   return known[isAr ? 0 : 1];
 }

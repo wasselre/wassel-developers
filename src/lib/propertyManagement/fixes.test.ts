@@ -3,7 +3,7 @@
 // and history actions are worded in both languages.
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HISTORY_ACTIONS, MATCH_WHY, pmError, word } from './labels';
+import { HISTORY_ACTIONS, MATCH_WHY, historyWord, pmError, storedText, word } from './labels';
 
 const migration = (): string => {
   const dir = 'supabase/migrations/';
@@ -55,6 +55,20 @@ describe('property management fixes: words', () => {
       expect(word(HISTORY_ACTIONS, action, true)).toMatch(/[؀-ۿ]/);
       expect(word(HISTORY_ACTIONS, action, false)).not.toBe(action);
     }
-    expect(word(HISTORY_ACTIONS, 'quote_added', false), 'an action with no words is shown as it came').toBe('quote_added');
+    // Every action the property migrations log has words (R9-U-6); anything else says a change was recorded.
+    const dir = 'supabase/migrations/';
+    const logged = new Set(readdirSync(dir).filter((n) => /property_management|pm_fixes/.test(n))
+      .flatMap((n) => [...readFileSync(dir + n, 'utf8').matchAll(/pm_log\('[a-z_]+', [^,]+, '([a-z_]+[a-z])'/g)].map((m) => m[1] ?? '')));
+    for (const action of logged) expect(HISTORY_ACTIONS[action], action).toBeDefined();
+    expect(historyWord('some_new_action', false)).toBe('Recorded change');
+    expect(historyWord('some_new_action', true)).toBe('تغيير مسجّل');
+    // Sentences the database stores in English read in Arabic on an Arabic screen (R9-U-5).
+    expect(storedText('Sold: the buyer in Sales owns it from 2026-10-07', true)).toBe('بيعت: يملكها المشتري في المبيعات من 2026-10-07');
+    expect(storedText('Repair cancelled: Owner fixed it', true)).toBe('أُلغي طلب الصيانة: Owner fixed it');
+    expect(storedText('Checked on site', true)).toBe('Checked on site');
+    // The amounts the server gives are shown (R9-U-3); a hidden person is not named in English (R9-U-5).
+    expect(pmError(new Error('bill_over_approved: Bills on this repair would come to 450.00, more than the approved 400.00'), false)).toContain('together 450.00, approved 400.00');
+    expect(pmError(new Error('quote_below_billed: The repair is already billed 70.00; a quote cannot be less'), true)).toContain('70.00');
+    expect(pmError(new Error('buyer_phone_on_file: Someone in People has this phone; say whether that is the buyer'), true)).not.toContain('Someone');
   });
 });

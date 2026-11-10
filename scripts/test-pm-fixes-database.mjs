@@ -35,6 +35,7 @@ for (const suffix of ['_property_management_foundations.sql', '_property_managem
 // Every shared groundwork migration on main, in order, whatever its number.
 for (const name of readdirSync('supabase/migrations').filter((n) => n.includes('_shared_groundwork')).sort()) await load(name.slice(14));
 await load('_pm_fixes_intake.sql');
+await load('_pm_fixes_r9.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -432,7 +433,7 @@ await check('request keys: never cut, so two long keys never answer each other',
 });
 
 // ---------------------------------------------------------------- 7. corrections from review round 2
-await check('a cancelled repair charges nobody: its draft bill goes with it, a posted bill stops the cancel, nothing is posted after', async () => {
+await check('a cancelled repair charges nobody: its draft bill goes with it, a posted bill stays for Finance to correct, nothing is posted after', async () => {
   const r = await repair('Replace the heater', '400');
   const draft = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r });
   const listed = (await call(U.acct, 'app_pm_repairs_to_bill'));
@@ -505,6 +506,42 @@ await check('ending the owners before a resale shortens only ownerships still op
   const before = await rows();
   assert.equal(await refusal(PEOPLE.owner, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: unit, phone_match: 'different', end_current: true }), 'ownership_ends_after_sale');
   assert.deepEqual(await rows(), before, 'its end, reason and who ended it are kept');
+});
+
+// ---------------------------------------------------------------- 8. corrections from the post-release reviews (R9)
+await check('R9: an edit or a move that makes a building or unit look like another needs a reason, as adding one does', async () => {
+  // Bare Block takes Cedar Court's number in the same city: a likely duplicate.
+  const bare = await scalar(`select id from app_pm_buildings where name_en = 'Bare Block'`);
+  const edit = { id: bare, name_en: 'Bare Block', building_number: '74-21', city: 'Riyadh', district: 'Al Yasmin' };
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', edit), 'possible_duplicate');
+  await call(U.boss, 'app_pm_property_action', 'building_save', { ...edit, duplicate_reason: 'The plot was renumbered by the municipality' });
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'changed_despite_matches'`, [bare]), 1);
+  // Saving it again unchanged searches nothing.
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', edit), null);
+  // A loose unit numbered 4 moved into Cedar Court, where Apartment 4 is.
+  const loose = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Loose flat', unit_number: '4', manager_user_id: U.mgr1 })).id;
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_assign', { pm_unit_id: loose, building_id: S.cedar }), 'possible_duplicate');
+  assert.equal(await scalar(`select building_id from app_pm_units where id = $1`, [loose]), null, 'nothing moved');
+  await call(U.boss, 'app_pm_property_action', 'unit_assign', { pm_unit_id: loose, building_id: S.cedar, duplicate_reason: 'Second flat 4 on the roof' });
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'changed_despite_matches'`, [loose]), 1);
+  // The same through an edit of the unit itself.
+  const other = (await call(U.boss, 'app_pm_property_action', 'unit_save', { label: 'Other flat', unit_number: '9', building_id: S.cedar })).id;
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_save', { id: other, label: 'Other flat', unit_number: '4', building_id: S.cedar }), 'possible_duplicate');
+});
+
+await check('R9: every way a bill opens is checked, and Finance sees posted bills left on cancelled repairs', async () => {
+  // The heater repair was cancelled with its draft bill; opening that bill again is refused.
+  const heater = await scalar(`select id from app_pm_requests where title = 'Replace the heater'`);
+  const cancelledBill = await scalar(`select id from app_pm_bills where request_id = $1`, [heater]);
+  await assert.rejects(db.query(`update app_pm_bills set status = 'draft' where id = $1`, [cancelledBill]), /request_state/);
+  // A bill written already paid above the approval is refused too.
+  const gate = await scalar(`select id from app_pm_requests where title = 'Fix the gate'`);
+  await assert.rejects(db.query(`insert into app_pm_bills(workspace_id, supplier_party_id, request_id, description, amount, bill_date, basis, status, paid)
+    values ($1, $2, $3, 'Paid twice', 150, current_date, 'unit', 'paid', 150)`, [PM, S.contractor, gate]), /request_state|bill_over_approved|bill_open_exists/);
+  // The gate's posted bill stayed with Finance when the repair was cancelled: it is listed to correct.
+  const left = await call(U.acct, 'app_pm_cancelled_repair_bills');
+  assert.deepEqual(left.map((b) => [b.title, Number(b.amount)]), [['Fix the gate', 200]]);
+  assert.equal(await refusal(U.maint, 'app_pm_cancelled_repair_bills'), 'permission_required');
 });
 
 await check('what stayed as it was: imports and keyless saves, and the old refusals in their old order', async () => {

@@ -1179,16 +1179,16 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------- Legal reads the terms it reviews
--- For the receiving side of hr_terms_review only, for that case and version, while the review is
--- with Legal or answered. The file then opens through app_files_follow_hr.
+-- For Legal's reviewer of that hr_terms_review only (app_private.hr_legal_reviews), for that case and
+-- version, while the review is with Legal; HR's checklist people read it too. The file then opens
+-- through app_files_follow_hr.
 CREATE FUNCTION public.app_hr_terms_for_review(p_handoff uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE h public.app_handoffs; tm public.app_hr_terms; c public.app_hr_cases;
 BEGIN
   PERFORM app_private.gw_signed_in();
   SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff AND type = 'hr_terms_review';
-  IF h.id IS NULL OR NOT (app_private.handoff_side('hr_terms_review', 'to') OR app_private.hr_holds('hr.cases.manage'))
-     OR h.status NOT IN ('open', 'accepted', 'answered') THEN
+  IF h.id IS NULL OR NOT (app_private.hr_legal_reviews(h.id) OR app_private.hr_holds('hr.cases.manage')) THEN
     RAISE EXCEPTION 'not_found: review' USING ERRCODE = 'WS404';
   END IF;
   SELECT * INTO c FROM public.app_hr_cases WHERE id = h.source_id;

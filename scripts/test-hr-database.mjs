@@ -33,8 +33,10 @@ await db.exec(`
   GRANT EXECUTE ON FUNCTION app_private.app_user_id() TO authenticated;
 `);
 await load('_workspace_kinds.sql');
-for (const suffix of ['_property_management_foundations.sql', '_shared_groundwork.sql', '_shared_groundwork_fixes.sql',
-  '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql', '_hr_workspace.sql', '_hr_functions.sql']) await load(suffix);
+await load('_property_management_foundations.sql');
+// Every groundwork migration, in order, as the parent asks; then HR's own.
+for (const name of readdirSync('supabase/migrations').filter((n) => /_shared_groundwork/.test(n)).sort()) await load(name.slice(14));
+for (const suffix of ['_hr_workspace.sql', '_hr_functions.sql']) await load(suffix);
 // Since 20261102100300 (not in this test chain) the invitation key belongs to Technical, Team & Access's workspace.
 await db.exec(`UPDATE app_permission_catalog SET workspace_kind = 'technical' WHERE key = 'users.invite'`);
 
@@ -82,7 +84,7 @@ const day = (base, n) => { const d = new Date(`${base}T00:00:00Z`); d.setUTCDate
 // ---------------------------------------------------------------- people and roles
 const U = {
   owner: PEOPLE.owner, custodian: uuid(401), custodian2: uuid(402), lineManager: uuid(403), staff: uuid(404), payroll: uuid(405),
-  teamAccess: uuid(406), legal: uuid(407), outsider: uuid(408), sensitiveOnly: uuid(409), linked: uuid(410), leaver: uuid(411),
+  teamAccess: uuid(406), legal: uuid(407), outsider: uuid(408), sensitiveOnly: uuid(409), linked: uuid(410), leaver: uuid(411), legal2: uuid(412),
 };
 for (const [name, id] of Object.entries(U)) {
   if (id === PEOPLE.owner) continue;
@@ -409,7 +411,7 @@ await check('H14 once Legal is set up, its reviewer reads that case\'s terms and
   // Legal's own release adds its receiving key; here only so a reviewer can hold it.
   await db.exec(`INSERT INTO app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort)
     VALUES ('legal.agreements.view', 'legal', false, false, 'See agreements', 'عرض الاتفاقيات', 1)`);
-  await giveRole('legal', 'test_reviewer', ['legal.agreements.view'], [U.legal]);
+  await giveRole('legal', 'test_reviewer', ['legal.agreements.view'], [U.legal, U.legal2]);
   let c = await call(U.custodian, 'app_hr_case_action', 'open', { kind: 'leaving', employee_id: E.e7, target_date: day(monthStart, 27), reason: 'termination', contested: true });
   const terms = await file(U.custodian, 'restricted', 'exit-terms.pdf');
   c = await call(U.custodian, 'app_hr_case_action', 'add_terms', { case_id: c.id, file_id: terms });
@@ -426,7 +428,15 @@ await check('H14 once Legal is set up, its reviewer reads that case\'s terms and
   assert.equal(read.terms.file_id, terms); assert.equal(read.case.contested, true);
   assert.equal(read.employee.employee_number, 'E-007');
   assert.equal(await refusal(U.outsider, 'app_hr_terms_for_review', h.id), 'not_found');
+  // Legal's own rule, once Legal is released: only the assigned reviewer of the request made from it.
+  await db.exec(`CREATE FUNCTION app_private.legal_reviews_handoff(p uuid) RETURNS boolean LANGUAGE sql STABLE AS
+    $$ SELECT app_private.app_user_id() = '${U.legal}'::uuid $$`);
+  assert.equal(await sees(U.legal2, terms), false, 'another Legal colleague who is not the reviewer does not');
+  assert.equal(await refusal(U.legal2, 'app_hr_terms_for_review', h.id), 'not_found');
+  assert.equal(await sees(U.legal, terms), true);
+  await db.exec(`DROP FUNCTION app_private.legal_reviews_handoff(uuid)`);
   await sqlAs(U.legal, `select app_private.handoff_answer($1, 'changes_required', '{"notes": "Notice period"}')`, [h.id]);
+  assert.equal(await sees(U.legal, terms), false, 'once Legal has answered, the terms close to Legal again');
   c = await call(U.custodian, 'app_hr_case', c.id);
   assert.equal(tasksOf(c).legal.done, false, 'changes required keeps the item open');
   const v2 = await file(U.custodian, 'restricted', 'exit-terms-v2.pdf');
@@ -607,6 +617,27 @@ await check('H23 Today counts what waits for each person', async () => {
   assert.ok(hr.leave_to_validate >= 1); assert.ok(hr.ids_expiring >= 1);
   assert.equal((await call(U.payroll, 'app_hr_today')).packs_to_receive, 0);
   assert.equal(await refusal(U.outsider, 'app_hr_today'), 'permission_required');
+});
+
+await check('H25 the HR read rule is what file_visible_now and file_attachable see, person by person and file by file', async () => {
+  const files = (await q(`select distinct file_id from app_hr_files union select file_id from app_hr_terms
+    union select export_file_id from app_hr_pay_packs where export_file_id is not null`)).map((r) => r.file_id);
+  assert.ok(files.length >= 10);
+  for (const user of [U.custodian, U.custodian2, U.lineManager, U.staff, U.payroll, U.legal, U.legal2, U.sensitiveOnly, U.outsider, U.owner]) {
+    for (const f of files) {
+      const own = await sees(user, f);
+      const fn = (await sqlAs(user, 'select app_private.file_visible_now($1) v', [f]))[0].v;
+      const attach = (await sqlAs(user, 'select app_private.file_attachable($1) v', [f]))[0].v;
+      assert.equal(fn, own, `file_visible_now matches the person's own query (${user} / ${f})`);
+      assert.equal(attach, own || (await scalar('select uploaded_by_user_id = $2 from files where id = $1', [f, user])) || user === U.owner, `file_attachable (${user} / ${f})`);
+    }
+  }
+  const open = await file(U.custodian, 'internal', 'not-hr.pdf');
+  // Past the attach guard (which refuses it), to show the read rule would not open it either.
+  await db.exec(`ALTER TABLE app_hr_files DISABLE TRIGGER app_hr_files_attach_guard`);
+  await db.query(`insert into app_hr_files(employee_id, entity, entity_id, file_id, kind, added_by) values ($1, 'employee', $1, $2, 'document', null)`, [E.e2, open]);
+  await db.exec(`ALTER TABLE app_hr_files ENABLE TRIGGER app_hr_files_attach_guard`);
+  assert.equal(await sees(U.custodian2, open), false, 'the rule opens named files only');
 });
 
 await check('H24 browsers cannot read HR tables or call the internal functions', async () => {

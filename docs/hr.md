@@ -96,8 +96,11 @@ Attaching (`app_hr_files`, `app_hr_terms.file_id`, `app_hr_pay_packs.export_file
 `app_private.hr_file_attach_guard`: the file must be one the person uploaded or can already open
 (`app_private.file_attachable`, `file_not_yours`), and it must be named (`file_not_restricted`).
 
-Read rule `app_files_follow_hr` on `files` (`app_private.hr_file_visible`): a file on an HR row opens by
-that row's rule.
+Read rule `app_files_follow_hr` on `files` (`confidentiality = 'restricted'`, never call recordings,
+and `app_private.hr_file_visible`): a named file on an HR row opens by that row's rule. The PGlite checks
+prove, person by person and file by file, that `file_visible_now` and `file_attachable` give the same
+answer as the person's own query. HR's handoff payloads name no files, so the groundwork's handoff file
+rule never opens an HR file (owner decision D-4: Legal's and HR's own rules decide).
 
 | Attached as | Opens to |
 | --- | --- |
@@ -106,7 +109,7 @@ that row's rule.
 | Checklist evidence | `hr.cases.manage` |
 | Leave paper (a medical note) | `hr.leave.validate` (and its uploader, the employee) |
 | Pay pack export | `hr.paypacks.prepare`, `hr.paypacks.receive` |
-| Employment terms under Legal review | also the receiving side of `hr_terms_review` (Legal's `legal.agreements.view`), for that case and version only, while the review is open, accepted or answered |
+| Employment terms under Legal review | also Legal's reviewer of that `hr_terms_review`, for that case and version only, while the review is with Legal and the checklist is open (`app_private.hr_legal_reviews`: Legal's `legal_reviews_handoff`, the assigned reviewer, once Legal's release has it; until then holders of `legal.agreements.view`) |
 
 A removed attachment opens nothing. System owners open every HR file (ruling 6).
 

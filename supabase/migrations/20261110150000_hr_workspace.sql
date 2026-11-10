@@ -699,10 +699,28 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(nullif(btrim(e.name_ar), ''), nullif(btrim(e.name_en), '')) $$;
 
 -- ---------------------------------------------------------------- files
+-- Is the caller Legal's reviewer of this hr_terms_review, for an open checklist, while the review is
+-- with Legal? Legal's own rule decides who reviews (app_private.legal_reviews_handoff: the assigned
+-- reviewer of the Legal request made from it) once Legal is set up; until its function exists, the
+-- holders of the type's receiving key. Never once Legal has answered, nor for a closed checklist.
+CREATE FUNCTION app_private.hr_legal_reviews(p_handoff uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE h public.app_handoffs; ok boolean;
+BEGIN
+  SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff AND type = 'hr_terms_review' AND source_table = 'app_hr_cases';
+  IF h.id IS NULL OR h.status NOT IN ('open', 'accepted') THEN RETURN false; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.app_hr_cases c WHERE c.id = h.source_id AND c.status = 'open') THEN RETURN false; END IF;
+  IF to_regprocedure('app_private.legal_reviews_handoff(uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT app_private.legal_reviews_handoff($1)' INTO ok USING p_handoff;
+    RETURN coalesce(ok, false);
+  END IF;
+  RETURN app_private.handoff_side('hr_terms_review', 'to');
+END $$;
+
 -- A file on an HR row opens by the rule of that row: identity papers, contracts and terms with
 -- hr.people.sensitive; health documents with hr.people.health; checklist evidence with
 -- hr.cases.manage; leave papers with hr.leave.validate; pay packs with the pay pack keys. Terms
--- also open to Legal's reviewers while that version's review is with them, for that case only.
+-- also open to Legal's reviewer while that version's review is with them, for that case only.
 CREATE FUNCTION app_private.hr_file_visible(p_file uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   -- The index lookups come first, so a file that is not HR's costs three probes and no permission check.
@@ -718,11 +736,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
     OR EXISTS (SELECT 1 FROM public.app_hr_terms t WHERE t.file_id = p_file AND (app_private.hr_holds('hr.people.sensitive')
       OR EXISTS (SELECT 1 FROM public.app_handoffs h
                   WHERE h.type = 'hr_terms_review' AND h.source_table = 'app_hr_cases' AND h.source_id = t.case_id
-                    AND h.source_version = t.version AND h.status IN ('open', 'accepted', 'answered')
-                    AND app_private.handoff_side('hr_terms_review', 'to')))) $$;
+                    AND h.source_version = t.version AND app_private.hr_legal_reviews(h.id)))) $$;
 
+-- HR's files are named (restricted), so this rule names restricted files, and never call recordings.
 CREATE POLICY app_files_follow_hr ON public.files FOR SELECT TO authenticated
-  USING (app_private.hr_file_visible(id));
+  USING (confidentiality = 'restricted' AND storage_bucket IS DISTINCT FROM 'call-recordings' AND app_private.hr_file_visible(id));
 
 -- Attaching opens a file to everyone the row's rule lets in, so a person attaches only a file
 -- they uploaded or can already open (shared groundwork). HR files go up named.
@@ -753,7 +771,7 @@ REVOKE ALL ON FUNCTION app_private.hr_actor(), app_private.hr_scope(text), app_p
   app_private.hr_require_on(), app_private.hr_my_employee_ids(), app_private.hr_team_ids(), app_private.hr_sees(text, uuid),
   app_private.hr_log(text, uuid, text, uuid, jsonb, text), app_private.hr_text(text, integer), app_private.hr_num(text),
   app_private.hr_money(text), app_private.hr_date(text), app_private.hr_uuid(text), app_private.hr_settings(),
-  app_private.hr_name(public.app_hr_employees), app_private.hr_file_attach_guard()
+  app_private.hr_name(public.app_hr_employees), app_private.hr_file_attach_guard(), app_private.hr_legal_reviews(uuid)
   FROM PUBLIC, anon, authenticated;
 -- The read rule on files calls this as the signed-in person.
 REVOKE ALL ON FUNCTION app_private.hr_file_visible(uuid) FROM PUBLIC, anon;

@@ -188,11 +188,14 @@ function OrderCard({ h, canDecide, onDone }: { h: IssuedOrder; canDecide: boolea
   </li>;
 }
 
-function FundingPanel({ codes }: { codes: CostCode[] }) {
+function FundingPanel({ codes, canDecide }: { codes: CostCode[]; canDecide: boolean }) {
   const t = useT();
   const { data, error, loading, reload } = useFinLoad((a) => a.funding(true), []);
   if (error) return <Refusal text={error} />;
   if (!data) return <Loading />;
+  // Funding requests and issued orders show to holders of their keys (D-6): without the decision key, an empty
+  // list says nothing about what is waiting, so the panel only shows the handoffs this person does see.
+  if (!canDecide && data.requests.length === 0 && data.orders.length === 0) return null;
   return <div className="grid gap-3 lg:grid-cols-2">
     <Section title={t('طلبات التمويل من المشتريات', 'Funding requests from Procurement')}>
       {loading && <Loading />}
@@ -242,6 +245,6 @@ export default function CostsPage() {
     </Section>}
     {project && canBudget && <BudgetPanel project={project} codes={codes.data?.codes ?? []} defaultRate={settings.data?.default_vat_rate ?? '15.00'} />}
     {!project && <Note>{t('اختر مشروعاً لترى تكاليفه وميزانيته.', 'Choose a project to see its costs and budget.')}</Note>}
-    {canFunding && <FundingPanel codes={codes.data?.codes ?? []} />}
+    {canFunding && <FundingPanel codes={codes.data?.codes ?? []} canDecide={canDecide} />}
   </section>;
 }

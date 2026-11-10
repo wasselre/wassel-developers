@@ -149,12 +149,21 @@ only hides what the person cannot use.
 | `finance.history.view` | | Change history | Controller, AP |
 | `finance.settings` | | Settings, export layout, switching Finance off, a project's basis | Manager |
 
-Handoffs follow the scope of the receiving key (owner, D-6): with `finance.bills.view` at 'all' a person sees every
+Handoffs follow the owner's rule D-6, as the shared groundwork applies it. Seeing one follows the scope at which a
+role holds any of its type's keys (sending, receiving, evidence): with `finance.bills.view` at 'all' a person sees every
 delivery, repair cost and legal hold sent to Finance; at 'team' those their team sent or worked on; at 'own' those they
-sent or worked on, so an own-scope clerk does not see new ones. Whoever takes incoming handoffs on holds the key at
-'all' (all three seeded roles do); a lead can take them on and an own-scope clerk then works the bill.
-`finance.reservations.decide` is unscoped. Finance's lists, Today's counts and take actions apply this
-(`app_private.fin_handoff_in_scope`).
+sent or worked on, so an own-scope clerk does not see new ones. Acting on one (taking it on, registering a repair's
+bill, applying a legal hold, deciding funding, committing an order) follows Finance's receiving key alone
+(`app_private.handoff_side_reaches(h, 'to')`, through `app_private.fin_may_act` and the groundwork's own checks): a
+person who sees it only through another workspace's key is refused `permission_required`. Whoever takes incoming
+handoffs on holds the key at 'all' (all three seeded roles do); a lead can take them on and an own-scope clerk then
+works the bill. `finance.reservations.decide` is unscoped, so its holders reach every funding request and issued
+order; `finance.costs.view` alone is none of their keys, so it shows Finance's own commitments but not the requests.
+
+Finance's lists and Today's counts work out each type's scopes and the caller's teams once per call
+(`app_private.fin_reach_of`, a plpgsql function the planner never runs per row) and test each row with the
+groundwork's `app_private.handoff_reached` (`fin_seen`, `fin_handoff_row`), the way `app_handoffs_list` does; check
+F21 holds the number of scope lookups steady as rows are added.
 
 The workspace page `finance` opens for whoever holds any of these; each section checks its own page. The
 receiving keys arrived with the functions that answer every type naming them. Other workspaces' checked

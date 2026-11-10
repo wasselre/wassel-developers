@@ -405,32 +405,6 @@ BEGIN
   END LOOP;
 END $$;
 
--- D-6 (owner, 2026-11-10): handoffs follow the role's scope of the receiving key. 'all' sees every handoff of
--- the type; 'team' those its team sent or worked on; 'own' those the person sent or worked on (an event of
--- theirs). Finance's lists and take actions use it beside the groundwork's own check; with the groundwork's
--- D-6 migration in, it is the groundwork's app_private.handoff_row_visible for a holder of the key.
-CREATE FUNCTION app_private.fin_handoff_in_scope(h public.app_handoffs, p_key text) RETURNS boolean
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE s text; me uuid := app_private.app_user_id();
-BEGIN
-  IF h.id IS NULL THEN RETURN false; END IF;
-  IF auth.uid() IS NULL OR app_private.is_system_owner() THEN RETURN true; END IF;
-  -- The groundwork's own rule once its D-6 migration is in (it ships before Finance); the lines below
-  -- are the same rule for the receiving key alone, for a database without it.
-  IF to_regprocedure('app_private.handoff_row_visible(public.app_handoffs)') IS NOT NULL THEN
-    RETURN app_private.has('finance', p_key) AND app_private.handoff_row_visible(h);
-  END IF;
-  s := app_private.can('finance', p_key);
-  IF s = 'all' THEN RETURN true; END IF;
-  IF s = 'none' OR me IS NULL THEN RETURN false; END IF;
-  IF s = 'own' THEN
-    RETURN h.opened_by = me OR EXISTS (SELECT 1 FROM public.app_handoff_events e WHERE e.handoff_id = h.id AND e.actor = me);
-  END IF;
-  RETURN h.opened_by IN (SELECT app_private.team_user_ids(app_private.fin_ws()))
-      OR EXISTS (SELECT 1 FROM public.app_handoff_events e WHERE e.handoff_id = h.id
-                  AND e.actor IN (SELECT app_private.team_user_ids(app_private.fin_ws())));
-END $$;
-
 -- The receipt and repair handoffs a bill answers.
 CREATE FUNCTION app_private.fin_bill_tell(p_bill uuid, p_step text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -656,9 +630,7 @@ BEGIN
   ELSIF v_source = 'repair' THEN
     v_repair := app_private.fin_uuid(f->>'repair_handoff_id');
     SELECT * INTO rh FROM public.app_handoffs WHERE id = v_repair AND type = 'pm_repair_cost';
-    IF rh.id IS NULL OR NOT app_private.handoff_visible(rh.type) OR NOT app_private.fin_handoff_in_scope(rh, 'finance.bills.view') THEN
-      RAISE EXCEPTION 'not_found: repair' USING ERRCODE = 'WS404';
-    END IF;
+    PERFORM app_private.fin_may_act(rh, 'repair');
     IF rh.status IN ('refused', 'withdrawn', 'superseded') OR (rh.status = 'answered' AND rh.answered_mode = 'manual') THEN
       RAISE EXCEPTION 'handoff_closed: %', rh.status USING ERRCODE = 'WS409';
     END IF;
@@ -828,9 +800,8 @@ DECLARE me uuid := app_private.fin_require('finance.bills.register'); h public.a
 BEGIN
   PERFORM app_private.fin_require_on();
   SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff;
-  IF h.id IS NULL OR h.type <> 'proc_receipt' OR NOT app_private.handoff_visible(h.type) OR NOT app_private.fin_handoff_in_scope(h, 'finance.bills.view') THEN
-    RAISE EXCEPTION 'not_found: delivery' USING ERRCODE = 'WS404';
-  END IF;
+  IF h.id IS NULL OR h.type <> 'proc_receipt' THEN RAISE EXCEPTION 'not_found: delivery' USING ERRCODE = 'WS404'; END IF;
+  PERFORM app_private.fin_may_act(h, 'delivery');
   IF h.status IN ('accepted', 'answered') THEN RETURN app_private.handoff_json(h) || jsonb_build_object('repeated', true); END IF;
   PERFORM app_private.handoff_receiver_may_act(h);
   IF h.status <> 'open' THEN RAISE EXCEPTION 'handoff_closed: %', h.status USING ERRCODE = 'WS409'; END IF;
@@ -859,9 +830,8 @@ DECLARE me uuid := app_private.fin_require('finance.bills.register'); h public.a
 BEGIN
   PERFORM app_private.fin_require_on();
   SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff;
-  IF h.id IS NULL OR h.type <> 'pm_repair_cost' OR NOT app_private.handoff_visible(h.type) OR NOT app_private.fin_handoff_in_scope(h, 'finance.bills.view') THEN
-    RAISE EXCEPTION 'not_found: repair' USING ERRCODE = 'WS404';
-  END IF;
+  IF h.id IS NULL OR h.type <> 'pm_repair_cost' THEN RAISE EXCEPTION 'not_found: repair' USING ERRCODE = 'WS404'; END IF;
+  PERFORM app_private.fin_may_act(h, 'repair');
   IF h.status IN ('accepted', 'answered') THEN RETURN app_private.handoff_json(h) || jsonb_build_object('repeated', true); END IF;
   PERFORM app_private.handoff_receiver_may_act(h);
   IF h.status <> 'open' THEN RAISE EXCEPTION 'handoff_closed: %', h.status USING ERRCODE = 'WS409'; END IF;
@@ -883,9 +853,8 @@ DECLARE me uuid := app_private.fin_require('finance.bills.resolve', 'finance.bil
 BEGIN
   PERFORM app_private.fin_require_on();
   SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff;
-  IF h.id IS NULL OR h.type <> 'legal_hold' OR NOT app_private.handoff_visible(h.type) OR NOT app_private.fin_handoff_in_scope(h, 'finance.bills.view') THEN
-    RAISE EXCEPTION 'not_found: legal hold' USING ERRCODE = 'WS404';
-  END IF;
+  IF h.id IS NULL OR h.type <> 'legal_hold' THEN RAISE EXCEPTION 'not_found: legal hold' USING ERRCODE = 'WS404'; END IF;
+  PERFORM app_private.fin_may_act(h, 'legal hold');
   IF h.status = 'answered' THEN RETURN app_private.handoff_json(h) || jsonb_build_object('repeated', true); END IF;
   PERFORM app_private.handoff_receiver_may_act(h);
   IF h.status NOT IN ('open', 'accepted') THEN RAISE EXCEPTION 'handoff_closed: %', h.status USING ERRCODE = 'WS409'; END IF;
@@ -912,29 +881,32 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 BEGIN
   PERFORM app_private.fin_require('finance.bills.view');
   RETURN jsonb_build_object(
-    'receipts', coalesce((SELECT jsonb_agg(app_private.handoff_json(h) || jsonb_build_object(
+    'receipts', coalesce((SELECT jsonb_agg(app_private.fin_handoff_row(h, r) || jsonb_build_object(
         'files', app_private.fin_handoff_files(h.payload),
         'order_known', EXISTS (SELECT 1 FROM public.app_handoffs o WHERE o.type = 'proc_order_issued' AND o.status NOT IN ('withdrawn', 'refused')
           AND o.payload->>'order_id' = h.payload->>'order_id' AND o.payload->>'order_version' = h.payload->>'order_version'),
         'bills', coalesce((SELECT jsonb_agg(jsonb_build_object('id', b.id, 'ref', app_private.fin_bill_ref(b.ref_no), 'status', b.status))
           FROM public.app_fin_bills b WHERE b.order_id = app_private.fin_uuid(h.payload->>'order_id') AND b.status <> 'cancelled'), '[]'::jsonb))
         ORDER BY h.opened_at DESC)
-      FROM public.app_handoffs h WHERE h.type = 'proc_receipt' AND h.status IN ('open', 'accepted', 'answered')
-        AND h.opened_at > now() - interval '400 days' AND app_private.fin_handoff_in_scope(h, 'finance.bills.view')), '[]'::jsonb),
-    'repairs', coalesce((SELECT jsonb_agg(app_private.handoff_json(h) || jsonb_build_object(
+      FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['proc_receipt']) r ON r.type = h.type
+      WHERE h.type = 'proc_receipt' AND h.status IN ('open', 'accepted', 'answered')
+        AND h.opened_at > now() - interval '400 days' AND app_private.fin_seen(h, r)), '[]'::jsonb),
+    'repairs', coalesce((SELECT jsonb_agg(app_private.fin_handoff_row(h, r) || jsonb_build_object(
         'files', app_private.fin_handoff_files(h.payload),
         'contractor', app_private.party_label(app_private.fin_uuid(h.payload->>'contractor_party_id')),
         'project', app_private.fin_project_json(app_private.fin_uuid(h.payload->>'project_id')),
         'bill', (SELECT jsonb_build_object('id', b.id, 'ref', app_private.fin_bill_ref(b.ref_no), 'status', b.status)
           FROM public.app_fin_bills b WHERE b.repair_handoff_id = h.id AND b.status <> 'cancelled')) ORDER BY h.opened_at DESC)
-      FROM public.app_handoffs h WHERE h.type = 'pm_repair_cost' AND h.status IN ('open', 'accepted', 'answered')
-        AND h.opened_at > now() - interval '400 days' AND app_private.fin_handoff_in_scope(h, 'finance.bills.view')), '[]'::jsonb),
-    'legal_holds', coalesce((SELECT jsonb_agg(app_private.handoff_json(h) || jsonb_build_object(
+      FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['pm_repair_cost']) r ON r.type = h.type
+      WHERE h.type = 'pm_repair_cost' AND h.status IN ('open', 'accepted', 'answered')
+        AND h.opened_at > now() - interval '400 days' AND app_private.fin_seen(h, r)), '[]'::jsonb),
+    'legal_holds', coalesce((SELECT jsonb_agg(app_private.fin_handoff_row(h, r) || jsonb_build_object(
         'party', app_private.party_label(app_private.fin_uuid(h.payload->>'party_id')),
         'in_force', EXISTS (SELECT 1 FROM app_private.fin_legal_holds(app_private.fin_uuid(h.payload->>'party_id')) x WHERE x.id = h.id))
         ORDER BY h.opened_at DESC)
-      FROM public.app_handoffs h WHERE h.type = 'legal_hold' AND h.status IN ('open', 'accepted', 'answered')
-        AND app_private.fin_handoff_in_scope(h, 'finance.bills.view')), '[]'::jsonb),
+      FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['legal_hold']) r ON r.type = h.type
+      WHERE h.type = 'legal_hold' AND h.status IN ('open', 'accepted', 'answered')
+        AND app_private.fin_seen(h, r)), '[]'::jsonb),
     'can', jsonb_build_object('take', app_private.fin_holds('finance.bills.register') AND app_private.handoff_receiver_live('proc_receipt'),
       'legal', (app_private.fin_holds('finance.bills.resolve') OR app_private.fin_holds('finance.bills.register')) AND app_private.handoff_receiver_live('legal_hold')));
 END $$;
@@ -982,7 +954,7 @@ REVOKE ALL ON FUNCTION app_private.fin_bill_number_norm(text), app_private.fin_b
   app_private.fin_order_receipts(uuid), app_private.fin_order_lines(uuid), app_private.fin_accepted_qty(uuid, text), app_private.fin_legal_holds(uuid),
   app_private.fin_approval_limit(), app_private.fin_answer(uuid, text, jsonb, text, uuid), app_private.fin_bill_order_lines(uuid),
   app_private.fin_match(uuid), app_private.fin_bill_tell(uuid, text), app_private.fin_bill_paid(uuid),
-  app_private.fin_receipt_cover(uuid), app_private.fin_tell_receipts(uuid), app_private.fin_handoff_in_scope(public.app_handoffs, text),
+  app_private.fin_receipt_cover(uuid), app_private.fin_tell_receipts(uuid),
   app_private.fin_bill_version_add(uuid, jsonb, uuid), app_private.fin_hold_json(public.app_fin_holds),
   app_private.fin_bill_row(public.app_fin_bills), app_private.fin_bill_figures(uuid), app_private.fin_entity_visible(text, uuid)
   FROM PUBLIC, anon, authenticated;

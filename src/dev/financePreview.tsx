@@ -10,7 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
-import { FinApiContext, type Amount, type BillDetail, type BillRow, type FinApi, type FinanceSettings } from '@/lib/finance/api';
+import { FinApiContext, type Amount, type BillDetail, type BillRow, type FinApi, type FinanceSettings, type Funding } from '@/lib/finance/api';
 import type { Handoff } from '@/lib/handoffs/api';
 import type { Party, PartyDetail } from '@/lib/parties/api';
 import FinanceWorkspace from '@/pages/Finance/FinanceWorkspace';
@@ -97,7 +97,7 @@ const api: FinApi = {
   saveBudgetDraft: async () => ok('saveBudgetDraft', {} as never),
   approveBudget: async () => ok('approveBudget', {} as never),
   discardBudget: async () => ok('discardBudget', {} as never),
-  funding: async () => ({ can: { decide: true }, commitments: [{ id: 'c1', handoff_id: 'h-o1', reservation_id: 'r1', order_id: 'o1', order_number: 'PO-0001', order_version: 1, project,
+  funding: async () => fundingFor({ can: { decide: true }, commitments: [{ id: 'c1', handoff_id: 'h-o1', reservation_id: 'r1', order_id: 'o1', order_number: 'PO-0001', order_version: 1, project,
       cost_code: CODES[0]!, supplier: label(S1), amount: amt('10000.00', '15.00', '1500.00', '11500.00'), released_remainder: pair('0.00', '0.00'),
       lines: [{ line_id: 'L1', description: 'Façade panels', qty: '100', unit: 'panel', unit_price: '100.00', amount: '10000.00' }], funding_by_evidence: false, status: 'open', created_by: me, created_at: now }],
     requests: [{ ...handoff('h-f1', 'proc_funding', { order_number: 'PO-0007', order_version: 2, cost_code: 'MEP-02', amount: amt('30000.00', '15.00', '4500.00', '34500.00') }),
@@ -167,6 +167,10 @@ const ROLE_KEYS: Record<string, string[]> = {
 };
 ROLE_KEYS.manager = [...new Set([...ROLE_KEYS.controller!, ...ROLE_KEYS.ap!, ...ROLE_KEYS.treasury!, 'finance.settings'])];
 const role = params.get('role') ?? 'manager';
+/** D-6 in the preview: without the decision key, funding requests and issued orders are not listed. */
+function fundingFor(all: Funding): Funding {
+  return (ROLE_KEYS[role] ?? ROLE_KEYS.manager!).includes('finance.reservations.decide') ? all : { ...all, requests: [], orders: [], can: { decide: false } };
+}
 const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'finw', kind: 'finance', name_en: 'Finance', name_ar: 'المالية',
   member: true, can_configure: true, permissions: Object.fromEntries((ROLE_KEYS[role] ?? ROLE_KEYS.manager!).map((k) => [k, 'all' as GrantScope])) }] } as MyAccess;
 useAccessStore.setState({ me: access, status: 'ready', error: '' });

@@ -418,6 +418,65 @@ BEGIN
     FROM public.files f WHERE f.id = ANY (ids));
 END $$;
 
+-- Seeing and acting on handoffs (D-6, owner 2026-11-10; groundwork review round 9): a person sees a handoff when the
+-- scope at which a role holds one of its type's keys (sending, receiving, evidence) reaches it, and acts on one sent
+-- to Finance through the receiving key alone. A list works out each type's scopes and the caller's teams once per
+-- call (fin_reach_of: plpgsql, so the planner runs it once and never per row, as the groundwork's handoff list does
+-- since 20261111140450) and tests each row with the groundwork's plain app_private.handoff_reached.
+CREATE TYPE app_private.fin_reach AS (type text, live boolean, is_owner boolean, me uuid,
+  s_from text, s_to text, s_manual text, team_from uuid[], team_to uuid[]);
+
+CREATE FUNCTION app_private.fin_reach_of(p_types text[]) RETURNS SETOF app_private.fin_reach
+LANGUAGE plpgsql STABLE SECURITY DEFINER ROWS 4 SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE v_owner boolean := auth.uid() IS NULL OR app_private.is_system_owner(); v_me uuid := app_private.app_user_id();
+  t public.app_handoff_types; x app_private.fin_reach;
+BEGIN
+  FOR t IN SELECT * FROM public.app_handoff_types ht WHERE ht.key = ANY (p_types) LOOP
+    x.type := t.key; x.live := app_private.handoff_receiver_live(t.key); x.is_owner := v_owner; x.me := v_me;
+    IF v_owner THEN
+      x.s_from := 'all'; x.s_to := 'all'; x.s_manual := 'all'; x.team_from := NULL; x.team_to := NULL;
+    ELSE
+      x.s_from := CASE WHEN t.from_key IS NULL THEN 'none' ELSE app_private.handoff_key_scope(t.from_kind, t.from_key) END;
+      x.s_to := CASE WHEN t.to_key IS NULL THEN 'none' ELSE app_private.handoff_key_scope(t.to_kind, t.to_key) END;
+      x.s_manual := CASE WHEN t.manual_key IS NULL THEN 'none' ELSE app_private.handoff_key_scope(t.from_kind, t.manual_key) END;
+      x.team_from := CASE WHEN 'team' IN (x.s_from, x.s_manual) THEN app_private.handoff_team(t.from_kind) END;
+      x.team_to := CASE WHEN x.s_to = 'team' THEN app_private.handoff_team(t.to_kind) END;
+    END IF;
+    RETURN NEXT x;
+  END LOOP;
+END $$;
+
+-- Whether the caller sees this handoff, from the scopes already worked out.
+CREATE FUNCTION app_private.fin_seen(h public.app_handoffs, r app_private.fin_reach) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT r.is_owner OR app_private.handoff_reached(h, r.s_to, r.me, r.team_to)
+      OR app_private.handoff_reached(h, r.s_from, r.me, r.team_from)
+      OR app_private.handoff_reached(h, r.s_manual, r.me, r.team_from) $$;
+
+-- A handoff for Finance's lists: the groundwork's handoff_json, with what the reader may do worked out from the
+-- scopes already in hand (the same flags as the groundwork's app_handoffs_list).
+CREATE FUNCTION app_private.fin_handoff_row(h public.app_handoffs, r app_private.fin_reach) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT app_private.handoff_json_base(h) || jsonb_build_object('receiver_on', r.live, 'can', jsonb_build_object(
+    'record_evidence', h.status IN ('open', 'accepted') AND NOT r.live
+      AND (r.is_owner OR app_private.handoff_reached(h, r.s_manual, r.me, r.team_from)) AND h.opened_by IS DISTINCT FROM r.me,
+    'answer', (h.status IN ('open', 'accepted') OR (h.status = 'answered' AND h.answered_mode = 'workspace')) AND r.live
+      AND (r.is_owner OR app_private.handoff_reached(h, r.s_to, r.me, r.team_to))
+      AND (r.is_owner OR h.opened_by IS DISTINCT FROM r.me))) $$;
+
+-- Acting on a handoff sent to Finance follows Finance's receiving key: a person who sees it only through another key
+-- is refused (permission_required), one who does not see it is told it is not there.
+CREATE FUNCTION app_private.fin_may_act(h public.app_handoffs, p_what text) RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF h.id IS NULL THEN RAISE EXCEPTION 'not_found: %', p_what USING ERRCODE = 'WS404'; END IF;
+  IF app_private.handoff_side_reaches(h, 'to') THEN RETURN; END IF;
+  IF app_private.handoff_visible(h.type) AND app_private.handoff_row_visible(h) THEN
+    RAISE EXCEPTION 'permission_required: %', (SELECT t.to_key FROM public.app_handoff_types t WHERE t.key = h.type) USING ERRCODE = 'WS403';
+  END IF;
+  RAISE EXCEPTION 'not_found: %', p_what USING ERRCODE = 'WS404';
+END $$;
+
 CREATE FUNCTION app_private.fin_uuid_list(p jsonb) RETURNS uuid[]
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, app_private, pg_temp AS $$
   SELECT coalesce(array_agg(app_private.fin_uuid(x)) FILTER (WHERE app_private.fin_uuid(x) IS NOT NULL), '{}'::uuid[])
@@ -1030,8 +1089,8 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 BEGIN
   PERFORM app_private.fin_require('finance.reservations.decide', 'finance.costs.view');
   RETURN jsonb_build_object(
-    'requests', coalesce((SELECT jsonb_agg(app_private.handoff_json(h) || jsonb_build_object(
-        'reservation', (SELECT app_private.fin_reservation_json(r) FROM public.app_fin_reservations r WHERE r.handoff_id = h.id),
+    'requests', coalesce((SELECT jsonb_agg(app_private.fin_handoff_row(h, r) || jsonb_build_object(
+        'reservation', (SELECT app_private.fin_reservation_json(fr) FROM public.app_fin_reservations fr WHERE fr.handoff_id = h.id),
         'project', app_private.fin_project_json(app_private.fin_uuid(h.payload->>'project_id')),
         'supplier', app_private.party_label(app_private.fin_uuid(h.payload->>'supplier_party_id')),
         'cost_code_known', app_private.fin_code_id(h.payload->>'cost_code') IS NOT NULL,
@@ -1040,18 +1099,21 @@ BEGIN
                     'basis', app_private.fin_basis(app_private.fin_uuid(h.payload->>'project_id')))
                     FROM (SELECT app_private.fin_available(app_private.fin_uuid(h.payload->>'project_id'), app_private.fin_code_id(h.payload->>'cost_code')) a) q) END))
         ORDER BY h.opened_at DESC)
-      FROM public.app_handoffs h WHERE h.type = 'proc_funding'
+      FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['proc_funding']) r ON r.type = h.type
+      WHERE h.type = 'proc_funding' AND app_private.fin_seen(h, r)
        AND (NOT coalesce(p_open_only, true) OR h.status IN ('open', 'accepted')
-            OR EXISTS (SELECT 1 FROM public.app_fin_reservations r WHERE r.handoff_id = h.id AND r.status IN ('held', 'reserved')))), '[]'::jsonb),
-    'orders', coalesce((SELECT jsonb_agg(app_private.handoff_json(h) || jsonb_build_object(
+            OR EXISTS (SELECT 1 FROM public.app_fin_reservations fr WHERE fr.handoff_id = h.id AND fr.status IN ('held', 'reserved')))), '[]'::jsonb),
+    'orders', coalesce((SELECT jsonb_agg(app_private.fin_handoff_row(h, r) || jsonb_build_object(
         'files', app_private.fin_handoff_files(h.payload),
         'commitment', (SELECT app_private.fin_commitment_json(c) FROM public.app_fin_commitments c WHERE c.handoff_id = h.id),
         -- Commit it here: open, or settled by evidence while Finance was off and not committed since.
         'can_commit', NOT EXISTS (SELECT 1 FROM public.app_fin_commitments c WHERE c.handoff_id = h.id)
           AND (h.status IN ('open', 'accepted') OR (h.status = 'answered' AND h.answered_mode = 'manual'))
-          AND app_private.fin_holds('finance.reservations.decide') AND app_private.handoff_receiver_live(h.type)
-          AND (app_private.is_system_owner() OR h.opened_by IS DISTINCT FROM app_private.app_user_id())) ORDER BY h.opened_at DESC)
-      FROM public.app_handoffs h WHERE h.type = 'proc_order_issued'
+          AND app_private.fin_holds('finance.reservations.decide') AND r.live
+          AND (r.is_owner OR app_private.handoff_reached(h, r.s_to, r.me, r.team_to))
+          AND (r.is_owner OR h.opened_by IS DISTINCT FROM r.me)) ORDER BY h.opened_at DESC)
+      FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['proc_order_issued']) r ON r.type = h.type
+      WHERE h.type = 'proc_order_issued' AND app_private.fin_seen(h, r)
        AND (NOT coalesce(p_open_only, true) OR h.status IN ('open', 'accepted')
             OR (h.status = 'answered' AND h.answered_mode = 'manual' AND NOT EXISTS (SELECT 1 FROM public.app_fin_commitments c WHERE c.handoff_id = h.id)))), '[]'::jsonb),
     'commitments', CASE WHEN coalesce(p_open_only, true) THEN '[]'::jsonb ELSE coalesce((SELECT jsonb_agg(app_private.fin_commitment_json(c) ORDER BY c.created_at DESC)
@@ -1078,6 +1140,8 @@ REVOKE ALL ON FUNCTION app_private.fin_scope(text), app_private.fin_holds(text),
   app_private.fin_ws(), app_private.fin_settings(), app_private.fin_basis(uuid), app_private.fin_on_basis(text, numeric, numeric),
   app_private.fin_project_json(uuid), app_private.fin_is_project(uuid), app_private.fin_code_json(uuid), app_private.fin_code_id(text),
   app_private.fin_cost_code_active(text), app_private.fin_handoff_files(jsonb), app_private.fin_uuid_list(jsonb),
+  app_private.fin_reach_of(text[]), app_private.fin_seen(public.app_handoffs, app_private.fin_reach),
+  app_private.fin_handoff_row(public.app_handoffs, app_private.fin_reach), app_private.fin_may_act(public.app_handoffs, text),
   app_private.fin_attach(text, uuid, uuid, text), app_private.fin_latest_handoff(text, uuid),
   app_private.fin_answer(uuid, text, jsonb, text, uuid), app_private.fin_lock_project(uuid),
   app_private.fin_cost_code_row(public.app_fin_cost_codes), app_private.fin_cost_code_list(), app_private.fin_cost_lines(uuid), app_private.fin_bill_figures(uuid),

@@ -777,4 +777,59 @@ await check('F20 D-6: incoming handoffs follow the scope of finance.bills.view; 
   assert.ok(Number(today.deliveries_waiting) >= 1);
 });
 
+await check('F21 acting follows the receiving key and lists work out scopes once per call: a repair seen through the sending key is not taken on; the funding list follows D-6', async () => {
+  // U.member holds finance.bills.view at own and finance.bills.register (F20); now also Property's sending key at all.
+  await giveRole('property', 'test_router_member', ['pm.repairs.route'], [U.member]);
+  const repair = uuid(7901);
+  const h = await send(U.pm, 'pm_repair_cost', 'app_pm_requests', repair, 1, { repair_id: repair, unit_id: uuid(7902), project_id: P2, contractor_party_id: S2,
+    amount: amt('500.00', '15.00', '75.00', '575.00'), evidence_file_ids: [] });
+  const seen = (await call(U.member, 'app_fin_bill_inbox')).repairs.find((r) => r.id === h.id);
+  assert.ok(seen, 'seen through the sending key');
+  assert.equal(seen.can.answer, false, 'but not answered through it');
+  assert.equal(await refusal(U.member, 'app_fin_repair_take', h.id), 'permission_required');
+  const file = await upload(U.member, 'repair-2.pdf');
+  assert.equal(await refusal(U.member, 'app_fin_bill_register', { source: 'repair', repair_handoff_id: h.id, party_id: S2, bill_number: 'R-9', bill_date: '2026-11-04',
+    cost_code: 'MNT-03', before_vat: '500.00', vat_rate: '15', file_id: file }, 'bill-req-0091'), 'permission_required');
+  const ap = (await call(U.ap, 'app_fin_bill_inbox')).repairs.find((r) => r.id === h.id);
+  assert.equal(ap.can.answer, true, 'the receiving key at all answers it');
+  assert.equal((await call(U.ap, 'app_fin_repair_take', h.id)).status, 'accepted');
+
+  const ctl = await call(U.controller, 'app_fin_funding', false);
+  assert.ok(ctl.requests.length > 0 && ctl.orders.length > 0, 'the controller sees funding requests and issued orders');
+  const apFunding = await call(U.ap, 'app_fin_funding', false);
+  assert.deepEqual([apFunding.requests.length, apFunding.orders.length], [0, 0], 'finance.costs.view is none of their keys (D-6)');
+  assert.ok(apFunding.commitments.length > 0, "Finance's own commitments still show");
+
+  // Once per call: the groundwork's scope lookups do not grow with the rows.
+  await db.exec(`ALTER FUNCTION app_private.handoff_key_scope(text, text) RENAME TO handoff_key_scope_counted;
+    CREATE FUNCTION app_private.handoff_key_scope(p_kind text, p_key text) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $f$
+    BEGIN
+      PERFORM set_config('test.scope_calls', (coalesce(nullif(current_setting('test.scope_calls', true), ''), '0')::int + 1)::text, false);
+      RETURN app_private.handoff_key_scope_counted(p_kind, p_key);
+    END $f$;`);
+  const lookups = async (user, fn, ...args) => {
+    await db.exec(`SELECT set_config('test.scope_calls', '0', false)`);
+    await call(user, fn, ...args);
+    return Number(await scalar(`select current_setting('test.scope_calls', true)`));
+  };
+  const measure = async () => [await lookups(U.member, 'app_fin_bill_inbox'), await lookups(U.ap, 'app_fin_today'),
+    await lookups(U.ap, 'app_fin_reconcile'), await lookups(U.controller, 'app_fin_funding', false)];
+  try {
+    const before = await measure();
+    for (let i = 0; i < 15; i += 1) {
+      await send(U.inspector, 'proc_receipt', 'app_proc_receipts', uuid(7910 + i), 1, { receipt_id: uuid(7910 + i), order_id: ORDER1, order_number: 'PO-0001',
+        order_version: 1, lines: [{ order_line_id: 'L1', accepted_qty: '0' }] });
+      await send(U.pm, 'pm_repair_cost', 'app_pm_requests', uuid(7930 + i), 1, { repair_id: uuid(7930 + i), unit_id: uuid(7202), project_id: P2,
+        contractor_party_id: S2, amount: amt('100.00', '15.00', '15.00', '115.00'), evidence_file_ids: [] });
+    }
+    const after = await measure();
+    assert.deepEqual(after, before, 'as many scope lookups with 30 more handoffs');
+    assert.ok(before.every((n) => n > 0 && n <= 9), `three lookups per handoff type per call (${before})`);
+  } finally {
+    await db.exec(`DROP FUNCTION app_private.handoff_key_scope(text, text);
+      ALTER FUNCTION app_private.handoff_key_scope_counted(text, text) RENAME TO handoff_key_scope;`);
+  }
+});
+
 console.log(`\n${passed} finance checks passed, ${failed} failed`);

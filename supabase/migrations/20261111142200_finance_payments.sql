@@ -509,9 +509,10 @@ BEGIN
       WHERE p.evidence_file_id IS NULL AND app_private.fin_bill_visible(b.id)), '[]'::jsonb),
     'deliveries_not_billed', coalesce((SELECT jsonb_agg(jsonb_build_object('handoff_id', h.id, 'order_number', h.payload->>'order_number',
         'order_id', h.payload->>'order_id', 'opened_at', h.opened_at) ORDER BY h.opened_at)
-      FROM public.app_handoffs h WHERE h.type = 'proc_receipt' AND h.status IN ('open', 'accepted')
+      FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['proc_receipt']) r ON r.type = h.type
+      WHERE h.type = 'proc_receipt' AND h.status IN ('open', 'accepted')
         AND NOT EXISTS (SELECT 1 FROM public.app_fin_bills b WHERE b.order_id = app_private.fin_uuid(h.payload->>'order_id') AND b.status <> 'cancelled')
-        AND app_private.fin_handoff_in_scope(h, 'finance.bills.view')), '[]'::jsonb),
+        AND app_private.fin_seen(h, r)), '[]'::jsonb),
     'can', jsonb_build_object('export', app_private.fin_holds('finance.exports.run'), 'post', app_private.fin_holds('finance.postings.record')));
 END $$;
 
@@ -537,13 +538,16 @@ BEGIN
   END IF;
   IF app_private.fin_holds('finance.bills.view') THEN
     out := out || jsonb_build_object(
-      'deliveries_waiting', (SELECT count(*) FROM public.app_handoffs h WHERE h.type = 'proc_receipt' AND h.status = 'open'
-                              AND app_private.fin_handoff_in_scope(h, 'finance.bills.view')),
-      'repairs_waiting', (SELECT count(*) FROM public.app_handoffs h WHERE h.type = 'pm_repair_cost' AND h.status IN ('open', 'accepted')
+      'deliveries_waiting', (SELECT count(*) FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['proc_receipt']) r ON r.type = h.type
+                              WHERE h.type = 'proc_receipt' AND h.status = 'open'
+                              AND app_private.fin_seen(h, r)),
+      'repairs_waiting', (SELECT count(*) FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['pm_repair_cost']) r ON r.type = h.type
+                           WHERE h.type = 'pm_repair_cost' AND h.status IN ('open', 'accepted')
                            AND NOT EXISTS (SELECT 1 FROM public.app_fin_bills b WHERE b.repair_handoff_id = h.id AND b.status <> 'cancelled')
-                           AND app_private.fin_handoff_in_scope(h, 'finance.bills.view')),
-      'legal_holds_waiting', (SELECT count(*) FROM public.app_handoffs h WHERE h.type = 'legal_hold' AND h.status IN ('open', 'accepted')
-                               AND app_private.fin_handoff_in_scope(h, 'finance.bills.view')),
+                           AND app_private.fin_seen(h, r)),
+      'legal_holds_waiting', (SELECT count(*) FROM public.app_handoffs h JOIN app_private.fin_reach_of(ARRAY['legal_hold']) r ON r.type = h.type
+                               WHERE h.type = 'legal_hold' AND h.status IN ('open', 'accepted')
+                               AND app_private.fin_seen(h, r)),
       'bills_on_hold', coalesce((SELECT jsonb_agg(app_private.fin_bill_row(b) ORDER BY b.registered_at) FROM (SELECT * FROM public.app_fin_bills b
           WHERE b.status = 'on_hold' AND (sees_all OR b.registered_by = me) AND app_private.fin_bill_visible(b.id) ORDER BY b.registered_at LIMIT 20) b), '[]'::jsonb),
       'bills_overdue', (SELECT count(*) FROM public.app_fin_bills b WHERE b.due_date < today AND b.status NOT IN ('paid', 'cancelled')

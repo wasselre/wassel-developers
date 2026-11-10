@@ -902,6 +902,10 @@ await check('R24: a review Legal refused never covers, so it is sent again even 
   const payload = await scalar(`select payload from app_handoffs where id = $1`, [h1]);
   assert.deepEqual([payload.terms_id, payload.terms.fee_basis, Number(payload.terms.fee_percent), payload.terms.can_collect_rent, Number(payload.terms.repair_limit)],
     [first, 'percent_of_collected', 7.5, true, 1500], 'Legal sees the terms it clears (R24-B-5)');
+  // Legal's request shows the payload's note: the same terms in words, Arabic then English, with no names.
+  assert.ok(payload.note.includes('رسوم 7.5٪ من الإيجار المحصّل') && payload.note.includes('تحصيل الإيجار: نعم'), payload.note);
+  assert.ok(payload.note.includes('fee 7.5% of rent collected; may collect rent: yes; may sign leases: no; repair approval limit: 1,500.00 SAR'), payload.note);
+  assert.ok(!payload.note.includes('Owner of Apartment 4'));
   await call(U.boss, 'app_handoff_record_evidence', h1, today, 'Cleared by the lawyer', null);
   // New terms (stale), sent again, refused by Legal, and the new terms rejected: the agreement is as Legal cleared it, but the latest review is refused.
   const added = (await call(U.mgr1, 'app_pm_agreement_action', 'terms_add', { id: ag, effective_from: day(30), fee_basis: 'fixed_monthly', fee_fixed: '400' })).id;

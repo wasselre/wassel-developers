@@ -7,12 +7,13 @@
 --   stays as it is and is completed: cancelling, changing who pays and sending it the other way say so
 --   (route_committed), instead of asking for a cancel the receiver refuses.
 -- * R24-B-3: a resend is the same handoff only when the whole computed payload is equal.
--- * R24-B-5: an agreement's terms go to Legal with their id (fee, rights, repair limit).
+-- * R24-B-5: an agreement's terms go to Legal with their id (fee, rights, repair limit), and in words in the
+--   payload's note, which Legal's request shows.
 -- * R24-U-3: the supplier bill takes the repair's contractor when the quote names none.
 -- * Simplicity: a row reads the receiver's record once; 'rejected' is dropped (neither receiver rejects
 --   what it made from a repair).
 --
--- Additive and backward compatible: three new internal functions; seven replaced with the same arguments
+-- Additive and backward compatible: four new internal functions; seven replaced with the same arguments
 -- (pm_route_live, pm_route_acted, pm_handoff_row, app_pm_route_action, app_pm_agreement_review_action,
 -- app_pm_agreement_review, app_pm_maintenance_action). No table, column, key or company data.
 BEGIN;
@@ -87,6 +88,28 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
       'vat_percent', t.vat_percent, 'can_collect_rent', t.can_collect_rent, 'can_sign_leases', t.can_sign_leases, 'can_market', t.can_market,
       'repair_limit', t.repair_limit, 'reserve_amount', t.reserve_amount, 'status', t.status)
     FROM public.app_pm_agreement_terms t WHERE t.id = p_terms $$;
+
+-- The same terms in words, Arabic then English, for Legal's request (Legal shows the payload's note):
+-- the fee, the rights to collect rent and sign leases, and the repair limit. No names.
+CREATE FUNCTION app_private.pm_agreement_terms_note(p_terms uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce((SELECT
+      'الشروط: ' || CASE t.fee_basis WHEN 'percent_of_collected' THEN 'رسوم ' || trim_scale(t.fee_percent)::text || '٪ من الإيجار المحصّل'
+                                     WHEN 'fixed_monthly' THEN 'رسوم شهرية ثابتة ' || to_char(t.fee_fixed, 'FM999,999,990.00') || ' ر.س'
+                                     ELSE 'بلا رسوم' END
+      || '؛ تحصيل الإيجار: ' || CASE WHEN t.can_collect_rent THEN 'نعم' ELSE 'لا' END
+      || '؛ توقيع عقود الإيجار: ' || CASE WHEN t.can_sign_leases THEN 'نعم' ELSE 'لا' END
+      || '؛ حد اعتماد الصيانة: ' || to_char(t.repair_limit, 'FM999,999,990.00') || ' ر.س'
+      || '؛ من ' || to_char(t.effective_from, 'YYYY-MM-DD') || '.' || chr(10)
+      || 'Terms: ' || CASE t.fee_basis WHEN 'percent_of_collected' THEN 'fee ' || trim_scale(t.fee_percent)::text || '% of rent collected'
+                                       WHEN 'fixed_monthly' THEN 'fixed monthly fee ' || to_char(t.fee_fixed, 'FM999,999,990.00') || ' SAR'
+                                       ELSE 'no fee' END
+      || '; may collect rent: ' || CASE WHEN t.can_collect_rent THEN 'yes' ELSE 'no' END
+      || '; may sign leases: ' || CASE WHEN t.can_sign_leases THEN 'yes' ELSE 'no' END
+      || '; repair approval limit: ' || to_char(t.repair_limit, 'FM999,999,990.00') || ' SAR'
+      || '; from ' || to_char(t.effective_from, 'YYYY-MM-DD') || '.'
+    FROM public.app_pm_agreement_terms t WHERE t.id = p_terms),
+    'الشروط: لا شروط مسجّلة.' || chr(10) || 'Terms: none recorded.') $$;
 
 -- ---------------------------------------------------------------- routing a repair
 CREATE OR REPLACE FUNCTION public.app_pm_route_action(p_action text, p_payload jsonb DEFAULT '{}') RETURNS jsonb
@@ -199,7 +222,8 @@ BEGIN
     WHERE x.type = 'pm_agreement_review' AND x.source_table = 'app_pm_agreements' AND x.source_id = a.id), 0) + 1);
   h := app_private.handoff_open('pm_agreement_review', 'app_pm_agreements', a.id, v, jsonb_build_object('agreement_id', a.id, 'version', a.version,
     'number', a.number, 'owner_party_id', a.owner_party_id, 'starts_on', a.starts_on, 'ends_on', a.ends_on, 'agreement_file_ids', files,
-    'terms_id', app_private.pm_agreement_terms_now(a.id), 'terms', app_private.pm_agreement_terms_json(app_private.pm_agreement_terms_now(a.id))));
+    'terms_id', app_private.pm_agreement_terms_now(a.id), 'terms', app_private.pm_agreement_terms_json(app_private.pm_agreement_terms_now(a.id)),
+    'note', app_private.pm_agreement_terms_note(app_private.pm_agreement_terms_now(a.id))));
   PERFORM app_private.pm_log('agreement', a.id, 'sent_to_legal', NULL, jsonb_build_object('handoff_id', h.id, 'version', a.version, 'send', v));
   RETURN jsonb_build_object('ok', true, 'handoff_id', h.id, 'status', h.status, 'repeated', false);
 END $$;
@@ -494,7 +518,7 @@ END $$;
 -- ---------------------------------------------------------------- grants
 -- The replaced browser functions keep their grants; the new ones are internal.
 REVOKE ALL ON FUNCTION app_private.pm_route_committed(public.app_handoffs, text), app_private.pm_route_live_as(public.app_handoffs, text),
-  app_private.pm_agreement_terms_json(uuid) FROM PUBLIC, anon, authenticated;
+  app_private.pm_agreement_terms_json(uuid), app_private.pm_agreement_terms_note(uuid) FROM PUBLIC, anon, authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

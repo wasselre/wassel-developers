@@ -199,6 +199,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE me uuid := app_private.proc_require('procurement.receiving.correct'); r public.app_proc_receipts; o public.app_proc_orders; l jsonb;
   x public.app_proc_receipt_lines; ol public.app_proc_order_lines; v_acc numeric; v_held numeric; v_rej numeric; v_reason text := app_private.proc_text(p->>'reason', 500);
 BEGIN
+  -- The corrected receipt goes to Finance again, which only a receiving inspector sends.
+  PERFORM app_private.proc_require('procurement.receiving.inspect');
   PERFORM app_private.proc_require_on();
   SELECT * INTO r FROM public.app_proc_receipts WHERE id = app_private.proc_uuid(p->>'id') FOR UPDATE;
   IF r.id IS NULL THEN RAISE EXCEPTION 'not_found: receipt' USING ERRCODE = 'WS404'; END IF;
@@ -227,7 +229,9 @@ BEGIN
       reason = coalesce(app_private.proc_text(l->>'reason', 500), reason)
      WHERE receipt_id = r.id AND order_line_id = x.order_line_id;
   END LOOP;
-  UPDATE public.app_proc_receipts SET version = version + 1, updated_by = me, updated_at = now() WHERE id = r.id RETURNING * INTO r;
+  -- What is accepted now is against the order as last issued (a variation may have raised it).
+  UPDATE public.app_proc_receipts SET version = version + 1, order_version = o.issued_version, updated_by = me, updated_at = now()
+   WHERE id = r.id RETURNING * INTO r;
   INSERT INTO public.app_proc_receipt_versions(receipt_id, version, lines, reason, created_by)
   VALUES (r.id, r.version, app_private.proc_receipt_lines_json(r.id), v_reason, me);
   -- Finance learns every change of what was accepted, a reversal to nothing included.
@@ -642,7 +646,7 @@ BEGIN
     'switch', (SELECT jsonb_build_object('reason', s.reason, 'changed_at', s.changed_at, 'changed_by', app_private.person_json(s.changed_by))
       FROM public.app_workspace_switches s WHERE s.kind = 'procurement'),
     'standard_terms', app_private.proc_standard_terms(),
-    'history', coalesce((SELECT jsonb_agg(jsonb_build_object('at', l.at, 'by', app_private.person_json(l.actor_id), 'details', l.details, 'reason', l.reason)
+    'history', coalesce((SELECT jsonb_agg(jsonb_build_object('at', l.at, 'by', app_private.person_json(l.actor_id), 'action', l.action, 'details', l.details, 'reason', l.reason)
       ORDER BY l.at DESC) FROM (SELECT * FROM public.app_proc_log l WHERE l.entity = 'settings' ORDER BY l.at DESC LIMIT 30) l), '[]'::jsonb));
 END $$;
 

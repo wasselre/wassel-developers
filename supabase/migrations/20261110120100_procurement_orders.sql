@@ -523,7 +523,7 @@ BEGIN
       INSERT INTO public.app_proc_package_requests(package_id, request_id, added_by) VALUES (k.id, x, me);
     END LOOP;
     INSERT INTO public.app_proc_package_scopes(package_id, version, file_id, note, request_ids, reason, created_by)
-    VALUES (k.id, 1, v_file, v_note, v_reqs, 'first scope', me);
+    VALUES (k.id, 1, v_file, v_note, v_reqs, NULL, me);
     PERFORM app_private.proc_attach('package', k.id, v_file, 'scope');
     PERFORM app_private.proc_log('package', k.id, 'created', jsonb_build_object('number', k.number, 'requests', to_jsonb(v_reqs)), NULL, rk);
     RETURN k;
@@ -931,16 +931,16 @@ BEGIN
                     ELSE hl.status END;
   END IF;
   IF pending THEN
-    IF v_award <> 'approved' THEN blockers := blockers || 'award_not_current'; END IF;
-    IF v_fund = 'not_sent' THEN blockers := blockers || 'funding_not_sent';
-    ELSIF v_fund = 'waiting' THEN blockers := blockers || 'awaiting_finance';
-    ELSIF v_fund = 'held' THEN blockers := blockers || 'finance_held';
-    ELSIF v_fund NOT IN ('reserved', 'manual') THEN blockers := blockers || 'funding_closed'; END IF;
-    IF v_legal = 'not_sent' THEN blockers := blockers || 'legal_not_sent';
-    ELSIF v_legal = 'waiting' THEN blockers := blockers || 'awaiting_legal';
-    ELSIF v_legal = 'changes_required' THEN blockers := blockers || 'legal_changes_required';
-    ELSIF v_legal NOT IN ('exempt', 'cleared', 'manual') THEN blockers := blockers || 'legal_closed'; END IF;
-    IF cardinality(blockers) = 0 THEN blockers := blockers || 'awaiting_file'; END IF;
+    IF v_award <> 'approved' THEN blockers := array_append(blockers, 'award_not_current'::text); END IF;
+    IF v_fund = 'not_sent' THEN blockers := array_append(blockers, 'funding_not_sent'::text);
+    ELSIF v_fund = 'waiting' THEN blockers := array_append(blockers, 'awaiting_finance'::text);
+    ELSIF v_fund = 'held' THEN blockers := array_append(blockers, 'finance_held'::text);
+    ELSIF v_fund NOT IN ('reserved', 'manual') THEN blockers := array_append(blockers, 'funding_closed'::text); END IF;
+    IF v_legal = 'not_sent' THEN blockers := array_append(blockers, 'legal_not_sent'::text);
+    ELSIF v_legal = 'waiting' THEN blockers := array_append(blockers, 'awaiting_legal'::text);
+    ELSIF v_legal = 'changes_required' THEN blockers := array_append(blockers, 'legal_changes_required'::text);
+    ELSIF v_legal NOT IN ('exempt', 'cleared', 'manual') THEN blockers := array_append(blockers, 'legal_closed'::text); END IF;
+    IF cardinality(blockers) = 0 THEN blockers := array_append(blockers, 'awaiting_file'::text); END IF;
   END IF;
   RETURN jsonb_build_object('award', v_award, 'funding', v_fund, 'legal', v_legal, 'exemption', ex, 'blockers', to_jsonb(blockers),
     'ready', pending AND blockers = ARRAY['awaiting_file'],

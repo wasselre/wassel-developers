@@ -9,6 +9,7 @@ CREATE TEMP TABLE smoke(n serial PRIMARY KEY, name text NOT NULL, ok boolean, de
 CREATE TEMP TABLE ids(k text PRIMARY KEY, v uuid);
 GRANT ALL ON smoke TO authenticated; GRANT ALL ON SEQUENCE smoke_n_seq TO authenticated; GRANT SELECT ON ids TO authenticated;
 INSERT INTO ids VALUES ('projects', (SELECT id FROM public.models WHERE name = 'all_projects')),
+                       ('units', (SELECT id FROM public.models WHERE name = 'units')),
                        ('clients', (SELECT id FROM public.models WHERE name = 'clients'));
 
 -- People: an inventory manager (approver), an inventory editor, two salespeople, customer service.
@@ -37,7 +38,8 @@ SELECT m.id, r.id FROM m
 INSERT INTO public.records(id, model_id, data) VALUES
  ('c0000000-0000-4000-8000-000000000001', (SELECT v FROM ids WHERE k = 'projects'), '{"project_name": "Smoke project"}'),
  ('c0000000-0000-4000-8000-000000000002', (SELECT v FROM ids WHERE k = 'clients'), '{"name": "Smoke client one", "client_owner": "a0000000-0000-4000-8000-000000000003"}'),
- ('c0000000-0000-4000-8000-000000000003', (SELECT v FROM ids WHERE k = 'clients'), '{"name": "Smoke client two", "client_owner": "a0000000-0000-4000-8000-000000000005"}');
+ ('c0000000-0000-4000-8000-000000000003', (SELECT v FROM ids WHERE k = 'clients'), '{"name": "Smoke client two", "client_owner": "a0000000-0000-4000-8000-000000000005"}'),
+ ('c0000000-0000-4000-8000-000000000004', (SELECT v FROM ids WHERE k = 'units'), '{"unit_number": "SMOKE-1", "project_id": "c0000000-0000-4000-8000-000000000001"}');
 
 -- Uploads, each by its own person into their own folder.
 SELECT set_config('request.jwt.claims', '{"sub":"b0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
@@ -56,7 +58,9 @@ INSERT INTO public.files(id, uploaded_by_user_id, owner_user_id, original_name, 
  ('d0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'approver-brochure.pdf',
   'application/pdf', 1000, 'wassel-files', 'b0000000-0000-4000-8000-000000000001/approver-brochure.pdf', 'pdf', 'brochure', (SELECT v FROM ids WHERE k = 'projects'), 'c0000000-0000-4000-8000-000000000001'),
  ('d0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'price-list.pdf',
-  'application/pdf', 1000, 'wassel-files', 'b0000000-0000-4000-8000-000000000001/price-list.pdf', 'pdf', 'price_list', (SELECT v FROM ids WHERE k = 'projects'), 'c0000000-0000-4000-8000-000000000001');
+  'application/pdf', 1000, 'wassel-files', 'b0000000-0000-4000-8000-000000000001/price-list.pdf', 'pdf', 'price_list', (SELECT v FROM ids WHERE k = 'projects'), 'c0000000-0000-4000-8000-000000000001'),
+ ('d0000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'unit-plan.pdf',
+  'application/pdf', 1000, 'wassel-files', 'b0000000-0000-4000-8000-000000000001/unit-plan.pdf', 'pdf', 'plan', (SELECT v FROM ids WHERE k = 'units'), 'c0000000-0000-4000-8000-000000000004');
 RESET ROLE;
 
 SELECT set_config('request.jwt.claims', '{"sub":"b0000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
@@ -205,11 +209,12 @@ DO $$ DECLARE r jsonb; p jsonb; BEGIN
     INSERT INTO smoke(name, ok, detail) VALUES ('a file lists where it is used', false, SQLERRM);
   END;
   BEGIN
-    r := public.business_files_search(NULL, '{"shelf": ["project"], "waiting": true}'::jsonb);
+    r := public.business_files_search(NULL, '{"shelf": ["project"], "waiting": true, "record_id": "c0000000-0000-4000-8000-000000000001"}'::jsonb);
     INSERT INTO smoke(name, ok, detail) VALUES ('the waiting list shows the two waiting files', (r->>'total')::int = 2,
-      'total ' || (r->>'total') || ' waiting-only ' || (public.business_files_search(NULL, '{"waiting": true}'::jsonb)->>'total')
-      || ' shelf-only ' || (public.business_files_search(NULL, '{"shelf": ["project"]}'::jsonb)->>'total')
-      || ' all ' || (public.business_files_search(NULL, '{}'::jsonb)->>'total'));
+      'synthetic project total ' || (r->>'total'));
+    r := public.business_files_search(NULL, '{"linked_model": "all_projects", "reach": ["clients", "public"]}'::jsonb, 'created_desc', 1, 200);
+    INSERT INTO smoke(name, ok, detail) VALUES ('the sales kit includes a unit-linked client file',
+      r::text LIKE '%d0000000-0000-4000-8000-000000000006%' AND r::text LIKE '%d0000000-0000-4000-8000-000000000002%', r::text);
     r := public.business_files_search(NULL, '{"unlinked": true}'::jsonb);
     INSERT INTO smoke(name, ok, detail) VALUES ('attached files are not unlinked',
       NOT (r::text LIKE '%d0000000-0000-4000-8000-000000000002%'), 'total ' || (r->>'total'));

@@ -56,23 +56,29 @@ export function errorText(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === 'string') return err;
   if (err && typeof err === 'object') {
-    const e = err as { message?: unknown; details?: unknown; hint?: unknown; code?: unknown };
-    const parts = [e.message, e.details, e.hint]
-      .filter((p): p is string => typeof p === 'string' && p.trim() !== '');
-    if (parts.length) {
-      const code = typeof e.code === 'string' && e.code ? ` [${e.code}]` : '';
-      return parts.join(' — ') + code;
-    }
-    try {
-      return JSON.stringify(err);
-    } catch {
-      // A circular object. Falling through to String() gives
-      // "[object Object]", which is bad but still better than throwing while
-      // building an error message.
-      return String(err);
-    }
+    // PostgREST's `details` is not a safe second message: on a failed fetch it
+    // can contain the browser's whole stack. Only the concise message may reach
+    // a screen; callers log the original object for diagnosis.
+    const e = err as { message?: unknown };
+    if (typeof e.message === 'string' && e.message.trim()) return e.message;
+    return 'Unknown error';
   }
   return String(err);
+}
+
+export type LibraryErrorReason = 'connection' | 'permission' | 'generic';
+
+/** A safe category for the search card; the original error stays in the console. */
+export function libraryErrorReason(err: unknown): LibraryErrorReason {
+  const raw = err && typeof err === 'object'
+    ? String((err as { code?: unknown }).code ?? '')
+    : '';
+  const msg = errorText(err).toLowerCase();
+  if (raw === '42501' || raw === 'WS403' || /not_allowed|not allowed|permission|forbidden|unauthori[sz]ed/.test(msg)) {
+    return 'permission';
+  }
+  if (/failed to fetch|network|connection|offline|load failed/.test(msg)) return 'connection';
+  return 'generic';
 }
 
 /**

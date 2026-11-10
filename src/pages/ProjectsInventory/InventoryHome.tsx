@@ -127,6 +127,11 @@ export default function InventoryHome() {
   );
   const projectId = params.get("project") ?? "";
   const detailId = params.get("detail");
+  useEffect(() => {
+    if (!detailId) return;
+    const requested = params.get("tab");
+    setProjectTab(requested === "files" || requested === "units" ? requested : "overview");
+  }, [detailId, params]);
   const detail = views.find((v) => v.id === detailId);
   const projectUnits = (id: string) =>
     units.filter((u) => linkedId(u.data.project_id) === id);
@@ -664,7 +669,13 @@ export default function InventoryHome() {
                     ? "rounded-lg bg-copper text-white px-3 py-2 font-bold hover:bg-chocolate disabled:opacity-40 text-sm"
                     : "rounded-lg border border-sand bg-white px-3 py-2 text-copper hover:bg-cream disabled:opacity-40 text-sm"
                 }
-                onClick={() => setProjectTab(t)}
+                onClick={() => {
+                  setProjectTab(t);
+                  const next = new URLSearchParams(params);
+                  if (t === "overview") next.delete("tab");
+                  else next.set("tab", t);
+                  setParams(next, { replace: true });
+                }}
               >
                 {t === "overview"
                   ? txt("نظرة عامة", "Overview")

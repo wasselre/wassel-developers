@@ -137,7 +137,28 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
               {rows.length === 0 ? txt('لا توجد مشاريع تراها.', 'There are no projects you can see.') : txt('كل المشاريع مكتملة المواد.', 'Every project has its material.')}
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-sand/40 bg-white">
+            <>
+            <div className="space-y-3 sm:hidden">
+              {shown.map((r) => {
+                const price = priceText(r, txt);
+                return (
+                  <article key={r.id} className="rounded-xl border border-sand/40 bg-white p-4 space-y-3">
+                    <h3 className="font-semibold text-charcoal" dir="auto">{r.name || txt('مشروع بلا اسم', 'Unnamed project')}</h3>
+                    <dl className="grid grid-cols-2 gap-3">
+                      <div><dt className="mb-1 text-[11px] font-bold text-charcoal/45">{txt('البروشور', 'Brochure')}</dt><dd><Mark ok={r.brochure} label={r.brochure ? txt('معتمد', 'Approved') : txt('لا يوجد', 'None')} /></dd></div>
+                      <div><dt className="mb-1 text-[11px] font-bold text-charcoal/45">{txt('الصور والفيديو', 'Photos and video')}</dt><dd><Mark ok={r.photos > 0} label={txt(`${r.photos} صورة · ${r.videos} فيديو`, `${r.photos} photos · ${r.videos} videos`)} /></dd></div>
+                      <div><dt className="mb-1 text-[11px] font-bold text-charcoal/45">{txt('قائمة الأسعار', 'Price list')}</dt><dd><Mark ok={price.ok} label={price.label} /></dd></div>
+                      <div><dt className="mb-1 text-[11px] font-bold text-charcoal/45">{txt('مخططات الوحدات', 'Unit plans')}</dt><dd><Mark ok={r.units_without_plan === 0} label={r.units === 0 ? txt('لا وحدات متاحة', 'No units on sale') : r.units_without_plan === 0 ? txt(`${r.units} من ${r.units}`, `${r.units} of ${r.units}`) : txt(`${r.units_without_plan} بلا مخطط من ${r.units}`, `${r.units_without_plan} of ${r.units} without a plan`)} /></dd></div>
+                      <div><dt className="mb-1 text-[11px] font-bold text-charcoal/45">{txt('بانتظار الاعتماد', 'Waiting')}</dt><dd>{r.waiting > 0 ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800"><Clock size={13} aria-hidden />{r.waiting}</span> : <span className="text-xs text-charcoal/40">0</span>}</dd></div>
+                    </dl>
+                    <Link className="inline-flex items-center gap-1 text-xs font-semibold text-copper hover:underline" to={`/projects-inventory/projects?detail=${r.id}&tab=files`}>
+                      {txt('ملفات المشروع', 'Project files')}<ExternalLink size={12} aria-hidden />
+                    </Link>
+                  </article>
+                );
+              })}
+            </div>
+            <div className="hidden sm:block overflow-x-auto rounded-xl border border-sand/40 bg-white">
               <table className="w-full min-w-[720px] text-sm">
                 <thead className="bg-cream/60 text-[11px] font-bold uppercase tracking-wide text-charcoal/50">
                   <tr>
@@ -182,6 +203,7 @@ export default function ProjectMaterial({ isAr }: { isAr: boolean }) {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
       )}

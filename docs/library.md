@@ -1,6 +1,6 @@
 # The library
 
-Files stay in one store. Each workspace has a shelf shaped like its job, every file carries one label for how far it may go, and every shelf and action has a permission each role can be given in that workspace's settings. Owner approved the plan on 2026-11-04 (https://claude.ai/artifact/RiTsn7tfGmx1ovY6HFpQC5). Migration `20261109100000_library_reach.sql`; checks in `supabase/tests/library_reach_smoke.sql`. Who opens a file is in [files-access.md](files-access.md).
+Files stay in one store. Each workspace has a shelf shaped like its job, every file carries one label for how far it may go, and every shelf and action has a permission each role can be given in that workspace's settings. Owner approved the plan on 2026-11-04 (https://claude.ai/artifact/RiTsn7tfGmx1ovY6HFpQC5). Migrations `20261109100000_library_reach.sql` and `20261110115000_library_review_fixes.sql`; the 33 checks are in `supabase/tests/library_reach_smoke.sql`. Who opens a file is in [files-access.md](files-access.md).
 
 ## The label: how far a file may go (`files.reach`)
 
@@ -23,16 +23,18 @@ Files stay in one store. Each workspace has a shelf shaped like its job, every f
 | Workspace | Shelf | Page id → permission | Where |
 | --- | --- | --- | --- |
 | Projects & Inventory | Project material: per project, brochure, photos and video, price list, unit plans, files waiting; then the approval list | `project_material` → `project_files.view` | `/projects-inventory/material` (`app_project_material`) |
-| Sales | Sales kit: what may go to clients, by project, read-only | `sales_kit` → `sales_kit.view` | `/sales-workspace/kit` |
+| Sales | Sales kit: what may go to clients, by project, including files linked to that project's units, read-only | `sales_kit` → `sales_kit.view` | `/sales-workspace/kit` |
 | Sales | Deal papers: ID, reservation form, contract, receipt, on a client and what hangs on it | `deal_papers.view` (own / team / all), adding `deal_papers.manage` | the record's Files panel |
 | Property management | Papers: every attachment on a property row the person can see | `pm_papers` → `pm.papers.view` | `/property-management/papers` (`app_pm_papers`) |
 | Marketing | Marketing material: every Marketing asset | `marketing_library` → `assets.library` | `/m/library` |
 | Technical | Company papers: brand kit, templates, licences, commercial registration | `company_files` → `company_files.view`, changing `company_files.manage` | `/settings/company-files` |
 | Across workspaces | All files: search everything the person can see | `files_library` → `files.search` (or `files.manage`) | `/files`, and the menu item |
 
-A shelf is a fixed view in code over the same search (`src/lib/files/views.ts`, `SHELF_VIEWS`), so nobody saves views. `business_files_search` opens with any library permission (`app_private.file_library_open`) and still returns only what row security allows. Its new filters: `reach`, `waiting`, `shelf`, `marketing`.
+A shelf is a fixed view in code over the same search (`src/lib/files/views.ts`, `SHELF_VIEWS`), so nobody saves views. The saved-views rail and save controls are gone; existing stored rows are untouched. A system view key in the URL applies that view's fixed filters and defaults on a direct load, while explicit query parameters still take precedence. `business_files_search` opens with any library permission (`app_private.file_library_open`) and still returns only what row security allows. Its new filters: `reach`, `waiting`, `shelf`, `marketing`. Its project scope, and therefore the Sales kit, includes files linked to a project's units as well as files linked directly to the project.
 
 ## Changing a file
+
+The detail panel leads with who can see the file, its validity, where it is used and its type. Classification, asset nature, production state, owner and the other advanced metadata sit in its collapsed "More details" section; all fields use the same save. Search failures show a short localized reason and Try again, never raw technical text or a stack trace; diagnostics go to the console.
 
 `app_file_edit(file, changes)` is the one way to change a file's details (title, type and its types, description, tags, dates, status, nature, source, production state; `owner_user_id` for system owners and `files.manage`). Allowed for a system owner, `files.manage`, the uploader, or whoever looks after the shelf of its type (`project_files.manage`, `assets.approve`, `company_files.manage`, `deal_papers.manage`); retyping onto another shelf needs that shelf too. `app_file_rights(files)` tells the screens who may edit, approve, look after and delete, so buttons match what the server will allow. Deleting asks `wassell_can_access_file(id, 'delete')`: a system owner, or the uploader for their own file.
 

@@ -38,16 +38,14 @@ import Button from '@/components/ui/Button';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import type {
   BusinessFileFacets, BusinessFileRow, BusinessFileSort, FileDocumentTypeRow,
-  FileViewRow, FileVocabRow, LibraryFilters, LibraryGrouping, PageLinkSummary, FileRow,
+  FileVocabRow, LibraryFilters, LibraryGrouping, PageLinkSummary, FileRow,
 } from '@/types';
 import {
-  LIBRARY_PAGE_SIZE, errorText, fetchPageLinks, listDocumentTypes, listFileVocabularies,
+  LIBRARY_PAGE_SIZE, libraryErrorReason, type LibraryErrorReason, fetchPageLinks, listDocumentTypes, listFileVocabularies,
   searchBusinessFiles, fetchFileRights, type FileRights,
 } from '@/lib/files/library';
-import {
-  deleteFileView, listFileViews, saveFileView, systemView, viewStateFromRow,
-} from '@/lib/files/views';
-import { activeFilterCount, decodeLibraryUrl, encodeLibraryUrl } from '@/lib/files/libraryUrl';
+import { systemView } from '@/lib/files/views';
+import { decodeLibraryUrl, encodeLibraryUrl } from '@/lib/files/libraryUrl';
 import {
   deleteFile, getFile, signDownloadUrl, signThumbUrls,
 } from '@/lib/files/client';
@@ -59,7 +57,6 @@ import LibraryChips from './library/LibraryChips';
 import LibraryResults from './library/LibraryResults';
 import LibraryViewsRail from './library/LibraryViewsRail';
 import LibraryDetailPanel from './library/LibraryDetailPanel';
-import SaveViewModal from './library/SaveViewModal';
 import LibraryBulkBar from './library/LibraryBulkBar';
 import BulkEditModal from './library/BulkEditModal';
 import BulkLinkModal from './library/BulkLinkModal';
@@ -93,7 +90,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   // ── Query state, sourced from the URL ───────────────────────────────────
   // The URL is the single source of truth for the query, which is what makes
   // any filtered state a shareable link (spec §6) AND makes Back work.
-  const urlState = useMemo(() => decodeLibraryUrl(location.search), [location.search]);
+  const urlState = useMemo(() => decodeLibraryUrl(location.search, currentUserId), [location.search, currentUserId]);
   const { view, q, filters, grouping, sort, layout, page } = urlState;
 
   /** The live text in the box. Diverges from `q` for one debounce interval. */
@@ -148,7 +145,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   const [facets, setFacets] = useState<BusinessFileFacets | null>(null);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LibraryErrorReason | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   /** Monotonic request id — a stale response is dropped, never rendered. */
   const seqRef = useRef(0);
@@ -172,7 +169,8 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       // screen stays, above a red card explaining what broke — an empty grid
       // would read as "no files", which is the failure this page exists to
       // avoid repeating.
-      setError(errorText(e));
+      console.error('[library] search failed:', e);
+      setError(libraryErrorReason(e));
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
@@ -261,29 +259,6 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     return () => { cancelled = true; };
   }, [rows, needLinks]);
 
-  // ── Saved views ─────────────────────────────────────────────────────────
-  const [savedViews, setSavedViews] = useState<FileViewRow[]>([]);
-  const [savedLoading, setSavedLoading] = useState(true);
-  const [savedError, setSavedError] = useState<string | null>(null);
-
-  const loadViews = useCallback(async () => {
-    setSavedLoading(true);
-    setSavedError(null);
-    try {
-      setSavedViews(await listFileViews());
-    } catch (e) {
-      // Same rule as the grid: "could not load" is not "you have none".
-      setSavedError(errorText(e));
-    } finally {
-      setSavedLoading(false);
-    }
-  }, []);
-  useEffect(() => { void loadViews(); }, [loadViews]);
-
-  const [saveOpen, setSaveOpen] = useState(false);
-  const [saveBusy, setSaveBusy] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<FileViewRow | null>(null);
-
   const openSystemView = useCallback((key: string) => {
     if (!key) {
       navigate({ pathname: basePath, search: '' });
@@ -297,45 +272,6 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       search: encodeLibraryUrl({ ...state, page: 1, view: key }),
     });
   }, [navigate, currentUserId]);
-
-  const openSavedView = useCallback((row: FileViewRow) => {
-    navigate({
-      pathname: basePath,
-      search: encodeLibraryUrl({ ...viewStateFromRow(row), page: 1, view: `saved:${row.id}` }),
-    });
-  }, [navigate]);
-
-  const onSaveView = useCallback(async (name: string, visibility: 'private' | 'shared') => {
-    setSaveBusy(true);
-    try {
-      const row = await saveFileView({ name, visibility, q, filters, grouping, sort, layout });
-      setSaveOpen(false);
-      await loadViews();
-      addToast(t('files.library.view_saved', { name: row.name }), 'success');
-      navigate({
-        pathname: basePath,
-        search: encodeLibraryUrl({ ...urlState, view: `saved:${row.id}` }),
-      }, { replace: true });
-    } catch {
-      // saveFileView toasted. The modal stays open with the typed name intact
-      // so the user can adjust and retry rather than retyping.
-    } finally {
-      setSaveBusy(false);
-    }
-  }, [q, filters, grouping, sort, layout, loadViews, addToast, t, navigate, urlState]);
-
-  const onDeleteView = useCallback(async () => {
-    const target = deleteTarget;
-    if (!target) return;
-    try {
-      await deleteFileView(target.id);
-      setDeleteTarget(null);
-      await loadViews();
-      if (view === `saved:${target.id}`) navigate({ pathname: basePath, search: '' });
-    } catch {
-      // deleteFileView toasted; keep the confirm open so the user sees why.
-    }
-  }, [deleteTarget, loadViews, view, navigate]);
 
   // ── Multi-select ────────────────────────────────────────────────────────
   // Page-scoped by design: `rows` is one page of a server-side query, so
@@ -444,7 +380,9 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
   // re-checks wassell_can_access_file(id,'delete') before touching anything.
   const [fileRights, setFileRights] = useState<Record<string, FileRights>>({});
   useEffect(() => {
-    if (rows.length === 0) { setFileRights({}); return; }
+    // A read-only shelf has no Delete action, so do not spend a startup request
+    // resolving rights it cannot use.
+    if (shelf?.readOnly || rows.length === 0) { setFileRights({}); return; }
     let cancelled = false;
     void (async () => {
       try {
@@ -457,7 +395,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
       }
     })();
     return () => { cancelled = true; };
-  }, [rows]);
+  }, [rows, shelf?.readOnly]);
 
   // The delete endpoint's own answer (a system owner, or the uploader for their own file); the
   // server re-checks before removing anything.
@@ -549,11 +487,12 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
     pushState({ filters: next, grouping: 'none', view: null });
   }, [filters, pushState]);
 
-  const activeCount = activeFilterCount(filters) + (q.trim() ? 1 : 0);
-  const savedView = view?.startsWith('saved:')
-    ? savedViews.find((v) => v.id === view.slice('saved:'.length)) ?? null
-    : null;
   const sysView = view && !view.startsWith('saved:') ? systemView(view) : undefined;
+  const fixedFilters = (sysView?.build(currentUserId).filters ?? {}) as Record<string, unknown>;
+  const changedFilters = Object.entries(filters).filter(([key, value]) =>
+    JSON.stringify(value) !== JSON.stringify(fixedFilters[key])).length;
+  const activeCount = changedFilters + (q.trim() ? 1 : 0);
+  const emptyKey = sysView?.key ?? 'all';
 
   return (
     <div className="p-6 max-w-(--breakpoint-2xl) mx-auto">
@@ -585,14 +524,6 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
           <LibraryViewsRail
             activeView={view}
             onOpenSystem={openSystemView}
-            onOpenSaved={openSavedView}
-            savedViews={savedViews}
-            savedLoading={savedLoading}
-            savedError={savedError}
-            onRetrySaved={() => void loadViews()}
-            onDeleteSaved={setDeleteTarget}
-            onSaveCurrent={() => setSaveOpen(true)}
-            canSaveCurrent={activeCount > 0 || grouping !== 'none' || sort !== 'created_desc'}
           />
         </div>}
 
@@ -626,9 +557,9 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
             )}
           </div>
 
-          {(sysView || savedView) && (
+          {sysView && (
             <p className="text-xs text-charcoal/45" dir="auto">
-              {sysView ? (isAr ? sysView.hint_ar : sysView.hint_en) : savedView?.name}
+              {isAr ? sysView.hint_ar : sysView.hint_en}
             </p>
           )}
 
@@ -673,7 +604,7 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                 <AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-600" aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-red-700">{t('files.library.search_failed')}</p>
-                  <p className="mt-0.5 text-xs text-red-700/80 wrap-break-word">{error}</p>
+                  <p className="mt-0.5 text-xs text-red-700/80">{t(`files.library.search_failed_${error}`)}</p>
                   <p className="mt-1 text-xs text-charcoal/50">{t('files.library.search_failed_hint')}</p>
                 </div>
                 <Button
@@ -698,17 +629,27 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
                   <div className="w-20 h-20 rounded-3xl bg-cream flex items-center justify-center mb-4">
                     <FolderSearch size={30} className="text-copper/60" aria-hidden />
                   </div>
-                  <p className="text-sm font-bold text-charcoal/70">{t('files.library.empty_title')}</p>
-                  <p className="mt-1 text-xs text-charcoal/45 max-w-sm">
-                    {activeCount > 0 ? t('files.library.empty_filtered') : t('files.library.empty_none')}
+                  <p className="text-sm font-bold text-charcoal/70">
+                    {activeCount > 0 ? t('files.library.empty_title') : t(`files.library.empty.${emptyKey}.title`)}
                   </p>
-                  {activeCount > 0 && (
+                  <p className="mt-1 text-xs text-charcoal/45 max-w-sm">
+                    {activeCount > 0 ? t('files.library.empty_filtered') : t(`files.library.empty.${emptyKey}.body`)}
+                  </p>
+                  {activeCount > 0 ? (
                     <Button
                       variant="secondary"
                       className="mt-4 px-4! py-2! text-xs"
                       onClick={() => { setSearchInput(''); navigate({ pathname: basePath, search: '' }); }}
                     >
                       {t('files.library.clear_all')}
+                    </Button>
+                  ) : !shelf?.readOnly && (
+                    <Button
+                      className="mt-4 px-4! py-2! text-xs"
+                      onClick={() => window.dispatchEvent(new Event('files:open-picker'))}
+                    >
+                      <Upload size={13} aria-hidden />
+                      {t('files.upload.button')}
                     </Button>
                   )}
                 </div>
@@ -790,26 +731,6 @@ export default function FilesLibraryPage({ basePath = '/files', defaultView = nu
         types={types}
         onClose={() => setBulkEditOpen(false)}
         onApplied={() => { setReloadKey((k) => k + 1); setSelectedIds(new Set()); }}
-      />
-
-      <SaveViewModal
-        open={saveOpen}
-        initialName={savedView?.name}
-        initialVisibility={savedView?.visibility}
-        existing={savedViews}
-        busy={saveBusy}
-        onCancel={() => setSaveOpen(false)}
-        onSave={(name, visibility) => void onSaveView(name, visibility)}
-      />
-
-      <ConfirmModal
-        open={Boolean(deleteTarget)}
-        title={t('files.library.delete_view_title')}
-        message={t('files.library.delete_view_message', { name: deleteTarget?.name ?? '' })}
-        confirmLabel={t('common.delete')}
-        cancelLabel={t('common.cancel')}
-        onConfirm={() => void onDeleteView()}
-        onClose={() => setDeleteTarget(null)}
       />
 
       <ConfirmModal

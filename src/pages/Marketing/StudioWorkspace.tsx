@@ -269,7 +269,7 @@ export default function StudioWorkspace({ api = liveShell }: { api?: StudioShell
         <div className="app-header-actions">
           {canLibrary && <Link className="app-btn" to="/m/library">
             <FolderOpen size={16} />
-            {text("الملفات", "Files")}
+            {text("مواد تسويقية", "Marketing material")}
           </Link>}
           {(!accessReady || settingsVisible(me)) && <Link
             className="app-btn icon"

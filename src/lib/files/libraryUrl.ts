@@ -25,7 +25,7 @@ import type {
   LibraryGrouping,
   LibraryLayout,
 } from '@/types';
-import type { LibraryViewState } from './views';
+import { systemView, type LibraryViewState } from './views';
 import { readFileFlag } from './flags';
 
 // ─── Feature flag ─────────────────────────────────────────────────────────
@@ -182,7 +182,7 @@ export function encodeLibraryUrl(state: LibraryUrlState): string {
   return qs ? `?${qs}` : '';
 }
 
-export function decodeLibraryUrl(search: string): LibraryUrlState {
+export function decodeLibraryUrl(search: string, currentUserId: string | null = null): LibraryUrlState {
   const p = new URLSearchParams(search);
   const filters: LibraryFilters = {};
 
@@ -215,16 +215,20 @@ export function decodeLibraryUrl(search: string): LibraryUrlState {
   const layout = p.get('layout') as LibraryLayout | null;
   const page = Number(p.get('page') ?? '1');
 
+  const view = p.get('view');
+  const fixed = view && !view.startsWith('saved:') ? systemView(view)?.build(currentUserId) : undefined;
   return {
-    view: p.get('view'),
-    q: p.get('q') ?? '',
-    filters,
-    // A value that is no longer in the vocabulary falls back to the default
-    // rather than being passed through — an unknown sort makes the RPC RAISE,
-    // which would turn a stale bookmark into a broken page.
-    grouping: grouping && GROUPINGS.includes(grouping) ? grouping : 'none',
-    sort: sort && SORTS.includes(sort) ? sort : 'created_desc',
-    layout: layout && LAYOUTS.includes(layout) ? layout : 'grid',
+    view,
+    q: p.has('q') ? p.get('q') ?? '' : fixed?.q ?? '',
+    // A copied system-view URL is the whole view, not just its label. Explicit
+    // parameters still win, which keeps the existing shareable-query codec.
+    filters: { ...fixed?.filters, ...filters },
+    // A value that is no longer in the vocabulary falls back to the view's
+    // default rather than being passed through — an unknown sort makes the RPC
+    // RAISE, which would turn a stale bookmark into a broken page.
+    grouping: grouping && GROUPINGS.includes(grouping) ? grouping : fixed?.grouping ?? 'none',
+    sort: sort && SORTS.includes(sort) ? sort : fixed?.sort ?? 'created_desc',
+    layout: layout && LAYOUTS.includes(layout) ? layout : fixed?.layout ?? 'grid',
     page: Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1,
   };
 }

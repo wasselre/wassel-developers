@@ -19,7 +19,7 @@ export function StudioNav() {
   return (
     <nav className="sec-nav" aria-label={s.text("أقسام الاستوديو", "Studio sections")}>
       {items.map(([to, label]) => <NavLink key={to} end={to === "/m/studio"} to={to} className={({ isActive }) => (isActive ? "on" : "")}>{label}</NavLink>)}
-      {canLibrary && <NavLink to="/m/library">{s.text("المكتبة", "Library")}</NavLink>}
+      {canLibrary && <NavLink to="/m/library">{s.text("مواد تسويقية", "Marketing material")}</NavLink>}
     </nav>
   );
 }

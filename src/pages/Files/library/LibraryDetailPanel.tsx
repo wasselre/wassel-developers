@@ -430,6 +430,19 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
         )}
       </div>
 
+      {/* The person's decisions come first: who can see this, whether it is
+          valid, and its document type. Advanced classification is below. */}
+      <ReachControl
+        fileId={file.id}
+        reach={file.reach ?? 'staff'}
+        waiting={file.reach_waiting === true}
+        isAr={isAr}
+        canApprove={rights?.approve === true}
+        canTighten={canEdit}
+        upkeep={rights?.upkeep === true}
+        onChanged={(c) => onSaved({ ...file, reach: c.reach, reach_waiting: c.reach_waiting })}
+      />
+
       {/* Editable metadata */}
       <form
         className="space-y-3 pt-1 border-t border-sand/30"
@@ -452,6 +465,21 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
           <label className={labelCls} htmlFor="md-title">{t('files.library.meta.title')}</label>
           <input id="md-title" className={field} dir="auto" disabled={!canEdit} maxLength={500}
                  value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls} htmlFor="md-from">{t('files.library.meta.valid_from')}</label>
+            <input id="md-from" type="date" className={field} disabled={!canEdit}
+                   value={draft.valid_from}
+                   onChange={(e) => setDraft({ ...draft, valid_from: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="md-until">{t('files.library.meta.valid_until')}</label>
+            <input id="md-until" type="date" className={field} disabled={!canEdit}
+                   value={draft.valid_until}
+                   onChange={(e) => setDraft({ ...draft, valid_until: e.target.value })} />
+          </div>
         </div>
 
         {/* The ONE required primary "Document Type" — single-select, from the
@@ -551,10 +579,11 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
             Each axis is a SEPARATE concern (nature ≠ source ≠ rights ≠ state),
             all data-driven from file_vocabularies. Subjects are multi-value on
             top of the primary document_type above. AI enrichment comes later. */}
-        <div className="pt-2 border-t border-sand/30 space-y-3">
-          <h4 className="text-[11px] font-bold uppercase tracking-widest text-charcoal/45">
-            {t('files.library.meta.intelligence')}
-          </h4>
+        <details className="pt-2 border-t border-sand/30">
+          <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-widest text-charcoal/45">
+            {t('files.library.more_details')}
+          </summary>
+          <div className="mt-3 space-y-3">
 
           {/* AI review banner — shown while any field is still an AI suggestion.
               Accept keeps the values (marks approved); Dismiss removes the AI
@@ -639,7 +668,6 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
               </p>
             </div>
           )}
-        </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -653,17 +681,6 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
             </select>
           </div>
         </div>
-
-        <ReachControl
-          fileId={file.id}
-          reach={file.reach ?? 'staff'}
-          waiting={file.reach_waiting === true}
-          isAr={isAr}
-          canApprove={rights?.approve === true}
-          canTighten={canEdit}
-          upkeep={rights?.upkeep === true}
-          onChanged={(c) => onSaved({ ...file, reach: c.reach, reach_waiting: c.reach_waiting })}
-        />
 
         <div>
           <label className={labelCls} htmlFor="md-owner">{t('files.library.meta.owner')}</label>
@@ -682,20 +699,8 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
           </select>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className={labelCls} htmlFor="md-from">{t('files.library.meta.valid_from')}</label>
-            <input id="md-from" type="date" className={field} disabled={!canEdit}
-                   value={draft.valid_from}
-                   onChange={(e) => setDraft({ ...draft, valid_from: e.target.value })} />
           </div>
-          <div>
-            <label className={labelCls} htmlFor="md-until">{t('files.library.meta.valid_until')}</label>
-            <input id="md-until" type="date" className={field} disabled={!canEdit}
-                   value={draft.valid_until}
-                   onChange={(e) => setDraft({ ...draft, valid_until: e.target.value })} />
-          </div>
-        </div>
+        </details>
 
         {saveError && (
           <p className="flex items-start gap-2 text-xs text-red-700" role="alert">
@@ -720,12 +725,13 @@ export default function LibraryDetailPanel({ file, types, onClose, onSaved, onOp
         )}
       </form>
 
+      <UsedInPanel fileId={file.id} isAr={isAr} />
+
       {/* "Used in" — Phase 1's projection, promoted from flag-gated to primary
           by this batch. It is read-only observability: every row shown already
           passed BOTH gates server-side (the caller may view the file AND the
           target record), so it grants nothing. */}
       <div className="pt-1 border-t border-sand/30">
-        <UsedInPanel fileId={file.id} isAr={isAr} />
       </div>
     </aside>
   );

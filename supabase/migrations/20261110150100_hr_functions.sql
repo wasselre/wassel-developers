@@ -234,7 +234,12 @@ BEGIN
   IF coalesce((t.rules->>'proof_required')::boolean, false) THEN w := w || '"proof_needed"'::jsonb; END IF;
   IF t.balance THEN
     bal := app_private.hr_balance_json(p_employee, s);
-    IF d > (bal->>'available')::numeric THEN w := w || '"balance_short"'::jsonb; END IF;
+    -- A request checked again (at approval) does not count its own waiting days against itself.
+    IF d > (bal->>'available')::numeric + coalesce((SELECT r.days FROM public.app_hr_leave_requests r
+         WHERE r.id = p_exclude AND r.status = 'requested' AND r.type_key = p_type
+           AND app_private.hr_leave_year_start(p_employee, r.starts_on) = (bal->>'year_start')::date), 0) THEN
+      w := w || '"balance_short"'::jsonb;
+    END IF;
   END IF;
   split := CASE t.pay WHEN 'tiered' THEN app_private.hr_sick_split(p_employee, s, d, p_exclude)
                       WHEN 'none' THEN jsonb_build_object('none', d)

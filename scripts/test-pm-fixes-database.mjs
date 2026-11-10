@@ -23,6 +23,7 @@ await db.exec(`
   CREATE FUNCTION public.file_link_candidate_types() RETURNS text[] LANGUAGE sql IMMUTABLE AS
     $$ SELECT ARRAY['image','multi_image','file','multi_file','video','multi_video','attachment','image_icon']::text[] $$;
   CREATE TABLE public.document_links(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), file_id uuid, model_id uuid, record_id uuid, role text);
+  ALTER TABLE public.files ADD COLUMN confidentiality text;
   ALTER TABLE public.files ENABLE ROW LEVEL SECURITY;
   CREATE POLICY test_own ON public.files FOR SELECT TO authenticated USING (uploaded_by_user_id = (SELECT app_private.app_user_id()));
   GRANT SELECT ON public.files TO authenticated;

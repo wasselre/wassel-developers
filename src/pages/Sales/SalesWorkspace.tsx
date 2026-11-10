@@ -38,8 +38,8 @@ const sections: readonly SalesSection[] = [
     { key: 'overview', page: 'sw_board_attention', icon: BarChart3, ar: 'لوحة المدير', en: 'Manager board' },
     { key: 'settings', page: 'sw_settings', icon: Settings2, ar: 'إعدادات المبيعات', en: 'Sales Settings' },
 ];
-/** The simple view's only sections (owner, 2026-10-19; docs/sales/field-rep-view.md). */
-const FIELD_SECTIONS = ['work-queue', 'whatsapp'];
+/** The simple view's sections (owner, 2026-10-19 and 2026-11-10; docs/sales/field-rep-view.md). */
+const FIELD_SECTIONS = ['work-queue', 'kit', 'whatsapp'];
 /** Keep Sales typography outside the inbox, whose dimensions follow Wassel. */
 export function SalesWhatsAppFrame({ children, isAr, visible = sections, field = false }: { children: ReactNode; isAr: boolean; visible?: readonly SalesSection[]; field?: boolean }) {
     const navigate = useNavigate();
@@ -107,7 +107,7 @@ export default function SalesWorkspace() {
     // The simple view: a field rep, or Sales staff on a phone, unless this device chose otherwise.
     const { simple: fieldRep } = useSalesView();
     const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, kit: canKit, brokers: canBrokers, commissions: canCommissions, collections: canCollections, whatsapp: canWhatsApp, flows: canFlows, broadcasts: canBroadcasts, overview: canOverview, settings: canSettings || settingsPending };
-    // The simple view shows My Work and WhatsApp only; access to the rest is unchanged.
+    // The simple view shows My Work, Sales kit and WhatsApp; access is unchanged.
     if (fieldRep) for (const key of Object.keys(access)) if (!FIELD_SECTIONS.includes(key)) access[key] = false;
     const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings && !fieldRep : access[s.key]), [canWork, canClients, canKit, canDeals, canBrokers, canCommissions, canCollections, canWhatsApp, canFlows, canBroadcasts, canOverview, canSettings, fieldRep]);
     // /sales-workspace/whatsapp/:recordId is an open conversation in the WhatsApp section.

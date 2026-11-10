@@ -39,9 +39,11 @@ switching to what «automatic» already gives returns to automatic. **Profile �
 
 ## What the simple view changes
 
+Owner change, 2026-11-10: the simple view also offers **Sales kit**, still gated by its existing permission.
+
 - Opening the app (`/`) goes straight to **My Work** (`/sales-workspace/work-queue`).
   On the very first open on a device the home page shows until the roles are read.
-- The Sales workspace shows two tabs, **My Work** and **WhatsApp**, as one
+- The Sales workspace shows three tabs, **My Work**, **Sales kit** and **WhatsApp**, as one
   full-width switch, with **Tools** (أدوات) beside them: record a visit, book an
   appointment, new client, and so on.
 - My Work shows the rep's own work only: no «Team» switch, and «New client» is

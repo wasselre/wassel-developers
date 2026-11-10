@@ -13,7 +13,7 @@ Migrations, in order:
 | `20261103100400_property_management_maintenance.sql` | 4, repairs with versioned quotes and approval limits, and deposits at move-out |
 | `20261103100500_property_management_ejar_portals.sql` | 5, the Ejar ledger (manual), 6, the owner, tenant and contractor portals, and the Today page |
 | `20261110110000_pm_fixes_intake.sql` | Fixes, part 1 (November 2026): search before creating, safe retries, a unit always has someone in charge, a sold unit's buyer as owner, one bill per repair, the assignee opens their repair. See "Fixes of November 2026" below |
-| `20261110110100_pm_fixes_r9.sql` | Fixes, part 1, corrections from the post-release reviews (R9): edits and moves are searched like additions, every way a bill opens is checked, and Finance lists posted bills left on cancelled repairs |
+| `20261111140200_pm_fixes_r9.sql` | Fixes, part 1, corrections from the post-release reviews (R9): edits and moves are searched like additions, every way a bill opens is checked, and Finance lists posted bills left on cancelled repairs |
 
 All six are additive and backward compatible. Every table has row security on and no grants: browsers read and write only through the `app_pm_*` functions, which check the permission and the caller's scope, write to `app_pm_log` (append-only), and refuse with a stable code before a colon (`unit_not_found: …`) and a `WS4xx` SQLSTATE. `src/lib/propertyManagement/labels.ts` (`pmError`) words every refusal in Arabic and English.
 

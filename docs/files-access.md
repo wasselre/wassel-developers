@@ -31,7 +31,7 @@ Call recordings never open through what they are attached to. Since 2026-11-04 (
 | Lease | `pm.leasing.view` (who drafted it, or the unit's manager) | Its tenant; the unit's owner while the lease is approved or active |
 | Application | `pm.leasing.view` | Nobody |
 | Inspection | `pm.properties.view` (who started it, or the unit's manager) | Nobody |
-| Repair request, quote | `pm.maintenance.view` (who it is assigned to, or the unit's manager) | The unit's owner; the tenant who reported it or whose lease it is on; the contractor while the job is open |
+| Repair request, quote | `pm.maintenance.view` (who it is assigned to, or the unit's manager); and the person it is assigned to, without that key, while they are property staff ([property-management.md](property-management.md#files), 2026-11-10) | The unit's owner; the tenant who reported it or whose lease it is on; the contractor while the job is open |
 | Receipt, deposit evidence | `pm.rent.view`, only while rent is on | Nobody |
 | Bill, statement, settlement | `pm.finance.view`, only while rent is on | Statements: their owner, while rent is on |
 | Ownership evidence | `pm.properties.view` for the unit | Nobody |

@@ -2,11 +2,12 @@
  * Property management → «الصيانة»: repair requests, versioned quotes, approval within the
  * office's limit or by the owner, completion with an after photo, and the bill from the
  * approved quote (app_pm_maintenance). A changed quote needs a new approval (PM09). A repair
- * has one bill owed at a time: asking again shows that bill. The person a repair is assigned to
- * adds the after photo and completes it, with or without the maintenance keys (`can.complete`);
- * they find it on the Today page.
+ * has one bill owed at a time, and Finance makes it (pm.finance.manage), here or from its own
+ * "Repairs to bill" list. The person a repair is assigned to adds the after photo and completes
+ * it, with or without the maintenance keys (`can.complete`); they find it on the Today page.
  */
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Camera, Plus } from 'lucide-react';
 import { sar } from '@/lib/commerce/format';
 import { PmApiContext, type Row } from '@/lib/propertyManagement/api';
@@ -75,38 +76,47 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
   const [mode, setMode] = useState<'quote' | 'owner' | 'emergency' | 'reject' | 'complete' | 'reopen' | 'cancel' | 'schedule' | null>(null);
   const [triage, setTriage] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
+  const photo = useRef<HTMLInputElement>(null);
   const { busy, error: actError, act } = useAct();
   const can = ((r?.can ?? {}) as Record<string, boolean>);
-  // Who a repair can be given to: the workspace's staff, for whoever assigns repairs.
-  const staff = usePmLoad((a) => (can.manage ? a.staff() : Promise.resolve([])), [Boolean(can.manage)]);
-  const done = async () => { setMode(null); await reload(); onChanged(); };
+  // Who a repair can be given to: property staff who can open the Today page (app_pm_assignees).
+  const assignees = usePmLoad((a) => (can.manage ? a.assignees() : Promise.resolve([])), [Boolean(can.manage)]);
+  const done = async () => { setMode(null); setTriage({}); await reload(); onChanged(); };
   if (error) return <Refusal text={error} />;
   if (!r) return <Loading />;
   const quotes = r.quotes as Row[];
   const live = quotes.find((q) => q.status === 'submitted');
+  const approved = quotes.find((q) => q.status === 'approved');
   const status = String(r.status);
   const owners = (r.owners as Row[]) ?? [];
   const bills = (r.bills as Row[] | null) ?? [];
   const openBill = bills.find((b) => b.status === 'draft' || b.status === 'posted');
+  const billed = bills.filter((b) => b.status !== 'cancelled').reduce((n, b) => n + Number(b.amount ?? 0), 0);
+  const left = approved ? Number(approved.amount) - billed : 0;
+  const assignee = r.assignee as Row | null;
+  // The form starts from what the repair already has, so leaving a field alone changes nothing.
+  const value = (k: string, current: unknown) => triage[k] ?? text(current);
   const upload = (file: File) => act(async () => { const fileId = await api.upload(file); await api.maintenanceAction('photo_link', { id, item_key: 'after', file_id: fileId }); }, reload);
   const makeBill = () => act(async () => {
-    const made = await api.maintenanceAction('bill_from_request', { id });
-    setNotice(made.repeated ? t('لهذا الطلب فاتورة لم تُسدّد بعد؛ هذه هي.', 'This repair already has a bill that is not paid yet; it is the one shown.')
-      : t('صُنعت فاتورة المورد مسودةً في المالية.', 'The supplier bill was made as a draft in Finance.'));
+    await api.maintenanceAction('bill_from_request', { id });
+    setNotice(t('صُنعت فاتورة المورد مسودةً في المالية.', 'The supplier bill was made as a draft in Finance.'));
   }, done);
   return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
     {text(r.description) && <p className="text-xs">{text(r.description)}</p>}
-    <p className="text-xs">{t('حد المكتب', 'Office limit')}: <strong>{sar(r.office_limit, isAr)}</strong> · {t('المقاول', 'Contractor')}: {text((r.contractor as Row | null)?.name) || '—'} · {t('يتحمل التكلفة', 'Cost borne by')}: {r.cost_bearer ? word(COST_BEARER, String(r.cost_bearer), isAr) : '—'}
-      {' · '}{t('المكلّف', 'Assigned to')}: {text(isAr ? (r.assignee as Row | null)?.name : (r.assignee as Row | null)?.name_en ?? (r.assignee as Row | null)?.name) || '—'}</p>
-    {can.assignee && !can.manage && <p className="rounded-lg bg-[#f2eef9] p-2 text-xs text-[#6B4226]">{t('هذا الطلب مُسند إليك: أضف صورة بعد العمل ثم سجّل الإنجاز.', 'This repair is assigned to you: add an after photo, then record that it is done.')}</p>}
+    <p className="text-xs">{r.office_limit !== undefined && <>{t('حد المكتب', 'Office limit')}: <strong>{sar(r.office_limit, isAr)}</strong> · </>}
+      {t('المقاول', 'Contractor')}: {text((r.contractor as Row | null)?.name) || '—'} · {t('يتحمل التكلفة', 'Cost borne by')}: {r.cost_bearer ? word(COST_BEARER, String(r.cost_bearer), isAr) : '—'}
+      {' · '}{t('المكلّف', 'Assigned to')}: {text(isAr ? assignee?.name : assignee?.name_en ?? assignee?.name) || '—'}</p>
+    {can.assignee && !can.manage && <p className="rounded-lg bg-[#f2eef9] p-2 text-xs text-[#6B4226]">{live
+      ? t('هذا الطلب مُسند إليك. عرض السعر بانتظار الاعتماد؛ سجّل الإنجاز بعد اعتماده.', 'This repair is assigned to you. Its quote is waiting for approval; record that it is done once it is approved.')
+      : t('هذا الطلب مُسند إليك: أضف صورة بعد العمل ثم سجّل الإنجاز.', 'This repair is assigned to you: add an after photo, then record that it is done.')}</p>}
     {can.manage && !['closed', 'cancelled'].includes(status) && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.maintenanceAction('triage', { id, ...triage }), done); }}>
-      <label className="grid gap-1 text-xs">{t('المقاول', 'Contractor')}<select className="form-input text-xs" value={triage.contractor_party_id ?? ''} onChange={(e) => setTriage({ ...triage, contractor_party_id: e.target.value })}>
+      <label className="grid gap-1 text-xs">{t('المقاول', 'Contractor')}<select className="form-input text-xs" value={value('contractor_party_id', (r.contractor as Row | null)?.id)} onChange={(e) => setTriage({ ...triage, contractor_party_id: e.target.value })}>
         <option value="">—</option>{contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)} {c.trade ? `· ${text(c.trade)}` : ''}</option>)}</select></label>
-      {(staff.data ?? []).length > 0 && <label className="grid gap-1 text-xs">{t('يُسند إلى', 'Assign to')}<select className="form-input text-xs" value={triage.assigned_to ?? ''} onChange={(e) => setTriage({ ...triage, assigned_to: e.target.value })}>
-        <option value="">—</option>{(staff.data ?? []).map((s) => <option key={s.id} value={s.id}>{isAr ? s.name : s.name_en ?? s.name}</option>)}</select></label>}
-      <label className="grid gap-1 text-xs">{t('يتحمل التكلفة', 'Cost borne by')}<select className="form-input text-xs" value={triage.cost_bearer ?? ''} onChange={(e) => setTriage({ ...triage, cost_bearer: e.target.value })}>
+      {(assignees.data ?? []).length > 0 && <label className="grid gap-1 text-xs">{t('يُسند إلى', 'Assign to')}<select className="form-input text-xs" value={value('assigned_to', r.assigned_to)} onChange={(e) => setTriage({ ...triage, assigned_to: e.target.value })}>
+        <option value="">—</option>{(assignees.data ?? []).map((s) => <option key={s.id} value={s.id}>{isAr ? s.name : s.name_en ?? s.name}</option>)}</select></label>}
+      <label className="grid gap-1 text-xs">{t('يتحمل التكلفة', 'Cost borne by')}<select className="form-input text-xs" value={value('cost_bearer', r.cost_bearer)} onChange={(e) => setTriage({ ...triage, cost_bearer: e.target.value })}>
         <option value="">—</option><option value="owner">{t('المالك', 'Owner')}</option><option value="tenant">{t('المستأجر', 'Tenant')}</option><option value="office">{t('المكتب', 'Office')}</option><option value="warranty">{t('الضمان', 'Warranty')}</option></select></label>
-      <button type="submit" className="app-secondary" disabled={busy}>{t('حفظ التصنيف', 'Save')}</button>
+      <button type="submit" className="app-secondary disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || Object.keys(triage).length === 0}>{t('حفظ التغييرات', 'Save changes')}</button>
     </form>}
     <Section title={t('عروض الأسعار', 'Quotes')} actions={can.manage && !['completed', 'closed', 'cancelled'].includes(status) && <button type="button" className="app-secondary" onClick={() => setMode('quote')}><Plus size={13} />{t('عرض سعر', 'Quote')}</button>}>
       <ul className="space-y-1 text-xs">{quotes.map((q) => <li key={String(q.id)} className="flex flex-wrap items-center gap-2">
@@ -128,21 +138,29 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
     </Section>
     <div className="flex flex-wrap gap-2">
       {can.complete && !['completed', 'closed', 'cancelled'].includes(status) && <>
-        <label className="app-secondary cursor-pointer"><Camera size={13} />{t('صورة بعد العمل', 'After photo')}
-          <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
+        {/* A real button, so the photo is reached by keyboard and screen readers too. */}
+        <button type="button" className="app-secondary" disabled={busy} onClick={() => photo.current?.click()}><Camera size={13} />{t('صورة بعد العمل', 'After photo')}</button>
+        <input ref={photo} type="file" accept="image/*" capture="environment" className="hidden" tabIndex={-1} aria-hidden="true"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} />
         {can.manage && <button type="button" className="app-secondary" onClick={() => setMode('schedule')}>{t('جدولة', 'Schedule')}</button>}
-        <button type="button" className="app-secondary" onClick={() => setMode('complete')}>{t('إنجاز', 'Complete')}</button>
+        {/* The server refuses completion while a quote waits (quote_pending); the button waits too. */}
+        {!live && <button type="button" className="app-secondary" onClick={() => setMode('complete')}>{t('إنجاز', 'Complete')}</button>}
         {can.manage && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء', 'Cancel')}</button>}
       </>}
       {can.manage && status === 'completed' && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.maintenanceAction('close', { id }), done)}>{t('إغلاق', 'Close')}</button>}
       {can.manage && ['completed', 'closed'].includes(status) && <button type="button" className="app-secondary" onClick={() => setMode('reopen')}>{t('إعادة فتح', 'Reopen')}</button>}
-      {can.manage && can.bill && quotes.some((q) => q.status === 'approved') && r.cost_bearer === 'owner' && <button type="button" className="app-secondary" disabled={busy}
-        onClick={() => void makeBill()}>{openBill ? t('فاتورة المورد المفتوحة', 'The open supplier bill') : t('فاتورة المورد من العرض المعتمد', 'Supplier bill from the approved quote')}</button>}
+      {can.bill && approved && r.cost_bearer === 'owner' && !openBill && left > 0 && status !== 'cancelled' && <button type="button" className="app-secondary" disabled={busy}
+        onClick={() => void makeBill()}>{billed > 0 ? t('فاتورة المورد لما تبقّى', 'Supplier bill for what is left') : t('فاتورة المورد من العرض المعتمد', 'Supplier bill from the approved quote')}</button>}
     </div>
-    {bills.length > 0 && <ul className="space-y-1 text-xs" aria-label={t('فواتير هذا الطلب', 'Bills on this repair')}>{bills.map((b) => <li key={String(b.id)} className="flex flex-wrap items-center gap-2">
-      {t('فاتورة', 'Bill')} {sar(b.amount, isAr)} <Pill tone={b.status === 'paid' ? 'good' : b.status === 'cancelled' ? 'quiet' : 'warn'} text={word(STATUS, String(b.status), isAr)} />
-      {Number(b.paid ?? 0) > 0 && b.status !== 'paid' ? <span>{t('مدفوع', 'paid')} {sar(b.paid, isAr)}</span> : null}
-    </li>)}</ul>}
+    {bills.length > 0 && <div className="space-y-1 text-xs">
+      <strong className="block text-[#6B4226]">{t('فواتير المورد على هذا الطلب', 'Supplier bills on this repair')}</strong>
+      <ul className="space-y-1">{bills.map((b) => <li key={String(b.id)} className="flex flex-wrap items-center gap-2">
+        {sar(b.amount, isAr)} <Pill tone={b.status === 'paid' ? 'good' : b.status === 'cancelled' ? 'quiet' : 'warn'} text={word(STATUS, String(b.status), isAr)} />
+        {Number(b.paid ?? 0) > 0 && b.status !== 'paid' ? <span>{t('مدفوع', 'paid')} {sar(b.paid, isAr)}</span> : null}
+      </li>)}</ul>
+      {openBill && <p>{t('فاتورة لم تُسدّد بعد؛ تُكمل أو تُلغى في', 'A bill not paid yet; it is finished or cancelled in')} <Link className="underline" to="/property-management/finance">{t('المالية', 'Finance')}</Link>.</p>}
+      {approved && !openBill && left <= 0 && <p>{t('فُوتر العرض المعتمد كاملاً.', 'The approved quote is billed in full.')}</p>}
+    </div>}
     {notice && <p role="status" className="text-xs text-[#6B4226]">{notice}</p>}
     {mode === 'schedule' && <SmallForm fields={[['scheduled_for', t('الموعد', 'When'), 'datetime-local']]} onSubmit={(v) => api.maintenanceAction('schedule', { id, scheduled_for: new Date(v.scheduled_for ?? '').toISOString() })} onDone={done} />}
     {mode === 'complete' && <ReasonForm label={t('ما الذي أُنجز (مع صورة بعد العمل)', 'What was done (with an after photo)')} action={t('إنجاز', 'Complete')} onClose={() => setMode(null)}

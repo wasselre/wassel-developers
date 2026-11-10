@@ -30,16 +30,17 @@ await db.exec(`
 `);
 await load('_workspace_kinds.sql');
 for (const suffix of ['_property_management_foundations.sql', '_property_management_portfolio.sql', '_property_management_leasing.sql',
-  '_property_management_money.sql', '_property_management_maintenance.sql', '_property_management_ejar_portals.sql',
-  '_shared_groundwork.sql', '_shared_groundwork_fixes.sql', '_shared_groundwork_fixes_2.sql', '_shared_groundwork_fixes_3.sql',
-  '_pm_fixes_intake.sql']) await load(suffix);
+  '_property_management_money.sql', '_property_management_maintenance.sql', '_property_management_ejar_portals.sql']) await load(suffix);
+// Every shared groundwork migration on main, in order, whatever its number.
+for (const name of readdirSync('supabase/migrations').filter((n) => n.includes('_shared_groundwork')).sort()) await load(name.slice(14));
+await load('_pm_fixes_intake.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
 let passed = 0;
 const check = async (name, fn) => {
   try { await fn(); passed += 1; console.log('ok', name); }
-  catch (e) { console.error('FAIL', name, '\n ', e.message); process.exitCode = 1; }
+  catch (e) { console.error('FAIL', name, '\n ', e.message, e.where ? `\n  where: ${e.where}` : ''); process.exitCode = 1; }
 };
 const as = async (user) => db.exec(`SET ROLE authenticated; SELECT set_config('test.auth_uid','${user ?? ''}',false);`);
 const reset = async () => db.exec(`RESET ROLE; SELECT set_config('test.auth_uid','',false);`);
@@ -97,6 +98,7 @@ await member(SALES, U.boss, salesRole);
 
 // The developer's inventory and Sales: two sold units, each with a buyer on a sold reservation.
 const PROJECT = uuid(900), SOLD = uuid(901), SOLD2 = uuid(902), CLIENT = uuid(950), CLIENT2 = uuid(951), RES = uuid(960), RES2 = uuid(961);
+const SOLD3 = uuid(903), SOLD4 = uuid(904), CLIENT3 = uuid(952), CLIENT4 = uuid(953), RES3 = uuid(962), RES4 = uuid(963);
 await db.exec(`SET session_replication_role = replica`);
 const rec = (id, model, data) => db.query(`INSERT INTO records(id, model_id, data) SELECT $1, id, $2 FROM models WHERE name = $3`, [id, JSON.stringify(data), model]);
 await rec(PROJECT, 'all_projects', { project_name: 'Cedar Hills' });
@@ -106,10 +108,19 @@ await rec(CLIENT, 'clients', { client_name: 'سارة المشترية', phone_n
 await rec(CLIENT2, 'clients', { client_name: 'Omar Buyer', phone_number: '0559998877', client_owner: U.boss });
 await rec(RES, 'reservations', { unit_id: SOLD, client_id: CLIENT, reservation_status: 'sold', sold_at: '2026-10-01T21:30:00Z' });
 await rec(RES2, 'reservations', { unit_id: SOLD2, client_id: CLIENT2, reservation_status: 'sold', sold_at: '2026-10-05T08:00:00Z' });
+// A resale whose buyer's phone another person on file already holds, and one with no sale date.
+await rec(SOLD3, 'units', { project_id: PROJECT, unit_code: 'CH-103', unit_number: '103', unit_status: 'sold' });
+await rec(SOLD4, 'units', { project_id: PROJECT, unit_code: 'CH-104', unit_number: '104', unit_status: 'sold' });
+await rec(CLIENT3, 'clients', { client_name: 'Huda Buyer', phone_number: '0554440000', client_owner: U.boss });
+await rec(CLIENT4, 'clients', { client_name: 'Sara Again', phone_number: '0551112233', client_owner: U.boss });
+await rec(RES3, 'reservations', { unit_id: SOLD3, client_id: CLIENT3, reservation_status: 'sold', sold_at: '2026-09-15T08:00:00Z' });
+await rec(RES4, 'reservations', { unit_id: SOLD4, client_id: CLIENT4, reservation_status: 'sold' });
 await db.exec(`SET session_replication_role = origin`);
 let fileNo = 7000;
 const file = async (by) => { const id = uuid(fileNo++); await db.query(`insert into files(id, uploaded_by_user_id, original_name, mime_type) values ($1, $2, 'after.jpg', 'image/jpeg')`, [id, by]); return id; };
 const key = (n) => `pm-test-key-${String(n).padStart(4, '0')}`;
+const today = await scalar(`select app_private.pm_today()::text`);
+const day = (offset) => new Date(Date.parse(today + 'T00:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
 const S = {};
 
 // ---------------------------------------------------------------- 1. search before creating, safe to retry
@@ -218,10 +229,14 @@ await check('accepting the buyer makes one linked owner record, and repeating it
   assert.equal(await refusal(U.clerk, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold }), 'unit_not_found', 'the clerk does not see the unit');
 });
 
-await check('a buyer already on file by phone is linked, not made twice; a smaller share is kept as typed', async () => {
+await check('a person on file with the buyer\'s phone is linked only when the user says it is the buyer; a smaller share is kept as typed', async () => {
   const known = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Omar B.', phone: '+966 55 999 8877' })).id;
   S.sold2 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { inventory_unit_id: SOLD2, manager_user_id: U.mgr1 })).id;
-  const added = await call(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold2, share: '50', request_key: key(6) });
+  const offer = await call(U.boss, 'app_pm_sold_buyer', SOLD2);
+  assert.deepEqual(offer.phone_match, { id: known, name: 'Omar B.', linked_elsewhere: false }, 'the offer names who already has the phone');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold2, share: '50', request_key: key(6) }), 'buyer_phone_on_file');
+  assert.equal(await scalar(`select client_id from app_pm_parties where id = $1`, [known]), null, 'nobody is linked silently');
+  const added = await call(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold2, share: '50', phone_match: 'same', request_key: key(6) });
   assert.deepEqual([added.party_created, added.party_id], [false, known]);
   assert.equal(await scalar(`select client_id from app_pm_parties where id = $1`, [known]), CLIENT2);
   assert.equal(await scalar(`select share::text from app_pm_ownership where pm_unit_id = $1`, [S.sold2]), '50.0000');
@@ -232,17 +247,19 @@ await check('a buyer already on file by phone is linked, not made twice; a small
 
 // ---------------------------------------------------------------- 4. one bill per repair
 await call(U.boss, 'app_pm_settings_save', { rent_enabled: true, rent_rules_note: 'Posting rules approved by the accountant on 2026-11-10 (fixture)' });
+/** A repair on Apartment 4, its contractor named, the owner paying, its quote approved by the owner. */
+const repair = async (title, amount) => {
+  const id = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title, category: 'ac' })).id;
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id, contractor_party_id: S.contractor, cost_bearer: 'owner' });
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id, amount, scope: title });
+  await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id, route: 'owner', owner_party_id: S.owner4, evidence: 'Owner agreed by phone, 10 Nov 11:00' });
+  return id;
+};
 await check('a bill made twice from a repair is one bill; bills never pass the approved quote', async () => {
-  const owner = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner of Apartment 4', phone: '0501110000' })).id;
-  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.apt4, party_id: owner, share: '100', effective_from: '2026-01-01' });
-  const contractor = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Cool Air Co', phone: '0503330000', is_contractor: true })).id;
-  const repair = async (title, amount) => {
-    const id = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title, category: 'ac' })).id;
-    await call(U.maint, 'app_pm_maintenance_action', 'triage', { id, contractor_party_id: contractor, cost_bearer: 'owner' });
-    await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id, amount, scope: title });
-    await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id, route: 'owner', owner_party_id: owner, evidence: 'Owner agreed by phone, 10 Nov 11:00' });
-    return id;
-  };
+  S.owner4 = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Owner of Apartment 4', phone: '0501110000' })).id;
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.apt4, party_id: S.owner4, share: '100', effective_from: '2026-01-01' });
+  S.contractor = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Cool Air Co', phone: '0503330000', is_contractor: true })).id;
+  const contractor = S.contractor;
   const r1 = await repair('AC not cooling', '800');
   const first = await call(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r1 });
   const second = await call(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r1 });
@@ -305,7 +322,112 @@ await check('a repair assigned to someone without the repairs view key opens for
   assert.equal((await call(U.mgr1, 'app_pm_request', id)).id, id, 'the unit\'s own manager still does');
   assert.equal(await refusal(U.leasing, 'app_pm_maintenance_action', 'triage', { id, assigned_to: uuid(98765) }), 'permission_required');
   assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'triage', { id: (await call(U.maint, 'app_pm_maintenance_action', 'request_save',
-    { pm_unit_id: S.apt4, title: 'Paint' })).id, assigned_to: uuid(98765) }), 'assignee_not_found');
+    { pm_unit_id: S.apt4, title: 'Paint' })).id, assigned_to: uuid(98765) }), 'assignee_not_staff');
+});
+
+// ---------------------------------------------------------------- 6. corrections from review round 1
+await check('a resale: someone else holding the buyer\'s phone keeps it, and the owners before the buyer end the day before when asked', async () => {
+  // Someone else already holds Huda's phone, and the developer is still recorded as the owner.
+  const ahmed = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Ahmed Tenant', phone: '0554440000' })).id;
+  const developer = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Developer Co', kind: 'organisation' })).id;
+  S.sold3 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { inventory_unit_id: SOLD3, manager_user_id: U.mgr1 })).id;
+  await call(U.boss, 'app_pm_property_action', 'ownership_add', { pm_unit_id: S.sold3, party_id: developer, share: '100', effective_from: '2026-01-01' });
+  const offer = await call(U.boss, 'app_pm_sold_buyer', SOLD3);
+  assert.deepEqual([Number(offer.free_share), offer.from, offer.owners.map((o) => o.name), offer.phone_match.name], [0, '2026-09-15', ['Developer Co'], 'Ahmed Tenant']);
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold3, phone_match: 'different' }), 'ownership_over');
+  const added = await call(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold3, phone_match: 'different', end_current: true });
+  assert.deepEqual([added.party_created, added.owners_ended], [true, 1]);
+  assert.deepEqual((await q(`select name_en, phone, client_id from app_pm_parties where id = $1`, [added.party_id]))[0],
+    { name_en: 'Huda Buyer', phone: null, client_id: CLIENT3 }, 'the buyer\'s record is made without the phone Ahmed holds');
+  assert.equal(await scalar(`select client_id from app_pm_parties where id = $1`, [ahmed]), null, 'Ahmed is not linked to Huda');
+  const rows = await q(`select party_id, effective_from::text f, effective_to::text t from app_pm_ownership where pm_unit_id = $1 order by effective_from`, [S.sold3]);
+  assert.deepEqual(rows.map((r) => [r.party_id, r.f, r.t]), [[developer, '2026-01-01', '2026-09-14'], [added.party_id, '2026-09-15', null]]);
+});
+
+await check('a buyer whose phone belongs to someone linked to another Sales client is never merged into them; no sale date starts today', async () => {
+  S.sold4 = (await call(U.boss, 'app_pm_property_action', 'unit_save', { inventory_unit_id: SOLD4, manager_user_id: U.mgr1 })).id;
+  const offer = await call(U.boss, 'app_pm_sold_buyer', SOLD4);
+  assert.deepEqual([offer.phone_match.linked_elsewhere, offer.sold_on, offer.from], [true, null, today]);
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold4 }), 'buyer_phone_on_file');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold4, phone_match: 'same' }), 'buyer_phone_linked');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold4, phone_match: 'different', effective_from: day(2) }), 'date_future');
+  const added = await call(U.boss, 'app_pm_property_action', 'buyer_owner_add', { pm_unit_id: S.sold4, phone_match: 'different', effective_from: day(-3) });
+  assert.equal(await scalar(`select effective_from::text from app_pm_ownership where id = $1`, [added.ownership_id]), day(-3), 'the date the user chose');
+});
+
+await check('a unit with nobody in charge is given a manager later; taking a building\'s manager away asks the same', async () => {
+  const villa = await scalar(`select id from app_pm_units where label = 'Villa 9' and status = 'active' order by created_at limit 1`);
+  assert.equal((await call(U.clerk, 'app_pm_unit_viewers', null, null)).you_see, false, 'the clerk is told they will not see it');
+  assert.equal((await call(U.boss, 'app_pm_unit_viewers', null, null)).you_see, true);
+  assert.equal((await call(U.boss, 'app_pm_unit_viewers', null, PEOPLE.agent)).manager, null, 'someone outside property management is not named');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_assign', { pm_unit_id: villa, manager_user_id: PEOPLE.agent }), 'manager_not_staff');
+  assert.equal(await refusal(U.mgr2, 'app_pm_unit', villa), 'unit_not_found');
+  await call(U.boss, 'app_pm_property_action', 'unit_assign', { pm_unit_id: villa, manager_user_id: U.mgr2 });
+  assert.equal((await call(U.mgr2, 'app_pm_unit', villa)).id, villa, 'its new manager now sees it');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'unit_assign', { pm_unit_id: villa, manager_user_id: null }), 'unit_no_manager');
+  await call(U.boss, 'app_pm_property_action', 'unit_assign', { pm_unit_id: villa, manager_user_id: null, building_id: S.cedar });
+  assert.equal(await scalar(`select count(*)::int from app_pm_log where entity_id = $1 and action = 'unit_assigned'`, [villa]), 2);
+  // Cedar Court's units have no manager of their own: taking its manager away needs the confirmation.
+  const cedar = { id: S.cedar, name_en: 'Cedar Court', building_number: '7421', city: 'Riyadh', district: 'Al Malqa' };
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', cedar), 'unit_no_manager');
+  assert.equal(await scalar(`select manager_user_id from app_pm_buildings where id = $1`, [S.cedar]), U.mgr1, 'nothing changed');
+});
+
+await check('bills stay within the approval when quotes change; Finance bills a closed repair alone, from its list; a second open bill is worded', async () => {
+  const r = await repair('Fix the boiler', '800');
+  const draft = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r });
+  assert.equal(draft.repeated, false, 'the accountant makes the bill without the maintenance keys');
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: r, amount: '500', scope: 'A smaller job' }), 'quote_below_billed');
+  // A higher quote waits for approval; until then the draft is not posted.
+  await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id: r, amount: '900', scope: 'Boiler and valve' });
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_post', { id: draft.bill_id }), 'quote_not_approved');
+  await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id: r, route: 'owner', owner_party_id: S.owner4, evidence: 'Owner agreed by phone' });
+  await call(U.acct, 'app_pm_finance_action', 'bill_post', { id: draft.bill_id });
+  assert.equal(await refusal(U.acct, 'app_pm_finance_action', 'bill_save', { supplier_party_id: S.contractor, request_id: r, amount: '50', bill_date: today,
+    basis: 'unit', units: [S.apt4], description: 'Extra' }), 'bill_open_exists');
+  await call(U.acct, 'app_pm_finance_action', 'bill_pay', { id: draft.bill_id, amount: '800' });
+  // Finished and closed, then billed for what is left by Finance alone, from its list.
+  await call(U.maint, 'app_pm_maintenance_action', 'photo_link', { id: r, item_key: 'after', file_id: await file(U.maint) });
+  await call(U.maint, 'app_pm_maintenance_action', 'complete', { id: r, note: 'Boiler replaced' });
+  await call(U.maint, 'app_pm_maintenance_action', 'close', { id: r });
+  const row = (await call(U.acct, 'app_pm_repairs_to_bill')).find((x) => x.id === r);
+  assert.deepEqual([Number(row.approved), Number(row.billed), Number(row.left), row.status], [900, 800, 100, 'closed']);
+  const rest = await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r });
+  assert.equal(Number(rest.amount), 100);
+  assert.ok(!(await call(U.acct, 'app_pm_repairs_to_bill')).some((x) => x.id === r), 'a repair with a bill open is off the list');
+  assert.equal(await refusal(U.maint, 'app_pm_repairs_to_bill'), 'permission_required');
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'bill_from_request', { id: r }), 'permission_required');
+});
+
+await check('only property staff are assigned a repair; an assignee without the keys sees the work, not the approvals, and loses it when they leave', async () => {
+  const portal = uuid(430), nobody = uuid(431), keyless = uuid(432);
+  for (const [n, id] of [['portal', portal], ['nobody', nobody], ['keyless', keyless]]) {
+    await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, n, `${n}@example.test`, uuid(100)]);
+  }
+  await member(PM, portal, await role('owner_portal'));
+  await member(PM, keyless, await role('member'));
+  const r = await repair('Check the meter', '300');
+  for (const u of [portal, nobody, keyless, PEOPLE.agent]) {
+    assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, assigned_to: u }), 'assignee_not_staff', `${u} is not property staff`);
+  }
+  const offered = (await call(U.maint, 'app_pm_assignees')).map((p) => p.id);
+  assert.ok(offered.includes(U.leasing) && offered.includes(U.maint));
+  assert.ok(![portal, nobody, keyless].some((u) => offered.includes(u)), 'the picker offers the same people the database accepts');
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, assigned_to: U.leasing });
+  const seen = await call(U.leasing, 'app_pm_request', r);
+  assert.ok(!('office_limit' in seen), 'not the office\'s limit');
+  assert.ok(seen.quotes.every((x) => !('approval_evidence' in x) && !('owner' in x) && !('approved_by_party_id' in x)), 'not who approved or how');
+  assert.equal(Number(seen.quotes[0].amount), 300, 'the work and its price');
+  assert.ok(!('office_limit' in (await call(U.leasing, 'app_pm_maintenance', {})).requests[0]));
+  // Removed from the workspace, they no longer open it.
+  await db.query(`update app_workspace_members set status = 'removed' where workspace_id = $1 and user_id = $2`, [PM, U.leasing]);
+  assert.equal(await refusal(U.leasing, 'app_pm_request', r), 'permission_required');
+  await db.query(`update app_workspace_members set status = 'active' where workspace_id = $1 and user_id = $2`, [PM, U.leasing]);
+});
+
+await check('request keys: never cut, so two long keys never answer each other', async () => {
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Long Key Hall', request_key: 'k'.repeat(81) }), 'request_key');
+  assert.equal(await refusal(U.boss, 'app_pm_property_action', 'building_save', { name_en: 'Long Key Hall', request_key: 'short' }), 'request_key');
 });
 
 await check('what stayed as it was: imports and keyless saves, and the old refusals in their old order', async () => {

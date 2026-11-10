@@ -96,8 +96,15 @@ export const BLOCKERS: Words = {
 /** Change history actions the fixes of November 2026 add, worded for the history list. */
 export const HISTORY_ACTIONS: Words = {
   created_despite_matches: ['أُضيف رغم وجود ما يشبهه', 'Added although it looked like one on file'],
-  no_manager_confirmed: ['حُفظت بلا مسؤول بعد التأكيد', 'Saved with nobody in charge, confirmed'],
+  no_manager_confirmed: ['حُفظ بلا مسؤول بعد التأكيد', 'Saved with nobody in charge, confirmed'],
   buyer_owner_added: ['أُضيف المشتري مالكاً', 'Buyer added as owner'],
+  unit_assigned: ['تغيّر المسؤول أو المبنى', 'Manager or building changed'],
+  unit_created: ['أُضيفت الوحدة', 'Unit added'], unit_updated: ['عُدّلت الوحدة', 'Unit changed'], unit_archived: ['أُرشفت الوحدة', 'Unit archived'],
+  building_created: ['أُضيف المبنى', 'Building added'], building_updated: ['عُدّل المبنى', 'Building changed'], building_archived: ['أُرشف المبنى', 'Building archived'],
+  ownership_added: ['أُضيفت حصة ملكية', 'Ownership share added'], ownership_ended: ['انتهت حصة ملكية', 'Ownership share ended'],
+  occupancy_changed: ['تغيّر الإشغال', 'Occupancy changed'], readiness_changed: ['تغيّرت الجاهزية', 'Readiness changed'],
+  keys_with_changed: ['تغيّر من معه المفاتيح', 'Keys changed hands'], marketing_changed: ['تغيّرت حالة التسويق', 'Marketing changed'],
+  file_linked: ['أُرفق ملف', 'File attached'], party_client_linked: ['رُبط بعميل في المبيعات', 'Linked to a Sales client'],
 };
 export const ALERTS: Words = {
   no_manager: ['بلا مسؤول', 'No manager'], no_owner: ['المالك غير مسجل', 'No owner recorded'], no_agreement: ['بلا اتفاقية', 'No agreement'],
@@ -167,7 +174,100 @@ const ERRORS: Words = {
   assignee_not_found: ['اختر شخصاً نشطاً.', 'Choose an active person.'],
   request_not_found: ['هذا الطلب غير متاح.', 'This request is not available.'],
   unit_not_found: ['هذه الوحدة غير متاحة.', 'This unit is not available.'],
+  manager_not_staff: ['اختر شخصاً يعمل في إدارة الأملاك.', 'Choose someone who works in property management.'],
+  assignee_not_staff: ['اختر شخصاً يعمل في إدارة الأملاك ويستطيع فتح صفحة اليوم.', 'Choose someone who works in property management and can open the Today page.'],
+  buyer_phone_on_file: ['يوجد في الأشخاص من يحمل جوال المشتري؛ حدّد هل هو المشتري نفسه.', 'Someone in People already has the buyer\'s phone; say whether they are the buyer.'],
+  buyer_phone_linked: ['جوال المشتري مسجّل لشخص مرتبط بعميل آخر في المبيعات؛ أضف المشتري سجلاً مستقلاً.', 'The buyer\'s phone belongs to someone linked to another Sales client; add the buyer as a separate person.'],
+  ownership_after_sale: ['مسجّل مالك يبدأ في تاريخ البيع أو بعده؛ أنهِ ملكيته أولاً.', 'An owner is recorded from the sale date or later; end that ownership first.'],
+  bill_open_exists: ['لهذا الطلب فاتورة لم تُسدّد بعد؛ أكملها أو ألغِها أولاً.', 'This repair already has a bill that is not paid; finish or cancel it first.'],
+  quote_below_billed: ['ما فُوتر على هذا الطلب أكبر من العرض الجديد؛ ألغِ مسودة الفاتورة أولاً إن كان العمل أقل.', 'The repair is already billed more than this quote; cancel the draft bill first if the work is smaller.'],
+  quote_pending: ['عرض السعر الحالي لم يُعتمد بعد.', 'The current quote is not approved yet.'],
+  // Units, buildings and people.
+  party_not_found: ['هذا الشخص غير متاح.', 'This person is not available.'],
+  party_kind: ['اختر فرداً أو جهة.', 'Choose a person or an organisation.'],
+  party_phone: ['اكتب رقم جوال صحيحاً.', 'Write a valid phone number.'],
+  party_identity: ['اختر نوع الهوية واكتب رقمها.', 'Choose the identity type and write its number.'],
+  party_in_use: ['هذا الشخص ما زال مالكاً لوحدة أو طرفاً في عقد.', 'This person still owns a unit or holds a lease.'],
+  client_not_found: ['اختر عميلاً موجوداً.', 'Choose an existing client.'],
+  building_name: ['اكتب اسم المبنى.', 'Write the building\'s name.'],
+  project_not_found: ['اختر مشروعاً.', 'Choose a project.'],
+  manager_not_found: ['اختر شخصاً نشطاً.', 'Choose an active person.'],
+  building_areas: ['لكل منطقة مشتركة اسم.', 'Each shared area needs a name.'],
+  building_location: ['اكتب خط العرض وخط الطول معاً.', 'Write both the latitude and the longitude.'],
+  building_not_found: ['هذا المبنى غير متاح.', 'This building is not available.'],
+  building_in_use: ['انقل وحداته أو أرشفها أولاً.', 'Move or archive its units first.'],
+  unit_identity: ['اربط وحدة من مخزون المطور أو اكتب اسم الوحدة.', 'Link a developer\'s unit or write the unit\'s name.'],
+  inventory_unit_not_found: ['اختر وحدة من وحدات المطور.', 'Choose one of the developer\'s units.'],
+  unit_facts: ['راجع المساحة وعدد الغرف.', 'Check the area and the number of bedrooms.'],
+  unit_in_use: ['على هذه الوحدة عقد.', 'This unit has a lease.'],
+  state_value: ['حالة غير معروفة.', 'Unknown state.'],
+  marketing_state: ['لا يمكن هذا التغيير في حالة التسويق الحالية.', 'This change is not possible in the unit\'s current marketing state.'],
+  ownership_share: ['الحصة أكبر من صفر وحتى ١٠٠٪.', 'The share is more than 0 and at most 100 percent.'],
+  ownership_not_found: ['هذه الملكية غير متاحة.', 'This ownership is not available.'],
+  ownership_ended: ['انتهت هذه الملكية من قبل.', 'This ownership has already ended.'],
+  file_not_found: ['ارفع الملف مرة أخرى.', 'Upload the file again.'],
+  file_not_yours: ['أرفق ملفاً رفعته أنت.', 'Attach a file you uploaded yourself.'],
+  // Repairs and their bills.
+  request_place: ['اختر الوحدة أو المنطقة المشتركة.', 'Choose the unit or the shared area.'],
+  request_title: ['اكتب ما يحتاج إلى إصلاح.', 'Say what needs fixing.'],
+  request_fields: ['اختر نوع الصيانة ودرجة الأولوية.', 'Choose the kind of repair and how urgent it is.'],
+  request_state: ['هذا الطلب مغلق، أو لا تسمح حالته بذلك.', 'This request is closed, or its state does not allow this.'],
+  request_time: ['اختر موعد العمل.', 'Choose when the work happens.'],
+  contractor_not_found: ['اختر مقاولاً.', 'Choose a contractor.'],
+  quote_scope: ['اكتب ما يشمله العمل.', 'Write what the work covers.'],
+  quote_state: ['لا يوجد عرض سعر بانتظار الاعتماد.', 'There is no quote waiting for approval.'],
+  owner_not_owner: ['اختر أحد ملاك الوحدة.', 'Choose one of the unit\'s owners.'],
+  approval_evidence: ['اكتب كيف وافق المالك ومتى.', 'Write how the owner approved, and when.'],
+  not_emergency: ['لا يتجاوز حدَّ المكتب دون المالك إلا الطارئ.', 'Only an emergency can go past the limit without the owner.'],
+  approval_route: ['اختر طريقة اعتماد العرض.', 'Choose how the quote was approved.'],
+  photo_kind: ['اختر قبل العمل أو بعده أو إثباتاً.', 'Choose before, after or evidence.'],
+  cost_bearer: ['لا تُصدر فاتورة على المالك إلا لتكلفة يتحملها المالك.', 'Only a cost the owner bears is billed to the owner.'],
+  payment_amount: ['اكتب المبلغ بالريال بخانتين عشريتين على الأكثر.', 'Write the amount in SAR, with at most two decimals.'],
+  bill_date: ['اختر تاريخ الفاتورة.', 'Choose the bill\'s date.'],
+  bill_basis: ['اختر طريقة توزيع التكلفة.', 'Choose how the cost is split.'],
+  bill_description: ['اكتب ما تخصه الفاتورة.', 'Write what the bill is for.'],
+  bill_parts: ['اكتب حصة كل وحدة.', 'Write each unit\'s part.'],
+  bill_parts_area: ['يحتاج التوزيع حسب المساحة إلى مساحة كل وحدة.', 'Every unit needs its area for a split by area.'],
+  bill_parts_total: ['مجموع الحصص لا يساوي مبلغ الفاتورة.', 'The parts do not add up to the bill.'],
+  bill_not_found: ['هذه الفاتورة غير متاحة.', 'This bill is not available.'],
+  bill_state: ['لا تسمح حالة الفاتورة بذلك.', 'The bill\'s state does not allow this.'],
+  // Agreements and their terms.
+  agreement_not_found: ['هذه الاتفاقية غير متاحة.', 'This agreement is not available.'],
+  agreement_number: ['اكتب رقم الاتفاقية.', 'Write the agreement\'s number.'],
+  agreement_dates: ['اختر تاريخ البداية، والنهاية بعده.', 'Choose the start date, and an end after it.'],
+  agreement_units: ['اختر الوحدات التي تشملها.', 'Choose the units it covers.'],
+  agreement_state: ['لا تُعدّل إلا المسودة.', 'Only a draft can be edited.'],
+  agreement_duplicate: ['لاتفاقية أخرى الرقم نفسه.', 'Another agreement has this number.'],
+  agreement_unit_owner: ['سجّل مالك كل وحدة أولاً.', 'Record who owns every unit first.'],
+  terms_fee_basis: ['اختر طريقة حساب الأتعاب.', 'Choose how the fee is worked out.'],
+  terms_fee_percent: ['الأتعاب من ٠ إلى ١٠٠٪.', 'The fee is 0 to 100 percent.'],
+  terms_fee_fixed: ['اكتب الأتعاب الشهرية بالريال.', 'Write the monthly fee in SAR.'],
+  terms_vat: ['الضريبة من ٠ إلى ١٠٠٪.', 'VAT is 0 to 100 percent.'],
+  terms_limits: ['اكتب المبالغ بالريال بخانتين عشريتين على الأكثر.', 'Write the amounts in SAR, with at most two decimals.'],
+  terms_date: ['تبدأ الشروط داخل مدة الاتفاقية.', 'The terms must start within the agreement.'],
+  terms_not_found: ['هذه الشروط غير متاحة.', 'These terms are not available.'],
+  terms_state: ['تقرّر أمر هذه الشروط من قبل.', 'These terms were already decided.'],
+  terms_same_day: ['شروط معتمدة أخرى تبدأ في هذا اليوم.', 'Other approved terms start on this day.'],
+  // Settings.
+  settings_key: ['لا تُحفظ هنا إلا إعدادات إدارة الأملاك.', 'Only property settings can be saved.'],
+  rules_switch: ['اختر نعم أو لا.', 'Choose yes or no.'],
+  rules_reminder_days: ['أيام التذكير حتى ستة أرقام صحيحة من ٠ إلى ٦٠.', 'Reminder days are up to six whole numbers from 0 to 60.'],
+  rules_notice_days: ['أيام الإشعار من ٠ إلى ٣٦٥.', 'Notice days are 0 to 365.'],
+  // Deposits.
+  lease_not_found: ['هذا العقد غير متاح.', 'This lease is not available.'],
+  move_out_open: ['يُسوّى التأمين بعد تسجيل خروج المستأجر.', 'The deposit is settled after the move-out.'],
+  no_deposit: ['لا يوجد تأمين محتجز لهذا العقد.', 'No deposit is held for this lease.'],
+  deposit_deductions: ['خصومات غير مفهومة.', 'The deductions could not be read.'],
+  deduction_evidence: ['لكل خصم مبلغ وسبب وإثبات.', 'Each deduction needs an amount, a reason and its evidence.'],
+  deduction_over: ['الخصومات أكبر من التأمين المحتجز.', 'The deductions are more than the deposit held.'],
+  deposit_open: ['لهذا العقد تسوية تأمين قيد العمل.', 'This lease already has a deposit settlement in progress.'],
+  deposit_not_found: ['هذه التسوية غير متاحة.', 'This settlement is not available.'],
+  deposit_state: ['لا تسمح حالة التسوية بذلك.', 'The settlement\'s state does not allow this.'],
+  payment_reference: ['اكتب مرجع التحويل.', 'Write the transfer\'s reference.'],
 };
+
+/** The items a completion still needs (completion_evidence), in words. */
+const MISSING_ITEMS: Words = { 'photo:after': ['صورة بعد العمل', 'an after photo'], note: ['ملاحظة بما أُنجز', 'a note of what was done'] };
 
 export function word(words: Words, code: string | null | undefined, isAr: boolean): string {
   if (!code) return '—';
@@ -182,6 +282,12 @@ export function pmError(e: unknown, isAr: boolean): string {
   const known = ERRORS[code];
   if (!known) return raw;
   if (code === 'state_blocked') return `${known[isAr ? 0 : 1]} ${rest.split(',').map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ')}`;
-  if (code === 'inspection_incomplete' || code === 'completion_evidence') return `${known[isAr ? 0 : 1]} ${rest}`;
+  if (code === 'completion_evidence') return `${known[isAr ? 0 : 1]} ${isAr ? 'ينقص' : 'Missing'}: ${rest.split(',').map((m) => word(MISSING_ITEMS, m.trim(), isAr)).join(isAr ? '، ' : ', ')}.`;
+  if (code === 'inspection_incomplete') return `${known[isAr ? 0 : 1]} ${rest}`;
+  // The person already on file is named, so the user can tell whether it is the buyer.
+  if (code === 'buyer_phone_on_file' || code === 'buyer_phone_linked') {
+    const who = rest.split(' has this phone')[0]?.trim();
+    return who ? `${known[isAr ? 0 : 1]} (${who})` : known[isAr ? 0 : 1];
+  }
   return known[isAr ? 0 : 1];
 }

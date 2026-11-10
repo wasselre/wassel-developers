@@ -13,23 +13,36 @@ const migration = (): string => {
 };
 
 describe('property management fixes: words', () => {
-  it('every refusal the migration raises is worded in Arabic and in English', () => {
-    const codes = new Set([...migration().matchAll(/RAISE EXCEPTION '([a-z_]+):/g)].map((m) => m[1] ?? ''));
-    // Codes whose words carry the detail after the colon, or that the shared words already cover.
-    const shown = new Set(['completion_evidence', 'state_value', 'marketing_state', 'payment_amount', 'request_fields', 'request_place', 'request_title',
-      'request_state', 'quote_scope', 'quote_state', 'owner_not_owner', 'approval_evidence', 'not_emergency', 'approval_route', 'request_time',
-      'photo_kind', 'file_not_found', 'contractor_not_found', 'cost_bearer', 'quote_pending', 'building_not_found', 'building_in_use',
-      'unit_in_use', 'ownership_not_found', 'ownership_ended']);
+  it('every refusal these screens can reach is worded in Arabic and in English', () => {
+    // The fixes' migration, the portfolio and maintenance doors it replaces or calls, and the bill
+    // step of the money migration that a repair's bill goes through.
+    const dir = 'supabase/migrations/';
+    const sources = readdirSync(dir).filter((n) => /_property_management_(portfolio|maintenance)\.sql$|_pm_fixes_intake\.sql$/.test(n))
+      .map((n) => readFileSync(dir + n, 'utf8'));
+    const money = readFileSync(dir + (readdirSync(dir).find((n) => n.endsWith('_property_management_money.sql')) ?? ''), 'utf8');
+    const billStep = money.slice(money.indexOf("IF p_action = 'bill_save' THEN"), money.indexOf("ELSIF p_action = 'settlement_propose' THEN"));
+    const codes = new Set([...sources, billStep].flatMap((sql) => [...sql.matchAll(/RAISE EXCEPTION '([a-z_]+):/g)].map((m) => m[1] ?? '')));
+    // Raised while the migration itself runs, never to a person.
+    codes.delete('pm_fixes_open_bills');
+    expect(codes.size).toBeGreaterThan(80);
     for (const code of codes) {
-      if (shown.has(code)) continue;
-      const ar = pmError(new Error(`${code}: raw text`), true);
-      const en = pmError(new Error(`${code}: raw text`), false);
+      // A blocked state and a completion carry their own codes after the colon, which have words too;
+      // a phone match carries the name of the person on file, which is shown as it is.
+      const detail = code === 'state_blocked' ? 'not_vacant' : code === 'completion_evidence' ? 'note'
+        : code.startsWith('buyer_phone_') ? 'Omar has this phone' : 'raw text';
+      const ar = pmError(new Error(`${code}: ${detail}`), true);
+      const en = pmError(new Error(`${code}: ${detail}`), false);
       expect(ar, code).not.toContain('raw text');
       expect(en, code).not.toContain('raw text');
       expect(ar, code).toMatch(/[؀-ۿ]/);
       expect(en, code).not.toMatch(/[؀-ۿ]/);
     }
-    expect(codes.has('possible_duplicate') && codes.has('unit_no_manager') && codes.has('repair_billed')).toBe(true);
+  });
+
+  it('a completion names what it still needs, and a phone match names the person on file', () => {
+    expect(pmError(new Error('completion_evidence: photo:after,note'), false)).toBe('Completion needs an after photo and a note. Missing: an after photo, a note of what was done.');
+    expect(pmError(new Error('completion_evidence: photo:after'), true)).toContain('صورة بعد العمل');
+    expect(pmError(new Error('buyer_phone_on_file: Ahmed Tenant has this phone; say whether that is the buyer'), false)).toContain('(Ahmed Tenant)');
   });
 
   it('match reasons and the new history actions read in both languages', () => {
@@ -37,11 +50,11 @@ describe('property management fixes: words', () => {
       expect(word(MATCH_WHY, why, true)).toMatch(/[؀-ۿ]/);
       expect(word(MATCH_WHY, why, false)).not.toBe(why);
     }
-    for (const action of ['created_despite_matches', 'no_manager_confirmed', 'buyer_owner_added']) {
+    for (const action of ['created_despite_matches', 'no_manager_confirmed', 'buyer_owner_added', 'unit_assigned']) {
       expect(migration()).toContain(`'${action}'`);
       expect(word(HISTORY_ACTIONS, action, true)).toMatch(/[؀-ۿ]/);
       expect(word(HISTORY_ACTIONS, action, false)).not.toBe(action);
     }
-    expect(word(HISTORY_ACTIONS, 'occupancy_changed', false), 'an action with no words is shown as it came').toBe('occupancy_changed');
+    expect(word(HISTORY_ACTIONS, 'quote_added', false), 'an action with no words is shown as it came').toBe('quote_added');
   });
 });

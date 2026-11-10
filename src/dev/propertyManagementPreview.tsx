@@ -82,13 +82,18 @@ const api: PmApi = {
       { kind: 'unit', id: 'u1', label: 'Apartment 12', unit_number: '12', building: { id: 'b1', name: 'برج النرجس', name_en: 'Narjis Tower', number: 'B1' }, why: 'unit_number', visible: true }];
     return [];
   },
-  unitViewers: async () => ({ manager: null, from_building: false, everyone: false, people: [
+  unitViewers: async () => ({ manager: null, from_building: false, everyone: false, you_see: true, people: [
     { id: ME, name: 'مدير الأملاك', name_en: 'Property manager', system_owner: false },
     { id: 'acct', name: 'محاسب الأملاك', name_en: 'Property accountant', system_owner: false },
     { id: 'owner', name: 'مالك النظام', name_en: 'System owner', system_owner: true }] }),
+  // NT-101 (inv2) has an owner on record already; NT-109 (inv9) shares its buyer's phone with someone in People.
   soldBuyer: async (inv) => (inv === 'inv2' || inv === 'inv9'
-    ? { found: true, visible: true, client: { id: 'c1', name: 'سارة المشترية', phone: '0551112233' }, sold_on: day(-40), party: null, owner: false, can: { add: true } }
+    ? { found: true, visible: true, client: { id: 'c1', name: 'سارة المشترية', phone: '0551112233' }, sold_on: day(-40), from: day(-40), party: null, owner: false,
+      phone_match: inv === 'inv9' ? { id: 'pt', name: 'مستأجر ت', linked_elsewhere: false } : null,
+      owners: inv === 'inv2' ? [{ ownership_id: 'o1', name: 'مالك أ', share: 100, since: '2026-01-01', until: null }] : [], free_share: inv === 'inv2' ? 0 : 100, can: { add: true } }
     : { found: false }),
+  assignees: async () => [{ id: ME, name: 'مدير الأملاك', name_en: 'Property manager' }, { id: 'lea', name: 'موظف تأجير', name_en: 'Leasing agent' }],
+  repairsToBill: async () => off([{ id: 'r3', title: 'AC filter', unit: 'Court 5', contractor: 'Cool Air Co', status: 'closed', approved: 900, billed: 800, left: 100, quote_version: 2 }]),
   parties: async () => ({ total: 3, can: { manage: true, identity: false }, parties: [
     { id: 'pa', name: 'مالك أ', phone: '966501234567', roles: ['owner'], has_portal: true },
     { id: 'pt', name: 'مستأجر ت', phone: '966561112222', roles: ['tenant', 'buyer'], has_portal: false },

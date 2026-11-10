@@ -49,6 +49,7 @@ export default function FinancePage() {
         <p className="text-[11px] text-charcoal/50">{t('الرصيد الموجب في الدفاتر ليس نقداً: يُطرح ما لم يُحصّل بعد والمبلغ المحتجز.', 'A positive balance in the books is not cash: what is not collected yet and the reserve are taken off.')}</p>
       </Section>
       {mode === 'statement' && <Statement owners={(data.owners as Row[]) ?? []} onClose={() => setMode(null)} onIssued={reload} />}
+      {can.manage && <RepairsToBill onBilled={reload} />}
       <Section title={t('الفواتير والتكاليف المشتركة', 'Bills and shared costs')} actions={can.manage && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'bill' ? null : 'bill')}><Plus size={13} />{t('فاتورة', 'Bill')}</button>}>
         {mode === 'bill' && <BillForm onDone={async () => { setMode(null); await reload(); }} />}
         <ul className="space-y-1 text-xs">{((data.bills as Row[]) ?? []).map((b) => <li key={String(b.id)} className="flex flex-wrap items-center gap-2">
@@ -190,5 +191,31 @@ function Statement({ owners, onClose, onIssued }: { owners: Row[]; onClose: () =
       </div>
       <ol className="max-h-64 overflow-y-auto">{((s.lines as Row[]) ?? []).map((l) => <li key={`${String(l.journal_id)}${String(l.amount)}`}>{dayText(l.posted_on, isAr)} · {String(l.source)} · {text(l.memo)} · <strong>{sar(l.amount, isAr)}</strong></li>)}</ol>
     </div>}
+  </Section>;
+}
+
+/**
+ * Repairs whose approved, owner-paid quote is not billed in full and that have no bill open
+ * (app_pm_repairs_to_bill): the supplier's bill is made from the repair, so it stays within the
+ * approval and one is owed at a time. Closed repairs are here too: an invoice often comes later.
+ */
+function RepairsToBill({ onBilled }: { onBilled: () => Promise<void> }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const api = useContext(PmApiContext);
+  const { data, error, reload } = usePmLoad((a) => a.repairsToBill(), []);
+  const { busy, error: actError, act } = useAct();
+  const list = data ?? [];
+  return <Section title={t('صيانة تنتظر فاتورة المورد', 'Repairs to bill')}>
+    <Refusal text={error} />
+    {data && list.length === 0 && <p className="text-xs text-charcoal/60">{t('لا شيء.', 'Nothing.')}</p>}
+    <ul className="space-y-1 text-xs">{list.map((r) => <li key={String(r.id)} className="flex flex-wrap items-center gap-2">
+      <strong className="min-w-0 break-words">{text(r.title)}</strong> {text(r.unit ?? r.building)} · {text(r.contractor)}
+      · {t('المعتمد', 'approved')} {sar(r.approved, isAr)} · {t('فُوتر', 'billed')} {sar(r.billed, isAr)} · {t('المتبقي', 'left')} <strong>{sar(r.left, isAr)}</strong>
+      {r.status === 'closed' || r.status === 'completed' ? <Pill tone="good" text={t('منجز', 'Done')} /> : null}
+      <button type="button" className="app-secondary" disabled={busy}
+        onClick={() => void act(() => api.maintenanceAction('bill_from_request', { id: r.id }), async () => { await reload(); await onBilled(); })}>{t('صنع الفاتورة', 'Make the bill')}</button>
+    </li>)}</ul>
+    <Refusal text={actError} />
   </Section>;
 }

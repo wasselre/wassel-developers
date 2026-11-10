@@ -7,9 +7,10 @@ purchase terms Procurement's exemption reads. Built from the workspace build pla
 (https://claude.ai/artifact/XswjJHnCv4WRV2FAmhAeTY, tab "Legal"; owner, 2026-11-09).
 
 Migrations `supabase/migrations/*_legal_foundations.sql` (keys, roles, tables, locks, the file
-rule), `*_legal_functions.sql` (every checked function) and `*_legal_fixes_r12.sql` (corrections
+rule), `*_legal_functions.sql` (every checked function), `*_legal_fixes_r12.sql` (corrections
 from the release reviews: signed agreements stand, amendments, decisions about this agreement,
-papers uploaded for Legal). Database checks:
+papers uploaded for Legal) and `*_legal_fixes_r16.sql` (one amendment at a time, Finance decisions
+that approved, papers marked at upload, Today's counts). Database checks:
 `scripts/test-legal-database.mjs` (run with the unit tests by `scripts/legal-database.test.mjs`).
 Client: `src/lib/legal` (`api.ts`, `labels.ts`); screens: `src/pages/Legal`; local preview with
 synthetic data: `legal-preview.html` (`?section=agreements&as=lead|reviewer|signatory|member&lang=en`).
@@ -48,23 +49,31 @@ answered by hand (`evidence_by_self`, owner ruling D-2). A refusal needs a reaso
 the pack changes.
 
 **Decisions linked from a handoff** must be answered decisions of another workspace about this
-agreement: the handoff's source is the agreement's source record, or its payload names the
-agreement's other side. Legal's own `legal_hold` never counts (`decision_invalid`). A decision a
-signatory used cannot be replaced (`link_in_use`).
+agreement: for an agreement that came from a record, a handoff about that same record; for one
+made in Legal, a handoff whose payload names its other side. Legal's own `legal_hold` never counts
+(`decision_invalid`). A Finance decision counts only when Finance approved
+(`app_private.legal_finance_approves`: `proc_funding` reserved, `proc_order_issued` committed,
+`pm_repair_cost` approved, posted or paid, or an approval recorded by hand while Finance was not set
+up). A decision a signatory used cannot be replaced (`link_in_use`).
 
 **A signed agreement stands.** Once a signed copy is verified, a new version, an annex, a change of
 the other side or of signing, cancelling, a new clearance and new decisions are refused
 (`agreement_signed`); the title, kind, owner and reviewer may still be corrected. A change is an
 amendment: a new agreement that names the signed one (`amends_id`) and starts from its other side
-and owner. A newer version a sender sends about a signed agreement opens an amendment the same way,
-and the sender's earlier answer keeps the signed copy.
+and owner. One amendment is open at a time (`amendment_open`): finish or cancel it before starting
+another; the form keeps one request key, so a second click returns the same amendment, and the new
+amendment opens in the list. A newer version a sender sends about a signed agreement opens an
+amendment the same way (or joins the open one), and the sender's earlier answer keeps the signed
+copy. A signed agreement takes no new clause issue (`agreement_signed`; `can.raise_issue`); its
+open issues can still be resolved.
 
 **Signed copy.** Uploaded after the signatory accepted the pack; it waits in reconciliation until
 someone other than its uploader checks every page, every signature and that it matches the cleared
 version (`four_eyes_required`). Marked incomplete, it keeps waiting with what is missing. Verified,
 it is locked by trigger (`signed_copy_locked`) and its file cannot be deleted (foreign key); other
 copies of the same pack still waiting are settled as rejected. A correction is a new copy that
-names the verified one, with a reason, and is checked again.
+names the verified one, with a reason, and is checked again. A copy of a cancelled agreement is
+not checked (`agreement_cancelled`).
 
 ## Access
 
@@ -137,7 +146,9 @@ Rules that are not role settings:
 - **Refusing** (`app_legal_intake_refuse`, code `not_for_legal`) is for a misdirected handoff.
 - **Closing** a request, or **cancelling** an agreement, that came from a handoff still waiting
   refuses that handoff with the reason (`closed_by_legal`, `cancelled_by_legal`), so the sender is
-  told.
+  told: the form says the sending workspace reads it. Someone who may not answer the sender (they
+  sent it, or their receiving reach does not cover it) is refused in Legal's words
+  (`handoff_colleague`), and a colleague does it.
 - A new request with no due date gets one from the usual answer time in Settings (0 sets none).
 - Legal advice never travels in a payload or an answer: only ids, versions, conditions and the
   changes asked for, which are written for the sender to read.
@@ -173,9 +184,12 @@ What other workspaces call:
   attached a new upload opens only to its uploader. A file someone else uploaded keeps its own label.
 - Legal keeps those papers (`app_private.file_keep(file, 'legal')`, from the attach guard): they
   never travel through another workspace's handoff or a bank verification, whoever names them. Only
-  a file uploaded for Legal counts (the attacher's own upload, linked nowhere else:
-  `app_private.legal_fresh_upload`); an earlier file attached to Legal keeps its own label and stays
-  its workspace's, like a file a workspace sent Legal or one someone else uploaded.
+  a file uploaded for Legal counts: Legal's upload form marks it right after upload
+  (`app_legal_upload_mark`, table `app_legal_uploads`: the uploader's own file from the last 15
+  minutes, on no record or folder, in no handoff and kept by no workspace), and at attach it must
+  still be on no record or folder and kept by no other workspace (`app_private.legal_fresh_upload`).
+  Any other file attached to Legal keeps its own label and stays its workspace's, like a file a
+  workspace sent Legal or one someone else uploaded.
 - Files a sending workspace names in a handoff (`terms_file_id`) open to Legal through the shared
   rule `app_files_follow_groundwork`; Legal also keeps the file as the request's origin file.
 - Attaching follows the shared rule (`app_private.file_attachable`): a file the attacher uploaded

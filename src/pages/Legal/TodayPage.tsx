@@ -47,7 +47,7 @@ export default function TodayPage() {
       </Section>
       <Section title={t('الالتزامات المستحقة', 'Duties due')}>
         {data.obligations.length ? <ul className="grid gap-2">{data.obligations.map(dutyRow)}</ul>
-          : <Empty text={`${t('لا شيء مستحق قبل', 'Nothing due before')} ${riyadhDay(addDays(data.today, data.notice_days), isAr)}.`} />}
+          : <Empty text={`${t('لا شيء مستحق حتى', 'Nothing due by')} ${riyadhDay(addDays(data.today, data.notice_days), isAr)}.`} />}
       </Section>
       {(data.assigned.length > 0 || data.reviewing.length > 0) && <Section title={t('أُسندت إليّ', 'Given to me')}>
         <ul className="grid gap-2">{data.assigned.map(requestRow)}{data.reviewing.map(agreementRow)}</ul>

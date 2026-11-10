@@ -24,13 +24,15 @@ export default function AgreementsPage() {
   const { data, error, loading, reload } = useLegalLoad((api) => api.agreements({ status: status ? [status] : null, search: search.trim() || null }), [status, search]);
   const openId = params.get('open');
   const setOpen = (id: string | null) => { const p = new URLSearchParams(params); if (id) p.set('open', id); else p.delete('open'); setParams(p, { replace: true }); };
+  // A new agreement or amendment opens in the list: clear the filters that could hide it, then reload (R16-U-1).
+  const openNew = (id: string) => { setOpen(id); if (status || search) { setStatus(''); setSearch(''); } else void reload(); };
   return <section className="space-y-4" aria-label={t('الاتفاقيات', 'Agreements')}>
     <Heading eyebrow={t('الشؤون القانونية', 'LEGAL')} title={t('الاتفاقيات', 'Agreements')} onReload={() => void reload()} loading={loading}
       text={t('كل نسخة مرقّمة ومحفوظة. الإجازة لنسخة واحدة بعينها، وأي تغيير لاحق في النص أو الطرف أو الملاحق يعيدها للمراجعة.',
         'Every version is numbered and kept. A clearance is for one exact version; any later change to its text, other side or annexes returns it to review.')}>
       {data?.can.create && <button type="button" className="app-secondary" onClick={() => setAdding(!adding)}><Plus size={14} />{t('اتفاقية', 'Agreement')}</button>}
     </Heading>
-    {adding && <AgreementForm onDone={(a) => { setAdding(false); void reload(); setOpen(a.id); }} onClose={() => setAdding(false)} />}
+    {adding && <AgreementForm onDone={(a) => { setAdding(false); openNew(a.id); }} onClose={() => setAdding(false)} />}
     {data?.holds && <Section title={t('الإيقافات القانونية السارية', 'Legal holds in force')}
       actions={data.can.hold ? <button type="button" className="app-secondary" onClick={() => setHolding(!holding)}>{t('إيقاف مورد', 'Hold a supplier')}</button> : undefined}>
       {holding && <HoldForm onDone={() => { setHolding(false); void reload(); }} onClose={() => setHolding(false)} />}
@@ -55,7 +57,7 @@ export default function AgreementsPage() {
         <Pill tone={AGREEMENT_TONE[a.status]} text={word(AGREEMENT_STATUS, a.status, isAr)} />
       </button>
       {a.reviewer && <p className="mt-1 text-[11px] text-charcoal/60">{t('المراجع', 'Reviewer')}: {personName(a.reviewer, isAr)}</p>}
-      {openId === a.id && <AgreementPanel id={a.id} onChanged={() => void reload()} />}
+      {openId === a.id && <AgreementPanel id={a.id} onChanged={() => void reload()} onOpen={openNew} />}
     </li>)}</ul>
   </section>;
 }

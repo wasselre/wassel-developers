@@ -62,7 +62,11 @@ const AGREEMENTS: Agreement[] = [
   agreement('a1', 'LA-0003', 'Framework supply agreement 2026', AS === 'signatory' ? 'cleared' : 'executed'),
   agreement('a2', 'LA-0004', 'اتفاقية إدارة أملاك برج النرجس', 'in_review', { kind: 'management_agreement', origin: { kind: 'property', table: 'app_pm_agreements', id: 'pm1', version: 1, handoff_id: 'h2' }, party: null, counterparty: 'مالك أ' }),
   agreement('a3', 'LA-0005', 'Employment terms — site engineer', 'changes_required', { kind: 'employment_terms', execution_required: false, origin: { kind: 'hr', table: 'app_hr_terms', id: 'hr1', version: 2, handoff_id: 'h3' }, party: null }),
+  agreement('a4', 'LA-0002', 'Facility services agreement 2025', 'signed', { origin: { kind: 'legal', table: null, id: null, version: null, handoff_id: null } }),
 ];
+// Amendments started here (one per request key, as the server does), so the amendment flow runs.
+const AMENDMENTS = new Map<string, Agreement>();
+const amendmentsOf = (id: string) => AGREEMENTS.filter((x) => x.amends_id === id);
 const handoff = (id: string, type: string, labelAr: string, labelEn: string, from: string, version: number): Handoff => ({
   id, type, label_ar: labelAr, label_en: labelEn, from_kind: from, to_kind: 'legal', source_table: 'x', source_id: `${id}-src`, source_version: version,
   payload: {}, status: 'open', outcome: null, answer: {}, target_table: null, target_id: null, answered_mode: null, evidence: null, refusal_code: null, reason: null,
@@ -81,8 +85,12 @@ const detail = (a: Agreement): AgreementDetail => {
   const link = (kind: 'business' | 'finance', v: number) => ({ id: `l-${kind}-${v}`, version_id: `${a.id}-v${v}`, version_no: v, kind, source: 'manual' as const, handoff: null,
     decided_by_name: kind === 'finance' ? 'المدير المالي' : 'Projects director', decided_on: day(-1), note: `${kind} approved by email`, evidence_file_id: null,
     recorded_by: REVIEWER, recorded_at: now, voided_at: null, void_reason: null });
+  const signed = a.status === 'signed';
+  const original = a.amends_id ? AGREEMENTS.find((x) => x.id === a.amends_id) : undefined;
+  const openAmendment = amendmentsOf(a.id).some((x) => x.status !== 'cancelled' && x.status !== 'signed');
   return { ...a, request: { id: 'r2', number: 'LR-0013', subject: a.title, status: 'in_review', summary: null }, handoff: null,
-    signed: false, amends: null, amendments: [],
+    signed, amends: original ? { id: original.id, number: original.number, title: original.title } : null,
+    amendments: amendmentsOf(a.id).map((x) => ({ id: x.id, number: x.number, title: x.title, status: x.status })),
     pack: { version_no: 3 }, pack_sha256: sha(33), versions,
     issues: [{ id: 'i1', version_no: 3, clause: '7.2', issue: 'Liability is uncapped for indirect losses', severity: 'high', status: a.status === 'in_review' ? 'open' : 'resolved',
       resolution: a.status === 'in_review' ? null : 'Capped at the contract value', raised_by: REVIEWER, raised_at: now, resolved_by: null, resolved_at: null, version: 1 }],
@@ -96,7 +104,8 @@ const detail = (a: Agreement): AgreementDetail => {
       finance: a.status === 'in_review' ? null : link('finance', 3), execution: null },
     obligations: OBLIGATIONS.slice(0, 1), holds: [], files: [], notes: isStaff ? [] : null,
     history: lead ? [{ at: now, by: REVIEWER, entity: 'agreement', action: 'version_added', details: {}, reason: null }] : null,
-    can: { edit: isStaff, edit_pack: isStaff, amend: false, assign: lead, add_version: isStaff, issue: isStaff, clear: lead, link: isStaff, link_business: isStaff,
+    can: { edit: isStaff, edit_pack: isStaff && !signed, amend: isStaff && signed && !openAmendment, assign: lead, add_version: isStaff && !signed, issue: isStaff,
+      raise_issue: isStaff && !signed, clear: lead && !signed, link: isStaff && !signed, link_business: isStaff && !signed,
       decide: AS === 'signatory' && a.status === 'cleared', decide_blocked: AS === 'signatory' && a.status !== 'cleared' ? 'not_cleared' : null,
       add_signed_copy: executed && isStaff, verify: lead, note: isStaff, attach: isStaff, hold: lead, obligation: lead, cancel: lead } };
 };
@@ -134,7 +143,18 @@ const api: LegalApi = {
     can: { lift: lead } }] : null,
     can: { create: isStaff, hold: lead } }),
   agreement: async (id) => detail(AGREEMENTS.find((a) => a.id === id) ?? AGREEMENTS[0]!),
-  saveAgreement: async (id) => detail(AGREEMENTS.find((a) => a.id === id) ?? AGREEMENTS[0]!),
+  saveAgreement: async (id, _version, fields, key) => {
+    if (id === null && typeof fields.amends_id === 'string' && key) {
+      const made = AMENDMENTS.get(key);
+      if (made) return { ...detail(made), repeated: true };
+      if (amendmentsOf(fields.amends_id).some((x) => x.status !== 'cancelled' && x.status !== 'signed')) throw new Error('amendment_open: already open');
+      const next = agreement(`am${AMENDMENTS.size + 1}`, `LA-00${20 + AMENDMENTS.size}`, String(fields.title ?? ''), 'draft',
+        { amends_id: fields.amends_id, version_no: null, origin: { kind: 'legal', table: null, id: null, version: null, handoff_id: null } });
+      AMENDMENTS.set(key, next); AGREEMENTS.push(next);
+      return { ...detail(next), repeated: false };
+    }
+    return detail(AGREEMENTS.find((a) => a.id === id) ?? AGREEMENTS[0]!);
+  },
   addVersion: async (id) => detail(AGREEMENTS.find((a) => a.id === id)!),
   setAnnex: async (id) => detail(AGREEMENTS.find((a) => a.id === id)!),
   saveIssue: async (id) => detail(AGREEMENTS.find((a) => a.id === id)!),

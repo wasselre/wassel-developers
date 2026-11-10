@@ -21,11 +21,13 @@ import {
 
 type Upload = { id: string; sha256: string; name: string };
 
-export default function AgreementPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
+export default function AgreementPanel({ id, onChanged, onOpen }: { id: string; onChanged: () => void; onOpen?: (id: string) => void }) {
   const t = useT();
   const isAr = useIsAr();
   const api = useContext(LegalApiContext);
   const navigate = useNavigate();
+  // One request key per amendment form: a second click returns the same amendment (R16-U-1).
+  const amendKey = useMemo(() => requestKey('legal-amendment'), [id]);
   const { data: a, error, reload, setData } = useLegalLoad((x) => x.agreement(id), [id]);
   const [form, setForm] = useState<string | null>(null);
   const { busy, error: actError, act } = useAct();
@@ -69,13 +71,14 @@ export default function AgreementPanel({ id, onChanged }: { id: string; onChange
     {form === 'edit' && <EditForm a={a} onDone={done} onClose={() => setForm(null)} />}
     {form === 'assign' && <AssignForm a={a} onDone={done} onClose={() => setForm(null)} />}
     {form === 'amend' && <TextForm label={t('عنوان التعديل', 'The amendment\'s title')} initial={`${a.title} — ${t('تعديل', 'amendment')}`} action={t('بدء التعديل', 'Start')}
-      onClose={() => setForm(null)} onSubmit={(v) => api.saveAgreement(null, null, { title: v, amends_id: a.id }, requestKey('legal-amendment'))
-        .then((x) => navigate(`/legal/agreements?open=${x.id}`))} />}
+      onClose={() => setForm(null)} onSubmit={(v) => api.saveAgreement(null, null, { title: v, amends_id: a.id }, amendKey)
+        .then((x) => { setForm(null); onChanged(); if (onOpen) onOpen(x.id); else navigate(`/legal/agreements?open=${x.id}`); })} />}
     {form === 'note' && <TextForm long label={t('ملاحظة خاصة (لا تخرج من الشؤون القانونية)', 'Private note (stays within Legal)')} action={t('حفظ', 'Save')}
       onClose={() => setForm(null)} onSubmit={(v) => api.addNote('agreement', a.id, v).then(() => reload())} />}
     {form === 'hold' && <HoldForm agreementId={a.id} partyId={a.party?.id ?? null} onDone={() => { setForm(null); void reload(); onChanged(); }} onClose={() => setForm(null)} />}
     {form === 'duty' && <ObligationForm agreementId={a.id} onDone={() => { setForm(null); void reload(); }} onClose={() => setForm(null)} />}
-    {form === 'cancel' && <TextForm label={t('سبب الإلغاء', 'Why it is cancelled')} action={t('إلغاء الاتفاقية', 'Cancel the agreement')} onClose={() => setForm(null)}
+    {form === 'cancel' && <TextForm label={a.handoff && ['open', 'accepted'].includes(a.handoff.status)
+      ? t('سبب الإلغاء (يقرؤه المرسِل)', 'Why it is cancelled (the sending workspace reads it)') : t('سبب الإلغاء', 'Why it is cancelled')} action={t('إلغاء الاتفاقية', 'Cancel the agreement')} onClose={() => setForm(null)}
       onSubmit={(v) => api.saveAgreement(a.id, a.version, { cancel_reason: v }).then(done)} />}
 
     {a.handoff?.type === 'hr_terms_review' && <HrTermsPanel handoffId={a.handoff.id} />}
@@ -254,7 +257,7 @@ function IssuesSection({ a, onDone }: { a: AgreementDetail; onDone: (x: unknown)
   const [res, setRes] = useState({ status: 'resolved', resolution: '' });
   const { busy, error, act } = useAct();
   const currentNo = a.versions[0]?.version_no;
-  return <Section title={t('ملاحظات البنود', 'Clause issues')} actions={a.can.issue ? <button type="button" className="app-secondary" onClick={() => setAdding(!adding)}>{t('ملاحظة', 'Issue')}</button> : undefined}>
+  return <Section title={t('ملاحظات البنود', 'Clause issues')} actions={a.can.raise_issue ? <button type="button" className="app-secondary" onClick={() => setAdding(!adding)}>{t('ملاحظة', 'Issue')}</button> : undefined}>
     {adding && <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault();
       void act(() => api.saveIssue(a.id, a.version, null, f), (x) => { setAdding(false); setF({ clause: '', issue: '', severity: 'medium' }); onDone(x); }); }}>
       <label className="grid gap-1 text-xs">{t('البند', 'Clause')}<input className="form-input text-xs" value={f.clause} maxLength={120} onChange={(e) => setF({ ...f, clause: e.target.value })} required /></label>

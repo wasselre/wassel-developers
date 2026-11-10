@@ -152,7 +152,8 @@ function RequestPanel({ id, onChanged }: { id: string; onChanged: () => void }) 
     {form === 'reply' && <TextForm long label={t('ردك', 'Your reply')} action={t('إرسال', 'Send')} onClose={() => setForm(null)} onSubmit={(v) => doAct('reply', { reply: v })} />}
     {form === 'release' && <TextForm long initial={r.summary ?? ''} label={t('ما يقرؤه مقدّم الطلب (دون الملاحظات الخاصة)', 'What the requester may read (no private notes)')} action={t('إتاحة', 'Release')}
       onClose={() => setForm(null)} onSubmit={(v) => doAct('release', { summary: v })} />}
-    {form === 'close' && <TextForm label={t('سبب الإغلاق', 'Why it is closed')} action={t('إغلاق', 'Close')} onClose={() => setForm(null)} onSubmit={(v) => doAct('close', { reason: v })} />}
+    {form === 'close' && <TextForm label={r.handoff && ['open', 'accepted'].includes(r.handoff.status)
+      ? t('سبب الإغلاق (يقرؤه المرسِل)', 'Why it is closed (the sending workspace reads it)') : t('سبب الإغلاق', 'Why it is closed')} action={t('إغلاق', 'Close')} onClose={() => setForm(null)} onSubmit={(v) => doAct('close', { reason: v })} />}
     {form === 'withdraw' && <TextForm label={t('سبب السحب', 'Why it is withdrawn')} action={t('سحب', 'Withdraw')} onClose={() => setForm(null)} onSubmit={(v) => doAct('withdraw', { reason: v })} />}
     {form === 'note' && <TextForm long label={t('ملاحظة خاصة لفريق الشؤون القانونية', 'Private note for Legal')} action={t('حفظ', 'Save')} onClose={() => setForm(null)}
       onSubmit={(v) => api.addNote('request', r.id, v).then(() => reload())} />}

@@ -96,7 +96,7 @@ export interface AgreementDetail extends Agreement {
   versions: Version[]; issues: Issue[]; clearances: Clearance[]; links: DecisionLink[]; executions: Execution[]; signed_copies: SignedCopy[];
   badges: { version_no: number | null; legal: Clearance | null; business: DecisionLink | null; finance: DecisionLink | null; execution: Execution | null };
   obligations: Obligation[]; holds: Hold[]; files: LegalFile[]; notes: Note[] | null; history: HistoryRow[] | null;
-  can: Record<'edit' | 'edit_pack' | 'amend' | 'assign' | 'add_version' | 'issue' | 'clear' | 'link' | 'link_business' | 'decide' | 'add_signed_copy' | 'verify'
+  can: Record<'edit' | 'edit_pack' | 'amend' | 'assign' | 'add_version' | 'issue' | 'raise_issue' | 'clear' | 'link' | 'link_business' | 'decide' | 'add_signed_copy' | 'verify'
     | 'note' | 'attach' | 'hold' | 'obligation' | 'cancel', boolean> & { decide_blocked: string | null };
   repeated?: boolean;
 }
@@ -253,11 +253,13 @@ export const supabaseLegalApi: LegalApi = {
   saveSettings: (fields, enabled, reason) => call('app_legal_settings_save', { p_fields: fields, p_enabled: enabled, p_reason: reason }),
   people: (purpose) => call('app_legal_people', { p_purpose: purpose }),
   parties: (search) => call('app_legal_parties', { p_search: search }),
-  // Until it is attached a new upload opens only to its uploader; Legal's attach marks it named
-  // (restricted), and from then on it opens only to whoever sees its Legal row (docs/legal.md#files).
+  // Until it is attached a new upload opens only to its uploader. Marked here as uploaded for Legal
+  // (R16-B-3), Legal's attach then names it (restricted) and keeps it; from then on it opens only to
+  // whoever sees its Legal row (docs/legal.md#files). A file uploaded elsewhere is never marked.
   upload: async (file) => {
     const sha256 = await sha256Hex(file);
     const row = await uploadFile(file, {});
+    await call('app_legal_upload_mark', { p_file: row.id });
     return { id: row.id, sha256 };
   },
   switches: () => handoffsApi.switches(),

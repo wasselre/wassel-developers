@@ -815,6 +815,22 @@ await check('P21 the requests and orders lists follow only their own key and sco
   assert.equal(await refusal(U.inspector, 'app_proc_requests', {}), 'permission_required');
 });
 
+await check('P22 a repair\'s approved cost from Property management reads in words on the request, as an amount in four parts or a plain figure', async () => {
+  const repair = uuid(7703);
+  await db.query(`insert into app_pm_requests values ($1, 'office')`, [repair]);
+  const amount = { before_vat: '4200.00', vat_rate: '15.00', vat: '630.00', total: '4830.00' };
+  const hid = (await sqlAs(U.pmUser, `select (app_private.handoff_open('pm_repair_buying', 'app_pm_requests', $1, 1, $2)).id v`,
+    [repair, { repair_id: repair, unit_id: null, project_id: PROJECT2, building_id: null, scope: 'Repaint the stairwell', need_by: '2026-12-10', approved_cost: amount }]))[0].v;
+  const taken = await req(U.buyer, 'take_repair', { handoff_id: hid });
+  const notes = (await call(U.buyer, 'app_proc_request', taken.request.id)).notes;
+  assert.ok(!notes.includes('{'), 'no raw JSON in the note');
+  assert.match(notes, /4830\.00 SAR with VAT/);
+  assert.match(notes, /4200\.00 before VAT/);
+  assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note('"4200.00"'::jsonb) v`))[0].v,
+    'Approved cost in Property management / التكلفة المعتمدة في إدارة الأملاك: 4200.00');
+  assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note(null) v`))[0].v, null);
+});
+
 await check('P15 browsers cannot read Procurement\'s tables or call its internal functions', async () => {
   const denied = /permission denied/;
   for (const t of ['app_proc_requests', 'app_proc_quotes', 'app_proc_orders', 'app_proc_order_lines', 'app_proc_receipts', 'app_proc_log', 'app_proc_files']) {

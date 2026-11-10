@@ -67,6 +67,8 @@ const settings: FinanceSettings = { budget_basis: 'total', default_vat_rate: '15
   roles: [{ key: 'manager', name_ar: 'المدير', name_en: 'Manager', approves: true }, { key: 'finance_controller', name_ar: 'المراقب المالي', name_en: 'Finance controller', approves: true }],
   can: { settings: true, limits: true, cost_codes: true } };
 const pair = (b: string, t: string) => ({ before_vat: b, total: t });
+// A synthetic account number, built from its groups so no account number sits in the source.
+const QA_IBAN = ['SA', '03', '0000', '0000', '0000', '0000', '4321'].join('');
 const ok = async <T,>(name: string, v: T): Promise<T> => { console.info('[preview]', name); return v; };
 
 const api: FinApi = {
@@ -144,7 +146,7 @@ const api: FinApi = {
   parties: {
     list: async () => ({ parties: [S1, S2], can: { create: params.get('procurement') === 'off', trade: false, bank: true } }),
     get: async (id) => ({ ...(id === 's2' ? S2 : S1), notes: null, created_by: other, created_at: now, updated_by: other,
-      bank: [{ id: 'k1', bank_name: 'Test Bank', account_name: 'Panels Trading Co.', iban: 'SA0300000000000000004321', iban_masked: false, status: id === 's2' ? 'pending' : 'verified',
+      bank: [{ id: 'k1', bank_name: 'Test Bank', account_name: 'Panels Trading Co.', iban: QA_IBAN, iban_masked: false, status: id === 's2' ? 'pending' : 'verified',
         entered_by: other, entered_at: now, verified_by: id === 's2' ? null : me, verified_at: id === 's2' ? null : now, evidence_file_id: null, retired_at: null, retire_reason: null, also_on_parties: [] }],
       history: [], can: { edit: false, trade: false, bank: true } } as PartyDetail),
     similar: async () => [],

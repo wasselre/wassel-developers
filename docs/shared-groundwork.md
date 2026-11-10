@@ -53,7 +53,9 @@ change while an account still waits for its first check is logged against it too
 anyone who changed the party since someone else last verified this account, and whoever set or
 changed the party's name, registration, VAT number or kind (adding the party counts) since someone
 else last verified any of its accounts (refusal `four_eyes_required`). So in a team of two bank
-holders, whoever adds a party also enters its first account and the other verifies it. Verification
+holders, whoever adds a party also enters its first account and the other verifies it. If the one who
+verified later changes the party's identity, neither may verify again: the account is retired and
+entered again by the one who changed the party, and the other verifies it (or a third colleague does). Verification
 may carry an evidence file the verifier may attach; that file then opens to holders of
 `finance.payees.bank` (see Files). An account number also in use on another party is listed on
 both (`also_on_parties`).
@@ -156,16 +158,26 @@ names a file the record did not name before, or a `document_links` row, is refus
 `file_not_yours` unless `file_attachable` allows it. Files already on a record stay. Every new
 workspace uses `file_attachable` in its own attach guards beside its own tables.
 
-Files the groundwork itself passes on (migration `*_shared_groundwork_handoff_files.sql`, read rule
-`app_files_follow_groundwork`):
-- **Files named in a handoff** open to whoever sees that handoff (`handoff_visible`: its sending,
-  receiving and evidence keys, and system owners). These are the payload's `_file_id` and `_file_ids`
-  keys, at the top level and on each of `lines`, and the evidence file recorded on it; they are
-  listed in `app_handoff_files`. The sender names only a file it can already open
+Files the groundwork itself passes on (migrations `*_shared_groundwork_handoff_files.sql` and
+`*_shared_groundwork_handoff_files_2.sql`; read rules `app_files_follow_groundwork` and, for named
+papers, `app_files_named_groundwork`):
+- **Files named in a handoff** open to whoever sees that handoff (`handoff_visible`): every holder of
+  that type's sending, receiving or evidence key, at any scope and across every handoff of the type,
+  not only the person who takes it on; and system owners. They are the payload's keys ending in
+  `file_id` or `file_ids`, at any depth and in any letter case, and the evidence file recorded on it;
+  they are listed in `app_handoff_files`. The sender names only a file it can already open
   (`file_not_yours`), and a value that is not a file id is refused (`handoff_invalid`).
-- **The evidence file of a bank verification** opens to holders of `finance.payees.bank`.
-- Neither opens a restricted file or a call recording. Legal's and HR's restricted files follow
-  their own rules.
+- **Named papers travel too** (owner, 2026-11-10, D-4). A file is a named paper (restricted) by its
+  document type: today national IDs, reservation forms, sales contracts, payment receipts, bank
+  letters, leases, ownership deeds, invoices and owner statements, or when someone marks it so. A named
+  paper named in a handoff opens to whoever sees the handoff, **unless Legal or HR sent it**: theirs
+  follow their own rules.
+- **The evidence file of a bank verification**, named paper or not (a bank letter usually is), opens
+  to holders of `finance.payees.bank`.
+- **A handoff sent by mistake** (D-5): one withdrawn, or replaced by a newer version, before anyone
+  accepted, answered, refused or recorded evidence on it stops opening its files. Once someone has
+  worked on it, its files stay open as part of the record.
+- Call recordings never open this way.
 
 A workspace that lets colleagues open its own files adds its own read rule in its own migration, in
 the shape of `app_files_follow_property`.

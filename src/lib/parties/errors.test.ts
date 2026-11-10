@@ -6,7 +6,8 @@ const migrations = readdirSync('supabase/migrations').filter((n) => /_shared_gro
 
 describe('shared groundwork refusals', () => {
   it('words every code the migration raises, in Arabic and English', () => {
-    expect(migrations.length).toBe(6);
+    // Every groundwork migration, however many later fixes add (seven on 2026-11-10).
+    expect(migrations.length).toBeGreaterThanOrEqual(7);
     const sql = migrations.map((m) => readFileSync(`supabase/migrations/${m}`, 'utf8')).join('\n');
     // A code ends at its colon, or at the closing quote when no detail follows (phone_invalid).
     const codes = new Set([...sql.matchAll(/RAISE EXCEPTION '([a-z][a-z0-9_]*)(?::|')/g)].map((m) => m[1]));

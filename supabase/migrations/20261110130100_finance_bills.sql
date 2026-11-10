@@ -76,7 +76,8 @@ CREATE TABLE public.app_fin_bills (
   updated_at timestamptz NOT NULL DEFAULT now(),
   version integer NOT NULL DEFAULT 1,
   CHECK (due_date IS NULL OR due_date >= bill_date),
-  CHECK (source <> 'order' OR (order_id IS NOT NULL AND commitment_id IS NOT NULL)),
+  -- commitment_id is empty only for an order whose issue was settled by evidence while Finance was off.
+  CHECK (source <> 'order' OR order_id IS NOT NULL),
   CHECK (source <> 'repair' OR repair_handoff_id IS NOT NULL),
   CHECK (manual = (source = 'manual')));
 CREATE UNIQUE INDEX app_fin_bills_ref ON public.app_fin_bills(ref_no);
@@ -182,6 +183,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
    WHERE h.type = 'proc_receipt' AND h.payload->>'order_id' = p_order::text AND h.status NOT IN ('withdrawn', 'refused')
    ORDER BY h.source_id, h.source_version DESC $$;
 
+-- An order's lines and prices: Finance's commitment of its latest version, or, for an order whose issue
+-- was settled by evidence while Finance was off, the latest live proc_order_issued handoff's lines,
+-- whatever its answer mode (receipts carry no prices).
+CREATE FUNCTION app_private.fin_order_lines(p_order uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce(
+    (SELECT x.lines FROM public.app_fin_commitments x WHERE x.order_id = p_order AND x.status = 'open' ORDER BY x.order_version DESC LIMIT 1),
+    (SELECT h.payload->'lines' FROM public.app_handoffs h WHERE h.type = 'proc_order_issued' AND h.payload->>'order_id' = p_order::text
+        AND h.status NOT IN ('withdrawn', 'refused') AND jsonb_typeof(h.payload->'lines') = 'array' ORDER BY h.source_version DESC LIMIT 1),
+    '[]'::jsonb) $$;
+
 -- Accepted quantity per order line, over every live receipt of the order.
 CREATE FUNCTION app_private.fin_accepted_qty(p_order uuid, p_line text) RETURNS numeric
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -235,9 +247,7 @@ END $$;
 CREATE FUNCTION app_private.fin_bill_order_lines(p_bill uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   WITH b AS (SELECT * FROM public.app_fin_bills WHERE id = p_bill),
-  c AS (SELECT x.* FROM public.app_fin_commitments x, b
-         WHERE x.order_id = b.order_id ORDER BY (x.status = 'open') DESC, x.order_version DESC LIMIT 1),
-  ol AS (SELECT l FROM c, jsonb_array_elements(c.lines) l)
+  ol AS (SELECT l FROM b, jsonb_array_elements(app_private.fin_order_lines(b.order_id)) l)
   SELECT coalesce(jsonb_agg(jsonb_build_object('order_line_id', ol.l->>'line_id', 'description', ol.l->>'description', 'unit', ol.l->>'unit',
       'ordered_qty', ol.l->>'qty', 'order_unit_price', ol.l->>'unit_price',
       'accepted_qty', app_private.fin_accepted_qty(b.order_id, ol.l->>'line_id'),
@@ -253,7 +263,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
 -- Returns the number of open holds.
 CREATE FUNCTION app_private.fin_match(p_bill uuid) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE b public.app_fin_bills; v public.app_fin_bill_versions; c public.app_fin_commitments; rh public.app_handoffs; me uuid := app_private.app_user_id();
+DECLARE b public.app_fin_bills; v public.app_fin_bill_versions; rh public.app_handoffs; me uuid := app_private.app_user_id();
   needed jsonb := '[]'::jsonb; n jsonb; ol jsonb; tol numeric := coalesce(app_private.fin_money(app_private.fin_settings()->>'price_tolerance'), 0);
   billed numeric; accepted numeric; elsewhere numeric; price numeric; approved numeric[]; lh public.app_handoffs; dup jsonb; open_count integer;
 BEGIN
@@ -264,8 +274,7 @@ BEGIN
   SELECT * INTO v FROM public.app_fin_bill_versions WHERE id = b.current_version_id;
 
   IF b.source = 'order' THEN
-    SELECT * INTO c FROM public.app_fin_commitments x WHERE x.order_id = b.order_id ORDER BY (x.status = 'open') DESC, x.order_version DESC LIMIT 1;
-    FOR ol IN SELECT * FROM jsonb_array_elements(coalesce(c.lines, '[]'::jsonb)) LOOP
+    FOR ol IN SELECT * FROM jsonb_array_elements(app_private.fin_order_lines(b.order_id)) LOOP
       SELECT coalesce(sum(l.qty), 0), max(l.unit_price) INTO billed, price
         FROM public.app_fin_bill_lines l WHERE l.version_id = v.id AND l.order_line_id = ol->>'line_id';
       IF billed = 0 THEN CONTINUE; END IF;
@@ -367,8 +376,7 @@ DECLARE v public.app_fin_bill_versions; l jsonb; i integer := 0; qty numeric; pr
 BEGIN
   SELECT * INTO b FROM public.app_fin_bills WHERE id = p_bill;
   IF b.source = 'order' THEN
-    order_lines := coalesce((SELECT x.lines FROM public.app_fin_commitments x WHERE x.order_id = b.order_id
-                              ORDER BY (x.status = 'open') DESC, x.order_version DESC LIMIT 1), '[]'::jsonb);
+    order_lines := app_private.fin_order_lines(b.order_id);
   END IF;
   rate := app_private.fin_rate(coalesce(p_fields->>'vat_rate', app_private.fin_settings()->>'default_vat_rate'));
   IF rate IS NULL THEN RAISE EXCEPTION 'vat_rate_invalid: a rate from 0 to 100' USING ERRCODE = 'WS422'; END IF;
@@ -508,6 +516,7 @@ DECLARE me uuid := app_private.fin_require('finance.bills.register'); f jsonb :=
   v_number text := app_private.fin_text(f->>'bill_number', 60); v_norm text; v_date date := app_private.fin_date(f->>'bill_date');
   v_due date := app_private.fin_date(f->>'due_date'); v_code uuid; v_project uuid := app_private.fin_uuid(f->>'project_id');
   v_file uuid := app_private.fin_uuid(f->>'file_id'); c public.app_fin_commitments; rh public.app_handoffs; existing public.app_fin_bills;
+  oh public.app_handoffs; fh public.app_handoffs;
   v_order uuid; v_order_number text; v_commitment uuid; v_repair uuid; v_contractor uuid;
 BEGIN
   PERFORM app_private.fin_require_on();
@@ -535,9 +544,26 @@ BEGIN
   IF v_source = 'order' THEN
     v_order := app_private.fin_uuid(f->>'order_id');
     SELECT * INTO c FROM public.app_fin_commitments x WHERE x.order_id = v_order AND x.status = 'open' ORDER BY x.order_version DESC LIMIT 1;
-    IF c.id IS NULL THEN RAISE EXCEPTION 'order_not_committed: Finance has not committed this order yet' USING ERRCODE = 'WS422'; END IF;
-    IF c.supplier_party_id IS NOT NULL AND c.supplier_party_id <> v_party THEN RAISE EXCEPTION 'supplier_mismatch: the order is with another supplier' USING ERRCODE = 'WS422'; END IF;
-    v_project := c.project_id; v_code := c.cost_code_id; v_order_number := c.order_number; v_commitment := c.id;
+    IF c.id IS NOT NULL THEN
+      IF c.supplier_party_id IS NOT NULL AND c.supplier_party_id <> v_party THEN RAISE EXCEPTION 'supplier_mismatch: the order is with another supplier' USING ERRCODE = 'WS422'; END IF;
+      v_project := c.project_id; v_code := c.cost_code_id; v_order_number := c.order_number; v_commitment := c.id;
+    ELSE
+      -- No commitment: only an order whose issue was settled by evidence while Finance was off; its prices
+      -- come from the issued order's handoff, its project and cost code from its funding request.
+      SELECT * INTO oh FROM public.app_handoffs h WHERE h.type = 'proc_order_issued' AND h.payload->>'order_id' = v_order::text
+         AND h.status NOT IN ('withdrawn', 'refused') ORDER BY h.source_version DESC LIMIT 1;
+      IF oh.id IS NULL THEN RAISE EXCEPTION 'order_unknown: Finance has no issued order with this id' USING ERRCODE = 'WS422'; END IF;
+      IF NOT (oh.status = 'answered' AND oh.answered_mode = 'manual') THEN
+        RAISE EXCEPTION 'order_not_committed: Finance has not committed this order yet' USING ERRCODE = 'WS422';
+      END IF;
+      SELECT * INTO fh FROM public.app_handoffs WHERE id = app_private.fin_uuid(oh.payload->>'funding_handoff_id');
+      IF app_private.fin_uuid(fh.payload->>'supplier_party_id') IS NOT NULL AND app_private.fin_uuid(fh.payload->>'supplier_party_id') <> v_party THEN
+        RAISE EXCEPTION 'supplier_mismatch: the order is with another supplier' USING ERRCODE = 'WS422';
+      END IF;
+      v_project := app_private.fin_uuid(fh.payload->>'project_id');
+      v_code := coalesce(app_private.fin_code_id(f->>'cost_code'), app_private.fin_code_id(fh.payload->>'cost_code'));
+      v_order_number := app_private.fin_text(oh.payload->>'order_number', 60);
+    END IF;
   ELSIF v_source = 'repair' THEN
     v_repair := app_private.fin_uuid(f->>'repair_handoff_id');
     SELECT * INTO rh FROM public.app_handoffs WHERE id = v_repair AND type = 'pm_repair_cost';
@@ -825,7 +851,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
   UNION ALL
   SELECT b.cost_code_id, 'billed_outside_orders', v.before_vat, v.total
     FROM public.app_fin_bills b JOIN public.app_fin_bill_versions v ON v.id = b.current_version_id
-   WHERE b.project_id = p_project AND b.source <> 'order' AND b.status IN ('approved', 'exported', 'posted', 'part_paid', 'paid') $$;
+   WHERE b.project_id = p_project AND (b.source <> 'order' OR b.commitment_id IS NULL) AND b.status IN ('approved', 'exported', 'posted', 'part_paid', 'paid') $$;
 
 -- ---------------------------------------------------------------- files
 -- A Finance file opens to whoever sees what it hangs on: a bill (finance.bills.view, own or all), a
@@ -855,7 +881,7 @@ CREATE POLICY app_files_follow_finance ON public.files FOR SELECT TO authenticat
 
 -- ---------------------------------------------------------------- access
 REVOKE ALL ON FUNCTION app_private.fin_bill_number_norm(text), app_private.fin_bill_ref(bigint), app_private.fin_bill_visible(uuid),
-  app_private.fin_order_receipts(uuid), app_private.fin_accepted_qty(uuid, text), app_private.fin_legal_holds(uuid),
+  app_private.fin_order_receipts(uuid), app_private.fin_order_lines(uuid), app_private.fin_accepted_qty(uuid, text), app_private.fin_legal_holds(uuid),
   app_private.fin_approval_limit(), app_private.fin_answer(uuid, text, jsonb, text, uuid), app_private.fin_bill_order_lines(uuid),
   app_private.fin_match(uuid), app_private.fin_bill_tell(uuid, text), app_private.fin_bill_paid(uuid),
   app_private.fin_bill_version_add(uuid, jsonb, uuid), app_private.fin_hold_json(public.app_fin_holds),

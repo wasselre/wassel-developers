@@ -181,7 +181,8 @@ function OrderCard({ h, canDecide, onDone }: { h: IssuedOrder; canDecide: boolea
     <AmountLines amount={p.amount as never} />
     {h.commitment && Number(h.commitment.released_remainder.total) > 0 && <p>{t('أُفرج عن المتبقي من الحجز', 'Released from the reservation')}: <PairText pair={h.commitment.released_remainder} /></p>}
     <HandoffFiles files={h.files} />
-    {!h.commitment && canDecide && h.can.answer && <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.commit(h.id), onDone)}>
+    {!h.commitment && h.answered_mode === 'manual' && <p className="text-charcoal/70">{t('صدر بإثبات يدوي أثناء إيقاف المالية؛ حوّله إلى التزام لتحتسبه الميزانية.', 'Issued by evidence while Finance was off; commit it so the budget counts it.')}</p>}
+    {!h.commitment && canDecide && h.can_commit && <button type="button" className="app-button" disabled={busy} onClick={() => void act(() => api.commit(h.id), onDone)}>
       <Check size={14} />{t('تحويل الحجز إلى التزام', 'Commit the reservation')}</button>}
     <Refusal text={error} />
   </li>;

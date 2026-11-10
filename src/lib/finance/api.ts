@@ -63,7 +63,8 @@ export type FundingRequest = Handoff & {
   reservation: Reservation | null; project: ProjectRef | null; supplier: PartyLabel | null; cost_code_known: boolean;
   available: (Pair & { basis: Basis }) | null;
 };
-export type IssuedOrder = Handoff & { commitment: Commitment | null; files: HandoffFile[] };
+/** can_commit: no commitment yet, open or settled by evidence while Finance was off, and the reader may commit it. */
+export type IssuedOrder = Handoff & { commitment: Commitment | null; files: HandoffFile[]; can_commit: boolean };
 export interface Funding { requests: FundingRequest[]; orders: IssuedOrder[]; commitments: Commitment[]; can: { decide: boolean } }
 
 export type BillStatus = 'registered' | 'on_hold' | 'ready' | 'approved' | 'exported' | 'posted' | 'part_paid' | 'paid' | 'cancelled';

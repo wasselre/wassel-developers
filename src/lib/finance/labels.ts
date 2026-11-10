@@ -40,6 +40,13 @@ export const FIN_ERRORS: Words = {
   bill_duplicate: ['فاتورة بالرقم نفسه لهذا المورد مسجّلة من قبل.', 'A bill with the same number from this supplier is already registered.'],
   repair_billed: ['لهذه الصيانة فاتورة مسجّلة.', 'This repair already has a bill.'],
   order_not_committed: ['لم تُحوّل المالية هذا الأمر إلى التزام بعد.', 'Finance has not committed this order yet.'],
+  order_unknown: ['لا يوجد لدى المالية أمر صادر بهذا المعرّف.', 'Finance has no issued order with this id.'],
+  // Refusal codes Finance puts on a handoff it sends back (the sending workspace shows them).
+  receipt_order_unknown: ['ليس لدى المالية أمر صادر بهذا الرقم والنسخة، فأُعيد الاستلام.', 'Finance has no issued order for this order and version, so the delivery was sent back.'],
+  funding_invalid: ['تعذّر على المالية قراءة مبلغ الطلب أو الأمر أو نسخته أو المشروع أو المورد.', 'Finance could not read the amount, order, version, project or supplier of the request.'],
+  order_invalid: ['تعذّر على المالية قراءة الأمر الصادر: المبلغ أو الأسطر أو طلب التمويل.', 'Finance could not read the issued order: its amount, lines or funding request.'],
+  commit_version_mismatch: ['الأمر الصادر ليس النسخة التي مُوّلت.', 'The issued order is not the version that was funded.'],
+  repair_cost_invalid: ['تعذّر على المالية قراءة التكلفة المعتمدة للصيانة.', 'Finance could not read the repair\'s approved cost.'],
   order_line_unknown: ['أحد الأسطر لا يطابق أي سطر في الأمر.', 'A line names no line of the order.'],
   supplier_mismatch: ['المورد مختلف عن مورد الأمر أو الصيانة.', 'The supplier is not the order\'s or the repair\'s.'],
   procurement_on: ['المشتريات تعمل، فسجّل الفاتورة على أمر الشراء.', 'Procurement runs, so register the bill against its order.'],

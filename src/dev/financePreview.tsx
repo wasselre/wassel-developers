@@ -104,7 +104,7 @@ const api: FinApi = {
       reservation: null, project, supplier: label(S1), cost_code_known: true, available: { ...pair('-2000.00', '-2300.00'), basis: 'total' } },
       { ...handoff('h-f2', 'proc_funding', { order_number: 'PO-0008', order_version: 1, cost_code: 'XYZ-77', amount: amt('1000.00', '15.00', '150.00', '1150.00') }),
       reservation: null, project, supplier: label(S2), cost_code_known: false, available: null }],
-    orders: [{ ...handoff('h-o2', 'proc_order_issued', { order_number: 'PO-0006', order_version: 1, amount: amt('500.00', '15.00', '75.00', '575.00') }), commitment: null,
+    orders: [{ ...handoff('h-o2', 'proc_order_issued', { order_number: 'PO-0006', order_version: 1, amount: amt('500.00', '15.00', '75.00', '575.00') }), commitment: null, can_commit: true,
       files: [{ file_id: 'f8', name: 'PO-0006.pdf', can_open: true }] }] }),
   decideFunding: async () => ok('decideFunding', {} as never),
   commit: async () => ok('commit', {} as never),

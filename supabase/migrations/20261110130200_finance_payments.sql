@@ -143,7 +143,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
   UNION ALL
   SELECT b.cost_code_id, 'billed_outside_orders', v.before_vat, v.total
     FROM public.app_fin_bills b JOIN public.app_fin_bill_versions v ON v.id = b.current_version_id
-   WHERE b.project_id = p_project AND b.source <> 'order' AND b.status IN ('approved', 'exported', 'posted', 'part_paid', 'paid')
+   WHERE b.project_id = p_project AND (b.source <> 'order' OR b.commitment_id IS NULL) AND b.status IN ('approved', 'exported', 'posted', 'part_paid', 'paid')
   UNION ALL
   -- Paid: payments split into their before-VAT part in the bill's own proportion.
   SELECT b.cost_code_id, 'paid', round(p.amount * v.before_vat / nullif(v.total, 0), 2), p.amount

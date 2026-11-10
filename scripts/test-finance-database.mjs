@@ -91,7 +91,7 @@ const browserRefusal = async (user, sql, args = []) => {
 // ---------------------------------------------------------------- people and their roles
 const U = {
   controller: uuid(401), controller2: uuid(402), ap: uuid(403), ap2: uuid(404), treasury: uuid(405), manager: uuid(406),
-  buyer: uuid(407), issuer: uuid(408), inspector: uuid(409), pm: uuid(410), lawyer: uuid(411), outsider: uuid(412), member: uuid(413),
+  buyer: uuid(407), issuer: uuid(408), inspector: uuid(409), pm: uuid(410), lawyer: uuid(411), outsider: uuid(412), member: uuid(413), issuer2: uuid(414),
 };
 for (const [name, id] of Object.entries(U)) {
   await db.query('insert into users(id,name_ar,name_en,email,auth_uid,is_active,profile_id) values($1,$2,$2,$3,$1,true,$4)', [id, name, `fin-${name}@example.test`, uuid(100)]);
@@ -125,7 +125,7 @@ await inRole('finance', 'ap_accountant', [U.ap, U.ap2]);
 await inRole('finance', 'treasury_approver', [U.treasury]);
 await inRole('finance', 'manager', [U.manager]);
 await giveRole('procurement', 'test_buyer', ['procurement.orders.view', 'procurement.suppliers.view', 'procurement.suppliers.manage'], [U.buyer]);
-await giveRole('procurement', 'test_issuer', ['procurement.orders.view', 'procurement.orders.issue'], [U.issuer]);
+await giveRole('procurement', 'test_issuer', ['procurement.orders.view', 'procurement.orders.issue'], [U.issuer, U.issuer2]);
 await giveRole('procurement', 'test_inspector', ['procurement.orders.view', 'procurement.receiving.inspect'], [U.inspector]);
 await giveRole('property', 'test_router', ['pm.repairs.route'], [U.pm]);
 await giveRole('legal', 'test_lawyer', ['legal.agreements.view', 'legal.clear'], [U.lawyer]);
@@ -673,6 +673,48 @@ await check('F16 with Finance switched off, handoffs to it go the evidence path 
     funding_handoff_id: f.id, amount: amt('100.00', '15.00', '15.00', '115.00'), lines: [] });
   const c = await call(U.controller, 'app_fin_commit', iss.id);
   assert.equal(c.funding_by_evidence, true, 'committed without a reservation, marked as funded by evidence');
+});
+
+await check('F17 an order issued by evidence while Finance was off: its bill matches the issued order\'s lines (receipts carry no prices), and the controller commits it once Finance is back', async () => {
+  const order = uuid(7501);
+  const ls = [{ line_id: 'B', description: 'Pumps', qty: '2', unit: 'each', unit_price: '1500.00', amount: '3000.00' }];
+  const f = await send(U.buyer, 'proc_funding', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0501', order_version: 1, project_id: P1,
+    cost_code: 'MEP-02', supplier_party_id: S1, amount: amt('3000.00', '15.00', '450.00', '3450.00'), lines: ls });
+  const r = await call(U.controller, 'app_fin_funding_decide', f.id, 'reserve', null, null);
+  const open = uuid(7503);
+  const f2 = await send(U.buyer, 'proc_funding', 'app_proc_orders', open, 1, { order_id: open, order_number: 'PO-0503', order_version: 1, project_id: P1,
+    cost_code: 'MEP-02', supplier_party_id: S1, amount: amt('100.00', '15.00', '15.00', '115.00'), lines: ls });
+  await call(U.controller, 'app_fin_funding_decide', f2.id, 'reserve', null, null);
+  await send(U.issuer, 'proc_order_issued', 'app_proc_orders', open, 1, { order_id: open, order_number: 'PO-0503', order_version: 1, funding_handoff_id: f2.id,
+    amount: amt('100.00', '15.00', '15.00', '115.00'), lines: ls });
+  const anyFile = await upload(U.ap, 'early.pdf');
+  assert.equal(await refusal(U.ap, 'app_fin_bill_register', { source: 'order', party_id: S1, bill_number: 'P-76', bill_date: '2026-11-08', order_id: open, file_id: anyFile,
+    vat_rate: '15', lines: [{ order_line_id: 'B', qty: '1', unit_price: '100.00' }] }, 'bill-req-0018'), 'order_not_committed', 'an issued order waits for its commitment');
+  await call(U.manager, 'app_fin_switch', false, 'Month-end close');
+  const iss = await send(U.issuer, 'proc_order_issued', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0501', order_version: 1,
+    funding_handoff_id: f.id, amount: amt('3000.00', '15.00', '450.00', '3450.00'), lines: ls });
+  await call(U.issuer2, 'app_handoff_record_evidence', iss.id, '2026-11-09', 'Issued by email while Finance was closed', null);
+  await call(U.manager, 'app_fin_switch', true, null);
+  await send(U.inspector, 'proc_receipt', 'app_proc_receipts', uuid(7502), 1, { receipt_id: uuid(7502), order_id: order, order_number: 'PO-0501', order_version: 1,
+    lines: [{ order_line_id: 'B', accepted_qty: '2' }] });
+  const file = await upload(U.ap, 'pumps.pdf');
+  const b = await call(U.ap, 'app_fin_bill_register', { source: 'order', party_id: S1, bill_number: 'P-77', bill_date: '2026-11-08', order_id: order, file_id: file,
+    vat_rate: '15', lines: [{ order_line_id: 'B', qty: '2', unit_price: '1500.00' }] }, 'bill-req-0019');
+  assert.equal(b.status, 'ready', 'matched against the issued order\'s lines');
+  assert.equal(b.order_lines[0].order_unit_price, '1500.00');
+  assert.equal(b.cost_code.code, 'MEP-02', 'the project and cost code come from its funding request');
+  const o = (await call(U.controller, 'app_fin_funding', true)).orders.find((x) => x.id === iss.id);
+  assert.equal(o.can_commit, true);
+  const before = (await call(U.controller, 'app_fin_costs', P1)).lines.find((l) => l.cost_code.code === 'MEP-02');
+  const c = await call(U.controller, 'app_fin_commit', iss.id);
+  assert.equal(c.reservation_id, r.id);
+  assert.equal((await call(U.issuer, 'app_handoff_get', iss.id)).answered_mode, 'manual', 'the evidence stays as it settled the handoff');
+  assert.equal(await scalar('select commitment_id from app_fin_bills where id = $1', [b.id]), c.id, 'the bill now sits inside the commitment');
+  await call(U.controller, 'app_fin_bill_approve', b.id, (await call(U.ap, 'app_fin_bill', b.id)).version);
+  const after = (await call(U.controller, 'app_fin_costs', P1)).lines.find((l) => l.cost_code.code === 'MEP-02');
+  assert.equal(after.billed_outside_orders.total, before.billed_outside_orders.total, 'counted once, inside the commitment');
+  assert.equal(Number(after.committed.total) - Number(before.committed.total), 3450);
+  assert.equal(Number(after.reserved.total) - Number(before.reserved.total), -3450);
 });
 
 console.log(`\n${passed} finance checks passed, ${failed} failed`);

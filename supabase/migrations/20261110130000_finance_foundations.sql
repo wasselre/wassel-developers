@@ -942,12 +942,14 @@ END $$;
 
 -- An issued order: its reservation becomes one commitment (counted once per order version) and any
 -- remainder is released. An order whose funding was settled by evidence while Finance was off is
--- committed without a reservation.
+-- committed without a reservation; an order whose issue was settled by evidence while Finance was off is
+-- committed once Finance is back (its handoff stays as the evidence settled it), so the budget counts it
+-- and its bills match its lines.
 CREATE FUNCTION public.app_fin_commit(p_handoff uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.fin_require('finance.reservations.decide'); h public.app_handoffs; f public.app_handoffs; p jsonb; fp jsonb; amt numeric[];
   r public.app_fin_reservations; c public.app_fin_commitments; v_order uuid; v_order_v integer; fid uuid; rel_b numeric := 0; rel_t numeric := 0;
-  v_project uuid; v_code uuid; v_basis text; earlier public.app_fin_commitments;
+  v_project uuid; v_code uuid; v_basis text; earlier public.app_fin_commitments; settled boolean;
 BEGIN
   PERFORM app_private.fin_require_on();
   SELECT * INTO h FROM public.app_handoffs WHERE id = p_handoff;
@@ -955,7 +957,8 @@ BEGIN
   SELECT * INTO c FROM public.app_fin_commitments WHERE handoff_id = h.id;
   IF c.id IS NOT NULL THEN RETURN app_private.fin_commitment_json(c) || jsonb_build_object('repeated', true); END IF;
   PERFORM app_private.handoff_receiver_may_act(h);
-  IF h.status NOT IN ('open', 'accepted') THEN RAISE EXCEPTION 'handoff_closed: %', h.status USING ERRCODE = 'WS409'; END IF;
+  settled := h.status = 'answered' AND h.answered_mode = 'manual';
+  IF NOT (h.status IN ('open', 'accepted') OR settled) THEN RAISE EXCEPTION 'handoff_closed: %', h.status USING ERRCODE = 'WS409'; END IF;
   p := h.payload;
   amt := app_private.fin_amount_parts(p->'amount');
   v_order := app_private.fin_uuid(p->>'order_id');
@@ -963,12 +966,14 @@ BEGIN
   fid := app_private.fin_uuid(p->>'funding_handoff_id');
   SELECT * INTO f FROM public.app_handoffs WHERE id = fid AND type = 'proc_funding';
   IF amt IS NULL OR v_order IS NULL OR v_order_v IS NULL OR f.id IS NULL OR jsonb_typeof(p->'lines') IS DISTINCT FROM 'array' THEN
+    IF settled THEN RAISE EXCEPTION 'order_invalid: Finance cannot read this order' USING ERRCODE = 'WS422'; END IF;
     PERFORM app_private.handoff_refuse(h.id, 'order_invalid', 'Finance could not read the amount, order, version, lines or funding request of this order');
     RETURN jsonb_build_object('handoff_id', h.id, 'outcome', 'refused', 'code', 'order_invalid');
   END IF;
   fp := f.payload;
   -- The order is issued on the version Finance funded.
   IF f.source_id <> h.source_id OR coalesce(fp->>'order_version', '') <> v_order_v::text THEN
+    IF settled THEN RAISE EXCEPTION 'commit_version_mismatch: the issued order is not the funded version' USING ERRCODE = 'WS422'; END IF;
     PERFORM app_private.handoff_refuse(h.id, 'commit_version_mismatch', 'The issued order is not the version whose funding was answered');
     RETURN jsonb_build_object('handoff_id', h.id, 'outcome', 'refused', 'code', 'commit_version_mismatch');
   END IF;
@@ -1006,8 +1011,13 @@ BEGIN
     UPDATE public.app_fin_reservations SET status = 'committed', release_reason = CASE WHEN rel_t > 0 THEN 'Remainder released when the order was issued' END,
       released_by = me, released_at = now(), version = version + 1 WHERE id = r.id;
   END IF;
+  -- Bills already registered against this order (while it was settled by evidence) now sit inside it.
+  IF to_regclass('public.app_fin_bills') IS NOT NULL THEN
+    EXECUTE 'UPDATE public.app_fin_bills SET commitment_id = $1 WHERE order_id = $2 AND commitment_id IS NULL AND status <> ''cancelled''' USING c.id, v_order;
+  END IF;
   PERFORM app_private.fin_log('commitment', c.id, 'committed', jsonb_build_object('order_id', v_order, 'order_version', v_order_v,
-    'amount', app_private.fin_amount_json(amt[1], amt[2], amt[3], amt[4]), 'released_total', app_private.fin_m(rel_t)));
+    'amount', app_private.fin_amount_json(amt[1], amt[2], amt[3], amt[4]), 'released_total', app_private.fin_m(rel_t), 'settled_by_evidence', settled));
+  IF settled THEN RETURN app_private.fin_commitment_json(c) || jsonb_build_object('repeated', false); END IF;
   PERFORM app_private.handoff_answer(h.id, 'committed', jsonb_build_object('commitment_id', c.id, 'reservation_id', r.id,
     'released_remainder', jsonb_build_object('before_vat', app_private.fin_m(greatest(rel_b, 0)), 'total', app_private.fin_m(greatest(rel_t, 0)))),
     'app_fin_commitments', c.id);
@@ -1035,9 +1045,15 @@ BEGIN
             OR EXISTS (SELECT 1 FROM public.app_fin_reservations r WHERE r.handoff_id = h.id AND r.status IN ('held', 'reserved')))), '[]'::jsonb),
     'orders', coalesce((SELECT jsonb_agg(app_private.handoff_json(h) || jsonb_build_object(
         'files', app_private.fin_handoff_files(h.payload),
-        'commitment', (SELECT app_private.fin_commitment_json(c) FROM public.app_fin_commitments c WHERE c.handoff_id = h.id)) ORDER BY h.opened_at DESC)
+        'commitment', (SELECT app_private.fin_commitment_json(c) FROM public.app_fin_commitments c WHERE c.handoff_id = h.id),
+        -- Commit it here: open, or settled by evidence while Finance was off and not committed since.
+        'can_commit', NOT EXISTS (SELECT 1 FROM public.app_fin_commitments c WHERE c.handoff_id = h.id)
+          AND (h.status IN ('open', 'accepted') OR (h.status = 'answered' AND h.answered_mode = 'manual'))
+          AND app_private.fin_holds('finance.reservations.decide') AND app_private.handoff_receiver_live(h.type)
+          AND (app_private.is_system_owner() OR h.opened_by IS DISTINCT FROM app_private.app_user_id())) ORDER BY h.opened_at DESC)
       FROM public.app_handoffs h WHERE h.type = 'proc_order_issued'
-       AND (NOT coalesce(p_open_only, true) OR h.status IN ('open', 'accepted'))), '[]'::jsonb),
+       AND (NOT coalesce(p_open_only, true) OR h.status IN ('open', 'accepted')
+            OR (h.status = 'answered' AND h.answered_mode = 'manual' AND NOT EXISTS (SELECT 1 FROM public.app_fin_commitments c WHERE c.handoff_id = h.id)))), '[]'::jsonb),
     'commitments', CASE WHEN coalesce(p_open_only, true) THEN '[]'::jsonb ELSE coalesce((SELECT jsonb_agg(app_private.fin_commitment_json(c) ORDER BY c.created_at DESC)
       FROM public.app_fin_commitments c), '[]'::jsonb) END,
     'can', jsonb_build_object('decide', app_private.fin_holds('finance.reservations.decide') AND app_private.handoff_receiver_live('proc_funding')));

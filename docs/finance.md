@@ -73,9 +73,13 @@ One route, `/finance/:section`, each section opened by its own page grant (`src/
 3. **Issued order (`proc_order_issued`).** Its reservation becomes one commitment (one per order version) and
    any remainder is released; the order's lines and prices are copied onto the commitment for matching. An
    order whose funding was settled by evidence while Finance was off is committed without a reservation and
-   marked so. Answer: `committed {commitment_id, reservation_id, released_remainder}`.
-4. **Delivery (`proc_receipt`, no prices).** Taken on when Finance knows the issued order and version, else
-   refused `receipt_order_unknown`.
+   marked so. An order whose issue was settled by evidence while Finance was off is committed once Finance is back
+   (its handoff stays as the evidence settled it); until then its bills match the issued order's lines and take
+   their project and cost code from its funding request, and such a bill counts against the budget as a bill
+   outside an order until the commitment absorbs it. Answer: `committed {commitment_id, reservation_id, released_remainder}`.
+4. **Delivery (`proc_receipt`, no prices).** Taken on when Finance knows the issued order and version (a
+   `proc_order_issued` handoff for the same `order_id` and `order_version`, whatever its answer mode), else refused
+   `receipt_order_unknown`. Prices always come from the issued order's lines, through Finance's own row.
 5. **Bill.** Registered once per supplier and normalised bill number (case, spaces, punctuation, Arabic digits
    and leading zeros ignored; refused `bill_duplicate`), with its file. A corrected bill is a new version.
    Matching sets holds:

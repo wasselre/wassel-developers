@@ -6,8 +6,12 @@
 import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { PmApiContext, type PmApi } from '@/lib/propertyManagement/api';
-import { pmError } from '@/lib/propertyManagement/labels';
+import { dayText } from '@/lib/commerce/format';
+import {
+  EVIDENCE_BY_COLLEAGUE_WORDS, EVIDENCE_HINT_WORDS, HANDOFF_EVENT_WORDS, HANDOFF_MODE_WORDS, HANDOFF_STATUS_WORDS, RECEIVER_OFF_WORDS,
+} from '@/lib/handoffs/api';
+import { PmApiContext, type PmApi, type PmHandoff, type Person } from '@/lib/propertyManagement/api';
+import { HANDOFF_TYPE, LEGAL_OUTCOME, pmError, word } from '@/lib/propertyManagement/labels';
 
 export function useIsAr(): boolean {
   return useAppStore((s) => s.language) === 'ar';
@@ -111,4 +115,110 @@ export function riyadhToday(): string {
 
 export function text(v: unknown): string {
   return v === null || v === undefined ? '' : String(v);
+}
+
+/** A moment (a timestamp) as Riyadh shows it. */
+export function momentText(v: unknown, isAr: boolean): string {
+  if (!v) return '—';
+  const when = new Date(String(v));
+  return Number.isNaN(when.getTime()) ? String(v)
+    : when.toLocaleString(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' });
+}
+
+export function personText(p: Person | null | undefined, isAr: boolean): string {
+  if (!p) return '';
+  return (isAr ? p.name : p.name_en ?? p.name) ?? '';
+}
+
+const LIVE_HANDOFF = ['open', 'accepted'];
+const HANDOFF_TONE: Record<string, keyof typeof TONES> = { open: 'warn', accepted: 'info', answered: 'good', refused: 'bad', withdrawn: 'quiet', superseded: 'quiet' };
+
+/**
+ * The handoffs a repair or an agreement sent, newest first (part 2 of the November 2026 fixes):
+ * where each went, its state, the numbers or decision that came back and, while the receiving
+ * workspace is off, the dated evidence a colleague of the sender records (can.record_evidence
+ * from the handoff itself). Withdrawing goes through the sending side's own action.
+ */
+export function HandoffList({ handoffs, receiverOn, onChanged, onWithdraw, showVersion = false }: {
+  /** Whether the receiving workspace is on, for all of them or for each by its type. */
+  handoffs: PmHandoff[]; receiverOn: boolean | ((h: PmHandoff) => boolean); onChanged: () => Promise<void> | void;
+  onWithdraw?: (h: PmHandoff, reason: string) => Promise<unknown>; showVersion?: boolean;
+}) {
+  if (handoffs.length === 0) return null;
+  return <ul className="space-y-2">{handoffs.map((h) =>
+    <HandoffItem key={h.id} h={h} receiverOn={typeof receiverOn === 'function' ? receiverOn(h) : receiverOn} onChanged={onChanged} onWithdraw={onWithdraw} showVersion={showVersion} />)}</ul>;
+}
+
+function HandoffItem({ h, receiverOn, onChanged, onWithdraw, showVersion }: {
+  h: PmHandoff; receiverOn: boolean; onChanged: () => Promise<void> | void;
+  onWithdraw?: (h: PmHandoff, reason: string) => Promise<unknown>; showVersion: boolean;
+}) {
+  const isAr = useIsAr();
+  const t = useT();
+  const api = useContext(PmApiContext);
+  const live = LIVE_HANDOFF.includes(h.status);
+  // The handoff itself, for whoever may see it: its evidence permission and its history.
+  const detail = usePmLoad((a) => (h.visible ? a.handoff(h.id) : Promise.resolve(null)), [h.id, h.status, h.visible]);
+  const [mode, setMode] = useState<'evidence' | 'withdraw' | null>(null);
+  const done = async () => { setMode(null); await onChanged(); };
+  const answer = h.answer ?? {};
+  const numbers = [answer.request_number ? `${t('رقم الطلب', 'Request no.')} ${text(answer.request_number)}` : '',
+    answer.order_number ? `${t('أمر الشراء', 'Order no.')} ${text(answer.order_number)}` : ''].filter(Boolean);
+  const legal = h.type === 'pm_agreement_review' || h.type === undefined;
+  const canEvidence = Boolean(detail.data?.can.record_evidence) && live && !receiverOn;
+  return <li className="space-y-1 rounded-lg border border-[#e3ccb866] p-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2">
+      {/* An agreement's reviews sit under their own heading, so only a repair's say where they went. */}
+      {h.type && <strong className="text-[#6B4226]">{word(HANDOFF_TYPE, h.type, isAr)}</strong>}
+      {showVersion && <strong className="text-[#6B4226]">{t('النسخة', 'Version')} {h.source_version}</strong>}
+      <Pill tone={HANDOFF_TONE[h.status] ?? 'quiet'} text={HANDOFF_STATUS_WORDS[h.status]?.[isAr ? 0 : 1] ?? h.status} />
+      {h.outcome && legal && <Pill tone={h.outcome === 'changes_required' ? 'warn' : 'good'} text={word(LEGAL_OUTCOME, h.outcome, isAr)} />}
+      <span className="text-charcoal/60">{t('أُرسلت', 'Sent')} {momentText(h.opened_at, isAr)}{h.opened_by ? ` · ${personText(h.opened_by, isAr)}` : ''}</span>
+    </div>
+    {numbers.length > 0 && <p>{numbers.join(' · ')}</p>}
+    {text(answer.conditions) && <p>{t('الشروط', 'Conditions')}: {text(answer.conditions)}</p>}
+    {text(answer.notes) && <p>{t('التعديلات المطلوبة', 'Changes asked for')}: {text(answer.notes)}</p>}
+    {h.status === 'answered' && h.answered_mode && <p className="text-charcoal/70">{HANDOFF_MODE_WORDS[h.answered_mode][isAr ? 0 : 1]}
+      {h.evidence_by ? ` · ${t('سجّله', 'recorded by')} ${personText(h.evidence_by, isAr)}` : ''}{h.evidence_date ? ` · ${dayText(h.evidence_date, isAr)}` : ''}</p>}
+    {h.reason && ['withdrawn', 'refused'].includes(h.status) && <p>{t('السبب', 'Reason')}: {h.reason}</p>}
+    {live && !receiverOn && <p className="rounded bg-[#f2eef9] p-2 text-[#6B4226]">{RECEIVER_OFF_WORDS[isAr ? 0 : 1]}
+      {h.visible && detail.data && !detail.data.can.record_evidence && <> {EVIDENCE_BY_COLLEAGUE_WORDS[isAr ? 0 : 1]}</>}</p>}
+    <div className="flex flex-wrap gap-2">
+      {canEvidence && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'evidence' ? null : 'evidence')}>{t('سجّل ما تم خارج التطبيق', 'Record what happened outside the app')}</button>}
+      {live && onWithdraw && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'withdraw' ? null : 'withdraw')}>{t('سحب الإحالة', 'Withdraw')}</button>}
+    </div>
+    {mode === 'evidence' && <EvidenceForm onSubmit={(date, note, fileId) => api.recordEvidence(h.id, date, note, fileId)} onDone={done} onClose={() => setMode(null)} />}
+    {mode === 'withdraw' && onWithdraw && <ReasonForm label={t('لماذا تُسحب؟ (رفضٌ خارج التطبيق أو خطأ)', 'Why is it withdrawn? (refused outside the app, or a mistake)')} action={t('سحب', 'Withdraw')}
+      onClose={() => setMode(null)} onSubmit={async (reason) => { await onWithdraw(h, reason); await done(); }} />}
+    {detail.data && detail.data.events.length > 0 && <details className="text-charcoal/70">
+      <summary className="cursor-pointer">{t('سجل الإحالة', 'Handoff history')}</summary>
+      <ul className="mt-1 space-y-0.5">{detail.data.events.map((e, i) => <li key={`${e.at}-${i}`}>
+        {momentText(e.at, isAr)} · {HANDOFF_EVENT_WORDS[e.action]?.[isAr ? 0 : 1] ?? t('تغيير مسجّل', 'Recorded change')}{e.by ? ` · ${personText(e.by as Person, isAr)}` : ''}
+      </li>)}</ul>
+    </details>}
+    <Refusal text={detail.error} />
+  </li>;
+}
+
+/** Dated evidence of what happened outside the app: an approval or a completion, never a refusal. */
+function EvidenceForm({ onSubmit, onDone, onClose }: { onSubmit: (date: string, note: string, fileId: string | null) => Promise<unknown>; onDone: () => Promise<void>; onClose: () => void }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const api = useContext(PmApiContext);
+  const [date, setDate] = useState(riyadhToday());
+  const [note, setNote] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const { busy, error, act } = useAct();
+  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault();
+    void act(async () => { const fileId = file ? await api.upload(file) : null; await onSubmit(date, note, fileId); }, onDone); }}>
+    <label className="grid gap-1 text-xs">{t('متى', 'When')}<input type="date" className="form-input text-xs" value={date} max={riyadhToday()} onChange={(e) => setDate(e.target.value)} required /></label>
+    <label className="grid gap-1 text-xs sm:col-span-2">{t('ما الذي تم، ومن أين علمت', 'What happened, and how you know')}<input className="form-input text-xs" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} required /></label>
+    <label className="grid gap-1 text-xs sm:col-span-3">{t('إثبات (اختياري)', 'Proof (optional)')}<input type="file" className="text-xs" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+    <p className="text-xs text-charcoal/70 sm:col-span-3">{EVIDENCE_HINT_WORDS[isAr ? 0 : 1]}</p>
+    <div className="flex flex-wrap gap-2 sm:col-span-3">
+      <button type="submit" className="app-secondary" disabled={busy}>{t('تسجيل', 'Record')}</button>
+      <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+    </div>
+    <div className="sm:col-span-3"><Refusal text={error} /></div>
+  </form>;
 }

@@ -3,6 +3,8 @@
  * English. A code with no entry is shown as it came, so nothing is hidden or reworded
  * into something it is not.
  */
+import { GROUNDWORK_ERRORS, groundworkError } from '@/lib/parties/errors';
+
 type Words = Record<string, [string, string]>;
 
 export const OCCUPANCY: Words = { vacant: ['شاغرة', 'Vacant'], occupied: ['مشغولة', 'Occupied'], unknown: ['غير معروف', 'Unknown'] };
@@ -83,7 +85,7 @@ export const STATUS: Words = {
   signed_off: ['معتمد', 'Signed off'], previewed: ['معاينة فقط', 'Previewed'], applied: ['مطبّق', 'Applied'], reverted: ['تم التراجع', 'Undone'],
   arrears: ['متأخرات مستأجر', 'Tenant arrears'], deposit: ['تأمين محتجز', 'Deposit held'], owner_balance: ['رصيد مالك', 'Owner balance'],
 };
-export const COST_BEARER: Words = { owner: ['المالك', 'The owner'], tenant: ['المستأجر', 'The tenant'], office: ['المكتب', 'The office'], warranty: ['الضمان', 'Warranty'] };
+export const COST_BEARER: Words = { owner: ['المالك', 'The owner'], tenant: ['المستأجر', 'The tenant'], office: ['المكتب (الشركة)', 'The office (the company)'], warranty: ['الضمان', 'Warranty'] };
 
 /** What stops a state change (app_private.pm_state_blockers). */
 export const BLOCKERS: Words = {
@@ -93,6 +95,24 @@ export const BLOCKERS: Words = {
   no_marketing_authority: ['الاتفاقية لا تجيز التسويق', 'The agreement does not allow marketing'], not_approved_for_marketing: ['لم تُعتمد للتسويق', 'Not approved for marketing'],
   not_ready: ['الوحدة غير جاهزة', 'The unit is not ready'], lease_running: ['عليها عقد معتمد أو ساري', 'A lease holds it'], lease_active: ['عليها عقد ساري', 'A lease is running'],
 };
+/** Where a repair or an agreement was sent (part 2 of the November 2026 fixes). */
+export const HANDOFF_TYPE: Words = {
+  pm_repair_buying: ['الشراء عبر المشتريات', 'Buying through Procurement'],
+  pm_repair_cost: ['التكلفة المعتمدة إلى المالية', 'Approved cost to Finance'],
+  pm_agreement_review: ['مراجعة الشؤون القانونية', 'Legal review'],
+};
+/** Legal's answer to an agreement review. */
+export const LEGAL_OUTCOME: Words = {
+  cleared: ['أجازتها الشؤون القانونية', 'Cleared by Legal'],
+  cleared_with_conditions: ['أجازتها بشروط', 'Cleared with conditions'],
+  changes_required: ['طلبت تعديلات', 'Changes required'],
+};
+export const WARRANTY_STATUS: Words = {
+  open: ['بانتظار رد الضامن', 'Waiting for the warranty'], accepted: ['يغطيها الضمان', 'Covered by the warranty'],
+  refused: ['رفضها الضامن', 'Refused by the warranty'], closed: ['أُغلقت', 'Closed'],
+};
+export const WARRANTY_AGAINST: Words = { contractor: ['المقاول', 'The contractor'], developer: ['المطوّر', 'The developer'], supplier: ['المورد', 'The supplier'] };
+
 /** Change history actions the fixes of November 2026 add, worded for the history list. */
 export const HISTORY_ACTIONS: Words = {
   created_despite_matches: ['أُضيف رغم وجود ما يشبهه', 'Added although it looked like one on file'],
@@ -106,6 +126,12 @@ export const HISTORY_ACTIONS: Words = {
   keys_with_changed: ['تغيّر من معه المفاتيح', 'Keys changed hands'], marketing_changed: ['تغيّرت حالة التسويق', 'Marketing changed'],
   file_linked: ['أُرفق ملف', 'File attached'], party_client_linked: ['رُبط بعميل في المبيعات', 'Linked to a Sales client'],
   changed_despite_matches: ['عُدّل رغم شبهه بآخر', 'Changed although it looked like one on file'],
+  sent_for_buying: ['أُحيل إلى المشتريات للشراء', 'Sent to Procurement for buying'], sent_to_finance: ['أُحيلت التكلفة المعتمدة إلى المالية', 'Approved cost sent to Finance'],
+  route_withdrawn: ['سُحبت الإحالة', 'Handoff withdrawn'], tenant_charged: ['حُمّل المستأجر التكلفة', 'Cost charged to the tenant'],
+  warranty_opened: ['فُتحت مطالبة ضمان', 'Warranty claim opened'], warranty_accepted: ['قبل الضامن المطالبة', 'Warranty accepted the claim'],
+  warranty_refused: ['رفض الضامن المطالبة', 'Warranty refused the claim'], warranty_closed: ['أُغلقت مطالبة الضمان', 'Warranty claim closed'],
+  shared_party_linked: ['رُبط بقائمة الموردين المشتركة', 'Linked to the shared supplier list'], shared_party_unlinked: ['فُك ربطه بالقائمة المشتركة', 'Unlinked from the shared list'],
+  sent_to_legal: ['أُرسلت إلى الشؤون القانونية', 'Sent to Legal'], legal_review_withdrawn: ['سُحبت المراجعة القانونية', 'Legal review withdrawn'],
   party_created: ['أُضيف الشخص', 'Person added'], party_added: ['أُضيف الشخص', 'Person added'], party_updated: ['عُدّل الشخص', 'Person changed'],
   party_archived: ['أُرشف الشخص', 'Person archived'], party_client_unlinked: ['فُك ربطه بعميل المبيعات', 'Unlinked from the Sales client'],
   portal_linked: ['رُبط بالبوابة', 'Portal sign-in linked'], portal_unlinked: ['فُك ربط البوابة', 'Portal sign-in unlinked'],
@@ -315,6 +341,40 @@ const ERRORS: Words = {
   deposit_not_found: ['هذه التسوية غير متاحة.', 'This settlement is not available.'],
   deposit_state: ['لا تسمح حالة التسوية بذلك.', 'The settlement\'s state does not allow this.'],
   payment_reference: ['اكتب مرجع التحويل.', 'Write the transfer\'s reference.'],
+  // Routing by who pays, warranty claims and Legal's review (part 2 of the November 2026 fixes).
+  not_company_paid: ['لا يُحال إلى المشتريات أو المالية إلا طلب تتحمّل الشركة تكلفته.', 'Only a repair the company pays goes to Procurement or Finance.'],
+  repair_routed: ['أُحيل هذا الطلب إلى المشتريات أو المالية؛ اسحب تلك الإحالة أولاً.', 'This repair went to Procurement or Finance; withdraw that first.'],
+  contractor_not_linked: ['اربط المقاول بقائمة الموردين المشتركة أولاً (صفحة الأشخاص).', 'Link the contractor to the shared supplier list first (People page).'],
+  handoff_not_found: ['هذه الإحالة غير متاحة.', 'This handoff is not available.'],
+  vat_rate: ['نسبة الضريبة من ٠ إلى ١٠٠٪.', 'The VAT rate is 0 to 100 percent.'],
+  shared_party_not_found: ['اختر جهة نشطة من القائمة المشتركة.', 'Choose an active party on the shared list.'],
+  not_warranty: ['اجعل تكلفة الطلب على الضمان أولاً.', 'Set the cost to the warranty first.'],
+  warranty_fields: ['أكمل بيانات مطالبة الضمان.', 'Complete the warranty claim.'],
+  warranty_not_found: ['هذه المطالبة غير متاحة.', 'This claim is not available.'],
+  warranty_state: ['لا تسمح حالة المطالبة بذلك.', 'The claim\'s state does not allow this.'],
+  warranty_claim_open: ['مطالبة الضمان ما زالت مفتوحة؛ يتغيّر من يتحمّل التكلفة بعد أن يرفضها الضامن.', 'The warranty claim is still open; who pays changes once the warranty refuses it.'],
+  bearer_billed: ['فُوتر هذا الطلب على حساب المالك؛ ألغِ تلك الفاتورة أولاً.', 'This repair is billed through the owner\'s account; cancel that bill first.'],
+  not_tenant_paid: ['لا يُحمَّل المستأجر إلا طلباً يتحمّل هو تكلفته.', 'Only a repair the tenant pays is charged to the tenant.'],
+  no_lease: ['لا يوجد عقد إيجار للوحدة يُحمَّل عليه المبلغ.', 'The unit has no lease to charge.'],
+  not_billed: ['أنشئ فاتورة المقاول أولاً.', 'Make the contractor\'s bill first.'],
+  charge_over: ['المبلغ أكبر مما فُوتر على الطلب.', 'The charge is more than the repair was billed.'],
+  legal_review_open: ['لم ترد الشؤون القانونية بعد؛ انتظر ردها أو اسحب الإحالة.', 'Legal has not answered yet; wait for it or withdraw the review.'],
+  legal_review_stale: ['تغيّرت الاتفاقية بعد أن راجعتها الشؤون القانونية؛ أرسلها لها من جديد.', 'The agreement changed after Legal saw it; send it to Legal again.'],
+  legal_changes_required: ['طلبت الشؤون القانونية تعديلات؛ عدّل الاتفاقية وأرسلها من جديد.', 'Legal asked for changes; change the agreement and send it again.'],
+  evidence_recorder: ['سجّلتَ ردّ الشؤون القانونية بنفسك، فيعتمد الاتفاقية شخص آخر.', 'You recorded Legal\'s answer, so someone else approves the agreement.'],
+};
+
+/** The exact sentence behind a refusal code that the database raises for more than one reason. */
+const ERROR_DETAILS: Record<string, Words> = {
+  warranty_fields: {
+    'Choose who gives the warranty': ['اختر من يعطي الضمان.', 'Choose who gives the warranty.'],
+    'Name who gives the warranty, or write their reference': ['اختر الضامن أو اكتب مرجع المطالبة لديه.', 'Name who gives the warranty, or write their reference.'],
+    'Say whether the warranty covers it': ['حدّد هل يغطيه الضمان.', 'Say whether the warranty covers it.'],
+  },
+  warranty_state: {
+    'This claim was already answered': ['رُدّ على هذه المطالبة من قبل.', 'This claim was already answered.'],
+    'Only a claim the warranty covers is closed this way': ['لا تُغلق هكذا إلا مطالبة يغطيها الضمان.', 'Only a claim the warranty covers is closed this way.'],
+  },
 };
 
 /** The items a completion still needs (completion_evidence), in words. */
@@ -331,7 +391,10 @@ export function pmError(e: unknown, isAr: boolean): string {
   const code = raw.split(':')[0]?.trim() ?? '';
   const rest = raw.slice(raw.indexOf(':') + 1).trim();
   const known = ERRORS[code];
-  if (!known) return raw;
+  // A handoff or party refusal from the shared groundwork has its words there.
+  if (!known) return GROUNDWORK_ERRORS[code] ? groundworkError(e, isAr) : raw;
+  const detail = ERROR_DETAILS[code]?.[rest];
+  if (detail) return detail[isAr ? 0 : 1];
   if (code === 'state_blocked') return `${known[isAr ? 0 : 1]} ${rest.split(',').map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ')}`;
   if (code === 'completion_evidence') return `${known[isAr ? 0 : 1]} ${isAr ? 'ينقص' : 'Missing'}: ${rest.split(',').map((m) => word(MISSING_ITEMS, m.trim(), isAr)).join(isAr ? '، ' : ', ')}.`;
   if (code === 'inspection_incomplete') return `${known[isAr ? 0 : 1]} ${rest}`;
@@ -344,6 +407,9 @@ export function pmError(e: unknown, isAr: boolean): string {
   const amounts = [...rest.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
   if (code === 'bill_over_approved' && amounts.length >= 2) {
     return `${known[isAr ? 0 : 1]} ${isAr ? `(المجموع ${amounts[0]}، والمعتمد ${amounts[1]} ر.س)` : `(together ${amounts[0]}, approved ${amounts[1]} SAR)`}`;
+  }
+  if (code === 'charge_over' && amounts.length >= 1) {
+    return `${known[isAr ? 0 : 1]} ${isAr ? `(فُوتر ${amounts[0]} ر.س)` : `(billed ${amounts[0]} SAR)`}`;
   }
   if (code === 'quote_below_billed' && amounts.length >= 1) {
     return `${known[isAr ? 0 : 1]} ${isAr ? `(فُوتر ${amounts[0]} ر.س)` : `(billed ${amounts[0]} SAR)`}`;

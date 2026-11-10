@@ -5,14 +5,21 @@
  * has one bill owed at a time, and Finance makes it (pm.finance.manage), here or from its own
  * "Repairs to bill" list. The person a repair is assigned to adds the after photo and completes
  * it, with or without the maintenance keys (`can.complete`); they find it on the Today page.
+ *
+ * Who pays decides where a repair goes (part 2, app_pm_request_routing): the owner's and the
+ * tenant's repairs are billed here to the owners' account (a tenant's is then charged to their
+ * lease); the company's go to Procurement to buy or to Finance to pay the approved cost
+ * (pm.repairs.route), one way only; a warranty repair records its claim (pm.warranty.manage) and
+ * is never billed while the warranty covers it.
  */
 import { useContext, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, Plus } from 'lucide-react';
 import { sar } from '@/lib/commerce/format';
-import { PmApiContext, type Row } from '@/lib/propertyManagement/api';
-import { CATEGORY, COST_BEARER, QUOTE_ROUTE, REQUEST_STATUS, STATUS, URGENCY, word } from '@/lib/propertyManagement/labels';
-import { Empty, Heading, Loading, Pill, ReasonForm, Refusal, Section, text, useAct, useIsAr, usePmLoad, useT } from './parts';
+import { dayText } from '@/lib/commerce/format';
+import { PmApiContext, requestKey, type RepairRouting, type Row } from '@/lib/propertyManagement/api';
+import { CATEGORY, COST_BEARER, QUOTE_ROUTE, REQUEST_STATUS, STATUS, URGENCY, WARRANTY_AGAINST, WARRANTY_STATUS, word } from '@/lib/propertyManagement/labels';
+import { Empty, HandoffList, Heading, Loading, Pill, ReasonForm, Refusal, Section, riyadhToday, text, useAct, useIsAr, usePmLoad, useT } from './parts';
 import { SmallForm } from './RentPage';
 
 export default function MaintenancePage() {
@@ -53,8 +60,10 @@ function RequestForm({ onDone }: { onDone: () => Promise<void> }) {
   const units = usePmLoad((a) => a.portfolio({}), []);
   const [f, setF] = useState<Record<string, string>>({ pm_unit_id: '', title: '', description: '', category: 'other', urgency: 'normal', source: 'staff' });
   const [blocks, setBlocks] = useState(false);
+  // One key per opening of the form: a repeated submit (a dropped connection) makes one repair.
+  const [key] = useState(requestKey);
   const { busy, error, act } = useAct();
-  return <form className="grid gap-2 rounded-xl border border-[#e3ccb866] bg-white p-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void act(() => api.maintenanceAction('request_save', { ...f, blocks_letting: blocks }), onDone); }}>
+  return <form className="grid gap-2 rounded-xl border border-[#e3ccb866] bg-white p-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void act(() => api.maintenanceAction('request_save', { ...f, blocks_letting: blocks, request_key: key }), onDone); }}>
     <label className="grid gap-1 text-xs">{t('الوحدة', 'Unit')}<select className="form-input text-xs" value={f.pm_unit_id} onChange={(e) => setF({ ...f, pm_unit_id: e.target.value })} required>
       <option value="">—</option>{units.data?.units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}</select></label>
     <label className="grid gap-1 text-xs sm:col-span-2">{t('ما المطلوب إصلاحه', 'What needs fixing')}<input className="form-input text-xs" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required /></label>
@@ -72,7 +81,9 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
   const isAr = useIsAr();
   const t = useT();
   const api = useContext(PmApiContext);
-  const { data: r, error, reload } = usePmLoad((a) => a.request(id), [id]);
+  const { data: r, error, reload: reloadRequest } = usePmLoad((a) => a.request(id), [id]);
+  const routing = usePmLoad((a) => a.routing(id), [id]);
+  const reload = async () => { await Promise.all([reloadRequest(), routing.reload()]); };
   const [mode, setMode] = useState<'quote' | 'owner' | 'emergency' | 'reject' | 'complete' | 'reopen' | 'cancel' | 'schedule' | null>(null);
   const [triage, setTriage] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
@@ -94,6 +105,14 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
   const billed = bills.filter((b) => b.status !== 'cancelled').reduce((n, b) => n + Number(b.amount ?? 0), 0);
   const left = approved ? Number(approved.amount) - billed : 0;
   const assignee = r.assignee as Row | null;
+  // Who pays is fixed while the repair is with Procurement or Finance, while a warranty claim stands,
+  // and once the owners' account is billed (the server refuses those changes; the form says why).
+  const route = routing.data;
+  const routed = (route?.handoffs ?? []).some((h) => ['open', 'accepted', 'answered'].includes(h.status));
+  const claimLive = (route?.warranty ?? []).some((w) => w.status === 'open' || w.status === 'accepted');
+  const bearerFixed = routed ? t('أُحيل الطلب إلى المشتريات أو المالية؛ اسحب الإحالة لتغيير من يدفع.', 'The repair went to Procurement or Finance; withdraw that to change who pays.')
+    : claimLive ? t('مطالبة الضمان قائمة؛ يتغيّر من يدفع بعد أن يرفضها الضامن.', 'A warranty claim stands; who pays changes once the warranty refuses it.')
+    : (openBill || billed > 0) && ['owner', 'tenant'].includes(String(r.cost_bearer)) ? t('فُوتر على حساب الملاك؛ ألغِ الفاتورة لتغيير من يدفع.', 'It is billed through the owners\' account; cancel the bill to change who pays.') : '';
   // The form starts from what the repair already has, so leaving a field alone changes nothing.
   const value = (k: string, current: unknown) => triage[k] ?? text(current);
   const upload = (file: File) => act(async () => { const fileId = await api.upload(file); await api.maintenanceAction('photo_link', { id, item_key: 'after', file_id: fileId }); }, reload);
@@ -116,9 +135,11 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
         {!r.contractor && <option value="">—</option>}{contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)} {c.trade ? `· ${text(c.trade)}` : ''}</option>)}</select></label>
       {(assignees.data ?? []).length > 0 && <label className="grid gap-1 text-xs">{t('يُسند إلى', 'Assign to')}<select className="form-input text-xs" value={value('assigned_to', r.assigned_to)} onChange={(e) => setTriage({ ...triage, assigned_to: e.target.value })}>
         {!r.assigned_to && <option value="">—</option>}{(assignees.data ?? []).map((s) => <option key={s.id} value={s.id}>{isAr ? s.name : s.name_en ?? s.name}</option>)}</select></label>}
-      <label className="grid gap-1 text-xs">{t('يتحمل التكلفة', 'Cost borne by')}<select className="form-input text-xs" value={value('cost_bearer', r.cost_bearer)} onChange={(e) => setTriage({ ...triage, cost_bearer: e.target.value })}>
-        {!r.cost_bearer && <option value="">—</option>}<option value="owner">{t('المالك', 'Owner')}</option><option value="tenant">{t('المستأجر', 'Tenant')}</option><option value="office">{t('المكتب', 'Office')}</option><option value="warranty">{t('الضمان', 'Warranty')}</option></select></label>
+      <label className="grid gap-1 text-xs">{t('يتحمل التكلفة', 'Cost borne by')}<select className="form-input text-xs disabled:opacity-60" value={value('cost_bearer', r.cost_bearer)} disabled={Boolean(bearerFixed)}
+        title={bearerFixed || undefined} onChange={(e) => setTriage({ ...triage, cost_bearer: e.target.value })}>
+        {!r.cost_bearer && <option value="">—</option>}<option value="owner">{t('المالك', 'Owner')}</option><option value="tenant">{t('المستأجر', 'Tenant')}</option><option value="office">{t('المكتب (الشركة)', 'The office (the company)')}</option><option value="warranty">{t('الضمان', 'Warranty')}</option></select></label>
       <button type="submit" className="app-secondary disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || Object.keys(triage).length === 0}>{t('حفظ التغييرات', 'Save changes')}</button>
+      {bearerFixed && <p className="w-full text-xs text-charcoal/70">{bearerFixed}</p>}
     </form>}
     <Section title={t('عروض الأسعار', 'Quotes')} actions={can.manage && !['completed', 'closed', 'cancelled'].includes(status) && <button type="button" className="app-secondary" onClick={() => setMode('quote')}><Plus size={13} />{t('عرض سعر', 'Quote')}</button>}>
       <ul className="space-y-1 text-xs">{quotes.map((q) => <li key={String(q.id)} className="flex flex-wrap items-center gap-2">
@@ -151,7 +172,7 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
       </>}
       {can.manage && status === 'completed' && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.maintenanceAction('close', { id }), done)}>{t('إغلاق', 'Close')}</button>}
       {can.manage && ['completed', 'closed'].includes(status) && <button type="button" className="app-secondary" onClick={() => setMode('reopen')}>{t('إعادة فتح', 'Reopen')}</button>}
-      {can.bill && approved && r.cost_bearer === 'owner' && !openBill && left > 0 && status !== 'cancelled' && <button type="button" className="app-secondary" disabled={busy}
+      {can.bill && approved && ['owner', 'tenant'].includes(String(r.cost_bearer)) && !claimLive && !openBill && left > 0 && status !== 'cancelled' && <button type="button" className="app-secondary" disabled={busy}
         onClick={() => void makeBill()}>{billed > 0 ? t('فاتورة المورد لما تبقّى', 'Supplier bill for what is left') : t('فاتورة المورد من العرض المعتمد', 'Supplier bill from the approved quote')}</button>}
     </div>
     {bills.length > 0 && <div className="space-y-1 text-xs">
@@ -164,6 +185,8 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
       {approved && !openBill && left <= 0 && <p>{t('فُوتر العرض المعتمد كاملاً.', 'The approved quote is billed in full.')}</p>}
     </div>}
     {notice && <p role="status" className="text-xs text-[#6B4226]">{notice}</p>}
+    {route && <RoutingSection id={id} request={r} routing={route} approved={approved ?? null} billed={billed} contractors={contractors} onChanged={done} />}
+    <Refusal text={routing.error} />
     {mode === 'schedule' && <SmallForm fields={[['scheduled_for', t('الموعد', 'When'), 'datetime-local']]} onSubmit={(v) => api.maintenanceAction('schedule', { id, scheduled_for: new Date(v.scheduled_for ?? '').toISOString() })} onDone={done} />}
     {mode === 'complete' && <ReasonForm label={t('ما الذي أُنجز (مع صورة بعد العمل)', 'What was done (with an after photo)')} action={t('إنجاز', 'Complete')} onClose={() => setMode(null)}
       onSubmit={async (note) => { await api.maintenanceAction('complete', { id, note }); await done(); }} />}
@@ -191,5 +214,165 @@ function OwnerApproval({ id, owners, onDone }: { id: string; owners: Row[]; onDo
       <option value="">—</option>{owners.map((o) => <option key={String(o.party_id)} value={String(o.party_id)}>{text(o.name)}</option>)}</select></label>
     <label className="grid min-w-[240px] flex-1 gap-1 text-xs">{t('كيف وافق المالك ومتى', 'How the owner approved, and when')}<input className="form-input text-xs" value={evidence} onChange={(e) => setEvidence(e.target.value)} required /></label>
     <button type="submit" className="app-secondary" disabled={busy}>{t('اعتماد', 'Approve')}</button><Refusal text={error} />
+  </form>;
+}
+
+/**
+ * Where the repair goes, by who pays: the company's to Procurement or Finance, a warranty repair to
+ * its claim, a tenant's to their lease. Anyone who sees the repair sees this; acting needs the
+ * section's own permission (can.route, can.warranty, can.charge).
+ */
+function RoutingSection({ id, request: r, routing, approved, billed, contractors, onChanged }: {
+  id: string; request: Row; routing: RepairRouting; approved: Row | null; billed: number; contractors: Row[]; onChanged: () => Promise<void>;
+}) {
+  const isAr = useIsAr();
+  const t = useT();
+  const api = useContext(PmApiContext);
+  const [mode, setMode] = useState<'buying' | 'cost' | 'claim' | 'charge' | null>(null);
+  const [answer, setAnswer] = useState<string | null>(null);
+  const { busy, error, act } = useAct();
+  const status = String(r.status);
+  const shut = ['closed', 'cancelled'].includes(status);
+  const bearer = routing.cost_bearer;
+  const liveOf = (type: string) => routing.handoffs.find((h) => h.type === type && ['open', 'accepted', 'answered'].includes(h.status));
+  const buying = liveOf('pm_repair_buying');
+  const cost = liveOf('pm_repair_cost');
+  const claims = routing.warranty;
+  const claimLive = claims.find((w) => w.status === 'open' || w.status === 'accepted');
+  const done = async () => { setMode(null); setAnswer(null); await onChanged(); };
+  const withdraw = (h: { id: string }, reason: string) => api.routeAction('withdraw', { id, handoff_id: h.id, reason });
+  const show = bearer === 'office' || bearer === 'warranty' || (bearer === 'tenant' && (routing.can.charge || routing.tenant_charge)) || routing.handoffs.length > 0 || claims.length > 0;
+  if (!show) return null;
+  return <Section title={t('من يدفع وإلى أين يذهب الطلب', 'Who pays, and where the repair goes')}>
+    {bearer === 'office' && <p className="text-xs">{t('تدفع الشركة: تشتريه المشتريات، أو تدفع المالية التكلفة المعتمدة للمقاول. طريق واحد فقط، ولا تُصنع له فاتورة هنا.',
+      'The company pays: Procurement buys it, or Finance pays the contractor the approved cost. One way only, and no bill is made here.')}</p>}
+    {bearer === 'warranty' && <p className="text-xs">{t('على الضمان: سجّل المطالبة وردّ الضامن. لا يُفوتر الطلب ما دام الضمان يغطيه؛ إن رفضه يتغيّر من يدفع.',
+      'Under warranty: record the claim and the answer. The repair is not billed while the warranty covers it; if it refuses, who pays changes.')}</p>}
+    {bearer === 'tenant' && <p className="text-xs">{t('يدفع المستأجر: تُفوتر أعمال المقاول على حساب الملاك، ثم يُحمَّل المستأجر المبلغ على عقده.',
+      'The tenant pays: the contractor\'s bill goes through the owners\' account, then the amount is charged to the tenant\'s lease.')}</p>}
+    <HandoffList handoffs={routing.handoffs} receiverOn={(h) => (h.type === 'pm_repair_cost' ? routing.receiver_on.finance : routing.receiver_on.procurement)}
+      onChanged={onChanged} onWithdraw={routing.can.route ? withdraw : undefined} />
+    {bearer === 'office' && routing.can.route && !shut && <div className="flex flex-wrap gap-2">
+      {!cost && !buying && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'buying' ? null : 'buying')}>{t('إحالة إلى المشتريات للشراء', 'Send to Procurement to buy')}</button>}
+      {!buying && approved && !cost && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'cost' ? null : 'cost')}>{t('إحالة التكلفة المعتمدة إلى المالية', 'Send the approved cost to Finance')}</button>}
+      {!buying && !approved && !cost && <p className="text-xs text-charcoal/60">{t('تُحال التكلفة إلى المالية بعد اعتماد عرض السعر.', 'The cost goes to Finance once a quote is approved.')}</p>}
+    </div>}
+    {mode === 'buying' && <BuyingForm title={text(r.title)} onSubmit={(v) => api.routeAction('send_buying', { id, ...v })} onDone={done} onClose={() => setMode(null)} />}
+    {mode === 'cost' && approved && <CostForm amount={approved.amount} onSubmit={(v) => api.routeAction('send_cost', { id, ...v })} onDone={done} onClose={() => setMode(null)} />}
+
+    {(bearer === 'warranty' || claims.length > 0) && <div className="space-y-2">
+      <ul className="space-y-1 text-xs">{claims.map((w) => <li key={w.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[#e3ccb866] p-2">
+        <strong>{t('مطالبة ضمان', 'Warranty claim')}</strong>
+        <span>{word(WARRANTY_AGAINST, w.against, isAr)}{w.contractor ? ` (${text(w.contractor)})` : ''}{w.reference ? ` · ${t('المرجع', 'ref.')} ${text(w.reference)}` : ''} · {dayText(w.opened_on, isAr)}</span>
+        <Pill tone={w.status === 'accepted' ? 'good' : w.status === 'refused' ? 'bad' : w.status === 'open' ? 'warn' : 'quiet'} text={word(WARRANTY_STATUS, w.status, isAr)} />
+        {text(w.answer_note) && <span>{text(w.answer_note)}</span>}
+        {routing.can.warranty && w.status === 'open' && <button type="button" className="app-secondary" onClick={() => setAnswer(answer === w.id ? null : w.id)}>{t('سجّل رد الضامن', 'Record the answer')}</button>}
+        {routing.can.warranty && w.status === 'accepted' && <button type="button" className="app-secondary" disabled={busy}
+          onClick={() => void act(() => api.warrantyAction('close', { id, claim_id: w.id }), done)}>{t('أُصلح على الضمان: إغلاق', 'Fixed under warranty: close')}</button>}
+      </li>)}</ul>
+      {answer && <WarrantyAnswer opened={String(claims.find((w) => w.id === answer)?.opened_on ?? '')} onSubmit={(v) => api.warrantyAction('answer', { id, claim_id: answer, ...v })} onDone={done} onClose={() => setAnswer(null)} />}
+      {bearer === 'warranty' && routing.can.warranty && !claimLive && !shut && <button type="button" className="app-secondary" onClick={() => setMode(mode === 'claim' ? null : 'claim')}>{t('فتح مطالبة ضمان', 'Open a warranty claim')}</button>}
+      {mode === 'claim' && <WarrantyClaim contractors={contractors} onSubmit={(v) => api.warrantyAction('open', { id, ...v })} onDone={done} onClose={() => setMode(null)} />}
+    </div>}
+
+    {bearer === 'tenant' && <div className="space-y-1 text-xs">
+      {routing.tenant_charge ? <p>{t('حُمّل المستأجر', 'Charged to the tenant')}: <strong>{sar(routing.tenant_charge.amount, isAr)}</strong> · {t('مستحق في', 'due on')} {dayText(routing.tenant_charge.due_on, isAr)}
+        {Number(routing.tenant_charge.allocated) > 0 ? ` · ${t('سُدّد', 'paid')} ${sar(routing.tenant_charge.allocated, isAr)}` : ''}</p>
+        : routing.can.charge && (billed > 0
+          ? <button type="button" className="app-secondary" onClick={() => setMode(mode === 'charge' ? null : 'charge')}>{t('تحميل المستأجر التكلفة', 'Charge the tenant')}</button>
+          : <p className="text-charcoal/60">{t('يُحمَّل المستأجر بعد فاتورة المقاول.', 'The tenant is charged once the contractor\'s bill is made.')}</p>)}
+      {mode === 'charge' && <ChargeForm billed={billed} onSubmit={(v) => api.maintenanceAction('charge_tenant', { id, ...v })} onDone={done} onClose={() => setMode(null)} />}
+    </div>}
+    <Refusal text={error} />
+  </Section>;
+}
+
+function FormButtons({ busy, action, onClose }: { busy: boolean; action: string; onClose: () => void }) {
+  const t = useT();
+  return <div className="flex flex-wrap gap-2 sm:col-span-3">
+    <button type="submit" className="app-secondary" disabled={busy}>{action}</button>
+    <button type="button" className="app-secondary" onClick={onClose}>{t('إلغاء', 'Close')}</button>
+  </div>;
+}
+
+function BuyingForm({ title, onSubmit, onDone, onClose }: { title: string; onSubmit: (v: Row) => Promise<unknown>; onDone: () => Promise<void>; onClose: () => void }) {
+  const t = useT();
+  const [scope, setScope] = useState(title);
+  const [needBy, setNeedBy] = useState('');
+  const { busy, error, act } = useAct();
+  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void act(() => onSubmit({ scope, need_by: needBy || null }), onDone); }}>
+    <label className="grid gap-1 text-xs sm:col-span-2">{t('ما يُشترى', 'What to buy')}<input className="form-input text-xs" value={scope} maxLength={2000} onChange={(e) => setScope(e.target.value)} required /></label>
+    <label className="grid gap-1 text-xs">{t('مطلوب قبل (اختياري)', 'Needed by (optional)')}<input type="date" className="form-input text-xs" value={needBy} min={riyadhToday()} onChange={(e) => setNeedBy(e.target.value)} /></label>
+    <FormButtons busy={busy} action={t('إحالة', 'Send')} onClose={onClose} />
+    <div className="sm:col-span-3"><Refusal text={error} /></div>
+  </form>;
+}
+
+function CostForm({ amount, onSubmit, onDone, onClose }: { amount: unknown; onSubmit: (v: Row) => Promise<unknown>; onDone: () => Promise<void>; onClose: () => void }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const [includes, setIncludes] = useState(true);
+  const [rate, setRate] = useState('15');
+  const { busy, error, act } = useAct();
+  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void act(() => onSubmit({ includes_vat: includes, vat_rate: rate }), onDone); }}>
+    <p className="text-xs sm:col-span-3">{t('العرض المعتمد', 'The approved quote')}: <strong>{sar(amount, isAr)}</strong>. {t('تحسب قاعدة البيانات المبلغ قبل الضريبة والضريبة والإجمالي.', 'The database works out the amount before VAT, the VAT and the total.')}</p>
+    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={includes} onChange={(e) => setIncludes(e.target.checked)} />{t('المبلغ يشمل الضريبة', 'The amount includes VAT')}</label>
+    <label className="grid gap-1 text-xs">{t('نسبة الضريبة ٪', 'VAT rate %')}<input className="form-input text-xs" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} required /></label>
+    <FormButtons busy={busy} action={t('إحالة', 'Send')} onClose={onClose} />
+    <p className="text-xs text-charcoal/60 sm:col-span-3">{t('يحتاج المقاول أن يكون مربوطاً بقائمة الموردين المشتركة (صفحة الأشخاص).', 'The contractor must be linked to the shared supplier list (People page).')}</p>
+    <div className="sm:col-span-3"><Refusal text={error} /></div>
+  </form>;
+}
+
+function WarrantyClaim({ contractors, onSubmit, onDone, onClose }: { contractors: Row[]; onSubmit: (v: Row) => Promise<unknown>; onDone: () => Promise<void>; onClose: () => void }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const [f, setF] = useState<Record<string, string>>({ against: 'developer', contractor_party_id: '', reference: '', opened_on: riyadhToday(), note: '' });
+  const { busy, error, act } = useAct();
+  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault();
+    void act(() => onSubmit({ ...f, contractor_party_id: f.against === 'contractor' ? f.contractor_party_id || null : null }), onDone); }}>
+    <label className="grid gap-1 text-xs">{t('الضمان على', 'Whose warranty')}<select className="form-input text-xs" value={f.against} onChange={(e) => set('against', e.target.value)}>
+      {Object.keys(WARRANTY_AGAINST).map((k) => <option key={k} value={k}>{word(WARRANTY_AGAINST, k, isAr)}</option>)}</select></label>
+    {f.against === 'contractor' && <label className="grid gap-1 text-xs">{t('المقاول', 'Contractor')}<select className="form-input text-xs" value={f.contractor_party_id} onChange={(e) => set('contractor_party_id', e.target.value)}>
+      <option value="">—</option>{contractors.map((c) => <option key={String(c.id)} value={String(c.id)}>{text(c.name)}</option>)}</select></label>}
+    <label className="grid gap-1 text-xs">{t('مرجع المطالبة لديه', 'Their claim reference')}<input className="form-input text-xs" value={f.reference} maxLength={120} onChange={(e) => set('reference', e.target.value)} /></label>
+    <label className="grid gap-1 text-xs">{t('تاريخ المطالبة', 'Claimed on')}<input type="date" className="form-input text-xs" value={f.opened_on} max={riyadhToday()} onChange={(e) => set('opened_on', e.target.value)} required /></label>
+    <label className="grid gap-1 text-xs sm:col-span-2">{t('ملاحظة (اختياري)', 'Note (optional)')}<input className="form-input text-xs" value={f.note} maxLength={2000} onChange={(e) => set('note', e.target.value)} /></label>
+    <p className="text-xs text-charcoal/60 sm:col-span-3">{t('اختر المقاول أو اكتب المرجع.', 'Choose the contractor or write the reference.')}</p>
+    <FormButtons busy={busy} action={t('فتح المطالبة', 'Open the claim')} onClose={onClose} />
+    <div className="sm:col-span-3"><Refusal text={error} /></div>
+  </form>;
+}
+
+function WarrantyAnswer({ opened, onSubmit, onDone, onClose }: { opened: string; onSubmit: (v: Row) => Promise<unknown>; onDone: () => Promise<void>; onClose: () => void }) {
+  const t = useT();
+  const [st, setSt] = useState('');
+  const [on, setOn] = useState(riyadhToday());
+  const [note, setNote] = useState('');
+  const { busy, error, act } = useAct();
+  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void act(() => onSubmit({ status: st, answered_on: on, note: note || null }), onDone); }}>
+    <fieldset className="flex flex-wrap gap-3 text-xs sm:col-span-3"><legend className="sr-only">{t('رد الضامن', 'The answer')}</legend>
+      <label className="flex items-center gap-1"><input type="radio" name="warranty" checked={st === 'accepted'} onChange={() => setSt('accepted')} required />{t('يغطيه الضمان', 'The warranty covers it')}</label>
+      <label className="flex items-center gap-1"><input type="radio" name="warranty" checked={st === 'refused'} onChange={() => setSt('refused')} />{t('رفضه الضامن', 'The warranty refused it')}</label>
+    </fieldset>
+    <label className="grid gap-1 text-xs">{t('تاريخ الرد', 'Answered on')}<input type="date" className="form-input text-xs" value={on} min={opened.slice(0, 10) || undefined} max={riyadhToday()} onChange={(e) => setOn(e.target.value)} required /></label>
+    <label className="grid gap-1 text-xs sm:col-span-2">{st === 'refused' ? t('سبب الرفض', 'Why it was refused') : t('ملاحظة (اختياري)', 'Note (optional)')}
+      <input className="form-input text-xs" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} required={st === 'refused'} /></label>
+    <FormButtons busy={busy} action={t('تسجيل', 'Record')} onClose={onClose} />
+    <div className="sm:col-span-3"><Refusal text={error} /></div>
+  </form>;
+}
+
+function ChargeForm({ billed, onSubmit, onDone, onClose }: { billed: number; onSubmit: (v: Row) => Promise<unknown>; onDone: () => Promise<void>; onClose: () => void }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const [amount, setAmount] = useState(billed.toFixed(2));
+  const { busy, error, act } = useAct();
+  return <form className="grid gap-2 rounded-lg bg-cream/40 p-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void act(() => onSubmit({ amount }), onDone); }}>
+    <label className="grid gap-1 text-xs">{t('المبلغ على المستأجر', 'Amount for the tenant')}<input className="form-input text-xs" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
+    <p className="text-xs sm:col-span-2">{t('حتى ما فُوتر على الطلب', 'Up to what the repair was billed')}: <strong>{sar(billed, isAr)}</strong>. {t('يُضاف مستحقاً على عقده ويعود إلى حساب الملاك.', 'It becomes a due on their lease and pays back the owners\' account.')}</p>
+    <FormButtons busy={busy} action={t('تحميل', 'Charge')} onClose={onClose} />
+    <div className="sm:col-span-3"><Refusal text={error} /></div>
   </form>;
 }

@@ -2,10 +2,15 @@
  * Property management → «الأشخاص»: one record per person, who can be owner, tenant,
  * contractor and a Sales buyer at once (app_pm_parties). Roles come from what the person
  * is linked to; identity numbers show only to whoever holds pm.parties.identity.
+ *
+ * A contractor can be linked to its party on the shared supplier list (app_pm_contractor_link),
+ * which a company-paid repair's cost needs before it goes to Finance. Only someone who may read
+ * that list links it (`can_link_shared`); everyone who sees the contractor sees the name.
  */
 import { useContext, useState } from 'react';
 import { Link2, Plus, UserCheck } from 'lucide-react';
 import { PmApiContext, type Row } from '@/lib/propertyManagement/api';
+import { partyName } from '@/lib/parties/api';
 import { ROLES, word } from '@/lib/propertyManagement/labels';
 import { useHas } from '@/lib/access/useAccess';
 import { Empty, Heading, Loading, Pill, ReasonForm, Refusal, Section, text, useAct, useIsAr, usePmLoad, useT } from './parts';
@@ -85,7 +90,7 @@ function PartyPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   const t = useT();
   const api = useContext(PmApiContext);
   const { data: p, error, reload } = usePmLoad((a) => a.party(id), [id]);
-  const [mode, setMode] = useState<'edit' | 'client' | 'portal' | 'unportal' | 'archive' | null>(null);
+  const [mode, setMode] = useState<'edit' | 'client' | 'portal' | 'unportal' | 'archive' | 'shared' | null>(null);
   const canHistory = useHas('property', 'pm.history.view');
   const done = async () => { setMode(null); await reload(); onChanged(); };
   if (error) return <Refusal text={error} />;
@@ -97,6 +102,7 @@ function PartyPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
       <p>{t('عميل في المبيعات', 'Sales client')}: <strong>{(p.client as Row | null)?.name ? text((p.client as Row).name) : '—'}</strong></p>
       <p>{t('البوابة', 'Portal')}: <strong>{p.has_portal ? t('مفعّلة', 'Linked') : '—'}</strong></p>
     </div>
+    {Boolean(p.is_contractor) && <SharedLink party={p} open={mode === 'shared'} onOpen={() => setMode(mode === 'shared' ? null : 'shared')} onDone={done} />}
     {(p.ownership as Row[]).length > 0 && <Section title={t('يملك', 'Owns')}>
       <ul className="text-xs">{(p.ownership as Row[]).map((o) => <li key={String(o.id)}>{text(o.unit)} · {String(o.share)}%{o.until ? ` · ${t('حتى', 'until')} ${text(o.until)}` : ''}</li>)}</ul>
     </Section>}
@@ -150,4 +156,36 @@ function PortalLink({ party, onDone }: { party: string; onDone: () => Promise<vo
     <button type="submit" className="app-secondary" disabled={busy || aud.length === 0}>{t('ربط', 'Link')}</button>
     <Refusal text={error} />
   </form>;
+}
+
+/** The contractor's party on the shared supplier list: shown to all who see it, linked by the list's readers. */
+function SharedLink({ party, open, onOpen, onDone }: { party: Row; open: boolean; onOpen: () => void; onDone: () => Promise<void> }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const api = useContext(PmApiContext);
+  const shared = party.shared_party as { id: string; name_ar: string | null; name_en: string | null; cr_number?: string | null } | null;
+  const can = Boolean(party.can_link_shared);
+  const [q, setQ] = useState('');
+  const hits = usePmLoad((a) => (open && q.trim().length >= 2 ? a.sharedParties(q.trim()) : Promise.resolve([])), [open, q]);
+  const { busy, error, act } = useAct();
+  return <div className="space-y-2 rounded-lg bg-cream/40 p-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2">
+      <span>{t('في قائمة الموردين المشتركة', 'On the shared supplier list')}: <strong>{shared ? partyName(shared, isAr) : t('غير مربوط', 'Not linked')}</strong>
+        {shared?.cr_number ? ` · ${t('السجل التجاري', 'CR')} ${shared.cr_number}` : ''}</span>
+      {can && <button type="button" className="app-secondary" onClick={onOpen}>{shared ? t('تغيير', 'Change') : t('ربط', 'Link')}</button>}
+      {can && shared && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.contractorLink(String(party.id), null), onDone)}>{t('فك الربط', 'Unlink')}</button>}
+    </div>
+    {!shared && !can && <p className="text-charcoal/70">{t('يربطه من يرى قائمة الموردين المشتركة في المشتريات أو المالية. تُحال تكلفة إصلاح تدفعه الشركة إلى المالية بعد ربطه.',
+      'Someone who sees the shared supplier list in Procurement or Finance links it. A company-paid repair\'s cost goes to Finance once it is linked.')}</p>}
+    {open && can && <div className="space-y-1">
+      <input className="form-input w-full text-xs" placeholder={t('ابحث بالاسم أو السجل التجاري أو الرقم الضريبي', 'Search by name, CR or VAT number')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <ul>{(hits.data ?? []).map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2 py-1">
+        {partyName(x, isAr)}{x.cr_number ? ` · ${x.cr_number}` : ''}
+        <button type="button" className="app-secondary" disabled={busy || x.id === shared?.id} onClick={() => void act(() => api.contractorLink(String(party.id), x.id), onDone)}>{t('ربط', 'Link')}</button>
+      </li>)}</ul>
+      {q.trim().length >= 2 && hits.data?.length === 0 && <p className="text-charcoal/60">{t('لا توجد جهة نشطة بهذا البحث.', 'No active party matches.')}</p>}
+      <Refusal text={hits.error} />
+    </div>}
+    <Refusal text={error} />
+  </div>;
 }

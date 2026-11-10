@@ -7,6 +7,8 @@
 import { createContext } from 'react';
 import { signDownloadUrl, uploadFile } from '@/lib/files/client';
 import { supabase } from '@/lib/supabase';
+import { handoffsApi, type Handoff, type HandoffEvent, type HandoffStatus } from '@/lib/handoffs/api';
+import { partiesApi, type Party } from '@/lib/parties/api';
 
 /** Rows come back as the database built them; screens read the fields they show. */
 export type Row = Record<string, unknown> & { id?: string };
@@ -98,6 +100,47 @@ export interface SoldBuyer {
   can?: { add: boolean };
 }
 
+/**
+ * A handoff as a repair or an agreement lists it (part 2 of the November 2026 fixes). Whoever may
+ * not see the handoff itself (its type's keys at the role's scope) gets its state and, for a
+ * repair, only the request and order numbers of the answer.
+ */
+export interface PmHandoff {
+  id: string;
+  type?: string;
+  status: HandoffStatus;
+  outcome: string | null;
+  answer: Row;
+  answered_mode: 'workspace' | 'manual' | null;
+  source_version: number;
+  opened_at: string;
+  opened_by: Person | null;
+  evidence_date: string | null;
+  evidence_by: Person | null;
+  reason: string | null;
+  /** The reader may open the handoff itself (handoffsApi.get): its evidence form, history and files. */
+  visible: boolean;
+}
+
+/** A repair's way out of Property Management: Procurement or Finance, the warranty, or the tenant. */
+export interface RepairRouting {
+  cost_bearer: string | null;
+  handoffs: PmHandoff[];
+  warranty: Array<Row & { id: string; status: 'open' | 'accepted' | 'refused' | 'closed'; against: 'contractor' | 'developer' | 'supplier' }>;
+  /** Only while rent is on and the reader sees rent or manages finance. */
+  tenant_charge: { id: string; amount: number; allocated: number; due_on: string } | null;
+  receiver_on: { procurement: boolean; finance: boolean };
+  can: { route: boolean; warranty: boolean; charge: boolean };
+}
+
+/** An agreement's reviews by Legal, newest first. */
+export interface AgreementReview {
+  version: number;
+  handoffs: PmHandoff[];
+  receiver_on: boolean;
+  can: { send: boolean };
+}
+
 const client = () => { if (!supabase) throw new Error('Supabase is not configured'); return supabase; };
 async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await client().rpc(fn, args);
@@ -167,6 +210,20 @@ export interface PmApi {
   portalAction: (action: string, payload: Row) => Promise<Row>;
   /** The files the signed-in person's open portals show, each with the row it hangs on. */
   portalFiles: () => Promise<Row[]>;
+  /** Part 2: a repair goes to Procurement (send_buying) or Finance (send_cost) by who pays; withdraw takes it back. */
+  routeAction: (action: 'send_buying' | 'send_cost' | 'withdraw', payload: Row) => Promise<Row>;
+  routing: (requestId: string) => Promise<RepairRouting>;
+  warrantyAction: (action: 'open' | 'answer' | 'close', payload: Row) => Promise<Row>;
+  /** Links a contractor to its party on the shared supplier list, or unlinks it (null). */
+  contractorLink: (party: string, shared: string | null) => Promise<Row>;
+  /** The shared supplier list, for whoever may read it. */
+  sharedParties: (search: string) => Promise<Party[]>;
+  agreementReview: (agreementId: string) => Promise<AgreementReview>;
+  agreementReviewAction: (action: 'send' | 'withdraw', payload: Row) => Promise<Row>;
+  /** The handoff itself and its history, for a reader who may see it. */
+  handoff: (id: string) => Promise<Handoff & { events: HandoffEvent[] }>;
+  /** Dated evidence while the receiving workspace is off, by a colleague of the sender. */
+  recordEvidence: (id: string, date: string, note: string, fileId: string | null) => Promise<Row>;
   /** Uploads a photo or document and returns its file id. */
   upload: (file: File) => Promise<string>;
   openFile: (fileId: string) => Promise<void>;
@@ -224,6 +281,15 @@ export const supabasePmApi: PmApi = {
   portal: () => call('app_pm_portal'),
   portalAction: (action, payload) => call('app_pm_portal_action', { p_action: action, p_payload: payload }),
   portalFiles: () => call('app_pm_portal_files'),
+  routeAction: (action, payload) => call('app_pm_route_action', { p_action: action, p_payload: payload }),
+  routing: (requestId) => call('app_pm_request_routing', { p_id: requestId }),
+  warrantyAction: (action, payload) => call('app_pm_warranty_action', { p_action: action, p_payload: payload }),
+  contractorLink: (party, shared) => call('app_pm_contractor_link', { p_party: party, p_shared: shared }),
+  sharedParties: async (search) => (await partiesApi.list(search || null, false, 50)).parties,
+  agreementReview: (agreementId) => call('app_pm_agreement_review', { p_id: agreementId }),
+  agreementReviewAction: (action, payload) => call('app_pm_agreement_review_action', { p_action: action, p_payload: payload }),
+  handoff: (id) => handoffsApi.get(id),
+  recordEvidence: async (id, date, note, fileId) => handoffsApi.recordEvidence(id, date, note, fileId) as unknown as Row,
   upload: async (file) => (await uploadFile(file, {})).id,
   openFile: async (fileId) => { window.open((await signDownloadUrl(fileId)).url, '_blank', 'noopener'); },
 };

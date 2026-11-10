@@ -17,14 +17,15 @@ describe('property management fixes: words', () => {
     // The fixes' migration, the portfolio and maintenance doors it replaces or calls, and the bill
     // step of the money migration that a repair's bill goes through.
     const dir = 'supabase/migrations/';
-    const sources = readdirSync(dir).filter((n) => /_property_management_(portfolio|maintenance)\.sql$|_pm_fixes_intake\.sql$/.test(n))
+    const sources = readdirSync(dir).filter((n) => /_property_management_(portfolio|maintenance)\.sql$|_pm_fixes_intake\.sql$|_pm_routing\.sql$/.test(n))
       .map((n) => readFileSync(dir + n, 'utf8'));
     const money = readFileSync(dir + (readdirSync(dir).find((n) => n.endsWith('_property_management_money.sql')) ?? ''), 'utf8');
     const billStep = money.slice(money.indexOf("IF p_action = 'bill_save' THEN"), money.indexOf("ELSIF p_action = 'settlement_propose' THEN"));
     const codes = new Set([...sources, billStep].flatMap((sql) => [...sql.matchAll(/RAISE EXCEPTION '([a-z_]+):/g)].map((m) => m[1] ?? '')));
     // Raised while the migration itself runs, never to a person.
     codes.delete('pm_fixes_open_bills');
-    expect(codes.size).toBeGreaterThan(80);
+    expect(codes.size).toBeGreaterThan(95);
+    for (const code of ['not_company_paid', 'contractor_not_linked', 'warranty_claim_open', 'legal_review_open', 'evidence_recorder']) expect(codes.has(code), code).toBe(true);
     for (const code of codes) {
       // A blocked state and a completion carry their own codes after the colon, which have words too;
       // a phone match carries the name of the person on file, which is shown as it is.
@@ -70,5 +71,20 @@ describe('property management fixes: words', () => {
     expect(pmError(new Error('bill_over_approved: Bills on this repair would come to 450.00, more than the approved 400.00'), false)).toContain('together 450.00, approved 400.00');
     expect(pmError(new Error('quote_below_billed: The repair is already billed 70.00; a quote cannot be less'), true)).toContain('70.00');
     expect(pmError(new Error('buyer_phone_on_file: Someone in People has this phone; say whether that is the buyer'), true)).not.toContain('Someone');
+  });
+
+  it('part 2: routing, warranty and Legal refusals and history read in both languages', () => {
+    // One code, several reasons: each reason has its own words.
+    expect(pmError(new Error('warranty_fields: Choose who gives the warranty'), true)).toBe('اختر من يعطي الضمان.');
+    expect(pmError(new Error('warranty_state: Only a claim the warranty covers is closed this way'), false)).toBe('Only a claim the warranty covers is closed this way.');
+    expect(pmError(new Error('charge_over: The charge is more than the repair was billed (150.00)'), false)).toContain('(billed 150.00 SAR)');
+    // A handoff refusal from the shared groundwork is worded there, not shown raw.
+    expect(pmError(new Error('evidence_by_sender: The sender cannot record evidence'), true)).toMatch(/[؀-ۿ]/);
+    expect(pmError(new Error('something_else: raw'), false)).toBe('something_else: raw');
+    // Actions logged through an expression, which the scan above cannot read.
+    for (const action of ['sent_for_buying', 'sent_to_finance', 'warranty_accepted', 'warranty_refused', 'shared_party_linked', 'shared_party_unlinked']) {
+      expect(word(HISTORY_ACTIONS, action, true), action).toMatch(/[؀-ۿ]/);
+      expect(word(HISTORY_ACTIONS, action, false), action).not.toBe(action);
+    }
   });
 });

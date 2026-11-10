@@ -2,13 +2,19 @@
  * Property management → «اتفاقيات الإدارة»: who the company manages units for, under
  * which terms (app_pm_agreements). Terms are dated rows: a fee change is new terms that
  * start today or later, so what was charged before stays as it was.
+ *
+ * An agreement can go to Legal for review, the exact version (pm_agreement_review,
+ * pm.agreements.manage). Once sent, activating it waits for Legal's answer on that version and
+ * follows it; while Legal is not set up, a colleague records Legal's answer as dated evidence, and
+ * that colleague does not activate the agreement (owner decision D-2).
  */
 import { useContext, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
 import { dayText, percent, sar } from '@/lib/commerce/format';
-import { PmApiContext, type Row } from '@/lib/propertyManagement/api';
+import { PmApiContext, type AgreementReview, type Row } from '@/lib/propertyManagement/api';
 import { AGREEMENT_STATUS, FEE_BASIS, STATUS, word } from '@/lib/propertyManagement/labels';
-import { Empty, Heading, Loading, Pill, ReasonForm, Refusal, Section, riyadhToday, text, useAct, useIsAr, usePmLoad, useT } from './parts';
+import { Empty, HandoffList, Heading, Loading, Pill, ReasonForm, Refusal, Section, riyadhToday, text, useAct, useIsAr, usePmLoad, useT } from './parts';
 
 export default function AgreementsPage() {
   const isAr = useIsAr();
@@ -93,7 +99,10 @@ function AgreementPanel({ id, onChanged }: { id: string; onChanged: () => void }
   const isAr = useIsAr();
   const t = useT();
   const api = useContext(PmApiContext);
-  const { data: a, error, reload } = usePmLoad((x) => x.agreement(id), [id]);
+  const { data: a, error, reload: reloadAgreement } = usePmLoad((x) => x.agreement(id), [id]);
+  const review = usePmLoad((x) => x.agreementReview(id), [id]);
+  const reload = async () => { await Promise.all([reloadAgreement(), review.reload()]); };
+  const me = useAppStore((s) => s.currentUserId);
   const [mode, setMode] = useState<'terms' | 'end' | 'cancel' | null>(null);
   const [reject, setReject] = useState<string | null>(null);
   const [terms, setTerms] = useState<Record<string, string | boolean>>({ ...blankTerms(), effective_from: riyadhToday() });
@@ -102,6 +111,8 @@ function AgreementPanel({ id, onChanged }: { id: string; onChanged: () => void }
   if (error) return <Refusal text={error} />;
   if (!a) return <Loading />;
   const can = a.can as Record<string, boolean>;
+  // What Legal's review still asks before this draft is activated (the database refuses the same).
+  const legalBlock = a.status === 'draft' && review.data ? legalHold(review.data, me, t) : '';
   return <div className="mt-3 space-y-3 border-t border-[#e3ccb866] pt-3 text-sm">
     <Section title={t('الوحدات', 'Units')}>
       <ul className="text-xs">{(a.units as Row[]).map((u) => <li key={String(u.id)}>{text(u.label)} · {(u.owners as Row[]).map((o) => `${text(o.name)} ${String(o.share)}%`).join(isAr ? '، ' : ', ')}</li>)}</ul>
@@ -125,8 +136,12 @@ function AgreementPanel({ id, onChanged }: { id: string; onChanged: () => void }
         <div className="sm:col-span-3"><button type="submit" className="app-secondary" disabled={busy}>{t('حفظ الشروط', 'Save the terms')}</button></div>
       </form>}
     </Section>
-    <div className="flex flex-wrap gap-2">
-      {a.status === 'draft' && can.approve && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.agreementAction('activate', { id }), done)}>{t('تفعيل الاتفاقية', 'Activate')}</button>}
+    {review.data && <LegalReviewSection id={id} status={String(a.status)} review={review.data} onChanged={done} />}
+    <Refusal text={review.error} />
+    <div className="flex flex-wrap items-center gap-2">
+      {a.status === 'draft' && can.approve && <button type="button" className="app-secondary disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || Boolean(legalBlock)}
+        onClick={() => void act(() => api.agreementAction('activate', { id }), done)}>{t('تفعيل الاتفاقية', 'Activate')}</button>}
+      {a.status === 'draft' && can.approve && legalBlock && <p className="text-xs text-charcoal/70">{legalBlock}</p>}
       {a.status === 'active' && can.approve && <button type="button" className="app-secondary" onClick={() => setMode('end')}>{t('إنهاء', 'End')}</button>}
       {a.status === 'draft' && can.manage && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء المسودة', 'Cancel the draft')}</button>}
     </div>
@@ -134,4 +149,40 @@ function AgreementPanel({ id, onChanged }: { id: string; onChanged: () => void }
       action={t('تأكيد', 'Confirm')} onClose={() => setMode(null)} onSubmit={async (reason) => { await api.agreementAction(mode, { id, reason }); await done(); }} />}
     <Refusal text={actError} />
   </div>;
+}
+
+/** The newest review that still counts: waiting, taken on or answered. */
+function liveReview(r: AgreementReview) {
+  return r.handoffs.find((h) => ['open', 'accepted', 'answered'].includes(h.status)) ?? null;
+}
+
+/** Why activation waits, in words; empty when Legal's review lets it through (or none was asked). */
+function legalHold(r: AgreementReview, me: string | null | undefined, t: (ar: string, en: string) => string): string {
+  const h = liveReview(r);
+  if (!h) return '';
+  if (h.status !== 'answered') return t('التفعيل ينتظر رد الشؤون القانونية.', 'Activation waits for Legal\'s answer.');
+  if (h.source_version < r.version) return t('تغيّرت الاتفاقية بعد أن راجعتها الشؤون القانونية؛ أرسلها لها من جديد قبل التفعيل.', 'The agreement changed after Legal saw it; send it to Legal again before activating.');
+  if (h.outcome === 'changes_required') return t('طلبت الشؤون القانونية تعديلات؛ عدّل الاتفاقية وأرسلها من جديد.', 'Legal asked for changes; change the agreement and send it again.');
+  if (h.answered_mode === 'manual' && me && h.evidence_by?.id === me) return t('سجّلتَ ردّ الشؤون القانونية بنفسك، فيفعّل الاتفاقية شخص آخر.', 'You recorded Legal\'s answer, so someone else activates the agreement.');
+  return '';
+}
+
+function LegalReviewSection({ id, status, review, onChanged }: { id: string; status: string; review: AgreementReview; onChanged: () => Promise<void> }) {
+  const t = useT();
+  const api = useContext(PmApiContext);
+  const { busy, error, act } = useAct();
+  const h = liveReview(review);
+  const current = h && h.source_version >= review.version;
+  // Sending again is offered only when there is nothing current to wait for.
+  const canSend = review.can.send && ['draft', 'active'].includes(status) && !(h && current && h.status !== 'answered')
+    && !(h && current && h.status === 'answered' && h.outcome !== 'changes_required');
+  return <Section title={t('مراجعة الشؤون القانونية', 'Legal review')} actions={canSend && <button type="button" className="app-secondary" disabled={busy}
+    onClick={() => void act(() => api.agreementReviewAction('send', { id }), onChanged)}>{h ? t('إرسال هذه النسخة إلى الشؤون القانونية', 'Send this version to Legal') : t('إرسال إلى الشؤون القانونية', 'Send to Legal')}</button>}>
+    {review.handoffs.length === 0 && <p className="text-xs text-charcoal/70">{t('لم تُرسل إلى الشؤون القانونية. إن أُرسلت، لا تُفعّل إلا بعد ردها على النسخة نفسها.',
+      'Not sent to Legal. Once sent, it is activated only after Legal answers on that same version.')}</p>}
+    <HandoffList handoffs={review.handoffs} receiverOn={review.receiver_on} showVersion onChanged={onChanged}
+      onWithdraw={review.can.send ? (x, reason) => api.agreementReviewAction('withdraw', { id, handoff_id: x.id, reason }) : undefined} />
+    <p className="text-xs text-charcoal/60">{t('النسخة الحالية', 'Current version')}: {review.version}</p>
+    <Refusal text={error} />
+  </Section>;
 }

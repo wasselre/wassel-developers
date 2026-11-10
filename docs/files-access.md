@@ -36,6 +36,8 @@ Call recordings never open through what they are attached to. Since 2026-11-04 (
 | Bill, statement, settlement | `pm.finance.view`, only while rent is on | Statements: their owner, while rent is on |
 | Ownership evidence | `pm.properties.view` for the unit | Nobody |
 
+A company-paid repair's files sent to Finance (`pm_repair_cost`, `evidence_file_ids`) and an agreement's files sent to Legal (`pm_agreement_review`, `agreement_file_ids`) are named in the handoff, so they also open to those who see the handoff at their role's scope, under the groundwork's handoff-file rule ([shared-groundwork.md](shared-groundwork.md); [property-management.md](property-management.md#part-2-where-a-repair-goes-shared-contractors-and-legals-review), part 2).
+
 A removed attachment (`removed_at`) opens nothing.
 
 The portal page lists what it may open with `app_pm_portal_files()`; nothing else reaches that list.

@@ -12,7 +12,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
 import type { GrantScope, MyAccess } from '@/lib/access/types';
-import { PmApiContext, type PmApi, type Row, type Unit, type UnitDetail } from '@/lib/propertyManagement/api';
+import { PmApiContext, type PmApi, type PmHandoff, type Row, type Unit, type UnitDetail } from '@/lib/propertyManagement/api';
 import PropertyWorkspace from '@/pages/PropertyManagement/PropertyWorkspace';
 import PortalPage from '@/pages/PropertyManagement/PortalPage';
 import '@/index.css';
@@ -49,6 +49,13 @@ const lease = (id: string, number: string, status: string, extra: Row = {}): Row
 });
 const LEASES = [lease('l1', 'L-001', 'ended', { pm_unit_id: 'u1', unit: 'Apartment 12', moved_in_at: day(-300) }), lease('l2', 'L-003', 'active'), lease('l3', 'L-004', 'draft', { pm_unit_id: 'u4', unit: 'Court 5' })];
 
+// Part 2: who pays decides where a repair goes. r2 the company (with Procurement), r3 the warranty, r5 the tenant.
+const BEARER: Record<string, string> = { r1: 'owner', r2: 'office', r3: 'warranty', r5: 'tenant' };
+const QA_PERSON = { id: ME, name: 'مدير الأملاك', name_en: 'Property manager' };
+const COLLEAGUE = { id: 'qa-colleague', name: 'زميل المكتب', name_en: 'Office colleague' };
+const HANDOFF_BASE = { status: 'open', outcome: null, answer: {}, answered_mode: null, source_version: 1, opened_at: new Date(Date.now() - 3600000).toISOString(),
+  opened_by: COLLEAGUE, evidence_date: null, evidence_by: null, reason: null, visible: true };
+const handoff = (id: string, extra: Row = {}): PmHandoff => ({ ...HANDOFF_BASE, id, ...extra } as PmHandoff);
 const ok = async (name: string, payload?: unknown): Promise<Row> => { log.push(`${name} ${JSON.stringify(payload ?? {})}`); console.info('[preview]', name, payload); return { ok: true, id: 'new' }; };
 const off = async <T,>(v: T): Promise<T> => { if (!rentOn) throw new Error('rent_off: Rent and owner money stay off until the accountant approves the rules'); return v; };
 
@@ -100,13 +107,16 @@ const api: PmApi = {
     { id: 'pa', name: 'مالك أ', phone: '966501234567', roles: ['owner'], has_portal: true },
     { id: 'pt', name: 'مستأجر ت', phone: '966561112222', roles: ['tenant', 'buyer'], has_portal: false },
     { id: 'pc', name: 'Cool Air Co', phone: '966544000004', roles: ['contractor'], has_portal: false, is_contractor: true }] }),
-  party: async (id) => ({ id, name: 'مالك أ', id_type: 'national_id', id_number: '••••78', roles: ['owner'], has_portal: id === 'pa', client: null,
+  party: async (id) => ({ id, name: id === 'pc' ? 'Cool Air Co' : 'مالك أ', id_type: 'national_id', id_number: '••••78', roles: [id === 'pc' ? 'contractor' : 'owner'], has_portal: id === 'pa', client: null,
+    is_contractor: id === 'pc', shared_party: null, can_link_shared: id === 'pc',
     ownership: [{ id: 'o1', unit: 'Apartment 12', share: 100, until: null }], can: { manage: true, identity: false } }),
   partyAction: ok.bind(null, 'partyAction') as PmApi['partyAction'],
   clientSearch: async () => [{ id: 'c1', name: 'Buyer Person', phone: '0551112233' }],
   portalLink: async () => ok('portalLink'), portalUnlink: async () => ok('portalUnlink'),
-  agreements: async () => ({ can: { manage: true, approve: true }, agreements: [{ id: 'a1', number: 'MA-001', status: 'active', starts_on: '2026-01-01', ends_on: null, owner: { id: 'pa', name: 'مالك أ' }, units: 2, pending_terms: 1 }] }),
-  agreement: async () => ({ id: 'a1', number: 'MA-001', status: 'active', units: [{ id: 'u1', label: 'Apartment 12', owners: [{ name: 'مالك أ', share: 100 }] }],
+  agreements: async () => ({ can: { manage: true, approve: true }, agreements: [{ id: 'a1', number: 'MA-001', status: 'active', starts_on: '2026-01-01', ends_on: null, owner: { id: 'pa', name: 'مالك أ' }, units: 2, pending_terms: 1 },
+    { id: 'a2', number: 'MA-002', status: 'draft', starts_on: day(5), ends_on: null, owner: { id: 'pa', name: 'مالك أ' }, units: 1, pending_terms: 0 },
+    { id: 'a3', number: 'MA-003', status: 'draft', starts_on: day(9), ends_on: null, owner: { id: 'pa', name: 'مالك أ' }, units: 1, pending_terms: 0 }] }),
+  agreement: async (id) => ({ id, number: id === 'a1' ? 'MA-001' : id === 'a2' ? 'MA-002' : 'MA-003', status: id === 'a1' ? 'active' : 'draft', units: [{ id: 'u1', label: 'Apartment 12', owners: [{ name: 'مالك أ', share: 100 }] }],
     terms: [{ id: 't2', effective_from: day(10), fee_basis: 'percent_of_collected', fee_percent: 8, vat_percent: 15, repair_limit: 1000, status: 'draft' },
       { id: 't1', effective_from: '2026-01-01', fee_basis: 'percent_of_collected', fee_percent: 7, vat_percent: null, repair_limit: 500, status: 'approved' }], can: { manage: true, approve: true } }),
   agreementAction: ok.bind(null, 'agreementAction') as PmApi['agreementAction'],
@@ -151,14 +161,33 @@ const api: PmApi = {
   reconcile: async () => off({ ok: true, checks: [{ check: 'journals_balance', expected: 12, processed: 12, ok: true }, { check: 'tenant_ledger', expected: 3, processed: 3, ok: true }] }),
   maintenance: async () => ({ can: { manage: !assigneeOnly, approve: !assigneeOnly, view: !assigneeOnly }, contractors: assigneeOnly ? [] : [{ id: 'pc', name: 'Cool Air Co', trade: 'AC' }],
     requests: [{ id: 'r1', title: 'Water leak', unit: 'NT-101', urgency: 'emergency', status: 'awaiting_approval', quote: { amount: 5000, version_no: 2 }, blocks_letting: false },
-      { id: 'r2', title: 'Broken window', unit: 'Apartment 12', urgency: 'high', status: 'triaged', blocks_letting: true }] }),
-  request: async (id) => ({ id, title: 'Water leak', description: 'Under the kitchen sink', status: 'awaiting_approval', urgency: 'emergency', office_limit: 1000, cost_bearer: 'owner',
+      { id: 'r2', title: 'Broken window', unit: 'Apartment 12', urgency: 'high', status: 'triaged', blocks_letting: true },
+      { id: 'r3', title: 'Cracked tile', unit: 'Court 5', urgency: 'normal', status: 'triaged', blocks_letting: false },
+      { id: 'r5', title: 'Broken blind', unit: 'NT-101', urgency: 'normal', status: 'completed', quote: { amount: 150, version_no: 1 }, blocks_letting: false }] }),
+  request: async (id) => ({ id, title: 'Water leak', description: 'Under the kitchen sink', status: id === 'r5' ? 'completed' : 'awaiting_approval', urgency: 'emergency', office_limit: 1000, cost_bearer: BEARER[id] ?? 'owner',
     contractor: { id: 'pc', name: 'Cool Air Co' }, owners: [{ party_id: 'pa', name: 'مالك أ', share: 100 }], photos: [], reopened: 0,
     quotes: [{ id: 'q2', version_no: 2, amount: 5000, scope: 'Replace the pipe', status: 'submitted' }, { id: 'q1', version_no: 1, amount: 800, scope: 'Seal', status: 'superseded' }],
     assignee: { id: ME, name: 'مدير الأملاك', name_en: 'Property manager' },
     bills: rentOn ? [{ id: 'bl2', amount: 800, status: 'posted', paid: 300, bill_date: today }] : null,
     can: { manage: !assigneeOnly, approve: !assigneeOnly, complete: true, assignee: true, view: !assigneeOnly, bill: rentOn && !assigneeOnly } }),
   maintenanceAction: ok.bind(null, 'maintenanceAction') as PmApi['maintenanceAction'],
+  routing: async (id) => ({ cost_bearer: BEARER[id] ?? 'owner', receiver_on: { procurement: false, finance: false },
+    can: { route: !assigneeOnly, warranty: !assigneeOnly, charge: rentOn && !assigneeOnly },
+    handoffs: id === 'r2' ? [handoff('h1', { type: 'pm_repair_buying' }),
+      handoff('h0', { type: 'pm_repair_cost', status: 'withdrawn', reason: 'Bought by head office instead', opened_by: QA_PERSON, opened_at: new Date(Date.now() - 86400000 * 2).toISOString() })] : [],
+    warranty: id === 'r3' ? [{ id: 'w1', status: 'open', against: 'developer', reference: 'AS-2026-114', opened_on: day(-3), contractor: null, note: null, answer_note: null }] : [],
+    tenant_charge: null }),
+  routeAction: ok.bind(null, 'routeAction') as PmApi['routeAction'],
+  warrantyAction: ok.bind(null, 'warrantyAction') as PmApi['warrantyAction'],
+  contractorLink: async (party, shared) => ok('contractorLink', { party, shared }),
+  sharedParties: async (q) => [{ id: 'sp1', kind: 'company', name_ar: 'شركة الهواء البارد للتجارة', name_en: 'Cool Air Trading', cr_number: '1010101010', vat_number: '300000000000003', status: 'active', q }] as never,
+  agreementReview: async (id) => ({ version: 2, receiver_on: false, can: { send: true },
+    handoffs: id === 'a2' ? [handoff('h8', { source_version: 2 })]
+      : [handoff('h9', { status: 'answered', answered_mode: 'manual', source_version: 2, evidence_by: QA_PERSON, evidence_date: day(-1) })] }),
+  agreementReviewAction: ok.bind(null, 'agreementReviewAction') as PmApi['agreementReviewAction'],
+  handoff: async (id) => ({ id, can: { record_evidence: id !== 'h9', answer: false },
+    events: [{ at: new Date(Date.now() - 3600000).toISOString(), action: 'opened', from: null, to: 'open', details: {}, by: COLLEAGUE }] }) as never,
+  recordEvidence: async (id, date, note, fileId) => ok('recordEvidence', { id, date, note, fileId }),
   deposits: async () => off([{ id: 'ds1', lease: 'L-001', unit: 'Apartment 12', held: 3000, refund: 2750, status: 'disputed', deductions: [{ reason: 'Broken door, half', amount: 250 }], dispute_reason: 'Door was broken at move-in' }]),
   depositAction: ok.bind(null, 'depositAction') as PmApi['depositAction'],
   ejar: async () => ({ mode: 'manual', can: { record: true, settings: true },
@@ -182,7 +211,7 @@ const api: PmApi = {
 const KEYS = ['pm.today.view', 'pm.properties.view', 'pm.properties.manage', 'pm.states.manage', 'pm.marketing.approve', 'pm.parties.view', 'pm.parties.manage', 'pm.ownership.manage',
   'pm.agreements.view', 'pm.agreements.manage', 'pm.agreements.approve', 'pm.leasing.view', 'pm.leasing.manage', 'pm.leases.approve', 'pm.ejar.record', 'pm.inspections.manage',
   'pm.rent.view', 'pm.rent.record', 'pm.rent.verify', 'pm.finance.view', 'pm.finance.manage', 'pm.finance.settle', 'pm.maintenance.view', 'pm.maintenance.manage',
-  'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings'];
+  'pm.maintenance.approve', 'pm.import', 'pm.history.view', 'pm.settings', 'pm.repairs.route', 'pm.warranty.manage'];
 const access: MyAccess = { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: 'pmw', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك',
   member: true, can_configure: true, permissions: Object.fromEntries(KEYS.map((k) => [k, 'all' as GrantScope])) }] } as MyAccess;
 useAccessStore.setState({ me: access, status: 'ready', error: '' });

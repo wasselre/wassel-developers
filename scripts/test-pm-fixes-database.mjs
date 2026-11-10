@@ -36,6 +36,7 @@ for (const suffix of ['_property_management_foundations.sql', '_property_managem
 for (const name of readdirSync('supabase/migrations').filter((n) => n.includes('_shared_groundwork')).sort()) await load(name.slice(14));
 await load('_pm_fixes_intake.sql');
 await load('_pm_fixes_r9.sql');
+await load('_pm_routing.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -542,6 +543,147 @@ await check('R9: every way a bill opens is checked, and Finance sees posted bill
   const left = await call(U.acct, 'app_pm_cancelled_repair_bills');
   assert.deepEqual(left.map((b) => [b.title, Number(b.amount)]), [['Fix the gate', 200]]);
   assert.equal(await refusal(U.maint, 'app_pm_cancelled_repair_bills'), 'permission_required');
+});
+
+// ---------------------------------------------------------------- 9. part 2: routing by cost bearer, warranty, shared contractors, Legal
+const SHARED = uuid(970);
+await db.query(`insert into app_parties(id, kind, name_en, cr_number, status) values ($1, 'company', 'Cool Air Trading', '1010101010', 'active')`, [SHARED]);
+const officeRepair = async (title, amount) => {
+  const id = (await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title, category: 'ac', request_key: `pm-test-repair-${title.length}-${amount}` })).id;
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id, contractor_party_id: S.contractor, cost_bearer: 'office' });
+  if (amount) {
+    await call(U.maint, 'app_pm_maintenance_action', 'quote_add', { id, amount, scope: title });
+    await call(U.boss, 'app_pm_maintenance_action', 'quote_approve', { id, route: 'owner', owner_party_id: S.owner4, evidence: 'Owner agreed by phone' });
+  }
+  return id;
+};
+
+await check('part 2: the new keys exist and go to the Manager and the Maintenance coordinator', async () => {
+  const held = await q(`select r.key, rp.permission_key from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+    where r.workspace_id = $1 and rp.permission_key in ('pm.repairs.route', 'pm.warranty.manage') order by 1, 2`, [PM]);
+  assert.deepEqual(held.map((x) => `${x.key}:${x.permission_key}`), ['maintenance_coordinator:pm.repairs.route', 'maintenance_coordinator:pm.warranty.manage',
+    'manager:pm.repairs.route', 'manager:pm.warranty.manage']);
+  assert.equal(await scalar(`select count(*)::int from app_permission_catalog where key in ('pm.repairs.route', 'pm.warranty.manage') and label_ar <> '' and label_en <> ''`), 2);
+});
+
+await check('part 2: a repeated submit of a new repair makes one repair', async () => {
+  const a = await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title: 'Dripping tap', request_key: 'pm-test-repair-key-1' });
+  const b = await call(U.maint, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title: 'Dripping tap', request_key: 'pm-test-repair-key-1' });
+  assert.deepEqual([b.id, b.repeated], [a.id, true]);
+  assert.equal(await scalar(`select count(*)::int from app_pm_requests where title = 'Dripping tap'`), 1);
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'request_save', { pm_unit_id: S.apt4, title: 'Dripping tap', request_key: 'pm-test-repair-key-1' }), 'request_key_used');
+});
+
+await check('part 2: a company-paid repair is sent for buying once; an owner-paid one is refused', async () => {
+  const owners = await repair('Owner-paid fence', '300');
+  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'send_buying', { id: owners }), 'not_company_paid');
+  const r = await officeRepair('Lobby lights', null);
+  assert.equal(await refusal(U.leasing, 'app_pm_route_action', 'send_buying', { id: r }), 'permission_required');
+  const first = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r, scope: 'Six LED panels for the lobby', need_by: day(10) });
+  const again = await call(U.maint, 'app_pm_route_action', 'send_buying', { id: r });
+  assert.deepEqual([again.handoff_id, again.repeated, first.repeated], [first.handoff_id, true, false]);
+  assert.equal(await scalar(`select count(*)::int from app_handoffs where source_id = $1 and type = 'pm_repair_buying'`, [r]), 1);
+  const h = (await q(`select payload, status from app_handoffs where id = $1`, [first.handoff_id]))[0];
+  assert.deepEqual([h.status, h.payload.repair_id, h.payload.scope, h.payload.need_by], ['open', r, 'Six LED panels for the lobby', day(10)]);
+  // It went one way: no cost handoff, no change of who pays, and no bill here.
+  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'send_cost', { id: r }), 'repair_routed');
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'owner' }), 'repair_routed');
+  // Procurement is not set up, so a colleague other than the sender records what happened outside the app.
+  assert.equal(await refusal(U.maint, 'app_handoff_record_evidence', first.handoff_id, today, 'Bought by head office', null), 'evidence_by_sender');
+  await call(U.boss, 'app_handoff_record_evidence', first.handoff_id, today, 'Bought by head office on PO 77', null);
+  const seen = await call(U.maint, 'app_pm_request_routing', r);
+  assert.deepEqual([seen.handoffs[0].status, seen.handoffs[0].answered_mode, seen.receiver_on.procurement], ['answered', 'manual', false]);
+  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'withdraw', { id: r, handoff_id: first.handoff_id, reason: 'Mistake' }), 'handoff_closed');
+});
+
+await check('part 2: the approved cost goes to Finance once the contractor is on the shared list', async () => {
+  const r = await officeRepair('Replace the pump', '800');
+  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'send_cost', { id: r, includes_vat: true }), 'contractor_not_linked');
+  // Only someone who may read the shared list links to it.
+  assert.equal(await refusal(U.boss, 'app_pm_contractor_link', S.contractor, SHARED), 'permission_required');
+  const linked = await call(PEOPLE.owner, 'app_pm_contractor_link', S.contractor, SHARED);
+  assert.equal(linked.party.name_en, 'Cool Air Trading');
+  // Everyone who sees the contractor sees the name it is linked to; the numbers stay with the list's readers.
+  assert.deepEqual([(await call(U.boss, 'app_pm_party', S.contractor)).shared_party.name_en, (await call(U.boss, 'app_pm_party', S.contractor)).shared_party.cr_number],
+    ['Cool Air Trading', undefined]);
+  assert.equal((await call(PEOPLE.owner, 'app_pm_party', S.contractor)).shared_party.cr_number, '1010101010');
+  assert.deepEqual([(await call(U.boss, 'app_pm_party', S.contractor)).can_link_shared, (await call(PEOPLE.owner, 'app_pm_party', S.contractor)).can_link_shared], [false, true]);
+  const sent = await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r, includes_vat: true, vat_rate: '15' });
+  const payload = await scalar(`select payload from app_handoffs where id = $1`, [sent.handoff_id]);
+  assert.deepEqual(payload.amount, { before_vat: '695.65', vat_rate: '15.00', vat: '104.35', total: '800.00' });
+  assert.deepEqual([payload.contractor_party_id, payload.repair_id, payload.quote_version], [SHARED, r, 1]);
+  assert.equal((await call(U.maint, 'app_pm_route_action', 'send_cost', { id: r, includes_vat: true })).repeated, true);
+  // Finance's handoff is the bill: nothing is billed here as well.
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r }), 'cost_bearer');
+  // Withdrawn by its sender with a reason, the repair may change who pays.
+  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'withdraw', { id: r, handoff_id: sent.handoff_id }), 'reason_required');
+  await call(U.maint, 'app_pm_route_action', 'withdraw', { id: r, handoff_id: sent.handoff_id, reason: 'The owner pays after all' });
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'owner' });
+});
+
+await check('part 2: a warranty repair records its claim and is never billed while the claim stands', async () => {
+  const r = await repair('Cracked tile', '120');
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'warranty' });
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r }), 'cost_bearer');
+  assert.equal(await refusal(U.maint, 'app_pm_route_action', 'send_cost', { id: r }), 'not_company_paid');
+  assert.equal(await refusal(U.leasing, 'app_pm_warranty_action', 'open', { id: r, against: 'developer', reference: 'AS-1' }), 'permission_required');
+  assert.equal(await refusal(U.maint, 'app_pm_warranty_action', 'open', { id: r, against: 'developer' }), 'warranty_fields');
+  const claim = (await call(U.maint, 'app_pm_warranty_action', 'open', { id: r, against: 'developer', reference: 'AS-2026-114', opened_on: day(-2) })).id;
+  assert.equal((await call(U.maint, 'app_pm_warranty_action', 'open', { id: r, against: 'developer', reference: 'AS-2026-114' })).repeated, true);
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'owner' }), 'warranty_claim_open');
+  assert.equal(await refusal(U.maint, 'app_pm_warranty_action', 'answer', { id: r, claim_id: claim, status: 'refused' }), 'reason_required');
+  await call(U.maint, 'app_pm_warranty_action', 'answer', { id: r, claim_id: claim, status: 'refused', note: 'Damage by the tenant, not covered' });
+  // Refused: the cost falls to someone, and the repair takes the ordinary path.
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'owner' });
+  assert.ok((await call(U.boss, 'app_pm_maintenance_action', 'bill_from_request', { id: r })).bill_id);
+  const covered = await repair('Door frame', '90');
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: covered, cost_bearer: 'warranty' });
+  const c2 = (await call(U.maint, 'app_pm_warranty_action', 'open', { id: covered, against: 'contractor', contractor_party_id: S.contractor })).id;
+  await call(U.maint, 'app_pm_warranty_action', 'answer', { id: covered, claim_id: c2, status: 'accepted' });
+  await call(U.maint, 'app_pm_warranty_action', 'close', { id: covered, claim_id: c2 });
+  assert.equal(await scalar(`select count(*)::int from app_pm_bills where request_id = $1`, [covered]), 0, 'a warranty repair produces no bill');
+  const seen = await call(U.maint, 'app_pm_request_routing', covered);
+  assert.deepEqual(seen.warranty.map((w) => w.status), ['closed']);
+});
+
+await check('part 2: a tenant-paid repair is billed through the owners and charged to the tenant once', async () => {
+  const tenant = (await call(U.boss, 'app_pm_party_action', 'save', { name_en: 'Tenant of Apartment 4', phone: '0505550000' })).id;
+  const lease = await scalar(`insert into app_pm_leases(workspace_id, pm_unit_id, number, status, starts_on, ends_on) values ($1, $2, 'L-T4', 'active', $3, $4) returning id`,
+    [PM, S.apt4, day(-30), day(330)]);
+  await db.query(`insert into app_pm_lease_parties(lease_id, party_id, role) values ($1, $2, 'tenant')`, [lease, tenant]);
+  const r = await repair('Broken blind', '150');
+  assert.equal(await refusal(U.boss, 'app_pm_maintenance_action', 'charge_tenant', { id: r }), 'not_tenant_paid');
+  await call(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'tenant' });
+  assert.equal(await refusal(U.acct, 'app_pm_maintenance_action', 'charge_tenant', { id: r }), 'not_billed');
+  await call(U.acct, 'app_pm_maintenance_action', 'bill_from_request', { id: r });
+  assert.equal(await refusal(U.acct, 'app_pm_maintenance_action', 'charge_tenant', { id: r, amount: '151' }), 'charge_over');
+  const charged = await call(U.acct, 'app_pm_maintenance_action', 'charge_tenant', { id: r });
+  assert.equal(Number(charged.amount), 150);
+  assert.equal((await call(U.acct, 'app_pm_maintenance_action', 'charge_tenant', { id: r })).repeated, true);
+  const due = (await q(`select lease_id, kind, amount::text, posted_journal_id is not null as posted from app_pm_dues where request_id = $1`, [r]))[0];
+  assert.deepEqual(due, { lease_id: lease, kind: 'service', amount: '150.00', posted: true });
+  assert.equal(await refusal(U.maint, 'app_pm_maintenance_action', 'triage', { id: r, cost_bearer: 'office' }), 'bearer_billed');
+});
+
+await check('part 2: an agreement goes to Legal; approval waits for the answer and is not made by whoever recorded it (D-2)', async () => {
+  const ag = (await call(U.mgr1, 'app_pm_agreement_action', 'save', { number: 'MA-LGL-1', owner_party_id: S.owner4, starts_on: today, units: [S.apt4],
+    terms: { fee_basis: 'none' } })).id;
+  const detail = await call(U.boss, 'app_pm_agreement', ag);
+  await call(U.boss, 'app_pm_agreement_action', 'terms_approve', { id: ag, terms_id: detail.terms[0].id });
+  // The agreement's files go with it, named so Legal may open them (the groundwork's handoff files).
+  const paper = await file(U.mgr1);
+  await db.query(`insert into app_pm_files(workspace_id, entity, entity_id, file_id, kind, added_by) values ($1, 'agreement', $2, $3, 'contract', $4)`, [PM, ag, paper, U.mgr1]);
+  const sent = await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag });
+  assert.deepEqual((await q(`select file_id from app_handoff_files where handoff_id = $1`, [sent.handoff_id])).map((x) => x.file_id), [paper]);
+  assert.equal((await call(U.mgr1, 'app_pm_agreement_review_action', 'send', { id: ag })).handoff_id, sent.handoff_id, 'the same version is sent once');
+  assert.equal(await refusal(U.boss, 'app_pm_agreement_action', 'activate', { id: ag }), 'legal_review_open');
+  // Legal is not set up: the evidence key (pm.agreements.approve) holder records Legal's clearance.
+  await call(U.boss, 'app_handoff_record_evidence', sent.handoff_id, today, 'Cleared by the lawyer by email', null);
+  assert.equal(await refusal(U.boss, 'app_pm_agreement_action', 'activate', { id: ag }), 'evidence_recorder');
+  await call(PEOPLE.owner, 'app_pm_agreement_action', 'activate', { id: ag });
+  assert.equal(await scalar(`select status from app_pm_agreements where id = $1`, [ag]), 'active');
+  const review = await call(U.mgr1, 'app_pm_agreement_review', ag);
+  assert.deepEqual([review.handoffs[0].status, review.handoffs[0].answered_mode, review.receiver_on], ['answered', 'manual', false]);
 });
 
 await check('what stayed as it was: imports and keyless saves, and the old refusals in their old order', async () => {

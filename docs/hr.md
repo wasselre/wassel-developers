@@ -109,6 +109,7 @@ rule never opens an HR file (owner decision D-4: Legal's and HR's own rules deci
 | Checklist evidence | `hr.cases.manage` |
 | Leave paper (a medical note) | `hr.leave.validate` (and its uploader, the employee) |
 | Pay pack export | `hr.paypacks.prepare`, `hr.paypacks.receive` |
+| Dated evidence recorded on HR's own handoffs (`hr_terms_review`, `hr_access`) | `hr.cases.manage` (the groundwork's handoff rule leaves files of handoffs HR sent to HR's rules, owner D-4) |
 | Employment terms under Legal review | also Legal's reviewer of that `hr_terms_review`, for that case and version only, while the review is with Legal and the checklist is open (`app_private.hr_legal_reviews`: Legal's `legal_reviews_handoff`, the assigned reviewer, once Legal's release has it; until then holders of `legal.agreements.view`) |
 
 A removed attachment opens nothing. System owners open every HR file (ruling 6).

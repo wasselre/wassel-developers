@@ -55,6 +55,7 @@ export interface CaseTask extends Row {
   files: Array<{ id: string; file_id: string; name: string }>;
   handoff: null | { id: string; status: string; outcome: string | null; answer: Row; answered_mode: string | null; refusal_code: string | null;
     reason: string | null; source_version: number; closed_at: string | null; closed_by: Person | null; evidence_by: string | null;
+    evidence_date?: string | null; evidence_note?: string | null; evidence_file_id?: string | null;
     can_record_evidence: boolean; receiver_on: boolean };
 }
 

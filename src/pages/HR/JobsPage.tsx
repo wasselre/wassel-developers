@@ -237,6 +237,9 @@ function TaskRow({ task, c, manage, staff, onChanged }: { task: CaseTask; c: HrC
     {h && <p className="text-[11px] text-charcoal/70">{word(Object.fromEntries(Object.entries(HANDOFF_STATUS_WORDS)), h.status, isAr)}
       {h.outcome ? ` · ${word(REVIEW_OUTCOME, h.outcome, isAr)}` : ''}{h.closed_by ? ` · ${personName(h.closed_by, isAr)}` : ''}
       {h.reason ? <> · <Quote>{h.reason}</Quote></> : null}{h.answered_mode === 'manual' ? ` · ${t('بإثبات خارج التطبيق', 'by outside evidence')}` : ''}</p>}
+    {h?.answered_mode === 'manual' && <p className="flex flex-wrap items-center gap-2 text-[11px] text-charcoal/70">
+      {t('إثبات بتاريخ', 'Evidence dated')} {dayText(h.evidence_date ?? null, isAr)}{h.evidence_note ? <> · <Quote>{h.evidence_note}</Quote></> : null}
+      {h.evidence_file_id && <FileLink fileId={h.evidence_file_id} name={t('المستند', 'The paper')} />}</p>}
     {h && !h.receiver_on && !task.done && <p className="text-[11px] text-amber-800">{RECEIVER_OFF_WORDS[isAr ? 0 : 1]}</p>}
     <div className="mt-1 flex flex-wrap gap-2">
       {canTick && (task.needs_evidence

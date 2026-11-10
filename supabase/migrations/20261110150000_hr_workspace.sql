@@ -720,7 +720,9 @@ END $$;
 -- A file on an HR row opens by the rule of that row: identity papers, contracts and terms with
 -- hr.people.sensitive; health documents with hr.people.health; checklist evidence with
 -- hr.cases.manage; leave papers with hr.leave.validate; pay packs with the pay pack keys. Terms
--- also open to Legal's reviewer while that version's review is with them, for that case only.
+-- also open to Legal's reviewer while that version's review is with them, for that case only. The
+-- dated evidence recorded on HR's own handoffs (an emailed clearance, say) opens to hr.cases.manage:
+-- the groundwork's handoff rule leaves files of handoffs HR sent to HR's own rules (owner, D-4).
 CREATE FUNCTION app_private.hr_file_visible(p_file uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   -- The index lookups come first, so a file that is not HR's costs three probes and no permission check.
@@ -736,7 +738,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
     OR EXISTS (SELECT 1 FROM public.app_hr_terms t WHERE t.file_id = p_file AND (app_private.hr_holds('hr.people.sensitive')
       OR EXISTS (SELECT 1 FROM public.app_handoffs h
                   WHERE h.type = 'hr_terms_review' AND h.source_table = 'app_hr_cases' AND h.source_id = t.case_id
-                    AND h.source_version = t.version AND app_private.hr_legal_reviews(h.id)))) $$;
+                    AND h.source_version = t.version AND app_private.hr_legal_reviews(h.id))))
+    OR EXISTS (SELECT 1 FROM public.app_handoff_files hf JOIN public.app_handoffs h ON h.id = hf.handoff_id
+                WHERE hf.file_id = p_file AND hf.named_as = 'evidence' AND h.type IN ('hr_terms_review', 'hr_access')
+                  AND app_private.hr_holds('hr.cases.manage')) $$;
 
 -- HR's files are named (restricted), so this rule names restricted files, and never call recordings.
 CREATE POLICY app_files_follow_hr ON public.files FOR SELECT TO authenticated

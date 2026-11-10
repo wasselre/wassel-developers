@@ -326,7 +326,8 @@ BEGIN
     'handoff', CASE WHEN h.id IS NULL THEN NULL ELSE jsonb_build_object('id', h.id, 'type', h.type, 'status', h.status,
       'outcome', h.outcome, 'answer', h.answer, 'answered_mode', h.answered_mode, 'refusal_code', h.refusal_code, 'reason', h.reason,
       'source_version', h.source_version, 'closed_at', h.closed_at, 'closed_by', app_private.person_json(h.closed_by),
-      'evidence_by', h.evidence_by, 'can_record_evidence', (app_private.handoff_json(h)->'can'->>'record_evidence')::boolean,
+      'evidence_by', h.evidence_by, 'evidence_date', h.evidence_date, 'evidence_note', h.evidence_note, 'evidence_file_id', h.evidence_file_id,
+      'can_record_evidence', (app_private.handoff_json(h)->'can'->>'record_evidence')::boolean,
       'receiver_on', app_private.handoff_receiver_live(h.type)) END);
 END $$;
 

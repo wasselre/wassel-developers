@@ -396,9 +396,15 @@ await check('H13 terms go to Legal as ids only; while Legal is not set up a seco
   assert.deepEqual(h.payload, { case_id: E.change, terms_id: tm.id, terms_version: 1 }, 'no terms text, no salary');
   assert.equal(h.source_version, 1);
   assert.equal(await refusal(U.custodian, 'app_handoff_record_evidence', h.id, today, 'Legal cleared by email', null), 'evidence_by_sender');
-  await call(U.custodian2, 'app_handoff_record_evidence', h.id, today, 'Legal cleared the terms by email', null);
+  const email = await file(U.custodian2, 'restricted', 'legal-email.pdf');
+  await call(U.custodian2, 'app_handoff_record_evidence', h.id, today, 'Legal cleared the terms by email', email);
+  // HR sent it, so HR's rule decides (owner D-4): the paper opens to HR's checklist people, not to others who see the handoff.
+  assert.equal(await sees(U.custodian, email), true, 'a colleague who runs checklists opens the evidence');
+  assert.equal(await sees(U.lineManager, email), false);
+  assert.equal(await sees(U.payroll, email), false);
   c = await call(U.custodian, 'app_hr_case', E.change);
   assert.equal(tasksOf(c).legal.done, true);
+  assert.equal(tasksOf(c).legal.handoff.evidence_file_id, email, 'the checklist shows the evidence paper');
   for (const t of c.tasks.filter((x) => x.link === 'none' && !x.done)) await call(U.custodian, 'app_hr_case_action', 'task_done', { task_id: t.id, file_id: await file(U.custodian) });
   await call(U.teamAccess, 'app_hr_access_answer', tasksOf(c).access.handoff.id, 'done', null);
   c = await call(U.custodian, 'app_hr_case', E.change);

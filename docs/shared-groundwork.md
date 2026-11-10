@@ -100,8 +100,14 @@ workspace may add types in its own migration.
 
 Rules:
 
-- **Only the two sides see a handoff**: holders of the sender's key, the receiver's key or the
-  evidence key, and system owners. To anyone else `app_handoff_get` answers `not_found`.
+- **Who sees a handoff follows the role's scope** (owner, 2026-11-10, D-6). A role holds the type's
+  sending, receiving or evidence key at a scope, set in Roles: at «الكل» / “All” it sees every
+  handoff of the type; at «الفريق» / “Team”, those its team sent or worked on; at «الخاص» / “Own”,
+  those the person sent or worked on (worked on: any event they recorded on it). A key without
+  scopes counts as “All”. System owners see every handoff. To anyone else `app_handoff_get` answers
+  `not_found`, and so do taking it on, answering, refusing, withdrawing and recording evidence. So
+  whoever picks up new incoming handoffs holds the receiving key at “All”; at “Own” a person sees
+  only what they have already sent or worked on.
 - **A source changes, its version changes.** The same version with other content is refused
   (`handoff_payload_changed`); a newer version supersedes earlier ones still open or accepted.
   An answered handoff stays answered; the receiver settles what its answer made (a reservation,
@@ -122,8 +128,8 @@ Rules:
   that relies on manual evidence refuses the person who recorded it: Procurement's order issue (its
   `proc_funding` and `proc_legal` evidence), Property's management-agreement approval (its
   `pm_agreement_review` evidence), and any
-  later one. Holders of the evidence key see the type's handoffs, so a payload carries nothing
-  they should not see. The sender's own screen shows `EVIDENCE_BY_COLLEAGUE_WORDS`
+  later one. Holders of the evidence key see the type's handoffs at their scope, so a payload
+  carries nothing they should not see. The sender's own screen shows `EVIDENCE_BY_COLLEAGUE_WORDS`
   (`src/lib/handoffs/api.ts`): a colleague with the evidence key records it, and if nobody else
   holds that key, it is given to a colleague or the handoff is withdrawn. While the receiver is on,
   evidence is refused (`receiver_on`).
@@ -159,12 +165,11 @@ names a file the record did not name before, or a `document_links` row, is refus
 `file_not_yours` unless `file_attachable` allows it. Files already on a record stay. Every new
 workspace uses `file_attachable` in its own attach guards beside its own tables.
 
-Files the groundwork itself passes on (migrations `*_shared_groundwork_handoff_files.sql` and
-`*_shared_groundwork_handoff_files_2.sql`; read rules `app_files_follow_groundwork` and, for named
-papers, `app_files_named_groundwork`):
-- **Files named in a handoff** open to whoever sees that handoff (`handoff_visible`): every holder of
-  that type's sending, receiving or evidence key, at any scope and across every handoff of the type,
-  not only the person who takes it on; and system owners. They are the payload's keys named
+Files the groundwork itself passes on (migrations `*_shared_groundwork_handoff_files.sql`,
+`*_shared_groundwork_handoff_files_2.sql` and `*_shared_groundwork_handoff_scope.sql`; read rules
+`app_files_follow_groundwork` and, for named papers, `app_files_named_groundwork`):
+- **Files named in a handoff** open to whoever sees that handoff at their role's scope (D-6, above),
+  not only the person who takes it on; and to system owners. They are the payload's keys named
   `file_id`/`file_ids` or ending in `_file_id`/`_file_ids`, at any depth and in any letter case, and
   the evidence file recorded on it; they are listed in `app_handoff_files`. The sender names only a
   file it can already open (`file_not_yours`), and a value that is not a file id is refused
@@ -174,8 +179,13 @@ papers, `app_files_named_groundwork`):
   letters, leases, ownership deeds, invoices and owner statements, or when someone marks it so (the
   library shows these as «لأشخاص محددين» / “Named people”). A named paper listed in a handoff opens
   to whoever sees the handoff, **unless Legal or HR sent it**: theirs follow their own rules.
-- **The evidence file of a bank verification**, named paper or not (a bank letter usually is), opens
-  to holders of `finance.payees.bank`.
+- **Legal's and HR's own papers stay theirs** (review R8-B-2). A file Legal or HR keeps never opens
+  through another workspace's handoff or a bank verification, whoever names it. Their own checked
+  functions and attach guards list each file they keep in `app_file_kept`
+  (`app_private.file_keep(file, 'legal' | 'hr')`), and the groundwork's file rules skip it.
+- **The evidence file of a bank verification** opens to holders of `finance.payees.bank`. A named
+  paper opens this way only when its document type is bank letter (owner, 2026-11-10, D-7); an
+  ordinary file always does.
 - **A handoff withdrawn before anyone worked on it** (D-5): one withdrawn (sent by mistake, or
   refused outside the app) or replaced by a newer version before anyone accepted, answered, refused
   or recorded evidence on it no longer opens its files through that handoff; a newer version opens

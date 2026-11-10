@@ -93,9 +93,12 @@ One route, `/finance/:section`, each section opened by its own page grant (`src/
      in force even before Finance applies the handoff.
 
    Approval runs matching again, needs every hold resolved, is within the approver's limit, and is never by
-   whoever registered or corrected the bill. Deliveries are answered `matching`, then `matched` (approved),
-   `payable` (posted), `paid` (paid in full); a repair `bill_registered`, `approved`, `posted
-   {accounting_bill_number}`, `paid {paid_total}`.
+   whoever registered or corrected the bill. Each delivery is answered from the bills that cover it only: per
+   order line, the deliveries' accepted quantities (earliest first) are taken by the bills' quantities (earliest
+   registered first). A delivery is `matching {bill_id, bill_ids}` while a covering bill awaits approval or part of
+   it has no bill yet, then `matched` (approved), `payable` (posted), `paid` (paid in full); a delivery no bill covers
+   is left as it is, and one whose bill was cancelled goes back to `matching` with no bill. A repair is answered
+   `bill_registered`, `approved`, `posted {accounting_bill_number}`, `paid {paid_total}`.
 6. **Export.** The browser builds the file in the company's layout from `app_fin_export_prepare`, saves it
    through the normal upload, and records the batch (`app_fin_export_record`). The same bills (same versions,
    same layout version) return the same batch; a bill goes in one batch only.
@@ -135,7 +138,7 @@ only hides what the person cannot use.
 | `finance.costs.view` | | Project costs (`finance_costs`) | Controller, AP |
 | `finance.budgets.manage` / `.approve` | | Drafting / approving budget versions | Controller |
 | `finance.reservations.decide` | | Funding answers and commitments (receiving key of `proc_funding`, `proc_order_issued`) | Controller |
-| `finance.bills.view` | yes (own: bills you registered) | Bills (`finance_bills`); receiving key of `pm_repair_cost`, `proc_receipt`, `legal_hold` | Controller, AP, Treasury |
+| `finance.bills.view` | yes (own: bills you registered) | Bills (`finance_bills`); receiving key of `pm_repair_cost`, `proc_receipt`, `legal_hold` | Controller, AP, Treasury (all) |
 | `finance.bills.register` / `.resolve` / `.approve` | | Registering and correcting; resolving holds; approving within limit | AP / AP / Controller |
 | `finance.exports.run` | | Exports & reconcile (`finance_exports`) | AP |
 | `finance.postings.record` | | The accounting system's numbers | AP |
@@ -145,6 +148,13 @@ only hides what the person cannot use.
 | `finance.limits.manage` | | Approval limits | Controller |
 | `finance.history.view` | | Change history | Controller, AP |
 | `finance.settings` | | Settings, export layout, switching Finance off, a project's basis | Manager |
+
+Handoffs follow the scope of the receiving key (owner, D-6): with `finance.bills.view` at 'all' a person sees every
+delivery, repair cost and legal hold sent to Finance; at 'team' those their team sent or worked on; at 'own' those they
+sent or worked on, so an own-scope clerk does not see new ones. Whoever takes incoming handoffs on holds the key at
+'all' (all three seeded roles do); a lead can take them on and an own-scope clerk then works the bill.
+`finance.reservations.decide` is unscoped. Finance's lists, Today's counts and take actions apply this
+(`app_private.fin_handoff_in_scope`).
 
 The workspace page `finance` opens for whoever holds any of these; each section checks its own page. The
 receiving keys arrived with the functions that answer every type naming them. Other workspaces' checked

@@ -730,4 +730,51 @@ await check('F18 a restricted delivery note named deep in a receipt reaches Fina
   }
 });
 
+await check('F19 two deliveries on one order: each is answered only from the bill that covers it (joint test PP08)', async () => {
+  const order = uuid(7701);
+  const ls = [{ line_id: 'K', description: 'Kerbstones', qty: '10', unit: 'each', unit_price: '100.00', amount: '1000.00' }];
+  const f = await send(U.buyer, 'proc_funding', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0701', order_version: 1, project_id: P2,
+    cost_code: 'MNT-03', supplier_party_id: S1, amount: amt('1000.00', '0.00', '0.00', '1000.00'), lines: ls });
+  await call(U.controller, 'app_fin_funding_decide', f.id, 'reserve', null, null);
+  const iss = await send(U.issuer, 'proc_order_issued', 'app_proc_orders', order, 1, { order_id: order, order_number: 'PO-0701', order_version: 1,
+    funding_handoff_id: f.id, amount: amt('1000.00', '0.00', '0.00', '1000.00'), lines: ls });
+  await call(U.controller, 'app_fin_commit', iss.id);
+  const ra = await send(U.inspector, 'proc_receipt', 'app_proc_receipts', uuid(7702), 1, { receipt_id: uuid(7702), order_id: order, order_number: 'PO-0701', order_version: 1,
+    lines: [{ order_line_id: 'K', accepted_qty: '5' }] });
+  const rb = await send(U.inspector, 'proc_receipt', 'app_proc_receipts', uuid(7703), 1, { receipt_id: uuid(7703), order_id: order, order_number: 'PO-0701', order_version: 1,
+    lines: [{ order_line_id: 'K', accepted_qty: '5' }] });
+  const reg = async (number, key) => call(U.ap, 'app_fin_bill_register', { source: 'order', party_id: S1, bill_number: number, bill_date: '2026-11-08', order_id: order,
+    file_id: await upload(U.ap, `${number}.pdf`), vat_rate: '0', lines: [{ order_line_id: 'K', qty: '5', unit_price: '100.00' }] }, key);
+  const x = await reg('K-1', 'bill-req-0020');
+  assert.equal(x.status, 'ready');
+  const outcome = async (h) => { const g = await call(U.inspector, 'app_handoff_get', h.id); return [g.status, g.outcome, g.answer.bill_id ?? null]; };
+  assert.deepEqual(await outcome(ra), ['answered', 'matching', x.id]);
+  assert.deepEqual(await outcome(rb), ['open', null, null], 'the second delivery has no bill yet');
+  await call(U.controller, 'app_fin_bill_approve', x.id, x.version);
+  await call(U.ap, 'app_fin_posting_record', x.id, 'AP-2026-0701', '2026-11-09');
+  const req = await call(U.ap, 'app_fin_payment_request', x.id, '500.00', null, 'pay-req-000701');
+  await call(U.treasury, 'app_fin_payment_decide', req.id, 'approve', null, null);
+  await call(U.treasury, 'app_fin_payment_record', req.id, '2026-11-10', 'TRF-0701', null);
+  assert.deepEqual(await outcome(ra), ['answered', 'paid', x.id]);
+  assert.deepEqual(await outcome(rb), ['open', null, null], 'a delivery nobody billed is not answered paid');
+  const y = await reg('K-2', 'bill-req-0021');
+  assert.deepEqual(await outcome(rb), ['answered', 'matching', y.id], 'the second bill covers the second delivery');
+  assert.deepEqual(await outcome(ra), ['answered', 'paid', x.id], 'the first stays paid');
+  await call(U.ap, 'app_fin_bill_cancel', y.id, y.version, 'Registered twice by mistake');
+  assert.deepEqual(await outcome(rb), ['answered', 'matching', null], 'its bill cancelled, the delivery waits for a bill again');
+});
+
+await check('F20 D-6: incoming handoffs follow the scope of finance.bills.view; an own-scope clerk sees only those they worked on', async () => {
+  const fresh = await send(U.inspector, 'proc_receipt', 'app_proc_receipts', uuid(7801), 1, { receipt_id: uuid(7801), order_id: ORDER1, order_number: 'PO-0001', order_version: 1,
+    lines: [{ order_line_id: 'L1', accepted_qty: '0' }] });
+  await db.query(`insert into app_workspace_role_permissions(role_id, permission_key, scope)
+    select id, 'finance.bills.register', 'all' from app_workspace_roles where key = 'test_own_bills'`);
+  const own = await call(U.member, 'app_fin_bill_inbox');
+  assert.equal(own.receipts.some((r) => r.id === fresh.id), false, 'a new delivery is not shown at own scope');
+  assert.equal(await refusal(U.member, 'app_fin_receipt_take', fresh.id), 'not_found');
+  assert.ok((await call(U.ap, 'app_fin_bill_inbox')).receipts.some((r) => r.id === fresh.id), 'at all scope it is');
+  const today = await call(U.ap, 'app_fin_today');
+  assert.ok(Number(today.deliveries_waiting) >= 1);
+});
+
 console.log(`\n${passed} finance checks passed, ${failed} failed`);

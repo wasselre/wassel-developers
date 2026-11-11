@@ -125,6 +125,8 @@ export function checkRepository(root) {
   const loaded = loadedFiles(root);
   const called = new Set();
   for (const file of loaded) {
+    // The generated module map lists the paths the plan gate maps to modules; it calls nothing.
+    if (relative(root, file).replaceAll('\\', '/') === 'config/moduleBindings.ts') continue;
     if (/\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)) for (const path of namedPaths(readFileSync(file, 'utf8'))) called.add(path);
   }
   return serviceProblems({ called, entries, guardSource: sources.map((file) => readFileSync(file, 'utf8')).join('\n') });

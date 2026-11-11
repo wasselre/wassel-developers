@@ -1,5 +1,6 @@
-import modulesConfig from '../../../config/modules.json' with { type: 'json' };
-import editionsConfig from '../../../config/editions.json' with { type: 'json' };
+// The server bundler rejects JSON import attributes, so the JSON is read through the generated bindings
+// (scripts/generate-runtime-bindings.mjs), like every other config the API uses.
+import { modulesConfig, editionsConfig } from '../../../config/moduleBindings.js';
 
 export const MODULE_KEYS = [
   'core',

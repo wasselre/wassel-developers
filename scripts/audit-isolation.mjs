@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadEnv } from 'vite';
-import { instagramConfigSource, runtimeBindingsSource } from './generate-runtime-bindings.mjs';
+import { instagramConfigSource, moduleBindingsSource, runtimeBindingsSource } from './generate-runtime-bindings.mjs';
 import { isFakeProjectRef, validateProjectEnv } from './validate-project-env.mjs';
 
 // Rules, not one company's values. Every company is a deployment of this one
@@ -111,6 +111,7 @@ const instagram = JSON.parse(readFileSync('config/instagram-capability.json', 'u
 const metaAds = JSON.parse(readFileSync('config/meta-ads.json', 'utf8'));
 if (metaAds.writesEnabled !== false) throw new Error('Meta advertising activation requires a separate review; paused campaign creation has its own scope.');
 if (readFileSync('config/runtimeBindings.ts', 'utf8').replaceAll('\r\n', '\n') !== runtimeBindingsSource()) throw new Error('Runtime bindings must match reviewed manifests');
+if (readFileSync('config/moduleBindings.ts', 'utf8').replaceAll('\r\n', '\n') !== moduleBindingsSource()) throw new Error('Module bindings must match config/modules.json and config/editions.json: run node scripts/generate-runtime-bindings.mjs');
 const inventory = [...JSON.parse(readFileSync('config/api-isolation-inventory.json', 'utf8')).wrappedEntryPoints, ...instagram.wrappedEntryPoints, ...metaAds.wrappedEntryPoints];
 const actual = files.filter(file => posix(file).startsWith('api/') && !posix(file).includes('/_lib/') && file.endsWith('.ts'));
 for (const file of actual) {

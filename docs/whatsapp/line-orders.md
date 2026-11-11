@@ -88,8 +88,22 @@ The service role calls `app_whatsapp_usage_record` for each provider reading. It
 
 The company service-settings row also carries the owner-approved defaults for new-contact caps, the gentle period, included proxy GB and grace days. They are configuration for the line service; this task does not add a sending pause or a new worker.
 
+## Onboarding
+
+`scripts/fleet/lib/whatsappOnboarding.mjs` exports the `whatsapp` onboarding step for the onboarding session to add after `hosting`. It sets only missing Vercel server variables, for both production and preview, and never prints their values:
+
+- `APP_WHATSAPP_TENANT`: up to eight readable lowercase letters/digits from the company slug followed by eight hexadecimal characters from the full slug's SHA-256. The deterministic suffix separates slugs whose punctuation or truncated readable parts collide, and the result stays within the gateway's 2–16-character tenant rule.
+- `APP_WHATSAPP_LINE_SERVICE_URL`: copied from the fleet's `WD_WHATSAPP_LINE_SERVICE_URL`; if that value is absent, this variable is skipped with a note.
+- `APP_WHATSAPP_LINE_SERVICE_KEY`: a new random 32-byte hexadecimal key per company, reused from the fleet secret store on a retry. If `scripts/fleet/lib/secrets.mjs` is unavailable, the variable is skipped with a **needs the secret manager** note.
+- `WAHA_WEBHOOK_SECRET`: generated only when the project does not already have it.
+
+A dry run prints only the variable names that would be considered. Existing values always win. This step deliberately does **not** register a gateway tenant: the first Wassel-line order performs that registration so a company with no line has no idle tenant (W1.4).
+
+The optional first-run item is `whatsapp_line`, in the Technical workspace at sort order 40. Its browser registration handoff is `docs/whatsapp/onboarding-item.ts.txt`; it opens `/settings/whatsapp` and is gated by the `whatsapp_line` module and `/api/whatsapp/line-order` service. Migration `20261112400900_whatsapp_setup_item.sql` completes the item only from real evidence: an active, paired `app_whatsapp_connections` row, including an active official line joined to `app_whatsapp_cloud_lines`. A draft, an inactive line, or a line whose paired number does not match its registered number does not complete it.
+
 ## Checks
 
+- `node --test scripts/fleet/lib/whatsappOnboarding.test.mjs` checks tenant naming, name-only dry runs, rerun idempotency and missing fleet configuration. It also applies the setup migration to disposable PGlite and checks both line kinds and blank-database guards.
 - `npx vitest run api/_lib/whatsappLineOrderDatabase.test.ts` applies both real migrations to disposable PGlite and checks permissions, transitions, replay, wallet absence/shadow/refusal, subscription activation/end, risk acceptance, phone uniqueness, editions and usage.
 - `npx vitest run api/_lib/__tests__/whatsappLineOrderRoutes.test.ts` checks route permissions, callback authentication and replay, assisted setup, and code/PIN redaction with all I/O mocked.
 - `npx vitest run src/lib/isolation/whatsappLineService.test.ts` checks the route and exact egress allowlists.

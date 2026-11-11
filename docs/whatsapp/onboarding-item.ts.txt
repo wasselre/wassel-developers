@@ -1,0 +1,17 @@
+import { registerSetupItems } from '../items';
+
+registerSetupItems([
+  {
+    key: 'whatsapp_line',
+    kind: 'technical',
+    order: 40,
+    required: false,
+    labelAr: 'ربط واتساب',
+    labelEn: 'Connect WhatsApp',
+    hintAr: 'أضف خط واتساب من الإعدادات ← واتساب',
+    hintEn: 'Add a WhatsApp line from Settings → WhatsApp',
+    link: '/settings/whatsapp',
+    module: 'whatsapp_line',
+    service: '/api/whatsapp/line-order',
+  },
+]);

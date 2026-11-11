@@ -59,3 +59,27 @@ It never returns a person's or company's name, an email address, a phone number,
 - **Urgent, at any hour:** every active company is down, or a role check reports a possible data leak. Email and WhatsApp may deliver these alerts when their respective switches are on.
 - **Today, during working hours Sunday–Thursday in Saudi time (Asia/Riyadh):** one company is down, a WhatsApp line has been down for more than 30 minutes, a backup failed, a release is stopped, or a wallet is empty. Email may deliver these alerts when enabled; WhatsApp is not used for this level. The exact working-hour window remains an operations setting.
 - **Weekly summary:** blocked items, high disk usage, costs, and provider accounts unknown to the registry. These alerts are collected for the summary rather than sent immediately.
+
+## Routine checks
+
+`.github/workflows/fleet-ops-schedule.yml` collects the fleet's routine commands in one workflow. It is **built and OFF**: every run, including a manual one, skips until the owner sets the repository variable `FLEET_OPS_SCHEDULE_ENABLED` to `true`. A manual run also requires both the triggering and current actor to equal `FLEET_ALLOWED_ACTOR`. Scheduled slots are hourly at minute 7, daily at 02:15 UTC, weekly on Sunday at 05:00 UTC, and monthly on the first day at 06:00 UTC. Each slot has its own non-cancelling concurrency group.
+
+The workflow passes the repository secrets as environment variables, gives the job only `contents: read`, and uploads no artifacts. `scripts/fleet/ops-schedule.mjs` prints environment variable names when one is missing, never values. It runs commands directly with `execFile`, without a shell, and passes their output through.
+
+| Slot | Routine command |
+| --- | --- |
+| Hourly | `node scripts/fleet/ai-report.mjs --alert --send` for the AI services stream's alert delivery |
+| Daily | `node scripts/fleet/billing-report.mjs`; the wallet stream's command exits 1 when the billing difference is greater than 2% |
+| Daily | `node scripts/fleet/backup-nightly.mjs --apply`, only when `FLEET_BACKUPS_ENABLED=1`; its existing control, encryption and S3 settings are also required |
+| Weekly | `node scripts/fleet/defaults-report.mjs` for edition-default drift |
+| Monthly | `node scripts/fleet/inventory.mjs --out <temporary file>` and `node scripts/fleet/costs.mjs --month <previous UTC month>` |
+
+A script that has not landed yet is reported as `not available yet` and skipped without affecting the exit status. Missing required environment configuration or a failed command is remembered while the remaining jobs run; the final exit is 1 and lists every failed job. The inventory's temporary output is removed afterwards. Each command keeps its own provider-read and dry-run defaults.
+
+Inspect a slot locally without running its commands:
+
+```sh
+node scripts/fleet/ops-schedule.mjs --slot daily --dry-run
+```
+
+The offline checks are `npx vitest run scripts/fleet/ops-schedule.test.mjs`. Enabling the workflow does not install a missing stream's script or change any company's feature, integration, worker, or database-cron capability.

@@ -60,12 +60,16 @@ BEGIN
   c := public.ai_usage_cost(NEW); NEW.cost_usd := c; NEW.cost_known := (c IS NOT NULL); RETURN NEW;
 END $$;
 CREATE TRIGGER ai_usage_cost_fill BEFORE INSERT ON public.ai_usage FOR EACH ROW EXECUTE FUNCTION tg_ai_usage_cost();
-CREATE FUNCTION public.ai_price_set(p_provider text, p_model text) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER AS $$
+CREATE FUNCTION public.ai_price_set(p_provider text, p_model text, p_input_per_m numeric DEFAULT NULL, p_output_per_m numeric DEFAULT NULL,
+  p_cache_read_per_m numeric DEFAULT NULL, p_cache_write_per_m numeric DEFAULT NULL, p_unit_price numeric DEFAULT NULL,
+  p_unit_kind text DEFAULT NULL, p_source text DEFAULT NULL) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
   IF NOT (auth.uid() IS NULL OR app_private.has('technical', 'ai.usage_manage')) THEN RAISE EXCEPTION 'ai_price_set: admin only' USING ERRCODE = 'WS403'; END IF;
   RETURN 1;
 END $$;
-GRANT EXECUTE ON FUNCTION public.ai_price_set(text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ai_price_set(text, text, numeric, numeric, numeric, numeric, numeric, text, text) TO authenticated;
+CREATE FUNCTION public.ai_usage_recost(p_from timestamptz DEFAULT '-infinity', p_to timestamptz DEFAULT 'infinity', p_provider text DEFAULT NULL)
+  RETURNS integer LANGUAGE sql AS $$ SELECT 0 $$;
 CREATE TABLE public.claude_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text, payload jsonb);
 GRANT INSERT ON claude_jobs TO authenticated;
 -- The three queues whose claims the waits migration changes, as production has them.
@@ -97,6 +101,7 @@ await load('_ai_billing_handoffs.sql');
 await load('_ai_billing_corrections.sql');
 await load('_ai_billing_support_shape.sql');
 await load('_ai_billing_approved_maximum.sql');
+await load('_ai_price_haiku55.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -153,9 +158,24 @@ await check('prices are seeded with sources, and a dated snapshot prices by pref
   await resetMonth();
 });
 
+await check('Haiku 5.5 is billable in both prompt bands and Sonnet 5.5 has its cache-read price', async () => {
+  const sonnet = await one(`select cache_read_per_m from ai_price_book where provider = 'anthropic' and model = 'claude-sonnet-5-5'`);
+  assert.equal(Number(sonnet.cache_read_per_m), 0.10);
+  const lower = await record({ model: 'claude-haiku-5-5', input: 90_000 });
+  const higher = await record({ model: 'claude-haiku-5-5', input: 120_000 });
+  assert.equal(lower.bill_class, 'billable'); assert.equal(higher.bill_class, 'billable');
+  near(lower.cost_usd, 90_000 / 1e6 * 0.10);
+  near(higher.cost_usd, 120_000 / 1e6 * 0.50);
+  const bands = await q(`select prompt_tokens_above, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m
+    from ai_price_book where provider = 'anthropic' and model = 'claude-haiku-5-5' order by prompt_tokens_above`);
+  assert.deepEqual(bands.map((b) => [b.prompt_tokens_above, Number(b.input_per_m), Number(b.output_per_m), Number(b.cache_read_per_m), Number(b.cache_write_per_m)]),
+    [[0, 0.10, 0.50, 0.01, 0.125], [100000, 0.50, 2.50, 0.05, 0.625]]);
+  await resetMonth();
+});
+
 await check('the carried-over price functions no longer open to ai.usage_manage', async () => {
-  assert.match(await refusal(PEOPLE.owner, 'ai_price_set', 'anthropic', 'x') ?? '', /admin only/);
-  assert.equal(await server('ai_price_set', 'anthropic', 'x'), 1);
+  assert.match(await refusal(PEOPLE.owner, 'ai_price_set', 'anthropic', 'x') ?? '', /admin only|permission denied/);
+  assert.equal(await server('ai_price_set', 'anthropic', 'x'), 0);
 });
 
 await check('nobody signed in reads the raw ledger or price list, system owners included', async () => {

@@ -107,6 +107,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   settings_plan_usage: { kind: 'technical', key: 'billing.view' },
   settings_plan_storage: { kind: 'technical', key: 'storage.usage_view' },
   settings_plan_statements: { kind: 'technical', key: 'billing.statements_view' },
+  settings_plan_contents: { kind: 'technical', key: 'billing.view' },
   settings_plan_settings: { kind: 'technical', key: 'billing.manage' },
   settings_health: { kind: 'technical', key: 'health.view' },
   settings_geo_elements: { kind: 'inventory', key: 'geo.manage' },

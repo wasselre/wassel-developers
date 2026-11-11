@@ -12,8 +12,8 @@ import { hasButton, makeApi, renderPlan, resetPlanTestEnvironment, settings, sto
 beforeEach(resetPlanTestEnvironment);
 
 describe('Plan page tabs', () => {
-  it('shows only tabs whose page keys are present and hides the optional editions tab until its grant exists', async () => {
-    testEnvironment.pages = { settings_plan: true, settings_plan_usage: true, settings_plan_contents: true };
+  it('shows only tabs whose page keys are present and hides the optional editions tab without its grant', async () => {
+    testEnvironment.pages = { settings_plan: true, settings_plan_usage: true };
     const api = makeApi({ summary: vi.fn().mockResolvedValue(summary) });
     const renderer = await renderPlan(<PlanUsagePage api={api} />, '/settings/plan');
     expect(hasButton(renderer, 'Overview')).toBe(true);

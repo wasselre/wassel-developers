@@ -15,6 +15,13 @@ describe('Plan page access', () => {
     expect(workspacePageGrant(access(key), 'settings_plan')).toBe(true);
   });
 
+  it('includes the editions tab through the billing.view grant that already opens Plan', () => {
+    expect(PAGE_GRANTS.settings_plan_contents).toEqual({ kind: 'technical', key: 'billing.view' });
+    expect(workspacePageGrant(access('billing.view'), 'settings_plan_contents')).toBe(true);
+    expect(workspacePageGrant(access('billing.view'), 'settings_plan')).toBe(true);
+    expect(workspacePageGrant(access('storage.usage_view'), 'settings_plan_contents')).toBe(false);
+  });
+
   it('does not open the page without any Plan grant', () => {
     expect(workspacePageGrant(access(), 'settings_plan')).toBe(false);
   });

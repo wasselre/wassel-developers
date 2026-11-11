@@ -125,11 +125,11 @@ try {
     CREATE FUNCTION app_private.ai_ceiling(m public.app_ai_months) RETURNS numeric
       LANGUAGE sql STABLE SET search_path = '' AS $$ SELECT 300::numeric $$;
     INSERT INTO public.app_ai_months VALUES (date_trunc('month', now())::date);
-    INSERT INTO public.ai_usage VALUES (now(), 12.5), (now() - interval '2 days', 99);
+    INSERT INTO public.ai_usage VALUES (now(), 12.5), (date_trunc('month', now()) - interval '1 day', 99);
     INSERT INTO public.app_ai_features VALUES ('paused', 'rejected_key'), ('paused', 'manual'), ('on', NULL);
   `);
   const withAi = await monitor(minimal);
-  assert.deepEqual(withAi.ai, { spentToday: 12.5, capToday: 300, trippedBreakers: 1 });
+  assert.deepEqual(withAi.ai, { spentToday: 12.5, spentMonth: 12.5, monthCeiling: 300, trippedBreakers: 1 });
   await minimal.exec(`
     CREATE FUNCTION app_private.wallet_monitor_summary() RETURNS jsonb
       LANGUAGE sql STABLE SET search_path = '' AS $$ SELECT jsonb_build_object('balance', 40, 'daysLeft', 8) $$;

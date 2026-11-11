@@ -68,7 +68,10 @@ BEGIN
       'spentToday', coalesce((SELECT sum(a.billed_sar) FROM public.ai_usage a
         WHERE a.created_at >= date_trunc('day', now())
           AND a.created_at < date_trunc('day', now()) + interval '1 day'), 0),
-      'capToday', (SELECT app_private.ai_ceiling(m) FROM public.app_ai_months m
+      'spentMonth', coalesce((SELECT sum(a.billed_sar) FROM public.ai_usage a
+        WHERE a.created_at >= date_trunc('month', now())
+          AND a.created_at < date_trunc('month', now()) + interval '1 month'), 0),
+      'monthCeiling', (SELECT app_private.ai_ceiling(m) FROM public.app_ai_months m
         WHERE m.month = date_trunc('month', now())::date),
       'trippedBreakers', (SELECT count(*) FROM public.app_ai_features f
         WHERE f.state = 'paused' AND f.paused_reason IN ('failures', 'rejected_key', 'quota')))$monitor$

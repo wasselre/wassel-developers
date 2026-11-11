@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The machine-only monitor maps database refusals without exposing their details, and its
 // successful payload carries operational counts and states rather than people or contact facts.
 const f = vi.hoisted(() => ({ rpc: vi.fn(), available: true }));
-vi.mock('../_lib/isolation.js', () => ({ isolatedHandler: (handler: unknown) => handler }));
-vi.mock('../_lib/serviceClient.js', () => ({
+vi.mock('./isolation.js', () => ({ isolatedHandler: (handler: unknown) => handler }));
+vi.mock('./serviceClient.js', () => ({
   makeServiceClient: () => (f.available ? { rpc: f.rpc } : null),
 }));
 
-import handler from './monitor';
+import handler from '../fleet/monitor';
 
 const call = (token?: string, method = 'GET') => handler(new Request('https://app.example.test/api/fleet/monitor', {
   method,
@@ -52,7 +52,7 @@ describe('GET /api/fleet/monitor', () => {
       blocked: 2,
       jobs: [],
       whatsapp: { byState: { WORKING: 2, STOPPED: 1 }, downSince: ['2026-11-11T01:02:03+00:00'] },
-      ai: { spentToday: 12.5, capToday: 300, trippedBreakers: 1 },
+      ai: { spentToday: 12.5, spentMonth: 40, monthCeiling: 300, trippedBreakers: 1 },
       wallet: { balance: 40, daysLeft: 8 },
       disk: { bytes: 12345678, usedPct: null },
       roles: null,

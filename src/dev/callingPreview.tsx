@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { PhoneCall } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from '@/lib/access/useAccess';
-import type { MyAccess } from '@/lib/access/types';
+import type { GrantScope, MyAccess } from '@/lib/access/types';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { setPreviewService } from '@/lib/services';
 import RequireConfigAccess from '@/components/guards/RequireConfigAccess';
@@ -57,7 +57,7 @@ function baseConnection(provider: 'hatif' | 'maqsam' = 'hatif'): CallingConnecti
     id: CONNECTION, provider, status: 'draft', display_name: 'Synthetic connection', api_origin: provider === 'maqsam' ? 'https://api.sample-account.maqsam.com' : null,
     account_label: 'Synthetic account', client_id_last4: '0042', credentials_saved: true, webhook_saved: false,
     webhook_path: `/hatif-call/${CONNECTION}`, last_event_at: null, last_error: null, provider_auth_failures: 0,
-    last_provider_status: null, created_at: ago(3 * 60 * 60_000), updated_at: ago(3 * 60_000), last_call: null,
+    last_provider_status: null, test_started_at: null, call_processing_failures: 0, created_at: ago(3 * 60 * 60_000), updated_at: ago(3 * 60_000), last_call: null,
     channels: [], agents: [], name_proposals: [],
   };
 }
@@ -76,7 +76,7 @@ const STATE_DEFINITIONS = [
   ['check', '3 · Check', '٣ · الفحص'], ['wrong-key', 'Wrong key', 'مفتاح خاطئ'], ['no-channels', 'No channels', 'لا قنوات'],
   ['webhook', '4 · Webhook', '٤ · Webhook'], ['waiting', '5 · Waiting', '٥ · الانتظار'], ['timeout', 'Test timed out', 'انتهت مهلة الاختبار'],
   ['staff', '6 · Staff (auto test)', '٦ · الموظفون (اختبار تلقائي)'], ['live', '7 · Live Hatif', '٧ · هاتف متصل'],
-  ['maqsam', 'Live Maqsam', 'مقسم متصل'], ['paused', 'Paused', 'متوقف'], ['failed', 'Failed', 'فشل'], ['unhealthy', 'Health warning', 'تنبيه الصحة'],
+  ['maqsam-waiting', 'Maqsam waiting / import', 'مقسم بانتظار الاستيراد'], ['maqsam', 'Live Maqsam', 'مقسم متصل'], ['paused', 'Paused', 'متوقف'], ['failed', 'Failed', 'فشل'], ['unhealthy', 'Health warning', 'تنبيه الصحة'], ['retry-health', 'Call retry warning', 'تنبيه معالجة المكالمات'],
 ] as const;
 type PreviewState = typeof STATE_DEFINITIONS[number][0];
 type PreviewRole = 'owner' | 'viewer' | 'mapper';
@@ -87,13 +87,15 @@ function scenario(name: PreviewState): CallingConnection | null {
   if (name === 'paused') return { ...liveHatif(), status: 'paused' };
   if (name === 'failed') return { ...liveHatif(), status: 'failed', last_error: 'provider_unavailable', last_provider_status: 503 };
   if (name === 'unhealthy') return { ...liveHatif(), last_event_at: ago(3 * 24 * 60 * 60_000), last_call: { ...liveHatif().last_call!, received_at: ago(3 * 24 * 60 * 60_000) } };
+  if (name === 'retry-health') return { ...liveHatif(), call_processing_failures: 1 };
+  if (name === 'maqsam-waiting') return { ...baseConnection('maqsam'), status: 'waiting_for_test_call', test_started_at: now(), updated_at: now(), channels: [{ id: id(303), provider_channel_id: 'default', number: null, name: 'Maqsam · نموذج', webhook_confirmed_at: null, signing_key_saved: false }], agents: agents() };
   if (name === 'maqsam') return { ...baseConnection('maqsam'), status: 'live', last_event_at: ago(20 * 60_000), last_call: { id: id('c2'), received_at: ago(20 * 60_000), status: 'completed', direction: 'inbound', duration_seconds: 75 }, channels: [{ id: id(303), provider_channel_id: 'default', number: null, name: 'Maqsam · نموذج', webhook_confirmed_at: null, signing_key_saved: false }], agents: agents() };
   const connection = baseConnection();
   if (name === 'credentials') return { ...connection, credentials_saved: false, client_id_last4: null };
   if (name === 'wrong-key' || name === 'no-channels') return { ...connection, status: 'failed', last_error: name === 'wrong-key' ? 'wrong_credentials' : 'no_channels', provider_auth_failures: name === 'wrong-key' ? 3 : 0, last_provider_status: name === 'wrong-key' ? 401 : 200 };
   if (name === 'webhook') return { ...connection, status: 'waiting_for_test_call', channels: channels(false, false) };
-  if (name === 'waiting' || name === 'staff') return { ...connection, status: 'waiting_for_test_call', webhook_saved: true, channels: channels(false, true), agents: agents(), name_proposals: liveHatif().name_proposals, updated_at: now() };
-  if (name === 'timeout') return { ...connection, status: 'waiting_for_test_call', webhook_saved: true, channels: channels(false, true), updated_at: ago(11 * 60_000) };
+  if (name === 'waiting' || name === 'staff') return { ...connection, status: 'waiting_for_test_call', test_started_at: now(), webhook_saved: true, channels: channels(false, true), agents: agents(), name_proposals: liveHatif().name_proposals, updated_at: now() };
+  if (name === 'timeout') return { ...connection, status: 'waiting_for_test_call', test_started_at: ago(11 * 60_000), webhook_saved: true, channels: channels(false, true), updated_at: ago(11 * 60_000) };
   return connection;
 }
 
@@ -116,6 +118,7 @@ function previewBackend(initial: PreviewState) {
   const backend: CallingPreviewBackend = {
     async request<T>(action: string, payload: Record<string, unknown>): Promise<T> {
       if (action === 'status') { if (payload.connection_id !== undefined) required(payload); return rows() as T; }
+      if (action === 'agents_status') return rows().map(({ id: connectionId, agents: staff, name_proposals: proposals }) => ({ id: connectionId, agents: staff, name_proposals: proposals })) as T;
       if (action === 'create_draft') {
         state = 'credentials';
         connection = { ...baseConnection(payload.provider === 'maqsam' ? 'maqsam' : 'hatif'), credentials_saved: false, client_id_last4: null };
@@ -131,8 +134,8 @@ function previewBackend(initial: PreviewState) {
         if (state === 'wrong-key') return checkFailure('wrong_credentials');
         if (state === 'no-channels') return checkFailure('no_channels');
         if (state === 'failed') throw new CallingApiError('provider_unavailable', 'Synthetic provider unavailable.', 502);
-        connection = { ...current, status: 'waiting_for_test_call', channels: current.provider === 'hatif' ? channels(false, false) : [{ id: id(303), provider_channel_id: 'default', number: null, name: 'Maqsam · نموذج', webhook_confirmed_at: null, signing_key_saved: false }], agents: agents(), name_proposals: liveHatif().name_proposals, last_error: null, last_provider_status: 200, updated_at: now() };
-        state = current.provider === 'hatif' ? 'webhook' : 'waiting';
+        connection = { ...current, status: 'waiting_for_test_call', test_started_at: now(), channels: current.provider === 'hatif' ? channels(false, false) : [{ id: id(303), provider_channel_id: 'default', number: null, name: 'Maqsam · نموذج', webhook_confirmed_at: null, signing_key_saved: false }], agents: agents(), name_proposals: liveHatif().name_proposals, last_error: null, last_provider_status: 200, updated_at: now() };
+        state = current.provider === 'hatif' ? 'webhook' : 'maqsam-waiting';
       } else if (action === 'list_channels') {
         if (current.provider === 'hatif' && current.channels.length === 0) connection = { ...current, channels: channels(false, false) };
       } else if (action === 'list_agents') {
@@ -148,15 +151,15 @@ function previewBackend(initial: PreviewState) {
         const providerUserId = String(payload.provider_user_id ?? '');
         if (!users.some(user => user.id === userId) || !current.agents.some(agent => agent.provider_user_id === providerUserId)) throw new CallingApiError('request_failed', 'Synthetic staff link is invalid.', 400);
         connection = { ...current, agents: current.agents.map(agent => agent.provider_user_id === providerUserId ? { ...agent, user_id: userId, mapped_by: payload.mapped_by === 'name_confirmed' ? 'name_confirmed' : 'manual' } : agent), name_proposals: current.name_proposals.filter(proposal => proposal.provider_user_id !== providerUserId) };
+        if (action === 'map_agent') return rows().map(({ id: connectionId, agents: staff, name_proposals: proposals }) => ({ id: connectionId, agents: staff, name_proposals: proposals })) as T;
       } else if (action === 'pause') {
         connection = { ...current, status: 'paused', updated_at: now() };
       } else if (action === 'resume') {
-        connection = { ...current, status: 'waiting_for_test_call', last_error: null, updated_at: now() };
-        state = 'waiting';
+        connection = { ...current, status: 'waiting_for_test_call', test_started_at: now(), last_error: null, updated_at: now() };
+        state = current.provider === 'hatif' ? 'waiting' : 'maqsam-waiting';
       } else if (action === 'rotate_webhook_secret') {
         webhookSecret = `synthetic-${crypto.randomUUID()}`;
-        connection = { ...current, status: 'waiting_for_test_call', last_error: null, updated_at: now() };
-        state = 'waiting';
+        connection = { ...current, updated_at: now() };
       } else if (action === 'archive') {
         connection = null; state = 'none'; return [] as T;
       } else {
@@ -174,8 +177,8 @@ function previewBackend(initial: PreviewState) {
     async readHealth(): Promise<CallingHealthRow[]> {
       if (!connection) return [];
       const unhealthy = state === 'unhealthy';
-      const failed = connection.status === 'failed';
-      return [{ connection_id: connection.id, provider: connection.provider, status: connection.status, health_status: unhealthy ? 'stale' : failed ? 'error' : connection.status === 'live' ? 'ok' : 'off', silent: unhealthy, needs_credentials: connection.provider_auth_failures >= 3, last_error: connection.last_error, provider_auth_failures: connection.provider_auth_failures, silent_hours_alert: settings.silent_hours_alert }];
+      const failed = connection.status === 'failed' || connection.call_processing_failures > 0;
+      return [{ connection_id: connection.id, provider: connection.provider, status: connection.status, health_status: unhealthy ? 'stale' : failed ? 'error' : connection.status === 'live' ? 'ok' : 'off', silent: unhealthy, needs_credentials: connection.provider_auth_failures >= 3, last_error: connection.last_error, provider_auth_failures: connection.provider_auth_failures, silent_hours_alert: settings.silent_hours_alert, call_processing_failures: connection.call_processing_failures }];
     },
     webhookUrl(connectionId) { return `${window.location.origin}/functions/v1/hatif-call/${connectionId}`; },
   };
@@ -185,6 +188,14 @@ function previewBackend(initial: PreviewState) {
     getConnection() { return connection; },
     getWebhookSecret() { return webhookSecret; },
     getSigningKey(channelId: string) { return signingKeys[channelId] ?? null; },
+    importMaqsam() {
+      const current = required({ connection_id: CONNECTION });
+      if (current.provider !== 'maqsam' || current.status !== 'waiting_for_test_call') throw new Error('Choose Maqsam waiting-for-import first.');
+      const receivedAt = now();
+      current.status = 'live'; current.last_event_at = receivedAt; current.last_error = null;
+      current.last_call = { id: id('c3'), received_at: receivedAt, status: 'completed', direction: 'inbound', duration_seconds: 75 };
+      current.agents = agents(); state = 'maqsam';
+    },
     ingest(connectionId: string, channelId: string, call: Record<string, unknown>) {
       const current = required({ connection_id: connectionId });
       const channel = current.channels.find(item => item.provider_channel_id === channelId);
@@ -258,10 +269,11 @@ window.fetch = async (input, init) => {
 };
 
 function configure(role: PreviewRole, language: 'ar' | 'en') {
-  const allowed = role === 'owner';
+  const allowed = role !== 'viewer';
   const profiles = users.map((_user, index) => ({ id: id(100 + index), label_ar: 'معاينة', label_en: 'Preview', is_admin: false, is_system: false, model_permissions: [], page_access: { settings_calling: allowed }, created_at: ago(60_000), updated_at: ago(60_000) } as Profile));
   const fullUsers = users.map((user, index) => ({ ...user, profile_id: id(100 + index), role_assignments: [], created_at: ago(60_000), updated_at: ago(60_000) } as User));
-  const me: MyAccess = { user_id: allowed ? users[0]!.id : users[3]!.id, is_owner: allowed, kinds: [], model_grants: [], workspaces: allowed ? [] : [{ id: id(20), kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false, permissions: role === 'mapper' ? { 'calls.agents_map': 'all' } : {} }] };
+  const permissions: Record<string, GrantScope> = role === 'owner' ? { 'calls.connection_manage': 'all', 'calls.agents_map': 'all', 'calls.contact_sync_manage': 'all', 'calls.transcription_manage': 'all' } : role === 'mapper' ? { 'calls.agents_map': 'all' } : {};
+  const me: MyAccess = { user_id: allowed ? users[0]!.id : users[3]!.id, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: id(20), kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false, permissions }] };
   useAccessStore.setState({ me, status: 'ready', error: '' });
   useAppStore.setState({ initialized: true, configFromDevice: false, currentUserId: me.user_id, language, users: fullUsers, profiles });
   void i18n.changeLanguage(language);
@@ -294,13 +306,21 @@ function PreviewShell() {
   const toggleSwitches = () => { const next = !switches; setSwitches(next); setPreviewService(PATH, next); share('switches', next ? 'on' : 'off'); };
   const simulate = async () => {
     setBusy(true); setError(''); setNotice('');
-    try { await deliverTestCall(); setNotice(ar ? 'قُبل الحمولة التجريبية عبر معالج Hatif الفعلي. ستتحول المعالج إلى الأخضر عند القراءة التالية.' : 'The synthetic payload was accepted by the real Hatif handler. The wizard will turn green on its next read.'); }
+    try {
+      if (store.getConnection()?.provider === 'maqsam') {
+        store.importMaqsam();
+        setNotice(ar ? 'استورد التطبيق مكالمة تجريبية جديدة من الذاكرة. سيتحول القسم إلى الأخضر عند القراءة التالية.' : 'A new sample call was imported from memory. The wizard will turn green on its next read.');
+      } else {
+        await deliverTestCall();
+        setNotice(ar ? 'قُبلت الحمولة التجريبية عبر معالج Hatif الفعلي. سيتحول القسم إلى الأخضر عند القراءة التالية.' : 'The synthetic payload was accepted by the real Hatif handler. The wizard will turn green on its next read.');
+      }
+    }
     catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
     finally { setBusy(false); }
   };
   const chip = 'min-h-9 shrink-0 rounded-full border border-white/40 px-3 py-1.5 text-xs font-semibold disabled:opacity-50';
   const activeChip = 'bg-white text-chocolate';
-  const waiting = store.getConnection()?.provider === 'hatif' && store.getConnection()?.status === 'waiting_for_test_call';
+  const waiting = store.getConnection()?.status === 'waiting_for_test_call';
   return <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-[#FAF8F5] text-chocolate">
     <header className="bg-chocolate px-4 py-4 text-white md:px-6">
       <div className="mx-auto max-w-7xl space-y-3">
@@ -314,7 +334,7 @@ function PreviewShell() {
         </div>
         <div className="flex flex-wrap items-center gap-2" aria-label={ar ? 'الدور' : 'Preview role'}>
           <span className="text-xs">{ar ? 'الدور' : 'Role'}</span>
-          {(['owner', 'viewer', 'mapper'] as const).map(value => <button type="button" key={value} aria-pressed={role === value} className={`${chip} ${role === value ? activeChip : ''}`} onClick={() => chooseRole(value)}>{value === 'owner' ? (ar ? 'مدير الربط' : 'Connection manager') : value === 'viewer' ? (ar ? 'مشاهد · مرفوض' : 'Viewer · refused') : (ar ? 'ربط الموظفين فقط · مرفوض' : 'Mapper only · refused')}</button>)}
+          {(['owner', 'viewer', 'mapper'] as const).map(value => <button type="button" key={value} aria-pressed={role === value} className={`${chip} ${role === value ? activeChip : ''}`} onClick={() => chooseRole(value)}>{value === 'owner' ? (ar ? 'مدير الربط' : 'Connection manager') : value === 'viewer' ? (ar ? 'مشاهد · مرفوض' : 'Viewer · refused') : (ar ? 'ربط الموظفين فقط' : 'Mapper only')}</button>)}
           {switches && role === 'owner' && <button type="button" className={chip} onClick={() => navigate('/settings/calling')}>{ar ? 'إعدادات الاتصال' : 'Calling settings'}</button>}
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1" aria-label={ar ? 'حالة المعاينة' : 'Preview state'}>
@@ -325,9 +345,9 @@ function PreviewShell() {
     <CallingHealthBanner key={revision} />
     <main className="mx-auto max-w-7xl px-4 py-5 md:px-6">
       <div className="mb-5 rounded-2xl border border-sand/30 bg-cream p-4">
-        <p className="text-sm leading-relaxed">{ar ? 'هذه الشاشة الفعلية مع ذاكرة محلية فقط. في حالة الانتظار، يرسل الزر حمولة Call Completed الكاملة من المواصفات عبر التوقيع والمعالجة الفعليين، بلا شبكة.' : 'This is the real page backed only by memory. In the waiting state, the button signs and delivers the specification’s full Call Completed payload through the real Hatif handler, without network traffic. Preview polling is accelerated.'}</p>
+        <p className="text-sm leading-relaxed">{ar ? 'هذه الشاشة الفعلية مع ذاكرة محلية فقط. يوقّع زر هاتف الحمولة الكاملة ويمررها عبر المعالج الفعلي؛ ويحاكي زر مقسم استيراد مكالمة جديدة، بلا شبكة.' : 'This is the real page backed only by memory. Hatif signs and delivers the full payload through its real handler; Maqsam simulates importing a new call, without network traffic. Preview polling is accelerated.'}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy || !switches || role !== 'owner' || !waiting} onClick={() => void simulate()} className="min-h-11 rounded-xl bg-copper px-4 text-sm font-bold text-white disabled:opacity-50">{busy ? (ar ? 'جارٍ تسليم الحمولة…' : 'Delivering payload…') : (ar ? 'محاكاة أول مكالمة تجريبية' : 'Simulate the first test call')}</button>
+          <button type="button" disabled={busy || !switches || role !== 'owner' || !waiting} onClick={() => void simulate()} className="min-h-11 rounded-xl bg-copper px-4 text-sm font-bold text-white disabled:opacity-50">{busy ? (ar ? 'جارٍ تسليم الحمولة…' : 'Delivering payload…') : store.getConnection()?.provider === 'maqsam' ? (ar ? 'محاكاة استيراد مكالمة جديدة' : 'Simulate a new call import') : (ar ? 'محاكاة أول مكالمة تجريبية' : 'Simulate the first test call')}</button>
           <span className="text-xs">{ar ? 'المعرف والسر ومفاتيح القنوات: أي قيم تجريبية صالحة شكلياً.' : 'Use any syntactically valid sample ID, secret and channel keys.'}</span>
         </div>
         {notice && <p className="mt-3 text-sm" style={{ color: '#2F5634' }} role="status">{notice}</p>}
@@ -335,7 +355,7 @@ function PreviewShell() {
       </div>
       <Routes key={revision}>
         <Route path="/settings/calling" element={<RequireConfigAccess pageId="settings_calling"><CallingRoute pollIntervalMs={250} /></RequireConfigAccess>} />
-        <Route path="*" element={<section className="rounded-2xl border border-sand/30 bg-white p-6"><h1 className="text-xl font-bold">{!switches ? (ar ? 'الخدمة متوقفة' : 'Calling service is off') : (ar ? 'الوصول مرفوض' : 'Access refused')}</h1><p className="mt-2 text-sm">{!switches ? (ar ? 'أُخفيت صفحة الاتصال ومدخل التنقل لأن الخدمة متوقفة.' : 'The Calling page and preview navigation entry are hidden because the service is off.') : role === 'mapper' ? (ar ? 'يحمل هذا الدور calls.agents_map فقط، لكن فتح الصفحة يتطلب calls.connection_manage.' : 'This role has only calls.agents_map. Opening the page still requires calls.connection_manage.') : (ar ? 'لا يحمل هذا الدور calls.connection_manage. أعاد مسار الصفحة الفعلي توجيهه إلى هنا.' : 'This role does not have calls.connection_manage. The real page guard redirected here.')}</p></section>} />
+        <Route path="*" element={<section className="rounded-2xl border border-sand/30 bg-white p-6"><h1 className="text-xl font-bold">{!switches ? (ar ? 'الخدمة متوقفة' : 'Calling service is off') : (ar ? 'الوصول مرفوض' : 'Access refused')}</h1><p className="mt-2 text-sm">{!switches ? (ar ? 'أُخفيت صفحة الاتصال ومدخل التنقل لأن الخدمة متوقفة.' : 'The Calling page and preview navigation entry are hidden because the service is off.') : (ar ? 'لا يحمل هذا الدور calls.connection_manage. أعاد مسار الصفحة الفعلي توجيهه إلى هنا.' : 'This role does not have calls.connection_manage. The real page guard redirected here.')}</p></section>} />
       </Routes>
     </main>
   </div>;

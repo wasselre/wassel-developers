@@ -17,6 +17,7 @@ import type { CallLog, CallStatus, CallSentiment } from '@/types';
 import { listCallsPage, subscribeToCallsForPhone, type CallHistoryCursor } from '@/lib/hatif/client';
 import MaqsamCallButton from '@/components/MaqsamCallButton';
 import MaqsamRecording from '@/components/MaqsamRecording';
+import CallRecordingPlayer from '@/pages/Sales/dashboard/CallRecordingPlayer';
 import { maqsamEnabled, syncCalls } from '@/lib/maqsam/client';
 
 interface CallHistoryPanelProps {
@@ -197,7 +198,8 @@ function CallRow({ call, isAr }: { call: CallLog; isAr: boolean }) {
   const sentimentTone = sentimentClass(call.sentiment);
 
   const isMaqsam = (call as CallLog & { provider?: string }).provider === 'maqsam';
-  const hasDetail = isMaqsam || !!(call.summary || call.transcription?.text || call.recording_url);
+  const isHatif = (call as CallLog & { provider?: string }).provider === 'hatif';
+  const hasDetail = isMaqsam || isHatif || !!(call.summary || call.transcription?.text || call.recording_url);
 
   return (
     <li className="border border-sand/40 rounded-xl overflow-hidden">
@@ -263,7 +265,7 @@ function CallRow({ call, isAr }: { call: CallLog; isAr: boolean }) {
             </div>
           )}
 
-          {isMaqsam ? <MaqsamRecording id={call.id} isAr={isAr}/> : call.recording_url && (
+          {isMaqsam ? <MaqsamRecording id={call.id} isAr={isAr}/> : isHatif ? <CallRecordingPlayer recordId={call.id} isAr={isAr}/> : call.recording_url && (
             <div>
               <h4 className="text-xs font-semibold text-charcoal/70 mb-1 inline-flex items-center gap-1">
                 <Play size={12} />

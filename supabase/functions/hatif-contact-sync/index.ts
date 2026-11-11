@@ -5,6 +5,7 @@ import { getServiceClient } from '../_shared/supabase.ts';
 import { createCallingSyncHandler } from './handler.ts';
 import { syncHatifContacts, type HatifContactItem } from './contacts.ts';
 import { drainHatifRecordings, processHatifRecording, type HatifAudioReceipt, type HatifRecordingJob } from './recordings.ts';
+import { drainHatifCallRetries, type HatifCallRetryJob } from './callRetries.ts';
 
 const client = () => getServiceClient('edge:hatif-contact-sync');
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -70,8 +71,32 @@ async function contacts() {
   }, config.contactSyncWritesPerTick);
 }
 
+function callRetryJobs(value: unknown): HatifCallRetryJob[] {
+  if (!Array.isArray(value) || value.length > 2) throw new Error('Invalid call retry batch');
+  return value.map(value => {
+    const row = object(value);
+    const payload = object(row?.payload);
+    if (!row || !payload || JSON.stringify(payload).match(/recording[_-]?url|https?:\/\/[^" ]*(?:secret|token)/i)
+      || typeof row.recording_url !== 'string' && row.recording_url !== null || !Number.isInteger(row.attempts)) throw new Error('Invalid call retry job');
+    return { id: id(row.id), connection_id: id(row.connection_id), payload, recording_url: row.recording_url as string | null, attempts: row.attempts as number };
+  });
+}
+
+async function retryCalls() {
+  return drainHatifCallRetries({
+    claim: async limit => callRetryJobs(await rpc('app_hatif_call_retry_claim', { p_limit: limit })),
+    ingest: async (connectionId, channelId, call, recordingUrl) => {
+      const value = await rpc<unknown>('app_hatif_call_ingest', { p_connection: connectionId, p_channel: channelId, p_call: call, p_recording_url: recordingUrl });
+      if (typeof value !== 'string') throw new Error('Hatif retry was not ingested');
+      return value;
+    },
+    finish: async (jobId, success) => { await rpc('app_hatif_call_retry_finish', { p_id: jobId, p_success: success, p_error: success ? null : 'Call processing failed' }); },
+  });
+}
+
 async function recordings() {
-  return drainHatifRecordings({
+  const retries = await retryCalls();
+  const recordings = await drainHatifRecordings({
     claim: async limit => recordingJobs(await rpc('app_hatif_recording_claim', { p_limit: limit })),
     process: job => processHatifRecording(job, {
       maxBytes: config.recordingMaxBytes,
@@ -87,6 +112,7 @@ async function recordings() {
       },
     }),
   });
+  return { retries, recordings };
 }
 
 // Custom scheduler Bearer authentication; the matching secret lives in Vault for pg_cron.

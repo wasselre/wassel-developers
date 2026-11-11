@@ -14,7 +14,7 @@ vi.mock('@/lib/whatsappLine/usePolled', () => ({ usePolled: (read: () => Promise
 } }));
 import CallingHealthBanner from './CallingHealthBanner';
 
-const problem: CallingHealthRow = { connection_id: 'calling:one', provider: 'hatif', status: 'failed', health_status: 'error', silent: false, needs_credentials: true, last_error: 'wrong_credentials', provider_auth_failures: 3, silent_hours_alert: 8 };
+const problem: CallingHealthRow = { connection_id: 'calling:one', provider: 'hatif', status: 'failed', health_status: 'error', silent: false, needs_credentials: true, last_error: 'wrong_credentials', provider_auth_failures: 3, silent_hours_alert: 8, call_processing_failures: 0 };
 async function render() {
   let renderer: ReturnType<typeof create> | null = null;
   await act(async () => { renderer = create(<MemoryRouter><CallingHealthBanner /></MemoryRouter>); });
@@ -43,6 +43,13 @@ describe('Calling health banner', () => {
   it('distinguishes a failed provider check from working-hours silence', async () => {
     state.rows = [{ ...problem, needs_credentials: false, last_error: 'provider_unavailable', provider_auth_failures: 0 }];
     expect(JSON.stringify((await render()).toJSON())).toContain('The provider check failed');
+  });
+  it('explains repeated call-processing failures with the same shared wording', async () => {
+    const { callingHealthText } = await import('@/pages/Settings/Calling/health');
+    state.rows = [{ ...problem, needs_credentials: false, last_error: null, call_processing_failures: 2 }];
+    const text = callingHealthText(state.rows[0]!, false);
+    expect(text).toContain('Automatic retries continue');
+    expect(JSON.stringify((await render()).toJSON())).toContain(text);
   });
   it('stays hidden for healthy connections and explains working-hours silence', async () => {
     state.rows = [{ ...problem, health_status: 'ok', needs_credentials: false }];

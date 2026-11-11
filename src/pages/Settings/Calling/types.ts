@@ -28,8 +28,13 @@ export interface NameProposal {
   user_active: boolean;
 }
 
-export interface CallingConnection {
+export interface CallingAgentsView {
   id: string;
+  agents: CallingAgent[];
+  name_proposals: NameProposal[];
+}
+
+export interface CallingConnection extends CallingAgentsView {
   provider: CallingProvider;
   status: ConnectionStatus;
   display_name: string;
@@ -43,12 +48,12 @@ export interface CallingConnection {
   last_error: string | null;
   provider_auth_failures: number;
   last_provider_status: number | null;
+  test_started_at: string | null;
+  call_processing_failures: number;
   created_at: string;
   updated_at: string;
   last_call: { id: string; received_at: string; status: string; direction: string; duration_seconds: number | null } | null;
   channels: CallingChannel[];
-  agents: CallingAgent[];
-  name_proposals: NameProposal[];
 }
 
 export interface CallingSettings {
@@ -76,6 +81,7 @@ export interface CallingHealthRow {
   needs_credentials: boolean;
   last_error: string | null;
   provider_auth_failures: number;
+  call_processing_failures: number;
   silent_hours_alert: number;
 }
 

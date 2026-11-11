@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import type { AppUser, CallingConnection, CallingErrorCode, CallingHealthRow, CallingSettings } from './types';
+import type { AppUser, CallingAgentsView, CallingConnection, CallingErrorCode, CallingHealthRow, CallingSettings } from './types';
 
 export class CallingApiError extends Error {
   constructor(public code: CallingErrorCode, message: string, public status: number) { super(message); }
@@ -44,8 +44,12 @@ async function request<T>(action: string, payload: Record<string, unknown>): Pro
   return body;
 }
 
-export function connectionRequest(action: string, payload: Record<string, unknown> = {}): Promise<CallingConnection[]> {
-  return request<CallingConnection[]>(action, payload);
+export function connectionRequest<T = CallingConnection>(action: string, payload: Record<string, unknown> = {}): Promise<T[]> {
+  return request<T[]>(action, payload);
+}
+
+export function agentsRequest(action: 'agents_status' | 'map_agent', payload: Record<string, unknown> = {}): Promise<CallingAgentsView[]> {
+  return connectionRequest<CallingAgentsView>(action, payload);
 }
 
 export function draftConnection(provider: 'hatif' | 'maqsam', apiOrigin: string): Promise<{ connection_id: string; status: string }> {

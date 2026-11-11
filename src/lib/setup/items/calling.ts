@@ -1,6 +1,7 @@
 export interface CallingSetupItem {
   key: 'calling_connected';
-  kind: 'sales';
+  kind: 'technical';
+  settingsKey: 'calls.connection_manage';
   order: 60;
   required: false;
   labelAr: string;
@@ -20,7 +21,8 @@ export function registerSetupItems(items: readonly CallingSetupItem[]): readonly
 
 export const callingSetupItems = registerSetupItems([{
   key: 'calling_connected',
-  kind: 'sales',
+  kind: 'technical',
+  settingsKey: 'calls.connection_manage',
   order: 60,
   required: false,
   labelAr: 'اربط نظام الهاتف',

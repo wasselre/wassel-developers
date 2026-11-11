@@ -28,4 +28,9 @@ Deno.serve(createHatifWebhookHandler({
     if (typeof id !== 'string') throw new Error('Hatif call was not saved');
     return id;
   },
+  async defer(connectionId, channelId, call, recordingUrl) {
+    const id = await rpc<unknown>('app_hatif_call_retry_store', { p_connection: connectionId, p_channel: channelId, p_call: call, p_recording_url: recordingUrl });
+    if (typeof id !== 'string') throw new Error('Hatif call retry was not saved');
+    return id;
+  },
 }));

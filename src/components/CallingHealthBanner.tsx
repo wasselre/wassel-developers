@@ -5,6 +5,7 @@ import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
 import { readCallingHealth } from '@/pages/Settings/Calling/api';
 import type { CallingHealthRow } from '@/pages/Settings/Calling/types';
+import { callingHealthText } from '@/pages/Settings/Calling/health';
 import { usePolled } from '@/lib/whatsappLine/usePolled';
 
 export type { CallingHealthRow } from '@/pages/Settings/Calling/types';
@@ -22,14 +23,7 @@ export default function CallingHealthBanner() {
         <div className="flex items-start gap-2">
           <PhoneCall size={20} aria-hidden="true" className="shrink-0 mt-0.5" />
           <div className="space-y-1">
-            {problems.map(row => <p key={row.connection_id} className="text-sm">
-              <strong>{row.provider === 'hatif' ? (isAr ? 'هاتف' : 'Hatif') : (isAr ? 'مقسم' : 'Maqsam')}: </strong>
-              {row.needs_credentials
-                ? (isAr ? 'رفض المزود مفاتيح الربط 3 مرات متتالية. راجع المفاتيح.' : 'The provider rejected the connection keys 3 times in a row. Review the keys.')
-                : row.health_status === 'error'
-                  ? (isAr ? 'فشل فحص المزود. راجع الربط وحاول مرة أخرى.' : 'The provider check failed. Review the connection and try again.')
-                  : (isAr ? `لم تصل مكالمة خلال ${row.silent_hours_alert} ساعات عمل. افحص القناة والربط.` : `No call arrived during ${row.silent_hours_alert} working hours. Check the channel and connection.`)}
-            </p>)}
+            {problems.map(row => <p key={row.connection_id} className="text-sm">{callingHealthText(row, isAr)}</p>)}
           </div>
         </div>
         <Link to="/settings/calling" className="min-h-11 inline-flex items-center justify-center rounded-xl border px-4 text-sm font-bold shrink-0" style={{ borderColor: '#8E2F22' }}>{isAr ? 'فتح إعدادات الاتصال' : 'Open Calling settings'}</Link>

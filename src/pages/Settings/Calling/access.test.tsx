@@ -34,11 +34,13 @@ async function renderRoute() {
 beforeEach(() => { gates.allowed = false; gates.service = false; });
 
 describe('Calling route and page grant', () => {
-  it('uses only calls.connection_manage for the Technical settings page', () => {
-    expect(PAGE_GRANTS.settings_calling).toEqual({ kind: 'technical', key: 'calls.connection_manage' });
+  it('opens for a connection manager or a mapping-only Technical role', () => {
+    expect(PAGE_GRANTS.settings_calling).toEqual({ kind: 'technical', key: 'calls.connection_manage', or: [['technical', 'calls.agents_map']] });
     const me = { is_owner: false, workspaces: [{ kind: 'technical', member: true, permissions: {} }] } as unknown as MyAccess;
     expect(workspacePageGrant(me, 'settings_calling')).toBe(false);
     me.workspaces[0]!.permissions['calls.connection_manage'] = 'all';
+    expect(workspacePageGrant(me, 'settings_calling')).toBe(true);
+    me.workspaces[0]!.permissions = { 'calls.agents_map': 'all' };
     expect(workspacePageGrant(me, 'settings_calling')).toBe(true);
     me.workspaces[0]!.permissions = { 'connections.manage': 'all' };
     expect(workspacePageGrant(me, 'settings_calling')).toBe(false);

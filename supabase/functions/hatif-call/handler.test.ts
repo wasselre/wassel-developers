@@ -25,8 +25,9 @@ function setup(authOverrides: Partial<HatifWebhookAuth> = {}) {
   const auth: HatifWebhookAuth = { provider: 'hatif', status: 'waiting_for_test_call', webhook_secret: urlSecret, channels: [{ channel_id: channelId, signing_key: signingKey }], ...authOverrides };
   const ingest = vi.fn(async () => '00000000-0000-4000-8000-0000000000f1');
   const loadAuth = vi.fn(async () => auth);
-  const handler = createHatifWebhookHandler({ enabled: true, projectUrl: 'https://fake1.supabase.co', projectRef: 'fake1', loadAuth, ingest });
-  return { handler, ingest, loadAuth };
+  const defer = vi.fn(async () => '00000000-0000-4000-8000-0000000000f2');
+  const handler = createHatifWebhookHandler({ enabled: true, projectUrl: 'https://fake1.supabase.co', projectRef: 'fake1', loadAuth, ingest, defer });
+  return { handler, ingest, loadAuth, defer };
 }
 async function post(handler: ReturnType<typeof createHatifWebhookHandler>, body: unknown, options: { signed?: boolean; urlSecret?: boolean; raw?: string } = {}) {
   const raw = options.raw ?? (typeof body === 'string' ? body : JSON.stringify(body));
@@ -88,7 +89,12 @@ describe('Hatif call webhook', () => {
     expect(driftResponse.status).toBe(200); expect(drift.ingest).not.toHaveBeenCalled();
     const failure = setup(); failure.ingest.mockRejectedValue(new Error('synthetic failure'));
     const response = await post(failure.handler, example);
-    expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ accepted: false });
+    expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ accepted: false, retry_queued: true });
+    expect(failure.defer).toHaveBeenCalledOnce();
+    const [, deferredChannel, deferredCall, deferredRecording] = failure.defer.mock.calls[0]!;
+    expect(deferredChannel).toBe(channelId); expect(deferredRecording).toBe(example.recordingUrl);
+    expect(JSON.stringify(deferredCall)).not.toContain('recordingUrl');
+    expect(JSON.stringify(deferredCall)).not.toContain('recordings.example.invalid');
   });
 
   it('maps a missing or unknown status to unknown instead of guessing', async () => {

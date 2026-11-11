@@ -10,7 +10,7 @@ const credentials: TelephonyCredentials = { connection_id: id, provider: 'hatif'
 
 function setup(overrides: Partial<ConnectionDependencies> = {}) {
   const serviceRpc = vi.fn(async (name: string) => ({ data: name === 'app_telephony_credentials' ? credentials : { saved: true }, error: null }));
-  const callerRpc = vi.fn(async (name: string) => ({ data: name === 'app_telephony_connection_action' && name.includes('create') ? { connection_id: id } : safeStatus, error: null }));
+  const callerRpc = vi.fn(async (name: string) => ({ data: name === 'app_telephony_actor_id' ? id : safeStatus, error: null }));
   const provider = { channels: vi.fn(async () => [{ id: '00000000-0000-4000-8000-000000000021', name: 'Synthetic line', number: '+966500000000' }]), users: vi.fn(async () => [{ id: 'agent-1', userId: 'agent-1', name: 'Agent', email: 'agent@example.test', active: true }]) };
   const deps: ConnectionDependencies = {
     requirePermission: vi.fn(async () => {}), caller: () => ({ rpc: callerRpc }) as unknown as RpcClient,
@@ -29,23 +29,27 @@ describe('calling connection endpoint', () => {
     expect(response.status).toBe(403); expect(callerRpc).not.toHaveBeenCalled(); expect(serviceRpc).not.toHaveBeenCalled();
   });
 
-  it('uses the caller JWT for local actions and never reflects submitted credentials', async () => {
-    const { deps, callerRpc } = setup();
+  it('authorizes mutations with the caller actor and never reflects submitted credentials', async () => {
+    const { deps, callerRpc, serviceRpc } = setup();
     for (const action of ['create_draft', 'pause', 'resume', 'archive', 'rotate_webhook_secret', 'save_channel_signing_key', 'status']) {
       const response = await connectionAction(request({ action, connection_id: action === 'create_draft' ? undefined : id, provider: 'hatif', provider_channel_id: 'channel-1', signing_key: 'synthetic-signing-key' }), deps);
       expect(response.status).toBe(200);
     }
     const response = await connectionAction(request({ action: 'save_credentials', connection_id: id, client_id: 'synthetic-client', client_secret: 'synthetic-secret' }), deps);
     expect(JSON.stringify(await response.json())).not.toContain('synthetic-secret');
-    expect(callerRpc).toHaveBeenCalledWith('app_telephony_connection_action', expect.objectContaining({ p_action: 'save_credentials' }));
+    expect(serviceRpc).toHaveBeenCalledWith('app_telephony_connection_action_authorized', expect.objectContaining({ p_actor: id, p_action: 'save_credentials' }));
+    expect(callerRpc).toHaveBeenCalledWith('app_telephony_connection_status', { p_id: id });
+    expect(callerRpc).not.toHaveBeenCalledWith('app_telephony_connection_action', expect.anything());
   });
 
-  it('uses the staff mapping permission and no broader provider privilege', async () => {
-    const { deps, callerRpc, serviceRpc } = setup();
+  it('uses only the narrow staff view and service-authorized mapping for a mapper', async () => {
+    const { deps, callerRpc, serviceRpc, provider } = setup();
+    await connectionAction(request({ action: 'agents_status', connection_id: id }), deps);
+    expect(callerRpc).toHaveBeenCalledWith('app_telephony_agents_status', { p_id: id });
     await connectionAction(request({ action: 'map_agent', connection_id: id, provider_user_id: 'agent-1', user_id: id, mapped_by: 'manual' }), deps);
     expect(deps.requirePermission).toHaveBeenCalledWith(expect.anything(), [['technical', 'calls.agents_map']]);
-    expect(callerRpc).toHaveBeenCalledWith('app_telephony_connection_action', expect.objectContaining({ p_action: 'map_agent' }));
-    expect(serviceRpc).not.toHaveBeenCalled();
+    expect(serviceRpc).toHaveBeenCalledWith('app_telephony_connection_action_authorized', expect.objectContaining({ p_actor: id, p_action: 'map_agent' }));
+    expect(provider.channels).not.toHaveBeenCalled(); expect(provider.users).not.toHaveBeenCalled();
   });
 
   it('checks Hatif, saves its channels, and advances to waiting for a test call', async () => {

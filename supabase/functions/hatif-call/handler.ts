@@ -13,6 +13,7 @@ export type HatifWebhookDependencies = {
   projectRef: string;
   loadAuth(connectionId: string): Promise<HatifWebhookAuth | null>;
   ingest(connectionId: string, channelId: string, call: Record<string, unknown>, recordingUrl: string | null): Promise<string>;
+  defer?(connectionId: string, channelId: string, call: Record<string, unknown>, recordingUrl: string | null): Promise<string>;
   verifySignature?: typeof verifyHatifSignature;
 };
 
@@ -96,8 +97,11 @@ export function createHatifWebhookHandler(deps: HatifWebhookDependencies) {
       const id = await deps.ingest(target.id, event.channelId, event.call, event.recordingUrl);
       return reply(200, { received: true, id });
     } catch {
-      console.error(JSON.stringify({ event: 'hatif_call_processing_failed' }));
-      return reply(200, { received: true, accepted: false });
+      let retryId: string | null = null;
+      try { retryId = await deps.defer?.(target.id, event.channelId, event.call, event.recordingUrl) ?? null; }
+      catch { console.error(JSON.stringify({ event: 'hatif_call_retry_storage_failed' })); }
+      console.error(JSON.stringify({ event: 'hatif_call_processing_failed', retry_queued: retryId !== null }));
+      return reply(200, { received: true, accepted: false, retry_queued: retryId !== null });
     }
   };
 }

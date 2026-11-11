@@ -6,6 +6,7 @@ export class HatifError extends Error {
 
 export function mapHatifStatus(value: unknown): string {
   const names = ['active','completed','missed','rejected_by_caller','rejected_by_callee','no_answer','cancelled','failed','ringing'];
+  if (value === null || value === undefined || typeof value === 'string' && !value.trim()) return 'unknown';
   const code = typeof value === 'number' ? value : Number(value);
   if (Number.isInteger(code) && code >= 0 && code <= 8) return names[code] ?? 'unknown';
   if (code === 9) return 'missed';
@@ -27,11 +28,7 @@ export function normalizeHatifPhone(value: unknown): string | null {
 export function hatifTimestamp(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   let text = value.trim();
-  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)) {
-    // The binding brief requires zone-less deliveries to mean Asia/Riyadh. The live/UTC
-    // discrepancy remains unverified; see docs/calling/providers/hatif.md §4.3.
-    text += '+03:00';
-  }
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)) text += 'Z';
   const parsed = Date.parse(text);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
 }

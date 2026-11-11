@@ -8,7 +8,7 @@ const migration = suffix => {
   assert.ok(name, `migration ${suffix}`);
   return readFileSync('supabase/migrations/' + name, 'utf8');
 };
-const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql'];
+const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql','_calling_fix_round_1.sql'];
 async function load(db, suffix) {
   const sql = migration(suffix);
   try { await db.exec(sql); }
@@ -19,9 +19,10 @@ async function callingDatabase() {
   await db.exec('ALTER ROLE service_role BYPASSRLS');
   await db.exec(`
     CREATE SCHEMA vault; CREATE SCHEMA net;
-    CREATE TABLE vault.secrets(name text PRIMARY KEY,secret text NOT NULL,updated_at timestamptz DEFAULT now());
+    CREATE TABLE vault.secrets(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text UNIQUE,secret text NOT NULL,updated_at timestamptz DEFAULT now());
     CREATE VIEW vault.decrypted_secrets AS SELECT name,secret AS decrypted_secret FROM vault.secrets;
-    CREATE FUNCTION vault.create_secret(text,text,text) RETURNS uuid LANGUAGE sql AS $$ INSERT INTO vault.secrets(name,secret) VALUES($2,$1) RETURNING gen_random_uuid() $$;
+    CREATE FUNCTION vault.create_secret(text,text,text) RETURNS uuid LANGUAGE sql AS $$ INSERT INTO vault.secrets(name,secret) VALUES($2,$1) RETURNING id $$;
+    CREATE FUNCTION vault.update_secret(uuid,text) RETURNS void LANGUAGE sql AS $$ UPDATE vault.secrets SET secret=$2,updated_at=now() WHERE id=$1 $$;
     CREATE FUNCTION net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds integer) RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Unexpected external request'; END $$;
     CREATE FUNCTION public.try_timestamptz(t text) RETURNS timestamptz LANGUAGE plpgsql AS $$ BEGIN RETURN t::timestamptz; EXCEPTION WHEN OTHERS THEN RETURN null; END $$;
     CREATE TABLE public.ai_automation_settings(call_result_ai boolean NOT NULL DEFAULT false);
@@ -92,7 +93,13 @@ const withoutPermission = async (key,fn) => {
   await db.query('DELETE FROM public.app_workspace_role_permissions WHERE role_id=$1 AND permission_key=$2',[role,key]);
   try { await fn(); } finally { await db.query('INSERT INTO public.app_workspace_role_permissions VALUES($1,$2,$3)',[role,key,'all']); }
 };
-const connectionAction = (action,id,payload={}) => rpc(PEOPLE.other,'app_telephony_connection_action',[action,id,JSON.stringify(payload)]);
+const connectionAction = async (action,id,payload={}) => {
+  await service();
+  try {
+    return (await db.query('SELECT public.app_telephony_connection_action_authorized($1,$2,$3,$4) v',[PEOPLE.other,action,id,JSON.stringify(payload)])).rows[0].v;
+  } finally { await root(); }
+};
+const narrowConnection = row => ({ id:row.id, agents:row.agents, name_proposals:row.name_proposals });
 
 try {
   assert.equal((await one(`SELECT count(*)::int n FROM public.app_workspace_role_permissions p JOIN public.app_workspace_roles r ON r.id=p.role_id
@@ -102,11 +109,10 @@ try {
   await denied(PEOPLE.agent,'app_telephony_connection_status',[null]);
   await withoutPermission('calls.connection_manage',()=>denied(PEOPLE.other,'app_telephony_connection_status',[null]));
   const hatif = await connectionAction('create_draft',null,{provider:'hatif',display_name:'Synthetic Hatif'});
-  const maqsam = await connectionAction('create_draft',null,{provider:'maqsam',api_origin:'https://api.fake1.maqsam.com'});
   assert.deepEqual(await rpc(PEOPLE.agent,'app_telephony_setup_state',[]),{connected:false});
   await service();
   assert.equal((await one('SELECT public.app_calling_wallet_daily() v')).v,false);
-  assert.equal((await one(`SELECT count(*)::int n FROM public.app_telephony_connections`)).n,2);
+  assert.equal((await one(`SELECT count(*)::int n FROM public.app_telephony_connections`)).n,1);
   await root();
   pass('setup starts disconnected and absent wallet, module, setup and AI-worker objects skip cleanly');
   await assert.rejects(()=>connectionAction('create_draft',null,{provider:'hatif'}));
@@ -115,6 +121,7 @@ try {
 
   const secret = 'synthetic-client-secret-not-a-real-credential';
   await denied(PEOPLE.agent,'app_telephony_connection_action',['save_credentials',hatif.connection_id,JSON.stringify({client_id:'fake-client',client_secret:secret})]);
+  await connectionAction('save_credentials',hatif.connection_id,{client_id:'fake-client',client_secret:secret,webhook_secret:'a'.repeat(32)});
   await connectionAction('save_credentials',hatif.connection_id,{client_id:'fake-client',client_secret:secret,webhook_secret:'a'.repeat(32)});
   assert.equal((await one('SELECT count(*)::int n FROM vault.secrets WHERE name LIKE $1',[`telephony/${hatif.connection_id}/%`])).n,3);
   const publicStatus = await rpc(PEOPLE.other,'app_telephony_connection_status',[hatif.connection_id]);
@@ -162,29 +169,70 @@ try {
   }
   pass('each channel signing key is permission-checked, Vault-only and available only to webhook authentication');
 
+  await db.query('UPDATE public.users SET name_ar=$2,name_en=$3 WHERE id=$1',[PEOPLE.agent,'Arabic Match','Different English']);
+  await db.query('UPDATE public.users SET name_ar=$2,name_en=$3 WHERE id=$1',[PEOPLE.other,'عربي مختلف','English Match']);
   await service();
-  await db.query(`SELECT public.app_telephony_service_action('save_agents',$1,$2)`,[hatif.connection_id,JSON.stringify({agents:[{id:'agent-1',name:PEOPLE.agent,email:'agent@example.test'}]})]);
-  await db.query(`SELECT public.app_telephony_service_action('save_agents',$1,$2)`,[maqsam.connection_id,JSON.stringify({agents:[{identifier:'agent-1',userId:'agent-1',name:PEOPLE.agent,email:'agent@example.test'}]})]);
+  await db.query(`SELECT public.app_telephony_service_action('save_agents',$1,$2)`,[hatif.connection_id,JSON.stringify({agents:[
+    {id:'agent-1',name:PEOPLE.agent,email:'agent@example.test'},
+    {id:'arabic-agent',name:'Arabic Match',email:null},
+    {id:'english-agent',name:'English Match',email:null},
+  ]})]);
   await root();
-  assert.equal((await one('SELECT mapped_by FROM public.app_telephony_agents WHERE connection_id=$1',[hatif.connection_id])).mapped_by,'email');
+  assert.equal((await one(`SELECT mapped_by FROM public.app_telephony_agents WHERE connection_id=$1 AND provider_user_id='agent-1'`,[hatif.connection_id])).mapped_by,'email');
   await withoutPermission('calls.agents_map',()=>denied(PEOPLE.other,'app_telephony_connection_action',['map_agent',hatif.connection_id,JSON.stringify({provider_user_id:'agent-1',user_id:PEOPLE.agent,mapped_by:'manual'})]));
-  await connectionAction('map_agent',hatif.connection_id,{provider_user_id:'agent-1',user_id:PEOPLE.agent,mapped_by:'manual'});
+  await withoutPermission('calls.connection_manage',async()=>{
+    const view = await rpc(PEOPLE.other,'app_telephony_agents_status',[hatif.connection_id]);
+    assert.equal(view.length,1); assert.deepEqual(Object.keys(view[0]),['id','agents','name_proposals']);
+    assert.equal(view[0].name_proposals.length,2);
+    assert.ok(!JSON.stringify(view[0]).includes('client_id_last4'));
+    await denied(PEOPLE.other,'app_telephony_connection_status',[hatif.connection_id]);
+    const mapped = await connectionAction('map_agent',hatif.connection_id,{provider_user_id:'english-agent',user_id:PEOPLE.other,mapped_by:'name_confirmed'});
+    assert.deepEqual(Object.keys(mapped[0]),['id','agents','name_proposals']);
+    assert.equal(mapped[0].agents.find(agent=>agent.provider_user_id==='english-agent').mapped_by,'name_confirmed');
+    await connectionAction('map_agent',hatif.connection_id,{provider_user_id:'arabic-agent',user_id:PEOPLE.agent,mapped_by:'name_confirmed'});
+  });
+  await assert.rejects(()=>connectionAction('map_agent',hatif.connection_id,{provider_user_id:'arabic-agent',user_id:PEOPLE.other,mapped_by:'name_confirmed'}));
   await db.query('UPDATE public.users SET is_active=false WHERE id=$1',[PEOPLE.agent]);
   await connectionAction('map_agent',hatif.connection_id,{provider_user_id:'agent-1',user_id:PEOPLE.agent,mapped_by:'manual'});
   await db.query('UPDATE public.users SET is_active=true WHERE id=$1',[PEOPLE.agent]);
-  pass('staff mapping checks its own permission, uses email automatically and keeps inactive users mappable');
+  pass('a mapper-only role sees narrow staff data and confirms distinct Arabic or English names');
 
-  const common = {provider_call_id:'same-call',direction:'inbound',status:'completed',call_time:'2026-11-11T08:00:00Z',customer_phone:'0501234567',
+  await connectionAction('archive',hatif.connection_id);
+  const maqsam = await connectionAction('create_draft',null,{provider:'maqsam',api_origin:'https://api.fake1.maqsam.com/'});
+  await connectionAction('save_credentials',maqsam.connection_id,{client_id:'synthetic-maqsam',client_secret:'synthetic-only'});
+  await service();
+  await db.query(`SELECT public.app_telephony_service_action('save_agents',$1,$2)`,[maqsam.connection_id,JSON.stringify({agents:[{identifier:'agent-1',userId:'agent-1',name:PEOPLE.agent,email:'agent@example.test'}]})]);
+  await db.query(`SELECT public.app_telephony_service_action('check_succeeded',$1,'{}')`,[maqsam.connection_id]);
+  await db.query(`UPDATE public.app_telephony_connections SET test_started_at='2026-11-12T00:00:00Z' WHERE id=$1`,[maqsam.connection_id]);
+  await db.query(`UPDATE app_private.maqsam_auto_import SET next_start='2026-11-12T00:00:00Z' WHERE singleton`);
+  assert.equal((await one('SELECT enabled FROM app_private.maqsam_auto_import WHERE singleton')).enabled,true);
+  await root();
+  pass('one open connection per company and a successful Maqsam check enable its importer');
+
+  const common = {provider_call_id:'same-call',direction:'inbound',status:'completed',call_time:'2026-11-12T01:00:00Z',customer_phone:'0501234567',
     caller_number:'0501234567',callee_number:'920000000',agent_provider_id:'agent-1',duration_seconds:42,ai_summary:'Synthetic summary',
     transcription_text:'Synthetic transcript',sentiment:'neutral',provider_channel_id:'shared-test'};
-  await db.query('UPDATE app_private.maqsam_auto_import SET enabled=true,connection_id=$1',[maqsam.connection_id]);
   await service();
-  await db.query(`SELECT public.app_telephony_service_action('check_succeeded',$1,'{}')`,[maqsam.connection_id]);
-  await db.query(`SELECT public.app_telephony_service_action('check_succeeded',$1,'{}')`,[hatif.connection_id]);
   const claim = (await one('SELECT public.app_maqsam_auto_claim() v')).v;
   assert.ok(claim);
   assert.equal(claim.connection_id,maqsam.connection_id);
+  assert.equal(claim.start,Date.parse('2026-11-12T00:00:00Z')/1000);
+  await db.query('SELECT public.app_maqsam_auto_stage($1,$2)',[claim.lease,JSON.stringify([{...common,provider_call_id:'historical-call',maqsam_call_id:'historical-call',call_time:'2026-11-10T01:00:00Z',status:'missed',agent_provider_id:'new-hire',agent_name:'Unmapped New Hire',transcription_text:null,ai_summary:null}])]);
+  await root();
+  assert.equal((await one(`SELECT count(*)::int n FROM public.app_capture_queue`)).n,0);
+  assert.equal((await one(`SELECT agent_name FROM public.call_logs WHERE provider_call_id='historical-call'`)).agent_name,'Unmapped New Hire');
+  assert.equal((await one(`SELECT provider_name FROM public.app_telephony_agents WHERE connection_id=$1 AND provider_user_id='new-hire'`,[maqsam.connection_id])).provider_name,'Unmapped New Hire');
+  await service();
   await db.query('SELECT public.app_maqsam_auto_stage($1,$2)',[claim.lease,JSON.stringify([{...common,maqsam_call_id:'same-call',maqsam_state:'serviced'}])]);
+  await db.query('SELECT public.app_maqsam_auto_stage($1,$2)',[claim.lease,JSON.stringify([{...common,status:'ringing',ai_summary:null,transcription_text:null,maqsam_call_id:'same-call'}])]);
+  await connectionAction('pause',maqsam.connection_id);
+  assert.equal((await one('SELECT enabled FROM app_private.maqsam_auto_import WHERE singleton')).enabled,false);
+  await connectionAction('resume',maqsam.connection_id);
+  assert.equal((await one('SELECT enabled FROM app_private.maqsam_auto_import WHERE singleton')).enabled,true);
+  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[maqsam.connection_id]);
+  await connectionAction('archive',maqsam.connection_id);
+  assert.equal((await one('SELECT enabled FROM app_private.maqsam_auto_import WHERE singleton')).enabled,false);
+  await db.query(`UPDATE public.app_telephony_connections SET status='waiting_for_test_call',test_started_at='2026-11-12T00:00:00Z' WHERE id=$1`,[hatif.connection_id]);
   const hatifCall = await one('SELECT public.app_hatif_call_ingest($1,$2,$3,$4) v',[hatif.connection_id,'shared-test',JSON.stringify({...common,hatif_workspace_id:'fake-workspace',raw_event:{callId:'same-call'}}),'https://recordings.voxa.sa/synthetic-audio']);
   await root();
   const rows = await all(`SELECT direction,status,contact_phone,duration_seconds,summary,sentiment,transcription,creation_time,agent_user_id,agent_name
@@ -209,11 +257,9 @@ try {
   assert.equal((await one(`SELECT count(*)::int n FROM public.app_contacts WHERE source_table='call_logs' AND outcome='answered'`)).n,2);
   pass('both providers enter the existing queue and produce the same answered-call work');
 
-  await service();
-  await db.query('SELECT public.app_maqsam_auto_stage($1,$2)',[claim.lease,JSON.stringify([{...common,status:'ringing',ai_summary:null,transcription_text:null,maqsam_call_id:'same-call'}])]);
   await root();
   assert.equal((await one(`SELECT count(*)::int n FROM public.call_logs WHERE provider_call_id='same-call'`)).n,2);
-  const enriched = await one(`SELECT status,summary FROM public.call_logs WHERE connection_id=$1`,[maqsam.connection_id]);
+  const enriched = await one(`SELECT status,summary FROM public.call_logs WHERE connection_id=$1 AND provider_call_id='same-call'`,[maqsam.connection_id]);
   assert.equal(enriched.status,'completed');assert.equal(enriched.summary,'Synthetic summary');
   assert.equal((await one(`SELECT count(*)::int n FROM public.app_capture_queue`)).n,2);
   pass('idempotent richer replay cannot duplicate a call, erase intelligence or regress a terminal status');
@@ -283,7 +329,7 @@ try {
       RETURN jsonb_build_object('ok',true,'mode','shadow'); END $$;
     SELECT app_private.calling_wallet_seed();
   `);
-  assert.equal((await one(`SELECT count(*)::int n FROM app_private.setup_items WHERE key='calling_connected' AND kind='sales' AND sort_order=60 AND NOT required AND settings_key IS NULL AND check_fn='app_private.setup_check_calling_connected' AND module='calling' AND service='/api/telephony/connection'`)).n,1);
+  assert.equal((await one(`SELECT count(*)::int n FROM app_private.setup_items WHERE key='calling_connected' AND kind='technical' AND sort_order=60 AND NOT required AND settings_key='calls.connection_manage' AND check_fn='app_private.setup_check_calling_connected' AND module='calling' AND service='/api/telephony/connection'`)).n,1);
   assert.equal((await one(`SELECT count(*)::int n FROM public.app_wallet_services WHERE service_key IN ('calling_connection_month','calling_recording_gb_month')`)).n,2);
   assert.equal((await one(`SELECT count(*)::int n FROM public.app_price_list WHERE service_key LIKE 'calling_%' AND fixed_price_sar IS NULL AND cost_basis='fixed' AND cost_amount=0 AND margin_pct=30 AND module='core' AND NOT is_active`)).n,2);
   assert.deepEqual(await rpc(PEOPLE.agent,'app_telephony_setup_state',[]),{connected:true});
@@ -335,32 +381,41 @@ try {
   assert.equal((await one('SELECT public.app_calling_wallet_daily() v')).v,true);
   assert.equal((await one('SELECT public.app_calling_wallet_daily() v')).v,true);
   await root();
-  const storage = await one(`SELECT quantity,ref FROM public.wallet_meter_calls WHERE service='calling_recording_gb_month'`);
-  assert.ok(Math.abs(Number(storage.quantity)-(100+2048+2048)/1073741824)<1e-12);
+  const storage = await one(`SELECT quantity,ref,meta FROM public.wallet_meter_calls WHERE service='calling_recording_gb_month'`);
+  assert.ok(Math.abs(Number(storage.quantity)-(100+2048+2048)/1073741824/Number(storage.meta.days_in_month))<1e-12);
   assert.match(storage.ref,/^rec_gb:\d{4}-\d{2}-\d{2}$/);
   assert.equal((await one(`SELECT count(*)::int n FROM public.wallet_meter_calls WHERE service='calling_recording_gb_month'`)).n,1);
   pass('completed calls meter rounded minutes once and the daily job records Riyadh-dated active recording GB');
 
-  await connectionAction('save_credentials',maqsam.connection_id,{client_id:'synthetic-maqsam',client_secret:'synthetic-only'});
   await service();
-  await db.query(`SELECT public.app_telephony_service_action('check_succeeded',$1,'{}')`,[maqsam.connection_id]);
-  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[maqsam.connection_id]);
+  await db.query(`UPDATE public.app_telephony_connections SET status='waiting_for_test_call' WHERE id=$1`,[hatif.connection_id]);
+  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[hatif.connection_id]);
   await root();
-  await connectionAction('pause',maqsam.connection_id);
-  await connectionAction('resume',maqsam.connection_id);
-  await connectionAction('archive',maqsam.connection_id);
+  assert.equal((await one('SELECT count(*)::int n FROM public.wallet_subscription_calls')).n,1);
+  await connectionAction('rotate_webhook_secret',hatif.connection_id);
+  assert.equal((await one('SELECT status FROM public.app_telephony_connections WHERE id=$1',[hatif.connection_id])).status,'live');
+  assert.equal((await one('SELECT count(*)::int n FROM public.wallet_subscription_calls')).n,1);
+  await connectionAction('pause',hatif.connection_id);
+  await connectionAction('resume',hatif.connection_id);
+  assert.equal((await one('SELECT count(*)::int n FROM public.wallet_subscription_calls')).n,2);
+  await service();
+  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[hatif.connection_id]);
+  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[hatif.connection_id]);
+  await root();
+  assert.equal((await one('SELECT count(*)::int n FROM public.wallet_subscription_calls')).n,3);
+  await connectionAction('pause',hatif.connection_id);
+  await connectionAction('archive',hatif.connection_id);
   const subscriptions = await all('SELECT * FROM public.wallet_subscription_calls ORDER BY ctid');
-  assert.equal(subscriptions.length,4);
-  assert.equal(subscriptions[0].item,'calling_connection_month');
-  assert.equal(subscriptions[1].at_period_end,true);
-  assert.equal(subscriptions[2].item,'calling_connection_month');
-  assert.equal(subscriptions[2].ref,`calling_connection:${maqsam.connection_id}`);
-  assert.equal(subscriptions[3].at_period_end,false);
-  pass('pause, resume and archive account for the same connection subscription ref');
+  assert.deepEqual(subscriptions.map(row=>[row.item,row.at_period_end,row.ended]),[
+    ['calling_connection_month',null,false], [null,true,true], ['calling_connection_month',null,false], [null,true,true], [null,false,true],
+  ]);
+  assert.ok(subscriptions.every(row=>row.ref===`calling_connection:${hatif.connection_id}`));
+  pass('rotation preserves live, resume waits without activation, and each live period activates once');
 
   assert.equal(Number((await one(`SELECT app_private.calling_working_hours_between('2026-11-13 08:00+03','2026-11-16 08:00+03') v`)).v),9);
   assert.equal(Number((await one(`SELECT app_private.calling_working_hours_between('2026-11-16 08:00+03','2026-11-19 17:00+03') v`)).v),36);
   await service();
+  await db.query(`UPDATE public.app_telephony_connections SET status='live' WHERE id=$1`,[hatif.connection_id]);
   for (let i=0;i<3;i++) await db.query(`SELECT public.app_telephony_service_action('check_failed',$1,$2)`,[hatif.connection_id,JSON.stringify({code:'wrong_credentials',provider_status:401,auth_failure:true})]);
   await root();
   const authHealth = (await rpc(PEOPLE.other,'app_telephony_health',[])).find(row=>row.provider==='hatif');
@@ -380,6 +435,29 @@ try {
   }
   pass('working-hours silence and three provider auth failures feed app and company health, and recovery resets auth');
 
+  const retryPayload={...common,provider_call_id:'retry-call',agent_name:'Retry Person',raw_event:{callId:'retry-call'}};
+  await denied(PEOPLE.other,'app_hatif_call_retry_store',[hatif.connection_id,'shared-test',JSON.stringify(retryPayload),null]);
+  await service();
+  const retryId=(await one('SELECT public.app_hatif_call_retry_store($1,$2,$3,$4) v',[hatif.connection_id,'shared-test',JSON.stringify(retryPayload),'https://recordings.voxa.sa/retry-call'])).v;
+  for(let i=0;i<3;i++){
+    const job=(await one('SELECT public.app_hatif_call_retry_claim(2) v')).v[0];
+    assert.equal(job.id,retryId);
+    await db.query('SELECT public.app_hatif_call_retry_finish($1,false,$2)',[retryId,'Synthetic ingest failure']);
+    await db.query('UPDATE app_private.app_hatif_call_retries SET next_attempt_at=now() WHERE id=$1',[retryId]);
+  }
+  await root();
+  const retryHealth=(await rpc(PEOPLE.other,'app_telephony_health',[]))[0];
+  assert.equal(retryHealth.health_status,'error');assert.equal(Number(retryHealth.call_processing_failures),1);
+  await service();
+  assert.ok(!(await one('SELECT payload::text text FROM app_private.app_hatif_call_retries WHERE id=$1',[retryId])).text.includes('recordings.voxa.sa'));
+  await db.query('SELECT app_private.telephony_ingest_call($1,$2)',[hatif.connection_id,JSON.stringify(retryPayload)]);
+  await db.query('SELECT public.app_hatif_call_retry_finish($1,true)',[retryId]);
+  assert.equal((await one('SELECT count(*)::int n FROM app_private.app_hatif_call_retries')).n,0);
+  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[hatif.connection_id]);
+  assert.equal((await one('SELECT public.app_maqsam_auto_import_tick() v')).v,false);
+  await root();
+  pass('URL-stripped service-only call retries raise health after three failures and clear after ingest');
+
   await db.query(`UPDATE app_private.module_flags SET enabled=false WHERE key='calling'`);
   await service();
   assert.equal((await one(`SELECT public.app_calling_tick('contacts') v`)).v,false);
@@ -394,7 +472,7 @@ try {
   assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_telephony_connections`)).rows[0].n,0);
   assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_calling_settings WHERE id AND NOT contact_sync AND NOT own_transcription AND recording_retention_days IS NULL`)).rows[0].n,1);
   await replay.close();
-  pass('all five calling migrations replay on a second blank disposable database with defaults off');
+  pass('all six calling migrations replay on a second blank disposable database with defaults off');
   console.log(`${passed} calling database checks passed; synthetic data only.`);
 } catch (error) {
   console.error(error);

@@ -21,15 +21,16 @@ describe('Hatif published call contract', () => {
     expect(mapHatifStatus(9)).toBe('missed');
     expect(mapHatifStatus(99)).toBe('unknown');
     expect(mapHatifStatus(undefined)).toBe('unknown');
+    expect(mapHatifStatus('')).toBe('unknown');
   });
-  it('normalizes Saudi and international numbers, call lengths and Riyadh zone-less timestamps', () => {
+  it('normalizes Saudi and international numbers, call lengths and UTC zone-less timestamps', () => {
     expect(normalizeHatifPhone('0501234567')).toBe('+966501234567');
     expect(normalizeHatifPhone('9660501234567')).toBe('+966501234567');
     expect(normalizeHatifPhone('962790000001')).toBe('+962790000001');
     expect(normalizeHatifPhone('not a number')).toBeNull();
     expect(hatifDuration('00:01:42')).toBe(102);
     expect(hatifDuration('01:42')).toBe(102);
-    expect(hatifTimestamp('2026-07-23T13:09:30.858173')).toBe('2026-07-23T10:09:30.858Z');
+    expect(hatifTimestamp('2026-07-23T13:09:30.858173')).toBe('2026-07-23T13:09:30.858Z');
     expect(hatifTimestamp('2026-10-20T09:15:03.120Z')).toBe('2026-10-20T09:15:03.120Z');
   });
   it('parses the real-shaped example, strips every recording URL and tolerates optional transcript roles', () => {

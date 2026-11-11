@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
-import { readFleetRegistry, safeStepDetail } from './lib/onboardingSteps.mjs';
+import { activeRegistryCompanies, readFleetRegistry, safeStepDetail } from './lib/onboardingSteps.mjs';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -48,11 +48,12 @@ export async function collectSetupProgress({
   accessToken = process.env.SUPABASE_ACCESS_TOKEN,
   fetchImpl = fetch,
   now = () => new Date().toISOString(),
+  warn = console.warn,
 }) {
   const at = now();
   const rows = [];
   const clients = [];
-  for (const [slug, company] of Object.entries(companies)) {
+  for (const [slug, company] of activeRegistryCompanies(companies, warn)) {
     try {
       const serviceKey = await readServiceKey({ ref: company.ref, accessToken, fetchImpl });
       const items = await readSetupItems({ ref: company.ref, serviceKey, fetchImpl });

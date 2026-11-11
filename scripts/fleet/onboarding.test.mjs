@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { AUTH_SETTINGS, buildAuthPatch } from './auth-settings.mjs';
-import { buildAuthEmailPatch, ensureSendingKey, fillTemplate, redactPatch } from './lib/email.mjs';
-import { deployHosting, hostingEnvironment, waitForDomain } from './lib/hosting.mjs';
+import { AUTH_SETTINGS, buildAuthPatch, main as authSettingsMain } from './auth-settings.mjs';
+import { buildAuthEmailPatch, ensureSendingKey, fillTemplate, redactPatch, resendClient } from './lib/email.mjs';
+import { deployHosting, deployProduction, hostingEnvironment, vercel, waitForDomain } from './lib/hosting.mjs';
 import {
-  companyArguments, createStepRecorder, ensureOwner, EXTRA_FUNCTIONS, FUNCTIONS, sendOwnerPasswordEmail,
+  activeRegistryCompanies, companyArguments, createStepRecorder, deployFunctions, ensureOwner, EXTRA_FUNCTIONS, FUNCTIONS,
+  sendOwnerPasswordEmail, upsertFleetOnboarding, readFleetRegistry,
 } from './lib/onboardingSteps.mjs';
 import { EXTRA_STEPS, orderedSteps, runOnboarding } from './new-company.mjs';
 import { sendOwnerLink } from './owner-link.mjs';
 import { collectSetupProgress, companyProgress, writeSetupProgress } from './setup-progress.mjs';
+import { companiesFrom } from './lib/aiBilling.mjs';
+import { startRelease } from './lib/rollout.mjs';
 
 const origins = {
   origin: 'https://demo1.app.wassel.re',
@@ -19,44 +24,98 @@ const companyOptions = {
   slug: 'demo1', nameEn: 'Demo', nameAr: 'تجربة', ownerEmail: 'a@example.invalid', ownerName: 'A',
 };
 const response = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
+const temporaryDirectory = (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'onboarding-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+};
 
-test('the Auth patch uses the shared password and sign-up settings', () => {
-  const config = JSON.parse(readFileSync(new URL('../../config/auth-settings.json', import.meta.url), 'utf8'));
-  const patch = buildAuthPatch(config, origins);
-  for (const [key, value] of Object.entries(config.settings)) assert.equal(patch[key], value);
+function withResendKey(t) {
+  const previous = process.env.RESEND_API_KEY;
+  process.env.RESEND_API_KEY = 'fake-resend-management-key';
+  t.after(() => {
+    if (previous === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = previous;
+  });
+}
+
+test('Auth patches contain settings by default and redirects only when requested', () => {
+  const patch = buildAuthPatch(AUTH_SETTINGS, origins);
+  assert.deepEqual(patch, AUTH_SETTINGS.settings);
   assert.equal(AUTH_SETTINGS.settings.password_min_length, 8);
   assert.equal(patch.disable_signup, true);
   assert.equal(patch.password_hibp_enabled, true);
-  assert.equal(patch.site_url, origins.origin);
-  assert.equal(patch.uri_allow_list, `${origins.origin}/auth/reset-password,${origins.reachableOrigin}/auth/reset-password,${origins.reachableOrigin}/**`);
+  assert.equal('site_url' in patch, false);
+  const redirected = buildAuthPatch(AUTH_SETTINGS, origins, { redirects: true });
+  assert.equal(redirected.site_url, origins.origin);
+  assert.equal(redirected.uri_allow_list, `${origins.origin}/auth/reset-password,${origins.reachableOrigin}/auth/reset-password,${origins.reachableOrigin}/**`);
 });
 
-test('the Auth email patch is bilingual, company-named, escaped and redacted', () => {
+function ownerVariant(html, owner) {
+  return html.replace(/\{\{ if (not )?\.Data\.owner \}\}([\s\S]*?)(?:\{\{ else \}\}([\s\S]*?))?\{\{ end \}\}/g,
+    (match, negated, yes, no = '') => (negated ? !owner : owner) ? yes : no);
+}
+
+test('both Auth emails render distinct owner and team wording without an owner ignore instruction', () => {
   const patch = buildAuthEmailPatch({ nameEn: 'Demo & Co', nameAr: 'شركة <تجربة>', smtpPassword: 're_scoped_secret' });
   assert.equal(patch.smtp_host, 'smtp.resend.com');
   assert.equal(patch.smtp_port, '465');
   assert.equal(patch.smtp_user, 'resend');
   assert.equal(patch.smtp_admin_email, 'app@wassel.re');
   assert.equal(patch.smtp_sender_name, 'Demo & Co via Wassel');
-  assert.equal(patch.smtp_max_frequency, 30);
-  assert.equal(patch.rate_limit_email_sent, 100);
-  assert.equal(patch.mailer_otp_exp, 86400);
-  for (const content of [patch.mailer_templates_invite_content, patch.mailer_templates_recovery_content]) {
+  for (const [kind, content] of Object.entries({
+    invite: patch.mailer_templates_invite_content,
+    recovery: patch.mailer_templates_recovery_content,
+  })) {
     assert.match(content, /Demo &amp; Co/);
     assert.match(content, /شركة &lt;تجربة&gt;/);
-    assert.match(content, /Accept invitation|Reset password/);
     assert.match(content, /\{\{ \.ConfirmationURL \}\}/);
     assert.equal(content.includes('{{company_'), false);
+    const owner = ownerVariant(content, true);
+    const team = ownerVariant(content, false);
+    assert.match(owner, /Your company's Wassel is ready/);
+    assert.match(owner, /منصة وصل لشركتك جاهزة/);
+    assert.match(owner, /Need help\? Contact Wassel support\./);
+    assert.equal(owner.includes('ignore this email'), false, `${kind} owner must not say ignore`);
+    assert.equal(owner.includes('تجاهل هذه الرسالة'), false, `${kind} owner must not say ignore in Arabic`);
+    assert.equal(team.includes("Your company's Wassel is ready"), false);
+    if (kind === 'recovery') {
+      assert.match(team, /Reset your Demo &amp; Co password/);
+      assert.match(team, /ignore this email/);
+    } else {
+      assert.match(team, /Welcome to Demo &amp; Co/);
+      assert.match(team, /You have been invited to join/);
+    }
   }
-  assert.match(patch.mailer_subjects_invite, /دعوة/);
-  assert.match(patch.mailer_subjects_invite, /Invitation to Demo & Co/);
-  const printed = JSON.stringify(redactPatch(patch));
-  assert.equal(printed.includes('re_scoped_secret'), false);
-  assert.equal(JSON.parse(printed).smtp_pass, '[set]');
+  assert.equal(JSON.stringify(redactPatch(patch)).includes('re_scoped_secret'), false);
   assert.throws(() => fillTemplate('{{company_unknown}}', { nameEn: 'Demo', nameAr: 'تجربة' }), /Unknown company placeholder/);
 });
 
-test('a dry-run sending-key check makes no Resend calls or writes', async () => {
+test('both Auth emails use only named colours, readable text, Western digits and split fallback directions', () => {
+  const patch = buildAuthEmailPatch({ nameEn: 'Demo', nameAr: 'تجربة', smtpPassword: 're_scoped_secret' });
+  const colours = new Set(['#F8F5E9', '#FFFFFF', '#302820', '#6B4226', '#E8D9C0', '#B8734F', '#8E2F22', '#F6DED8', '#2F5634', '#E2ECDF', '#8A7A6C']);
+  const borders = new Set(['rgba(107,66,38,0.14)', 'rgba(107,66,38,0.10)']);
+  for (const content of [patch.mailer_templates_invite_content, patch.mailer_templates_recovery_content]) {
+    for (const match of content.matchAll(/#[0-9A-Fa-f]{6}\b/g)) assert.ok(colours.has(match[0].toUpperCase()), match[0]);
+    for (const match of content.matchAll(/rgba\([^)]+\)/g)) assert.ok(borders.has(match[0]), match[0]);
+    const sizes = [...content.matchAll(/font-size:(\d+)px/g)].map((match) => Number(match[1]));
+    assert.ok(sizes.length > 0);
+    for (const size of sizes) {
+      assert.ok(size >= 14, `text is ${size}px`);
+      assert.ok([14, 16, 18, 20, 24, 28, 30].includes(size), `non-standard size ${size}`);
+    }
+    assert.equal(/[٠-٩]/.test(content), false);
+    assert.equal(content.includes('٢٤'), false);
+    assert.match(content, /24 hours/);
+    assert.match(content, /24 ساعة/);
+    assert.match(content, /<p dir="rtl"[^>]*>إن لم يعمل الزر، انسخ هذا الرابط:<\/p>/);
+    assert.match(content, /<p dir="ltr"[^>]*>If the button does not work, copy this link:<\/p>/);
+    assert.equal(content.includes('Reply to'), false);
+    assert.equal(/gradient\(/.test(content), false);
+  }
+});
+
+test('dry-run sending-key checks make no Resend calls or writes', async () => {
   const result = await ensureSendingKey({
     slug: 'demo1', dryRun: true,
     resend: { listKeys: async () => { throw new Error('network'); } },
@@ -65,7 +124,7 @@ test('a dry-run sending-key check makes no Resend calls or writes', async () => 
   assert.deepEqual(result, { created: false, dryRun: true });
 });
 
-test('an existing sending key and configured SMTP are left unchanged', async () => {
+test('an existing sending key with configured SMTP is unchanged', async () => {
   const result = await ensureSendingKey({
     slug: 'demo1', smtpConfigured: true,
     resend: {
@@ -74,117 +133,197 @@ test('an existing sending key and configured SMTP are left unchanged', async () 
       createKey: async () => { throw new Error('not needed'); },
     },
   });
-  assert.deepEqual(result, { created: false, keyId: 'key_1' });
+  assert.deepEqual(result, { created: false, keyId: 'key_1', supersededKeyIds: [] });
 });
 
-test('a new domain-scoped key never deletes the old key and stores only its id', async () => {
-  const createdBody = [];
+test('email replacement creates and patches before deleting every superseded key', async (t) => {
+  withResendKey(t);
+  const events = [];
   const writes = [];
-  const result = await ensureSendingKey({
-    slug: 'demo1', smtpConfigured: false,
-    resend: {
-      listKeys: async () => ({ data: [{ id: 'old', name: 'wd-demo1' }] }),
-      listDomains: async () => ({ data: [{ id: 'domain_1', name: 'wassel.re', status: 'verified', capabilities: { sending: 'enabled' } }] }),
-      createKey: async (body) => { createdBody.push(body); return { id: 'new', token: 're_new_scoped' }; },
+  const resend = {
+    listKeys: async () => ({ data: [{ id: 'old-1', name: 'wd-demo1' }, { id: 'other', name: 'another' }, { id: 'old-2', name: 'wd-demo1' }] }),
+    listDomains: async () => ({ data: [{ id: 'domain_1', name: 'wassel.re', status: 'verified', capabilities: { sending: 'enabled' } }] }),
+    createKey: async (body) => { events.push(['create', body]); return { id: 'new', token: 're_new_scoped' }; },
+    deleteKey: async (id) => events.push(['delete', id]),
+  };
+  const step = orderedSteps().find((entry) => entry.key === 'email');
+  const detail = await step.run({
+    slug: 'demo1', nameEn: 'Demo', nameAr: 'تجربة', ref: 'fakecompanyref000001', ...origins,
+    resend, rotateEmailKey: false, writeSecrets: (slug, value) => writes.push({ slug, value }),
+    api: async (path, options) => {
+      if (!options?.method) return { external_email_enabled: false, smtp_host: null };
+      events.push(['patch', options.body]);
+      return {};
     },
-    writeSecrets: (slug, value) => writes.push({ slug, value }),
   });
-  assert.deepEqual(createdBody, [{ name: 'wd-demo1', permission: 'sending_access', domain_id: 'domain_1' }]);
+  assert.deepEqual(events.map(([event]) => event), ['create', 'patch', 'delete', 'delete']);
+  assert.deepEqual(events.slice(2), [['delete', 'old-1'], ['delete', 'old-2']]);
+  assert.equal(events[0][1].name, 'wd-demo1');
+  assert.equal(events[0][1].permission, 'sending_access');
+  assert.equal(events[0][1].domain_id, 'domain_1');
+  assert.equal(events[1][1].smtp_pass, 're_new_scoped');
   assert.deepEqual(writes, [{ slug: 'demo1', value: { resendKeyId: 'new' } }]);
-  assert.equal(result.created, true);
-  assert.equal(result.token, 're_new_scoped');
-  await assert.rejects(ensureSendingKey({
-    slug: 'demo1',
-    resend: {
-      listKeys: async () => ({ data: [] }),
-      listDomains: async () => ({ data: [{ id: 'domain_1', name: 'wassel.re', status: 'pending', capabilities: { sending: 'disabled' } }] }),
-      createKey: async () => { throw new Error('must not create'); },
-    },
-  }), /not verified/);
+  assert.match(detail, /deleted old keys: old-1, old-2/);
 });
 
-test('hosting environment keeps staging and enables the client summary switch', () => {
-  const { releaseBranch, variables } = hostingEnvironment({ slug: 'demo1', ref: 'fakecompanyref000001', origin: origins.origin, anonKey: 'anon', serviceRoleKey: 'service' });
-  const byKey = Object.fromEntries(variables.map((entry) => [entry.key, entry]));
-  assert.equal(releaseBranch, 'release');
-  assert.equal(byKey.APP_PROJECT_REF.value, 'fakecompanyref000001');
-  assert.equal(byKey.SUPABASE_URL.value, 'https://fakecompanyref000001.supabase.co');
+test('a failed SMTP patch or unverified domain never deletes an old key', async (t) => {
+  withResendKey(t);
+  let deleted = 0;
+  const resend = {
+    listKeys: async () => ({ data: [{ id: 'old', name: 'wd-demo1' }] }),
+    listDomains: async () => ({ data: [{ id: 'domain_1', name: 'wassel.re', status: 'verified', capabilities: { sending: 'enabled' } }] }),
+    createKey: async () => ({ id: 'new', token: 're_new_scoped' }),
+    deleteKey: async () => { deleted += 1; },
+  };
+  const step = orderedSteps().find((entry) => entry.key === 'email');
+  await assert.rejects(step.run({
+    slug: 'demo1', nameEn: 'Demo', nameAr: 'تجربة', ref: 'fakecompanyref000001', ...origins,
+    resend, rotateEmailKey: true, writeSecrets: () => {},
+    api: async (path, options) => {
+      if (!options?.method) return { external_email_enabled: true, smtp_host: 'smtp.resend.com' };
+      throw new Error('PATCH failed');
+    },
+  }), /PATCH failed/);
+  assert.equal(deleted, 0);
+  await assert.rejects(ensureSendingKey({
+    slug: 'demo1', writeSecrets: () => {},
+    resend: { ...resend, listDomains: async () => ({ data: [{ name: 'wassel.re', status: 'pending', capabilities: { sending: 'disabled' } }] }) },
+  }), /not verified/);
+  assert.equal(deleted, 0);
+});
+
+test('the real Resend client exposes key deletion by ID', async () => {
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, 'https://api.resend.com/api-keys/key_1');
+    assert.equal(options.method, 'DELETE');
+    return response({ id: 'key_1', deleted: true });
+  };
+  try {
+    assert.deepEqual(await resendClient('fake-management-key').deleteKey('key_1'), { id: 'key_1', deleted: true });
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test('hosting configures Mumbai, staging and the client-summary switch without waiting for DNS', async () => {
+  const environment = hostingEnvironment({ slug: 'demo1', ref: 'fakecompanyref000001', ...origins, anonKey: 'anon', serviceRoleKey: 'service' });
+  const byKey = Object.fromEntries(environment.variables.map((entry) => [entry.key, entry]));
+  assert.equal(environment.releaseBranch, 'release');
   assert.equal(byKey.SUPABASE_SERVICE_ROLE_KEY.type, 'encrypted');
   assert.equal(byKey.APP_CLIENT_SUMMARY_ENABLED.value, 'true');
-  assert.equal(byKey.APP_CLIENT_SUMMARY_ENABLED.type, 'plain');
   assert.equal(hostingEnvironment({ slug: 'test', ref: 'x', origin: 'https://x.invalid', anonKey: 'a', serviceRoleKey: 's' }).releaseBranch, 'main');
-});
 
-test('hosting upserts its configuration and records domain readiness without a DNS instruction', async () => {
-  const calls = [];
-  const request = async (path, options = {}) => {
-    calls.push({ path, options });
-    if (path === '/v9/projects/wd-demo1' && !options.method) return { id: 'prj_demo' };
-    if (path.startsWith('/v10/projects/prj_demo/env')) return { failed: [] };
-    if (path.endsWith('/domains')) throw Object.assign(new Error('already exists'), { status: 409 });
-    return {};
-  };
-  const result = await deployHosting({
-    slug: 'demo1', ref: 'fakecompanyref000001', origin: origins.origin, anonKey: 'anon', serviceRoleKey: 'service', request,
-    wait: async ({ host, projectId }) => ({ status: 'ready', detail: `${host} on ${projectId}` }),
-  });
-  assert.equal(result.projectId, 'prj_demo');
-  assert.equal(result.reachableOrigin, origins.reachableOrigin);
-  assert.equal(result.domain.status, 'ready');
-  assert.equal(result.dns, undefined);
-  assert.equal(calls.some(({ path, options }) => path === '/v9/projects/prj_demo/branch' && options.body.branch === 'release'), true);
-  assert.equal(calls.some(({ options }) => options.body?.ssoProtection === null), true);
-});
-
-test('a missing Vercel project is created in Mumbai from the product repository', async () => {
   const calls = [];
   const request = async (path, options = {}) => {
     calls.push({ path, options });
     if (path === '/v9/projects/wd-demo1') throw Object.assign(new Error('not found'), { status: 404 });
     if (path === '/v11/projects') return { id: 'prj_new' };
     if (path.startsWith('/v10/projects/prj_new/env')) return { failed: [] };
+    if (path.endsWith('/domains')) throw Object.assign(new Error('already exists'), { status: 409 });
     return {};
   };
-  await deployHosting({
-    slug: 'demo1', ref: 'fakecompanyref000001', origin: origins.origin, anonKey: 'anon', serviceRoleKey: 'service', request,
-    wait: async () => ({ status: 'ready', detail: 'ready' }),
-  });
-  assert.deepEqual(calls[1].options.body.resourceConfig, { functionDefaultRegions: ['bom1'] });
-  assert.equal(calls[1].options.body.serverlessFunctionRegion, 'bom1');
+  const result = await deployHosting({ slug: 'demo1', ref: 'fakecompanyref000001', ...origins, anonKey: 'anon', serviceRoleKey: 'service', request });
+  assert.equal(result.projectId, 'prj_new');
+  assert.equal(result.releaseBranch, 'release');
+  assert.equal(result.domain, undefined);
+  assert.equal(calls[1].options.body.resourceConfig.functionDefaultRegions[0], 'bom1');
   assert.equal(calls[1].options.body.gitRepository.repo, 'wasselre/wassel-developers');
+  assert.equal(calls.some(({ path }) => path.includes('/config') || path.includes('/certs')), false);
 });
 
-test('domain waiting accepts only verified DNS, valid configuration and a passing TLS check', async () => {
+test('CLI JSON errors acquire HTTP-equivalent statuses for creation and domain reruns', async () => {
+  for (const [body, status] of [
+    [{ error: { code: 'not_found', message: 'missing' } }, 404],
+    [{ error: { code: 'domain_error', message: 'domain already exists' } }, 409],
+  ]) {
+    await assert.rejects(vercel('/v9/projects/wd-demo1', {
+      token: '', spawn: () => ({ status: 1, stdout: '', stderr: JSON.stringify(body) }),
+    }), (error) => error.status === status);
+  }
+  const parsed = await vercel('/v9/projects/wd-demo1', {
+    token: '', spawn: (command, args) => {
+      assert.equal(command, 'vercel');
+      assert.ok(args.includes('--raw'));
+      return { status: 0, stdout: '{"id":"prj_cli"}', stderr: '' };
+    },
+  });
+  assert.equal(parsed.id, 'prj_cli');
+});
+
+test('domain readiness requires verification, correct DNS and an unexpired matching certificate', async () => {
   const calls = [];
   const ready = await waitForDomain({
-    host: 'demo1.app.wassel.re', projectId: 'prj_demo', now: () => 0, timeoutMs: 0,
+    host: 'demo1.app.wassel.re', projectId: 'prj_demo', now: () => 100, timeoutMs: 0,
     call: async (path) => {
       calls.push(path);
       if (path.startsWith('/v9/')) return { verified: true };
-      return { misconfigured: false };
+      if (path.startsWith('/v6/')) return { misconfigured: false };
+      return { certs: [{ cns: ['demo1.app.wassel.re'], expiresAt: 101 }] };
     },
-    tlsCheck: async (host) => { assert.equal(host, 'demo1.app.wassel.re'); return true; },
   });
   assert.equal(ready.status, 'ready');
-  assert.deepEqual(calls, ['/v9/projects/prj_demo/domains/demo1.app.wassel.re', '/v6/domains/demo1.app.wassel.re/config']);
+  assert.deepEqual(calls, ['/v9/projects/prj_demo/domains/demo1.app.wassel.re', '/v6/domains/demo1.app.wassel.re/config', '/v8/certs']);
 
+  const noCertificate = await waitForDomain({
+    host: 'demo1.app.wassel.re', projectId: 'prj_demo', now: () => 100, timeoutMs: 0,
+    call: async (path) => {
+      if (path.startsWith('/v9/')) return { verified: true };
+      if (path.startsWith('/v6/')) return { misconfigured: false };
+      return { certs: [{ cns: ['other.app.wassel.re'], expiresAt: 1000 }, { cns: ['demo1.app.wassel.re'], expiresAt: 99 }] };
+    },
+  });
+  assert.equal(noCertificate.status, 'timeout');
+  assert.match(noCertificate.detail, /no unexpired certificate/);
   const waiting = await waitForDomain({
     host: 'demo1.app.wassel.re', projectId: 'prj_demo', now: () => 0, timeoutMs: 0,
-    call: async () => ({ verified: false }), tlsCheck: async () => true,
+    call: async () => ({ verified: false }),
   });
   assert.equal(waiting.status, 'waiting-dns');
   assert.match(waiting.detail, /\*\.app wildcard CNAME/);
-
-  const timeout = await waitForDomain({
-    host: 'demo1.app.wassel.re', projectId: 'prj_demo', now: () => 0, timeoutMs: 0,
-    call: async (path) => path.startsWith('/v9/') ? { verified: true } : { misconfigured: true },
-    tlsCheck: async () => true,
-  });
-  assert.equal(timeout.status, 'timeout');
-  assert.match(timeout.detail, /owner step P0\.2/);
 });
 
-test('company arguments require a complete, neutral company slug', () => {
+test('the first production deployment uses the connected release branch and waits for a valid domain', async () => {
+  const calls = [];
+  let now = 0;
+  const result = await deployProduction({
+    slug: 'demo1', projectName: 'wd-demo1', projectId: 'prj_demo', releaseBranch: 'release', origin: origins.origin,
+    now: () => now, sleep: async () => { now += 10; },
+    request: async (path, options = {}) => {
+      calls.push({ path, options });
+      if (path === '/v13/deployments') return { id: 'dpl_1', readyState: 'QUEUED' };
+      if (path === '/v13/deployments/dpl_1') return { id: 'dpl_1', readyState: 'READY' };
+      if (path.startsWith('/v9/')) return { verified: true };
+      if (path.startsWith('/v6/')) return { misconfigured: false };
+      return { certs: [{ cns: ['demo1.app.wassel.re'], expiresAt: now + 1000 }] };
+    },
+  });
+  assert.equal(result.status, 'ready');
+  assert.equal(result.id, 'dpl_1');
+  assert.deepEqual(calls[0].options.body, {
+    name: 'wd-demo1', project: 'prj_demo', target: 'production',
+    gitSource: { type: 'github', org: 'wasselre', repo: 'wassel-developers', ref: 'release' },
+  });
+  assert.equal(calls[0].options.method, 'POST');
+});
+
+test('deployment ERROR and CANCELED fail, while a polling timeout needs attention', async () => {
+  for (const readyState of ['ERROR', 'CANCELED']) {
+    await assert.rejects(deployProduction({
+      slug: 'demo1', projectName: 'wd-demo1', projectId: 'prj_demo', origin: origins.origin,
+      request: async () => ({ id: 'dpl_bad', readyState, errorCode: 'build_failed', errorMessage: 'failed safely' }),
+    }), new RegExp(readyState));
+  }
+  const pending = await deployProduction({
+    slug: 'demo1', projectName: 'wd-demo1', projectId: 'prj_demo', origin: origins.origin,
+    now: () => 0, timeoutMs: 0,
+    request: async () => ({ id: 'dpl_wait', readyState: 'BUILDING' }),
+  });
+  assert.equal(pending.status, 'needs-attention');
+  assert.match(pending.detail, /15 minutes/);
+});
+
+test('company arguments reject unsafe names and a flag used as another option value', async () => {
   const args = ['--slug', 'demo1', '--name-en', 'Demo', '--name-ar', 'تجريبي', '--owner-email', 'owner@example.com', '--owner-name', 'Owner'];
   assert.deepEqual(companyArguments(args), {
     slug: 'demo1', nameEn: 'Demo', nameAr: 'تجريبي', ownerEmail: 'owner@example.com', ownerName: 'Owner',
@@ -193,43 +332,24 @@ test('company arguments require a complete, neutral company slug', () => {
   assert.throws(() => companyArguments(args.slice(2)), /--slug/);
   assert.throws(() => companyArguments(['--slug', 'Bad Slug']), /lowercase slug/);
   assert.throws(() => companyArguments([...args, '--edition', 'unknown']), /--edition/);
+  assert.throws(() => companyArguments(['--slug', '--name-en', 'Demo']), /--slug needs a value/);
+  assert.throws(() => companyArguments(args.map((value) => value === 'Demo' ? '{{Demo}}' : value)), /cannot contain/);
+  await assert.rejects(runOnboarding({ ...companyOptions, nameAr: '{{شركة}}' }), /cannot contain/);
 });
 
-test('owner recovery puts the exact redirect in the query string only', async () => {
-  const calls = [];
+test('owner recovery uses the exact redirect and invites carry owner metadata without a password', async () => {
+  const recoveryCalls = [];
   await sendOwnerPasswordEmail({
-    url: 'https://fakecompanyref000001.supabase.co', apiKey: 'service', email: 'owner@example.com', origin: origins.origin,
-    fetchImpl: async (url, options) => { calls.push({ url, options }); return response({}); },
+    url: 'https://fakecompanyref000001.supabase.co', apiKey: 'service', email: 'owner@example.com', ...origins,
+    user: { id: 'auth-owner', user_metadata: { owner: true, name: 'Owner' } },
+    fetchImpl: async (url, options) => { recoveryCalls.push({ url, options }); return response({}); },
   });
-  const target = new URL(calls[0].url);
-  assert.equal(target.pathname, '/auth/v1/recover');
-  assert.equal(target.searchParams.get('redirect_to'), `${origins.origin}/auth/reset-password`);
-  assert.deepEqual(JSON.parse(calls[0].options.body), { email: 'owner@example.com' });
-});
+  assert.equal(recoveryCalls.length, 1, 'an already-marked owner needs no metadata update');
+  const recovery = new URL(recoveryCalls[0].url);
+  assert.equal(recovery.pathname, '/auth/v1/recover');
+  assert.equal(recovery.searchParams.get('redirect_to'), `${origins.origin}/auth/reset-password`);
+  assert.deepEqual(JSON.parse(recoveryCalls[0].options.body), { email: 'owner@example.com' });
 
-test('a new owner is invited without a password and bound to the returned Auth id', async () => {
-  const calls = [];
-  const sql = [];
-  const owner = await ensureOwner({
-    ref: 'fakecompanyref000001', url: 'https://fakecompanyref000001.supabase.co', serviceRoleKey: 'service',
-    email: 'owner@example.com', name: 'Owner', origin: origins.origin,
-    runQuery: async (ref, query) => { sql.push(query); return sql.length === 1 ? [] : []; },
-    fetchImpl: async (url, options) => {
-      calls.push({ url, options });
-      if (url.includes('/admin/users')) return response({ users: [] });
-      return response({ id: 'auth-owner' });
-    },
-  });
-  assert.deepEqual(owner, { created: true, authId: 'auth-owner' });
-  const invite = new URL(calls[1].url);
-  assert.equal(invite.pathname, '/auth/v1/invite');
-  assert.equal(invite.searchParams.get('redirect_to'), `${origins.origin}/auth/reset-password`);
-  assert.deepEqual(JSON.parse(calls[1].options.body), { email: 'owner@example.com', data: { name: 'Owner' } });
-  assert.equal(calls[1].options.body.includes('password'), false);
-  assert.match(sql[1], /auth-owner/);
-});
-
-test('an existing Auth login gets recovery and a missing public row is linked', async () => {
   const calls = [];
   const sql = [];
   const owner = await ensureOwner({
@@ -238,94 +358,185 @@ test('an existing Auth login gets recovery and a missing public row is linked', 
     runQuery: async (ref, query) => { sql.push(query); return []; },
     fetchImpl: async (url, options) => {
       calls.push({ url, options });
-      if (url.includes('/admin/users')) return response({ users: [{ id: 'existing-auth', email: 'owner@example.com', last_sign_in_at: '2026-11-01T00:00:00Z' }] });
-      return response({});
+      return response(url.includes('/admin/users') ? { users: [] } : { id: 'auth-owner' });
+    },
+  });
+  assert.deepEqual(owner, { created: true, authId: 'auth-owner', emailSent: true });
+  const invite = new URL(calls[1].url);
+  assert.equal(invite.pathname, '/auth/v1/invite');
+  assert.deepEqual(JSON.parse(calls[1].options.body), { email: 'owner@example.com', data: { owner: true, name: 'Owner' } });
+  assert.equal(calls[1].options.body.includes('password'), false);
+  assert.match(sql[1], /auth-owner/);
+});
+
+test('an existing login preserves its metadata, gains owner=true, then receives recovery', async () => {
+  const calls = [];
+  const sql = [];
+  const owner = await ensureOwner({
+    ref: 'fakecompanyref000001', url: 'https://fakecompanyref000001.supabase.co', serviceRoleKey: 'service',
+    email: 'owner@example.com', name: 'Owner', origin: origins.origin,
+    runQuery: async (ref, query) => { sql.push(query); return []; },
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      return response(url.includes('/admin/users')
+        ? { users: [{ id: 'existing-auth', email: 'owner@example.com', last_sign_in_at: '2026-11-01T00:00:00Z', user_metadata: { name: 'Before', custom: 'keep' } }] }
+        : {});
     },
   });
   assert.equal(owner.created, false);
-  assert.equal(new URL(calls[1].url).pathname, '/auth/v1/recover');
+  const metadataUpdate = new URL(calls[1].url);
+  assert.equal(metadataUpdate.pathname, '/auth/v1/admin/users/existing-auth');
+  assert.equal(calls[1].options.method, 'PUT');
+  assert.deepEqual(JSON.parse(calls[1].options.body), { user_metadata: { name: 'Owner', custom: 'keep', owner: true } });
+  assert.equal(new URL(calls[2].url).pathname, '/auth/v1/recover');
   assert.match(sql[1], /existing-auth/);
 });
 
-test('owner-link is a dry run by default and uses a Management API service key to send', async () => {
+test('a linked owner receives recovery on resume instead of being mistaken for emailed', async () => {
+  const calls = [];
+  const owner = await ensureOwner({
+    ref: 'fakecompanyref000001', url: 'https://fakecompanyref000001.supabase.co', serviceRoleKey: 'service',
+    email: 'owner@example.com', name: 'Owner', origin: origins.origin,
+    runQuery: async () => [{ id: 'owner-row', auth_uid: 'existing-auth' }],
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      return response(url.includes('/admin/users')
+        ? { users: [{ id: 'existing-auth', email: 'owner@example.com', user_metadata: { owner: true } }] }
+        : {});
+    },
+  });
+  assert.equal(owner.emailSent, true);
+  assert.equal(new URL(calls.at(-1).url).pathname, '/auth/v1/recover');
+  assert.equal(calls.some(({ options }) => options.method === 'PUT'), false);
+});
+
+async function runOwnerGate({ smtpHost, deployment, skipHosting = false }) {
+  const sql = [];
+  const authCalls = [];
+  const writes = [];
+  const step = orderedSteps().find((entry) => entry.key === 'owner-invite');
+  const result = await runOnboarding({ ...companyOptions, resume: true, skipHosting }, {
+    steps: [step],
+    registry: { companies: {}, onboarding: { demo1: {
+      steps: { 'owner-invite': { status: 'needs-attention' } },
+      context: { ref: 'fakecompanyref000001', url: 'https://fakecompanyref000001.supabase.co', deployment },
+    } } },
+    api: async () => ({ smtp_host: smtpHost }),
+    ensureKeys: async () => ({ serviceRoleKey: 'fake-service-key' }),
+    runSql: async (ref, query) => { sql.push(query); return []; },
+    authFetch: async (url, options) => {
+      authCalls.push({ url, options });
+      return response(url.includes('/admin/users') ? { users: [] } : { id: 'new-owner-auth' });
+    },
+    sink: async (slug, value) => writes.push(value), log: () => {},
+  });
+  return { result, sql, authCalls, writes };
+}
+
+test('owner-invite without company SMTP provisions a null-linked public row but sends no email', async () => {
+  const { result, sql, authCalls } = await runOwnerGate({
+    smtpHost: null, deployment: { status: 'ready', domain: { status: 'ready' } },
+  });
+  assert.equal(result.status, 'needs-attention');
+  assert.equal(result.attention[0].detail, 'owner email not sent — no company email sender: set RESEND_API_KEY, then --resume (or owner-link --send)');
+  assert.match(sql[1], /INSERT INTO public.users/);
+  assert.match(sql[1], /NULL, true/);
+  assert.equal(authCalls.some(({ url }) => url.includes('/invite') || url.includes('/recover')), false);
+});
+
+test('owner-invite waits for READY hosting and prints the exact later-send command', async () => {
+  const { result } = await runOwnerGate({ smtpHost: 'smtp.resend.com', deployment: { status: 'needs-attention' } });
+  assert.equal(result.status, 'needs-attention');
+  assert.equal(result.attention[0].detail, 'send later: node scripts/fleet/owner-link.mjs --slug demo1 --send');
+});
+
+test('skip-hosting explicitly allows the owner invitation', async () => {
+  const { result, authCalls } = await runOwnerGate({ smtpHost: 'smtp.resend.com', skipHosting: true });
+  assert.equal(result.status, 'done');
+  assert.equal(authCalls.some(({ url }) => url.includes('/invite')), true);
+});
+
+test('owner-link dry runs read the ordered roster but never fetch a service key', async () => {
+  const queries = [];
   const dry = await sendOwnerLink({
-    company: { ref: 'fakecompanyref000001', origin: origins.origin }, email: 'owner@example.com',
-    call: async () => { throw new Error('not needed'); },
+    company: { ref: 'fakecompanyref000001', origin: origins.origin },
+    query: async (ref, query) => { queries.push(query); return [{ id: 'owner-row', email: 'owner@example.com', name_en: 'Owner' }]; },
+    call: async () => { throw new Error('must not fetch keys'); },
   });
   assert.deepEqual(dry, { email: 'owner@example.com', sent: false });
-  const sent = await sendOwnerLink({
-    company: { ref: 'fakecompanyref000001', origin: origins.origin }, email: 'owner@example.com', send: true,
-    call: async () => [{ name: 'service_role', api_key: 'fake-service-key' }],
-    fetchImpl: async (url) => url.includes('/admin/users')
-      ? response({ users: [{ id: 'existing-auth', email: 'owner@example.com', last_sign_in_at: '2026-11-01T00:00:00Z' }] })
-      : response({}),
+  assert.match(queries[0], /ORDER BY created_at ASC, id ASC/);
+});
+
+test('owner-link refuses an unknown email unless replacement is explicit, then links the new login', async () => {
+  const company = { ref: 'fakecompanyref000001', origin: origins.origin };
+  const owners = [{ id: 'owner-row', email: 'old@example.com', name_en: 'Old owner' }];
+  await assert.rejects(sendOwnerLink({
+    company, email: 'new@example.com', query: async () => owners,
+    call: async () => { throw new Error('not needed'); },
+  }), /--replace-owner/);
+  const dry = await sendOwnerLink({
+    company, email: 'new@example.com', replaceOwner: true, query: async () => owners,
+    call: async () => { throw new Error('not needed'); },
   });
-  assert.deepEqual(sent, { email: 'owner@example.com', sent: true, delivery: 'recovery' });
+  assert.deepEqual(dry, { email: 'new@example.com', sent: false, replaceOwner: true });
+
+  const queries = [];
+  const sent = await sendOwnerLink({
+    company, email: 'new@example.com', replaceOwner: true, send: true,
+    query: async (ref, query) => { queries.push(query); return query.startsWith('SELECT') ? owners : []; },
+    call: async (path) => path.endsWith('/config/auth')
+      ? { smtp_host: 'smtp.resend.com' }
+      : [{ name: 'service_role', api_key: 'fake-service-key' }],
+    fetchImpl: async (url) => response(url.includes('/admin/users')
+      ? { users: [{ id: 'new-auth', email: 'new@example.com', last_sign_in_at: '2026-11-01T00:00:00Z' }] }
+      : {}),
+  });
+  assert.deepEqual(sent, { email: 'new@example.com', sent: true, delivery: 'recovery', replaceOwner: true });
+  assert.match(queries.at(-1), /UPDATE public.users SET email = 'new@example.com'/);
+  assert.match(queries.at(-1), /auth_uid = 'new-auth'/);
 });
 
-test('owner onboarding never generates or persists a sign-in link', () => {
-  const forbidden = ['action' + '_link', 'ownerPassword' + 'Link', 'generate' + '_link'];
-  for (const file of ['new-company.mjs', 'owner-link.mjs', 'lib/onboardingSteps.mjs']) {
-    const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
-    for (const term of forbidden) assert.equal(source.includes(term), false, `${file} contains ${term}`);
-  }
+test('a missing AI-billing issuer is needs-attention with an owner action', async () => {
+  const step = orderedSteps().find((entry) => entry.key === 'ai-billing');
+  const queries = [];
+  const result = await step.run({
+    ...companyOptions, ref: 'fakecompanyref000001', issuer: null,
+    runSql: async (ref, query) => { queries.push(query); return queries.length === 1 ? [{ present: true }] : []; },
+  });
+  assert.equal(result.status, 'needs-attention');
+  assert.match(result.detail, /AI invoice prefix WD-DEMO1; issuer details not set/);
+  assert.match(result.action, /wassel-issuer\.json/);
+  assert.match(result.action, /--resume/);
 });
 
-test('steps include edition, subscription and AI keys at their confirmed anchors', () => {
+test('steps place AI keys before deployment and owner invitation last', () => {
   assert.deepEqual(orderedSteps().map((step) => step.key), [
-    'database', 'migrations', 'edition', 'keys-and-sign-in', 'email', 'profile-and-owner', 'capture',
-    'ai-billing', 'subscription', 'edge-functions', 'hosting', 'ai-keys', 'registry',
+    'database', 'migrations', 'edition', 'keys-and-sign-in', 'email', 'profile', 'capture',
+    'ai-billing', 'subscription', 'edge-functions', 'hosting', 'ai-keys', 'deployment', 'registry', 'owner-invite',
   ]);
   const withExtra = orderedSteps([...EXTRA_STEPS, { key: 'later', label: 'Later', after: 'capture', run: async () => '' }]);
   assert.equal(withExtra[withExtra.findIndex((step) => step.key === 'capture') + 1].key, 'later');
+  assert.deepEqual(FUNCTIONS, ['invite-user', 'delete-user', 'hatif-call', 'hatif-contact-sync', 'maqsam-auto-import']);
   assert.deepEqual(FUNCTIONS, ['invite-user', 'delete-user', ...EXTRA_FUNCTIONS]);
 });
 
-test('resume starts at the first unfinished step', async () => {
-  const ran = [];
-  const steps = ['database', 'migrations', 'capture'].map((key) => ({ key, label: key, run: async () => { ran.push(key); return key; } }));
-  const registry = { companies: { demo1: {
-    ref: 'fakecompanyref000001',
-    onboarding: { steps: { database: { status: 'done' }, migrations: { status: 'failed' } } },
-  } } };
-  const writes = [];
-  const result = await runOnboarding({ ...companyOptions, resume: true }, {
-    steps, registry, sink: async (slug, value) => writes.push({ slug, value }), log: () => {},
+test('edition applies both implementation and defaults with their distinct arguments', async () => {
+  const calls = [];
+  const step = orderedSteps().find((entry) => entry.key === 'edition');
+  const detail = await step.run({
+    edition: 'marketers', dryRun: false, runSql: async () => [],
+    importModule: async () => ({
+      applyEditionToCompany: async (options) => { calls.push(['edition', options]); return 'edition narrowed'; },
+      applyEditionDefaults: async (options) => { calls.push(['defaults', options]); return { detail: 'defaults applied' }; },
+    }),
   });
-  assert.deepEqual(ran, ['migrations', 'capture']);
-  assert.deepEqual(result.steps, ['migrations', 'capture']);
-  assert.equal(writes.at(-1).value.status, 'done');
+  assert.equal(detail, 'edition narrowed; defaults applied');
+  assert.deepEqual(calls[0][1], { runSql: calls[0][1].runSql, edition: 'marketers', reason: 'onboarding', dryRun: false });
+  assert.deepEqual(calls[1][1], { runSql: calls[1][1].runSql, edition: 'marketers', dryRun: false });
+  assert.equal('reason' in calls[1][1], false);
 });
 
-test('a failed step is recorded with a short redacted reason', async () => {
-  const writes = [];
-  await assert.rejects(runOnboarding(companyOptions, {
-    steps: [{ key: 'database', label: 'Database', run: async () => { throw new Error(`failed token=re_secret ${'x'.repeat(600)}`); } }],
-    registry: { companies: {} }, sink: async (slug, value) => writes.push(value), log: () => {},
-  }), /failed/);
-  const onboarding = writes.at(-1);
-  assert.equal(onboarding.status, 'failed');
-  assert.equal(onboarding.steps.database.status, 'failed');
-  assert.equal(onboarding.steps.database.detail.includes('re_secret'), false);
-  assert.ok(onboarding.steps.database.detail.length <= 500);
-  assert.equal(createStepRecorder({ slug: 'demo1', sink: async () => {}, initial: onboarding }).firstUnfinished(['database']), 'database');
-});
-
-test('dry-run prints every plan without reading the registry or calling a provider', async () => {
-  let calls = 0;
-  const forbidden = async () => { calls += 1; throw new Error('provider call in dry-run'); };
-  const result = await runOnboarding({ ...companyOptions, dryRun: true }, {
-    readRegistry: forbidden, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
-    runSql: forbidden, deployHosting: forbidden, importModule: forbidden,
-    readSecrets: forbidden, writeSecrets: forbidden,
-    spawn: () => { calls += 1; }, sink: forbidden, log: () => {},
-  });
-  assert.equal(calls, 0);
-  assert.equal(result.status, 'dry-run');
-  assert.deepEqual(result.steps, orderedSteps().map((step) => step.key));
-});
-
-test('edition is mandatory when the chain already contains entitlements', async () => {
+test('edition remains mandatory when the chain already contains entitlements', async () => {
   const step = orderedSteps().find((entry) => entry.key === 'edition');
   await assert.rejects(step.run({
     dryRun: false,
@@ -352,42 +563,241 @@ test('subscription activation is guarded and uses the company edition', async ()
   assert.equal(detail, 'base_marketers subscription activated');
 });
 
-test('the AI key step prefers applyProviderKeys and falls back to linkSharedVariables', async () => {
-  const step = orderedSteps().find((entry) => entry.key === 'ai-keys');
-  let received;
-  const detail = await step.run({
-    slug: 'demo1', dryRun: false, hosting: { projectId: 'prj_fake' },
-    importModule: async () => ({
-      applyProviderKeys: async (options) => {
-        received = options;
-        return { applied: ['APP_ANTHROPIC_API_KEY'], skipped: [{ name: 'DEEPSEEK_API_KEY', reason: 'not created yet' }] };
-      },
-    }),
+test('missing Edge Function directories are listed and all configured present functions deploy together', async () => {
+  const spawns = [];
+  const detail = await deployFunctions('fakecompanyref000001', origins.origin, {
+    call: async () => ({}),
+    functionExists: (name) => !name.startsWith('hatif-'),
+    configText: '[functions.invite-user]\nverify_jwt = false\n[functions.delete-user]\nverify_jwt = false\n[functions.maqsam-auto-import]\nverify_jwt = false\n',
+    spawn: (command, args) => { spawns.push({ command, args }); return { status: 0 }; },
   });
-  assert.equal(received.projectId, 'prj_fake');
-  assert.equal(received.dryRun, false);
-  assert.ok(received.teamId);
-  assert.equal(detail, 'applied: APP_ANTHROPIC_API_KEY; skipped: DEEPSEEK_API_KEY');
-
-  const previousToken = process.env.VERCEL_TOKEN;
-  process.env.VERCEL_TOKEN = 'fake-vercel-token';
-  try {
-    await step.run({
-      slug: 'demo1', dryRun: false, hosting: { projectId: 'prj_fake' },
-      importModule: async () => ({ linkSharedVariables: async (options) => { received = options; return { applied: [], skipped: [] }; } }),
-    });
-    assert.equal(received.token, 'fake-vercel-token');
-    assert.equal(received.projectId, 'prj_fake');
-  } finally {
-    if (previousToken === undefined) delete process.env.VERCEL_TOKEN;
-    else process.env.VERCEL_TOKEN = previousToken;
-  }
+  assert.equal(spawns.length, 1);
+  assert.deepEqual(spawns[0].args.slice(3, 6), ['invite-user', 'delete-user', 'maqsam-auto-import']);
+  assert.equal(spawns[0].args.includes('--no-verify-jwt'), false);
+  assert.match(detail, /hatif-call, hatif-contact-sync/);
 });
 
-test('setup progress uses Management API keys and flags required work open for three days', async () => {
+test('only config-less maqsam-auto-import gets a separate no-verify-jwt deployment', async () => {
+  const spawns = [];
+  await deployFunctions('fakecompanyref000001', origins.origin, {
+    call: async () => ({}), functionExists: () => true, configText: '[functions.invite-user]\nverify_jwt = false\n',
+    spawn: (command, args) => { spawns.push(args); return { status: 0 }; },
+  });
+  assert.equal(spawns.length, 2);
+  assert.equal(spawns[0].includes('--no-verify-jwt'), false);
+  assert.equal(spawns[1].includes('--no-verify-jwt'), true);
+  assert.deepEqual(spawns[1].slice(3, 4), ['maqsam-auto-import']);
+});
+
+test('AI key details use key or name, and skipped or dry-run plans have a redeploy action', async () => {
+  const step = orderedSteps().find((entry) => entry.key === 'ai-keys');
+  const result = await step.run({
+    slug: 'demo1', dryRun: false, hosting: { projectId: 'prj_fake' },
+    importModule: async () => ({
+      applyProviderKeys: async () => ({ applied: [{ key: 'APP_ANTHROPIC_API_KEY' }], skipped: [{ name: 'DEEPSEEK_API_KEY', reason: 'not created yet' }] }),
+    }),
+  });
+  assert.equal(result.status, 'needs-attention');
+  assert.equal(result.detail, 'applied: APP_ANTHROPIC_API_KEY; skipped: DEEPSEEK_API_KEY');
+  assert.equal(result.action, 'node scripts/fleet/provider-keys.mjs --apply --slug demo1 --yes; then redeploy (variables take effect on the next deployment)');
+  const dry = await step.run({
+    slug: 'demo1', dryRun: true, hosting: { projectId: 'prj_fake' },
+    importModule: async () => ({ applyProviderKeys: async () => ({ dryRun: true, plan: { applied: [{ key: 'PLANNED_KEY' }], skipped: [] } }) }),
+  });
+  assert.equal(dry.status, 'needs-attention');
+  assert.equal(dry.detail, 'applied: PLANNED_KEY; skipped: none');
+
+  let received;
+  await step.run({
+    slug: 'demo1', dryRun: false, hosting: { projectId: 'prj_fake' },
+    importModule: async () => ({ linkSharedVariables: async (options) => { received = options; return { applied: [], skipped: [] }; } }),
+  });
+  assert.equal(received.projectId, 'prj_fake');
+});
+
+test('needs-attention is resumable, exits through a successful result and prints Still to do with a summary', async (t) => {
+  const directory = temporaryDirectory(t);
+  const summaryPath = join(directory, 'summary.md');
+  writeFileSync(summaryPath, '');
+  const ran = [];
+  const steps = ['database', 'migrations', 'capture'].map((key) => ({ key, label: key, run: async () => {
+    ran.push(key);
+    return key === 'migrations' ? { status: 'needs-attention', detail: 'waiting', action: 'node exact-command --yes' } : key;
+  } }));
+  const registry = { companies: {}, onboarding: { demo1: {
+    context: { ref: 'fakecompanyref000001' },
+    steps: { database: { status: 'done' }, migrations: { status: 'needs-attention' } },
+  } } };
+  const writes = [];
+  const logs = [];
+  const result = await runOnboarding({ ...companyOptions, resume: true }, {
+    steps, registry, sink: async (slug, value) => writes.push(value), summaryPath, log: (line) => logs.push(line),
+  });
+  assert.deepEqual(ran, ['migrations', 'capture']);
+  assert.equal(result.status, 'needs-attention');
+  assert.equal(writes.at(-1).status, 'needs-attention');
+  assert.match(logs.join('\n'), /Still to do[\s\S]*node exact-command --yes/);
+  assert.match(readFileSync(summaryPath, 'utf8'), /## Still to do\n- `migrations`: node exact-command --yes/);
+  const recorder = createStepRecorder({ slug: 'demo1', sink: async () => {}, initial: writes.at(-1) });
+  assert.equal(recorder.firstUnfinished(['database', 'migrations', 'capture']), 'migrations');
+});
+
+test('failed runs keep partial state outside companies and redact SQL/vault errors completely', async () => {
+  const writes = [];
+  await assert.rejects(runOnboarding(companyOptions, {
+    steps: [{ key: 'keys-and-sign-in', label: 'Keys', run: async () => {
+      throw new Error("vault.create_secret('live-secret-value') failed token=re_secret");
+    } }],
+    registry: { companies: {} }, sink: async (slug, value) => writes.push(value), log: () => {},
+  }), /live-secret-value/);
+  assert.equal(writes.at(-1).status, 'failed');
+  assert.equal(writes.at(-1).steps['keys-and-sign-in'].detail, 'SQL failed in keys-and-sign-in');
+  assert.equal(JSON.stringify(writes).includes('live-secret-value'), false);
+});
+
+test('failed-run registry shape is ignored by companiesFrom and rollout ordering', async (t) => {
+  const directory = temporaryDirectory(t);
+  const registryPath = join(directory, 'companies.json');
+  const writes = [];
+  await assert.rejects(runOnboarding(companyOptions, {
+    steps: [{ key: 'database', label: 'Database', run: async () => { throw new Error('stop before registry'); } }],
+    registry: { companies: {} }, sink: async (slug, value) => writes.push(value), log: () => {},
+  }), /stop before registry/);
+  const registry = {
+    companies: { test: { slug: 'test', ref: 'faketest00000000000a', status: 'active' } },
+    onboarding: { demo1: writes.at(-1) },
+  };
+  assert.equal(registry.companies.demo1, undefined);
+  assert.equal(registry.onboarding.demo1.status, 'failed');
+  writeFileSync(registryPath, JSON.stringify(registry));
+  assert.deepEqual(companiesFrom([], registryPath).map((company) => company.slug), ['test']);
+  const visited = [];
+  const release = await startRelease({
+    registry, testSlug: 'test', chain: [], accepted: [], codeSwitches: {}, sha: 'a'.repeat(40),
+    records: { latest: () => null, save: () => {} },
+    runFor: (company) => { visited.push(company.slug); return async () => [{ ledger: false, tables: 0 }]; },
+    served: async () => ({ sha: 'a'.repeat(40) }), log: () => {}, now: () => new Date('2026-11-11T00:00:00Z'),
+  }, { dryRun: true });
+  assert.deepEqual(visited, ['test']);
+  assert.deepEqual(Object.keys(release.companies), ['test']);
+});
+
+test('registry resolution uses the real lib URL and local onboarding writes preserve companies', async (t) => {
+  const expected = new URL('./lib/registry.mjs', import.meta.url).href;
+  const registry = await readFleetRegistry({
+    importModule: async (path) => {
+      assert.equal(path, expected);
+      return {
+        registrySource: async () => 'fake',
+        readRegistry: async ({ source }) => {
+          assert.equal(source, 'fake');
+          return { companies: {}, onboarding: {} };
+        },
+      };
+    },
+  });
+  assert.deepEqual(registry, { companies: {}, onboarding: {} });
+
+  const directory = temporaryDirectory(t);
+  const registryPath = join(directory, 'nested', 'companies.json');
+  writeFileSync(join(directory, 'placeholder'), '');
+  const missing = async () => { throw Object.assign(new Error('not installed'), { code: 'ERR_MODULE_NOT_FOUND' }); };
+  await upsertFleetOnboarding('demo1', { status: 'failed', steps: {} }, { importModule: missing, registryPath });
+  const saved = JSON.parse(readFileSync(registryPath, 'utf8'));
+  assert.deepEqual(saved, { companies: {}, onboarding: { demo1: { status: 'failed', steps: {} } } });
+});
+
+test('dry-run prints concrete masked plans without provider calls or HTML', async (t) => {
+  const old = Object.fromEntries(['SUPABASE_ACCESS_TOKEN', 'VERCEL_TOKEN', 'RESEND_API_KEY'].map((key) => [key, process.env[key]]));
+  for (const key of Object.keys(old)) delete process.env[key];
+  t.after(() => {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  let calls = 0;
+  const forbidden = async () => { calls += 1; throw new Error('provider call in dry-run'); };
+  const logs = [];
+  const result = await runOnboarding({ ...companyOptions, dryRun: true }, {
+    readRegistry: forbidden, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
+    runSql: forbidden, deployHosting: forbidden, importModule: forbidden,
+    readSecrets: forbidden, writeSecrets: forbidden,
+    spawn: () => { calls += 1; }, sink: forbidden, log: (line) => logs.push(line),
+  });
+  const output = logs.join('\n');
+  assert.equal(calls, 0);
+  assert.equal(result.status, 'dry-run');
+  assert.deepEqual(result.steps, orderedSteps().map((step) => step.key));
+  assert.match(output, /project wd-demo1 in ap-south-1/);
+  assert.match(output, /demo1\.app\.wassel\.re/);
+  assert.match(output, /a\*\*\*@example\.invalid/);
+  assert.match(output, /invoice prefix WD-DEMO1/);
+  assert.match(output, /invite template \d+ bytes/);
+  assert.match(output, /RESEND_API_KEY is missing/);
+  assert.equal(output.includes('<table'), false);
+  assert.equal(output.includes('smtp_pass'), false);
+  assert.equal(output.includes('{{company_name'), false);
+});
+
+test('Auth settings print only changed fields and require explicit redirects/templates', async () => {
   const calls = [];
-  const fetchImpl = async (url, options = {}) => {
-    calls.push({ url, options });
+  const logs = [];
+  const registry = { companies: {
+    demo1: { slug: 'demo1', ref: 'fakecompanyref000001', nameEn: 'Demo', nameAr: 'تجربة', status: 'active', ...origins },
+    inactive: { ref: 'fakeinactive00000001', status: 'onboarding' },
+    incomplete: {},
+  } };
+  const warnings = [];
+  const current = { ...AUTH_SETTINGS.settings, disable_signup: false, site_url: 'https://keep.invalid', mailer_subjects_invite: 'Old subject' };
+  await authSettingsMain(['--apply'], {
+    readRegistry: async () => registry, warn: (line) => warnings.push(line), log: (line) => logs.push(line),
+    call: async (path, options) => { calls.push({ path, options }); return current; },
+  });
+  const patch = calls.find((entry) => entry.options?.method === 'PATCH');
+  assert.deepEqual(patch.options.body, { disable_signup: true });
+  assert.equal('site_url' in patch.options.body, false);
+  assert.equal('uri_allow_list' in patch.options.body, false);
+  assert.match(logs.join('\n'), /"before": false/);
+  assert.equal(logs.join('\n').includes('password_min_length'), false);
+  assert.equal(warnings.length, 2);
+
+  calls.length = 0;
+  await authSettingsMain(['--apply', '--redirects'], {
+    readRegistry: async () => registry, warn: () => {}, log: () => {},
+    call: async (path, options) => { calls.push({ path, options }); return current; },
+  });
+  const redirected = calls.find((entry) => entry.options?.method === 'PATCH').options.body;
+  assert.equal(redirected.site_url, origins.origin);
+  assert.ok(redirected.uri_allow_list);
+
+  calls.length = 0;
+  current.disable_signup = true;
+  await authSettingsMain(['--apply', '--templates'], {
+    readRegistry: async () => registry, warn: () => {}, log: () => {},
+    call: async (path, options) => { calls.push({ path, options }); return current; },
+  });
+  const templated = calls.find((entry) => entry.options?.method === 'PATCH').options.body;
+  assert.ok(Object.keys(templated).every((key) => key.startsWith('mailer_')));
+  assert.equal('smtp_pass' in templated, false);
+  assert.match(templated.mailer_templates_invite_content, /Demo/);
+});
+
+test('registry filtering keeps legacy ref entries and warns without aborting', () => {
+  const warnings = [];
+  const selected = activeRegistryCompanies({
+    active: { ref: 'active', status: 'active' }, legacy: { ref: 'legacy' },
+    pending: { ref: 'pending', status: 'onboarding' }, incomplete: {},
+  }, (line) => warnings.push(line));
+  assert.deepEqual(selected.map(([slug]) => slug), ['active', 'legacy']);
+  assert.equal(warnings.length, 2);
+});
+
+test('setup progress skips incomplete registries and flags required work open for three days', async () => {
+  const calls = [];
+  const warnings = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
     if (url.startsWith('https://api.supabase.com/')) return response([{ name: 'service_role', api_key: 'fake-service-key' }]);
     if (url.includes('oldcompanyref000001')) return response([{ key: 'profile', state: 'open' }, { key: 'team', state: 'done' }]);
     return response({}, 404);
@@ -395,9 +805,10 @@ test('setup progress uses Management API keys and flags required work open for t
   const result = await collectSetupProgress({
     companies: {
       old: { ref: 'oldcompanyref000001', createdAt: '2026-11-07T00:00:00.000Z' },
-      fresh: { ref: 'freshcompanyref00001', createdAt: '2026-11-10T00:00:00.000Z' },
+      fresh: { ref: 'freshcompanyref00001', createdAt: '2026-11-10T00:00:00.000Z', status: 'active' },
+      pending: { ref: 'pendingcompanyref0001', status: 'onboarding' }, incomplete: {},
     },
-    accessToken: 'fake-management-token', fetchImpl, now: () => '2026-11-11T00:00:00.000Z',
+    accessToken: 'fake-management-token', fetchImpl, now: () => '2026-11-11T00:00:00.000Z', warn: (line) => warnings.push(line),
   });
   assert.deepEqual(result.rows, [
     { slug: 'old', item_key: 'profile', state: 'open', at: '2026-11-11T00:00:00.000Z' },
@@ -407,9 +818,9 @@ test('setup progress uses Management API keys and flags required work open for t
     { slug: 'old', status: 'stuck', stuck: true },
     { slug: 'fresh', status: 'not-deployed', stuck: false },
   ]);
-  assert.equal(JSON.stringify(result).includes('fake-service-key'), false);
-  assert.equal(JSON.stringify(result).includes('fake-management-token'), false);
+  assert.equal(warnings.length, 2);
   assert.equal(calls.length, 4);
+  assert.equal(JSON.stringify(result).includes('fake-service-key'), false);
 });
 
 test('optional open work does not mark a client stuck', () => {
@@ -440,4 +851,30 @@ test('setup progress writes only with explicit control credentials', async () =>
   });
   assert.deepEqual(written, { written: 1, skipped: false });
   assert.equal(calls, 1);
+});
+
+test('workflows require both actors, resume support and an explicit setup-progress write', () => {
+  const onboarding = readFileSync(new URL('../../.github/workflows/onboard-company.yml', import.meta.url), 'utf8');
+  const progress = readFileSync(new URL('../../.github/workflows/setup-progress.yml', import.meta.url), 'utf8');
+  for (const workflow of [onboarding, progress]) {
+    assert.match(workflow, /TRIGGERING: \$\{\{ github\.triggering_actor \}\}/);
+    assert.match(workflow, /\$GITHUB_ACTOR" != "\$ALLOWED/);
+    assert.match(workflow, /\$TRIGGERING" != "\$ALLOWED/);
+  }
+  assert.match(onboarding, /resume:\n[\s\S]*?type: boolean/);
+  assert.match(onboarding, /args\+=\(--resume\)/);
+  assert.match(onboarding, /args\+=\(--skip-hosting\)/);
+  assert.match(progress, /setup-progress\.mjs --write/);
+  const runbook = readFileSync(new URL('../../docs/onboarding.md', import.meta.url), 'utf8');
+  assert.match(runbook, /real GitHub run cannot be resumed/);
+  assert.match(runbook, /Download `fleet\/companies\.json`/);
+  assert.equal(runbook.includes('ai-' + 'keys.mjs'), false);
+});
+
+test('owner onboarding never generates or persists a sign-in link', () => {
+  const forbidden = ['action' + '_link', 'ownerPassword' + 'Link', 'generate' + '_link'];
+  for (const file of ['new-company.mjs', 'owner-link.mjs', 'lib/onboardingSteps.mjs']) {
+    const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+    for (const term of forbidden) assert.equal(source.includes(term), false, `${file} contains ${term}`);
+  }
 });

@@ -5,22 +5,43 @@ const TEAM_SLUG = process.env.FLEET_VERCEL_TEAM_SLUG ?? 'wassel1';
 const REPOSITORY = 'wassel-developers';
 const REPOSITORY_OWNER = 'wasselre';
 const DNS_HINT = 'the *.app wildcard CNAME at Hostinger (owner step P0.2)';
+const sleepDefault = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-export async function vercel(path, { method = 'GET', body, token = process.env.VERCEL_TOKEN, fetchImpl = fetch } = {}) {
+function cliError(method, path, run) {
+  let data = {};
+  for (const output of [run.stdout, run.stderr]) {
+    if (!output) continue;
+    try {
+      data = JSON.parse(output);
+      if (data.error) break;
+    } catch {
+      const match = output.match(/\{[\s\S]*"error"\s*:[\s\S]*\}/);
+      if (match) {
+        try { data = JSON.parse(match[0]); } catch { /* use the generic error below */ }
+      }
+    }
+  }
+  const code = String(data.error?.code ?? 'request failed');
+  const status = code === 'not_found' ? 404 : /already/i.test(`${code} ${data.error?.message ?? ''}`) ? 409 : undefined;
+  const error = new Error(`Vercel ${method} ${path}: ${status ?? 'CLI error'} ${code}`);
+  error.status = status;
+  return error;
+}
+
+export async function vercel(path, { method = 'GET', body, token = process.env.VERCEL_TOKEN, fetchImpl = fetch, spawn = spawnSync } = {}) {
+  const separator = path.includes('?') ? '&' : '?';
   if (!token) {
-    const separator = path.includes('?') ? '&' : '?';
     const url = `${path}${separator}teamId=${TEAM}`;
     const quoted = process.platform === 'win32' ? `"${url}"` : url;
     const argv = ['api', quoted, '--method', method, '--raw'];
     if (body !== undefined) argv.push('--input', '-');
-    const run = spawnSync('vercel', argv, {
+    const run = spawn('vercel', argv, {
       input: body === undefined ? undefined : JSON.stringify(body),
       encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 1 << 26,
     });
-    if (run.status !== 0) throw new Error(`vercel ${method} ${path} failed.`);
+    if (run.status !== 0) throw cliError(method, path, run);
     return run.stdout ? JSON.parse(run.stdout) : null;
   }
-  const separator = path.includes('?') ? '&' : '?';
   const response = await fetchImpl(`https://api.vercel.com${path}${separator}teamId=${encodeURIComponent(TEAM)}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -57,48 +78,38 @@ export function hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey 
   };
 }
 
-async function defaultTlsCheck(host) {
-  const response = await fetch(`https://${host}/api/version`, { method: 'HEAD' });
-  return response.ok;
-}
-
 export async function waitForDomain({
   host,
   projectId,
   call,
   now = Date.now,
-  sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+  sleep = sleepDefault,
   timeoutMs = 15 * 60_000,
   intervalMs = 15_000,
-  tlsCheck = defaultTlsCheck,
 }) {
   const started = now();
   let detail = 'domain configuration is not ready';
+  let waitingDns = false;
   while (now() - started <= timeoutMs) {
     const domain = await call(`/v9/projects/${projectId}/domains/${host}`);
-    if (domain.verified === false) {
-      return { status: 'waiting-dns', detail: `Vercel has not verified ${host}; check ${DNS_HINT}` };
-    }
+    waitingDns = domain.verified === false;
     if (domain.verified === true) {
       const config = await call(`/v6/domains/${host}/config`);
       if (config.misconfigured === false) {
-        try {
-          const checked = await tlsCheck(host);
-          if (checked === true || checked?.ok === true) {
-            return { status: 'ready', detail: 'domain verified, DNS configured, and TLS check passed' };
-          }
-          detail = 'the TLS check has not passed yet';
-        } catch {
-          detail = 'the TLS check has not passed yet';
-        }
+        const listed = await call('/v8/certs');
+        const certificate = (listed.certs ?? []).find((cert) => cert.cns?.includes(host) && Number(cert.expiresAt) > now());
+        if (certificate) return { status: 'ready', detail: 'domain verified, DNS configured, and a valid certificate found' };
+        detail = 'no unexpired certificate names this domain yet';
       } else {
         detail = 'Vercel still reports the domain as misconfigured';
       }
+    } else {
+      detail = `Vercel has not verified ${host}; check ${DNS_HINT}`;
     }
     if (now() - started >= timeoutMs) break;
     await sleep(intervalMs);
   }
-  return { status: 'timeout', detail: `${detail}; check ${DNS_HINT}` };
+  return { status: waitingDns ? 'waiting-dns' : 'timeout', detail: `${detail}; check ${DNS_HINT}` };
 }
 
 export async function deployHosting({
@@ -108,12 +119,8 @@ export async function deployHosting({
   anonKey,
   serviceRoleKey,
   request = vercel,
-  wait = waitForDomain,
-  tlsCheck,
-  now,
-  sleep,
 }) {
-  const releaseBranch = slug === 'test' ? 'main' : 'release';
+  const { releaseBranch, variables } = hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey });
   const projectName = `wd-${slug}`;
   const host = new URL(origin).hostname;
   let project;
@@ -132,7 +139,6 @@ export async function deployHosting({
       },
     });
   }
-  const { variables } = hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey });
   const env = await request(`/v10/projects/${project.id}/env?upsert=true`, { method: 'POST', body: variables });
   if (env.failed?.length) throw new Error(`Vercel rejected environment variables: ${env.failed.map((entry) => entry.error?.key ?? entry.error?.code).join(', ')}`);
   if (releaseBranch !== 'main') await request(`/v9/projects/${project.id}/branch`, { method: 'PATCH', body: { branch: releaseBranch } });
@@ -142,11 +148,46 @@ export async function deployHosting({
   } catch (error) {
     if (error.status !== 409) throw error;
   }
-  const domain = await wait({ host, projectId: project.id, call: request, tlsCheck, now, sleep });
   return {
     projectName,
     projectId: project.id,
-    domain,
+    releaseBranch,
     reachableOrigin: `https://${projectName}-${TEAM_SLUG}.vercel.app`,
   };
+}
+
+export async function deployProduction({
+  slug,
+  projectName,
+  projectId,
+  releaseBranch = slug === 'test' ? 'main' : 'release',
+  origin,
+  request = vercel,
+  now = Date.now,
+  sleep = sleepDefault,
+  timeoutMs = 15 * 60_000,
+  intervalMs = 15_000,
+}) {
+  let deployment = await request('/v13/deployments', {
+    method: 'POST',
+    body: {
+      name: projectName,
+      project: projectId,
+      target: 'production',
+      gitSource: { type: 'github', org: REPOSITORY_OWNER, repo: REPOSITORY, ref: releaseBranch },
+    },
+  });
+  const started = now();
+  while (!['READY', 'ERROR', 'CANCELED'].includes(deployment.readyState)) {
+    if (now() - started >= timeoutMs) {
+      return { status: 'needs-attention', detail: `deployment ${deployment.id} is still ${deployment.readyState ?? 'pending'} after 15 minutes` };
+    }
+    await sleep(intervalMs);
+    deployment = await request(`/v13/deployments/${deployment.id}`);
+  }
+  if (deployment.readyState !== 'READY') {
+    throw new Error(`Vercel deployment ${deployment.id} ${deployment.readyState}: ${deployment.errorCode ?? 'no error code'} ${deployment.errorMessage ?? ''}`.trim());
+  }
+  const domain = await waitForDomain({ host: new URL(origin).hostname, projectId, call: request, now, sleep });
+  return { status: domain.status === 'ready' ? 'ready' : 'needs-attention', id: deployment.id, readyState: deployment.readyState, domain };
 }

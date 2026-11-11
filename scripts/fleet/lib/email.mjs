@@ -22,8 +22,17 @@ function template(name) {
   return readFileSync(new URL(`../../../config/auth-email-templates/${name}`, import.meta.url), 'utf8');
 }
 
-export function buildAuthEmailPatch({ nameEn, nameAr, smtpPassword, settings = AUTH_EMAIL_SETTINGS }) {
+export function buildAuthTemplatePatch({ nameEn, nameAr }, settings = AUTH_EMAIL_SETTINGS) {
   const names = { nameEn, nameAr };
+  return {
+    mailer_subjects_invite: fillTokens(settings.invite.subject, names),
+    mailer_subjects_recovery: fillTokens(settings.recovery.subject, names),
+    mailer_templates_invite_content: fillTemplate(template(settings.invite.template), names),
+    mailer_templates_recovery_content: fillTemplate(template(settings.recovery.template), names),
+  };
+}
+
+export function buildAuthEmailPatch({ nameEn, nameAr, smtpPassword, settings = AUTH_EMAIL_SETTINGS }) {
   return {
     external_email_enabled: true,
     smtp_host: settings.smtpHost,
@@ -35,10 +44,7 @@ export function buildAuthEmailPatch({ nameEn, nameAr, smtpPassword, settings = A
     smtp_max_frequency: settings.smtpMaxFrequency,
     rate_limit_email_sent: settings.rateLimitEmailSent,
     mailer_otp_exp: settings.mailerOtpExp,
-    mailer_subjects_invite: fillTokens(settings.invite.subject, names),
-    mailer_subjects_recovery: fillTokens(settings.recovery.subject, names),
-    mailer_templates_invite_content: fillTemplate(template(settings.invite.template), names),
-    mailer_templates_recovery_content: fillTemplate(template(settings.recovery.template), names),
+    ...buildAuthTemplatePatch({ nameEn, nameAr }, settings),
   };
 }
 
@@ -69,6 +75,7 @@ export function resendClient(apiKey) {
     listKeys: () => request('/api-keys'),
     listDomains: () => request('/domains'),
     createKey: (body) => request('/api-keys', { method: 'POST', body }),
+    deleteKey: (id) => request(`/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   };
 }
 
@@ -83,8 +90,8 @@ export async function ensureSendingKey({
   if (dryRun) return { created: false, dryRun: true };
   const listed = await resend.listKeys();
   const name = `wd-${slug}`;
-  const existing = (listed.data ?? []).find((key) => key.name === name);
-  if (existing && smtpConfigured && !rotate) return { created: false, keyId: existing.id };
+  const existing = (listed.data ?? []).filter((key) => key.name === name);
+  if (existing.length && smtpConfigured && !rotate) return { created: false, keyId: existing[0].id, supersededKeyIds: [] };
 
   const domains = await resend.listDomains();
   const domain = (domains.data ?? []).find((entry) => entry.name === 'wassel.re');
@@ -94,5 +101,10 @@ export async function ensureSendingKey({
   const created = await resend.createKey({ name, permission: 'sending_access', domain_id: domain.id });
   if (!created.id || !created.token) throw new Error('Resend did not return the scoped sending key.');
   await writeSecrets(slug, { resendKeyId: created.id });
-  return { created: true, keyId: created.id, token: created.token };
+  return {
+    created: true,
+    keyId: created.id,
+    token: created.token,
+    supersededKeyIds: existing.filter((key) => key.id !== created.id).map((key) => key.id),
+  };
 }

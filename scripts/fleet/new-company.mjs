@@ -6,24 +6,39 @@
  *     --owner-email owner@example.com --owner-name "First owner"
  *
  * Use --dry-run for a provider-free plan, --resume after an interrupted run, and --skip-hosting
- * to stop before Vercel. No secret is printed.
+ * to skip Vercel and its deployment. No secret is printed.
  */
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { api, runSql } from './lib/supabase.mjs';
 import { ensureProject, readCompanySecrets, writeCompanySecrets } from './lib/project.mjs';
-import { deployHosting, TEAM } from './lib/hosting.mjs';
+import { deployHosting, deployProduction, TEAM } from './lib/hosting.mjs';
 import { partyProblems } from './lib/aiBilling.mjs';
-import { buildAuthEmailPatch, ensureSendingKey, redactPatch, resendClient } from './lib/email.mjs';
+import { buildAuthEmailPatch, ensureSendingKey, resendClient } from './lib/email.mjs';
 import {
-  companyArguments, configureAuth, createStepRecorder, deployFunctions, ensureKeys, ensureOwner,
-  quote, readFleetRegistry, safeStepDetail, setVaultSecret, upsertFleetCompany, writeCompanyProfile,
+  assertSafeCompanyNames, companyArguments, configureAuth, createStepRecorder, deployFunctions, ensureKeys, ensureOwner,
+  FUNCTIONS, quote, readFleetRegistry, safeStepDetail, setVaultSecret, upsertFleetCompany, upsertFleetOnboarding,
+  writeCompanyProfile,
 } from './lib/onboardingSteps.mjs';
 
 const ORGANIZATION_SLUG = process.env.FLEET_SUPABASE_ORG ?? 'pumwemuzkbtkcnxcxbng';
 const REGION = 'ap-south-1';
+const SQL_FAILURE_STEPS = new Set(['migrations', 'edition', 'keys-and-sign-in', 'profile', 'capture', 'ai-billing', 'subscription']);
+
+const shellArgument = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
+const maskedEmail = (email) => {
+  const [local, domain] = email.split('@');
+  return `${local.slice(0, 1)}***@${domain}`;
+};
+const invoicePrefix = (slug) => `WD-${slug.toUpperCase()}`.slice(0, 25);
+
+function resumeCommand(options) {
+  return ['node scripts/fleet/new-company.mjs', '--slug', options.slug, '--name-en', options.nameEn,
+    '--name-ar', options.nameAr, '--owner-email', options.ownerEmail, '--owner-name', options.ownerName,
+    '--edition', options.edition, '--resume'].map(shellArgument).join(' ');
+}
 
 async function databaseStep(ctx) {
   const project = await ctx.ensureProject({ slug: ctx.slug, organizationSlug: ORGANIZATION_SLUG, region: REGION });
@@ -52,9 +67,11 @@ async function keysAndSignInStep(ctx) {
 
 async function emailStep(ctx) {
   if (!process.env.RESEND_API_KEY) {
-    const preview = buildAuthEmailPatch({ nameEn: ctx.nameEn, nameAr: ctx.nameAr, smtpPassword: '[set]' });
-    ctx.log(JSON.stringify(redactPatch(preview), null, 2));
-    return { status: 'skipped', detail: 'skipped: no RESEND_API_KEY' };
+    return {
+      status: 'needs-attention',
+      detail: 'no RESEND_API_KEY: company email sender is not configured',
+      action: `set RESEND_API_KEY, then ${resumeCommand(ctx)}`,
+    };
   }
   const current = await ctx.api(`/projects/${ctx.ref}/config/auth`);
   const smtpConfigured = current.external_email_enabled === true && current.smtp_host === 'smtp.resend.com';
@@ -66,17 +83,39 @@ async function emailStep(ctx) {
   if (!key.created) return `existing Resend key ${key.keyId}; SMTP left unchanged`;
   const patch = buildAuthEmailPatch({ nameEn: ctx.nameEn, nameAr: ctx.nameAr, smtpPassword: key.token });
   await configureAuth(ctx.ref, ctx.origin, ctx.reachableOrigin, patch, ctx.api);
-  return `Auth email configured with Resend key ${key.keyId}`;
+  for (const id of key.supersededKeyIds ?? []) await resend.deleteKey(id);
+  return `Auth email configured with Resend key ${key.keyId}; deleted old keys: ${(key.supersededKeyIds ?? []).join(', ') || 'none'}`;
 }
 
-async function profileAndOwnerStep(ctx) {
+async function profileStep(ctx) {
   const profile = await writeCompanyProfile(ctx.ref, ctx.nameEn, ctx.nameAr, ctx.origin, ctx.runSql);
+  return profile ? 'profile written' : 'no profile table yet';
+}
+
+async function ownerInviteStep(ctx) {
+  const auth = await ctx.api(`/projects/${ctx.ref}/config/auth`);
+  const senderReady = auth.smtp_host === 'smtp.resend.com';
+  const hostingReady = ctx.skipHosting || (ctx.deployment?.status === 'ready' && ctx.deployment.domain?.status === 'ready');
   const owner = await ensureOwner({
     ref: ctx.ref, url: ctx.url, serviceRoleKey: (await ctx.keys()).serviceRoleKey,
     email: ctx.ownerEmail, name: ctx.ownerName, origin: ctx.origin,
-    runQuery: ctx.runSql, fetchImpl: ctx.authFetch,
+    runQuery: ctx.runSql, fetchImpl: ctx.authFetch, sendEmail: senderReady && hostingReady,
   });
-  return `${profile ? 'profile written' : 'no profile table yet'}; ${owner.created ? 'owner invited' : 'owner already exists or recovery email sent'}`;
+  if (!senderReady) {
+    return {
+      status: 'needs-attention',
+      detail: 'owner email not sent — no company email sender: set RESEND_API_KEY, then --resume (or owner-link --send)',
+      action: `node scripts/fleet/owner-link.mjs --slug ${ctx.slug} --send`,
+    };
+  }
+  if (!hostingReady) {
+    return {
+      status: 'needs-attention',
+      detail: `send later: node scripts/fleet/owner-link.mjs --slug ${ctx.slug} --send`,
+      action: `node scripts/fleet/owner-link.mjs --slug ${ctx.slug} --send`,
+    };
+  }
+  return owner.created ? 'owner invited' : 'owner sign-in email sent or existing owner linked';
 }
 
 async function captureStep(ctx) {
@@ -89,9 +128,12 @@ async function captureStep(ctx) {
 async function aiBillingStep(ctx) {
   const billing = await ctx.runSql(ctx.ref, "SELECT to_regprocedure('public.app_ai_billing_configure(jsonb)') IS NOT NULL AS present");
   if (!billing[0]?.present) return { status: 'skipped', detail: 'AI billing is not in this chain yet' };
-  const prefix = `WD-${ctx.slug.toUpperCase()}`.slice(0, 25);
-  const issuerFile = '.fleet/wassel-issuer.json';
-  let issuer = existsSync(issuerFile) ? JSON.parse(readFileSync(issuerFile, 'utf8')) : null;
+  const prefix = invoicePrefix(ctx.slug);
+  let issuer = ctx.issuer;
+  if (issuer === undefined) {
+    const issuerFile = '.fleet/wassel-issuer.json';
+    issuer = existsSync(issuerFile) ? JSON.parse(readFileSync(issuerFile, 'utf8')) : null;
+  }
   const issuerProblems = issuer ? partyProblems('issuer', issuer) : [];
   if (issuerProblems.length) issuer = null;
   const support = issuer ? Object.fromEntries(Object.entries({ email: issuer.email ?? issuer.email_en, phone: issuer.phone ?? issuer.phone_en }).filter(([, value]) => value)) : {};
@@ -100,12 +142,13 @@ async function aiBillingStep(ctx) {
     ...(issuer ? { issuer } : {}),
     ...(Object.keys(support).length ? { support_contact: support } : {}),
   }))}::jsonb)`);
-  return `AI invoice prefix ${prefix}; ${issuer ? 'issuer details applied' : 'issuer details not set'}`;
+  const detail = `AI invoice prefix ${prefix}; ${issuer ? 'issuer details applied' : 'issuer details not set'}`;
+  if (!issuer) return { status: 'needs-attention', detail, action: `set the Wassel issuer in .fleet/wassel-issuer.json, then ${resumeCommand(ctx)}` };
+  return detail;
 }
 
 async function edgeFunctionsStep(ctx) {
-  await deployFunctions(ctx.ref, ctx.origin, { call: ctx.api, spawn: ctx.spawn });
-  return 'Edge Function secrets and deployment applied';
+  return deployFunctions(ctx.ref, ctx.origin, { call: ctx.api, spawn: ctx.spawn });
 }
 
 async function hostingStep(ctx) {
@@ -113,11 +156,68 @@ async function hostingStep(ctx) {
   const { anonKey, serviceRoleKey } = await ctx.keys();
   ctx.hosting = await ctx.deployHosting({
     slug: ctx.slug, ref: ctx.ref, origin: ctx.origin, anonKey, serviceRoleKey,
-    request: ctx.hostingRequest, wait: ctx.hostingWait, tlsCheck: ctx.tlsCheck,
-    now: ctx.hostingNow, sleep: ctx.hostingSleep,
+    request: ctx.hostingRequest,
   });
   ctx.reachableOrigin = ctx.hosting.reachableOrigin ?? ctx.reachableOrigin;
-  return `${ctx.hosting.projectName}; ${ctx.hosting.domain?.status ?? 'hosting configured'}${ctx.hosting.domain?.detail ? `: ${ctx.hosting.domain.detail}` : ''}`;
+  return `${ctx.hosting.projectName}; Vercel project and environment configured`;
+}
+
+function providerKeyDetail(result) {
+  const plan = result?.dryRun ? result.plan ?? {} : result;
+  const applied = (plan?.applied ?? (Array.isArray(plan) ? plan : [])).map((entry) => typeof entry === 'string' ? entry : entry.key ?? entry.name);
+  const skipped = (plan?.skipped ?? []).map((entry) => typeof entry === 'string' ? entry : entry.key ?? entry.name);
+  return `applied: ${applied.filter(Boolean).join(', ') || 'none'}; skipped: ${skipped.filter(Boolean).join(', ') || 'none'}`;
+}
+
+async function aiKeysStep(ctx) {
+  const projectId = ctx.hosting?.projectId;
+  if (ctx.skipHosting) return { status: 'skipped', detail: '--skip-hosting: no Vercel project to link' };
+  if (!projectId) {
+    return { status: 'needs-attention', detail: 'hosting did not return a Vercel project id', action: resumeCommand(ctx) };
+  }
+  let providerKeys;
+  try {
+    providerKeys = await ctx.importModule('./provider-keys.mjs');
+  } catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND') return { status: 'skipped', detail: 'provider-keys.mjs not on main yet' };
+    throw error;
+  }
+  let result;
+  if (typeof providerKeys.applyProviderKeys === 'function') {
+    result = await providerKeys.applyProviderKeys({ slug: ctx.slug, projectId, teamId: TEAM, dryRun: ctx.dryRun });
+  } else if (typeof providerKeys.linkSharedVariables === 'function') {
+    result = await providerKeys.linkSharedVariables({ projectId, teamId: TEAM, token: process.env.VERCEL_TOKEN, dryRun: ctx.dryRun });
+  } else {
+    return { status: 'skipped', detail: 'provider-keys.mjs not on main yet' };
+  }
+  const detail = providerKeyDetail(result);
+  if (result?.dryRun || result?.skipped?.length) {
+    return {
+      status: 'needs-attention',
+      detail,
+      action: `node scripts/fleet/provider-keys.mjs --apply --slug ${ctx.slug} --yes; then redeploy (variables take effect on the next deployment)`,
+    };
+  }
+  return detail;
+}
+
+async function deploymentStep(ctx) {
+  if (ctx.skipHosting) return { status: 'skipped', detail: '--skip-hosting' };
+  if (!ctx.hosting?.projectId) return { status: 'needs-attention', detail: 'hosting is incomplete; deployment was not started', action: resumeCommand(ctx) };
+  ctx.deployment = await ctx.deployProduction({
+    slug: ctx.slug,
+    projectName: ctx.hosting.projectName,
+    projectId: ctx.hosting.projectId,
+    releaseBranch: ctx.hosting.releaseBranch,
+    origin: ctx.origin,
+    request: ctx.hostingRequest,
+    now: ctx.hostingNow,
+    sleep: ctx.hostingSleep,
+  });
+  if (ctx.deployment.status !== 'ready') {
+    return { status: 'needs-attention', detail: ctx.deployment.domain?.detail ?? ctx.deployment.detail, action: resumeCommand(ctx) };
+  }
+  return `production deployment ${ctx.deployment.id} READY; ${ctx.deployment.domain.detail}`;
 }
 
 async function registryStep(ctx) {
@@ -137,19 +237,6 @@ async function registryStep(ctx) {
   return `${ctx.nameEn}: ${ctx.origin}`;
 }
 
-export const STEPS = [
-  { key: 'database', label: 'Database', run: databaseStep },
-  { key: 'migrations', label: 'Migrations', run: migrationsStep },
-  { key: 'keys-and-sign-in', label: 'Keys and sign-in', run: keysAndSignInStep },
-  { key: 'email', label: 'Auth email', run: emailStep },
-  { key: 'profile-and-owner', label: 'Company profile and first owner', run: profileAndOwnerStep },
-  { key: 'capture', label: 'Contact capture', run: captureStep },
-  { key: 'ai-billing', label: 'AI billing', run: aiBillingStep },
-  { key: 'edge-functions', label: 'Edge Functions', run: edgeFunctionsStep },
-  { key: 'hosting', label: 'Hosting', run: hostingStep },
-  { key: 'registry', label: 'Registry', run: registryStep },
-];
-
 async function editionStep(ctx) {
   let entitlements;
   try {
@@ -163,7 +250,14 @@ async function editionStep(ctx) {
     if (exists[0]?.present) throw new Error('the edition must narrow the grandfathered seed; entitlements.mjs missing');
     return { status: 'skipped', detail: 'entitlements.mjs not on main yet' };
   }
-  return entitlements.applyEditionToCompany({ runSql: ctx.runSql, edition: ctx.edition, reason: 'onboarding', dryRun: ctx.dryRun });
+  const applied = await entitlements.applyEditionToCompany({ runSql: ctx.runSql, edition: ctx.edition, reason: 'onboarding', dryRun: ctx.dryRun });
+  const defaults = typeof entitlements.applyEditionDefaults === 'function'
+    ? await entitlements.applyEditionDefaults({ runSql: ctx.runSql, edition: ctx.edition, dryRun: ctx.dryRun })
+    : null;
+  const text = (result) => typeof result === 'string' ? result : result?.detail;
+  const detail = [text(applied) ?? 'edition applied', text(defaults)].filter(Boolean).join('; ');
+  if (applied?.status && applied.status !== 'done') return { ...applied, detail };
+  return detail;
 }
 
 async function subscriptionStep(ctx) {
@@ -173,34 +267,22 @@ async function subscriptionStep(ctx) {
   return `base_${ctx.edition} subscription activated`;
 }
 
-function providerKeyDetail(result) {
-  const applied = (result?.applied ?? []).map((entry) => typeof entry === 'string' ? entry : entry.name);
-  const skipped = (result?.skipped ?? []).map((entry) => typeof entry === 'string' ? entry : entry.name);
-  return `applied: ${applied.join(', ') || 'none'}; skipped: ${skipped.join(', ') || 'none'}`;
-}
+export const STEPS = [
+  { key: 'database', label: 'Database', run: databaseStep },
+  { key: 'migrations', label: 'Migrations', run: migrationsStep },
+  { key: 'keys-and-sign-in', label: 'Keys and sign-in', run: keysAndSignInStep },
+  { key: 'email', label: 'Auth email', run: emailStep },
+  { key: 'profile', label: 'Company profile', run: profileStep },
+  { key: 'capture', label: 'Contact capture', run: captureStep },
+  { key: 'ai-billing', label: 'AI billing', run: aiBillingStep },
+  { key: 'edge-functions', label: 'Edge Functions', run: edgeFunctionsStep },
+  { key: 'hosting', label: 'Hosting', run: hostingStep },
+  { key: 'deployment', label: 'First production deployment', run: deploymentStep },
+  { key: 'registry', label: 'Registry', run: registryStep },
+  { key: 'owner-invite', label: 'First owner invitation', run: ownerInviteStep },
+];
 
-async function aiKeysStep(ctx) {
-  const projectId = ctx.hosting?.projectId;
-  if (!projectId) return { status: 'skipped', detail: 'hosting did not return a Vercel project id' };
-  let providerKeys;
-  try {
-    providerKeys = await ctx.importModule('./provider-keys.mjs');
-  } catch (error) {
-    if (error?.code === 'ERR_MODULE_NOT_FOUND') return { status: 'skipped', detail: 'provider-keys.mjs not on main yet' };
-    throw error;
-  }
-  if (typeof providerKeys.applyProviderKeys === 'function') {
-    const result = await providerKeys.applyProviderKeys({ slug: ctx.slug, projectId, teamId: TEAM, dryRun: ctx.dryRun });
-    return providerKeyDetail(result);
-  }
-  if (typeof providerKeys.linkSharedVariables === 'function') {
-    const result = await providerKeys.linkSharedVariables({ projectId, teamId: TEAM, token: process.env.VERCEL_TOKEN, dryRun: ctx.dryRun });
-    return providerKeyDetail(result);
-  }
-  return { status: 'skipped', detail: 'provider-keys.mjs not on main yet' };
-}
-
-// Extra entries have { key, label, run, after? }; run returns a detail string or { status: 'skipped', detail }.
+// Extra entries have { key, label, run, after? }; run returns text or a skipped/needs-attention result.
 export const EXTRA_STEPS = [
   { key: 'edition', label: 'Edition', after: 'migrations', run: editionStep },
   { key: 'subscription', label: 'Subscription', after: 'ai-billing', run: subscriptionStep },
@@ -235,7 +317,32 @@ function normalizedOptions(options) {
     if (!normalized[key]) throw new Error(`Missing ${key}.`);
   }
   if (!['developers', 'marketers'].includes(normalized.edition)) throw new Error('Use edition developers or marketers.');
+  assertSafeCompanyNames(normalized.nameEn, normalized.nameAr);
   return normalized;
+}
+
+function dryRunPlan(step, options) {
+  const emailPatch = buildAuthEmailPatch({ nameEn: options.nameEn, nameAr: options.nameAr, smtpPassword: '[set]' });
+  const plans = {
+    database: `create or reuse project wd-${options.slug} in ${REGION}`,
+    migrations: 'apply every migration in the company chain',
+    edition: `apply the ${options.edition} edition and its defaults`,
+    'keys-and-sign-in': 'configure sign-in, redirects and the worker vault secret; missing SUPABASE_ACCESS_TOKEN prevents a real run',
+    email: `configure Resend SMTP; invite template ${Buffer.byteLength(emailPatch.mailer_templates_invite_content)} bytes, recovery template ${Buffer.byteLength(emailPatch.mailer_templates_recovery_content)} bytes; ${process.env.RESEND_API_KEY ? 'RESEND_API_KEY is present' : 'RESEND_API_KEY is missing: email and owner delivery need attention'}`,
+    profile: 'write the Arabic and English company profile',
+    capture: 'enable Sales contact capture',
+    'ai-billing': `set invoice prefix ${invoicePrefix(options.slug)}; a missing Wassel issuer needs attention`,
+    subscription: `activate the base_${options.edition} subscription when supported`,
+    'edge-functions': `deploy available Edge Functions (${FUNCTIONS.join(', ')}); missing directories are listed`,
+    hosting: `configure Vercel project wd-${options.slug}; address ${options.slug}.app.wassel.re; ${process.env.VERCEL_TOKEN ? 'VERCEL_TOKEN is present' : 'VERCEL_TOKEN is missing: use the signed-in Vercel CLI'}`,
+    'ai-keys': 'link team shared AI keys before deployment; missing shared values need attention',
+    deployment: `deploy ${options.slug === 'test' ? 'main' : 'release'} to production, then require a verified domain, correct DNS and an unexpired certificate`,
+    registry: 'add the complete active company to fleet/companies.json',
+    'owner-invite': `send the owner invitation to ${maskedEmail(options.ownerEmail)} after deployment and sender checks`,
+  };
+  return options.skipHosting && ['hosting', 'ai-keys', 'deployment'].includes(step.key)
+    ? '--skip-hosting: skip this step; owner invitation is allowed'
+    : plans[step.key] ?? `run ${step.key}`;
 }
 
 export async function runOnboarding(options, dependencies = {}) {
@@ -243,61 +350,60 @@ export async function runOnboarding(options, dependencies = {}) {
   const steps = dependencies.steps ?? orderedSteps();
   const log = dependencies.log ?? console.log;
   if (opts.dryRun) {
-    for (const step of steps) {
-      log(`\n== ${step.label} (${step.key})\nDry run: would run this step; no provider calls or writes.`);
-      if (step.key === 'email') {
-        const preview = buildAuthEmailPatch({ nameEn: opts.nameEn, nameAr: opts.nameAr, smtpPassword: '[set]' });
-        log(JSON.stringify(redactPatch(preview), null, 2));
-      }
-    }
+    for (const step of steps) log(`\n== ${step.label} (${step.key})\n${dryRunPlan(step, opts)}`);
     log(`\nEdition: ${opts.edition}; hosting: ${opts.skipHosting ? 'skipped' : 'included'}. Dry run complete.`);
     return { status: 'dry-run', steps: steps.map((step) => step.key) };
   }
 
   const importModule = dependencies.importModule ?? ((path) => import(path));
-  const registry = dependencies.registry ?? await (dependencies.readRegistry ?? readFleetRegistry)({
-    ...(dependencies.registryOptions ?? {}), importModule,
-  });
-  const previous = registry.companies?.[opts.slug];
+  const registryOptions = dependencies.registryOptions ?? {};
+  const registry = dependencies.registry ?? await (dependencies.readRegistry ?? readFleetRegistry)({ ...registryOptions, importModule });
+  const previous = registry.onboarding?.[opts.slug];
+  const legacy = registry.companies?.[opts.slug];
+  const initial = opts.resume ? previous ?? (legacy?.onboarding ? { ...legacy.onboarding, context: legacy } : undefined) : undefined;
   const recorder = dependencies.recorder ?? createStepRecorder({
     slug: opts.slug,
-    sink: dependencies.sink,
-    initial: opts.resume ? previous?.onboarding : undefined,
+    sink: dependencies.sink ?? ((slug, onboarding) => upsertFleetOnboarding(slug, onboarding, { ...registryOptions, importModule })),
+    initial,
     now: dependencies.now,
     summaryPath: dependencies.summaryPath,
+    registryOptions: { ...registryOptions, importModule },
   });
   const order = steps.map((step) => step.key);
   const first = opts.resume ? recorder.firstUnfinished(order) : order[0];
-  if (!first) return { status: 'done', steps: [] };
+  if (!first) return { status: await recorder.finish(), steps: [] };
   const startIndex = order.indexOf(first);
   if (startIndex === -1) throw new Error(`Unknown resume step: ${first}`);
 
   const callApi = dependencies.api ?? api;
   const query = dependencies.runSql ?? runSql;
+  const saved = initial?.context ?? {};
   const ctx = {
     ...opts,
-    ref: opts.resume ? previous?.ref : undefined,
-    url: opts.resume && previous?.ref ? `https://${previous.ref}.supabase.co` : undefined,
+    ref: saved.ref,
+    url: saved.url,
     origin: `https://${opts.slug}.app.wassel.re`,
-    reachableOrigin: opts.resume && previous?.versionOrigin ? previous.versionOrigin : `https://wd-${opts.slug}-wassel1.vercel.app`,
-    previous,
+    reachableOrigin: saved.versionOrigin ?? saved.reachableOrigin ?? `https://wd-${opts.slug}-wassel1.vercel.app`,
+    hosting: saved.hosting,
+    deployment: saved.deployment,
+    previous: legacy,
     runSql: query,
     api: callApi,
     ensureProject: dependencies.ensureProject ?? ensureProject,
     deployHosting: dependencies.deployHosting ?? deployHosting,
+    deployProduction: dependencies.deployProduction ?? deployProduction,
     hostingRequest: dependencies.hostingRequest,
-    hostingWait: dependencies.hostingWait,
     hostingNow: dependencies.hostingNow,
     hostingSleep: dependencies.hostingSleep,
-    tlsCheck: dependencies.tlsCheck,
     spawn: dependencies.spawn ?? spawnSync,
     importModule,
     upsertCompany: dependencies.upsertCompany ?? upsertFleetCompany,
-    registryOptions: dependencies.registryOptions,
+    registryOptions,
     readSecrets: dependencies.readSecrets ?? readCompanySecrets,
     writeSecrets: dependencies.writeSecrets ?? writeCompanySecrets,
     resend: dependencies.resend,
     authFetch: dependencies.authFetch,
+    issuer: dependencies.issuer,
     log,
     now: dependencies.now ?? (() => new Date().toISOString()),
   };
@@ -308,15 +414,24 @@ export async function runOnboarding(options, dependencies = {}) {
   };
 
   if (startIndex > 0 && !ctx.ref) await databaseStep(ctx);
+  const remember = () => recorder.remember({
+    ref: ctx.ref, url: ctx.url, reachableOrigin: ctx.reachableOrigin,
+    hosting: ctx.hosting, deployment: ctx.deployment,
+  });
+  await remember();
   const completed = [];
   for (const step of steps.slice(startIndex)) {
     log(`\n== ${step.label}`);
     await recorder.start(step.key);
     try {
       const result = await step.run(ctx);
+      await remember();
       if (result?.status === 'skipped') {
         await recorder.skipped(step.key, result.detail);
         log(`skipped: ${safeStepDetail(result.detail)}`);
+      } else if (result?.status === 'needs-attention') {
+        await recorder.needsAttention(step.key, result.detail, result.action ?? resumeCommand(opts));
+        log(`needs-attention: ${safeStepDetail(result.detail)}`);
       } else {
         const detail = typeof result === 'string' ? result : result?.detail ?? '';
         await recorder.done(step.key, detail);
@@ -324,14 +439,22 @@ export async function runOnboarding(options, dependencies = {}) {
       }
       completed.push(step.key);
     } catch (error) {
-      const reason = safeStepDetail(error?.message ?? error);
-      await recorder.failed(step.key, reason);
+      await remember();
+      await recorder.failed(step.key, SQL_FAILURE_STEPS.has(step.key) ? `SQL failed in ${step.key}` : safeStepDetail(error?.message ?? error));
       throw error;
     }
   }
-  await recorder.finish();
+  const status = await recorder.finish();
+  const attention = recorder.attentionItems();
+  if (attention.length) {
+    const lines = ['', '== Still to do', ...attention.map((item) => `- ${item.key}: ${item.action}`)];
+    log(lines.join('\n'));
+    const summaryPath = dependencies.summaryPath ?? process.env.GITHUB_STEP_SUMMARY;
+    if (summaryPath) appendFileSync(summaryPath, `\n## Still to do\n${attention.map((item) => `- \`${item.key}\`: ${item.action}`).join('\n')}\n`);
+    return { status: 'needs-attention', steps: completed, attention };
+  }
   log(`\n== Done\n${opts.nameEn}: ${ctx.origin}`);
-  return { status: 'done', steps: completed };
+  return { status, steps: completed, attention: [] };
 }
 
 export async function main(argv = process.argv.slice(2)) {

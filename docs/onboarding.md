@@ -1,96 +1,102 @@
-# Company onboarding runbook
+# Company onboarding
 
-Every provider call described on this page is **built to the published spec, not observed live**. The provider subsets used by the scripts are recorded in `docs/onboarding/providers/`. In particular, whether a domain-restricted Resend `sending_access` key works as an SMTP password is **built to the published spec, not observed live**.
+## For the owner
 
-## Run it
+### One-time setup
+
+1. **Address:** at Hostinger, add the `*.app` wildcard CNAME described in owner step P0.2. This lets every company's `company.app.wassel.re` address reach Wassel.
+2. **Email:** verify `wassel.re` for sending in Resend. Create a full-access Resend key and save it as the GitHub repository secret `RESEND_API_KEY`; onboarding uses it to create each company's scoped sender key. A sending-only key cannot manage domains or keys.
+3. **GitHub:** add repository secrets `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN` and `RESEND_API_KEY`. Add repository variable `FLEET_ALLOWED_ACTOR` with the one GitHub username allowed to run onboarding and setup progress.
+4. **Shared AI keys:** create the team's shared keys with `scripts/fleet/provider-keys.mjs`. Onboarding links them before the first deployment; values never go into the registry or step details.
+
+### Create a company
+
+Run real onboarding locally until the control registry and secrets are available (see the GitHub caveat below):
 
 ```sh
 node scripts/fleet/new-company.mjs \
   --slug demo1 --name-en Demo --name-ar تجربة \
-  --owner-email a@example.invalid --owner-name A \
-  --edition developers --dry-run
+  --owner-email owner@example.com --owner-name "First owner" \
+  --edition developers
 ```
 
-Dry-run prints every step and a redacted Auth email patch. It reads no company registry, writes nothing and makes no provider API calls. A real run omits `--dry-run` and needs the relevant credentials.
+Check the plan first by adding `--dry-run`. It makes no provider calls or writes, prints one concrete line per step, masks the owner email, and shows template sizes rather than HTML. Use `--resume` with the same company arguments after an interruption or unfinished work.
 
-Flags:
+From a phone, open **GitHub → Actions → Onboard company → Run workflow**, fill in the company and owner, then untick **dry run**. The optional **resume** and **skip hosting** switches pass `--resume` and `--skip-hosting`.
 
-- `--resume` starts at the first step not recorded `done` or `skipped`. Project lookup is idempotent, so an interrupted migration run does not create a duplicate project.
-- `--edition developers|marketers` defaults to `developers` and is stored in the registry.
-- `--skip-hosting` skips Vercel and the shared-key link that needs its project id.
-- `--rotate-email-key` creates a new Resend key and updates SMTP. It never deletes an old key.
+**GitHub limitation:** until fleet-ops' control registry and secrets are live, a real GitHub run cannot be resumed. Its runner-local database password, Supabase Auth keys, worker secret and Resend key ID disappear with the runner. Download `fleet/companies.json` from the run's `company-registry-<slug>` artifact and commit it by hand. This hand step is why real runs should be local for now.
 
-The ordered steps are:
+### After the run
+
+Read **Still to do**. Each line has one exact command or owner action. `needs-attention` means the run reached the end but something remains, such as the sender, issuer, AI keys, deployment, domain or owner email; it exits 0 and `--resume` revisits those steps. An actual failure exits 1. Only a READY production deployment with a verified, correctly configured domain and an unexpired certificate triggers the owner invitation. `--skip-hosting` deliberately permits the invitation without those hosting checks.
+
+When AI keys are incomplete, run:
+
+```sh
+node scripts/fleet/provider-keys.mjs --apply --slug <slug> --yes
+```
+
+Then redeploy: newly linked variables take effect on the next deployment.
+
+## For developers
+
+Provider calls are **built to the published specs, not observed live**. The subsets used here are in `docs/onboarding/providers/`. In particular, a domain-restricted Resend `sending_access` key as an SMTP password is specified by the integration design but not observed live.
+
+### Steps and recorder
+
+The order is:
 
 1. `database`, `migrations`, `edition`
-2. `keys-and-sign-in`, `email`, `profile-and-owner`, `capture`
-3. `ai-billing`, `subscription`, `edge-functions`, `hosting`, `ai-keys`, `registry`
+2. `keys-and-sign-in`, `email`, `profile`, `capture`
+3. `ai-billing`, `subscription`, `edge-functions`, `hosting`, `ai-keys`
+4. `deployment`, `registry`, `owner-invite`
 
-Each transition records `{ status, at, detail }` under the company's `onboarding` record, without secrets. A failure records a short redacted reason and exits nonzero. `GITHUB_STEP_SUMMARY`, when present, also receives one Markdown line per transition.
+`hosting` creates or configures the Vercel project. `ai-keys` links shared variables next. `deployment` posts `/v13/deployments` with the connected GitHub repository and `main` for test or `release` for other companies, then polls `readyState` for up to 15 minutes. ERROR/CANCELED fails the step; timeout needs attention. READY starts the separate domain wait: project-domain `verified`, `misconfigured === false`, and a `/v8/certs` entry whose `cns` contains the host and whose numeric `expiresAt` is in the future. There is no `/api/version` TLS probe.
 
-`STEPS` contains the base steps. `EXTRA_STEPS` supports other streams without rewriting the runner:
+The owner step reads Auth SMTP settings first. Without `smtp.resend.com`, it still creates or links the `public.users` row but does not send email. New or never-signed-in owners use `/invite` with `data: { owner: true, name }`; existing logins use `/recover`. Redirects are query parameters. The returned Auth id is linked to the public row; no random password or persisted sign-in link is created.
 
-```js
-{ key, label, run, after? }
-// run(ctx) returns a detail string or { status: 'skipped', detail }.
-// after is the preceding step key; omit it to append at the end.
-```
+Each transition records `{ status, at, detail }` under top-level `onboarding[slug]`, alongside `runId`, timing, overall status and non-secret resume context. Done and skipped steps are complete on resume; failed, running and needs-attention steps are not. SQL/vault failures record only `SQL failed in <step>`. Details and `GITHUB_STEP_SUMMARY` never intentionally include credentials, and Still-to-do actions are appended to that summary.
 
-`ctx` carries the company identity, edition, dry-run flag, origins, `runSql`, `api`, lazy `keys()`, and hosting result. `EXTRA_FUNCTIONS` is the extension array appended to the base Edge Functions `invite-user` and `delete-user`.
+The `companies[slug]` entry is written only by the registry step, complete with slug, ref, region, origins, hosting, bilingual names, edition, `status: active` and `createdAt`. A failed early run therefore does not expose a partial company to `companiesFrom()` or rollout ordering. Registry readers in `auth-settings.mjs`, `owner-link.mjs` and `setup-progress.mjs` warn and skip non-active or ref-less entries; legacy entries with a ref and no status still work.
 
-## Provider behavior
+`readFleetRegistry`, `upsertFleetOnboarding` and `upsertFleetCompany` in `lib/onboardingSteps.mjs` resolve `lib/registry.mjs` relative to their own module when fleet-ops supplies it, with `fleet/companies.json` as the local fallback. Step recording stays in this stream.
 
-- **Supabase project and Auth — built to the published spec, not observed live.** Auth settings come from `config/auth-settings.json`: public signup off, minimum password length 8 and leaked-password protection on. Redirects use a comma string. Invite and recovery links last 86400 seconds (24 hours). New and never-signed-in owners use `/invite`; existing logins use `/recover`, with `redirect_to` in the query string. The returned Auth id is linked to `public.users`; no random owner password or persisted sign-in link is created.
-- **Resend — built to the published spec, not observed live.** The sender uses `smtp.resend.com:465`, user `resend`, from `app@wassel.re`, with bilingual company-named templates. The key is named `wd-<slug>` and restricted to `sending_access` for the verified `wassel.re` domain. Only its key id is stored. If the named key exists and SMTP is already configured, onboarding leaves both alone. Without `RESEND_API_KEY`, the email step is skipped and prints only a redacted patch. Supabase has no Reply-To setting here, so the email body says: "Questions? Reply to your company's support contact in the app."
-- **Vercel — built to the published spec, not observed live.** Hosting uses REST with `VERCEL_TOKEN`, otherwise the signed-in Vercel CLI. New projects receive `APP_CLIENT_SUMMARY_ENABLED=true`. After adding the domain, onboarding polls project-domain `verified` and domain-config `misconfigured === false`, then proves TLS with `HEAD https://<host>/api/version`. It records `ready`, `waiting-dns` or `timeout`; waiting and timeout details point to **the *.app wildcard CNAME at Hostinger (owner step P0.2)** rather than printing a per-company DNS record.
-- **Shared AI keys — built to the published spec, not observed live.** After hosting, the step calls `applyProviderKeys({ slug, projectId, teamId, dryRun })`. If that export is unavailable it falls back to `linkSharedVariables({ projectId, teamId, token, dryRun })`. Missing provider support is skipped, and step details contain variable names only, never values.
-- **Edition and subscription — built to the published spec, not observed live.** `applyEditionToCompany` runs after migrations when available. If the chain already has `app_entitlements`, a missing edition implementation fails rather than leaving the grandfathered seed unrestricted. Subscription activation is guarded by `to_regproc` until the chain provides `app_subscription_activate`.
+`STEPS` contains the base steps. `EXTRA_STEPS` accepts `{ key, label, run, after? }`. A run returns a detail string or `{ status: 'skipped' | 'needs-attention', detail, action? }`. `ctx` carries company identity, edition, origins, `runSql`, `api`, lazy `keys()` and hosting/deployment results.
 
-## Registry and resend an owner email
+### Editions, billing and functions
 
-The scripts dynamically use fleet-ops' `lib/registry.mjs` contract when present and otherwise fall back to `fleet/companies.json`. New entries include Arabic and English names, edition and `status: active`; reruns preserve the original `createdAt`.
+The edition step calls `applyEditionToCompany({ runSql, edition, reason: 'onboarding', dryRun })`, followed by `applyEditionDefaults({ runSql, edition, dryRun })` when exported. If the chain has `app_entitlements` but the implementation is missing, onboarding fails rather than retaining an unrestricted seed. Subscription activation is guarded until `app_subscription_activate` exists. AI billing sets the `WD-<SLUG>` invoice prefix; a missing valid Wassel issuer needs attention.
 
-```sh
-node scripts/fleet/owner-link.mjs --slug demo1 [--email owner@example.invalid]
-node scripts/fleet/owner-link.mjs --slug demo1 [--email owner@example.invalid] --send
-```
+`EXTRA_FUNCTIONS` adds `hatif-call`, `hatif-contact-sync` and `maqsam-auto-import` to `invite-user` and `delete-user`. Missing function directories are skipped and named in the step detail. Present functions deploy together, except a `maqsam-auto-import` without a `supabase/config.toml` entry deploys separately with `--no-verify-jwt`. Once the file has its entry, the file controls JWT verification.
 
-Owner-link is dry-run by default. Its service key comes from the Management API, never the local secrets store. Auth email is **built to the published spec, not observed live**.
+### Email and existing companies
 
-## Apply Auth settings to existing companies
+Resend SMTP uses `smtp.resend.com:465`, user `resend`, sender `app@wassel.re`, bilingual subjects and company-filled templates. A key named `wd-<slug>` is scoped to `sending_access` on verified `wassel.re`; only its ID is stored. When replacing or rotating a key, the order is create new key → successful SMTP PATCH → delete the other same-name keys by ID. A failed PATCH leaves the old keys intact.
+
+Both invite and recovery templates use `{{ if .Data.owner }}…{{ else }}…{{ end }}` for owner/team wording and point to Wassel support. Supabase exposes `auth.users.user_metadata` as `.Data` on recovery too. Before `/recover`, the owner code preserves the existing metadata and merges `owner: true` and the owner's name through `PUT /auth/v1/admin/users/<id>`, so existing logins also receive the owner wording. Owner recovery never says to ignore the email; the team recovery path retains that warning. Both templates use only the design standard's named colours, text of at least 14px, Western digits, and separate RTL Arabic and LTR English fallback lines. `--rotate-email-key` rotates the sender key. Update wording on existing companies separately:
 
 ```sh
-node scripts/fleet/auth-settings.mjs --slug test
-node scripts/fleet/auth-settings.mjs --slug test --apply
-node scripts/fleet/auth-settings.mjs --slug mena --apply
+node scripts/fleet/auth-settings.mjs --slug demo1 --templates --apply
 ```
 
-The command is dry-run by default and prints non-secret fields only. The Management API patch is **built to the published spec, not observed live**.
+Auth-settings always GETs current configuration and prints before/after values for changed fields only. By default it patches only `config/auth-settings.json`'s `settings` keys. Add `--redirects` for `site_url` and `uri_allow_list`; add `--templates` for filled subjects and templates. Without `--apply`, it is a dry run.
 
-## GitHub Actions
+Resend a fresh owner sign-in email with:
 
-`onboard-company.yml` is manual, has a 45-minute limit and per-slug concurrency, and defaults `dry_run` to true. It has no GitHub `environment:` or reviewer gate. Every job's first step requires `github.actor` to equal the nonempty repository variable `FLEET_ALLOWED_ACTOR`.
+```sh
+node scripts/fleet/owner-link.mjs --slug demo1
+node scripts/fleet/owner-link.mjs --slug demo1 --send
+```
 
-Repository secrets `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN` and `RESEND_API_KEY` are passed only to the onboarding run step. Inputs travel through environment variables rather than shell interpolation. The workflow uses `.nvmrc`, runs `npm ci`, and uploads only `fleet/companies.json` as an artifact.
+Owner-link is dry-run by default and fetches a Management API service key only with `--send`. Without `--email`, it selects the first active system administrator by `created_at`. Another email must match that roster or the command refuses it. `--replace-owner` explicitly updates the current owner row's email and links the new Auth login.
 
-`setup-progress.yml` is also manual and uses the same actor check. Its hourly schedule is present but commented out until the owner enables it after the control project exists.
+### GitHub and setup progress
 
-## Setup progress
+`onboard-company.yml` is manual, limited to 45 minutes with per-slug concurrency, and defaults to dry-run. Both workflows require `GITHUB_ACTOR` and `github.triggering_actor` (passed as `TRIGGERING`) to equal nonempty `FLEET_ALLOWED_ACTOR`. Inputs travel through environment variables. Onboarding runs `npm ci` and uploads only `fleet/companies.json`.
 
 ```sh
 node scripts/fleet/setup-progress.mjs
 node scripts/fleet/setup-progress.mjs --write
 ```
 
-For each registry company, the script reads its service key through the Management API and calls `app_setup_progress()`. A missing function means `not-deployed`. Rows have `{ slug, item_key, state, at }`; clients with required work still open at least three days after `createdAt` are flagged `stuck`.
-
-The default prints the rows without writing them. `--write` upserts into the control project's `fleet_setup_progress` only when `CONTROL_SUPABASE_URL` and `CONTROL_SERVICE_ROLE_KEY` are set; otherwise it reports the write as skipped. These company and control API calls are **built to the published spec, not observed live**.
-
-## Owner checklist
-
-1. Add the `*.app` wildcard CNAME at Hostinger (P0.2).
-2. Provide a full-access Resend key for key creation and verify `wassel.re` for sending. A sending-only key cannot manage domains or keys.
-3. Create team shared variables with `node scripts/fleet/provider-keys.mjs` when that stream is available.
-4. Set repository variable `FLEET_ALLOWED_ACTOR` to the one allowed GitHub actor.
-5. Review the dry runs, then apply `auth-settings.mjs --apply` to `test` and `mena` with explicit approval.
-6. Enable the setup-progress hourly schedule only after the control project exists.
+Setup progress reads each active company's service key through the Management API and calls `app_setup_progress()`. Missing functions mean `not-deployed`; required work open for at least three days is `stuck`. `--write` upserts into the control project's `fleet_setup_progress` only with `CONTROL_SUPABASE_URL` and `CONTROL_SERVICE_ROLE_KEY`; otherwise it reports a safe skip. The workflow passes `--write`; its hourly schedule stays commented out until the control project exists.

@@ -1,19 +1,29 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { api, runSql } from './supabase.mjs';
 import { writeCompanySecrets } from './project.mjs';
 import { AUTH_SETTINGS, buildAuthPatch } from '../auth-settings.mjs';
 
 export const SYSTEM_ADMINISTRATOR_PROFILE = 'ed8349bc-e083-46cb-9bcb-34727fb7fb78';
-export const EXTRA_FUNCTIONS = [];
+export const EXTRA_FUNCTIONS = ['hatif-call', 'hatif-contact-sync', 'maqsam-auto-import'];
 export const FUNCTIONS = ['invite-user', 'delete-user', ...EXTRA_FUNCTIONS];
 
 export const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 
+export function assertSafeCompanyNames(nameEn, nameAr) {
+  if ([nameEn, nameAr].some((name) => String(name).includes('{{') || String(name).includes('}}'))) {
+    throw new Error('Company names cannot contain {{ or }}.');
+  }
+}
+
 export function companyArguments(argv) {
   const option = (name) => {
     const index = argv.indexOf(`--${name}`);
-    return index === -1 ? undefined : argv[index + 1];
+    if (index === -1) return undefined;
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith('--')) throw new Error(`--${name} needs a value.`);
+    return value;
   };
   const required = (name) => {
     const value = option(name);
@@ -24,10 +34,13 @@ export function companyArguments(argv) {
   if (!/^[a-z][a-z0-9-]{1,30}$/.test(slug)) throw new Error('Use a short lowercase slug.');
   const edition = option('edition') ?? 'developers';
   if (!['developers', 'marketers'].includes(edition)) throw new Error('Use --edition developers or marketers.');
+  const nameEn = required('name-en');
+  const nameAr = required('name-ar');
+  assertSafeCompanyNames(nameEn, nameAr);
   return {
     slug,
-    nameEn: required('name-en'),
-    nameAr: required('name-ar'),
+    nameEn,
+    nameAr,
     ownerEmail: required('owner-email'),
     ownerName: required('owner-name'),
     edition,
@@ -49,7 +62,7 @@ export async function ensureKeys(ref, slug, call = api, writeSecrets = writeComp
 export async function configureAuth(ref, origin, reachableOrigin, emailPatch = {}, call = api) {
   await call(`/projects/${ref}/config/auth`, {
     method: 'PATCH',
-    body: { ...buildAuthPatch(AUTH_SETTINGS, { origin, reachableOrigin }), ...emailPatch },
+    body: { ...buildAuthPatch(AUTH_SETTINGS, { origin, reachableOrigin }, { redirects: true }), ...emailPatch },
   });
 }
 
@@ -82,7 +95,17 @@ export async function findAuthUserByEmail({ url, apiKey, email, fetchImpl }) {
   }
 }
 
-export async function sendOwnerPasswordEmail({ url, apiKey, email, origin, fetchImpl }) {
+async function ensureOwnerMetadata({ url, apiKey, user, name, fetchImpl }) {
+  if (!user?.id || (user.user_metadata?.owner === true && (!name || user.user_metadata.name === name))) return;
+  const updated = await authRequest(url, apiKey, `/admin/users/${encodeURIComponent(user.id)}`, {
+    user_metadata: { ...user.user_metadata, owner: true, ...(name ? { name } : {}) },
+  }, { method: 'PUT', fetchImpl });
+  if (!updated.ok) throw new Error(`Could not set the owner's metadata: ${updated.status} ${updated.data?.error_code ?? updated.data?.msg ?? ''}`);
+}
+
+export async function sendOwnerPasswordEmail({ url, apiKey, email, name, origin, user, fetchImpl }) {
+  const owner = user ?? await findAuthUserByEmail({ url, apiKey, email, fetchImpl });
+  await ensureOwnerMetadata({ url, apiKey, user: owner, name, fetchImpl });
   const redirect = `${origin}/auth/reset-password`;
   const sent = await authRequest(url, apiKey, `/recover?redirect_to=${encodeURIComponent(redirect)}`, { email }, { fetchImpl });
   if (!sent.ok) throw new Error(`Could not send the owner's password email: ${sent.status} ${sent.data?.error_code ?? sent.data?.msg ?? ''}`);
@@ -93,7 +116,7 @@ export async function sendOwnerSignInEmail({ url, apiKey, email, name, origin, f
   if (!user?.last_sign_in_at) {
     const redirect = `${origin}/auth/reset-password`;
     const invited = await authRequest(url, apiKey, `/invite?redirect_to=${encodeURIComponent(redirect)}`, {
-      email, data: { name },
+      email, data: { owner: true, name },
     }, { fetchImpl });
     if (invited.ok && invited.data.id) return { delivery: 'invite', authId: invited.data.id };
     if (!['email_exists', 'user_already_exists'].includes(invited.data?.error_code)) {
@@ -102,21 +125,27 @@ export async function sendOwnerSignInEmail({ url, apiKey, email, name, origin, f
     user = await findAuthUserByEmail({ url, apiKey, email, fetchImpl });
   }
   if (!user?.id) throw new Error('The owner login could not be found after inviting.');
-  await sendOwnerPasswordEmail({ url, apiKey, email, origin, fetchImpl });
+  await sendOwnerPasswordEmail({ url, apiKey, email, name, origin, user, fetchImpl });
   return { delivery: 'recovery', authId: user.id };
 }
 
-export async function ensureOwner({ ref, url, serviceRoleKey, email, name, origin, runQuery = runSql, fetchImpl }) {
+export async function ensureOwner({ ref, url, serviceRoleKey, email, name, origin, runQuery = runSql, fetchImpl, sendEmail = true }) {
   const known = await runQuery(ref, `SELECT id, auth_uid FROM public.users WHERE lower(email) = lower(${quote(email)})`);
-  if (known[0]?.auth_uid) return { created: false, authId: known[0].auth_uid };
-  const sent = await sendOwnerSignInEmail({ url, apiKey: serviceRoleKey, email, name, origin, fetchImpl });
+  if (known[0]?.auth_uid) {
+    if (sendEmail) await sendOwnerPasswordEmail({ url, apiKey: serviceRoleKey, email, origin, fetchImpl });
+    return { created: false, authId: known[0].auth_uid, emailSent: sendEmail };
+  }
+  const existing = sendEmail ? null : await findAuthUserByEmail({ url, apiKey: serviceRoleKey, email, fetchImpl });
+  const sent = sendEmail
+    ? await sendOwnerSignInEmail({ url, apiKey: serviceRoleKey, email, name, origin, fetchImpl })
+    : { authId: existing?.id ?? null, delivery: 'not-sent' };
   if (known[0]) {
-    await runQuery(ref, `UPDATE public.users SET auth_uid = ${quote(sent.authId)} WHERE id = ${quote(known[0].id)} AND auth_uid IS NULL`);
+    await runQuery(ref, `UPDATE public.users SET auth_uid = ${sent.authId ? quote(sent.authId) : 'NULL'} WHERE id = ${quote(known[0].id)} AND auth_uid IS NULL`);
   } else {
     await runQuery(ref, `INSERT INTO public.users(name_ar, name_en, email, profile_id, auth_uid, is_active)
-      VALUES (${quote(name)}, ${quote(name)}, ${quote(email)}, ${quote(SYSTEM_ADMINISTRATOR_PROFILE)}, ${quote(sent.authId)}, true)`);
+      VALUES (${quote(name)}, ${quote(name)}, ${quote(email)}, ${quote(SYSTEM_ADMINISTRATOR_PROFILE)}, ${sent.authId ? quote(sent.authId) : 'NULL'}, true)`);
   }
-  return { created: sent.delivery === 'invite', authId: sent.authId };
+  return { created: sent.delivery === 'invite', authId: sent.authId, emailSent: sendEmail };
 }
 
 export async function writeCompanyProfile(ref, nameEn, nameAr, origin, query = runSql) {
@@ -127,25 +156,46 @@ export async function writeCompanyProfile(ref, nameEn, nameAr, origin, query = r
   return true;
 }
 
-export async function deployFunctions(ref, origin, { call = api, spawn = spawnSync } = {}) {
+export async function deployFunctions(ref, origin, {
+  call = api,
+  spawn = spawnSync,
+  functionExists = (name) => existsSync(new URL(`../../../supabase/functions/${name}/`, import.meta.url)),
+  configText = readFileSync(new URL('../../../supabase/config.toml', import.meta.url), 'utf8'),
+} = {}) {
   await call(`/projects/${ref}/secrets`, {
     method: 'POST',
     body: [{ name: 'APP_PROJECT_REF', value: ref }, { name: 'APP_ORIGIN', value: origin }],
   });
-  const run = spawn('npx', ['supabase', 'functions', 'deploy', ...FUNCTIONS, '--project-ref', ref, '--use-api'], {
-    stdio: 'inherit', shell: process.platform === 'win32',
-  });
-  if (run.status !== 0) throw new Error('Edge Function deployment failed.');
+  const present = FUNCTIONS.filter(functionExists);
+  const missing = FUNCTIONS.filter((name) => !present.includes(name));
+  const configured = present.filter((name) => name !== 'maqsam-auto-import'
+    || new RegExp(`^\\[functions\\.${name}\\]\\s*$`, 'm').test(configText));
+  const withoutJwt = present.filter((name) => name === 'maqsam-auto-import' && !configured.includes(name));
+  const deploy = (names, noVerifyJwt = false) => {
+    if (!names.length) return;
+    const args = ['supabase', 'functions', 'deploy', ...names, '--project-ref', ref, '--use-api'];
+    if (noVerifyJwt) args.push('--no-verify-jwt');
+    const run = spawn('npx', args, { stdio: 'inherit', shell: process.platform === 'win32' });
+    if (run.status !== 0) throw new Error('Edge Function deployment failed.');
+  };
+  deploy(configured);
+  deploy(withoutJwt, true);
+  return `deployed: ${present.join(', ') || 'none'}; missing directories skipped: ${missing.join(', ') || 'none'}${withoutJwt.length ? `; no-verify-jwt: ${withoutJwt.join(', ')}` : ''}`;
 }
 
-function localRegistry() {
-  const registryPath = 'fleet/companies.json';
-  return existsSync(registryPath) ? JSON.parse(readFileSync(registryPath, 'utf8')) : { companies: {} };
+function localRegistry(filePath = 'fleet/companies.json') {
+  const registry = existsSync(filePath) ? JSON.parse(readFileSync(filePath, 'utf8')) : {};
+  return { companies: registry.companies ?? {}, onboarding: registry.onboarding ?? {} };
+}
+
+function writeLocalRegistry(registry, filePath = 'fleet/companies.json') {
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, `${JSON.stringify(registry, null, 2)}\n`);
 }
 
 async function fleetRegistryModule(importModule) {
   try {
-    return await importModule('./registry.mjs');
+    return await importModule(new URL('./registry.mjs', import.meta.url).href);
   } catch (error) {
     if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
     return null;
@@ -158,7 +208,19 @@ export async function readFleetRegistry({ importModule = (path) => import(path),
     const source = options.source ?? await registry.registrySource?.();
     return registry.readRegistry({ ...options, source });
   }
-  return localRegistry();
+  return localRegistry(options.registryPath);
+}
+
+export async function upsertFleetOnboarding(slug, onboarding, { importModule = (path) => import(path), ...options } = {}) {
+  const registry = await fleetRegistryModule(importModule);
+  if (typeof registry?.upsertOnboarding === 'function') {
+    const source = options.source ?? await registry.registrySource?.();
+    return registry.upsertOnboarding(slug, onboarding, { ...options, source });
+  }
+  const current = localRegistry(options.registryPath);
+  current.onboarding[slug] = onboarding;
+  writeLocalRegistry(current, options.registryPath);
+  return onboarding;
 }
 
 export async function upsertFleetCompany(company, { importModule = (path) => import(path), ...options } = {}) {
@@ -167,20 +229,31 @@ export async function upsertFleetCompany(company, { importModule = (path) => imp
     const source = options.source ?? await registry.registrySource?.();
     return registry.upsertCompany(company, { ...options, source });
   }
-  const current = localRegistry();
-  const previous = current.companies[company.slug] ?? {};
+  const current = localRegistry(options.registryPath);
   current.companies[company.slug] = {
-    ...previous,
     ...company,
-    createdAt: previous.createdAt ?? company.createdAt,
+    createdAt: current.companies[company.slug]?.createdAt ?? company.createdAt,
   };
-  mkdirSync('fleet', { recursive: true });
-  writeFileSync('fleet/companies.json', `${JSON.stringify(current, null, 2)}\n`);
+  writeLocalRegistry(current, options.registryPath);
   return current.companies[company.slug];
 }
 
 export async function recordCompany(entry) {
   return upsertFleetCompany(entry);
+}
+
+export function activeRegistryCompanies(companies, warn = console.warn) {
+  return Object.entries(companies ?? {}).filter(([slug, company]) => {
+    if (company?.status && company.status !== 'active') {
+      warn(`Skipping ${slug}: registry status is ${company.status}.`);
+      return false;
+    }
+    if (!company?.ref) {
+      warn(`Skipping ${slug}: registry entry has no project ref.`);
+      return false;
+    }
+    return true;
+  });
 }
 
 export function safeStepDetail(value) {
@@ -194,10 +267,11 @@ export function safeStepDetail(value) {
 
 export function createStepRecorder({
   slug,
-  sink = async (companySlug, onboarding) => upsertFleetCompany({ slug: companySlug, onboarding }),
+  sink = (companySlug, onboarding) => upsertFleetOnboarding(companySlug, onboarding, registryOptions),
   initial,
   now = () => new Date().toISOString(),
   summaryPath = process.env.GITHUB_STEP_SUMMARY,
+  registryOptions = {},
 } = {}) {
   const onboarding = {
     runId: initial?.runId ?? globalThis.crypto.randomUUID(),
@@ -205,13 +279,18 @@ export function createStepRecorder({
     finishedAt: initial?.finishedAt ?? null,
     status: initial?.status ?? 'running',
     steps: structuredClone(initial?.steps ?? {}),
+    context: structuredClone(initial?.context ?? {}),
   };
   const write = async (key, status, detail) => {
     const safe = safeStepDetail(detail);
-    if (summaryPath) writeFileSync(summaryPath, `- \`${key}\`: ${status}${safe ? ` — ${safe}` : ''}\n`, { flag: 'a' });
+    if (summaryPath && key) writeFileSync(summaryPath, `- \`${key}\`: ${status}${safe ? ` — ${safe}` : ''}\n`, { flag: 'a' });
     await sink(slug, structuredClone(onboarding));
   };
   return {
+    async remember(context) {
+      onboarding.context = { ...onboarding.context, ...structuredClone(context) };
+      await write(null, onboarding.status);
+    },
     async start(key) {
       onboarding.status = 'running';
       onboarding.finishedAt = null;
@@ -226,6 +305,13 @@ export function createStepRecorder({
       onboarding.steps[key] = { status: 'skipped', at: now(), detail: safeStepDetail(detail) };
       await write(key, 'skipped', detail);
     },
+    async needsAttention(key, detail = '', action = detail) {
+      const safe = safeStepDetail(detail);
+      onboarding.status = 'needs-attention';
+      onboarding.finishedAt = now();
+      onboarding.steps[key] = { status: 'needs-attention', at: onboarding.finishedAt, detail: safe, action: safeStepDetail(action) };
+      await write(key, 'needs-attention', detail);
+    },
     async failed(key, reason = '') {
       const detail = safeStepDetail(reason);
       onboarding.status = 'failed';
@@ -234,12 +320,21 @@ export function createStepRecorder({
       await write(key, 'failed', detail);
     },
     async finish() {
-      onboarding.status = 'done';
+      onboarding.status = Object.values(onboarding.steps).some((step) => step.status === 'needs-attention') ? 'needs-attention' : 'done';
       onboarding.finishedAt = now();
       await sink(slug, structuredClone(onboarding));
+      return onboarding.status;
     },
     firstUnfinished(order) {
       return order.find((key) => !['done', 'skipped'].includes(onboarding.steps[key]?.status)) ?? null;
+    },
+    attentionItems() {
+      return Object.entries(onboarding.steps)
+        .filter(([, step]) => step.status === 'needs-attention')
+        .map(([key, step]) => ({ key, detail: step.detail, action: step.action || step.detail }));
+    },
+    snapshot() {
+      return structuredClone(onboarding);
     },
   };
 }

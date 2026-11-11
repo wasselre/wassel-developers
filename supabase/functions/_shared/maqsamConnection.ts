@@ -1,4 +1,7 @@
-import config from '../../../config/telephony.json' with { type: 'json' };
+// Product default from config/telephony.json (providers.maqsam.apiOriginPattern). Inlined because this file is
+// bundled by both Deno and the Vercel API, which cannot take JSON import attributes;
+// telephonyDefaults.test.ts fails if the two ever differ.
+export const MAQSAM_API_ORIGIN_PATTERN = '^https://api\\.[a-z0-9-]+\\.maqsam\\.com$';
 
 export type MaqsamConnection = {
   connectionId: string;
@@ -16,7 +19,7 @@ export function validMaqsamOrigin(value: string): boolean {
   try {
     const url = new URL(value);
     return url.protocol === 'https:' && !url.username && !url.password && !url.port && url.pathname === '/' && !url.search && !url.hash
-      && new RegExp(config.providers.maqsam.apiOriginPattern).test(url.origin);
+      && new RegExp(MAQSAM_API_ORIGIN_PATTERN).test(url.origin);
   } catch { return false; }
 }
 

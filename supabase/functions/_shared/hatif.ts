@@ -1,4 +1,7 @@
-import config from '../../../config/telephony.json' with { type: 'json' };
+// Product default from config/telephony.json (providers.hatif.apiOrigin). Inlined because this file is
+// bundled by both Deno and the Vercel API, which cannot take JSON import attributes;
+// telephonyDefaults.test.ts fails if the two ever differ.
+export const HATIF_API_ORIGIN = 'https://api.voxa.sa';
 
 export class HatifError extends Error {
   constructor(public status: number, message: string, public retryAfter = 0) { super(message); }
@@ -183,8 +186,8 @@ export function clearHatifTokenCache(connectionId?: string): void {
 }
 
 export function createHatifClient(options: HatifClientOptions) {
-  const origin = options.origin ?? config.providers.hatif.apiOrigin;
-  if (origin !== config.providers.hatif.apiOrigin || !options.credentials.clientId || !options.credentials.clientSecret) throw new HatifError(503,'Hatif configuration unavailable');
+  const origin = options.origin ?? HATIF_API_ORIGIN;
+  if (origin !== HATIF_API_ORIGIN || !options.credentials.clientId || !options.credentials.clientSecret) throw new HatifError(503,'Hatif configuration unavailable');
   const transport = options.transport ?? fetch;
   const now = options.now ?? Date.now;
   const timeout = options.timeoutMs ?? 12_000;

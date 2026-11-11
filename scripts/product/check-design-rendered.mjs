@@ -408,6 +408,128 @@ async function checkOverlay(page, state) {
   console.log(`ok ${state}: responsive ${expectedForm}, focus trap, Escape, focus return, scroll lock`);
 }
 
+async function checkBatch3Pieces(page, state) {
+  const narrow = state === 'phone';
+  const statusHeight = await page.locator('.standard-status-chip').first().evaluate((element) => element.getBoundingClientRect().height);
+  if (statusHeight !== 28) throw new Error(`${state}: StatusChip height is ${statusHeight}, expected 28`);
+  const filterHeight = await page.locator('.standard-filter-chip').first().evaluate((element) => element.getBoundingClientRect().height);
+  const expectedFilterHeight = narrow ? 44 : 40;
+  if (filterHeight !== expectedFilterHeight) throw new Error(`${state}: FilterChip height is ${filterHeight}, expected ${expectedFilterHeight}`);
+  if (await page.locator('.standard-stage-bar [aria-current="step"]').count() !== 1) throw new Error(`${state}: StageBar current step is missing`);
+  if (!await page.locator('.standard-stage-bar [aria-current="step"]').evaluate((element) => getComputedStyle(element).fontWeight === '800')) {
+    throw new Error(`${state}: StageBar current step is not bold`);
+  }
+  const together = await page.locator('.standard-form-row--together').evaluate((element) => {
+    const fields = [...element.querySelectorAll('.standard-field')].map((field) => field.getBoundingClientRect().top);
+    return fields.length === 2 && fields[0] === fields[1];
+  });
+  if (!together) throw new Error(`${state}: keepTogether FormRow does not share a line`);
+
+  const tabs = page.locator('section[aria-labelledby="standard-tabs"]');
+  if (narrow) {
+    if (await tabs.locator('.standard-tabs__list').getByRole('tab').count() !== 3) throw new Error('phone Tabs shows more than three sections');
+    await tabs.getByRole('button', { name: /المزيد/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'المزيد من الأقسام', exact: true });
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.getByRole('tab', { name: /الملاحظات/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    if (await tabs.getByRole('tab', { name: /الملاحظات/ }).getAttribute('aria-selected') !== 'true') {
+      throw new Error('phone Tabs did not select a section from More');
+    }
+  } else {
+    if (await tabs.locator('.standard-tabs__list').getByRole('tab').count() !== 5) throw new Error('computer Tabs hid a section');
+    if (await tabs.getByRole('button', { name: /المزيد/ }).count()) throw new Error('computer Tabs shows More');
+    await tabs.getByRole('tab', { name: /المواعيد/ }).click();
+    await page.waitForFunction(() => new URLSearchParams(window.location.search).get('preview-section') === 'appointments');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => document.querySelector('section[aria-labelledby="standard-tabs"] [role="tab"][aria-selected="true"]')?.textContent?.includes('المواعيد'));
+  }
+  console.log(`ok ${state} batch 3 pieces: chips, stage, FormRow, responsive tabs${narrow ? ' and More sheet' : ' and URL restore'}`);
+}
+
+async function checkListPage(page, state) {
+  const phone = state === 'phone-list';
+  const cards = page.locator('.standard-data-list__card');
+  const tableRows = page.locator('.standard-data-list__table tbody tr');
+  const initialRows = phone ? await cards.count() : await tableRows.count();
+  if (phone) {
+    if (await cards.count() !== 50 || await page.locator('.standard-data-list__table').count()) throw new Error('phone-list does not show 50 cards without a table');
+    if (!(await cards.first().textContent()).includes('تأخر تأكيد الموعد')) throw new Error('phone-list late row is not first with its reason');
+    const edge = await cards.first().evaluate((element) => getComputedStyle(element).borderInlineStartColor);
+    if (edge !== 'rgb(142, 47, 34)') throw new Error(`phone-list late edge colour is ${edge}`);
+  } else {
+    if (![50, 56].includes(initialRows) || await cards.count()) throw new Error(`computer-list shows ${initialRows} table rows or unexpected cards`);
+    if (!(await tableRows.first().textContent()).includes('تأخر تأكيد الموعد')) throw new Error('computer-list late row is not first with its reason');
+    const sticky = await page.locator('.standard-data-list__identifying').first().evaluate((element) => getComputedStyle(element).position);
+    const overflow = await page.locator('.standard-data-list__table-scroll').evaluate((element) => getComputedStyle(element).overflow);
+    if (sticky !== 'sticky' || overflow !== 'auto') throw new Error(`computer-list table containment failed: ${sticky}/${overflow}`);
+    await page.getByRole('button', { name: 'ترتيب حسب الميزانية', exact: true }).click();
+    if (await page.locator('th[aria-sort="ascending"]').count() !== 1) throw new Error('computer-list numeric sort state is missing');
+    if (!(await tableRows.first().getAttribute('class'))?.includes('standard-data-list__row--late')) throw new Error('computer-list sorting displaced the late group');
+  }
+
+  await page.getByRole('button', { name: 'حجز', exact: true }).click();
+  await page.getByRole('button', { name: 'المتأخرون', exact: true }).last().click();
+  if (await page.getByRole('button', { name: 'مسح الكل', exact: true }).count() !== 1) throw new Error(`${state}: Clear all is missing for two filters`);
+  await page.getByText('لا نتائج', { exact: false }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'مسح الكل', exact: true }).click();
+  if (await page.locator('.standard-list-controls__count').textContent() !== 'النتائج: 56') throw new Error(`${state}: Clear all did not restore the result count`);
+
+  const search = page.getByRole('searchbox', { name: 'ابحث في العملاء', exact: true });
+  await search.fill('لا يوجد عميل بهذا الاسم');
+  await page.getByRole('button', { name: 'مسح عوامل التصفية', exact: true }).click();
+  if (await search.inputValue() !== '') throw new Error(`${state}: no-results action did not clear search`);
+
+  await page.getByLabel('اختيار سارة القحطاني', { exact: true }).check();
+  if (!(await page.locator('.standard-data-list__selection').textContent()).includes('1')) throw new Error(`${state}: selection count is missing`);
+  await page.getByRole('button', { name: 'إسناد للمستشار', exact: true }).click();
+  await page.getByText('حُدّث المستشار للصفوف المختارة.', { exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'إلغاء الاختيار', exact: true }).click();
+
+  await page.locator('.standard-data-list__sentinel').scrollIntoViewIfNeeded();
+  if (phone) await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__card').length === 56);
+  else await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__table tbody tr').length === 56);
+  if (!(await page.locator('.standard-data-list__total').textContent()).includes('56')) throw new Error(`${state}: total is not shown after loading more`);
+  console.log(`ok ${state}: L1 controls, late first, filters and no-results, selection, ${initialRows}-to-56 loading and total`);
+}
+
+async function checkFormPage(page, state) {
+  const name = page.getByRole('textbox', { name: 'اسم العميل', exact: true });
+  await name.fill('');
+  await page.getByRole('textbox', { name: 'رقم الجوال', exact: true }).focus();
+  const error = page.getByRole('alert').filter({ hasText: 'أدخل الاسم كي نحفظ العميل' });
+  await error.waitFor({ state: 'visible' });
+  if (await name.getAttribute('aria-invalid') !== 'true' || !(await name.getAttribute('aria-describedby'))?.includes('-error')) {
+    throw new Error(`${state}: field error is not linked accessibly`);
+  }
+  await name.fill('مسودة سارة');
+  if (await error.count()) throw new Error(`${state}: error stayed visible while typing`);
+  const phone = page.getByRole('textbox', { name: 'رقم الجوال', exact: true });
+  await phone.fill('٠٥٠ ٠٠٠ ١٢٣٤');
+  if (await phone.inputValue() !== '050 000 1234') throw new Error(`${state}: phone did not convert and group digits`);
+  const money = page.getByRole('textbox', { name: 'الميزانية', exact: true });
+  await money.fill('٢٥٠٠٠٠٠');
+  if (await money.inputValue() !== '2,500,000') throw new Error(`${state}: money did not group Arabic-Indic input`);
+  await page.getByText('مليونان وخمسمائة ألف ريال', { exact: true }).waitFor({ state: 'visible' });
+  const cash = page.getByRole('radio', { name: /كاش/ });
+  await cash.click();
+  if (await cash.getAttribute('aria-checked') !== 'true') throw new Error(`${state}: ChoiceCards did not select`);
+  const reminder = page.getByRole('switch', { name: 'تذكير بالموعد', exact: true });
+  const before = await reminder.getAttribute('aria-checked');
+  await reminder.click();
+  if (await reminder.getAttribute('aria-checked') === before) throw new Error(`${state}: Switch did not toggle`);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  if (await page.getByRole('textbox', { name: 'اسم العميل', exact: true }).inputValue() !== 'مسودة سارة') throw new Error(`${state}: draft name did not restore`);
+  if (await page.getByRole('textbox', { name: 'رقم الجوال', exact: true }).inputValue() !== '050 000 1234') throw new Error(`${state}: draft phone did not restore`);
+  const position = await page.locator('.design-standard-page__action').evaluate((element) => getComputedStyle(element).position);
+  if (position !== (state === 'phone-form' ? 'fixed' : 'static')) throw new Error(`${state}: save action position is ${position}`);
+  const save = page.getByRole('button', { name: 'حفظ العميل', exact: true });
+  await save.click();
+  await page.waitForFunction(() => document.querySelector('.design-standard-page__action button')?.getAttribute('data-result') === 'saved');
+  console.log(`ok ${state}: blur errors, phone/money input, choices, switch, draft restore and one save action`);
+}
+
 async function checkState(page, state, width, height, url) {
   await page.setViewportSize({ width, height });
   await page.goto(`${url}?state=${state}`, { waitUntil: 'networkidle' });
@@ -506,15 +628,22 @@ async function checkState(page, state, width, height, url) {
   });
   if (contrast.failures.length) throw new Error(`${state}: contrast ${JSON.stringify(contrast.failures)}`);
 
-  await checkButtonStates(page, state);
-  if (state === 'phone') await checkPhoneSearchPicker(page);
+  const originalState = ['phone', 'computer', 'undo', 'phone-overlay', 'computer-overlay'].includes(state);
+  if (originalState) await checkButtonStates(page, state);
+  if (state === 'phone') {
+    await checkPhoneSearchPicker(page);
+    await checkBatch3Pieces(page, state);
+  }
   if (state === 'computer') {
     await checkAutomaticSave(page);
     await checkFailureAndFocus(page);
     await checkPickerFlows(page);
+    await checkBatch3Pieces(page, state);
   }
   if (state === 'undo') await checkUndo(page);
   if (state === 'phone-overlay' || state === 'computer-overlay') await checkOverlay(page, state);
+  if (state === 'phone-list' || state === 'computer-list') await checkListPage(page, state);
+  if (state === 'phone-form' || state === 'computer-form') await checkFormPage(page, state);
   console.log(`ok ${state}: one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
 }
 
@@ -535,8 +664,11 @@ async function checkEnglish(page, url) {
   if (!(await save.textContent()).includes('Saved') || await save.locator('..').getAttribute('dir') !== 'ltr') {
     throw new Error('English saved feedback or direction is missing');
   }
+  if (!await page.getByRole('heading', { name: 'Form fields', exact: true }).isVisible()) throw new Error('English batch 3 headings are missing');
+  if (!(await page.locator('.standard-field__support').first().textContent()).includes('Saudi riyals')) throw new Error('English amount words are missing');
+  if (await page.locator('.standard-list-controls').first().getAttribute('dir') !== 'ltr') throw new Error('English list controls did not follow direction');
   if (await page.locator('button[data-tone="main"]:visible').count() !== 1) throw new Error('English preview must have one main button');
-  console.log('ok English preview: LTR, English controls, en-GB Gregorian dates and saved/failure feedback');
+  console.log('ok English preview: LTR, English controls, batch 3 fields/lists, en-GB Gregorian dates and saved/failure feedback');
 }
 
 async function main() {
@@ -561,6 +693,10 @@ async function main() {
     await checkState(page, 'undo', 390, 844, server.url);
     await checkState(page, 'phone-overlay', 390, 844, server.url);
     await checkState(page, 'computer-overlay', 1366, 900, server.url);
+    await checkState(page, 'phone-list', 390, 844, server.url);
+    await checkState(page, 'computer-list', 1366, 900, server.url);
+    await checkState(page, 'phone-form', 390, 844, server.url);
+    await checkState(page, 'computer-form', 1366, 900, server.url);
     await checkEnglish(page, server.url);
     console.log('Design rendered checks passed.');
   } finally {

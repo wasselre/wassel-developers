@@ -1,0 +1,66 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Tabs, type TabItem } from './Tabs';
+
+vi.mock('@/stores/appStore', () => ({
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+}));
+
+let renderer: ReactTestRenderer | null = null;
+const items: TabItem[] = [
+  { key: 'details', label: 'التفاصيل', count: 4, content: <p>محتوى التفاصيل</p> },
+  { key: 'activity', label: 'النشاط', count: 8, content: <p>محتوى النشاط</p> },
+  { key: 'files', label: 'الملفات', count: 2, content: <p>محتوى الملفات</p> },
+  { key: 'notes', label: 'الملاحظات', content: <p>محتوى الملاحظات</p> },
+];
+
+beforeEach(() => {
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+});
+
+afterEach(() => {
+  if (renderer) act(() => renderer!.unmount());
+  renderer = null;
+  vi.unstubAllGlobals();
+});
+
+describe('Tabs', () => {
+  it('uses tab roles, counts and the selected panel on computers', () => {
+    const html = renderToStaticMarkup(<Tabs label="أقسام العميل" items={items} selectedKey="details" onChange={() => undefined} />);
+    expect(html).toContain('role="tablist"');
+    expect(html.match(/role="tab"/g)).toHaveLength(4);
+    expect(html).toContain('role="tabpanel"');
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toContain('محتوى التفاصيل');
+  });
+
+  it('moves with arrow keys', () => {
+    const onChange = vi.fn();
+    act(() => { renderer = create(<Tabs label="أقسام العميل" items={items.slice(0, 3)} selectedKey="details" onChange={onChange} />); });
+    const first = renderer!.root.findAllByProps({ role: 'tab' })[0]!;
+    act(() => first.props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }));
+    expect(onChange).toHaveBeenCalledWith('activity');
+  });
+
+  it('limits phones to three tabs plus More', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+    const html = renderToStaticMarkup(<Tabs label="أقسام العميل" items={items} selectedKey="details" onChange={() => undefined} />);
+    expect(html.match(/role="tab"/g)).toHaveLength(3);
+    expect(html).toContain('المزيد');
+    expect(html).toContain('aria-haspopup="dialog"');
+  });
+
+  it('restores a selected tab from the URL query', () => {
+    const onChange = vi.fn();
+    vi.stubGlobal('window', {
+      location: { search: '?section=files', href: 'https://app.invalid/?section=files', pathname: '/', hash: '' },
+      history: { replaceState: vi.fn(), state: null },
+      matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    act(() => { renderer = create(<Tabs label="أقسام العميل" items={items} selectedKey="details" onChange={onChange} urlKey="section" />); });
+    expect(onChange).toHaveBeenCalledWith('files');
+  });
+});

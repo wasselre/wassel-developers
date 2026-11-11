@@ -1,0 +1,146 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { MoreHorizontal } from 'lucide-react';
+import { Num } from './Num';
+import { Overlay } from './Overlay';
+import { standardDirection, useStandardLanguage } from './language';
+import { useNarrowScreen } from './responsive';
+import './tokens.css';
+import './Tabs.css';
+
+export interface TabItem {
+  key: string;
+  label: string;
+  count?: number;
+  content: ReactNode;
+  disabled?: boolean;
+}
+
+export interface TabsProps {
+  label: string;
+  items: TabItem[];
+  selectedKey: string;
+  onChange: (key: string) => void;
+  urlKey?: string;
+}
+
+export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps) {
+  const language = useStandardLanguage();
+  const narrow = useNarrowScreen();
+  const id = useId();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const keys = items.map((item) => item.key).join('\u0000');
+  const pendingUrlSelection = useRef<string | null>(null);
+  const selected = items.find((item) => item.key === selectedKey) ?? items[0];
+  const selectedValue = selected?.key ?? '';
+  const firstThree = items.slice(0, 3);
+  const visible = !narrow || items.length <= 3
+    ? items
+    : firstThree.some((item) => item.key === selectedValue)
+      ? firstThree
+      : [...items.slice(0, 2), ...items.filter((item) => item.key === selectedValue)];
+  const remaining = narrow && items.length > 3 ? items.filter((item) => !visible.includes(item)) : [];
+  const tabId = (key: string) => `${id}-${key}-tab`;
+  const panelId = `${id}-panel`;
+
+  useEffect(() => {
+    if (!urlKey || typeof window === 'undefined') return;
+    const restore = () => {
+      const key = new URLSearchParams(window.location.search).get(urlKey);
+      if (!key || !items.some((item) => item.key === key && !item.disabled)) return;
+      if (key !== selectedValue) {
+        pendingUrlSelection.current = key;
+        onChangeRef.current(key);
+      }
+    };
+    restore();
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [keys, urlKey]);
+
+  useEffect(() => {
+    if (!urlKey || typeof window === 'undefined' || !selectedValue) return;
+    if (pendingUrlSelection.current) {
+      if (pendingUrlSelection.current === selectedValue) pendingUrlSelection.current = null;
+      else return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set(urlKey, selectedValue);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [selectedValue, urlKey]);
+
+  const keydown = (event: KeyboardEvent<HTMLButtonElement>, shown: TabItem[], index: number) => {
+    let next = index;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = shown.length - 1;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = index + 1;
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = index - 1;
+    else return;
+    event.preventDefault();
+    const step = next < index ? -1 : 1;
+    while (next >= 0 && next < shown.length) {
+      const item = shown[next]!;
+      if (!item.disabled) {
+        onChange(item.key);
+        buttons.current[item.key]?.focus();
+        return;
+      }
+      next += step;
+    }
+  };
+
+  const renderTab = (item: TabItem, shown: TabItem[], inSheet = false) => {
+    const index = shown.indexOf(item);
+    return (
+      <button
+        key={item.key}
+        ref={(element) => { buttons.current[item.key] = element; }}
+        id={tabId(item.key)}
+        type="button"
+        role="tab"
+        aria-selected={selectedValue === item.key}
+        aria-controls={panelId}
+        disabled={item.disabled}
+        tabIndex={selectedValue === item.key ? 0 : -1}
+        className={inSheet ? 'standard-tabs__sheet-tab' : 'standard-tabs__tab'}
+        onKeyDown={(event) => keydown(event, shown, index)}
+        onClick={() => {
+          onChange(item.key);
+          if (inSheet) setMoreOpen(false);
+        }}
+      >
+        <span>{item.label}</span>
+        {item.count !== undefined && <Num className="standard-tabs__count">{item.count}</Num>}
+      </button>
+    );
+  };
+
+  return (
+    <div className={`standard-tabs${narrow ? ' standard-tabs--phone' : ' standard-tabs--computer'}`} dir={standardDirection(language)}>
+      <div className="standard-tabs__control">
+        <div className="standard-tabs__list" role="tablist" aria-label={label}>
+          {visible.map((item) => renderTab(item, visible))}
+        </div>
+        {remaining.length > 0 && (
+          <button type="button" className="standard-tabs__more" aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen(true)}>
+            <MoreHorizontal aria-hidden="true" />
+            <span>{language === 'ar' ? 'المزيد' : 'More'}</span>
+            <Num>{remaining.length}</Num>
+          </button>
+        )}
+      </div>
+      {selected && (
+        <div id={panelId} className="standard-tabs__panel" role="tabpanel" aria-labelledby={tabId(selected.key)} tabIndex={0}>
+          {selected.content}
+        </div>
+      )}
+      <Overlay open={moreOpen} onClose={() => setMoreOpen(false)} title={language === 'ar' ? 'المزيد من الأقسام' : 'More sections'}>
+        <div className="standard-tabs__sheet-list" role="tablist" aria-label={label}>
+          {remaining.map((item) => renderTab(item, remaining, true))}
+        </div>
+      </Overlay>
+    </div>
+  );
+}

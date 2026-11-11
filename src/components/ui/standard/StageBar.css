@@ -1,0 +1,72 @@
+.standard-stage-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  list-style: none;
+}
+
+.standard-stage-bar__step {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--standard-space-4);
+  font-size: var(--standard-text-13);
+  line-height: var(--standard-line-interface);
+  text-align: center;
+}
+
+.standard-stage-bar__step::before {
+  position: absolute;
+  z-index: 0;
+  inset-block-start: 12px;
+  inset-inline-start: -50%;
+  width: 100%;
+  border-top: 2px solid var(--standard-border-20);
+  content: '';
+}
+
+.standard-stage-bar__step:first-child::before {
+  display: none;
+}
+
+.standard-stage-bar__step--done::before,
+.standard-stage-bar__step--current::before {
+  border-color: var(--standard-earth);
+}
+
+.standard-stage-bar__marker {
+  z-index: 1;
+  box-sizing: border-box;
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-white);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-13);
+}
+
+.standard-stage-bar__step--done .standard-stage-bar__marker {
+  background: var(--standard-sand);
+}
+
+.standard-stage-bar__step--current {
+  color: var(--standard-shade);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.standard-stage-bar__step--current .standard-stage-bar__marker {
+  border: 2px solid var(--standard-copper);
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+  font-weight: var(--standard-weight-extra-bold);
+}

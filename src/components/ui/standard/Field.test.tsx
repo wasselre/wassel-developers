@@ -1,0 +1,106 @@
+import type { ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChoiceCards, FormRow, MoneyField, PhoneField, Switch, TextField, Tick } from './Field';
+
+vi.mock('@/stores/appStore', () => ({
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+}));
+
+let renderer: ReactTestRenderer | null = null;
+const render = (element: ReactElement) => {
+  act(() => { renderer = create(element); });
+  return renderer!;
+};
+
+beforeEach(() => {
+  vi.stubGlobal('window', globalThis);
+});
+
+afterEach(() => {
+  if (renderer) act(() => renderer!.unmount());
+  renderer = null;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('TextField', () => {
+  it('has a real label, a floating filled state, hint and textarea mode', () => {
+    const html = renderToStaticMarkup(<TextField label="الملاحظات" value="قيمة" onChange={() => undefined} hint="اكتب ما يساعد المستشار" textarea aria-describedby="outside" />);
+    expect(html).toContain('<label for=');
+    expect(html).toContain('<textarea');
+    expect(html).toContain('standard-field__box--filled');
+    expect(html).toContain('aria-describedby="outside');
+    expect(html).toContain('اكتب ما يساعد المستشار');
+  });
+
+  it('validates on blur, links the error, then hides it while typing', () => {
+    const validate = vi.fn((value: string) => value ? undefined : 'أدخل الاسم كي نحفظ العميل');
+    const root = render(<TextField label="الاسم" value="" onChange={() => undefined} validate={validate} />);
+    const input = () => root.root.findByType('input');
+    expect(input().props['aria-invalid']).toBeUndefined();
+    expect(validate).not.toHaveBeenCalled();
+    act(() => input().props.onBlur());
+    expect(validate).toHaveBeenCalledWith('');
+    expect(input().props['aria-invalid']).toBe(true);
+    expect(input().props['aria-describedby']).toContain('-error');
+    expect(JSON.stringify(root.toJSON())).toContain('أدخل الاسم كي نحفظ العميل');
+    act(() => input().props.onChange({ target: { value: 'س' } }));
+    expect(input().props['aria-invalid']).toBeUndefined();
+    expect(JSON.stringify(root.toJSON())).not.toContain('role="alert"');
+  });
+});
+
+describe('PhoneField and MoneyField', () => {
+  it('accepts local and Arabic-Indic phone input and emits E.164', () => {
+    const onChange = vi.fn();
+    const root = render(<PhoneField label="الجوال" value="" onChange={onChange} />);
+    const input = root.root.findByType('input');
+    expect(input.props.dir).toBe('ltr');
+    expect(JSON.stringify(root.toJSON())).toContain('+966');
+    act(() => input.props.onChange({ target: { value: '٠٥٠ ٠٠٠ ١٢٣٤' } }));
+    expect(onChange).toHaveBeenLastCalledWith('+966500001234');
+    expect(root.root.findByType('input').props.value).toBe('050 000 1234');
+    act(() => root.root.findByType('input').props.onChange({ target: { value: '500001234' } }));
+    expect(onChange).toHaveBeenLastCalledWith('+966500001234');
+  });
+
+  it('formats money while typing and emits a number with Arabic words', () => {
+    const onChange = vi.fn();
+    const root = render(<MoneyField label="الميزانية" value={1340000} onChange={onChange} />);
+    expect(root.root.findByType('input').props.value).toBe('1,340,000');
+    expect(JSON.stringify(root.toJSON())).toContain('مليون وثلاثمائة وأربعون ألف ريال');
+    act(() => root.root.findByType('input').props.onChange({ target: { value: '٢٬٥٠٠٬٠٠٠' } }));
+    expect(onChange).toHaveBeenCalledWith(2500000);
+  });
+});
+
+describe('form choices and layout', () => {
+  it('uses large exclusive radio cards with keyboard selection', () => {
+    const onChange = vi.fn();
+    const root = render(<ChoiceCards label="طريقة الشراء" value="cash" onChange={onChange} options={[{ value: 'cash', label: 'كاش', description: 'دفعة واحدة' }, { value: 'bank', label: 'تمويل', description: 'عن طريق البنك' }]} />);
+    expect(root.root.findByProps({ role: 'radiogroup' })).toBeTruthy();
+    act(() => root.root.findAllByProps({ role: 'radio' })[0]!.props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }));
+    expect(onChange).toHaveBeenCalledWith('bank');
+  });
+
+  it('labels a switch and tick and wires their values', () => {
+    const switchChange = vi.fn();
+    const tickChange = vi.fn();
+    const root = render(<><Switch label="تذكير" description="إرسال تذكير قبل الموعد" checked={false} onChange={switchChange} /><Tick label="الموافقة" description="راجعت البيانات" checked onChange={tickChange} /></>);
+    const switchControl = root.root.findByProps({ role: 'switch' });
+    expect(switchControl.props['aria-checked']).toBe(false);
+    act(() => switchControl.props.onClick());
+    expect(switchChange).toHaveBeenCalledWith(true);
+    const checkbox = root.root.findByProps({ type: 'checkbox' });
+    expect(checkbox.props['aria-describedby']).toContain('-description');
+    act(() => checkbox.props.onChange({ target: { checked: false } }));
+    expect(tickChange).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps related fields together when requested', () => {
+    const html = renderToStaticMarkup(<FormRow keepTogether><span>من</span><span>إلى</span></FormRow>);
+    expect(html).toContain('standard-form-row--together');
+  });
+});

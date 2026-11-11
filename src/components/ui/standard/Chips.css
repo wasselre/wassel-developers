@@ -1,0 +1,91 @@
+.standard-status-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  height: 28px;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--standard-space-4);
+  padding: 3px var(--standard-space-12);
+  border-radius: var(--standard-radius-chip);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-status-chip--danger {
+  background: var(--standard-danger-surface);
+  color: var(--standard-danger);
+}
+
+.standard-status-chip--success {
+  background: var(--standard-success-surface);
+  color: var(--standard-success);
+}
+
+.standard-status-chip--sand {
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}
+
+.standard-status-chip--quiet {
+  background: var(--standard-cream);
+  color: var(--standard-earth);
+}
+
+.standard-status-chip__late {
+  font-weight: var(--standard-weight-bold);
+}
+
+.standard-filter-chip {
+  box-sizing: border-box;
+  height: var(--standard-tap-phone);
+  min-height: var(--standard-tap-phone);
+  padding: var(--standard-space-8) var(--standard-space-16);
+  border: 1px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.standard-filter-chip[aria-pressed='true'] {
+  border-color: var(--standard-shade);
+  background: var(--standard-shade);
+  color: var(--standard-cream);
+}
+
+.standard-filter-chip:hover:not(:disabled) {
+  border-color: var(--standard-earth);
+}
+
+.standard-filter-chip[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--standard-shade);
+}
+
+.standard-filter-chip:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-filter-chip:disabled {
+  background: var(--standard-cream);
+  color: var(--standard-earth);
+  cursor: not-allowed;
+}
+
+@media (min-width: 768px) {
+  .standard-filter-chip {
+    height: var(--standard-tap-computer);
+    min-height: var(--standard-tap-computer);
+    padding-block: 6px;
+  }
+}

@@ -14,6 +14,7 @@ import { UndoProvider, useUndo } from '@/components/ui/standard/UndoProvider';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { useAppStore } from '@/stores/appStore';
 import '@/components/ui/standard/tokens.css';
+import { Batch3Sections, FormPagePreview, ListPagePreview } from './designStandardBatch3';
 import './designStandardPreview.css';
 
 if (!import.meta.env.DEV) throw new Error('Design standard preview is development-only.');
@@ -84,7 +85,7 @@ function Preview() {
   const setLanguage = useAppStore((state) => state.setLanguage);
   const language = useAppStore((state) => state.language);
   const t = copy[language === 'en' ? 'en' : 'ar'];
-  const state = requestedState === 'computer' || requestedState === 'computer-overlay' ? 'computer' : 'phone';
+  const state = ['computer', 'computer-overlay', 'computer-list', 'computer-form'].includes(requestedState) ? 'computer' : 'phone';
   const undoState = requestedState === 'undo';
   const overlayState = requestedState === 'phone-overlay' || requestedState === 'computer-overlay';
   const [saveCount, setSaveCount] = useState(0);
@@ -142,6 +143,13 @@ function Preview() {
       }}
     />
   );
+
+  if (requestedState === 'phone-list' || requestedState === 'computer-list') {
+    return <ListPagePreview phone={requestedState === 'phone-list'} />;
+  }
+  if (requestedState === 'phone-form' || requestedState === 'computer-form') {
+    return <FormPagePreview phone={requestedState === 'phone-form'} />;
+  }
 
   return (
     <main className={`design-preview design-preview--${state}`} dir={language === 'en' ? 'ltr' : 'rtl'} lang={language}>
@@ -214,6 +222,7 @@ function Preview() {
         <section className="design-preview__card" aria-labelledby="search-picker-example">
           <h2 id="search-picker-example">SearchPicker</h2><SearchPicker label={t.project} options={translatedProjects} value={project} onChange={setProject} recentKey="design-preview-projects" searchPlaceholder={t.search} onCreate={addProject} /><p className="design-preview__meta">{t.searchNote}</p>
         </section>
+        <Batch3Sections />
       </div>
       <Overlay open={overlayOpen} onClose={() => setOverlayOpen(false)} title={t.visitDetails} primary={{ label: t.saveVisit, onClick: async () => { await wait(150); setOverlayOpen(false); } }} secondary={{ label: t.cancel, onClick: () => setOverlayOpen(false) }}>
         <div className="design-preview__overlay-copy">

@@ -234,6 +234,32 @@ export function hijriLine(date: Date | string, language: StandardLanguage = 'ar'
   return `${Number(part(parts, 'day'))} ${part(parts, 'month')} ${part(parts, 'year')}${language === 'ar' ? ' هـ' : ''}`;
 }
 
+export function lateWords(milliseconds: number, language: StandardLanguage = 'ar') {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '';
+  const minutes = Math.max(1, Math.floor(milliseconds / 60_000));
+  const hours = Math.floor(milliseconds / 3_600_000);
+  const days = Math.floor(milliseconds / 86_400_000);
+  const amount = days || hours || minutes;
+  const unit = days ? 'day' : hours ? 'hour' : 'minute';
+  if (language === 'en') {
+    const englishUnit = amount === 1 ? unit : `${unit}s`;
+    return `${amount} ${englishUnit} late`;
+  }
+  if (unit === 'day') {
+    if (amount === 1) return 'متأخرة يوماً';
+    if (amount === 2) return 'متأخرة يومين';
+    return `متأخرة ${amount} ${amount >= 3 && amount <= 10 ? 'أيام' : 'يوماً'}`;
+  }
+  if (unit === 'hour') {
+    if (amount === 1) return 'متأخرة ساعة';
+    if (amount === 2) return 'متأخرة ساعتين';
+    return `متأخرة ${amount} ${amount >= 3 && amount <= 10 ? 'ساعات' : 'ساعة'}`;
+  }
+  if (amount === 1) return 'متأخرة دقيقة';
+  if (amount === 2) return 'متأخرة دقيقتين';
+  return `متأخرة ${amount} ${amount >= 3 && amount <= 10 ? 'دقائق' : 'دقيقة'}`;
+}
+
 export function timesBetween(from: string, to: string, step = 30) {
   const minutes = (value: string) => {
     const match = TIME_VALUE.exec(value);

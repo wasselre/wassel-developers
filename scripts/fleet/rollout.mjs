@@ -15,7 +15,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readAcceptedDrift, readChain } from './lib/chain.mjs';
-import { deployCode, deployFunctions, deployWorker, functionVersions, promoteCode } from './lib/deploy.mjs';
+import { deployCode, deploymentState, deployFunctions, deployWorker, functionVersions, promoteCode } from './lib/deploy.mjs';
 import { codeSwitches, recordsFor } from './lib/release.mjs';
 import { readRegistry, releasable, testSlugs } from './lib/registry.mjs';
 import { continueRelease, DECISION_KINDS, decide, readHealth, startRelease } from './lib/rollout.mjs';
@@ -74,6 +74,12 @@ async function dependencies({ allowFileFallback = false, records = recordsFor() 
     deployWorker,
     functionVersions,
     promoteCode,
+    deploymentState,
+    // True when main reached the served commit after the release commit (the test company follows main).
+    servedIsNewer: (served, releaseSha) => {
+      if (!served || releaseSha.startsWith(served)) return false;
+      try { execFileSync('git', ['merge-base', '--is-ancestor', releaseSha, served], { stdio: 'ignore' }); return true; } catch { return false; }
+    },
     workerImage: process.env.FLEET_WORKER_IMAGE,
     capabilityOn: async (company, name) => company.capabilities?.[name] === true,
     workerLanes: async (company) => company.workerLanes ?? company.lanesOn ?? [],

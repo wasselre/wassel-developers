@@ -407,3 +407,82 @@ describe('multiple test companies', () => {
     expect(restUntouched.untouched).toBe(true);
   });
 });
+
+// Fixed by Claude after the review limit (BUILD-DECISIONS 2e): BW-7, BW-12, BW-13 of job fleet-ops-2026-11-11.
+describe('after the review limit', () => {
+  it('stops wave 0 at once when git says the served commit is newer, though /api/version has no deployedAt', async () => {
+    const { deps, record, calls, served } = waveFixture();
+    served.test = 'c'.repeat(12);
+    deps.servedIsNewer = vi.fn((sha, releaseSha) => sha === 'c'.repeat(12) && releaseSha === SHA);
+    deps.wait = { timeoutMs: 60_000, intervalMs: 0, sleep: vi.fn(async () => {}) };
+    const result = await runWaves(deps, record);
+    expect(result.stage).toBe('stopped');
+    expect(result.stopped.reason).toMatch(/main moved since this release started/);
+    expect(deps.wait.sleep).not.toHaveBeenCalled();
+    expect(calls.code).toEqual([]);
+  });
+
+  it('keeps waiting for the test company while it still serves an older commit', async () => {
+    const { deps, record } = waveFixture();
+    deps.served = vi.fn(async () => ({ sha: OLD, deployedAt: null }));
+    deps.servedIsNewer = vi.fn(() => false);
+    const result = await runWaves(deps, record);
+    expect(result.stopped.reason).not.toMatch(/main moved/);
+    expect(result.companies.test.waves.reason).toMatch(/still serves/);
+  });
+
+  it('promotes a new deployment that stays STAGED, with no rollback event in this record', async () => {
+    const { deps, record, calls } = waveFixture();
+    deps.deploymentState = vi.fn(async (company) => ({ readyState: 'READY', readySubstate: company.slug === 'early' ? 'STAGED' : 'PROMOTED' }));
+    const result = await runWaves(deps, record);
+    expect(result.stopped).toBeUndefined();
+    expect(result.companies.rest.waves.result).toBe('ok');
+    expect(calls.promotions).toEqual([{ slug: 'early', deploymentId: 'deployment-early' }]);
+    expect(result.companies.early.waves.deploymentState).toEqual({ readyState: 'READY', readySubstate: 'STAGED' });
+  });
+
+  it('waits for the deployment to be READY and stops when it ends in ERROR', async () => {
+    const { deps, record, calls } = waveFixture();
+    const states = [{ readyState: 'BUILDING' }, { readyState: 'ERROR' }];
+    deps.wait = { timeoutMs: 60_000, intervalMs: 0, sleep: vi.fn(async () => {}) };
+    deps.deploymentState = vi.fn(async () => states.shift() ?? { readyState: 'ERROR' });
+    const result = await runWaves(deps, record);
+    expect(result.stage).toBe('stopped');
+    expect(result.companies.early.waves.reason).toMatch(/ended ERROR/);
+    expect(calls.promotions).toEqual([]);
+    expect(calls.code).toEqual(['early']);
+  });
+});
+
+describe('retry decisions after the review limit', () => {
+  const stoppedRecord = (stage) => ({
+    id: 'r-stop', sha: SHA, stage: 'stopped', startedAt: '2026-11-11T07:00:00Z',
+    stopped: { at: '2026-11-11T07:30:00Z', stage, reason: 'synthetic stop' }, companies: {}, events: [], decisions: [],
+  });
+
+  it('refuses a retry for a stop that --continue cannot resume, naming the closing kinds', async () => {
+    for (const stage of ['preflight', 'test']) {
+      const records = memoryRecords();
+      records.save(stoppedRecord(stage));
+      const deps = { records, who: 'tester', now: () => new Date('2026-11-11T08:00:00Z') };
+      await expect(decide(deps, 'try again', 'retry')).rejects.toThrow(/forward-fix, rollback or abandon/);
+      expect(records.latest().decisions).toEqual([]);
+    }
+  });
+
+  it('refuses a retry on a released or closed release', async () => {
+    const records = memoryRecords();
+    records.save({ ...stoppedRecord('others'), stage: 'released', stopped: undefined });
+    const deps = { records, who: 'tester', now: () => new Date('2026-11-11T08:00:00Z') };
+    await expect(decide(deps, 'again', 'retry')).rejects.toThrow(/nothing to retry/);
+  });
+
+  it('accepts a retry for a stop while migrating the other companies, in waves mode too', async () => {
+    const records = memoryRecords();
+    records.save(stoppedRecord('others'));
+    const deps = { records, who: 'tester', now: () => new Date('2026-11-11T08:00:00Z'), codeDeploy: 'waves', sha: 'f'.repeat(40) };
+    await decide(deps, 'fixed the cause', 'retry');
+    // It gets past the "nothing waits" gate and the retry gate, and stops only at the commit check.
+    await expect(continueRelease(deps)).rejects.toThrow(/check out that commit/);
+  });
+});

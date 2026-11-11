@@ -180,6 +180,23 @@ export async function deployWorker(company, image, { exec = command, env = proce
   }
 }
 
+/**
+ * Reads one deployment's state (docs/fleet/providers/vercel.md (c)): `readyState` and, once READY,
+ * `readySubstate` (STAGED: never served production traffic; ROLLING; PROMOTED). Read-only, so it
+ * needs no write switch. A READY deployment that stays STAGED is what a project shows after a
+ * rollback, when production domains stop moving to new deployments until one is promoted.
+ */
+export async function deploymentState(company, deploymentId, { fetchImpl = fetch, env = process.env } = {}) {
+  if (!deploymentId) throw new Error('A deployment id is required.');
+  if (!env.VERCEL_TOKEN) throw new Error('VERCEL_TOKEN is not set.');
+  const response = await fetchImpl(
+    `https://api.vercel.com/v13/deployments/${encodeURIComponent(deploymentId)}${scopeQuery(env)}`,
+    { method: 'GET', headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}` } },
+  );
+  const body = await responseJson(response, `read deployment of ${company.slug}`);
+  return { readyState: body?.readyState ?? null, readySubstate: body?.readySubstate ?? null };
+}
+
 /** Re-enables production alias assignment after a rollback through the documented promote endpoint. */
 export async function promoteCode(company, deploymentId, { fetchImpl = fetch, env = process.env } = {}) {
   allowWrites(env);

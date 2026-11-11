@@ -131,7 +131,8 @@ export async function continueRelease(deps) {
   const record = await deps.records.latest();
   const stopped = record?.stage === 'stopped';
   const waveRetry = record?.stage === 'waves' || (stopped && record.stopped?.stage === 'waves');
-  const branchRetry = stopped && !waveRetry && [undefined, 'others'].includes(record.stopped?.stage) && deps.codeDeploy !== 'waves';
+  // A stop while migrating the other companies resumes in either deploy mode: companies already ok are skipped.
+  const branchRetry = stopped && !waveRetry && RESUMABLE_STOPS.has(record.stopped?.stage);
   if (!record || (!['paused', 'others'].includes(record.stage) && !waveRetry && !branchRetry)) throw new Error(`nothing waits to continue (latest release: ${record ? `${record.id}, ${record.stage}` : 'none'})`);
   if (record.stage === 'stopped') {
     const stoppedAt = Date.parse(record.stopped?.at ?? '');
@@ -221,11 +222,20 @@ export async function continueRelease(deps) {
   return record;
 }
 
+/** Stops that --continue can resume; anything else (the checks before anything changed, the test company) needs a closing decision. */
+const RESUMABLE_STOPS = new Set([undefined, 'others', 'waves']);
+
 export async function decide(deps, text, kind) {
   const record = await deps.records.latest();
   if (!record) throw new Error('there is no release to record a decision for');
   if (!text?.trim()) throw new Error('say what was decided and why');
   if (!DECISION_KINDS.has(kind)) throw new Error('--decide-kind is required: retry, forward-fix, rollback, or abandon.');
+  if (kind === 'retry') {
+    if (['released', 'closed'].includes(record.stage)) throw new Error(`release ${record.id} is ${record.stage}; there is nothing to retry. Start a new release.`);
+    if (record.stage === 'stopped' && !RESUMABLE_STOPS.has(record.stopped?.stage)) {
+      throw new Error(`release ${record.id} stopped at stage ${record.stopped?.stage}, which --continue cannot resume; record forward-fix, rollback or abandon to close it, then Start again.`);
+    }
+  }
   const at = deps.now().toISOString();
   const previousStage = record.stage;
   record.decisions ??= [];

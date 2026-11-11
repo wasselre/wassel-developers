@@ -127,6 +127,23 @@ function lastCompanyEventIsRollback(record, slug) {
   return event?.kind === 'rollback' || Boolean(event?.what?.startsWith(`rolled back ${slug} code to `));
 }
 
+const TERMINAL_STATES = new Set(['READY', 'ERROR', 'CANCELED']);
+
+/** Waits for the new deployment to finish building; null when no state reader is wired. */
+async function readyDeploymentState(deps, company, deploymentId) {
+  if (!deps.deploymentState) return null;
+  const deadline = Date.now() + deps.wait.timeoutMs;
+  for (;;) {
+    const state = await deps.deploymentState(company, deploymentId);
+    if (TERMINAL_STATES.has(state?.readyState)) {
+      if (state.readyState !== 'READY') throw new Error(`deployment ${deploymentId} ended ${state.readyState}`);
+      return state;
+    }
+    if (Date.now() >= deadline) throw new Error(`deployment ${deploymentId} is still ${state?.readyState ?? 'unknown'}`);
+    await deps.wait.sleep(deps.wait.intervalMs);
+  }
+}
+
 async function deploySelectedFunctions(deps, record, company, entry) {
   entry.waves.step = 'functions';
   const names = await functionNames(company, deps.capabilityOn, deps.edgeFunctions);
@@ -166,7 +183,10 @@ export async function runWaves(deps, record) {
       if (number === 0) {
         try {
           const checked = await waitForVersion(deps, company, record.sha, {
-            isNewer: (version) => deployedAfterReleaseStart(version, record),
+            // The test company follows main, so a served commit that main reached after the release
+            // commit means main moved. /api/version leaves deployedAt empty, so ask git as well.
+            isNewer: (version) => deployedAfterReleaseStart(version, record)
+              || Boolean(deps.servedIsNewer?.(version.sha, record.sha)),
           });
           entry.waves.served = { at: deps.now().toISOString(), ...checked.version, serving: checked.serving };
           if (checked.newer) throw Object.assign(new Error(MAIN_MOVED_MESSAGE), { code: 'MAIN_MOVED' });
@@ -223,7 +243,12 @@ export async function runWaves(deps, record) {
             entry.waves.previousDeploymentId = deployment.previousDeploymentId;
           }
           await deps.records.save(record);
-          if (lastCompanyEventIsRollback(record, company.slug)) {
+          const state = await readyDeploymentState(deps, company, id);
+          if (state) entry.waves.deploymentState = state;
+          // After a rollback Vercel keeps production on the rolled-back deployment, and a new READY
+          // deployment stays STAGED (vercel.md (c), (d)). That state outlives any release record, so
+          // the deployment itself is the signal; a rollback event in this record is kept as a fallback.
+          if (state?.readySubstate === 'STAGED' || lastCompanyEventIsRollback(record, company.slug)) {
             entry.waves.step = 'promote';
             await deps.promoteCode(company, id);
             const at = deps.now().toISOString();

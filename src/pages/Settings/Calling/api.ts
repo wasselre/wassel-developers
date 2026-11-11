@@ -1,0 +1,67 @@
+import { supabase } from '@/lib/supabase';
+import type { AppUser, CallingConnection, CallingErrorCode, CallingSettings } from './types';
+
+export class CallingApiError extends Error {
+  constructor(public code: CallingErrorCode, message: string, public status: number) { super(message); }
+}
+
+async function authHeader(): Promise<Record<string, string>> {
+  const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
+  return data.session?.access_token ? { Authorization: `Bearer ${data.session.access_token}` } : {};
+}
+
+async function request<T>(action: string, payload: Record<string, unknown>): Promise<T> {
+  const response = await fetch('/api/telephony/connection', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+    body: JSON.stringify({ action, ...payload }),
+  });
+  const body = await response.json().catch(() => null) as ({ error?: string; code?: CallingErrorCode } & T) | null;
+  if (!response.ok || !body) {
+    throw new CallingApiError(body?.code ?? 'request_failed', body?.error ?? `Request failed (${response.status})`, response.status);
+  }
+  return body;
+}
+
+export function connectionRequest(action: string, payload: Record<string, unknown> = {}): Promise<CallingConnection[]> {
+  return request<CallingConnection[]>(action, payload);
+}
+
+export function draftConnection(provider: 'hatif' | 'maqsam', apiOrigin: string): Promise<{ connection_id: string; status: string }> {
+  return request<{ connection_id: string; status: string }>('create_draft', { provider, ...(provider === 'maqsam' ? { api_origin: apiOrigin } : {}) });
+}
+
+function databaseError(error: { message: string } | null): never | void {
+  if (error) throw new CallingApiError('request_failed', error.message, 409);
+}
+
+export async function readCallingSettings(): Promise<CallingSettings> {
+  if (!supabase) return { contact_sync: false, own_transcription: false, silent_hours_alert: 8, recording_retention_days: null, version: 0 };
+  const { data, error } = await supabase.rpc('app_calling_settings_read');
+  databaseError(error);
+  return data as CallingSettings;
+}
+
+export async function saveCallingSettings(settings: CallingSettings, retention: number | null): Promise<CallingSettings> {
+  if (!supabase) throw new CallingApiError('request_failed', 'Database is unavailable.', 503);
+  const { data, error } = await supabase.rpc('app_calling_settings_save', {
+    p_contact_sync: settings.contact_sync,
+    p_own_transcription: settings.own_transcription,
+    p_expected_version: settings.version,
+    p_recording_retention_days: retention,
+  });
+  databaseError(error);
+  return data as CallingSettings;
+}
+
+export async function readAppUsers(): Promise<AppUser[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('users').select('id,name_ar,name_en,email,is_active').order('name_en');
+  databaseError(error);
+  return (data ?? []) as AppUser[];
+}
+
+export function hatifWebhookUrl(connectionId: string): string {
+  const origin = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, '');
+  return origin ? `${origin}/functions/v1/hatif-call/${connectionId}` : '';
+}

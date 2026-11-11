@@ -41,6 +41,7 @@ const ContentIntelligencePage = lazy(() => import('@/pages/Settings/ContentIntel
 const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
 const MenuArrangementPage = lazy(() => import('@/pages/Settings/MenuArrangementPage'));
 const WhatsAppSettingsPage = lazy(() => import('@/pages/Settings/WhatsAppSettingsPage'));
+const CallingRoute = lazy(() => import('@/pages/Settings/Calling/CallingRoute'));
 const DocumentTemplatesPage = lazy(() => import('@/pages/DocumentTemplates/DocumentTemplatesPage'));
 const WebsitePage = lazy(() => import('@/pages/Settings/WebsitePage'));
 const ChatsSplitPage = lazy(() => import('@/pages/Chats/ChatsSplitPage'));
@@ -548,6 +549,7 @@ export default function App() {
           {/* Webhooks are a tab of Workflows (D31); WhatsApp is one page (D30). */}
           <Route path="/settings/webhooks" element={<Navigate to="/workflow?tab=webhooks" replace />} />
           <Route path="/settings/whatsapp" element={<RequireConfigAccess pageId="settings_whatsapp"><WhatsAppSettingsPage /></RequireConfigAccess>} />
+          <Route path="/settings/calling" element={<RequireConfigAccess pageId="settings_calling"><CallingRoute /></RequireConfigAccess>} />
           <Route path="/settings/whatsapp-numbers" element={<Navigate to="/settings/whatsapp?tab=numbers" replace />} />
           <Route path="/settings/whatsapp-ai" element={<Navigate to="/settings/whatsapp?tab=ai" replace />} />
           <Route path="/settings/document-templates" element={<RequireConfigAccess pageId="settings_document_templates"><RequireService path="/api/generate-document"><DocumentTemplatesPage /></RequireService></RequireConfigAccess>} />

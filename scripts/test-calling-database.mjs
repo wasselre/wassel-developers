@@ -8,7 +8,7 @@ const migration = suffix => {
   assert.ok(name, `migration ${suffix}`);
   return readFileSync('supabase/migrations/' + name, 'utf8');
 };
-const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql'];
+const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql'];
 async function load(db, suffix) {
   const sql = migration(suffix);
   try { await db.exec(sql); }
@@ -103,6 +103,12 @@ try {
   await withoutPermission('calls.connection_manage',()=>denied(PEOPLE.other,'app_telephony_connection_status',[null]));
   const hatif = await connectionAction('create_draft',null,{provider:'hatif',display_name:'Synthetic Hatif'});
   const maqsam = await connectionAction('create_draft',null,{provider:'maqsam',api_origin:'https://api.fake1.maqsam.com'});
+  assert.deepEqual(await rpc(PEOPLE.agent,'app_telephony_setup_state',[]),{connected:false});
+  await service();
+  assert.equal((await one('SELECT public.app_calling_wallet_daily() v')).v,false);
+  assert.equal((await one(`SELECT count(*)::int n FROM public.app_telephony_connections`)).n,2);
+  await root();
+  pass('setup starts disconnected and absent wallet, module, setup and AI-worker objects skip cleanly');
   await assert.rejects(()=>connectionAction('create_draft',null,{provider:'hatif'}));
   await assert.rejects(()=>connectionAction('create_draft',null,{provider:'maqsam',api_origin:'https://example.invalid'}));
   pass('connection RPCs deny missing permission, invalid origins and a second open provider');
@@ -250,12 +256,145 @@ try {
   assert.equal((await one('SELECT sent_name FROM app_private.app_hatif_contact_items WHERE id=$1',[retryItem.id])).sent_name,'Synthetic Client · C-1');
   pass('settings and contact ticks are guarded; Retry-After and parking cannot spin');
 
+  await withoutPermission('calls.connection_manage',()=>denied(PEOPLE.other,'app_calling_settings_save',[true,true,2,90]));
+  const callingSettings = await rpc(PEOPLE.other,'app_calling_settings_save',[true,true,2,90]);
+  assert.equal(callingSettings.recording_retention_days,90);
+  assert.equal(callingSettings.version,3);
+  pass('retention keeps the old settings RPC compatible and checks its own manage permission');
+
+  await db.exec(`
+    CREATE TABLE app_private.setup_items(key text PRIMARY KEY,kind text,sort_order integer,required boolean,settings_key text,check_fn text,module text,service text);
+    SELECT app_private.calling_setup_seed();
+    CREATE TABLE app_private.module_flags(key text PRIMARY KEY,enabled boolean NOT NULL);
+    INSERT INTO app_private.module_flags VALUES('calling',true);
+    CREATE FUNCTION app_private.module_on(text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT enabled FROM app_private.module_flags WHERE key=$1 $$;
+    CREATE TABLE app_private.ai_wakes(n integer);
+    CREATE FUNCTION app_private.ai_worker_wake() RETURNS void LANGUAGE sql AS $$ INSERT INTO app_private.ai_wakes VALUES(1) $$;
+    CREATE TABLE public.app_wallet_services(service_key text PRIMARY KEY,protected boolean,label_ar text,label_en text,kind text);
+    CREATE TABLE public.app_price_list(service_key text PRIMARY KEY,unit text,label_ar text,label_en text,cost_basis text,cost_amount numeric,margin_pct numeric,fixed_price_sar numeric,module text,effective_from timestamptz,source text,is_active boolean);
+    CREATE TABLE public.wallet_subscription_calls(item text,quantity integer,ref text,at_period_end boolean,ended boolean);
+    CREATE FUNCTION public.app_subscription_activate(p_item text,p_quantity integer,p_ref text,p_meta jsonb) RETURNS jsonb LANGUAGE sql AS $$
+      INSERT INTO public.wallet_subscription_calls VALUES(p_item,p_quantity,p_ref,null,false) RETURNING jsonb_build_object('ok',true) $$;
+    CREATE FUNCTION public.app_subscription_end(p_ref text,p_at_period_end boolean) RETURNS jsonb LANGUAGE sql AS $$
+      INSERT INTO public.wallet_subscription_calls VALUES(null,null,p_ref,p_at_period_end,true) RETURNING jsonb_build_object('ok',true) $$;
+    CREATE TABLE public.wallet_meter_calls(service text,quantity numeric,ref text,meta jsonb,UNIQUE(service,ref));
+    CREATE FUNCTION public.app_meter_record(p_service text,p_quantity numeric,p_ref text,p_meta jsonb,p_hold_ref text) RETURNS jsonb LANGUAGE plpgsql AS $$
+      BEGIN INSERT INTO public.wallet_meter_calls VALUES(p_service,p_quantity,p_ref,p_meta) ON CONFLICT DO NOTHING;
+      RETURN jsonb_build_object('ok',true,'mode','shadow'); END $$;
+    SELECT app_private.calling_wallet_seed();
+  `);
+  assert.equal((await one(`SELECT count(*)::int n FROM app_private.setup_items WHERE key='calling_connected' AND kind='sales' AND sort_order=60 AND NOT required AND settings_key IS NULL AND check_fn='app_private.setup_check_calling_connected' AND module='calling' AND service='/api/telephony/connection'`)).n,1);
+  assert.equal((await one(`SELECT count(*)::int n FROM public.app_wallet_services WHERE service_key IN ('calling_connection_month','calling_recording_gb_month')`)).n,2);
+  assert.equal((await one(`SELECT count(*)::int n FROM public.app_price_list WHERE service_key LIKE 'calling_%' AND fixed_price_sar IS NULL AND cost_basis='fixed' AND cost_amount=0 AND margin_pct=30 AND module='core' AND NOT is_active`)).n,2);
+  assert.deepEqual(await rpc(PEOPLE.agent,'app_telephony_setup_state',[]),{connected:true});
+  pass('late optional setup and wallet schemas seed safely without inventing a selling price');
+
+  const audioCall = async (providerCall,seconds) => {
+    await service();
+    const callId = (await one('SELECT public.app_hatif_call_ingest($1,$2,$3,$4) v',[hatif.connection_id,'shared-test',JSON.stringify({
+      ...common,provider_call_id:providerCall,duration_seconds:seconds,transcription_text:null,transcription:null,ai_summary:null,raw_event:{callId:providerCall},
+    }),`https://recordings.voxa.sa/${providerCall}`])).v;
+    await db.query(`UPDATE app_private.app_hatif_recording_queue SET state='pending',lease_until=null,next_attempt_at=now() WHERE call_id=$1`,[callId]);
+    const recording = (await one('SELECT public.app_hatif_recording_claim(1) v')).v[0];
+    const path = `telephony/${hatif.connection_id}/${callId}/${recording.file_id}.mp3`;
+    await db.query('SELECT public.app_hatif_recording_finish($1,$2,$3,$4,$5,$6,$7)',[recording.id,'ready',null,2048,'b'.repeat(64),'audio/mpeg',path]);
+    await root();
+    return { callId,queue:await one('SELECT * FROM public.app_telephony_transcription_queue WHERE call_id=$1',[callId]) };
+  };
+  const transcribed = await audioCall('own-transcript',61);
+  assert.equal(transcribed.queue.status,'queued');
+  await as(PEOPLE.other);
+  await assert.rejects(()=>db.query('SELECT app_private.telephony_transcript_save($1,$2)',[transcribed.queue.id,'Not allowed']));
+  await root();
+  await service();
+  assert.equal((await one('SELECT app_private.telephony_transcript_save($1,$2) v',[transcribed.queue.id,'Synthetic AI transcript'])).v,true);
+  assert.equal((await one('SELECT app_private.telephony_transcript_save($1,$2) v',[transcribed.queue.id,'Replacement'])).v,false);
+  await root();
+  assert.equal((await one(`SELECT data->>'transcription_text' text FROM public.records WHERE id=$1`,[transcribed.callId])).text,'Synthetic AI transcript');
+  assert.equal((await one(`SELECT transcription->>'text' text FROM public.call_logs WHERE id=$1`,[transcribed.callId])).text,'Synthetic AI transcript');
+  assert.equal((await one('SELECT status FROM public.app_telephony_transcription_queue WHERE id=$1',[transcribed.queue.id])).status,'done');
+  assert.equal((await one('SELECT count(*)::int n FROM app_private.ai_wakes')).n,1);
+  pass('audio queues only with the setting on, wakes the AI lane once, and saves one transcript without replacement');
+
+  const occupied = await audioCall('existing-transcript',42);
+  await db.query('UPDATE public.call_logs SET transcription=$2 WHERE id=$1',[occupied.callId,JSON.stringify({text:'Existing provider transcript'})]);
+  await db.query(`UPDATE public.records SET data=jsonb_set(data,'{transcription_text}','"Existing provider transcript"') WHERE id=$1`,[occupied.callId]);
+  await service();
+  assert.equal((await one('SELECT app_private.telephony_transcript_save($1,$2) v',[occupied.queue.id,'Must not replace'])).v,false);
+  await root();
+  assert.equal((await one('SELECT status FROM public.app_telephony_transcription_queue WHERE id=$1',[occupied.queue.id])).status,'skipped');
+  assert.equal((await one(`SELECT data->>'transcription_text' text FROM public.records WHERE id=$1`,[occupied.callId])).text,'Existing provider transcript');
+  pass('a transcript arriving before the worker marks the item skipped and preserves both call fields');
+
+  const minute = await one(`SELECT quantity FROM public.wallet_meter_calls WHERE service='calling_minute' AND ref='own-transcript'`);
+  assert.equal(Number(minute.quantity),2);
+  const minuteCount = (await one(`SELECT count(*)::int n FROM public.wallet_meter_calls WHERE service='calling_minute'`)).n;
+  await db.query(`UPDATE public.call_logs SET duration_seconds=62 WHERE id=$1`,[transcribed.callId]);
+  assert.equal((await one(`SELECT count(*)::int n FROM public.wallet_meter_calls WHERE service='calling_minute'`)).n,minuteCount);
+  await service();
+  assert.equal((await one('SELECT public.app_calling_wallet_daily() v')).v,true);
+  assert.equal((await one('SELECT public.app_calling_wallet_daily() v')).v,true);
+  await root();
+  const storage = await one(`SELECT quantity,ref FROM public.wallet_meter_calls WHERE service='calling_recording_gb_month'`);
+  assert.ok(Math.abs(Number(storage.quantity)-(100+2048+2048)/1073741824)<1e-12);
+  assert.match(storage.ref,/^rec_gb:\d{4}-\d{2}-\d{2}$/);
+  assert.equal((await one(`SELECT count(*)::int n FROM public.wallet_meter_calls WHERE service='calling_recording_gb_month'`)).n,1);
+  pass('completed calls meter rounded minutes once and the daily job records Riyadh-dated active recording GB');
+
+  await connectionAction('save_credentials',maqsam.connection_id,{client_id:'synthetic-maqsam',client_secret:'synthetic-only'});
+  await service();
+  await db.query(`SELECT public.app_telephony_service_action('check_succeeded',$1,'{}')`,[maqsam.connection_id]);
+  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[maqsam.connection_id]);
+  await root();
+  await connectionAction('pause',maqsam.connection_id);
+  await connectionAction('resume',maqsam.connection_id);
+  await connectionAction('archive',maqsam.connection_id);
+  const subscriptions = await all('SELECT * FROM public.wallet_subscription_calls ORDER BY ctid');
+  assert.equal(subscriptions.length,4);
+  assert.equal(subscriptions[0].item,'calling_connection_month');
+  assert.equal(subscriptions[1].at_period_end,true);
+  assert.equal(subscriptions[2].item,'calling_connection_month');
+  assert.equal(subscriptions[2].ref,`calling_connection:${maqsam.connection_id}`);
+  assert.equal(subscriptions[3].at_period_end,false);
+  pass('pause, resume and archive account for the same connection subscription ref');
+
+  assert.equal(Number((await one(`SELECT app_private.calling_working_hours_between('2026-11-13 08:00+03','2026-11-16 08:00+03') v`)).v),9);
+  assert.equal(Number((await one(`SELECT app_private.calling_working_hours_between('2026-11-16 08:00+03','2026-11-19 17:00+03') v`)).v),36);
+  await service();
+  for (let i=0;i<3;i++) await db.query(`SELECT public.app_telephony_service_action('check_failed',$1,$2)`,[hatif.connection_id,JSON.stringify({code:'wrong_credentials',provider_status:401,auth_failure:true})]);
+  await root();
+  const authHealth = (await rpc(PEOPLE.other,'app_telephony_health',[])).find(row=>row.provider==='hatif');
+  assert.equal(authHealth.needs_credentials,true);
+  assert.equal(authHealth.provider_auth_failures,3);
+  const channel = await one(`SELECT status FROM public.app_channel_health WHERE channel_key=$1`,[`calling:${hatif.connection_id}`]);
+  assert.equal(channel.status,'error');
+  await service();
+  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[hatif.connection_id]);
+  await db.query('UPDATE public.app_telephony_connections SET last_event_at=$2 WHERE id=$1',[hatif.connection_id,'2026-11-13 08:00+03']);
+  const silent = await one(`SELECT status FROM app_private.calling_channel_health('2026-11-16 08:00+03') WHERE channel_key=$1`,[`calling:${hatif.connection_id}`]);
+  assert.equal(silent.status,'stale');
+  await root();
+  assert.equal((await one(`SELECT provider_auth_failures FROM public.app_telephony_connections WHERE id=$1`,[hatif.connection_id])).provider_auth_failures,0);
+  if ((await one(`SELECT to_regprocedure('app_private.health_report()') IS NOT NULL present`)).present) {
+    assert.ok(JSON.stringify(await one('SELECT app_private.health_report() v')).includes(`calling:${hatif.connection_id}`));
+  }
+  pass('working-hours silence and three provider auth failures feed app and company health, and recovery resets auth');
+
+  await db.query(`UPDATE app_private.module_flags SET enabled=false WHERE key='calling'`);
+  await service();
+  assert.equal((await one(`SELECT public.app_calling_tick('contacts') v`)).v,false);
+  assert.equal((await one('SELECT public.app_calling_wallet_daily() v')).v,false);
+  assert.equal((await one(`SELECT count(*)::int n FROM app_private.calling_channel_health(now())`)).n,0);
+  await root();
+  await db.query(`UPDATE app_private.module_flags SET enabled=true WHERE key='calling'`);
+  pass('the optional calling edition switches every guarded job off without touching calls or files');
+
   await db.close();
   const replay = await callingDatabase();
   assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_telephony_connections`)).rows[0].n,0);
-  assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_calling_settings WHERE id AND NOT contact_sync AND NOT own_transcription`)).rows[0].n,1);
+  assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_calling_settings WHERE id AND NOT contact_sync AND NOT own_transcription AND recording_retention_days IS NULL`)).rows[0].n,1);
   await replay.close();
-  pass('all four calling migrations replay on a second blank disposable database with defaults off');
+  pass('all five calling migrations replay on a second blank disposable database with defaults off');
   console.log(`${passed} calling database checks passed; synthetic data only.`);
 } catch (error) {
   console.error(error);

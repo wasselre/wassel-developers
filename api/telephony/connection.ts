@@ -3,7 +3,7 @@ import { AuthError, jsonError, withAuth } from '../_lib/auth.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
 import { requirePermission, type Need } from '../_lib/workspaceAccess.js';
 import { telephonyCallerClient, type RpcClient } from '../_lib/telephony/database.js';
-import { hatifProvider, maqsamAgents, parseTelephonyCredentials, type TelephonyAgent, type TelephonyCredentials } from '../_lib/telephony/providers.js';
+import { hatifProvider, maqsamAgents, parseTelephonyCredentials, telephonyProviderFailure, TelephonyProviderError, type TelephonyAgent, type TelephonyCredentials } from '../_lib/telephony/providers.js';
 
 export const config = { runtime: 'edge', regions: ['bom1'] };
 
@@ -53,23 +53,35 @@ async function runProviderAction(req: Request, deps: ConnectionDependencies, act
         await rpc(service, 'app_telephony_service_action', { p_action: 'save_agents', p_id: id, p_payload: { agents: await provider.users() } });
       } else {
         const channels: Channel[] = await provider.channels();
+        if (action === 'check' && channels.length === 0) throw new TelephonyProviderError('no_channels');
         await rpc(service, 'app_telephony_service_action', { p_action: 'save_channels', p_id: id, p_payload: { channels } });
       }
     } else if (action === 'list_agents' || action === 'check') {
       // Maqsam publishes Agents but no channel-list endpoint. Its existing default
       // channel is retained instead of inventing a provider API (docs/calling/providers/maqsam.md).
       await rpc(service, 'app_telephony_service_action', { p_action: 'save_agents', p_id: id, p_payload: { agents: await deps.maqsamAgents(credentials) } });
+      if (action === 'check') await rpc(service, 'app_telephony_service_action', { p_action: 'save_channels', p_id: id, p_payload: { channels: [{ id: 'default', name: 'Maqsam', number: null }] } });
     } else {
       await rpc(service, 'app_telephony_service_action', { p_action: 'save_channels', p_id: id, p_payload: { channels: [{ id: 'default', name: 'Maqsam', number: null }] } });
     }
     if (action === 'check') await rpc(service, 'app_telephony_service_action', { p_action: 'check_succeeded', p_id: id });
     return await savedProviderResult(req, deps, id);
   } catch (error) {
+    if (error instanceof AuthError) return jsonError(error.status, error.message);
+    const failure = telephonyProviderFailure(error);
     if (action === 'check') {
-      await rpc(service, 'app_telephony_service_action', { p_action: 'check_failed', p_id: id, p_payload: { error: 'Provider check failed. Verify the credentials and try again.' } }).catch(() => {});
+      await rpc(service, 'app_telephony_service_action', { p_action: 'check_failed', p_id: id, p_payload: {
+        code: failure.code, provider_status: failure.providerStatus, auth_failure: failure.code === 'wrong_credentials',
+      } }).catch(() => {});
     }
-    console.error(JSON.stringify({ event: 'telephony_provider_check_failed', action, provider: credentials.provider }));
-    return jsonError(error instanceof AuthError ? error.status : 502, 'The phone provider check failed. Verify the connection details and try again.');
+    console.error(JSON.stringify({ event: 'telephony_provider_check_failed', action, provider: credentials.provider, code: failure.code }));
+    const messages = {
+      wrong_credentials: 'The phone provider rejected the credentials.',
+      no_channels: 'The phone provider returned no channels.',
+      provider_unavailable: 'The phone provider is not answering.',
+      invalid_provider_response: 'The phone provider returned an unreadable response.',
+    };
+    return respond({ error: messages[failure.code], code: failure.code }, failure.code === 'wrong_credentials' ? 400 : failure.code === 'no_channels' ? 422 : 502);
   }
 }
 
@@ -90,6 +102,8 @@ export async function connectionAction(req: Request, deps: ConnectionDependencie
   try {
     const key = action === 'map_agent' ? 'calls.agents_map' : 'calls.connection_manage';
     await deps.requirePermission(req, [['technical', key]]);
+    // Add requireModule('calling') here when the editions stream supplies api/_lib/modules.ts.
+    // The database jobs use the guarded module helper and default allow while it is absent.
     if (['check', 'list_channels', 'list_agents'].includes(action)) {
       if (!id) return jsonError(400, 'Phone connection ID is required.');
       return await runProviderAction(req, deps, action as 'check' | 'list_channels' | 'list_agents', id);

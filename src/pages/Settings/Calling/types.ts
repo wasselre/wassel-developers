@@ -1,0 +1,78 @@
+export type CallingProvider = 'hatif' | 'maqsam';
+export type ConnectionStatus = 'draft' | 'checking' | 'waiting_for_test_call' | 'live' | 'paused' | 'failed' | 'archived';
+
+export interface CallingChannel {
+  id: string;
+  provider_channel_id: string;
+  number: string | null;
+  name: string;
+  webhook_confirmed_at: string | null;
+  signing_key_saved: boolean;
+}
+
+export interface CallingAgent {
+  id: string;
+  provider_user_id: string;
+  provider_name: string;
+  provider_email: string | null;
+  user_id: string | null;
+  mapped_by: 'email' | 'name_confirmed' | 'manual' | null;
+  active: boolean;
+}
+
+export interface NameProposal {
+  provider_user_id: string;
+  user_id: string;
+  user_name: string;
+  email: string;
+  user_active: boolean;
+}
+
+export interface CallingConnection {
+  id: string;
+  provider: CallingProvider;
+  status: ConnectionStatus;
+  display_name: string;
+  api_origin: string | null;
+  account_label: string;
+  client_id_last4: string | null;
+  credentials_saved: boolean;
+  webhook_saved: boolean;
+  webhook_path: string;
+  last_event_at: string | null;
+  last_error: string | null;
+  provider_auth_failures: number;
+  last_provider_status: number | null;
+  created_at: string;
+  updated_at: string;
+  last_call: { id: string; received_at: string; status: string; direction: string; duration_seconds: number | null } | null;
+  channels: CallingChannel[];
+  agents: CallingAgent[];
+  name_proposals: NameProposal[];
+}
+
+export interface CallingSettings {
+  contact_sync: boolean;
+  own_transcription: boolean;
+  silent_hours_alert: number;
+  recording_retention_days: number | null;
+  version: number;
+}
+
+export interface AppUser {
+  id: string;
+  name_ar: string;
+  name_en: string;
+  email: string;
+  is_active: boolean;
+}
+
+export type CallingErrorCode = 'wrong_credentials' | 'no_channels' | 'provider_unavailable' | 'invalid_provider_response' | 'test_call_timeout' | 'request_failed';
+
+export const EMPTY_SETTINGS: CallingSettings = {
+  contact_sync: false,
+  own_transcription: false,
+  silent_hours_alert: 8,
+  recording_retention_days: null,
+  version: 0,
+};

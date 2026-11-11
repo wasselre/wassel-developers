@@ -199,7 +199,7 @@ export function createHatifClient(options: HatifClientOptions) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: new URLSearchParams({ client_id: options.credentials.clientId, client_secret: options.credentials.clientSecret, grant_type: 'client_credentials', scope: 'VoxaAPI' }).toString(),
     });
-    if (!res.ok) throw new HatifError(res.status === 401 || res.status === 403 ? 503 : 502,'Hatif authentication failed');
+    if (!res.ok) throw new HatifError(res.status,'Hatif authentication failed');
     const raw = await res.json().catch(() => null) as Record<string, unknown> | null;
     const access = text(raw?.access_token), seconds = Number(raw?.expires_in ?? 3600);
     if (!access || access.length > 8192) throw new HatifError(502,'Hatif returned an invalid token');

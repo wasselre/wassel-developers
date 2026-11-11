@@ -69,14 +69,31 @@ describe('calling connection endpoint', () => {
     expect(deps.maqsamAgents).toHaveBeenCalledWith(maqsam);
   });
 
-  it('records only a generic provider-check failure and refuses invalid stored origins', async () => {
+  it('classifies provider failures without reflecting upstream details and refuses invalid stored origins', async () => {
     const { deps, serviceRpc } = setup({ hatif: () => { throw new Error('sensitive upstream detail'); } });
     const response = await connectionAction(request({ action: 'check', connection_id: id }), deps);
     expect(response.status).toBe(502);
-    expect(serviceRpc).toHaveBeenCalledWith('app_telephony_service_action', expect.objectContaining({ p_action: 'check_failed', p_payload: { error: 'Provider check failed. Verify the credentials and try again.' } }));
-    expect(JSON.stringify(await response.json())).not.toContain('sensitive upstream detail');
+    expect(serviceRpc).toHaveBeenCalledWith('app_telephony_service_action', expect.objectContaining({ p_action: 'check_failed', p_payload: {
+      code: 'provider_unavailable', provider_status: null, auth_failure: false,
+    } }));
+    const body = await response.json();
+    expect(body).toMatchObject({ code: 'provider_unavailable' });
+    expect(JSON.stringify(body)).not.toContain('sensitive upstream detail');
     serviceRpc.mockImplementation(async (name: string) => ({ data: name === 'app_telephony_credentials' ? { ...credentials, provider: 'maqsam', api_origin: 'https://evil.invalid' } : { saved: true }, error: null }));
     await expect(connectionAction(request({ action: 'check', connection_id: id }), deps)).resolves.toMatchObject({ status: 503 });
     expect(deps.maqsamAgents).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes rejected keys and an empty channel list for the wizard', async () => {
+    const rejected = setup({ maqsamAgents: vi.fn(async () => { const { TelephonyProviderError } = await import('./providers.js'); throw new TelephonyProviderError('wrong_credentials', 401); }) });
+    rejected.serviceRpc.mockImplementation(async (name: string) => ({ data: name === 'app_telephony_credentials' ? { ...credentials, provider: 'maqsam', api_origin: 'https://api.fake1.maqsam.com' } : { saved: true }, error: null }));
+    const wrong = await connectionAction(request({ action: 'check', connection_id: id }), rejected.deps);
+    expect(wrong.status).toBe(400); expect(await wrong.json()).toMatchObject({ code: 'wrong_credentials' });
+    expect(rejected.serviceRpc).toHaveBeenCalledWith('app_telephony_service_action', expect.objectContaining({ p_action: 'check_failed', p_payload: { code: 'wrong_credentials', provider_status: 401, auth_failure: true } }));
+
+    const empty = setup({ hatif: () => ({ channels: vi.fn(async () => []), users: vi.fn(async () => []) }) });
+    const missing = await connectionAction(request({ action: 'check', connection_id: id }), empty.deps);
+    expect(missing.status).toBe(422); expect(await missing.json()).toMatchObject({ code: 'no_channels' });
+    expect(empty.serviceRpc).not.toHaveBeenCalledWith('app_telephony_service_action', expect.objectContaining({ p_action: 'check_succeeded' }));
   });
 });

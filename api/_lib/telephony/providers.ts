@@ -1,4 +1,4 @@
-import { createHatifClient } from '../../../supabase/functions/_shared/hatif.js';
+import { createHatifClient, HatifError } from '../../../supabase/functions/_shared/hatif.js';
 import { validMaqsamApiOrigin } from '../../../src/lib/isolation/telephony.js';
 
 export type TelephonyCredentials = {
@@ -32,6 +32,23 @@ export function hatifProvider(credentials: TelephonyCredentials) {
 }
 
 export type TelephonyAgent = { userId: string; id: string; name: string; email: string | null; active: boolean };
+export type TelephonyFailureCode = 'wrong_credentials' | 'no_channels' | 'provider_unavailable' | 'invalid_provider_response';
+
+export class TelephonyProviderError extends Error {
+  constructor(public code: TelephonyFailureCode, public providerStatus: number | null = null) {
+    super(code);
+  }
+}
+
+export function telephonyProviderFailure(error: unknown): TelephonyProviderError {
+  if (error instanceof TelephonyProviderError) return error;
+  if (error instanceof HatifError) {
+    if (error.status === 401 || error.status === 403) return new TelephonyProviderError('wrong_credentials', error.status);
+    if (error.status === 502 && error.message.startsWith('Invalid')) return new TelephonyProviderError('invalid_provider_response', error.status);
+    return new TelephonyProviderError('provider_unavailable', error.status);
+  }
+  return new TelephonyProviderError('provider_unavailable');
+}
 
 async function maqsamPage(credentials: TelephonyCredentials, page: number): Promise<unknown[]> {
   if (credentials.provider !== 'maqsam' || !validMaqsamApiOrigin(credentials.api_origin ?? '')) throw new Error('Phone provider origin is not allowed.');
@@ -41,10 +58,13 @@ async function maqsamPage(credentials: TelephonyCredentials, page: number): Prom
       method: 'GET', redirect: 'error', signal: AbortSignal.timeout(12_000),
       headers: { Authorization: `Basic ${btoa(`${credentials.client_id}:${credentials.client_secret}`)}`, Accept: 'application/json' },
     });
-  } catch { throw new Error('Maqsam did not respond.'); }
-  if (!response.ok) throw new Error(`Maqsam request failed (${response.status}).`);
+  } catch { throw new TelephonyProviderError('provider_unavailable'); }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) throw new TelephonyProviderError('wrong_credentials', response.status);
+    throw new TelephonyProviderError('provider_unavailable', response.status);
+  }
   const raw = await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (!raw || !Array.isArray(raw.message) || raw.message.length > 100) throw new Error('Invalid Maqsam staff list.');
+  if (!raw || !Array.isArray(raw.message) || raw.message.length > 100) throw new TelephonyProviderError('invalid_provider_response', response.status);
   return raw.message;
 }
 

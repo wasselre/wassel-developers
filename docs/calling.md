@@ -1,8 +1,8 @@
 # Calling connection
 
-Phase 1 adds the server and database foundation for one company-owned phone connection per provider. Hatif receives completed-call webhooks, retries private recordings, maps phone staff and optionally syncs client names. Maqsam uses the same connection and call-ingest path for its existing polling, recordings and dialer adapters.
+The server and database foundation supports one company-owned phone connection per provider. Hatif receives completed-call webhooks, retries private recordings, maps phone staff and optionally syncs client names. Maqsam uses the same connection and call-ingest path for its existing polling, recordings and dialer adapters. Phases 2 and 3 add the bilingual Settings → Calling screen and wizard, first-run setup contract, transcription handoff, connection health and guarded wallet accounting.
 
-**Everything is off.** `config/telephony.json` has `enabled: false` and both providers disabled. No Settings interface, deployment, migration application, scheduler activation or live provider call is part of this phase. Phase 2 is the Settings → Calling interface; Phase 3 is wallet metering. Neither is included here.
+**Everything is off.** `config/telephony.json` has `enabled: false` and both providers disabled. No deployment, migration application, scheduler activation, provider capability change or live provider call is part of this work. The interface remains hidden until its service is enabled and the caller has the required permission.
 
 The provider evidence, payload examples and unverified behavior are in [Hatif's specification](calling/providers/hatif.md) and [Maqsam's specification](calling/providers/maqsam.md). Those documents distinguish published contracts from observed behavior; the synthetic tests do not establish live delivery.
 
@@ -33,7 +33,7 @@ The endpoint checks permission with the caller's JWT. The browser RPCs and RLS r
 
 ## Data and functions
 
-The four new migrations are `20261112200000` through `20261112200300` in `supabase/migrations/`.
+The five Calling migrations are `20261112200000` through `20261112200400` in `supabase/migrations/`. The optional onboarding, editions, AI-worker and wallet objects may arrive separately: every integration checks for them and a blank database replays without them.
 
 - `public.app_telephony_connections`: provider, lifecycle state, validated Maqsam origin, non-secret status and Vault secret **names**. A partial unique index permits only one non-archived connection per provider in a company database.
 - `public.app_telephony_channels`: provider channel identity, number, signing-key Vault name and webhook confirmation time.
@@ -98,6 +98,48 @@ The migration installs one-minute pg_cron entries for both jobs. `app_calling_ti
 
 Contacts use three workers and at most 45 attempted provider writes per tick. The label is `name · code`. A person-entered Hatif name is preserved. A 400 parks that number; a 429 stops the tick and honors `Retry-After`; rejected credentials stop the batch; transient errors retry with backoff. One recording failure does not prevent the next job, and contact/recording jobs fail independently.
 
+## Settings → Calling
+
+`/settings/calling` is a service-gated Technical settings page protected by `calls.connection_manage`, including direct URL access. Its Settings card is hidden by the same `/api/telephony/connection` service switch. The editions browser/API module helpers are not present on this branch, so the page and endpoint carry integration comments rather than pretending a module gate exists; the database jobs use the guarded `app_private.module_on('calling')` helper and default to allowed only when that function is absent.
+
+The Arabic/English wizard covers provider choice, credential guides, the provider check, Hatif webhook and per-channel signing keys, a ten-second polling test-call step, staff mapping and the live state. It reports rejected credentials, no channels, an unavailable provider and an unreadable response in plain language. A ten-minute timeout asks the person to check the webhook on the channel that received the call. Polling stops on every error and can be retried. Pausing is immediate; resuming and rotating the webhook secret return to the required test-call state instead of claiming the connection is live. Rotation and removal use the existing in-app confirmation component.
+
+The page shows channels, webhook confirmation, saved-signing-key state, staff proposals and the last call. Only `calls.agents_map` holders see mapping controls. Contact-name sync and own transcription have their own permissions. The screen states explicitly that Wassel does not ring: people answer in the provider's own app, where contact sync supplies client names.
+
+Recording retention is a company setting in `app_calling_settings.recording_retention_days`. Empty (`NULL`) is the default and means keep recordings. Values from 1 through 3650 days require `calls.connection_manage`; the three-argument settings RPC remains compatible. **The deletion/retention job is a follow-up and no recording is deleted by this setting tonight.**
+
+## First-run setup
+
+`app_private.setup_check_calling_connected()` checks for a live connection and `app_telephony_setup_state()` exposes only `{connected:boolean}` to signed-in users. The guarded `calling_connected` setup row uses the final onboarding columns, including its check function, `calling` module and service. `src/lib/setup/items/calling.ts` contains the bilingual Sales checklist definition. The shared `src/lib/setup/items/index.ts` registry is not on this branch, so no import was added and the item is **not wired into the live checklist yet**. The onboarding stream must register it when its shared registry lands.
+
+## Transcription handoff
+
+When `calls.own_transcription` is on, an active audio file in `call-recordings` for a call without either provider transcript creates one `app_telephony_transcription_queue` row. A guarded trigger wakes `app_private.ai_worker_wake()` only if that function exists. The AI lane owns claiming work, its model and its AI-budget hold under feature `transcription`; Calling does not meter transcription into the wallet a second time.
+
+Service-role-only `app_private.telephony_transcript_save(queue_id,text)` writes the shared call and record transcript fields once and marks the item done. It never replaces an existing transcript; a transcript that arrives first makes the queued item skipped. The queue itself is not browser-readable. The AI worker that consumes this queue belongs to the AI-services stream, not this implementation.
+
+## Connection health
+
+`calling_channel_health` joins the existing `app_channel_health` union without replacing its other sources. It measures elapsed Sunday–Thursday 08:00–17:00 time in Riyadh, not wall-clock silence. A live connection becomes stale at the company's `silent_hours_alert` threshold; three consecutive provider authentication failures produce an error requiring credential review. Other failed provider checks have their own error wording. A valid provider event resets the authentication-failure count.
+
+Holders of `calls.connection_manage` see a service-gated in-app banner that polls `app_telephony_health` and links to Calling settings. The fleet health report reads the same channel rows. No WhatsApp notification is sent for Calling health.
+
+## Wallet accounting
+
+`20261112200400_calling_wallet.sql` seeds `calling_connection_month` and `calling_recording_gb_month` only when the optional wallet tables exist. Both are protected `core` services with a 30% margin. Their price rows deliberately have `fixed_price_sar=NULL`, zero fixed cost and `is_active=false`: no selling price was approved or invented, and the placeholders cannot charge zero accidentally. `calling_minute` belongs to the wallet stream and is not price-seeded here.
+
+A transition to live activates `app_subscription_activate('calling_connection_month',1,'calling_connection:<id>')`. Pause ends that same subscription reference at period end, archive ends it immediately, and resume activates the same reference again. Each newly completed call records rounded-up minutes once with the provider call ID as its idempotency reference.
+
+The guarded `app-calling-recording-wallet` daily job sums active recording bytes and records GiB with the Riyadh-date reference `rec_gb:<YYYY-MM-DD>`. Repeating the job uses the wallet's idempotency reference. All wallet calls are checked with `to_regprocedure`; failures and shadow-mode outcomes never block ingest, completed calls or recordings, and Calling never consults a balance or spend-permission function.
+
+## Follow-ups beyond this phase
+
+- Build the recording-retention deletion job; storing the day limit does not delete files.
+- C3.4 automatic Hatif workspace/key/webhook provisioning still needs Hatif's partner API and approval.
+- C2.6 Maqsam IVR/incoming-call behavior remains unbuilt and unverified.
+- C6 AI calling remains a later optional capability with its own resources, permissions and billing.
+- Wire the setup registry import and browser/API editions helpers when those shared streams land; the AI-services stream supplies the transcription worker.
+
 ## Verification and remaining live work
 
 Local-only checks use PGlite, fake project origins and synthetic credentials. Run:
@@ -105,7 +147,9 @@ Local-only checks use PGlite, fake project origins and synthetic credentials. Ru
 ```bash
 node scripts/test-calling-database.mjs
 npx vitest run scripts/calling-database.test.mjs --maxWorkers=2
-npx vitest run supabase/functions/hatif-contact-sync/*.test.ts supabase/functions/hatif-call/*.test.ts supabase/functions/_shared/hatif.test.ts --maxWorkers=2
+npx vitest run src/pages/Settings/Calling src/components/CallingHealthBanner.test.tsx api/_lib/telephony/connection.test.ts supabase/functions/_shared/hatif.test.ts --maxWorkers=2
+npx vitest run supabase/functions/hatif-contact-sync/*.test.ts supabase/functions/hatif-call/*.test.ts --maxWorkers=2
+npm run typecheck
 node scripts/verify.mjs
 node scripts/product/check-access.mjs
 node scripts/product/check-services.mjs
@@ -113,6 +157,8 @@ node scripts/product/check-neutral.mjs
 node scripts/audit-isolation.mjs
 ```
 
-The database test covers permission denials, Vault-only secrets, one open provider connection, shared/idempotent ingest, equivalent Maqsam/Hatif call rows and capture tasks, private Files attachments, expired recording leases, contact retry/park behavior and guarded no-op ticks. Its blank replay creates a second disposable PGlite database from the existing test bootstrap, selected real prerequisite migrations and all four calling migrations. It is **not** a replay of the repository's entire historical migration chain and not a remote database test.
+The database test covers permission denials, Vault-only secrets, one open provider connection, shared/idempotent ingest, equivalent Maqsam/Hatif call rows and capture tasks, private Files attachments, expired recording leases, contact retry/park behavior and guarded no-op ticks. It also covers setup, transcript preservation, optional-module gates, working-hours health, provider authentication failures, wallet lifecycle/meters and absent optional objects. Its blank replay creates a second disposable PGlite database from the existing test bootstrap, selected real prerequisite migrations and all five Calling migrations. It is **not** a replay of the repository's entire historical migration chain and not a remote database test.
 
-Before a real activation, follow the owner-input checklists in both provider specs. At minimum verify the Developers OAuth credentials, each channel signing key, raw signed deliveries, the workspace-user ID join, status codes 8/9, recording host/authentication/lifetime, approved test calls in both directions, private playback under allowed and denied roles, scheduler secrets and pg_cron execution. No real provider, Supabase project or deployment was contacted for Phase 1.
+The Vitest suites cover provider failure codes, wizard transitions and old-event rejection, direct-URL permission/service gates, and manager-only health messages. They use synthetic data and mocked providers; they do not establish provider delivery, a real browser layout, a live AI worker or a real wallet charge.
+
+Before a real activation, follow the owner-input checklists in both provider specs. At minimum verify the Developers OAuth credentials, each channel signing key, raw signed deliveries, the workspace-user ID join, status codes 8/9, recording host/authentication/lifetime, approved test calls in both directions, private playback under allowed and denied roles, scheduler secrets and pg_cron execution. No real provider, Supabase project, deployment or live browser session was contacted for Phases 1–3.

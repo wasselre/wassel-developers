@@ -8,6 +8,7 @@ import WhatsAppLineNotices from '@/components/WhatsAppLineNotices';
 import AiBillingNotices from '@/components/AiBillingNotices';
 import BillingNotices from '@/components/billing/BillingNotices';
 import WalletBadge from '@/components/billing/WalletBadge';
+import CallingHealthBanner from '@/components/CallingHealthBanner';
 // Each new workspace names its own title in its slot file (docs/shared-groundwork.md).
 import { PROCUREMENT_HEADER } from '@/lib/procurement/navigation';
 import { FINANCE_HEADER } from '@/lib/finance/navigation';
@@ -95,6 +96,7 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
     if (path.startsWith('/settings/profiles')) return isAr ? 'مستوى الوصول' : 'Access level';
     if (path.startsWith('/settings/roles')) return isAr ? 'وظيفة المبيعات' : 'Sales job';
     if (path.startsWith('/settings/whatsapp')) return isAr ? 'واتساب' : 'WhatsApp';
+    if (path.startsWith('/settings/calling')) return isAr ? 'الاتصال' : 'Calling';
     if (path.startsWith('/settings/health')) return isAr ? 'حالة النظام' : 'Company health';
     // Any other Settings page is under Settings, never "Home".
     if (path.startsWith('/settings/')) return isAr ? 'الإعدادات' : 'Settings';
@@ -236,6 +238,8 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
           </button>
         </div>
       </div>
+
+      <CallingHealthBanner />
 
       {/* ── Profile-preview banner — always visible while previewing, so
              the user can never get "stuck" inside a restricted profile

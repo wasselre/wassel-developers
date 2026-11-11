@@ -1,0 +1,53 @@
+import { act, create } from 'react-test-renderer';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CallingHealthRow } from './CallingHealthBanner';
+
+const state = vi.hoisted(() => ({ allowed: true, service: true, read: vi.fn(), rows: [] as CallingHealthRow[] }));
+vi.mock('@/stores/appStore', () => ({ useAppStore: <T,>(selector: (state: { language: string }) => T) => selector({ language: 'en' }) }));
+vi.mock('@/lib/access/useAccess', () => ({ useHas: () => state.allowed }));
+vi.mock('@/lib/services', () => ({ serviceOn: () => state.service }));
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc: (...args: unknown[]) => state.read(...args) } }));
+vi.mock('@/lib/whatsappLine/usePolled', () => ({ usePolled: (read: () => Promise<CallingHealthRow[]>, _empty: CallingHealthRow[], enabled: boolean) => {
+  if (enabled) void read();
+  return [enabled ? state.rows : [], vi.fn()];
+} }));
+import CallingHealthBanner from './CallingHealthBanner';
+
+const problem: CallingHealthRow = { connection_id: 'calling:one', provider: 'hatif', status: 'failed', health_status: 'error', silent: false, needs_credentials: true, last_error: 'wrong_credentials', provider_auth_failures: 3, silent_hours_alert: 8 };
+async function render() {
+  let renderer: ReturnType<typeof create> | null = null;
+  await act(async () => { renderer = create(<MemoryRouter><CallingHealthBanner /></MemoryRouter>); });
+  return renderer!;
+}
+
+beforeEach(() => { state.allowed = true; state.service = true; state.rows = [problem]; state.read = vi.fn(async () => ({ data: state.rows, error: null })); });
+
+describe('Calling health banner', () => {
+  it('reads and explains provider authentication health to connection managers', async () => {
+    const renderer = await render();
+    expect(state.read).toHaveBeenCalledWith('app_telephony_health');
+    expect(JSON.stringify(renderer.toJSON())).toContain('rejected the connection keys 3 times');
+    expect(JSON.stringify(renderer.toJSON())).toContain('/settings/calling');
+  });
+  it('does not read for a role without calls.connection_manage', async () => {
+    state.allowed = false;
+    const renderer = await render();
+    expect(state.read).not.toHaveBeenCalled(); expect(renderer.toJSON()).toBeNull();
+  });
+  it('does not read while the telephony service is off', async () => {
+    state.service = false;
+    const renderer = await render();
+    expect(state.read).not.toHaveBeenCalled(); expect(renderer.toJSON()).toBeNull();
+  });
+  it('distinguishes a failed provider check from working-hours silence', async () => {
+    state.rows = [{ ...problem, needs_credentials: false, last_error: 'provider_unavailable', provider_auth_failures: 0 }];
+    expect(JSON.stringify((await render()).toJSON())).toContain('The provider check failed');
+  });
+  it('stays hidden for healthy connections and explains working-hours silence', async () => {
+    state.rows = [{ ...problem, health_status: 'ok', needs_credentials: false }];
+    expect((await render()).toJSON()).toBeNull();
+    state.rows = [{ ...problem, health_status: 'stale', needs_credentials: false, silent: true }];
+    expect(JSON.stringify((await render()).toJSON())).toContain('8 working hours');
+  });
+});

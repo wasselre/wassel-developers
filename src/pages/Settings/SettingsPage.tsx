@@ -11,7 +11,7 @@ import {
   Hammer, Zap, Languages, Megaphone,
   Building2, Users, ChevronRight,
   Settings, ScrollText, ListOrdered, MessageCircle,
-  Globe, FileText, MapPin, Activity, Film, Wallet, Compass, HeartPulse,
+  Globe, FileText, MapPin, Activity, Film, Wallet, Compass, HeartPulse, PhoneCall,
 } from 'lucide-react';
 
 // Settings sections (architecture cleanup D40 System Administration area).
@@ -145,6 +145,19 @@ const CARDS: SettingsCard[] = [
     route: '/settings/whatsapp',
     page: 'settings_whatsapp',
     section: 'whatsapp',
+  },
+  {
+    titleAr: 'الاتصال',
+    titleEn: 'Calling',
+    descAr: 'اربط هاتف أو مقسم، واضبط الموظفين والتسجيلات ومزامنة أسماء العملاء',
+    descEn: 'Connect Hatif or Maqsam, and manage staff, recordings and client-name sync',
+    icon: PhoneCall,
+    color: '#6B4226',
+    bg: '#E8D9C0',
+    route: '/settings/calling',
+    page: 'settings_calling',
+    section: 'system_admin',
+    service: '/api/telephony/connection',
   },
   {
     titleAr: 'سجل المراجعة',

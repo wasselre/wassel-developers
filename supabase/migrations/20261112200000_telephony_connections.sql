@@ -239,4 +239,79 @@ REVOKE ALL ON FUNCTION public.app_telephony_connection_status(uuid), public.app_
 GRANT EXECUTE ON FUNCTION public.app_telephony_connection_status(uuid), public.app_telephony_connection_action(text,uuid,jsonb) TO authenticated;
 REVOKE ALL ON FUNCTION public.app_telephony_credentials(uuid), public.app_telephony_origin_allowed(text,text), public.app_telephony_service_action(text,uuid,jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_telephony_credentials(uuid), public.app_telephony_origin_allowed(text,text), public.app_telephony_service_action(text,uuid,jsonb) TO service_role;
+
+ALTER TABLE public.app_telephony_connections ADD COLUMN provider_auth_failures integer NOT NULL DEFAULT 0 CHECK(provider_auth_failures >= 0);
+ALTER TABLE public.app_telephony_connections ADD COLUMN last_provider_status integer;
+
+CREATE OR REPLACE FUNCTION public.app_telephony_connection_status(p_id uuid DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT app_private.has('technical','calls.connection_manage') THEN
+    RAISE EXCEPTION 'Permission required: manage the phone connection' USING ERRCODE = 'WS403';
+  END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object(
+    'id',c.id,'provider',c.provider,'status',c.status,'display_name',c.display_name,
+    'api_origin',c.api_origin,'account_label',c.account_label,'client_id_last4',c.client_id_last4,
+    'credentials_saved',c.credentials_saved,'webhook_saved',c.webhook_saved,
+    'webhook_path','/hatif-call/'||c.id,'last_event_at',c.last_event_at,'last_error',c.last_error,
+    'provider_auth_failures',c.provider_auth_failures,'last_provider_status',c.last_provider_status,
+    'created_at',c.created_at,'updated_at',c.updated_at,
+    'last_call',(SELECT jsonb_build_object('id',l.id,'received_at',l.creation_time,'status',l.status,'direction',l.direction,
+      'duration_seconds',l.duration_seconds) FROM public.call_logs l WHERE l.connection_id=c.id ORDER BY l.creation_time DESC LIMIT 1),
+    'channels',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',h.id,'provider_channel_id',h.provider_channel_id,
+      'number',h.number,'name',h.name,'webhook_confirmed_at',h.webhook_confirmed_at,'signing_key_saved',h.signing_key_secret_name IS NOT NULL) ORDER BY h.created_at),'[]')
+      FROM public.app_telephony_channels h WHERE h.connection_id=c.id),
+    'agents',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',a.id,'provider_user_id',a.provider_user_id,
+      'provider_name',a.provider_name,'provider_email',a.provider_email,'user_id',a.user_id,'mapped_by',a.mapped_by,'active',a.active)
+      ORDER BY a.provider_name),'[]') FROM public.app_telephony_agents a WHERE a.connection_id=c.id),
+    'name_proposals',(SELECT coalesce(jsonb_agg(jsonb_build_object('provider_user_id',a.provider_user_id,'user_id',u.id,
+      'user_name',coalesce(nullif(u.name_ar,''),u.name_en),'email',u.email,'user_active',u.is_active)),'[]')
+      FROM public.app_telephony_agents a JOIN public.users u ON lower(regexp_replace(btrim(coalesce(u.name_ar,'')||' '||coalesce(u.name_en,'')),'\s+',' ','g'))
+        = lower(regexp_replace(btrim(a.provider_name),'\s+',' ','g'))
+      WHERE a.connection_id=c.id AND a.user_id IS NULL AND a.provider_name <> ''))
+    ORDER BY c.created_at) FROM public.app_telephony_connections c
+   WHERE (p_id IS NULL OR c.id=p_id) AND c.status <> 'archived'), '[]');
+END $$;
+
+CREATE OR REPLACE FUNCTION public.app_telephony_service_action(p_action text,p_id uuid,p_payload jsonb DEFAULT '{}') RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE c public.app_telephony_connections; item jsonb; matched uuid; v_provider_user text;
+  v_status integer := CASE WHEN coalesce(p_payload->>'provider_status','') ~ '^[0-9]{3}$' THEN (p_payload->>'provider_status')::integer END;
+  v_auth boolean := coalesce((p_payload->>'auth_failure')::boolean,false);
+BEGIN
+  SELECT * INTO c FROM public.app_telephony_connections WHERE id=p_id AND status<>'archived' FOR UPDATE;
+  IF c.id IS NULL THEN RAISE EXCEPTION 'Phone connection not found'; END IF;
+  CASE p_action
+    WHEN 'check_succeeded' THEN
+      UPDATE public.app_telephony_connections SET status='waiting_for_test_call',last_error=null,provider_auth_failures=0,
+        last_provider_status=v_status,updated_at=now() WHERE id=c.id;
+      IF c.provider='maqsam' THEN UPDATE app_private.maqsam_auto_import SET connection_id=c.id WHERE singleton; END IF;
+    WHEN 'check_failed' THEN
+      UPDATE public.app_telephony_connections SET status='failed',last_error=left(coalesce(nullif(p_payload->>'code',''),'provider_unavailable'),500),
+        provider_auth_failures=CASE WHEN v_auth THEN provider_auth_failures+1 ELSE 0 END,last_provider_status=v_status,updated_at=now() WHERE id=c.id;
+    WHEN 'save_channels' THEN
+      IF jsonb_typeof(p_payload->'channels')<>'array' OR jsonb_array_length(p_payload->'channels')>200 THEN RAISE EXCEPTION 'Invalid channel list'; END IF;
+      FOR item IN SELECT value FROM jsonb_array_elements(p_payload->'channels') LOOP
+        INSERT INTO public.app_telephony_channels(connection_id,provider_channel_id,number,name) VALUES(c.id,item->>'id',item->>'number',left(coalesce(item->>'name',''),160))
+        ON CONFLICT(connection_id,provider_channel_id) DO UPDATE SET number=excluded.number,name=excluded.name,updated_at=now();
+      END LOOP;
+    WHEN 'save_agents' THEN
+      IF jsonb_typeof(p_payload->'agents')<>'array' OR jsonb_array_length(p_payload->'agents')>1000 THEN RAISE EXCEPTION 'Invalid staff list'; END IF;
+      FOR item IN SELECT value FROM jsonb_array_elements(p_payload->'agents') LOOP
+        v_provider_user:=coalesce(nullif(item->>'userId',''),item->>'id');
+        IF v_provider_user IS NULL OR char_length(v_provider_user)>200 THEN RAISE EXCEPTION 'Invalid provider staff identity'; END IF;
+        SELECT min(u.id::text)::uuid INTO matched FROM public.users u WHERE nullif(item->>'email','') IS NOT NULL AND lower(u.email)=lower(item->>'email') HAVING count(*)=1;
+        INSERT INTO public.app_telephony_agents(connection_id,provider_user_id,provider_name,provider_email,user_id,mapped_by,active)
+        VALUES(c.id,v_provider_user,left(coalesce(item->>'name',''),200),nullif(item->>'email',''),matched,CASE WHEN matched IS NOT NULL THEN 'email' END,coalesce((item->>'active')::boolean,true))
+        ON CONFLICT(connection_id,provider_user_id) DO UPDATE SET provider_name=excluded.provider_name,provider_email=excluded.provider_email,
+          active=excluded.active,user_id=coalesce(public.app_telephony_agents.user_id,excluded.user_id),
+          mapped_by=coalesce(public.app_telephony_agents.mapped_by,excluded.mapped_by),updated_at=now();
+      END LOOP;
+    WHEN 'provider_event' THEN
+      UPDATE public.app_telephony_connections SET last_event_at=now(),status=CASE WHEN status IN ('waiting_for_test_call','failed','checking') THEN 'live' ELSE status END,
+        last_error=null,provider_auth_failures=0,last_provider_status=null,updated_at=now() WHERE id=c.id;
+    ELSE RAISE EXCEPTION 'Unknown service action';
+  END CASE;
+  RETURN jsonb_build_object('connection_id',c.id,'saved',true);
+END $$;
 COMMIT;

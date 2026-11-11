@@ -47,6 +47,40 @@ describe('the banner', () => {
   });
 });
 
+describe('the reason and restriction wording', () => {
+  for (const isAr of [true, false]) {
+    it(`shows a ban without re-link advice (${isAr ? 'Arabic' : 'English'})`, () => {
+      const banned: DownLine = { ...down, failure_kind: 'banned', banned_until: '2026-11-20T08:00:00.000Z', needs_relink: false };
+      const out = html(<LineDownAlert lines={[banned]} isAr={isAr} canFix />);
+      expect(out).toContain(isAr ? 'حظر واتساب هذا الرقم حتى' : 'WhatsApp banned this number until');
+      expect(out).toContain(formatSince(banned.banned_until!, isAr, banned.time_zone));
+      expect(out).not.toMatch(/re-link|أعد ربط|إعادة ربط/);
+    });
+    it(`explains an outdated gateway without re-link advice (${isAr ? 'Arabic' : 'English'})`, () => {
+      const outdated: DownLine = { ...down, failure_kind: 'outdated', needs_relink: false };
+      const out = html(<LineDownAlert lines={[outdated]} isAr={isAr} canFix />);
+      expect(out).toContain(isAr ? 'البوابة تحتاج تحديثاً، ويعمل وصل على ذلك' : 'The gateway needs an update; Wassel is updating it');
+      expect(out).not.toMatch(/re-link|أعد ربط|إعادة ربط/);
+    });
+    it(`keeps the re-link instruction for a logout (${isAr ? 'Arabic' : 'English'})`, () => {
+      const loggedOut: DownLine = { ...down, failure_kind: 'logged_out', needs_relink: true };
+      const out = html(<LineDownAlert lines={[loggedOut]} isAr={isAr} canFix />);
+      expect(out).toContain(isAr ? 'أعد ربطه من جوال الشركة' : 're-link it from the company phone');
+    });
+    it(`shows a restriction without saying the line is down (${isAr ? 'Arabic' : 'English'})`, () => {
+      const restricted: DownLine = { ...down, status: 'WORKING', is_outage: false, down_since: null, restriction_kind: 'capped', restricted_until: '2026-11-20T08:00:00.000Z' };
+      const out = html(<LineDownAlert lines={[restricted]} isAr={isAr} canFix={false} />);
+      expect(out).toContain(isAr ? 'الردود ما زالت تعمل' : 'replies still work');
+      expect(out).toContain(formatSince(restricted.restricted_until!, isAr, restricted.time_zone));
+      expect(out).not.toMatch(/has been down|مقطوع/);
+    });
+  }
+  it('handles a ban without a known expiry', () => {
+    expect(lineDownAction({ ...line, failure_kind: 'banned', banned_until: null }, false, true)).toBe('WhatsApp banned this number.');
+    expect(lineDownAction({ ...line, failure_kind: 'banned', banned_until: null }, true, true)).toBe('حظر واتساب هذا الرقم.');
+  });
+});
+
 describe('the words', () => {
   it('tells a logged-out line apart: a restart cannot bring it back', () => {
     expect(lineDownAction({ ...line, needs_relink: true }, false, true)).toContain('A restart cannot bring it back');

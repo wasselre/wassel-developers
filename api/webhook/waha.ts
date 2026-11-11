@@ -40,6 +40,7 @@ import {
 import { wakeWorker } from '../_lib/leadPortals.js';
 import { resolveWahaCounterpartyPhone, resolveLidToPhone, extractAdReferral, mirrorWahaHostedMedia, recoverWahaText, getGroupSubject, type WahaMessageRaw } from '../_lib/whatsappGateway.js';
 import { observeLine } from '../_lib/whatsappLine.js';
+import { queueForAgent } from '../_lib/whatsappAgentQueue.js';
 
 export const config = {
   runtime: 'edge',
@@ -435,8 +436,7 @@ async function handleMessage(event: WahaEvent, session: string): Promise<void> {
   // The database kill switch blocks generation without discarding human observations.
   // When this integration is disabled, enqueue also checks prior human history at restart.
   if (agentConfig.enabled && inFunnel && !groupWid) {
-    const { error } = await getServiceSupabase().rpc(flow === 'in' ? 'app_wa_agent_enqueue' : 'app_wa_agent_human', {p_session:session,p_message:row.id});
-    if(error) throw new Error('Agent event persistence failed');
+    await queueForAgent(session, { flow }, row.id);
   }
 
   if (flow === 'in' && isNew && counterpartyPhone && (resolvedAd || adWithoutId) && inFunnel) {

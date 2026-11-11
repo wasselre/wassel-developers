@@ -14,6 +14,8 @@ describe('WhatsApp line-service capability', () => {
   it('opens only the order and callback routes under their own switches', () => {
     expect(whatsappLineServicePathEnabled('/api/whatsapp/line-order', on)).toBe(true);
     expect(whatsappLineServicePathEnabled('/api/whatsapp/line-order-callback', on)).toBe(true);
+    expect(whatsappLineServicePathEnabled('/api/whatsapp/line-probe', on)).toBe(true);
+    expect(whatsappLineServicePathEnabled('/api/whatsapp/line-probe', { ...on, probeEnabled: false })).toBe(false);
     expect(whatsappLineServicePathEnabled('/api/whatsapp/session', on)).toBe(false);
     expect(whatsappLineServicePathEnabled('/api/whatsapp/line-order', { ...on, orderingEnabled: false })).toBe(false);
     expect(whatsappLineServicePathEnabled('/api/whatsapp/line-order-callback', { ...on, callbackEnabled: false })).toBe(false);

@@ -1,6 +1,8 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WhatsAppLineOrder, WhatsAppLineOrderState } from '../../../src/lib/whatsappLineOrders/types';
+import { signedLineServiceHeaders } from '../whatsappLineOrderCallback';
+import { verifyWasselSignature } from '../../../control/whatsapp/lib/security.mjs';
 
 const f = vi.hoisted(() => ({
   requirePermission: vi.fn(),
@@ -102,7 +104,14 @@ describe('line-order route permissions and assisted setup', () => {
     expect(response.status).toBe(200);
     expect(f.fetch).toHaveBeenCalledOnce();
     expect(f.fetch.mock.calls[0][0]).toBe(`https://lines.example.com/v1/line-orders/${id}/create`);
-    expect(f.fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: expect.objectContaining({ Authorization: `Bearer ${key}` }) });
+    const init = f.fetch.mock.calls[0][1];
+    const timestamp = init.headers['x-wassel-timestamp'];
+    expect(init).toMatchObject({ method: 'POST', headers: {
+      'Content-Type': 'application/json',
+      'x-wassel-timestamp': timestamp,
+      'x-wassel-signature': createHmac('sha256', key).update(`${timestamp}.${init.body}`).digest('hex'),
+    } });
+    expect(init.headers).not.toHaveProperty('Authorization');
     expect(f.serviceRpc).not.toHaveBeenCalled();
   });
 
@@ -122,6 +131,19 @@ describe('line-order route permissions and assisted setup', () => {
     const wrongState = await orderHandler(request({ action: 'send_pin', order_id: id, pin: secret }));
     expect(wrongState.status).toBe(409);
     expect(f.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('company and control signing contract', () => {
+  it('verifies the company signature with the control HMAC verifier', async () => {
+    const now = 1_800_000_000_000;
+    const rawBody = JSON.stringify({ order_id: id, action: 'create' });
+    const headers = await signedLineServiceHeaders(rawBody, key, now);
+    expect(verifyWasselSignature({
+      rawBody, secret: key, now,
+      timestamp: headers['x-wassel-timestamp'],
+      signature: headers['x-wassel-signature'],
+    })).toBe(true);
   });
 });
 

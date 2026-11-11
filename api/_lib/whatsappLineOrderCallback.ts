@@ -5,6 +5,14 @@ import { isWhatsAppLineOrderState } from '../../src/lib/whatsappLineOrders/types
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_CALLBACK_BODY = 16_384;
 
+export async function signedLineServiceHeaders(rawBody: string, secret: string, now = Date.now()): Promise<Record<string, string>> {
+  const timestamp = Math.floor(now / 1000).toString();
+  const key = await globalThis.crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await globalThis.crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${timestamp}.${rawBody}`));
+  const hex = Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return { 'Content-Type': 'application/json', 'x-wassel-timestamp': timestamp, 'x-wassel-signature': hex };
+}
+
 export async function validLineServiceSignature(
   rawBody: string,
   timestamp: string | null,

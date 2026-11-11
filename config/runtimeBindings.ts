@@ -63,6 +63,7 @@ export const whatsapp = {
 export const whatsappLineService = {
   "orderingEnabled": true,
   "callbackEnabled": true,
+  "probeEnabled": true,
   "lineServiceEgressEnabled": true,
   "officialSignupEnabled": false
 };

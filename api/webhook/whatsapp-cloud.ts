@@ -28,6 +28,8 @@ import { ingestInbound, ingestStatus } from '../_lib/whatsappCloud/ingest.js';
 import { cloudLineByNumber, type CloudLineRecord } from '../_lib/whatsappCloud/lines.js';
 import { meterCloudStatus } from '../_lib/whatsappCloud/usage.js';
 import { parseWebhook, subscriptionAnswer, verifySignature, type CloudEvent } from '../_lib/whatsappCloud/webhook.js';
+import { queueForAgent } from '../_lib/whatsappAgentQueue.js';
+import { whatsappAgent as agentConfig } from '../../config/runtimeBindings.js';
 
 export const config = {
   runtime: 'edge',
@@ -97,6 +99,9 @@ async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void>
     return;
   }
   await heartbeat(line, event.sentAt);
+  if (agentConfig.enabled && line.purpose === 'sales' && event.fromPhone) {
+    await queueForAgent(line.session, { flow: 'in' }, event.messageId);
+  }
   // Opt-out words and flows answer only a message seen for the first time, never Meta's retry of it.
   if (result.isNew) await afterInbound(line, event, result.chatWid);
 }

@@ -764,7 +764,11 @@ export async function sendMessage(input: {
 
   const chatId = toChatId(target, Boolean(input.group), Boolean(input.channel));
   const session = input.deviceId;
-  if (await isNewContactSendBlocked(svc(), session, chatId)) {
+  const restricted = await isNewContactSendBlocked(svc(), session, chatId).catch((err: unknown) => {
+    console.warn('[waha.restriction] state unavailable; this is not a down-line verdict:', err instanceof Error ? err.message : String(err));
+    return false;
+  });
+  if (restricted) {
     throw new WahaError(409, 'WhatsApp is restricting new-contact sends from this line; existing customer replies are still allowed.', {
       code: NEW_CONTACT_SEND_BLOCKED_CODE, session, chatId,
     });

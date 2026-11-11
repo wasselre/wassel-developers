@@ -13,6 +13,10 @@ export interface LineInfo {
   status: string;
   down_since: string | null;
   needs_relink: boolean;
+  failure_kind?: 'banned' | 'outdated' | 'logged_out' | null;
+  banned_until?: string | null;
+  restriction_kind?: 'timelock' | 'capped' | 'capping_warning' | null;
+  restricted_until?: string | null;
   time_zone?: string;
 }
 
@@ -41,12 +45,31 @@ export const lineDownEffect = (isAr: boolean): string => (isAr
 
 /** What to do, for someone who can fix the line and for someone who has to tell the person who can. */
 export function lineDownAction(line: LineInfo, isAr: boolean, canFix: boolean): string {
-  if (line.needs_relink) {
+  if (line.failure_kind === 'banned') {
+    const until = formatSince(line.banned_until ?? null, isAr, line.time_zone);
+    if (until) return isAr ? `حظر واتساب هذا الرقم حتى ${until}.` : `WhatsApp banned this number until ${until}.`;
+    return isAr ? 'حظر واتساب هذا الرقم.' : 'WhatsApp banned this number.';
+  }
+  if (line.failure_kind === 'outdated') {
+    return isAr ? 'البوابة تحتاج تحديثاً، ويعمل وصل على ذلك.' : 'The gateway needs an update; Wassel is updating it.';
+  }
+  if (line.failure_kind === 'logged_out' || line.needs_relink) {
     if (canFix) return isAr ? 'لا يرجع بإعادة التشغيل: أعد ربطه من جوال الشركة.' : 'A restart cannot bring it back: re-link it from the company phone.';
     return isAr ? 'يحتاج إعادة ربط من جوال الشركة، بلّغ المسؤول عن واتساب.' : 'It needs re-linking from the company phone. Tell whoever manages WhatsApp.';
   }
   if (canFix) return isAr ? 'أعد تشغيله من إعدادات واتساب، وإن طلب رمزاً فأعد ربطه من جوال الشركة.' : 'Restart it from the WhatsApp settings. If it asks for a code, re-link it from the company phone.';
   return isAr ? 'بلّغ المسؤول عن واتساب.' : 'Tell whoever manages WhatsApp.';
+}
+
+export const hasNewContactRestriction = (line: LineInfo): boolean => line.restriction_kind === 'timelock' || line.restriction_kind === 'capped';
+
+export function lineRestrictionText(line: LineInfo, isAr: boolean): string {
+  if (!hasNewContactRestriction(line)) return '';
+  const until = formatSince(line.restricted_until ?? null, isAr, line.time_zone);
+  if (until) return isAr
+    ? `يقيّد واتساب المحادثات الجديدة على هذا الخط حتى ${until}؛ الردود ما زالت تعمل.`
+    : `WhatsApp is limiting new chats on this line until ${until}; replies still work.`;
+  return isAr ? 'يقيّد واتساب المحادثات الجديدة على هذا الخط؛ الردود ما زالت تعمل.' : 'WhatsApp is limiting new chats on this line; replies still work.';
 }
 
 /** The send endpoints answer a dead line with this code and the line. */

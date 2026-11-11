@@ -1,6 +1,7 @@
 {
   "orderingEnabled": true,
   "callbackEnabled": true,
+  "probeEnabled": true,
   "lineServiceEgressEnabled": true,
   "officialSignupEnabled": false
 }

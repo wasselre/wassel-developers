@@ -8,11 +8,15 @@ const f = vi.hoisted(() => ({
   record: vi.fn(async () => undefined),
   log: vi.fn(async () => undefined),
   authorize: vi.fn(),
+  cloudLine: vi.fn(),
+  cloudSend: vi.fn(),
 }));
 vi.mock('../waha', () => {
   class WahaError extends Error { constructor(public status: number, message: string, public body?: unknown) { super(message); } }
   return { sendMessage: f.send, getSessionStatus: f.status, WahaError };
 });
+vi.mock('../whatsappCloud/lines', () => ({ cloudLineForSend: f.cloudLine }));
+vi.mock('../whatsappCloud/send', () => ({ sendOnCloudLine: f.cloudSend }));
 vi.mock('../whatsappConnection', () => ({ assertSendingEnabled: () => undefined }));
 vi.mock('../serviceClient', () => ({
   makeServiceClient: () => ({
@@ -35,7 +39,10 @@ import handler from '../../haberchat/messages';
 
 const LINE = { session_name: 'app_sales', label_ar: 'خط المبيعات', label_en: 'Sales line', status: 'STOPPED', down_since: '2026-11-01T08:00:00.000Z', needs_relink: false };
 const input = { deviceId: 'app_sales', phone: '+966500000001', body: 'Hello', reference: 'ref-1' };
-const state = (down: typeof LINE | null) => f.rpc.mockImplementation(async (name: string) => ({ data: name === 'app_whatsapp_line_down_state' ? down : true, error: null }));
+const state = (down: typeof LINE | null) => f.rpc.mockImplementation(async (name: string) => ({
+  data: name === 'app_whatsapp_line_down_state' ? down : name === 'app_wa_agent_block' ? null : true,
+  error: null,
+}));
 const observed = () => f.rpc.mock.calls.filter(([name]) => name === 'app_whatsapp_line_observe').map(([, args]) => args as { p_status: string; p_source: string });
 const refused = (status: string) => new WahaError(422, `WAHA POST /api/sendText failed: 422 {"status":"${status}"}`, { error: 'Session status is not as expected', session: 'app_sales', status, expected: ['WORKING'] });
 const post = (body: Record<string, unknown>) => handler(new Request('https://app.invalid/api/haberchat/messages', { method: 'POST', body: JSON.stringify({ ...input, ...body }) }));
@@ -43,6 +50,8 @@ const post = (body: Record<string, unknown>) => handler(new Request('https://app
 beforeEach(() => {
   vi.clearAllMocks();
   state(null);
+  f.cloudLine.mockResolvedValue(null);
+  f.cloudSend.mockResolvedValue({ wid: 'wamid.sent', status: 'sent', reference: 'ref-1' });
   f.send.mockResolvedValue({ wid: 'wid-1', status: 'sent', reference: 'ref-1' });
   f.status.mockResolvedValue({ name: 'app_sales', status: 'WORKING', me: null, activityTs: null });
   f.authorize.mockResolvedValue({ ok: true, chatWid: '966500000001@c.us', clientId: null, conversationId: null });
@@ -139,6 +148,25 @@ describe('an automated send', () => {
     f.send.mockRejectedValue(new TypeError('fetch failed'));
     await expect(sendOnLine(input)).rejects.toThrow('fetch failed');
     expect(f.status).not.toHaveBeenCalled();
+  });
+  it('returns the database wait reason before any provider call', async () => {
+    f.rpc.mockImplementation(async (name: string) => ({ data: name === 'app_wa_agent_block' ? 'new_contact_cap' : null, error: null }));
+    await expect(sendOnLine(input)).resolves.toEqual({ status: 'waiting', reason: 'new_contact_cap' });
+    expect(f.rpc).toHaveBeenCalledWith('app_wa_agent_block', { p_session: 'app_sales', p_chat: '966500000001@c.us' });
+    expect(f.cloudLine).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it('fails closed when the blocking check cannot be read', async () => {
+    f.rpc.mockResolvedValue({ data: null, error: { message: 'unavailable' } });
+    await expect(sendOnLine(input)).rejects.toThrow('app_wa_agent_block failed');
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it('chooses Meta for an official line after the same check', async () => {
+    const line = { session: 'app_official', phoneNumberId: 'number-1' };
+    f.cloudLine.mockResolvedValue(line);
+    await expect(sendOnLine({ ...input, deviceId: 'app_official' })).resolves.toMatchObject({ wid: 'wamid.sent' });
+    expect(f.cloudSend).toHaveBeenCalledWith(line, expect.objectContaining({ deviceId: 'app_official' }));
+    expect(f.send).not.toHaveBeenCalled();
   });
 });
 

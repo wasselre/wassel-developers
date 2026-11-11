@@ -3,29 +3,33 @@ import { AlertTriangle } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { loadDownLines, type DownLine } from '@/lib/whatsappLine/client';
-import { lineDownAction, lineDownEffect, lineDownTitle } from '@/lib/whatsappLine/labels';
+import { hasNewContactRestriction, lineDownAction, lineDownEffect, lineDownTitle, lineName, lineRestrictionText } from '@/lib/whatsappLine/labels';
 import { usePolled } from '@/lib/whatsappLine/usePolled';
 
-/** The strip itself, one row per line. Renders nothing while every line is up. */
+/** One row per line that is down or has an active new-contact restriction. */
 export function LineDownAlert({ lines, isAr, canFix, className = '' }: { lines: DownLine[]; isAr: boolean; canFix: boolean; className?: string }) {
   if (lines.length === 0) return null;
   return (
-    <div role="alert" dir={isAr ? 'rtl' : 'ltr'} className={`shrink-0 border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 space-y-2 ${className}`}>
-      {lines.map((line) => (
-        <div key={line.session_name} className="flex items-start gap-3">
-          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="font-bold">{lineDownTitle(line, isAr)}</div>
-            {/* A phone keeps the line and what to do: the screen is short once the keyboard opens. */}
-            <div className="mt-0.5"><span className="hidden md:inline">{lineDownEffect(isAr)} </span>{lineDownAction(line, isAr, canFix)}</div>
+    <div role="alert" dir={isAr ? 'rtl' : 'ltr'} className={`shrink-0 space-y-2 border border-[rgba(107,66,38,0.30)] bg-[#F6DED8] px-4 py-3 text-sm text-[#8E2F22] ${className}`}>
+      {lines.map((line) => {
+        const restricted = !line.is_outage && hasNewContactRestriction(line);
+        return (
+          <div key={line.session_name} className="flex flex-col gap-3 sm:flex-row sm:items-start">
+            <AlertTriangle size={20} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="font-bold">{restricted ? lineName(line, isAr) : lineDownTitle(line, isAr)}</div>
+              <div className="mt-1 leading-6">
+                {restricted ? lineRestrictionText(line, isAr) : <><span className="hidden md:inline">{lineDownEffect(isAr)} </span>{lineDownAction(line, isAr, canFix)}</>}
+              </div>
+            </div>
+            {canFix && (
+              <Link to="/settings/whatsapp?tab=numbers" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-[rgba(107,66,38,0.30)] bg-[#FFFFFF] px-4 py-2 text-sm font-bold text-[#6B4226] sm:min-h-10">
+                {isAr ? 'إعدادات واتساب' : 'WhatsApp settings'}
+              </Link>
+            )}
           </div>
-          {canFix && (
-            <Link to="/settings/whatsapp?tab=numbers" className="shrink-0 rounded-lg bg-red-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-800">
-              {isAr ? 'إعدادات واتساب' : 'WhatsApp settings'}
-            </Link>
-          )}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -33,9 +37,8 @@ export function LineDownAlert({ lines, isAr, canFix, className = '' }: { lines: 
 const NONE: DownLine[] = [];
 
 /**
- * Says so, loudly, when a WhatsApp line is down: on Chats and across the Sales workspace,
- * for as long as it lasts, and it goes by itself when the line is back. Only a real outage
- * shows: a restart stays inside the grace period.
+ * Shows a real outage after its grace period, or a WORKING line whose new chats are limited.
+ * Replies keep working under a restriction, so that reading never becomes a down-line claim.
  */
 export default function WhatsAppLineBanner({ className }: { className?: string }) {
   const isAr = useAppStore((s) => s.language === 'ar');
@@ -43,5 +46,5 @@ export default function WhatsAppLineBanner({ className }: { className?: string }
   const canSeeConnections = useHas('technical', 'connections.view');
   const canFix = useHas('technical', 'connections.manage');
   const [lines] = usePolled(loadDownLines, NONE, canSee || canSeeConnections, 'line status');
-  return <LineDownAlert lines={lines.filter((l) => l.is_outage)} isAr={isAr} canFix={canFix} className={className} />;
+  return <LineDownAlert lines={lines.filter((l) => l.is_outage || hasNewContactRestriction(l))} isAr={isAr} canFix={canFix} className={className} />;
 }

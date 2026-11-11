@@ -11,6 +11,7 @@ const ACTION_PATH = /^\/v1\/line-orders\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 export function whatsappLineServicePathEnabled(path: string, config: Capability = whatsappLineServiceCapability): boolean {
   if (path === '/api/whatsapp/line-order') return config.orderingEnabled;
   if (path === '/api/whatsapp/line-order-callback') return config.callbackEnabled;
+  if (path === '/api/whatsapp/line-probe') return config.probeEnabled;
   return false;
 }
 

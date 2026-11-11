@@ -5,6 +5,7 @@ import { makeServiceClient } from './serviceClient.js';
 import { whatsappLinePrices, whatsappLineSubscriptionItem } from './whatsappBilling.js';
 import { lineServiceConfigured, lineServiceEndpoint, type LineServiceAction } from '../../src/lib/isolation/whatsappLineService.js';
 import type { WhatsAppLineOrder, WhatsAppLineOrderKind, WhatsAppLineOrderList } from '../../src/lib/whatsappLineOrders/types.js';
+import { signedLineServiceHeaders } from './whatsappLineOrderCallback.js';
 
 const ORDER: Need[] = [['technical', 'whatsapp.lines.order']];
 const CANCEL: Need[] = [['technical', 'whatsapp.lines.cancel']];
@@ -48,11 +49,12 @@ async function assisted(order: WhatsAppLineOrder, reason: 'line_service_not_conf
 async function forward(order: WhatsAppLineOrder, action: LineServiceAction, payload: Record<string, unknown>): Promise<void> {
   const key = process.env.APP_WHATSAPP_LINE_SERVICE_KEY;
   if (!key) throw new AuthError(409, 'The WhatsApp line service is not configured.');
+  const rawBody = JSON.stringify(payload);
   const response = await fetch(lineServiceEndpoint(order.id, action), {
     method: 'POST',
     cache: 'no-store',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    headers: await signedLineServiceHeaders(rawBody, key),
+    body: rawBody,
     signal: AbortSignal.timeout(15_000),
   });
   await response.body?.cancel();

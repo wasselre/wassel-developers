@@ -3,7 +3,7 @@
  * alert, who is told, the recovery, and that the assistant waits with nothing recorded.
  */
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PGlite } from '@electric-sql/pglite';
 // @ts-expect-error A plain script helper, shared with no build.
 import { bootAssistantDatabase, PEOPLE, uuid } from '../../scripts/lib/assistant-database.mjs';
@@ -73,8 +73,13 @@ const clearQueues = async () => {
 
 beforeAll(async () => {
   db = await bootAssistantDatabase('./');
+  await db.exec(`CREATE FUNCTION app_private.pm_property_contact(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+    ALTER TABLE app_whatsapp_connections ADD COLUMN provider text NOT NULL DEFAULT 'waha', ADD COLUMN owner_user_id uuid;`);
+  await db.exec(readFileSync('supabase/migrations/20261112400000_whatsapp_line_orders.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112400200_whatsapp_phone_reminder.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261112400300_whatsapp_line_failure_kind.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261112400400_whatsapp_line_restrictions.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112400500_whatsapp_agent_block_reasons.sql', 'utf8'));
   await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,label_ar,label_en,pairing_enabled,paired_phone,inbound_enabled) VALUES
     ('${LINE}','+966500000000','sales','خط المبيعات','Sales line',true,'+966500000000',true),
     ('${OTHER}','+966500000009','sales','','',true,'+966500000009',true),
@@ -94,8 +99,14 @@ afterAll(async () => { await db?.close(); });
 
 beforeEach(async () => {
   await q('delete from app_whatsapp_line_state');
-  await q(`delete from system_alerts where kind like 'level_zero_channel:%'`);
-  await q(`delete from notifications where kind in ('whatsapp_line_down','level_zero_channel')`);
+  await q('delete from app_whatsapp_line_phone_state');
+  await q(`delete from system_alerts where kind like 'level_zero_channel:%' or kind like 'whatsapp_cloud_phone_stale:%'`);
+  await q(`delete from notifications where kind in ('whatsapp_line_down','level_zero_channel','whatsapp_phone_reminder')`);
+  await q('delete from app_whatsapp_line_orders');
+  await q(`DO $$ BEGIN IF to_regclass('public.app_subscriptions') IS NOT NULL THEN DELETE FROM public.app_subscriptions; END IF; END $$`);
+  await q(`update app_whatsapp_connections set provider='waha',owner_user_id=NULL`);
+  await q(`update app_whatsapp_line_service_settings set new_contact_daily_cap=20,gentle_new_contact_daily_cap=5,gentle_period_days=14`);
+  await q(`update app_whatsapp_line_alert_settings set reminder_days=10`);
   await setAlerts([]);
   await clearQueues();
 });
@@ -229,7 +240,9 @@ describe('restrictions on a WORKING line', () => {
     expect((await state())!.restriction_seen_at).toBeTruthy();
     expect(await newContactBlocked(existing.chat)).toBe(false);
     expect(await block(existing.chat)).toBeNull();
-    expect(await as(PEOPLE.agent, () => q('select * from app_whatsapp_lines_down()'))).toHaveLength(0);
+    expect(await as(PEOPLE.agent, () => q('select is_outage,status,restriction_kind from app_whatsapp_lines_down()'))).toEqual([
+      { is_outage: false, status: 'WORKING', restriction_kind: 'timelock' },
+    ]);
 
     const fresh = await customer();
     await fresh.message('out', 'Our first outreach');
@@ -610,5 +623,221 @@ describe('the assistant waits for a dead line', () => {
       expect(await service(() => scalar('select public.app_wa_agent_followup_tick(1)'))).toMatchObject({ queued: 1 });
       expect((await held(alive.client))[0]).toMatchObject({ status: 'queued' });
     });
+  });
+});
+
+
+describe('assistant line reasons', () => {
+  const open = async (line = LINE, inboundMinutesAgo: number | null = null) => {
+    const c = await customer(line);
+    let id: string | null = null;
+    let inbound: string | null = null;
+    if (inboundMinutesAgo !== null) {
+      id = await c.message();
+      inbound = ago(inboundMinutesAgo);
+      await q('update chat_messages set date=$2 where id=$1', [id, inbound]);
+    }
+    await q(`insert into app_wa_agent_conversations(session,chat_wid,client_id,last_inbound,status) values($1,$2,$3,$4,'active')`, [line, c.chat, c.client, inbound ?? '-infinity']);
+    return { ...c, id };
+  };
+  const order = async (line = LINE, liveDaysAgo = 30, kind: 'wassel' | 'official' = 'wassel') => scalar<string>(`
+    WITH x AS (SELECT gen_random_uuid() AS id)
+    INSERT INTO app_whatsapp_line_orders(id,kind,phone_e164,connection_session,state,wallet_subscription_ref,risk_notice_accepted_at,updated_at)
+    SELECT id,$2,$3,$1,'live','wa_line:'||id::text,now(),now()-($4||' days')::interval FROM x RETURNING id`, [line, kind, `+96651${String(seq++).padStart(7, '0')}`, liveDaysAgo]);
+  const pause = (id: string) => q('insert into app_subscriptions(ref,state) values($1,$2)', [`wa_line:${id}`, 'paused']);
+
+  it('does not require the optional wallet objects', async () => {
+    const c = await open();
+    expect(await block(c.chat)).toBeNull();
+  });
+
+  describe('with the wallet boundary installed', () => {
+    beforeAll(async () => {
+      await db.exec(`CREATE TABLE public.app_subscriptions(ref text PRIMARY KEY, state text NOT NULL);
+        CREATE FUNCTION public.app_wallet_status() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"ok":true}'::jsonb $$;`);
+    });
+
+    it('holds new outreach for paused billing, but never a reply within 24 hours', async () => {
+      const id = await order();
+      await pause(id);
+      const fresh = await open();
+      const reply = await open(LINE, 60);
+      expect(await block(fresh.chat)).toBe('line_paused_billing');
+      expect(await block(reply.chat)).toBeNull();
+    });
+
+    it('keeps line_down first and still waits', async () => {
+      const c = await open(LINE, 60 * 25);
+      await pause(await order());
+      await observe('FAILED');
+      expect(await block(c.chat)).toBe('line_down');
+      await observe('WORKING');
+      expect(await block(c.chat)).toBe('line_paused_billing');
+    });
+
+    it('queues, commits and delivers again after a billing wait without cancelling work', async () => {
+      const c = await open(LINE, 60 * 25);
+      expect(await enqueue(c.id!)).toMatchObject({ queued: true });
+      const j = await claim();
+      const id = await order();
+      await pause(id);
+      expect(await claim()).toBeNull();
+      expect(await commit(j!)).toMatchObject({ committed: true });
+      expect(await outbox(c.chat)).toMatchObject([{ status: 'pending' }]);
+      expect(await deliverClaim()).toBeNull();
+      await q('delete from app_subscriptions where ref=$1', [`wa_line:${id}`]);
+      expect((await deliverClaim())?.chat_wid).toBe(c.chat);
+      expect(await outbox(c.chat)).toMatchObject([{ status: 'sending' }]);
+    });
+  });
+
+  it('refuses a restricted new chat but not a customer reply', async () => {
+    await observe('WORKING');
+    await restrict('timelock', ahead(60));
+    const fresh = await open();
+    const reply = await open(LINE, 60);
+    expect(await block(fresh.chat)).toBe('restricted_new_contact');
+    expect(await block(reply.chat)).toBeNull();
+  });
+
+  it('requires a template on an official line outside the 24-hour window', async () => {
+    await q(`update app_whatsapp_connections set provider='meta_cloud' where session_name=$1`, [OTHER]);
+    const fresh = await open(OTHER);
+    const stale = await open(OTHER, 60 * 25);
+    const reply = await open(OTHER, 60 * 23);
+    expect(await block(fresh.chat, OTHER)).toBe('window_closed');
+    expect(await block(stale.chat, OTHER)).toBe('window_closed');
+    expect(await block(reply.chat, OTHER)).toBeNull();
+  });
+
+  it('counts new chats once per day and permits replies', async () => {
+    await order();
+    const first = await open();
+    const outbound = await first.message('out');
+    await q(`update chat_messages set send_source='ai' where id=$1`, [outbound]);
+    await q('update app_whatsapp_line_service_settings set new_contact_daily_cap=1');
+    const capped = await open();
+    const reply = await open(LINE, 60);
+    expect(await block(capped.chat)).toBe('new_contact_cap');
+    expect(await block(reply.chat)).toBeNull();
+  });
+
+  it('uses the gentle cap after the line goes live, then the ordinary cap', async () => {
+    await order(LINE, 0);
+    await q('update app_whatsapp_line_service_settings set new_contact_daily_cap=20,gentle_new_contact_daily_cap=0,gentle_period_days=14');
+    const c = await open();
+    expect(await block(c.chat)).toBe('new_contact_cap');
+    await q('update app_whatsapp_line_service_settings set gentle_period_days=0');
+    expect(await block(c.chat)).toBeNull();
+  });
+
+  it('holds a capped turn in the queue and claims it when the cap opens', async () => {
+    const c = await open();
+    await q('insert into app_wa_agent_jobs(session,chat_wid) values($1,$2)', [LINE, c.chat]);
+    await q('update app_whatsapp_line_service_settings set new_contact_daily_cap=0,gentle_period_days=0');
+    expect(await block(c.chat)).toBe('new_contact_cap');
+    expect(await claim()).toBeNull();
+    expect(await job(c.chat)).toBe('queued');
+    await q('update app_whatsapp_line_service_settings set new_contact_daily_cap=20');
+    expect((await claim())?.chat_wid).toBe(c.chat);
+  });
+
+  it('exposes the same check to the server send gate, not browser roles', async () => {
+    const c = await open();
+    expect(await service(() => call('app_wa_agent_block', LINE, c.chat))).toBeNull();
+    await expect(as(PEOPLE.owner, () => call('app_wa_agent_block', LINE, c.chat))).rejects.toThrow(/permission denied/);
+  });
+});
+
+
+describe('physical phone reminders', () => {
+  beforeEach(async () => {
+    await q('delete from chat_messages');
+    await q(`update app_whatsapp_connections set inbound_enabled=(session_name=$1)`, [LINE]);
+  });
+  afterEach(async () => {
+    await q(`update app_whatsapp_connections set inbound_enabled=true where session_name=$1`, [OTHER]);
+  });
+  const sweep = (at = new Date().toISOString()) => service(() => call('app_whatsapp_phone_reminder_sweep', at)) as Promise<{ reminded: number; alerts: number }>;
+  const phoneNotices = () => q<{ user_id: string; dedupe_key: string }>(`select user_id,dedupe_key from notifications where kind='whatsapp_phone_reminder' order by created_at,dedupe_key`);
+  const typed = (id: string, at: string, line = LINE) => q(`insert into chat_messages(id,device_id,chat_wid,flow,kind,body,date) values($1,$2,'966500000001@c.us','out','text','Typed on the phone',$3)`, [id, line, at]);
+  const ownerOrder = () => q('update app_whatsapp_connections set owner_user_id=$2 where session_name=$1', [LINE, PEOPLE.agent]);
+
+  it('uses only a typed phone message, then tells the owner and recipients once per cycle', async () => {
+    await observe('WORKING');
+    await setAlerts([PEOPLE.manager]);
+    await ownerOrder();
+    const seen = ago(60);
+    await typed('typed-on-phone', seen);
+    await typed('gateway_3EB0ABCDEF_', new Date().toISOString());
+    await q(`insert into chat_messages(id,device_id,chat_wid,flow,date) values('app-sent',$1,'966500000001@c.us','out',now())`, [LINE]);
+    await q(`update chat_messages set send_source='app' where id='app-sent'`);
+    await typed('failed:also-not-proof', new Date().toISOString());
+    await sweep();
+    expect(new Date(await scalar<string>('select phone_seen_at from app_whatsapp_line_phone_state where session_name=$1', [LINE])).getTime()).toBe(new Date(seen).getTime());
+
+    const at = ahead(60 * 24 * 11);
+    expect(await sweep(at)).toMatchObject({ reminded: 1 });
+    expect((await phoneNotices()).map((n) => n.user_id).sort()).toEqual([PEOPLE.agent, PEOPLE.manager].sort());
+    expect(await sweep(at)).toMatchObject({ reminded: 0 });
+    expect(await phoneNotices()).toHaveLength(2);
+    await sweep(ahead(60 * 24 * 22));
+    expect(await phoneNotices()).toHaveLength(4);
+  });
+
+  it('honours the 13-day ceiling and skips a line that is down', async () => {
+    await observe('WORKING');
+    await setAlerts([PEOPLE.manager]);
+    await typed('typed-before-reminder', new Date().toISOString());
+    await q('update app_whatsapp_line_alert_settings set reminder_days=13');
+    await expect(q('update app_whatsapp_line_alert_settings set reminder_days=14')).rejects.toThrow();
+    expect(await sweep(ahead(60 * 24 * 12))).toMatchObject({ reminded: 0 });
+    await observe('FAILED', new Date().toISOString());
+    expect(await sweep(ahead(60 * 24 * 14))).toMatchObject({ reminded: 0 });
+    expect(await phoneNotices()).toHaveLength(0);
+    await observe('WORKING');
+    expect(await sweep(ahead(60 * 24 * 14))).toMatchObject({ reminded: 1 });
+  });
+
+  it('does not mistake a gateway-generated id or an app send for phone activity', async () => {
+    await observe('WORKING');
+    await setAlerts([PEOPLE.manager]);
+    await typed('outgoing_3EB0A0A0A0_', new Date().toISOString());
+    await q(`insert into chat_messages(id,device_id,chat_wid,flow,date,send_source) values('application-send',$1,'966500000001@c.us','out',now(),'workflow')`, [LINE]);
+    expect(await sweep()).toMatchObject({ reminded: 1 });
+    expect(await scalar('select phone_seen_at from app_whatsapp_line_phone_state where session_name=$1', [LINE])).toBeNull();
+  });
+
+  it('alerts on a stale Wassel cloud phone without notifying a person', async () => {
+    const at = '2026-11-01T12:00:00.000Z';
+    await observe('WORKING', at);
+    await setAlerts([PEOPLE.manager]);
+    await q(`insert into app_whatsapp_line_phone_state(session_name,phone_kind) values($1,'wassel_cloud')`, [LINE]);
+    await typed('cloud-phone-last-seen', '2026-10-20T12:00:00.000Z');
+    expect(await sweep(at)).toMatchObject({ alerts: 0 });
+    expect(await sweep('2026-11-01T12:00:01.000Z')).toMatchObject({ alerts: 1 });
+    expect(await sweep('2026-11-01T12:00:02.000Z')).toMatchObject({ alerts: 0 });
+    expect(await phoneNotices()).toHaveLength(0);
+    expect(await scalar(`select count(*)::int from system_alerts where kind=$1 and resolved_at is null`, [`whatsapp_cloud_phone_stale:${LINE}`])).toBe(1);
+    await typed('cloud-phone-opened', '2026-11-01T13:00:00.000Z');
+    await sweep('2026-11-01T13:00:00.000Z');
+    expect(await scalar(`select count(*)::int from system_alerts where kind=$1 and resolved_at is null`, [`whatsapp_cloud_phone_stale:${LINE}`])).toBe(0);
+  });
+
+  it('runs from the existing health tick only when the line module is on', async () => {
+    await observe('WORKING');
+    await setAlerts([PEOPLE.manager]);
+    await db.exec(`CREATE FUNCTION app_private.module_on(text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT $1='whatsapp_line' $$;`);
+    try {
+      await tick(ahead(60 * 24 * 11));
+      expect(await phoneNotices()).toHaveLength(1);
+    } finally {
+      await db.exec('DROP FUNCTION app_private.module_on(text)');
+    }
+  });
+
+  it('is service-role only and does not replace app_ops_tick', async () => {
+    await expect(as(PEOPLE.owner, () => call('app_whatsapp_phone_reminder_sweep', new Date().toISOString()))).rejects.toThrow(/permission denied/);
+    expect(readFileSync('supabase/migrations/20261112400200_whatsapp_phone_reminder.sql', 'utf8')).not.toMatch(/app_ops_tick/);
   });
 });

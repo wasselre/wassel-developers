@@ -136,9 +136,11 @@ describe('new-contact send refusal', () => {
     expect(f.fetch).toHaveBeenCalledOnce();
   });
 
-  it('fails closed when the restriction lookup cannot answer', async () => {
+  it('does not invent a restriction when its state cannot be read', async () => {
     f.rpc.mockResolvedValue({ data: null, error: { message: 'database down' } });
-    await expect(sendMessage(input)).rejects.toThrow(/restriction state is unavailable/);
-    expect(f.fetch).not.toHaveBeenCalled();
+    f.fetch.mockResolvedValue(Response.json({ id: 'true_966500000001@c.us_3EB0' }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await expect(sendMessage(input)).resolves.toMatchObject({ status: 'sent' });
+    expect(f.fetch).toHaveBeenCalledOnce();
   });
 });

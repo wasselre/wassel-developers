@@ -42,6 +42,9 @@ Migration `20261112400300_whatsapp_line_failure_kind.sql` maps `detail.reason` w
 | Settings → WhatsApp | each status read | `settings` |
 | The device list | what the gateway listed | `devices` |
 | Activation | the gateway just proved the line WORKING | `activate` |
+| The control plane | an accepted `POST /api/whatsapp/line-probe` observation | `probe` |
+
+The probe uses the line-service HMAC signature and timestamp checks; a replayed `event_id` is acknowledged without observing the line again. An observation that could not be stored remains retryable.
 
 A failed report never fails the webhook: it goes to `haberchat_webhook_dlq` and WAHA gets its 200.
 
@@ -69,19 +72,26 @@ It never goes over WhatsApp: telling someone over the channel that just died can
 
 ## What waits
 
-Send gates act at once, with no grace: a message must not leave on a line that is restarting. `wa_agent_block` answers `line_down`, after every other reason, and `line_down` means wait. Each caller treated any reason as final, so each one changed:
+Send gates act at once, with no grace: a message must not leave on a line that is restarting. Existing `wa_agent_block` reasons keep their order, followed by `line_down` and the reasons added by `20261112400500_whatsapp_agent_block_reasons.sql`:
 
-| Step | Any other reason | `line_down` |
+- `line_paused_billing`: the line's wallet subscription is paused. New outreach waits; service replies to a customer who wrote in the last 24 hours remain allowed. The optional wallet objects are read only when they exist.
+- `restricted_new_contact`: a restricted WAHA line may answer an existing chat but not start one.
+- `window_closed`: an official line is outside the 24-hour customer-service window and needs a template.
+- `new_contact_cap`: the daily new-contact cap, or the gentle cap during a newly live line's gentle period, has been reached. Both caps come from `app_whatsapp_line_service_settings` when that table exists.
+
+`line_down`, `line_paused_billing` and `new_contact_cap` mean wait. They never suppress, cancel or fail queued work:
+
+| Step | Any other reason | A waiting reason |
 | --- | --- | --- |
-| Intake (`wa_agent_enqueue`) | not queued | queued: the customer is answered when the line is back |
+| Intake (`wa_agent_enqueue`) | not queued | queued: the customer is answered when the line can continue |
 | Claim (`wa_agent_claim`) | suppressed | left queued, and skipped so other lines carry on |
 | Commit (`wa_agent_commit`) | suppressed | kept: the reply waits in the outbox |
 | A colleague's answer (`wa_agent_review`) | not queued | queued |
 | Delivery claim | cancelled | left pending, and skipped so other lines carry on |
 | Delivery, once claimed | `failed`, which also stops the chat until a person resolves it | released back to pending (`app_wa_agent_delivery_release`) |
-| Follow-up round | ends or waits | left out of the batch, and its two days count from when the line came back |
+| Follow-up round | ends or waits | left out of the batch, with the existing recovery timing retained |
 
-Nothing is recorded against the customer: no failed row, no used-up turn, no lost round. A person's message, an opt-out and the reply cap still end the assistant's part during an outage. A send that got no answer stays `uncertain`, because it may have gone.
+A wait records nothing against the customer: no failed row, no used-up turn, no lost round. A person's message, an opt-out and the reply cap still end the assistant's part during an outage. A send that got no answer stays `uncertain`, because it may have gone. `sendOnLine` exposes the same service-role-only block check to automated sends and returns `{status: 'waiting', reason}` instead of sending.
 
 **A person's send** gets a clear error in their language: `/api/haberchat/messages` and `/api/whatsapp/send-project` answer 409 with `code: 'LINE_DOWN'` and the line, and the browser words it (`lineDownSendError`). The gateway has the last word: when the stored state says down, the send path asks the gateway first, so a lost webhook cannot stop someone answering a customer, and the answer heals the state. A failed bubble stays on the thread so they can retry.
 
@@ -93,11 +103,21 @@ The scheduled queue's worker (`worker/src/runScheduledWhatsappJob.ts`) is off an
 
 Migration `20261112400400_whatsapp_line_restrictions.sql` stores `restriction_kind`, `restricted_until` and `restriction_seen_at` separately from the outage fields. Settings' explicit status read probes the session's `me` endpoint for `reachoutTimelock` and `messageCapping`. `readRestrictions` records `timelock`, `capped` or `capping_warning` through the service-role-only `app_whatsapp_line_restriction_observe`; no periodic probe or worker was added. An empty explicit reading or an expired restriction clears the stored restriction. A missing restriction field does not clear it.
 
-The line stays WORKING and does not appear in the down-line banner or alerts. `isNewContactSendBlocked` calls `app_whatsapp_new_contact_send_blocked` before every WAHA send. An active timelock or cap refuses a chat with no inbound message on that line with 409 `NEW_CONTACT_SEND_BLOCKED`, before media resolution or a gateway request. A lookup failure also refuses rather than risking another restricted send. An inbound message from the customer makes it a reply, which stays allowed. A warning alone does not block, and a line down still blocks replies through the existing down-line rules.
+The line stays WORKING and raises no down-line alert. An active timelock or cap appears as a separate restriction notice in the banner, saying that new chats are limited while replies still work. `isNewContactSendBlocked` calls `app_whatsapp_new_contact_send_blocked` before every WAHA send. A confirmed active timelock or cap refuses a chat with no inbound message on that line with 409 `NEW_CONTACT_SEND_BLOCKED`, before media resolution or a gateway request. If the state lookup itself is unavailable, the adapter logs a warning and permits the send so an outage in this extra check does not break the existing composer. An inbound message from the customer makes it a reply, which stays allowed. A warning alone does not block, and a line down still blocks replies through the existing down-line rules.
 
-`wa_agent_block` and its agent reasons are unchanged by this work; restrictions are not silently converted into `line_down`.
+For the agent, `restricted_new_contact` and `new_contact_cap` keep new outreach distinct from `line_down`; replies to customers remain allowed.
 
 Tenancy coverage is in `api/_lib/whatsappTenant.test.ts`, `api/_lib/__tests__/wahaTenancyRestrictions.test.ts`, `src/lib/isolation/whatsappTenant.test.ts` and `src/lib/whatsappSetup/{tenancy,client}.test.ts`. The database tests include the three failure shapes, late reasons, the restart lock, restriction/reply behavior and service-role-only access.
+
+## Physical phone reminders
+
+Migration `20261112400200_whatsapp_phone_reminder.sql` adds `app_whatsapp_line_phone_state`, keeping physical-phone activity separate from gateway health. `app_whatsapp_phone_reminder_sweep` considers only an outgoing `chat_messages` row with no `send_source` and no failed or gateway-generated `3EB0` id to be typed on the phone.
+
+For a client phone, the configured `reminder_days` defaults to 10 and cannot exceed 13. At that point the sweep uses the existing in-app notification path to remind the registry's `app_whatsapp_connections.owner_user_id` and the line-alert recipients, once per line per cycle. It skips a line that is down.
+
+A `wassel_cloud` phone produces no person notification. No typed phone activity for more than 12 days opens the system alert `whatsapp_cloud_phone_stale:<session>`; newer activity resolves it.
+
+The latest `app_private.health_tick` calls the sweep only when `app_private.module_on('whatsapp_line')` is enabled, guarded by `to_regprocedure('app_private.module_on(text)')`. This adds no cron and does not replace `app_ops_tick`.
 
 ## Settings and permissions
 

@@ -1,7 +1,7 @@
 /**
- * The browser's reads and writes for dead WhatsApp lines (docs/whatsapp/line-alerts.md). The
- * database checks each permission. Every read throws when it fails, because "no rows" must
- * only ever mean the lines are up.
+ * The browser's reads and writes for WhatsApp line health (docs/whatsapp/line-alerts.md).
+ * The database checks each permission. Every read throws when it fails, because "no rows" must
+ * only ever mean there is no outage or active new-contact restriction.
  */
 import { supabase } from '@/lib/supabase';
 import type { LineInfo } from './labels';

@@ -15,7 +15,7 @@ How a change reaches every company, what stops it, and how each company's databa
 
 One company on its own: `node scripts/fleet/apply-chain.mjs --ref <ref> --check` shows what is pending and every reason it would stop, read-only. Without `--check` it applies.
 
-Both need `SUPABASE_ACCESS_TOKEN`. The rollout also needs a clean `main` that is pushed, as before.
+The Management API commands above need `SUPABASE_ACCESS_TOKEN`. The rollout also needs a clean `main` that is pushed, as before. For the test-only connector path without a token, see "Applying through a SQL runner (no token)" below.
 
 ## What stops a release
 
@@ -185,3 +185,65 @@ Forward-fix and abandon set stage `closed`; an applicable rollback does too. The
 For a code rollback, run `node scripts/fleet/rollback.mjs --slug <slug> [--to <deploymentId>]` first; dry-run is the default. With `--apply`, missing history comes from Vercel's list endpoint and the selected earlier deployment is rolled back through its dedicated endpoint. Apply requires `FLEET_ALLOW_PROVIDER_WRITES=1`; the GitHub workflow supplies it only after dry-run is disabled.
 
 **The database is never rolled back.** Code selected for rollback must remain compatible with the current schema. Verify `/api/version`, sign-in and company health after an applied rollback.
+
+## Applying through a SQL runner (no token)
+
+When there is no Management API token, the TEST company can receive the chain through a connector that offers one `execute_sql` call per SQL text and returns rows as JSON. The emitter only reads the local chain, the file registry, Git HEAD and the connector's saved answers. It does not connect to Supabase or need `SUPABASE_ACCESS_TOKEN`. It refuses every ref that is not in the registry's test ring with exit status 2 and `emit-sql only targets a test company`.
+
+Run these commands from the release worktree, in this order. Replace `<test-ref>` with the test company's ref from `fleet/companies.json`; do not substitute a customer or unknown project.
+
+1. Print the exact read-only checks:
+
+   ```sh
+   node scripts/fleet/apply-chain.mjs --ref <test-ref> --emit-checks > checks.json
+   ```
+
+   Send `steps[0].sql` through `execute_sql` and save its row array as `state`. When `state[0].ledger` is true, send `steps[1].sql` and save its rows as `applied`; when it is false, do not send the ledger select and use `"applied": []`, exactly as `checkCompany` does. The answer file has this shape:
+
+   ```json
+   {
+     "state": [{ "ledger": true, "tables": 465 }],
+     "applied": [{ "file": "20260101000000_example.sql", "sha256": "<recorded-sha256>", "applied_at": "<timestamp>" }]
+   }
+   ```
+
+   Save it as `state.json`. Every emitted check already includes the same `SET LOCAL transaction_read_only = on;` prefix as a live check.
+
+2. Print the write plan, passing either a file or `-` for standard input:
+
+   ```sh
+   node scripts/fleet/apply-chain.mjs --ref <test-ref> --emit-sql --state state.json > plan.json
+   ```
+
+   To resume with an existing release id, add `--release <release>`. Otherwise the command generates `connector-<UTC timestamp>-<short sha>` and prints it as `release`; copy that value for step 4. `sha` is the worktree's Git HEAD.
+
+   A stop prints the same reasons as `--check`, has an empty `steps` array and exits 1. Send no SQL in that case. Otherwise send each step's `sql` to `execute_sql` in array order, stopping at the `fingerprint` step. This includes the ledger, the release insert and each pending file in name order. For a large file, the plan includes its payload-table create, every part insert, the guarded apply and the cleanup. Do not combine or edit the SQL texts.
+
+   Printed staging tables get a deterministic name from the release id and migration file. That makes the same release and answers produce a reproducible plan; live `applyChain` runs keep their random staging names.
+
+3. Answer the fingerprint queries. In `plan.json`, the last step has `id: "fingerprint"` and a `queries` array. Send `probe.sql` and `catalogue.sql`. Send `buckets.sql` only when `probe[0].buckets` is true and `cron.sql` only when `probe[0].cron` is true; use empty arrays for queries not sent. Save `fingerprint.json`:
+
+   ```json
+   {
+     "probe": [{ "buckets": true, "cron": true }],
+     "catalogue": [{ "kind": "table", "name": "public.example", "digest": "<md5>" }],
+     "buckets": [],
+     "cron": []
+   }
+   ```
+
+4. Print and send the final release update, reusing the release id from step 2:
+
+   ```sh
+   node scripts/fleet/apply-chain.mjs --ref <test-ref> --emit-finish --release <release> --fingerprint fingerprint.json > finish.json
+   ```
+
+   Send `finish.steps[0].sql`. The printed `digest` and `counts` come from the same row-based schema summary as `applyChain`, and the SQL records that digest in `fleet.releases`.
+
+If a migration fails, stop the plan. If it was staged, send its printed cleanup step. Then print and send the same failure update a live apply records:
+
+```sh
+node scripts/fleet/apply-chain.mjs --ref <test-ref> --emit-failed --release <release> --file <migration-file> --error "<connector-error>" > failed.json
+```
+
+Send `failed.steps[0].sql`. Start again from step 1 after the cause is fixed; the checks determine what is actually pending. Never use `apply_migration` or hand-written substitute SQL for this path.

@@ -6,6 +6,9 @@
  *   node scripts/fleet/apply-chain.mjs --ref <project ref> --check  read-only: what is pending and why it would stop
  *   (--dry-run is the same as --check; --json prints the result as one JSON line; --release <id> names the run)
  *
+ * The --emit-checks, --emit-sql, --emit-finish and --emit-failed modes print the same statements
+ * for a test-company SQL connector. They read local files or connector answers and never need a token.
+ *
  * Before anything is applied it compares the company's record with the code (lib/chain.mjs). A
  * recorded file whose hash differs from today's file, a recorded file the code does not have, a
  * database with tables but no record, or a new shared version stops it with nothing applied. A
@@ -16,45 +19,140 @@
  * rerun with the same command and resumes at the next file without applying any file twice.
  */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readAcceptedDrift, readChain } from './lib/chain.mjs';
-import { applyChain, checkCompany } from './lib/apply.mjs';
-import { runSql } from './lib/supabase.mjs';
-
-const args = process.argv.slice(2);
-const flag = (name) => { const i = args.indexOf(`--${name}`); return i === -1 ? undefined : args[i + 1]; };
-const ref = flag('ref');
-const checkOnly = args.includes('--check') || args.includes('--dry-run');
-const json = args.includes('--json');
-if (!ref) { console.error('Pass --ref <project ref>.'); process.exit(2); }
+import {
+  MAX_REQUEST_BYTES, PART_CHARS, applyChain, checkCompany, checkStatements,
+  emittedSql, fingerprintFromRows, releaseFailure, releaseFinish,
+} from './lib/apply.mjs';
 
 const head = () => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return null; } };
-const say = (line) => { if (!json) console.log(line); };
 
-function report(result) {
+function report(result, say) {
   say(`${result.applied} recorded (${result.matching} match the code), ${result.pending.length} pending`);
   for (const item of result.drift) say(`${item.accepted ? 'accepted' : 'CHANGED '} ${item.file}${item.accepted ? `: ${item.accepted}` : ''}`);
   for (const warning of result.warnings.filter((w) => !w.includes('applied in an earlier form'))) say(`warning: ${warning}`);
   for (const stop of result.stops) say(`STOP: ${stop}`);
 }
 
-async function main() {
-  const chain = readChain();
-  const accepted = readAcceptedDrift();
+function jsonInput(path) {
+  return JSON.parse(readFileSync(path === '-' ? 0 : path, 'utf8'));
+}
+
+function rows(value, name) {
+  if (!Array.isArray(value) || value.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
+    throw new Error(`${name} must be the connector's array of row objects.`);
+  }
+  return value;
+}
+
+async function emitRefAllowed(ref, suppliedRegistry) {
+  const { readRegistry, testCompanySelection } = await import('./lib/registry.mjs');
+  const registry = suppliedRegistry ?? await readRegistry({ source: 'file' });
+  return testCompanySelection(registry).tests.some((company) => company.ref === ref);
+}
+
+/** Runs the command and returns its exit code; options inject local fixtures for tests. */
+export async function main(args = process.argv.slice(2), {
+  chain: suppliedChain, accepted: suppliedAccepted, registry, now = () => new Date(),
+  sha: suppliedSha, maxRequestBytes = MAX_REQUEST_BYTES, partChars = PART_CHARS,
+  out = console.log, error = console.error,
+} = {}) {
+  const flag = (name) => { const i = args.indexOf(`--${name}`); return i === -1 ? undefined : args[i + 1]; };
+  const ref = flag('ref');
+  const checkOnly = args.includes('--check') || args.includes('--dry-run');
+  const json = args.includes('--json');
+  const say = (line) => { if (!json) out(line); };
+  if (!ref) { error('Pass --ref <project ref>.'); return 2; }
+
+  const emitNames = ['emit-checks', 'emit-sql', 'emit-finish', 'emit-failed'];
+  const emit = emitNames.filter((name) => args.includes(`--${name}`));
+  if (emit.length > 1 || (emit.length && checkOnly)) { error('Choose only one emit or check mode.'); return 2; }
+  if (emit.length && !await emitRefAllowed(ref, registry)) {
+    error('emit-sql only targets a test company');
+    return 2;
+  }
+
+  if (args.includes('--emit-checks')) {
+    out(JSON.stringify({ ref, steps: checkStatements() }));
+    return 0;
+  }
+
+  const sha = suppliedSha === undefined ? head() : suppliedSha;
+  if (args.includes('--emit-sql')) {
+    const statePath = flag('state');
+    if (!statePath) { error('Pass --state <file|-> with the emit-checks answers.'); return 2; }
+    const release = flag('release') ?? `connector-${now().toISOString()}-${sha?.slice(0, 12) ?? 'unknown'}`;
+    const answers = jsonInput(statePath);
+    rows(answers.state, 'state');
+    rows(answers.applied, 'applied');
+    const plan = emittedSql({
+      ref, release, sha,
+      chain: suppliedChain ?? readChain(),
+      accepted: suppliedAccepted ?? readAcceptedDrift(),
+      answers, maxRequestBytes, partChars,
+    });
+    out(JSON.stringify(plan));
+    return plan.steps.length ? 0 : 1;
+  }
+
+  if (args.includes('--emit-finish')) {
+    const release = flag('release');
+    const fingerprintPath = flag('fingerprint');
+    if (!release || !fingerprintPath) { error('Pass --release <id> and --fingerprint <file|->.'); return 2; }
+    const answers = jsonInput(fingerprintPath);
+    const fingerprint = fingerprintFromRows({
+      probe: rows(answers.probe, 'probe'),
+      catalogue: rows(answers.catalogue, 'catalogue'),
+      buckets: rows(answers.buckets ?? [], 'buckets'),
+      cron: rows(answers.cron ?? [], 'cron'),
+    });
+    out(JSON.stringify({
+      ref, release, digest: fingerprint.digest, counts: fingerprint.counts,
+      steps: [{ id: 'finish', purpose: 'Mark the release applied with its schema fingerprint', sql: releaseFinish({ release, fingerprint }) }],
+    }));
+    return 0;
+  }
+
+  if (args.includes('--emit-failed')) {
+    const release = flag('release');
+    const file = flag('file');
+    const failure = flag('error');
+    if (!release || !file || failure === undefined) { error('Pass --release <id>, --file <file> and --error <text>.'); return 2; }
+    out(JSON.stringify({
+      ref, release, file,
+      steps: [{ id: 'failed', purpose: 'Mark the release failed with its migration error', file, sql: releaseFailure({ release, file, error: failure }) }],
+    }));
+    return 0;
+  }
+
+  const chain = suppliedChain ?? readChain();
+  const accepted = suppliedAccepted ?? readAcceptedDrift();
+  const { runSql } = await import('./lib/supabase.mjs');
   const run = (sql) => runSql(ref, sql);
   if (checkOnly) {
     const result = await checkCompany({ run, chain, accepted, ref });
-    report(result);
+    report(result, say);
     result.pending.forEach((file) => say(`would apply ${file}`));
-    if (json) console.log(JSON.stringify({ ref, ...result }));
-    process.exit(result.stops.length ? 1 : 0);
+    if (json) out(JSON.stringify({ ref, ...result }));
+    return result.stops.length ? 1 : 0;
   }
-  const release = flag('release') ?? `manual-${new Date().toISOString()}`;
-  const result = await applyChain({ run, chain, accepted, ref, release, sha: head(), log: say });
-  report(result);
+  const release = flag('release') ?? `manual-${now().toISOString()}`;
+  const result = await applyChain({ run, chain, accepted, ref, release, sha, log: say });
+  report(result, say);
   if (result.result === 'failed') say(`FAILED ${result.failed.file} (${result.failed.position}/${result.pending.length})\n${result.failed.error}`);
   if (result.result === 'applied') say(`chain complete; schema ${result.fingerprint.digest.slice(0, 16)}`);
-  if (json) console.log(JSON.stringify({ ref, ...result, fingerprint: result.fingerprint && { digest: result.fingerprint.digest, counts: result.fingerprint.counts } }));
-  process.exit(result.result === 'applied' ? 0 : 1);
+  if (json) out(JSON.stringify({ ref, ...result, fingerprint: result.fingerprint && { digest: result.fingerprint.digest, counts: result.fingerprint.counts } }));
+  return result.result === 'applied' ? 0 : 1;
 }
 
-main().catch((error) => { console.error(error.message); process.exit(1); });
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = await main();
+  } catch (cause) {
+    console.error(cause.message);
+    process.exitCode = 1;
+  }
+}

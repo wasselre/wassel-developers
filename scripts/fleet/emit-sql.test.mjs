@@ -81,12 +81,21 @@ function answersFile(value) {
 }
 
 async function checkAnswers(db, steps) {
-  const answers = { state: [], applied: [] };
+  const answers = { state: [], applied: [], identity: [] };
   for (const step of steps) {
     if (step.id === 'applied' && !answers.state[0]?.ledger) continue;
+    if (step.id === 'identity' && !answers.state[0]?.identity) continue;
     answers[step.id] = await db.run(step.sql);
   }
   return answers;
+}
+
+async function bind(db, ref = TEST_REF) {
+  const binding = await cli(['--ref', ref, '--emit-bind']);
+  expect(binding.code).toBe(0);
+  expect(binding.json.steps).toHaveLength(1);
+  await db.run(binding.json.steps[0].sql);
+  return binding.json;
 }
 
 async function fingerprintAnswers(db, statement) {
@@ -123,10 +132,13 @@ describe('the SQL connector emitter', () => {
     });
     expect(live.result).toBe('applied');
 
+    const binding = await bind(b);
     const checks = await cli(['--ref', TEST_REF, '--emit-checks'], { chain });
     expect(checks.code).toBe(0);
-    expect(checks.json.steps.map((step) => [step.id, step.readOnly])).toEqual([['state', true], ['applied', true]]);
+    expect(checks.json.steps.map((step) => [step.id, step.readOnly]))
+      .toEqual([['state', true], ['applied', true], ['identity', true]]);
     const state = await checkAnswers(b, checks.json.steps);
+    expect(state.identity.map((row) => row.ref)).toEqual([TEST_REF]);
     const plan = await cli([
       '--ref', TEST_REF, '--emit-sql', '--state', answersFile(state), '--release', emittedRelease,
     ], { chain, ...options });
@@ -134,7 +146,7 @@ describe('the SQL connector emitter', () => {
     expect(plan.json.pending).toEqual(Object.keys(FILES));
     expect(plan.json.steps.some((step) => step.id === `stage:${Object.keys(FILES)[1]}:part:2`)).toBe(true);
 
-    const emittedWrites = [];
+    const emittedWrites = [binding.steps[0].sql];
     for (const step of plan.json.steps) {
       if (step.id === 'fingerprint') continue;
       emittedWrites.push(step.sql);
@@ -183,6 +195,35 @@ describe('the SQL connector emitter', () => {
     return plan.json;
   }
 
+  it('refuses an unbound plan until the checked database is bound', async () => {
+    const db = await company();
+    const chain = chainOf({ '20260101000000_tables.sql': 'CREATE TABLE public.t(x int);\n' });
+    const checks = await cli(['--ref', TEST_REF, '--emit-checks'], { chain });
+    const unboundState = await checkAnswers(db, checks.json.steps);
+    expect(unboundState.state[0].identity).toBe(false);
+    expect(unboundState.identity).toEqual([]);
+    const unbound = await cli([
+      '--ref', TEST_REF, '--emit-sql', '--state', answersFile(unboundState), '--release', 'connector-unbound',
+    ], { chain });
+    expect(unbound.code).toBe(1);
+    expect(unbound.json.steps).toEqual([]);
+    expect(unbound.json.stops).toContain(
+      `this database is not bound; run --emit-bind first, after checking the connector's project id is ${TEST_REF}`,
+    );
+    expect(await db.rows("SELECT to_regclass('fleet.identity') IS NULL AS missing")).toEqual([{ missing: true }]);
+
+    await bind(db);
+    const boundState = await checkAnswers(db, checks.json.steps);
+    expect(boundState.identity.map((row) => row.ref)).toEqual([TEST_REF]);
+    const bound = await cli([
+      '--ref', TEST_REF, '--emit-sql', '--state', answersFile(boundState), '--release', 'connector-bound',
+    ], { chain });
+    expect(bound.code).toBe(0);
+    for (const step of bound.json.steps.filter((item) => item.id !== 'fingerprint')) await db.run(step.sql);
+    expect(await db.rows('SELECT ref FROM fleet.identity')).toEqual([{ ref: TEST_REF }]);
+    expect(await db.rows("SELECT to_regclass('public.t') IS NOT NULL AS applied")).toEqual([{ applied: true }]);
+  });
+
   it('refuses a different ledger digest at the first write and applies nothing', async () => {
     const source = await company();
     const other = await company();
@@ -216,6 +257,7 @@ describe('the SQL connector emitter', () => {
       '20260101000000_first.sql': 'CREATE TABLE public.first_table(x int);\n',
       '20260101000100_second.sql': 'CREATE TABLE public.second_table(y int);\n',
     });
+    await bind(db);
     const plan = await planFor(db, chain, 'connector-order');
     const apply = plan.steps.filter((step) => step.id.startsWith('apply:'));
     await db.run(plan.steps.find((step) => step.id === 'ledger').sql);
@@ -235,6 +277,26 @@ describe('the SQL connector emitter', () => {
     ]);
   });
 
+  it('refuses a bound plan on an unbound database at its first write', async () => {
+    const source = await company();
+    const unbound = await company();
+    const first = { '20260101000000_tables.sql': 'CREATE TABLE public.t(x int);\n' };
+    const chain = chainOf({
+      ...first,
+      '20260101000100_more.sql': 'CREATE TABLE public.u(y int);\n',
+    });
+    await bind(source);
+    const plan = await planFor(source, chain, 'connector-unbound-target');
+
+    await expect(unbound.run(plan.steps[0].sql)).rejects.toThrow(/fleet-plan-wrong-project/);
+    expect(await unbound.rows(`SELECT
+      to_regclass('fleet.identity') IS NULL AS identity_missing,
+      to_regclass('fleet.releases') IS NULL AS releases_missing,
+      to_regclass('public.t') IS NULL AS migration_missing`)).toEqual([
+      { identity_missing: true, releases_missing: true, migration_missing: true },
+    ]);
+  });
+
   it('refuses a database already bound to another project even when its ledger matches', async () => {
     const source = await company();
     const other = await company();
@@ -245,8 +307,19 @@ describe('the SQL connector emitter', () => {
     });
     await applyChain({ run: source.run, chain: chainOf(first), ref: TEST_REF, release: 'connector-identity-setup' });
     await applyChain({ run: other.run, chain: chainOf(first), ref: CUSTOMER_REF, release: 'connector-identity-setup' });
-    const plan = await planFor(source, chain, 'connector-wrong-project');
 
+    const checks = await cli(['--ref', TEST_REF, '--emit-checks'], { chain });
+    const otherState = await checkAnswers(other, checks.json.steps);
+    const stopped = await cli([
+      '--ref', TEST_REF, '--emit-sql', '--state', answersFile(otherState), '--release', 'connector-wrong-project-state',
+    ], { chain });
+    expect(stopped.code).toBe(1);
+    expect(stopped.json.steps).toEqual([]);
+    expect(stopped.json.stops).toContain(`this database is bound to another project, not ${TEST_REF}`);
+
+    const binding = await cli(['--ref', TEST_REF, '--emit-bind']);
+    await expect(other.run(binding.json.steps[0].sql)).rejects.toThrow(/fleet-plan-wrong-project/);
+    const plan = await planFor(source, chain, 'connector-wrong-project');
     await expect(other.run(plan.steps[0].sql)).rejects.toThrow(/fleet-plan-wrong-project/);
     expect(await other.rows('SELECT ref FROM fleet.identity')).toEqual([{ ref: CUSTOMER_REF }]);
     expect(await source.rows('SELECT ref FROM fleet.identity')).toEqual([{ ref: TEST_REF }]);
@@ -301,17 +374,25 @@ describe('the SQL connector emitter', () => {
     delete env.SUPABASE_ACCESS_TOKEN;
     delete env.FLEET_REGISTRY;
     const script = fileURLToPath(new URL('./apply-chain.mjs', import.meta.url));
-    const run = (ref) => spawnSync(process.execPath, [script, '--ref', ref, '--emit-checks'], { cwd, env, encoding: 'utf8' });
+    const run = (ref, mode = 'emit-checks') => spawnSync(
+      process.execPath, [script, '--ref', ref, `--${mode}`], { cwd, env, encoding: 'utf8' },
+    );
 
     const test = run(TEST_REF);
     expect(test.status).toBe(0);
     expect(test.stderr).toBe('');
     expect(JSON.parse(test.stdout).ref).toBe(TEST_REF);
+    const binding = run(TEST_REF, 'emit-bind');
+    expect(binding.status).toBe(0);
+    expect(binding.stderr).toBe('');
+    expect(JSON.parse(binding.stdout).steps).toHaveLength(1);
     for (const ref of [CUSTOMER_REF, UNKNOWN_REF]) {
-      const refused = run(ref);
-      expect(refused.status).toBe(2);
-      expect(refused.stdout).toBe('');
-      expect(refused.stderr).toContain('emit-sql only targets a test company');
+      for (const mode of ['emit-checks', 'emit-bind']) {
+        const refused = run(ref, mode);
+        expect(refused.status).toBe(2);
+        expect(refused.stdout).toBe('');
+        expect(refused.stderr).toContain('emit-sql only targets a test company');
+      }
     }
   });
 });

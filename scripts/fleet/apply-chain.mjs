@@ -6,10 +6,11 @@
  *   node scripts/fleet/apply-chain.mjs --ref <project ref> --check  read-only: what is pending and why it would stop
  *   (--dry-run is the same as --check; --json prints the result as one JSON line; --release <id> names the run)
  *
- * The --emit-checks, --emit-sql, --emit-finish and --emit-failed modes print the same statements
- * for a test-company SQL connector. They read local files or connector answers and never need a token.
- * Emitted writes are bound to that ref and the exact ledger position, so a changed database or a
- * skipped, reordered or repeated migration is refused before its migration body runs.
+ * The --emit-checks, --emit-bind, --emit-sql, --emit-finish and --emit-failed modes print the same
+ * statements for a test-company SQL connector. They read local files or connector answers and never
+ * need a token. Binding is a separate first statement; every emitted plan write requires that identity
+ * and the exact ledger position, so a changed database or a skipped, reordered or repeated migration
+ * is refused before its migration body runs.
  *
  * Before anything is applied it compares the company's record with the code (lib/chain.mjs). A
  * recorded file whose hash differs from today's file, a recorded file the code does not have, a
@@ -27,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { readAcceptedDrift, readChain } from './lib/chain.mjs';
 import {
   MAX_REQUEST_BYTES, PART_CHARS, applyChain, checkCompany, checkStatements,
-  emittedSql, fingerprintFromRows, releaseFailure, releaseFinish,
+  emittedSql, fingerprintFromRows, identityBind, releaseFailure, releaseFinish,
 } from './lib/apply.mjs';
 
 const head = () => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return null; } };
@@ -69,7 +70,7 @@ export async function main(args = process.argv.slice(2), {
   const say = (line) => { if (!json) out(line); };
   if (!ref) { error('Pass --ref <project ref>.'); return 2; }
 
-  const emitNames = ['emit-checks', 'emit-sql', 'emit-finish', 'emit-failed'];
+  const emitNames = ['emit-checks', 'emit-bind', 'emit-sql', 'emit-finish', 'emit-failed'];
   const emit = emitNames.filter((name) => args.includes(`--${name}`));
   if (emit.length > 1 || (emit.length && checkOnly)) { error('Choose only one emit or check mode.'); return 2; }
   if (emit.length && !await emitRefAllowed(ref, registry)) {
@@ -82,6 +83,14 @@ export async function main(args = process.argv.slice(2), {
     return 0;
   }
 
+  if (args.includes('--emit-bind')) {
+    out(JSON.stringify({
+      ref,
+      steps: [{ id: 'bind', purpose: 'Bind this database to the checked connector project ref', sql: identityBind({ ref }) }],
+    }));
+    return 0;
+  }
+
   const sha = suppliedSha === undefined ? head() : suppliedSha;
   if (args.includes('--emit-sql')) {
     const statePath = flag('state');
@@ -90,6 +99,7 @@ export async function main(args = process.argv.slice(2), {
     const answers = jsonInput(statePath);
     rows(answers.state, 'state');
     rows(answers.applied, 'applied');
+    rows(answers.identity ?? [], 'identity');
     const plan = emittedSql({
       ref, release, sha,
       chain: suppliedChain ?? readChain(),

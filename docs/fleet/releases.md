@@ -198,34 +198,43 @@ Run these commands from the release worktree, in this order. Replace `<test-ref>
    node scripts/fleet/apply-chain.mjs --ref <test-ref> --emit-checks > checks.json
    ```
 
-   Send `steps[0].sql` through `execute_sql` and save its row array as `state`. When `state[0].ledger` is true, send `steps[1].sql` and save its rows as `applied`; when it is false, do not send the ledger select and use `"applied": []`, exactly as `checkCompany` does. The answer file has this shape:
+   Send `steps[0].sql` through `execute_sql` and save its row array as `state`. When `state[0].ledger` is true, send `steps[1].sql` and save its rows as `applied`; when it is false, do not send the ledger select and use `"applied": []`. Likewise, when `state[0].identity` is true, send `steps[2].sql` and save its rows as `identity`; otherwise use `"identity": []`. The `to_regclass` flags make the checks safe when either table does not exist. After binding in step 2, the answer file has this shape:
 
    ```json
    {
-     "state": [{ "ledger": true, "tables": 465 }],
-     "applied": [{ "file": "20260101000000_example.sql", "sha256": "<recorded-sha256>", "applied_at": "<timestamp>" }]
+     "state": [{ "ledger": true, "tables": 465, "identity": true }],
+     "applied": [{ "file": "20260101000000_example.sql", "sha256": "<recorded-sha256>", "applied_at": "<timestamp>" }],
+     "identity": [{ "ref": "<test-ref>", "bound_at": "<timestamp>" }]
    }
    ```
 
    Save it as `state.json`. Every emitted check already includes the same `SET LOCAL transaction_read_only = on;` prefix as a live check.
 
-2. Print the write plan, passing either a file or `-` for standard input:
+2. If `identity` is empty, bind the database once. **First check the project id in the connector itself: it must be exactly `<test-ref>`.** Do not rely on the plan or on a previous connector session. Then print the bind statement:
+
+   ```sh
+   node scripts/fleet/apply-chain.mjs --ref <test-ref> --emit-bind > bind.json
+   ```
+
+   `bind.steps` contains exactly one statement. Send `bind.steps[0].sql` through that checked connector. It creates `fleet.identity` if needed and inserts `<test-ref>`. If a different ref is already recorded, it raises `fleet-plan-wrong-project` and the whole statement is rolled back; never use binding to override that refusal. Repeating it for the same ref changes nothing. Afterwards repeat step 1 so the plan reads the identity row. An already bound database does not need this step again.
+
+3. Print the write plan, passing either a file or `-` for standard input:
 
    ```sh
    node scripts/fleet/apply-chain.mjs --ref <test-ref> --emit-sql --state state.json > plan.json
    ```
 
-   To resume with an existing release id, add `--release <release>`. Otherwise the command generates `connector-<UTC timestamp>-<short sha>` and prints it as `release`; copy that value for step 4. `sha` is the worktree's Git HEAD.
+   To resume with an existing release id, add `--release <release>`. Otherwise the command generates `connector-<UTC timestamp>-<short sha>` and prints it as `release`; copy that value for step 5. `sha` is the worktree's Git HEAD.
 
-   A stop prints the same reasons as `--check`, has an empty `steps` array and exits 1. Send no SQL in that case. Otherwise send each step's `sql` to `execute_sql` in array order, stopping at the `fingerprint` step. This includes the ledger, the release insert and each pending file in name order. For a large file, the plan includes its payload-table create, every part insert, the guarded apply and the cleanup. Do not combine or edit the SQL texts.
+   An unbound database stops with no SQL and the instruction `this database is not bound; run --emit-bind first, after checking the connector's project id is <test-ref>`. An identity row for another ref also stops with no SQL. Any other stop prints its reasons, has an empty `steps` array and exits 1. Send no SQL in every stopped case. Otherwise send each step's `sql` to `execute_sql` in array order, stopping at the `fingerprint` step. This includes the ledger, the release insert and each pending file in name order. For a large file, the plan includes its payload-table create, every part insert, the guarded apply and the cleanup. Do not combine or edit the SQL texts.
 
-   The top-level `ref` is the only planned project. `expectedLedger` records the ledger the plan was made from: its file `count`, alphabetically `last` file and SHA-256 `digest` of the name-ordered `file sha256` lines. Every write step checks the database's current ledger against the exact position it has in this plan, so a changed ledger or a skipped, reordered or repeated migration fails with `fleet-plan-stale` and applies nothing. The ledger step also creates `fleet.identity` additively and binds an unbound database to `ref` after the ledger check; a later plan for another ref fails with `fleet-plan-wrong-project`.
+   The top-level `ref` is the only planned project. A plan never binds a database: every write step requires an existing `fleet.identity` row for that ref and fails with `fleet-plan-wrong-project` if it is absent or names another project. `expectedLedger` records the ledger the plan was made from: its file `count`, alphabetically `last` file and SHA-256 `digest` of the name-ordered `file sha256` lines. Every write step also checks the database's current ledger against the exact position it has in this plan, so a changed ledger or a skipped, reordered or repeated migration fails with `fleet-plan-stale` and applies nothing.
 
-   **check the project id before every call; a plan refuses a different or changed database**. Confirm that the connector is still on `plan.ref` before every `execute_sql` call, and never paste a step into another project's session.
+   **Check the project id before every call; a plan refuses a different or changed database.** Confirm that the connector is still on `plan.ref` before every `execute_sql` call, and never paste a step into another project's session.
 
-   Printed staging tables get a deterministic name from the release id and migration file. That makes the same release and answers produce a reproducible plan; live `applyChain` runs keep their random staging names.
+   Printed staging tables get a deterministic name from the release id and migration file. That makes the same release and answers produce a reproducible plan; live `applyChain` runs keep their random staging names. The live token-based path performs its own ref binding as a separate first write, then sends the same guarded apply statements.
 
-3. Answer the fingerprint queries. In `plan.json`, the last step has `id: "fingerprint"` and a `queries` array. Send `probe.sql` and `catalogue.sql`. Send `buckets.sql` only when `probe[0].buckets` is true and `cron.sql` only when `probe[0].cron` is true; use empty arrays for queries not sent. Save `fingerprint.json`:
+4. Answer the fingerprint queries. In `plan.json`, the last step has `id: "fingerprint"` and a `queries` array. Send `probe.sql` and `catalogue.sql`. Send `buckets.sql` only when `probe[0].buckets` is true and `cron.sql` only when `probe[0].cron` is true; use empty arrays for queries not sent. Save `fingerprint.json`:
 
    ```json
    {
@@ -236,7 +245,7 @@ Run these commands from the release worktree, in this order. Replace `<test-ref>
    }
    ```
 
-4. Print and send the final release update, reusing the release id from step 2:
+5. Print and send the final release update, reusing the release id from step 3:
 
    ```sh
    node scripts/fleet/apply-chain.mjs --ref <test-ref> --emit-finish --release <release> --fingerprint fingerprint.json > finish.json

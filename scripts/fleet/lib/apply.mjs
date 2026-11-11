@@ -3,10 +3,12 @@
  * (`run(sql)` returns the last statement's rows). apply-chain.mjs binds it to the Management
  * API or prints the same statements for a connector; the tests bind it to a throwaway PGlite database.
  *
- * Nothing is applied before the checks pass, and the checks only read. Each write is bound to the
- * planned project and exact ledger position. Each file runs in one transaction with its own record,
- * behind a lock and a guard that it is not recorded yet: a file is applied and recorded together or
- * not at all, and a retry after a lost answer never applies it twice.
+ * Nothing is applied before the checks pass, and the checks only read. A standalone first statement
+ * binds the database to its own project; a live apply knows that ref, while a connector operator runs
+ * --emit-bind only after checking the connector. Every plan write then requires that identity and the
+ * exact ledger position. Each file runs in one transaction with its own record, behind a lock and a
+ * guard that it is not recorded yet: a file is applied and recorded together or not at all, and a retry
+ * after a lost answer never applies it twice.
  */
 import { createHash } from 'node:crypto';
 import { checkFiles, compareLedger, stripOuterTransaction } from './chain.mjs';
@@ -39,24 +41,22 @@ export const LEDGER_SQL = `
     files text[] NOT NULL DEFAULT '{}',
     schema_digest text,
     detail jsonb NOT NULL DEFAULT '{}'
-  );
-  -- Ledger equality is the main protection; identity makes later plans for this database refuse other refs.
-  CREATE TABLE IF NOT EXISTS fleet.identity (
-    ref text PRIMARY KEY,
-    bound_at timestamptz DEFAULT now()
   );`;
 
 export const STATE_SQL = `SELECT to_regclass('fleet.applied') IS NOT NULL AS ledger,
   (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-      AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.deptype = 'e' AND e.classid = 'pg_class'::regclass AND e.objid = c.oid)) AS tables`;
+      AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.deptype = 'e' AND e.classid = 'pg_class'::regclass AND e.objid = c.oid)) AS tables,
+  to_regclass('fleet.identity') IS NOT NULL AS identity`;
 export const APPLIED_SQL = 'SELECT file, sha256, applied_at FROM fleet.applied ORDER BY file';
+export const IDENTITY_SQL = 'SELECT ref, bound_at FROM fleet.identity ORDER BY ref';
 
 /** The exact reads checkCompany makes, in the order it makes them. */
 export function checkStatements() {
   return [
-    { id: 'state', purpose: 'Check for the migration ledger and existing public tables', readOnly: true, sql: readOnlySql(STATE_SQL) },
+    { id: 'state', purpose: 'Check for the migration ledger, existing public tables and project identity', readOnly: true, sql: readOnlySql(STATE_SQL) },
     { id: 'applied', purpose: 'Read the recorded migration files and hashes when the ledger exists', readOnly: true, sql: readOnlySql(APPLIED_SQL) },
+    { id: 'identity', purpose: 'Read the bound project ref when the identity table exists', readOnly: true, sql: readOnlySql(IDENTITY_SQL) },
   ];
 }
 
@@ -89,7 +89,8 @@ async function inspectCompany({ run, chain, accepted = [], ref }) {
   const read = readOnly(run);
   const stateRows = await read(STATE_SQL);
   const appliedRows = stateRows[0]?.ledger ? await read(APPLIED_SQL) : [];
-  return { appliedRows, check: checkCompanyRows({ stateRows, appliedRows, chain, accepted, ref }) };
+  const identityRows = stateRows[0]?.identity ? await read(IDENTITY_SQL) : [];
+  return { appliedRows, identityRows, check: checkCompanyRows({ stateRows, appliedRows, chain, accepted, ref }) };
 }
 
 /** What the company's record says, and every reason it must not be released to. Read-only. */
@@ -102,8 +103,8 @@ const matchesLedger = (expected) => `(actual_count = ${expected.count}
     AND actual_last = ${quote(expected.last ?? '')}
     AND actual_digest = ${quote(expected.digest)})`;
 
-/** One transaction guard for the planned ledger position and project, sent before every write. */
-function planGuard({ expected, ref, alternateExpected = null, recordedFile = null, allowUnbound = false }) {
+/** One transaction guard for the planned ledger position and bound project, sent before every write. */
+function planGuard({ expected, ref, alternateExpected = null, recordedFile = null }) {
   const matches = alternateExpected
     ? `(${matchesLedger(expected)} OR ${matchesLedger(alternateExpected)})`
     : matchesLedger(expected);
@@ -144,27 +145,37 @@ ${recordedFile ? `  IF to_regclass('fleet.applied') IS NOT NULL THEN
       RAISE EXCEPTION 'fleet-plan-wrong-project';
     END IF;
   END IF;
-${allowUnbound ? '' : `  IF identity_count = 0 THEN
+  IF identity_count = 0 THEN
     RAISE EXCEPTION 'fleet-plan-wrong-project';
   END IF;
-`}END $fleetplan$;`;
+END $fleetplan$;`;
 }
 
 function planWrite({ sql, ...guard }) {
   return `${planGuard(guard)}\n${sql}`;
 }
 
-/** Ledger setup runs after the first guard, then binds an unbound database to the planned ref. */
-function ledgerWrite({ expected, ref }) {
-  return `${planGuard({ expected, ref, allowUnbound: true })}
-${LEDGER_SQL}
-DO $fleetbind$
+/** The standalone first write binds a database whose connector project id was checked independently. */
+export function identityBind({ ref }) {
+  return `DO $fleetbind$
 BEGIN
+  CREATE SCHEMA IF NOT EXISTS fleet;
+  REVOKE ALL ON SCHEMA fleet FROM PUBLIC, anon, authenticated;
+  CREATE TABLE IF NOT EXISTS fleet.identity (
+    ref text PRIMARY KEY,
+    bound_at timestamptz DEFAULT now()
+  );
   IF EXISTS (SELECT 1 FROM fleet.identity WHERE ref <> ${quote(ref)}) THEN
     RAISE EXCEPTION 'fleet-plan-wrong-project';
   END IF;
   INSERT INTO fleet.identity(ref) VALUES (${quote(ref)}) ON CONFLICT (ref) DO NOTHING;
 END $fleetbind$;`;
+}
+
+/** Ledger setup runs only after the standalone bind and the first plan guard. */
+function ledgerWrite({ expected, ref }) {
+  return `${planGuard({ expected, ref })}
+${LEDGER_SQL}`;
 }
 
 /** One request: the plan guard, the file and its record. Bigger files are staged first (see stage()). */
@@ -289,11 +300,18 @@ export function emittedSql({
 }) {
   const stateRows = answers.state;
   const appliedRows = stateRows[0]?.ledger ? answers.applied : [];
+  const identityRows = stateRows[0]?.identity ? answers.identity ?? [] : [];
   const expectedLedger = ledgerSnapshot(appliedRows);
   const check = checkCompanyRows({ stateRows, appliedRows, chain, accepted, ref });
-  if (check.stops.length) return { ref, expectedLedger, release, sha, ...check, result: 'stopped', steps: [] };
+  const stops = [...check.stops];
+  if (!identityRows.length) {
+    stops.push(`this database is not bound; run --emit-bind first, after checking the connector's project id is ${ref}`);
+  } else if (identityRows.some((row) => row.ref !== ref)) {
+    stops.push(`this database is bound to another project, not ${ref}`);
+  }
+  if (stops.length) return { ref, expectedLedger, release, sha, ...check, stops, result: 'stopped', steps: [] };
   const steps = [
-    { id: 'ledger', purpose: 'Create or update the fleet release tables and project identity', sql: ledgerWrite({ expected: expectedLedger, ref }) },
+    { id: 'ledger', purpose: 'Create or update the fleet release tables', sql: ledgerWrite({ expected: expectedLedger, ref }) },
     { id: 'release', purpose: 'Start the release record', sql: planWrite({ sql: releaseInsert({ release, sha }), expected: expectedLedger, ref }) },
   ];
   const byFile = new Map(chain.map((entry) => [entry.file, entry]));
@@ -345,6 +363,7 @@ export async function applyChain({
   const { check, appliedRows } = await inspectCompany({ run, chain, accepted, ref });
   if (check.stops.length) return { ...check, result: 'stopped', appliedNow: [] };
   const expected = ledgerSnapshot(appliedRows);
+  await run(identityBind({ ref }));
   await run(ledgerWrite({ expected, ref }));
   await run(planWrite({ sql: releaseInsert({ release, sha }), expected, ref }));
   const byFile = new Map(chain.map((entry) => [entry.file, entry]));

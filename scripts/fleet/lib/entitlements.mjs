@@ -94,13 +94,14 @@ const COMMAND_OPTIONS = {
   show: new Set(['slug', 'allow-company']),
   set: new Set(['slug', 'allow-company', 'module', 'on', 'off', 'source', 'paid-until', 'reason', 'dry-run']),
   'apply-edition': new Set(['slug', 'allow-company', 'edition', 'reason', 'dry-run', 'replace-grandfathered', 'new-company', 'drop-addons', 'change-edition', 'keep-current-as']),
+  'apply-defaults': new Set(['slug', 'allow-company', 'edition', 'dry-run', 'change-edition']),
   diff: new Set(['slug', 'allow-company', 'edition', 'drop-addons']),
 };
 
 export function parseEntitlementArgs(args, { modulesConfig = MODULES_CONFIG } = {}) {
   const [command, ...rest] = args;
   const allowed = COMMAND_OPTIONS[command];
-  if (!allowed) throw new Error('Use entitlements.mjs show|set|apply-edition|diff --slug <slug>.');
+  if (!allowed) throw new Error('Use entitlements.mjs show|set|apply-edition|apply-defaults|diff --slug <slug>.');
   const seen = new Set();
   for (let index = 1; index < args.length; index += 1) {
     const arg = args[index];
@@ -122,7 +123,7 @@ export function parseEntitlementArgs(args, { modulesConfig = MODULES_CONFIG } = 
   if (allowCompany !== undefined && !allowCompany) throw new Error('--allow-company needs a non-blank value.');
   if (allowCompany !== undefined && allowCompany !== slug) throw new Error('--allow-company must repeat the same --slug.');
   const newCompany = command === 'apply-edition' && has(rest, 'new-company');
-  const changeEdition = command === 'apply-edition' && has(rest, 'change-edition');
+  const changeEdition = ['apply-edition', 'apply-defaults'].includes(command) && has(rest, 'change-edition');
   const keepCurrentAs = command === 'apply-edition' ? optionValue(rest, 'keep-current-as') : undefined;
   if (newCompany && changeEdition) throw new Error('--change-edition is not valid with --new-company.');
   if (keepCurrentAs !== undefined && keepCurrentAs !== 'custom') throw new Error('--keep-current-as must be custom.');
@@ -135,7 +136,7 @@ export function parseEntitlementArgs(args, { modulesConfig = MODULES_CONFIG } = 
   };
   assertCompanyAllowed(parsed);
 
-  if (command === 'apply-edition' || command === 'diff') parsed.edition = editionFromArgs(rest);
+  if (['apply-edition', 'apply-defaults', 'diff'].includes(command)) parsed.edition = editionFromArgs(rest);
   if (command === 'set' || command === 'apply-edition') parsed.reason = requiredOption(rest, 'reason');
   if (command === 'set') {
     const module = requiredOption(rest, 'module');

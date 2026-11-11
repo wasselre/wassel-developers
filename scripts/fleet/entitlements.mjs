@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Show or change one company's module entitlements. Writes use the service-role-only
- * app_private.entitlement_set function; set and apply-edition require a reason.
+ * Show or change one company's module entitlements and edition defaults. Entitlement writes use the
+ * service-role-only app_private.entitlement_set function; set and apply-edition require a reason.
  *
  *   node scripts/fleet/entitlements.mjs show --slug test
  *   node scripts/fleet/entitlements.mjs set --slug test --module hr --off --reason "Pilot ended"
  *   node scripts/fleet/entitlements.mjs diff --slug test --edition developers
  *   node scripts/fleet/entitlements.mjs apply-edition --slug test --edition developers --reason "Edition review"
+ *   node scripts/fleet/entitlements.mjs apply-defaults --slug test --edition developers [--dry-run]
  *
  * Every non-test slug also needs --allow-company <same-slug>, including --new-company.
  * New-company mode verifies the untouched seed and applies entitlements, defaults and edition metadata.
@@ -14,8 +15,10 @@
 import { pathToFileURL } from 'node:url';
 import { companiesFrom, REGISTRY } from './lib/aiBilling.mjs';
 import { readOnly } from './lib/apply.mjs';
+import { printHelpIf } from './lib/billing.mjs';
 import { runSql as managementRunSql } from './lib/supabase.mjs';
 import {
+  applyEditionDefaults,
   applyEditionToNewCompany,
   assertEditionChangeAllowed,
   companyEditionSetSql,
@@ -37,6 +40,7 @@ export async function main(args, {
   companies = companiesFrom,
   log = console.log,
 } = {}) {
+  if (printHelpIf(args, import.meta.url, log)) return;
   const options = parseEntitlementArgs(args);
   const [company] = companies(args, REGISTRY, { projectRef: false });
   const runSql = runForCompany(company);
@@ -76,6 +80,26 @@ export async function main(args, {
     }
     await runSql(sql);
     log(`${company.slug}: ${options.module} ${options.entitled ? 'entitled' : 'not entitled'} (source ${options.source}).`);
+    return;
+  }
+
+  if (options.command === 'apply-defaults') {
+    const currentEdition = await readCompanyEdition(readOnly(runSql));
+    assertEditionChangeAllowed({
+      edition: options.edition,
+      registryEdition: company.edition,
+      databaseEdition: currentEdition.edition,
+      changeEdition: options.changeEdition,
+    });
+    const result = await applyEditionDefaults({
+      runSql: options.dryRun ? readOnly(runSql) : runSql,
+      edition: options.edition,
+      dryRun: options.dryRun,
+    });
+    if (options.dryRun) log(`DRY RUN ${company.slug}`);
+    log(`${company.slug}: ${result.detail}`);
+    for (const key of result.unchanged) log(`${key}: already set; left unchanged.`);
+    for (const key of result.skipped) log(`${key}: skipped (${result.skippedReasons[key] ?? 'no settings home'}).`);
     return;
   }
 

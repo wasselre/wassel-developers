@@ -114,6 +114,9 @@ describe('entitlement arguments and validation', () => {
     expect(parseEntitlementArgs([
       'apply-edition', '--slug', 'test', '--edition', 'marketers', '--change-edition', '--drop-addons', '--keep-current-as', 'custom', '--reason', 'Change',
     ])).toMatchObject({ changeEdition: true, dropAddons: true, keepCurrentAs: 'custom' });
+    expect(parseEntitlementArgs([
+      'apply-defaults', '--slug', 'test', '--edition', 'marketers', '--dry-run', '--change-edition',
+    ])).toMatchObject({ command: 'apply-defaults', edition: 'marketers', dryRun: true, changeEdition: true });
     expect(parseEntitlementArgs(['show', '--slug', 'other', '--allow-company', 'other']).slug).toBe('other');
   });
 
@@ -572,6 +575,101 @@ describe('entitlement CLI with fake company SQL', () => {
     const result = spawnSync(process.execPath, ['scripts/fleet/entitlements.mjs', 'set', '--slug', 'test'], { encoding: 'utf8' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('--reason');
+  });
+});
+
+describe('apply-defaults CLI', () => {
+  it('lists the command in help without a registry lookup and exits 1 on invalid arguments', async () => {
+    const output = [];
+    let lookups = 0;
+    await entitlementsMain(['--help'], {
+      companies: () => { lookups += 1; throw new Error('Must not read the registry'); },
+      runForCompany: () => { throw new Error('Must not connect'); },
+      log: (line) => output.push(line),
+    });
+    expect(lookups).toBe(0);
+    expect(output.join('\n')).toContain('apply-defaults --slug test --edition developers [--dry-run]');
+    const help = spawnSync(process.execPath, ['scripts/fleet/entitlements.mjs', '--help'], { encoding: 'utf8' });
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain('apply-defaults');
+    const failure = spawnSync(process.execPath, ['scripts/fleet/entitlements.mjs', 'apply-defaults', '--slug', 'test'], { encoding: 'utf8' });
+    expect(failure.status).toBe(1);
+    expect(failure.stderr).toContain('--edition developers|marketers');
+  });
+
+  it('plans defaults in a read-only dry run and writes nothing', async () => {
+    const fake = companyRunner({ edition: 'developers' });
+    const output = [];
+    await entitlementsMain(['apply-defaults', '--slug', 'test', '--edition', 'developers', '--dry-run'], {
+      companies: () => [company('test')], runForCompany: () => fake.runSql, log: (line) => output.push(line),
+    });
+    expect(output.join('\n')).toContain('DRY RUN test');
+    expect(output.join('\n')).toContain('would insert salesStages if absent');
+    expect(fake.calls.length).toBeGreaterThan(0);
+    expect(fake.calls.every((sql) => sql.startsWith('SET LOCAL transaction_read_only = on;'))).toBe(true);
+    expect(fake.calls.some((sql) => withoutReadOnly(sql).startsWith('INSERT INTO'))).toBe(false);
+  });
+
+  it('inserts an absent setting and reports what was written', async () => {
+    const fake = companyRunner({ edition: 'developers' });
+    const output = [];
+    await entitlementsMain(['apply-defaults', '--slug', 'test', '--edition', 'developers'], {
+      companies: () => [company('test')], runForCompany: () => fake.runSql, log: (line) => output.push(line),
+    });
+    expect(fake.calls.some((sql) => sql.startsWith('INSERT INTO public.app_sales_policy'))).toBe(true);
+    expect(output.join('\n')).toContain('inserted salesStages');
+    expect(output.join('\n')).toContain('skipped none');
+  });
+
+  it('leaves an existing setting unchanged and reports it as already set', async () => {
+    const fake = companyRunner({ edition: 'developers', inserted: [] });
+    const output = [];
+    await entitlementsMain(['apply-defaults', '--slug', 'test', '--edition', 'developers'], {
+      companies: () => [company('test')], runForCompany: () => fake.runSql, log: (line) => output.push(line),
+    });
+    expect(output.join('\n')).toContain('salesStages already present');
+    expect(output.join('\n')).toContain('salesStages: already set; left unchanged.');
+    expect(fake.calls.some((sql) => sql.includes('UPDATE public.app_sales_policy'))).toBe(false);
+  });
+
+  it('reports a default with no settings home without attempting an insert', async () => {
+    const fake = companyRunner({ edition: 'developers', salesPresent: false });
+    const output = [];
+    await entitlementsMain(['apply-defaults', '--slug', 'test', '--edition', 'developers'], {
+      companies: () => [company('test')], runForCompany: () => fake.runSql, log: (line) => output.push(line),
+    });
+    expect(output.join('\n')).toContain('no compatible settings rows');
+    expect(output.join('\n')).toContain('salesStages: skipped (public.app_sales_policy does not exist).');
+    expect(fake.calls.some((sql) => withoutReadOnly(sql).startsWith('INSERT INTO'))).toBe(false);
+  });
+
+  it('refuses a non-test slug without allow-company before reading the registry', async () => {
+    let lookups = 0;
+    await expect(entitlementsMain(['apply-defaults', '--slug', nonTestSlug, '--edition', 'developers'], {
+      companies: () => { lookups += 1; return [company(nonTestSlug)]; },
+      runForCompany: () => async () => { throw new Error('Must not connect'); }, log: () => {},
+    })).rejects.toThrow(new RegExp(`--allow-company ${nonTestSlug}`));
+    expect(lookups).toBe(0);
+  });
+
+  it('refuses registry and database edition conflicts unless change-edition is given', async () => {
+    for (const { entry, databaseEdition } of [
+      { entry: company('test'), databaseEdition: 'developers' },
+      { entry: company('test', { edition: 'developers' }), databaseEdition: null },
+    ]) {
+      const fake = companyRunner({ edition: databaseEdition });
+      await expect(entitlementsMain(['apply-defaults', '--slug', 'test', '--edition', 'marketers'], {
+        companies: () => [entry], runForCompany: () => fake.runSql, log: () => {},
+      })).rejects.toThrow(/--change-edition/);
+      expect(fake.calls.some((sql) => withoutReadOnly(sql).startsWith('INSERT INTO'))).toBe(false);
+    }
+    const allowed = companyRunner({ edition: 'developers' });
+    const output = [];
+    await entitlementsMain(['apply-defaults', '--slug', 'test', '--edition', 'marketers', '--change-edition'], {
+      companies: () => [company('test')], runForCompany: () => allowed.runSql, log: (line) => output.push(line),
+    });
+    expect(output.join('\n')).toContain('inserted salesStages');
+    expect(allowed.calls.some((sql) => sql.startsWith('SELECT app_private.edition_set('))).toBe(false);
   });
 });
 

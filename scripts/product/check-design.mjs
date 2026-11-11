@@ -148,12 +148,12 @@ function maskCssNonColours(text) {
 }
 
 function maskUrls(text) {
-  return text.replace(/url\(\s*[^)]*\)/gi, mask);
+  return text.replace(/url\(\s*[^)]*\)|\b[a-z][a-z\d+.-]*:\/\/[^\s"'`<>)]*|\b(?:data|blob|mailto|tel):[^\s"'`<>)]*/gi, mask);
 }
 
 function colourFindings(text, base = 0) {
   const findings = [];
-  for (const match of text.matchAll(/#[\da-fA-F]+\b|\b(?:rgba?|hsla?)\s*\([^)]*\)/g)) {
+  for (const match of text.matchAll(/(?<![\w#])#[\da-fA-F]+\b|\b(?:rgba?|hsla?)\s*\([^)]*\)/g)) {
     const colour = parseColour(match[0]);
     if (colour && !allowedColour(colour)) findings.push({ offset: base + match.index });
   }
@@ -377,22 +377,8 @@ function defaultPaletteFindings(entries) {
   return findings;
 }
 
-function isStyleProperty(name) {
-  const normalized = name.replaceAll('-', '').toLowerCase();
-  return name.startsWith('--') || normalized.includes('color') || normalized === 'background'
-    || normalized === 'border' || normalized === 'outline' || normalized === 'fill' || normalized === 'stroke'
-    || normalized === 'boxshadow' || normalized === 'textshadow';
-}
-
 function propertyName(node) {
   return ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : '';
-}
-
-function insideStyleAttribute(node) {
-  for (let current = node.parent; current; current = current.parent) {
-    if (ts.isJsxAttribute(current)) return current.name.text === 'style';
-  }
-  return false;
 }
 
 function iconElements(sourceFile) {
@@ -438,56 +424,46 @@ function iconOnlyChildren(node, icons) {
   });
 }
 
-function codeColourFindings(sourceFile) {
-  const named = [];
+function codeCopperFindings(sourceFile) {
   const copper = [];
   const icons = iconElements(sourceFile);
-  const handledStyleProperties = new Set();
   visitNodes(sourceFile, (node) => {
-    if (isJsxOpening(node)) {
-      const tag = jsxTagName(node);
-      const icon = icons.has(tag) || /Icon$/.test(tag) || iconOnlyChildren(node, icons);
-      for (const attribute of node.attributes.properties) {
-        if (!ts.isJsxAttribute(attribute)) continue;
-        if (attribute.name.text === 'className' || attribute.name.text === 'class') {
-          const entries = literalEntries(attribute);
-          named.push(...entries.flatMap((entry) => colourFindings(maskUrls(entry.raw), entry.offset)));
-          if (!icon) copper.push(...copperClassFindings(entries));
-        }
-        if (attribute.name.text !== 'style' || !attribute.initializer) continue;
-        if (ts.isStringLiteral(attribute.initializer)) {
-          for (const declaration of cssDeclarationValues(attribute.initializer.text, attribute.initializer.getStart(sourceFile) + 1)) {
-            named.push(...colourFindings(maskCssNonColours(declaration.text), declaration.offset));
-          }
-          if (!icon) {
-            for (const match of attribute.initializer.text.matchAll(/(?:^|;)\s*color\s*:\s*([^;]+)/gi)) {
-              if (copperValue(match[1])) copper.push({ offset: attribute.initializer.getStart(sourceFile) + 1 + match.index });
-            }
+    if (!isJsxOpening(node)) return;
+    const tag = jsxTagName(node);
+    const icon = icons.has(tag) || /Icon$/.test(tag) || iconOnlyChildren(node, icons);
+    for (const attribute of node.attributes.properties) {
+      if (!ts.isJsxAttribute(attribute)) continue;
+      if (attribute.name.text === 'className' || attribute.name.text === 'class') {
+        if (!icon) copper.push(...copperClassFindings(literalEntries(attribute)));
+      }
+      if (attribute.name.text !== 'style' || !attribute.initializer) continue;
+      if (ts.isStringLiteral(attribute.initializer)) {
+        if (!icon) {
+          for (const match of attribute.initializer.text.matchAll(/(?:^|;)\s*color\s*:\s*([^;]+)/gi)) {
+            if (copperValue(match[1])) copper.push({ offset: attribute.initializer.getStart(sourceFile) + 1 + match.index });
           }
         }
-        visitNodes(attribute, (child) => {
-          if (!ts.isPropertyAssignment(child)) return;
-          handledStyleProperties.add(child);
-          const entries = literalEntries(child.initializer);
-          named.push(...entries.flatMap((entry) => colourFindings(maskUrls(entry.raw), entry.offset)));
-          if (!icon && propertyName(child) === 'color' && entries.some((entry) => copperValue(entry.text))) {
-            copper.push({ offset: child.getStart(sourceFile) });
-          }
-        });
       }
-    }
-    if (ts.isPropertyAssignment(node) && !handledStyleProperties.has(node) && !insideStyleAttribute(node)) {
-      const name = propertyName(node);
-      if (isStyleProperty(name)) {
-        const entries = literalEntries(node.initializer);
-        named.push(...entries.flatMap((entry) => colourFindings(maskUrls(entry.raw), entry.offset)));
-      }
-    }
-    if (ts.isTaggedTemplateExpression(node) && /(?:css|styled|style)/i.test(node.tag.getText(sourceFile))) {
-      named.push(...cssColourFindings(node.template.getText(sourceFile), node.template.getStart(sourceFile)));
+      visitNodes(attribute, (child) => {
+        if (!ts.isPropertyAssignment(child)) return;
+        const entries = literalEntries(child.initializer);
+        if (!icon && propertyName(child) === 'color' && entries.some((entry) => copperValue(entry.text))) {
+          copper.push({ offset: child.getStart(sourceFile) });
+        }
+      });
     }
   });
-  return { named, copper };
+  return copper;
+}
+
+function codeNamedColourFindings(sourceFile, literals) {
+  const excludedAttributes = new Set(['href', 'to', 'id', 'key', 'src']);
+  return literals.filter((entry) => {
+    for (let current = entry.node.parent; current; current = current.parent) {
+      if (ts.isJsxAttribute(current)) return !excludedAttributes.has(current.name.text);
+    }
+    return true;
+  }).flatMap((entry) => colourFindings(maskUrls(entry.raw), entry.offset));
 }
 
 function cssCopperFindings(source) {
@@ -564,6 +540,8 @@ function isTestFile(fileName) {
   return /(^|\/)[^/]+\.test\.[^/]+$/i.test(fileName.replaceAll('\\', '/'));
 }
 
+const EMOJI_RE = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|[#*0-9]\uFE0F?\u20E3/gu;
+
 function rawFindings(source, fileName) {
   const findings = emptyFindingLists();
   const testFile = isTestFile(fileName);
@@ -573,22 +551,24 @@ function rawFindings(source, fileName) {
     findings['named-colours-only'] = cssColourFindings(text);
     findings['no-copper-text'] = cssCopperFindings(text);
     if (!testFile) {
-      findings['no-emoji'] = characterFindings([{ raw: text, offset: 0 }], /\p{Emoji_Presentation}/gu);
+      findings['no-emoji'] = characterFindings([{ raw: text, offset: 0 }], EMOJI_RE);
       findings['latin-digits'] = characterFindings([{ raw: text, offset: 0 }], /[\u0660-\u0669\u06F0-\u06F9]/g);
     }
     return findings;
   }
   const sourceFile = parseSource(source, fileName);
   const literals = literalEntries(sourceFile);
-  const colours = codeColourFindings(sourceFile);
   findings['no-browser-date'] = browserDateFindings(sourceFile);
   findings['no-browser-dropdown'] = browserDropdownFindings(sourceFile);
   findings['no-grey-boxes'] = greyBoxFindings(sourceFile);
   findings['no-hand-made-popups'] = literals.flatMap((entry) => popupFindings(entry.raw, entry.offset));
-  findings['named-colours-only'] = [...colours.named, ...defaultPaletteFindings(literals)];
-  findings['no-copper-text'] = colours.copper;
+  findings['named-colours-only'] = [
+    ...codeNamedColourFindings(sourceFile, literals),
+    ...defaultPaletteFindings(literals),
+  ];
+  findings['no-copper-text'] = codeCopperFindings(sourceFile);
   if (!testFile) {
-    findings['no-emoji'] = characterFindings(literals, /\p{Emoji_Presentation}/gu);
+    findings['no-emoji'] = characterFindings(literals, EMOJI_RE);
     findings['latin-digits'] = characterFindings(literals, /[\u0660-\u0669\u06F0-\u06F9]/g);
   }
   findings.labels = unlabelledControlFindings(sourceFile);
@@ -730,8 +710,7 @@ export function loweredBaseline(current, baseline) {
   const lowered = emptyFindings();
   for (const id of CHECK_IDS) {
     if (total(current[id]) > total(baseline[id])) {
-      lowered[id] = { ...(baseline[id] || {}) };
-      continue;
+      throw new Error(`${id}: baseline updates may only lower counts.`);
     }
     for (const [file, count] of Object.entries(current[id] || {})) {
       if (count > 0 && !file.startsWith(STANDARD_PREFIX)) lowered[id][file] = count;
@@ -747,13 +726,8 @@ function main() {
   const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
   const comparison = compareBaseline(current, baseline);
   const update = process.argv.includes('--update-baseline');
-  const rebuild = process.argv.includes('--rebuild-baseline');
-  const problems = rebuild
-    ? comparison.problems.filter((problem) => problem.includes('standard pieces'))
-    : comparison.problems;
-  if (rebuild && !problems.length) {
-    writeFileSync(BASELINE_FILE, `${JSON.stringify(current, null, 2)}\n`);
-  } else if (update && !problems.length && (comparison.decreases.length || comparison.changes.length)) {
+  const problems = comparison.problems;
+  if (update && !problems.length && (comparison.decreases.length || comparison.changes.length)) {
     writeFileSync(BASELINE_FILE, `${JSON.stringify(loweredBaseline(current, baseline), null, 2)}\n`);
   }
   for (const id of CHECK_IDS) console.log(`${id}: ${total(baseline[id])} -> ${total(current[id])} — ${CHECK_HINTS[id]}`);
@@ -774,9 +748,8 @@ function main() {
     console.error(`Design findings may only decrease:\n  ${problems.join('\n  ')}`);
     process.exitCode = 1;
   } else if (comparison.decreases.length || comparison.changes.length) {
-    console.log(`${update || rebuild ? 'Baseline lowered' : 'Lower the baseline'}:\n  ${comparison.decreases.join('\n  ')}`);
-    if (!update && !rebuild) console.log('Run node scripts/product/check-design.mjs --update-baseline to record the decreases.');
-    if (rebuild) console.log('Baseline regenerated from scratch with the corrected rules.');
+    console.log(`${update ? 'Baseline lowered' : 'Lower the baseline'}:\n  ${comparison.decreases.join('\n  ')}`);
+    if (!update) console.log('Run node scripts/product/check-design.mjs --update-baseline to record the decreases.');
   } else {
     console.log('Design baseline unchanged.');
   }

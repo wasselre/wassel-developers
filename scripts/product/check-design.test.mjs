@@ -67,11 +67,29 @@ test('accepts the full earth border opacity range and rejects values outside it'
   }
 });
 
-test('ignores URL fragments and plain strings that are not colour contexts', () => {
+test('ignores URLs, hash fragments and excluded JSX attribute values', () => {
   const css = '.x { background: url("https://x.test/page#abc"); content: "#add"; }';
-  const source = 'const id = "#add"; const url = "https://x.test/page#abc";';
+  const source = `
+    const route = "page#123456";
+    const url = "https://x.test/page#123456";
+    const view = <a id="#add" href="#123456" to="#123456" key="#123456" src="#123456">Link</a>;
+  `;
   assert.equal(countFindings(css, 'fixture.css')['named-colours-only'], 0);
   assert.equal(countFindings(source, 'fixture.tsx')['named-colours-only'], 0);
+});
+
+test('counts colours in every other string, template and JSX attribute value', () => {
+  const source = `
+    const palette = ['#123456', 'rgb(1 2 3)'];
+    const map = { late: '#123456' };
+    ctx.fillStyle = '#abcdef';
+    const css = \`.x { color: #123456; background: \${colour}; border-color: rgb(1 2 3); }\`;
+    const view = <>
+      <rect fill="#123456" stroke="rgb(1 2 3)" color="hsl(120 100% 50%)" />
+      <style>{'.other { color: #123456; }'}</style>
+    </>;
+  `;
+  assert.equal(countFindings(source, 'fixture.tsx')['named-colours-only'], 10);
 });
 
 test('detects off-palette colours in JSX styles and class arbitrary values', () => {
@@ -104,9 +122,12 @@ test('copper tokens are rejected for text but allowed for rings, icons and SVG',
   assert.equal(countFindings('const mapStyle = { color: "#B8734F" };', 'fixture.ts')['no-copper-text'], 0);
 });
 
-test('uses Emoji_Presentation and does not flag ordinary symbols', () => {
-  assert.equal(countFindings('const view = <p>© ® ™ ↔</p>;', 'fixture.tsx')['no-emoji'], 0);
+test('counts presentation emoji, variation-selector emoji and keycaps only', () => {
+  assert.equal(countFindings('const view = <p>© ® ™ ↔ ✓ ✕ →</p>;', 'fixture.tsx')['no-emoji'], 0);
   assert.equal(countFindings('const view = <p>✅ 😀</p>;', 'fixture.tsx')['no-emoji'], 2);
+  assert.equal(countFindings('const view = <p>⚠️ ✔️ ❤️</p>;', 'fixture.tsx')['no-emoji'], 3);
+  assert.equal(countFindings('const view = <p>1️⃣ #️⃣ *️⃣</p>;', 'fixture.tsx')['no-emoji'], 3);
+  assert.equal(countFindings('.x::after { content: "⚠️"; }', 'fixture.css')['no-emoji'], 1);
 });
 
 test('scans raw literal source so unicode escapes allow digit converters', () => {
@@ -284,12 +305,13 @@ test('only a project-wide increase fails and file changes retain detail', () => 
   ]);
 });
 
-test('baseline update follows moves without raising a project total', () => {
+test('baseline update follows moves and refuses every project-total increase', () => {
   const baseline = { 'no-grey-boxes': { 'src/a.ts': 2, 'src/b.ts': 1 } };
   const moved = { 'no-grey-boxes': { 'src/a.ts': 2, 'src/new.ts': 1 } };
   assert.deepEqual(loweredBaseline(moved, baseline)['no-grey-boxes'], moved['no-grey-boxes']);
   const increased = { 'no-grey-boxes': { 'src/a.ts': 4, 'src/new.ts': 1 } };
-  assert.deepEqual(loweredBaseline(increased, baseline)['no-grey-boxes'], baseline['no-grey-boxes']);
+  assert.throws(() => loweredBaseline(increased, baseline), /may only lower counts/);
+  assert.throws(() => loweredBaseline({ 'no-emoji': { 'src/new.ts': 1 } }, baseline), /no-emoji/);
 });
 
 test('standard components may never enter the baseline or use allow comments', () => {

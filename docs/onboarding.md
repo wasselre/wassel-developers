@@ -24,13 +24,13 @@ Check the plan first by adding `--dry-run`. It makes no provider calls or writes
 
 From a phone, open **GitHub → Actions → Onboard company → Run workflow**, fill in the company and owner, then untick **dry run**. The optional **resume** and **skip hosting** switches pass `--resume` and `--skip-hosting`.
 
-**GitHub limitation:** with the default file stores, an interrupted real GitHub run has no resumable remote state. Its runner-local database password, Supabase Auth keys, worker secret and Resend key ID disappear with the runner. Download `fleet/companies.json` from the run's `company-registry-<slug>` artifact and commit it by hand, or finish locally. Explicit control mode preserves company registry entries and non-fetchable secrets in the control project, but control step tables do not exist yet: step writes are skipped with a visible note, so `--resume` cannot reconstruct the previous run's steps in either storage mode on a fresh runner.
+**GitHub limitation:** with the default file stores, an interrupted real GitHub run has no resumable remote state. Its runner-local database password, Supabase Auth keys, worker secret and Resend key ID disappear with the runner. Download `fleet/companies.json` from the run's `company-registry-<slug>` artifact and commit it by hand, or finish locally. Explicit control mode also preserves company registry entries, non-fetchable secrets and onboarding runs/steps, so `--resume` can read the latest run's steps on a fresh runner. The run tables do not store the non-secret hosting/deployment resume context, so an interrupted hosting run may still need an explicit follow-up.
 
 ### After the run
 
 Read **Still to do**. Each line has one exact command or owner action. `needs-attention` means the run reached the end but something remains, such as the sender, issuer, AI keys, deployment, domain or owner email; it exits 0 and GitHub emits one warning per item. `--resume` revisits only steps that are not done or skipped. An actual failure exits 1. Only a READY production deployment with a verified, correctly configured domain and an unexpired certificate triggers the owner invitation. `--skip-hosting` deliberately permits the invitation without those hosting checks.
 
-An issuer follow-up after a GitHub run needs a laptop with `.fleet/wassel-issuer.json`, then the shown local resume command; the runner does not carry that file. This remains necessary until `fleet_issuer` exists.
+An issuer follow-up after a GitHub run needs a laptop with `.fleet/wassel-issuer.json`, then the shown local resume command; the runner does not carry that file. This remains necessary until onboarding reads `fleet_issuer` through `control_issuer_get`.
 
 When AI keys are incomplete, run:
 
@@ -59,7 +59,7 @@ The order is:
 
 The owner step reads Auth SMTP settings first. Without `smtp.resend.com`, it still creates or links the `public.users` row but does not send email. New or never-signed-in owners use `/invite` with `data: { owner: true, name }`; existing logins use `/recover`. Onboarding checks the admin user record and skips delivery when `last_sign_in_at` is present. Redirects are query parameters. The returned Auth id is linked to the public row; no random password or persisted sign-in link is created.
 
-In file mode, each transition records `{ status, at, detail }` under top-level `onboarding[slug]`, alongside `runId`, timing, overall status and non-secret resume context. Done and skipped steps are complete on resume; failed, running and needs-attention steps are not. Control mode keeps these transitions in memory only and logs that their persistence is skipped until control step tables arrive. SQL/vault failures record only `SQL failed in <step>`. Details and `GITHUB_STEP_SUMMARY` never intentionally include credentials, and Still-to-do actions are appended to that summary.
+In file mode, each transition records `{ status, at, detail }` under top-level `onboarding[slug]`, alongside `runId`, timing, overall status and non-secret resume context. Done and skipped steps are complete on resume; failed, running and needs-attention steps are not. Control mode starts a `fleet_onboarding_runs` row, writes changed steps through `control_onboarding_step_record` (mapping `running` to `started`), finishes the run and restores recent steps on resume. SQL/vault failures record only `SQL failed in <step>`. Details and `GITHUB_STEP_SUMMARY` never intentionally include credentials, and Still-to-do actions are appended to that summary.
 
 The `companies[slug]` entry is written only by the registry step, complete with slug, ref, region, origins, hosting, bilingual names, edition, `status: active` and `createdAt`. A failed early run therefore does not expose a partial company to `companiesFrom()` or rollout ordering. Registry readers in `auth-settings.mjs`, `owner-link.mjs` and `setup-progress.mjs` warn and skip non-active or ref-less entries; legacy entries with a ref and no status still work.
 
@@ -69,7 +69,7 @@ The `companies[slug]` entry is written only by the registry step, complete with 
 
 ### Editions, billing and functions
 
-The edition step calls `applyEditionToCompany({ runSql, edition, reason: 'onboarding', dryRun })`, followed by `applyEditionDefaults({ runSql, edition, dryRun })` when exported. If the chain has `app_entitlements` but the implementation is missing, onboarding fails rather than retaining an unrestricted seed. Subscription activation is guarded until `app_subscription_activate` exists. AI billing sets the `WD-<SLUG>` invoice prefix; a missing valid Wassel issuer needs attention.
+The edition step calls `applyEditionToNewCompany({ runSql, edition, reason: 'onboarding', dryRun })`, which applies entitlements, sales defaults and the edition record after checking that the company is new. A freshness refusal needs attention; a missing implementation fails when `app_entitlements` exists, while a chain without that table skips the edition. Subscription activation is guarded until `app_subscription_activate` exists. AI billing sets the `WD-<SLUG>` invoice prefix; a missing valid Wassel issuer needs attention.
 
 `EXTRA_FUNCTIONS` adds `hatif-call`, `hatif-contact-sync` and `maqsam-auto-import` to `invite-user` and `delete-user`. Missing function directories are skipped and named in the step detail. Present functions deploy together, except a `maqsam-auto-import` without a `supabase/config.toml` entry deploys separately with `--no-verify-jwt`. Once the file has its entry, the file controls JWT verification.
 
@@ -103,4 +103,4 @@ node scripts/fleet/setup-progress.mjs
 node scripts/fleet/setup-progress.mjs --write
 ```
 
-Setup progress reads each active company's service key through the Management API and calls `app_setup_progress()`. Missing functions mean `not-deployed`; required work open for at least three days is `stuck`. `--write` upserts into the control project's `fleet_setup_progress` only with `CONTROL_SUPABASE_URL` and `CONTROL_SERVICE_ROLE_KEY`; otherwise it reports a safe skip. The workflow passes `--write`; its hourly schedule stays commented out until the control project exists.
+Setup progress reads each active company's service key through the Management API and calls `app_setup_progress()`. Missing functions mean `not-deployed`; required work open for at least three days is `stuck`. Outside explicit control mode, `--write` keeps its HTTP upsert into `fleet_setup_progress` only with `CONTROL_SUPABASE_URL` and `CONTROL_SERVICE_ROLE_KEY`; otherwise it reports a safe skip. With `FLEET_REGISTRY=control`, it uses `controlRunner()` and `control_setup_progress_write` once per successfully read company, replacing that company's rows, including an empty list. The workflow passes `--write`; its hourly schedule stays commented out until the control project exists.

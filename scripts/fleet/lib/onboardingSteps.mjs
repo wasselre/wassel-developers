@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { api, runSql } from './supabase.mjs';
 import { writeCompanySecretsAsync } from './secrets.mjs';
-import { readRegistry, registrySource, upsertCompany } from './registry.mjs';
+import { controlRunner, literal, readRegistry, registrySource, upsertCompany } from './registry.mjs';
 import { AUTH_SETTINGS, buildAuthPatch } from '../auth-settings.mjs';
 
 export const SYSTEM_ADMINISTRATOR_PROFILE = 'ed8349bc-e083-46cb-9bcb-34727fb7fb78';
@@ -195,18 +195,63 @@ function writeLocalRegistry(registry, filePath) {
   writeFileSync(filePath, `${JSON.stringify(registry, null, 2)}\n`);
 }
 
+const controlSnapshots = new Map();
+
+function restoreControlSteps(steps = {}) {
+  return Object.fromEntries(Object.entries(steps).map(([key, step]) => [key, {
+    ...step, status: step.status === 'started' ? 'running' : step.status,
+  }]));
+}
+
 export async function readFleetRegistry({ source = registrySource(), file = 'fleet/companies.json', ...options } = {}) {
   const registry = await readRegistry({ ...options, source, file });
-  const stored = source === 'file' && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  if (source === 'control') {
+    const query = options.run ?? controlRunner({ file });
+    const [row] = await query('SELECT public.control_onboarding_runs(1000) AS runs');
+    const onboarding = {};
+    for (const run of row?.runs ?? []) {
+      if (!run.slug || onboarding[run.slug]) continue;
+      onboarding[run.slug] = { ...run, steps: restoreControlSteps(run.steps) };
+      controlSnapshots.set(run.runId, structuredClone(onboarding[run.slug]));
+    }
+    return { ...registry, onboarding };
+  }
+  const stored = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   return { ...registry, onboarding: stored.onboarding ?? {} };
+}
+
+export async function startFleetOnboarding({ slug, edition, githubRunId = process.env.GITHUB_RUN_ID ?? null }, {
+  source = registrySource(), file = 'fleet/companies.json', ...options
+} = {}) {
+  if (source !== 'control') return null;
+  const query = options.run ?? controlRunner({ file });
+  const [row] = await query(`SELECT public.control_onboarding_run_start(${literal(slug)}, ${literal(edition)}, ${githubRunId ? literal(githubRunId) : 'NULL'}) AS id`);
+  if (!row?.id) throw new Error('Control onboarding did not return a run id.');
+  return row.id;
 }
 
 export async function upsertFleetOnboarding(slug, onboarding, {
   source = registrySource(), file = 'fleet/companies.json', log = console.log, ...options
 } = {}) {
   if (source === 'control') {
-    log(`NOTE: control registry selected; onboarding step records for ${slug} are not persisted yet (control step tables come later).`);
-    return { skipped: true };
+    if (!onboarding.runId) throw new Error('Start the control onboarding run before recording steps.');
+    const query = options.run ?? controlRunner({ file });
+    const previous = controlSnapshots.get(onboarding.runId);
+    const changed = Object.entries(onboarding.steps ?? {}).filter(([key, step]) => {
+      const old = previous?.steps?.[key];
+      return old?.status !== step.status || safeStepDetail(old?.detail) !== safeStepDetail(step.detail);
+    });
+    for (const [key, step] of changed) {
+      const status = step.status === 'running' ? 'started' : step.status;
+      await query(`SELECT public.control_onboarding_step_record(${literal(onboarding.runId)}, ${literal(key)}, ${literal(status)}, ${literal(safeStepDetail(step.detail))})`);
+    }
+    if (onboarding.status !== 'running' && (previous?.status !== onboarding.status || changed.length)) {
+      const failed = Object.values(onboarding.steps ?? {}).find((step) => step.status === 'failed');
+      const error = onboarding.status === 'failed' ? safeStepDetail(failed?.detail ?? 'onboarding failed') : null;
+      await query(`SELECT public.control_onboarding_run_finish(${literal(onboarding.runId)}, ${literal(onboarding.status)}, ${error ? literal(error) : 'NULL'})`);
+    }
+    controlSnapshots.set(onboarding.runId, structuredClone(onboarding));
+    return onboarding;
   }
   const current = await readFleetRegistry({ ...options, source, file, log });
   current.onboarding[slug] = onboarding;

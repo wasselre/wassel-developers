@@ -20,7 +20,7 @@ import { partyProblems } from './lib/aiBilling.mjs';
 import { buildAuthEmailPatch, ensureSendingKey, resendClient } from './lib/email.mjs';
 import {
   assertSafeCompanyNames, companyArguments, configureAuth, createStepRecorder, deployFunctions, ensureKeys, ensureOwner,
-  FUNCTIONS, quote, readFleetRegistry, safeStepDetail, setVaultSecret, upsertFleetCompany, upsertFleetOnboarding,
+  FUNCTIONS, quote, readFleetRegistry, safeStepDetail, setVaultSecret, startFleetOnboarding, upsertFleetCompany, upsertFleetOnboarding,
   writeCompanyProfile,
 } from './lib/onboardingSteps.mjs';
 
@@ -366,10 +366,13 @@ export async function runOnboarding(options, dependencies = {}) {
   const previous = registry.onboarding?.[opts.slug];
   const legacy = registry.companies?.[opts.slug];
   const initial = opts.resume ? previous ?? (legacy?.onboarding ? { ...legacy.onboarding, context: legacy } : undefined) : undefined;
+  const runId = initial?.runId ?? (dependencies.recorder ? null : await (dependencies.startOnboarding ?? startFleetOnboarding)({
+    slug: opts.slug, edition: opts.edition,
+  }, registryOptions));
   const recorder = dependencies.recorder ?? createStepRecorder({
     slug: opts.slug,
     sink: dependencies.sink ?? ((slug, onboarding) => upsertFleetOnboarding(slug, onboarding, registryOptions)),
-    initial,
+    initial: runId ? { ...initial, runId } : initial,
     now: dependencies.now,
     summaryPath: dependencies.summaryPath,
     registryOptions,

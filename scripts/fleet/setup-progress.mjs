@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
 import { activeRegistryCompanies, readFleetRegistry, safeStepDetail } from './lib/onboardingSteps.mjs';
+import { controlRunner, literal, registrySource } from './lib/registry.mjs';
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -38,7 +39,10 @@ export function companyProgress(company, items, at) {
   const age = Date.parse(at) - Date.parse(company.createdAt ?? '');
   const stuck = openRequired && Number.isFinite(age) && age >= THREE_DAYS_MS;
   return {
-    rows: items.map((item) => ({ slug: company.slug, item_key: item.key, state: item.state, at })),
+    rows: items.map((item) => ({
+      slug: company.slug, item_key: item.key, state: item.state,
+      ...(item.required === undefined ? {} : { required: item.required }), at,
+    })),
     client: { slug: company.slug, status: stuck ? 'stuck' : 'current', stuck },
   };
 }
@@ -72,10 +76,27 @@ export async function collectSetupProgress({
 }
 
 export async function writeSetupProgress(rows, {
+  source = registrySource(),
+  run,
+  file = 'fleet/companies.json',
+  slugs = [],
   controlUrl = process.env.CONTROL_SUPABASE_URL,
   controlKey = process.env.CONTROL_SERVICE_ROLE_KEY,
   fetchImpl = fetch,
 } = {}) {
+  if (source === 'control') {
+    const companies = new Map(slugs.map((slug) => [slug, []]));
+    for (const row of rows) {
+      if (!companies.has(row.slug)) companies.set(row.slug, []);
+      companies.get(row.slug).push(row);
+    }
+    if (!companies.size) return { written: 0, skipped: false };
+    const query = run ?? controlRunner({ file });
+    for (const [slug, items] of companies) {
+      await query(`SELECT public.control_setup_progress_write(${literal(slug)}, ${literal(JSON.stringify(items))}::jsonb)`);
+    }
+    return { written: rows.length, skipped: false };
+  }
   if (!controlUrl || !controlKey) return { written: 0, skipped: true };
   if (!rows.length) return { written: 0, skipped: false };
   const response = await fetchImpl(`${controlUrl.replace(/\/$/, '')}/rest/v1/fleet_setup_progress`, {
@@ -100,7 +121,9 @@ export async function main(argv = process.argv.slice(2)) {
     console.log('Dry run only; pass --write to upsert these rows into fleet_setup_progress.');
     return progress;
   }
-  const result = await writeSetupProgress(progress.rows);
+  const result = await writeSetupProgress(progress.rows, {
+    slugs: progress.clients.filter((client) => ['current', 'stuck'].includes(client.status)).map((client) => client.slug),
+  });
   if (result.skipped) console.log('Write skipped: set CONTROL_SUPABASE_URL and CONTROL_SERVICE_ROLE_KEY.');
   else console.log(`Wrote ${result.written} setup-progress rows.`);
   return progress;

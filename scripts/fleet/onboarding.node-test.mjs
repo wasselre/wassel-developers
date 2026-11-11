@@ -244,13 +244,48 @@ test('hosting configures Mumbai, staging and the client-summary switch without w
     if (path.endsWith('/domains')) throw Object.assign(new Error('already exists'), { status: 409 });
     return {};
   };
-  const result = await deployHosting({ slug: 'demo1', ref: 'fakecompanyref000001', ...origins, anonKey: 'anon', serviceRoleKey: 'service', request });
+  const result = await deployHosting({ slug: 'demo1', ref: 'fakecompanyref000001', ...origins, anonKey: 'anon', serviceRoleKey: 'service', registry: {}, request });
   assert.equal(result.projectId, 'prj_new');
   assert.equal(result.releaseBranch, 'release');
   assert.equal(result.domain, undefined);
   assert.equal(calls[1].options.body.resourceConfig.functionDefaultRegions[0], 'bom1');
   assert.equal(calls[1].options.body.gitRepository.repo, 'wasselre/wassel-developers');
   assert.equal(calls.some(({ path }) => path.includes('/config') || path.includes('/certs')), false);
+});
+
+test('hosting follows main for test-ring companies and release for every other company', async () => {
+  const registry = { companies: {
+    'test-mkt': { slug: 'test-mkt', ring: 'test' },
+    demo1: { slug: 'demo1', ring: 'production' },
+  } };
+  for (const [slug, branch] of [['test-mkt', 'main'], ['demo1', 'release']]) {
+    const ref = 'fakecompanyref000001';
+    const origin = `https://${slug}.app.wassel.re`;
+    const environment = hostingEnvironment({ slug, ref, origin, anonKey: 'anon', serviceRoleKey: 'service', registry });
+    assert.equal(environment.releaseBranch, branch);
+    assert.equal(environment.variables.find((entry) => entry.key === 'APP_RELEASE_BRANCH').value, branch);
+    const calls = [];
+    const result = await deployHosting({
+      slug, ref, origin, anonKey: 'anon', serviceRoleKey: 'service', registry,
+      request: async (path, options = {}) => {
+        calls.push({ path, options });
+        if (path === `/v9/projects/wd-${slug}`) return { id: `prj_${slug}` };
+        if (path.startsWith(`/v10/projects/prj_${slug}/env`)) return { failed: [] };
+        return {};
+      },
+    });
+    assert.equal(result.releaseBranch, branch);
+    assert.equal(calls.some(({ path }) => path.endsWith('/branch')), branch === 'release');
+  }
+  const step = orderedSteps().find((entry) => entry.key === 'hosting');
+  let forwarded;
+  await runOnboarding({ ...companyOptions, slug: 'test-mkt' }, {
+    steps: [step], registry,
+    ensureKeys: async () => ({ anonKey: 'anon', serviceRoleKey: 'service' }),
+    deployHosting: async (options) => { forwarded = options; return { projectName: 'wd-test-mkt', releaseBranch: 'main' }; },
+    sink: async () => {}, log: () => {},
+  });
+  assert.equal(forwarded.registry, registry);
 });
 
 test('CLI JSON errors acquire HTTP-equivalent statuses for creation and domain reruns', async () => {
@@ -595,23 +630,43 @@ test('steps place AI keys before deployment and owner invitation last', () => {
   assert.deepEqual(FUNCTIONS, ['invite-user', 'delete-user', ...EXTRA_FUNCTIONS]);
 });
 
-test('edition applies both implementation and defaults with their distinct arguments', async () => {
-  const calls = [];
+test('edition applies entitlements, defaults and metadata through the new-company contract', async () => {
+  let received;
+  const runSql = async () => [{ present: true }];
   const step = orderedSteps().find((entry) => entry.key === 'edition');
   const detail = await step.run({
-    edition: 'marketers', dryRun: false, runSql: async () => [],
+    edition: 'marketers', dryRun: false, runSql,
     importModule: async () => ({
-      applyEditionToCompany: async (options) => { calls.push(['edition', options]); return 'edition narrowed'; },
-      applyEditionDefaults: async (options) => { calls.push(['defaults', options]); return { detail: 'defaults applied' }; },
+      applyEditionToNewCompany: async (options) => { received = options; return 'edition, defaults and edition record applied'; },
     }),
   });
-  assert.equal(detail, 'edition narrowed; defaults applied');
-  assert.deepEqual(calls[0][1], { runSql: calls[0][1].runSql, edition: 'marketers', reason: 'onboarding', dryRun: false });
-  assert.deepEqual(calls[1][1], { runSql: calls[1][1].runSql, edition: 'marketers', dryRun: false });
-  assert.equal('reason' in calls[1][1], false);
+  assert.equal(detail, 'edition, defaults and edition record applied');
+  assert.deepEqual(received, { runSql, edition: 'marketers', reason: 'onboarding', dryRun: false });
 });
 
-test('edition remains mandatory when the chain already contains entitlements', async () => {
+test('an edition freshness refusal is recorded as needs-attention with its reason', async () => {
+  const reason = '--new-company requires zero people and zero client records (found 1 people and 0 client records).';
+  const step = orderedSteps().find((entry) => entry.key === 'edition');
+  const writes = [];
+  const result = await runOnboarding({ ...companyOptions, resume: true }, {
+    steps: [step],
+    registry: { companies: {}, onboarding: { demo1: {
+      context: { ref: 'fakecompanyref000001' }, steps: { edition: { status: 'failed' } },
+    } } },
+    runSql: async () => [{ present: true }],
+    importModule: async () => ({
+      applyEditionToNewCompany: async () => { throw new Error(reason); },
+    }),
+    sink: async (slug, value) => writes.push(value), log: () => {},
+  });
+  assert.equal(result.status, 'needs-attention');
+  assert.equal(result.attention[0].detail, reason);
+  assert.equal(writes.at(-1).status, 'needs-attention');
+  assert.equal(writes.at(-1).steps.edition.status, 'needs-attention');
+  assert.equal(writes.at(-1).steps.edition.detail, reason);
+});
+
+test('edition remains mandatory with entitlements and skips a chain without its table', async () => {
   const step = orderedSteps().find((entry) => entry.key === 'edition');
   await assert.rejects(step.run({
     dryRun: false,
@@ -624,6 +679,14 @@ test('edition remains mandatory when the chain already contains entitlements', a
     runSql: async () => [{ present: false }],
   });
   assert.equal(skipped.status, 'skipped');
+  let applied = false;
+  const noTable = await step.run({
+    dryRun: false,
+    importModule: async () => ({ applyEditionToNewCompany: async () => { applied = true; } }),
+    runSql: async () => [{ present: false }],
+  });
+  assert.equal(noTable.status, 'skipped');
+  assert.equal(applied, false);
 });
 
 test('subscription activation is guarded and uses the company edition', async () => {

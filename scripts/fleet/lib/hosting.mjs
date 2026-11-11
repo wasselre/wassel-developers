@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { branchFor } from './testCompanies.mjs';
 
 export const TEAM = process.env.FLEET_VERCEL_TEAM ?? 'team_3UCVfsGz7gmIizM7AsVfczzW';
 const TEAM_SLUG = process.env.FLEET_VERCEL_TEAM_SLUG ?? 'wassel1';
@@ -56,8 +58,9 @@ export async function vercel(path, { method = 'GET', body, token = process.env.V
   return data;
 }
 
-export function hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey }) {
-  const releaseBranch = slug === 'test' ? 'main' : 'release';
+export function hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey, registry = {} }) {
+  // Test-ring companies follow main; everyone else takes staged releases (scripts/fleet/rollout.mjs).
+  const releaseBranch = branchFor(slug, registry);
   const supabaseUrl = `https://${ref}.supabase.co`;
   const plain = (key, value) => ({ key, value, type: 'plain', target: ['production', 'preview'] });
   const secret = (key, value) => ({ key, value, type: 'encrypted', target: ['production', 'preview'] });
@@ -118,9 +121,10 @@ export async function deployHosting({
   origin,
   anonKey,
   serviceRoleKey,
+  registry = JSON.parse(readFileSync('fleet/companies.json', 'utf8')),
   request = vercel,
 }) {
-  const { releaseBranch, variables } = hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey });
+  const { releaseBranch, variables } = hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey, registry });
   const projectName = `wd-${slug}`;
   const host = new URL(origin).hostname;
   let project;

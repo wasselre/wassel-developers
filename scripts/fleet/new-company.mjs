@@ -158,7 +158,7 @@ async function hostingStep(ctx) {
   const { anonKey, serviceRoleKey } = await ctx.keys();
   ctx.hosting = await ctx.deployHosting({
     slug: ctx.slug, ref: ctx.ref, origin: ctx.origin, anonKey, serviceRoleKey,
-    request: ctx.hostingRequest,
+    registry: ctx.registry, request: ctx.hostingRequest,
   });
   ctx.reachableOrigin = ctx.hosting.reachableOrigin ?? ctx.reachableOrigin;
   return `${ctx.hosting.projectName}; Vercel project and environment configured`;
@@ -246,20 +246,23 @@ async function editionStep(ctx) {
   } catch (error) {
     if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
   }
-  if (typeof entitlements?.applyEditionToCompany !== 'function') {
+  if (typeof entitlements?.applyEditionToNewCompany !== 'function') {
     if (ctx.dryRun) return { status: 'skipped', detail: 'entitlements.mjs not on main yet' };
     const exists = await ctx.runSql(ctx.ref, "SELECT to_regclass('public.app_entitlements') IS NOT NULL AS present");
     if (exists[0]?.present) throw new Error('the edition must narrow the grandfathered seed; entitlements.mjs missing');
     return { status: 'skipped', detail: 'entitlements.mjs not on main yet' };
   }
-  const applied = await entitlements.applyEditionToCompany({ runSql: ctx.runSql, edition: ctx.edition, reason: 'onboarding', dryRun: ctx.dryRun });
-  const defaults = typeof entitlements.applyEditionDefaults === 'function'
-    ? await entitlements.applyEditionDefaults({ runSql: ctx.runSql, edition: ctx.edition, dryRun: ctx.dryRun })
-    : null;
-  const text = (result) => typeof result === 'string' ? result : result?.detail;
-  const detail = [text(applied) ?? 'edition applied', text(defaults)].filter(Boolean).join('; ');
-  if (applied?.status && applied.status !== 'done') return { ...applied, detail };
-  return detail;
+  if (!ctx.dryRun) {
+    const exists = await ctx.runSql(ctx.ref, "SELECT to_regclass('public.app_entitlements') IS NOT NULL AS present");
+    if (!exists[0]?.present) return { status: 'skipped', detail: 'app_entitlements is not in this chain yet' };
+  }
+  try {
+    return await entitlements.applyEditionToNewCompany({ runSql: ctx.runSql, edition: ctx.edition, reason: 'onboarding', dryRun: ctx.dryRun });
+  } catch (error) {
+    const reason = String(error?.message ?? error);
+    if (reason.startsWith('--new-company')) return { status: 'needs-attention', detail: reason };
+    throw error;
+  }
 }
 
 async function subscriptionStep(ctx) {
@@ -384,6 +387,7 @@ export async function runOnboarding(options, dependencies = {}) {
   const saved = initial?.context ?? {};
   const ctx = {
     ...opts,
+    registry,
     ref: saved.ref,
     url: saved.url,
     origin: `https://${opts.slug}.app.wassel.re`,

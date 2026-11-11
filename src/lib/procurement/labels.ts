@@ -127,6 +127,7 @@ export const HISTORY_ACTION: Words = {
 /** Procurement's refusals (the code before the colon). Shared ones come from the groundwork's list. */
 export const PROC_ERRORS: Words = {
   procurement_off: ['المشتريات متوقفة حالياً؛ يعيد تشغيلها من لديه صلاحية الإعدادات.', 'Procurement is switched off; someone with settings permission switches it on.'],
+  sent_content_changed: ['أُرسلت هذه النسخة بمحتوى آخر؛ أنشئ نسخة جديدة ثم أرسلها.', 'This version was sent with other content; make a new version, then send it.'],
   order_committed: ['حوّلت المالية حجز هذا الأمر إلى التزام، فلا يُلغى من هنا.', 'Finance has committed this order’s money, so it is not cancelled here.'],
   sent_out_of_reach: ['أرسل هذا الأمر إلى المالية أو الشؤون القانونية زميلٌ خارج نطاقك؛ يغيّر شروطه أو يطلب من جديد أو يلغيه من يرى أوامر ذلك الزميل.', 'A colleague outside your reach sent this order to Finance or Legal; someone who sees that colleague\'s orders changes its terms, asks again or cancels it.'],
   title_required: ['اكتب ما المطلوب.', 'Say what is needed.'],

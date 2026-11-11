@@ -823,12 +823,13 @@ await check('P22 a repair\'s approved cost reads as an Arabic line and an Englis
     [repair, version, { repair_id: repair, unit_id: null, project_id: PROJECT2, building_id: null, scope: 'Repaint the stairwell', need_by: '2026-12-10', approved_cost: amount }]))[0].v;
   const taken = await req(U.buyer, 'take_repair', { handoff_id: await send(1, { before_vat: '4200.00', vat_rate: '15.00', vat: '630.00', total: '4830.00' }) });
   const notes = async () => (await call(U.buyer, 'app_proc_request', taken.request.id)).notes;
-  assert.equal(await notes(), 'التكلفة المعتمدة في إدارة الأملاك: 4,830.00 ر.س شامل الضريبة (4,200.00 ر.س قبل الضريبة، والضريبة 630.00 ر.س بنسبة 15%)\n'
-    + 'Approved cost in Property management: SAR 4,830.00 with VAT (SAR 4,200.00 before VAT, VAT SAR 630.00 at 15%)');
+  // Each figure and its currency are held together by a no-break space (R25-U-3).
+  assert.equal(await notes(), 'التكلفة المعتمدة في إدارة الأملاك: 4,830.00\u00a0ر.س شامل الضريبة (4,200.00\u00a0ر.س قبل الضريبة، والضريبة 630.00\u00a0ر.س بنسبة 15%)\n'
+    + 'Approved cost in Property management: SAR\u00a04,830.00 with VAT (SAR\u00a04,200.00 before VAT, VAT SAR\u00a0630.00 at 15%)');
   // A newer version of the repair, with a new approved cost, refreshes the note.
   await req(U.buyer, 'take_repair', { handoff_id: await send(2, { before_vat: '10000.00', vat_rate: '15.00', vat: '1500.00', total: '11500.00' }) });
-  assert.match(await notes(), /^التكلفة المعتمدة في إدارة الأملاك: 11,500\.00 ر\.س/);
-  assert.match(await notes(), /\nApproved cost in Property management: SAR 11,500\.00 with VAT \(SAR 10,000\.00 before VAT/);
+  assert.match(await notes(), /^التكلفة المعتمدة في إدارة الأملاك: 11,500\.00\u00a0ر\.س/);
+  assert.match(await notes(), /\nApproved cost in Property management: SAR\u00a011,500\.00 with VAT \(SAR\u00a010,000\.00 before VAT/);
   // A note that is not the generated one is left alone.
   await db.query(`update app_proc_requests set notes = 'Gate code at the guard house' where id = $1`, [taken.request.id]);
   await req(U.buyer, 'take_repair', { handoff_id: await send(3, { before_vat: '1.00', vat_rate: '15.00', vat: '0.15', total: '1.15' }) });
@@ -840,7 +841,7 @@ await check('P22 a repair\'s approved cost reads as an Arabic line and an Englis
   await req(U.buyer, 'take_repair', { handoff_id: undated });
   assert.equal((await call(U.buyer, 'app_proc_request', taken.request.id)).need_by, '2026-12-10');
   assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note('"4200"'::jsonb) v`))[0].v,
-    'التكلفة المعتمدة في إدارة الأملاك: 4,200.00 ر.س\nApproved cost in Property management: SAR 4,200.00');
+    'التكلفة المعتمدة في إدارة الأملاك: 4,200.00\u00a0ر.س\nApproved cost in Property management: SAR\u00a04,200.00');
   assert.equal((await sqlAs(U.buyer, `select app_private.proc_cost_note(null) v`))[0].v, null);
 });
 
@@ -858,6 +859,31 @@ await check('P23 funded and issued lines carry their line number; sending a vers
   assert.equal(again.version, o.version);
   assert.equal(await scalar(`select count(*)::int from app_handoffs where type = 'proc_funding' and source_id = $1`, [o.id]), 1, 'the same request, not a second one');
   assert.equal((await handoff('proc_funding', o.id, o.version)).payload.lines[0].line_no, undefined, 'kept as it was sent');
+});
+
+await check('P24 sending a version again is refused when what was sent no longer matches it, apart from line numbers (R25-R-2)', async () => {
+  const r = await approvedRequest(U.requester, 'Wall plugs', [['Plug', '500', 'pc']]);
+  let k = await quotedPackage([r], [[S.supplierB, ['0.5']], [S.supplierC, ['0.6']]]);
+  k = await award(k, S.supplierB);
+  let o = await terms(await ord(U.buyer, 'draft', { package_id: k.id }));
+  o = await ord(U.buyer, 'send', { order_id: o.id, version: o.version });
+  const again = async () => ordRefusal(U.buyer, 'send', { order_id: o.id, version: o.version });
+  assert.equal(await again(), null, 'the same content: the same requests come back');
+  const hf = await handoff('proc_funding', o.id, o.version);
+  const hl = await handoff('proc_legal', o.id, o.version);
+  // What Finance holds says another amount than the version does now.
+  await db.query(`update app_handoffs set payload = jsonb_set(payload, '{amount,total}', '"1.00"') where id = $1`, [hf.id]);
+  assert.equal(await again(), 'sent_content_changed');
+  await db.query(`update app_handoffs set payload = $2 where id = $1`, [hf.id, JSON.stringify(hf.payload)]);
+  // Other lines (a description), however they are numbered.
+  await db.query(`update app_handoffs set payload = jsonb_set(payload, '{lines,0,description}', '"Something else"') where id = $1`, [hf.id]);
+  assert.equal(await again(), 'sent_content_changed');
+  await db.query(`update app_handoffs set payload = $2 where id = $1`, [hf.id, JSON.stringify(hf.payload)]);
+  // Legal holds other terms.
+  await db.query(`update app_handoffs set payload = jsonb_set(payload, '{terms_mode}', '"standard"') where id = $1`, [hl.id]);
+  assert.equal(await again(), 'sent_content_changed');
+  await db.query(`update app_handoffs set payload = $2 where id = $1`, [hl.id, JSON.stringify(hl.payload)]);
+  assert.equal(await again(), null);
 });
 
 await check('P15 browsers cannot read Procurement\'s tables or call its internal functions', async () => {

@@ -54,6 +54,12 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
       - run: node scripts/test-sales-settings-database.mjs
       - run: node scripts/test-sales-board-database.mjs
+      - run: node scripts/test-entitlements-database.mjs
+        env:
+          APP_TEST_EDITION: developers
+      - run: node scripts/test-entitlements-database.mjs
+        env:
+          APP_TEST_EDITION: marketers
       - run: node scripts/engineering-preflight.mjs
       - run: npm test -- --maxWorkers=2
       - run: npm run test:sessions

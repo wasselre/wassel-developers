@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkMigrationData, NEW_MIGRATION_CUTOFF, outsideFunctionBodies } from './check-chain.mjs';
 import { readChain } from './lib/chain.mjs';
 
-const migration = (sql, version = '20261112200000') => ({ file: `${version}_fixture.sql`, version, sql });
+const migration = (sql, version = '20261112050000') => ({ file: `${version}_fixture.sql`, version, sql });
 
 describe('business data in new migrations', () => {
   it('ignores every file at or before the deterministic cut-off', () => {
@@ -27,7 +27,7 @@ describe('business data in new migrations', () => {
       'INSERT INTO public.app_entitlement_log VALUES (1);',
     ].join('\n');
     expect(checkMigrationData([migration(sql)])).toEqual([]);
-    expect(checkMigrationData([migration(sql)], [])[0]).toMatch(/20261112200000_fixture\.sql:3 .*public\.app_entitlement_log/);
+    expect(checkMigrationData([migration(sql)], [])[0]).toMatch(/20261112050000_fixture\.sql:3 .*public\.app_entitlement_log/);
   });
 
   it('names the file, original line and table for inserts, updates and deletes', () => {
@@ -41,9 +41,9 @@ describe('business data in new migrations', () => {
     ].join('\n');
     const problems = checkMigrationData([migration(sql)], []);
     expect(problems).toHaveLength(3);
-    expect(problems[0]).toMatch(/20261112200000_fixture\.sql:2 INSERT INTO writes business table public\.clients/);
-    expect(problems[1]).toMatch(/20261112200000_fixture\.sql:3 UPDATE writes business table public\.records/);
-    expect(problems[2]).toMatch(/20261112200000_fixture\.sql:4 DELETE FROM writes business table public\.chat_messages/);
+    expect(problems[0]).toMatch(/20261112050000_fixture\.sql:2 INSERT INTO writes business table public\.clients/);
+    expect(problems[1]).toMatch(/20261112050000_fixture\.sql:3 UPDATE writes business table public\.records/);
+    expect(problems[2]).toMatch(/20261112050000_fixture\.sql:4 DELETE FROM writes business table public\.chat_messages/);
   });
 
   it('skips dollar-quoted function bodies, comments and strings without losing later writes', () => {

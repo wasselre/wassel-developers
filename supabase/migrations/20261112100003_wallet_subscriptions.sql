@@ -58,11 +58,30 @@ DECLARE module text := CASE p_item
   WHEN 'whatsapp_line_unofficial' THEN 'whatsapp_line'
   WHEN 'whatsapp_line_official' THEN 'whatsapp_official'
   WHEN 'calling_connection_month' THEN 'calling' END;
+  existing_entitled boolean; existing_source text; existing_paid_until date; effective_paid_until date := p_paid_until;
 BEGIN
-  IF module IS NOT NULL AND pg_catalog.to_regprocedure('app_private.entitlement_set(text,boolean,text,date,text)') IS NOT NULL THEN
-    EXECUTE 'SELECT app_private.entitlement_set($1, $2, $3, $4, $5)'
-      USING module, p_entitled, 'addon', p_paid_until, 'wallet subscription ' || p_ref || ': ' || p_note;
+  IF module IS NULL OR pg_catalog.to_regprocedure('app_private.entitlement_set(text,boolean,text,date,text)') IS NULL THEN RETURN; END IF;
+  IF pg_catalog.to_regclass('public.app_entitlements') IS NOT NULL THEN
+    EXECUTE 'SELECT entitled, source, paid_until FROM public.app_entitlements WHERE module = $1'
+      INTO existing_entitled, existing_source, existing_paid_until USING module;
   END IF;
+  IF existing_entitled AND existing_paid_until IS NULL AND existing_source IN ('grandfathered', 'custom') THEN
+    IF pg_catalog.to_regclass('public.app_entitlement_log') IS NOT NULL THEN
+      EXECUTE 'INSERT INTO public.app_entitlement_log(module, entitled, source, paid_until, note) VALUES ($1, $2, $3, $4, $5)'
+        USING module, p_entitled, 'addon', p_paid_until,
+          CASE WHEN p_entitled THEN 'purchase ' ELSE 'end ' END || p_ref || ' over open-ended row';
+    END IF;
+    RETURN;
+  END IF;
+  IF p_entitled AND existing_paid_until IS NOT NULL THEN
+    effective_paid_until := greatest(existing_paid_until, p_paid_until);
+  END IF;
+  BEGIN
+    EXECUTE 'SELECT app_private.entitlement_set($1, $2, $3, $4, $5)'
+      USING module, p_entitled, 'addon', effective_paid_until, 'wallet subscription ' || p_ref || ': ' || p_note;
+  EXCEPTION WHEN OTHERS THEN
+    UPDATE public.app_subscriptions SET meta = meta || jsonb_build_object('entitlement_error', SQLERRM) WHERE ref = p_ref;
+  END;
 END $$;
 
 CREATE OR REPLACE FUNCTION app_private.wallet_subscription_entitlement() RETURNS trigger

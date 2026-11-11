@@ -288,6 +288,21 @@ describe('PITR fleet add-ons', () => {
     expect(subscriptions[0]).toMatchObject({ state: 'cancelled', provider_removed_variant: 'pitr_7' });
   });
 
+  it('never re-applies paused PITR with provider_removed_at without a new request', async () => {
+    const work = { requests: [], cancellations: [{
+      id: 'sub-removed', ref: 'pitr:synthetic:removed', renews_on: '2026-12-01', state: 'paused',
+      paused_after_owed: true, provider_removed_at: '2026-11-11T12:00:00Z', provider_removed_variant: 'pitr_7',
+    }] };
+    const { calls, run } = addonSql(work);
+    const fetchImpl = vi.fn();
+    const exit = await runAddons({ companies: [company], apply: true, runSqlFor: run, fetchImpl, today: '2026-11-11', log: () => {} });
+    expect(exit).toBe(0);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(calls.some((sql) => sql.includes('app_subscription_activate'))).toBe(false);
+    expect(calls.every((sql) => sql.startsWith('SELECT'))).toBe(true);
+    expect(calls.find((sql) => sql.includes('FROM public.app_subscriptions'))).toContain("meta->>'provider_removed_at' IS NULL");
+  });
+
   it('documents that only PITR is handled and storage packs activate in the database', () => {
     const help = readFileSync(new URL('./addons.mjs', import.meta.url), 'utf8');
     expect(help).toContain('Applies only requested PITR');
@@ -316,6 +331,31 @@ describe('fleet billing commands', () => {
     expect(logs.join('\n')).toContain('dry run; no write');
   });
 
+  it.each([[[], false], [['--force'], true]])('passes the mode force flag to the three-argument switch RPC', async (extra, force) => {
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      return [{ r: { ok: true, mode: 'wallet', carried_sar: 0 } }];
+    });
+    const logs = [];
+    const args = ['mode', '--slug', 'synthetic', '--wallet', '--reason', 'approved migration', ...extra];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(calls).toEqual([`SELECT public.app_wallet_switch_mode('wallet', 'approved migration', ${force}) AS r`]);
+    expect(logs.join('\n')).toContain('reason: approved migration');
+    expect(logs.join('\n').includes('force outside the Riyadh days 1–3 switch window')).toBe(force);
+    const help = readFileSync(new URL('./billing.mjs', import.meta.url), 'utf8');
+    expect(help).toContain('[--force]');
+    expect(help).toContain('Riyadh days 1–3');
+  });
+
+  it('requires a reason with a forced mode switch before any SQL', async () => {
+    const run = vi.fn();
+    const args = ['mode', '--slug', 'synthetic', '--wallet', '--force'];
+    await expect(runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: () => {} })).rejects.toThrow('Pass --reason.');
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('records a bank top-up only with apply, using the bank reference idempotently', async () => {
     const calls = [];
     const run = vi.fn(async (_company, sql) => {
@@ -332,11 +372,13 @@ describe('fleet billing commands', () => {
   it.each([
     ['topup outside wallet mode', ['topup', '--slug', 'synthetic', '--amount', '100', '--ref', 'bank-synthetic-1'], 'wallet_not_active'],
     ['wallet mode with an open top-up', ['mode', '--slug', 'synthetic', '--wallet', '--reason', 'approved migration'], 'open_topup'],
+    ['wallet mode outside the switch window', ['mode', '--slug', 'synthetic', '--wallet', '--reason', 'approved migration'], 'switch_window'],
   ])('prints the database refusal for %s and exits 1', async (_label, args, reason) => {
     const run = vi.fn(async () => [{ r: { ok: false, reason } }]);
     const logs = [];
     const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
     expect(exit).toBe(1);
+    expect(run).toHaveBeenCalledOnce();
     expect(logs.join('\n')).toContain(`The database refused: ${reason}`);
   });
 
@@ -382,7 +424,8 @@ describe('fleet billing commands', () => {
     expect(run).toHaveBeenCalledOnce();
     expect(run.mock.calls[0][1]).toContain('FROM public.app_wallet w');
     expect(run.mock.calls[0][1]).toContain('ORDER BY month DESC LIMIT 1');
-    expect(run.mock.calls[0][1]).toContain("l.kind <> 'refund' AND l.at >= app_private.ai_month_end(latest.month)");
+    expect(run.mock.calls[0][1]).toContain("l.kind <> 'refund' AND l.pocket = 'main' AND l.amount_sar <> 0");
+    expect(run.mock.calls[0][1]).toContain('l.at >= app_private.ai_month_end(latest.month)');
     expect(logs.join('\n')).toContain('latest wallet month 2026-10 is not closed');
   });
 
@@ -404,6 +447,33 @@ describe('fleet billing commands', () => {
     expect(exit).toBe(1);
     expect(run).toHaveBeenCalledOnce();
     expect(logs.join('\n')).toContain('non-refund wallet activity exists after the previous month was closed');
+  });
+
+  it('allows the October top-up, November included grant, October close, then refund sequence', async () => {
+    const ledger = [
+      { kind: 'topup', pocket: 'main', amount_sar: 500, at: '2026-10-20T12:00:00+03:00' },
+      { kind: 'included_grant', pocket: 'included', amount_sar: 50, at: '2026-11-01T00:00:00+03:00' },
+      { kind: 'included_expire', pocket: 'included', amount_sar: -10, at: '2026-11-01T00:00:01+03:00' },
+      { kind: 'hold', pocket: 'main', amount_sar: 0, at: '2026-11-02T12:00:00+03:00' },
+      { kind: 'hold_release', pocket: 'main', amount_sar: 0, at: '2026-11-02T13:00:00+03:00' },
+      { kind: 'owed', pocket: 'main', amount_sar: 0, at: '2026-11-02T14:00:00+03:00' },
+      { kind: 'charge', pocket: 'main', amount_sar: 0, at: '2026-11-02T15:00:00+03:00' },
+    ];
+    const activityAfterClose = ledger.some((row) => row.kind !== 'refund' && row.pocket === 'main'
+      && row.amount_sar !== 0 && row.at >= '2026-11-01T00:00:00+03:00');
+    expect(activityAfterClose).toBe(false);
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      if (sql.includes('app_wallet_debit')) return [{ r: { ok: true, balance_sar: 400, mode: 'wallet' } }];
+      expect(sql).toContain("l.pocket = 'main' AND l.amount_sar <> 0");
+      return [{ ...openRefund, activity_after_close: activityAfterClose }];
+    });
+    const args = ['refund', '--slug', 'synthetic', '--amount', '100', '--to', 'transfer', '--credit-note', 'CN-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: () => {} });
+    expect(exit).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toContain("app_wallet_debit('refund', 100, 'CN-synthetic'");
   });
 
   it.each(['generic_hold', 'ai_hold'])('refuses a refund while an open %s exists', async (hold) => {

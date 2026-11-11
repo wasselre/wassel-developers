@@ -2,7 +2,8 @@
 /**
  * Wassel's wallet operations. Mutations are dry runs unless --apply is explicit.
  *
- *   node scripts/fleet/billing.mjs mode --slug s --wallet|--postpaid --reason "…" [--apply]
+ *   node scripts/fleet/billing.mjs mode --slug s --wallet|--postpaid --reason "…" [--force] [--apply]
+ *   Wallet mode switches are for Riyadh days 1–3; --force with --reason records an exception.
  *   node scripts/fleet/billing.mjs price set --service k --cost N --basis usd|sar|fixed [--margin 30] [--factor 1]
  *        [--fixed N|--unset] --from YYYY-MM-01 (--slug s|--all) [--now --reason "…"] [--apply]
  *   node scripts/fleet/billing.mjs price list --slug s

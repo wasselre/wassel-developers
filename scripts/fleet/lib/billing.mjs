@@ -354,10 +354,11 @@ export async function runBillingCommand({ args, companies, apply = false, runSql
     if (args.includes('--wallet') === args.includes('--postpaid')) throw new Error('Pass exactly one of --wallet or --postpaid.');
     const mode = args.includes('--wallet') ? 'wallet' : 'ai_postpaid';
     const reason = requireReason(args);
+    const force = args.includes('--force');
     await each(async (company) => {
-      log(`${company.slug}: ${apply ? 'switch' : 'would switch'} billing mode to ${mode}; reason: ${reason}${apply ? '' : ' (dry run; no write)'}`);
+      log(`${company.slug}: ${apply ? 'switch' : 'would switch'} billing mode to ${mode}; reason: ${reason}${force ? '; force outside the Riyadh days 1–3 switch window' : ''}${apply ? '' : ' (dry run; no write)'}`);
       if (!apply) return;
-      const [row] = await runSqlFor(company, `SELECT public.app_wallet_switch_mode(${quote(mode)}, ${quote(reason)}) AS r`);
+      const [row] = await runSqlFor(company, `SELECT public.app_wallet_switch_mode(${quote(mode)}, ${quote(reason)}, ${force}) AS r`);
       const result = rpcResult(row);
       log(`${company.slug}: mode ${result.mode}, carried SAR ${money(result.carried_sar)}${result.already ? ' (already)' : ''}`);
     });
@@ -423,7 +424,8 @@ export async function runBillingCommand({ args, companies, apply = false, runSql
         EXISTS (SELECT 1 FROM public.app_wallet_holds WHERE state = 'open' AND NOT shadow) AS generic_hold,
         EXISTS (SELECT 1 FROM public.app_ai_holds WHERE settled_at IS NULL) AS ai_hold,
         EXISTS (SELECT 1 FROM public.app_wallet_ledger l
-          WHERE latest.month IS NOT NULL AND l.kind <> 'refund' AND l.at >= app_private.ai_month_end(latest.month)) AS activity_after_close
+          WHERE latest.month IS NOT NULL AND l.kind <> 'refund' AND l.pocket = 'main' AND l.amount_sar <> 0
+            AND l.at >= app_private.ai_month_end(latest.month)) AS activity_after_close
         FROM public.app_wallet w
         LEFT JOIN LATERAL (SELECT month, frozen FROM public.app_wallet_months ORDER BY month DESC LIMIT 1) latest ON true
         WHERE w.id`);

@@ -2,6 +2,7 @@
 /**
  * Applies only requested PITR add-ons through Supabase's documented Management API.
  * Storage packs activate inside app_addon_request; other add-ons stay with their owning segment.
+ * Paused PITR marked provider_removed_at is never re-applied without a new request.
  * Dry run by default: prints the work and changes neither the database nor Supabase.
  *
  *   node scripts/fleet/addons.mjs [--slug s] [--apply]

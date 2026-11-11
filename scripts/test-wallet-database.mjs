@@ -1126,5 +1126,87 @@ await check('RV-13 abandoned payments expire before switching and in the daily j
   } finally { await clean.close(); }
 });
 
+const bootEntitlementDatabase = async () => {
+  const clean = await bootWalletDatabase();
+  await clean.exec(`CREATE TABLE public.app_entitlements(module text PRIMARY KEY, entitled boolean, source text, paid_until date);
+    CREATE TABLE public.app_entitlement_log(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      module text NOT NULL, entitled boolean, source text, paid_until date, note text NOT NULL);
+    CREATE OR REPLACE FUNCTION app_private.entitlement_set(p_module text, p_entitled boolean, p_source text, p_paid_until date, p_note text)
+    RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      INSERT INTO public.app_entitlements(module,entitled,source,paid_until) VALUES (p_module,p_entitled,p_source,p_paid_until)
+      ON CONFLICT (module) DO UPDATE SET entitled=EXCLUDED.entitled,source=EXCLUDED.source,paid_until=EXCLUDED.paid_until;
+      INSERT INTO public.app_entitlement_log(module,entitled,source,paid_until,note)
+      VALUES (p_module,p_entitled,p_source,p_paid_until,p_note);
+    END $$;
+    INSERT INTO public.app_wallet_ledger(kind,amount_sar,pocket,ref,balance_after)
+    VALUES ('topup',1000,'main','entitlement-test-opening',1000);
+    UPDATE public.app_wallet SET billing_mode='wallet',subscriptions_enabled=true,balance_sar=1000;`);
+  return clean;
+};
+
+await check('entitlements preserve open-ended rows and only log skipped purchases and ends', async () => {
+  const clean = await bootEntitlementDatabase();
+  const oneClean = async (sql, args = []) => (await clean.query(sql, args)).rows[0];
+  try {
+    await clean.query(`insert into public.app_entitlements values ('recovery',true,'grandfathered',null)`);
+    const activated = (await oneClean(`select public.app_subscription_activate('pitr',1,'open-ended-grandfathered','{}') as v`)).v;
+    assert.equal(activated.ok, true, JSON.stringify(activated));
+    let current = await oneClean(`select entitled,source,paid_until from public.app_entitlements where module='recovery'`);
+    assert.deepEqual(current, { entitled: true, source: 'grandfathered', paid_until: null });
+    assert.ok(Number((await oneClean(`select count(*)::int as n from public.app_entitlement_log
+      where note='purchase open-ended-grandfathered over open-ended row'`)).n) >= 1);
+    const ended = (await oneClean(`select public.app_subscription_end('open-ended-grandfathered',false) as v`)).v;
+    assert.equal(ended.ok, true);
+    current = await oneClean(`select entitled,source,paid_until from public.app_entitlements where module='recovery'`);
+    assert.deepEqual(current, { entitled: true, source: 'grandfathered', paid_until: null });
+    assert.equal(Number((await oneClean(`select count(*)::int as n from public.app_entitlement_log
+      where note='end open-ended-grandfathered over open-ended row'`)).n), 1);
+    assert.equal(Number((await oneClean(`select count(*)::int as n from public.app_entitlement_log
+      where note like 'wallet subscription open-ended-grandfathered%'`)).n), 0);
+  } finally { await clean.close(); }
+});
+
+await check('entitlement activations and renewals only move paid_until forward', async () => {
+  const clean = await bootEntitlementDatabase();
+  const oneClean = async (sql, args = []) => (await clean.query(sql, args)).rows[0];
+  try {
+    const nextMonth = (await oneClean(`select (date_trunc('month',now() at time zone app_private.ai_zone())+interval '1 month')::date::text as d`)).d;
+    const followingMonth = (await oneClean(`select ($1::date+interval '1 month')::date::text as d`, [nextMonth])).d;
+    const later = (await oneClean(`select ($1::date+interval '6 months')::date::text as d`, [nextMonth])).d;
+    await clean.query(`insert into public.app_entitlements values ('recovery',true,'addon',date_trunc('month',now() at time zone app_private.ai_zone())::date)`);
+    const activated = (await oneClean(`select public.app_subscription_activate('pitr',1,'addon-forward','{}') as v`)).v;
+    assert.equal(activated.ok, true, JSON.stringify(activated));
+    assert.equal((await oneClean(`select paid_until::text as d from public.app_entitlements where module='recovery'`)).d, nextMonth);
+    const renewed = (await oneClean(`select app_private.wallet_subscription_renew_on($1::date) as v`, [nextMonth])).v;
+    assert.equal(renewed.renewed, 1);
+    assert.equal((await oneClean(`select paid_until::text as d from public.app_entitlements where module='recovery'`)).d, followingMonth);
+    await clean.query(`update public.app_entitlements set paid_until=$1 where module='recovery'`, [later]);
+    const noShorten = (await oneClean(`select public.app_subscription_activate('pitr',1,'addon-no-shorten','{}') as v`)).v;
+    assert.equal(noShorten.ok, true, JSON.stringify(noShorten));
+    assert.equal((await oneClean(`select paid_until::text as d from public.app_entitlements where module='recovery'`)).d, later);
+  } finally { await clean.close(); }
+});
+
+await check('entitlement errors are recorded without aborting activation or ending', async () => {
+  const clean = await bootEntitlementDatabase();
+  const oneClean = async (sql, args = []) => (await clean.query(sql, args)).rows[0];
+  try {
+    await clean.exec(`CREATE OR REPLACE FUNCTION app_private.entitlement_set(p_module text, p_entitled boolean, p_source text, p_paid_until date, p_note text)
+      RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+      BEGIN RAISE EXCEPTION 'synthetic entitlement refusal' USING ERRCODE='WS409'; END $$;`);
+    const activated = (await oneClean(`select public.app_subscription_activate('pitr',1,'entitlement-raises','{}') as v`)).v;
+    assert.equal(activated.ok, true, JSON.stringify(activated));
+    let subscription = await oneClean(`select state,meta from public.app_subscriptions where ref='entitlement-raises'`);
+    assert.equal(subscription.state, 'active');
+    assert.equal(subscription.meta.entitlement_error, 'synthetic entitlement refusal');
+    const ended = (await oneClean(`select public.app_subscription_end('entitlement-raises',false) as v`)).v;
+    assert.equal(ended.ok, true);
+    subscription = await oneClean(`select state,meta from public.app_subscriptions where ref='entitlement-raises'`);
+    assert.equal(subscription.state, 'cancelled');
+    assert.equal(subscription.meta.entitlement_error, 'synthetic entitlement refusal');
+  } finally { await clean.close(); }
+});
+
 console.log(`${passed} wallet checks passed, ${failed} failed`);
 await db.close();

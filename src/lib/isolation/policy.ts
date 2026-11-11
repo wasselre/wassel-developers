@@ -12,6 +12,7 @@ import { studioWriterPathEnabled } from './studioWriter.js';
 import { websitePathEnabled } from './website.js';
 import { brokerPortalPathEnabled } from './brokerPortal.js';
 import { trackedLinkPathEnabled } from './trackedLink.js';
+import { fleetMonitorPathEnabled } from './fleetMonitor.js';
 import { fileActionsPathEnabled } from './files.js';
 import { telephonyPathEnabled } from './telephony.js';
 
@@ -52,7 +53,7 @@ export function assertServiceAccessAllowed(): void {
 // Reviewed routes authenticate callers and enforce their own runtime activation.
 // New capabilities require a reviewed change to this allowlist.
 export function apiPathEnabled(path: string): boolean {
-  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || whatsappCloudPathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || aiBillingPathEnabled(path) || billingPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || websitePathEnabled(path) || brokerPortalPathEnabled(path) || trackedLinkPathEnabled(path) || fileActionsPathEnabled(path) || telephonyPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
+  return path === '/api/version' || instagramPathEnabled(path) || whatsappPathEnabled(path) || whatsappCloudPathEnabled(path) || metaPathEnabled(path) || clientSummaryPathEnabled(path) || aiBillingPathEnabled(path) || billingPathEnabled(path) || reservationLinkPathEnabled(path) || studioWriterPathEnabled(path) || websitePathEnabled(path) || brokerPortalPathEnabled(path) || trackedLinkPathEnabled(path) || fleetMonitorPathEnabled(path) || fileActionsPathEnabled(path) || telephonyPathEnabled(path) || (maqsam.enabled && maqsam.apiPaths.includes(path));
 }
 
 export function externalActionsEnabled(): boolean {

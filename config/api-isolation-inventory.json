@@ -49,6 +49,7 @@
     "api/billing/pay.ts",
     "api/billing/confirm.ts",
     "api/billing/moyasar-webhook.ts",
-    "api/billing/subscriptions.ts"
+    "api/billing/subscriptions.ts",
+    "api/fleet/monitor.ts"
   ]
 }

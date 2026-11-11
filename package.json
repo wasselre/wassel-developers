@@ -23,6 +23,7 @@
     "test:sales:db": "node scripts/test-sales-database.mjs",
     "test:setup:db": "node scripts/test-setup-database.mjs",
     "test:wallet:db": "node scripts/test-wallet-database.mjs",
+    "test:fleet-monitor:db": "node scripts/test-fleet-monitor-database.mjs",
     "generate:sales": "node scripts/generate-sales-catalog.mjs && node scripts/generate-sales-migration.mjs"
   },
   "dependencies": {

@@ -791,7 +791,7 @@ test('an edition freshness refusal is needs-attention with an executable repair 
   });
   assert.equal(result.status, 'needs-attention');
   assert.equal(result.attention[0].detail, reason);
-  assert.equal(result.attention[0].action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition developers --reason "onboarding repair" --replace-grandfathered; then apply the edition defaults with build-editions\' applyEditionDefaults');
+  assert.equal(result.attention[0].action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition developers --reason "onboarding repair" --replace-grandfathered; then node scripts/fleet/entitlements.mjs apply-defaults --slug demo1 --allow-company demo1 --edition developers');
   assert.equal(writes.at(-1).status, 'needs-attention');
   assert.equal(writes.at(-1).steps.edition.status, 'needs-attention');
   assert.equal(writes.at(-1).steps.edition.detail, reason);
@@ -809,7 +809,7 @@ test('an edition mismatch refusal names both explicit repair flags', async () =>
     }),
   });
   assert.equal(result.status, 'needs-attention');
-  assert.equal(result.action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition marketers --reason "onboarding repair" --replace-grandfathered --change-edition; then apply the edition defaults with build-editions\' applyEditionDefaults');
+  assert.equal(result.action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition marketers --reason "onboarding repair" --replace-grandfathered --change-edition; then node scripts/fleet/entitlements.mjs apply-defaults --slug demo1 --allow-company demo1 --change-edition --edition marketers');
 });
 
 test('edition remains mandatory with entitlements and skips a chain without its table', async () => {

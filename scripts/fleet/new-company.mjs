@@ -278,7 +278,13 @@ function editionRepairAction(ctx, currentEdition, reason) {
   if (!reason.includes('every entitlement row to be grandfathered')) flags.push('--replace-grandfathered');
   if ((currentEdition?.edition && currentEdition.edition !== ctx.edition)
     || (ctx.previous?.edition && ctx.previous.edition !== ctx.edition)) flags.push('--change-edition');
-  return `node scripts/fleet/entitlements.mjs apply-edition --slug ${ctx.slug} --allow-company ${ctx.slug} --edition ${ctx.edition} --reason "onboarding repair"${flags.length ? ` ${flags.join(' ')}` : ''}; then apply the edition defaults with build-editions' applyEditionDefaults`;
+  // build-editions' apply-defaults (insert-if-absent): no --allow-company for the test slug, --change-edition only when the recorded edition differs.
+  const defaultsFlags = [
+    ...(ctx.slug === 'test' ? [] : [`--allow-company ${ctx.slug}`]),
+    ...(flags.includes('--change-edition') ? ['--change-edition'] : []),
+  ];
+  return `node scripts/fleet/entitlements.mjs apply-edition --slug ${ctx.slug} --allow-company ${ctx.slug} --edition ${ctx.edition} --reason "onboarding repair"${flags.length ? ` ${flags.join(' ')}` : ''}`
+    + `; then node scripts/fleet/entitlements.mjs apply-defaults --slug ${ctx.slug}${defaultsFlags.length ? ` ${defaultsFlags.join(' ')}` : ''} --edition ${ctx.edition}`;
 }
 
 async function editionStep(ctx) {

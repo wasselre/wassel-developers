@@ -279,6 +279,17 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
             {!railCollapsed && <span>{t('nav.home')}</span>}
           </NavLink>
 
+          {canPage('setup') && (
+            <NavLink
+              to="/setup"
+              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+              title={railCollapsed ? (isAr ? 'دليل البدء' : 'Get started') : undefined}
+            >
+              <Clipboard size={20} className="text-[#B8734F]" />
+              {!railCollapsed && <span>{isAr ? 'دليل البدء' : 'Get started'}</span>}
+            </NavLink>
+          )}
+
           {/* All files: a search across every file the person can see, for those who look after
               material (files_library). Everyone else meets files inside their workspace's shelf. */}
           {canPage('files_library') && (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, ImageUp, LoaderCircle, RefreshCw, Save } from 'lucide-react';
+import { Check, ChevronDown, ImageUp, LoaderCircle, RefreshCw, Save } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { COMPANY_FILE_MAX_BYTES, companyLogoUrl, getCompanyProfile, uploadCompanyFile } from '@/lib/companyProfile/client';
 import type { CompanyProfile } from '@/lib/companyProfile/format';
@@ -7,10 +7,11 @@ import { saveCompanyBilling } from '@/lib/setup/client';
 import { setupCompanyProblem, type SetupCompanyField } from '@/lib/setup/company';
 import type { SetupStatusItem } from '@/lib/setup/items';
 import { useAppStore } from '@/stores/appStore';
-import { SetupError, SetupField, SetupStateChip, setupPanelClass, setupSecondaryButtonClass, useSetupSkeleton } from './ui';
+import { SetupError, SetupField, SetupStateChip, setupPanelClass, setupQuietButtonClass, setupSecondaryButtonClass, useSetupSkeleton } from './ui';
 
 type TextKey = SetupCompanyField;
 type Errors = Partial<Record<TextKey, string>>;
+const optionalFields: TextKey[] = ['legal_name_ar', 'legal_name_en', 'commercial_registration', 'website', 'support_phone', 'support_email', 'primary_color'];
 
 export default function CompanyDetailsCard({ item, onSaved }: { item: SetupStatusItem; onSaved: () => Promise<void> }) {
   const isAr = useAppStore((state) => state.language) === 'ar';
@@ -24,6 +25,7 @@ export default function CompanyDetailsCard({ item, onSaved }: { item: SetupStatu
   const [conflict, setConflict] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Errors>({});
   const [saved, setSaved] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const skeleton = useSetupSkeleton(loading);
 
   const load = async () => {
@@ -78,7 +80,7 @@ export default function CompanyDetailsCard({ item, onSaved }: { item: SetupStatu
     setBusy('save'); setError(''); setRetry(''); setConflict(false); setSaved(false);
     try {
       const profile = { ...form, display_name_ar: form.display_name_ar || form.legal_name_ar, display_name_en: form.display_name_en || form.legal_name_en };
-      const result = await saveCompanyBilling(profile);
+      const result = await saveCompanyBilling(profile, original);
       setForm(result); setOriginal(result); setSaved(true);
       await onSaved();
     } catch (cause) {
@@ -89,6 +91,7 @@ export default function CompanyDetailsCard({ item, onSaved }: { item: SetupStatu
     } finally { setBusy(''); }
   };
   const missingLabels: Record<string, [string, string]> = { name: ['اسم الشركة', 'Company name'], vat_number: ['الرقم الضريبي', 'VAT number'], address: ['العنوان', 'Address'] };
+  const showMore = moreOpen || optionalFields.some((key) => Boolean(fieldErrors[key]));
 
   return <section id="company-details" className={setupPanelClass} aria-labelledby="company-details-title">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -102,12 +105,15 @@ export default function CompanyDetailsCard({ item, onSaved }: { item: SetupStatu
     <div className="mt-6 grid gap-4 md:grid-cols-2">
       {field('display_name_ar', 'الاسم التجاري بالعربية', 'Display name in Arabic', { maxLength: 120 })}
       {field('display_name_en', 'الاسم التجاري بالإنجليزية', 'Display name in English', { dir: 'ltr', maxLength: 120 })}
-      {field('legal_name_ar', 'الاسم النظامي بالعربية', 'Legal name in Arabic', { maxLength: 250 })}
-      {field('legal_name_en', 'الاسم النظامي بالإنجليزية', 'Legal name in English', { dir: 'ltr', maxLength: 250 })}
-      {field('commercial_registration', 'السجل التجاري (اختياري)', 'Commercial registration (optional)', { dir: 'ltr', maxLength: 40, inputMode: 'numeric' })}
       {field('vat_number', 'الرقم الضريبي (15 رقماً)', 'VAT number (15 digits)', { dir: 'ltr', maxLength: 15, inputMode: 'numeric' })}
       {field('address_ar', 'العنوان بالعربية', 'Address in Arabic', { maxLength: 500 })}
       {field('address_en', 'العنوان بالإنجليزية', 'Address in English', { dir: 'ltr', maxLength: 500 })}
+    </div>
+    <button type="button" className={`${setupQuietButtonClass} mt-4`} aria-expanded={showMore} aria-controls="company-more-details" onClick={() => setMoreOpen((value) => !value)}><ChevronDown size={20} className={showMore ? 'rotate-180' : ''} aria-hidden="true" />{t('تفاصيل إضافية', 'More details')}</button>
+    {showMore && <div id="company-more-details" className="mt-4 grid gap-4 md:grid-cols-2">
+      {field('legal_name_ar', 'الاسم النظامي بالعربية', 'Legal name in Arabic', { maxLength: 250 })}
+      {field('legal_name_en', 'الاسم النظامي بالإنجليزية', 'Legal name in English', { dir: 'ltr', maxLength: 250 })}
+      {field('commercial_registration', 'السجل التجاري (اختياري)', 'Commercial registration (optional)', { dir: 'ltr', maxLength: 40, inputMode: 'numeric' })}
       {field('website', 'الموقع الإلكتروني', 'Website', { dir: 'ltr', maxLength: 200, inputMode: 'url' })}
       {field('support_phone', 'هاتف الدعم', 'Support phone', { dir: 'ltr', maxLength: 40, inputMode: 'tel' })}
       {field('support_email', 'بريد الدعم', 'Support email', { dir: 'ltr', maxLength: 200, type: 'email', inputMode: 'email' })}
@@ -124,7 +130,7 @@ export default function CompanyDetailsCard({ item, onSaved }: { item: SetupStatu
         </div>
         {form.logo_path !== original.logo_path && <p className="mt-2 text-sm text-[#6B4226]">{t('تم اختيار الشعار — احفظ للاحتفاظ به.', 'Logo chosen — save to keep it.')}</p>}
       </div>
-    </div>
+    </div>}
     {!form.can_edit ? <p className="mt-5 text-base text-[#6B4226]">{t('للاطلاع فقط: تحتاج صلاحية إدارة ملف الشركة من مدير النظام للتعديل والحفظ.', 'Read only: you need Company profile management permission from a system administrator to edit and save.')}</p>
       : <Button className="mt-6 min-h-11 w-full bg-[#6B4226] text-base text-[#F8F5E9] shadow-none hover:bg-[#302820] sm:w-auto" disabled={Boolean(busy)} onClick={() => void save()}>
         {busy === 'save' ? <LoaderCircle size={20} className="animate-spin" aria-hidden="true" /> : saved ? <Check size={20} aria-hidden="true" /> : <Save size={20} aria-hidden="true" />}

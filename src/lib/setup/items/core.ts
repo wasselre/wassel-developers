@@ -18,7 +18,7 @@ const coreItems: SetupItem[] = [
   {
     key: 'sales_team_ready', kind: 'sales', order: 110, required: true,
     labelAr: 'مدير المبيعات والموظف', labelEn: 'Sales manager and agent',
-    hintAr: 'ينشئ مالك النظام أو مدير Technical الأشخاص ويرسل دعوات الفريق، ثم تُسند أدوار مدير المبيعات والموظف من إعدادات المبيعات.',
+    hintAr: 'ينشئ مالك النظام أو مدير التقنية الأشخاص ويرسل دعوات الفريق، ثم تُسند أدوار مدير المبيعات والموظف من إعدادات المبيعات.',
     hintEn: 'A system owner or Technical administrator creates people and sends team invitations; assign the Sales manager and agent roles in Sales settings.',
     link: '/sales-workspace/settings', module: 'sales',
   },

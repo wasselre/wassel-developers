@@ -17,27 +17,7 @@ JOIN public.app_permission_catalog c ON c.key IN ('setup.view', 'setup.skip')
 WHERE r.key = 'manager' OR (w.kind = 'technical' AND r.key = 'admin')
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 
-CREATE OR REPLACE FUNCTION public.app_access_me() RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE me uuid := app_private.app_user_id(); owner boolean := app_private.is_system_owner();
-BEGIN
-  IF me IS NULL THEN RAISE EXCEPTION 'Active account required' USING ERRCODE = '42501'; END IF;
-  RETURN jsonb_build_object(
-    'user_id', me, 'is_owner', owner,
-    'kinds', coalesce((SELECT jsonb_agg(jsonb_build_object('kind', k.kind, 'name_en', k.name_en, 'name_ar', k.name_ar, 'icon', k.icon, 'sort', k.sort) ORDER BY k.sort)
-      FROM public.app_workspace_kinds k WHERE k.is_workspace), '[]'::jsonb),
-    'model_grants', coalesce((SELECT jsonb_agg(jsonb_build_object('model', g.model_name, 'kind', g.workspace_kind, 'view', g.view_key, 'edit', g.edit_key,
-      'delete', g.delete_key, 'hidden', g.nav_hidden, 'guarded', g.guarded_fields) ORDER BY g.model_name)
-      FROM public.app_model_grants g), '[]'::jsonb),
-    'workspaces', coalesce((SELECT jsonb_agg(jsonb_build_object(
-      'id', w.id, 'kind', w.kind, 'name_en', w.name_en, 'name_ar', w.name_ar,
-      'member', owner OR EXISTS (SELECT 1 FROM app_private.user_role_ids(w.id, me)),
-      'can_configure', app_private.can_configure(w.id),
-      'permissions', coalesce((SELECT jsonb_object_agg(c.key, app_private.user_scope(w.id, me, c.key))
-        FROM public.app_permission_catalog c
-        WHERE c.workspace_kind IN ('any', w.kind) AND app_private.user_scope(w.id, me, c.key) <> 'none'), '{}'::jsonb)
-      ) ORDER BY (SELECT k.sort FROM public.app_workspace_kinds k WHERE k.kind = w.kind)) FROM public.app_workspaces w), '[]'::jsonb));
-END $$;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS invited_at timestamptz;
 
 CREATE TABLE app_private.setup_items (
   key text PRIMARY KEY CHECK (key ~ '^[a-z][a-z0-9_]{2,80}$'),
@@ -221,7 +201,7 @@ BEGIN
     website = nullif(site, ''), support_phone = phone, support_email = mail,
     address_ar = btrim(coalesce(p_profile->>'address_ar', '')),
     address_en = btrim(coalesce(p_profile->>'address_en', '')),
-    commercial_registration = btrim(coalesce(p_profile->>'commercial_registration', '')),
+    commercial_registration = CASE WHEN p_profile ? 'commercial_registration' THEN btrim(coalesce(p_profile->>'commercial_registration', '')) ELSE cur.commercial_registration END,
     vat_number = CASE WHEN p_profile ? 'vat_number' THEN vat ELSE vat_number END,
     primary_color = color,
     version = version + 1, updated_by = actor, updated_at = now()
@@ -262,6 +242,9 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public,
 DECLARE
   actor uuid := app_private.app_user_id();
   profile jsonb;
+  profile_input jsonb;
+  current_profile public.app_company_profile;
+  existing_buyer jsonb;
   buyer jsonb;
   allowed text[] := ARRAY['base_version', 'display_name_ar', 'display_name_en', 'legal_name_ar', 'legal_name_en',
     'logo_path', 'stamp_path', 'website', 'support_phone', 'support_email', 'address_ar', 'address_en',
@@ -285,12 +268,24 @@ BEGIN
   IF vat <> '' AND vat !~ '^3[0-9]{13}3$' THEN
     RAISE EXCEPTION 'Enter a 15-digit VAT number that starts and ends with 3' USING ERRCODE = 'WS422';
   END IF;
-  profile := public.app_company_profile_save(p - 'base_version', (p->>'base_version')::integer);
+  SELECT * INTO current_profile FROM public.app_company_profile WHERE id FOR UPDATE;
+  SELECT s.buyer INTO existing_buyer FROM public.app_ai_billing_settings s WHERE s.id;
+  profile_input := p - 'base_version';
+  IF NOT p ? 'commercial_registration' THEN
+    profile_input := profile_input || jsonb_build_object('commercial_registration', current_profile.commercial_registration);
+  END IF;
+  profile := public.app_company_profile_save(profile_input, (p->>'base_version')::integer);
   buyer := jsonb_strip_nulls(jsonb_build_object(
-    'name_ar', coalesce(nullif(btrim(p->>'legal_name_ar'), ''), nullif(btrim(p->>'display_name_ar'), '')),
-    'name_en', coalesce(nullif(btrim(p->>'legal_name_en'), ''), nullif(btrim(p->>'display_name_en'), '')),
+    'name_ar', coalesce(nullif(btrim(p->>'legal_name_ar'), ''), CASE WHEN coalesce(
+      nullif(btrim(existing_buyer->>'name'), ''), nullif(btrim(existing_buyer->>'name_ar'), ''), nullif(btrim(existing_buyer->>'name_en'), '')
+      ) IS NULL THEN nullif(btrim(p->>'display_name_ar'), '') END),
+    'name_en', coalesce(nullif(btrim(p->>'legal_name_en'), ''), CASE WHEN coalesce(
+      nullif(btrim(existing_buyer->>'name'), ''), nullif(btrim(existing_buyer->>'name_ar'), ''), nullif(btrim(existing_buyer->>'name_en'), '')
+      ) IS NULL THEN nullif(btrim(p->>'display_name_en'), '') END),
     'vat_number', nullif(btrim(coalesce(p->>'vat_number', '')), ''),
-    'cr_number', nullif(btrim(coalesce(p->>'commercial_registration', '')), ''),
+    'cr_number', CASE WHEN p ? 'commercial_registration'
+      AND btrim(coalesce(p->>'commercial_registration', '')) IS DISTINCT FROM btrim(coalesce(current_profile.commercial_registration, ''))
+      THEN nullif(btrim(p->>'commercial_registration'), '') END,
     'address_ar', nullif(btrim(coalesce(p->>'address_ar', '')), ''),
     'address_en', nullif(btrim(coalesce(p->>'address_en', '')), ''),
     'email', nullif(btrim(coalesce(p->>'support_email', '')), ''),
@@ -320,11 +315,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
 $$;
 
 CREATE FUNCTION app_private.setup_check_team_invited() RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, auth, app_private, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.app_workspace_members m
     JOIN public.users u ON u.id = m.user_id AND u.is_active
+    LEFT JOIN auth.users a ON a.id = u.auth_uid
     WHERE m.status = 'active'
+      AND (u.invited_at IS NOT NULL OR a.last_sign_in_at IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM public.app_system_owners o WHERE o.user_id = m.user_id))
 $$;
 

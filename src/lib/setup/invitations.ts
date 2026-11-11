@@ -19,10 +19,16 @@ export interface SetupInvitationResult {
   error?: string;
 }
 
+export interface SetupInvitationMembership {
+  role_ids: string[];
+  team_id: string | null;
+  status: 'invited' | 'active' | 'removed';
+}
+
 export interface SetupInvitationServices {
   savePerson: (user: User) => { ok: boolean; reason?: string };
-  saveMember: (workspaceId: string, userId: string, roleIds: string[]) => Promise<unknown>;
-  memberRoles: (workspaceId: string, userId: string) => Promise<string[]>;
+  saveMember: (workspaceId: string, userId: string, roleIds: string[], membership?: Omit<SetupInvitationMembership, 'role_ids'>) => Promise<unknown>;
+  member: (workspaceId: string, userId: string) => Promise<SetupInvitationMembership | null>;
   confirmPerson: (id: string, email: string) => Promise<string | null>;
   invite: (email: string) => Promise<{ error: string | null; invitationUrl?: string; authUid?: string; emailed?: boolean }>;
   applyAuthUid: (userId: string, authUid: string) => void;
@@ -32,10 +38,15 @@ export interface SetupInvitationServices {
 
 const liveServices: SetupInvitationServices = {
   savePerson: (user) => useAppStore.getState().saveUser(user),
-  saveMember: (workspaceId, userId, roleIds) => saveWorkspace(workspaceId, 'member_save', { user_id: userId, role_ids: roleIds, team_id: null, status: 'active' }),
-  memberRoles: async (workspaceId, userId) => {
+  saveMember: (workspaceId, userId, roleIds, membership) => saveWorkspace(workspaceId, 'member_save', {
+    user_id: userId, role_ids: roleIds,
+    team_id: membership ? membership.team_id : null,
+    status: membership ? membership.status : 'active',
+  }),
+  member: async (workspaceId, userId) => {
     const config = await loadWorkspaceConfig(workspaceId);
-    return config.members.find((member) => member.user_id === userId)?.role_ids ?? [];
+    const member = config.members.find((candidate) => candidate.user_id === userId);
+    return member ? { role_ids: member.role_ids, team_id: member.team_id, status: member.status } : null;
   },
   confirmPerson: confirmInvitationPerson,
   invite: inviteUser,
@@ -46,8 +57,12 @@ const liveServices: SetupInvitationServices = {
   now: () => new Date().toISOString(),
 };
 
+export function setupInvitationStarted(draft: SetupInvitationDraft): boolean {
+  return Boolean(draft.name.trim() || draft.email.trim() || draft.workspaceId || draft.roleId);
+}
+
 export function setupInvitationMissing(draft: SetupInvitationDraft): string | null {
-  if (!draft.name.trim() && !draft.email.trim() && !draft.workspaceId && !draft.roleId) return null;
+  if (!setupInvitationStarted(draft)) return null;
   if (!draft.name.trim()) return 'missing_name';
   if (!draft.email.trim()) return 'missing_email';
   if (!draft.workspaceId) return 'missing_workspace';
@@ -63,8 +78,12 @@ export async function inviteSetupMember(draft: SetupInvitationDraft, services: S
   const existingPerson = state.users.find((person) => person.email.trim().toLowerCase() === email && person.id !== draft.id);
   try {
     if (existingPerson) {
-      const roles = await services.memberRoles(draft.workspaceId, existingPerson.id);
-      await services.saveMember(draft.workspaceId, existingPerson.id, [...new Set([...roles, draft.roleId])]);
+      if (existingPerson.is_active === false) return { status: 'error', error: 'member_inactive' };
+      const membership = await services.member(draft.workspaceId, existingPerson.id);
+      if (membership?.status === 'removed') return { status: 'error', error: 'member_removed' };
+      await services.saveMember(draft.workspaceId, existingPerson.id, [...new Set([...(membership?.role_ids ?? []), draft.roleId])], membership ? {
+        team_id: membership.team_id, status: membership.status,
+      } : undefined);
       return { status: 'member_added' };
     }
     const profile = state.profiles.find((candidate) => !candidate.is_admin);

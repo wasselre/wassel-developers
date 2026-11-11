@@ -7,7 +7,7 @@ export const getSetupStatus = () => accessRpc<SetupStatusItem[]>('app_setup_stat
 export const skipSetupItem = (key: string, reason: string) => accessRpc<void>('app_setup_skip', { p_key: key, p_reason: reason });
 export const unskipSetupItem = (key: string) => accessRpc<void>('app_setup_unskip', { p_key: key });
 
-export async function saveCompanyBilling(profile: CompanyProfile): Promise<CompanyProfile> {
+export async function saveCompanyBilling(profile: CompanyProfile, original?: CompanyProfile): Promise<CompanyProfile> {
   const saved = await accessRpc<CompanyProfile>('app_company_billing_save', {
     p: {
       base_version: profile.version,
@@ -22,7 +22,8 @@ export async function saveCompanyBilling(profile: CompanyProfile): Promise<Compa
       support_email: profile.support_email,
       address_ar: profile.address_ar,
       address_en: profile.address_en,
-      commercial_registration: profile.commercial_registration,
+      ...(!original || profile.commercial_registration.trim() !== original.commercial_registration.trim()
+        ? { commercial_registration: profile.commercial_registration } : {}),
       vat_number: profile.vat_number,
       primary_color: profile.primary_color,
     },

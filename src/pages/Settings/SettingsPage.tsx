@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import SetupSettingsLink from '@/pages/Setup/SetupSettingsLink';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { canAccessPage } from '@/lib/permissions';
 import { serviceOn } from '@/lib/services';
 import {
@@ -19,9 +20,10 @@ import {
 // card here; Webhooks is a tab of Workflows (D31) and has no card of its own.
 // A card shows only to whoever may open its page, and canAccessPage keeps the
 // closed builders and the retired pages (src/lib/access/retired.ts) shut for all.
-type SectionId = 'system_admin' | 'team_access' | 'whatsapp' | 'website' | 'marketing' | 'documents';
+type SectionId = 'get_started' | 'system_admin' | 'team_access' | 'whatsapp' | 'website' | 'marketing' | 'documents';
 
 const SECTIONS: { id: SectionId; titleAr: string; titleEn: string }[] = [
+  { id: 'get_started', titleAr: 'دليل البدء', titleEn: 'Get started' },
   { id: 'system_admin', titleAr: 'إدارة النظام', titleEn: 'System Administration' },
   { id: 'team_access', titleAr: 'الفريق والصلاحيات', titleEn: 'Team & Access' },
   { id: 'whatsapp', titleAr: 'واتساب', titleEn: 'WhatsApp' },
@@ -293,6 +295,7 @@ export default function SettingsPage() {
   const loadAccess = useAccessStore((s) => s.load);
   useEffect(() => { void loadAccess(); }, [loadAccess]);
   const visibleCards = CARDS.filter((c) => (!c.service || serviceOn(c.service)) && canAccessPage(currentUserId, users, profiles, c.page, previewProfileId));
+  const canSetup = useCanAccessPage('setup');
 
   return (
     <div className="max-w-4xl">
@@ -311,7 +314,7 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {visibleCards.length === 0 && (
+      {visibleCards.length === 0 && !canSetup && (
         <div className="card p-8 text-center text-charcoal/40">
           <Settings size={32} className="mx-auto mb-3 opacity-30" />
           <p className="text-sm">{t('access.settings_empty_for_role')}</p>
@@ -323,14 +326,15 @@ export default function SettingsPage() {
       <div className="space-y-8">
         {SECTIONS.map((section) => {
           const sectionCards = visibleCards.filter((c) => c.section === section.id);
-          if (sectionCards.length === 0) return null;
+          const setupCard = section.id === 'get_started' && canSetup;
+          if (sectionCards.length === 0 && !setupCard) return null;
           return (
             <section key={section.id}>
               <h2 className="text-[0.6875rem] font-bold text-charcoal/30 uppercase tracking-widest mb-3">
                 {isAr ? section.titleAr : section.titleEn}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {section.id === 'system_admin' && <SetupSettingsLink />}
+                {setupCard && <SetupSettingsLink />}
                 {sectionCards.map((card) => {
                   const Icon = card.icon;
                   return (

@@ -1,16 +1,16 @@
 # Get started
 
-`/setup` is the company's first-run guide. It derives completion from saved business data; nobody can store a "done" tick. The home page shows a slim banner while a required item is open. A lasting Settings entry shows the number of open required items to anyone who can open the guide.
+`/setup` is the company's first-run guide. It derives completion from saved business data; nobody can store a "done" tick. The home page shows a slim banner while a required item is open. A lasting entry in the side navigation and in its own section at the top of Settings shows the number of open required items to anyone who can open the guide.
 
-The home banner's Hide choice and first-home visit flag are intentionally per person and per device. They do not synchronize between devices and remain until that device's application storage is cleared. A person who can skip items can hide the banner; their first home-page visit on each device opens `/setup` once, without redirecting any other route.
+The home banner's Hide choice and first-home visit flag are intentionally per person and per device. They do not synchronize between devices and remain until that device's application storage is cleared. A person who can skip items can hide the banner; their first home-page visit on each device opens `/setup` once, without redirecting any other route. The banner and page count only actual done items; required skipped items are shown separately. All done or skipped required items still count as resolved for home visibility.
 
 ## Permissions and API
 
 - `setup.view` and `setup.skip` are `any` workspace permissions, offered in every workspace's Roles catalogue and inherited by the Manager role of workspace kinds created later.
 - Both keys are seeded to every existing workspace's `manager` role and the Technical `admin` role. System owners pass access checks without a role-name decision at runtime.
 - A person sees ordinary workspace items only when they hold `setup.view` in that item's workspace. Company details appears with `company.profile.manage`; Invite the team appears with `users.invite`. Either company-action key, or `setup.view` in any workspace, opens `/setup`.
-- Skipping also needs `setup.skip` and the item's own configure permission in that workspace. Skips are company-wide, record an optional reason of up to 500 characters, actor and time, and are audited. A real done-check takes precedence over a skip.
-- Each item's link has its own normal page grant. The team card uses the existing person save, `workspace.members.manage`, invitation persistence and `inviteUser` flow. An existing email adds the selected workspace role while preserving the person's other roles; it does not send a second invitation. Successful rows are not re-sent, while failed rows keep their result and can be retried.
+- Skipping also needs `setup.skip` and the item's own configure permission in that workspace. Skips are company-wide, act immediately with an optional inline reason of up to 500 characters, record actor and time, and are audited. The undo bar can reverse the action; a real done-check takes precedence over a skip.
+- Each item's link has its own normal page grant. The team card uses the existing person save, `workspace.members.manage`, invitation persistence and `inviteUser` flow. An existing email adds the selected workspace role while preserving the person's other roles, team and membership status; it does not send a second invitation. Deactivated people and removed memberships are refused rather than reactivated. Successful rows are not re-sent, empty rows are ignored, incomplete rows report their missing field, and failed rows can be retried.
 
 `app_setup_status()` is read-only and returns only the caller's visible items. `app_setup_skip()` and `app_setup_unskip()` change only setup state and its audit entries. `app_setup_progress()` is service-role-only and returns `{ key, state, required }` for company-side fleet progress; it has no browser grants and returns no labels or personal data. The fleet scheduler and Console display are outside this company-side task.
 
@@ -20,9 +20,9 @@ An item's `module` is checked on the server through `app_private.module_on(text)
 
 Company details completes only when the stored buyer on `app_ai_billing_settings` has a name, a Saudi-format VAT number and an address. The name may come from legal or display names. Commercial registration is optional. Saving Company profile in Settings remains a profile-only save through `app_company_profile_save`; it cannot complete this item by itself.
 
-The client's Get started card is the normal source for the buyer. Its `app_company_billing_save` call validates the profile, merges each nonempty buyer value into the stored buyer, and commits both changes atomically. Empty form fields leave existing buyer values unchanged. Legal names fall back to display names after trimming. VAT must be 15 digits beginning and ending with 3. Commercial registration is checked only when a nonempty value is supplied and differs from the stored buyer value, so an unchanged legacy value does not block unrelated edits. The card shows which buyer-derived fields remain missing. It cannot change issuer, plan or margin.
+The client's Get started card is the normal source for the buyer. Its `app_company_billing_save` call validates the profile, merges each nonempty buyer value into the stored buyer, and commits both changes atomically. Empty form fields leave existing buyer values unchanged. An explicitly entered legal name updates the buyer; a display name fills a name only when the stored buyer has no name at all, never replacing an existing buyer legal name. VAT must be 15 digits beginning and ending with 3. The card omits commercial registration unless it was edited. SQL also compares it with the pre-save profile and supplies only a changed value to the buyer merge, so an unchanged legacy profile CR cannot block a colour-only save even when the buyer has no CR. A changed nonempty CR must contain 10 Western digits. Optional company fields sit under More details, which opens automatically for a field error. The card shows which buyer-derived fields remain missing and cannot change issuer, plan or margin.
 
-`scripts/fleet/ai-billing.mjs --buyer-file` is only for Wassel corrections, not normal client setup. The next nonempty save of a field in the client's Get started card overwrites that field; empty fields preserve it.
+`scripts/fleet/ai-billing.mjs --buyer-file` is only for Wassel corrections, not normal client setup. The next nonempty save of a field in the client's Get started card overwrites that field; empty fields preserve it, subject to the buyer-name and unchanged-CR safeguards above.
 
 ## Items and evidence
 
@@ -30,7 +30,7 @@ Required means it counts in the banner's remaining work. Optional items are coun
 
 - Technical:
   - `company_details` (required): name, valid VAT and address on the stored invoice buyer, as above.
-  - `team_invited` (required): an active workspace member with an active user account who is not a system owner.
+  - `team_invited` (required): an active workspace member with an active user account who is not a system owner, with either `public.users.invited_at` or a matching `auth.users.last_sign_in_at`. The existing invitation function sets `invited_at` in its successful `bindTarget` write for both emailed invitations and generated links, after Auth accepts delivery or creates the link. Membership alone is not evidence of a new-person invitation. Existing-person role addition deliberately sends no new invitation.
 - Sales:
   - `sales_team_ready` (required): active members in the seeded `manager` and `agent` roles. Creating people and sending invitations requires the Technical `users.invite` permission, normally held by a system owner or Technical administrator.
   - `sales_project_added` (required): a record in the `all_projects` model.
@@ -84,13 +84,14 @@ Until the check function arrives, both status functions **omit** the item rather
 - Contact capture is enabled by company onboarding and has no app switch. It is therefore not a Get started checklist item.
 - Procurement's checklist item covers only the Legal review threshold; there is no confirmed Finance-link evidence check yet.
 - HR's leave policy starts with editable legal defaults. There is no saved "policy confirmed" marker, so the presence of those rows cannot prove confirmation. HR also has no confirmed employee-import result to check.
-- Invitation Reply-To wording and behaviour belong to the separate email stream, not this company-side guide.
+- `invited_at` is new evidence, not a reconstruction of invitation history. An active legacy member who has neither signed in nor received an invitation through the updated function remains open until a current invitation succeeds; active membership alone must not tick the item. Adding a role to an existing person sends no invitation and therefore creates no such evidence.
+- For an emailed invitation, `invited_at` records Auth's acceptance of the send request, not inbox delivery or acceptance by the recipient. For a generated link, it records successful link creation and persistence; the person still has to copy and deliver that link. Reply-To wording and behaviour belong to the separate email stream, not this company-side guide.
 - WhatsApp, calling/Hatif, social and advertising connections, AI writer/designer activation and wallet top-up belong to their named streams. Their items and checks must use the extension recipe above.
 
 ## Verification
 
-- `npm run test:setup:db`: synthetic PGlite access and role re-saves, buyer merge/completion, skip reasons, service-only progress, missing-hook, module, HR-default and workspace evidence checks. Its header documents the real migrations attempted, their PGlite blockers and each explicit stand-in.
-- `npx vitest run src/lib/setup src/pages/Setup src/lib/access src/lib/companyProfile`: registry, progress, home decisions, invitation retry/membership, company-error mapping and access tests.
+- `npm run test:setup:db`: synthetic PGlite access and role re-saves, invitation/sign-in evidence, buyer-name preservation and fallback, legacy-CR colour-only saves, buyer merge/completion, skip reasons, service-only progress, missing-hook, module, HR-default and workspace evidence checks. Its header documents the real migrations attempted, their PGlite blockers and each explicit stand-in.
+- `npx vitest run src/lib/setup src/pages/Setup src/lib/access src/lib/companyProfile`: registry, progress, home decisions, the card-level invitation loop, invitation retry/membership preservation, company-error mapping and access tests.
 - `node scripts/verify.mjs`: the repository's diff-related guards and checks.
 
 No live company, external invitation provider, rendered browser flow or production flow is exercised by those local checks.

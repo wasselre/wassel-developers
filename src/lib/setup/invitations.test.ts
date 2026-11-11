@@ -6,11 +6,15 @@ const draft: SetupInvitationDraft = { id: 'draft-person', name: 'Test Person', e
 const initial = useAppStore.getState();
 
 function services(overrides: Partial<SetupInvitationServices> = {}) {
-  const calls = { invite: vi.fn(async () => ({ error: null, emailed: true })), confirm: vi.fn(async () => null), saveMember: vi.fn(async () => ({})), applyAuthUid: vi.fn(), memberRoles: vi.fn(async () => ['existing-role']) };
+  const calls = {
+    invite: vi.fn(async () => ({ error: null, emailed: true })), confirm: vi.fn(async () => null),
+    saveMember: vi.fn(async () => ({})), applyAuthUid: vi.fn(),
+    member: vi.fn(async () => ({ role_ids: ['existing-role'], team_id: 'team-1', status: 'invited' as const })),
+  };
   const dependencies: SetupInvitationServices = {
     savePerson: (user) => { useAppStore.setState((state) => ({ users: [...state.users.filter((person) => person.id !== user.id), user] })); return { ok: true }; },
     saveMember: calls.saveMember,
-    memberRoles: calls.memberRoles,
+    member: calls.member,
     confirmPerson: calls.confirm,
     invite: calls.invite,
     applyAuthUid: calls.applyAuthUid,
@@ -27,7 +31,7 @@ describe('Get started invitations', () => {
   });
   afterEach(() => { useAppStore.setState(initial, true); });
 
-  it('uses a non-admin profile, the existing member path and a normalized email', async () => {
+  it('uses a non-admin profile and a normalized email before reporting an emailed invitation', async () => {
     const { dependencies, calls } = services();
     expect(await inviteSetupMember(draft, dependencies)).toEqual({ status: 'emailed' });
     const person = useAppStore.getState().users[0]!;
@@ -37,14 +41,38 @@ describe('Get started invitations', () => {
     expect(calls.invite).toHaveBeenCalledWith('person@example.test');
   });
 
-  it('adds an existing person with all previous roles and sends no invitation', async () => {
-    useAppStore.setState({ users: [{ id: 'someone-else', email: 'person@example.test' }] } as never);
+  it('preserves an existing person’s roles, team and status and sends no invitation', async () => {
+    useAppStore.setState({ users: [{ id: 'someone-else', email: 'person@example.test', is_active: true }] } as never);
     const { dependencies, calls } = services();
     expect(await inviteSetupMember(draft, dependencies)).toEqual({ status: 'member_added' });
-    expect(calls.memberRoles).toHaveBeenCalledWith('workspace-1', 'someone-else');
-    expect(calls.saveMember).toHaveBeenCalledWith('workspace-1', 'someone-else', ['existing-role', 'role-1']);
+    expect(calls.member).toHaveBeenCalledWith('workspace-1', 'someone-else');
+    expect(calls.saveMember).toHaveBeenCalledWith('workspace-1', 'someone-else', ['existing-role', 'role-1'], { team_id: 'team-1', status: 'invited' });
     expect(calls.invite).not.toHaveBeenCalled();
     expect(calls.confirm).not.toHaveBeenCalled();
+  });
+
+  it('uses active membership without a team only for an existing person new to that workspace', async () => {
+    useAppStore.setState({ users: [{ id: 'someone-else', email: 'person@example.test', is_active: true }] } as never);
+    const { dependencies, calls } = services({ member: async () => null });
+    expect(await inviteSetupMember(draft, dependencies)).toEqual({ status: 'member_added' });
+    expect(calls.saveMember).toHaveBeenCalledWith('workspace-1', 'someone-else', ['role-1'], undefined);
+  });
+
+  it('refuses a deactivated person without changing their membership', async () => {
+    useAppStore.setState({ users: [{ id: 'someone-else', email: 'person@example.test', is_active: false }] } as never);
+    const { dependencies, calls } = services();
+    expect(await inviteSetupMember(draft, dependencies)).toEqual({ status: 'error', error: 'member_inactive' });
+    expect(calls.member).not.toHaveBeenCalled();
+    expect(calls.saveMember).not.toHaveBeenCalled();
+    expect(calls.invite).not.toHaveBeenCalled();
+  });
+
+  it('refuses to reactivate a removed workspace member', async () => {
+    useAppStore.setState({ users: [{ id: 'someone-else', email: 'person@example.test', is_active: true }] } as never);
+    const { dependencies, calls } = services({ member: async () => ({ role_ids: ['existing-role'], team_id: 'team-1', status: 'removed' }) });
+    expect(await inviteSetupMember(draft, dependencies)).toEqual({ status: 'error', error: 'member_removed' });
+    expect(calls.saveMember).not.toHaveBeenCalled();
+    expect(calls.invite).not.toHaveBeenCalled();
   });
 
   it('reports each missing field and ignores a completely empty row', () => {

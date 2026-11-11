@@ -5,8 +5,9 @@
 // 20261103800000_ai_billing_core.sql stops at missing public.ai_price_book because
 // its ledger predecessor is not in the synthetic boot; the following operator
 // migration then lacks app_ai_billing_settings. Therefore this harness explicitly
-// stands in for app_company_profile/_get, app_ai_billing_settings, workspace
-// evidence tables, files.document_type/archived_at, file_links and file_may_leave.
+// stands in for app_company_profile/_get, app_ai_billing_settings, auth.users
+// sign-in timestamps, workspace evidence tables, files.document_type/archived_at,
+// file_links and file_may_leave.
 // It uses the real 20261104800000_ai_billing_contact.sql party validator below,
 // which checks unknown/non-text fields and required names, not VAT/CR formats.
 import assert from 'node:assert/strict';
@@ -44,6 +45,8 @@ await db.exec(`
     issuer jsonb NOT NULL DEFAULT '{"name_en":"Synthetic issuer"}', plan_key text NOT NULL DEFAULT 'base', margin_pct numeric NOT NULL DEFAULT 30,
     version integer NOT NULL DEFAULT 1, updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid);
   INSERT INTO public.app_ai_billing_settings(id) VALUES (true);
+  CREATE TABLE auth.users(id uuid PRIMARY KEY, last_sign_in_at timestamptz);
+  INSERT INTO auth.users(id) SELECT auth_uid FROM public.users WHERE auth_uid IS NOT NULL;
 `);
 await load('_ai_billing_contact.sql');
 await load('_first_run_setup.sql');
@@ -105,13 +108,20 @@ await check('Sales manager sees no Technical items; person without setup.view is
   assert.equal(one(rows, 'team_invited'), undefined);
   assert.equal(await refusal(outsider, 'app_setup_status'), 'permission_required');
 });
-await check('profile-only evidence cannot complete Company details; an active non-owner completes Team', async () => {
+await check('profile-only evidence cannot complete Company details; Team requires invitation or sign-in evidence', async () => {
   await db.query(`update app_company_profile set legal_name_en='Synthetic Company', address_en='Synthetic address', vat_number='300000000000003'`);
   await member('sales', outsider, 'agent');
-  const rows = await status(PEOPLE.owner);
+  let rows = await status(PEOPLE.owner);
   assert.equal(one(rows, 'company_details').state, 'open');
   assert.deepEqual(one(rows, 'company_details').missing?.sort(), ['address', 'name', 'vat_number'], JSON.stringify(one(rows, 'company_details')));
-  assert.equal(one(rows, 'team_invited').state, 'done');
+  assert.equal(one(rows, 'team_invited').state, 'open', 'membership alone is not invitation evidence');
+  await db.query('update public.users set invited_at=now() where id=$1', [outsider]);
+  rows = await status(PEOPLE.owner);
+  assert.equal(one(rows, 'team_invited').state, 'done', 'persisted invitation evidence completes Team');
+  await db.query('update public.users set invited_at=null where id=$1', [outsider]);
+  assert.equal(one(await status(PEOPLE.owner), 'team_invited').state, 'open');
+  await db.query('update auth.users set last_sign_in_at=now() where id=(select auth_uid from public.users where id=$1)', [outsider]);
+  assert.equal(one(await status(PEOPLE.owner), 'team_invited').state, 'done', 'an existing signed-in member completes Team');
 });
 await check('a company-action key opens only its item, without setup.view', async () => {
   const workspace = (await q(`select id from app_workspaces where kind='technical'`))[0].id;
@@ -131,7 +141,7 @@ await check('Company profile saves VAT and an older tab cannot erase it', async 
   assert.match(await refusal(PEOPLE.owner, 'app_company_profile_save', { ...profile, vat_number: '123' }, legacy.version), /15-digit VAT/);
   assert.equal((await q('select vat_number from app_company_profile'))[0].vat_number, '300000000000003');
 });
-await check('combined save merges buyer, falls back to display name and accepts unchanged legacy CR', async () => {
+await check('combined save preserves an existing buyer name and accepts unchanged legacy CR', async () => {
   const before = (await q('select issuer, plan_key, margin_pct, version from app_ai_billing_settings'))[0];
   await db.exec(`UPDATE app_ai_billing_settings SET buyer='{"name_en":"Previous buyer","vat_number":"300000000000003","address_en":"Previous address","cr_number":"legacy","bank_name":"Synthetic Bank","email":"old@example.test"}';
     UPDATE app_company_profile SET commercial_registration='legacy'`);
@@ -143,7 +153,7 @@ await check('combined save merges buyer, falls back to display name and accepts 
   });
   assert.equal(saved.vat_number, '300000000000003');
   const settings = (await q('select * from app_ai_billing_settings'))[0];
-  assert.equal(settings.buyer.name_en, 'Synthetic Company');
+  assert.equal(settings.buyer.name_en, 'Previous buyer');
   assert.equal(settings.buyer.cr_number, 'legacy');
   assert.equal(settings.buyer.bank_name, 'Synthetic Bank');
   assert.equal(settings.buyer.email, 'support@example.test');
@@ -160,6 +170,32 @@ await check('combined save merges buyer, falls back to display name and accepts 
   }
   assert.deepEqual((await q('select buyer from app_ai_billing_settings'))[0].buyer, unchanged);
   assert.equal((await q('select version from app_company_profile'))[0].version, saved.version, 'a rejected buyer change rolls back the whole save');
+});
+await check('explicit legal names override, display names fill only unnamed buyers, and legacy CR survives a colour-only save', async () => {
+  const profile = (await q('select * from app_company_profile'))[0];
+  let saved = await call(PEOPLE.owner, 'app_company_billing_save', {
+    base_version: profile.version, display_name_en: 'Replacement display', legal_name_en: 'Explicit legal buyer',
+  });
+  assert.equal((await q('select buyer from app_ai_billing_settings'))[0].buyer.name_en, 'Explicit legal buyer');
+  saved = await call(PEOPLE.owner, 'app_company_billing_save', {
+    base_version: saved.version, display_name_en: 'Another display', legal_name_en: '',
+  });
+  assert.equal((await q('select buyer from app_ai_billing_settings'))[0].buyer.name_en, 'Explicit legal buyer');
+  await db.query(`update app_ai_billing_settings set buyer=buyer-'name'-'name_ar'-'name_en'`);
+  saved = await call(PEOPLE.owner, 'app_company_billing_save', {
+    base_version: saved.version, display_name_en: 'Fallback buyer', legal_name_en: '',
+  });
+  assert.equal((await q('select buyer from app_ai_billing_settings'))[0].buyer.name_en, 'Fallback buyer');
+  await db.exec(`update app_company_profile set commercial_registration='legacy-profile'; update app_ai_billing_settings set buyer=buyer-'cr_number'`);
+  const colour = await call(PEOPLE.owner, 'app_company_billing_save', {
+    base_version: saved.version, display_name_en: 'Fallback buyer', legal_name_en: '',
+    address_en: 'Synthetic address', support_email: 'support@example.test', vat_number: '300000000000003', primary_color: '#302820',
+  });
+  const buyer = (await q('select buyer from app_ai_billing_settings'))[0].buyer;
+  assert.equal(colour.primary_color, '#302820');
+  assert.equal(colour.commercial_registration, 'legacy-profile');
+  assert.equal(buyer.cr_number, undefined, 'unchanged legacy profile CR is not sent to a buyer without CR');
+  assert.equal(buyer.name_en, 'Fallback buyer');
 });
 await check('workspace setup.skip is local to that item and the reason round-trips', async () => {
   const before = one(await status(salesManager), 'sales_project_added');

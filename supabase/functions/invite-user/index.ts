@@ -73,7 +73,7 @@ Deno.serve(createInvitationHandler({
   },
   async bindTarget(target, authId) {
     let query = getServiceClient('edge:invite-user').from('users')
-      .update({ auth_uid: authId }).eq('id', target.id).eq('email', target.email).eq('is_active', true);
+      .update({ auth_uid: authId, invited_at: new Date().toISOString() }).eq('id', target.id).eq('email', target.email).eq('is_active', true);
     query = target.auth_uid ? query.eq('auth_uid', target.auth_uid) : query.is('auth_uid', null);
     const { data, error } = await query.select('id');
     return !error && data?.length === 1;

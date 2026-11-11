@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { serviceOn } from '@/lib/services';
 import { getSetupStatus, skipSetupItem, unskipSetupItem } from '@/lib/setup/client';
 import { setupItems, type SetupItem, type SetupStatusItem } from '@/lib/setup/items/index';
+import { setupProgress } from '@/lib/setup/progress';
 import { useAppStore } from '@/stores/appStore';
 import CompanyDetailsCard from './CompanyDetailsCard';
 import InviteTeamCard from './InviteTeamCard';
@@ -24,8 +25,7 @@ export default function SetupPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const [skipKey, setSkipKey] = useState('');
-  const [reason, setReason] = useState('');
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [undo, setUndo] = useState('');
   const [undoLeft, setUndoLeft] = useState(5000);
   const [copied, setCopied] = useState(false);
@@ -56,10 +56,8 @@ export default function SetupPage() {
     if (!item || (item.service && !serviceOn(item.service))) return [];
     return [{ ...item, ...state }];
   }), [status]);
-  const required = rows.filter((item) => item.required);
   const optional = rows.filter((item) => !item.required).length;
-  const complete = required.filter((item) => item.state === 'done').length;
-  const progress = required.length ? Math.round(complete / required.length * 100) : 0;
+  const progress = setupProgress(rows);
   const groups = useMemo(() => {
     const map = new Map<string, Row[]>();
     for (const item of rows.filter((candidate) => candidate.kind !== 'technical')) map.set(item.kind, [...(map.get(item.kind) ?? []), item]);
@@ -73,8 +71,8 @@ export default function SetupPage() {
     setBusy(item.key); setError(''); setUndo('');
     try {
       if (skipped) await unskipSetupItem(item.key);
-      else { await skipSetupItem(item.key, reason.trim()); setUndo(item.key); }
-      setSkipKey(''); setReason('');
+      else { await skipSetupItem(item.key, reasons[item.key]?.trim() ?? ''); setUndo(item.key); }
+      setReasons((current) => ({ ...current, [item.key]: '' }));
       await load();
     } catch { setError(t('لم يتغير العنصر. تحقق من الاتصال ثم أعد المحاولة.', 'The item was not changed. Check your connection and try again.')); }
     finally { setBusy(''); }
@@ -100,10 +98,10 @@ export default function SetupPage() {
       <section className={setupPanelClass} aria-label={t('تقدم الإعداد', 'Setup progress')}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-base">
           <h2 className="font-bold text-[#302820]">{t('العناصر المطلوبة', 'Required items')}</h2>
-          <span><bdi dir="ltr">{complete} / {required.length} · {progress}%</bdi>{optional > 0 && <span className="ms-3 text-[#6B4226]">{t(`اختياري: ${optional}`, `Optional: ${optional}`)}</span>}</span>
+          <span><bdi dir="ltr">{progress.complete} / {progress.total} · {progress.percent}%</bdi>{progress.skipped > 0 && <span className="ms-3 text-[#6B4226]">{t(`غير مطلوب: ${progress.skipped}`, `Not needed: ${progress.skipped}`)}</span>}{optional > 0 && <span className="ms-3 text-[#6B4226]">{t(`اختياري: ${optional}`, `Optional: ${optional}`)}</span>}</span>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-[#E8D9C0]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-          <div className="h-full rounded-full bg-[#6B4226]" style={{ width: `${progress}%` }} />
+        <div className="h-2 overflow-hidden rounded-full bg-[#E8D9C0]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
+          <div className="h-full rounded-full bg-[#6B4226]" style={{ width: `${progress.percent}%` }} />
         </div>
       </section>
       {company && <CompanyDetailsCard item={company} onSaved={load} />}
@@ -116,12 +114,11 @@ export default function SetupPage() {
       </section>}
       {groups.map(([kind, items]) => {
         const [nameAr, nameEn] = labels[kind] ?? [kind, kind];
-        const groupRequired = items.filter((item) => item.required);
-        const groupDone = groupRequired.filter((item) => item.state === 'done').length;
+        const groupProgress = setupProgress(items);
         const groupOptional = items.filter((item) => !item.required).length;
         return <section key={kind} className="overflow-hidden rounded-2xl border border-[rgba(107,66,38,0.20)] bg-white">
           <h2><button type="button" className="flex min-h-16 w-full items-center justify-between gap-3 p-4 text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8734F]" onClick={() => setClosed((value) => ({ ...value, [kind]: !value[kind] }))} aria-expanded={!closed[kind]}>
-            <span><strong className="block text-xl text-[#302820]">{t(nameAr, nameEn)}</strong><span className="text-sm text-[#6B4226]"><bdi dir="ltr">{groupDone} / {groupRequired.length}</bdi>{groupOptional > 0 && ` · ${t(`اختياري: ${groupOptional}`, `optional: ${groupOptional}`)}`}</span></span>
+            <span><strong className="block text-xl text-[#302820]">{t(nameAr, nameEn)}</strong><span className="text-sm text-[#6B4226]"><bdi dir="ltr">{groupProgress.complete} / {groupProgress.total}</bdi>{groupProgress.skipped > 0 && ` · ${t(`غير مطلوب: ${groupProgress.skipped}`, `Not needed: ${groupProgress.skipped}`)}`}{groupOptional > 0 && ` · ${t(`اختياري: ${groupOptional}`, `optional: ${groupOptional}`)}`}</span></span>
             {closed[kind] ? <ChevronDown size={20} className="text-[#B8734F]" aria-hidden="true" /> : <ChevronUp size={20} className="text-[#B8734F]" aria-hidden="true" />}
           </button></h2>
           {!closed[kind] && <div className="divide-y divide-[rgba(107,66,38,0.10)] border-t border-[rgba(107,66,38,0.10)]">
@@ -131,16 +128,11 @@ export default function SetupPage() {
                 <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-bold text-[#302820]">{t(item.labelAr, item.labelEn)}</h3><SetupStateChip state={item.state} isAr={isAr} />{!item.required && <span className="text-sm text-[#6B4226]">{t('اختياري', 'Optional')}</span>}</div>
                 <p className="mt-2 text-base leading-7 text-[#6B4226]">{t(item.hintAr, item.hintEn)}</p>
                 {item.state === 'skipped' && item.reason && <p className="mt-1 text-sm text-[#6B4226]">{item.reason}</p>}
-                {skipKey === item.key && <div className="mt-3 max-w-lg rounded-xl bg-[#F8F5E9] p-3"><SetupField id={`skip-${item.key}`} label={t('سبب عدم الحاجة (اختياري)', 'Reason not needed (optional)')} value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />
-                  <div className="mt-2 flex flex-wrap gap-2"><button type="button" className={setupSecondaryButtonClass} disabled={busy === item.key} onClick={() => void changeSkip(item, false)}>{t('تأكيد: غير مطلوب', 'Confirm: not needed')}</button><button type="button" className={setupQuietButtonClass} onClick={() => { setSkipKey(''); setReason(''); }}>{t('إلغاء', 'Cancel')}</button></div>
-                </div>}
+                {item.can_skip && item.state === 'open' && <div className="mt-3 max-w-lg"><SetupField id={`skip-${item.key}`} label={t('سبب عدم الحاجة (اختياري)', 'Reason not needed (optional)')} value={reasons[item.key] ?? ''} maxLength={500} disabled={busy === item.key} onChange={(event) => setReasons((current) => ({ ...current, [item.key]: event.target.value }))} /></div>}
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <Link to={item.link} className={setupSecondaryButtonClass}>{t('انتقل إلى الصفحة', 'Go to page')}<ArrowRight size={20} className="rtl:rotate-180" aria-hidden="true" /></Link>
-                {item.can_skip && item.state !== 'done' && <button type="button" className={setupQuietButtonClass} disabled={busy === item.key} onClick={() => {
-                  if (item.state === 'skipped') void changeSkip(item, true);
-                  else { setSkipKey(skipKey === item.key ? '' : item.key); setReason(''); }
-                }}>{item.state === 'skipped' ? <><RotateCcw size={20} aria-hidden="true" />{t('مطلوب مرة أخرى', 'Needed after all')}</> : t('غير مطلوب', 'Not needed')}</button>}
+                {item.can_skip && item.state !== 'done' && <button type="button" className={setupQuietButtonClass} disabled={busy === item.key} onClick={() => void changeSkip(item, item.state === 'skipped')}>{item.state === 'skipped' ? <><RotateCcw size={20} aria-hidden="true" />{t('مطلوب مرة أخرى', 'Needed after all')}</> : t('غير مطلوب', 'Not needed')}</button>}
               </div>
             </article>)}
           </div>}

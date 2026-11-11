@@ -17,7 +17,7 @@ export function SetupField({ id, label, error, className = '', ...props }: Setup
   return <div>
     <div className="relative">
       <label htmlFor={id} className="pointer-events-none absolute start-4 top-1 z-10 text-base font-medium leading-6 text-[#6B4226]">{label}</label>
-      <input id={id} className={`min-h-16 w-full rounded-xl border bg-white px-4 pb-2 pt-7 text-base leading-6 text-[#302820] outline-none transition-colors focus:border-[#B8734F] focus:ring-2 focus:ring-[rgba(184,115,79,0.25)] disabled:bg-[#F8F5E9] ${error ? 'border-[#8E2F22]' : 'border-[rgba(107,66,38,0.25)]'} ${className}`} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined} {...props} />
+      <input id={id} className={`min-h-16 w-full rounded-xl border bg-white px-4 pb-2 pt-7 text-base leading-6 text-[#302820] outline-none transition-colors focus:border-[#B8734F] focus:ring-2 focus:ring-[#B8734F] disabled:bg-[#F8F5E9] ${error ? 'border-[#8E2F22]' : 'border-[rgba(107,66,38,0.25)]'} ${className}`} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined} {...props} />
     </div>
     {error && <p id={`${id}-error`} className="mt-1 text-sm leading-5 text-[#8E2F22]">{error}</p>}
   </div>;

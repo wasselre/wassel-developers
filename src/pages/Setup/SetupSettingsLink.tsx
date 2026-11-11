@@ -18,12 +18,12 @@ export default function SetupSettingsLink() {
   }, [canView]);
   if (!canView) return null;
   const open = items?.filter((item) => item.required && item.state === 'open').length;
-  return <Link to="/setup" className="card group flex w-full items-start gap-4 p-5 text-start transition-all hover:border-copper/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-copper">
-    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E8D9C0]"><ListChecks size={20} className="text-[#6B4226]" aria-hidden="true" /></span>
-    <span className="min-w-0 flex-1"><strong className="block font-bold text-charcoal group-hover:text-copper">{isAr ? 'دليل البدء' : 'Get started'}</strong>
-      <span className="mt-0.5 block text-sm leading-relaxed text-charcoal/60">{isAr ? 'تابع تجهيز مساحات العمل من البيانات المحفوظة.' : 'Track workspace readiness from saved business data.'}</span>
+  return <Link to="/setup" className="card group flex w-full items-start gap-4 border-[rgba(107,66,38,0.20)] p-5 text-start transition-colors hover:border-[rgba(107,66,38,0.30)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8734F]">
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E8D9C0]"><ListChecks size={20} className="text-[#B8734F]" aria-hidden="true" /></span>
+    <span className="min-w-0 flex-1"><strong className="block font-bold text-[#302820]">{isAr ? 'دليل البدء' : 'Get started'}</strong>
+      <span className="mt-0.5 block text-base leading-relaxed text-[#6B4226]">{isAr ? 'تابع تجهيز مساحات العمل من البيانات المحفوظة.' : 'Track workspace readiness from saved business data.'}</span>
       {open !== undefined && <span className="mt-2 block text-sm font-bold text-[#6B4226]">{isAr ? `عناصر مطلوبة مفتوحة: ${open}` : `Open required items: ${open}`}</span>}
     </span>
-    <ChevronRight size={16} className="mt-1 shrink-0 text-charcoal/40 transition-colors group-hover:text-copper rtl:rotate-180" aria-hidden="true" />
+    <ChevronRight size={16} className="mt-1 shrink-0 text-[#B8734F] rtl:rotate-180" aria-hidden="true" />
   </Link>;
 }

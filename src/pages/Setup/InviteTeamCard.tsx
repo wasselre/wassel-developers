@@ -6,7 +6,7 @@ import Button from '@/components/ui/Button';
 import { loadWorkspaceConfig } from '@/lib/access/client';
 import { scopeRank, type WorkspaceConfig } from '@/lib/access/types';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
-import { inviteSetupMember, setupInvitationMissing, type SetupInvitationDraft, type SetupInvitationResult } from '@/lib/setup/invitations';
+import { inviteSetupMember, setupInvitationMissing, setupInvitationStarted, type SetupInvitationDraft, type SetupInvitationResult } from '@/lib/setup/invitations';
 import type { SetupStatusItem } from '@/lib/setup/items';
 import { useAppStore } from '@/stores/appStore';
 import ChoicePicker from './ChoicePicker';
@@ -14,7 +14,12 @@ import { SetupError, SetupField, SetupStateChip, setupPanelClass, setupQuietButt
 
 const emptyRow = (): SetupInvitationDraft => ({ id: uuid(), name: '', email: '', workspaceId: '', roleId: '' });
 
-export default function InviteTeamCard({ item, onSaved }: { item: SetupStatusItem; onSaved: () => Promise<void> }) {
+export default function InviteTeamCard({ item, onSaved, inviteMember = inviteSetupMember, loadConfig = loadWorkspaceConfig }: {
+  item: SetupStatusItem;
+  onSaved: () => Promise<void>;
+  inviteMember?: (draft: SetupInvitationDraft) => Promise<SetupInvitationResult>;
+  loadConfig?: (workspaceId: string) => Promise<WorkspaceConfig>;
+}) {
   const isAr = useAppStore((state) => state.language) === 'ar';
   const t = (ar: string, en: string) => isAr ? ar : en;
   const me = useAccessStore((state) => state.me);
@@ -36,7 +41,7 @@ export default function InviteTeamCard({ item, onSaved }: { item: SetupStatusIte
   const chooseWorkspace = async (row: SetupInvitationDraft, workspaceId: string) => {
     patch(row.id, { workspaceId, roleId: '' });
     if (!workspaceId || configs[workspaceId]) return;
-    try { const config = await loadWorkspaceConfig(workspaceId); setConfigs((current) => ({ ...current, [workspaceId]: config })); }
+    try { const config = await loadConfig(workspaceId); setConfigs((current) => ({ ...current, [workspaceId]: config })); }
     catch { setError(t('لم تُقرأ أدوار مساحة العمل. اخترها مرة أخرى لإعادة المحاولة.', 'The workspace roles could not be read. Choose the workspace again to retry.')); }
   };
   const resultWords = (result: SetupInvitationResult) => {
@@ -48,6 +53,8 @@ export default function InviteTeamCard({ item, onSaved }: { item: SetupStatusIte
     if (result.error === 'missing_workspace') return t('لم تُرسل: اختر مساحة العمل.', 'Not sent: choose the workspace.');
     if (result.error === 'missing_role') return t('لم تُرسل: اختر الدور.', 'Not sent: choose the role.');
     if (result.error === 'missing_profile') return t('لم تُرسل: يلزم إعداد صلاحيات الأشخاص العاديين. راجع الفريق والصلاحيات.', 'Not sent: ordinary people permissions must be configured. Review Team & Access.');
+    if (result.error === 'member_inactive') return t('لم تُرسل: هذا الشخص موقوف. أعد تنشيطه من الفريق والصلاحيات أولاً.', 'Not sent: this person is deactivated. Reactivate them in Team & Access first.');
+    if (result.error === 'member_removed') return t('لم تُرسل: أُزيل هذا الشخص من مساحة العمل. راجع الفريق والصلاحيات بدلاً من إعادة تنشيطه هنا.', 'Not sent: this person was removed from the workspace. Review Team & Access instead of reactivating them here.');
     return t('لم تكتمل الدعوة. قد يكون الشخص والدور محفوظين؛ راجع الفريق ثم أعد المحاولة.', 'The invitation was not completed. The person and role may be saved; review the team before retrying.');
   };
   const inviteAll = async () => {
@@ -57,8 +64,9 @@ export default function InviteTeamCard({ item, onSaved }: { item: SetupStatusIte
       for (const row of rows) {
         const previous = nextResults[row.id];
         if (previous && previous.status !== 'error') continue;
-        if (!setupInvitationMissing(row)) continue;
-        const result = await inviteSetupMember(row);
+        if (!setupInvitationStarted(row)) continue;
+        const missing = setupInvitationMissing(row);
+        const result = missing ? { status: 'error' as const, error: missing } : await inviteMember(row);
         nextResults[row.id] = result;
         setResults((current) => ({ ...current, [row.id]: result }));
       }
@@ -68,7 +76,7 @@ export default function InviteTeamCard({ item, onSaved }: { item: SetupStatusIte
   };
   const complete = rows.some((row) => {
     const result = results[row.id];
-    return !setupInvitationMissing(row) && (!result || result.status === 'error');
+    return setupInvitationStarted(row) && !setupInvitationMissing(row) && (!result || result.status === 'error');
   });
   const needsMemberPermission = rows.some((row) => {
     const config = row.workspaceId ? configs[row.workspaceId] : undefined;

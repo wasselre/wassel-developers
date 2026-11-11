@@ -10,8 +10,9 @@ Migrations `supabase/migrations/*_legal_foundations.sql` (keys, roles, tables, l
 rule), `*_legal_functions.sql` (every checked function), `*_legal_fixes_r12.sql` (corrections
 from the release reviews: signed agreements stand, amendments, decisions about this agreement,
 papers uploaded for Legal), `*_legal_fixes_r16.sql` (one amendment at a time, Finance decisions
-that approved, papers marked at upload, Today's counts) and `*_legal_fixes_r18.sql` (no cancelling
-once the sender has Legal's answer, settled issues after signing, the upload mark's rule). Database checks:
+that approved, papers marked at upload, Today's counts), `*_legal_fixes_r18.sql` (no cancelling
+once the sender has Legal's answer, settled issues after signing, the upload mark's rule) and
+`*_legal_fixes_r27.sql` (a newer send updates the open request's text). Database checks:
 `scripts/test-legal-database.mjs` (run with the unit tests by `scripts/legal-database.test.mjs`).
 Client: `src/lib/legal` (`api.ts`, `labels.ts`); screens: `src/pages/Legal`; local preview with
 synthetic data: `legal-preview.html` (`?section=agreements&as=lead|reviewer|signatory|member&lang=en`).
@@ -159,6 +160,9 @@ Rules that are not role settings:
   the sender's own gate rests on that answer. The sender changes or withdraws its work; a newer
   version from it reopens the agreement. After "changes required" Legal may still cancel.
 - A new request with no due date gets one from the usual answer time in Settings (0 sets none).
+- A newer version that joins the open request also replaces its text with the newer send's question
+  or note (the terms in words), so Legal reads the current terms; a send with neither keeps the text.
+  Each line of the text reads in its own direction (Arabic and English lines together).
 - Legal advice never travels in a payload or an answer: only ids, versions, conditions and the
   changes asked for, which are written for the sender to read.
 - **A hold always names a supplier on the shared list**, because Finance holds payments per

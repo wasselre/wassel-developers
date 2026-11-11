@@ -41,7 +41,9 @@ const REQUESTS: LegalRequest[] = [
   request('r3', 'LR-0014', 'A very long subject line that keeps going to check how the row wraps on a narrow phone screen without spilling', 'needs_info'),
 ];
 const requestDetail = (r: LegalRequest): LegalRequestDetail => ({
-  ...r, question: 'نريد إنهاء عقد الصيانة مع المقاول لأن الأعمال متأخرة ثلاثة أشهر. ما الخيارات؟', info_question: r.status === 'needs_info' ? 'Which contract number, and when was the last notice sent?' : null,
+  ...r, question: r.kind === 'agreement_review'
+    ? 'الشروط: رسوم 7.5٪ من الإيجار المحصّل؛ حد اعتماد الصيانة 1,500.00 ريال.\nTerms: fee 7.5% of rent collected; repair approval limit 1,500.00 SAR.'
+    : 'نريد إنهاء عقد الصيانة مع المقاول لأن الأعمال متأخرة ثلاثة أشهر. ما الخيارات؟', info_question: r.status === 'needs_info' ? 'Which contract number, and when was the last notice sent?' : null,
   info_reply: null, summary: r.status === 'answered' ? 'يحق إنهاء العقد بإشعار مدته 30 يوماً وفق البند 14. أرسل الإشعار كتابياً.' : null,
   summary_released_by: REVIEWER, summary_released_at: r.status === 'answered' ? now : null, close_reason: null, party: PARTY,
   decision: r.id === 'r2' ? { decision: 'cleared_with_conditions', conditions: 'Delivery penalties apply after day 30', notes: null, version_no: 2, decided_at: now } : null,

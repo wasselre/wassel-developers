@@ -10,7 +10,7 @@ it('legal: requests, agreements, signed copies, matters, standard terms and hand
   const output = run.stdout + run.stderr;
   expect(output).not.toMatch(/^FAIL /m);
   const passed = Number(/(\d+) legal checks passed/.exec(output)?.[1] ?? 0);
-  expect(passed).toBeGreaterThanOrEqual(30);
+  expect(passed).toBeGreaterThanOrEqual(31);
   expect(output).toMatch(/legal checks passed, 0 failed/);
   expect(run.status).toBe(0);
 }, 300_000);

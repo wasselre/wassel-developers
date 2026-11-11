@@ -911,4 +911,20 @@ await check('L30 on a signed agreement an issue is only settled, never reopened 
   assert.equal((await detail(U.lead, id)).issues.find((i) => i.id === issue.id).status, 'resolved', 'it stays settled');
 });
 
+await check('L31 a newer send that joins the open request replaces its text with the newer terms; a send with no words keeps it (R26-B-1)', async () => {
+  const order = uuid(7619);
+  const send = async (version, words) => (await sqlAs(U.buyer, `select (app_private.handoff_open('proc_legal', 'app_proc_orders', $1, $2, $3)).id`,
+    [order, version, { order_id: order, version, supplier_party_id: party, total: '450.00', ...words }]))[0].id;
+  const first = await call(U.lead, 'app_legal_intake', await send(1, { note: 'Terms: fee 5%; repair limit 1,000.00 SAR' }));
+  assert.equal(first.question, 'Terms: fee 5%; repair limit 1,000.00 SAR');
+  const second = await call(U.lead, 'app_legal_intake', await send(2, { note: 'Terms: fixed monthly fee 300.00 SAR' }));
+  assert.equal(second.joined, true, 'it joins the open request');
+  assert.equal(second.id, first.id);
+  assert.equal(second.question, 'Terms: fixed monthly fee 300.00 SAR', 'Legal reads the newer terms');
+  const third = await call(U.lead, 'app_legal_intake', await send(3, {}));
+  assert.equal(third.question, 'Terms: fixed monthly fee 300.00 SAR', 'a send with no words keeps the text');
+  const fourth = await call(U.lead, 'app_legal_intake', await send(4, { question: 'Is the new fee lawful?', note: 'Terms: fee 6%' }));
+  assert.equal(fourth.question, 'Is the new fee lawful?', 'a question of its own comes first');
+});
+
 console.log(`\n${passed} legal checks passed, ${failed} failed`);

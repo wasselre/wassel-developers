@@ -108,7 +108,8 @@ function RequestPanel({ id, onChanged }: { id: string; onChanged: () => void }) 
   const doAct = (action: string, fields: Record<string, unknown>) => api.requestAct(r.id, r.version, action, fields).then(done);
   return <div className="mt-3 grid gap-3">
     <Section title={t('السؤال', 'The question')}>
-      <p className="whitespace-pre-wrap break-words text-sm">{r.question}</p>
+      {/* Each line takes its own reading direction: a sender's terms come as an Arabic line and an English line (R26-U-6). */}
+      <p className="whitespace-pre-wrap break-words text-start text-sm [unicode-bidi:plaintext]">{r.question}</p>
       <p className="text-[11px] text-charcoal/60">{word(REQUEST_KIND, r.kind, isAr)} · {personName(r.requester, isAr)} · {riyadhDateTime(r.created_at, isAr)}
         {r.due_on ? ` · ${t('مطلوب قبل', 'needed by')} ${riyadhDay(r.due_on, isAr)}` : ''}</p>
       {r.assigned_to && <p className="text-xs">{t('المراجع', 'Reviewer')}: {personName(r.assigned_to, isAr)}</p>}

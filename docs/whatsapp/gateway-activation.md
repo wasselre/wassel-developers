@@ -22,8 +22,8 @@ The cloud phone's Saudi proxy is independent of the gateway VM.
 
 Alkhoyool adapts the relay to a small service alongside WAHA on its own VM.
 Only Caddy ports 80/443 are public; WAHA port 3000 stays inside Docker.
-This closes the historical plain-HTTP public gateway hop. Only Alkhoyool
-session routes are accepted. API keys and webhook configuration stay server-side.
+This closes the historical plain-HTTP public gateway hop. Only configured
+tenant session routes are accepted. API keys and webhook configuration stay server-side.
 Pairing attempts expire after two minutes and never restart automatically.
 Stopping an attempt preserves credentials; logout and deletion are excluded.
 
@@ -112,6 +112,61 @@ Google CLI and billing-console authentication were renewed by the owner.
 The CLI's historical default project must never be used; every provisioning
 command passes the independent Alkhoyool project explicitly.
 
+## Mac provisioner (Node)
+
+`provision.mjs` is the macOS provisioner. The older `provision.ps1` remains
+available for the existing Windows runbooks. Both have `project` and `host`
+phases. The Node version is a dry-run unless `--apply` is present: it prints one
+JSON gcloud argument list per line and runs no gcloud, tar, Git or lock command.
+Every applied gcloud call uses `execFile` without a shell and includes the
+explicit project and `--quiet`.
+
+```sh
+node scripts/whatsapp-gateway/provision.mjs --plan <local-plan> --phase project
+node scripts/whatsapp-gateway/provision.mjs --plan <local-plan> --phase project --apply
+node scripts/whatsapp-gateway/provision.mjs --plan <local-plan> --phase host --address <verified-own-ip> --bundle-dir <absolute-private-directory>
+node scripts/whatsapp-gateway/provision.mjs --plan <local-plan> --phase host --address <verified-own-ip> --bundle-dir <absolute-private-directory> --apply
+```
+
+The plan allows only Doha regions `me-central1` and `me-central2`, a zone in the
+selected region, `e2-small` or `e2-medium`, and a gateway ID such as `gw-01`.
+Snapshots use the same region. The private plan may add `budgetAlertEmail`; when
+present, the project phase creates a budget with spend and forecast alert
+thresholds. This is notification only, not a spending cap. Applying requires the
+release lock owned by this exact worktree and branch. The host phase checks the
+project labels and refuses an existing VM. The bundle must be absolute and
+outside the checkout.
+
+For a reviewed WAHA upgrade, put the ordered gateway/session list in a private
+JSON file and inspect `node scripts/whatsapp-gateway/upgrade.mjs --gateways
+<file> --digest sha256:<64-lowercase-hex>`. Only `--apply` snapshots, pins
+`infra/whatsapp/images.json`, restarts one gateway and waits for every session
+to become `WORKING` before moving to the next.
+
+## Tenants
+
+List each company in the plan as `tenants: [{tenant: "company"}, ...]`. Tenant
+names use lowercase letters and digits. A normal tenant's sessions must start
+with `app_<tenant>_`; its key cannot list, create, control, send through or read
+files from another tenant's sessions. Session listings are filtered on the
+relay even if the caller asks for `all=true`. Each tenant has its own session
+limit and token-bucket request rate.
+
+Prepare the bundle with
+`node scripts/whatsapp-gateway/prepare.mjs <verified-own-ip> <absolute-private-directory> <local-plan>`.
+The relay reads the hash-only table from `GATEWAY_TENANTS_FILE` (a `tenants.json`
+path) or `GATEWAY_TENANTS` (the same JSON inline). `tenants.json` contains SHA-256
+key hashes, never plain keys. `tenant-keys.json` contains one random plain key
+per tenant, is written with mode `0600`, is never printed and is not packed for
+the VM. Deliver each key only to its own company's server configuration.
+
+An existing single-company server can use one entry with `legacy: true`; its
+prefix is `app_`, so an existing session such as `app_sales` keeps working. A
+legacy entry is refused when any second tenant exists. The previous single
+`APP_WHATSAPP_PROXY_SECRET` configuration also remains accepted in that mode.
+Relay logs contain only tenant names, route names and counters, never keys,
+message bodies, pairing codes or phone numbers.
+
 ## Provision after approval and authentication
 
 Follow `docs/session-process.md`: fresh main, clean rebase, checks, then an
@@ -121,27 +176,26 @@ If another session owns the lock, wait. Do not clear it by age alone.
 1. Renew the owner's Google login. List only the candidate independent project
    and billing accounts; never inspect Wassel's project. Confirm the selected
    billing account with the owner and check permissions/quota for Doha.
-2. Produce the plan with `node scripts/whatsapp-gateway/plan.mjs`. The committed
-   `node scripts/whatsapp-gateway/plan.mjs` writes the plan from this company's own
-   environment (`.env.example`); it intentionally has budget zero and no billing account.
-   Save the approval, verified quote, timestamp and billing selection in an
-   ignored local plan. The validator rejects stale estimates, changed resource
-   bindings, mutable images, over-budget plans and reuse of an existing host.
-3. Review without effects:
-   `powershell -NoProfile -File scripts/whatsapp-gateway/provision.ps1 -PlanPath <local-plan>`.
-4. After authorization, run the same command with `-Phase project -Apply`.
-   This creates the dedicated project/network/identity/static IP, then stops.
-   Record actual resources; do not blindly repeat after a partial failure.
-5. Verify that new static IP. Run
-   `node scripts/whatsapp-gateway/prepare.mjs <verified-own-ip> <absolute-private-directory>`.
-   Fresh random secrets stay outside the source checkout; existing keys
+2. Produce a starting plan with `node scripts/whatsapp-gateway/plan.mjs` from
+   this company's own environment. Save the approval, verified quote, timestamp,
+   billing selection, gateway ID and tenants in an ignored local plan. It
+   intentionally starts with budget zero, no billing account and no tenants.
+   The validator rejects stale estimates, changed resource bindings, mutable
+   images, over-budget plans and invalid tenant, region or machine settings.
+3. Review the exact project-phase argument lists with the Node dry-run above.
+4. After authorization, apply the project phase. This creates the dedicated
+   project/network/identity/static IP, then stops. Record actual resources; do
+   not blindly repeat after a partial failure.
+5. Verify that new static IP and prepare the bundle with the tenant command
+   above. Fresh random secrets stay outside the source checkout; existing keys
    cannot be overwritten. On Windows, verify local NTFS access; Unix mode bits
-   alone do not enforce Windows permissions. `.env.vercel` is never bundled
-   onto the VM. Add only the independently issued existing Alkhoyool deployment
-   bypass key to that local server configuration through a private operation.
-6. Run the reviewed provisioner with `-Phase host -Apply -BundleDirectory <absolute-private-directory>` under the same lock.
-   The startup script reads its one secret bundle and starts the containers.
-   The disk and snapshots stay in the dedicated project.
+   alone do not enforce Windows permissions. Neither `.env.vercel` nor
+   `tenant-keys.json` is bundled onto the VM. Add only the independently issued
+   existing Alkhoyool deployment bypass key to that local server configuration
+   through a private operation.
+6. Review the host-phase dry-run, then apply it under the same lock. The startup
+   script reads its one secret bundle and starts the containers. The disk and
+   snapshots stay in the dedicated project.
 7. Verify TLS, unauthorized denial, own session route access, container restart,
    disk persistence, snapshot creation and a **real snapshot restore** using
    only synthetic state before linking. Disk snapshots are crash-consistent;
@@ -179,11 +233,12 @@ runtime and evaluations need their own reviewed activation.
 ## Local verification
 
 `scripts/verify-session.ps1` covers isolation, service factories, build,
-182 application tests, 13 synthetic local database checks, nine session-tool
-tests, worker typecheck and dependency audits. The new application tests cover
-pairing deadlines, webhook configuration, role/capability gates, registered
-phone selection, wrong identity, working-session preservation and provider
-error privacy. `node --test scripts/whatsapp-gateway/test.mjs` adds six focused
-plan/relay tests. UI screenshots use the actual bilingual help component with
-**DEMO-CODE**, not a real linked session. Hosting observations are listed above;
-application integration and live WhatsApp behavior are still pending.
+application tests, synthetic local database checks, session-tool tests, worker
+typecheck and dependency audits. The application tests cover pairing deadlines,
+webhook configuration, role/capability gates, registered phone selection, wrong
+identity, working-session preservation and provider error privacy.
+`node --test scripts/whatsapp-gateway/test.mjs infra/whatsapp/tenancy.test.mjs`
+adds 26 focused plan, provisioner, upgrade and tenant-relay tests. UI screenshots
+use the actual bilingual help component with **DEMO-CODE**, not a real linked
+session. Hosting observations are listed above; application integration and live
+WhatsApp behavior are still pending.

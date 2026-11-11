@@ -35,7 +35,9 @@ services:
     restart: unless-stopped
     environment:
       APP_WAHA_API_KEY: ${APP_WAHA_API_KEY:?Set the independent gateway API key}
-      APP_WHATSAPP_PROXY_SECRET: ${APP_WHATSAPP_PROXY_SECRET:?Set the independent relay secret}
+      APP_WHATSAPP_PROXY_SECRET: ${APP_WHATSAPP_PROXY_SECRET:-}
+      GATEWAY_TENANTS_FILE: ${GATEWAY_TENANTS_FILE:-}
+      GATEWAY_TENANTS: ${GATEWAY_TENANTS:-}
     expose: ['8080']
     networks: [gateway]
     depends_on: [gateway]

@@ -1,0 +1,153 @@
+import { execFile, execFileSync } from 'node:child_process';
+import { readFileSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { validateDeploymentPlan } from './plan.mjs';
+import { GATEWAY_BUNDLE_FILES, gatewayHost, privateBundleDirectory } from './prepare.mjs';
+
+const repoRoot = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const labels = 'application=wassel-developers,dedicated=whatsapp';
+const budgetThresholds = [
+  'percent=0.5,basis=current-spend',
+  'percent=0.9,basis=current-spend',
+  'percent=1.0,basis=current-spend',
+  'percent=1.0,basis=forecasted-spend',
+];
+
+function cloud(plan, args) {
+  return [...args, `--project=${plan.projectId}`, '--quiet'];
+}
+
+export function buildCommands(plan, phase, { address, bundleDir } = {}) {
+  if (!['project', 'host'].includes(phase)) throw new Error('Phase must be project or host');
+  const serviceAccount = `${plan.serviceAccount}@${plan.projectId}.iam.gserviceaccount.com`;
+  if (phase === 'project') {
+    const commands = [
+      cloud(plan, ['projects', 'create', plan.projectId, '--name=App WhatsApp', `--labels=${labels}`]),
+      cloud(plan, ['billing', 'projects', 'link', plan.projectId, `--billing-account=${plan.billingAccount}`]),
+    ];
+    if (plan.budgetAlertEmail) {
+      commands.push(cloud(plan, [
+        'billing', 'budgets', 'create', `--billing-account=${plan.billingAccount}`,
+        `--display-name=${plan.gatewayId} monthly gateway budget`, `--budget-amount=${plan.approvedMonthlyUsd}`,
+        `--projects=${plan.projectId}`, ...budgetThresholds.map(rule => `--threshold-rule=${rule}`),
+        `--email-recipients=${plan.budgetAlertEmail}`,
+      ]));
+    }
+    commands.push(
+      cloud(plan, ['services', 'enable', 'compute.googleapis.com', 'secretmanager.googleapis.com', 'iam.googleapis.com', 'iap.googleapis.com']),
+      cloud(plan, ['compute', 'networks', 'create', plan.network, '--subnet-mode=custom']),
+      cloud(plan, ['compute', 'networks', 'subnets', 'create', plan.subnet, `--network=${plan.network}`, `--region=${plan.region}`, `--range=${plan.cidr}`]),
+      cloud(plan, ['compute', 'firewall-rules', 'create', 'app-whatsapp-web', `--network=${plan.network}`, '--allow=tcp:80,tcp:443', '--source-ranges=0.0.0.0/0', '--target-tags=app-whatsapp']),
+      cloud(plan, ['compute', 'firewall-rules', 'create', 'app-whatsapp-iap', `--network=${plan.network}`, '--allow=tcp:22', `--source-ranges=${plan.sshSources.join(',')}`, '--target-tags=app-whatsapp']),
+      cloud(plan, ['compute', 'addresses', 'create', plan.address, `--region=${plan.region}`]),
+      cloud(plan, ['iam', 'service-accounts', 'create', plan.serviceAccount, '--display-name=App WhatsApp host']),
+      cloud(plan, ['secrets', 'create', plan.bundleSecret, '--replication-policy=user-managed', `--locations=${plan.region}`, '--labels=application=wassel-developers']),
+      cloud(plan, ['secrets', 'add-iam-policy-binding', plan.bundleSecret, `--member=serviceAccount:${serviceAccount}`, '--role=roles/secretmanager.secretAccessor']),
+      cloud(plan, ['compute', 'addresses', 'describe', plan.address, `--region=${plan.region}`, '--format=value(address)']),
+    );
+    return commands;
+  }
+
+  gatewayHost(address ?? '');
+  const target = privateBundleDirectory(repoRoot, bundleDir);
+  const archive = join(target, 'bundle.tar.gz');
+  return [
+    cloud(plan, ['projects', 'describe', plan.projectId, '--format=json']),
+    cloud(plan, ['compute', 'instances', 'describe', plan.instance, `--zone=${plan.zone}`, '--format=json']),
+    cloud(plan, ['compute', 'addresses', 'describe', plan.address, `--region=${plan.region}`, '--format=value(address)']),
+    cloud(plan, ['secrets', 'versions', 'add', plan.bundleSecret, `--data-file=${archive}`]),
+    cloud(plan, ['compute', 'resource-policies', 'create', 'snapshot-schedule', plan.snapshotPolicy, `--region=${plan.region}`, '--daily-schedule', '--start-time=00:00', `--max-retention-days=${plan.snapshotRetentionDays}`, '--on-source-disk-delete=apply-retention-policy', `--storage-location=${plan.region}`]),
+    cloud(plan, ['compute', 'instances', 'create', plan.instance, `--zone=${plan.zone}`, `--machine-type=${plan.machineType}`, `--boot-disk-size=${plan.bootDiskGb}GB`, '--boot-disk-type=pd-standard', '--no-boot-disk-auto-delete', `--network=${plan.network}`, `--subnet=${plan.subnet}`, `--address=${address}`, '--tags=app-whatsapp', `--labels=${labels}`, '--image-family=ubuntu-2404-lts-amd64', '--image-project=ubuntu-os-cloud', `--service-account=${serviceAccount}`, '--scopes=cloud-platform', `--metadata-from-file=startup-script=${join(repoRoot, 'infra/whatsapp/bootstrap.sh')}`]),
+    cloud(plan, ['compute', 'disks', 'add-resource-policies', plan.instance, `--zone=${plan.zone}`, `--resource-policies=${plan.snapshotPolicy}`]),
+  ];
+}
+
+export function assertDedicatedProject(project) {
+  if (project?.labels?.application !== 'wassel-developers' || project?.labels?.dedicated !== 'whatsapp') throw new Error('Project ownership labels mismatch');
+  return project;
+}
+
+export function releaseLockPath(commonDirectory) {
+  const mainCheckout = dirname(resolve(commonDirectory));
+  return join(dirname(mainCheckout), 'app-sessions', '.release.lock', 'owner.json');
+}
+
+export function assertReleaseLock(root = repoRoot) {
+  const canonicalRoot = realpathSync(root);
+  const git = args => execFileSync('git', ['-C', canonicalRoot, ...args], { encoding: 'utf8', shell: false }).trim();
+  const common = realpathSync(resolve(canonicalRoot, git(['rev-parse', '--git-common-dir'])));
+  const owner = JSON.parse(readFileSync(releaseLockPath(common), 'utf8'));
+  if (resolve(owner.worktree ?? '') !== canonicalRoot) throw new Error('Another session owns the release lock');
+  if (owner.branch !== git(['branch', '--show-current'])) throw new Error('Release lock does not cover this feature branch');
+  return true;
+}
+
+function execute(execFileImpl, file, args) {
+  return new Promise((resolveCommand, rejectCommand) => {
+    execFileImpl(file, args, { encoding: 'utf8', shell: false }, (error, stdout) => {
+      if (error) rejectCommand(new Error(`${file} command failed`, { cause: error }));
+      else resolveCommand(String(stdout ?? ''));
+    });
+  });
+}
+
+export async function runProvision(plan, phase, {
+  apply = false, address, bundleDir, execFileImpl = execFile, lockChecker = assertReleaseLock,
+  readFileImpl = readFileSync, output = line => console.log(line),
+} = {}) {
+  validateDeploymentPlan(plan);
+  const commands = buildCommands(plan, phase, { address, bundleDir });
+  if (!apply) {
+    for (const command of commands) output(JSON.stringify(command));
+    return commands;
+  }
+  lockChecker(repoRoot);
+  if (phase === 'project') {
+    for (const command of commands) await execute(execFileImpl, 'gcloud', command);
+    return commands;
+  }
+
+  const target = privateBundleDirectory(repoRoot, bundleDir);
+  const binding = JSON.parse(readFileImpl(join(target, 'binding.json'), 'utf8'));
+  const expectedOrigin = `https://${gatewayHost(address)}`;
+  if (binding.origin !== expectedOrigin || binding.supabaseProjectRef !== plan.supabaseProjectRef || binding.vercelProjectId !== plan.vercelProjectId || JSON.stringify(binding.tenants) !== JSON.stringify(plan.tenants)) throw new Error('Bundle does not match this independent address, application and tenants');
+
+  const project = JSON.parse(await execute(execFileImpl, 'gcloud', commands[0]));
+  assertDedicatedProject(project);
+  let hostExists = true;
+  try { await execute(execFileImpl, 'gcloud', commands[1]); } catch { hostExists = false; }
+  if (hostExists) throw new Error('Gateway host already exists; refusing to reuse it');
+  const reservedAddress = (await execute(execFileImpl, 'gcloud', commands[2])).trim();
+  if (reservedAddress !== address) throw new Error('Reserved address does not match the verified bundle address');
+  await execute(execFileImpl, 'tar', ['-czf', join(target, 'bundle.tar.gz'), '-C', target, ...GATEWAY_BUNDLE_FILES]);
+  for (const command of commands.slice(3)) await execute(execFileImpl, 'gcloud', command);
+  return commands;
+}
+
+function argumentsFrom(argv) {
+  const options = { phase: 'project', apply: false };
+  for (let index = 0; index < argv.length; index++) {
+    const argument = argv[index];
+    if (argument === '--apply') { options.apply = true; continue; }
+    const match = argument.match(/^--(plan|phase|address|bundle-dir|bundle-directory)=(.*)$/);
+    const name = match?.[1] ?? argument.match(/^--(plan|phase|address|bundle-dir|bundle-directory)$/)?.[1];
+    if (!name) throw new Error(`Unknown argument: ${argument}`);
+    const value = match ? match[2] : argv[++index];
+    if (!value) throw new Error(`Missing value for --${name}`);
+    options[name === 'bundle-directory' ? 'bundleDir' : name] = value;
+  }
+  if (!options.plan) throw new Error('Provide --plan <private-plan.json>');
+  return options;
+}
+
+if (process.argv[1] && isAbsolute(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const options = argumentsFrom(process.argv.slice(2));
+    const plan = validateDeploymentPlan(JSON.parse(readFileSync(options.plan, 'utf8')));
+    await runProvision(plan, options.phase, options);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

@@ -1,13 +1,58 @@
-// A fake company: the plan is built from the deployment's own variables.
-Object.assign(process.env, { APP_PROJECT_REF: 'faketestproject00000', APP_VERCEL_PROJECT_ID: 'prj_fake', APP_GCP_PROJECT_ID: 'app-fake-whatsapp', APP_WHATSAPP_PHONE: '+966500000009' });
+Object.assign(process.env, { APP_PROJECT_REF: 'faketestproject00000', APP_VERCEL_PROJECT_ID: 'prj_fake', APP_GCP_PROJECT_ID: 'app-fake-whatsapp' });
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildGatewayPlan, validateDeploymentPlan } from './plan.mjs';
-import { gatewayHost, privateBundleDirectory } from './prepare.mjs';
-import { resolve } from 'node:path';
+import { createTenantSecrets, gatewayHost, GATEWAY_BUNDLE_FILES, privateBundleDirectory } from './prepare.mjs';
+import { assertDedicatedProject, buildCommands, releaseLockPath, runProvision } from './provision.mjs';
+import { planUpgrade, runUpgrade } from './upgrade.mjs';
 import { proxyWaha } from '../../infra/whatsapp/proxy.mjs';
+
+const checkout = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const bundleDir = resolve(checkout, '..', 'gateway-fixture-private');
+const address = '203.0.113.12';
 const secret = 'synthetic-fixture-only-'.repeat(3);
+const digest = 'sha256:' + 'a'.repeat(64);
 const config = { gatewayOrigin: 'http://gateway:3000', internalGateway: true, apiKey: secret, proxySecret: secret };
+
+function approvedPlan(overrides = {}) {
+  const plan = buildGatewayPlan('app-fake-whatsapp', {
+    tenants: [{ tenant: 'alpha' }, { tenant: 'beta' }], ...overrides,
+  });
+  return {
+    ...plan, approvedMonthlyUsd: 40, estimatedMonthlyUsd: 30,
+    estimateVerifiedOn: new Date().toISOString(), billingAccount: 'ABCDEF-123456-ABCDEF',
+  };
+}
+
+function bindingFor(plan) {
+  return JSON.stringify({
+    origin: `https://${gatewayHost(address)}`, tenants: plan.tenants,
+    supabaseProjectRef: plan.supabaseProjectRef, vercelProjectId: plan.vercelProjectId,
+  });
+}
+
+function fakeExecutor(responses) {
+  const calls = [];
+  let index = 0;
+  const exec = (file, args, options, callback) => {
+    calls.push({ file, args, options });
+    const response = responses instanceof Function ? responses({ file, args }, index) : responses[index];
+    index++;
+    if (response?.error) callback(new Error('synthetic command failure'));
+    else callback(null, typeof response === 'string' ? response : response?.stdout ?? '', '');
+  };
+  return { calls, exec };
+}
+
+function request(path, method = 'GET', body) {
+  return new Request('https://app-fixture.invalid' + path, {
+    method, headers: { 'x-app-proxy-secret': secret },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
 test('private bundle preparation cannot write secrets inside the checkout', () => {
   const root = resolve('fixture-checkout');
   assert.throws(() => privateBundleDirectory(root));
@@ -16,35 +61,189 @@ test('private bundle preparation cannot write secrets inside the checkout', () =
   assert.throws(() => privateBundleDirectory(root, resolve(root, 'secrets')));
   assert.equal(privateBundleDirectory(root, resolve('fixture-private')), resolve('fixture-private'));
 });
-function request(path, method = 'GET', body) {
-  return new Request('https://app-fixture.invalid' + path, { method, headers: { 'x-app-proxy-secret': secret }, ...(body ? { body: JSON.stringify(body) } : {}) });
-}
-test('default plan never authorizes billing or provisioning', () => {
+
+test('plan defaults stay unprovisioned and validate dynamic regions, sizes and tenants', () => {
   const plan = buildGatewayPlan();
   assert.equal(plan.approvedMonthlyUsd, 0);
   assert.equal(plan.machineType, 'e2-medium');
   assert.equal(plan.bootDiskGb, 30);
   assert.deepEqual(plan.publicPorts, [80, 443]);
+  assert.deepEqual(plan.tenants, []);
   assert.throws(() => validateDeploymentPlan(plan));
   assert.throws(() => buildGatewayPlan('instant-medium-503214-f9'));
+
+  const small = approvedPlan({ region: 'me-central2', machineType: 'e2-small' });
+  assert.equal(validateDeploymentPlan(small), small);
+  assert.equal(small.zone, 'me-central2-a');
+  assert.equal(small.snapshotStorageLocation, 'me-central2');
+  for (const invalid of [
+    approvedPlan({ region: 'us-central1' }),
+    approvedPlan({ region: 'me-central2', zone: 'me-central1-a' }),
+    approvedPlan({ machineType: 'e2-standard-2' }),
+    approvedPlan({ gatewayId: 'gateway-01' }),
+    approvedPlan({ tenants: [{ tenant: 'alpha', legacy: true }, { tenant: 'beta' }] }),
+    approvedPlan({ tenants: [{ tenant: 'Invalid' }] }),
+    { ...approvedPlan(), snapshotStorageLocation: 'me-central2' },
+    { ...approvedPlan(), budgetAlertEmail: 'not-an-email' },
+  ]) assert.throws(() => validateDeploymentPlan(invalid));
 });
-test('provisioning rejects a stale quote, over-budget plan and source-project mutation', () => {
-  const plan = { ...buildGatewayPlan(), approvedMonthlyUsd: 30, estimatedMonthlyUsd: 29, estimateVerifiedOn: new Date().toISOString(), billingAccount: 'ABCDEF-123456-ABCDEF' };
-  assert.equal(validateDeploymentPlan(plan), plan);
-  assert.throws(() => validateDeploymentPlan({ ...plan, estimatedMonthlyUsd: 31 }));
+
+test('provisioning rejects stale quotes, budget changes and mutable resource settings', () => {
+  const plan = approvedPlan();
+  assert.throws(() => validateDeploymentPlan({ ...plan, estimatedMonthlyUsd: 41 }));
   assert.throws(() => validateDeploymentPlan({ ...plan, estimateVerifiedOn: '2020-01-01' }));
   assert.throws(() => validateDeploymentPlan({ ...plan, projectId: 'instant-medium-503214-f9' }));
   assert.throws(() => validateDeploymentPlan({ ...plan, publicPorts: [3000] }));
   assert.throws(() => validateDeploymentPlan({ ...plan, images: { ...plan.images, waha: 'devlikeapro/waha:latest' } }));
 });
-test('TLS hostname follows the Wassel mechanism with an independently assigned external IP', () => {
-  assert.equal(gatewayHost('203.0.113.12'), 'app-203-0-113-12.sslip.io');
-  for (const ip of ['127.0.0.1','169.254.169.254','192.168.0.1','300.1.1.1','x;touch file']) assert.throws(() => gatewayHost(ip));
+
+test('dry-run prints exactly the gcloud argument lists and runs nothing', async () => {
+  const plan = approvedPlan();
+  const commands = buildCommands(plan, 'project');
+  const output = [];
+  const { calls, exec } = fakeExecutor([]);
+  let lockChecks = 0;
+  await runProvision(plan, 'project', {
+    execFileImpl: exec, lockChecker: () => { lockChecks++; }, output: line => output.push(line),
+  });
+  assert.deepEqual(output, commands.map(command => JSON.stringify(command)));
+  assert.equal(calls.length, 0);
+  assert.equal(lockChecks, 0);
+  assert.equal(commands.length, 12);
+  assert.deepEqual(commands[0], [
+    'projects', 'create', 'app-fake-whatsapp', '--name=App WhatsApp',
+    '--labels=application=wassel-developers,dedicated=whatsapp',
+    '--project=app-fake-whatsapp', '--quiet',
+  ]);
+  for (const command of commands) assert.deepEqual(command.slice(-2), ['--project=app-fake-whatsapp', '--quiet']);
 });
-test('relay sends the gateway key only to the fixed private container', async () => {
+
+test('budget alert recipient adds a budget with notification thresholds only when requested', () => {
+  const withoutEmail = buildCommands(approvedPlan(), 'project');
+  assert.equal(withoutEmail.some(command => command[0] === 'billing' && command[1] === 'budgets'), false);
+  const commands = buildCommands({ ...approvedPlan(), budgetAlertEmail: 'alerts@example.invalid' }, 'project');
+  const budget = commands.find(command => command[0] === 'billing' && command[1] === 'budgets');
+  assert.ok(budget);
+  assert.ok(budget.includes('--email-recipients=alerts@example.invalid'));
+  assert.ok(budget.filter(argument => argument.startsWith('--threshold-rule=')).length >= 3);
+});
+
+test('host commands check labels and host reuse, follow snapshot region and reject checkout bundles', () => {
+  const plan = approvedPlan({ region: 'me-central2', machineType: 'e2-small' });
+  const commands = buildCommands(plan, 'host', { address, bundleDir });
+  assert.deepEqual(commands[0].slice(0, 3), ['projects', 'describe', plan.projectId]);
+  assert.deepEqual(commands[1].slice(0, 4), ['compute', 'instances', 'describe', plan.gatewayId]);
+  assert.ok(commands[4].includes('--storage-location=me-central2'));
+  assert.ok(commands[5].includes('--machine-type=e2-small'));
+  assert.throws(() => buildCommands(plan, 'host', { address, bundleDir: checkout }));
+  assert.throws(() => buildCommands(plan, 'host', { address, bundleDir: resolve(checkout, 'private') }));
+  assert.throws(() => buildCommands(plan, 'host', { address, bundleDir: 'relative' }));
+});
+
+test('apply rejects a project without both dedicated labels before host changes', async () => {
+  const plan = approvedPlan();
+  const { calls, exec } = fakeExecutor([{ stdout: JSON.stringify({ labels: { application: 'wassel-developers' } }) }]);
+  await assert.rejects(runProvision(plan, 'host', {
+    apply: true, address, bundleDir, execFileImpl: exec, lockChecker: () => {}, readFileImpl: () => bindingFor(plan),
+  }), /labels mismatch/);
+  assert.equal(calls.length, 1);
+  assert.throws(() => assertDedicatedProject({ labels: { application: 'wassel-developers', dedicated: 'other' } }), /labels mismatch/);
+});
+
+test('apply aborts when the gateway host already exists and never creates an archive', async () => {
+  const plan = approvedPlan();
+  const { calls, exec } = fakeExecutor([
+    { stdout: JSON.stringify({ labels: { application: 'wassel-developers', dedicated: 'whatsapp' } }) },
+    { stdout: '{}' },
+  ]);
+  await assert.rejects(runProvision(plan, 'host', {
+    apply: true, address, bundleDir, execFileImpl: exec, lockChecker: () => {}, readFileImpl: () => bindingFor(plan),
+  }), /already exists/);
+  assert.equal(calls.length, 2);
+  assert.equal(calls.some(call => call.file === 'tar'), false);
+});
+
+test('host apply uses shell-free tar and excludes plain tenant keys from the VM bundle', async () => {
+  const plan = approvedPlan();
+  const { calls, exec } = fakeExecutor(({ file, args }) => {
+    if (file === 'gcloud' && args[0] === 'projects') return { stdout: JSON.stringify({ labels: { application: 'wassel-developers', dedicated: 'whatsapp' } }) };
+    if (file === 'gcloud' && args[0] === 'compute' && args[1] === 'instances' && args[2] === 'describe') return { error: true };
+    if (file === 'gcloud' && args[0] === 'compute' && args[1] === 'addresses') return { stdout: address + '\n' };
+    return { stdout: '' };
+  });
+  await runProvision(plan, 'host', {
+    apply: true, address, bundleDir, execFileImpl: exec, lockChecker: () => {}, readFileImpl: () => bindingFor(plan),
+  });
+  const tar = calls.find(call => call.file === 'tar');
+  assert.ok(tar);
+  assert.equal(tar.options.shell, false);
+  assert.deepEqual(tar.args.slice(0, 5), ['-czf', join(bundleDir, 'bundle.tar.gz'), '-C', bundleDir, GATEWAY_BUNDLE_FILES[0]]);
+  assert.deepEqual(tar.args.slice(4), GATEWAY_BUNDLE_FILES);
+  assert.equal(tar.args.includes('tenant-keys.json'), false);
+  assert.equal(tar.args.includes('.env.vercel'), false);
+});
+
+test('release lock path follows the common Git directory like session.mjs', () => {
+  const common = join(resolve('fixture-main'), '.git');
+  assert.equal(releaseLockPath(common), join(dirname(resolve('fixture-main')), 'app-sessions', '.release.lock', 'owner.json'));
+});
+
+test('tenant preparation creates one random key and one hash-only table entry per tenant', () => {
+  let sequence = 0;
+  const { tenantTable, keys } = createTenantSecrets([{ tenant: 'alpha' }, { tenant: 'beta' }], () => Buffer.alloc(32, ++sequence));
+  assert.equal(keys.length, 2);
+  assert.equal(tenantTable.length, 2);
+  assert.equal(tenantTable[0].prefix, 'app_alpha_');
+  assert.equal(tenantTable[1].prefix, 'app_beta_');
+  assert.equal('key' in tenantTable[0], false);
+  assert.match(tenantTable[0].keySha256, /^[0-9a-f]{64}$/);
+  const legacy = createTenantSecrets([{ tenant: 'legacy', legacy: true }]);
+  assert.equal(legacy.tenantTable[0].prefix, 'app_');
+  assert.throws(() => createTenantSecrets([{ tenant: 'legacy', legacy: true }, { tenant: 'beta' }]));
+});
+
+test('TLS hostname follows the independently assigned external IP', () => {
+  assert.equal(gatewayHost(address), 'app-203-0-113-12.sslip.io');
+  for (const ip of ['127.0.0.1', '169.254.169.254', '192.168.0.1', '300.1.1.1', 'x;touch file']) assert.throws(() => gatewayHost(ip));
+});
+
+test('upgrade plan pins once and rolls each gateway only after prior sessions work', async () => {
+  const gateways = [
+    { gatewayId: 'gw-01', projectId: 'app-fake-whatsapp', zone: 'me-central1-a', sessions: ['app_alpha_one', 'app_alpha_two'] },
+    { gatewayId: 'gw-02', projectId: 'app-fake-whatsapp', zone: 'me-central1-b', sessions: ['app_beta_one'] },
+  ];
+  const steps = planUpgrade(gateways, digest);
+  assert.deepEqual(steps.map(step => step.type), ['snapshot', 'pin', 'restart', 'poll', 'poll', 'snapshot', 'restart', 'poll']);
+  assert.equal(steps.filter(step => step.type === 'pin').length, 1);
+  assert.throws(() => planUpgrade(gateways, 'sha256:short'));
+
+  const output = [];
+  await runUpgrade(gateways, digest, { output: line => output.push(line) });
+  assert.deepEqual(output, steps.map(step => JSON.stringify(step)));
+
+  const events = [];
+  let firstPoll = true;
+  const operations = {
+    snapshot: async step => events.push(`snapshot:${step.gatewayId}`),
+    pin: async () => events.push('pin'),
+    restart: async step => events.push(`restart:${step.gatewayId}`),
+    listSessions: async step => {
+      events.push(`poll:${step.gatewayId}:${step.session}`);
+      if (step.gatewayId === 'gw-01' && firstPoll) { firstPoll = false; return []; }
+      return [{ name: step.session, status: 'WORKING' }];
+    },
+  };
+  await runUpgrade(gateways, digest, { apply: true, operations, sleep: async () => {}, pollIntervalMs: 1 });
+  assert.ok(events.indexOf('poll:gw-01:app_alpha_two') < events.indexOf('snapshot:gw-02'));
+  assert.ok(events.indexOf('poll:gw-01:app_alpha_two') < events.indexOf('restart:gw-02'));
+  assert.equal(events.filter(event => event === 'poll:gw-01:app_alpha_one').length, 2);
+});
+
+test('legacy relay sends the gateway key only to the fixed private container', async () => {
   let observed;
-  const response = await proxyWaha(request('/waha/api/app_sales/auth/request-code', 'POST', {phoneNumber:'966500000009'}), {
-    ...config, fetchImpl: async (url, options) => { observed = {url, options}; return Response.json({code:'ABCD-EFGH'}); },
+  const response = await proxyWaha(request('/waha/api/app_sales/auth/request-code', 'POST', { phoneNumber: '966500000009' }), {
+    ...config,
+    fetchImpl: async (url, options) => { observed = { url, options }; return Response.json({ code: 'ABCD-EFGH' }); },
   });
   assert.equal(response.status, 200);
   assert.equal(observed.url, 'http://gateway:3000/api/app_sales/auth/request-code');
@@ -52,14 +251,17 @@ test('relay sends the gateway key only to the fixed private container', async ()
   assert.equal(observed.options.redirect, 'error');
   assert.equal(observed.options.headers['x-app-proxy-secret'], undefined);
 });
-test('relay denies unapproved HTTP hosts, foreign sessions and URL-based code requests before network access', async () => {
-  let calls = 0; const fetchImpl = async () => { calls++; return Response.json({}); };
-  for (const path of ['/waha/api/sessions/sales','/waha/api/server','/waha/api/keys','/waha/api/app_sales/auth/request-code?phoneNumber=966500000009']) {
-    const result = await proxyWaha(request(path), {...config, fetchImpl}); assert.ok(result.status >= 400);
+
+test('legacy relay denies foreign routes, URL codes and unsafe upstream hosts before fetch', async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls++; return Response.json({}); };
+  for (const path of ['/waha/api/sessions/sales', '/waha/api/server', '/waha/api/keys', '/waha/api/app_sales/auth/request-code?phoneNumber=966500000009']) {
+    const result = await proxyWaha(request(path), { ...config, fetchImpl });
+    assert.ok(result.status >= 400);
   }
-  const arbitrary = await proxyWaha(request('/waha/api/sessions'), {...config, gatewayOrigin:'http://169.254.169.254', fetchImpl});
+  const arbitrary = await proxyWaha(request('/waha/api/sessions'), { ...config, gatewayOrigin: 'http://169.254.169.254', fetchImpl });
   assert.equal(arbitrary.status, 503);
-  const unauthorized = await proxyWaha(new Request('https://fixture.invalid/waha/api/sessions'), {...config, fetchImpl});
+  const unauthorized = await proxyWaha(new Request('https://fixture.invalid/waha/api/sessions'), { ...config, fetchImpl });
   assert.equal(unauthorized.status, 401);
   assert.equal(calls, 0);
 });

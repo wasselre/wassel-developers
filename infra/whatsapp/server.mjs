@@ -1,11 +1,25 @@
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { proxyWaha } from './proxy.mjs';
+import { createTenantLogger, createTokenBucket, legacyTenant, validateTenantTable } from './tenancy.mjs';
 
 const limit = 25 * 1024 * 1024;
 const apiKey = process.env.APP_WAHA_API_KEY;
-const proxySecret = process.env.APP_WHATSAPP_PROXY_SECRET;
-if (!apiKey || !proxySecret || proxySecret.length < 32) throw new Error('Independent gateway secrets are required');
+
+function tenantConfiguration() {
+  if (process.env.GATEWAY_TENANTS_FILE) return validateTenantTable(JSON.parse(readFileSync(process.env.GATEWAY_TENANTS_FILE, 'utf8')));
+  if (process.env.GATEWAY_TENANTS) return validateTenantTable(JSON.parse(process.env.GATEWAY_TENANTS));
+  return legacyTenant(process.env.APP_WHATSAPP_PROXY_SECRET, {
+    maxSessions: Number(process.env.GATEWAY_LEGACY_MAX_SESSIONS ?? 1),
+    ratePerMinute: Number(process.env.GATEWAY_LEGACY_RATE_PER_MINUTE ?? 60),
+  });
+}
+
+if (!apiKey) throw new Error('Independent gateway API key is required');
+const tenants = tenantConfiguration();
+const rateLimiter = createTokenBucket();
+const onEvent = createTenantLogger();
 const server = createServer(async (incoming, outgoing) => {
   try {
     if (incoming.url === '/healthz' && incoming.method === 'GET') {
@@ -33,12 +47,11 @@ const server = createServer(async (incoming, outgoing) => {
       ...(!['GET', 'HEAD'].includes(incoming.method) ? { body: Buffer.concat(parts) } : {}),
     });
     const response = await proxyWaha(request, {
-      gatewayOrigin: 'http://gateway:3000', internalGateway: true, apiKey, proxySecret,
+      gatewayOrigin: 'http://gateway:3000', internalGateway: true, apiKey, tenants, rateLimiter, onEvent, rawUrl: incoming.url,
     });
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     if (response.body) Readable.fromWeb(response.body).pipe(outgoing); else outgoing.end();
   } catch {
-    // Never print headers, phone codes, message bodies or provider config.
     if (!outgoing.headersSent) outgoing.writeHead(502);
     outgoing.end();
   }

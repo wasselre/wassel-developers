@@ -1,12 +1,3 @@
 {
-  "exceptions": [
-    {"file":"api/_lib/appAgent/brain.ts","json":"config/whatsapp-agent.json","reason":"replaced by the AI services release (build-ai)"},
-    {"file":"api/_lib/appAgent/provider.ts","json":"config/whatsapp-agent.json","reason":"replaced by the AI services release (build-ai)"},
-    {"file":"api/_lib/appAgent/runtime.ts","json":"config/whatsapp-agent.json","reason":"replaced by the AI services release (build-ai)"},
-    {"file":"api/_lib/appAgent/runtime.ts","json":"config/whatsapp.json","reason":"replaced by the AI services release (build-ai)"},
-    {"file":"api/webhook/waha.ts","json":"config/whatsapp-agent.json","reason":"replaced by the AI services release (build-ai)"},
-    {"file":"api/webhook/waha.ts","json":"config/whatsapp.json","reason":"replaced by the AI services release (build-ai)"},
-    {"file":"api/whatsapp/basic-reply.ts","json":"config/whatsapp-agent.json","reason":"replaced by the AI services release (build-ai)"},
-    {"file":"api/whatsapp/basic-reply.ts","json":"config/whatsapp.json","reason":"replaced by the AI services release (build-ai)"}
-  ]
+  "exceptions": []
 }

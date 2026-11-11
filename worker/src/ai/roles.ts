@@ -21,7 +21,7 @@ import { sumCosts, round6 } from './pricing.js';
 import { createAnthropicProvider } from './providers/anthropic.js';
 import { createModalEmbedProvider } from './providers/modalEmbed.js';
 import { createGeminiEmbedProvider, TEXT_DIM, VISUAL_DIM } from './providers/geminiEmbed.js';
-import { recordAiUsage, reserveAiBudget, withHold, type AiArea, type AiFeature } from '../lib/aiUsage.js';
+import { providerErrorText, recordAiUsage, reserveAiBudget, withHold, type AiArea, type AiFeature } from '../lib/aiUsage.js';
 import {
   EMBEDDING_PROVIDER_KINDS,
   PROVIDER_KINDS,
@@ -319,13 +319,10 @@ export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, 
       status: 'ok',
       inputTokens: res.usage?.in ?? 0,
       outputTokens: res.usage?.out ?? 0,
+      cacheReadTokens: res.usage?.cache_read ?? 0,
+      cacheWriteTokens: res.usage?.cache_write ?? 0,
       latencyMs: res.latency_ms ?? Date.now() - started,
       meta: withHold(undefined, hold),
-      // The provider already priced this call from the same tier table the
-      // price book is seeded from; pass it through rather than re-deriving it.
-      ...(res.cost_usd === null || res.cost_usd === undefined
-        ? {}
-        : { costUsd: res.cost_usd }),
     });
     return res;
   } catch (err) {
@@ -336,7 +333,7 @@ export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, 
       provider: cfg.provider === 'anthropic' ? 'anthropic' : 'deepseek',
       model: cfg.model,
       status: 'error',
-      error: err instanceof Error ? err.message : String(err),
+      error: providerErrorText(err instanceof Error ? (err.cause ?? err) : err),
       latencyMs: Date.now() - started,
       meta: withHold(undefined, hold),
     });
@@ -372,9 +369,6 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
       units: inputs,
       unitKind: input.image_urls?.length ? 'image' : null,
       meta: withHold({ vectors: res.vectors?.length ?? 0, dim: res.dim ?? null }, hold),
-      // Gemini reports tokens per modality and prices them exactly; Modal
-      // bills container time we cannot see here (null = unknown, never 0).
-      ...(typeof res.cost_usd === 'number' ? { costUsd: res.cost_usd } : {}),
     });
     return res;
   } catch (err) {
@@ -384,7 +378,7 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
       provider: embedUsageProvider(cfg.provider),
       model: cfg.model,
       status: 'error',
-      error: err instanceof Error ? err.message : String(err),
+      error: providerErrorText(err instanceof Error ? (err.cause ?? err) : err),
       latencyMs: Date.now() - started,
       meta: withHold(undefined, hold),
     });
@@ -411,7 +405,6 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
       units: 1,
       unitKind: 'query',
       meta: withHold(undefined, hold),
-      ...(typeof res.cost_usd === 'number' ? { costUsd: res.cost_usd } : {}),
     });
     return res;
   } catch (err) {
@@ -421,7 +414,7 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
       provider: embedUsageProvider(cfg.provider),
       model: cfg.model,
       status: 'error',
-      error: err instanceof Error ? err.message : String(err),
+      error: providerErrorText(err instanceof Error ? (err.cause ?? err) : err),
       latencyMs: Date.now() - started,
       meta: withHold(undefined, hold),
     });

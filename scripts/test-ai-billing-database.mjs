@@ -184,6 +184,15 @@ await check('Haiku 5.5 is billable in both prompt bands and Sonnet 5.5 has its c
   await resetMonth();
 });
 
+await check('a role-lane Sonnet 5.5 call takes its cache-read price from the book', async () => {
+  const row = (await q(`INSERT INTO ai_usage(area, call_site, provider, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)
+    VALUES ('marketing', 'role:script_reviewer', 'anthropic', 'claude-sonnet-5-5', 2000, 100, 1000000, 0) RETURNING *`))[0];
+  near(row.cost_usd, 2000 / 1e6 * 2 + 100 / 1e6 * 10 + 0.10);
+  assert.equal(row.cost_known, true);
+  assert.equal(row.bill_class, 'billable');
+  await resetMonth();
+});
+
 await check('the carried-over price functions no longer open to ai.usage_manage', async () => {
   assert.match(await refusal(PEOPLE.owner, 'ai_price_set', 'anthropic', 'x') ?? '', /admin only|permission denied/);
   assert.equal(await server('ai_price_set', 'anthropic', 'x'), 0);
@@ -519,7 +528,7 @@ await check('repeated failures pause after the limit; quota and per-day limits p
   await resetMonth();
 });
 
-await check('one Anthropic spend-cap error pauses every feature once until next month; ordinary 429 keeps its breaker', async () => {
+await check('one Anthropic spend-cap error pauses its feature set once; other providers and ordinary 429 keep their behavior', async () => {
   // NOT VERIFIED against docs: the exact ordinary rate-limit body is not documented.
   const ordinary = 'HTTP 429 {"type":"error","error":{"type":"rate_limit_error","message":"Too many requests"}} retry-after: 2';
   await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error: ordinary });
@@ -537,34 +546,61 @@ await check('one Anthropic spend-cap error pauses every feature once until next 
     request_id: 'req_018EeWyXxfu5pfWkrYcMdjWG',
   });
   const spendCap = `HTTP 429 ${spendCapBody}`;
+  const roleLaneText = `provider:anthropic RateLimitError: rate_limit_error ${spendCapBody}`;
   // NOT VERIFIED against docs: only the status, error type and message prefixes are documented for these 400s.
   const organizationLimit = 'HTTP 400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access next month."}}';
   const workspaceLimit = 'HTTP 400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified workspace API usage limits. You will regain access next month."}}';
-  assert.deepEqual(await q(`select app_private.ai_is_spend_cap(e) as cap from unnest(array[$1::text, $2::text, $3::text, $4::text]) e`, [spendCap, organizationLimit, workspaceLimit, ordinary]).then((r) => r.map((x) => x.cap)),
-    [true, true, true, false]);
-  await record({ status: 'error', error: spendCap });
-  const featureCount = await scalar(`select count(*)::int from app_ai_features`);
-  const paused = await q(`select * from app_ai_features`);
-  assert.equal(paused.length, featureCount);
-  assert.ok(paused.every((f) => f.state === 'paused' && f.paused_reason === 'quota'));
+  assert.deepEqual(await q(`select app_private.ai_is_spend_cap(e) as cap from unnest(array[$1::text, $2::text, $3::text, $4::text, $5::text]) e`, [spendCap, roleLaneText, organizationLimit, workspaceLimit, ordinary]).then((r) => r.map((x) => x.cap)),
+    [true, true, true, true, false]);
+  await record({ callSite: 'api/client-summary', provider: 'moonshot', model: 'kimi-k3', status: 'error', error: spendCap });
+  assert.equal(await scalar(`select count(*)::int from app_ai_features where state = 'paused'`), 0, 'another provider cannot trip the Anthropic cap');
+  await resetMonth();
+
+  const anthropicFeatures = ['whatsapp_assistant', 'studio_writer', 'file_tagging', 'conversation_reading',
+    'translation', 'document_reader', 'project_details', 'marketing_research', 'other'];
+  await record({ callSite: 'role:script_writer', area: 'marketing', status: 'error', error: roleLaneText });
+  const paused = await q(`select * from app_ai_features where state = 'paused'`);
+  assert.equal(paused.length, anthropicFeatures.length);
+  assert.ok(paused.every((f) => anthropicFeatures.includes(f.key) && f.paused_reason === 'quota'));
+  assert.ok(paused.every((f) => !['client_summary', 'image_design'].includes(f.key)));
   assert.equal(await scalar(`select count(*)::int from app_ai_features
-    where retry_at = ((date_trunc('month', now() at time zone 'UTC') + interval '1 month') at time zone 'UTC')`), featureCount);
-  assert.equal((await notices('ai_paused:')).length, featureCount, 'one company notice per feature');
-  assert.match((await notices('ai_paused:whatsapp_assistant'))[0].body_en, /contact Wassel.*00:00 UTC.*first of next month/i);
-  assert.match((await notices('ai_paused:whatsapp_assistant'))[0].body_ar, /تواصل مع وصل.*00:00 UTC.*الشهر القادم/);
+    where retry_at = ((date_trunc('month', now() at time zone 'UTC') + interval '1 month') at time zone 'UTC')`), anthropicFeatures.length);
+  assert.equal((await notices('ai_spend_cap:')).length, 1, 'one company notice per cap event');
+  assert.equal((await notices('ai_paused:')).length, 0);
+  assert.match((await notices('ai_spend_cap:'))[0].body_en, /Contact Wassel.*Riyadh time/i);
+  assert.doesNotMatch((await notices('ai_spend_cap:'))[0].body_en, /00:00 UTC/);
+  assert.match((await notices('ai_spend_cap:'))[0].body_ar, /تواصل مع وصل.*بتوقيت الرياض/);
+  const usage = await call(PEOPLE.owner, 'app_ai_usage', null);
+  assert.equal(usage.features.filter((f) => f.paused_kind === 'spend_cap').length, anthropicFeatures.length);
   const fleet = await server('app_ai_fleet_position');
-  assert.equal(fleet.paused.length, featureCount);
+  assert.equal(fleet.paused.length, anthropicFeatures.length);
   assert.ok(fleet.paused.every((f) => f.reason === 'quota' && f.detail.includes('enforced_spend_limit_reached')));
   assert.equal((await server('app_ai_reserve', 'studio_writer', 'role:writer_card', null, null, {})).reason, 'feature_paused');
   await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error: spendCap });
-  assert.equal((await notices('ai_paused:')).length, featureCount, 'a repeated cap error raises no second round of alerts');
+  assert.equal((await notices('ai_spend_cap:')).length, 1, 'a repeated cap error raises no second company notice');
   await resetMonth();
 
   for (const error of [organizationLimit, workspaceLimit]) {
     await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error });
-    assert.equal(await scalar(`select count(*)::int from app_ai_features where state = 'paused' and paused_reason = 'quota'`), featureCount);
+    assert.equal(await scalar(`select count(*)::int from app_ai_features where state = 'paused' and paused_reason = 'quota'`), anthropicFeatures.length);
     await resetMonth();
   }
+});
+
+await check('manual pauses survive the cap and its probe; Wassel can resume only capped features', async () => {
+  const spendCap = 'HTTP 429 {"type":"error","error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}';
+  await call(PEOPLE.owner, 'app_ai_feature_set', 'translation', false);
+  await record({ status: 'error', error: spendCap });
+  await record({ callSite: 'worker/translateProvider', input: 1000 });
+  let manual = await one(`select * from app_ai_features where key = 'translation'`);
+  assert.equal(manual.state, 'paused'); assert.equal(manual.paused_reason, 'manual'); assert.equal(manual.retry_at, null);
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_spend_cap_resume') ?? '', /permission denied|Only Wassel/);
+  assert.equal(await server('app_ai_spend_cap_resume'), 8, 'the manual pause is not scheduled for a probe');
+  manual = await one(`select * from app_ai_features where key = 'translation'`);
+  assert.equal(manual.paused_reason, 'manual'); assert.equal(manual.retry_at, null);
+  const capped = await one(`select retry_at from app_ai_features where key = 'studio_writer'`);
+  assert.ok(Math.abs(new Date(capped.retry_at).getTime() - Date.now()) < 10_000);
+  await resetMonth();
 });
 
 await check('an admin resumes or pauses a feature; the hourly cap refuses with one alert per hour', async () => {

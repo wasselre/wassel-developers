@@ -23,6 +23,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { computeCostUsd } from '../pricing.js';
 import { anthropicApiKey } from '../../lib/providerKeys.js';
+import { providerErrorText } from '../../lib/aiUsage.js';
 import {
   providerError,
   type CallRequest,
@@ -293,6 +294,7 @@ function isStructuredOutputRejection(err: unknown): boolean {
 }
 
 function isRetryable(err: unknown): boolean {
+  if (providerErrorText(err).includes('enforced_spend_limit_reached')) return false;
   if (err instanceof Anthropic.RateLimitError) return true;
   if (err instanceof Anthropic.InternalServerError) return true; // covers 500/502/503/529 overloaded
   if (err instanceof Anthropic.APIConnectionError) return true; // network / timeout

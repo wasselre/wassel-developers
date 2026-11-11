@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
+import { activeCompanies } from './registry.mjs';
 
 const SCHEMAS = ['public', 'app_private', 'fleet'];
 const PAGE = 500;
@@ -187,5 +188,74 @@ export async function restoreAndCompare({ dir, log = () => {} }) {
     return report;
   } finally {
     await db.close();
+  }
+}
+
+/** Oldest restore test first; never-tested companies lead, with a monthly tie-break rotation. */
+export function monthlyRestorePick(registry, history = [], now = new Date()) {
+  const companies = activeCompanies(registry)
+    .filter((company) => (company.status ?? 'active') === 'active')
+    .sort((a, b) => a.slug.localeCompare(b.slug));
+  if (!companies.length) return null;
+  const latest = new Map();
+  for (const entry of history) {
+    if (entry.kind !== 'restore_test' || !companies.some((company) => company.slug === entry.slug)) continue;
+    const value = entry.finished_at ?? entry.finishedAt ?? entry.started_at ?? entry.startedAt;
+    const time = value ? Date.parse(value) : Number.NaN;
+    if (!Number.isFinite(time)) continue;
+    latest.set(entry.slug, Math.max(latest.get(entry.slug) ?? Number.NEGATIVE_INFINITY, time));
+  }
+  const date = new Date(now);
+  const tieStart = (date.getUTCFullYear() * 12 + date.getUTCMonth()) % companies.length;
+  const tieRank = new Map(companies.map((company, index) => [company.slug, (index - tieStart + companies.length) % companies.length]));
+  return [...companies].sort((a, b) => {
+    const aTime = latest.get(a.slug) ?? Number.NEGATIVE_INFINITY;
+    const bTime = latest.get(b.slug) ?? Number.NEGATIVE_INFINITY;
+    return aTime - bTime || tieRank.get(a.slug) - tieRank.get(b.slug);
+  })[0];
+}
+
+/**
+ * Decrypts the selected outside dump, restores it through an injected throwaway local database,
+ * then reuses restoreAndCompare on that database's export. The clear dump and export are cleaned up
+ * by the injected adapter. A mismatch is both recorded and returned as an alert candidate.
+ */
+export async function restoreOutsideAndCompare(deps) {
+  const company = monthlyRestorePick(deps.registry, deps.history, deps.now);
+  if (!company) return { ok: true, skipped: true, company: null, alert: null };
+  const record = deps.record ?? (async () => {});
+  let restored;
+  let outcome;
+  try {
+    const downloaded = await deps.download({ company });
+    const decrypt = deps.decrypt ?? (await import('./outsideBackup.mjs')).decrypt;
+    const clear = await decrypt(downloaded.stream ?? downloaded.body ?? downloaded, deps.privateKey);
+    restored = await deps.restoreDump({ company, dump: clear, log: deps.log });
+    const dir = typeof restored === 'string' ? restored : restored.dir;
+    const report = await (deps.compare ?? restoreAndCompare)({ dir, log: deps.log });
+    const alert = report.ok ? null : {
+      slug: company.slug, kind: 'restore_test', level: 'alert',
+      message: `${company.slug}: monthly restore test differs.`,
+      detail: { failedTables: report.failed?.length ?? 0, filesOk: report.files?.ok ?? true },
+    };
+    outcome = {
+      slug: company.slug, kind: 'restore_test', ok: report.ok,
+      sizeBytes: downloaded.sizeBytes ?? null, checksum: downloaded.checksum ?? null, location: downloaded.location ?? null,
+      detail: { tables: report.tables, rows: report.rows, failedTables: report.failed?.length ?? 0, filesOk: report.files?.ok ?? true },
+    };
+    await record(outcome);
+    return { company, ok: report.ok, report, alert, record: outcome };
+  } catch {
+    outcome = {
+      slug: company.slug, kind: 'restore_test', ok: false, sizeBytes: 0, checksum: null, location: null,
+      detail: { error: 'Restore test failed; provider detail redacted.' },
+    };
+    try { await record(outcome); } catch { /* The alert below also reports a missing control record. */ }
+    return {
+      company, ok: false, report: null, record: outcome,
+      alert: { slug: company.slug, kind: 'restore_test', level: 'alert', message: `${company.slug}: monthly restore test failed.`, detail: outcome.detail },
+    };
+  } finally {
+    if (restored?.cleanup) await restored.cleanup();
   }
 }

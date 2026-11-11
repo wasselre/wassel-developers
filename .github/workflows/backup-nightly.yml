@@ -1,0 +1,66 @@
+name: Fleet nightly backup outside Supabase
+on:
+  workflow_dispatch:
+  # schedule: # switch on after the owner chooses the bucket and region
+  #   - cron: '17 2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: fleet-outside-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: vars.FLEET_BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check backup operator
+        env:
+          EXPECTED_ACTOR: ${{ vars.FLEET_ALLOWED_ACTOR }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ] || [ "$TRIGGERING_ACTOR" != "$EXPECTED_ACTOR" ]; then
+            echo "only the allowed person may run backups"
+            exit 1
+          fi
+      - name: Require durable control records
+        if: vars.FLEET_CONTROL_ENABLED != 'true'
+        run: |
+          echo "Outside backups need FLEET_CONTROL_ENABLED=true so records and secrets do not vanish with the runner."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install the Postgres client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Run encrypted nightly copies
+        env:
+          FLEET_BACKUPS_ENABLED: ${{ vars.FLEET_BACKUPS_ENABLED == 'true' && '1' || '0' }}
+          FLEET_CONTROL_ENABLED: ${{ vars.FLEET_CONTROL_ENABLED }}
+          FLEET_CONTROL_REF: ${{ secrets.FLEET_CONTROL_REF }}
+          FLEET_REGISTRY: control
+          FLEET_SECRETS: control
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FLEET_BACKUP_PUBLIC_KEY: ${{ secrets.FLEET_BACKUP_PUBLIC_KEY }}
+          FLEET_BACKUP_S3_ENDPOINT: ${{ vars.FLEET_BACKUP_S3_ENDPOINT }}
+          FLEET_BACKUP_S3_BUCKET: ${{ vars.FLEET_BACKUP_S3_BUCKET }}
+          FLEET_BACKUP_S3_REGION: ${{ vars.FLEET_BACKUP_S3_REGION }}
+          FLEET_BACKUP_S3_PATH_STYLE: ${{ vars.FLEET_BACKUP_S3_PATH_STYLE }}
+          FLEET_BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.FLEET_BACKUP_S3_ACCESS_KEY_ID }}
+          FLEET_BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.FLEET_BACKUP_S3_SECRET_ACCESS_KEY }}
+          FLEET_BACKUP_S3_SESSION_TOKEN: ${{ secrets.FLEET_BACKUP_S3_SESSION_TOKEN }}
+        run: node scripts/fleet/backup-nightly.mjs --apply
+      - name: Write backup summary
+        if: always()
+        run: |
+          {
+            echo "## Fleet outside backup"
+            echo "Job status: ${{ job.status }}"
+            echo "No database, storage archive or other client data is attached to this run. See the control backup ledger."
+          } >> "$GITHUB_STEP_SUMMARY"

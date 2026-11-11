@@ -10,16 +10,16 @@ Copy the example shape to a separate hand-entered file for DuoPlus and DataImpul
 
 ## How costs are read
 
-`scripts/fleet/lib/costs.mjs` contains injectable readers, so tests and other jobs can supply fakes without network access:
+`scripts/fleet/lib/costs.mjs` contains injectable readers built to the published specifications in `docs/fleet/providers/`, not responses observed live. Contract tests use the documented examples and fakes, never network access:
 
-- **Supabase:** selected project add-ons and compute from an injected Management API `api(path)`. Project refs map through `fleet/companies.json`; hourly prices use the number of hours in the requested month. An organisation fee is one shared row. The CLI reads projects only when provider reads are enabled; its organisation row also needs `FLEET_SUPABASE_ORG_SLUG` and `FLEET_SUPABASE_ORG_FEE_USD`.
-- **Vercel:** parsed usage-export rows. Team fees stay shared; a row naming a registered project is assigned to that company.
-- **Fly:** parsed app-usage rows. A registered `wd-<slug>-ai` app maps to that slug. Any other app remains shared and its item names the app.
+- **Supabase:** `GET /v1/projects` followed by `GET /v1/projects/{ref}/billing/addons` for refs registered in `fleet/companies.json`. Only documented `selected_addons` and `variant.price` fields are read; hourly prices use the hours in the requested month. The API specification does not state the price currency, so live reconciliation remains necessary. `FLEET_SUPABASE_ORG_FEE_USD` adds an explicitly configured shared organisation fee; no undocumented organisation endpoint is called.
+- **Vercel:** `GET /v1/billing/charges` for the UTC month, returning FOCUS v1.3 JSONL. The reader parses `BilledCost`, `BillingCurrency`, `ServiceName`, `SkuId` and project `Tags`. A documented `ProjectName` or `ProjectId` matching the registry assigns the row; other charges stay shared. The CLI needs `VERCEL_TOKEN` and exactly one of `VERCEL_TEAM_ID`, `VERCEL_TEAM_SLUG` or `VERCEL_ORG_ID`.
+- **Fly:** the specification documents Machines API responses, not billing or usage-cost rows. `flyCosts` accepts that documented machine shape but returns no costs rather than inventing an amount. The CLI makes no Fly call; use a hand-entered manual row for a reconciled Fly invoice.
 - **GCP:** parsed billing-export rows. A registered `wd-<slug>-gw` project or label assigns the row; everything else stays shared.
 - **AI:** each company's own ledger through an injected per-company reader. This uses provider cost, never the customer's price or statement total.
 - **Manual:** the JSON rows described above.
 
-For an enabled CLI read, local parsed JSON exports can be named with `FLEET_VERCEL_EXPORT`, `FLEET_FLY_EXPORT` and `FLEET_GCP_EXPORT`. Missing exports contribute no rows. The library readers also accept already-parsed CSV or JSON rows from another job.
+For an enabled CLI read, a local parsed JSON export for GCP can be named with `FLEET_GCP_EXPORT`. Missing exports contribute no rows.
 
 ## Shared split and margin
 

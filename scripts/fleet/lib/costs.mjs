@@ -1,6 +1,7 @@
 /**
  * Monthly fleet cost readers and the shared-cost allocation rule. Provider responses and company
  * ledger reads are injected; this module makes no network requests. All amounts are USD at cost.
+ * Provider parsers are built to the published spec, not observed live.
  */
 import { readFileSync } from 'node:fs';
 
@@ -76,32 +77,39 @@ function hoursInMonth(month) {
 }
 
 function addonAmount(addon, month) {
-  const price = addon.variant?.price ?? addon.price ?? {};
-  let value = first(addon, ['amountUsd', 'amount_usd']);
-  if (value === undefined) value = first(price, ['amountUsd', 'amount_usd', 'amount']);
-  if (value === undefined) value = first(addon, ['priceUsd', 'price_usd']);
-  if (value === undefined) return undefined;
-  let monthly = amount(value, 'Supabase add-on');
-  const interval = String(first(addon, ['interval']) ?? first(price, ['interval']) ?? 'monthly').toLowerCase();
-  if (interval.includes('hour')) monthly *= hoursInMonth(month);
-  else if (interval.includes('year') || interval.includes('annual')) monthly /= 12;
+  const price = addon.variant?.price;
+  if (!price || typeof price !== 'object') return undefined;
+  let monthly = amount(price.amount, 'Supabase add-on');
+  if (price.interval === 'hourly') monthly *= hoursInMonth(month);
+  else if (price.interval !== 'monthly') throw new Error('Supabase add-on price interval must be monthly or hourly.');
   return monthly;
 }
 
-/** Read selected add-ons for each registered project and, when configured, the organisation fee. */
+/** Read the documented project list and selected add-ons; the organisation fee is configured, not an API shape. */
 export async function supabaseCosts(ctx = {}) {
   if (typeof ctx.api !== 'function') throw new Error('supabaseCosts needs an injected api(path).');
+  const organizationSlug = ctx.organizationSlug ?? ctx.orgSlug
+    ?? (typeof ctx.organization === 'string' ? ctx.organization : ctx.organization?.slug);
+  const configuredFee = ctx.organizationFeeUsd ?? ctx.organization?.feeUsd;
+  if (organizationSlug && configuredFee === undefined) throw new Error('Supabase organisation fee needs organizationFeeUsd.');
+
   const companies = contextCompanies(ctx);
+  const byRef = new Map(companies.map((company) => [company.ref, company]));
+  const projects = await ctx.api('/projects');
+  if (!Array.isArray(projects)) throw new Error('Supabase GET /v1/projects did not return an array.');
   const rows = [];
-  for (const company of companies) {
-    if (!company.ref) continue;
-    const response = await ctx.api(`/projects/${company.ref}/billing/addons`);
-    const selected = Array.isArray(response) ? response : response?.selected_addons ?? response?.selectedAddons ?? response?.addons ?? [];
-    for (const addon of selected) {
+  for (const project of projects) {
+    const company = byRef.get(project?.ref);
+    if (!company) continue;
+    const response = await ctx.api(`/projects/${project.ref}/billing/addons`);
+    if (!Array.isArray(response?.selected_addons) || !Array.isArray(response?.available_addons)) {
+      throw new Error(`Supabase billing add-ons shape is invalid for ${company.slug}.`);
+    }
+    for (const addon of response.selected_addons) {
       const amountUsd = addonAmount(addon, ctx.month);
       if (amountUsd === undefined) throw new Error(`Supabase add-on price is missing for ${company.slug}.`);
-      const type = text(addon.type ?? addon.addon_type, 'addon');
-      const name = text(addon.variant?.name ?? addon.variant?.id ?? addon.name, type);
+      const type = text(addon.type, 'addon');
+      const name = text(addon.variant?.name ?? addon.variant?.id, type);
       rows.push(costRow({
         slug: company.slug,
         provider: 'supabase',
@@ -112,69 +120,84 @@ export async function supabaseCosts(ctx = {}) {
     }
   }
 
-  const organizationSlug = ctx.organizationSlug ?? ctx.orgSlug
-    ?? (typeof ctx.organization === 'string' ? ctx.organization : ctx.organization?.slug);
-  const configuredFee = ctx.organizationFeeUsd ?? ctx.organization?.feeUsd;
-  if (organizationSlug || configuredFee !== undefined) {
-    if (!organizationSlug) throw new Error('Supabase organisation fee needs organizationSlug.');
-    const organisation = await ctx.api(`/organizations/${organizationSlug}`);
-    const responseFee = amountFrom(organisation, ['feeUsd', 'fee_usd', 'amountUsd', 'amount_usd'])
-      ?? amountFrom(organisation?.plan, ['feeUsd', 'fee_usd', 'amountUsd', 'amount_usd'])
-      ?? amountFrom(organisation?.plan?.price, ['amountUsd', 'amount_usd', 'amount']);
-    const fee = configuredFee ?? responseFee;
-    if (fee === undefined) throw new Error('Supabase organisation fee is unavailable; pass organizationFeeUsd.');
-    const plan = text(organisation?.plan?.name ?? organisation?.plan?.id ?? organisation?.name, 'plan');
+  if (configuredFee !== undefined) {
     rows.push(costRow({
       slug: null,
       provider: 'supabase',
-      item: `organisation ${plan}`,
-      amountUsd: fee,
-      source: 'supabase:management-api',
+      item: 'organisation fee',
+      amountUsd: configuredFee,
+      source: 'manual:supabase-organisation-fee',
     }));
   }
   return rows;
 }
 
-/** Read parsed Vercel usage-export rows; fixed team charges stay shared unless a project is named. */
+function vercelBillingPath(month, ctx) {
+  const match = String(month ?? '').match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (!match) throw new Error('Vercel charges need ctx.month as YYYY-MM.');
+  const year = Number(match[1]);
+  const monthNumber = Number(match[2]);
+  const params = new URLSearchParams({
+    from: new Date(Date.UTC(year, monthNumber - 1, 1)).toISOString(),
+    to: new Date(Date.UTC(year, monthNumber, 1)).toISOString(),
+  });
+  const scopes = [['teamId', ctx.teamId], ['slug', ctx.teamSlug], ['orgId', ctx.orgId]]
+    .filter(([, value]) => typeof value === 'string' && value.trim());
+  if (scopes.length !== 1) throw new Error('Vercel charges need exactly one of teamId, teamSlug or orgId.');
+  params.set(scopes[0][0], scopes[0][1].trim());
+  return `/v1/billing/charges?${params}`;
+}
+
+function focusJsonl(textBody) {
+  if (typeof textBody !== 'string') throw new Error('Vercel charges must be FOCUS JSONL text.');
+  return textBody.split(/\r?\n/).flatMap((line, index) => {
+    if (!line.trim()) return [];
+    let row;
+    try { row = JSON.parse(line); } catch { throw new Error(`Vercel FOCUS JSONL line ${index + 1} is invalid.`); }
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`Vercel FOCUS JSONL line ${index + 1} is not an object.`);
+    return [row];
+  });
+}
+
+/** Read the documented FOCUS v1.3 JSONL charge stream and map its project tags through the registry. */
 export async function vercelCosts(ctx = {}) {
+  const jsonl = ctx.jsonl ?? await (async () => {
+    if (typeof ctx.api !== 'function') throw new Error('vercelCosts needs an injected api(path) or JSONL text.');
+    return ctx.api(vercelBillingPath(ctx.month, ctx));
+  })();
   const companies = contextCompanies(ctx);
   const rows = [];
-  for (const row of rowsOf(ctx.rows ?? ctx.export)) {
-    const amountUsd = amountFrom(row);
-    if (amountUsd === undefined) continue;
-    const projectValue = first(row, ['project', 'projectName', 'project_name', 'projectId', 'project_id']);
-    const project = typeof projectValue === 'object' ? projectValue?.name ?? projectValue?.id : projectValue;
-    const company = companies.find((candidate) => [candidate.hosting, `wd-${candidate.slug}`, candidate.slug].includes(project));
+  for (const row of focusJsonl(jsonl)) {
+    if (row.BillingCurrency !== 'USD') throw new Error('Vercel FOCUS charge currency is not USD.');
+    const tags = row.Tags && typeof row.Tags === 'object' && !Array.isArray(row.Tags) ? row.Tags : {};
+    const projectNames = [tags.ProjectName, tags.ProjectId].filter((value) => typeof value === 'string');
+    const company = companies.find((candidate) => projectNames.some((name) => [candidate.hosting, `wd-${candidate.slug}`].includes(name)));
+    const service = text(row.ServiceName, 'charge');
+    const sku = text(row.SkuId, '');
     rows.push(costRow({
       slug: company?.slug ?? null,
       provider: 'vercel',
-      item: itemFrom(row),
-      amountUsd,
-      source: row.source ?? 'vercel:usage-export',
+      item: sku ? `${service} (${sku})` : service,
+      amountUsd: amount(row.BilledCost ?? row.EffectiveCost, 'Vercel FOCUS charge'),
+      source: 'vercel:FOCUS-v1.3',
     }));
   }
   return rows;
 }
 
-/** Read Fly app usage; only a registered wd-<slug>-ai app is assigned to that company. */
+/** Fly publishes machine shapes here but no billing shape, so machine data never becomes an invented cost. */
 export async function flyCosts(ctx = {}) {
-  const companies = contextCompanies(ctx);
-  const rows = [];
-  for (const row of rowsOf(ctx.rows ?? ctx.export)) {
-    const amountUsd = amountFrom(row);
-    if (amountUsd === undefined) continue;
-    const app = first(row, ['app', 'appName', 'app_name', 'application']);
-    const slug = namedCompanySlug(app, 'ai', companies);
-    const baseItem = itemFrom(row);
-    rows.push(costRow({
-      slug,
-      provider: 'fly',
-      item: slug || !app ? baseItem : `${app}: ${baseItem}`,
-      amountUsd,
-      source: row.source ?? 'fly:usage-export',
-    }));
+  if (ctx.rows !== undefined || ctx.export !== undefined) {
+    throw new Error('Fly billing rows are not documented; use manualCosts for reconciled invoices.');
   }
-  return rows;
+  const machines = ctx.machines ?? [];
+  if (!Array.isArray(machines)) throw new Error('Fly Machines API response must be an array.');
+  for (const machine of machines) {
+    if (typeof machine?.id !== 'string' || typeof machine?.name !== 'string' || typeof machine?.state !== 'string') {
+      throw new Error('Fly Machines API row does not match the documented shape.');
+    }
+  }
+  return [];
 }
 
 /** Read GCP billing-export rows; a registered wd-<slug>-gw project or label assigns the row. */

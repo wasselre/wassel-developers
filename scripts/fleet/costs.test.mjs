@@ -34,56 +34,128 @@ function temporaryManual(rows) {
 }
 
 describe('provider cost readers', () => {
-  it('maps project refs to registry slugs and keeps the organisation fee shared', async () => {
+  const project = (ref) => ({
+    ref,
+    id: 'deprecated-id',
+    organization_slug: 'fake-organisation',
+    organization_id: 'deprecated-organisation-id',
+    name: 'Fake project',
+    region: 'ap-south-1',
+    created_at: '2026-11-01T00:00:00Z',
+    status: 'ACTIVE_HEALTHY',
+    database: { host: 'fake-host', version: '17', postgres_engine: '17', release_channel: 'stable' },
+  });
+  // Quoted from supabase-management.md's billing add-ons JSONC example.
+  const addonsExample = {
+    selected_addons: [
+      {
+        type: 'pitr',
+        variant: {
+          id: 'pitr_7', name: 'string',
+          price: { description: 'string', type: 'fixed', interval: 'monthly', amount: 0 },
+          meta: {},
+        },
+      },
+    ],
+    available_addons: [
+      {
+        type: 'pitr', name: 'string',
+        variants: [{ id: 'pitr_7', name: 'string', price: { description: 'string', type: 'fixed', interval: 'monthly', amount: 0 }, meta: {} }],
+      },
+    ],
+  };
+
+  it('parses the documented Supabase project and add-on shapes without an organisation API call', async () => {
     const paths = [];
     const rows = await supabaseCosts({
       month: '2026-11',
       companies: [companies[0]],
       organizationSlug: 'fake-organisation',
+      organizationFeeUsd: 25,
       api: async (path) => {
         paths.push(path);
-        if (path === '/organizations/fake-organisation') return { plan: { name: 'Pro' }, feeUsd: 25 };
-        expect(path).toBe('/projects/fakeabcdefghijklmnop1/billing/addons');
-        return {
-          selected_addons: [
-            { type: 'compute_instance', variant: { id: 'ci_micro', name: 'Micro', price: { amount: 0.01, interval: 'hourly' } } },
-            { type: 'ipv4', variant: { name: 'Dedicated IPv4', price: { amount: 2, interval: 'monthly' } } },
-          ],
-        };
+        if (path === '/projects') return [project('fakeabcdefghijklmnop1')];
+        if (path === '/projects/fakeabcdefghijklmnop1/billing/addons') return addonsExample;
+        throw new Error(`undocumented call: ${path}`);
       },
     });
-    expect(paths).toHaveLength(2);
-    expect(rows).toHaveLength(3);
-    expect(rows[0]).toMatchObject({ slug: 'fake-one', provider: 'supabase', item: 'compute: Micro' });
-    expect(rows[0].amountUsd).toBeCloseTo(7.2, 8);
-    expect(rows[1]).toMatchObject({ slug: 'fake-one', amountUsd: 2 });
-    expect(rows[2]).toMatchObject({ slug: null, item: 'organisation Pro', amountUsd: 25 });
-  });
-
-  it('maps registered Vercel projects and leaves fixed team charges shared', async () => {
-    const rows = await vercelCosts({
-      companies,
-      rows: [
-        { project: 'wd-fake-one', item: 'bandwidth', amountUsd: '3.25' },
-        { item: 'team seats', amountUsd: 40 },
-      ],
-    });
-    expect(rows).toMatchObject([
-      { slug: 'fake-one', amountUsd: 3.25 },
-      { slug: null, amountUsd: 40 },
+    expect(paths).toEqual(['/projects', '/projects/fakeabcdefghijklmnop1/billing/addons']);
+    expect(rows).toEqual([
+      expect.objectContaining({ slug: 'fake-one', provider: 'supabase', item: 'add-on pitr: string', amountUsd: 0 }),
+      expect.objectContaining({ slug: null, provider: 'supabase', item: 'organisation fee', amountUsd: 25 }),
     ]);
   });
 
-  it('maps wd-<slug>-ai apps and leaves unknown apps unassigned with the app named', async () => {
-    const rows = await flyCosts({
-      companies,
-      rows: [
-        { app: 'wd-fake-one-ai', item: 'compute', amountUsd: 1.25 },
-        { app: 'unregistered-worker', item: 'compute', amountUsd: 4 },
-      ],
+  it('converts a documented hourly compute price using the requested month', async () => {
+    const addons = structuredClone(addonsExample);
+    addons.selected_addons[0] = {
+      type: 'compute_instance',
+      variant: {
+        id: 'ci_micro', name: 'Micro',
+        price: { description: 'string', type: 'usage', interval: 'hourly', amount: 0.01 },
+        meta: {},
+      },
+    };
+    const rows = await supabaseCosts({
+      month: '2026-11',
+      companies: [companies[0]],
+      api: async (path) => path === '/projects' ? [project('fakeabcdefghijklmnop1')] : addons,
     });
-    expect(rows[0]).toMatchObject({ slug: 'fake-one', item: 'compute' });
-    expect(rows[1]).toMatchObject({ slug: null, item: 'unregistered-worker: compute', amountUsd: 4 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ slug: 'fake-one', item: 'compute: Micro' });
+    expect(rows[0].amountUsd).toBeCloseTo(7.2, 8);
+  });
+
+  it('requests Vercel FOCUS JSONL and parses the documented charge example', async () => {
+    // Quoted verbatim from vercel.md's trimmed GET /v1/billing/charges row.
+    const documented = '{"BilledCost":"123","BillingCurrency":"USD","ChargeCategory":"Adjustment","ChargePeriodStart":"string","ChargePeriodEnd":"string","ConsumedQuantity":"1","ConsumedUnit":"units","EffectiveCost":"123","ServiceName":"Example Name","ServiceCategory":"AI and Machine Learning","SkuId":"example_id","SubAccountId":"example_id","SubAccountName":"Example Name","Tags":"value","x_CostAttribution":"calibrated_estimate"}';
+    const projectCharge = {
+      ...JSON.parse(documented),
+      BilledCost: '3.25',
+      Tags: { ProjectId: 'fake-project-id', ProjectName: 'wd-fake-one' },
+    };
+    let requestedPath;
+    const rows = await vercelCosts({
+      month: '2026-11',
+      companies,
+      teamSlug: 'fake-team',
+      api: async (path) => {
+        requestedPath = path;
+        return `${documented}\n${JSON.stringify(projectCharge)}\n`;
+      },
+    });
+    const [endpoint, query] = requestedPath.split('?');
+    const params = new URLSearchParams(query);
+    expect(endpoint).toBe('/v1/billing/charges');
+    expect(params.get('from')).toBe('2026-11-01T00:00:00.000Z');
+    expect(params.get('to')).toBe('2026-12-01T00:00:00.000Z');
+    expect(params.get('slug')).toBe('fake-team');
+    expect(rows).toEqual([
+      expect.objectContaining({ slug: null, provider: 'vercel', item: 'Example Name (example_id)', amountUsd: 123 }),
+      expect.objectContaining({ slug: 'fake-one', provider: 'vercel', amountUsd: 3.25 }),
+    ]);
+  });
+
+  it('does not invent costs from the documented Fly Machines API example', async () => {
+    // Quoted from fly.md's trimmed GET /v1/apps/{app_name}/machines example.
+    const machines = [{
+      id: 'a5c5de9ce64ca12',
+      name: 'aged-wind-2649',
+      state: 'started',
+      region: 'ord',
+      image_ref: {
+        registry: 'registry-1.docker.io',
+        repository: 'rebelthor/sleep',
+        tag: 'latest',
+        digest: 'sha256:597c3e12f830132be2aa69b4c0deccb0657ea4253e6d59c6f38e41e9f69a0add',
+      },
+      instance_id: '1RREBN3T5K95DK9IVP4XHTTPEY2',
+      created_at: '2023-10-31T02:30:10Z',
+      updated_at: '2023-10-31T02:35:26Z',
+      config: {},
+    }];
+    await expect(flyCosts({ companies, machines })).resolves.toEqual([]);
+    await expect(flyCosts({ companies, rows: [{ app: 'wd-fake-one-ai', amountUsd: 4 }] })).rejects.toThrow(/not documented/);
   });
 
   it('maps GCP gateway labels and otherwise leaves rows shared', async () => {

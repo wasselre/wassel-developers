@@ -6,9 +6,10 @@
  *
  *   node scripts/fleet/costs.mjs --month 2026-11 [--manual <file>] [--apply]
  *
- * Optional local JSON exports for an enabled read are named by FLEET_VERCEL_EXPORT,
- * FLEET_FLY_EXPORT and FLEET_GCP_EXPORT. The Supabase organisation row needs
- * FLEET_SUPABASE_ORG_SLUG and FLEET_SUPABASE_ORG_FEE_USD. No secrets are printed.
+ * A local JSON export for GCP can be named by FLEET_GCP_EXPORT. The Supabase organisation row needs
+ * FLEET_SUPABASE_ORG_FEE_USD. Vercel reads use VERCEL_TOKEN and exactly one of VERCEL_TEAM_ID,
+ * VERCEL_TEAM_SLUG or VERCEL_ORG_ID. Fly has no documented billing response and is not called.
+ * No secrets are printed.
  */
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -34,6 +35,21 @@ function readExport(path) {
   return path ? JSON.parse(readFileSync(path, 'utf8')) : [];
 }
 
+async function vercelApi(path, env) {
+  const token = env.VERCEL_TOKEN?.trim();
+  if (!token) throw new Error('VERCEL_TOKEN is not set.');
+  const response = await fetch(`https://api.vercel.com${path}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/jsonl' },
+  });
+  const body = await response.text();
+  if (!response.ok) {
+    let detail = '';
+    try { detail = JSON.parse(body).error?.message ?? ''; } catch { /* The documented error is JSON; tolerate another body. */ }
+    throw new Error(`Vercel ${path.split('?')[0]}: HTTP ${response.status}${detail ? ` ${String(detail).slice(0, 300)}` : ''}`);
+  }
+  return body;
+}
+
 async function readAiLedger(company, month) {
   const read = readOnly((sql) => runSql(company.ref, sql));
   const [installed] = await read("SELECT to_regprocedure('public.app_ai_month_summary(date)') IS NOT NULL AS ok");
@@ -51,8 +67,15 @@ function realProviderReaders(companies, env) {
       organizationSlug: env.FLEET_SUPABASE_ORG_SLUG,
       organizationFeeUsd: env.FLEET_SUPABASE_ORG_FEE_USD,
     }),
-    vercel: ({ month }) => vercelCosts({ month, companies, rows: readExport(env.FLEET_VERCEL_EXPORT) }),
-    fly: ({ month }) => flyCosts({ month, companies, rows: readExport(env.FLEET_FLY_EXPORT) }),
+    vercel: ({ month }) => vercelCosts({
+      month,
+      companies,
+      api: (path) => vercelApi(path, env),
+      teamId: env.VERCEL_TEAM_ID,
+      teamSlug: env.VERCEL_TEAM_SLUG,
+      orgId: env.VERCEL_ORG_ID,
+    }),
+    fly: () => flyCosts({ machines: [] }),
     gcp: ({ month }) => gcpCosts({ month, companies, rows: readExport(env.FLEET_GCP_EXPORT) }),
     ai: ({ month }) => aiCosts({ month, companies, readCompanyCosts: (company) => readAiLedger(company, month) }),
   };

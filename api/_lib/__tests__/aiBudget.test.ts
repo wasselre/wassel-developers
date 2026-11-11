@@ -110,6 +110,10 @@ describe('the AI budget check before a call', () => {
     expect(calls.map((call) => call.url)).toEqual([`${URL_BASE}/rest/v1/rpc/app_ai_reserve`]);
   });
 
+  it.each(['budget_reached', 'feature_paused', 'hourly_cap', 'budget_unavailable'] as const)('keeps %s work waiting rather than permanently skipping it', (reason) => {
+    expect(aiQueueRefusalAction(reason)).toBe('wait');
+  });
+
   it('fails closed when the database cannot confirm the hold', async () => {
     stubDatabase({ message: 'function not found' }, 404);
     const err = await reserveAiBudget({ callSite: 'x' }).catch((e) => e);

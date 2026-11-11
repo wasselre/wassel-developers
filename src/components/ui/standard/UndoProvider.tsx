@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { standardDirection, useStandardLanguage } from './language';
 import { UndoBar } from './UndoBar';
 
 export interface UndoRequest {
@@ -51,6 +52,8 @@ export function useOptionalUndo() {
 }
 
 export function UndoProvider({ children }: { children: ReactNode }) {
+  const language = useStandardLanguage();
+  const direction = standardDirection(language);
   const [active, setActive] = useState<UndoItem | null>(null);
   const [announcement, setAnnouncement] = useState<{ id: number; text: string } | null>(null);
   const activeRef = useRef<UndoItem | null>(null);
@@ -106,11 +109,11 @@ export function UndoProvider({ children }: { children: ReactNode }) {
   return (
     <UndoContext.Provider value={value}>
       {children}
-      <div className="standard-live-region" role="status" aria-live="polite" aria-atomic="true">
+      <div className="standard-live-region" dir={direction} role="status" aria-live="polite" aria-atomic="true">
         {announcement && <span key={announcement.id}>{announcement.text}</span>}
       </div>
       {active && (
-        <div ref={bar} data-undo-root>
+        <div ref={bar} dir={direction} data-undo-root>
           <UndoBar
             key={active.id}
             message={active.message}

@@ -1,7 +1,18 @@
-import { useEffect, useId, useRef, type AriaRole, type KeyboardEventHandler, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type AriaRole,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button, IconButton } from './Button';
-import { Overlay, type OverlayAction } from './Overlay';
+import { standardDirection, standardText, useStandardLanguage } from './language';
+import { Overlay, useOverlayContext, useOverlayLayer, type OverlayAction } from './Overlay';
 import { useNarrowScreen } from './responsive';
 import './Pickers.css';
 
@@ -16,6 +27,8 @@ export interface PickerTriggerProps {
   role?: AriaRole;
   ariaControls?: string;
   onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
+  onClear?: () => void;
+  clearLabel?: string;
 }
 
 export function PickerTrigger({
@@ -24,31 +37,46 @@ export function PickerTrigger({
   open,
   onClick,
   icon,
-  placeholder = 'اختر',
+  placeholder,
   disabled = false,
   role,
   ariaControls,
   onKeyDown,
+  onClear,
+  clearLabel,
 }: PickerTriggerProps) {
+  const language = useStandardLanguage();
+  const clearable = Boolean(onClear && value);
   return (
-    <button
-      type="button"
-      className={`standard-picker-trigger${open ? ' standard-picker-trigger--open' : ''}`}
-      data-picker-trigger
-      onClick={onClick}
-      onKeyDown={onKeyDown}
-      aria-haspopup={role === 'combobox' ? 'listbox' : 'dialog'}
-      aria-expanded={open}
-      aria-controls={ariaControls}
-      role={role}
-      disabled={disabled}
-    >
-      <span className="standard-picker-trigger__label">{label}</span>
-      <span className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`}>
-        <bdi>{value || placeholder}</bdi>
-      </span>
-      <span className="standard-picker-trigger__icon" aria-hidden="true">{icon}</span>
-    </button>
+    <div className="standard-picker-trigger-shell" dir={standardDirection(language)}>
+      <button
+        type="button"
+        className={`standard-picker-trigger${open ? ' standard-picker-trigger--open' : ''}`}
+        data-picker-trigger
+        style={{ paddingInlineEnd: clearable ? '76px' : undefined }}
+        onClick={onClick}
+        onKeyDown={onKeyDown}
+        aria-haspopup={role === 'combobox' ? 'listbox' : 'dialog'}
+        aria-expanded={open}
+        aria-controls={ariaControls}
+        role={role}
+        disabled={disabled}
+      >
+        <span className="standard-picker-trigger__label">{label}</span>
+        <span className={`standard-picker-trigger__value${value ? '' : ' standard-picker-trigger__value--empty'}`}>
+          <bdi>{value || placeholder || (language === 'ar' ? 'اختر' : 'Choose')}</bdi>
+        </span>
+        <span className="standard-picker-trigger__icon" aria-hidden="true">{icon}</span>
+      </button>
+      {clearable && (
+        <IconButton
+          className="standard-picker-trigger__clear"
+          label={clearLabel ?? (language === 'ar' ? 'مسح' : 'Clear')}
+          icon={<X />}
+          onClick={onClear}
+        />
+      )}
+    </div>
   );
 }
 
@@ -73,38 +101,96 @@ export function PickerPanel({
   phonePresentation = 'sheet',
   className = '',
 }: PickerPanelProps) {
+  const language = useStandardLanguage();
+  const text = standardText[language];
   const narrow = useNarrowScreen();
+  const overlay = useOverlayContext();
+  const embedded = narrow && Boolean(overlay?.open);
+  const layer = useOverlayLayer({ open, enabled: embedded, title, kind: 'picker', onClose });
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
+  useLayoutEffect(() => {
+    if (!open || narrow || !panelRef.current) return;
+    const panel = panelRef.current;
+    let frame = 0;
+    const position = () => {
+      const trigger = containerRef.current?.querySelector<HTMLElement>('[data-picker-trigger]');
+      if (!trigger) return;
+      const margin = 8;
+      panel.classList.remove('standard-picker-panel--above');
+      panel.style.maxHeight = '';
+      const triggerRect = trigger.getBoundingClientRect();
+      const below = window.innerHeight - triggerRect.bottom - margin * 2;
+      const above = triggerRect.top - margin * 2;
+      const openAbove = panel.offsetHeight > below && above > below;
+      panel.classList.toggle('standard-picker-panel--above', openAbove);
+      panel.style.maxHeight = `${Math.max(0, Math.floor(openAbove ? above : below))}px`;
+      const rect = panel.getBoundingClientRect();
+      if (rect.bottom > window.innerHeight - margin || rect.top < margin) {
+        panel.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    position();
+    frame = window.requestAnimationFrame(position);
+    const observer = new ResizeObserver(position);
+    observer.observe(panel);
+    window.addEventListener('resize', position);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener('resize', position);
+    };
+  }, [containerRef, narrow, open]);
+
   useEffect(() => {
     if (!open || narrow || !panelRef.current) return;
     const panel = panelRef.current;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const initial = panel.querySelector<HTMLElement>('[data-picker-initial-focus]')
-      ?? panel.querySelector<HTMLElement>('input, button');
-    initial?.focus({ preventScroll: true });
-
+    const focusInitial = () => {
+      if (document.activeElement instanceof Node && panel.contains(document.activeElement)) return;
+      const initial = panel.querySelector<HTMLElement>('[data-picker-initial-focus]')
+        ?? panel.querySelector<HTMLElement>('.standard-picker-panel__body input');
+      initial?.focus({ preventScroll: true });
+    };
+    focusInitial();
+    const observer = new MutationObserver(focusInitial);
+    observer.observe(panel, { childList: true, subtree: true });
     const pointerdown = (event: PointerEvent) => {
       const target = event.target;
       if (target instanceof Node && !containerRef.current?.contains(target)) closeRef.current();
     };
     const keydown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
-      event.stopPropagation();
+      event.stopImmediatePropagation();
       closeRef.current();
       const opener = openerRef.current;
       window.setTimeout(() => opener?.isConnected && opener.focus({ preventScroll: true }), 0);
     };
+    const focusout = (event: FocusEvent) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && containerRef.current?.contains(next)) return;
+      if (next) {
+        closeRef.current();
+        return;
+      }
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body && !containerRef.current?.contains(active)) closeRef.current();
+      }, 0);
+    };
     document.addEventListener('pointerdown', pointerdown);
-    document.addEventListener('keydown', keydown);
+    document.addEventListener('keydown', keydown, true);
+    panel.addEventListener('focusout', focusout);
     return () => {
+      observer.disconnect();
       document.removeEventListener('pointerdown', pointerdown);
-      document.removeEventListener('keydown', keydown);
+      document.removeEventListener('keydown', keydown, true);
+      panel.removeEventListener('focusout', focusout);
       const opener = openerRef.current;
       window.setTimeout(() => {
         const active = document.activeElement;
@@ -115,7 +201,42 @@ export function PickerPanel({
     };
   }, [containerRef, narrow, open]);
 
+  useEffect(() => {
+    if (!open || !embedded || !layer?.active) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeRef.current();
+    };
+    document.addEventListener('keydown', keydown, true);
+    return () => document.removeEventListener('keydown', keydown, true);
+  }, [embedded, layer?.active, open]);
+
   if (!open) return null;
+  if (embedded) {
+    if (!layer?.active || !layer.bodyElement) return null;
+    return (
+      <>
+        {createPortal(
+          <div className={`standard-picker-panel__embedded ${className}`.trim()}>{children}</div>,
+          layer.bodyElement,
+        )}
+        {primary && layer.actionsElement && createPortal(
+          <Button
+            fullWidth
+            busy={primary.busy}
+            disabledReason={primary.disabledReason}
+            onClick={() => primary.onClick()}
+          >
+            {primary.label}
+          </Button>,
+          layer.actionsElement,
+        )}
+      </>
+    );
+  }
+
   if (narrow) {
     return (
       <Overlay
@@ -139,7 +260,7 @@ export function PickerPanel({
     >
       <div className="standard-picker-panel__header">
         <h2 id={titleId}>{title}</h2>
-        <IconButton label="إغلاق" icon={<X />} onClick={onClose} />
+        <IconButton label={text.close} icon={<X />} onClick={onClose} />
       </div>
       <div className="standard-picker-panel__body">{children}</div>
       {primary && (

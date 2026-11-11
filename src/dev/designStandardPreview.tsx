@@ -12,6 +12,7 @@ import { SearchPicker, type SearchOption } from '@/components/ui/standard/Search
 import { TimePicker } from '@/components/ui/standard/TimePicker';
 import { UndoProvider, useUndo } from '@/components/ui/standard/UndoProvider';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
+import { useAppStore } from '@/stores/appStore';
 import '@/components/ui/standard/tokens.css';
 import './designStandardPreview.css';
 
@@ -19,23 +20,21 @@ if (!import.meta.env.DEV) throw new Error('Design standard preview is developmen
 
 const wait = (duration: number) => new Promise<void>((resolve) => { window.setTimeout(resolve, duration); });
 const previewNow = new Date('2026-11-16T13:30:00Z');
-const visitSlots = [
-  { time: '16:00' },
-  { time: '16:30', taken: true },
-  { time: '17:00' },
-  { time: '17:30' },
-];
-const purchaseOptions = [
-  { value: 'cash', label: 'كاش' },
-  { value: 'bank', label: 'تمويل بنكي' },
-  { value: 'installments', label: 'تقسيط' },
-];
-const dayOptions = [
-  { value: 'sunday', label: 'الأحد' },
-  { value: 'monday', label: 'الاثنين' },
-  { value: 'tuesday', label: 'الثلاثاء' },
-  { value: 'wednesday', label: 'الأربعاء' },
-];
+const visitSlots = async (_date: string) => {
+  await wait(60);
+  return [{ time: '16:00' }, { time: '16:30', taken: true }, { time: '17:00' }, { time: '17:30', taken: true }];
+};
+const projectNames: Record<string, [string, string]> = {
+  oasis: ['Oasis Narjis', 'Narjis district'],
+  sakan: ['Sakan Malqa 2', 'Malqa district'],
+  hills: ['Jasmine Hills', 'Jasmine district'],
+  rawabi: ['Rawabi Narjis', 'Narjis district'],
+  ofuq: ['Ofoq Malqa', 'Malqa district'],
+  gardens: ['Jasmine Gardens', 'Jasmine district'],
+  durra: ['Durrat Narjis', 'Narjis district'],
+  gate: ['Malqa Gate', 'Malqa district'],
+  palm: ['Jasmine Palms', 'Jasmine district'],
+};
 const initialProjects: SearchOption[] = [
   { value: 'oasis', label: 'واحة النرجس', description: 'حي النرجس' },
   { value: 'sakan', label: 'سكن الملقا 2', description: 'حي الملقا' },
@@ -47,22 +46,57 @@ const initialProjects: SearchOption[] = [
   { value: 'gate', label: 'بوابة الملقا', description: 'حي الملقا' },
   { value: 'palm', label: 'نخيل الياسمين', description: 'حي الياسمين' },
 ];
+const copy = {
+  ar: {
+    kicker: 'معيار وصل · الدفعتان 1 و2', heading: 'الأزرار والرسائل والمنتقيات', intro: 'قطع عربية موحّدة، واضحة الاستخدام وسهلة القراءة على الجوال والحاسب.',
+    next: 'الخطوة التالية لسارة', review: 'راجع بياناتها ثم احفظها', savedNote: 'الاسم ورقم الجوال محفوظان في النموذج أدناه.', save: 'حفظ بيانات سارة',
+    family: 'عائلة الأزرار', secondary: 'ثانوي', sendTwo: 'إرسال الوحدتين', quiet: 'هادئ', edit: 'تعديل الاسم', dangerNote: 'الخطر يظهر داخل تأكيد لا رجعة فيه فقط', delete: 'حذف نموذج الحجز',
+    states: 'الحالات', busyNote: 'مشغول ولا يقبل ضغطة ثانية', sending: 'جارٍ إرسال الوحدتين', disabledNote: 'معطّل مع السبب', chooseUnit: 'اختر وحدة واحدة على الأقل', sendUnits: 'إرسال الوحدات',
+    icons: 'أزرار الأيقونات', alerts: 'عرض التنبيهات', iconNote: 'لكل أيقونة اسم واضح لقارئ الشاشة.',
+    undoTitle: 'إجراء يمكن التراجع عنه', interested: 'مهتم', appointment: 'موعد', stage: 'المرحلة الآن:', move: 'نقل سارة إلى موعد', moved: 'نقلنا سارة إلى: موعد', undoNote: 'يحدث النقل فوراً، ويبقى «تراجع» متاحاً 5 ثوانٍ.',
+    failureTitle: 'الفشل فوق النموذج', failure: 'لم يُحفظ: لا يوجد اتصال. بياناتك ما زالت هنا.', showFailure: 'إظهار رسالة الفشل', name: 'الاسم', phone: 'رقم الجوال',
+    overlayTitle: 'لوحة ونافذة', overlayNote: 'لوحة سفلية على الجوال، ونافذة في الوسط على الحاسب. لكل منهما زر رئيسي واحد.', open: 'فتح تفاصيل الزيارة', focusNote: 'يتوقف تمرير الصفحة، ويبقى التركيز داخل النافذة حتى إغلاقها.',
+    visitDetails: 'تفاصيل زيارة سارة', saveVisit: 'حفظ تفاصيل الزيارة', cancel: 'إلغاء', visitCopy: 'زيارة واحة النرجس مع المستشار عبدالله.', visitTime: 'الاثنين 16 نوفمبر · 4:30 م', visitNote: 'تصل للمستشار ملاحظة بأن سارة تفضل الدور الثاني والواجهة الشمالية.',
+    deleted: 'حُذف نموذج الحجز في هذا المثال.', confirmNote: 'حذف الملف لا رجعة فيه، لذلك يوضح ما سيضيع ويطلب كتابة اسمه.', reset: 'إعادة المثال', slow: 'إبطاء الحذف لاختبار القفل', deleteTitle: 'حذف نموذج الحجز نهائياً', consequence: 'سيُحذف الملف وتوقيعه من ملف سارة، ويعود حجز الوحدة إلى «ناقص ورقة». لا يمكن استرجاعهما.', deleteLabel: 'حذف الملف نهائياً', typeName: 'نموذج الحجز',
+    date: 'تاريخ الزيارة', dateNote: 'اختيارات سريعة، سبعة أيام، ثم شهر كامل عند الحاجة.', time: 'وقت الزيارة', timeNote: 'الوقت المحجوز ظاهر ومشطوب ولا يمكن اختياره.', dateTime: 'موعد زيارة سارة', dateTimeNote: 'اليوم ثم الوقت في تدفق واحد، والموعد كامل قبل التأكيد.',
+    choices: 'أزرار الاختيار', purchase: 'طريقة الشراء', days: 'أيام المتابعة', project: 'المشروع', search: 'اسم المشروع أو الحي', searchNote: 'الاختيار الحالي ظاهر، والبحث يفهم اختلافات الحروف العربية.', category: 'نوع الموعد', second: 'الدور الثاني', editable: 'ملاحظة قابلة للتعديل',
+  },
+  en: {
+    kicker: 'Wassel standard · batches 1 and 2', heading: 'Buttons, messages and pickers', intro: 'Consistent, readable pieces for phones and computers.',
+    next: 'Sara’s next step', review: 'Review and save her details', savedNote: 'Her name and phone number are kept in the form below.', save: 'Save Sara’s details',
+    family: 'Button family', secondary: 'Secondary', sendTwo: 'Send both units', quiet: 'Quiet', edit: 'Edit name', dangerNote: 'Danger appears only inside an irreversible confirmation', delete: 'Delete booking form',
+    states: 'States', busyNote: 'Busy and cannot be clicked twice', sending: 'Sending both units', disabledNote: 'Disabled with a reason', chooseUnit: 'Choose at least one unit', sendUnits: 'Send units',
+    icons: 'Icon buttons', alerts: 'Show alerts', iconNote: 'Every icon has a clear screen-reader name.',
+    undoTitle: 'An action that can be undone', interested: 'Interested', appointment: 'Appointment', stage: 'Current stage:', move: 'Move Sara to appointment', moved: 'Moved Sara to: appointment', undoNote: 'The move happens immediately, with Undo available for 5 seconds.',
+    failureTitle: 'Failure above the form', failure: 'Not saved: no connection. Your data is still here.', showFailure: 'Show failure message', name: 'Name', phone: 'Phone number',
+    overlayTitle: 'Sheet and dialog', overlayNote: 'A bottom sheet on phones and a centred dialog on computers, with one main button.', open: 'Open visit details', focusNote: 'Page scrolling stops and focus stays inside until it closes.',
+    visitDetails: 'Sara’s visit details', saveVisit: 'Save visit details', cancel: 'Cancel', visitCopy: 'A visit to Oasis Narjis with advisor Abdullah.', visitTime: 'Monday 16 November · 4:30 PM', visitNote: 'The advisor is told that Sara prefers the second floor and north-facing frontage.',
+    deleted: 'The booking form was deleted in this example.', confirmNote: 'Deleting the file cannot be undone, so the consequence and typed name are required.', reset: 'Reset example', slow: 'Slow deletion to test close blocking', deleteTitle: 'Permanently delete booking form', consequence: 'The file and its signature will be removed from Sara’s record, and the unit reservation will return to “missing document”. They cannot be recovered.', deleteLabel: 'Permanently delete file', typeName: 'Booking form',
+    date: 'Visit date', dateNote: 'Quick choices, seven days, then a full month when needed.', time: 'Visit time', timeNote: 'Taken times are crossed out and cannot be chosen.', dateTime: 'Sara’s visit appointment', dateTimeNote: 'Date then time in one flow, with the complete appointment before confirmation.',
+    choices: 'Choice buttons', purchase: 'Payment method', days: 'Follow-up days', project: 'Project', search: 'Project name or district', searchNote: 'The current choice stays visible and search understands Arabic letter variants.', category: 'Appointment type', second: 'Second floor', editable: 'Editable note',
+  },
+} as const;
+const arabicProjects = new Map(initialProjects.map((option) => [option.value, option]));
 
 function Preview() {
   const requestedState = new URLSearchParams(window.location.search).get('state') ?? 'phone';
+  const english = new URLSearchParams(window.location.search).get('lang') === 'en';
+  const setLanguage = useAppStore((state) => state.setLanguage);
+  const language = useAppStore((state) => state.language);
+  const t = copy[language === 'en' ? 'en' : 'ar'];
   const state = requestedState === 'computer' || requestedState === 'computer-overlay' ? 'computer' : 'phone';
   const undoState = requestedState === 'undo';
   const overlayState = requestedState === 'phone-overlay' || requestedState === 'computer-overlay';
   const [saveCount, setSaveCount] = useState(0);
   const [failure, setFailure] = useState<{ attempt: number } | null>({ attempt: 1 });
-  const [stage, setStage] = useState(undoState ? 'موعد' : 'مهتم');
+  const [stage, setStage] = useState(undoState ? 'appointment' : 'interested');
   const [overlayOpen, setOverlayOpen] = useState(overlayState);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmKind, setConfirmKind] = useState<'standalone' | 'nested' | null>(null);
+  const [slowDelete, setSlowDelete] = useState(false);
   const [fileDeleted, setFileDeleted] = useState(false);
   const [date, setDate] = useState('2026-11-16');
-  const [time, setTime] = useState('16:00');
-  const [visitDate, setVisitDate] = useState('2026-11-17');
-  const [visitTime, setVisitTime] = useState('17:00');
+  const [time, setTime] = useState('17:00');
+  const [visit, setVisit] = useState('2026-11-17T17:00');
   const [purchase, setPurchase] = useState('bank');
   const [days, setDays] = useState(['sunday', 'tuesday']);
   const [project, setProject] = useState('oasis');
@@ -73,282 +107,125 @@ function Preview() {
   const { run: moveStage } = useUndoableAction();
   const { show } = useUndo();
 
+  useEffect(() => { setLanguage(english ? 'en' : 'ar'); }, [english, setLanguage]);
   useEffect(() => {
     if (!undoState) return;
-    show({
-      message: 'نقلنا سارة إلى: موعد',
-      duration: 30000,
-      undo: async () => {
-        await wait(150);
-        setStage('مهتم');
-      },
-    });
-  }, [show, undoState]);
+    show({ message: t.moved, duration: 30000, undo: async () => { await wait(150); setStage('interested'); } });
+  }, [show, t.moved, undoState]);
+
+  const translatedProjects = projects.map((option) => {
+    const englishText = projectNames[option.value];
+    const arabic = arabicProjects.get(option.value);
+    return language === 'en' && englishText
+      ? { ...option, label: englishText[0], description: englishText[1] }
+      : arabic ?? option;
+  });
+  const addProject = (name: string) => {
+    const option = { value: `new-${projects.length}`, label: name };
+    setProjects((current) => [...current, option]);
+    return option;
+  };
+  const undoMove = async () => { await wait(150); setStage('interested'); };
+  const confirmation = (kind: 'standalone' | 'nested') => (
+    <ConfirmAction
+      open={confirmKind === kind}
+      onClose={() => setConfirmKind(null)}
+      title={t.deleteTitle}
+      consequence={t.consequence}
+      actionLabel={t.deleteLabel}
+      typeToConfirm={t.typeName}
+      onConfirm={async () => {
+        await wait(slowDelete ? 1200 : 250);
+        confirmAttempts.current += 1;
+        if (confirmAttempts.current === 1) throw new Error('The first preview attempt fails.');
+        setFileDeleted(true);
+      }}
+    />
+  );
 
   return (
-    <main className={`design-preview design-preview--${state}`} dir="rtl">
+    <main className={`design-preview design-preview--${state}`} dir={language === 'en' ? 'ltr' : 'rtl'} lang={language}>
       <header className="design-preview__header">
-        <p className="design-preview__kicker">معيار وصل · الدفعتان 1 و2</p>
-        <h1>الأزرار والرسائل والمنتقيات</h1>
-        <p>قطع عربية موحّدة، واضحة الاستخدام وسهلة القراءة على الجوال والحاسب.</p>
+        <p className="design-preview__kicker">{t.kicker}</p><h1>{t.heading}</h1><p>{t.intro}</p>
       </header>
-
       <section className="design-preview__card design-preview__task" aria-labelledby="next-task">
-        <div>
-          <p className="design-preview__meta">الخطوة التالية لسارة</p>
-          <h2 id="next-task">راجع بياناتها ثم احفظها</h2>
-          <p>الاسم ورقم الجوال محفوظان في النموذج أدناه.</p>
-        </div>
+        <div><p className="design-preview__meta">{t.next}</p><h2 id="next-task">{t.review}</h2><p>{t.savedNote}</p></div>
         <div className="design-preview__task-action">
-          <Button
-            tone={overlayOpen ? 'secondary' : 'main'}
-            fullWidth
-            savable
-            icon={<Check />}
-            data-save-count={saveCount}
-            onClick={async () => {
-              await wait(250);
-              setSaveCount((count) => count + 1);
-            }}
-          >
-            حفظ بيانات سارة
-          </Button>
+          <Button tone={overlayOpen ? 'secondary' : 'main'} fullWidth savable icon={<Check />} data-save-count={saveCount} onClick={async () => { await wait(250); setSaveCount((count) => count + 1); }}>{t.save}</Button>
         </div>
       </section>
-
       <div className="design-preview__grid">
         <section className="design-preview__card" aria-labelledby="button-family">
-          <h2 id="button-family">عائلة الأزرار</h2>
+          <h2 id="button-family">{t.family}</h2>
           <div className="design-preview__examples">
-            <div>
-              <span className="design-preview__label">ثانوي</span>
-              <Button tone="secondary" icon={<Send />}>إرسال الوحدتين</Button>
-            </div>
-            <div>
-              <span className="design-preview__label">هادئ</span>
-              <Button tone="quiet" icon={<Pencil />}>تعديل الاسم</Button>
-            </div>
-            <div>
-              <span className="design-preview__label">الخطر يظهر داخل تأكيد لا رجعة فيه فقط</span>
-              <Button tone="quiet" icon={<Trash2 />} onClick={() => setConfirmOpen(true)}>حذف نموذج الحجز</Button>
-            </div>
+            <div><span className="design-preview__label">{t.secondary}</span><Button tone="secondary" icon={<Send />}>{t.sendTwo}</Button></div>
+            <div><span className="design-preview__label">{t.quiet}</span><Button tone="quiet" icon={<Pencil />}>{t.edit}</Button></div>
+            <div><span className="design-preview__label">{t.dangerNote}</span><Button tone="quiet" icon={<Trash2 />} onClick={() => setConfirmKind('standalone')}>{t.delete}</Button></div>
           </div>
         </section>
-
         <section className="design-preview__card" aria-labelledby="button-states">
-          <h2 id="button-states">الحالات</h2>
+          <h2 id="button-states">{t.states}</h2>
           <div className="design-preview__examples">
-            <div>
-              <span className="design-preview__label">مشغول ولا يقبل ضغطة ثانية</span>
-              <Button tone="secondary" busy>جارٍ إرسال الوحدتين</Button>
-            </div>
-            <div>
-              <span className="design-preview__label">معطّل مع السبب</span>
-              <Button tone="secondary" disabledReason="اختر وحدة واحدة على الأقل">إرسال الوحدات</Button>
-            </div>
+            <div><span className="design-preview__label">{t.busyNote}</span><Button tone="secondary" busy>{t.sending}</Button></div>
+            <div><span className="design-preview__label">{t.disabledNote}</span><Button tone="secondary" disabledReason={t.chooseUnit}>{t.sendUnits}</Button></div>
           </div>
         </section>
-
         <section className="design-preview__card" aria-labelledby="icon-buttons">
-          <h2 id="icon-buttons">أزرار الأيقونات</h2>
+          <h2 id="icon-buttons">{t.icons}</h2>
           <div className="design-preview__icon-row">
-            <IconButton label="عرض التنبيهات" icon={<Bell />} />
-            <IconButton label="تعديل الاسم" icon={<Pencil />} />
-            <IconButton label="حذف نموذج الحجز" icon={<Trash2 />} onClick={() => setConfirmOpen(true)} />
-          </div>
-          <p className="design-preview__meta">لكل أيقونة اسم واضح لقارئ الشاشة.</p>
+            <IconButton label={t.alerts} icon={<Bell />} /><IconButton label={t.edit} icon={<Pencil />} /><IconButton label={t.delete} icon={<Trash2 />} onClick={() => setConfirmKind('standalone')} />
+          </div><p className="design-preview__meta">{t.iconNote}</p>
         </section>
-
         <section className="design-preview__card" aria-labelledby="undo-example">
-          <h2 id="undo-example">إجراء يمكن التراجع عنه</h2>
-          <p>المرحلة الآن: <strong>{stage}</strong></p>
-          <Button
-            tone="secondary"
-            onClick={() => {
-              void moveStage({
-                action: () => setStage('موعد'),
-                message: 'نقلنا سارة إلى: موعد',
-                undo: async () => {
-                  await wait(150);
-                  setStage('مهتم');
-                },
-              });
-            }}
-          >
-            نقل سارة إلى موعد
-          </Button>
-          <p className="design-preview__meta">يحدث النقل فوراً، ويبقى «تراجع» متاحاً 5 ثوانٍ.</p>
+          <h2 id="undo-example">{t.undoTitle}</h2><p>{t.stage} <strong>{stage === 'appointment' ? t.appointment : t.interested}</strong></p>
+          <Button tone="secondary" onClick={() => { void moveStage({ action: () => setStage('appointment'), message: t.moved, undo: undoMove }); }}>{t.move}</Button><p className="design-preview__meta">{t.undoNote}</p>
         </section>
-
         <section className="design-preview__card design-preview__form-card" aria-labelledby="failure-example">
-          <h2 id="failure-example">الفشل فوق النموذج</h2>
-          {failure && (
-            <FailureBanner
-              message="لم يُحفظ: لا يوجد اتصال. بياناتك ما زالت هنا."
-              attempt={failure.attempt}
-              returnFocusRef={nameField}
-              onRetry={async () => {
-                await wait(300);
-                retryCount.current += 1;
-                if (retryCount.current === 1) throw new Error('لم تنجح إعادة المحاولة. بياناتك ما زالت هنا.');
-              }}
-              onClose={() => setFailure(null)}
-            />
-          )}
-          <Button
-            tone="quiet"
-            onClick={() => {
-              retryCount.current = 0;
-              setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1 }));
-            }}
-          >
-            إظهار رسالة الفشل
-          </Button>
+          <h2 id="failure-example">{t.failureTitle}</h2>
+          {failure && <FailureBanner message={t.failure} attempt={failure.attempt} returnFocusRef={nameField} onRetry={async () => { await wait(300); retryCount.current += 1; if (retryCount.current === 1) throw new Error('retry'); }} onClose={() => setFailure(null)} />}
+          <Button tone="quiet" onClick={() => { retryCount.current = 0; setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1 })); }}>{t.showFailure}</Button>
           <form className="design-preview__form" onSubmit={(event) => event.preventDefault()}>
-            <div className="design-preview__field">
-              <label htmlFor="preview-name">الاسم</label>
-              <input ref={nameField} id="preview-name" defaultValue="سارة القحطاني" />
-            </div>
-            <div className="design-preview__field">
-              <label htmlFor="preview-phone">رقم الجوال</label>
-              <input id="preview-phone" type="tel" dir="ltr" defaultValue="050 000 1234" />
-            </div>
+            <div className="design-preview__field"><label htmlFor="preview-name">{t.name}</label><input ref={nameField} id="preview-name" defaultValue={language === 'en' ? 'Sara Alqahtani' : 'سارة القحطاني'} /></div>
+            <div className="design-preview__field"><label htmlFor="preview-phone">{t.phone}</label><input id="preview-phone" type="tel" dir="ltr" defaultValue="050 000 1234" /></div>
           </form>
         </section>
-
         <section className="design-preview__card" aria-labelledby="overlay-example">
-          <h2 id="overlay-example">Sheet وDialog</h2>
-          <p>لوحة سفلية على الجوال، ونافذة في الوسط على الحاسب. لكل منهما زر رئيسي واحد.</p>
-          <Button tone="secondary" onClick={() => setOverlayOpen(true)}>فتح تفاصيل الزيارة</Button>
-          <p className="design-preview__meta">يتوقف تمرير الصفحة، ويبقى التركيز داخل النافذة حتى إغلاقها.</p>
+          <h2 id="overlay-example">{t.overlayTitle}</h2><p>{t.overlayNote}</p><Button tone="secondary" onClick={() => setOverlayOpen(true)}>{t.open}</Button><p className="design-preview__meta">{t.focusNote}</p>
         </section>
-
         <section className="design-preview__card" aria-labelledby="confirm-example">
-          <h2 id="confirm-example">ConfirmAction</h2>
-          <p>{fileDeleted ? 'حُذف نموذج الحجز في هذا المثال.' : 'حذف الملف لا رجعة فيه، لذلك يوضح ما سيضيع ويطلب كتابة اسمه.'}</p>
-          <Button
-            tone="quiet"
-            icon={<Trash2 />}
-            onClick={() => {
-              if (fileDeleted) setFileDeleted(false);
-              else setConfirmOpen(true);
-            }}
-          >
-            {fileDeleted ? 'إعادة المثال' : 'حذف نموذج الحجز'}
-          </Button>
+          <h2 id="confirm-example">ConfirmAction</h2><p>{fileDeleted ? t.deleted : t.confirmNote}</p>
+          <label><input type="checkbox" checked={slowDelete} onChange={(event) => setSlowDelete(event.target.checked)} /> {t.slow}</label>
+          <Button tone="quiet" icon={<Trash2 />} onClick={() => { if (fileDeleted) setFileDeleted(false); else setConfirmKind('standalone'); }}>{fileDeleted ? t.reset : t.delete}</Button>
         </section>
-
         <section className="design-preview__card" aria-labelledby="date-example">
-          <h2 id="date-example">DatePicker</h2>
-          <DatePicker
-            label="تاريخ الزيارة"
-            value={date}
-            onChange={setDate}
-            min="2026-11-01"
-            max="2027-01-31"
-            showHijri
-            now={previewNow}
-          />
-          <p className="design-preview__meta">اختيارات سريعة، سبعة أيام، ثم شهر كامل عند الحاجة.</p>
+          <h2 id="date-example">DatePicker</h2><DatePicker label={t.date} value={date} onChange={setDate} min="2026-11-01" max="2027-01-31" showHijri clearable now={previewNow} /><p className="design-preview__meta">{t.dateNote}</p>
         </section>
-
         <section className="design-preview__card" aria-labelledby="time-example">
-          <h2 id="time-example">TimePicker</h2>
-          <TimePicker
-            label="وقت الزيارة"
-            date={date}
-            value={time}
-            onChange={setTime}
-            slots={visitSlots}
-            now={previewNow}
-          />
-          <p className="design-preview__meta">الوقت المحجوز ظاهر ومشطوب ولا يمكن اختياره.</p>
+          <h2 id="time-example">TimePicker</h2><TimePicker label={t.time} date={date} value={time} onChange={setTime} from="15:30" to="18:00" slots={visitSlots} now={previewNow} /><p className="design-preview__meta">{t.timeNote}</p>
         </section>
-
         <section className="design-preview__card" aria-labelledby="date-time-example">
-          <h2 id="date-time-example">DateTimePicker</h2>
-          <DateTimePicker
-            label="موعد زيارة سارة"
-            dateValue={visitDate}
-            timeValue={visitTime}
-            onChange={(nextDate, nextTime) => {
-              setVisitDate(nextDate);
-              setVisitTime(nextTime);
-            }}
-            min="2026-11-01"
-            max="2027-01-31"
-            showHijri
-            slots={visitSlots}
-            now={previewNow}
-          />
-          <p className="design-preview__meta">اليوم ثم الوقت في تدفق واحد، والموعد كامل قبل التأكيد.</p>
+          <h2 id="date-time-example">DateTimePicker</h2><DateTimePicker label={t.dateTime} value={visit} onChange={setVisit} min="2026-11-01" max="2027-01-31" showHijri from="15:30" to="18:00" slots={visitSlots} now={previewNow} /><p className="design-preview__meta">{t.dateTimeNote}</p>
         </section>
-
         <section className="design-preview__card" aria-labelledby="choice-example">
-          <h2 id="choice-example">ChoiceButtons</h2>
-          <div className="design-preview__choice-group">
-            <h3>طريقة الشراء</h3>
-            <ChoiceButtons label="طريقة الشراء" options={purchaseOptions} value={purchase} onChange={setPurchase} />
-          </div>
-          <div className="design-preview__choice-group">
-            <h3>أيام المتابعة</h3>
-            <ChoiceButtons multiple label="أيام المتابعة" options={dayOptions} value={days} onChange={setDays} />
-          </div>
+          <h2 id="choice-example">{t.choices}</h2>
+          <div className="design-preview__choice-group"><h3>{t.purchase}</h3><ChoiceButtons label={t.purchase} options={language === 'en' ? [{ value: 'cash', label: 'Cash' }, { value: 'bank', label: 'Bank financing' }, { value: 'installments', label: 'Installments' }] : [{ value: 'cash', label: 'كاش' }, { value: 'bank', label: 'تمويل بنكي' }, { value: 'installments', label: 'تقسيط' }]} value={purchase} onChange={setPurchase} /></div>
+          <div className="design-preview__choice-group"><h3>{t.days}</h3><ChoiceButtons multiple label={t.days} options={language === 'en' ? [{ value: 'sunday', label: 'Sunday' }, { value: 'monday', label: 'Monday' }, { value: 'tuesday', label: 'Tuesday' }, { value: 'wednesday', label: 'Wednesday' }] : [{ value: 'sunday', label: 'الأحد' }, { value: 'monday', label: 'الاثنين' }, { value: 'tuesday', label: 'الثلاثاء' }, { value: 'wednesday', label: 'الأربعاء' }]} value={days} onChange={setDays} /></div>
         </section>
-
         <section className="design-preview__card" aria-labelledby="search-picker-example">
-          <h2 id="search-picker-example">SearchPicker</h2>
-          <SearchPicker
-            label="المشروع"
-            options={projects}
-            value={project}
-            onChange={setProject}
-            recentKey="design-preview-projects"
-            searchPlaceholder="اسم المشروع أو الحي"
-            onCreate={(name) => {
-              const option = { value: `new-${projects.length}`, label: name };
-              setProjects((current) => [...current, option]);
-              setProject(option.value);
-            }}
-          />
-          <p className="design-preview__meta">الاختيار الحالي ظاهر، والبحث يفهم اختلافات الحروف العربية.</p>
+          <h2 id="search-picker-example">SearchPicker</h2><SearchPicker label={t.project} options={translatedProjects} value={project} onChange={setProject} recentKey="design-preview-projects" searchPlaceholder={t.search} onCreate={addProject} /><p className="design-preview__meta">{t.searchNote}</p>
         </section>
       </div>
-
-      <Overlay
-        open={overlayOpen}
-        onClose={() => setOverlayOpen(false)}
-        title="تفاصيل زيارة سارة"
-        primary={{
-          label: 'حفظ تفاصيل الزيارة',
-          onClick: async () => {
-            await wait(150);
-            setOverlayOpen(false);
-          },
-        }}
-        secondary={{ label: 'إلغاء', onClick: () => setOverlayOpen(false) }}
-      >
+      <Overlay open={overlayOpen} onClose={() => setOverlayOpen(false)} title={t.visitDetails} primary={{ label: t.saveVisit, onClick: async () => { await wait(150); setOverlayOpen(false); } }} secondary={{ label: t.cancel, onClick: () => setOverlayOpen(false) }}>
         <div className="design-preview__overlay-copy">
-          <p>زيارة واحة النرجس مع المستشار عبدالله.</p>
-          <p><bdi>الاثنين 16 نوفمبر · 4:30 م</bdi></p>
-          <p>تصل للمستشار ملاحظة بأن سارة تفضل الدور الثاني والواجهة الشمالية.</p>
+          <p>{t.visitCopy}</p><p><bdi>{t.visitTime}</bdi></p><p>{t.visitNote}</p>
+          <DatePicker label={t.date} value={date} onChange={setDate} min="2026-11-01" max="2027-01-31" clearable now={previewNow} />
+          <SearchPicker label={t.project} options={translatedProjects} value={project} onChange={setProject} recentKey="design-preview-overlay-projects" searchPlaceholder={t.search} onCreate={addProject} />
+          <div contentEditable role="textbox" aria-label={t.editable} suppressContentEditableWarning>{t.editable}</div>
+          <Button tone="quiet" icon={<Trash2 />} onClick={() => setConfirmKind('nested')}>{t.delete}</Button>
         </div>
+        {confirmation('nested')}
       </Overlay>
-
-      <ConfirmAction
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title="حذف نموذج الحجز نهائياً"
-        consequence="سيُحذف الملف وتوقيعه من ملف سارة، ويعود حجز الوحدة إلى «ناقص ورقة». لا يمكن استرجاعهما."
-        actionLabel="حذف الملف نهائياً"
-        typeToConfirm="نموذج الحجز"
-        onConfirm={async () => {
-          await wait(250);
-          confirmAttempts.current += 1;
-          if (confirmAttempts.current === 1) throw new Error('The first preview attempt fails.');
-          setFileDeleted(true);
-        }}
-      />
+      {confirmation('standalone')}
     </main>
   );
 }

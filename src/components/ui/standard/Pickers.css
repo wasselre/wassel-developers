@@ -5,6 +5,20 @@
   font-family: var(--standard-font-family);
 }
 
+.standard-picker-trigger-shell {
+  position: relative;
+  width: 100%;
+}
+
+.standard-picker-trigger__clear.standard-button {
+  position: absolute;
+  inset-block-start: var(--standard-space-8);
+  inset-inline-end: 40px;
+  z-index: 1;
+  background: var(--standard-white);
+  color: var(--standard-earth);
+}
+
 .standard-picker-trigger {
   position: relative;
   box-sizing: border-box;
@@ -91,10 +105,12 @@
   inset-inline-start: 0;
   z-index: 60;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   width: min(380px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 16px);
   padding: var(--standard-space-12) var(--standard-space-16) var(--standard-space-16);
-  overflow-y: auto;
+  overflow: hidden;
   border: 1px solid var(--standard-border-20);
   border-radius: var(--standard-radius-16);
   background: var(--standard-white);
@@ -103,8 +119,14 @@
   font-family: var(--standard-font-family);
 }
 
+.standard-picker-panel--above {
+  inset-block-start: auto;
+  inset-block-end: calc(100% + var(--standard-space-8));
+}
+
 .standard-picker-panel__header {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: var(--standard-space-12);
@@ -119,11 +141,18 @@
 }
 
 .standard-picker-panel__body {
+  min-height: 0;
   padding-block: var(--standard-space-8);
+  overflow-y: auto;
+}
+
+.standard-picker-panel__embedded {
+  min-height: 0;
 }
 
 .standard-picker-panel__actions {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   align-items: stretch;
   padding-top: var(--standard-space-8);
@@ -176,9 +205,9 @@
   justify-content: center;
   gap: var(--standard-space-4);
   padding: var(--standard-space-4) 0;
-  border: 1px solid var(--standard-border-14);
+  border: 1px solid var(--standard-border-30);
   border-radius: var(--standard-radius-12);
-  background: var(--standard-cream);
+  background: var(--standard-white);
   color: var(--standard-shade);
   font-family: var(--standard-font-family);
   cursor: pointer;
@@ -198,9 +227,15 @@
 }
 
 .standard-date-choices__day:disabled {
-  background: var(--standard-white);
+  border-color: transparent;
+  background: transparent;
   color: var(--standard-earth);
   cursor: not-allowed;
+}
+
+.standard-date-choices__day:disabled .standard-date-choices__number {
+  color: var(--standard-earth);
+  font-weight: var(--standard-weight-medium);
 }
 
 .standard-date-choices__weekday {

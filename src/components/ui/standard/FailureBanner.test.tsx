@@ -6,6 +6,10 @@ import { FailureBanner } from './FailureBanner';
 import { UndoProvider } from './UndoProvider';
 import { UserFacingError } from './UserFacingError';
 
+vi.mock('@/stores/appStore', () => ({
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+}));
+
 let renderer: ReactTestRenderer | null = null;
 const withProvider = (children: ReactElement) => <UndoProvider>{children}</UndoProvider>;
 

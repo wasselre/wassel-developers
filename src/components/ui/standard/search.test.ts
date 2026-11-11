@@ -22,6 +22,13 @@ describe('Arabic search matching', () => {
     expect(searchMatches('هدى', 'هدي')).toBe(true);
   });
 
+  it('matches phone digits in local, international and Arabic-Indic forms', () => {
+    for (const query of ['0500001234', '+966500001234', '00966500001234', '٠٥٠٠٠٠١٢٣٤', '٠٥٠']) {
+      expect(searchMatches(query, 'سارة', '050 000 1234')).toBe(true);
+    }
+    expect(searchMatches('050', 'سارة')).toBe(false);
+  });
+
   it('matches every query word across the label and description', () => {
     expect(searchMatches('النرجس واحة', 'واحة النرجس', 'حي النرجس')).toBe(true);
     expect(searchMatches('الملقا', 'واحة النرجس', 'حي النرجس')).toBe(false);

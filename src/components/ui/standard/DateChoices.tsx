@@ -1,13 +1,16 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button, IconButton } from './Button';
+import { standardDirection, useStandardLanguage } from './language';
 import {
   WEEKDAY_LETTERS,
+  WEEKDAY_SHORT_ENGLISH,
   dateParts,
   formatDate,
   formatMonth,
   monthGrid,
   nextDays,
+  normalizeDateValue,
   quickPicks,
   toDateValue,
 } from './dates';
@@ -19,6 +22,7 @@ export interface DateChoicesProps {
   allowPast?: boolean;
   min?: string;
   max?: string;
+  clearable?: boolean;
 }
 
 function moveKey(key: string) {
@@ -27,10 +31,14 @@ function moveKey(key: string) {
   return 0;
 }
 
-export function DateChoices({ value, onSelect, now, allowPast = false, min, max }: DateChoicesProps) {
+export function DateChoices({ value, onSelect, now, allowPast = false, min, max, clearable = false }: DateChoicesProps) {
+  const language = useStandardLanguage();
   const current = now ?? new Date();
   const today = toDateValue(current);
-  const initial = value || today;
+  const normalizedValue = normalizeDateValue(value, 'DateChoices value');
+  const minimum = normalizeDateValue(min, 'DatePicker min') || undefined;
+  const maximum = normalizeDateValue(max, 'DatePicker max') || undefined;
+  const initial = normalizedValue || today;
   const initialParts = dateParts(initial);
   const [monthOpen, setMonthOpen] = useState(false);
   const [visibleMonth, setVisibleMonth] = useState({ year: initialParts.year, month: initialParts.month });
@@ -38,12 +46,16 @@ export function DateChoices({ value, onSelect, now, allowPast = false, min, max 
   const buttons = useRef(new Map<string, HTMLButtonElement | null>());
   const days = nextDays(current, 7);
   const grid = monthGrid(visibleMonth.year, visibleMonth.month);
+  const weekdays = language === 'ar' ? WEEKDAY_LETTERS : WEEKDAY_SHORT_ENGLISH;
+  const PreviousIcon = language === 'ar' ? ChevronRight : ChevronLeft;
+  const NextIcon = language === 'ar' ? ChevronLeft : ChevronRight;
 
   const selectable = (date: string) => (allowPast || date >= today)
-    && (!min || date >= min)
-    && (!max || date <= max);
+    && (!minimum || date >= minimum)
+    && (!maximum || date <= maximum);
   const choose = (date: string) => {
-    if (selectable(date)) onSelect(date);
+    if (!date && clearable) onSelect('');
+    else if (selectable(date)) onSelect(date);
   };
   const focusDate = (date: string) => {
     setActiveDate(date);
@@ -113,14 +125,19 @@ export function DateChoices({ value, onSelect, now, allowPast = false, min, max 
     : days.find(selectable) ?? '';
 
   return (
-    <div className="standard-date-choices">
-      <div className="standard-date-choices__quick" role="group" aria-label="اختيارات سريعة">
-        {quickPicks(current).map((pick) => (
+    <div className="standard-date-choices" dir={standardDirection(language)}>
+      <div className="standard-date-choices__quick" role="group" aria-label={language === 'ar' ? 'اختيارات سريعة' : 'Quick choices'}>
+        {clearable && (
+          <button type="button" aria-pressed={!normalizedValue} onClick={() => choose('')}>
+            {language === 'ar' ? 'بدون تاريخ' : 'No date'}
+          </button>
+        )}
+        {quickPicks(current, language).map((pick) => (
           <button
             key={pick.label}
             type="button"
-            aria-label={`${pick.label}، ${formatDate(pick.value, current)}`}
-            aria-pressed={value === pick.value}
+            aria-label={`${pick.label}، ${formatDate(pick.value, current, language)}`}
+            aria-pressed={normalizedValue === pick.value}
             disabled={!selectable(pick.value)}
             onClick={() => choose(pick.value)}
           >
@@ -128,7 +145,7 @@ export function DateChoices({ value, onSelect, now, allowPast = false, min, max 
           </button>
         ))}
       </div>
-      <div className="standard-date-choices__strip" role="group" aria-label="الأيام السبعة القادمة">
+      <div className="standard-date-choices__strip" role="group" aria-label={language === 'ar' ? 'الأيام السبعة القادمة' : 'Next seven days'}>
         {days.map((date, index) => {
           const { day } = dateParts(date);
           const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -138,51 +155,53 @@ export function DateChoices({ value, onSelect, now, allowPast = false, min, max 
               ref={buttonRef(date)}
               type="button"
               className="standard-date-choices__day"
-              aria-label={formatDate(date, current)}
-              aria-pressed={value === date}
+              aria-label={formatDate(date, current, language)}
+              aria-pressed={normalizedValue === date}
               disabled={!selectable(date)}
               tabIndex={stripTabStop === date ? 0 : -1}
+              data-picker-initial-focus={!monthOpen && stripTabStop === date ? true : undefined}
               onFocus={() => setActiveDate(date)}
               onKeyDown={(event) => stripKeydown(event, date)}
               onClick={() => choose(date)}
             >
-              <span className="standard-date-choices__weekday">{WEEKDAY_LETTERS[weekday]}</span>
-              <span className="standard-date-choices__number">{index === 0 ? 'اليوم' : day}</span>
+              <span className="standard-date-choices__weekday">{weekdays[weekday]}</span>
+              <span className="standard-date-choices__number">{index === 0 ? (language === 'ar' ? 'اليوم' : 'Today') : day}</span>
             </button>
           );
         })}
       </div>
       {!monthOpen ? (
-        <Button tone="quiet" onClick={() => setMonthOpen(true)}>تاريخ آخر</Button>
+        <Button tone="quiet" onClick={() => setMonthOpen(true)}>{language === 'ar' ? 'تاريخ آخر' : 'Another date'}</Button>
       ) : (
         <div className="standard-date-choices__month">
           <div className="standard-date-choices__month-header">
             <IconButton
-              label="الشهر السابق"
-              icon={<ChevronRight />}
+              label={language === 'ar' ? 'الشهر السابق' : 'Previous month'}
+              icon={<PreviousIcon />}
               onClick={() => showMonth(visibleMonth.year, visibleMonth.month - 1)}
             />
-            <h3>{formatMonth(visibleMonth.year, visibleMonth.month)}</h3>
+            <h3>{formatMonth(visibleMonth.year, visibleMonth.month, language)}</h3>
             <IconButton
-              label="الشهر التالي"
-              icon={<ChevronLeft />}
+              label={language === 'ar' ? 'الشهر التالي' : 'Next month'}
+              icon={<NextIcon />}
               onClick={() => showMonth(visibleMonth.year, visibleMonth.month + 1)}
             />
           </div>
           <div className="standard-date-choices__weekdays" aria-hidden="true">
-            {WEEKDAY_LETTERS.map((weekday, index) => <span key={`${weekday}:${index}`}>{weekday}</span>)}
+            {weekdays.map((weekday) => <span key={weekday}>{weekday}</span>)}
           </div>
-          <div className="standard-date-choices__grid" role="group" aria-label={formatMonth(visibleMonth.year, visibleMonth.month)}>
+          <div className="standard-date-choices__grid" role="group" aria-label={formatMonth(visibleMonth.year, visibleMonth.month, language)}>
             {grid.map((date, index) => date ? (
               <button
                 key={date}
                 ref={buttonRef(date)}
                 type="button"
                 className="standard-date-choices__day"
-                aria-label={formatDate(date, current)}
-                aria-pressed={value === date}
+                aria-label={formatDate(date, current, language)}
+                aria-pressed={normalizedValue === date}
                 disabled={!selectable(date)}
                 tabIndex={gridTabStop === date ? 0 : -1}
+                data-picker-initial-focus={monthOpen && gridTabStop === date ? true : undefined}
                 onFocus={() => setActiveDate(date)}
                 onKeyDown={(event) => gridKeydown(event, date)}
                 onClick={() => choose(date)}

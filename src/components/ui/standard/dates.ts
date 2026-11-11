@@ -1,9 +1,12 @@
+import type { StandardLanguage } from './language';
+
 export const RIYADH_TIME_ZONE = 'Asia/Riyadh';
 export const WEEKDAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'] as const;
 export const WEEKDAY_LETTERS = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'] as const;
+export const WEEKDAY_SHORT_ENGLISH = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 export interface QuickPick {
-  label: 'اليوم' | 'غداً' | 'الأحد القادم' | 'بعد أسبوع';
+  label: string;
   value: string;
 }
 
@@ -24,6 +27,10 @@ function validYearMonth(year: number, month: number) {
   }
 }
 
+function warnInvalidValue(subject: string, value: string) {
+  if (import.meta.env.DEV) console.warn(`${subject}: expected an ISO value; showing an empty field instead of "${value}".`);
+}
+
 export function dateParts(value: string) {
   const match = DATE_VALUE.exec(value);
   if (!match) throw new RangeError('Expected an ISO date in YYYY-MM-DD form.');
@@ -34,6 +41,40 @@ export function dateParts(value: string) {
     throw new RangeError('Expected a valid calendar date.');
   }
   return { year, month, day };
+}
+
+export function normalizeDateValue(value: string | undefined, subject = 'DatePicker value') {
+  if (!value) return '';
+  const leading = value.slice(0, 10);
+  try {
+    dateParts(leading);
+    return leading;
+  } catch {
+    warnInvalidValue(subject, value);
+    return '';
+  }
+}
+
+export function normalizeTimeValue(value: string | undefined, subject = 'TimePicker value') {
+  if (!value) return '';
+  const match = TIME_VALUE.exec(value);
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) {
+    warnInvalidValue(subject, value);
+    return '';
+  }
+  return value;
+}
+
+export function normalizeDateTimeValue(value: string | undefined, subject = 'DateTimePicker value') {
+  if (!value) return { date: '', time: '' };
+  const date = normalizeDateValue(value, subject);
+  const time = value.length > 10 && value[10] === 'T' ? value.slice(11, 16) : '';
+  const validTime = normalizeTimeValue(time, subject);
+  if (!date || !validTime) {
+    warnInvalidValue(subject, value);
+    return { date: '', time: '' };
+  }
+  return { date, time: validTime };
 }
 
 export function dateValue(year: number, month: number, day: number) {
@@ -61,6 +102,18 @@ export function toDateValue(date: Date) {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+export function toTimeValue(date: Date) {
+  if (Number.isNaN(date.getTime())) throw new RangeError('Expected a valid Date.');
+  const parts = new Intl.DateTimeFormat('en-GB-u-ca-gregory-nu-latn', {
+    timeZone: RIYADH_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('hour')}:${part('minute')}`;
+}
+
 export function addDays(value: string, amount: number) {
   dateParts(value);
   if (!Number.isInteger(amount)) throw new RangeError('Expected a whole number of days.');
@@ -75,16 +128,25 @@ export function nextDays(now: Date, count = 7) {
   return Array.from({ length: count }, (_, index) => addDays(today, index));
 }
 
-export function quickPicks(now: Date): QuickPick[] {
+export function quickPicks(now: Date, language: StandardLanguage = 'ar'): QuickPick[] {
   const today = toDateValue(now);
   const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
   const untilSunday = (7 - weekday) % 7 || 7;
-  return [
-    { label: 'اليوم', value: today },
-    { label: 'غداً', value: addDays(today, 1) },
-    { label: 'الأحد القادم', value: addDays(today, untilSunday) },
-    { label: 'بعد أسبوع', value: addDays(today, 7) },
+  const labels = language === 'ar'
+    ? ['اليوم', 'غداً', 'الأحد القادم', 'بعد أسبوع']
+    : ['Today', 'Tomorrow', 'Next Sunday', 'Next week'];
+  const picks = [
+    { label: labels[0]!, value: today },
+    { label: labels[1]!, value: addDays(today, 1) },
+    { label: labels[2]!, value: addDays(today, untilSunday) },
+    { label: labels[3]!, value: addDays(today, 7) },
   ];
+  const seen = new Set<string>();
+  return picks.filter((pick) => {
+    if (seen.has(pick.value)) return false;
+    seen.add(pick.value);
+    return true;
+  });
 }
 
 export function monthGrid(year: number, month: number): Array<string | null> {
@@ -96,8 +158,12 @@ export function monthGrid(year: number, month: number): Array<string | null> {
   return cells;
 }
 
-function formattedParts(date: Date, includeYear: boolean, includeTime: boolean) {
-  return new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', {
+function locale(language: StandardLanguage, calendar = 'gregory') {
+  return `${language === 'ar' ? 'ar-SA' : 'en-GB'}-u-ca-${calendar}-nu-latn`;
+}
+
+function formattedParts(date: Date, includeYear: boolean, includeTime: boolean, language: StandardLanguage) {
+  return new Intl.DateTimeFormat(locale(language), {
     timeZone: RIYADH_TIME_ZONE,
     weekday: includeTime ? 'long' : undefined,
     day: includeTime ? undefined : 'numeric',
@@ -113,10 +179,10 @@ function part(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTyp
   return latinDigits(parts.find((item) => item.type === type)?.value ?? '');
 }
 
-export function formatDate(value: string, now = new Date()) {
+export function formatDate(value: string, now = new Date(), language: StandardLanguage = 'ar') {
   const { year } = dateParts(value);
-  const parts = formattedParts(fromDateValue(value), year !== Number(toDateValue(now).slice(0, 4)), false);
-  const weekday = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', {
+  const parts = formattedParts(fromDateValue(value), year !== Number(toDateValue(now).slice(0, 4)), false, language);
+  const weekday = new Intl.DateTimeFormat(locale(language), {
     timeZone: RIYADH_TIME_ZONE,
     weekday: 'long',
   }).format(fromDateValue(value));
@@ -124,30 +190,30 @@ export function formatDate(value: string, now = new Date()) {
   return `${weekday} ${Number(part(parts, 'day'))} ${part(parts, 'month')}${yearLine}`;
 }
 
-export function formatTime(value: string) {
+export function formatTime(value: string, language: StandardLanguage = 'ar') {
   const match = TIME_VALUE.exec(value);
   if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) {
     throw new RangeError('Expected an ISO time in HH:mm form.');
   }
-  const parts = formattedParts(new Date(`2000-01-01T${value}:00+03:00`), false, true);
+  const parts = formattedParts(new Date(`2000-01-01T${value}:00+03:00`), false, true, language);
   return `${Number(part(parts, 'hour'))}:${part(parts, 'minute')} ${part(parts, 'dayPeriod')}`;
 }
 
-export function formatFull(date: Date, now = new Date()) {
+export function formatFull(date: Date, now = new Date(), language: StandardLanguage = 'ar') {
   const value = toDateValue(date);
   const includeYear = value.slice(0, 4) !== toDateValue(now).slice(0, 4);
-  const dateLine = formatDate(value, now);
-  const timeParts = formattedParts(date, includeYear, true);
+  const dateLine = formatDate(value, now, language);
+  const timeParts = formattedParts(date, includeYear, true, language);
   return `${dateLine} · ${Number(part(timeParts, 'hour'))}:${part(timeParts, 'minute')} ${part(timeParts, 'dayPeriod')}`;
 }
 
-export function formatDateTime(date: string, time: string, now = new Date()) {
-  return `${formatDate(date, now)} · ${formatTime(time)}`;
+export function formatDateTime(date: string, time: string, now = new Date(), language: StandardLanguage = 'ar') {
+  return `${formatDate(date, now, language)} · ${formatTime(time, language)}`;
 }
 
-export function formatMonth(year: number, month: number) {
+export function formatMonth(year: number, month: number, language: StandardLanguage = 'ar') {
   validYearMonth(year, month);
-  const parts = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', {
+  const parts = new Intl.DateTimeFormat(locale(language), {
     timeZone: RIYADH_TIME_ZONE,
     month: 'long',
     year: 'numeric',
@@ -155,20 +221,20 @@ export function formatMonth(year: number, month: number) {
   return `${part(parts, 'month')} ${part(parts, 'year')}`;
 }
 
-export function hijriLine(date: Date | string) {
+export function hijriLine(date: Date | string, language: StandardLanguage = 'ar') {
   const value = typeof date === 'string' ? fromDateValue(date) : date;
   if (Number.isNaN(value.getTime())) throw new RangeError('Expected a valid Date.');
-  const parts = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', {
+  const parts = new Intl.DateTimeFormat(locale(language, 'islamic-umalqura'), {
     timeZone: RIYADH_TIME_ZONE,
     day: 'numeric',
     month: 'long',
     year: 'numeric',
     numberingSystem: 'latn',
   }).formatToParts(value);
-  return `${Number(part(parts, 'day'))} ${part(parts, 'month')} ${part(parts, 'year')} هـ`;
+  return `${Number(part(parts, 'day'))} ${part(parts, 'month')} ${part(parts, 'year')}${language === 'ar' ? ' هـ' : ''}`;
 }
 
-export function timesBetween(from = '09:00', to = '17:00', step = 30) {
+export function timesBetween(from: string, to: string, step = 30) {
   const minutes = (value: string) => {
     const match = TIME_VALUE.exec(value);
     if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) {

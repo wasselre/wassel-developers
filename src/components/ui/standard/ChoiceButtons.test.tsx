@@ -2,6 +2,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChoiceButtons } from './ChoiceButtons';
 
+vi.mock('@/stores/appStore', () => ({
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+}));
+
 let renderer: ReactTestRenderer | null = null;
 const options = [
   { value: 'cash', label: 'كاش' },

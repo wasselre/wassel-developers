@@ -1,8 +1,11 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Clock3, Search, X } from 'lucide-react';
 import { Button, IconButton } from './Button';
+import { FailureBanner } from './FailureBanner';
+import { standardDirection, useStandardLanguage } from './language';
 import { PickerPanel, PickerTrigger } from './PickerPanel';
 import { searchMatches } from './search';
+import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './SearchPicker.css';
 
@@ -19,10 +22,12 @@ export interface SearchPickerProps {
   value: string;
   onChange: (value: string, option: SearchOption) => void;
   recentKey: string;
+  valueLabel?: string;
   placeholder?: string;
   searchPlaceholder?: string;
   disabled?: boolean;
-  onCreate?: (query: string) => void | Promise<void>;
+  onSearch?: (query: string) => void | Promise<void>;
+  onCreate?: (query: string) => SearchOption | Promise<SearchOption>;
 }
 
 interface OptionRow {
@@ -31,12 +36,19 @@ interface OptionRow {
   recent: boolean;
 }
 
+interface SearchFailure {
+  attempt: number;
+  message: string;
+}
+
+const ROW_LIMIT = 50;
+
 function readRecent(recentKey: string) {
   try {
     const stored = window.localStorage.getItem(`standard-search:${recentKey}`);
     const parsed: unknown = stored ? JSON.parse(stored) : [];
     return Array.isArray(parsed)
-      ? parsed.filter((value): value is string => typeof value === 'string').slice(0, 5)
+      ? [...new Set(parsed.filter((value): value is string => typeof value === 'string'))].slice(0, 5)
       : [];
   } catch {
     return [];
@@ -49,11 +61,14 @@ export function SearchPicker({
   value,
   onChange,
   recentKey,
-  placeholder = 'اختر من القائمة',
-  searchPlaceholder = 'ابحث في القائمة',
+  valueLabel,
+  placeholder,
+  searchPlaceholder,
   disabled = false,
+  onSearch,
   onCreate,
 }: SearchPickerProps) {
+  const language = useStandardLanguage();
   const id = useId();
   const listboxId = `${id}-listbox`;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -62,22 +77,72 @@ export function SearchPicker({
   const [recent, setRecent] = useState<string[]>([]);
   const [activeId, setActiveId] = useState('');
   const [creating, setCreating] = useState(false);
-  const selected = options.find((option) => option.value === value);
-  const filtered = options.filter((option) => searchMatches(query, option.label, option.description, option.keywords));
+  const [createdOptions, setCreatedOptions] = useState<SearchOption[]>([]);
+  const [createFailure, setCreateFailure] = useState<SearchFailure | null>(null);
+  const [searchFailure, setSearchFailure] = useState<SearchFailure | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchVersion, setSearchVersion] = useState(0);
+  const failureCount = useRef(0);
+  const searchRequest = useRef(0);
+  const onSearchRef = useRef(onSearch);
+  onSearchRef.current = onSearch;
+  const serverSearch = Boolean(onSearch);
+
+  const availableOptions = [...options, ...createdOptions].filter((option, index, all) =>
+    all.findIndex((candidate) => candidate.value === option.value) === index);
+  const selected = availableOptions.find((option) => option.value === value);
+  const filtered = availableOptions.filter((option) => searchMatches(query, option.label, option.description, option.keywords));
   const recentOptions = query.trim() ? [] : recent.flatMap((recentValue) => {
-    const option = options.find((candidate) => candidate.value === recentValue);
+    const option = availableOptions.find((candidate) => candidate.value === recentValue);
     return option ? [option] : [];
   });
+  const recentValues = new Set(recentOptions.map((option) => option.value));
+  const remaining = query.trim() ? filtered : filtered.filter((option) => !recentValues.has(option.value));
+  const visible = remaining.slice(0, Math.max(0, ROW_LIMIT - recentOptions.length));
+  const total = recentOptions.length + remaining.length;
   const rows: OptionRow[] = [
     ...recentOptions.map((option, index) => ({ id: `${id}-recent-${index}`, option, recent: true })),
-    ...filtered.map((option, index) => ({ id: `${id}-all-${index}`, option, recent: false })),
+    ...visible.map((option, index) => ({ id: `${id}-all-${index}`, option, recent: false })),
   ];
   const activeRow = rows.find((row) => row.id === activeId) ?? rows[0];
+
+  useEffect(() => {
+    if (!open || !serverSearch) {
+      setSearching(false);
+      return;
+    }
+    const request = ++searchRequest.current;
+    setSearching(true);
+    setSearchFailure(null);
+    const timer = window.setTimeout(() => {
+      Promise.resolve(onSearchRef.current?.(query)).then(() => {
+        if (searchRequest.current === request) setSearching(false);
+      }, (reason) => {
+        if (searchRequest.current !== request) return;
+        setSearching(false);
+        setSearchFailure({
+          attempt: ++failureCount.current,
+          message: userFacingMessage(reason, language === 'ar'
+            ? 'تعذر البحث. بياناتك ما زالت هنا.'
+            : 'Search failed. Your data is still here.'),
+        });
+      });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [language, open, query, searchVersion, serverSearch]);
+
+  useEffect(() => {
+    const active = activeRow?.id;
+    if (!active || typeof document === 'undefined') return;
+    document.getElementById(active)?.scrollIntoView({ block: 'nearest' });
+  }, [activeRow?.id]);
 
   const openPicker = () => {
     setQuery('');
     setRecent(readRecent(recentKey));
     setActiveId('');
+    setCreateFailure(null);
+    setSearchFailure(null);
     setOpen(true);
   };
   const remember = (optionValue: string) => {
@@ -98,9 +163,22 @@ export function SearchPicker({
     const name = query.trim();
     if (!onCreate || !name || creating) return;
     setCreating(true);
+    setCreateFailure(null);
     try {
-      await onCreate(name);
+      const created = await onCreate(name);
+      if (!created || !created.value || !created.label.trim()) throw new Error('A created option needs a value and label.');
+      setCreatedOptions((current) => [...current.filter((option) => option.value !== created.value), created]);
+      onChange(created.value, created);
+      remember(created.value);
       setOpen(false);
+    } catch (reason) {
+      setCreateFailure({
+        attempt: ++failureCount.current,
+        message: userFacingMessage(reason, language === 'ar'
+          ? 'لم تتم الإضافة. النص ما زال هنا، ويمكنك إعادة المحاولة.'
+          : 'Could not add the item. Your text is still here; you can try again.'),
+      });
+      throw reason;
     } finally {
       setCreating(false);
     }
@@ -109,7 +187,7 @@ export function SearchPicker({
     if (!rows.length) {
       if (event.key === 'Enter' && query.trim() && onCreate) {
         event.preventDefault();
-        void create();
+        void create().catch(() => undefined);
       }
       return;
     }
@@ -149,18 +227,39 @@ export function SearchPicker({
     </button>
   );
 
+  const resultCount = language === 'ar'
+    ? `النتائج: ${total}${total > ROW_LIMIT ? ` — يُعرض ${ROW_LIMIT}. اكتب أكثر لتضييقها` : ''}`
+    : `Results: ${total}${total > ROW_LIMIT ? ` — showing ${ROW_LIMIT}; type more to narrow them down` : ''}`;
   const content = (
     <div className="standard-search-picker__content">
+      {createFailure && (
+        <FailureBanner
+          message={createFailure.message}
+          attempt={createFailure.attempt}
+          onRetry={create}
+          onClose={() => setCreateFailure(null)}
+        />
+      )}
+      {searchFailure && (
+        <FailureBanner
+          message={searchFailure.message}
+          attempt={searchFailure.attempt}
+          onRetry={() => setSearchVersion((current) => current + 1)}
+          onClose={() => setSearchFailure(null)}
+        />
+      )}
       <div className="standard-search-picker__search">
         <Search className="standard-search-picker__search-icon" aria-hidden="true" />
         <input
           type="text"
           value={query}
-          aria-label={`ابحث في ${label}`}
+          role="combobox"
+          aria-label={language === 'ar' ? `ابحث في ${label}` : `Search ${label}`}
           aria-autocomplete="list"
+          aria-expanded="true"
           aria-controls={listboxId}
           aria-activedescendant={activeRow?.id}
-          placeholder={searchPlaceholder}
+          placeholder={searchPlaceholder ?? (language === 'ar' ? 'ابحث في القائمة' : 'Search the list')}
           autoComplete="off"
           data-overlay-initial-focus
           data-picker-initial-focus
@@ -170,35 +269,51 @@ export function SearchPicker({
           }}
           onKeyDown={searchKeydown}
         />
-        {query && <IconButton label="مسح البحث" icon={<X />} className="standard-search-picker__clear" onClick={() => setQuery('')} />}
+        {query && <IconButton label={language === 'ar' ? 'مسح البحث' : 'Clear search'} icon={<X />} className="standard-search-picker__clear" onClick={() => setQuery('')} />}
       </div>
+      <p className="standard-search-picker__count">{searching ? (language === 'ar' ? 'جارٍ البحث…' : 'Searching…') : resultCount}</p>
       <div className="standard-search-picker__results" id={listboxId} role="listbox" aria-label={label}>
         {recentOptions.length > 0 && (
-          <div role="presentation">
-            <h3>آخر ما اخترت</h3>
+          <div role="group" aria-labelledby={`${id}-recent-heading`}>
+            <h3 id={`${id}-recent-heading`}>{language === 'ar' ? 'آخر ما اخترت' : 'Recent choices'}</h3>
             {rows.filter((row) => row.recent).map(renderRow)}
           </div>
         )}
-        <div role="presentation">
-          <h3>{query.trim() ? `النتائج: ${filtered.length}` : 'كل الخيارات'}</h3>
-          {rows.filter((row) => !row.recent).map(renderRow)}
-        </div>
-        {!filtered.length && <p className="standard-search-picker__empty">لا نتائج لـ «{query.trim()}». جرّب كلمة أخرى.</p>}
+        {visible.length > 0 && (
+          <div role="group" aria-labelledby={`${id}-all-heading`}>
+            <h3 id={`${id}-all-heading`}>{query.trim() ? (language === 'ar' ? 'النتائج' : 'Matches') : (language === 'ar' ? 'كل الخيارات' : 'All choices')}</h3>
+            {rows.filter((row) => !row.recent).map(renderRow)}
+          </div>
+        )}
       </div>
+      {!filtered.length && !searching && (
+        <p className="standard-search-picker__empty">{language === 'ar' ? `لا نتائج لـ «${query.trim()}». جرّب كلمة أخرى.` : `No results for “${query.trim()}”. Try another search.`}</p>
+      )}
       {onCreate && query.trim() && (
-        <Button tone="quiet" busy={creating} className="standard-search-picker__create" onClick={() => create()}>
-          إضافة «{query.trim()}»
+        <Button
+          tone="quiet"
+          busy={creating}
+          className="standard-search-picker__create"
+          onClick={async () => {
+            try {
+              await create();
+            } catch {
+              return;
+            }
+          }}
+        >
+          {language === 'ar' ? `إضافة «${query.trim()}»` : `Add “${query.trim()}”`}
         </Button>
       )}
     </div>
   );
 
   return (
-    <div ref={containerRef} className="standard-picker standard-search-picker">
+    <div ref={containerRef} className="standard-picker standard-search-picker" dir={standardDirection(language)}>
       <PickerTrigger
         label={label}
-        value={selected?.label ?? value}
-        placeholder={placeholder}
+        value={selected?.label ?? (value ? valueLabel?.trim() || (language === 'ar' ? 'الاختيار غير متاح' : 'Selection unavailable') : '')}
+        placeholder={placeholder ?? (language === 'ar' ? 'اختر من القائمة' : 'Choose from the list')}
         open={open}
         onClick={() => { if (open) setOpen(false); else openPicker(); }}
         onKeyDown={(event) => {
@@ -208,8 +323,6 @@ export function SearchPicker({
         }}
         icon={<ChevronDown />}
         disabled={disabled}
-        role="combobox"
-        ariaControls={listboxId}
       />
       <PickerPanel
         open={open}

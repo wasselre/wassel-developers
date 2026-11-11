@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from './Button';
 import { FailureBanner } from './FailureBanner';
+import { standardText, useStandardLanguage } from './language';
 import { Overlay } from './Overlay';
 import { userFacingMessage } from './UserFacingError';
 import './ConfirmAction.css';
@@ -15,6 +16,8 @@ export interface ConfirmActionProps {
   typeToConfirm?: string;
 }
 
+const weakLabels = new Set(['موافق', 'تنفيذ', 'نعم', 'تأكيد', 'ok', 'execute', 'yes', 'confirm']);
+
 export function ConfirmAction({
   open,
   onClose,
@@ -24,6 +27,8 @@ export function ConfirmAction({
   onConfirm,
   typeToConfirm,
 }: ConfirmActionProps) {
+  const language = useStandardLanguage();
+  const text = standardText[language];
   const inputId = useId();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,7 +36,19 @@ export function ConfirmAction({
   const actionButton = useRef<HTMLButtonElement>(null);
   const operation = useRef(0);
   const matches = !typeToConfirm || typed.trim() === typeToConfirm.trim();
-  const disabledReason = matches ? undefined : `اكتب «${typeToConfirm}» كما هو للمتابعة.`;
+  const disabledReason = matches ? undefined : language === 'ar'
+    ? `اكتب «${typeToConfirm}» كما هو للمتابعة.`
+    : `Type “${typeToConfirm}” exactly to continue.`;
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    if (!consequence.trim()) {
+      console.error('ConfirmAction requires a consequence. Undoable actions belong in UndoBar.');
+    }
+    if (weakLabels.has(actionLabel.trim().toLowerCase())) {
+      console.error('ConfirmAction actionLabel must name the irreversible action with a specific verb.');
+    }
+  }, [actionLabel, consequence]);
 
   useEffect(() => {
     operation.current += 1;
@@ -44,6 +61,10 @@ export function ConfirmAction({
   useEffect(() => () => {
     operation.current += 1;
   }, []);
+
+  const requestClose = () => {
+    if (!busy) onClose();
+  };
 
   const confirm = async () => {
     if (busy || !matches) return;
@@ -60,8 +81,11 @@ export function ConfirmAction({
       setBusy(false);
       setFailure((current) => ({
         attempt: (current?.attempt ?? 0) + 1,
-        message: userFacingMessage(reason, 'لم يكتمل الإجراء. لم يتغير شيء. يمكنك إعادة المحاولة.'),
+        message: userFacingMessage(reason, language === 'ar'
+          ? 'لم يكتمل الإجراء. لم يتغير شيء. استخدم الزر الأحمر لإعادة المحاولة.'
+          : 'The action did not complete. Nothing changed. Use the red button to try again.'),
       }));
+      actionButton.current?.focus();
       throw reason;
     }
   };
@@ -69,9 +93,12 @@ export function ConfirmAction({
   return (
     <Overlay
       open={open}
-      onClose={onClose}
+      onClose={requestClose}
       title={title}
-      secondary={{ label: 'إلغاء', onClick: onClose }}
+      replace
+      closeBlocked={busy}
+      closeDisabledReason={busy ? text.running : undefined}
+      secondary={{ label: text.cancel, onClick: requestClose, disabledReason: busy ? text.running : undefined }}
     >
       <p className="standard-confirm__consequence">{consequence}</p>
       {failure && (
@@ -79,13 +106,12 @@ export function ConfirmAction({
           message={failure.message}
           attempt={failure.attempt}
           returnFocusRef={actionButton}
-          onRetry={confirm}
           onClose={() => setFailure(null)}
         />
       )}
       {typeToConfirm && (
         <div className="standard-confirm__field">
-          <label htmlFor={inputId}>للتأكيد اكتب: <bdi>{typeToConfirm}</bdi></label>
+          <label htmlFor={inputId}>{language === 'ar' ? 'للتأكيد اكتب:' : 'To confirm, type:'} <bdi>{typeToConfirm}</bdi></label>
           <input
             id={inputId}
             value={typed}

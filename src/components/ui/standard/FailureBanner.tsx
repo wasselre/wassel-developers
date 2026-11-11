@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { CircleAlert, X } from 'lucide-react';
 import { Button, IconButton } from './Button';
+import { standardDirection, standardText, useStandardLanguage } from './language';
 import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './FailureBanner.css';
@@ -8,7 +9,7 @@ import './FailureBanner.css';
 export interface FailureBannerProps {
   message: string;
   attempt: number;
-  onRetry: () => void | Promise<void>;
+  onRetry?: () => void | Promise<void>;
   onClose: () => void;
   retryLabel?: string;
   closeLabel?: string;
@@ -25,11 +26,18 @@ export function FailureBanner({
   attempt,
   onRetry,
   onClose,
-  retryLabel = 'إعادة المحاولة',
-  closeLabel = 'إغلاق',
-  retryFailedMessage = 'لم تنجح إعادة المحاولة. بياناتك ما زالت هنا.',
+  retryLabel,
+  closeLabel,
+  retryFailedMessage,
   returnFocusRef,
 }: FailureBannerProps) {
+  const language = useStandardLanguage();
+  const text = standardText[language];
+  const retryText = retryLabel ?? text.retry;
+  const closeText = closeLabel ?? text.close;
+  const retryFailureText = retryFailedMessage ?? (language === 'ar'
+    ? 'لم تنجح إعادة المحاولة. بياناتك ما زالت هنا.'
+    : 'The retry failed. Your data is still here.');
   const [busy, setBusy] = useState(false);
   const [retryFailure, setRetryFailure] = useState<{ id: number; message: string } | null>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
@@ -67,29 +75,29 @@ export function FailureBanner({
     setBusy(true);
     setRetryFailure(null);
     try {
-      await callbacks.current.onRetry();
+      await callbacks.current.onRetry?.();
       if (operation.current !== id) return;
       close();
     } catch (reason) {
       if (operation.current !== id) return;
       setBusy(false);
-      setRetryFailure({ id, message: failureText(reason, retryFailedMessage) });
+      setRetryFailure({ id, message: failureText(reason, retryFailureText) });
       retryButton.current?.focus();
     }
   };
 
   return (
-    <div className="standard-failure-banner" role="alert" aria-atomic="true">
+    <div className="standard-failure-banner" dir={standardDirection(language)} role="alert" aria-atomic="true">
       <CircleAlert className="standard-failure-banner__icon" aria-hidden="true" />
       <div className="standard-failure-banner__content">
         <div key={`${attempt}:${retryFailure?.id ?? 0}`}>
           <p>{message}</p>
           {retryFailure && <p className="standard-failure-banner__retry-failure">{retryFailure.message}</p>}
         </div>
-        <Button ref={retryButton} tone="secondary" busy={busy} onClick={() => { void retry(); }}>{retryLabel}</Button>
+        {onRetry && <Button ref={retryButton} tone="secondary" busy={busy} onClick={() => { void retry(); }}>{retryText}</Button>}
       </div>
       <IconButton
-        label={closeLabel}
+        label={closeText}
         icon={<X />}
         className="standard-failure-banner__close"
         onClick={close}

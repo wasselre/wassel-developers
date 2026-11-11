@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UndoProvider, useUndo } from './UndoProvider';
 import { useUndoableAction } from './useUndoableAction';
 
+vi.mock('@/stores/appStore', () => ({
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+}));
+
 let renderer: ReactTestRenderer | null = null;
 
 beforeEach(() => {

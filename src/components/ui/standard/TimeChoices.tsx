@@ -1,38 +1,124 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
-import { formatDateTime, formatTime, timesBetween } from './dates';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { FailureBanner } from './FailureBanner';
+import { standardDirection, useStandardLanguage } from './language';
+import { userFacingMessage } from './UserFacingError';
+import {
+  formatDate,
+  formatDateTime,
+  formatTime,
+  normalizeDateValue,
+  normalizeTimeValue,
+  timesBetween,
+  toDateValue,
+  toTimeValue,
+} from './dates';
 
 export interface TimeSlot {
   time: string;
   taken?: boolean;
 }
 
+export type TimeSlots = TimeSlot[] | ((date: string) => TimeSlot[] | Promise<TimeSlot[]>);
+
 export interface TimeChoicesProps {
-  date: string;
+  date?: string;
   value: string;
   onSelect: (value: string) => void;
   step?: number;
-  from?: string;
-  to?: string;
-  slots?: TimeSlot[];
+  from: string;
+  to: string;
+  slots?: TimeSlots;
   now?: Date;
+  allowPast?: boolean;
+  onValueUnavailable?: () => void;
+}
+
+function minutes(value: string) {
+  const [hour, minute] = value.split(':').map(Number);
+  return hour! * 60 + minute!;
 }
 
 export function TimeChoices({
-  date,
+  date = '',
   value,
   onSelect,
   step = 30,
-  from = '09:00',
-  to = '17:00',
+  from,
+  to,
   slots,
   now,
+  allowPast = false,
+  onValueUnavailable,
 }: TimeChoicesProps) {
+  const language = useStandardLanguage();
   const current = now ?? new Date();
-  const times: TimeSlot[] = slots ?? timesBetween(from, to, step).map((time) => ({ time }));
-  const firstAvailable = times.find((slot) => !slot.taken)?.time ?? '';
-  const [activeTime, setActiveTime] = useState(value || firstAvailable);
+  const normalizedDate = normalizeDateValue(date, 'TimePicker date');
+  const normalizedValue = normalizeTimeValue(value);
+  const remote = typeof slots === 'function';
+  const [request, setRequest] = useState(0);
+  const [remoteState, setRemoteState] = useState<{ loading: boolean; slots: TimeSlot[]; failure: { attempt: number; message: string } | null }>({
+    loading: remote,
+    slots: [],
+    failure: null,
+  });
+  const failureCount = useRef(0);
+  const currentMinutes = minutes(toTimeValue(current));
+  const today = toDateValue(current);
+
+  useEffect(() => {
+    if (!remote || typeof slots !== 'function') return;
+    if (!normalizedDate) {
+      if (import.meta.env.DEV) console.error('TimeChoices: a slots function needs a valid date.');
+      setRemoteState({ loading: false, slots: [], failure: null });
+      return;
+    }
+    let live = true;
+    setRemoteState({ loading: true, slots: [], failure: null });
+    Promise.resolve()
+      .then(() => slots(normalizedDate))
+      .then((loaded) => {
+        if (!Array.isArray(loaded)) throw new Error('Time slots must be an array.');
+        return loaded;
+      })
+      .then((loaded) => {
+        if (!live) return;
+        setRemoteState({ loading: false, slots: loaded, failure: null });
+      })
+      .catch((reason) => {
+        if (!live) return;
+        setRemoteState({
+          loading: false,
+          slots: [],
+          failure: {
+            attempt: ++failureCount.current,
+            message: userFacingMessage(reason, language === 'ar'
+              ? 'تعذر تحميل الأوقات. بياناتك ما زالت هنا.'
+              : 'Could not load the times. Your data is still here.'),
+          },
+        });
+      });
+    return () => { live = false; };
+  }, [language, normalizedDate, remote, request, slots]);
+
+  const source = remote
+    ? remoteState.slots
+    : slots ?? timesBetween(from, to, step).map((time) => ({ time }));
+  const times: TimeSlot[] = source.flatMap((slot): TimeSlot[] => {
+    const time = normalizeTimeValue(slot.time, 'Time slot');
+    return time ? [{ ...slot, time }] : [];
+  });
+  const expired = (time: string) => !allowPast && normalizedDate === today && minutes(time) <= currentMinutes;
+  const available = (slot: TimeSlot) => !slot.taken && !expired(slot.time);
+  const firstAvailable = times.find(available)?.time ?? '';
+  const [activeTime, setActiveTime] = useState(normalizedValue || firstAvailable);
   const buttons = useRef(new Map<string, HTMLButtonElement | null>());
-  const tabStop = times.some((slot) => slot.time === activeTime && !slot.taken) ? activeTime : firstAvailable;
+  const tabStop = times.some((slot) => slot.time === activeTime && available(slot)) ? activeTime : firstAvailable;
+
+  useEffect(() => {
+    if (!normalizedValue || !onValueUnavailable || remoteState.loading || remoteState.failure) return;
+    const selected = times.find((slot) => slot.time === normalizedValue);
+    if (!selected || !available(selected)) onValueUnavailable();
+  });
 
   const focusTime = (time: string) => {
     setActiveTime(time);
@@ -51,7 +137,7 @@ export function TimeChoices({
     const stepDirection = next < index ? -1 : 1;
     while (next >= 0 && next < times.length) {
       const slot = times[next];
-      if (slot && !slot.taken) {
+      if (slot && available(slot)) {
         focusTime(slot.time);
         return;
       }
@@ -59,26 +145,63 @@ export function TimeChoices({
     }
   };
 
+  const loading = remote && remoteState.loading;
+  const failure = remote ? remoteState.failure : null;
+  const noFreeTimes = !loading && !failure && !times.some(available);
+  const groupLabel = normalizedDate
+    ? `${language === 'ar' ? 'أوقات' : 'Times for'} ${formatDate(normalizedDate, current, language)}`
+    : language === 'ar' ? 'الأوقات المتاحة' : 'Available times';
+
   return (
-    <div className="standard-time-choices" role="group" aria-label={`أوقات ${date}`}>
-      {times.map((slot) => (
-        <button
-          key={slot.time}
-          ref={(element) => { buttons.current.set(slot.time, element); }}
-          type="button"
-          className="standard-time-choices__time"
-          aria-label={`${formatDateTime(date, slot.time, current)}${slot.taken ? '، محجوز' : ''}`}
-          aria-pressed={value === slot.time}
-          disabled={slot.taken}
-          tabIndex={tabStop === slot.time ? 0 : -1}
-          onFocus={() => setActiveTime(slot.time)}
-          onKeyDown={(event) => keydown(event, times.indexOf(slot))}
-          onClick={() => { if (!slot.taken) onSelect(slot.time); }}
-        >
-          <span className="standard-time-choices__value"><bdi>{formatTime(slot.time)}</bdi></span>
-          {slot.taken && <span className="standard-time-choices__taken">محجوز</span>}
-        </button>
-      ))}
+    <div className="standard-time-choices-wrap" dir={standardDirection(language)}>
+      {loading && <p className="standard-time-choices__status" role="status">{language === 'ar' ? 'جارٍ تحميل الأوقات…' : 'Loading times…'}</p>}
+      {failure && (
+        <FailureBanner
+          message={failure.message}
+          attempt={failure.attempt}
+          onRetry={() => setRequest((currentRequest) => currentRequest + 1)}
+          onClose={() => setRemoteState({ loading: false, slots: [], failure: null })}
+        />
+      )}
+      {noFreeTimes && (
+        <p className="standard-time-choices__status" role="status">
+          {language === 'ar' ? 'لا توجد أوقات متاحة لهذا اليوم. اختر يوماً آخر.' : 'No free times for this day. Choose another day.'}
+        </p>
+      )}
+      {!loading && !failure && (
+        <div className="standard-time-choices" role="group" aria-label={groupLabel}>
+          {times.map((slot) => {
+            const isExpired = expired(slot.time);
+            const disabled = !available(slot);
+            const reason = isExpired
+              ? language === 'ar' ? 'انتهى' : 'Passed'
+              : slot.taken ? language === 'ar' ? 'محجوز' : 'Taken' : '';
+            const timeLabel = normalizedDate
+              ? formatDateTime(normalizedDate, slot.time, current, language)
+              : formatTime(slot.time, language);
+            return (
+              <button
+                key={slot.time}
+                ref={(element) => { buttons.current.set(slot.time, element); }}
+                type="button"
+                className="standard-time-choices__time"
+                aria-label={`${timeLabel}${reason ? `${language === 'ar' ? '، ' : ', '}${reason}` : ''}`}
+                aria-pressed={normalizedValue === slot.time}
+                disabled={disabled}
+                tabIndex={tabStop === slot.time ? 0 : -1}
+                data-picker-initial-focus={tabStop === slot.time ? true : undefined}
+                data-expired={isExpired || undefined}
+                onFocus={() => setActiveTime(slot.time)}
+                onKeyDown={(event) => keydown(event, times.indexOf(slot))}
+                onClick={() => { if (available(slot)) onSelect(slot.time); }}
+              >
+                <span className="standard-time-choices__value"><bdi>{formatTime(slot.time, language)}</bdi></span>
+                {reason && <span className="standard-time-choices__taken">{reason}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

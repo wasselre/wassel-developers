@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react';
 import { Button } from './Button';
+import { standardDirection, standardText, useStandardLanguage } from './language';
 import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './UndoBar.css';
@@ -12,11 +13,13 @@ export interface UndoBarProps {
   duration?: number;
 }
 
-function failureText(reason: unknown) {
-  return userFacingMessage(reason, 'لم نتمكن من التراجع. بياناتك ما زالت هنا.');
+function failureText(reason: unknown, fallback: string) {
+  return userFacingMessage(reason, fallback);
 }
 
 export function UndoBar({ message, onUndo, onExpire, onDismiss, duration = 5000 }: UndoBarProps) {
+  const language = useStandardLanguage();
+  const text = standardText[language];
   const [paused, setPaused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ id: number; message: string } | null>(null);
@@ -73,7 +76,12 @@ export function UndoBar({ message, onUndo, onExpire, onDismiss, duration = 5000 
       if (!mounted.current) return;
       settled.current = false;
       setBusy(false);
-      setFailure({ id: ++attempts.current, message: failureText(reason) });
+      setFailure({
+        id: ++attempts.current,
+        message: failureText(reason, language === 'ar'
+          ? 'لم نتمكن من التراجع. بياناتك ما زالت هنا.'
+          : 'Could not undo the action. Your data is still here.'),
+      });
       undoButton.current?.focus();
     }
   };
@@ -89,6 +97,7 @@ export function UndoBar({ message, onUndo, onExpire, onDismiss, duration = 5000 
       <div className="standard-undo-bar-reservation" aria-hidden="true" />
       <div
         className="standard-undo-bar"
+        dir={standardDirection(language)}
         onMouseEnter={() => { hovered.current = true; setPaused(true); }}
         onMouseLeave={() => { hovered.current = false; setPaused(focused.current || busy || Boolean(failure)); }}
         onFocusCapture={() => { focused.current = true; setPaused(true); }}
@@ -103,10 +112,10 @@ export function UndoBar({ message, onUndo, onExpire, onDismiss, duration = 5000 
             busy={busy}
             onClick={() => { void undo(); }}
           >
-            تراجع
+            {text.undo}
           </Button>
           {failure && onDismiss && (
-            <Button tone="quiet" className="standard-undo-bar__dismiss" onClick={onDismiss}>إغلاق</Button>
+            <Button tone="quiet" className="standard-undo-bar__dismiss" onClick={onDismiss}>{text.close}</Button>
           )}
         </div>
         {failure && <p key={failure.id} className="standard-undo-bar__failure" role="alert">{failure.message}</p>}

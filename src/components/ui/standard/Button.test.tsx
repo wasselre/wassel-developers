@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button, IconButton } from './Button';
 import { UndoProvider } from './UndoProvider';
 
+vi.mock('@/stores/appStore', () => ({
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+}));
+
 let renderer: ReactTestRenderer | null = null;
 const withProvider = (children: ReactElement) => <UndoProvider>{children}</UndoProvider>;
 

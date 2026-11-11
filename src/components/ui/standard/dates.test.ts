@@ -9,6 +9,8 @@ import {
   hijriLine,
   monthGrid,
   nextDays,
+  normalizeDateTimeValue,
+  normalizeDateValue,
   quickPicks,
   timesBetween,
   toDateValue,
@@ -39,6 +41,28 @@ describe('Riyadh date formatting', () => {
   });
 });
 
+describe('safe input values and English formatting', () => {
+  it('uses a leading ISO date and fails soft on other values', () => {
+    expect(normalizeDateValue('2026-11-16T00:00:00+00:00')).toBe('2026-11-16');
+    expect(normalizeDateValue('16/11/2026')).toBe('');
+    expect(normalizeDateValue('2026-02-30')).toBe('');
+    expect(normalizeDateValue('')).toBe('');
+  });
+
+  it('reads and writes a Riyadh wall-time date and time', () => {
+    expect(normalizeDateTimeValue('2026-11-16T16:30')).toEqual({ date: '2026-11-16', time: '16:30' });
+    expect(normalizeDateTimeValue('2026-11-16')).toEqual({ date: '', time: '' });
+    expect(normalizeDateTimeValue('not-a-date')).toEqual({ date: '', time: '' });
+  });
+
+  it('uses en-GB Gregorian wording in English', () => {
+    expect(formatDate('2026-11-16', now, 'en')).toBe('Monday 16 November');
+    expect(formatDate('2027-01-01', now, 'en')).toBe('Friday 1 January 2027');
+    expect(formatDateTime('2026-11-16', '16:30', now, 'en')).toBe('Monday 16 November · 4:30 pm');
+    expect(formatMonth(2026, 10, 'en')).toBe('November 2026');
+  });
+});
+
 describe('quick picks and day sequences', () => {
   it('offers today, tomorrow, next Sunday and next week', () => {
     expect(quickPicks(now)).toEqual([
@@ -49,11 +73,15 @@ describe('quick picks and day sequences', () => {
     ]);
   });
 
-  it('chooses the following day as next Sunday on Saturday', () => {
+  it('does not repeat quick-pick dates on Saturday or Sunday', () => {
     const saturday = new Date('2026-11-14T12:00:00+03:00');
-    expect(quickPicks(saturday)[2]).toEqual({ label: 'الأحد القادم', value: '2026-11-15' });
+    expect(quickPicks(saturday).map((pick) => pick.value)).toEqual([
+      '2026-11-14', '2026-11-15', '2026-11-21',
+    ]);
     const sunday = new Date('2026-11-15T12:00:00+03:00');
-    expect(quickPicks(sunday)[2].value).toBe('2026-11-22');
+    expect(quickPicks(sunday).map((pick) => pick.value)).toEqual([
+      '2026-11-15', '2026-11-16', '2026-11-22',
+    ]);
   });
 
   it('crosses month and year boundaries in a seven-day strip', () => {

@@ -88,8 +88,34 @@
   line-height: var(--standard-line-interface);
 }
 
+.standard-overlay__original[hidden],
+.standard-overlay__actions[hidden] {
+  display: none;
+}
+
+.standard-overlay__header-close {
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.standard-overlay__subview,
+.standard-overlay__replacement {
+  min-height: 0;
+}
+
 .standard-overlay__surface--full-screen .standard-overlay__body {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.standard-overlay__surface--full-screen .standard-overlay__original:not([hidden]),
+.standard-overlay__surface--full-screen .standard-overlay__subview,
+.standard-overlay__surface--full-screen .standard-overlay__replacement {
+  display: flex;
+  min-height: 0;
   flex: 1;
   flex-direction: column;
   overflow: hidden;

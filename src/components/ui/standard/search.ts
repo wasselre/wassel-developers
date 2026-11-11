@@ -1,18 +1,22 @@
+import { normalizeForSearch } from '@/lib/recordSearch';
+
 export function normalizeArabicSearch(value: string) {
-  return value
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizeForSearch(value.normalize('NFKC')).replace(/\s+/g, ' ').trim();
+}
+
+export function nationalDigits(value: string) {
+  let digits = normalizeForSearch(value).replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('966')) return digits.slice(3);
+  if (digits.startsWith('0')) return digits.slice(1);
+  return digits;
 }
 
 export function searchMatches(query: string, ...values: Array<string | undefined>) {
-  const words = normalizeArabicSearch(query).split(' ').filter(Boolean);
-  if (!words.length) return true;
   const haystack = normalizeArabicSearch(values.filter(Boolean).join(' '));
-  return words.every((word) => haystack.includes(word));
+  const words = normalizeArabicSearch(query).split(' ').filter(Boolean);
+  if (words.every((word) => haystack.includes(word))) return true;
+  const queryDigits = nationalDigits(query);
+  if (queryDigits.length < 2) return false;
+  return values.some((value) => value && nationalDigits(value).includes(queryDigits));
 }

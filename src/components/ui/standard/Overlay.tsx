@@ -1,7 +1,19 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { Button, IconButton } from './Button';
+import { standardDirection, standardText, useStandardLanguage } from './language';
 import { useNarrowScreen } from './responsive';
 import './tokens.css';
 import './Overlay.css';
@@ -21,16 +33,144 @@ export interface OverlayProps {
   primary?: OverlayAction;
   secondary?: OverlayAction;
   phonePresentation?: 'sheet' | 'full-screen';
+  replace?: boolean;
+  closeBlocked?: boolean;
+  closeDisabledReason?: string;
 }
 
+type LayerKind = 'picker' | 'replace';
+
+interface OverlayLayer {
+  id: string;
+  title: string;
+  kind: LayerKind;
+  onClose: () => void;
+  closeBlocked: boolean;
+  closeDisabledReason?: string;
+}
+
+interface OverlayContextValue {
+  open: boolean;
+  activeLayerId: string | null;
+  bodyElement: HTMLDivElement | null;
+  actionsElement: HTMLDivElement | null;
+  openLayer: (layer: OverlayLayer) => () => void;
+  updateLayer: (id: string, closeBlocked: boolean, closeDisabledReason?: string) => void;
+}
+
+const OverlayContext = createContext<OverlayContextValue | null>(null);
 let openOverlayCount = 0;
+
+export function useOverlayContext() {
+  return useContext(OverlayContext);
+}
+
+interface EmbeddedLayerOptions {
+  open: boolean;
+  enabled: boolean;
+  title: string;
+  kind: LayerKind;
+  onClose: () => void;
+  closeBlocked?: boolean;
+  closeDisabledReason?: string;
+}
+
+export function useOverlayLayer({
+  open,
+  enabled,
+  title,
+  kind,
+  onClose,
+  closeBlocked = false,
+  closeDisabledReason,
+}: EmbeddedLayerOptions) {
+  const overlay = useOverlayContext();
+  const id = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const active = enabled && open && overlay?.activeLayerId === id;
+  const openLayer = overlay?.openLayer;
+  const updateLayer = overlay?.updateLayer;
+  const parentOpen = overlay?.open ?? false;
+
+  useLayoutEffect(() => {
+    if (!open || !enabled || !parentOpen || !openLayer) return;
+    return openLayer({
+      id,
+      title,
+      kind,
+      onClose: () => closeRef.current(),
+      closeBlocked,
+      closeDisabledReason,
+    });
+  }, [enabled, id, kind, open, openLayer, parentOpen, title]);
+
+  useLayoutEffect(() => {
+    if (!open || !enabled || !parentOpen || !updateLayer) return;
+    updateLayer(id, closeBlocked, closeDisabledReason);
+  }, [closeBlocked, closeDisabledReason, enabled, id, open, parentOpen, updateLayer]);
+
+  useEffect(() => {
+    if (!active || !overlay?.bodyElement) return;
+    const body = overlay.bodyElement;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const initial = body.querySelector<HTMLElement>('[data-overlay-initial-focus], [data-picker-initial-focus]')
+      ?? body.querySelector<HTMLElement>('input, button, select, [contenteditable="true"]');
+    initial?.focus({ preventScroll: true });
+    return () => {
+      window.setTimeout(() => {
+        if (opener?.isConnected) opener.focus({ preventScroll: true });
+      }, 0);
+    };
+  }, [active, overlay?.bodyElement]);
+
+  if (!overlay || !enabled || !parentOpen) return null;
+  return {
+    active,
+    bodyElement: overlay.bodyElement,
+    actionsElement: overlay.actionsElement,
+  };
+}
 
 function focusableElements(surface: HTMLElement) {
   return [...surface.querySelectorAll<HTMLElement>(
-    'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]',
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]',
   )].filter((element) => element.tabIndex >= 0
     && element.getAttribute('aria-hidden') !== 'true'
     && element.getClientRects().length > 0);
+}
+
+function ActionButtons({ primary, secondary, fullWidth }: {
+  primary?: OverlayAction;
+  secondary?: OverlayAction;
+  fullWidth: boolean;
+}) {
+  if (!primary && !secondary) return null;
+  return (
+    <>
+      {primary && (
+        <Button
+          fullWidth={fullWidth}
+          busy={primary.busy}
+          disabledReason={primary.disabledReason}
+          onClick={() => primary.onClick()}
+        >
+          {primary.label}
+        </Button>
+      )}
+      {secondary && (
+        <Button
+          tone="quiet"
+          fullWidth={fullWidth}
+          busy={secondary.busy}
+          disabledReason={secondary.disabledReason}
+          onClick={() => secondary.onClick()}
+        >
+          {secondary.label}
+        </Button>
+      )}
+    </>
+  );
 }
 
 export function Overlay({
@@ -41,17 +181,65 @@ export function Overlay({
   primary,
   secondary,
   phonePresentation = 'sheet',
+  replace = false,
+  closeBlocked = false,
+  closeDisabledReason,
 }: OverlayProps) {
+  const language = useStandardLanguage();
+  const text = standardText[language];
   const narrow = useNarrowScreen();
+  const parent = useOverlayContext();
+  const embedded = replace && Boolean(parent?.open);
+  const layer = useOverlayLayer({
+    open,
+    enabled: embedded,
+    title,
+    kind: 'replace',
+    onClose,
+    closeBlocked,
+    closeDisabledReason,
+  });
   const titleId = useId();
+  const closeReasonId = useId();
   const [claimed, setClaimed] = useState(false);
   const claimedRef = useRef(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  const [activeLayer, setActiveLayer] = useState<OverlayLayer | null>(null);
+  const activeLayerRef = useRef<OverlayLayer | null>(null);
+  activeLayerRef.current = activeLayer;
+  const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
+  const [actionsElement, setActionsElement] = useState<HTMLDivElement | null>(null);
+  const dismissRef = useRef<() => void>(() => undefined);
+
+  const openLayer = useCallback((next: OverlayLayer) => {
+    const current = activeLayerRef.current;
+    if (current && current.id !== next.id && !current.closeBlocked) current.onClose();
+    setActiveLayer(next);
+    return () => setActiveLayer((currentLayer) => currentLayer?.id === next.id ? null : currentLayer);
+  }, []);
+
+  const updateLayer = useCallback((id: string, blocked: boolean, reason?: string) => {
+    setActiveLayer((current) => {
+      if (current?.id !== id || (current.closeBlocked === blocked && current.closeDisabledReason === reason)) return current;
+      return { ...current, closeBlocked: blocked, closeDisabledReason: reason };
+    });
+  }, []);
+
+  const context = useMemo<OverlayContextValue>(() => ({
+    open: claimed && open,
+    activeLayerId: activeLayer?.id ?? null,
+    bodyElement,
+    actionsElement,
+    openLayer,
+    updateLayer,
+  }), [actionsElement, activeLayer?.id, bodyElement, claimed, open, openLayer, updateLayer]);
 
   useLayoutEffect(() => {
+    if (embedded) {
+      setClaimed(false);
+      return;
+    }
     if (!open) {
       setClaimed(false);
       return;
@@ -73,7 +261,18 @@ export function Overlay({
       claimedRef.current = false;
       openOverlayCount = Math.max(0, openOverlayCount - 1);
     };
-  }, [open]);
+  }, [embedded, open]);
+
+  const layerBlocked = Boolean(activeLayer?.closeBlocked);
+  const blocked = closeBlocked || layerBlocked;
+  const blockedReason = layerBlocked ? activeLayer?.closeDisabledReason : closeDisabledReason;
+
+  dismissRef.current = () => {
+    if (blocked) return;
+    const current = activeLayerRef.current;
+    if (current) current.onClose();
+    else onClose();
+  };
 
   useEffect(() => {
     if (!claimed || !open || !surfaceRef.current) return;
@@ -87,10 +286,11 @@ export function Overlay({
     initial.focus({ preventScroll: true });
 
     const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        closeRef.current();
+        dismissRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -122,18 +322,33 @@ export function Overlay({
     };
   }, [claimed, open]);
 
+  if (embedded) {
+    if (!open || !layer?.active || !layer.bodyElement) return null;
+    return (
+      <>
+        {createPortal(<div className="standard-overlay__replacement">{children}</div>, layer.bodyElement)}
+        {layer.actionsElement && (primary || secondary) && createPortal(
+          <ActionButtons primary={primary} secondary={secondary} fullWidth={narrow} />,
+          layer.actionsElement,
+        )}
+      </>
+    );
+  }
+
   if (!open || !claimed || typeof document === 'undefined') return null;
 
   const presentation = narrow ? phonePresentation : 'dialog';
+  const pickerOpen = activeLayer?.kind === 'picker';
+  const BackIcon = language === 'ar' ? ArrowRight : ArrowLeft;
   return createPortal(
-    <div className={`standard-overlay standard-overlay--${presentation}`} dir="rtl">
+    <div className={`standard-overlay standard-overlay--${presentation}`} dir={standardDirection(language)}>
       <button
         type="button"
         className="standard-overlay__backdrop"
-        aria-label="إغلاق النافذة"
+        aria-label={text.close}
         aria-hidden="true"
         tabIndex={-1}
-        onClick={onClose}
+        onClick={() => dismissRef.current()}
       />
       <div
         ref={surfaceRef}
@@ -145,35 +360,28 @@ export function Overlay({
       >
         {presentation === 'sheet' && <div className="standard-overlay__handle" aria-hidden="true" />}
         <div className="standard-overlay__header">
-          <h2 id={titleId}>{title}</h2>
-          <IconButton label="إغلاق" icon={<X />} onClick={onClose} />
-        </div>
-        <div className="standard-overlay__body">{children}</div>
-        {(primary || secondary) && (
-          <div className="standard-overlay__actions">
-            {primary && (
-              <Button
-                fullWidth={narrow}
-                busy={primary.busy}
-                disabledReason={primary.disabledReason}
-                onClick={() => primary.onClick()}
-              >
-                {primary.label}
-              </Button>
-            )}
-            {secondary && (
-              <Button
-                tone="quiet"
-                fullWidth={narrow}
-                busy={secondary.busy}
-                disabledReason={secondary.disabledReason}
-                onClick={() => secondary.onClick()}
-              >
-                {secondary.label}
-              </Button>
-            )}
+          <h2 id={titleId}>{activeLayer?.title ?? title}</h2>
+          <div className="standard-overlay__header-close">
+            <IconButton
+              label={pickerOpen ? text.back : text.close}
+              icon={pickerOpen ? <BackIcon /> : <X />}
+              disabled={blocked}
+              aria-describedby={blockedReason ? closeReasonId : undefined}
+              onClick={() => dismissRef.current()}
+            />
+            {blockedReason && <span id={closeReasonId} className="standard-button__reason">{blockedReason}</span>}
           </div>
-        )}
+        </div>
+        <OverlayContext.Provider value={context}>
+          <div className="standard-overlay__body">
+            <div className="standard-overlay__original" hidden={Boolean(activeLayer)}>{children}</div>
+            <div ref={setBodyElement} className="standard-overlay__subview" />
+          </div>
+          <div className="standard-overlay__actions" hidden={Boolean(activeLayer)}>
+            <ActionButtons primary={primary} secondary={secondary} fullWidth={narrow} />
+          </div>
+          <div ref={setActionsElement} className="standard-overlay__actions" />
+        </OverlayContext.Provider>
       </div>
     </div>,
     document.body,

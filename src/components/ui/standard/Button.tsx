@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type MouseEventHandler, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
+import { standardDirection, standardText, useStandardLanguage } from './language';
 import { useOptionalUndo } from './UndoProvider';
 import './tokens.css';
 import './Button.css';
@@ -36,6 +37,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 }, ref) {
   const reasonId = useId();
   const reason = disabledReason?.trim();
+  const language = useStandardLanguage();
+  const text = standardText[language];
+  const direction = standardDirection(language);
   const undo = useOptionalUndo();
   const [localAnnouncement, setLocalAnnouncement] = useState<{ id: number; text: string } | null>(null);
   const [manualResult, setManualResult] = useState(false);
@@ -82,9 +86,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
   useEffect(() => {
     if (!showResult) return;
-    if (undo) undo.announce('تم الحفظ');
-    else setLocalAnnouncement({ id: ++nextAnnouncement.current, text: 'تم الحفظ' });
-  }, [showResult, undo]);
+    if (undo) undo.announce(text.saved);
+    else setLocalAnnouncement({ id: ++nextAnnouncement.current, text: text.saved });
+  }, [showResult, text.saved, undo]);
 
   const handleClick: MouseEventHandler<HTMLButtonElement> = (event) => {
     if (isBlocked || automaticLock.current) {
@@ -118,7 +122,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   };
 
   return (
-    <span className={`standard-button-wrap${fullWidth ? ' standard-button-wrap--full' : ''}`}>
+    <span className={`standard-button-wrap${fullWidth ? ' standard-button-wrap--full' : ''}`} dir={direction}>
       <button
         {...props}
         ref={ref}
@@ -139,7 +143,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         {reservesResult && (
           <span className="standard-button__result" aria-hidden={!showResult}>
             <Check aria-hidden="true" />
-            <span>تم الحفظ</span>
+            <span>{text.saved}</span>
           </span>
         )}
         {isBusy && <span className="standard-button__spinner" aria-hidden="true" />}
@@ -168,9 +172,11 @@ export function IconButton({
   className = '',
   ...props
 }: IconButtonProps) {
+  const language = useStandardLanguage();
   return (
     <button
       {...props}
+      dir={standardDirection(language)}
       type={type}
       aria-label={label}
       className={`standard-button standard-button--${tone} standard-icon-button ${className}`.trim()}

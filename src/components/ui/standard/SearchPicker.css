@@ -51,6 +51,34 @@
   inset-inline-end: 0;
 }
 
+.standard-search-picker__count {
+  margin: 0 0 var(--standard-space-8);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-search-picker__content > .standard-failure-banner {
+  flex: 0 0 auto;
+  margin-bottom: var(--standard-space-8);
+}
+
+.standard-search-picker__embedded {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.standard-search-picker__embedded .standard-search-picker__content,
+.standard-search-picker__embedded .standard-search-picker__results {
+  flex: 1;
+}
+
+.standard-search-picker__embedded .standard-search-picker__results {
+  max-height: none;
+}
+
 .standard-search-picker__results {
   min-height: 0;
   max-height: 300px;

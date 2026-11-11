@@ -2,16 +2,21 @@ import { useRef, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Button } from './Button';
 import { DateChoices } from './DateChoices';
-import { formatDate, formatDateTime, hijriLine } from './dates';
+import {
+  formatDate,
+  formatDateTime,
+  hijriLine,
+  normalizeDateTimeValue,
+  normalizeDateValue,
+  normalizeTimeValue,
+} from './dates';
+import { standardDirection, useStandardLanguage } from './language';
 import { PickerPanel, PickerTrigger } from './PickerPanel';
-import { TimeChoices, type TimeSlot } from './TimeChoices';
+import { TimeChoices, type TimeSlots } from './TimeChoices';
 import './tokens.css';
 
-export interface DateTimePickerProps {
+interface DateTimePickerBaseProps {
   label: string;
-  dateValue: string;
-  timeValue: string;
-  onChange: (dateValue: string, timeValue: string) => void;
   placeholder?: string;
   disabled?: boolean;
   allowPast?: boolean;
@@ -19,70 +24,122 @@ export interface DateTimePickerProps {
   max?: string;
   showHijri?: boolean;
   step?: number;
-  from?: string;
-  to?: string;
-  slots?: TimeSlot[];
+  from: string;
+  to: string;
+  slots?: TimeSlots;
   now?: Date;
+  clearable?: boolean;
+  optional?: boolean;
+  confirmLabel?: string;
 }
 
-export function DateTimePicker({
-  label,
-  dateValue,
-  timeValue,
-  onChange,
-  placeholder = 'اختر اليوم والوقت',
-  disabled = false,
-  allowPast = false,
-  min,
-  max,
-  showHijri = false,
-  step = 30,
-  from = '09:00',
-  to = '17:00',
-  slots,
-  now,
-}: DateTimePickerProps) {
+export type DateTimePickerProps = DateTimePickerBaseProps & (
+  | {
+    value: string;
+    onChange: (value: string) => void;
+    dateValue?: never;
+    timeValue?: never;
+  }
+  | {
+    dateValue: string;
+    timeValue: string;
+    onChange: (dateValue: string, timeValue: string) => void;
+    value?: never;
+  }
+);
+
+export function DateTimePicker(props: DateTimePickerProps) {
+  const {
+    label,
+    placeholder,
+    disabled = false,
+    allowPast = false,
+    min,
+    max,
+    showHijri = false,
+    step = 30,
+    from,
+    to,
+    slots,
+    now,
+    clearable = false,
+    optional = false,
+    confirmLabel,
+  } = props;
+  const language = useStandardLanguage();
+  const singleValue = props.value !== undefined || props.dateValue === undefined;
+  const combined = singleValue
+    ? normalizeDateTimeValue(props.value)
+    : {
+      date: normalizeDateValue(props.dateValue, 'DateTimePicker dateValue'),
+      time: normalizeTimeValue(props.timeValue, 'DateTimePicker timeValue'),
+    };
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState<'date' | 'time'>('date');
-  const [draftDate, setDraftDate] = useState(dateValue);
-  const [draftTime, setDraftTime] = useState(timeValue);
+  const [draftDate, setDraftDate] = useState(combined.date);
+  const [draftTime, setDraftTime] = useState(combined.time);
   const containerRef = useRef<HTMLDivElement>(null);
   const current = now ?? new Date();
   const ready = Boolean(draftDate && draftTime);
-  const triggerValue = dateValue
-    ? timeValue ? formatDateTime(dateValue, timeValue, current) : formatDate(dateValue, current)
+  const canClear = clearable || optional;
+  const triggerValue = combined.date
+    ? combined.time
+      ? formatDateTime(combined.date, combined.time, current, language)
+      : formatDate(combined.date, current, language)
     : '';
 
+  const commit = (date: string, time: string) => {
+    if (singleValue) {
+      const onChange = props.onChange as (value: string) => void;
+      onChange(date && time ? `${date}T${time}` : '');
+    } else {
+      const onChange = props.onChange as (dateValue: string, timeValue: string) => void;
+      onChange(date, time);
+    }
+  };
+
+  const clear = () => {
+    setDraftDate('');
+    setDraftTime('');
+    setStage('date');
+    commit('', '');
+    setOpen(false);
+  };
+
   const openPicker = () => {
-    setDraftDate(dateValue);
-    setDraftTime(timeValue);
-    setStage(dateValue && timeValue ? 'time' : 'date');
+    setDraftDate(combined.date);
+    setDraftTime(combined.time);
+    setStage(combined.date && combined.time ? 'time' : 'date');
     setOpen(true);
   };
 
   return (
-    <div ref={containerRef} className="standard-picker standard-date-time-picker">
+    <div ref={containerRef} className="standard-picker standard-date-time-picker" dir={standardDirection(language)}>
       <PickerTrigger
         label={label}
         value={triggerValue}
-        placeholder={placeholder}
+        placeholder={placeholder ?? (language === 'ar' ? 'اختر اليوم والوقت' : 'Choose a date and time')}
         open={open}
         onClick={() => { if (open) setOpen(false); else openPicker(); }}
+        onClear={canClear ? clear : undefined}
+        clearLabel={language === 'ar' ? 'مسح التاريخ والوقت' : 'Clear date and time'}
         icon={<CalendarClock />}
         disabled={disabled}
       />
-      {showHijri && dateValue && <p className="standard-picker__hijri">الموافق {hijriLine(dateValue)}</p>}
+      {showHijri && combined.date && (
+        <p className="standard-picker__hijri">{language === 'ar' ? 'الموافق' : 'Hijri:'} {hijriLine(combined.date, language)}</p>
+      )}
       <PickerPanel
         open={open}
         onClose={() => setOpen(false)}
         title={label}
         containerRef={containerRef}
         primary={{
-          label: 'تأكيد الموعد',
-          disabledReason: ready ? undefined : 'اختر اليوم والوقت أولاً.',
+          label: confirmLabel ?? (language === 'ar' ? 'تأكيد الموعد' : 'Confirm appointment'),
+          disabledReason: ready ? undefined : language === 'ar' ? 'اختر اليوم والوقت أولاً.' : 'Choose a date and time first.',
           onClick: () => {
             if (!ready) return;
-            onChange(draftDate, draftTime);
+            commit(draftDate, draftTime);
             setOpen(false);
           },
         }}
@@ -94,30 +151,39 @@ export function DateTimePicker({
             allowPast={allowPast}
             min={min}
             max={max}
+            clearable={canClear}
             onSelect={(date) => {
+              if (!date) {
+                clear();
+                return;
+              }
               setDraftDate(date);
-              if (slots?.find((slot) => slot.time === draftTime)?.taken) setDraftTime('');
+              setDraftTime('');
               setStage('time');
             }}
           />
         ) : (
           <div>
             <Button tone="quiet" className="standard-picker__back" onClick={() => setStage('date')}>
-              تعديل التاريخ
+              {language === 'ar' ? 'تعديل التاريخ' : 'Change date'}
             </Button>
             <p className="standard-picker__summary">
-              <bdi>{ready ? formatDateTime(draftDate, draftTime, current) : `${formatDate(draftDate, current)} · اختر الوقت`}</bdi>
-              {showHijri && <small>الموافق {hijriLine(draftDate)}</small>}
+              <bdi>{ready
+                ? formatDateTime(draftDate, draftTime, current, language)
+                : `${formatDate(draftDate, current, language)} · ${language === 'ar' ? 'اختر الوقت' : 'Choose a time'}`}</bdi>
+              {showHijri && <small>{language === 'ar' ? 'الموافق' : 'Hijri:'} {hijriLine(draftDate, language)}</small>}
             </p>
             <TimeChoices
               date={draftDate}
               value={draftTime}
               onSelect={setDraftTime}
+              onValueUnavailable={() => setDraftTime('')}
               step={step}
               from={from}
               to={to}
               slots={slots}
               now={current}
+              allowPast={allowPast}
             />
           </div>
         )}

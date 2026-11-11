@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { standardDirection, useStandardLanguage } from './language';
 import './tokens.css';
 import './ChoiceButtons.css';
 
@@ -20,6 +21,7 @@ export type ChoiceButtonsProps = ChoiceButtonsBase & (
 
 export function ChoiceButtons(props: ChoiceButtonsProps) {
   const { label, options } = props;
+  const language = useStandardLanguage();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const firstEnabled = options.findIndex((option) => !option.disabled);
   const selectedSingle = !props.multiple && options.some((option) => option.value === props.value && !option.disabled)
@@ -77,7 +79,7 @@ export function ChoiceButtons(props: ChoiceButtonsProps) {
       className="standard-choice-buttons"
       role={props.multiple ? 'group' : 'radiogroup'}
       aria-label={label}
-      dir="rtl"
+      dir={standardDirection(language)}
     >
       {options.map((option, index) => (
         <button

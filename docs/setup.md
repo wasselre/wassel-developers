@@ -88,6 +88,14 @@ Until the check function arrives, both status functions **omit** the item rather
 - For an emailed invitation, `invited_at` records Auth's acceptance of the send request, not inbox delivery or acceptance by the recipient. For a generated link, it records successful link creation and persistence; the person still has to copy and deliver that link. Reply-To wording and behaviour belong to the separate email stream, not this company-side guide.
 - WhatsApp, calling/Hatif, social and advertising connections, AI writer/designer activation and wallet top-up belong to their named streams. Their items and checks must use the extension recipe above.
 
+## Release order
+
+`supabase/functions/invite-user` writes `public.users.invited_at`, which `20261112150000_first_run_setup.sql` adds. Apply that
+migration to a company **before** deploying the updated `invite-user` there. Deployed the other way round, every invitation email
+is sent but the inviter sees "The person changed while creating the invitation" and the login is never linked. `new-company.mjs`
+(migrations before Edge Functions) and the release waves already keep this order; a hand-run `supabase functions deploy` does not.
+Until the updated function is deployed, "Invite the team" ticks only when an invited person has signed in.
+
 ## Verification
 
 - `npm run test:setup:db`: synthetic PGlite access and role re-saves, invitation/sign-in evidence, buyer-name preservation and fallback, legacy-CR colour-only saves, buyer merge/completion, skip reasons, service-only progress, missing-hook, module, HR-default and workspace evidence checks. Its header documents the real migrations attempted, their PGlite blockers and each explicit stand-in.

@@ -11,8 +11,8 @@ let cached: Anthropic | null = null;
 
 export function getAnthropic(ref: AiCallRef): Anthropic {
   if (!cached) {
-    const key = Deno.env.get("ANTHROPIC_API_KEY");
-    if (!key) throw new Error("ANTHROPIC_API_KEY missing from env");
+    const key = Deno.env.get("APP_ANTHROPIC_API_KEY") ?? Deno.env.get("ANTHROPIC_API_KEY");
+    if (!key) throw new Error("APP_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY missing from env");
     cached = new Anthropic({ apiKey: key });
   }
   return trackedAnthropic(cached, ref);

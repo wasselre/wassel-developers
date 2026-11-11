@@ -197,10 +197,10 @@ Deno.serve(setupOnlyHandler(async (req: Request): Promise<Response> => {
     step = "read_env";
     const url = Deno.env.get("SUPABASE_URL");
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-    const anthropicKey = Deno.env.get("ANTHROPIC_API_KEY");
+    const anthropicKey = Deno.env.get("APP_ANTHROPIC_API_KEY") ?? Deno.env.get("ANTHROPIC_API_KEY");
     if (!url) return json({ error: "SUPABASE_URL missing", step }, 500, cors);
     if (!anonKey) return json({ error: "SUPABASE_ANON_KEY missing", step }, 500, cors);
-    if (!anthropicKey) return json({ error: "ANTHROPIC_API_KEY missing", step }, 500, cors);
+    if (!anthropicKey) return json({ error: "APP_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY missing", step }, 500, cors);
 
     step = "create_client";
     const sb = createClient(url, anonKey, {

@@ -105,6 +105,7 @@ await load('_ai_billing_support_shape.sql');
 await load('_ai_billing_approved_maximum.sql');
 await load('_ai_price_haiku55.sql');
 await load('_ai_spend_cap.sql');
+await load('_ai_bill_difference_override.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -670,6 +671,20 @@ await check('notices: each person reads and closes their own', async () => {
 });
 
 // ---------------------------------------------------------------- top-ups, month close, invoices
+
+await check('an accepted fleet bill difference keeps its reason and evidence in the frozen close summary', async () => {
+  const evidence = { reason: 'synthetic worker use outside the ledgers', ledger_usd: 100, bill_usd: 110, difference_usd: 10, tolerance_usd: 2.2 };
+  assert.match(await serverRefusal('app_ai_month_close', lastMonth, true, { ...evidence, reason: ' ' }) ?? '', /nonblank reason/);
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_month_close', lastMonth, true, evidence) ?? '', /permission denied|Only Wassel/);
+  const fig = await server('app_ai_month_close', lastMonth, true, evidence);
+  assert.equal(fig.bill_difference.reason, evidence.reason);
+  assert.equal(Number(fig.bill_difference.difference_usd), 10);
+  assert.ok(fig.bill_difference.accepted_at);
+  const frozen = await one(`select summary from app_ai_months where month = $1`, [lastMonth]);
+  assert.equal(frozen.summary.bill_difference.reason, evidence.reason);
+  assert.equal(frozen.summary.bill_difference.bill_usd, 110);
+  await resetMonth();
+});
 
 await check('a card top-up raises the ceiling at once; the amount must match to the halala', async () => {
   const before = (await call(PEOPLE.owner, 'app_ai_usage', null)).ceiling_sar;

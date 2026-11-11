@@ -3,18 +3,18 @@
  * Monthly AI statements and the fleet-wide Anthropic bill check (docs/ai-billing.md).
  *
  *   node scripts/fleet/ai-statements.mjs --month 2026-11 [--slug <slug>] [--close] [--force] [--connector file]
- *        [--accept-unchecked] [--accept-unknown]
+ *        [--accept-unchecked] [--accept-unknown] [--accept-bill-difference "<reason>"]
  *
  * Anthropic's wassel-fleet workspace cost report is compared with the SUM of every company's
  * Anthropic ledger, within 2% or half a dollar. --slug limits statements/closing, never that sum.
  * Moonshot, DeepSeek and fal have no per-company bill, so the ledger is their only split.
  *
  * --close closes only a company whose month is in order; the others are listed with why and the
- * exit code is 1. Never closed: ledger rows not classified, a bill that differs from the ledger,
- * an invoice due without Wassel's and the buyer's details. Closed only when asked: a bill not
- * checked (--accept-unchecked), calls whose cost is still unknown (--accept-unknown; such calls
- * are never billed either way). --force is the database's: close within two days of the month's
- * end or with calls still running.
+ * exit code is 1. Never closed: ledger rows not classified, an invoice due without Wassel's and
+ * the buyer's details. A bill difference needs --accept-bill-difference with a reason, frozen in
+ * app_ai_months.summary. Closed only when asked: a bill not checked (--accept-unchecked), calls
+ * whose cost is still unknown (--accept-unknown; never billed either way). --force is the
+ * database's: close within two days of the month's end or with calls still running.
  *
  * --connector file writes each new invoice, in the neutral shape any ZATCA invoicing tool can
  * take (app_ai_invoice_export), to .fleet/invoices/ and records it as exported, waiting for the tax
@@ -27,6 +27,7 @@ import { readOnly } from './lib/apply.mjs';
 import { runSql } from './lib/supabase.mjs';
 import {
   anthropicCostByWorkspace,
+  anthropicCostFromSummary,
   companiesFrom,
   compareFleetBill,
   exportInvoiceFile,
@@ -41,6 +42,8 @@ try {
   const close = args.includes('--close');
   const connector = option('connector') ?? 'none';
   if (!['none', 'file'].includes(connector)) throw new Error('--connector is none or file.');
+  const acceptBillDifference = option('accept-bill-difference');
+  if (acceptBillDifference !== undefined && !acceptBillDifference.trim()) throw new Error('--accept-bill-difference needs a nonblank reason.');
   const quote = (v) => `'${String(v).replaceAll("'", "''")}'`;
   const selected = companiesFrom(args);
   const selectedSlugs = new Set(selected.map((company) => company.slug));
@@ -52,7 +55,7 @@ try {
   if (adminKey) {
     try {
       const { workspace } = await findOrCreateWorkspace(adminKey, 'wassel-fleet', fetch, { create: false });
-      if (!workspace) billReadProblem = 'wassel-fleet workspace not found; run provider-keys.mjs --setup --create';
+      if (!workspace) billReadProblem = 'wassel-fleet workspace not found; run provider-keys.mjs --setup --create --yes';
       else {
         const costs = await anthropicCostByWorkspace(adminKey, start, end);
         providerUsd = costs.get(workspace.id) ?? 0;
@@ -82,11 +85,30 @@ try {
   const verdict = providerUsd !== null && ledgerComplete
     ? compareFleetBill(rows.filter((row) => row.s).map((row) => row.s), providerUsd)
     : { checked: false };
+  if (verdict.checked && verdict.matches && acceptBillDifference !== undefined) throw new Error('--accept-bill-difference is only for a bill outside the tolerance.');
+  if (!verdict.checked && acceptBillDifference !== undefined) throw new Error('--accept-bill-difference needs a completed bill check; use --accept-unchecked for an unreadable bill.');
+  const acceptedDifference = verdict.checked && !verdict.matches && acceptBillDifference !== undefined ? {
+    provider: 'anthropic', workspace: 'wassel-fleet', reason: acceptBillDifference.trim(),
+    ledger_usd: verdict.ledgerUsd, bill_usd: providerUsd, difference_usd: verdict.diffUsd, tolerance_usd: verdict.tolerance,
+  } : null;
+
+  for (const row of rows) {
+    if (row.s) console.log(`${row.company.slug}: Anthropic ledger $${anthropicCostFromSummary(row.s).toFixed(2)}`);
+  }
   if (providerUsd === null) console.log(`Fleet bill check: not checked (${billReadProblem})`);
   else if (!ledgerComplete) console.log('Fleet bill check: not checked (at least one company ledger could not be read)');
   else {
-    console.log(`Fleet bill check, Anthropic wassel-fleet: ledger $${verdict.ledgerUsd.toFixed(2)}, bill $${providerUsd.toFixed(2)}: `
-      + (verdict.matches ? 'matches' : `DIFFERS by $${verdict.diffUsd} (tolerance $${verdict.tolerance})`));
+    console.log(`Fleet Anthropic ledger total: $${verdict.ledgerUsd.toFixed(2)}; Anthropic wassel-fleet bill: $${providerUsd.toFixed(2)}`);
+    if (verdict.matches) console.log(`Fleet bill check: matches within $${verdict.tolerance.toFixed(2)} (signed difference $${verdict.diffUsd.toFixed(2)}).`);
+    else {
+      const direction = verdict.diffUsd > 0
+        ? `bill higher than ledgers by $${verdict.diffUsd.toFixed(2)}: likely use outside the ledger, e.g. a worker or a test`
+        : `bill lower than ledgers by $${Math.abs(verdict.diffUsd).toFixed(2)}: check for ledger usage assigned to the wrong workspace`;
+      console.log(`Fleet bill check: ${direction} (tolerance $${verdict.tolerance.toFixed(2)}).`);
+      console.log(acceptedDifference
+        ? `Accepted for this close: ${acceptedDifference.reason}; the reason and amounts are stored in app_ai_months.summary.bill_difference.`
+        : `Next: investigate the difference, then close with node scripts/fleet/ai-statements.mjs --month ${option('month')} --close --accept-bill-difference "<reason>"`);
+    }
   }
 
   let notClosed = 0;
@@ -108,7 +130,8 @@ try {
     console.log(`  used SAR ${s.used_sar} of allowance ${s.allowance_sar}; beyond it ${s.over_sar}: ${s.prepaid_sar} from credit, ${s.extra_sar} to invoice + VAT ${s.vat_sar} = ${s.total_sar}`
       + (Number(s.absorbed_sar) > 0 ? `; ${s.absorbed_sar} above the approved ceiling of ${s.approved_ceiling_sar}, Wassel's` : ''));
     console.log(`  cost at the provider $${s.cost_usd} (charged calls) + $${s.wassel_cost_usd} Wassel's own`
-      + (Number(s.priced_late_cost_usd) > 0 ? ` + $${s.priced_late_cost_usd} priced late` : '') + `; calls ${JSON.stringify(s.calls)}`);
+      + (Number(s.priced_late_cost_usd) > 0 ? ` + $${s.priced_late_cost_usd} priced late` : '')
+      + `; calls ${s.calls?.billable ?? 0} charged / ${s.calls?.failed ?? 0} failed / ${s.calls?.unknown ?? 0} unknown / ${s.calls?.priced_late ?? 0} priced late / ${s.calls?.free ?? 0} Wassel / ${s.calls?.refused ?? 0} refused`);
     for (const f of s.by_feature ?? []) console.log(`    ${f.label_en ?? f.feature}: ${f.calls} calls, SAR ${f.sar}, $${f.cost_usd}`);
     if (s.calls?.unknown) console.log(`  ! ${s.calls.unknown} calls of unknown cost: add their price (ai_price_book), then ai-billing.mjs reprice records their cost (they stay unbilled)`);
     if (s.unclassified) console.log(`  ! ${s.unclassified} ledger rows not classified: run ai-billing.mjs recount before closing`);
@@ -117,7 +140,7 @@ try {
     const details = position?.invoice_details;
     const blockers = [];
     if (s.unclassified) blockers.push(`${s.unclassified} ledger rows not classified (ai-billing.mjs recount)`);
-    if (verdict.checked && !verdict.matches) blockers.push('the fleet Anthropic bill differs from the sum of company ledgers');
+    if (verdict.checked && !verdict.matches && !acceptedDifference) blockers.push('the fleet Anthropic bill differs from the sum of company ledgers (--accept-bill-difference "<reason>" after investigating)');
     if (!verdict.checked && !args.includes('--accept-unchecked')) blockers.push('the fleet bill was not checked (--accept-unchecked closes anyway)');
     if (s.calls?.unknown && !args.includes('--accept-unknown')) blockers.push(`${s.calls.unknown} calls of unknown cost (price them, or --accept-unknown)`);
     if (Number(s.extra_sar) > 0 && details && (!details.issuer || !details.buyer)) {
@@ -126,7 +149,8 @@ try {
     if (blockers.length) { notClosed += 1; console.log(`  NOT CLOSED: ${blockers.join('; ')}`); continue; }
     let c;
     try {
-      const [closed] = await runSql(company.ref, `SELECT public.app_ai_month_close(${quote(month)}::date, ${args.includes('--force') ? 'true' : 'false'}) AS c`);
+      const override = acceptedDifference ? `, ${quote(JSON.stringify(acceptedDifference))}::jsonb` : '';
+      const [closed] = await runSql(company.ref, `SELECT public.app_ai_month_close(${quote(month)}::date, ${args.includes('--force') ? 'true' : 'false'}${override}) AS c`);
       c = closed.c;
     } catch (caught) {
       notClosed += 1;
@@ -147,7 +171,7 @@ try {
       }
     }
   }
-  const mismatches = verdict.checked && !verdict.matches ? 1 : 0;
+  const mismatches = verdict.checked && !verdict.matches && !acceptedDifference ? 1 : 0;
   if (notClosed) console.log(`\n${notClosed} ${notClosed === 1 ? 'company was' : 'companies were'} not closed: see NOT CLOSED above.`);
   if (unreadable) console.log(`${unreadable} ${unreadable === 1 ? 'company' : 'companies'} could not be read: see above.`);
   if (unsent) console.log(`${unsent} issued ${unsent === 1 ? 'invoice was' : 'invoices were'} not written for the invoicing tool: see ! above.`);

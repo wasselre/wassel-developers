@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 async function runCli(script, args, answerSql) {
-  cli.runSql.mockImplementation((_ref, sql) => answerSql(sql));
+  cli.runSql.mockImplementation((ref, sql) => answerSql(sql, ref));
   const logs = [];
   const errors = [];
   vi.spyOn(console, 'log').mockImplementation((line = '') => { logs.push(String(line)); });
@@ -334,6 +334,62 @@ describe('the fleet\'s AI billing pieces', () => {
     expect(cli.writeFileSync).toHaveBeenCalledOnce();
     expect(result.output).toMatch(/replacement invoice WD-SYN-202610-R1 was issued; issuance is committed and was not rolled back.*export status could not be saved.*synthetic connector save unavailable/s);
     expect(result.output).toContain('Retry with: node scripts/fleet/ai-billing.mjs export --slug synthetic --invoice WD-SYN-202610-R1');
+  });
+
+  it('prints the fleet bill difference and closes with an audited acceptance only when requested', async () => {
+    vi.stubEnv('ANTHROPIC_ADMIN_KEY', 'synthetic-admin');
+    useCompanies(
+      { slug: 'synthetic', ref: 'fake-synthetic-1' },
+      { slug: 'second', ref: 'fake-second-1' },
+    );
+    const statement = (anthropicUsd) => ({
+      closed_at: null, used_sar: 100, allowance_sar: 300, over_sar: 0, prepaid_sar: 0, extra_sar: 0,
+      vat_sar: 0, total_sar: 0, absorbed_sar: 0, approved_ceiling_sar: 300, cost_usd: anthropicUsd, wassel_cost_usd: 0,
+      priced_late_cost_usd: 0, calls: { billable: 2, failed: 1, unknown: 0, free: 0, refused: 0 },
+      by_feature: [], by_supplier: [{ provider: 'anthropic', cost_usd: anthropicUsd }], unclassified: 0,
+    });
+    const answerSql = async (sql, ref) => {
+      if (sql.includes('to_regprocedure')) return [{ ok: true }];
+      if (sql.includes('app_ai_month_summary')) return [{ s: statement(ref === 'fake-synthetic-1' ? 40 : 60) }];
+      if (sql.includes('app_ai_fleet_position')) return [{ p: { invoice_details: { issuer: true, buyer: true } } }];
+      if (sql.includes('app_ai_month_close')) return [{ c: { total_sar: 0 } }];
+      throw new Error(`Unexpected synthetic SQL: ${sql}`);
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (url) => {
+      const path = new URL(url).pathname;
+      if (path === '/v1/organizations/workspaces') return Response.json({ data: [{ id: 'wrkspc_fleet', name: 'wassel-fleet' }], has_more: false });
+      if (path === '/v1/organizations/cost_report') return Response.json({
+        data: [{ results: [{ amount: '11000', workspace_id: 'wrkspc_fleet' }] }], has_more: false,
+      });
+      throw new Error(`Unexpected synthetic fetch: ${url}`);
+    });
+    try {
+      const blocked = await runCli('ai-statements', ['--month', '2026-10', '--slug', 'synthetic'], answerSql);
+      expect(blocked.exitCode).toBe(1);
+      expect(blocked.output).toContain('synthetic: Anthropic ledger $40.00');
+      expect(blocked.output).toContain('second: Anthropic ledger $60.00');
+      expect(blocked.output).toContain('Fleet Anthropic ledger total: $100.00; Anthropic wassel-fleet bill: $110.00');
+      expect(blocked.output).toContain('bill higher than ledgers by $10.00: likely use outside the ledger, e.g. a worker or a test');
+      expect(blocked.output).toContain('--accept-bill-difference "<reason>"');
+      expect(blocked.output).toContain('calls 2 charged / 1 failed / 0 unknown / 0 priced late / 0 Wassel / 0 refused');
+      expect(blocked.output).not.toContain('{"billable":2');
+      expect(cli.runSql.mock.calls.some(([, sql]) => sql.includes('app_ai_month_close'))).toBe(false);
+
+      cli.runSql.mockClear();
+      const reason = "synthetic worker use; Wassel's test";
+      const accepted = await runCli('ai-statements', ['--month', '2026-10', '--slug', 'synthetic', '--close', '--accept-bill-difference', reason], answerSql);
+      expect(accepted.exitCode).toBe(0);
+      const closeCall = cli.runSql.mock.calls.find(([, sql]) => sql.includes('app_ai_month_close'));
+      expect(closeCall).toBeDefined();
+      const evidenceText = closeCall[1].match(/, '(\{.*\})'::jsonb/)?.[1];
+      expect(JSON.parse(evidenceText.replaceAll("''", "'"))).toMatchObject({
+        reason, ledger_usd: 100, bill_usd: 110, difference_usd: 10, tolerance_usd: 2.2,
+      });
+      expect(accepted.output).toContain('app_ai_months.summary.bill_difference');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('route month close with --connector file through the same reissued-invoice export', async () => {

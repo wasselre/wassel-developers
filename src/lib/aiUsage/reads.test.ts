@@ -1415,6 +1415,39 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.fake.calls.filter((call) => call.name === 'actions')).toHaveLength(2);
   });
 
+  it('shows the plan message without a switch for unavailable features in English and Arabic', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      features: [
+        { ...feature('client_summary'), in_plan: false },
+        { ...feature('image_design'), in_plan: false, state: 'paused', paused_reason: 'manual', paused_at: '2026-11-04T12:00:00Z' },
+        { ...feature('translation'), in_plan: true },
+      ],
+    }));
+    await settle(page.fake.next('actions'), []);
+    const featureRow = (key: string) => page.hosts('li').find((row) => {
+      const label = row.findAllByType('span')[0];
+      return label !== undefined && nodeText(label) === key;
+    });
+    for (const key of ['client_summary', 'image_design']) {
+      const row = featureRow(key);
+      expect(row).toBeDefined();
+      expect(nodeText(row!)).toContain('Not in your plan. Ask Wassel.');
+      expect(row!.findAllByType('button')).toHaveLength(0);
+    }
+    expect(page.button('Pause translation')).toBeDefined();
+    expect(page.hosts('button').some((button) => /^(?:Pause|Resume) (?:client_summary|image_design)$/.test(String(button.props['aria-label'] ?? '')))).toBe(false);
+
+    store.language = 'ar';
+    await page.update(routerTree(page.fake.api, '/settings/ai-usage'));
+    for (const key of ['client_summary', 'image_design']) {
+      const row = featureRow(key);
+      expect(row).toBeDefined();
+      expect(nodeText(row!)).toContain('ليست ضمن باقتك. تواصل مع وصل.');
+      expect(row!.findAllByType('button')).toHaveLength(0);
+    }
+  });
+
   it('reloads the current feature filter when an older all-feature pause commits', async () => {
     const page = await boot([action('OLD-SCOPE-ALL')]);
     await page.click('Pause translation');

@@ -6,7 +6,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AiContext } from '../ai/index.js';
-import { isAiBudgetRefusal } from '../lib/aiUsage.js';
+import { aiQueueRefusalAction, isAiBudgetRefusal } from '../lib/aiUsage.js';
 import { JobCancelled, newSpend, spentUsd, type JobCtx, type JobRow } from './context.js';
 import { runDesignMake, runDesignSamples } from './drawJobs.js';
 import { runDesignBuild, runDesignRead } from './learn.js';
@@ -70,6 +70,13 @@ export async function runOne(deps: DesignerDeps): Promise<boolean> {
       return true;
     }
     if (isAiBudgetRefusal(err)) {
+      if (aiQueueRefusalAction(err.reason) === 'skip') {
+        const message = err.message;
+        log(`skipped: feature_not_offered`);
+        const skipped = await sb.rpc('mos_design_job_fail', { p_job_id: job.id, p_worker_id: workerId, p_error: message, p_error_kind: 'feature_not_offered', p_retry: false });
+        if (skipped.error) console.error(`[studio-designer] not-in-plan failure write failed for ${job.id}: ${skipped.error.message}`);
+        return true;
+      }
       // The company's AI budget or the image design feature says no: the job waits with its attempt given back, and
       // the claim takes nothing until the budget allows (docs/ai-billing.md). It is never failed for that.
       log(`waits for AI budget: ${err.reason}`);

@@ -53,6 +53,11 @@ async function handler(req: Request): Promise<Response> {
       return jsonOk({ result });
     } catch (err) {
       if (isAiBudgetRefusal(err)) {
+        if (err.reason === 'feature_not_offered') {
+          return jsonError(409, body.language === 'en'
+            ? 'Client summaries are not in your plan. Ask Wassel.'
+            : 'ملخصات العملاء ليست ضمن باقتك. تواصل مع وصل.');
+        }
         return jsonError(409, err.reason === 'budget_reached'
           ? 'AI is paused: the AI ceiling for this month is reached. An admin can raise it in Settings > AI use.'
           : 'AI summaries are paused for now. They resume by themselves; see Settings > AI use.');

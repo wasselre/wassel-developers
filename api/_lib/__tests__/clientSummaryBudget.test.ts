@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 // The client summary when AI budget refuses (docs/ai-billing.md): the on-demand route answers 409
 // with a plain reason, and the worker puts each refused job back to wait and stops its batches.
 const s = vi.hoisted(() => ({
-  refuse: null as null | { reason: 'budget_reached' | 'feature_paused'; retryAt: string | null },
+  refuse: null as null | { reason: 'budget_reached' | 'feature_paused' | 'feature_not_offered'; retryAt: string | null },
   rpc: [] as [string, Record<string, unknown>][],
   claims: 0,
 }));
@@ -46,7 +46,7 @@ vi.mock('../supabaseServer', () => ({
 import onDemand from '../../client-summary';
 import worker from '../../client-summary-worker';
 
-const ask = () => onDemand(new Request('https://app.example.test/api/client-summary', { method: 'POST', body: JSON.stringify({ facts: { calls: [] } }) }));
+const ask = (language?: 'ar' | 'en') => onDemand(new Request('https://app.example.test/api/client-summary', { method: 'POST', body: JSON.stringify({ facts: { calls: [] }, ...(language ? { language } : {}) }) }));
 
 async function runWorker(): Promise<{ status: number; body: { done: Record<string, number> } }> {
   let status = 0;
@@ -75,6 +75,15 @@ describe('the client summary when the AI budget refuses', () => {
     res = await ask();
     expect(res.status).toBe(409);
     expect((await res.json() as { error: string }).error).toMatch(/paused for now/);
+    s.refuse = { reason: 'feature_not_offered', retryAt: null };
+    res = await ask('en');
+    expect(res.status).toBe(409);
+    const unavailableError = (await res.json() as { error: string }).error;
+    expect(unavailableError).toBe('Client summaries are not in your plan. Ask Wassel.');
+    expect(unavailableError).not.toMatch(/resume by themselves/);
+    res = await ask('ar');
+    expect(res.status).toBe(409);
+    expect((await res.json() as { error: string }).error).toBe('ملخصات العملاء ليست ضمن باقتك. تواصل مع وصل.');
     s.refuse = null;
     res = await ask();
     expect(res.status).toBe(200);
@@ -93,5 +102,18 @@ describe('the client summary when the AI budget refuses', () => {
       { p_client: 'c1-2', p_reason: 'budget_reached', p_until: '2026-12-01T00:00:00Z' },
     ]);
     expect(s.rpc.some(([name]) => name === 'app_client_summary_fail' || name === 'app_client_summary_save')).toBe(false);
+  });
+
+  it('drops not-offered work without waiting, failing or claiming another batch', async () => {
+    s.refuse = { reason: 'feature_not_offered', retryAt: null };
+    const { status, body } = await runWorker();
+    expect(status).toBe(200);
+    expect(body.done).toMatchObject({ skipped: 2, waiting: 0, failed: 0, full: 0 });
+    expect(s.claims).toBe(1);
+    expect(s.rpc.filter(([name]) => name === 'app_client_summary_skip').map(([, args]) => args)).toEqual([
+      { p_client: 'c1-1', p_claimed_at: 'now' },
+      { p_client: 'c1-2', p_claimed_at: 'now' },
+    ]);
+    expect(s.rpc.some(([name]) => name === 'app_client_summary_wait' || name === 'app_client_summary_fail' || name === 'app_client_summary_save')).toBe(false);
   });
 });

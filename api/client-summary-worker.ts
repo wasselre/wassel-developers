@@ -16,7 +16,7 @@ import { isolatedHandler } from './_lib/isolation.js';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { getServiceSupabase } from './_lib/supabaseServer.js';
 import { SYSTEM_PROMPT, UPDATE_PROMPT, kimiSummary, summaryUserContent } from './_lib/clientSummaryAi.js';
-import { isAiBudgetRefusal } from './_lib/aiUsage.js';
+import { aiQueueRefusalAction, isAiBudgetRefusal } from './_lib/aiUsage.js';
 import { fitFacts } from '../src/lib/clientSummary/timelineFacts.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 300 };
@@ -37,7 +37,7 @@ async function work(authorization: string | undefined): Promise<Response> {
   if (authorization !== `Bearer ${secret}`) return Response.json({ error: 'Unauthorized' }, { status: 401 });
   const db = getServiceSupabase();
   const started = Date.now();
-  const done = { full: 0, update: 0, none: 0, failed: 0, waiting: 0 };
+  const done = { full: 0, update: 0, none: 0, failed: 0, waiting: 0, skipped: 0 };
   let aiClosed = false;
 
   const run = async (job: Job) => {
@@ -66,6 +66,14 @@ async function work(authorization: string | undefined): Promise<Response> {
       done[job.mode] += 1;
     } catch (err) {
       if (isAiBudgetRefusal(err)) {
+        if (aiQueueRefusalAction(err.reason) === 'skip') {
+          done.skipped += 1;
+          aiClosed = true;
+          console.warn(`[client-summary-worker] skip ${job.client_id}: feature_not_offered`);
+          const skipped = await db.rpc('app_client_summary_skip', { p_client: job.client_id, p_claimed_at: job.claimed_at });
+          if (skipped.error) console.error(`[client-summary-worker] skip for ${job.client_id}: ${skipped.error.message}`);
+          return;
+        }
         // The AI ceiling is reached or summaries are paused: the request waits in the queue with its
         // attempt given back, and resumes when the budget allows (docs/ai-billing.md).
         done.waiting += 1;

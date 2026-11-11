@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AiBudgetRefusal, isAiBudgetRefusal, providerErrorText, reserveAiBudget, trackAnthropic, trackedAnthropic, trackedAnthropicStream, withHold } from '../aiUsage';
+import { AiBudgetRefusal, aiQueueRefusalAction, isAiBudgetRefusal, providerErrorText, reserveAiBudget, trackAnthropic, trackedAnthropic, trackedAnthropicStream, withHold } from '../aiUsage';
 
 const URL_BASE = 'https://fakeproject0.supabase.co';
 type Call = { url: string; body: Record<string, unknown> };
@@ -97,6 +97,17 @@ describe('the AI budget check before a call', () => {
     expect(err.feature).toBe('whatsapp_assistant');
     expect(run).not.toHaveBeenCalled();
     expect(calls.some((c) => c.url.endsWith('/ai_usage'))).toBe(false);
+  });
+
+  it('refuses an unavailable feature before the provider, records nothing, and marks its job to skip', async () => {
+    const calls = stubDatabase({ ok: false, reason: 'feature_not_offered', feature: 'brochure_design' });
+    const run = vi.fn();
+    const err = await trackAnthropic({ area: 'marketing', callSite: 'worker/runBrochureJob', feature: 'brochure_design', provider: 'anthropic', model: 'claude-sonnet-5-5' }, run).catch((e) => e);
+    expect(err).toBeInstanceOf(AiBudgetRefusal);
+    expect(err.reason).toBe('feature_not_offered');
+    expect(aiQueueRefusalAction(err.reason)).toBe('skip');
+    expect(run).not.toHaveBeenCalled();
+    expect(calls.map((call) => call.url)).toEqual([`${URL_BASE}/rest/v1/rpc/app_ai_reserve`]);
   });
 
   it('fails closed when the database cannot confirm the hold', async () => {

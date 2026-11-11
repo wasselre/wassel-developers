@@ -14,13 +14,15 @@ import { formatRiyadhDateTime } from '@/lib/dateFormat';
 import BackToSettings from './components/BackToSettings';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import {
-  aiReadError, aiSar, aiSaveRefusal, aiSupportContact, aiUsageApi, blockedText, canResume, classText, countText, monthText, pauseText, reportAiReadError, usedShare,
+  aiReadError, aiSar, aiSaveRefusal, aiSupportContact, aiUsageApi, blockedText, canResume, classText, countText, featurePlanText, monthText, pauseText, reportAiReadError, usedShare,
   type AiAction, type AiFeatureUse, type AiUsage, type AiUsageApi, type AiPayment,
 } from '@/lib/aiUsage/client';
 import { AiReadController, type AiReadTicket } from '@/lib/aiUsage/reads';
 
 const SHARES = [25, 50, 80, 90, 100];
 const PAGE = 50;
+const DANGER_TEXT_STYLE = { color: '#8E2F22' };
+const DANGER_NOTICE_STYLE = { ...DANGER_TEXT_STYLE, backgroundColor: '#F6DED8', borderColor: 'rgba(107,66,38,0.14)' };
 const withVat = (v: number, vatPct: number) => Math.round(v * (1 + vatPct / 100) * 100) / 100;
 /** Pausing these hands work to people at once, so the page asks first. */
 const ASK_BEFORE_PAUSE = new Set(['whatsapp_assistant']);
@@ -306,8 +308,9 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const spendCapRetryText = formatRiyadhDateTime(spendCapRetryAt, isAr);
 
   const featureState = (f: AiFeatureUse) => {
+    if (f.in_plan === false) return <span style={DANGER_TEXT_STYLE}>{featurePlanText(f.in_plan, isAr)}</span>;
     if (f.state === 'paused') {
-      if (f.paused_kind === 'spend_cap') return <span className="text-red-700">{t('Paused: see above', 'متوقفة: انظر أعلاه')}</span>;
+      if (f.paused_kind === 'spend_cap') return <span style={DANGER_TEXT_STYLE}>{t('Paused: see above', 'متوقفة: انظر أعلاه')}</span>;
       return f.paused_reason === 'manual'
         ? <span className="text-red-700">{t('Paused by an admin', 'أوقفها أحد المشرفين')}</span>
         : <span className="text-red-700">{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined)}.</span>;
@@ -317,7 +320,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
     return <span className="text-emerald-700">{t('On', 'تعمل')}</span>;
   };
   const featureControl = (f: AiFeatureUse) => {
-    if (!manage) return null;
+    if (f.in_plan === false || !manage) return null;
     if (f.state === 'paused') {
       return canResume(f.paused_reason)
         ? <Button id={`ai-resume-${f.key}`} tone="secondary" disabled={busy} label={t(`Resume ${featureLabel(f)}`, `استئناف ${featureLabel(f)}`)}
@@ -353,7 +356,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             : t('The payment is not confirmed yet. Refresh in a minute.', 'لم يتأكد الدفع بعد. حدّث الصفحة بعد دقيقة.')}
       </p>}
 
-      {spendCapPauses.length > 0 && <div role="status" className="rounded-xl border px-4 py-3 mb-4 text-sm bg-red-50 border-red-200 text-red-800">
+      {spendCapPauses.length > 0 && <div role="status" className="rounded-xl border px-4 py-3 mb-4 text-sm" style={DANGER_NOTICE_STYLE}>
         <p className="font-bold">{t('AI is paused: Wassel\'s provider spending limit', 'توقف الذكاء الاصطناعي: حدّ الإنفاق لدى مزوّد وصل')}</p>
         <p className="mt-1">
           {data.can_manage

@@ -101,3 +101,34 @@ describe('a failed job', () => {
     expect(spentUsd({ usd: 0, unknown: 0 })).toBe(0);
   });
 });
+
+describe('the AI budget', () => {
+  async function refusedJob(reason: 'budget_reached' | 'feature_not_offered') {
+    const { AiBudgetRefusal } = await import('../lib/aiUsage.js');
+    const { runOne } = await import('./runner.js');
+    const calls: [string, Record<string, unknown>][] = [];
+    const job = { id: 'job-1', kind: 'profile_read', card_id: null, input: { run_id: 'run-1' }, attempts: 1, max_attempts: 3, requested_by_user_id: null };
+    const sb = {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        calls.push([name, args]);
+        return name === 'mos_writing_job_claim' ? { data: [job], error: null } : { data: true, error: null };
+      },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => { throw new AiBudgetRefusal(reason, 'studio_writer', null); } }) }) }),
+    };
+    expect(await runOne({ sb: sb as never, workerId: 'w1' })).toBe(true);
+    return calls;
+  }
+
+  it('puts a budget-refused job back to wait', async () => {
+    const calls = await refusedJob('budget_reached');
+    expect(calls.map(([name]) => name)).toEqual(['mos_writing_job_claim', 'mos_writing_job_wait']);
+    expect(calls[1]![1]).toMatchObject({ p_reason: 'budget_reached' });
+  });
+
+  it('permanently skips a job whose feature is not offered', async () => {
+    const calls = await refusedJob('feature_not_offered');
+    expect(calls.map(([name]) => name)).toEqual(['mos_writing_job_claim', 'mos_writing_job_fail']);
+    expect(calls[1]![1]).toMatchObject({ p_error_kind: 'feature_not_offered', p_retry: false });
+    expect(String(calls[1]![1].p_error)).toContain('feature_not_offered');
+  });
+});

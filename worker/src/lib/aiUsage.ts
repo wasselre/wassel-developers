@@ -78,6 +78,8 @@ export type AiFeature =
   | 'project_details'
   | 'marketing_research'
   | 'image_design'
+  | 'transcription'
+  | 'brochure_design'
   | 'other';
 
 /**
@@ -152,13 +154,14 @@ function int(n: number | undefined): number {
 // The budget check before a call
 // ---------------------------------------------------------------------------
 
-export type AiRefusalReason = 'budget_reached' | 'feature_paused' | 'hourly_cap' | 'budget_unavailable';
+export type AiRefusalReason = 'budget_reached' | 'feature_paused' | 'hourly_cap' | 'budget_unavailable' | 'feature_not_offered';
 
 /**
  * Thrown BEFORE a model call that the company's AI budget, the feature's
- * breaker or its hourly cap refuses. No provider was called and nothing was
- * spent. Callers hand the work to a person (the WhatsApp assistant) or put it
- * back in its queue to wait (background reading); they never retry at once.
+ * breaker, its hourly cap or its edition entitlement refuses. No provider was
+ * called and nothing was spent. Callers hand the work to a person (the WhatsApp
+ * assistant), put it back in its queue to wait, or skip unavailable work; they
+ * never retry at once.
  */
 export class AiBudgetRefusal extends Error {
   readonly reason: AiRefusalReason;
@@ -195,7 +198,14 @@ export interface AiBudgetRequest {
 }
 
 const RESERVE_TIMEOUT_MS = 5_000;
-const REFUSAL_REASONS: readonly string[] = ['budget_reached', 'feature_paused', 'hourly_cap'];
+const REFUSAL_REASONS: readonly string[] = ['budget_reached', 'feature_paused', 'hourly_cap', 'feature_not_offered'];
+
+export type AiQueueRefusalAction = 'wait' | 'skip';
+
+/** Budget, pause and availability refusals wait for conditions to change; an edition refusal cannot change by retrying. */
+export function aiQueueRefusalAction(reason: AiRefusalReason): AiQueueRefusalAction {
+  return reason === 'feature_not_offered' ? 'skip' : 'wait';
+}
 
 interface ReserveAnswer { ok?: boolean; hold_id?: string; feature?: string; reason?: string; retry_at?: string | null }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatRiyadhDateTime } from '@/lib/dateFormat';
-import { aiReadError, aiSar, aiSaveRefusal, aiSupportContact, blockedText, canResume, classText, countText, instantDay, monthText, pauseText, usedShare } from './client';
+import { aiReadError, aiSar, aiSaveRefusal, aiSupportContact, blockedText, canResume, classText, countText, featurePlanText, instantDay, monthText, pauseText, usedShare } from './client';
 
 describe('the AI use page helpers', () => {
   it('measure use against the ceiling, and say nothing when there is none', () => {
@@ -32,6 +32,15 @@ describe('the AI use page helpers', () => {
     expect(pauseText('rejected_key', false, 'support@example.test')).toMatch(/contact Wassel at support@example\.test$/);
     expect(pauseText('quota', false)).not.toContain('00:00 UTC');
     expect(pauseText('quota', true)).not.toContain('00:00 UTC');
+  });
+
+  it('says when a feature is outside the plan, and stays quiet when included or not known yet', () => {
+    expect(featurePlanText(false, false)).toBe('Not in your plan. Ask Wassel.');
+    expect(featurePlanText(false, true)).toBe('ليست ضمن باقتك. تواصل مع وصل.');
+    expect(featurePlanText(true, false)).toBe('');
+    expect(featurePlanText(true, true)).toBe('');
+    expect(featurePlanText(undefined, false)).toBe('');
+    expect(featurePlanText(undefined, true)).toBe('');
   });
 
   it('keep a phone-only contact in order and on one line inside a pause sentence', () => {

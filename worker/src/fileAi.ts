@@ -5,7 +5,7 @@ import { makeServiceClient } from './lib/serviceClient.js';
 import { loadFileAiEnvironment, fileAiFetch } from './fileAi/capability.js';
 import { runEnrichmentJob, type EnrichmentJob } from './runEnrichmentJob.js';
 import { sweepPrivateAudio } from './fileAi/privateAudio.js';
-import { isAiBudgetRefusal } from './lib/aiUsage.js';
+import { aiQueueRefusalAction, isAiBudgetRefusal } from './lib/aiUsage.js';
 
 const env = loadFileAiEnvironment();
 globalThis.fetch = fileAiFetch(globalThis.fetch);
@@ -44,6 +44,12 @@ while (!stopping) {
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         if (isAiBudgetRefusal(e)) {
+          if (aiQueueRefusalAction(e.reason) === 'skip') {
+            console.warn(`[file-ai] job=${job.id} skipped: feature_not_offered`);
+            const skipped = await sb.rpc('file_enrichment_fail', { p_job_id: job.id, p_error: message });
+            if (skipped.error) console.error(`[file-ai] not-in-plan failure recording: ${skipped.error.message}`);
+            continue;
+          }
           // The AI ceiling is reached or file reading is paused: the job waits in the queue with its
           // attempt given back; the claim takes nothing until the budget allows (docs/ai-billing.md).
           console.warn(`[file-ai] job=${job.id} waits for AI budget: ${e.reason}`);

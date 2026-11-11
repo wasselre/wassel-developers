@@ -184,6 +184,24 @@ describe('the AI budget', () => {
     expect(calls[1]![1]).toMatchObject({ p_job_id: 'job-1', p_reason: 'budget_reached', p_until: '2026-12-01T00:00:00Z' });
   });
 
+  it('permanently skips a job whose feature is not offered', async () => {
+    const { AiBudgetRefusal } = await import('../lib/aiUsage.js');
+    const { runOne } = await import('./runner.js');
+    const calls: [string, Record<string, unknown>][] = [];
+    const job = { id: 'job-1', kind: 'design_read', design_id: null, input: { run_id: 'run-1' }, attempts: 1, max_attempts: 3, requested_by_user_id: null };
+    const sb = {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        calls.push([name, args]);
+        return name === 'mos_design_job_claim' ? { data: [job], error: null } : { data: true, error: null };
+      },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => { throw new AiBudgetRefusal('feature_not_offered', 'image_design', null); } }) }) }),
+    };
+    expect(await runOne({ sb: sb as never, workerId: 'w1' })).toBe(true);
+    expect(calls.map(([name]) => name)).toEqual(['mos_design_job_claim', 'mos_design_job_fail']);
+    expect(calls[1]![1]).toMatchObject({ p_error_kind: 'feature_not_offered', p_retry: false });
+    expect(String(calls[1]![1].p_error)).toContain('feature_not_offered');
+  });
+
   it('names image design on every AI call', () => {
     expect(readFileSync(join(here, 'context.ts'), 'utf8')).toMatch(/trackFeature: 'image_design'/);
     expect(readFileSync(join(here, 'fal.ts'), 'utf8')).toMatch(/feature: 'image_design'/);

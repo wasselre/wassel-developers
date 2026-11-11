@@ -25,6 +25,8 @@ export interface AiFeatureUse {
   retry_at: string | null;
   /** Server-classified Wassel-side organization spend-cap pause. */
   paused_kind?: 'spend_cap' | null;
+  /** Undefined while an older server does not expose edition entitlements yet. */
+  in_plan?: boolean;
   /** Current month only: why its next call would wait, if it would. */
   blocked: AiBlocked | null;
   /** Items of this feature waiting in their queues for AI budget. */
@@ -184,6 +186,30 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
   return data as T;
 }
 
+interface AiFeaturePlan { key: string; in_plan: boolean }
+
+function featurePlansNotInstalled(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b(?:PGRST202|42883)\b/.test(message)
+    || (/app_ai_features_in_plan/.test(message) && /could not find|does not exist|not found/i.test(message));
+}
+
+async function withFeaturePlans(read: Promise<AiUsage>): Promise<AiUsage> {
+  const usage = await read;
+  let plans: AiFeaturePlan[] | null;
+  try { plans = await rpc<AiFeaturePlan[] | null>('app_ai_features_in_plan'); }
+  catch (error) {
+    // During a rolling deploy, an older database keeps its previous feature controls.
+    if (featurePlansNotInstalled(error)) return usage;
+    throw error;
+  }
+  const byKey = new Map((plans ?? []).map((plan) => [plan.key, plan.in_plan]));
+  return { ...usage, features: usage.features.map((feature) => {
+    const inPlan = byKey.get(feature.key);
+    return typeof inPlan === 'boolean' ? { ...feature, in_plan: inPlan } : feature;
+  }) };
+}
+
 async function authHeader(): Promise<Record<string, string>> {
   if (!supabase) return {};
   const { data } = await supabase.auth.getSession();
@@ -200,14 +226,14 @@ async function post<T>(path: string, body: Record<string, unknown>): Promise<T> 
 }
 
 export const aiUsageApi = {
-  load: (month: string | null) => rpc<AiUsage>('app_ai_usage', { p_month: month }),
+  load: (month: string | null) => withFeaturePlans(rpc<AiUsage>('app_ai_usage', { p_month: month })),
   actions: (month: string, feature: string | null, userId: string | null, before: AiAction | null, limit = 50) => rpc<AiAction[]>('app_ai_usage_actions', {
     p_month: month, p_feature: feature, p_user_id: userId, p_before: before?.at ?? null, p_before_id: before?.id ?? null, p_limit: limit,
   }),
-  saveSettings: (ceilingSar: number | null, alertPcts: number[], alertUserIds: string[], version: number) => rpc<AiUsage>('app_ai_settings_save', {
+  saveSettings: (ceilingSar: number | null, alertPcts: number[], alertUserIds: string[], version: number) => withFeaturePlans(rpc<AiUsage>('app_ai_settings_save', {
     p_ceiling_sar: ceilingSar, p_alert_pcts: alertPcts, p_alert_user_ids: alertUserIds, p_version: version,
-  }),
-  setFeature: (feature: string, on: boolean) => rpc<AiUsage>('app_ai_feature_set', { p_feature: feature, p_on: on }),
+  })),
+  setFeature: (feature: string, on: boolean) => withFeaturePlans(rpc<AiUsage>('app_ai_feature_set', { p_feature: feature, p_on: on })),
   invoice: (id: string) => rpc<AiInvoice>('app_ai_invoice', { p_id: id }),
   statement: (month: string) => rpc<AiStatement>('app_ai_statement', { p_month: month }),
   estimate: (feature: string, units: number) => rpc<AiEstimate>('app_ai_estimate', { p_feature: feature, p_units: units }),
@@ -254,6 +280,12 @@ export function pauseText(reason: AiPauseReason | null, isAr: boolean, contact?:
     case 'manual': return isAr ? 'أوقفها أحد المشرفين' : 'Paused by an admin';
     default: return '';
   }
+}
+
+/** An unavailable feature explains the next step; true or unknown plan data adds no warning. */
+export function featurePlanText(inPlan: boolean | undefined, isAr: boolean): string {
+  if (inPlan !== false) return '';
+  return isAr ? 'ليست ضمن باقتك. تواصل مع وصل.' : 'Not in your plan. Ask Wassel.';
 }
 
 /** Only Wassel can fix a refused key or a provider account: the company has nothing to resume. */

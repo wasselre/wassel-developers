@@ -105,6 +105,7 @@ await load('_ai_billing_support_shape.sql');
 await load('_ai_billing_approved_maximum.sql');
 await load('_ai_price_haiku55.sql');
 await load('_ai_spend_cap.sql');
+await load('_ai_feature_in_plan.sql');
 await load('_ai_bill_difference_override.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
@@ -150,6 +151,57 @@ const resetMonth = async () => {
     UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL, probe_until = NULL,
       failures = 0, hour_start = NULL, hour_calls = 0, hourly_cap = 600, failure_limit = 5;`);
 };
+
+// ---------------------------------------------------------------- edition entitlements
+await check('AI feature modules use the real registry keys and the two added features have their bilingual registry rows', async () => {
+  const modules = {
+    whatsapp_assistant: 'ai_agent', client_summary: 'ai_summary', file_tagging: 'ai_file', transcription: 'ai_transcription',
+    studio_writer: 'ai_writer', image_design: 'ai_designer', brochure_design: 'ai_brochures',
+  };
+  for (const [feature, module] of Object.entries(modules)) {
+    assert.equal(await scalar(`select app_private.ai_feature_module($1)`, [feature]), module);
+  }
+  assert.equal(await scalar(`select app_private.ai_feature_module('content_writer')`), null);
+  assert.equal(await scalar(`select app_private.ai_feature_module('unknown_feature')`), null);
+  const rows = await q(`select key, label_ar, label_en, reserve_usd, hourly_cap from app_ai_features where key in ('transcription', 'brochure_design') order by key`);
+  assert.deepEqual(rows.map((row) => [row.key, row.label_ar, row.label_en, Number(row.reserve_usd), row.hourly_cap]), [
+    ['brochure_design', 'تصميم البروشورات', 'Brochure design', 0.15, 200],
+    ['transcription', 'تحويل الصوت إلى نص', 'Audio transcription', 0.02, 600],
+  ]);
+});
+
+await check('without edition entitlements every AI feature remains in plan and the read returns its ordered key/in_plan shape', async () => {
+  assert.equal(await scalar(`select to_regprocedure('app_private.module_on(text)') is null`), true);
+  assert.equal(await scalar(`select app_private.ai_feature_in_plan('brochure_design')`), true);
+  assert.equal(await scalar(`select app_private.ai_feature_in_plan('unknown_feature')`), true);
+  const plans = await call(PEOPLE.owner, 'app_ai_features_in_plan');
+  const expectedKeys = (await q(`select key from app_ai_features order by sort_order, key`)).map((row) => row.key);
+  assert.deepEqual(plans.map((plan) => plan.key), expectedKeys);
+  assert.ok(plans.every((plan) => plan.in_plan === true));
+  assert.ok(plans.every((plan) => Object.keys(plan).sort().join(',') === 'in_plan,key'));
+  assert.match(await refusal(PEOPLE.other, 'app_ai_features_in_plan') ?? '', /Permission required/);
+});
+
+await check('only the edition module outside the plan is refused, and its read stays guarded', async () => {
+  await db.exec(`CREATE FUNCTION app_private.module_on(p_module text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+    AS $$ SELECT p_module <> 'ai_brochures' $$;`);
+  try {
+    assert.equal(await scalar(`select app_private.ai_feature_in_plan('brochure_design')`), false);
+    for (const feature of ['whatsapp_assistant', 'client_summary', 'file_tagging', 'transcription', 'studio_writer', 'image_design', 'unknown_feature']) {
+      assert.equal(await scalar(`select app_private.ai_feature_in_plan($1)`, [feature]), true, feature);
+    }
+    const plans = await call(PEOPLE.owner, 'app_ai_features_in_plan');
+    assert.equal(plans.find((plan) => plan.key === 'brochure_design').in_plan, false);
+    assert.equal(plans.find((plan) => plan.key === 'studio_writer').in_plan, true);
+    assert.ok(plans.filter((plan) => plan.key !== 'brochure_design').every((plan) => plan.in_plan === true));
+    assert.ok(plans.every((plan) => Object.keys(plan).sort().join(',') === 'in_plan,key'));
+    assert.match(await refusal(PEOPLE.other, 'app_ai_features_in_plan') ?? '', /Permission required/);
+  } finally {
+    await db.exec(`DROP FUNCTION app_private.module_on(text)`);
+  }
+  assert.equal(await scalar(`select app_private.ai_feature_in_plan('brochure_design')`), true);
+});
 
 // ---------------------------------------------------------------- prices and the old door
 await check('prices are seeded with sources, and a dated snapshot prices by prefix', async () => {

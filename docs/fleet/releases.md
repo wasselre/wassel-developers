@@ -149,26 +149,38 @@ The default `FLEET_CODE_DEPLOY=branch` keeps the original behavior: after every 
 
 `planWaves` uses each registry company's `ring`:
 
-1. Wave 0 contains every `test` company. Main already deployed these companies, so the wave verifies version, smoke checks and function metadata.
+1. Wave 0 contains every `test` company. Main already deployed their app code; the wave verifies version, redeploys their selected Edge Functions at the checked-out release commit, reads them back, and smoke checks. These fresh read-backs are the function reference for later waves.
 2. The next wave contains `early` companies.
 3. `rest` companies follow in waves of at most 10, in registry order.
 
-For each company after wave 0, the runner deploys the Edge Functions selected by `config/edge-functions.json`, deploys its combined worker when a lane is on, creates its Vercel production deployment at the exact release SHA, waits for `/api/version`, and checks sign-in and health. Function `version` counters are never compared. A function passes only when its deploy command succeeded in this wave and its read-back `updated_at` is later than that step's start. When both companies deploy the function and both report `ezbr_sha256`, those hashes must match. If either hash is absent, the record says `hash not reported`, which is not a failure. A function the test company does not deploy is verified against this release's successful build and read-back instead of failing for a missing test-company counterpart.
+For each company after wave 0, the runner deploys the Edge Functions selected by `config/edge-functions.json`, deploys its combined worker when a lane is on, creates its Vercel production deployment at the exact release SHA, waits for `/api/version`, and checks sign-in and health. Function `version` counters are never compared. On every wave, including wave 0, a function passes only when its deploy command succeeded in this wave and its read-back `updated_at` is later than that step's start. When a later company and the test company deploy the function and both report `ezbr_sha256`, those hashes must match. If either hash is absent, the record says `hash not reported`, which is not a failure. A function the test company does not deploy is verified against this release's successful build and read-back instead of failing for a missing test-company counterpart.
+
+If wave 0 finds a test company serving a deployment newer than the release start, it stops immediately instead of polling for 15 minutes: `main moved since this release started; record a decision to close it, then Start again`.
 
 Each company's wave number, deployment id, previous production deployment id, function metadata, worker image and result are saved before the next company starts. The previous id is read through `GET /v7/deployments` and saved before the create request. A failure stops the release and leaves every later company untouched. Retry skips companies already `ok`; only after the last wave does the runner move `release`.
 
-**Required Vercel change first:** the owner must stop automatic production builds of `release` before selecting waves. The adapter has no deploy-hook path: it creates through `POST /v13/deployments` with GitHub `gitSource.ref` set to `main` and `gitSource.sha` pinned to the release. Rollback uses `POST /v1/projects/{projectId}/rollback/{deploymentId}`; promote is not used as a rollback substitute. Supabase CLI v3.1.0 uses `--remote=<ref>`, held in one constant. `lib/deploy.mjs` is **built to the published spec, not observed live**.
+Vercel stops moving production domains after a rollback. When a company's last recorded company event is a rollback, a successful new wave deployment is therefore promoted immediately, before the version poll, through `POST /v10/projects/{projectId}/promote/{deploymentId}`. The deployment id, time and result are saved in `waves.promotion`, with a `promote` event. Promote is never used as a rollback substitute.
+
+**Required Vercel change first:** this is an **owner step, not done tonight**. No customer project setting has been changed. On each customer project, keep its Git production branch as `release` and set this exact `ignoreCommand` before selecting waves:
+
+```json
+"ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != \"main\" ] || [ \"$VERCEL_ENV\" != \"production\" ]"
+```
+
+An exit status of 0 ignores the build. This command ignores a Git push to `release` because its ref is not `main`, and ignores a customer's ordinary `main` Git push because that produces a preview while `release` is the project's production branch. It builds only the `main` + `production` case: the API-created deployment from `POST /v13/deployments`, whose `gitSource.ref` is `main`, whose `gitSource.sha` is pinned to the release, and whose `target` is `production`. The test company keeps the repository's current `vercel.json` setting so it continues to follow Git `main`.
+
+The adapter has no deploy-hook path. Rollback uses `POST /v1/projects/{projectId}/rollback/{deploymentId}`. Supabase CLI v3.1.0 uses `--remote=<ref>`, held in one constant. `lib/deploy.mjs` is **built to the published spec, not observed live**.
 
 ## A stopped release: retry, forward fix, roll back or abandon
 
 Every decision requires `--decide-kind retry|forward-fix|rollback|abandon` and records its kind, actor, time and explanation.
 
-- **Retry:** fix the interrupted condition, record `--decide-kind retry`, then run the same `--continue`. The retry decision must be dated strictly after `stopped.at`; an older retry does not unlock a new stop. Completed companies and waves are skipped.
+- **Retry:** fix the interrupted condition, record `--decide-kind retry`, then run the same `--continue`. The retry decision must be dated strictly after `stopped.at`; an older retry does not unlock a new stop. This resumes both stopped branch releases and stopped waves. Completed companies and waves are skipped.
 - **Forward fix:** record `--decide-kind forward-fix`, make a reviewed replacement commit and Start again. Database corrections are additive forward migrations.
-- **Rollback:** an applied code rollback writes its own event and `rollback` decision and closes the release.
+- **Rollback:** an applied code rollback writes its own event and `rollback` decision. It closes the release only when that record is stopped or in `waves` and holds this company's wave deployment. An unrelated paused release keeps its stage while still recording the rollback.
 - **Abandon:** record `--decide-kind abandon` to close a release that will not continue.
 
-Forward-fix, rollback and abandon set stage `closed`; the control chain accepts it through `20261112000310_control_release_closed.sql`. Starting a new release requires the latest record to be `released` or `closed`.
+Forward-fix and abandon set stage `closed`; an applicable rollback does too. The control chain accepts it through `20261112000310_control_release_closed.sql`. Starting a new release requires the latest record to be `released` or `closed`.
 
 For a code rollback, run `node scripts/fleet/rollback.mjs --slug <slug> [--to <deploymentId>]` first; dry-run is the default. With `--apply`, missing history comes from Vercel's list endpoint and the selected earlier deployment is rolled back through its dedicated endpoint. Apply requires `FLEET_ALLOW_PROVIDER_WRITES=1`; the GitHub workflow supplies it only after dry-run is disabled.
 

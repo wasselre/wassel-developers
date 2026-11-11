@@ -32,18 +32,27 @@ export async function functionNames(company, capabilityOn = async () => false, c
   return names;
 }
 
+export const MAIN_MOVED_MESSAGE = 'main moved since this release started; record a decision to close it, then Start again';
+
 /** The same version poll used by branch releases and by each wave's code deployment. */
-export async function waitForVersion(deps, company, sha) {
+export async function waitForVersion(deps, company, sha, { isNewer = () => false } = {}) {
   const wait = deps.wait ?? { timeoutMs: 0, intervalMs: 0, sleep: async () => {} };
   const deadline = Date.now() + wait.timeoutMs;
   let version = null;
   for (;;) {
     try { version = await deps.served(company); } catch (error) { version = { error: message(error) }; }
     if (version?.sha && sha.startsWith(version.sha)) break;
+    if (version?.sha && isNewer(version)) return { version, serving: false, newer: true };
     if (Date.now() >= deadline) break;
     await wait.sleep(wait.intervalMs);
   }
   return { version, serving: Boolean(version?.sha && sha.startsWith(version.sha)) };
+}
+
+function deployedAfterReleaseStart(version, record) {
+  const deployedAt = Date.parse(version?.deployedAt ?? '');
+  const startedAt = Date.parse(record.startedAt ?? '');
+  return Number.isFinite(deployedAt) && Number.isFinite(startedAt) && deployedAt > startedAt;
 }
 
 function deploymentIdOf(deployment) {
@@ -100,7 +109,7 @@ async function failed(deps, record, company, wave, step, error) {
   record.stage = 'stopped';
   record.stopped = {
     at, stage: 'waves', company: company.slug, wave, step,
-    reason: `${company.slug} failed ${step} in wave ${wave}; later waves untouched`,
+    reason: error?.code === 'MAIN_MOVED' ? reason : `${company.slug} failed ${step} in wave ${wave}; later waves untouched`,
   };
   record.events.push({ at, what: `stopped: ${record.stopped.reason}` });
   await deps.records.save(record);
@@ -108,8 +117,32 @@ async function failed(deps, record, company, wave, step, error) {
   return record;
 }
 
+function lastCompanyEventIsRollback(record, slug) {
+  const event = [...(record.events ?? [])].reverse().find((candidate) => {
+    if (candidate.company) return candidate.company === slug;
+    return candidate.what?.startsWith(`${slug} `)
+      || candidate.what?.startsWith(`rolled back ${slug} `)
+      || candidate.what?.startsWith(`stopped: ${slug} `);
+  });
+  return event?.kind === 'rollback' || Boolean(event?.what?.startsWith(`rolled back ${slug} code to `));
+}
+
+async function deploySelectedFunctions(deps, record, company, entry) {
+  entry.waves.step = 'functions';
+  const names = await functionNames(company, deps.capabilityOn, deps.edgeFunctions);
+  entry.waves.functions = names;
+  const startedAt = deps.now().toISOString();
+  entry.waves.functionDeploy = { startedAt, sha: record.sha, succeeded: [] };
+  await deps.deployFunctions(company, names);
+  entry.waves.functionDeploy.succeeded = [...names];
+  const versions = await deps.functionVersions(company);
+  entry.waves.functionVersions = versions;
+  return { names, versions, startedAt };
+}
+
 /**
- * Runs wave 0 as verification only, then functions, worker, code, version and smoke in order.
+ * Wave 0 redeploys the test functions to establish this release's reference. Later waves run
+ * functions, worker, code, optional post-rollback promote, version and smoke in that order.
  * A company's completed waves entry is the resume checkpoint; a failed company is retried.
  */
 export async function runWaves(deps, record) {
@@ -132,30 +165,27 @@ export async function runWaves(deps, record) {
 
       if (number === 0) {
         try {
-          const checked = await waitForVersion(deps, company, record.sha);
+          const checked = await waitForVersion(deps, company, record.sha, {
+            isNewer: (version) => deployedAfterReleaseStart(version, record),
+          });
           entry.waves.served = { at: deps.now().toISOString(), ...checked.version, serving: checked.serving };
+          if (checked.newer) throw Object.assign(new Error(MAIN_MOVED_MESSAGE), { code: 'MAIN_MOVED' });
           if (!checked.serving) throw new Error(`still serves ${checked.version?.sha ?? 'nothing readable'}, not ${record.sha.slice(0, 12)}`);
+          const deployed = await deploySelectedFunctions(deps, record, company, entry);
+          const compared = checkFunctions(null, [], deployed.versions, deployed.names, deployed.startedAt);
+          entry.waves.functionChecks = compared.checks;
+          entry.waves.functionVersionsMatch = compared.failures.length === 0;
+          if (compared.failures.length) throw new Error(compared.failures.join('; '));
           entry.waves.step = 'smoke';
           entry.waves.smoke = await deps.smoke(company);
-          entry.waves.functions = await functionNames(company, deps.capabilityOn, deps.edgeFunctions);
-          entry.waves.functionVersions = await deps.functionVersions(company);
         } catch (error) {
           return failed(deps, record, company, number, entry.waves.step, error);
         }
       } else {
-        let names = [];
         try {
-          entry.waves.step = 'functions';
-          names = await functionNames(company, deps.capabilityOn, deps.edgeFunctions);
-          entry.waves.functions = names;
-          const startedAt = deps.now().toISOString();
-          entry.waves.functionDeploy = { startedAt, succeeded: [] };
-          await deps.deployFunctions(company, names);
-          entry.waves.functionDeploy.succeeded = [...names];
-          const versions = await deps.functionVersions(company);
-          entry.waves.functionVersions = versions;
+          const deployed = await deploySelectedFunctions(deps, record, company, entry);
           const referenceEntry = record.companies[referenceSlug]?.waves;
-          const compared = checkFunctions(referenceEntry?.functionVersions, referenceEntry?.functions, versions, names, startedAt);
+          const compared = checkFunctions(referenceEntry?.functionVersions, referenceEntry?.functions, deployed.versions, deployed.names, deployed.startedAt);
           entry.waves.functionChecks = compared.checks;
           entry.waves.functionVersionsMatch = compared.failures.length === 0;
           if (compared.failures.length) throw new Error(compared.failures.join('; '));
@@ -193,6 +223,14 @@ export async function runWaves(deps, record) {
             entry.waves.previousDeploymentId = deployment.previousDeploymentId;
           }
           await deps.records.save(record);
+          if (lastCompanyEventIsRollback(record, company.slug)) {
+            entry.waves.step = 'promote';
+            await deps.promoteCode(company, id);
+            const at = deps.now().toISOString();
+            entry.waves.promotion = { at, deploymentId: id, result: 'ok' };
+            record.events.push({ at, company: company.slug, kind: 'promote', what: `${company.slug} promoted deployment ${id} after rollback` });
+            await deps.records.save(record);
+          }
           entry.waves.step = 'version';
           const checked = await waitForVersion(deps, company, record.sha);
           entry.waves.served = { at: deps.now().toISOString(), ...checked.version, serving: checked.serving };

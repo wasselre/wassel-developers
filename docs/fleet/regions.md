@@ -32,10 +32,11 @@ For example, add `--function synthetic-check` to include a function. Requests ru
 
 ## Results
 
-The table is intentionally empty until the first approved live run. Record the measured values and statuses rather than estimates.
+The results below are from the test company, not Mena. The plan's Mena probe is left for the owner.
 
 | Date | Origin | Count | App version median / p90 (ms) | Auth health median / p90 (ms) | Function median / p90 (ms) | HTTP statuses | Notes |
 | --- | --- | ---: | --- | --- | --- | --- | --- |
+| 2026-11-11 | Test company, measured from Riyadh | 15 per measured target | Not measured | 103.3 / 340.1 | 155.9 / 1343.9 (`invite-user`) | Auth 401 expected without a key; function 503 without a key; app hosting 402 | No credentials sent. `/api/version` was not measured because hosting answered 402 during a billing outage that evening. |
 
 ## When to revisit
 

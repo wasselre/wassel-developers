@@ -8,6 +8,7 @@ import {
   deployCode,
   deployFunctions,
   functionVersions,
+  promoteCode,
   rollbackCode,
 } from './lib/deploy.mjs';
 
@@ -98,6 +99,17 @@ describe('Vercel REST contracts', () => {
     expect(init.method).toBe('POST');
     expect(init.body).toBeUndefined();
     expect(url).not.toContain('promote');
+  });
+
+  it('uses the documented promote endpoint after a rollback with no request body', async () => {
+    const fetchImpl = vi.fn(async () => response('', 202));
+    await expect(promoteCode(COMPANY, 'dpl_89qyp1cskzkLrVicDaZoDbjyHuDJ', {
+      fetchImpl, env: { ...ENV, FLEET_VERCEL_TEAM: 'team-example' },
+    })).resolves.toEqual({ deploymentId: 'dpl_89qyp1cskzkLrVicDaZoDbjyHuDJ' });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://api.vercel.com/v10/projects/example_id/promote/dpl_89qyp1cskzkLrVicDaZoDbjyHuDJ?teamId=team-example');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
   });
 });
 

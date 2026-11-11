@@ -9,7 +9,7 @@
  *           compared with the first test company. Branch mode then pushes release once; waves mode
  *           deploys functions, workers and code company by company before pushing release.
  * decide:   records a typed retry, forward-fix, rollback or abandon decision. Retry permits a
- *           stopped wave to continue; the other kinds close it so a new release can start.
+ *           stopped branch release or wave to continue; the other kinds close it for a new release.
  */
 import { applyChain, checkCompany, readOnly } from './apply.mjs';
 import { deserialize, readFingerprint, schemaMismatches, serialize } from './fingerprint.mjs';
@@ -50,8 +50,9 @@ async function readBack(deps, company, run, fingerprint) {
 }
 
 async function stop(deps, record, reason, details = {}) {
+  const previousStage = record.stage;
   record.stage = 'stopped';
-  record.stopped = { at: deps.now().toISOString(), reason, ...details };
+  record.stopped = { at: deps.now().toISOString(), stage: previousStage, reason, ...details };
   record.events.push({ at: record.stopped.at, what: `stopped: ${reason}` });
   await deps.records.save(record);
   deps.log(`Stopped: ${reason}`);
@@ -128,8 +129,10 @@ export async function startRelease(deps, { dryRun = false } = {}) {
 
 export async function continueRelease(deps) {
   const record = await deps.records.latest();
-  const waveRetry = record?.stage === 'waves' || (record?.stage === 'stopped' && record.stopped?.stage === 'waves');
-  if (!record || (!['paused', 'others'].includes(record.stage) && !waveRetry)) throw new Error(`nothing waits to continue (latest release: ${record ? `${record.id}, ${record.stage}` : 'none'})`);
+  const stopped = record?.stage === 'stopped';
+  const waveRetry = record?.stage === 'waves' || (stopped && record.stopped?.stage === 'waves');
+  const branchRetry = stopped && !waveRetry && [undefined, 'others'].includes(record.stopped?.stage) && deps.codeDeploy !== 'waves';
+  if (!record || (!['paused', 'others'].includes(record.stage) && !waveRetry && !branchRetry)) throw new Error(`nothing waits to continue (latest release: ${record ? `${record.id}, ${record.stage}` : 'none'})`);
   if (record.stage === 'stopped') {
     const stoppedAt = Date.parse(record.stopped?.at ?? '');
     const freshRetry = record.decisions?.some((decision) => decision.kind === 'retry'

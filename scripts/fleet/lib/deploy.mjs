@@ -180,6 +180,21 @@ export async function deployWorker(company, image, { exec = command, env = proce
   }
 }
 
+/** Re-enables production alias assignment after a rollback through the documented promote endpoint. */
+export async function promoteCode(company, deploymentId, { fetchImpl = fetch, env = process.env } = {}) {
+  allowWrites(env);
+  if (!deploymentId) throw new Error('A deployment id is required.');
+  if (!env.VERCEL_TOKEN) throw new Error('VERCEL_TOKEN is not set.');
+  const projectId = company.hosting;
+  if (!projectId) throw new Error(`Company ${company.slug} has no Vercel project id or name.`);
+  const response = await fetchImpl(
+    `https://api.vercel.com/v10/projects/${encodeURIComponent(projectId)}/promote/${encodeURIComponent(deploymentId)}${scopeQuery(env)}`,
+    { method: 'POST', headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}` } },
+  );
+  await responseJson(response, `promote ${company.slug}`);
+  return { deploymentId };
+}
+
 /** Uses Vercel's documented rollback endpoint; promote is not a rollback substitute. */
 export async function rollbackCode(company, deploymentId, { fetchImpl = fetch, env = process.env } = {}) {
   allowWrites(env);

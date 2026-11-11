@@ -35,29 +35,32 @@ const companies = {
   rest: { slug: 'rest', ref: 'fakerest00000000000c', origin: 'https://rest.example.invalid', ring: 'rest' },
 };
 
-function waveFixture({ brokenBuild = false, failFunctions = false, staleFunction = false, hashMismatch = false } = {}) {
+function waveFixture({ brokenBuild = false, failFunctions = false, staleFunction = false, hashMismatch = false, changedFunction = false, newerMain = false } = {}) {
   const records = memoryRecords();
   const record = {
-    id: `release-${SHA.slice(0, 12)}`, sha: SHA, stage: 'others', decisions: [],
+    id: `release-${SHA.slice(0, 12)}`, sha: SHA, startedAt: '2026-11-11T07:00:00Z', stage: 'others', decisions: [],
     companies: Object.fromEntries(Object.keys(companies).map((slug) => [slug, { result: 'ok' }])), events: [],
   };
   records.save(record);
   let clock = Date.parse('2026-11-11T08:00:00Z');
-  const functionState = () => Object.fromEntries(FUNCTION_NAMES.map((name) => [name, {
+  const functionState = (slug) => Object.fromEntries(FUNCTION_NAMES.map((name) => [name, {
     name,
     slug: name,
     updatedAt: clock - 10_000,
-    hash: name === 'delete-user' ? null : HASH,
+    hash: name === 'delete-user' ? null : changedFunction && slug !== 'test' && name === 'invite-user' ? OTHER_HASH : HASH,
   }]));
-  const versions = Object.fromEntries(Object.keys(companies).map((slug) => [slug, functionState()]));
-  const served = { test: SHA.slice(0, 12), early: OLD, rest: OLD };
+  const versions = Object.fromEntries(Object.keys(companies).map((slug) => [slug, functionState(slug)]));
+  const served = { test: newerMain ? 'c'.repeat(40) : SHA.slice(0, 12), early: OLD, rest: OLD };
   let broken = brokenBuild;
-  const calls = { code: [], functions: [], workers: [], smoke: [] };
+  const calls = { code: [], functions: [], workers: [], smoke: [], promotions: [] };
   const deps = {
     registry: { companies }, testSlug: 'test', testSlugs: ['test'], records, who: 'tester',
     now: () => new Date(clock), log: () => {},
     wait: { timeoutMs: 0, intervalMs: 0, sleep: async () => {} },
-    served: vi.fn(async (company) => ({ sha: served[company.slug], deployedAt: null })),
+    served: vi.fn(async (company) => ({
+      sha: served[company.slug],
+      deployedAt: newerMain && company.slug === 'test' ? '2026-11-11T09:00:00Z' : null,
+    })),
     smoke: vi.fn(async (company) => { calls.smoke.push(company.slug); return { ok: true, blocked: 0 }; }),
     capabilityOn: vi.fn(async (company, name) => company.slug !== 'test' && name === 'calling'),
     workerLanes: vi.fn(async (company) => company.slug === 'early' ? ['fileAi'] : []),
@@ -71,7 +74,9 @@ function waveFixture({ brokenBuild = false, failFunctions = false, staleFunction
         versions[company.slug][name] = {
           ...versions[company.slug][name],
           updatedAt: clock,
-          hash: hashMismatch && company.slug === 'early' && name === 'invite-user' ? OTHER_HASH : versions[company.slug][name].hash,
+          hash: (changedFunction || hashMismatch) && name === 'invite-user' && (changedFunction || company.slug === 'early')
+            ? OTHER_HASH
+            : versions[company.slug][name].hash,
         };
       }
     }),
@@ -83,6 +88,10 @@ function waveFixture({ brokenBuild = false, failFunctions = false, staleFunction
       await onPreviousDeployment?.(previousDeploymentId);
       if (!(broken && company.slug === 'early')) served[company.slug] = SHA.slice(0, 12);
       return { id: `deployment-${company.slug}`, previousDeploymentId };
+    }),
+    promoteCode: vi.fn(async (company, deploymentId) => {
+      calls.promotions.push({ slug: company.slug, deploymentId });
+      return { deploymentId };
     }),
   };
   return {
@@ -189,6 +198,41 @@ describe('wave planning and execution', () => {
     expect(result.companies.rest.waves.functionVersionsMatch).toBe(true);
   });
 
+  it('redeploys test functions so a changed function passes wave 1 against the fresh reference', async () => {
+    const { deps, record, calls } = waveFixture({ changedFunction: true });
+    const result = await runWaves(deps, record);
+    expect(calls.functions.map(({ slug }) => slug)).toEqual(['test', 'early', 'rest']);
+    expect(result.companies.test.waves.functionDeploy).toMatchObject({ sha: SHA, succeeded: result.companies.test.waves.functions });
+    expect(result.companies.test.waves.functionVersions['invite-user'].hash).toBe(OTHER_HASH);
+    expect(result.companies.early.waves).toMatchObject({ result: 'ok', functionVersionsMatch: true });
+    expect(result.companies.early.waves.functionChecks['invite-user']).toMatchObject({ hashStatus: 'matched', companyHash: OTHER_HASH, referenceHash: OTHER_HASH });
+  });
+
+  it('stops at once when wave 0 finds a newer main deployment', async () => {
+    const { deps, record, calls } = waveFixture({ newerMain: true });
+    const sleep = vi.fn(async () => { throw new Error('a newer main must not be polled'); });
+    deps.wait = { timeoutMs: 15 * 60_000, intervalMs: 20_000, sleep };
+    const result = await runWaves(deps, record);
+    expect(result.stage).toBe('stopped');
+    expect(result.stopped.reason).toBe('main moved since this release started; record a decision to close it, then Start again');
+    expect(result.companies.test.waves).toMatchObject({ step: 'verify', result: 'failed' });
+    expect(deps.served).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(deps.deployFunctions).not.toHaveBeenCalled();
+    expect(calls.code).toEqual([]);
+  });
+
+  it('promotes a successful wave deployment after that company rollback and records it', async () => {
+    const { deps, record, calls } = waveFixture();
+    record.events.push({ at: '2026-11-11T07:30:00Z', company: 'early', kind: 'rollback', what: 'rolled back early code to previous-early' });
+    const result = await runWaves(deps, record);
+    expect(calls.promotions).toEqual([{ slug: 'early', deploymentId: 'deployment-early' }]);
+    expect(result.companies.early.waves.promotion).toMatchObject({ deploymentId: 'deployment-early', result: 'ok' });
+    expect(result.companies.early.waves.served.serving).toBe(true);
+    expect(record.events).toContainEqual(expect.objectContaining({ company: 'early', kind: 'promote', what: 'early promoted deployment deployment-early after rollback' }));
+    expect(result.companies.rest.waves.promotion).toBeUndefined();
+  });
+
   it('requires a retry decision dated strictly after the latest stop', async () => {
     const { deps, record, advance } = waveFixture({ brokenBuild: true });
     await runWaves(deps, record);
@@ -232,6 +276,61 @@ describe('release modes and rollback', () => {
     expect(pushRelease).toHaveBeenCalledTimes(1);
     expect(pushRelease).toHaveBeenCalledWith(SHA);
     expect(deployCode).not.toHaveBeenCalled();
+  });
+
+  it('resumes a stopped branch release after a fresh retry and skips completed companies', async () => {
+    const db = new PGlite();
+    databases.push(db);
+    await db.exec('CREATE ROLE anon; CREATE ROLE authenticated;');
+    const run = async (sql) => (await db.exec(sql)).at(-1)?.rows ?? [];
+    const fingerprint = await readFingerprint(readOnly(run));
+    const records = memoryRecords();
+    const record = {
+      id: 'stopped-branch-release', sha: SHA, stage: 'stopped', code: { chainDigest: chainDigest([]) },
+      stopped: { at: '2026-11-11T08:00:00Z', stage: 'others', reason: 'synthetic branch stop' },
+      companies: {
+        test: { result: 'ok', readBack: { fingerprint: serialize(fingerprint) } },
+        early: { result: 'ok' }, rest: { result: 'ok' },
+      },
+      events: [], decisions: [],
+    };
+    records.save(record);
+    const runFor = vi.fn((company) => {
+      if (company.slug === 'test') return run;
+      throw new Error(`${company.slug} was already ok and must be skipped`);
+    });
+    const deps = {
+      registry: { companies }, testSlug: 'test', chain: [], accepted: [], sha: SHA, codeDeploy: 'branch', records, runFor,
+      served: async () => ({ sha: SHA.slice(0, 12), deployedAt: null }), pushRelease: vi.fn(),
+      now: () => new Date('2026-11-11T10:00:00Z'), log: () => {}, wait: { timeoutMs: 0, intervalMs: 0, sleep: async () => {} },
+    };
+    await expect(continueRelease(deps)).rejects.toThrow(/record a retry decision dated after/);
+    record.decisions.push({ at: '2026-11-11T09:00:00Z', kind: 'retry', text: 'retry the branch stop' });
+    records.save(record);
+    const result = await continueRelease(deps);
+    expect(result.stage).toBe('released');
+    expect(deps.pushRelease).toHaveBeenCalledWith(SHA);
+    expect(runFor.mock.calls.map(([company]) => company.slug)).toEqual(['test']);
+  });
+
+  it('records an unrelated paused release rollback without closing or changing its stage', async () => {
+    const records = memoryRecords();
+    records.save({
+      id: 'unrelated-paused-release', stage: 'paused', events: [{ at: '2026-11-11T08:00:00Z', what: 'started a paused release' }], decisions: [],
+      companies: { test: { result: 'ok' } },
+    });
+    const rollbackCode = vi.fn(async () => ({}));
+    const listDeployments = vi.fn(async () => [{ uid: 'current-live' }, { uid: 'previous-live' }]);
+    await rollback({
+      registry: { companies }, records, rollbackCode, listDeployments, log: () => {},
+      env: { FLEET_ALLOW_PROVIDER_WRITES: '1' }, now: () => new Date('2026-11-11T09:00:00Z'),
+    }, { slug: 'early', apply: true });
+    const saved = await records.latest();
+    expect(saved.stage).toBe('paused');
+    expect(saved.closedAt).toBeUndefined();
+    expect(saved.decisions).toHaveLength(1);
+    expect(saved.decisions[0].kind).toBe('rollback');
+    expect(saved.events.at(-1)).toMatchObject({ company: 'early', kind: 'rollback', what: 'rolled back early code to previous-live' });
   });
 
   it('rollback dry-run shows stored deployments and changes nothing', async () => {

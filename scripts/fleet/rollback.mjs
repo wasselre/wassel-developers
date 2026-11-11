@@ -2,7 +2,8 @@
 /**
  * Shows or rolls back to an earlier Vercel production deployment for one company. Dry-run is the
  * default; --apply requires FLEET_ALLOW_PROVIDER_WRITES=1. Databases never roll backwards.
- * An applied rollback writes an event and a rollback decision, and closes the latest release.
+ * An applied rollback writes an event and decision. It closes the release only when that release
+ * is stopped or in waves and holds this company's wave deployment; an unrelated release keeps its stage.
  *
  * node scripts/fleet/rollback.mjs --slug <slug> [--to <deploymentId>] [--apply]
  */
@@ -54,9 +55,11 @@ export async function rollback(deps, { slug, to, apply = false }) {
     kind: 'rollback',
     text: `Rolled back ${slug} code from ${current ?? 'an unknown deployment'} to ${target}; the database was not rolled back.`,
   });
-  record.events.push({ at, what: `rolled back ${slug} code to ${target}` });
-  record.stage = 'closed';
-  record.closedAt = at;
+  record.events.push({ at, company: slug, kind: 'rollback', what: `rolled back ${slug} code to ${target}` });
+  if (['waves', 'stopped'].includes(record.stage) && stored.deploymentId) {
+    record.stage = 'closed';
+    record.closedAt = at;
+  }
   await deps.records.save(record);
   deps.log(`Rolled back ${slug} to ${target}. Verify /api/version and the sign-in page.`);
   return { changed: true, current, previous, target };

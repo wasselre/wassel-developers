@@ -1,24 +1,39 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Bell, Check, Pencil, Send, Trash2 } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { UndoProvider, useUndo } from '@/components/ui/standard/UndoProvider';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import '@/components/ui/standard/tokens.css';
 import './designStandardPreview.css';
 
 if (!import.meta.env.DEV) throw new Error('Design standard preview is development-only.');
 
+const wait = (duration: number) => new Promise<void>((resolve) => { window.setTimeout(resolve, duration); });
+
 function Preview() {
   const state = new URLSearchParams(window.location.search).get('state') === 'computer' ? 'computer' : 'phone';
-  const [saveResult, setSaveResult] = useState<'saved' | undefined>();
-  const [failureKey, setFailureKey] = useState(0);
-  const [stage, setStage] = useState('مهتم');
-  const { run: moveStage, undoBar } = useUndoableAction({
-    action: () => setStage('موعد'),
-    onUndo: () => setStage('مهتم'),
-    message: 'نقلنا سارة إلى: موعد',
-  });
+  const undoState = new URLSearchParams(window.location.search).get('state') === 'undo';
+  const [saveCount, setSaveCount] = useState(0);
+  const [failure, setFailure] = useState<{ attempt: number } | null>({ attempt: 1 });
+  const [stage, setStage] = useState(undoState ? 'موعد' : 'مهتم');
+  const retryCount = useRef(0);
+  const nameField = useRef<HTMLInputElement>(null);
+  const { run: moveStage } = useUndoableAction();
+  const { show } = useUndo();
+
+  useEffect(() => {
+    if (!undoState) return;
+    show({
+      message: 'نقلنا سارة إلى: موعد',
+      duration: 30000,
+      undo: async () => {
+        await wait(150);
+        setStage('مهتم');
+      },
+    });
+  }, [show, undoState]);
 
   return (
     <main className={`design-preview design-preview--${state}`} dir="rtl">
@@ -37,10 +52,13 @@ function Preview() {
         <div className="design-preview__task-action">
           <Button
             fullWidth
+            savable
             icon={<Check />}
-            result={saveResult}
-            onResultEnd={() => setSaveResult(undefined)}
-            onClick={() => setSaveResult('saved')}
+            data-save-count={saveCount}
+            onClick={async () => {
+              await wait(250);
+              setSaveCount((count) => count + 1);
+            }}
           >
             حفظ بيانات سارة
           </Button>
@@ -93,22 +111,52 @@ function Preview() {
         <section className="design-preview__card" aria-labelledby="undo-example">
           <h2 id="undo-example">إجراء يمكن التراجع عنه</h2>
           <p>المرحلة الآن: <strong>{stage}</strong></p>
-          <Button tone="secondary" onClick={moveStage}>نقل سارة إلى موعد</Button>
+          <Button
+            tone="secondary"
+            onClick={() => {
+              void moveStage({
+                action: () => setStage('موعد'),
+                message: 'نقلنا سارة إلى: موعد',
+                undo: async () => {
+                  await wait(150);
+                  setStage('مهتم');
+                },
+              });
+            }}
+          >
+            نقل سارة إلى موعد
+          </Button>
           <p className="design-preview__meta">يحدث النقل فوراً، ويبقى «تراجع» متاحاً 5 ثوانٍ.</p>
         </section>
 
         <section className="design-preview__card design-preview__form-card" aria-labelledby="failure-example">
           <h2 id="failure-example">الفشل فوق النموذج</h2>
-          <FailureBanner
-            key={failureKey}
-            message="لم يُحفظ: لا يوجد اتصال. بياناتك ما زالت هنا."
-            onRetry={() => new Promise<void>((resolve) => { window.setTimeout(resolve, 400); })}
-          />
-          <Button tone="quiet" onClick={() => setFailureKey((key) => key + 1)}>إظهار رسالة الفشل</Button>
+          {failure && (
+            <FailureBanner
+              message="لم يُحفظ: لا يوجد اتصال. بياناتك ما زالت هنا."
+              attempt={failure.attempt}
+              returnFocusRef={nameField}
+              onRetry={async () => {
+                await wait(300);
+                retryCount.current += 1;
+                if (retryCount.current === 1) throw new Error('لم تنجح إعادة المحاولة. بياناتك ما زالت هنا.');
+              }}
+              onClose={() => setFailure(null)}
+            />
+          )}
+          <Button
+            tone="quiet"
+            onClick={() => {
+              retryCount.current = 0;
+              setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1 }));
+            }}
+          >
+            إظهار رسالة الفشل
+          </Button>
           <form className="design-preview__form" onSubmit={(event) => event.preventDefault()}>
             <div className="design-preview__field">
               <label htmlFor="preview-name">الاسم</label>
-              <input id="preview-name" defaultValue="سارة القحطاني" />
+              <input ref={nameField} id="preview-name" defaultValue="سارة القحطاني" />
             </div>
             <div className="design-preview__field">
               <label htmlFor="preview-phone">رقم الجوال</label>
@@ -117,9 +165,8 @@ function Preview() {
           </form>
         </section>
       </div>
-      {undoBar}
     </main>
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Preview />);
+createRoot(document.getElementById('root')!).render(<UndoProvider><Preview /></UndoProvider>);

@@ -1,9 +1,12 @@
+import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button, IconButton } from './Button';
+import { UndoProvider } from './UndoProvider';
 
 let renderer: ReactTestRenderer | null = null;
+const withProvider = (children: ReactElement) => <UndoProvider>{children}</UndoProvider>;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -19,9 +22,9 @@ afterEach(() => {
 
 describe('Button', () => {
   it('uses a button type, hides its icon and links the disabled reason', () => {
-    const html = renderToStaticMarkup(
+    const html = renderToStaticMarkup(withProvider(
       <Button icon={<svg />} disabledReason="اختر وحدة" aria-describedby="extra">إرسال</Button>,
-    );
+    ));
 
     expect(html).toContain('type="button"');
     expect(html).toContain('disabled=""');
@@ -32,13 +35,15 @@ describe('Button', () => {
     expect(html).toContain('اختر وحدة');
   });
 
-  it('marks a busy button disabled and ignores repeated clicks', () => {
+  it('keeps its accessible name while busy and ignores repeated clicks', () => {
     const onClick = vi.fn();
-    act(() => { renderer = create(<Button busy onClick={onClick}>حفظ</Button>); });
+    act(() => { renderer = create(withProvider(<Button busy onClick={onClick}>حفظ</Button>)); });
     const button = renderer!.root.findByType('button');
 
-    expect(button.props.disabled).toBe(true);
+    expect(button.props['aria-disabled']).toBe(true);
     expect(button.props['aria-busy']).toBe(true);
+    expect(button.props['aria-live']).toBeUndefined();
+    expect(renderer!.root.findByProps({ className: 'standard-button__content' }).props['aria-hidden']).toBeUndefined();
     act(() => {
       button.props.onClick({ preventDefault() {} });
       button.props.onClick({ preventDefault() {} });
@@ -46,29 +51,69 @@ describe('Button', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it('shows the saved result for two seconds and calls onResultEnd once', () => {
-    const onResultEnd = vi.fn();
-    act(() => { renderer = create(<Button result="saved" onResultEnd={onResultEnd}>حفظ</Button>); });
+  it('reserves saved-result width only for result-capable buttons', () => {
+    const ordinary = renderToStaticMarkup(withProvider(<Button tone="quiet">تراجع</Button>));
+    const saving = renderToStaticMarkup(withProvider(<Button savable>حفظ</Button>));
 
-    expect(renderer!.root.findByType('button').props['data-result']).toBe('saved');
-    expect(renderer!.root.findByProps({ className: 'standard-button__result' }).props['aria-hidden']).toBe(false);
+    expect(ordinary).not.toContain('standard-button__result');
+    expect(saving).toContain('standard-button__result');
+  });
+
+  it('shows a controlled saved result for two seconds and blocks clicks during it', () => {
+    const onResultEnd = vi.fn();
+    const onClick = vi.fn();
+    act(() => { renderer = create(withProvider(<Button result="saved" onResultEnd={onResultEnd} onClick={onClick}>حفظ</Button>)); });
+    const button = () => renderer!.root.findByType('button');
+
+    expect(button().props['data-result']).toBe('saved');
+    act(() => { button().props.onClick({ preventDefault() {} }); });
+    expect(onClick).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1999); });
-    expect(renderer!.root.findByType('button').props['data-result']).toBe('saved');
+    expect(button().props['data-result']).toBe('saved');
     expect(onResultEnd).not.toHaveBeenCalled();
 
     act(() => { vi.advanceTimersByTime(1); });
-    expect(renderer!.root.findByType('button').props['data-result']).toBeUndefined();
+    expect(button().props['data-result']).toBeUndefined();
     expect(onResultEnd).toHaveBeenCalledTimes(1);
-    act(() => { vi.advanceTimersByTime(5000); });
-    expect(onResultEnd).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(renderer!.toJSON())).toContain('تم الحفظ');
   });
 
-  it('does not restart a completed result while the prop remains saved', () => {
-    act(() => { renderer = create(<Button result="saved">حفظ</Button>); });
-    act(() => { vi.advanceTimersByTime(2000); });
-    act(() => { renderer!.update(<Button result="saved">حفظ</Button>); });
+  it('automatically shows busy then saved when onClick returns a promise', async () => {
+    let finish!: () => void;
+    const onClick = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    act(() => { renderer = create(withProvider(<Button savable onClick={onClick}>حفظ</Button>)); });
+    const button = () => renderer!.root.findByType('button');
 
-    expect(renderer!.root.findByType('button').props['data-result']).toBeUndefined();
+    act(() => { button().props.onClick({ preventDefault() {} }); });
+    expect(button().props['aria-busy']).toBe(true);
+    expect(renderer!.root.findByProps({ className: 'standard-button__content' }).props['aria-hidden']).toBeUndefined();
+    act(() => { button().props.onClick({ preventDefault() {} }); });
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    await act(async () => { finish(); await Promise.resolve(); });
+    expect(button().props['aria-busy']).toBeUndefined();
+    expect(button().props['data-result']).toBe('saved');
+    act(() => { button().props.onClick({ preventDefault() {} }); });
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(button().props['data-result']).toBeUndefined();
+    expect(button().props['aria-disabled']).toBeUndefined();
+  });
+
+  it('leaves a rejected click retryable without showing a saved result', async () => {
+    const onClick = vi.fn(async () => { throw new Error('failed'); });
+    act(() => { renderer = create(withProvider(<Button savable onClick={onClick}>حفظ</Button>)); });
+    const button = () => renderer!.root.findByType('button');
+
+    await act(async () => {
+      button().props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(button().props['aria-busy']).toBeUndefined();
+    expect(button().props['data-result']).toBeUndefined();
+    expect(button().props['aria-disabled']).toBeUndefined();
   });
 });
 

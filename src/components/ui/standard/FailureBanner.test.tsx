@@ -1,18 +1,30 @@
+import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FailureBanner } from './FailureBanner';
+import { UndoProvider } from './UndoProvider';
 
 let renderer: ReactTestRenderer | null = null;
+const withProvider = (children: ReactElement) => <UndoProvider>{children}</UndoProvider>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+});
 
 afterEach(() => {
   if (renderer) act(() => renderer!.unmount());
   renderer = null;
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('FailureBanner', () => {
-  it('announces the message and provides retry and close controls', () => {
-    const html = renderToStaticMarkup(<FailureBanner message="لم يُحفظ" onRetry={() => {}} />);
+  it('announces the message and provides retry and caller-controlled close controls', () => {
+    const html = renderToStaticMarkup(withProvider(
+      <FailureBanner message="لم يُحفظ" attempt={1} onRetry={() => {}} onClose={() => {}} />,
+    ));
 
     expect(html).toContain('role="alert"');
     expect(html).toContain('لم يُحفظ');
@@ -20,41 +32,84 @@ describe('FailureBanner', () => {
     expect(html).toContain('aria-label="إغلاق"');
   });
 
-  it('stays busy during retry, ignores another retry and closes on success', async () => {
+  it('stays busy during retry, ignores another retry and asks the caller to close on success', async () => {
     let succeed!: () => void;
     const onRetry = vi.fn(() => new Promise<void>((resolve) => { succeed = resolve; }));
-    await act(async () => { renderer = create(<FailureBanner message="لم يُحفظ" onRetry={onRetry} />); });
+    const onClose = vi.fn();
+    const focus = vi.fn();
+    const target = { focus, isConnected: true } as unknown as HTMLElement;
+    await act(async () => {
+      renderer = create(withProvider(
+        <FailureBanner message="لم يُحفظ" attempt={1} onRetry={onRetry} onClose={onClose} returnFocusRef={{ current: target }} />,
+      ));
+    });
     const retry = () => renderer!.root.findAllByType('button')[0];
 
     await act(async () => { retry().props.onClick({ preventDefault() {} }); });
-    expect(retry().props.disabled).toBe(true);
     expect(retry().props['aria-busy']).toBe(true);
     await act(async () => { retry().props.onClick({ preventDefault() {} }); });
     expect(onRetry).toHaveBeenCalledTimes(1);
 
     await act(async () => { succeed(); await Promise.resolve(); });
-    expect(renderer!.toJSON()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(renderer!.toJSON()).not.toBeNull();
+    act(() => { vi.runOnlyPendingTimers(); });
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 
-  it('stays visible and becomes retryable when retry fails', async () => {
-    const onRetry = vi.fn(async () => { throw new Error('offline'); });
-    await act(async () => { renderer = create(<FailureBanner message="لم يُحفظ" onRetry={onRetry} />); });
+  it('re-announces a failed retry and focuses the retry button', async () => {
+    const onRetry = vi.fn(async () => { throw new Error('لم تنجح إعادة المحاولة'); });
+    const focus = vi.fn();
+    await act(async () => {
+      renderer = create(
+        withProvider(<FailureBanner message="لم يُحفظ" attempt={1} onRetry={onRetry} onClose={() => {}} />),
+        { createNodeMock: () => ({ focus }) },
+      );
+    });
 
     await act(async () => {
-      renderer!.root.findAllByType('button')[0].props.onClick();
+      renderer!.root.findAllByType('button')[0].props.onClick({ preventDefault() {} });
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(renderer!.toJSON()).not.toBeNull();
-    expect(renderer!.root.findAllByType('button')[0].props.disabled).toBe(false);
+    expect(renderer!.root.findByProps({ className: 'standard-failure-banner__retry-failure' }).children)
+      .toContain('لم تنجح إعادة المحاولة');
+    expect(renderer!.root.findAllByType('button')[0].props['aria-busy']).toBeUndefined();
+    expect(focus).toHaveBeenCalled();
   });
 
-  it('stays closed after the close button is pressed', async () => {
+  it('resets retry feedback for a new failure with the same message', async () => {
+    const onRetry = vi.fn(async () => { throw new Error('failed'); });
+    const banner = (attempt: number) => withProvider(
+      <FailureBanner message="لم يُحفظ" attempt={attempt} onRetry={onRetry} onClose={() => {}} />,
+    );
+    await act(async () => { renderer = create(banner(1)); });
+    await act(async () => {
+      renderer!.root.findAllByType('button')[0].props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(renderer!.root.findAllByProps({ className: 'standard-failure-banner__retry-failure' })).toHaveLength(1);
+
+    await act(async () => { renderer!.update(banner(2)); });
+    expect(renderer!.root.findAllByProps({ className: 'standard-failure-banner__retry-failure' })).toHaveLength(0);
+    expect(renderer!.root.findByProps({ className: 'standard-failure-banner' }).props.role).toBe('alert');
+  });
+
+  it('leaves visibility to the caller and restores focus after close', async () => {
     const onClose = vi.fn();
-    await act(async () => { renderer = create(<FailureBanner message="لم يُحفظ" onRetry={() => {}} onClose={onClose} />); });
+    const focus = vi.fn();
+    const target = { focus, isConnected: true } as unknown as HTMLElement;
+    await act(async () => {
+      renderer = create(withProvider(
+        <FailureBanner message="لم يُحفظ" attempt={1} onRetry={() => {}} onClose={onClose} returnFocusRef={{ current: target }} />,
+      ));
+    });
 
     await act(async () => { renderer!.root.findAllByType('button')[1].props.onClick(); });
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(renderer!.toJSON()).toBeNull();
+    expect(renderer!.toJSON()).not.toBeNull();
+    act(() => { vi.runOnlyPendingTimers(); });
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 });

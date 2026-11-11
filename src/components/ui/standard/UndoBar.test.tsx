@@ -1,8 +1,11 @@
+import type { ReactElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UndoBar } from './UndoBar';
+import { UndoProvider } from './UndoProvider';
 
 let renderer: ReactTestRenderer | null = null;
+const withProvider = (children: ReactElement) => <UndoProvider>{children}</UndoProvider>;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -21,16 +24,17 @@ function bar() {
 }
 
 describe('UndoBar', () => {
-  it('calls undo exactly once and never expires afterwards', () => {
+  it('calls undo exactly once and never expires afterwards', async () => {
     const onUndo = vi.fn();
     const onExpire = vi.fn();
-    act(() => { renderer = create(<UndoBar message="نقلنا سارة" onUndo={onUndo} onExpire={onExpire} />); });
+    act(() => { renderer = create(withProvider(<UndoBar message="نقلنا سارة" onUndo={onUndo} onExpire={onExpire} />)); });
     const undo = renderer!.root.findByType('button');
 
-    expect(bar().props.role).toBe('status');
-    act(() => {
-      undo.props.onClick();
-      undo.props.onClick();
+    expect(bar().props.role).toBeUndefined();
+    await act(async () => {
+      undo.props.onClick({ preventDefault() {} });
+      undo.props.onClick({ preventDefault() {} });
+      await Promise.resolve();
       vi.advanceTimersByTime(5000);
     });
     expect(onUndo).toHaveBeenCalledTimes(1);
@@ -39,7 +43,7 @@ describe('UndoBar', () => {
 
   it('expires exactly once after five seconds', () => {
     const onExpire = vi.fn();
-    act(() => { renderer = create(<UndoBar message="نقلنا سارة" onUndo={() => {}} onExpire={onExpire} />); });
+    act(() => { renderer = create(withProvider(<UndoBar message="نقلنا سارة" onUndo={() => {}} onExpire={onExpire} />)); });
 
     act(() => { vi.advanceTimersByTime(4999); });
     expect(onExpire).not.toHaveBeenCalled();
@@ -50,7 +54,7 @@ describe('UndoBar', () => {
 
   it('pauses while hovered and resumes with the remaining time', () => {
     const onExpire = vi.fn();
-    act(() => { renderer = create(<UndoBar message="نقلنا سارة" onUndo={() => {}} onExpire={onExpire} />); });
+    act(() => { renderer = create(withProvider(<UndoBar message="نقلنا سارة" onUndo={() => {}} onExpire={onExpire} />)); });
 
     act(() => { vi.advanceTimersByTime(2000); });
     act(() => { bar().props.onMouseEnter(); });
@@ -67,7 +71,7 @@ describe('UndoBar', () => {
 
   it('stays paused when the pointer leaves while focus is inside', () => {
     const onExpire = vi.fn();
-    act(() => { renderer = create(<UndoBar message="نقلنا سارة" onUndo={() => {}} onExpire={onExpire} />); });
+    act(() => { renderer = create(withProvider(<UndoBar message="نقلنا سارة" onUndo={() => {}} onExpire={onExpire} />)); });
 
     act(() => {
       bar().props.onFocusCapture();
@@ -79,5 +83,36 @@ describe('UndoBar', () => {
     act(() => { bar().props.onBlurCapture({ relatedTarget: null }); });
     act(() => { vi.advanceTimersByTime(5000); });
     expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays visible and busy during undo, then shows a failure and allows retry', async () => {
+    const focus = vi.fn();
+    const onUndo = vi.fn()
+      .mockRejectedValueOnce(new Error('لم نتمكن من التراجع'))
+      .mockResolvedValueOnce(undefined);
+    const onExpire = vi.fn();
+    act(() => {
+      renderer = create(
+        withProvider(<UndoBar message="نقلنا سارة" onUndo={onUndo} onExpire={onExpire} onDismiss={() => {}} />),
+        { createNodeMock: () => ({ focus }) },
+      );
+    });
+
+    await act(async () => {
+      renderer!.root.findByType('button').props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(renderer!.root.findByProps({ className: 'standard-undo-bar__failure' }).children).toContain('لم نتمكن من التراجع');
+    expect(focus).toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(10000); });
+    expect(onExpire).not.toHaveBeenCalled();
+    await act(async () => {
+      renderer!.root.findAllByType('button')[0].props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+    });
+    expect(onUndo).toHaveBeenCalledTimes(2);
+    expect(renderer!.root.findAllByProps({ className: 'standard-undo-bar__failure' })).toHaveLength(0);
   });
 });

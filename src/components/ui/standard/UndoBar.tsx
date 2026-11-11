@@ -5,26 +5,42 @@ import './UndoBar.css';
 
 export interface UndoBarProps {
   message: string;
-  onUndo: () => void;
+  onUndo: () => void | Promise<void>;
   onExpire: () => void;
+  onDismiss?: () => void;
   duration?: number;
 }
 
-export function UndoBar({ message, onUndo, onExpire, duration = 5000 }: UndoBarProps) {
+function failureText(reason: unknown) {
+  return reason instanceof Error && reason.message
+    ? reason.message
+    : 'لم نتمكن من التراجع. بياناتك ما زالت هنا.';
+}
+
+export function UndoBar({ message, onUndo, onExpire, onDismiss, duration = 5000 }: UndoBarProps) {
   const [paused, setPaused] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ id: number; message: string } | null>(null);
   const remaining = useRef(duration);
   const settled = useRef(false);
   const hovered = useRef(false);
   const focused = useRef(false);
+  const mounted = useRef(true);
+  const attempts = useRef(0);
+  const undoButton = useRef<HTMLButtonElement>(null);
   const callbacks = useRef({ onUndo, onExpire });
   callbacks.current = { onUndo, onExpire };
 
-  const finish = useCallback((kind: 'undo' | 'expire') => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const expire = useCallback(() => {
     if (settled.current) return;
     settled.current = true;
     setPaused(true);
-    if (kind === 'undo') callbacks.current.onUndo();
-    else callbacks.current.onExpire();
+    callbacks.current.onExpire();
   }, []);
 
   useEffect(() => {
@@ -36,20 +52,37 @@ export function UndoBar({ message, onUndo, onExpire, duration = 5000 }: UndoBarP
   }, [message, duration]);
 
   useEffect(() => {
-    if (paused || settled.current) return;
+    if (paused || settled.current || busy || failure) return;
     const startedAt = Date.now();
-    const timer = window.setTimeout(() => finish('expire'), remaining.current);
+    const timer = window.setTimeout(expire, remaining.current);
     return () => {
       window.clearTimeout(timer);
       if (!settled.current) remaining.current = Math.max(0, remaining.current - (Date.now() - startedAt));
     };
-  }, [paused, message, duration, finish]);
+  }, [paused, busy, failure, message, duration, expire]);
 
-  const pause = () => setPaused(true);
+  const undo = async () => {
+    if (settled.current || busy) return;
+    settled.current = true;
+    setBusy(true);
+    setPaused(true);
+    setFailure(null);
+    try {
+      await callbacks.current.onUndo();
+      if (mounted.current) setBusy(false);
+    } catch (reason) {
+      if (!mounted.current) return;
+      settled.current = false;
+      setBusy(false);
+      setFailure({ id: ++attempts.current, message: failureText(reason) });
+      undoButton.current?.focus();
+    }
+  };
+
   const blur = (event: FocusEvent<HTMLDivElement>) => {
     if (event.relatedTarget && event.currentTarget.contains(event.relatedTarget)) return;
     focused.current = false;
-    setPaused(hovered.current);
+    setPaused(hovered.current || busy || Boolean(failure));
   };
 
   return (
@@ -57,18 +90,27 @@ export function UndoBar({ message, onUndo, onExpire, duration = 5000 }: UndoBarP
       <div className="standard-undo-bar-reservation" aria-hidden="true" />
       <div
         className="standard-undo-bar"
-        role="status"
-        onMouseEnter={() => { hovered.current = true; pause(); }}
-        onMouseLeave={() => { hovered.current = false; setPaused(focused.current); }}
-        onFocusCapture={() => { focused.current = true; pause(); }}
+        onMouseEnter={() => { hovered.current = true; setPaused(true); }}
+        onMouseLeave={() => { hovered.current = false; setPaused(focused.current || busy || Boolean(failure)); }}
+        onFocusCapture={() => { focused.current = true; setPaused(true); }}
         onBlurCapture={blur}
       >
         <div className="standard-undo-bar__body">
           <p>{message}</p>
-          <Button tone="quiet" className="standard-undo-bar__undo" onClick={() => finish('undo')}>
+          <Button
+            ref={undoButton}
+            tone="quiet"
+            className="standard-undo-bar__undo"
+            busy={busy}
+            onClick={() => { void undo(); }}
+          >
             تراجع
           </Button>
+          {failure && onDismiss && (
+            <Button tone="quiet" className="standard-undo-bar__dismiss" onClick={onDismiss}>إغلاق</Button>
+          )}
         </div>
+        {failure && <p key={failure.id} className="standard-undo-bar__failure" role="alert">{failure.message}</p>}
         <span
           className={`standard-undo-bar__time${paused ? ' standard-undo-bar__time--paused' : ''}`}
           style={{ animationDuration: `${duration}ms` }}

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type MouseEventHandler, type ReactNode } from 'react';
+import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type MouseEventHandler, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
+import { useUndo } from './UndoProvider';
 import './tokens.css';
 import './Button.css';
 
@@ -12,16 +13,18 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: ReactNode;
   fullWidth?: boolean;
   result?: 'saved';
+  savable?: boolean;
   onResultEnd?: () => void;
 }
 
-export function Button({
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({
   tone = 'main',
   busy = false,
   disabledReason,
   icon,
   fullWidth = false,
   result,
+  savable = false,
   onResultEnd,
   type = 'button',
   disabled = false,
@@ -30,52 +33,93 @@ export function Button({
   onClick,
   'aria-describedby': describedBy,
   ...props
-}: ButtonProps) {
+}, ref) {
   const reasonId = useId();
   const reason = disabledReason?.trim();
-  const [showResult, setShowResult] = useState(false);
+  const { announce } = useUndo();
+  const [manualResult, setManualResult] = useState(false);
+  const [automaticBusy, setAutomaticBusy] = useState(false);
+  const [automaticResult, setAutomaticResult] = useState(false);
+  const automaticLock = useRef(false);
+  const mounted = useRef(true);
   const resultEnd = useRef(onResultEnd);
   resultEnd.current = onResultEnd;
-  const isDisabled = disabled || busy || Boolean(reason);
+  const isBusy = busy || automaticBusy;
+  const showResult = manualResult || automaticResult;
+  const isDisabled = disabled || Boolean(reason);
+  const isBlocked = isDisabled || isBusy || showResult;
+  const reservesResult = savable || result === 'saved' || automaticBusy || automaticResult;
   const classes = [
     'standard-button',
     `standard-button--${tone}`,
     fullWidth && 'standard-button--full',
-    busy && 'standard-button--busy',
+    isBusy && 'standard-button--busy',
     className,
   ].filter(Boolean).join(' ');
 
   useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      automaticLock.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (result !== 'saved') {
-      setShowResult(false);
+      setManualResult(false);
       return;
     }
-    setShowResult(true);
+    setManualResult(true);
     const timer = window.setTimeout(() => {
-      setShowResult(false);
+      setManualResult(false);
       resultEnd.current?.();
     }, 2000);
     return () => window.clearTimeout(timer);
   }, [result]);
 
+  useEffect(() => {
+    if (showResult) announce('تم الحفظ');
+  }, [showResult, announce]);
+
   const handleClick: MouseEventHandler<HTMLButtonElement> = (event) => {
-    if (isDisabled) {
+    if (isBlocked || automaticLock.current) {
       event.preventDefault();
       return;
     }
-    onClick?.(event);
+    const pending = (onClick as ((event: MouseEvent<HTMLButtonElement>) => unknown) | undefined)?.(event);
+    if (!pending || (typeof pending !== 'object' && typeof pending !== 'function')
+      || typeof (pending as PromiseLike<void>).then !== 'function') return;
+    automaticLock.current = true;
+    setAutomaticBusy(true);
+    Promise.resolve(pending).then(() => {
+      if (!mounted.current) return;
+      setAutomaticBusy(false);
+      setAutomaticResult(true);
+      const timer = window.setTimeout(() => {
+        if (!mounted.current) return;
+        automaticLock.current = false;
+        setAutomaticResult(false);
+      }, 2000);
+      return timer;
+    }, () => {
+      if (!mounted.current) return;
+      automaticLock.current = false;
+      setAutomaticBusy(false);
+    });
   };
 
   return (
     <span className={`standard-button-wrap${fullWidth ? ' standard-button-wrap--full' : ''}`}>
       <button
         {...props}
+        ref={ref}
         type={type}
         className={classes}
         disabled={isDisabled}
-        aria-busy={busy || undefined}
+        aria-disabled={isBlocked || undefined}
+        aria-busy={isBusy || undefined}
         aria-describedby={[describedBy, reason && reasonId].filter(Boolean).join(' ') || undefined}
-        aria-live="polite"
         data-tone={tone}
         data-result={showResult ? 'saved' : undefined}
         onClick={handleClick}
@@ -84,16 +128,18 @@ export function Button({
           {icon && <span className="standard-button__icon" aria-hidden="true">{icon}</span>}
           <span>{children}</span>
         </span>
-        <span className="standard-button__result" aria-hidden={!showResult}>
-          <Check aria-hidden="true" />
-          <span>تم الحفظ</span>
-        </span>
-        {busy && <span className="standard-button__spinner" aria-hidden="true" />}
+        {reservesResult && (
+          <span className="standard-button__result" aria-hidden={!showResult}>
+            <Check aria-hidden="true" />
+            <span>تم الحفظ</span>
+          </span>
+        )}
+        {isBusy && <span className="standard-button__spinner" aria-hidden="true" />}
       </button>
       {reason && <span id={reasonId} className="standard-button__reason">{reason}</span>}
     </span>
   );
-}
+});
 
 export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   label: string;

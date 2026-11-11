@@ -13,7 +13,21 @@ BEGIN
   END IF;
 END $band_check$;
 
-ALTER TABLE public.ai_price_book DROP CONSTRAINT IF EXISTS ai_price_book_provider_model_effective_from_key;
+DO $band_unique$
+DECLARE constraint_name name;
+BEGIN
+  SELECT c.conname INTO constraint_name
+  FROM pg_constraint c
+  WHERE c.conrelid = 'public.ai_price_book'::regclass
+    AND c.contype = 'u'
+    AND (SELECT array_agg(a.attname::text ORDER BY k.ord)
+         FROM unnest(c.conkey) WITH ORDINALITY k(attnum, ord)
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum)
+      = ARRAY['provider', 'model', 'effective_from'];
+  IF constraint_name IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE public.ai_price_book DROP CONSTRAINT %I', constraint_name);
+  END IF;
+END $band_unique$;
 CREATE UNIQUE INDEX IF NOT EXISTS ai_price_book_provider_model_from_band_key
   ON public.ai_price_book(provider, model, effective_from, (COALESCE(prompt_tokens_above, 0)));
 
@@ -74,9 +88,10 @@ BEGIN
   WHERE b.provider = u.provider
     AND b.effective_from <= u.created_at
     AND (b.model = u.model OR u.model LIKE b.model || '%')
-    AND COALESCE(b.prompt_tokens_above, 0) <= u.input_tokens + u.cache_read_tokens + u.cache_write_tokens
-  ORDER BY (b.model = u.model) DESC, length(b.model) DESC, b.effective_from DESC,
-    COALESCE(b.prompt_tokens_above, 0) DESC
+    AND (COALESCE(b.prompt_tokens_above, 0) = 0
+      OR u.input_tokens + u.cache_read_tokens + u.cache_write_tokens > b.prompt_tokens_above)
+  ORDER BY (b.model = u.model) DESC, length(b.model) DESC,
+    COALESCE(b.prompt_tokens_above, 0) DESC, b.effective_from DESC
   LIMIT 1;
   IF p.id IS NULL THEN
     RETURN NULL;

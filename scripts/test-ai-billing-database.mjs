@@ -18,11 +18,13 @@ const load = async (suffix) => {
 
 // The ledger, price list and cost trigger as production has them (foundation_02, security_boundaries),
 // the policies the migration removes, one carried-over price function and the runner's queue.
+const foundation02 = readFileSync('supabase/migrations/20261005154822_foundation_02.sql', 'utf8');
+const priceBookDdl = foundation02.match(/CREATE TABLE IF NOT EXISTS public\."ai_price_book" \([\s\S]*?\n\);\nALTER TABLE public\."ai_price_book" ENABLE ROW LEVEL SECURITY;/);
+assert.ok(priceBookDdl, 'the fixture must use the real foundation_02 price-book DDL');
+await db.exec(priceBookDdl[0]);
+assert.equal((await db.query(`SELECT conname FROM pg_constraint
+  WHERE conrelid = 'public.ai_price_book'::regclass AND conname = 'ai_price_book_provider_model_from_key'`)).rows.length, 1);
 await db.exec(`
-CREATE TABLE public.ai_price_book (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), provider text NOT NULL, model text NOT NULL,
-  input_per_m numeric(12,6), output_per_m numeric(12,6), cache_read_per_m numeric(12,6), cache_write_per_m numeric(12,6),
-  unit_price numeric(12,6), unit_kind text, effective_from timestamptz NOT NULL DEFAULT '-infinity', source text, notes text,
-  updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid, UNIQUE (provider, model, effective_from));
 CREATE TABLE public.ai_usage (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
   area text NOT NULL, call_site text NOT NULL, operation text, provider text NOT NULL, model text NOT NULL, status text NOT NULL DEFAULT 'ok',
   error text, is_fallback boolean NOT NULL DEFAULT false, fallback_from text, input_tokens integer NOT NULL DEFAULT 0,
@@ -162,11 +164,19 @@ await check('prices are seeded with sources, and a dated snapshot prices by pref
 await check('Haiku 5.5 is billable in both prompt bands and Sonnet 5.5 has its cache-read price', async () => {
   const sonnet = await one(`select cache_read_per_m from ai_price_book where provider = 'anthropic' and model = 'claude-sonnet-5-5'`);
   assert.equal(Number(sonnet.cache_read_per_m), 0.10);
-  const lower = await record({ model: 'claude-haiku-5-5', input: 90_000 });
-  const higher = await record({ model: 'claude-haiku-5-5', input: 120_000 });
-  assert.equal(lower.bill_class, 'billable'); assert.equal(higher.bill_class, 'billable');
-  near(lower.cost_usd, 90_000 / 1e6 * 0.10);
-  near(higher.cost_usd, 120_000 / 1e6 * 0.50);
+  const below = await record({ model: 'claude-haiku-5-5', input: 99_999 });
+  const boundary = await record({ model: 'claude-haiku-5-5', input: 100_000 });
+  const above = await record({ model: 'claude-haiku-5-5', input: 100_001 });
+  assert.deepEqual([below.bill_class, boundary.bill_class, above.bill_class], ['billable', 'billable', 'billable']);
+  near(below.cost_usd, 99_999 / 1e6 * 0.10);
+  near(boundary.cost_usd, 100_000 / 1e6 * 0.10);
+  near(above.cost_usd, 100_001 / 1e6 * 0.50);
+  const cachedBoundary = (await q(`INSERT INTO ai_usage(area, call_site, provider, model, input_tokens, cache_read_tokens)
+    VALUES ('sales', 'test', 'anthropic', 'claude-haiku-5-5', 90000, 10000) RETURNING *`))[0];
+  near(cachedBoundary.cost_usd, 90000 / 1e6 * 0.10 + 10000 / 1e6 * 0.01);
+  const migrationUnique = await one(`SELECT indexname FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename = 'ai_price_book' AND indexname = 'ai_price_book_provider_model_from_band_key'`);
+  assert.ok(migrationUnique, 'the migration applies over the real foundation constraint and installs the band key');
   const bands = await q(`select prompt_tokens_above, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m
     from ai_price_book where provider = 'anthropic' and model = 'claude-haiku-5-5' order by prompt_tokens_above`);
   assert.deepEqual(bands.map((b) => [b.prompt_tokens_above, Number(b.input_per_m), Number(b.output_per_m), Number(b.cache_read_per_m), Number(b.cache_write_per_m)]),

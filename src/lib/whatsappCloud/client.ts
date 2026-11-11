@@ -30,6 +30,8 @@ export interface CloudLineFacts {
   quality_rating: string | null;
   messaging_limit: string | null;
   checked_at: string | null;
+  signup_state?: string;
+  signup_error?: { en?: string; ar?: string } | null;
 }
 
 export interface CloudLineDraft extends WhatsAppDraft {
@@ -55,7 +57,7 @@ export async function loadCloudLines(): Promise<CloudLineDraft[]> {
   const client = db();
   const [setup, facts] = await Promise.all([
     client.rpc('app_whatsapp_setup'),
-    client.from('app_whatsapp_cloud_lines').select('session_name, phone_number_id, waba_id, verified_name, name_status, quality_rating, messaging_limit, checked_at'),
+    client.from('app_whatsapp_cloud_lines').select('session_name, phone_number_id, waba_id, verified_name, name_status, quality_rating, messaging_limit, checked_at, signup_state, signup_error'),
   ]);
   if (setup.error) throw new Error('WhatsApp setup is not installed or this account cannot manage it.');
   if (facts.error) throw new Error(facts.error.message);

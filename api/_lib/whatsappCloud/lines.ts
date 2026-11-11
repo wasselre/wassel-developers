@@ -8,6 +8,9 @@ import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappClou
 import { getServiceSupabase } from '../supabaseServer.js';
 
 export interface CloudLineRecord {
+  /** Server-only: used to read this line's own secret, never selected into a browser answer. */
+  id?: string | null;
+  tokenSecretName?: string | null;
   /** The line's session name, which is also `device_id` on its messages. */
   session: string;
   phoneNumberId: string;
@@ -21,17 +24,21 @@ export interface CloudLineRecord {
 }
 
 interface Row {
+  id?: string | null;
+  token_secret_name?: string | null;
   session_name: string;
   phone_number_id: string;
   waba_id: string;
   connection: { purpose: 'sales' | 'operations'; expected_phone: string | null; pairing_enabled: boolean; inbound_enabled: boolean; provider: string } | null;
 }
 
-const SELECT = 'session_name, phone_number_id, waba_id, connection:app_whatsapp_connections!inner(purpose, expected_phone, pairing_enabled, inbound_enabled, provider)';
+const SELECT = 'id, token_secret_name, session_name, phone_number_id, waba_id, connection:app_whatsapp_connections!inner(purpose, expected_phone, pairing_enabled, inbound_enabled, provider)';
 
 function record(row: Row | null): CloudLineRecord | null {
   if (!row?.connection || row.connection.provider !== 'meta_cloud') return null;
   return {
+    id: row.id ?? null,
+    tokenSecretName: row.token_secret_name ?? null,
     session: row.session_name,
     phoneNumberId: row.phone_number_id,
     wabaId: row.waba_id,

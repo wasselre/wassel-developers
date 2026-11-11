@@ -75,7 +75,8 @@ export function resolveConversationIdentity(input: {
   const chatWid = typeof data.wid === 'string' && data.wid ? data.wid : null;
   if (!chatWid) return { status: 'incomplete', reason: 'missing-wid' };
 
-  const phone = typeof data.phone === 'string' && data.phone ? data.phone : null;
+  // For a hidden-number thread the existing transport field carries its BSUID, never a fabricated phone.
+  const phone = typeof data.phone === 'string' && data.phone ? data.phone : chatWid.startsWith('bsuid:') ? chatWid : null;
   if (!phone) return { status: 'incomplete', reason: 'missing-phone' };
 
   const preferred = input.preferredDeviceId ?? null;

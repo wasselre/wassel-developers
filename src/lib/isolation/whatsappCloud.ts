@@ -1,16 +1,13 @@
 // WhatsApp on Meta's official platform (docs/whatsapp/official-platform.md).
-//
-// The capability's switches live here, as the reservation templates' do, because the
-// middleware loads this module natively and a plain JSON import fails there. Turning a switch
-// on or off is a reviewed change; the owner switched every part on on 2026-11-03 to test on the
-// test company. A company without its own four values (APP_WA_CLOUD_*) and a registered,
-// active official line stays inert: nothing can reach Meta for it. Routes and server egress
-// open only while their own switch is on. Egress is Meta's Graph API at this version and nothing else: a
-// registered number's messages edge, reading a number or a received file, downloading that
-// file from Meta's file host, and a registered account's templates. Which numbers and
-// accounts are registered takes a database read: see permitsWhatsAppCloudLine
-// (api/_lib/networkIsolation.ts).
+// Each switch is a reviewed capability. Sign-up, coexistence and wallet-paid Meta messages
+// are off by default; usage metering records provider facts locally without outbound calls.
 import { deploymentProjectRef } from './deployment.js';
+
+export const GRAPH_VERSION = 'v27.0';
+export const GRAPH_ORIGIN = 'https://graph.facebook.com';
+export const MEDIA_ORIGIN = 'https://lookaside.fbsbx.com';
+export const META_SDK_URL = 'https://connect.facebook.net/en_US/sdk.js';
+export const CLOUD_SIGNUP_CONTROL_PATH = '/v1/cloud-signup/exchange';
 
 export type CloudBinding = {
   application: string;
@@ -19,17 +16,20 @@ export type CloudBinding = {
   sendingEnabled: boolean;
   templateSendingEnabled: boolean;
   mediaEnabled: boolean;
-  /** List, create and delete the account's templates in Settings. */
   templateManagementEnabled: boolean;
-  /** Automated flows: started by the webhook, carried on by the timer. */
   flowsEnabled: boolean;
-  /** Broadcasts of an approved template, sent by the timer. */
   broadcastsEnabled: boolean;
+  signupEnabled: boolean;
+  coexistenceEnabled: boolean;
+  /** Local, idempotent recording only; this alone never opens a route or a network call. */
+  usageMeteringEnabled: boolean;
+  /** Route 1 only. Route 3 (the client's card pays Meta) is the default. */
+  walletMetaBillingEnabled: boolean;
 };
 
 export const whatsappCloudCapability: CloudBinding = {
   application: 'wassel-developers',
-  graphVersion: 'v26.0',
+  graphVersion: GRAPH_VERSION,
   inboundEnabled: true,
   sendingEnabled: true,
   templateSendingEnabled: true,
@@ -37,21 +37,19 @@ export const whatsappCloudCapability: CloudBinding = {
   templateManagementEnabled: true,
   flowsEnabled: true,
   broadcastsEnabled: true,
+  signupEnabled: false,
+  coexistenceEnabled: false,
+  usageMeteringEnabled: true,
+  walletMetaBillingEnabled: false,
 };
 
-export const GRAPH_ORIGIN = 'https://graph.facebook.com';
-/** Where Meta serves a received file; the download needs the same token. */
-export const MEDIA_ORIGIN = 'https://lookaside.fbsbx.com';
 const META_ID = '[0-9]{5,30}';
+let sdkRequested = false;
 
 function approved(binding: CloudBinding): boolean {
-  return binding.application === 'wassel-developers' && !!deploymentProjectRef() && /^v[0-9]{1,3}\.[0-9]$/.test(binding.graphVersion);
+  return binding.application === 'wassel-developers' && !!deploymentProjectRef() && binding.graphVersion === GRAPH_VERSION;
 }
 
-/**
- * Each route opens only while its part is on, and each handler still checks its own caller:
- * Meta's signature, the timer's secret, or the person's permission.
- */
 export function whatsappCloudPathEnabled(path: string, binding: CloudBinding = whatsappCloudCapability): boolean {
   if (!approved(binding)) return false;
   switch (path) {
@@ -59,6 +57,8 @@ export function whatsappCloudPathEnabled(path: string, binding: CloudBinding = w
       return binding.inboundEnabled === true;
     case '/api/whatsapp/cloud-line':
       return binding.inboundEnabled === true || binding.sendingEnabled === true;
+    case '/api/whatsapp/cloud-signup':
+      return binding.signupEnabled === true;
     case '/api/whatsapp/cloud-send':
     case '/api/whatsapp/cloud-read':
       return binding.sendingEnabled === true;
@@ -68,6 +68,8 @@ export function whatsappCloudPathEnabled(path: string, binding: CloudBinding = w
       return binding.templateManagementEnabled === true || binding.templateSendingEnabled === true;
     case '/api/whatsapp/cloud-flow':
       return binding.flowsEnabled === true && binding.sendingEnabled === true;
+    case '/api/whatsapp/cloud-broadcast':
+      return binding.broadcastsEnabled === true;
     case '/api/whatsapp/cloud-tick':
       return binding.flowsEnabled === true || binding.broadcastsEnabled === true || binding.templateManagementEnabled === true;
     default:
@@ -79,18 +81,24 @@ function graphPath(binding: CloudBinding): string {
   return `^/${binding.graphVersion.replace('.', '\\.')}/(${META_ID})`;
 }
 
-/** The Meta phone number id a messages URL names, or null for any other URL. */
 export function cloudPhoneNumberId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
   if (url.origin !== GRAPH_ORIGIN) return null;
-  const match = url.pathname.match(new RegExp(`${graphPath(binding)}/messages$`));
-  return match?.[1] ?? null;
+  return url.pathname.match(new RegExp(`${graphPath(binding)}/messages$`))?.[1] ?? null;
 }
 
-/** The WhatsApp account id a templates URL names, or null for any other URL. */
+export function cloudRegisterPhoneNumberId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
+  if (url.origin !== GRAPH_ORIGIN) return null;
+  return url.pathname.match(new RegExp(`${graphPath(binding)}/register$`))?.[1] ?? null;
+}
+
 export function cloudAccountId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
   if (url.origin !== GRAPH_ORIGIN) return null;
-  const match = url.pathname.match(new RegExp(`${graphPath(binding)}/message_templates$`));
-  return match?.[1] ?? null;
+  return url.pathname.match(new RegExp(`${graphPath(binding)}/message_templates$`))?.[1] ?? null;
+}
+
+export function cloudSubscriptionAccountId(url: URL, binding: CloudBinding = whatsappCloudCapability): string | null {
+  if (url.origin !== GRAPH_ORIGIN) return null;
+  return url.pathname.match(new RegExp(`${graphPath(binding)}/subscribed_apps$`))?.[1] ?? null;
 }
 
 function onlyKeys(url: URL, allowed: string[]): boolean {
@@ -117,19 +125,14 @@ function permitsTemplates(url: URL, method: string, binding: CloudBinding): bool
   return false;
 }
 
-/**
- * The route alone: a POST to a number's messages edge while sending is on; a GET of one Meta
- * object (a number's own fields, or a received file) while inbound or sending is on; the
- * file itself from Meta's file host while media is on; and an account's templates while
- * template management is on (reading them also while template sending is on). No
- * credentials or fragments in the URL.
- */
 export function permitsWhatsAppCloud(url: URL, method: string, binding: CloudBinding = whatsappCloudCapability): boolean {
   if (!approved(binding) || url.username || url.password || url.hash) return false;
   if (url.origin === MEDIA_ORIGIN) {
     return method === 'GET' && binding.mediaEnabled === true && url.pathname.startsWith('/whatsapp_business/attachments/');
   }
   if (url.origin !== GRAPH_ORIGIN) return false;
+  if (binding.signupEnabled === true && method === 'POST' && !url.search
+      && (cloudSubscriptionAccountId(url, binding) !== null || cloudRegisterPhoneNumberId(url, binding) !== null)) return true;
   if (cloudAccountId(url, binding) !== null) return permitsTemplates(url, method, binding);
   if (method === 'POST') {
     return binding.sendingEnabled === true && !url.search && cloudPhoneNumberId(url, binding) !== null;
@@ -137,4 +140,35 @@ export function permitsWhatsAppCloud(url: URL, method: string, binding: CloudBin
   if (method !== 'GET' || !new RegExp(`${graphPath(binding)}$`).test(url.pathname)) return false;
   if (url.search === '') return binding.mediaEnabled === true;
   return (binding.inboundEnabled === true || binding.sendingEnabled === true) && /^\?fields=[a-z_,]{1,300}$/.test(url.search);
+}
+
+/** The control plane exchanges the code; it, not the company deployment, holds Meta's app secret. */
+export function cloudSignupControlOrigin(value = typeof process !== 'undefined' ? process.env.APP_WHATSAPP_CONTROL_URL : undefined): string | null {
+  if (!value?.trim()) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export function permitsWhatsAppCloudSignup(url: URL, method: string, binding: CloudBinding = whatsappCloudCapability): boolean {
+  const origin = cloudSignupControlOrigin();
+  return binding.signupEnabled === true && method === 'POST' && origin !== null
+    && url.origin === origin && url.pathname === CLOUD_SIGNUP_CONTROL_PATH
+    && !url.username && !url.password && !url.search && !url.hash;
+}
+
+/** A click's short-lived permission for the exact SDK script, never a blanket Facebook permit. */
+export async function withWhatsAppCloudSdk<T>(load: () => Promise<T>, binding: CloudBinding = whatsappCloudCapability): Promise<T> {
+  if (!binding.signupEnabled) throw new Error('Official WhatsApp sign-up is switched off.');
+  sdkRequested = true;
+  try { return await load(); } finally { sdkRequested = false; }
+}
+
+export function permitsWhatsAppCloudSdk(url: URL, method: string, binding: CloudBinding = whatsappCloudCapability): boolean {
+  return sdkRequested && binding.signupEnabled === true && method === 'GET'
+    && url.origin === 'https://connect.facebook.net' && url.pathname === '/en_US/sdk.js'
+    && !url.search && !url.hash && !url.username && !url.password;
 }

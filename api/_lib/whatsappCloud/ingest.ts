@@ -27,9 +27,10 @@ export interface CloudLine {
   internal: boolean;
 }
 
-/** `<digits>@c.us`, the chat id every line uses, so a customer's thread is the same whichever line they reach. */
-export function cloudChatWid(phoneDigits: string | null): string | null {
-  return phoneDigits ? `${phoneDigits}@c.us` : null;
+/** A visible phone shares the usual thread; a hidden number has its own business-scoped thread. */
+export function cloudChatWid(phoneDigits: string | null, userId?: string | null): string | null {
+  if (phoneDigits) return `${phoneDigits}@c.us`;
+  return userId && /^[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/.test(userId) ? `bsuid:${userId}` : null;
 }
 
 /**
@@ -115,22 +116,16 @@ export type InboundResult =
   /** Kept out on purpose; the reason goes to the log. */
   | { stored: false; reason: 'no_phone' | 'reaction_target' };
 
-/**
- * Stores one customer message and updates its conversation.
- *
- * A sender who hides their number arrives with only a business-scoped id. The inbox
- * keys every thread by phone today, so such a message cannot open a thread yet: it is
- * refused here and the endpoint keeps it in the dead-letter queue until the inbox
- * learns those ids (milestone 2 in `docs/whatsapp/official-platform.md`).
- */
+/** Stores one customer message and its conversation, including a customer whose number is hidden. */
 export async function ingestInbound(message: CloudInboundMessage, line: CloudLine, receivedAt: string = new Date().toISOString()): Promise<InboundResult> {
-  const chatWid = cloudChatWid(message.fromPhone);
+  const chatWid = cloudChatWid(message.fromPhone, message.userId);
   if (!chatWid) return { stored: false, reason: 'no_phone' };
-  const phone = `+${message.fromPhone}`;
+  const phone = message.fromPhone ? `+${message.fromPhone}` : null;
+  const senderKey = message.fromPhone ?? message.userId;
 
   if (message.type === 'reaction') {
     if (!message.reaction) return { stored: false, reason: 'reaction_target' };
-    const rowId = `reaction_${message.reaction.messageId}_${message.fromPhone}`;
+    const rowId = `reaction_${message.reaction.messageId}_${senderKey}`;
     if (!message.reaction.emoji) {
       const { error } = await getServiceSupabase().from('chat_messages').delete().eq('id', rowId);
       if (error) throw new Error(`WhatsApp reaction removal: ${error.message}`);
@@ -141,7 +136,7 @@ export async function ingestInbound(message: CloudInboundMessage, line: CloudLin
     return { stored: true, isNew: false, chatWid };
   }
 
-  const inFunnel = !line.internal;
+  const inFunnel = !line.internal && phone !== null;
   const ad = inFunnel ? await attachAdResolution(cloudAdReferral(message.referral, receivedAt), { body: message.text }) : null;
   const row = inboundRow(message, line, chatWid, receivedAt, ad);
   const { isNew } = await upsertChatMessage(row);
@@ -164,9 +159,7 @@ export async function ingestInbound(message: CloudInboundMessage, line: CloudLin
     group: null,
   });
 
-  // An ad lead becomes a client with its first touch, exactly as on the gateway path.
-  // The message is already stored, so a failure here is logged and never fails the delivery.
-  if (isNew && resolvedAd && inFunnel) {
+  if (isNew && resolvedAd && inFunnel && phone) {
     try {
       const { error } = await getServiceSupabase().rpc('mos_capture_ad_acquisition', {
         p_phone: phone,

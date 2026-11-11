@@ -239,8 +239,21 @@ export function audienceCount(audience: Audience): Promise<{ count: number; opte
   return rpc('app_whatsapp_broadcast_audience', { p_audience: audience });
 }
 
-export function scheduleBroadcast(id: string, at: string | null, version: number): Promise<CloudBroadcast> {
-  return rpc('app_whatsapp_broadcast_schedule', { p_id: id, p_at: at, p_version: version });
+export interface CloudBroadcastEstimate {
+  count: number;
+  price_sar: number | null;
+  total_sar: number | null;
+  currency: 'SAR';
+}
+
+export async function estimateBroadcast(id: string): Promise<CloudBroadcastEstimate> {
+  const answer = await cloudFetch<{ estimate: CloudBroadcastEstimate }>('/api/whatsapp/cloud-broadcast', { body: { action: 'estimate', id } });
+  return answer.estimate;
+}
+
+export async function scheduleBroadcast(id: string, at: string | null, version: number): Promise<CloudBroadcast> {
+  const answer = await cloudFetch<{ broadcast: CloudBroadcast }>('/api/whatsapp/cloud-broadcast', { body: { action: 'schedule', id, scheduled_at: at, version } });
+  return answer.broadcast;
 }
 
 export function cancelBroadcast(id: string): Promise<CloudBroadcast> {

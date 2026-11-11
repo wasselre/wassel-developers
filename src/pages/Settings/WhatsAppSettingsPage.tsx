@@ -15,6 +15,7 @@ import { serviceOn } from '@/lib/services';
 import OfficialLinesPanel from '@/pages/WhatsAppCloud/OfficialLinesPanel';
 import TemplatesPanel from '@/pages/WhatsAppCloud/TemplatesPanel';
 import TagsPanel from '@/pages/WhatsAppCloud/TagsPanel';
+import OfficialSignupButton from '@/pages/WhatsAppCloud/OfficialSignupButton';
 
 export default function WhatsAppSettingsPage() {
   // Connections, line orders, line alerts and the assistant each have their own key.
@@ -25,6 +26,7 @@ export default function WhatsAppSettingsPage() {
   const canOrderLines = useHas('technical', 'whatsapp.lines.order');
   const canCancelLines = useHas('technical', 'whatsapp.lines.cancel');
   const canViewUsage = useHas('technical', 'whatsapp.usage.view');
+  const canOfficial = useHas('technical', 'whatsapp.official.connect');
   // Official lines on Meta's platform: their templates and the conversation tags (docs/whatsapp/official-platform.md).
   const canTemplates = useHas('sales', 'templates.manage');
   const canTags = useHas('sales', 'tags.manage');
@@ -35,11 +37,11 @@ export default function WhatsAppSettingsPage() {
       descAr="طلب خطوط الشركة وتجهيزها وربطها. صلاحيات المحادثات تُضبط في «الفريق والصلاحيات»."
       descEn="Order, prepare and pair company lines. Conversation access is set in Team & Access."
       icon={MessageCircle}
-      color="#5b3d83"
+      color="#6B4226"
       tabs={[
         { id: 'numbers', page: 'settings_whatsapp', allowed: canConnect || canAssignLines, ar: 'الاتصال والأرقام', en: 'Connection & numbers', icon: Phone, render: () => <WhatsAppSetupPanel /> },
-        { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: serviceOn('/api/whatsapp/line-order') && (canOrderLines || canCancelLines || canViewUsage), ar: 'إضافة خط', en: 'Add a line', icon: CirclePlus, render: () => <WhatsAppAddLinePanel /> },
-        { id: 'official', page: 'settings_whatsapp', allowed: canConnect, ar: 'الخطوط الرسمية', en: 'Official lines', icon: BadgeCheck, render: () => <OfficialLinesPanel /> },
+        { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: canOfficial || (serviceOn('/api/whatsapp/line-order') && (canOrderLines || canCancelLines || canViewUsage)), ar: 'إضافة خط', en: 'Add a line', icon: CirclePlus, render: () => <WhatsAppAddLinePanel officialSignup={<OfficialSignupButton />} /> },
+        { id: 'official', page: 'settings_whatsapp', allowed: canConnect || canOfficial, ar: 'الخطوط الرسمية', en: 'Official lines', icon: BadgeCheck, render: () => <OfficialLinesPanel /> },
         { id: 'templates', page: 'settings_whatsapp', allowed: canTemplates, ar: 'قوالب الرسائل', en: 'Templates', icon: FileText, render: () => <TemplatesPanel /> },
         { id: 'tags', page: 'settings_whatsapp', allowed: canTags, ar: 'الوسوم', en: 'Tags', icon: Tags, render: () => <TagsPanel /> },
         { id: 'alerts', page: 'settings_whatsapp', allowed: canAlerts, ar: 'تنبيهات الخطوط', en: 'Line alerts', icon: BellRing, render: () => <WhatsAppLineAlertsPanel /> },

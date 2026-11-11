@@ -79,6 +79,7 @@ function callerClient(req: Request): SupabaseClient | null {
  * 9-digit local number, `05…`, `9665…` and `+9665…` all collapse to one wid.
  */
 export function chatWidFromPhone(phone: string): string | null {
+  if (/^bsuid:[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/.test(phone)) return phone;
   let d = (phone ?? '').replace(/\D/g, '');
   if (!d) return null;
   if (d.startsWith('00')) d = d.slice(2);
@@ -98,7 +99,7 @@ export async function authorizeWhatsappSend(args: {
 }): Promise<SendAuthResult> {
   const svc = getServiceSupabase();
   const chatWid = args.chatWid ?? (args.phone ? chatWidFromPhone(args.phone) : null);
-  if (!chatWid) {
+  if (!chatWid || (chatWid.startsWith('bsuid:') && !/^bsuid:[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/.test(chatWid))) {
     return { ok: false, status: 400, error: 'a recipient phone or chat is required', reason: 'no_recipient' };
   }
 
@@ -189,6 +190,11 @@ export async function authorizeWhatsappSend(args: {
       error: 'this conversation is not in your scope',
       reason: 'not_permitted',
     };
+  }
+
+  // A BSUID can only answer a visible thread Meta opened; knowing an id never starts a thread.
+  if (chatWid.startsWith('bsuid:')) {
+    return { ok: false, status: 403, error: 'this business-scoped conversation is not available', reason: 'not_permitted' };
   }
 
   const { data: mayCreate } = await svc.rpc('wassell_user_has_action', {
@@ -336,7 +342,7 @@ export async function recordOutboundMessage(args: {
     subtype: null,
     body: args.body ?? null,
     from_phone: null,
-    to_phone: `+${digits}`,
+    to_phone: args.chatWid.startsWith('bsuid:') ? null : `+${digits}`,
     // 'sent' is what we can honestly claim: the gateway accepted it. The
     // delivered/read progression arrives later on the ack webhook.
     ack,

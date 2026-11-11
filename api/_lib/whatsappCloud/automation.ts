@@ -41,9 +41,10 @@ export async function optOutWord(line: CloudLineRecord, message: CloudInboundMes
     { onConflict: 'chat_wid' },
   );
   if (error) throw new Error(`Opt-outs: ${error.message}`);
-  if (broadcastsOn()) {
+  const recipient = message.fromPhone ? `+${message.fromPhone}` : message.userId;
+  if (broadcastsOn() && recipient) {
     const reference = `optout:${message.messageId}`;
-    const sent = await sendOnCloudLine(line, { phone: `+${message.fromPhone}`, body: STOPPED_REPLY, reference });
+    const sent = await sendOnCloudLine(line, { phone: recipient, body: STOPPED_REPLY, reference });
     await recordOutboundMessage({ chatWid, deviceId: line.session, body: STOPPED_REPLY, reference, sendSource: 'opt_out', messageWid: sent.wid, outcome: 'accepted' });
   }
   return true;

@@ -268,9 +268,14 @@ export async function upsertChatMessage(row: ChatMessageRow): Promise<{ isNew: b
  * the system. Cheap to make structurally impossible. (WA-22.)
  */
 const CHAT_WID_RE = /^[0-9]+@(c\.us|g\.us|lid|newsletter|broadcast|status)$/i;
+const BSUID_CHAT_WID_RE = /^bsuid:[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/;
+
+export function isBusinessScopedChatWid(wid: string): boolean {
+  return BSUID_CHAT_WID_RE.test(wid);
+}
 
 export function isValidChatWid(wid: string): boolean {
-  return CHAT_WID_RE.test(wid);
+  return CHAT_WID_RE.test(wid) || isBusinessScopedChatWid(wid);
 }
 
 /**
@@ -379,10 +384,8 @@ export async function bumpConversationRecord(args: {
     }
   }
 
-  // Operations-line thread: the conversation record above is all we do. No
-  // client-link resolution, no sales-funnel reconcile — an officer is not a
-  // lead. This is the inbound half of the sales/ops separation.
-  if (args.isOperations || args.group) return;
+  // Internal, group and hidden-number threads never create or resolve a phone-based sales lead.
+  if (args.isOperations || args.group || isBusinessScopedChatWid(args.chatWid)) return;
 
   // A first inbound interaction creates the initial call; returning clients
   // get actionable reply work even when their previous deal was closed.

@@ -16,6 +16,7 @@ import { holdsAny } from '../_lib/workspaceAccess.js';
 import { classifyGraphError, mediaDownloadRequest, mediaInfoRequest } from '../_lib/whatsappCloud/graph.js';
 import { cloudLineBySession } from '../_lib/whatsappCloud/lines.js';
 import { refusalFor } from '../_lib/whatsappCloud/send.js';
+import { tokenForLine } from '../_lib/whatsappCloud/token.js';
 
 export const config = { runtime: 'nodejs', regions: ['bom1'], maxDuration: 60 };
 
@@ -44,8 +45,9 @@ async function handler(req: Request): Promise<Response> {
     if (kept.data) return file(await kept.data.arrayBuffer(), message.media_mime ?? kept.data.type ?? 'application/octet-stream');
 
     const line = await cloudLineBySession(message.device_id);
-    const token = process.env.APP_WA_CLOUD_TOKEN;
-    if (!line || !token) return jsonError(410, 'This file can no longer be fetched from Meta');
+    if (!line) return jsonError(410, 'This file can no longer be fetched from Meta');
+    const token = await tokenForLine(line);
+    if (!token) return jsonError(410, 'This file can no longer be fetched from Meta');
     const auth = { token };
     const infoRequest = mediaInfoRequest(auth, mediaId);
     const info = await fetch(infoRequest.url, infoRequest.init);

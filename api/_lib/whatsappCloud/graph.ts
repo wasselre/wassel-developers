@@ -57,6 +57,27 @@ export function graphUrl(path: string, version: string = whatsappCloudCapability
   return `${GRAPH_ORIGIN}/${version}/${path}`;
 }
 
+export const BUSINESS_SCOPED_USER_ID = /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/;
+
+/** Meta's BSUID send uses recipient, without to; a phone send keeps its existing shape. */
+export function cloudRecipient(value: string): { recipient_type: 'individual'; recipient: string } | { recipient_type: 'individual'; to: string } {
+  if (BUSINESS_SCOPED_USER_ID.test(value)) return { recipient_type: 'individual', recipient: value };
+  return { recipient_type: 'individual', to: recipientDigits(value) };
+}
+
+export function subscribeAppRequest(auth: GraphAuth, wabaId: string, callbackUri: string, verifyToken: string): GraphRequest {
+  if (callbackUri.length > 200 || !callbackUri.startsWith('https://') || !verifyToken) throw new GraphInputError('The webhook override is not complete.');
+  return post(auth, `${graphId(wabaId, 'The WhatsApp account id')}/subscribed_apps`, {
+    override_callback_uri: callbackUri,
+    verify_token: verifyToken,
+  });
+}
+
+export function registerPhoneRequest(auth: GraphAuth, phoneNumberId: string, pin: string): GraphRequest {
+  if (!/^[0-9]{6}$/.test(pin)) throw new GraphInputError('The registration PIN must have six digits.');
+  return post(auth, `${graphId(phoneNumberId, 'The phone number id')}/register`, { messaging_product: 'whatsapp', pin });
+}
+
 function post(auth: GraphAuth, path: string, body: unknown): GraphRequest {
   return {
     url: graphUrl(path, auth.version),
@@ -76,8 +97,7 @@ export function textRequest(auth: GraphAuth, phoneNumberId: string, to: string, 
   if (body.trim() === '') throw new GraphInputError('The message is empty.');
   return post(auth, messagePath(phoneNumberId), {
     messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: recipientDigits(to),
+    ...cloudRecipient(to),
     ...(options.replyTo ? { context: { message_id: options.replyTo } } : {}),
     type: 'text',
     text: { body, preview_url: options.previewUrl === true },
@@ -88,8 +108,7 @@ export function templateRequest(auth: GraphAuth, phoneNumberId: string, to: stri
   if (!/^[a-z0-9_]{1,512}$/.test(template.name)) throw new GraphInputError('The template name is not valid.');
   return post(auth, messagePath(phoneNumberId), {
     messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: recipientDigits(to),
+    ...cloudRecipient(to),
     type: 'template',
     template: {
       name: template.name,
@@ -114,8 +133,7 @@ export function mediaRequest(
   if (media.filename && kind === 'document') payload.filename = media.filename;
   return post(auth, messagePath(phoneNumberId), {
     messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: recipientDigits(to),
+    ...cloudRecipient(to),
     type: kind,
     [kind]: payload,
   });
@@ -150,8 +168,7 @@ export function buttonsRequest(auth: GraphAuth, phoneNumberId: string, to: strin
   }
   return post(auth, messagePath(phoneNumberId), {
     messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: recipientDigits(to),
+    ...cloudRecipient(to),
     type: 'interactive',
     interactive: {
       type: 'button',
@@ -179,8 +196,7 @@ export function listRequest(
   }
   return post(auth, messagePath(phoneNumberId), {
     messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to: recipientDigits(to),
+    ...cloudRecipient(to),
     type: 'interactive',
     interactive: {
       type: 'list',
@@ -310,8 +326,8 @@ export interface GraphError {
   pauseLine: boolean;
 }
 
-const LINE = new Set([0, 3, 10, 190, 368, 131005, 131031, 131037, 131042, 131045, 131048, 133010]);
-const RATE = new Set([4, 80007, 130429, 131056]);
+const LINE = new Set([0, 3, 10, 190, 368, 131005, 131031, 131037, 131042, 131045, 131048, 133005, 133006, 133008, 133009, 133010, 133015, 133016]);
+const RATE = new Set([4, 80007, 80008, 130429, 131056]);
 const TEMPORARY = new Set([1, 2, 131000, 131016, 131057, 133004]);
 const RECIPIENT = new Set([131021, 131026, 131049, 131050, 130472]);
 const TEMPLATE = new Set([132000, 132001, 132005, 132007, 132012, 132015, 132016]);

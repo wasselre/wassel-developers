@@ -62,7 +62,7 @@ export async function sendDueBroadcasts(budgetMs = 40_000, batch = 50): Promise<
         turn.failed += 1;
         continue;
       }
-      const phone = `+${row.chat_wid.split('@')[0] ?? ''}`;
+      const phone = row.chat_wid.startsWith('bsuid:') ? row.chat_wid.slice('bsuid:'.length) : `+${row.chat_wid.split('@')[0] ?? ''}`;
       const scope = builtInVariables({ name: row.name, phone });
       const params = row.params.map((p) => interpolate(p, scope));
       const reference = `broadcast:${row.broadcast_id}:${row.chat_wid}`;

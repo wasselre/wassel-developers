@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GRAPH_VERSION, whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud';
+import { billableFromPricingType, meterCloudStatus } from './usage';
+import type { CloudStatus } from './webhook';
+
+const status: CloudStatus = {
+  kind: 'status', wabaId: '1444133197851144', phoneNumberId: '1417581324770534',
+  messageId: 'wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQUFERjg0NDEzNDdFODU3MUMxMAA=',
+  status: 'sent', at: '2025-06-15T23:27:53.000Z', recipient: '16505551234', recipientUserId: 'US.13491208655302741918',
+  conversationId: '72b14d6bd5407799e66f64d1b338e567', billable: true, pricingCategory: 'marketing', pricingModel: 'PMP', pricingType: 'regular', errors: [],
+};
+
+function backend(event: Record<string, unknown> = {}) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  return {
+    calls,
+    rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      if (name === 'app_whatsapp_cloud_usage_prepare') return { data: {
+        recorded: true, message_id: status.messageId, status: status.status, meter: 'whatsapp_official_marketing',
+        billable: true, send_source: 'agent', hold_ref: null, wallet_completed: false, charged_sar: null, ...event,
+      }, error: null };
+      if (name === 'app_meter_record') return { data: { ok: true, mode: 'shadow', charged_sar: 0 }, error: null };
+      if (name === 'app_whatsapp_cloud_usage_wallet_done') return { data: null, error: null };
+      throw new Error(`unexpected ${name}`);
+    }),
+  };
+}
+
+describe('Meta pricing metering', () => {
+  it('uses Graph v27.0 and derives billable from type, not the deprecated flag', () => {
+    expect(GRAPH_VERSION).toBe('v27.0');
+    expect(billableFromPricingType('regular')).toBe(true);
+    expect(billableFromPricingType('free_customer_service')).toBe(false);
+    expect(billableFromPricingType('free_entry_point')).toBe(false);
+    expect(billableFromPricingType('free_group_customer_service')).toBe(false);
+    expect(billableFromPricingType('unknown')).toBeNull();
+    expect(billableFromPricingType(null)).toBeNull();
+  });
+
+  it('records locally without any wallet call by default', async () => {
+    const db = backend();
+    const result = await meterCloudStatus(status, { lineSession: 'app_official', database: db });
+    expect(result).toMatchObject({ recorded: true, send_source: 'agent', billable: true });
+    expect(db.calls.map((call) => call.name)).toEqual(['app_whatsapp_cloud_usage_prepare']);
+    expect(whatsappCloudCapability.walletMetaBillingEnabled).toBe(false);
+  });
+
+  it('uses one wallet reference on a retry after local recording', async () => {
+    const db = backend({ recorded: false });
+    await meterCloudStatus(status, { lineSession: 'app_official', database: db, binding: { ...whatsappCloudCapability, walletMetaBillingEnabled: true } });
+    expect(db.calls.map((call) => call.name)).toEqual(['app_whatsapp_cloud_usage_prepare', 'app_meter_record', 'app_whatsapp_cloud_usage_wallet_done']);
+    expect(db.calls[1]?.args).toMatchObject({ p_service: 'whatsapp_official_marketing', p_quantity: 1, p_ref: status.messageId });
+    expect(db.calls[2]?.args).toMatchObject({ p_message_id: status.messageId, p_charged: 0 });
+  });
+
+  it('makes no wallet call for free types or a completed retry', async () => {
+    for (const event of [{ billable: false, meter: 'whatsapp_official_service' }, { wallet_completed: true }]) {
+      const db = backend(event);
+      await meterCloudStatus(status, { lineSession: 'app_official', database: db, binding: { ...whatsappCloudCapability, walletMetaBillingEnabled: true } });
+      expect(db.calls.some((call) => call.name === 'app_meter_record')).toBe(false);
+    }
+  });
+
+  it('does not silently meter a disabled capability', async () => {
+    const db = backend();
+    expect(await meterCloudStatus(status, { lineSession: 'app_official', database: db, binding: { ...whatsappCloudCapability, usageMeteringEnabled: false } })).toBeNull();
+    expect(db.calls).toEqual([]);
+  });
+});

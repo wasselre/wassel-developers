@@ -13,6 +13,7 @@ import { authorizeWhatsappSend } from '../_lib/whatsappSendAuth.js';
 import { classifyGraphError, markReadRequest } from '../_lib/whatsappCloud/graph.js';
 import { cloudLineBySession } from '../_lib/whatsappCloud/lines.js';
 import { refusalFor } from '../_lib/whatsappCloud/send.js';
+import { tokenForLine } from '../_lib/whatsappCloud/token.js';
 
 export const config = {
   runtime: 'edge',
@@ -30,8 +31,8 @@ async function handler(req: Request): Promise<Response> {
     if (!auth.ok) return jsonError(auth.status, auth.error);
     const line = await cloudLineBySession(session);
     if (!line?.active) return jsonError(404, 'This is not an active official line');
-    const token = process.env.APP_WA_CLOUD_TOKEN;
-    if (!token) return jsonError(503, 'This deployment has no token for its official line');
+    const token = await tokenForLine(line);
+    if (!token) return jsonError(503, 'This official line has no token');
 
     const { data, error } = await getServiceSupabase().from('chat_messages').select('id')
       .eq('chat_wid', auth.chatWid).eq('device_id', line.session).eq('flow', 'in').like('id', 'wamid.%')

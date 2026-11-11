@@ -66,7 +66,7 @@ function db() {
 }
 
 function phoneOf(chatWid: string): string {
-  return `+${chatWid.split('@')[0] ?? ''}`;
+  return chatWid.startsWith('bsuid:') ? chatWid.slice('bsuid:'.length) : `+${chatWid.split('@')[0] ?? ''}`;
 }
 
 /** Active flows for a line, in the order a company arranged them. */

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GRAPH_VERSION } from '../../../src/lib/isolation/whatsappCloud';
 
 // The registry answers yes only for the test company's one official line.
 vi.mock('../whatsappCloud/lines.js', () => ({
@@ -10,10 +11,14 @@ const { guardMetaMutations } = await import('./transport.js');
 
 describe('the Meta write guard and official lines', () => {
   const before = { ...process.env };
-  beforeEach(() => { process.env.APP_ORIGIN = 'https://app.example'; process.env.APP_WA_TEMPLATES_ENABLED = 'false'; });
+  beforeEach(() => {
+    process.env.APP_PROJECT_REF = 'fakeverifywhatsap001';
+    process.env.APP_ORIGIN = 'https://app.example';
+    process.env.APP_WA_TEMPLATES_ENABLED = 'false';
+  });
   afterEach(() => { process.env = { ...before }; });
   const guarded = guardMetaMutations((async () => new Response('{}')) as typeof fetch);
-  const post = (path: string) => guarded(`https://graph.facebook.com/v26.0/${path}`, { method: 'POST', body: '{}' });
+  const post = (path: string) => guarded(`https://graph.facebook.com/${GRAPH_VERSION}/${path}`, { method: 'POST', body: '{}' });
 
   it('lets a registered line send and manage its own account\'s templates', async () => {
     await expect(post('1417581324770534/messages')).resolves.toBeInstanceOf(Response);

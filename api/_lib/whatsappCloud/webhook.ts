@@ -51,8 +51,8 @@ export interface CloudInboundMessage {
   phoneNumberId: string;
   displayPhone: string | null;
   messageId: string;
-  /** `from` exactly as Meta sent it: phone digits, or a business-scoped user id for someone who hides their number. */
-  from: string;
+  /** `from` exactly as Meta sent it; omitted when the customer hides their number. */
+  from: string | null;
   /** `from` when it is a phone number in international digits, otherwise null. */
   fromPhone: string | null;
   /** The business-scoped user id when Meta sends one. */
@@ -83,9 +83,11 @@ export interface CloudStatus {
   recipient: string | null;
   recipientUserId: string | null;
   conversationId: string | null;
+  /** Deprecated by Meta; retained for audit only, never for charging. */
   billable: boolean | null;
   pricingCategory: string | null;
   pricingModel: string | null;
+  pricingType: string | null;
   errors: CloudError[];
 }
 
@@ -240,10 +242,11 @@ function messageOf(raw: unknown, wabaId: string, phoneNumberId: string, displayP
   if (!message) return 'message is not an object';
   const messageId = str(message.id);
   const from = str(message.from);
+  const fromUserId = str(message.from_user_id);
   const type = str(message.type) ?? 'unknown';
-  if (!messageId || !from) return 'message without id or sender';
-  const contact = contacts.find((c) => str(c.wa_id) === from || str(c.user_id) === from) ?? null;
-  const userId = str(message.from_user_id) ?? str(contact?.user_id) ?? (phoneDigits(from) ? null : from);
+  if (!messageId || (!from && !fromUserId)) return 'message without id or sender';
+  const contact = contacts.find((c) => (from && str(c.wa_id) === from) || (fromUserId && str(c.user_id) === fromUserId)) ?? null;
+  const userId = fromUserId ?? str(contact?.user_id) ?? (phoneDigits(from) ? null : from);
   return {
     kind: 'message',
     wabaId,
@@ -283,6 +286,7 @@ function statusOf(raw: unknown, wabaId: string, phoneNumberId: string): CloudSta
     billable: typeof pricing?.billable === 'boolean' ? pricing.billable : null,
     pricingCategory: str(pricing?.category),
     pricingModel: str(pricing?.pricing_model),
+    pricingType: str(pricing?.type),
     errors: errorsOf(s.errors),
   };
 }

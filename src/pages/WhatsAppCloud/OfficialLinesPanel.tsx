@@ -1,6 +1,4 @@
-// Settings → WhatsApp → Official lines: numbers on Meta's official platform. A line is saved
-// with Meta's two ids, opened, then checked with Meta: only when Meta's number is the
-// registered phone does it take part in messages (docs/whatsapp/official-platform.md).
+// Settings → WhatsApp → Official lines: Meta sign-up or manual ids, then the shared activation check.
 import { useEffect, useState } from 'react';
 import { BadgeCheck, Plus, RefreshCw, Save, ShieldAlert } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -8,23 +6,26 @@ import { useHas } from '@/lib/access/useAccess';
 import { setWhatsAppPairing } from '@/lib/whatsappSetup/client';
 import { normalizeWhatsAppPhone, validOwnSession } from '@/lib/whatsappSetup/config';
 import { checkCloudLine, cloudCapability, loadCloudLines, saveCloudLine, type CloudLineDraft } from '@/lib/whatsappCloud/client';
-import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
 import { messagingLimitLabel, nameStatusLabel, qualityLabel } from './format';
+import OfficialSignupButton from './OfficialSignupButton';
 
 function emptyLine(existing: CloudLineDraft[]): CloudLineDraft {
-  const taken = new Set(existing.map((l) => l.session_name));
+  const taken = new Set(existing.map((line) => line.session_name));
   let n = 1;
   while (taken.has(n === 1 ? 'app_official' : `app_official_${n}`)) n += 1;
-  return {
-    session_name: n === 1 ? 'app_official' : `app_official_${n}`,
-    expected_phone: null, purpose: 'sales', label_ar: 'الخط الرسمي', label_en: 'Official line',
-    pairing_enabled: false, inbound_enabled: false, version: 0, provider: 'meta_cloud',
-    phone_number_id: '', waba_id: '', cloud: null,
-  };
+  return { session_name: n === 1 ? 'app_official' : `app_official_${n}`, expected_phone: null, purpose: 'sales', label_ar: 'الخط الرسمي', label_en: 'Official line', pairing_enabled: false, inbound_enabled: false, version: 0, provider: 'meta_cloud', phone_number_id: '', waba_id: '', cloud: null };
+}
+
+function dateLabel(value: string, ar: boolean): string {
+  const date = new Date(value);
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' as const;
+  return new Intl.DateTimeFormat(ar ? 'ar-SA-u-nu-latn' : 'en-GB-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year, hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Riyadh' })
+    .formatToParts(date).map((part) => part.type === 'literal' && part.value.includes(',') ? ' · ' : part.value).join('');
 }
 
 export default function OfficialLinesPanel() {
-  const ar = useAppStore((s) => s.language === 'ar');
+  const ar = useAppStore((state) => state.language === 'ar');
   const canConnect = useHas('technical', 'connections.manage');
   const capability = cloudCapability();
   const live = capability.inboundEnabled || capability.sendingEnabled;
@@ -33,122 +34,67 @@ export default function OfficialLinesPanel() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    void loadCloudLines()
-      .then((rows) => { if (alive) { setLines(rows); setReady(true); } })
-      .catch((err: unknown) => { if (alive) setError(err instanceof Error ? err.message : String(err)); });
-    return () => { alive = false; };
-  }, []);
-
-  const change = (index: number, patch: Partial<CloudLineDraft>) => setLines((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  const t = (en: string, arText: string) => ar ? arText : en;
+  const load = async () => {
+    try { setLines(await loadCloudLines()); setReady(true); setError(null); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+  };
+  useEffect(() => { let alive = true; void loadCloudLines().then((rows) => { if (alive) { setLines(rows); setReady(true); } }).catch((cause: unknown) => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)); }); return () => { alive = false; }; }, []);
+  const change = (index: number, patch: Partial<CloudLineDraft>) => setLines((rows) => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
   const run = async (index: number, step: () => Promise<CloudLineDraft>, done: string) => {
-    const line = lines[index];
-    if (!line) return;
+    const line = lines[index]; if (!line) return;
     setBusy(line.session_name); setError(null); setNotice(null);
     try {
       const saved = await step();
-      setLines((rows) => rows.map((row, i) => (i === index ? { ...row, ...saved } : row)));
-      setNotice(done);
-      void useAppStore.getState().loadWhatsAppNumbers().catch((err: unknown) => console.error('[whatsapp-cloud] device list refresh failed:', err));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
+      setLines((rows) => rows.map((row, i) => i === index ? { ...row, ...saved } : row)); setNotice(done);
+      void useAppStore.getState().loadWhatsAppNumbers().catch((cause: unknown) => console.error('[whatsapp-cloud] device list refresh failed:', cause));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    finally { setBusy(null); }
   };
   const save = (index: number) => {
-    const line = lines[index];
-    if (!line) return;
-    if (!validOwnSession(line.session_name)) { setError(ar ? 'اسم الخط يبدأ بـ app_ ثم حروف إنجليزية صغيرة أو أرقام.' : 'The line name starts with app_ then lowercase letters, digits or underscores.'); return; }
+    const line = lines[index]; if (!line) return;
+    if (!validOwnSession(line.session_name)) { setError(t('The line name starts with app_ then lowercase letters, digits or underscores.', 'اسم الخط يبدأ بـ app_ ثم حروف إنجليزية صغيرة أو أرقام.')); return; }
     let phone: string | null;
     try { phone = normalizeWhatsAppPhone(line.expected_phone ?? ''); } catch { phone = null; }
-    if (!phone) { setError(ar ? 'أدخل رقم الخط مع رمز الدولة.' : 'Enter the line\'s number with its country code.'); return; }
-    void run(index, () => saveCloudLine({ ...line, expected_phone: phone }), ar ? 'حُفظ الخط. افتحه ثم تحقق منه مع ميتا.' : 'Line saved. Open it, then check it with Meta.');
+    if (!phone) { setError(t("Enter the line's number with its country code.", 'أدخل رقم الخط مع رمز الدولة.')); return; }
+    void run(index, () => saveCloudLine({ ...line, expected_phone: phone }), t('Line saved. Open it, then check it with Meta.', 'حُفظ الخط. افتحه ثم تحقق منه مع ميتا.'));
   };
 
-  const t = (enText: string, arText: string) => (ar ? arText : enText);
-  return (
-    <section className="max-w-5xl space-y-4" dir={ar ? 'rtl' : 'ltr'} aria-label="Official WhatsApp lines">
-      <Panel
-        title={t('Official lines on Meta\'s platform', 'الخطوط الرسمية على منصة ميتا')}
-        hint={t('A new number only. A number linked to the cloud phone today must never be added here: moving it unlinks the gateway.',
-          'رقم جديد فقط. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم، فنقله يفصل البوابة.')}
-      >
-        {!live && (
-          <p role="status" className="mb-4 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-            <ShieldAlert size={16} className="mt-0.5 shrink-0" />
-            {t('Official lines are switched off in this deployment. Lines can be prepared; checking with Meta, sending and receiving wait for the switch.',
-              'الخطوط الرسمية متوقفة في هذا النشر. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار التفعيل.')}
-          </p>
-        )}
-        {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        {notice && <p role="status" className="mb-3 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
-        {ready && lines.length === 0 && <Empty>{t('No official line yet.', 'لا يوجد خط رسمي بعد.')}</Empty>}
-        <div className="space-y-4">
-          {lines.map((line, index) => {
-            const locked = line.pairing_enabled;
-            const status = line.inbound_enabled ? t('Active', 'مفعّل') : line.pairing_enabled ? t('Open, not checked', 'مفتوح وبانتظار التحقق') : t('Closed', 'مغلق');
-            return (
-              <div key={line.session_name + index} className="rounded-2xl border border-sand/70 p-4">
-                <div className="mb-3 flex flex-wrap items-center gap-2">
-                  <h4 className="font-bold">{(ar ? line.label_ar : line.label_en) || line.session_name}</h4>
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${line.inbound_enabled ? 'bg-green-100 text-green-800' : 'bg-stone-100 text-charcoal/70'}`}>{status}</span>
-                  {line.cloud?.verified_name && <span className="flex items-center gap-1 text-xs text-charcoal/70"><BadgeCheck size={14} />{line.cloud.verified_name}</span>}
-                </div>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  <Field label={t('Line name', 'اسم الخط')}><input dir="ltr" className={inputClass} value={line.session_name} disabled={line.version > 0} onChange={(e) => change(index, { session_name: e.target.value })} /></Field>
-                  <Field label={t('Phone number', 'رقم الهاتف')}><input dir="ltr" type="tel" className={inputClass} value={line.expected_phone ?? ''} disabled={locked} onChange={(e) => change(index, { expected_phone: e.target.value || null })} /></Field>
-                  <Field label={t('Arabic label', 'الاسم بالعربية')}><input className={inputClass} maxLength={120} value={line.label_ar} disabled={locked} onChange={(e) => change(index, { label_ar: e.target.value })} /></Field>
-                  <Field label={t('English label', 'الاسم بالإنجليزية')}><input className={inputClass} maxLength={120} value={line.label_en} disabled={locked} onChange={(e) => change(index, { label_en: e.target.value })} /></Field>
-                  <Field label={t('Meta phone number id', 'معرّف الرقم لدى ميتا')}><input dir="ltr" inputMode="numeric" className={inputClass} value={line.phone_number_id} disabled={locked} onChange={(e) => change(index, { phone_number_id: e.target.value.replace(/\D/g, '') })} /></Field>
-                  <Field label={t('WhatsApp account id', 'معرّف حساب واتساب')}><input dir="ltr" inputMode="numeric" className={inputClass} value={line.waba_id} disabled={locked} onChange={(e) => change(index, { waba_id: e.target.value.replace(/\D/g, '') })} /></Field>
-                  <Field label={t('Used for', 'الاستخدام')}>
-                    <select className={inputClass} value={line.purpose} disabled={locked} onChange={(e) => change(index, { purpose: e.target.value as CloudLineDraft['purpose'] })}>
-                      <option value="sales">{t('Sales and customers', 'المبيعات والعملاء')}</option>
-                      <option value="operations">{t('Internal operations', 'التواصل التشغيلي الداخلي')}</option>
-                    </select>
-                  </Field>
-                </div>
-                {line.cloud?.checked_at && (
-                  <dl className="mt-3 grid grid-cols-2 gap-2 text-xs text-charcoal/70 md:grid-cols-4">
-                    <div><dt className="font-semibold">{t('Name review', 'مراجعة الاسم')}</dt><dd>{nameStatusLabel(line.cloud.name_status, ar)}</dd></div>
-                    <div><dt className="font-semibold">{t('Quality', 'الجودة')}</dt><dd>{qualityLabel(line.cloud.quality_rating, ar)}</dd></div>
-                    <div><dt className="font-semibold">{t('Daily limit', 'الحد اليومي')}</dt><dd>{messagingLimitLabel(line.cloud.messaging_limit, ar)}</dd></div>
-                    <div><dt className="font-semibold">{t('Checked', 'آخر تحقق')}</dt><dd>{new Date(line.cloud.checked_at).toLocaleString(ar ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</dd></div>
-                  </dl>
-                )}
-                {canConnect && (
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {!locked && <Button disabled={!!busy} onClick={() => save(index)}><Save size={15} />{t('Save', 'حفظ')}</Button>}
-                    {!locked && line.version > 0 && (
-                      <Button tone="secondary" disabled={!!busy} onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, true)) }), t('The line is open. Check it with Meta to activate it.', 'فُتح الخط. تحقق منه مع ميتا لتفعيله.'))}>
-                        {t('Open the line', 'فتح الخط')}
-                      </Button>
-                    )}
-                    {locked && (
-                      <Button disabled={!!busy || !live} onClick={() => void run(index, () => checkCloudLine(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}>
-                        <RefreshCw size={15} />{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}
-                      </Button>
-                    )}
-                    {locked && (
-                      <Button tone="secondary" disabled={!!busy} onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, false)) }), t('The line is paused and out of messages. It can be edited now.', 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.'))}>
-                        {t('Pause the line', 'إيقاف الخط')}
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {canConnect && ready && (
-          <div className="mt-4">
-            <Button tone="secondary" disabled={lines.some((l) => l.version === 0)} onClick={() => setLines((rows) => [...rows, emptyLine(rows)])}><Plus size={15} />{t('Add an official line', 'إضافة خط رسمي')}</Button>
-          </div>
-        )}
-      </Panel>
-    </section>
-  );
+  return <section className="max-w-5xl min-w-0 space-y-4" dir={ar ? 'rtl' : 'ltr'} aria-label="Official WhatsApp lines">
+    <LinePanel title={t("Official lines on Meta's platform", 'الخطوط الرسمية على منصة ميتا')} hint={t('Connect a new number with Facebook. A number linked to the cloud phone today must never be added here: moving it unlinks the gateway.', 'اربط رقماً جديداً عبر فيسبوك. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم، فنقله يفصل البوابة.')}>
+      <div className="space-y-4">
+        <OfficialSignupButton onConnected={() => void load()} />
+        {!live && <LineNotice><ShieldAlert size={20} aria-hidden="true" className="inline-block align-middle me-2" />{t('Official lines are switched off in this deployment. Lines can be prepared; checking with Meta, sending and receiving wait for the switch.', 'الخطوط الرسمية متوقفة في هذا النشر. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار التفعيل.')}</LineNotice>}
+        {error && <div className="space-y-3"><LineNotice tone="error" role="alert">{error}</LineNotice><LineButton onClick={() => void load()}>{t('Try loading again', 'إعادة التحميل')}</LineButton></div>}
+        {notice && <LineNotice tone="success">{notice}</LineNotice>}
+        {ready && lines.length === 0 && <p className="py-4 text-base">{t('Connected official numbers will appear here.', 'ستظهر هنا أرقام الخطوط الرسمية بعد ربطها.')}</p>}
+        <div className="space-y-4">{lines.map((line, index) => {
+          const locked = line.pairing_enabled;
+          const status = line.inbound_enabled ? t('Active', 'مفعّل') : line.pairing_enabled ? t('Open, not checked', 'مفتوح وبانتظار التحقق') : t('Closed', 'مغلق');
+          return <div key={line.session_name + index} className="rounded-2xl border p-4" style={{ borderColor: lineColors.border }}>
+            <div className="mb-3 flex flex-wrap items-center gap-2"><h4 className="text-lg font-bold">{(ar ? line.label_ar : line.label_en) || line.session_name}</h4><span className="inline-flex min-h-7 items-center rounded-full px-3 text-sm font-bold" style={{ background: line.inbound_enabled ? lineColors.successBg : lineColors.sand, color: line.inbound_enabled ? lineColors.success : lineColors.shade }}>{status}</span>{line.cloud?.verified_name && <span className="flex items-center gap-1 text-sm"><BadgeCheck size={20} aria-hidden="true" />{line.cloud.verified_name}</span>}</div>
+            {line.cloud?.signup_error && <LineNotice tone="error" role="alert">{(ar ? line.cloud.signup_error.ar : line.cloud.signup_error.en) || t('Meta did not finish sign-up. Start again.', 'لم تكمل ميتا التسجيل. أعد المحاولة.')}</LineNotice>}
+            {canConnect && <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <LineField label={t('Line name', 'اسم الخط')}><input dir="ltr" aria-label={t('Line name', 'اسم الخط')} className={lineInputClass} style={lineInputStyle} value={line.session_name} disabled={line.version > 0} onChange={(event) => change(index, { session_name: event.target.value })} /></LineField>
+              <LineField label={t('Phone number', 'رقم الهاتف')}><input dir="ltr" aria-label={t('Phone number', 'رقم الهاتف')} type="tel" className={lineInputClass} style={lineInputStyle} value={line.expected_phone ?? ''} disabled={locked} onChange={(event) => change(index, { expected_phone: event.target.value || null })} /></LineField>
+              <LineField label={t('Arabic label', 'الاسم بالعربية')}><input aria-label={t('Arabic label', 'الاسم بالعربية')} className={lineInputClass} style={lineInputStyle} maxLength={120} value={line.label_ar} disabled={locked} onChange={(event) => change(index, { label_ar: event.target.value })} /></LineField>
+              <LineField label={t('English label', 'الاسم بالإنجليزية')}><input aria-label={t('English label', 'الاسم بالإنجليزية')} className={lineInputClass} style={lineInputStyle} maxLength={120} value={line.label_en} disabled={locked} onChange={(event) => change(index, { label_en: event.target.value })} /></LineField>
+              <LineField label={t('Meta phone number id', 'معرّف الرقم لدى ميتا')}><input dir="ltr" aria-label={t('Meta phone number id', 'معرّف الرقم لدى ميتا')} inputMode="numeric" className={lineInputClass} style={lineInputStyle} value={line.phone_number_id} disabled={locked} onChange={(event) => change(index, { phone_number_id: event.target.value.replace(/\D/g, '') })} /></LineField>
+              <LineField label={t('WhatsApp account id', 'معرّف حساب واتساب')}><input dir="ltr" aria-label={t('WhatsApp account id', 'معرّف حساب واتساب')} inputMode="numeric" className={lineInputClass} style={lineInputStyle} value={line.waba_id} disabled={locked} onChange={(event) => change(index, { waba_id: event.target.value.replace(/\D/g, '') })} /></LineField>
+              <fieldset className="md:col-span-2"><legend className="mb-2 text-base font-bold" style={{ color: lineColors.earth }}>{t('Used for', 'الاستخدام')}</legend><div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('Used for', 'الاستخدام')}>{(['sales', 'operations'] as const).map((purpose) => <button key={purpose} type="button" role="radio" aria-checked={line.purpose === purpose} disabled={locked} onClick={() => change(index, { purpose })} className="min-h-11 rounded-xl border px-4 py-2 text-base font-bold" style={{ background: line.purpose === purpose ? lineColors.sand : lineColors.white, color: lineColors.earth, borderColor: line.purpose === purpose ? lineColors.copper : lineColors.border }}>{purpose === 'sales' ? t('Sales and customers', 'المبيعات والعملاء') : t('Internal operations', 'التواصل التشغيلي الداخلي')}</button>)}</div></fieldset>
+            </div>}
+            {line.cloud?.checked_at && <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 md:grid-cols-4"><div><dt className="font-bold">{t('Name review', 'مراجعة الاسم')}</dt><dd>{nameStatusLabel(line.cloud.name_status, ar)}</dd></div><div><dt className="font-bold">{t('Quality', 'الجودة')}</dt><dd>{qualityLabel(line.cloud.quality_rating, ar)}</dd></div><div><dt className="font-bold">{t('Daily limit', 'الحد اليومي')}</dt><dd>{messagingLimitLabel(line.cloud.messaging_limit, ar)}</dd></div><div><dt className="font-bold">{t('Checked', 'آخر تحقق')}</dt><dd><bdi>{dateLabel(line.cloud.checked_at, ar)}</bdi></dd></div></dl>}
+            {canConnect && <div className="mt-4 flex flex-wrap gap-2">
+              {!locked && <LineButton disabled={!!busy} onClick={() => save(index)}><Save size={20} aria-hidden="true" />{t('Save the line', 'حفظ الخط')}</LineButton>}
+              {!locked && line.version > 0 && <LineButton disabled={!!busy} onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, true)) }), t('The line is open. Check it with Meta to activate it.', 'فُتح الخط. تحقق منه مع ميتا لتفعيله.'))}>{t('Open the line', 'فتح الخط')}</LineButton>}
+              {locked && <LineButton disabled={!!busy || !live} onClick={() => void run(index, () => checkCloudLine(line.session_name), t('Meta confirmed the number. The line is active.', 'أكدت ميتا الرقم، والخط مفعّل.'))}><RefreshCw size={20} aria-hidden="true" />{line.inbound_enabled ? t('Check again with Meta', 'إعادة التحقق مع ميتا') : t('Check with Meta and activate', 'التحقق مع ميتا والتفعيل')}</LineButton>}
+              {locked && <LineButton disabled={!!busy} onClick={() => void run(index, async () => ({ ...line, ...(await setWhatsAppPairing(line, false)) }), t('The line is paused and out of messages. It can be edited now.', 'أوقف الخط وخرج من الرسائل. يمكن تعديله الآن.'))}>{t('Pause the line', 'إيقاف الخط')}</LineButton>}
+            </div>}
+          </div>;
+        })}</div>
+        {canConnect && ready && <LineButton disabled={lines.some((line) => line.version === 0)} onClick={() => setLines((rows) => [...rows, emptyLine(rows)])}><Plus size={20} aria-hidden="true" />{t('Add an official line manually', 'إضافة خط رسمي يدوياً')}</LineButton>}
+        {canConnect && lines.some((line) => line.version === 0) && <p className="text-base" style={{ color: lineColors.earth }}>{t('Save the current line before adding another.', 'احفظ الخط الحالي قبل إضافة خط آخر.')}</p>}
+      </div>
+    </LinePanel>
+  </section>;
 }

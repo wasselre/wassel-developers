@@ -49,7 +49,15 @@ describe('message requests', () => {
   it('refuses a bad phone number id, recipient or empty text', () => {
     expect(() => textRequest(auth, '../me', '966500000001', 'Hi')).toThrow(GraphInputError);
     expect(() => textRequest(auth, PHONE_ID, '0500000001', 'Hi')).toThrow(GraphInputError);
-    expect(() => textRequest(auth, PHONE_ID, 'SA.123', 'Hi')).toThrow(GraphInputError);
+    expect(() => textRequest(auth, PHONE_ID, 'not-a-recipient', 'Hi')).toThrow(GraphInputError);
+    expect(body(textRequest(auth, PHONE_ID, 'US.13491208655302741918', 'Hi').init)).toMatchObject({
+      recipient_type: 'individual', recipient: 'US.13491208655302741918',
+    });
+    expect(body(textRequest(auth, PHONE_ID, 'US.13491208655302741918', 'Hi').init)).not.toHaveProperty('to');
+    expect(body(textRequest(auth, PHONE_ID, 'US.13491208655302741918', 'Hi').init)).toEqual({
+      messaging_product: 'whatsapp', recipient_type: 'individual', recipient: 'US.13491208655302741918',
+      type: 'text', text: { body: 'Hi', preview_url: false },
+    });
     expect(() => textRequest(auth, PHONE_ID, '966500000001', '  ')).toThrow(GraphInputError);
     expect(recipientDigits('966500000001')).toBe('966500000001');
   });

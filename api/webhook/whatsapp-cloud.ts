@@ -12,8 +12,9 @@ import { isolatedHandler } from '../_lib/isolation.js';
  *         before anything is read.
  *
  * A message lands in `chat_messages` and its conversation exactly as a gateway message
- * does (api/_lib/whatsappCloud/ingest.ts). What cannot be filed (an unknown number, a
- * closed line, a sender with no phone number) goes to the dead-letter queue and Meta gets
+ * does (api/_lib/whatsappCloud/ingest.ts). A sender without a phone gets a business-scoped
+ * thread. What cannot be filed (an unknown number, a closed line or an unreadable sender)
+ * goes to the dead-letter queue and Meta gets
  * its 200: a retry would fail the same way. A failed write answers 503 so Meta retries;
  * the writes are idempotent on Meta's message id.
  */
@@ -25,6 +26,7 @@ import { classifyGraphError } from '../_lib/whatsappCloud/graph.js';
 import { afterInbound, afterStatus } from '../_lib/whatsappCloud/automation.js';
 import { ingestInbound, ingestStatus } from '../_lib/whatsappCloud/ingest.js';
 import { cloudLineByNumber, type CloudLineRecord } from '../_lib/whatsappCloud/lines.js';
+import { meterCloudStatus } from '../_lib/whatsappCloud/usage.js';
 import { parseWebhook, subscriptionAnswer, verifySignature, type CloudEvent } from '../_lib/whatsappCloud/webhook.js';
 
 export const config = {
@@ -59,6 +61,7 @@ async function heartbeat(line: CloudLineRecord, at: string | null): Promise<void
 
 async function handleEvent(event: CloudEvent, receivedAt: string): Promise<void> {
   if (event.kind === 'status') {
+    await meterCloudStatus(event);
     await ingestStatus(event);
     await afterStatus(event);
     return;

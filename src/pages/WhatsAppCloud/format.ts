@@ -1,9 +1,8 @@
-// Numbers and Meta's codes on the official-line screens, in the screen's language. Arabic
-// counts use Arabic digits, as the conversation's times do.
+// Meta's codes on the official-line screens, in the screen's language with Latin digits.
 
 /** A whole number, such as a count of customers. */
-export function count(n: number, ar: boolean): string {
-  return n.toLocaleString(ar ? 'ar-SA' : 'en-GB', { maximumFractionDigits: 0 });
+export function count(n: number, _ar: boolean): string {
+  return n.toLocaleString('en-GB', { maximumFractionDigits: 0 });
 }
 
 const NAME_STATUS: Record<string, [string, string]> = {

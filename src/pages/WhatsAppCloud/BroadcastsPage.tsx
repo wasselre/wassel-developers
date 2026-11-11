@@ -1,17 +1,17 @@
-// Sales → Broadcasts: one approved template to many customers on an official line, chosen by
-// tags and recent contact. The audience is the conversations the sender can open, minus
-// anyone who asked to stop; Meta's receipts fill in each recipient's status
-// (docs/whatsapp/official-platform.md, step 5).
+// Sales → Broadcasts: an approved template to conversations the sender can open.
+// Meta is paid by the customer's card by default; wallet-paid Meta billing is a separate opt-in.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Ban, FolderOpen, Megaphone, Plus, Save, Send, Users } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
 import { cloudCapability } from '@/lib/whatsappCloud/client';
 import {
-  audienceCount, broadcastResults, cancelBroadcast, loadBroadcasts, loadOfficialLines, loadTags, loadTemplates, saveBroadcast, scheduleBroadcast, templateBody,
-  type CloudBroadcast, type CloudTag, type CloudTemplate, type OfficialLine,
+  audienceCount, broadcastResults, cancelBroadcast, estimateBroadcast, loadBroadcasts, loadOfficialLines, loadTags, loadTemplates,
+  saveBroadcast, scheduleBroadcast, templateBody,
+  type CloudBroadcast, type CloudBroadcastEstimate, type CloudTag, type CloudTemplate, type OfficialLine,
 } from '@/lib/whatsappCloud/data';
-import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import DateTimePicker from '@/pages/Records/components/DateTimePicker';
+import { LineButton, LineField, LineNotice, LinePanel, lineColors, lineInputClass, lineInputStyle } from '@/pages/Settings/components/WhatsAppLineControls';
 import { count } from './format';
 
 const STATUS: Record<CloudBroadcast['status'], [string, string]> = {
@@ -23,12 +23,22 @@ const RESULT: Record<string, [string, string]> = {
 };
 
 type Draft = Partial<CloudBroadcast> & { name: string; session_name: string; template_name: string; template_language: string; params: string[]; audience: CloudBroadcast['audience'] };
+type Review = { broadcast: CloudBroadcast; estimate: CloudBroadcastEstimate };
+type Confirmation = { id: string; action: 'cancel' | 'stop' };
+
+function money(value: number): string {
+  return new Intl.NumberFormat('en-SA', { style: 'currency', currency: 'SAR', minimumFractionDigits: 2 }).format(value);
+}
+
+function dateLabel(value: string, ar: boolean): string {
+  return new Intl.DateTimeFormat(ar ? 'ar-SA-u-nu-latn' : 'en-GB-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(value));
+}
 
 export default function BroadcastsPage() {
-  const ar = useAppStore((s) => s.language === 'ar');
-  const t = (enText: string, arText: string) => (ar ? arText : enText);
+  const ar = useAppStore((state) => state.language === 'ar');
+  const t = (en: string, arText: string) => ar ? arText : en;
   const canSend = useHas('sales', 'broadcasts.send');
-  const live = cloudCapability().broadcastsEnabled;
+  const capability = cloudCapability();
   const [broadcasts, setBroadcasts] = useState<CloudBroadcast[]>([]);
   const [tags, setTags] = useState<CloudTag[]>([]);
   const [templates, setTemplates] = useState<CloudTemplate[]>([]);
@@ -36,31 +46,32 @@ export default function BroadcastsPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [reach, setReach] = useState<number | null>(null);
   const [when, setWhen] = useState('');
+  const [review, setReview] = useState<Review | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [results, setResults] = useState<Record<string, Record<string, number>>>({});
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const reload = useCallback(() => loadBroadcasts().then(setBroadcasts).catch((err: unknown) => setMessage({ ok: false, text: err instanceof Error ? err.message : String(err) })), []);
+  const reload = useCallback(() => loadBroadcasts().then(setBroadcasts).catch((error: unknown) => setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) })), []);
   useEffect(() => {
     void reload();
-    void loadTags().then(setTags).catch((err: unknown) => console.error('[broadcasts] tags:', err));
-    void loadTemplates().then(setTemplates).catch((err: unknown) => console.error('[broadcasts] templates:', err));
-    void loadOfficialLines().then(setLines).catch((err: unknown) => console.error('[broadcasts] lines:', err));
+    void loadTags().then(setTags).catch((error: unknown) => console.error('[broadcasts] tags:', error));
+    void loadTemplates().then(setTemplates).catch((error: unknown) => console.error('[broadcasts] templates:', error));
+    void loadOfficialLines().then(setLines).catch((error: unknown) => console.error('[broadcasts] lines:', error));
   }, [reload]);
 
-  const lineWaba = lines.find((l) => l.session_name === draft?.session_name)?.waba_id;
-  const usable = useMemo(() => templates.filter((tpl) => tpl.status === 'APPROVED' && tpl.waba_id === lineWaba), [templates, lineWaba]);
-  const chosen = usable.find((tpl) => tpl.name === draft?.template_name && tpl.language === draft?.template_language);
+  const lineWaba = lines.find((line) => line.session_name === draft?.session_name)?.waba_id;
+  const usable = useMemo(() => templates.filter((template) => template.status === 'APPROVED' && template.waba_id === lineWaba), [templates, lineWaba]);
+  const chosen = usable.find((template) => template.name === draft?.template_name && template.language === draft?.template_language);
   const paramCount = chosen ? templateBody(chosen).params : 0;
 
-  // The audience's size, as this person can see it, while the draft changes.
   useEffect(() => {
     if (!draft) return;
-    const a = draft.audience;
-    if (a.include_tags.length === 0 && a.wrote_within_days === null) { setReach(null); return; }
+    const audience = draft.audience;
+    if (audience.include_tags.length === 0 && audience.wrote_within_days === null) { setReach(null); return; }
     let alive = true;
     const timer = window.setTimeout(() => {
-      void audienceCount(a).then((r) => alive && setReach(r.count)).catch((err: unknown) => console.error('[broadcasts] audience:', err));
+      void audienceCount(audience).then((result) => { if (alive) setReach(result.count); }).catch((error: unknown) => console.error('[broadcasts] audience:', error));
     }, 400);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [draft?.audience]);
@@ -68,142 +79,127 @@ export default function BroadcastsPage() {
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true); setMessage(null);
     try { await work(); setMessage({ ok: true, text: done }); await reload(); }
-    catch (err) { setMessage({ ok: false, text: err instanceof Error ? err.message : String(err) }); }
+    catch (error) { setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) }); }
     finally { setBusy(false); }
   };
-  const saveAndSchedule = (schedule: boolean) => {
+  const edit = (next: Draft) => { setReach(null); setWhen(''); setMessage(null); setReview(null); setConfirmation(null); setDraft(next); };
+  const update = (next: Draft) => { setDraft(next); setReview(null); };
+  const toggleTag = (list: 'include_tags' | 'exclude_tags', id: string) => {
     if (!draft) return;
+    update({ ...draft, audience: { ...draft.audience, [list]: draft.audience[list].includes(id) ? draft.audience[list].filter((value) => value !== id) : [...draft.audience[list], id] } });
+  };
+  const ready = !!draft?.name.trim() && !!chosen && !!reach && (draft?.params.slice(0, paramCount).filter((value) => value?.trim()).length ?? 0) >= paramCount;
+  const save = () => {
+    if (!draft || !chosen) return;
+    void run(async () => {
+      await saveBroadcast({ ...draft, params: draft.params.slice(0, paramCount) });
+      setDraft(null); setReview(null);
+    }, t('Draft saved.', 'حُفظت المسودة.'));
+  };
+  const prepareReview = () => {
+    if (!draft || !ready) return;
     void run(async () => {
       const saved = await saveBroadcast({ ...draft, params: draft.params.slice(0, paramCount) });
-      if (schedule) await scheduleBroadcast(saved.id, when ? new Date(when).toISOString() : null, saved.version);
-      setDraft(null);
-    }, schedule ? t('Scheduled. Messages go out from the time set.', 'جُدولت. تبدأ الرسائل من الموعد المحدد.') : t('Draft saved.', 'حُفظت المسودة.'));
+      const estimate = await estimateBroadcast(saved.id);
+      setDraft({ ...saved });
+      setReview({ broadcast: saved, estimate });
+    }, t('Cost review ready. Nothing has been scheduled yet.', 'مراجعة التكلفة جاهزة. لم تُجدول أي رسالة بعد.'));
   };
-  // A new broadcast, or a saved draft reopened to finish and schedule.
-  const edit = (next: Draft) => { setReach(null); setWhen(''); setMessage(null); setDraft(next); };
-  const toggleTag = (list: 'include_tags' | 'exclude_tags', id: string) => draft && setDraft({
-    ...draft, audience: { ...draft.audience, [list]: draft.audience[list].includes(id) ? draft.audience[list].filter((x) => x !== id) : [...draft.audience[list], id] },
-  });
+  const confirmSchedule = () => {
+    if (!review || (capability.walletMetaBillingEnabled && review.estimate.total_sar === null)) return;
+    void run(async () => {
+      await scheduleBroadcast(review.broadcast.id, when ? new Date(when).toISOString() : null, review.broadcast.version);
+      setDraft(null); setReview(null);
+    }, t('Scheduled. Messages go out from the time set.', 'جُدولت. تبدأ الرسائل من الموعد المحدد.'));
+  };
 
   return (
-    <section className="max-w-6xl" dir={ar ? 'rtl' : 'ltr'} aria-label="WhatsApp broadcasts">
-      <Panel
+    <section className="max-w-6xl min-w-0" dir={ar ? 'rtl' : 'ltr'} aria-label={t('WhatsApp broadcasts', 'الرسائل الجماعية عبر واتساب')}>
+      <LinePanel
         title={t('Broadcasts', 'الرسائل الجماعية')}
-        hint={t('Each customer gets the approved template on its own; a reply opens their conversation. Customers who wrote a stop word are never included.',
-          'يصل القالب المعتمد لكل عميل وحده، ورده يفتح محادثته. من كتب كلمة الإيقاف لا يُضاف أبداً.')}
-        actions={canSend ? <Button disabled={lines.length === 0} onClick={() => edit({ name: '', session_name: lines[0]?.session_name ?? '', template_name: '', template_language: 'ar', params: [], audience: { include_tags: [], exclude_tags: [], wrote_within_days: null } })}><Plus size={15} />{t('New broadcast', 'رسالة جماعية جديدة')}</Button> : undefined}
+        hint={t('Each customer gets the approved template separately. Customers who asked to stop are never included. Review the estimated Meta cost before scheduling.',
+          'يصل القالب المعتمد لكل عميل على حدة. من طلب الإيقاف لا يُضاف أبداً. راجع التكلفة التقديرية لدى ميتا قبل الجدولة.')}
       >
-        {!live && <p role="status" className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{t('Broadcasts are switched off in this deployment: they can be prepared and scheduled, and go out once switched on.', 'الرسائل الجماعية متوقفة في هذا النشر: يمكن تجهيزها وجدولتها، وتُرسل بعد التفعيل.')}</p>}
-        {message && <p role={message.ok ? 'status' : 'alert'} className={`mb-3 rounded-xl p-3 text-sm ${message.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>{message.text}</p>}
+        {canSend && <div className="mb-4"><LineButton tone="primary" disabled={lines.length === 0} onClick={() => edit({ name: '', session_name: lines[0]?.session_name ?? '', template_name: '', template_language: 'ar', params: [], audience: { include_tags: [], exclude_tags: [], wrote_within_days: null } })}><Plus size={20} aria-hidden="true" />{t('New broadcast', 'رسالة جماعية جديدة')}</LineButton></div>}
+        {!capability.broadcastsEnabled && <div className="mb-3"><LineNotice>{t('Broadcasts are switched off in this deployment. Drafts remain available; sending waits for the switch.', 'الرسائل الجماعية متوقفة في هذا النشر. تبقى المسودات متاحة وينتظر الإرسال التفعيل.')}</LineNotice></div>}
+        {message && <div className="mb-3"><LineNotice tone={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</LineNotice></div>}
 
-        {draft && (
-          <div className="mb-5 space-y-3 rounded-2xl border border-sand/70 p-4">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <Field label={t('Name', 'الاسم')}><input className={inputClass} maxLength={120} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
-              <Field label={t('Official line', 'الخط الرسمي')}>
-                <select className={inputClass} value={draft.session_name} onChange={(e) => setDraft({ ...draft, session_name: e.target.value, template_name: '' })}>
-                  {lines.map((l) => <option key={l.session_name} value={l.session_name}>{l.verified_name ?? l.session_name}</option>)}
-                </select>
-              </Field>
-              <Field label={t('Approved template', 'القالب المعتمد')}>
-                <select className={inputClass} value={chosen ? `${chosen.name}|${chosen.language}` : ''} onChange={(e) => {
-                  const [name, language] = e.target.value.split('|');
-                  setDraft({ ...draft, template_name: name ?? '', template_language: language ?? 'ar', params: [] });
-                }}>
-                  <option value="">—</option>
-                  {usable.map((tpl) => <option key={tpl.template_id} value={`${tpl.name}|${tpl.language}`}>{`${tpl.name} (${tpl.language})`}</option>)}
-                </select>
-              </Field>
-            </div>
-            {chosen && <p className="whitespace-pre-wrap rounded-xl bg-green-50 p-3 text-sm" dir="auto">{templateBody(chosen).text}</p>}
-            {paramCount > 0 && (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                {Array.from({ length: paramCount }, (_, i) => (
-                  <Field key={i} label={t(`Value {{${i + 1}}}: write {{name|customer}} to put in each customer's name`, `القيمة {{${i + 1}}}: اكتب {{name|عميلنا}} ليظهر اسم كل عميل`)}>
-                    <input className={inputClass} value={draft.params[i] ?? ''} onChange={(e) => { const params = [...draft.params]; params[i] = e.target.value; setDraft({ ...draft, params }); }} />
-                  </Field>
-                ))}
-              </div>
-            )}
-            <TagRow label={t('Who receives it: conversations with any of these tags', 'من يستلمها: المحادثات التي لديها أي من هذه الوسوم')}>
-              <div className="flex flex-wrap gap-1.5">
-                {tags.map((tag) => (
-                  <button key={tag.id} type="button" onClick={() => toggleTag('include_tags', tag.id)}
-                    className={`rounded-full border px-2.5 py-1 text-xs ${draft.audience.include_tags.includes(tag.id) ? 'text-white' : 'bg-white'}`}
-                    style={draft.audience.include_tags.includes(tag.id) ? { background: tag.color, borderColor: tag.color } : { borderColor: tag.color }}>
-                    {ar ? tag.label_ar : tag.label_en}
-                  </button>
-                ))}
-              </div>
-            </TagRow>
-            <TagRow label={t('Leave out conversations with these tags', 'استبعاد المحادثات التي لديها هذه الوسوم')}>
-              <div className="flex flex-wrap gap-1.5">
-                {tags.map((tag) => (
-                  <button key={tag.id} type="button" onClick={() => toggleTag('exclude_tags', tag.id)}
-                    className={`rounded-full border px-2.5 py-1 text-xs ${draft.audience.exclude_tags.includes(tag.id) ? 'bg-charcoal text-white' : 'bg-white'}`}>
-                    {ar ? tag.label_ar : tag.label_en}
-                  </button>
-                ))}
-              </div>
-            </TagRow>
-            <Field label={t('Only customers who wrote within (days, optional)', 'فقط من كتب خلال (أيام، اختياري)')}>
-              <input type="number" min={1} max={365} className={`${inputClass} max-w-32`} value={draft.audience.wrote_within_days ?? ''}
-                onChange={(e) => setDraft({ ...draft, audience: { ...draft.audience, wrote_within_days: e.target.value ? Math.max(1, Math.round(Number(e.target.value))) : null } })} />
-            </Field>
-            <p className="flex items-center gap-1.5 text-sm"><Users size={15} />{reach === null ? t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.') : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}</p>
-            <div className="flex flex-wrap items-end gap-2">
-              <Field label={t('Send at (empty means now)', 'وقت الإرسال (فارغ = الآن)')}><input type="datetime-local" className={inputClass} value={when} onChange={(e) => setWhen(e.target.value)} /></Field>
-              <Button tone="secondary" disabled={busy || !draft.name.trim() || !chosen} onClick={() => saveAndSchedule(false)}><Save size={15} />{t('Save draft', 'حفظ المسودة')}</Button>
-              <Button disabled={busy || !draft.name.trim() || !chosen || !reach || draft.params.slice(0, paramCount).filter((p) => p?.trim()).length < paramCount} onClick={() => {
-                if (window.confirm(t(`Send "${chosen?.name}" to ${count(reach ?? 0, false)} customers?`, `إرسال «${chosen?.name}» إلى ${count(reach ?? 0, true)} من العملاء؟`))) saveAndSchedule(true);
-              }}><Send size={15} />{t('Schedule', 'جدولة')}</Button>
-              <Button tone="secondary" onClick={() => setDraft(null)}>{t('Cancel', 'إلغاء')}</Button>
-            </div>
+        {draft && <div className="mb-5 space-y-4 rounded-2xl border p-4" style={{ borderColor: lineColors.border }}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <LineField label={t('Name', 'الاسم')}><input aria-label={t('Broadcast name', 'اسم الرسالة الجماعية')} className={lineInputClass} style={lineInputStyle} maxLength={120} value={draft.name} onChange={(event) => update({ ...draft, name: event.target.value })} /></LineField>
+            <Choice label={t('Official line', 'الخط الرسمي')}>
+              {lines.map((line) => <ChoiceButton key={line.session_name} selected={draft.session_name === line.session_name} onClick={() => update({ ...draft, session_name: line.session_name, template_name: '', params: [] })}>{line.verified_name ?? line.session_name}</ChoiceButton>)}
+            </Choice>
           </div>
-        )}
+          <Choice label={t('Approved template', 'القالب المعتمد')}>
+            {usable.map((template) => <ChoiceButton key={template.template_id} selected={chosen?.template_id === template.template_id} onClick={() => update({ ...draft, template_name: template.name, template_language: template.language, params: [] })}>{`${template.name} (${template.language})`}</ChoiceButton>)}
+          </Choice>
+          {chosen && <p className="whitespace-pre-wrap rounded-xl p-3 text-base" style={{ background: lineColors.successBg, color: lineColors.success }} dir="auto">{templateBody(chosen).text}</p>}
+          {paramCount > 0 && <div className="grid grid-cols-1 gap-3 md:grid-cols-3">{Array.from({ length: paramCount }, (_, index) => (
+            <LineField key={index} label={t(`Value {{${index + 1}}}: use {{name|customer}} for the customer's name`, `القيمة {{${index + 1}}}: اكتب {{name|عميلنا}} ليظهر اسم العميل`)}>
+              <input aria-label={t(`Template value ${index + 1}`, `قيمة القالب ${index + 1}`)} className={lineInputClass} style={lineInputStyle} value={draft.params[index] ?? ''} onChange={(event) => { const params = [...draft.params]; params[index] = event.target.value; update({ ...draft, params }); }} />
+            </LineField>
+          ))}</div>}
+          <Choice label={t('Who receives it: conversations with any of these tags', 'من يستلمها: المحادثات التي لديها أي من هذه الوسوم')}>
+            {tags.map((tag) => <ChoiceButton key={tag.id} selected={draft.audience.include_tags.includes(tag.id)} onClick={() => toggleTag('include_tags', tag.id)}>{ar ? tag.label_ar : tag.label_en}</ChoiceButton>)}
+          </Choice>
+          <Choice label={t('Leave out conversations with these tags', 'استبعاد المحادثات التي لديها هذه الوسوم')}>
+            {tags.map((tag) => <ChoiceButton key={tag.id} selected={draft.audience.exclude_tags.includes(tag.id)} onClick={() => toggleTag('exclude_tags', tag.id)}>{ar ? tag.label_ar : tag.label_en}</ChoiceButton>)}
+          </Choice>
+          <LineField label={t('Only customers who wrote within (days, optional)', 'فقط من كتب خلال (أيام، اختياري)')}>
+            <input aria-label={t('Days since the customer wrote', 'الأيام منذ آخر رسالة من العميل')} type="text" inputMode="numeric" dir="ltr" className={`${lineInputClass} max-w-40`} style={lineInputStyle} value={draft.audience.wrote_within_days ?? ''}
+              onChange={(event) => { const digits = event.target.value.replace(/\D/g, '').slice(0, 3); update({ ...draft, audience: { ...draft.audience, wrote_within_days: digits ? Math.min(365, Math.max(1, Number(digits))) : null } }); }} />
+          </LineField>
+          <p className="flex items-center gap-2 text-base"><Users size={20} aria-hidden="true" />{reach === null ? t('Choose a tag or a number of days.', 'اختر وسماً أو عدد أيام.') : t(`Customers: ${count(reach, false)}`, `العملاء: ${count(reach, true)}`)}</p>
+          <LineField label={t('Send at (empty means now)', 'وقت الإرسال (فارغ = الآن)')}>
+            <div className="max-w-md" onClick={() => setReview(null)}><DateTimePicker mode="datetime" value={when} onChange={(value) => { setWhen(value); setReview(null); }} placeholder={t('Send now', 'الإرسال الآن')} /></div>
+          </LineField>
+          <div className="flex flex-wrap gap-2">
+            <LineButton disabled={busy || !draft.name.trim() || !chosen} onClick={save}><Save size={20} aria-hidden="true" />{t('Save draft', 'حفظ المسودة')}</LineButton>
+            <LineButton tone="primary" disabled={busy || !ready} onClick={prepareReview}><Send size={20} aria-hidden="true" />{t('Review cost', 'مراجعة التكلفة')}</LineButton>
+            <LineButton tone="quiet" disabled={busy} onClick={() => { setDraft(null); setReview(null); }}>{t('Close', 'إغلاق')}</LineButton>
+          </div>
+          {review && <div className="space-y-3 rounded-2xl border p-4" style={{ borderColor: lineColors.copper, background: lineColors.cream }} aria-live="polite">
+            <h4 className="text-lg font-bold">{t('Cost review before scheduling', 'مراجعة التكلفة قبل الجدولة')}</h4>
+            <p className="text-base">{t(`Recipients: ${count(review.estimate.count, false)}`, `المستلمون: ${count(review.estimate.count, true)}`)}</p>
+            {review.estimate.total_sar === null
+              ? <LineNotice>{t('Estimate unavailable: the Meta marketing price is not readable. You can still schedule with card billing; no amount will be charged by Wassel here.', 'التقدير غير متاح: تعذر قراءة سعر التسويق لدى ميتا. يمكنك الجدولة بالدفع بالبطاقة؛ لن تخصم وصل مبلغاً هنا.')}</LineNotice>
+              : <p className="text-xl font-bold" dir="ltr">{count(review.estimate.count, false)} × {money(review.estimate.price_sar ?? 0)} = {money(review.estimate.total_sar)}</p>}
+            <p className="text-base leading-7">{capability.walletMetaBillingEnabled
+              ? t('Wallet-paid Meta billing is on. Scheduling opens a wallet hold and is refused if the wallet refuses the hold. Final charges settle from Meta receipts.', 'فوترة ميتا عبر المحفظة مفعّلة. تفتح الجدولة حجزاً من المحفظة وتُرفض إذا رفضته المحفظة. تسوّى التكلفة النهائية من إشعارات ميتا.')
+              : t('Route 3: your own card pays Meta directly. This estimate does not open a Wassel wallet hold; only the separate monthly official-line fee uses Wassel billing.', 'المسار 3: تدفع بطاقتك ميتا مباشرة. لا يفتح هذا التقدير حجزاً من محفظة وصل؛ فقط الرسم الشهري المنفصل للخط الرسمي يخضع لفوترة وصل.')}</p>
+            <div className="flex flex-wrap gap-2"><LineButton tone="primary" disabled={busy || (capability.walletMetaBillingEnabled && review.estimate.total_sar === null)} onClick={confirmSchedule}>{t('Confirm schedule', 'تأكيد الجدولة')}</LineButton><LineButton disabled={busy} onClick={() => setReview(null)}>{t('Keep editing', 'متابعة التعديل')}</LineButton></div>
+          </div>}
+        </div>}
 
-        {broadcasts.length === 0 ? <Empty>{t('No broadcasts yet.', 'لا توجد رسائل جماعية بعد.')}</Empty> : (
-          <ul className="divide-y divide-sand/60">
-            {broadcasts.map((b) => (
-              <li key={b.id} className="py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Megaphone size={16} className="text-charcoal/50" />
-                  <span className="font-semibold">{b.name}</span>
-                  <span dir="ltr" className="text-xs text-charcoal/60">{b.template_name}</span>
-                  <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs">{ar ? STATUS[b.status][1] : STATUS[b.status][0]}</span>
-                  {b.total > 0 && <span className="text-xs text-charcoal/70">{t(`Customers: ${count(b.total, false)}`, `العملاء: ${count(b.total, true)}`)}</span>}
-                  {b.scheduled_at && <span className="text-xs text-charcoal/60">{new Date(b.scheduled_at).toLocaleString(ar ? 'ar-SA' : 'en-GB', { timeZone: 'Asia/Riyadh' })}</span>}
-                  <span className="ms-auto flex gap-2">
-                    {b.status !== 'draft' && <Button tone="secondary" onClick={() => void broadcastResults(b.id).then((r) => setResults((all) => ({ ...all, [b.id]: r }))).catch((err: unknown) => setMessage({ ok: false, text: err instanceof Error ? err.message : String(err) }))}>{t('Results', 'النتائج')}</Button>}
-                    {canSend && b.status === 'draft' && <Button tone="secondary" disabled={busy} onClick={() => edit({ ...b })}><FolderOpen size={15} />{t('Open', 'فتح')}</Button>}
-                    {canSend && b.status === 'draft' && (
-                      <Button tone="danger" disabled={busy} onClick={() => { if (window.confirm(t('Cancel this draft?', 'إلغاء هذه المسودة؟'))) void run(() => cancelBroadcast(b.id), t('Draft cancelled.', 'أُلغيت المسودة.')); }}><Ban size={15} />{t('Cancel', 'إلغاء')}</Button>
-                    )}
-                    {canSend && ['scheduled', 'sending'].includes(b.status) && (
-                      <Button tone="danger" disabled={busy} onClick={() => { if (window.confirm(t('Stop this broadcast? What was sent stays sent.', 'إيقاف هذه الرسالة الجماعية؟ ما أُرسل يبقى مرسلاً.'))) void run(() => cancelBroadcast(b.id), t('Stopped.', 'أُوقفت.')); }}><Ban size={15} />{t('Stop', 'إيقاف')}</Button>
-                    )}
-                  </span>
-                </div>
-                {results[b.id] && (
-                  <p className="mt-1 text-xs text-charcoal/70">
-                    {Object.entries(results[b.id] ?? {}).map(([status, n]) => `${count(n, ar)} ${ar ? RESULT[status]?.[1] ?? status : RESULT[status]?.[0] ?? status}`).join(' · ')}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
+        {broadcasts.length === 0 ? <p className="py-4 text-base">{t('No broadcasts yet.', 'لا توجد رسائل جماعية بعد.')}</p> : <ul className="divide-y" style={{ borderColor: lineColors.border }}>{broadcasts.map((broadcast) => (
+          <li key={broadcast.id} className="py-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Megaphone size={20} aria-hidden="true" style={{ color: lineColors.earth }} />
+              <span className="font-bold break-words">{broadcast.name}</span>
+              <span dir="ltr" className="text-sm">{broadcast.template_name}</span>
+              <span className="rounded-full px-3 py-1 text-sm" style={{ background: lineColors.sand, color: lineColors.shade }}>{ar ? STATUS[broadcast.status][1] : STATUS[broadcast.status][0]}</span>
+              {broadcast.total > 0 && <span className="text-sm">{t(`Customers: ${count(broadcast.total, false)}`, `العملاء: ${count(broadcast.total, true)}`)}</span>}
+              {broadcast.scheduled_at && <span className="text-sm"><bdi>{dateLabel(broadcast.scheduled_at, ar)}</bdi></span>}
+              <span className="ms-auto flex flex-wrap gap-2">
+                {broadcast.status !== 'draft' && <LineButton onClick={() => void broadcastResults(broadcast.id).then((result) => setResults((all) => ({ ...all, [broadcast.id]: result }))).catch((error: unknown) => setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) }))}>{t('Results', 'النتائج')}</LineButton>}
+                {canSend && broadcast.status === 'draft' && <LineButton disabled={busy} onClick={() => edit({ ...broadcast })}><FolderOpen size={20} aria-hidden="true" />{t('Open', 'فتح')}</LineButton>}
+                {canSend && (broadcast.status === 'draft' || ['scheduled', 'sending'].includes(broadcast.status)) && <LineButton tone="danger" disabled={busy} onClick={() => setConfirmation({ id: broadcast.id, action: broadcast.status === 'draft' ? 'cancel' : 'stop' })}><Ban size={20} aria-hidden="true" />{broadcast.status === 'draft' ? t('Cancel', 'إلغاء') : t('Stop', 'إيقاف')}</LineButton>}
+              </span>
+            </div>
+            {confirmation?.id === broadcast.id && <div className="mt-3 space-y-3"><LineNotice tone="error" role="alert">{confirmation.action === 'cancel' ? t('Cancel this draft? It will not be scheduled.', 'إلغاء هذه المسودة؟ لن تُجدول.') : t('Stop this broadcast? Messages already sent stay sent.', 'إيقاف هذه الرسالة الجماعية؟ ما أُرسل يبقى مرسلاً.')}</LineNotice><div className="flex flex-wrap gap-2"><LineButton tone="danger" disabled={busy} onClick={() => void run(async () => { await cancelBroadcast(broadcast.id); setConfirmation(null); }, confirmation.action === 'cancel' ? t('Draft cancelled.', 'أُلغيت المسودة.') : t('Stopped.', 'أُوقفت.'))}>{t('Confirm', 'تأكيد')}</LineButton><LineButton disabled={busy} onClick={() => setConfirmation(null)}>{t('Keep broadcast', 'الاحتفاظ بالرسالة')}</LineButton></div></div>}
+            {results[broadcast.id] && <p className="mt-2 text-sm">{Object.entries(results[broadcast.id] ?? {}).map(([status, value]) => `${count(value, ar)} ${ar ? RESULT[status]?.[1] ?? status : RESULT[status]?.[0] ?? status}`).join(' · ')}</p>}
+          </li>
+        ))}</ul>}
+      </LinePanel>
     </section>
   );
 }
 
-/** A caption over a row of tag buttons. Field's <label> would pass a click on the caption to the first tag. */
-function TagRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={label} className="grid gap-1.5 text-xs font-semibold text-charcoal/70">
-      <span aria-hidden="true">{label}</span>
-      {children}
-    </div>
-  );
+function Choice({ label, children }: { label: string; children: ReactNode }) {
+  return <fieldset><legend className="mb-2 text-base font-bold" style={{ color: lineColors.earth }}>{label}</legend><div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>{children}</div></fieldset>;
+}
+
+function ChoiceButton({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: ReactNode }) {
+  return <button type="button" role="radio" aria-checked={selected} onClick={onClick} className="min-h-11 max-w-full rounded-xl border px-4 py-2 text-start text-base font-bold" style={{ background: selected ? lineColors.sand : lineColors.white, color: lineColors.earth, borderColor: selected ? lineColors.copper : lineColors.border }}>{children}</button>;
 }

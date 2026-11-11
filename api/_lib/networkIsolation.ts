@@ -10,7 +10,7 @@ import { guardMetaMutations } from './meta/transport.js';
 import { workflowEdge } from '../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode } from '../../src/lib/metaConnection/management.js';
 import { lineApproved } from './whatsappConnection.js';
-import { cloudAccountId, cloudPhoneNumberId, permitsWhatsAppCloud } from '../../src/lib/isolation/whatsappCloud.js';
+import { cloudAccountId, cloudPhoneNumberId, cloudRegisterPhoneNumberId, cloudSubscriptionAccountId, permitsWhatsAppCloud, permitsWhatsAppCloudSignup } from '../../src/lib/isolation/whatsappCloud.js';
 import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
@@ -42,9 +42,9 @@ export async function permitsWhatsAppCloudLine(
   accountApproved: (wabaId: string) => Promise<boolean> = cloudAccountApproved,
 ): Promise<boolean> {
   if (!permitsWhatsAppCloud(url, method)) return false;
-  const account = cloudAccountId(url);
+  const account = cloudAccountId(url) ?? cloudSubscriptionAccountId(url);
   if (account !== null) return accountApproved(account);
-  const number = cloudPhoneNumberId(url);
+  const number = cloudPhoneNumberId(url) ?? cloudRegisterPhoneNumberId(url);
   return number === null || approved(number);
 }
 
@@ -54,7 +54,7 @@ async function permitsAnyWhatsAppLine(url: URL, method: string): Promise<boolean
 }
 
 async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean> {
-  if (permitsWhatsAppLineService(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
+  if (permitsWhatsAppLineService(url, method) || permitsWhatsAppCloudSignup(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
     || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
     || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
     || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))

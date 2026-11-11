@@ -24,6 +24,7 @@ import {
   type MediaKind,
 } from './graph.js';
 import type { CloudLineRecord } from './lines.js';
+import { tokenForLine } from './token.js';
 
 /** A stored file as Meta fetches it: a short-lived signed link, as the gateway sends it. */
 export interface CloudMedia {
@@ -90,13 +91,14 @@ export async function sendCloudMessage(
   line: CloudLineRecord,
   build: (auth: GraphAuth) => GraphRequest,
   reference: string | null,
-  token: string | undefined = process.env.APP_WA_CLOUD_TOKEN,
+  token?: string,
 ): Promise<CloudSent> {
   if (!line.active) throw new HaberchatError(409, 'This official line is not active yet. Check it in Settings → WhatsApp.');
-  if (!token) throw new HaberchatError(503, 'This deployment has no token for its official line.');
+  const lineToken = await tokenForLine(line, token);
+  if (!lineToken) throw new HaberchatError(503, 'This official line has no token.');
   let request: GraphRequest;
   try {
-    request = build({ token });
+    request = build({ token: lineToken });
   } catch (err) {
     if (err instanceof GraphInputError) throw new HaberchatError(400, err.message);
     throw err;
@@ -126,7 +128,7 @@ export function cloudMediaKind(mime: string | undefined, filename: string | unde
   return 'document';
 }
 
-export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInput, token: string | undefined = process.env.APP_WA_CLOUD_TOKEN): Promise<CloudSent> {
+export async function sendOnCloudLine(line: CloudLineRecord, input: CloudSendInput, token?: string): Promise<CloudSent> {
   if (!input.phone) throw new HaberchatError(400, 'An official line sends to one customer\'s phone.');
   const phone = input.phone;
   const reference = input.reference ?? null;

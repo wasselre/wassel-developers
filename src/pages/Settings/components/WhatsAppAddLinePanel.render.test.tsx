@@ -96,7 +96,7 @@ describe('Add a WhatsApp line, in both languages', () => {
 
   it('puts the official card first and leaves only its Meta-approval slot while sign-up is off', () => {
     const out = html();
-    expect(out.indexOf('<h3 class="text-base font-bold text-chocolate">Official line</h3>')).toBeLessThan(out.indexOf('<h3 class="text-base font-bold text-chocolate">Wassel line</h3>'));
+    expect(out.indexOf('>Official line</h3>')).toBeLessThan(out.indexOf('>Wassel line</h3>'));
     expect(out).toContain('Your own card pays Meta directly for each message');
     expect(out).toContain('Wassel monthly fee');
     expect(out.replaceAll('&#x27;', "'")).toContain("Official sign-up opens after Meta's approval.");

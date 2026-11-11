@@ -1,0 +1,58 @@
+import { describe, expect, it, vi } from 'vitest';
+import { whatsappCloudCapability } from '../../../src/lib/isolation/whatsappCloud';
+import { scheduleCloudBroadcast } from './broadcastBilling';
+
+function backend(overrides: Record<string, unknown> = {}) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const database = {
+    calls,
+    rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      if (name === 'app_whatsapp_broadcast_estimate') return { data: { count: 3, price_sar: 0.2, total_sar: 0.6, currency: 'SAR', ...(overrides.estimate as object ?? {}) }, error: null };
+      if (name === 'app_wallet_hold_open') return { data: overrides.hold ?? { ok: true, mode: 'shadow', charged_sar: 0 }, error: null };
+      if (name === 'app_wallet_hold_release') return { data: { ok: true }, error: null };
+      if (name === 'app_whatsapp_broadcast_schedule') return { data: { id: args.p_id, status: 'scheduled' }, error: overrides.scheduleError ?? null };
+      return { data: null, error: null };
+    }),
+  };
+  return database;
+}
+const input = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', version: 1, at: null };
+
+describe('broadcast wallet boundary', () => {
+  it('makes no wallet call with route 3, the default', async () => {
+    const db = backend();
+    await scheduleCloudBroadcast(input, db, db);
+    expect(db.calls.map((call) => call.name)).toEqual(['app_whatsapp_broadcast_schedule']);
+  });
+
+  it('refuses scheduling when the opt-in wallet hold fails', async () => {
+    const db = backend({ hold: { ok: false, reason: 'insufficient_funds' } });
+    await expect(scheduleCloudBroadcast(input, db, db, { ...whatsappCloudCapability, walletMetaBillingEnabled: true }))
+      .rejects.toMatchObject({ status: 402, body: { code: 'WALLET_HOLD_REFUSED' } });
+    expect(db.calls.some((call) => call.name === 'app_whatsapp_broadcast_schedule')).toBe(false);
+  });
+
+  it('opens the exact hold before scheduling and uses the database estimate', async () => {
+    const db = backend();
+    await scheduleCloudBroadcast(input, db, db, { ...whatsappCloudCapability, walletMetaBillingEnabled: true });
+    expect(db.calls.map((call) => call.name)).toEqual([
+      'app_whatsapp_broadcast_estimate', 'app_wallet_hold_open', 'app_whatsapp_broadcast_hold', 'app_whatsapp_broadcast_schedule',
+    ]);
+    expect(db.calls[1]?.args).toMatchObject({ p_service: 'whatsapp_official_marketing', p_amount_sar: 0.6, p_ref: `wa_bcast:${input.id}` });
+  });
+
+  it('releases the hold when scheduling fails', async () => {
+    const db = backend({ scheduleError: { message: 'version_mismatch' } });
+    await expect(scheduleCloudBroadcast(input, db, db, { ...whatsappCloudCapability, walletMetaBillingEnabled: true })).rejects.toThrow('version_mismatch');
+    expect(db.calls.some((call) => call.name === 'app_wallet_hold_release')).toBe(true);
+    expect(db.calls.some((call) => call.name === 'app_whatsapp_broadcast_hold_clear')).toBe(true);
+  });
+
+  it('refuses an unavailable estimate before opening a hold', async () => {
+    const db = backend({ estimate: { price_sar: null, total_sar: null } });
+    await expect(scheduleCloudBroadcast(input, db, db, { ...whatsappCloudCapability, walletMetaBillingEnabled: true }))
+      .rejects.toMatchObject({ body: { code: 'ESTIMATE_UNAVAILABLE' } });
+    expect(db.calls.some((call) => call.name === 'app_wallet_hold_open')).toBe(false);
+  });
+});

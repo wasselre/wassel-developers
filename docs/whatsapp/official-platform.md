@@ -1,14 +1,15 @@
 # Our own messaging layer on Meta's official WhatsApp platform
 
-Started 2026-11-02, when the owner moved it ahead of the pilot. It replaces the cloud setup (cloud phone and WAHA gateway) one line at a time and gives each company what ManyChat gave Alkhoyool: a shared inbox, automated flows, broadcasts and tags, on Meta's official platform. Each company holds its own WhatsApp account and pays Meta directly.
+Started 2026-11-02, when the owner moved it ahead of the pilot. It replaces the cloud setup (cloud phone and WAHA gateway) one line at a time and gives each company a shared inbox, automated flows, broadcasts and tags on Meta's official platform. Each company holds its own WhatsApp account and, by default, pays Meta directly.
 
 ## Rules that do not bend
 
 - **Wassel's `sales` and `wassel_ops` numbers never go on the official platform**, and neither does any number linked to a gateway today. Moving one unlinks the gateway. Official lines use new numbers only (owner, 2026-11-01).
 - **One company, one project.** A company's official number, token, messages and webhooks live in that company's own deployment and database, like everything else (`AGENTS.md`, rule 3).
-- **Nobody types a token into chat or code.** Tokens and the app secret are server environment values, set by the owner in that company's Vercel project.
-- **Switched on by a reviewed change, inert without a company's own values.** The switches in `whatsappCloudCapability` (`src/lib/isolation/whatsappCloud.ts`) shipped off; the owner switched every part on on 2026-11-03 to test on the test company. A company without its four values (below) and a registered, active official line cannot reach Meta at all: the routes fail closed and the egress guard allows only registered lines' numbers and accounts. The switches sit in code rather than `config/` because the middleware loads that module natively.
+- **Nobody types a token into chat or code.** New sign-up tokens and registration PINs are written to that company's own Supabase Vault by service-role functions. The legacy `APP_WA_CLOUD_TOKEN` is only a fallback for a line whose `token_secret_name` is null, principally the existing test line. The app secret remains a server environment value.
+- **Switched on by a reviewed change, inert without a company's own values.** The original connection switches in `whatsappCloudCapability` (`src/lib/isolation/whatsappCloud.ts`) were enabled for the test company on 2026-11-03. Sign-up, coexistence and wallet-paid Meta messages are separate switches and are **off**. Local usage recording is on, but makes no outbound call. A route without its switch answers 503, and the sign-up SDK is never loaded while its switch is off.
 - **Every part has its own permission**, editable per role (below).
+- **Meta contract:** `docs/whatsapp/providers/meta-whatsapp.md`, read from Meta's official documentation on 2026-11-11, is the only source for new Meta fields, events and endpoints. `GRAPH_VERSION` is the single source of `v27.0`.
 
 ## What Meta holds and what it needs
 
@@ -21,30 +22,30 @@ Set up on 2026-11-01 under Wassel's verified portfolio:
 | Test WhatsApp account | `1444133197851144` | |
 | Test Messaging account | `1439883334198119` | Templates `visit_reminder`, `visit_reminder_review`, `visit_reminder_1` approved |
 
-What waits for App Review (Meta's own pages, read 2026-11-01): only reaching accounts Wassel does not own, which means other companies connecting through Embedded Signup. A business on its own accounts needs no App Review, so steps 1 to 7 can be tested on the test number now.
+What waits for App Review (Meta's own pages, read 2026-11-01): reaching accounts Wassel does not own, which means other companies connecting through Embedded Signup. A business on its own accounts needs no App Review, so the manual connection can be tested on the test number.
 
-Not yet known: Meta says some webhooks are not sent while the app is in development mode, without saying which. Inbound on the test number is the first thing to try once the endpoint is live.
+Not yet known: Meta says some webhooks are not sent while the app is in development mode, without saying which. Live inbound delivery still needs verification.
 
 ## How a company's messages reach its own deployment
 
-One Meta app serves every company, and the app has one default callback URL. Meta lets each WhatsApp account, or each number, override it (`POST /<WABA_ID>/subscribed_apps` with `override_callback_uri` and `verify_token`, or `webhook_configuration` on the number; read 2026-11-02, Graph API v26.0). So each company's account is pointed at its own deployment's `/api/webhook/whatsapp-cloud`, and a company never receives another company's messages. The override covers messages and statuses. Template status and account updates always go to the app's default URL, so those are read by polling the company's own account, not from the webhook.
+One Meta app serves every company, and the app has one default callback URL. The onboarding code calls `POST /<WABA_ID>/subscribed_apps` with `override_callback_uri` set to this company's `APP_ORIGIN + '/api/webhook/whatsapp-cloud'` and `verify_token` set to `APP_WA_CLOUD_VERIFY_TOKEN`. So each company's account is pointed at its own deployment, and a company never receives another company's messages. The override covers messages and statuses. Template status and account updates go to the app's default URL, so the template manager also polls the company's own account.
 
-## What is built (branch `claude/official-whatsapp-f988fcec`)
+## What is built
 
 ### Step 1: the connection
 
-- **Registry.** An official line is a row of `app_whatsapp_connections` with `provider = 'meta_cloud'`, and its Meta number is a row of `app_whatsapp_cloud_lines` (migration `20261103210000_whatsapp_official_lines.sql`). `app_whatsapp_cloud_line_save` adds or edits one (Technical `connections.manage`). It is opened with `app_whatsapp_pairing_set`, like any line. `POST /api/whatsapp/cloud-line` then asks Meta about the number with the company's token and, only when Meta's number is the registered phone, calls `app_whatsapp_cloud_line_activate`. The gateway's own draft save and activation refuse an official line (migration `20261103210100`), and its Settings panel lists gateway lines only.
-- **Receiving.** `/api/webhook/whatsapp-cloud` answers Meta's subscription check, verifies `X-Hub-Signature-256` over the raw body, and files each message through the gateway's own ingest (`chat_messages`, the conversation record, ad attribution, the sales intake). Receipts move the ack forward; a failure keeps Meta's reason in `meta.send_error`. What cannot be filed goes to `haberchat_webhook_dlq` with a reason, and a failed write answers 503 so Meta retries. A message seen for the first time then goes to opt-out words and flows (`api/_lib/whatsappCloud/automation.ts`); neither can fail the filing.
-- **Sending.** `sendMessage` and `sendOnLine` (`api/_lib/whatsappGateway.ts`) hand an official line's sends to `api/_lib/whatsappCloud/send.ts`: text, files (Meta fetches the same short-lived signed link the gateway uses), templates, reply buttons and lists. Meta's refusals become plain answers (the 24-hour window closed, the customer can't receive, slow down, the line itself refused), and a line refusal marks the line down.
-- **Guards.** `whatsappCloudPathEnabled` opens each route with its own switch. `permitsWhatsAppCloud` allows only a number's messages edge, reads of one Meta object, a received file from Meta's file host (`lookaside.fbsbx.com`), and an account's templates; the egress guard also asks the registry that the number or account belongs to an open line (`permitsWhatsAppCloudLine`); the Meta write guard (`api/_lib/meta/transport.ts`) lets these through. The access check (`scripts/product/check-access.mjs`) lists the webhook as signed by Meta, and the timer's route as a service that needs its own secret.
+- **Registry.** An official line is a row of `app_whatsapp_connections` with `provider = 'meta_cloud'`, and its Meta number is a row of `app_whatsapp_cloud_lines` (migration `20261103210000_whatsapp_official_lines.sql`). `app_whatsapp_cloud_line_save` adds or edits one (Technical `connections.manage`). It is opened with `app_whatsapp_pairing_set`, like any line. `POST /api/whatsapp/cloud-line` asks Meta about the number with that line's token and, only when Meta's number is the registered phone, calls `app_whatsapp_cloud_line_activate`. The gateway's own draft save and activation refuse an official line, and its Settings panel lists gateway lines only.
+- **Receiving.** `/api/webhook/whatsapp-cloud` answers Meta's subscription check, verifies `X-Hub-Signature-256` over the raw body, and files each message through the gateway's own ingest (`chat_messages`, the conversation record, ad attribution, the sales intake). Receipts move the ack forward; a failure keeps Meta's reason in `meta.send_error`. What cannot be filed goes to `haberchat_webhook_dlq` with a reason, and a failed write answers 503 so Meta retries. A message seen for the first time then goes to opt-out words and flows; neither can fail the filing.
+- **Sending.** `sendMessage` and `sendOnLine` (`api/_lib/whatsappGateway.ts`) hand an official line's sends to `api/_lib/whatsappCloud/send.ts`: text, files, templates, reply buttons and lists. Meta's refusals become plain answers, and a line refusal marks the line down.
+- **Guards.** `whatsappCloudPathEnabled` opens each route with its own switch. `permitsWhatsAppCloud` allows only the documented Graph edges and media host, and `permitsWhatsAppCloudLine` asks the registry that the number or account belongs to an open line. The Meta write guard lets these through. The access check lists the webhook as signed by Meta, and the timer as a service needing its own secret.
 
 ### Step 2: the inbox on an official line
 
-Above the composer (`src/pages/WhatsAppCloud/OfficialChatBar.tsx`): how long free-form replies remain (Meta's 24-hour window), **Send a template** once it has closed (`POST /api/whatsapp/cloud-send`, authorised and recorded like the composer), the conversation's tags, and the flow running in it with **Stop**, or **Start a flow** for flows set to be started by a person. Opening the conversation marks the customer's latest message read (`/api/whatsapp/cloud-read`). A received file is named `wc_<Meta's id>` and the bubble fetches it through `/api/whatsapp/cloud-media`, which downloads it from Meta once and keeps a copy in storage. A failed message shows Meta's reason in words. Settings → WhatsApp → **Official lines** adds, opens, checks and pauses lines (`src/pages/WhatsAppCloud/OfficialLinesPanel.tsx`).
+Above the composer (`src/pages/WhatsAppCloud/OfficialChatBar.tsx`): how long free-form replies remain, **Send a template** once that window has closed, conversation tags, and a running flow with **Stop**, or **Start a flow** for flows set to be started by a person. Opening the conversation marks the customer's latest message read. A received file is named `wc_<Meta's id>` and fetched through `/api/whatsapp/cloud-media`, which downloads it once and keeps a copy in storage. A failed message shows Meta's reason in words. Settings → WhatsApp → **Official lines** adds, opens, checks and pauses lines.
 
 ### Step 3: templates
 
-Settings → WhatsApp → **Templates** (`templates.manage`): the account's templates with Meta's review status, a form that submits a new one (title, body with `{{1}}` values and their examples, footer, up to three reply buttons) and delete. The copy lives in `app_whatsapp_templates`; `/api/whatsapp/cloud-templates` refreshes it from Meta, and the timer re-reads accounts with templates still in review.
+Settings → WhatsApp → **Templates** (`templates.manage`): the account's templates with Meta's review status, a form that submits a new one and delete. The copy lives in `app_whatsapp_templates`; `/api/whatsapp/cloud-templates` refreshes it from Meta, and the timer re-reads accounts with templates still in review.
 
 ### Step 4: tags
 
@@ -52,68 +53,116 @@ Settings → WhatsApp → **Tags** (`tags.manage`); tagging in the inbox (`conve
 
 ### Step 5: broadcasts
 
-Sales → **Broadcasts** (`broadcasts.view`, `broadcasts.send`): one approved template to the conversations holding any of the chosen tags and none of the excluded ones, optionally only customers who wrote within some days. There is no "everyone". Scheduling runs as the sender, so the audience is frozen as they see it, minus opt-outs (`app_whatsapp_opt_outs`: a customer's stop word, or a person). The timer claims recipients in batches (`app_whatsapp_broadcast_claim`), sends, keeps Meta's message id, and receipts move each recipient forward; results show per broadcast. Stop words (`stop`, `unsubscribe`, «إيقاف», «الغاء الاشتراك») record an opt-out and confirm it; «اشتراك» or `start` undoes it.
+Sales → **Broadcasts** (`broadcasts.view`, `broadcasts.send`): one approved template to conversations holding any of the chosen tags and none of the excluded ones, optionally only customers who wrote within some days. There is no "everyone". Scheduling runs as the sender, so the audience is frozen as they see it, minus opt-outs. The timer claims recipients in batches, sends, keeps Meta's message id, and receipts move each recipient forward. Stop words record an opt-out and confirm it; a start word undoes it.
+
+Before scheduling, the screen saves the draft and asks `/api/whatsapp/cloud-broadcast` for an estimate. The database counts recipients and reads `whatsapp_official_marketing` from the wallet price list if that function exists: the result is `count × price_sar = total_sar`, or **Estimate unavailable**. No price is invented. **Review cost** does not schedule; **Confirm schedule** is a separate action.
+
+With the default route 3, an unavailable estimate does not stop scheduling: the customer's card pays Meta, and no Wassel wallet hold is opened. With `walletMetaBillingEnabled` deliberately on, scheduling requires a readable estimate and calls `app_wallet_hold_open('whatsapp_official_marketing', total, 'wa_bcast:<broadcast id>')`. A refused hold (`ok=false`) refuses the broadcast. Failed scheduling releases its hold. Final settlement uses actual completed pricing records and waits for both terminal recipient states and wallet completion, regardless of their arrival order. Failed and skipped recipients need no pricing event. This route-1 path is opt-in only.
 
 ### Step 6: flows
 
-Sales → **Flows** (`automations.view`, `automations.manage`): a canvas builder (`src/pages/WhatsAppCloud/flows/`) on the app's flow library, with steps for a message, reply buttons, a menu list, a question (text, number, phone or email, with retries), a picture or file, a condition (tag, saved answer, Riyadh time of day, weekday), tags, a wait, an approved template, remembering a value, handing to a person, and the end. Triggers: a keyword (exact, starting with, or containing, folding Arabic spelling), the first message, a default reply with a cooldown, an ad, a template's button, or a person. The engine (`src/lib/whatsappFlows/engine.ts`) is pure and shared with the builder's checks (`validate.ts`); switching a flow on (`/api/whatsapp/cloud-flow`) runs the same checks, so nothing broken runs. The runner (`api/_lib/whatsappCloud/flows.ts`) keeps one leased live run per customer per line, sends each step and records it in the inbox; a person's message, or pausing the flow, stops it; an exact keyword, an ad or a template button replaces a running flow.
+Sales → **Flows** (`automations.view`, `automations.manage`): a canvas builder with steps for messages, reply buttons, menu lists, questions, pictures/files, conditions, tags, waits, approved templates, remembering a value, handing to a person, and ending. Triggers include keywords, the first message, a default reply with cooldown, an ad, a template button, or a person. The engine is shared with the builder's checks; switching a flow on runs the same checks. The runner keeps one leased live run per customer per line, sends each step and records it in the inbox; a person's message, or pausing the flow, stops it.
 
 ### Step 7: ads
 
-A Click-to-WhatsApp message keeps its ad in `meta.ad` and creates the lead as on the gateway (step 1). A flow can start from any ad or chosen ads, picked by name from the ads the app knows (`app_meta_objects`) or by id.
+A Click-to-WhatsApp message keeps its ad in `meta.ad` and creates the lead as on the gateway. A flow can start from any ad or chosen ads, picked by name from the ads the app knows or by id.
+
+### Step 8: Facebook sign-up and coexistence
+
+`src/lib/whatsappCloud/signup.ts` loads **only** `https://connect.facebook.net/en_US/sdk.js`, lazily after a click on **Connect with Facebook**. The import alone does nothing. The click requires `signupEnabled`, Technical `whatsapp.official.connect`, and both public configuration values `VITE_WA_CLOUD_APP_ID` and `VITE_WA_CLOUD_CONFIG_ID`. `withWhatsAppCloudSdk` opens the browser network permit only for that exact script request, and closes it afterwards. The SDK never loads on another screen or while sign-up is off; the button retains **Official sign-up opens after Meta's approval.** while disabled.
+
+`FB.init` uses v27.0. `FB.login` uses `response_type: 'code'`, `override_default_response_type: true`, `config_id` and `extras.setup`. The optional `extras.featureType: 'whatsapp_business_app_onboarding'` is sent only when `coexistenceEnabled` is on and the person chose **Keep using WhatsApp Business on your phone**. The message listener follows Meta's documented `event.origin.endsWith('facebook.com')` and `data.type === 'WA_EMBEDDED_SIGNUP'` rules. It handles `FINISH`, `FINISH_ONLY_WABA`, `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`, `FINISH_GRANT_ONLY_API_ACCESS`, `CANCEL` and `ERROR`.
+
+Only a finished result with a code, WABA id, phone number id and business id is exchanged. A WABA-only finish is not treated as a connected number. The 30-second deadline starts after code issuance, not while the person is still choosing in the popup. The code goes at once to `POST /api/whatsapp/cloud-signup`; it is not stored in browser storage or rendered. The route checks `whatsapp.official.connect` again and calls the same preparation RPC with the caller's scoped client.
+
+The server sends only `{code, waba_id, phone_number_id}` to `APP_WHATSAPP_CONTROL_URL + '/v1/cloud-signup/exchange'`, signed using `APP_WHATSAPP_LINE_SERVICE_KEY`: `x-wassel-signature` is HMAC-SHA256 over `<x-wassel-timestamp>.<raw body>`. `permitsWhatsAppCloudSignup` permits that one HTTPS origin, path and POST only while sign-up is enabled. **The control plane is not built in this repository.** It returns the business token once. A returned token is never included in the browser response or logs.
+
+After the exchange, onboarding subscribes the WABA as above, then registers an ordinary number with `messaging_product: 'whatsapp'` and a server-generated six-digit PIN. `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` skips registration. Token and PIN each get a line-specific Vault name, set on `app_whatsapp_cloud_lines`; secret-name columns are not browser-selectable. Documented registration failures, including `133016` and its 72-hour pause, leave the line inactive with an Arabic/English `signup_error`. The final number check and activation reuse `activateCloudLine`, not a second activation path.
+
+Route-1 credit-line attachment is a `NOT_ENABLED` stub behind `walletMetaBillingEnabled`; the default route 3 performs no such call.
+
+### Step 9: a token for each line
+
+`tokenForLine(line)` reads `app_whatsapp_cloud_token_read(line.id)` through the service role when `token_secret_name` is present. Sending, activation, media, templates and onboarding use this one resolver. A secret name on one line cannot select another line's secret. The deployment fallback `APP_WA_CLOUD_TOKEN` applies only when `token_secret_name` is null, preserving today's test company. Tokens never become browser line fields.
+
+### Step 10: Meta usage and the monthly Wassel fee
+
+The cloud webhook reads `statuses[].pricing.pricing_model`, `pricing.type`, `pricing.category`, and the deprecated `pricing.billable` into `app_whatsapp_usage_events`. The unique key is `(message_id, status)`, so retrying the same receipt does not increment usage twice. `regular` is billable; every documented `free_*` type is not. The deprecated flag is kept as provider evidence, not used to decide a charge. An undocumented type is recorded defensively with unknown billability.
+
+Known category meters are `whatsapp_official_marketing`, `whatsapp_official_utility`, `whatsapp_official_authentication`, and `whatsapp_official_service`. Other categories remain usage facts without a wallet meter. The associated chat message's `send_source` is copied to the usage event so statements can separate `agent` sends.
+
+`usageMeteringEnabled: true` means local recording only. While `walletMetaBillingEnabled: false`, no wallet metering call is made. Only with that switch on does a billable receipt call `app_meter_record(meter, 1, '<Meta message id>')` through the SQL adapter, with the broadcast hold ref where one exists.
+
+Activating a line calls the adapter's `wa_subscription_activate('whatsapp_line_official', 'wa_line:<cloud line id>')`. Deleting it, or setting it inactive and closed (a permanent pause), calls `wa_subscription_end` with the same reference. A temporary pause leaves the subscription alone, and repeat activation is idempotent. The adapter is a no-op where the wallet functions are not installed; a wallet failure warns but never takes a working line down.
+
+### Step 11: customers whose phone number is hidden
+
+Meta's documented `contacts[].user_id` / `messages[].from_user_id` example, without `wa_id` or `from`, creates a `bsuid:<user_id>` conversation rather than entering the dead-letter queue. Its message has `from_phone: null`, its chat record has no phone, and it does not create a phone-based sales lead. Phone-addressed conversations retain their existing identity.
+
+Replies to that existing conversation use `{recipient_type: 'individual', recipient: '<BSUID>'}` without `to`. The caller must be able to see the existing conversation and hold `conversations.send`; knowing a raw BSUID never starts a conversation. Outbound history stores `to_phone: null`, not the BSUID as a phone. Flows, broadcasts, automation and recipient constraints accept the same thread form.
+
+The sign-up, Vault, control-plane, metering, wallet and hidden-number additions are **built to the published spec, not observed live**.
 
 ### The timer
 
-`app-whatsapp-cloud-tick` (migration `20261103210200`) calls `POST /api/whatsapp/cloud-tick` every minute, only while flow steps, broadcast messages or template reviews are due and the company's vault holds `app_origin` and `whatsapp_cloud_tick_secret`. The route needs the same secret as `APP_WA_CLOUD_TICK_SECRET`.
+`app-whatsapp-cloud-tick` calls `POST /api/whatsapp/cloud-tick` every minute, only while flow steps, broadcast messages or template reviews are due and the company's vault holds `app_origin` and `whatsapp_cloud_tick_secret`. The route needs the same secret as `APP_WA_CLOUD_TICK_SECRET`. The W5 migrations do not replace `app_whatsapp_cloud_due`.
 
 ### Seeing the screens without a database
 
-`whatsapp-official-preview.html` (`src/dev/whatsappOfficialPreview.tsx`) draws every screen above with sample data: run `npm run dev` and open `/whatsapp-official-preview.html`. It hands the screens an in-memory stand-in for the database and answers the `/api/whatsapp/cloud-*` routes itself (`setPreviewBackend` in `src/lib/whatsappCloud/client.ts`, development only). `?lang=en`, `?role=viewer` and `?switches=off` show the other states. Nothing it does reaches Meta or a database.
+`whatsapp-official-preview.html` (`src/dev/whatsappOfficialPreview.tsx`) draws the platform screens with sample data: run `npm run dev` and open `/whatsapp-official-preview.html`. Its in-memory backend does not reach Meta or a database. The disabled sign-up state is also covered by server-side render tests; the real SDK requires the switch and both public values.
 
 ## Permissions
 
-| Key (Sales) | What it allows | Seeded to |
+| Key | What it allows | Seeded to |
 | --- | --- | --- |
-| `conversations.tag` | Tag conversations | roles that send messages |
-| `tags.manage` | Create, rename and delete tags | roles that assign lines |
-| `templates.manage` | Create and delete templates | roles that assign lines |
-| `automations.view` / `automations.manage` | See flows; build and switch them on | roles that assign lines |
-| `broadcasts.view` / `broadcasts.send` | See broadcasts; prepare and send them | roles that assign lines |
+| Technical `whatsapp.official.connect` | Connect an official WhatsApp line / «ربط واتساب الرسمي» | roles that held `connections.manage` |
+| Sales `conversations.tag` | Tag conversations | roles that send messages |
+| Sales `tags.manage` | Create, rename and delete tags | roles that assign lines |
+| Sales `templates.manage` | Create and delete templates | roles that assign lines |
+| Sales `automations.view` / `automations.manage` | See flows; build and switch them on | roles that assign lines |
+| Sales `broadcasts.view` / `broadcasts.send` | See broadcasts; review cost, prepare and send them | roles that assign lines |
 
-Settings → WhatsApp opens for holders of its existing grant (`settings_whatsapp`); someone with only `templates.manage` or `tags.manage` needs that grant widened in `src/lib/access/pages.ts`, which another session holds at the moment.
+Settings → WhatsApp opens for holders of its existing grant (`settings_whatsapp`). Someone with only one feature permission also needs the relevant page grant. The browser hides unavailable controls; the API and database enforce the permission.
 
 ## Switches and environment
 
-| Switch (`whatsappCloudCapability`) | Opens |
-| --- | --- |
-| `inboundEnabled` | the webhook; checking a line |
-| `sendingEnabled` | replies, templates from the inbox, read receipts |
-| `templateSendingEnabled` | sending templates (inbox, broadcasts, flows) |
-| `mediaEnabled` | received files, sending files |
-| `templateManagementEnabled` | creating, deleting and refreshing templates |
-| `flowsEnabled` | flows (also needs sending) |
-| `broadcastsEnabled` | broadcasts (also needs sending and template sending) |
+| Switch (`whatsappCloudCapability`) | Default | Opens |
+| --- | --- | --- |
+| `inboundEnabled` | on for the existing test path | the webhook; checking a line |
+| `sendingEnabled` | on for the existing test path | replies, templates from the inbox, read receipts |
+| `templateSendingEnabled` | on for the existing test path | sending templates (inbox, broadcasts, flows) |
+| `mediaEnabled` | on for the existing test path | received files, sending files |
+| `templateManagementEnabled` | on for the existing test path | creating, deleting and refreshing templates |
+| `flowsEnabled` | on for the existing test path | flows (also needs sending) |
+| `broadcastsEnabled` | on for the existing test path | broadcasts (also needs sending and template sending) |
+| `signupEnabled` | **off** | SDK loading, `/api/whatsapp/cloud-signup`, the one control-plane exchange, WABA subscription and number registration |
+| `coexistenceEnabled` | **off** | the opt-in Business-app onboarding feature, only after the person chooses it |
+| `usageMeteringEnabled` | **on** | local, idempotent provider usage recording; no network or wallet call by itself |
+| `walletMetaBillingEnabled` | **off** | route-1 wallet metering and broadcast holds; route 3 remains the default |
 
 | Variable, per company deployment | What it is |
 | --- | --- |
+| `VITE_WA_CLOUD_APP_ID` | Public Meta app id used by the opt-in sign-up SDK |
+| `VITE_WA_CLOUD_CONFIG_ID` | Public Embedded Signup configuration id |
+| `APP_WHATSAPP_CONTROL_URL` | HTTPS control-plane origin; only `/v1/cloud-signup/exchange` is permitted |
+| `APP_WHATSAPP_LINE_SERVICE_KEY` | Existing line-service signing key, reused for the signed control-plane exchange |
 | `APP_WA_CLOUD_APP_SECRET` | The Wassel Messaging app secret, for checking webhook signatures |
-| `APP_WA_CLOUD_VERIFY_TOKEN` | A random value this deployment answers Meta's subscription check with |
-| `APP_WA_CLOUD_TOKEN` | A system-user token for this company's own WhatsApp account only |
+| `APP_WA_CLOUD_VERIFY_TOKEN` | The random value this deployment answers Meta's subscription check with |
+| `APP_WA_CLOUD_TOKEN` | Legacy fallback only for an official line with no Vault token name |
 | `APP_WA_CLOUD_TICK_SECRET` | The timer's secret, the same value as the vault's `whatsapp_cloud_tick_secret` |
 
-## Not built yet
+## Migrations and remaining follow-ups
 
-- **Step 8, other companies through Embedded Signup.** Each company has its own deployment, so for now the owner sets that company's token as above. Embedded Signup needs the app's login configuration, a server exchange of the code for the company's token, a safe place to keep that token per company, subscribing the account with the override, and registering the number. Real use waits for App Review.
-- A customer who hides their number arrives with only a business-scoped id. The inbox keys threads by phone, so such a message waits in the dead-letter queue.
-- Assigning a conversation from a flow: the engine knows the step, the builder does not offer it, and the runner skips it.
-- The AI assistant does not answer on an official line: the webhook never queues it.
+W5 adds exactly `20261112400600_whatsapp_cloud_signup.sql` and `20261112400700_whatsapp_cloud_bsuid_threads.sql`. They are additive and replayable, and their new RPCs call an optional `whatsapp_official` module gate through a helper that treats an absent module hook as enabled. They were exercised on a synthetic database with Vault and wallet stubs, **not applied to a company**.
 
-## Release to the test company (2026-11-03)
+Still to do: live Meta onboarding/App Review validation, implementing and validating the separate control plane, real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. The AI assistant does not answer on an official line: the webhook never queues it.
+
+## Release to the test company (existing manual connection, 2026-11-03)
 
 1. Done: migrations `20261103210000`, `20261103210100` and `20261103210200` applied to the test company under the release lock (release `20261103-official-whatsapp-532ad36`).
-2. Done: the four variables in the test company's Vercel project (the app secret and token set by the owner, marked Sensitive) and `whatsapp_cloud_tick_secret` in its vault, next to `app_origin`.
-3. Done: a reviewed change switched every part on.
-4. Point Meta's app (or the test account's override) at `https://wd-test-wassel1.vercel.app/api/webhook/whatsapp-cloud` with the verify token, and subscribe to `messages`.
+2. Done: the four original variables in the test company's Vercel project and `whatsapp_cloud_tick_secret` in its vault, next to `app_origin`.
+3. Done: a reviewed change switched the original connection parts on.
+4. Point Meta's app (or the test account's override) at the test deployment's `/api/webhook/whatsapp-cloud` with the verify token, and subscribe to `messages`.
 5. Add the test number in Settings → WhatsApp → Official lines, open it, and check it with Meta.
 
-Another company follows the same steps once it has its own WhatsApp account and number. Until then its official-line screens show, but nothing can reach Meta for it.
+These old release notes do not claim that W5 is released. Enabling Embedded Signup or wallet-paid Meta billing is a new reviewed capability change, not a side effect of deploying these files.

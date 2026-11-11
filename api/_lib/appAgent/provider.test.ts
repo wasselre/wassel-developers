@@ -7,7 +7,7 @@ vi.mock('@anthropic-ai/sdk', () => ({ default: class {
   messages = { create };
   constructor(options: unknown) { anthropicOptions(options); }
 } }));
-vi.mock('../../../config/whatsapp-agent.json', () => ({ default: { enabled: true, providerEnabled: true, model: 'locked-model', effort: 'low', providerOrigin: 'https://api.anthropic.com', deadlineMs: 1000, maxOutputTokens: 100, maxRounds: 2, maxHistory: 10 } }));
+vi.mock('../../../config/runtimeBindings.js', () => ({ whatsappAgent: { enabled: true, providerEnabled: true, model: 'locked-model', effort: 'low', providerOrigin: 'https://api.anthropic.com', deadlineMs: 1000, maxOutputTokens: 100, maxRounds: 2, maxHistory: 10 } }));
 import { createAgentGenerator, modelActive } from './provider.js';
 
 const request = { system: 's', messages: [], tools: [], signal: new AbortController().signal } as never;

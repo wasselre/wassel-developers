@@ -9,8 +9,11 @@ const f = vi.hoisted(() => {
 vi.mock('../whatsappGateway.js', () => ({ readLine: f.readLine, sendOnLine: f.sendOnLine, uploadFile: vi.fn(), WhatsAppLineDownError: f.LineDown }));
 vi.mock('../whatsappConnection.js', () => ({ requireRegisteredSession: f.registered, verifyPairedIdentity: f.verify }));
 vi.mock('../chatIngest.js', () => ({ upsertChatMessage: f.upsert, bumpConversationRecord: f.bump, uuidV5FromWidSync: () => 'chat' }));
-vi.mock('../../../config/whatsapp-agent.json', () => ({ default: { enabled: true, providerEnabled: true, sendingEnabled: true } }));
-vi.mock('../../../config/whatsapp.json', () => ({ default: { aiRepliesEnabled: true, sendingEnabled: true } }));
+vi.mock('../../../config/runtimeBindings.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  whatsappAgent: { enabled: true, providerEnabled: true, sendingEnabled: true },
+  whatsapp: { aiRepliesEnabled: true, sendingEnabled: true },
+}));
 import { deliverAgentOnce } from './runtime.js';
 
 const delivery = { id: 'o1', token: 't1', session: 'app_sales', chat_wid: '966500000001@c.us', payload: { kind: 'text', text: 'Hello' } };

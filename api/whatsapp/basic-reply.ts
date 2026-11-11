@@ -4,8 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getServiceSupabase } from '../_lib/supabaseServer.js';
 import { authorized, bodyOf, respond } from '../_lib/appAgent/http.js';
 import { rpc } from '../_lib/appAgent/runtime.js';
-import agent from '../../config/whatsapp-agent.json';
-import whatsapp from '../../config/whatsapp.json';
+import { whatsappAgent as agent, whatsapp } from '../../config/runtimeBindings.js';
 export const config = { runtime: 'nodejs', maxDuration: 30 };
 async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== 'POST')

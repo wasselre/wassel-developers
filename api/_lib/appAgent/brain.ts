@@ -8,7 +8,7 @@ import {
   DEFAULT_ASSISTANT_SETTINGS, brokerDeclineLine, handoverLine, openingLine, refusalLine, refusedClaimsIn, refusedTopicsIn, replyLanguage,
   type AssistantSettings,
 } from '../../../src/lib/whatsappAgent/settings.js';
-import config from '../../../config/whatsapp-agent.json';
+import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 import { isAiBudgetRefusal } from '../aiUsage.js';
 
 export type ModelBlock = {

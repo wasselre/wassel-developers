@@ -1,8 +1,7 @@
 import { isolatedHandler } from '../_lib/isolation.js';
 import { assertInboundEnabled, requireRegisteredSession, WhatsAppSetupError } from '../_lib/whatsappConnection.js';
 import { verifyWahaSignature } from '../_lib/whatsappWebhookAuth.js';
-import whatsappConfig from '../../config/whatsapp.json';
-import agentConfig from '../../config/whatsapp-agent.json';
+import { whatsapp as whatsappConfig, whatsappAgent as agentConfig } from '../../config/runtimeBindings.js';
 /**
  * POST /api/webhook/waha
  *

@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { trackedAnthropic } from '../aiUsage.js';
-import config from '../../../config/whatsapp-agent.json';
+import { whatsappAgent as config } from '../../../config/runtimeBindings.js';
 import type { Generate, ModelBlock } from './brain.js';
 
 /**

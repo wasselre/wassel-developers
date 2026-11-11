@@ -220,6 +220,34 @@ input {
   outline-offset: 2px;
 }
 
+.design-preview__choice-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin-top: var(--standard-space-16);
+}
+
+.design-preview__choice-group h3 {
+  margin: 0;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.design-preview__overlay-copy p {
+  margin: 0 0 var(--standard-space-12);
+  font-size: var(--standard-text-18);
+  line-height: var(--standard-line-paragraph);
+}
+
+.design-preview__overlay-copy p:last-child {
+  margin-bottom: 0;
+}
+
+.design-preview__card .standard-picker__hijri {
+  margin: var(--standard-space-4) 0 0;
+  font-size: var(--standard-text-14);
+}
+
 @media (min-width: 768px) {
   .design-preview--computer .design-preview__form-card {
     grid-column: 1 / -1;

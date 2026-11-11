@@ -1,0 +1,46 @@
+.standard-confirm__consequence {
+  margin: 0 0 var(--standard-space-16);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-paragraph);
+}
+
+.standard-confirm__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin-top: var(--standard-space-16);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.standard-confirm__field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border: 1px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-medium);
+}
+
+.standard-confirm__field input:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-confirm__action {
+  margin-top: var(--standard-space-16);
+}
+
+.standard-confirm__action.standard-button:disabled {
+  border-color: var(--standard-danger);
+  background: var(--standard-danger-surface);
+  color: var(--standard-danger);
+}

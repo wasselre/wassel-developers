@@ -41,6 +41,7 @@ export const standardTokens = {
   '--standard-tap-phone': '44px',
   '--standard-tap-computer': '40px',
   '--standard-shadow': '0 8px 24px rgba(48, 40, 32, 0.12)',
+  '--standard-shade-40': 'rgba(48, 40, 32, 0.40)',
 } as const;
 
 export type StandardTokenName = keyof typeof standardTokens;

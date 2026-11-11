@@ -1,0 +1,168 @@
+.standard-search-picker__content {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  font-family: var(--standard-font-family);
+}
+
+.standard-search-picker__search {
+  position: relative;
+  flex: 0 0 auto;
+  margin-bottom: var(--standard-space-8);
+}
+
+.standard-search-picker__search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: var(--standard-space-8) 44px;
+  border: 1px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-medium);
+}
+
+.standard-search-picker__search input::placeholder {
+  color: var(--standard-earth);
+  opacity: 1;
+}
+
+.standard-search-picker__search input:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-search-picker__search-icon {
+  position: absolute;
+  inset-block-start: var(--standard-space-16);
+  inset-inline-start: var(--standard-space-12);
+  width: var(--standard-text-20);
+  height: var(--standard-text-20);
+  color: var(--standard-earth);
+  pointer-events: none;
+}
+
+.standard-search-picker__clear.standard-button {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 0;
+}
+
+.standard-search-picker__results {
+  min-height: 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.standard-search-picker__results h3 {
+  margin: 0;
+  padding: var(--standard-space-12) var(--standard-space-4) var(--standard-space-4);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-search-picker__option {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border: 0;
+  border-radius: var(--standard-radius-12);
+  background: transparent;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-interface);
+  text-align: start;
+  cursor: pointer;
+}
+
+.standard-search-picker__option[data-active='true'] {
+  background: var(--standard-cream);
+}
+
+.standard-search-picker__option[aria-selected='true'] {
+  background: var(--standard-sand);
+  font-weight: var(--standard-weight-bold);
+}
+
+.standard-search-picker__option > svg {
+  flex: 0 0 var(--standard-text-20);
+  width: var(--standard-text-20);
+  height: var(--standard-text-20);
+  color: var(--standard-copper);
+}
+
+.standard-search-picker__option-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.standard-search-picker__option-text small {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.standard-search-picker__empty {
+  margin: 0;
+  padding: var(--standard-space-16) var(--standard-space-4);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-paragraph);
+}
+
+.standard-search-picker__create {
+  flex: 0 0 auto;
+  align-self: stretch;
+  margin-top: var(--standard-space-8);
+}
+
+.standard-search-picker__panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.standard-search-picker__panel .standard-picker-panel__body {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.standard-overlay__surface--full-screen .standard-search-picker__content {
+  flex: 1;
+}
+
+.standard-overlay__surface--full-screen .standard-search-picker__results {
+  flex: 1;
+  max-height: none;
+}
+
+@media (min-width: 768px) {
+  .standard-search-picker__search input {
+    min-height: var(--standard-tap-phone);
+  }
+
+  .standard-search-picker__search-icon {
+    inset-block-start: var(--standard-space-12);
+  }
+
+  .standard-search-picker__clear.standard-button {
+    inset-block-start: 0;
+  }
+
+  .standard-search-picker__option {
+    min-height: var(--standard-tap-phone);
+  }
+}

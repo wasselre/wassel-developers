@@ -128,7 +128,8 @@ function allowedColour(colour) {
   const named = NAMED_RGB.has(key) && Math.abs(colour.a - 1) <= 0.0001;
   const earthBorder = key === '107,66,38' && colour.a >= 0.10 - 0.0001 && colour.a <= 0.30 + 0.0001;
   const shadeShadow = key === '48,40,32' && Math.abs(colour.a - 0.12) <= 0.0001;
-  return named || earthBorder || shadeShadow;
+  const shadeScrim = key === '48,40,32' && Math.abs(colour.a - 0.40) <= 0.0001;
+  return named || earthBorder || shadeShadow || shadeScrim;
 }
 
 function copperValue(text) {
@@ -604,9 +605,13 @@ function allowances(source) {
 
 export function analyseSource(source, fileName = 'source.tsx') {
   const starts = lineStarts(source);
-  const standard = fileName.replaceAll('\\', '/').includes(STANDARD_PREFIX);
+  const normalizedName = fileName.replaceAll('\\', '/');
+  const standard = normalizedName.includes(STANDARD_PREFIX);
+  const sharedOverlay = normalizedName === `${STANDARD_PREFIX}Overlay.tsx`
+    || normalizedName === `${STANDARD_PREFIX}Overlay.css`;
   const allowedComments = standard ? [] : allowances(source);
   const raw = rawFindings(source, fileName);
+  if (sharedOverlay) raw['no-hand-made-popups'] = [];
   const findings = emptyFindingLists();
   const allowed = [];
   for (const id of CHECK_IDS) {

@@ -1,0 +1,45 @@
+.standard-choice-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+  width: 100%;
+  font-family: var(--standard-font-family);
+}
+
+.standard-choice-buttons__choice {
+  box-sizing: border-box;
+  min-height: var(--standard-tap-phone);
+  padding: var(--standard-space-8) var(--standard-space-16);
+  border: 1px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  cursor: pointer;
+}
+
+.standard-choice-buttons__choice[aria-checked='true'],
+.standard-choice-buttons__choice[aria-pressed='true'] {
+  border: 2px solid var(--standard-earth);
+  background: var(--standard-sand);
+}
+
+.standard-choice-buttons__choice:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-choice-buttons__choice:disabled {
+  background: var(--standard-cream);
+  color: var(--standard-earth);
+  cursor: not-allowed;
+}
+
+@media (min-width: 768px) {
+  .standard-choice-buttons__choice {
+    min-height: var(--standard-tap-computer);
+  }
+}

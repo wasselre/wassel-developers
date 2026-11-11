@@ -193,6 +193,135 @@ async function checkUndo(page) {
   }
 }
 
+async function checkPhoneSearchPicker(page) {
+  const picker = page.locator('.standard-search-picker');
+  await picker.locator('[data-picker-trigger]').click();
+  const dialog = page.getByRole('dialog', { name: 'المشروع', exact: true });
+  await dialog.waitFor({ state: 'visible' });
+  if (!await page.locator('.standard-overlay--full-screen').isVisible()) {
+    throw new Error('phone SearchPicker did not open full screen');
+  }
+  await dialog.getByRole('textbox', { name: 'ابحث في المشروع', exact: true }).fill('افق');
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({ state: 'detached' });
+  if (!(await picker.locator('[data-picker-trigger]').textContent()).includes('أفق الملقا')) {
+    throw new Error('phone SearchPicker did not keep the selected choice visible');
+  }
+  console.log('ok phone SearchPicker: full screen, Arabic matching, current choice');
+}
+
+async function checkPickerFlows(page) {
+  const datePicker = page.locator('.standard-date-picker');
+  await datePicker.locator('[data-picker-trigger]').click();
+  await datePicker.getByRole('button', { name: /غداً،/ }).click();
+  if (!(await datePicker.locator('[data-picker-trigger]').textContent()).includes('الثلاثاء 17 نوفمبر')) {
+    throw new Error('DatePicker quick pick did not update the ISO-backed field');
+  }
+  await datePicker.locator('[data-picker-trigger]').click();
+  await datePicker.getByRole('button', { name: 'تاريخ آخر', exact: true }).click();
+  const past = datePicker.getByRole('button', { name: 'الأحد 1 نوفمبر', exact: true });
+  if (!await past.isDisabled()) throw new Error('DatePicker allowed a past day without allowPast');
+  await datePicker.locator('.standard-date-choices__grid').getByRole('button', { name: 'الثلاثاء 17 نوفمبر', exact: true }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'الأربعاء 18 نوفمبر');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.standard-date-picker [data-picker-trigger]')?.textContent?.includes('الأربعاء 18 نوفمبر'));
+  if (!(await datePicker.locator('[data-picker-trigger]').textContent()).includes('الأربعاء 18 نوفمبر')) {
+    throw new Error('DatePicker grid arrows or Enter did not choose a day');
+  }
+
+  const timePicker = page.locator('.standard-time-picker');
+  await timePicker.locator('[data-picker-trigger]').click();
+  if (!await timePicker.getByRole('button', { name: /محجوز/ }).isDisabled()) {
+    throw new Error('TimePicker taken slot is tappable');
+  }
+  await timePicker.getByRole('button', { name: /· 5:30 م$/ }).click();
+  if (!(await timePicker.locator('[data-picker-trigger]').textContent()).includes('5:30 م')) {
+    throw new Error('TimePicker did not update its field');
+  }
+
+  const dateTime = page.locator('.standard-date-time-picker');
+  await dateTime.locator('[data-picker-trigger]').click();
+  await dateTime.getByRole('button', { name: /· 4:00 م$/ }).click();
+  const summary = await dateTime.locator('.standard-picker__summary').textContent();
+  if (!summary.includes('الثلاثاء 17 نوفمبر · 4:00 م')) throw new Error(`DateTimePicker summary is incomplete: ${summary}`);
+  await dateTime.getByRole('button', { name: 'تأكيد الموعد', exact: true }).click();
+  if (!(await dateTime.locator('[data-picker-trigger]').textContent()).includes('الثلاثاء 17 نوفمبر · 4:00 م')) {
+    throw new Error('DateTimePicker did not confirm both ISO values');
+  }
+
+  const choices = page.locator('section[aria-labelledby="choice-example"]');
+  await choices.getByRole('radio', { name: 'كاش', exact: true }).click();
+  if (await choices.getByRole('radio', { name: 'كاش', exact: true }).getAttribute('aria-checked') !== 'true') {
+    throw new Error('ChoiceButtons did not select a radio choice');
+  }
+  const wednesday = choices.getByRole('button', { name: 'الأربعاء', exact: true });
+  await wednesday.click();
+  if (await wednesday.getAttribute('aria-pressed') !== 'true') throw new Error('ChoiceButtons multi-select did not toggle');
+
+  const search = page.locator('.standard-search-picker');
+  await search.locator('[data-picker-trigger]').click();
+  const input = search.getByRole('textbox', { name: 'ابحث في المشروع', exact: true });
+  await input.fill('افق');
+  await input.press('Enter');
+  if (!(await search.locator('[data-picker-trigger]').textContent()).includes('أفق الملقا')) {
+    throw new Error('SearchPicker keyboard selection failed');
+  }
+  await search.locator('[data-picker-trigger]').click();
+  await search.getByRole('heading', { name: 'آخر ما اخترت', exact: true }).waitFor({ state: 'visible' });
+  await input.press('Escape');
+
+  const confirmSection = page.locator('section[aria-labelledby="confirm-example"]');
+  await confirmSection.getByRole('button', { name: 'حذف نموذج الحجز', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'حذف نموذج الحجز نهائياً', exact: true });
+  const danger = confirmation.getByRole('button', { name: 'حذف الملف نهائياً', exact: true });
+  if (!await danger.isDisabled()) throw new Error('ConfirmAction danger button started enabled');
+  await confirmation.locator('input').fill('  نموذج الحجز  ');
+  if (await danger.isDisabled()) throw new Error('ConfirmAction did not accept the trimmed name');
+  await danger.click();
+  await confirmation.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  await confirmation.getByRole('button', { name: 'إعادة المحاولة', exact: true }).click();
+  await confirmation.waitFor({ state: 'detached' });
+  console.log('ok picker flows: date, time, date-time, choices, search/recent, typed confirmation failure/retry');
+}
+
+async function checkOverlay(page, state) {
+  const dialog = page.getByRole('dialog', { name: 'تفاصيل زيارة سارة', exact: true });
+  await dialog.waitFor({ state: 'visible' });
+  if (await dialog.getAttribute('aria-modal') !== 'true') throw new Error(`${state}: overlay is not modal`);
+  const expectedForm = state === 'phone-overlay' ? 'sheet' : 'dialog';
+  if (!await page.locator(`.standard-overlay--${expectedForm}`).isVisible()) {
+    throw new Error(`${state}: wrong responsive overlay form`);
+  }
+  if (await page.evaluate(() => document.body.style.overflow) !== 'hidden') {
+    throw new Error(`${state}: page scroll is not locked`);
+  }
+  const close = dialog.getByRole('button', { name: 'إغلاق', exact: true });
+  const cancel = dialog.getByRole('button', { name: 'إلغاء', exact: true });
+  await close.focus();
+  await page.keyboard.press('Shift+Tab');
+  if (!await cancel.evaluate((element) => document.activeElement === element)) {
+    throw new Error(`${state}: Shift+Tab did not wrap to the last control`);
+  }
+  await page.keyboard.press('Tab');
+  if (!await close.evaluate((element) => document.activeElement === element)) {
+    throw new Error(`${state}: Tab did not wrap to the first control`);
+  }
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  if (await page.evaluate(() => document.body.style.overflow) === 'hidden') {
+    throw new Error(`${state}: page scroll was not restored`);
+  }
+
+  const opener = page.getByRole('button', { name: 'فتح تفاصيل الزيارة', exact: true });
+  await opener.click();
+  await dialog.waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes('فتح تفاصيل الزيارة'));
+  console.log(`ok ${state}: responsive ${expectedForm}, focus trap, Escape, focus return, scroll lock`);
+}
+
 async function checkState(page, state, width, height, url) {
   await page.setViewportSize({ width, height });
   await page.goto(`${url}?state=${state}`, { waitUntil: 'networkidle' });
@@ -292,11 +421,14 @@ async function checkState(page, state, width, height, url) {
   if (contrast.failures.length) throw new Error(`${state}: contrast ${JSON.stringify(contrast.failures)}`);
 
   await checkButtonStates(page, state);
+  if (state === 'phone') await checkPhoneSearchPicker(page);
   if (state === 'computer') {
     await checkAutomaticSave(page);
     await checkFailureAndFocus(page);
+    await checkPickerFlows(page);
   }
   if (state === 'undo') await checkUndo(page);
+  if (state === 'phone-overlay' || state === 'computer-overlay') await checkOverlay(page, state);
   console.log(`ok ${state}: one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
 }
 
@@ -320,6 +452,8 @@ async function main() {
     await checkState(page, 'phone', 390, 844, server.url);
     await checkState(page, 'computer', 1366, 900, server.url);
     await checkState(page, 'undo', 390, 844, server.url);
+    await checkState(page, 'phone-overlay', 390, 844, server.url);
+    await checkState(page, 'computer-overlay', 1366, 900, server.url);
     console.log('Design rendered checks passed.');
   } finally {
     if (browser) await browser.close();

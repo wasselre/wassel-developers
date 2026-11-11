@@ -488,7 +488,7 @@
     "src/dev/whatsappPreview.tsx": 1,
     "src/dev/whatsappReportsPreview.tsx": 1,
     "src/dev/workspacesPreview.tsx": 1,
-    "src/index.css": 20,
+    "src/index.css": 19,
     "src/lib/commerce/collections.ts": 11,
     "src/lib/companyProfile/format.test.ts": 6,
     "src/lib/companyProfile/format.ts": 7,

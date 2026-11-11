@@ -47,6 +47,14 @@ test('checks css files for colours, overlays, emoji and digits', () => {
   assert.deepEqual(countFindings(passing, 'fixture.css'), Object.fromEntries(CHECK_IDS.map((id) => [id, 0])));
 });
 
+test('only the shared Overlay implementation may contain a full-screen surface', () => {
+  const css = '.cover { position: fixed; inset: 0; background: rgba(48,40,32,.40); }';
+  assert.equal(countFindings(css, 'src/components/ui/standard/Overlay.css')['no-hand-made-popups'], 0);
+  assert.equal(countFindings(css, 'src/components/ui/standard/Overlay.css')['named-colours-only'], 0);
+  assert.equal(countFindings(css, 'src/components/ui/standard/SearchPicker.css')['no-hand-made-popups'], 1);
+  assert.equal(countFindings('const view = <div className="fixed inset-0" />;', 'src/components/ui/standard/Overlay.tsx')['no-hand-made-popups'], 0);
+});
+
 test('normalizes hex and functional colour syntax instead of comparing spelling', () => {
   const passing = `
     .a { color: #FFF; background: #ffffffff; border-color: #F8F5E9; }

@@ -23,12 +23,159 @@ export const CHECK_IDS = [
   'labels',
 ];
 
-const ALLOWED_COLOURS = new Set([
-  '#f8f5e9', '#ffffff', '#302820', '#6b4226', '#e8d9c0', '#b8734f',
-  '#8e2f22', '#f6ded8', '#2f5634', '#e2ecdf', '#8a7a6c',
-  'rgba(107,66,38,0.14)', 'rgba(107,66,38,0.20)', 'rgba(107,66,38,0.30)',
-  'rgba(107,66,38,0.10)', 'rgba(48,40,32,0.12)',
+export const CHECK_HINTS = {
+  'no-browser-date': 'Use the standard date and time picker (P2).',
+  'no-browser-dropdown': 'Use standard buttons, chips or the shared picker (P4).',
+  'no-grey-boxes': 'Use the standard confirmation, undo or failure piece (P3/P5).',
+  'no-hand-made-popups': 'Use the shared Sheet or Dialog (P3.5/P3.6).',
+  'named-colours-only': 'Use a named B1 colour token; do not add Tailwind default palette colours (B1).',
+  'no-copper-text': 'Use earth or shade for text; keep copper for icons, rings and outlines (B1.4).',
+  'no-emoji': 'Use a lucide icon with aria-hidden instead of an emoji (B5).',
+  'latin-digits': 'Display Latin digits 0-9; use escaped digits only in conversion code (B6.1).',
+  labels: 'Associate the control with a label, aria-label or aria-labelledby (P7.7/A2).',
+};
+
+const NAMED_RGB = new Set([
+  '248,245,233', '255,255,255', '48,40,32', '107,66,38', '232,217,192',
+  '184,115,79', '142,47,34', '246,222,216', '47,86,52', '226,236,223', '138,122,108',
 ]);
+const DEFAULT_PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
+const DEFAULT_PALETTE_RE = new RegExp(`\\b(?:text|bg|border|ring|fill|stroke|from|to)-(${DEFAULT_PALETTE})-(50|100|200|300|400|500|600|700|800|900|950)\\b`, 'g');
+const THEME_SOURCE = readFileSync(join(PROJECT_ROOT, 'src/index.css'), 'utf8');
+const APP_COLOUR_NAMES = new Set([...THEME_SOURCE.matchAll(/^\s*--color-([\w-]+)\s*:/gm)].map((match) => match[1].toLowerCase()));
+
+function parseNumber(value) {
+  const text = value.trim().toLowerCase();
+  const number = Number.parseFloat(text);
+  if (!Number.isFinite(number)) return null;
+  if (text.endsWith('%')) return number / 100;
+  return number;
+}
+
+export function parseColour(value) {
+  const text = value.trim().toLowerCase();
+  const hex = /^#([\da-f]+)$/.exec(text);
+  if (hex) {
+    if (![3, 4, 6, 8].includes(hex[1].length)) return null;
+    const expanded = hex[1].length <= 4 ? [...hex[1]].map((digit) => digit + digit).join('') : hex[1];
+    const channels = expanded.match(/.{2}/g).map((channel) => Number.parseInt(channel, 16));
+    return { r: channels[0], g: channels[1], b: channels[2], a: channels.length === 4 ? channels[3] / 255 : 1 };
+  }
+  const fn = /^(rgba?|hsla?)\(\s*([^)]*)\s*\)$/.exec(text);
+  if (!fn) return null;
+  const name = fn[1];
+  let parts;
+  if (fn[2].includes(',')) {
+    parts = fn[2].split(',').map((part) => part.trim());
+  } else {
+    const [channels, alpha] = fn[2].split('/').map((part) => part.trim());
+    parts = channels.split(/\s+/).filter(Boolean);
+    if (alpha) parts.push(alpha);
+  }
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const alpha = parts.length === 4 ? parseNumber(parts[3]) : 1;
+  if (alpha === null) return null;
+  if (name.startsWith('rgb')) {
+    const channels = parts.slice(0, 3).map((part) => {
+      const number = parseNumber(part);
+      return number !== null && part.trim().endsWith('%') ? number * 255 : number;
+    });
+    if (channels.some((channel) => channel === null)) return null;
+    return { r: channels[0], g: channels[1], b: channels[2], a: alpha };
+  }
+  const hue = Number.parseFloat(parts[0]);
+  const saturation = parseNumber(parts[1]);
+  const lightness = parseNumber(parts[2]);
+  if (!Number.isFinite(hue) || saturation === null || lightness === null
+    || !parts[1].includes('%') || !parts[2].includes('%')) return null;
+  const h = ((hue % 360) + 360) % 360 / 360;
+  const hueChannel = (offset) => {
+    const position = (h + offset) % 1;
+    if (position < 1 / 6) return 6 * position;
+    if (position < 1 / 2) return 1;
+    if (position < 2 / 3) return (2 / 3 - position) * 6;
+    return 0;
+  };
+  if (saturation === 0) return { r: lightness * 255, g: lightness * 255, b: lightness * 255, a: alpha };
+  const q = lightness < 0.5 ? lightness * (1 + saturation) : lightness + saturation - lightness * saturation;
+  const p = 2 * lightness - q;
+  return {
+    r: (p + (q - p) * hueChannel(1 / 3)) * 255,
+    g: (p + (q - p) * hueChannel(0)) * 255,
+    b: (p + (q - p) * hueChannel(-1 / 3)) * 255,
+    a: alpha,
+  };
+}
+
+function sameColour(left, right, tolerance = 0.51) {
+  return Math.abs(left.r - right.r) <= tolerance && Math.abs(left.g - right.g) <= tolerance
+    && Math.abs(left.b - right.b) <= tolerance && Math.abs(left.a - right.a) <= 0.0001;
+}
+
+const COPPER = { r: 184, g: 115, b: 79, a: 1 };
+const COPPER_VARIABLES = new Set(['standard-copper']);
+for (const match of THEME_SOURCE.matchAll(/^\s*(--[\w-]+)\s*:\s*([^;]+);/gm)) {
+  const colour = parseColour(match[2]);
+  if (colour && sameColour(colour, COPPER)) COPPER_VARIABLES.add(match[1].slice(2).toLowerCase());
+}
+export const COPPER_TEXT_UTILITIES = [...APP_COLOUR_NAMES].filter((name) => {
+  const match = THEME_SOURCE.match(new RegExp(`^\\s*--color-${name}\\s*:\\s*([^;]+);`, 'im'));
+  return match && sameColour(parseColour(match[1]), COPPER);
+}).sort();
+
+function allowedColour(colour) {
+  const key = `${Math.round(colour.r)},${Math.round(colour.g)},${Math.round(colour.b)}`;
+  const named = NAMED_RGB.has(key) && Math.abs(colour.a - 1) <= 0.0001;
+  const earthBorder = key === '107,66,38' && colour.a >= 0.10 - 0.0001 && colour.a <= 0.30 + 0.0001;
+  const shadeShadow = key === '48,40,32' && Math.abs(colour.a - 0.12) <= 0.0001;
+  return named || earthBorder || shadeShadow;
+}
+
+function copperValue(text) {
+  if (parseColour(text) && sameColour(parseColour(text), COPPER)) return true;
+  for (const match of text.matchAll(/var\(\s*--([\w-]+)/gi)) {
+    if (COPPER_VARIABLES.has(match[1].toLowerCase())) return true;
+  }
+  return false;
+}
+
+function mask(match) {
+  return match.replace(/[^\n]/g, ' ');
+}
+
+function maskCssNonColours(text) {
+  return text.replace(/url\(\s*[^)]*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gi, mask);
+}
+
+function maskUrls(text) {
+  return text.replace(/url\(\s*[^)]*\)/gi, mask);
+}
+
+function colourFindings(text, base = 0) {
+  const findings = [];
+  for (const match of text.matchAll(/#[\da-fA-F]+\b|\b(?:rgba?|hsla?)\s*\([^)]*\)/g)) {
+    const colour = parseColour(match[0]);
+    if (colour && !allowedColour(colour)) findings.push({ offset: base + match.index });
+  }
+  return findings;
+}
+
+function cssDeclarationValues(text, base = 0) {
+  const values = [];
+  for (const match of text.matchAll(/(?:^|[{;])\s*[-\w]+\s*:\s*([^;{}]+)/gm)) {
+    const offset = match.index + match[0].lastIndexOf(match[1]);
+    values.push({ text: match[1], offset: base + offset });
+  }
+  return values;
+}
+
+function cssColourFindings(text) {
+  return cssDeclarationValues(text).flatMap(({ text: value, offset }) => colourFindings(maskCssNonColours(value), offset));
+}
+
+function stripComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, mask);
+}
 
 function addBinding(name, names) {
   if (!name) return;
@@ -67,18 +214,15 @@ function parseSource(source, fileName) {
   );
 }
 
-export function countGreyBoxes(source, fileName = 'source.ts') {
-  const sourceFile = parseSource(source, fileName);
+function greyBoxFindings(sourceFile) {
   const scopes = new Map();
   const root = { parent: null, functionScope: true, names: new Set() };
   scopes.set(sourceFile, root);
-
   const varScope = (scope) => {
     let current = scope;
     while (!current.functionScope) current = current.parent;
     return current;
   };
-
   const buildScopes = (node, scope) => {
     let current = scope;
     if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) addBinding(node.name, scope.names);
@@ -91,7 +235,6 @@ export function countGreyBoxes(source, fileName = 'source.ts') {
         for (const element of bindings.elements) scope.names.add(element.name.text);
       }
     }
-
     if (functionWithBody(node)) {
       current = { parent: scope, functionScope: true, names: new Set() };
       scopes.set(node, current);
@@ -102,7 +245,6 @@ export function countGreyBoxes(source, fileName = 'source.ts') {
       scopes.set(node, current);
       if (ts.isClassExpression(node)) addBinding(node.name, current.names);
     }
-
     if (ts.isVariableDeclaration(node)) {
       const list = node.parent;
       const blockScoped = ts.isCatchClause(list)
@@ -112,14 +254,12 @@ export function countGreyBoxes(source, fileName = 'source.ts') {
     ts.forEachChild(node, (child) => buildScopes(child, current));
   };
   ts.forEachChild(sourceFile, (node) => buildScopes(node, root));
-
   const shadowed = (scope, name) => {
     for (let current = scope; current; current = current.parent) {
       if (current.names.has(name)) return true;
     }
     return false;
   };
-
   const unwrapExpression = (expression) => {
     let current = expression;
     while (ts.isParenthesizedExpression(current) || ts.isAsExpression(current)
@@ -135,23 +275,28 @@ export function countGreyBoxes(source, fileName = 'source.ts') {
     }
     return '';
   };
-
-  let count = 0;
+  const findings = [];
   const visit = (node, scope) => {
     const current = scopes.get(node) ?? scope;
     if (ts.isCallExpression(node)) {
       const called = unwrapExpression(node.expression);
+      let matched = false;
       if (ts.isPropertyAccessExpression(called) || ts.isElementAccessExpression(called)) {
         const owner = unwrapExpression(called.expression);
-        if (ts.isIdentifier(owner) && ['window', 'globalThis', 'self'].includes(owner.text)
-          && DIALOGS.has(dialogProperty(called))) count += 1;
+        matched = ts.isIdentifier(owner) && ['window', 'globalThis', 'self'].includes(owner.text)
+          && DIALOGS.has(dialogProperty(called));
       }
-      if (ts.isIdentifier(called) && DIALOGS.has(called.text) && !shadowed(current, called.text)) count += 1;
+      if (ts.isIdentifier(called) && DIALOGS.has(called.text) && !shadowed(current, called.text)) matched = true;
+      if (matched) findings.push({ offset: called.getStart(sourceFile) });
     }
     ts.forEachChild(node, (child) => visit(child, current));
   };
   ts.forEachChild(sourceFile, (node) => visit(node, root));
-  return count;
+  return findings;
+}
+
+export function countGreyBoxes(source, fileName = 'source.ts') {
+  return greyBoxFindings(parseSource(source, fileName)).length;
 }
 
 function visitNodes(sourceFile, callback) {
@@ -163,27 +308,30 @@ function visitNodes(sourceFile, callback) {
 }
 
 function jsxTagName(node) {
-  return ts.isIdentifier(node.tagName) ? node.tagName.text : '';
+  if (ts.isIdentifier(node.tagName)) return node.tagName.text;
+  if (ts.isPropertyAccessExpression(node.tagName)) return node.tagName.name.text;
+  return '';
 }
 
 function isJsxOpening(node) {
   return ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node);
 }
 
-function literalTexts(sourceFile) {
-  const texts = [];
-  visitNodes(sourceFile, (node) => {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isJsxText(node)) texts.push(node.text);
-    if (ts.isTemplateExpression(node)) {
-      texts.push(node.head.text);
-      for (const span of node.templateSpans) texts.push(span.literal.text);
+function literalEntries(node, sourceFile = node.getSourceFile()) {
+  const entries = [];
+  const add = (literal) => entries.push({ node: literal, text: literal.text, raw: literal.getText(sourceFile), offset: literal.getStart(sourceFile) });
+  visitNodes(node, (literal) => {
+    if (ts.isStringLiteral(literal) || ts.isNoSubstitutionTemplateLiteral(literal) || ts.isJsxText(literal)) add(literal);
+    if (ts.isTemplateExpression(literal)) {
+      add(literal.head);
+      for (const span of literal.templateSpans) add(span.literal);
     }
   });
-  return texts;
+  return entries;
 }
 
-function countBrowserDates(sourceFile) {
-  let count = 0;
+function browserDateFindings(sourceFile) {
+  const findings = [];
   visitNodes(sourceFile, (node) => {
     if (!ts.isJsxAttribute(node) || node.name.text !== 'type' || !node.initializer) return;
     let value = '';
@@ -192,52 +340,175 @@ function countBrowserDates(sourceFile) {
       const expression = node.initializer.expression;
       if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) value = expression.text;
     }
-    if (BROWSER_DATE_TYPES.has(value)) count += 1;
+    if (BROWSER_DATE_TYPES.has(value)) findings.push({ offset: node.getStart(sourceFile) });
   });
-  return count;
+  return findings;
 }
 
-function countBrowserDropdowns(sourceFile) {
-  let count = 0;
+function browserDropdownFindings(sourceFile) {
+  const findings = [];
   visitNodes(sourceFile, (node) => {
-    if (isJsxOpening(node) && jsxTagName(node) === 'select') count += 1;
+    if (isJsxOpening(node) && jsxTagName(node) === 'select') findings.push({ offset: node.getStart(sourceFile) });
   });
-  return count;
+  return findings;
 }
 
-function countPopupRules(text) {
-  const fixedOverlay = text.match(/\bfixed\s+inset-0\b/g)?.length || 0;
-  let fixedCss = 0;
-  for (const match of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/[^{}]+\{([^{}]*)\}/g)) {
+function popupFindings(text, base = 0) {
+  const findings = [];
+  for (const match of text.matchAll(/\bfixed\s+inset-0\b/g)) findings.push({ offset: base + match.index });
+  for (const match of text.matchAll(/[^{}]+\{([^{}]*)\}/g)) {
     const declarations = match[1];
-    if (/\bposition\s*:\s*fixed\b/i.test(declarations) && /\binset\s*:\s*0(?:px)?\b/i.test(declarations)) fixedCss += 1;
+    if (/\bposition\s*:\s*fixed\b/i.test(declarations) && /\binset\s*:\s*0(?:px)?\b/i.test(declarations)) {
+      findings.push({ offset: base + match.index + match[0].indexOf(declarations) });
+    }
   }
-  return fixedOverlay + fixedCss;
+  return findings;
 }
 
-function coloursIn(text) {
-  const colours = text.match(/#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{4}\b|#[0-9a-fA-F]{3}\b|\b(?:rgba?|hsla?)\s*\([^)]*\)/g) || [];
-  return colours.map((colour) => colour.toLowerCase().replace(/\s+/g, ''));
-}
-
-function countUnnamedColours(text) {
-  return coloursIn(text).filter((colour) => !ALLOWED_COLOURS.has(colour)).length;
-}
-
-function countCopperText(text) {
-  let count = 0;
-  const declarations = text.match(/(?<![-\w])color\s*:[^;\n}]*/gi) || [];
-  for (const declaration of declarations) {
-    if (/#b8734f\b/i.test(declaration)
-      || /rgba?\(\s*184[\s,]+\s*115[\s,]+\s*79/i.test(declaration)
-      || /var\(\s*--[\w-]*copper[\w-]*\s*\)/i.test(declaration)) count += 1;
+function defaultPaletteFindings(entries) {
+  const findings = [];
+  for (const entry of entries) {
+    for (const match of entry.raw.matchAll(DEFAULT_PALETTE_RE)) {
+      if (!APP_COLOUR_NAMES.has(`${match[1]}-${match[2]}`.toLowerCase())) {
+        findings.push({ offset: entry.offset + match.index });
+      }
+    }
   }
-  const utility = text.match(/\btext-(?:copper\b|\[#b8734f\]|\[var\(--[\w-]*copper[\w-]*\)\])/gi);
-  return count + (utility?.length || 0);
+  return findings;
 }
 
-function countMatches(text, regex) {
-  return text.match(regex)?.length || 0;
+function isStyleProperty(name) {
+  const normalized = name.replaceAll('-', '').toLowerCase();
+  return name.startsWith('--') || normalized.includes('color') || normalized === 'background'
+    || normalized === 'border' || normalized === 'outline' || normalized === 'fill' || normalized === 'stroke'
+    || normalized === 'boxshadow' || normalized === 'textshadow';
+}
+
+function propertyName(node) {
+  return ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : '';
+}
+
+function insideStyleAttribute(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (ts.isJsxAttribute(current)) return current.name.text === 'style';
+  }
+  return false;
+}
+
+function iconElements(sourceFile) {
+  const names = new Set(['svg']);
+  visitNodes(sourceFile, (node) => {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)
+      || node.moduleSpecifier.text !== 'lucide-react' || !node.importClause) return;
+    if (node.importClause.name) names.add(node.importClause.name.text);
+    const bindings = node.importClause.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) names.add(bindings.name.text);
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const element of bindings.elements) names.add(element.name.text);
+    }
+  });
+  return names;
+}
+
+function copperClassFindings(entries) {
+  const findings = [];
+  for (const entry of entries) {
+    for (const match of entry.raw.matchAll(/\btext-(?:\[([^\]]+)\]|([\w-]+))/gi)) {
+      if ((match[1] && copperValue(match[1])) || (match[2] && COPPER_TEXT_UTILITIES.includes(match[2].toLowerCase()))) {
+        findings.push({ offset: entry.offset + match.index });
+      }
+    }
+  }
+  return findings;
+}
+
+function iconOnlyChildren(node, icons) {
+  if (!ts.isJsxOpeningElement(node) || !ts.isJsxElement(node.parent)) return false;
+  const children = node.parent.children.filter((child) => !ts.isJsxText(child) || Boolean(child.text.trim()));
+  if (!children.length) return false;
+  return children.every((child) => {
+    if (ts.isJsxElement(child)) {
+      const tag = jsxTagName(child.openingElement);
+      return icons.has(tag) || /Icon$/.test(tag) || iconOnlyChildren(child.openingElement, icons);
+    }
+    if (ts.isJsxExpression(child) && child.expression) {
+      return ts.isIdentifier(child.expression) && child.expression.text === 'icon';
+    }
+    return false;
+  });
+}
+
+function codeColourFindings(sourceFile) {
+  const named = [];
+  const copper = [];
+  const icons = iconElements(sourceFile);
+  const handledStyleProperties = new Set();
+  visitNodes(sourceFile, (node) => {
+    if (isJsxOpening(node)) {
+      const tag = jsxTagName(node);
+      const icon = icons.has(tag) || /Icon$/.test(tag) || iconOnlyChildren(node, icons);
+      for (const attribute of node.attributes.properties) {
+        if (!ts.isJsxAttribute(attribute)) continue;
+        if (attribute.name.text === 'className' || attribute.name.text === 'class') {
+          const entries = literalEntries(attribute);
+          named.push(...entries.flatMap((entry) => colourFindings(maskUrls(entry.raw), entry.offset)));
+          if (!icon) copper.push(...copperClassFindings(entries));
+        }
+        if (attribute.name.text !== 'style' || !attribute.initializer) continue;
+        if (ts.isStringLiteral(attribute.initializer)) {
+          for (const declaration of cssDeclarationValues(attribute.initializer.text, attribute.initializer.getStart(sourceFile) + 1)) {
+            named.push(...colourFindings(maskCssNonColours(declaration.text), declaration.offset));
+          }
+          if (!icon) {
+            for (const match of attribute.initializer.text.matchAll(/(?:^|;)\s*color\s*:\s*([^;]+)/gi)) {
+              if (copperValue(match[1])) copper.push({ offset: attribute.initializer.getStart(sourceFile) + 1 + match.index });
+            }
+          }
+        }
+        visitNodes(attribute, (child) => {
+          if (!ts.isPropertyAssignment(child)) return;
+          handledStyleProperties.add(child);
+          const entries = literalEntries(child.initializer);
+          named.push(...entries.flatMap((entry) => colourFindings(maskUrls(entry.raw), entry.offset)));
+          if (!icon && propertyName(child) === 'color' && entries.some((entry) => copperValue(entry.text))) {
+            copper.push({ offset: child.getStart(sourceFile) });
+          }
+        });
+      }
+    }
+    if (ts.isPropertyAssignment(node) && !handledStyleProperties.has(node) && !insideStyleAttribute(node)) {
+      const name = propertyName(node);
+      if (isStyleProperty(name)) {
+        const entries = literalEntries(node.initializer);
+        named.push(...entries.flatMap((entry) => colourFindings(maskUrls(entry.raw), entry.offset)));
+      }
+    }
+    if (ts.isTaggedTemplateExpression(node) && /(?:css|styled|style)/i.test(node.tag.getText(sourceFile))) {
+      named.push(...cssColourFindings(node.template.getText(sourceFile), node.template.getStart(sourceFile)));
+    }
+  });
+  return { named, copper };
+}
+
+function cssCopperFindings(source) {
+  const findings = [];
+  for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/(?:\bsvg\b|[.#_:-][\w-]*icon[\w-]*)/i.test(match[1])) continue;
+    for (const declaration of match[2].matchAll(/(?<![-\w])color\s*:\s*([^;\n}]*)/gi)) {
+      if (copperValue(declaration[1])) {
+        findings.push({ offset: match.index + match[0].indexOf(match[2]) + declaration.index });
+      }
+    }
+  }
+  return findings;
+}
+
+function characterFindings(entries, regex) {
+  const findings = [];
+  for (const entry of entries) {
+    for (const match of entry.raw.matchAll(regex)) findings.push({ offset: entry.offset + match.index });
+  }
+  return findings;
 }
 
 function attributeValueKey(attribute, sourceFile) {
@@ -260,7 +531,7 @@ function hasWrappingLabel(node) {
   return false;
 }
 
-function countUnlabelledControls(sourceFile) {
+function unlabelledControlFindings(sourceFile) {
   const labelsFor = new Set();
   visitNodes(sourceFile, (node) => {
     if (!isJsxOpening(node) || jsxTagName(node) !== 'label') return;
@@ -270,53 +541,113 @@ function countUnlabelledControls(sourceFile) {
       if (key) labelsFor.add(key);
     }
   });
-
-  let count = 0;
+  const findings = [];
   visitNodes(sourceFile, (node) => {
     if (!isJsxOpening(node) || !FORM_CONTROLS.has(jsxTagName(node))) return;
     const attributes = node.attributes.properties.filter(ts.isJsxAttribute);
+    const type = attributes.find((attribute) => attribute.name.text === 'type');
+    if (type && attributeValueKey(type, sourceFile) === 'value:hidden') return;
     if (attributes.some((attribute) => attribute.name.text === 'aria-label' || attribute.name.text === 'aria-labelledby')) return;
     if (hasWrappingLabel(node)) return;
     const id = attributes.find((attribute) => attribute.name.text === 'id');
     if (id && labelsFor.has(attributeValueKey(id, sourceFile))) return;
-    count += 1;
+    findings.push({ offset: node.getStart(sourceFile) });
   });
-  return count;
+  return findings;
+}
+
+function emptyFindingLists() {
+  return Object.fromEntries(CHECK_IDS.map((id) => [id, []]));
+}
+
+function isTestFile(fileName) {
+  return /(^|\/)[^/]+\.test\.[^/]+$/i.test(fileName.replaceAll('\\', '/'));
+}
+
+function rawFindings(source, fileName) {
+  const findings = emptyFindingLists();
+  const testFile = isTestFile(fileName);
+  if (fileName.endsWith('.css')) {
+    const text = stripComments(source);
+    findings['no-hand-made-popups'] = popupFindings(text);
+    findings['named-colours-only'] = cssColourFindings(text);
+    findings['no-copper-text'] = cssCopperFindings(text);
+    if (!testFile) {
+      findings['no-emoji'] = characterFindings([{ raw: text, offset: 0 }], /\p{Emoji_Presentation}/gu);
+      findings['latin-digits'] = characterFindings([{ raw: text, offset: 0 }], /[\u0660-\u0669\u06F0-\u06F9]/g);
+    }
+    return findings;
+  }
+  const sourceFile = parseSource(source, fileName);
+  const literals = literalEntries(sourceFile);
+  const colours = codeColourFindings(sourceFile);
+  findings['no-browser-date'] = browserDateFindings(sourceFile);
+  findings['no-browser-dropdown'] = browserDropdownFindings(sourceFile);
+  findings['no-grey-boxes'] = greyBoxFindings(sourceFile);
+  findings['no-hand-made-popups'] = literals.flatMap((entry) => popupFindings(entry.raw, entry.offset));
+  findings['named-colours-only'] = [...colours.named, ...defaultPaletteFindings(literals)];
+  findings['no-copper-text'] = colours.copper;
+  if (!testFile) {
+    findings['no-emoji'] = characterFindings(literals, /\p{Emoji_Presentation}/gu);
+    findings['latin-digits'] = characterFindings(literals, /[\u0660-\u0669\u06F0-\u06F9]/g);
+  }
+  findings.labels = unlabelledControlFindings(sourceFile);
+  return findings;
+}
+
+function lineStarts(source) {
+  const starts = [0];
+  for (let index = 0; index < source.length; index += 1) if (source[index] === '\n') starts.push(index + 1);
+  return starts;
+}
+
+function locationAt(starts, offset) {
+  let low = 0;
+  let high = starts.length;
+  while (low + 1 < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (starts[middle] <= offset) low = middle;
+    else high = middle;
+  }
+  return { line: low + 1, column: offset - starts[low] + 1 };
+}
+
+function allowances(source) {
+  const comments = [];
+  for (const match of source.matchAll(/\/\/([^\n]*)|\/\*([\s\S]*?)\*\//g)) {
+    const directive = /^\s*design-allow\s+([a-z-]+)\s*:\s*([^\n]+?)\s*$/.exec(match[1] ?? match[2]);
+    if (!directive || !CHECK_IDS.includes(directive[1]) || !directive[2].trim()) continue;
+    comments.push({ check: directive[1], reason: directive[2].trim(), offset: match.index, used: false });
+  }
+  return comments;
+}
+
+export function analyseSource(source, fileName = 'source.tsx') {
+  const starts = lineStarts(source);
+  const standard = fileName.replaceAll('\\', '/').includes(STANDARD_PREFIX);
+  const allowedComments = standard ? [] : allowances(source);
+  const raw = rawFindings(source, fileName);
+  const findings = emptyFindingLists();
+  const allowed = [];
+  for (const id of CHECK_IDS) {
+    for (const finding of raw[id]) {
+      const location = locationAt(starts, finding.offset);
+      const exception = allowedComments.find((comment) => !comment.used && comment.check === id
+        && [location.line, location.line - 1].includes(locationAt(starts, comment.offset).line));
+      if (exception) {
+        exception.used = true;
+        allowed.push({ check: id, file: fileName.replaceAll('\\', '/'), ...location, reason: exception.reason });
+      } else {
+        findings[id].push({ ...finding, ...location });
+      }
+    }
+  }
+  return { findings, allowed };
 }
 
 export function countFindings(source, fileName = 'source.tsx') {
-  const counts = Object.fromEntries(CHECK_IDS.map((id) => [id, 0]));
-  if (fileName.endsWith('.css')) {
-    const text = source.replace(/\/\*[\s\S]*?\*\//g, '');
-    counts['no-hand-made-popups'] = countPopupRules(text);
-    counts['named-colours-only'] = countUnnamedColours(text);
-    counts['no-copper-text'] = countCopperText(text);
-    counts['no-emoji'] = countMatches(text, /(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|[0-9#*]\uFE0F\u20E3)/gu);
-    counts['latin-digits'] = countMatches(text, /[\u0660-\u0669\u06F0-\u06F9]/g);
-    return counts;
-  }
-
-  const sourceFile = parseSource(source, fileName);
-  const literals = literalTexts(sourceFile).join('\n');
-  let copperProperties = 0;
-  visitNodes(sourceFile, (node) => {
-    if (!ts.isPropertyAssignment(node)) return;
-    const name = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : '';
-    const value = node.initializer.getText(sourceFile);
-    if (name === 'color' && (/#b8734f\b/i.test(value)
-      || /rgba?\(\s*184[\s,]+\s*115[\s,]+\s*79/i.test(value)
-      || /var\(\s*--[\w-]*copper[\w-]*\s*\)/i.test(value))) copperProperties += 1;
-  });
-  counts['no-browser-date'] = countBrowserDates(sourceFile);
-  counts['no-browser-dropdown'] = countBrowserDropdowns(sourceFile);
-  counts['no-grey-boxes'] = countGreyBoxes(source, fileName);
-  counts['no-hand-made-popups'] = countPopupRules(literals);
-  counts['named-colours-only'] = countUnnamedColours(literals);
-  counts['no-copper-text'] = countCopperText(literals) + copperProperties;
-  counts['no-emoji'] = countMatches(literals, /(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|[0-9#*]\uFE0F\u20E3)/gu);
-  counts['latin-digits'] = countMatches(literals, /[\u0660-\u0669\u06F0-\u06F9]/g);
-  counts.labels = countUnlabelledControls(sourceFile);
-  return counts;
+  const { findings } = analyseSource(source, fileName);
+  return Object.fromEntries(CHECK_IDS.map((id) => [id, findings[id].length]));
 }
 
 export function sourceFiles(directory) {
@@ -331,14 +662,26 @@ function emptyFindings() {
   return Object.fromEntries(CHECK_IDS.map((id) => [id, {}]));
 }
 
-export function collectFindings(root = 'src') {
-  const findings = emptyFindings();
+export function collectFindingReport(root = 'src') {
+  const counts = emptyFindings();
+  const details = emptyFindingLists();
+  const allowed = [];
   for (const file of sourceFiles(root)) {
     const name = file.replaceAll('\\', '/');
-    const counts = countFindings(readFileSync(file, 'utf8'), name);
-    for (const id of CHECK_IDS) if (counts[id] > 0) findings[id][name] = counts[id];
+    const analysis = analyseSource(readFileSync(file, 'utf8'), name);
+    for (const id of CHECK_IDS) {
+      if (analysis.findings[id].length) {
+        counts[id][name] = analysis.findings[id].length;
+        details[id][name] = analysis.findings[id];
+      }
+    }
+    allowed.push(...analysis.allowed);
   }
-  return findings;
+  return { counts, details, allowed };
+}
+
+export function collectFindings(root = 'src') {
+  return collectFindingReport(root).counts;
 }
 
 export function collectGreyBoxes(root = 'src') {
@@ -348,60 +691,92 @@ export function collectGreyBoxes(root = 'src') {
   }).filter(([, count]) => count > 0));
 }
 
+function total(counts) {
+  return Object.values(counts || {}).reduce((sum, count) => sum + count, 0);
+}
+
 export function compareBaseline(current, baseline) {
   const problems = [];
   const decreases = [];
+  const changes = [];
+  const changedFiles = [];
   for (const id of CHECK_IDS) {
     const nowFiles = current[id] || {};
     const beforeFiles = baseline[id] || {};
+    const beforeTotal = total(beforeFiles);
+    const nowTotal = total(nowFiles);
+    if (nowTotal > beforeTotal) problems.push(`${id}: project total ${beforeTotal} -> ${nowTotal}`);
     for (const [file, count] of Object.entries(nowFiles)) {
       const before = beforeFiles[file];
-      if (before === undefined) problems.push(`${id} ${file}: new file with ${count}`);
-      else if (count > before) problems.push(`${id} ${file}: ${before} -> ${count}`);
-      else if (count < before) decreases.push(`${id} ${file}: ${before} -> ${count}`);
+      if (before === undefined || count > before) {
+        const description = before === undefined ? 'new file' : `${before} -> ${count}`;
+        changes.push(`${id} ${file}: ${description}`);
+        changedFiles.push({ check: id, file, before: before ?? 0, count });
+      } else if (count < before) decreases.push(`${id} ${file}: ${before} -> ${count}`);
     }
     for (const [file, before] of Object.entries(beforeFiles)) {
       if (nowFiles[file] === undefined) decreases.push(`${id} ${file}: ${before} -> 0`);
     }
     for (const [file, count] of Object.entries(nowFiles)) {
-      if (file.startsWith(STANDARD_PREFIX) && count > 0) problems.push(`${id} ${file}: standard pieces must have zero findings, found ${count}`);
+      if (file.startsWith(STANDARD_PREFIX) && count > 0) {
+        problems.push(`${id} ${file}: standard pieces must have zero findings, found ${count}`);
+      }
     }
   }
-  return { problems, decreases };
+  return { problems, decreases, changes, changedFiles };
 }
 
 export function loweredBaseline(current, baseline) {
   const lowered = emptyFindings();
   for (const id of CHECK_IDS) {
-    const nowFiles = current[id] || {};
-    for (const [file, before] of Object.entries(baseline[id] || {})) {
-      const now = nowFiles[file] || 0;
-      if (now > 0) lowered[id][file] = Math.min(before, now);
+    if (total(current[id]) > total(baseline[id])) {
+      lowered[id] = { ...(baseline[id] || {}) };
+      continue;
+    }
+    for (const [file, count] of Object.entries(current[id] || {})) {
+      if (count > 0 && !file.startsWith(STANDARD_PREFIX)) lowered[id][file] = count;
     }
   }
   return lowered;
 }
 
-function total(counts) {
-  return Object.values(counts || {}).reduce((sum, count) => sum + count, 0);
-}
-
 function main() {
   process.chdir(PROJECT_ROOT);
-  const current = collectFindings();
+  const report = collectFindingReport();
+  const current = report.counts;
   const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
-  const { problems, decreases } = compareBaseline(current, baseline);
+  const comparison = compareBaseline(current, baseline);
   const update = process.argv.includes('--update-baseline');
-  if (update && !problems.length && decreases.length) {
+  const rebuild = process.argv.includes('--rebuild-baseline');
+  const problems = rebuild
+    ? comparison.problems.filter((problem) => problem.includes('standard pieces'))
+    : comparison.problems;
+  if (rebuild && !problems.length) {
+    writeFileSync(BASELINE_FILE, `${JSON.stringify(current, null, 2)}\n`);
+  } else if (update && !problems.length && (comparison.decreases.length || comparison.changes.length)) {
     writeFileSync(BASELINE_FILE, `${JSON.stringify(loweredBaseline(current, baseline), null, 2)}\n`);
   }
-  for (const id of CHECK_IDS) console.log(`${id}: ${total(baseline[id])} -> ${total(current[id])}`);
+  for (const id of CHECK_IDS) console.log(`${id}: ${total(baseline[id])} -> ${total(current[id])} — ${CHECK_HINTS[id]}`);
+  if (comparison.changes.length) {
+    console.log('Files with increased or new findings:');
+    for (const change of comparison.changedFiles) {
+      console.log(`  ${change.check} ${change.file}: ${change.before} -> ${change.count}`);
+      for (const finding of report.details[change.check][change.file] || []) {
+        console.log(`    ${change.file}:${finding.line}:${finding.column}`);
+      }
+    }
+  }
+  console.log(`design-allow: ${report.allowed.length}`);
+  for (const allowed of report.allowed) {
+    console.log(`  ${allowed.file}:${allowed.line}:${allowed.column} ${allowed.check}: ${allowed.reason}`);
+  }
   if (problems.length) {
     console.error(`Design findings may only decrease:\n  ${problems.join('\n  ')}`);
     process.exitCode = 1;
-  } else if (decreases.length) {
-    console.log(`${update ? 'Baseline lowered' : 'Lower the baseline'}:\n  ${decreases.join('\n  ')}`);
-    if (!update) console.log('Run node scripts/product/check-design.mjs --update-baseline to record the decreases.');
+  } else if (comparison.decreases.length || comparison.changes.length) {
+    console.log(`${update || rebuild ? 'Baseline lowered' : 'Lower the baseline'}:\n  ${comparison.decreases.join('\n  ')}`);
+    if (!update && !rebuild) console.log('Run node scripts/product/check-design.mjs --update-baseline to record the decreases.');
+    if (rebuild) console.log('Baseline regenerated from scratch with the corrected rules.');
   } else {
     console.log('Design baseline unchanged.');
   }

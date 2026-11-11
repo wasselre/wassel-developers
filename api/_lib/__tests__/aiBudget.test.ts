@@ -18,30 +18,45 @@ function stubDatabase(reserveAnswer: unknown, reserveStatus = 200) {
 }
 
 describe('recorded Anthropic provider errors', () => {
-  it('keeps the organization spend-cap status and structured body', () => {
-    const error = Object.assign(new Error('Organization spend limit reached'), {
+  it('keeps the documented organization spend-cap status and complete structured body', () => {
+    const body = {
+      type: 'error',
+      error: {
+        type: 'rate_limit_error',
+        message: "You have reached your API usage limits: your organization has crossed its monthly API usage threshold, set based on your organization's API tier. You will regain access on 2026-09-01 at 00:00 UTC.",
+        details: { error_code: 'enforced_spend_limit_reached' },
+      },
+      request_id: 'req_018EeWyXxfu5pfWkrYcMdjWG',
+    };
+    const error = Object.assign(new Error(body.error.message), {
       status: 429,
-      error: { error: { type: 'rate_limit_error', details: { error_code: 'enforced_spend_limit_reached' } } },
+      error: body,
+      headers: new Headers(),
     });
     const text = providerErrorText(error);
     expect(text).toContain('HTTP 429');
-    expect(text).toContain('"details":{"error_code":"enforced_spend_limit_reached"}');
+    expect(text).toContain(JSON.stringify(body));
     expect(text).not.toContain('retry-after');
   });
 
-  it('keeps the workspace API-usage-limit 400 body', () => {
-    const error = Object.assign(new Error('Workspace limit reached'), {
-      status: 400,
-      error: { error: { type: 'invalid_request_error', message: 'You have reached your specified API usage limits. You will regain access next month.' } },
-    });
-    expect(providerErrorText(error)).toContain('HTTP 400');
-    expect(providerErrorText(error)).toContain('You have reached your specified API usage limits');
+  it('keeps organization and workspace API-usage-limit 400 bodies', () => {
+    for (const scope of ['', 'workspace ']) {
+      const message = `You have reached your specified ${scope}API usage limits. You will regain access next month.`;
+      // NOT VERIFIED against docs: only the status, error type and message prefixes are documented.
+      const error = Object.assign(new Error(message), {
+        status: 400,
+        error: { type: 'error', error: { type: 'invalid_request_error', message } },
+      });
+      expect(providerErrorText(error)).toContain('HTTP 400');
+      expect(providerErrorText(error)).toContain(message);
+    }
   });
 
   it('leaves an ordinary rate-limit 429 distinguishable, including retry-after', () => {
+    // NOT VERIFIED against docs: the exact ordinary rate-limit body is not documented.
     const error = Object.assign(new Error('Too many requests'), {
       status: 429,
-      error: { error: { type: 'rate_limit_error', message: 'Too many requests' } },
+      error: { type: 'error', error: { type: 'rate_limit_error', message: 'Too many requests' } },
       headers: { get: (name: string) => name === 'retry-after' ? '2' : null },
     });
     const text = providerErrorText(error);

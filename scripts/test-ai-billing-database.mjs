@@ -510,16 +510,28 @@ await check('repeated failures pause after the limit; quota and per-day limits p
 });
 
 await check('one Anthropic spend-cap error pauses every feature once until next month; ordinary 429 keeps its breaker', async () => {
-  const ordinary = 'HTTP 429 {"error":{"type":"rate_limit_error","message":"Too many requests"}} retry-after: 2';
+  // NOT VERIFIED against docs: the exact ordinary rate-limit body is not documented.
+  const ordinary = 'HTTP 429 {"type":"error","error":{"type":"rate_limit_error","message":"Too many requests"}} retry-after: 2';
   await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error: ordinary });
   assert.equal(await scalar(`select count(*)::int from app_ai_features where state = 'paused'`), 0);
   assert.equal(await scalar(`select failures from app_ai_features where key = 'file_tagging'`), 1);
   await resetMonth();
 
-  const spendCap = 'HTTP 429 {"error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}';
-  const workspaceLimit = 'HTTP 400 {"error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access next month."}}';
-  assert.deepEqual(await q(`select app_private.ai_is_spend_cap(e) as cap from unnest(array[$1::text, $2::text, $3::text]) e`, [spendCap, workspaceLimit, ordinary]).then((r) => r.map((x) => x.cap)),
-    [true, true, false]);
+  const spendCapBody = JSON.stringify({
+    type: 'error',
+    error: {
+      type: 'rate_limit_error',
+      message: "You have reached your API usage limits: your organization has crossed its monthly API usage threshold, set based on your organization's API tier. You will regain access on 2026-09-01 at 00:00 UTC.",
+      details: { error_code: 'enforced_spend_limit_reached' },
+    },
+    request_id: 'req_018EeWyXxfu5pfWkrYcMdjWG',
+  });
+  const spendCap = `HTTP 429 ${spendCapBody}`;
+  // NOT VERIFIED against docs: only the status, error type and message prefixes are documented for these 400s.
+  const organizationLimit = 'HTTP 400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access next month."}}';
+  const workspaceLimit = 'HTTP 400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified workspace API usage limits. You will regain access next month."}}';
+  assert.deepEqual(await q(`select app_private.ai_is_spend_cap(e) as cap from unnest(array[$1::text, $2::text, $3::text, $4::text]) e`, [spendCap, organizationLimit, workspaceLimit, ordinary]).then((r) => r.map((x) => x.cap)),
+    [true, true, true, false]);
   await record({ status: 'error', error: spendCap });
   const featureCount = await scalar(`select count(*)::int from app_ai_features`);
   const paused = await q(`select * from app_ai_features`);
@@ -538,9 +550,11 @@ await check('one Anthropic spend-cap error pauses every feature once until next 
   assert.equal((await notices('ai_paused:')).length, featureCount, 'a repeated cap error raises no second round of alerts');
   await resetMonth();
 
-  await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error: workspaceLimit });
-  assert.equal(await scalar(`select count(*)::int from app_ai_features where state = 'paused' and paused_reason = 'quota'`), featureCount);
-  await resetMonth();
+  for (const error of [organizationLimit, workspaceLimit]) {
+    await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error });
+    assert.equal(await scalar(`select count(*)::int from app_ai_features where state = 'paused' and paused_reason = 'quota'`), featureCount);
+    await resetMonth();
+  }
 });
 
 await check('an admin resumes or pauses a feature; the hourly cap refuses with one alert per hour', async () => {

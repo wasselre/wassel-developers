@@ -1,9 +1,9 @@
 // Fleet overview with server-enforced access, responsive company lists, and explicit operating states.
-import { Building2 } from 'lucide-react';
+import { Building2, RefreshCw, ShieldX } from 'lucide-react';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { fakeFleetSource } from '../data/fake';
 import { FleetAccessError, loadFleet, type FleetCompany, type FleetData, type FleetSource } from '../data/fleet';
-import { formatFleetDate, formatNumber, formatUsd, useControlI18n, type Language, type MessageKey } from '../i18n';
+import { formatFleetDate, formatNumber, formatSummaryLabel, formatUsd, useControlI18n, type Language, type MessageKey } from '../i18n';
 
 type FleetPageProps = {
   source?: FleetSource;
@@ -13,6 +13,7 @@ type FleetPageProps = {
 
 type LoadState = 'loading' | 'ready' | 'error' | 'denied';
 type CompanyState = 'running' | 'needsAttention' | 'down' | 'suspended' | 'offboarding';
+type ResultTone = 'success' | 'danger' | 'neutral';
 
 const stateOrder: Record<CompanyState, number> = {
   down: 0,
@@ -41,6 +42,7 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LoadState>('loading');
   const [data, setData] = useState<FleetData | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [showLoading, setShowLoading] = useState(false);
 
   useEffect(() => {
@@ -50,6 +52,7 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
     loadFleet(source).then((result) => {
       if (!current) return;
       setData(result);
+      setLastUpdated(new Date());
       setState('ready');
     }).catch((error: unknown) => {
       if (!current) return;
@@ -74,6 +77,7 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
   const showCosts = companies.some((company) => company.month_cost_usd !== null);
   const attentionCount = companies.filter((company) => ['down', 'needsAttention'].includes(fleetCompanyState(company))).length;
   const urgentCount = data?.alerts.filter((alert) => alert.state === 'open' && alert.level === 'urgent').length ?? 0;
+  const refresh = () => setAttempt((value) => value + 1);
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-[1440px] px-4 py-4 text-brand-shade sm:px-8 sm:py-6">
@@ -83,14 +87,12 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
           <h1 className="mt-1 text-2xl font-bold leading-9 sm:text-[28px]">{t('fleetTitle')}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={quietButtonClass}
-            onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}
-          >
+          <button type="button" className={quietButtonClass} onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}>
             {t('switchLanguage')}
           </button>
-          {onSignOut && <button type="button" className={quietButtonClass} onClick={onSignOut}>{t('signOut')}</button>}
+          {!fakeMode && onSignOut && state !== 'denied' && (
+            <button type="button" className={quietButtonClass} onClick={onSignOut}>{t('signOut')}</button>
+          )}
         </div>
       </header>
 
@@ -101,11 +103,22 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
       )}
 
       {state === 'ready' && data && (
-        <section aria-label={t('fleetTitle')} className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-base leading-6 text-brand-earth">
-          <p><strong className="me-1 text-xl text-brand-shade"><bdi>{formatNumber(companies.length, language)}</bdi></strong>{t('companies')}</p>
-          <p><strong className="me-1 text-xl text-brand-shade"><bdi>{formatNumber(attentionCount, language)}</bdi></strong>{t('needAttention')}</p>
-          <p><strong className="me-1 text-xl text-brand-shade"><bdi>{formatNumber(urgentCount, language)}</bdi></strong>{t('urgentAlerts')}</p>
-        </section>
+        <>
+          <section aria-label={t('fleetTitle')} className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-base leading-6 text-brand-earth">
+            <p><strong className="me-1 text-xl text-brand-shade"><bdi>{formatNumber(companies.length, language)}</bdi></strong>{formatSummaryLabel('companies', companies.length, language)}</p>
+            <p><strong className="me-1 text-xl text-brand-shade"><bdi>{formatNumber(attentionCount, language)}</bdi></strong>{formatSummaryLabel('attention', attentionCount, language)}</p>
+            <p><strong className="me-1 text-xl text-brand-shade"><bdi>{formatNumber(urgentCount, language)}</bdi></strong>{formatSummaryLabel('urgentAlerts', urgentCount, language)}</p>
+          </section>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button type="button" className={`${quietButtonClass} inline-flex items-center gap-2`} onClick={refresh}>
+              <RefreshCw aria-hidden="true" className="text-brand-copper" size={20} strokeWidth={2} />
+              {t('refresh')}
+            </button>
+            {lastUpdated && (
+              <p className="text-base text-brand-earth">{`${t('lastUpdated')}: `}<bdi>{formatFleetDate(lastUpdated.toISOString(), language)}</bdi></p>
+            )}
+          </div>
+        </>
       )}
 
       <div className="mt-6" aria-live="polite">
@@ -117,18 +130,19 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
         )}
 
         {state === 'error' && (
-          <section role="alert" className="rounded-2xl px-6 py-8 text-center" style={{ backgroundColor: '#F6DED8', color: '#8E2F22' }}>
+          <section role="alert" className="rounded-2xl px-6 py-8 text-center" style={downStyle}>
             <h2 className="text-xl font-bold">{t('loadError')}</h2>
-            <button type="button" className={`${mainButtonClass} mt-6`} onClick={() => setAttempt((value) => value + 1)}>
-              {t('retry')}
-            </button>
+            <button type="button" className={`${mainButtonClass} mt-6`} onClick={refresh}>{t('retry')}</button>
           </section>
         )}
 
         {state === 'denied' && (
           <section className="rounded-2xl border border-brand-earth/20 bg-white px-6 py-8 text-center">
-            <h2 className="text-xl font-bold">{t('noAccess')}</h2>
+            <ShieldX aria-hidden="true" className="mx-auto text-brand-copper" size={24} strokeWidth={2} />
+            <h2 className="mt-3 text-xl font-bold">{t('noAccess')}</h2>
+            <p className="mt-3 text-base leading-7 text-brand-earth">{t('requiredPermission')}: <strong>{t('fleetViewPermission')}</strong></p>
             <p className="mt-2 text-base leading-7 text-brand-earth">{t('noAccessHint')}</p>
+            {!fakeMode && onSignOut && <button type="button" className={`${quietButtonClass} mt-4 border border-brand-earth/30`} onClick={onSignOut}>{t('signOut')}</button>}
           </section>
         )}
 
@@ -137,9 +151,7 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
             <Building2 aria-hidden="true" className="mx-auto text-brand-copper" size={24} strokeWidth={2} />
             <h2 className="mt-3 text-xl font-bold">{t('noCompanies')}</h2>
             <p className="mt-2 text-base leading-7 text-brand-earth">{t('noCompaniesHint')}</p>
-            <button type="button" className={`${mainButtonClass} mt-6`} onClick={() => setAttempt((value) => value + 1)}>
-              {t('refresh')}
-            </button>
+            <button type="button" className={`${mainButtonClass} mt-6`} onClick={refresh}>{t('refresh')}</button>
           </section>
         )}
 
@@ -189,7 +201,7 @@ function FleetTable({ companies, language, showCosts }: { companies: FleetCompan
               <td className="sticky start-0 bg-white px-4 py-4 font-bold"><CompanyName company={company} language={language} /></td>
               <td className="px-4 py-4"><StateChip company={company} /></td>
               <td className="px-4 py-4"><AlertValue company={company} language={language} /></td>
-              <td className="px-4 py-4"><ReleaseValue company={company} /></td>
+              <td className="px-4 py-4"><ReleaseValue company={company} language={language} /></td>
               <td className="px-4 py-4"><BackupValue company={company} language={language} /></td>
               {showCosts && <td className="px-4 py-4"><CostValue company={company} language={language} /></td>}
             </tr>
@@ -216,7 +228,7 @@ function FleetCards({ companies, language, showCosts }: { companies: FleetCompan
           </div>
           <dl className="mt-4 space-y-4 text-base">
             <CardFact label={t('openAlerts')}><AlertValue company={company} language={language} /></CardFact>
-            <CardFact label={t('lastRelease')}><ReleaseValue company={company} /></CardFact>
+            <CardFact label={t('lastRelease')}><ReleaseValue company={company} language={language} /></CardFact>
             <CardFact label={t('lastBackup')}><BackupValue company={company} language={language} /></CardFact>
             {showCosts && <CardFact label={t('monthCost')}><CostValue company={company} language={language} /></CardFact>}
           </dl>
@@ -248,17 +260,24 @@ function StateChip({ company }: { company: FleetCompany }) {
 
 function AlertValue({ company, language }: { company: FleetCompany; language: Language }) {
   const { t } = useControlI18n();
-  const level: MessageKey = company.worst_alert_level ?? 'noOpenAlerts';
-  return <span><bdi>{formatNumber(company.open_alert_count, language)}</bdi>{' · '}{t(level)}</span>;
+  if (company.open_alert_count === 0) return <span>{t('noOpenAlerts')}</span>;
+  return (
+    <span>
+      <bdi>{formatNumber(company.open_alert_count, language)}</bdi>{` · ${t('worstPrefix')}: ${t(alertMessage(company.worst_alert_level))}`}
+    </span>
+  );
 }
 
-function ReleaseValue({ company }: { company: FleetCompany }) {
+function ReleaseValue({ company, language }: { company: FleetCompany; language: Language }) {
   const { t } = useControlI18n();
   if (!company.last_release_id && !company.last_release_result) return <>—</>;
+  const releasedAt = company.last_release_id ? releaseTimeFromId(company.last_release_id) : null;
+  const message = releaseMessage(company.last_release_result);
+  const tone: ResultTone = message === 'releaseFailed' ? 'danger' : message === 'releaseSucceeded' ? 'success' : 'neutral';
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      {company.last_release_id && <bdi dir="ltr">{shortReleaseId(company.last_release_id)}</bdi>}
-      <span>{t(releaseMessage(company.last_release_result))}</span>
+    <span className="inline-flex flex-col items-start gap-1" title={company.last_release_id ?? undefined}>
+      {releasedAt ? <time dateTime={releasedAt}><bdi>{formatFleetDate(releasedAt, language)}</bdi></time> : <span>—</span>}
+      <ResultChip tone={tone}>{t(message)}</ResultChip>
     </span>
   );
 }
@@ -267,12 +286,18 @@ function BackupValue({ company, language }: { company: FleetCompany; language: L
   const { t } = useControlI18n();
   if (!company.last_nightly_backup_at) return <>—</>;
   const result = company.last_nightly_backup_ok === null ? 'backupPending' : company.last_nightly_backup_ok ? 'backupOk' : 'backupFailed';
+  const tone: ResultTone = result === 'backupFailed' ? 'danger' : result === 'backupOk' ? 'success' : 'neutral';
   return (
-    <span className="inline-flex flex-col gap-1">
+    <span className="inline-flex flex-col items-start gap-1">
       <time dateTime={company.last_nightly_backup_at}><bdi>{formatFleetDate(company.last_nightly_backup_at, language)}</bdi></time>
-      <span>{t(result)}</span>
+      <ResultChip tone={tone}>{t(result)}</ResultChip>
     </span>
   );
+}
+
+function ResultChip({ tone, children }: { tone: ResultTone; children: string }) {
+  const style = tone === 'danger' ? downStyle : tone === 'success' ? runningStyle : neutralStyle;
+  return <span className="inline-flex min-h-7 items-center rounded-full px-3 text-sm font-bold" style={style}>{children}</span>;
 }
 
 function CostValue({ company, language }: { company: FleetCompany; language: Language }) {
@@ -280,8 +305,16 @@ function CostValue({ company, language }: { company: FleetCompany; language: Lan
   return <bdi>{formatUsd(Number(company.month_cost_usd), language)}</bdi>;
 }
 
-function shortReleaseId(id: string): string {
-  return id.length > 13 ? `${id.slice(0, 6)}…${id.slice(-6)}` : id;
+function releaseTimeFromId(id: string): string | null {
+  const value = id.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z(?:-|$).*$/, '$1-$2-$3T$4:$5:$6Z');
+  return value !== id && !Number.isNaN(Date.parse(value)) ? value : null;
+}
+
+function alertMessage(level: FleetCompany['worst_alert_level']): MessageKey {
+  if (level === 'urgent') return 'alertUrgent';
+  if (level === 'today') return 'alertToday';
+  if (level === 'weekly') return 'alertWeekly';
+  return 'alertUnknown';
 }
 
 function releaseMessage(result: string | null): MessageKey {

@@ -7,14 +7,14 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import App from '../app/src/App';
 import { createFakeFleetSource, fakeFleetCompanies } from '../app/src/data/fake';
 import type { FleetSource } from '../app/src/data/fleet';
-import { ControlI18nProvider, formatFleetDate, type Language } from '../app/src/i18n';
+import { ControlI18nProvider, formatFleetDate, formatSummaryLabel, type Language } from '../app/src/i18n';
 import FleetPage from '../app/src/pages/FleetPage';
 
 const mounted: ReactTestRenderer[] = [];
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal('document', { documentElement: { lang: '', dir: '' } });
+  vi.stubGlobal('document', { documentElement: { lang: '', dir: '' }, title: '' });
 });
 
 afterEach(async () => {
@@ -24,12 +24,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function renderPage(source: FleetSource, language: Language = 'en') {
+async function renderPage(source: FleetSource, language: Language = 'en', onSignOut?: () => void) {
   let renderer: ReactTestRenderer | undefined;
   await act(async () => {
     renderer = create(
       <ControlI18nProvider initialLanguage={language}>
-        <FleetPage source={source} />
+        <FleetPage source={source} fakeMode={!onSignOut} onSignOut={onSignOut} />
       </ControlI18nProvider>,
     );
     await flushPromises();
@@ -48,32 +48,87 @@ function textContent(instance: ReactTestInstance): string {
   return instance.children.map((child) => typeof child === 'string' ? child : textContent(child)).join(' ');
 }
 
+function normalizedText(instance: ReactTestInstance): string {
+  return textContent(instance).replace(/\s+/g, ' ');
+}
+
+const deniedSource: FleetSource = {
+  rpc: async () => ({ data: null, error: { code: '42501', message: 'synthetic refusal' } }),
+};
+
 describe('fleet view', () => {
   it('renders every synthetic company and a text state for urgent alerts', async () => {
     const renderer = await renderPage(createFakeFleetSource());
-    const text = textContent(renderer.root);
+    const text = normalizedText(renderer.root);
     for (const company of fakeFleetCompanies) expect(text).toContain(company.name_en);
     expect(text).toContain('Down');
-    expect(text).toContain('Urgent');
+    expect(text).toContain('worst: urgent');
 
     const healthyWithUrgentAlert = {
-      ...fakeFleetCompanies[0]!,
-      latest_health_ok: true,
-      open_alert_count: 1,
-      worst_alert_level: 'urgent' as const,
+      ...fakeFleetCompanies[0]!, latest_health_ok: true, open_alert_count: 1, worst_alert_level: 'urgent' as const,
     };
     const urgentRenderer = await renderPage(createFakeFleetSource([healthyWithUrgentAlert]));
-    expect(textContent(urgentRenderer.root)).toContain('Needs attention');
+    expect(normalizedText(urgentRenderer.root)).toContain('Needs attention');
   });
 
-  it('shows the access message and no company rows after a database refusal', async () => {
-    const deniedSource: FleetSource = {
-      rpc: async () => ({ data: null, error: { code: '42501', message: 'synthetic refusal' } }),
-    };
-    const renderer = await renderPage(deniedSource);
-    expect(textContent(renderer.root)).toContain('You do not have access to the fleet view');
-    expect(renderer.root.findAllByType('tr')).toHaveLength(0);
-    expect(textContent(renderer.root)).not.toContain('Sample Developer A');
+  it('uses distinct Arabic state and release words', async () => {
+    const renderer = await renderPage(createFakeFleetSource(), 'ar');
+    const text = normalizedText(renderer.root);
+    expect(text).toContain('لا تعمل');
+    expect(text).toContain('معلّقة');
+    expect(text).toContain('قيد الإنهاء');
+    expect(text).toContain('موقوف مؤقتاً');
+
+    const cancelled = { ...fakeFleetCompanies[0]!, last_release_result: 'stopped' };
+    const cancelledRenderer = await renderPage(createFakeFleetSource([cancelled]), 'ar');
+    expect(normalizedText(cancelledRenderer.root)).toContain('أُلغي');
+  });
+
+  it('writes the alert count and worst level clearly, and omits a zero count', async () => {
+    const company = fakeFleetCompanies[1]!;
+    const renderer = await renderPage(createFakeFleetSource([company]));
+    expect(normalizedText(renderer.root)).toContain('2 · worst: needs action today');
+    const arabic = await renderPage(createFakeFleetSource([company]), 'ar');
+    expect(normalizedText(arabic.root)).toContain('2 · أهمها: خلال اليوم');
+
+    const none = await renderPage(createFakeFleetSource([fakeFleetCompanies[0]!]));
+    expect(normalizedText(none.root)).toContain('None');
+    expect(normalizedText(none.root)).not.toContain('0 · None');
+    const arabicNone = await renderPage(createFakeFleetSource([fakeFleetCompanies[0]!]), 'ar');
+    expect(normalizedText(arabicNone.root)).toContain('لا توجد');
+    expect(normalizedText(arabicNone.root)).not.toContain('0 · لا توجد');
+  });
+
+  it('selects singular, dual, and plural summary forms with Intl.PluralRules', () => {
+    expect(formatSummaryLabel('companies', 1, 'ar')).toBe('شركة');
+    expect(formatSummaryLabel('companies', 2, 'ar')).toBe('شركتان');
+    expect(formatSummaryLabel('companies', 3, 'ar')).toBe('شركات');
+    expect(formatSummaryLabel('companies', 11, 'ar')).toBe('شركة');
+    expect(formatSummaryLabel('attention', 2, 'ar')).toBe('تحتاجان إلى انتباه');
+    expect(formatSummaryLabel('urgentAlerts', 2, 'ar')).toBe('تنبيهان عاجلان مفتوحان');
+    expect(formatSummaryLabel('companies', 1, 'en')).toBe('company');
+    expect(formatSummaryLabel('companies', 2, 'en')).toBe('companies');
+    expect(formatSummaryLabel('urgentAlerts', 1, 'en')).toBe('open urgent alert');
+    expect(formatSummaryLabel('urgentAlerts', 3, 'en')).toBe('open urgent alerts');
+  });
+
+  it('shows the access permission and icon, with sign-out only in real mode', async () => {
+    const sample = await renderPage(deniedSource);
+    expect(normalizedText(sample.root)).toContain('You do not have access to the fleet view');
+    expect(normalizedText(sample.root)).toContain('See the fleet');
+    expect(sample.root.findAllByType('svg').length).toBeGreaterThan(0);
+    expect(sample.root.findAllByType('button').some((button) => normalizedText(button).includes('Sign out'))).toBe(false);
+    expect(sample.root.findAllByType('tr')).toHaveLength(0);
+    expect(normalizedText(sample.root)).not.toContain('Sample Developer A');
+
+    const signOut = vi.fn();
+    const real = await renderPage(deniedSource, 'en', signOut);
+    const button = real.root.findAllByType('button').find((item) => normalizedText(item).includes('Sign out'))!;
+    await act(async () => button.props.onClick());
+    expect(signOut).toHaveBeenCalledOnce();
+
+    const arabic = await renderPage(deniedSource, 'ar');
+    expect(normalizedText(arabic.root)).toContain('صلاحية عرض أسطول الشركات');
   });
 
   it('hides the cost column when the RPC returns null costs', async () => {
@@ -87,11 +142,11 @@ describe('fleet view', () => {
 
   it('shows the empty state without table rows', async () => {
     const renderer = await renderPage(createFakeFleetSource([], []));
-    expect(textContent(renderer.root)).toContain('No companies yet');
+    expect(normalizedText(renderer.root)).toContain('No companies yet');
     expect(renderer.root.findAllByType('tr')).toHaveLength(0);
   });
 
-  it('defaults to Arabic RTL and switches the sample banner with the language', async () => {
+  it('defaults to Arabic RTL and switches the banner and tab title with the language', async () => {
     let renderer: ReactTestRenderer | undefined;
     await act(async () => {
       renderer = create(<App source={createFakeFleetSource()} />);
@@ -100,15 +155,17 @@ describe('fleet view', () => {
     mounted.push(renderer!);
     expect(document.documentElement.lang).toBe('ar');
     expect(document.documentElement.dir).toBe('rtl');
-    expect(textContent(renderer!.root)).toContain('بيانات تجريبية — مشروع التحكم غير متصل');
+    expect(document.title).toBe('أسطول الشركات | وصل');
+    expect(normalizedText(renderer!.root)).toContain('بيانات تجريبية — مشروع التحكم غير متصل');
 
-    const languageButton = renderer!.root.findAllByType('button').find((button) => textContent(button).includes('English'))!;
+    const languageButton = renderer!.root.findAllByType('button').find((button) => normalizedText(button).includes('English'))!;
     await act(async () => languageButton.props.onClick());
     expect(document.documentElement.dir).toBe('ltr');
-    expect(textContent(renderer!.root)).toContain('Sample data — the control project is not connected');
+    expect(document.title).toBe('Fleet | Wassel');
+    expect(normalizedText(renderer!.root)).toContain('Sample data — the control project is not connected');
   });
 
-  it('shows retry after an error and reloads both RPCs', async () => {
+  it('explains load failure and retries both RPCs', async () => {
     let failing = true;
     const healthy = createFakeFleetSource();
     const source: FleetSource = {
@@ -117,27 +174,70 @@ describe('fleet view', () => {
         : healthy.rpc(name)),
     };
     const renderer = await renderPage(source);
-    expect(textContent(renderer.root)).toContain('Could not load the fleet. Try again.');
+    const message = 'We could not read the fleet data: the control project connection failed. Nothing changed.';
+    expect(normalizedText(renderer.root)).toContain(message);
     expect(source.rpc).toHaveBeenCalledTimes(2);
 
     failing = false;
-    const retry = renderer.root.findAllByType('button').find((button) => textContent(button).includes('Try again'))!;
+    const retry = renderer.root.findAllByType('button').find((button) => normalizedText(button).includes('Try again'))!;
     await act(async () => {
       retry.props.onClick();
       await flushPromises();
     });
     expect(source.rpc).toHaveBeenCalledTimes(4);
-    expect(textContent(renderer.root)).toContain('Sample Developer A');
-    expect(textContent(renderer.root)).not.toContain('Could not load the fleet. Try again.');
+    expect(normalizedText(renderer.root)).toContain('Sample Developer A');
+    expect(normalizedText(renderer.root)).not.toContain(message);
+
+    const arabic = await renderPage(deniedSource, 'ar');
+    expect(normalizedText(arabic.root)).not.toContain('لم نتمكن من قراءة بيانات الأسطول');
+    const failedArabic: FleetSource = { rpc: async () => ({ data: null, error: { code: 'P0001' } }) };
+    const arabicError = await renderPage(failedArabic, 'ar');
+    expect(normalizedText(arabicError.root)).toContain('لم نتمكن من قراءة بيانات الأسطول: الاتصال بمشروع التحكم لم ينجح. لم يتغيّر شيء.');
   });
 
-  it('formats Riyadh dates with Western digits and omits only the current year', () => {
-    const now = new Date('2026-11-11T12:00:00Z');
-    expect(formatFleetDate('2026-11-11T01:30:00Z', 'en', now)).toBe('Wednesday 11 November · 4:30 AM');
-    const arabic = formatFleetDate('2026-11-11T01:30:00Z', 'ar', now);
+  it('refreshes the ready view and shows its last updated time', async () => {
+    const healthy = createFakeFleetSource();
+    const source: FleetSource = { rpc: vi.fn((name: string) => healthy.rpc(name)) };
+    const renderer = await renderPage(source);
+    expect(normalizedText(renderer.root)).toContain('Last updated: Just now');
+    const refresh = renderer.root.findAllByType('button').find((button) => normalizedText(button).includes('Refresh the fleet'))!;
+    await act(async () => {
+      refresh.props.onClick();
+      await flushPromises();
+    });
+    expect(source.rpc).toHaveBeenCalledTimes(4);
+    expect(normalizedText(renderer.root)).toContain('Last updated: Just now');
+  });
+
+  it('shows release dates and results, keeps full IDs in titles, and marks failures in danger colours', async () => {
+    const company = fakeFleetCompanies[2]!;
+    const renderer = await renderPage(createFakeFleetSource([company]));
+    const text = normalizedText(renderer.root);
+    expect(text).toContain('Sunday 8 November');
+    expect(text).not.toContain(company.last_release_id!);
+    expect(text).not.toContain('001122…334455');
+
+    const titled = renderer.root.findAll((node) => node.props.title === company.last_release_id);
+    expect(titled).toHaveLength(2);
+    expect(titled[0]!.findAllByType('time')[0]!.props.dateTime).toBe('2026-11-08T07:08:09Z');
+    const failures = renderer.root.findAll((node) => node.type === 'span'
+      && node.props.style?.backgroundColor === '#F6DED8'
+      && normalizedText(node) === 'Failed');
+    expect(failures).toHaveLength(4);
+    expect(failures.every((node) => node.props.style.color === '#8E2F22')).toBe(true);
+  });
+
+  it('formats recent Riyadh times relatively and older dates as B6.3 with Western digits', () => {
+    const now = new Date('2026-11-12T12:00:00Z');
+    expect(formatFleetDate('2026-11-08T01:30:00Z', 'en', now)).toBe('Sunday 8 November · 4:30 AM');
+    const arabic = formatFleetDate('2026-11-08T01:30:00Z', 'ar', now);
     expect(arabic).toContain('نوفمبر');
     expect(arabic).toContain('4:30');
     expect(arabic).not.toMatch(/[٠-٩۰-۹]/u);
+    expect(formatFleetDate('2026-11-12T10:00:00Z', 'en', now)).toBe('2 hours ago');
+    expect(formatFleetDate('2026-11-12T10:00:00Z', 'ar', now)).toBe('قبل ساعتين');
+    expect(formatFleetDate('2026-11-11T06:12:00Z', 'ar', now)).toBe('أمس 9:12 ص');
+    expect(formatFleetDate('2026-11-12T12:00:00Z', 'en', now)).toBe('Just now');
     expect(formatFleetDate('2027-01-01T01:30:00Z', 'en', now)).toContain('January 2027');
   });
 });

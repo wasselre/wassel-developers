@@ -1,4 +1,4 @@
-// Arabic-first translations and locale formatting shared by every control app page.
+// Arabic-first translations, plural rules, and Riyadh time formatting shared by control app pages.
 import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 export type Language = 'ar' | 'en';
@@ -6,9 +6,6 @@ export type Language = 'ar' | 'en';
 const en = {
   operations: 'Operations',
   fleetTitle: 'Fleet',
-  companies: 'companies',
-  needAttention: 'need attention',
-  urgentAlerts: 'open urgent alerts',
   switchLanguage: 'العربية',
   sampleBanner: 'Sample data — the control project is not connected',
   company: 'Company',
@@ -22,15 +19,17 @@ const en = {
   down: 'Down',
   suspended: 'Suspended',
   offboarding: 'Offboarding',
-  noOpenAlerts: 'No open alerts',
-  urgent: 'Urgent',
-  today: 'Today',
-  weekly: 'Weekly',
+  noOpenAlerts: 'None',
+  worstPrefix: 'worst',
+  alertUrgent: 'urgent',
+  alertToday: 'needs action today',
+  alertWeekly: 'needs action this week',
+  alertUnknown: 'not reported',
   releaseSucceeded: 'Succeeded',
   releaseFailed: 'Failed',
   releaseRunning: 'In progress',
   releasePaused: 'Paused',
-  releaseStopped: 'Stopped',
+  releaseStopped: 'Cancelled',
   releaseUnknown: 'Result unavailable',
   backupOk: 'OK',
   backupFailed: 'Failed',
@@ -38,11 +37,16 @@ const en = {
   loading: 'Loading the fleet…',
   noCompanies: 'No companies yet',
   noCompaniesHint: 'Registered companies and their operating state will appear here.',
-  loadError: 'Could not load the fleet. Try again.',
+  loadError: 'We could not read the fleet data: the control project connection failed. Nothing changed.',
   retry: 'Try again',
   refresh: 'Refresh the fleet',
+  lastUpdated: 'Last updated',
   noAccess: 'You do not have access to the fleet view',
-  noAccessHint: 'Ask a fleet administrator to grant you access.',
+  noAccessHint: 'Ask a fleet administrator to grant you this permission.',
+  requiredPermission: 'Required permission',
+  fleetViewPermission: 'See the fleet',
+  justNow: 'Just now',
+  yesterday: 'Yesterday',
   signInTitle: 'Operator sign-in',
   signInHint: 'Use your operator email to receive a one-time sign-in code.',
   email: 'Email address',
@@ -64,9 +68,6 @@ export type MessageKey = keyof typeof en;
 const ar: Record<MessageKey, string> = {
   operations: 'العمليات',
   fleetTitle: 'أسطول الشركات',
-  companies: 'شركات',
-  needAttention: 'تحتاج إلى انتباه',
-  urgentAlerts: 'تنبيهات عاجلة مفتوحة',
   switchLanguage: 'English',
   sampleBanner: 'بيانات تجريبية — مشروع التحكم غير متصل',
   company: 'الشركة',
@@ -77,18 +78,20 @@ const ar: Record<MessageKey, string> = {
   monthCost: 'تكلفة هذا الشهر (USD)',
   running: 'تعمل',
   needsAttention: 'تحتاج إلى انتباه',
-  down: 'متوقفة',
-  suspended: 'موقوفة',
-  offboarding: 'جارٍ إنهاء الاشتراك',
-  noOpenAlerts: 'لا توجد تنبيهات مفتوحة',
-  urgent: 'عاجل',
-  today: 'اليوم',
-  weekly: 'هذا الأسبوع',
+  down: 'لا تعمل',
+  suspended: 'معلّقة',
+  offboarding: 'قيد الإنهاء',
+  noOpenAlerts: 'لا توجد',
+  worstPrefix: 'أهمها',
+  alertUrgent: 'عاجل',
+  alertToday: 'خلال اليوم',
+  alertWeekly: 'خلال الأسبوع',
+  alertUnknown: 'غير محدد',
   releaseSucceeded: 'نجح',
   releaseFailed: 'فشل',
   releaseRunning: 'جارٍ التنفيذ',
-  releasePaused: 'متوقف مؤقتاً',
-  releaseStopped: 'متوقف',
+  releasePaused: 'موقوف مؤقتاً',
+  releaseStopped: 'أُلغي',
   releaseUnknown: 'النتيجة غير متاحة',
   backupOk: 'ناجحة',
   backupFailed: 'فاشلة',
@@ -96,11 +99,16 @@ const ar: Record<MessageKey, string> = {
   loading: 'جارٍ تحميل أسطول الشركات…',
   noCompanies: 'لا توجد شركات بعد',
   noCompaniesHint: 'ستظهر هنا الشركات المسجلة وحالتها التشغيلية.',
-  loadError: 'تعذّر تحميل أسطول الشركات. حاول مرة أخرى.',
+  loadError: 'لم نتمكن من قراءة بيانات الأسطول: الاتصال بمشروع التحكم لم ينجح. لم يتغيّر شيء.',
   retry: 'إعادة المحاولة',
   refresh: 'تحديث أسطول الشركات',
+  lastUpdated: 'آخر تحديث',
   noAccess: 'ليس لديك صلاحية لعرض أسطول الشركات',
-  noAccessHint: 'اطلب من مسؤول الأسطول منحك الوصول.',
+  noAccessHint: 'اطلب من مسؤول الأسطول منحك هذه الصلاحية.',
+  requiredPermission: 'الصلاحية المطلوبة',
+  fleetViewPermission: 'صلاحية عرض أسطول الشركات',
+  justNow: 'الآن',
+  yesterday: 'أمس',
   signInTitle: 'تسجيل دخول المشغّل',
   signInHint: 'استخدم بريد المشغّل لاستلام رمز دخول يستخدم لمرة واحدة.',
   email: 'البريد الإلكتروني',
@@ -134,6 +142,7 @@ export function ControlI18nProvider({ children, initialLanguage = 'ar' }: { chil
     if (typeof document === 'undefined') return;
     document.documentElement.lang = language;
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    document.title = language === 'ar' ? 'أسطول الشركات | وصل' : 'Fleet | Wassel';
   }, [language]);
 
   const value = useMemo<LanguageContextValue>(() => ({
@@ -166,29 +175,84 @@ export function formatUsd(value: number, language: Language): string {
   }).format(value);
 }
 
+export type SummaryKind = 'companies' | 'attention' | 'urgentAlerts';
+type PluralCategory = ReturnType<Intl.PluralRules['select']>;
+type PluralForms = Record<PluralCategory, string>;
+
+const arabicSummary: Record<SummaryKind, PluralForms> = {
+  companies: { zero: 'شركات', one: 'شركة', two: 'شركتان', few: 'شركات', many: 'شركة', other: 'شركة' },
+  attention: { zero: 'تحتاج إلى انتباه', one: 'تحتاج إلى انتباه', two: 'تحتاجان إلى انتباه', few: 'تحتاج إلى انتباه', many: 'تحتاج إلى انتباه', other: 'تحتاج إلى انتباه' },
+  urgentAlerts: { zero: 'تنبيهات عاجلة مفتوحة', one: 'تنبيه عاجل مفتوح', two: 'تنبيهان عاجلان مفتوحان', few: 'تنبيهات عاجلة مفتوحة', many: 'تنبيهًا عاجلاً مفتوحًا', other: 'تنبيه عاجل مفتوح' },
+};
+
+const englishSummary: Record<SummaryKind, PluralForms> = {
+  companies: englishForms('company', 'companies'),
+  attention: englishForms('needs attention', 'need attention'),
+  urgentAlerts: englishForms('open urgent alert', 'open urgent alerts'),
+};
+
+export function formatSummaryLabel(kind: SummaryKind, count: number, language: Language): string {
+  const category = new Intl.PluralRules(localeFor(language)).select(count);
+  return (language === 'ar' ? arabicSummary : englishSummary)[kind][category];
+}
+
 export function formatFleetDate(value: string, language: Language, now = new Date()): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  const formatter = new Intl.DateTimeFormat(localeFor(language), {
+  const elapsed = now.getTime() - date.getTime();
+  if (elapsed >= 0) {
+    const days = riyadhDayNumber(now) - riyadhDayNumber(date);
+    if (days === 0) {
+      if (elapsed < 60_000) return messages[language].justNow;
+      const relative = new Intl.RelativeTimeFormat(localeFor(language), { numeric: 'always' });
+      if (elapsed < 3_600_000) return relative.format(-Math.floor(elapsed / 60_000), 'minute');
+      return relative.format(-Math.floor(elapsed / 3_600_000), 'hour');
+    }
+    if (days === 1) return `${messages[language].yesterday} ${formatTime(date, language)}`;
+  }
+  return formatFullDate(date, language, now);
+}
+
+function formatFullDate(date: Date, language: Language, now: Date): string {
+  const parts = dateParts(date, language, true);
+  const currentYear = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', year: 'numeric' }).format(now);
+  const year = part(parts, 'year');
+  const yearText = year === currentYear ? '' : ` ${year}`;
+  return `${part(parts, 'weekday')} ${part(parts, 'day')} ${part(parts, 'month')}${yearText} · ${part(parts, 'hour')}:${part(parts, 'minute')} ${part(parts, 'dayPeriod')}`;
+}
+
+function formatTime(date: Date, language: Language): string {
+  const parts = dateParts(date, language, false);
+  return `${part(parts, 'hour')}:${part(parts, 'minute')} ${part(parts, 'dayPeriod')}`;
+}
+
+function dateParts(date: Date, language: Language, fullDate: boolean): Intl.DateTimeFormatPart[] {
+  return new Intl.DateTimeFormat(localeFor(language), {
     timeZone: 'Asia/Riyadh',
     calendar: 'gregory',
     numberingSystem: 'latn',
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
+    ...(fullDate ? { weekday: 'long' as const, day: 'numeric' as const, month: 'long' as const, year: 'numeric' as const } : {}),
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
-  });
-  const parts = formatter.formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
-  const currentYear = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', year: 'numeric' }).format(now);
-  const year = part('year');
-  const yearText = year === currentYear ? '' : ` ${year}`;
-  return `${part('weekday')} ${part('day')} ${part('month')}${yearText} · ${part('hour')}:${part('minute')} ${part('dayPeriod')}`;
+  }).formatToParts(date);
+}
+
+function part(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): string {
+  return parts.find((item) => item.type === type)?.value ?? '';
+}
+
+function riyadhDayNumber(date: Date): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  return Date.UTC(Number(part(parts, 'year')), Number(part(parts, 'month')) - 1, Number(part(parts, 'day'))) / 86_400_000;
 }
 
 function localeFor(language: Language): string {
   return language === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US-u-ca-gregory-nu-latn';
+}
+
+function englishForms(one: string, other: string): PluralForms {
+  return { zero: other, one, two: other, few: other, many: other, other };
 }

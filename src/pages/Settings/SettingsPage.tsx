@@ -7,6 +7,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { canAccessPage } from '@/lib/permissions';
 import { serviceOn } from '@/lib/services';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import {
   Hammer, Zap, Languages, Megaphone,
   Building2, Users, ChevronRight,
@@ -170,6 +171,18 @@ const CARDS: SettingsCard[] = [
     section: 'system_admin',
   },
   {
+    titleAr: 'الباقة والاستخدام',
+    titleEn: 'Plan and usage',
+    descAr: 'رصيد المحفظة والاشتراكات واستخدام الخدمات والتخزين وكشوف الحساب والتنبيهات',
+    descEn: 'Wallet balance, subscriptions, service and storage use, statements and alerts',
+    icon: Wallet,
+    color: '#6B4226',
+    bg: '#6B422614',
+    route: '/settings/plan',
+    page: 'settings_plan',
+    section: 'system_admin',
+  },
+  {
     titleAr: 'حالة النظام',
     titleEn: 'Company Health',
     descAr: 'الإصدار وتحديثات قاعدة البيانات والمفاتيح وخطوط واتساب والمهام المجدولة',
@@ -294,7 +307,8 @@ export default function SettingsPage() {
   useAccessStore((s) => s.me);
   const loadAccess = useAccessStore((s) => s.load);
   useEffect(() => { void loadAccess(); }, [loadAccess]);
-  const visibleCards = CARDS.filter((c) => (!c.service || serviceOn(c.service)) && canAccessPage(currentUserId, users, profiles, c.page, previewProfileId));
+  const canOpenPlan = useCanAccessPage('settings_plan');
+  const visibleCards = CARDS.filter((c) => (!c.service || serviceOn(c.service)) && (c.page === 'settings_plan' ? canOpenPlan : canAccessPage(currentUserId, users, profiles, c.page, previewProfileId)));
   const canSetup = useCanAccessPage('setup');
 
   return (

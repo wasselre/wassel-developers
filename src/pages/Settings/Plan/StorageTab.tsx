@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { useHas } from '@/lib/access/useAccess';
+import { serviceOn } from '@/lib/services';
+import { actionError, dayText, instantText, labelOf, money, storageText, westernDigits } from './planFormat';
+import { planApi, type PlanApi } from './planApi';
+import { Notice, Panel, PlanButton, PlanEmpty, ReadBoundary, usePlanLanguage, useRetainedRead } from './planShared';
+
+export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
+  const { isAr, t } = usePlanLanguage();
+  const [revision, setRevision] = useState(0);
+  const [cooldown, setCooldown] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState('');
+  const [failedPack, setFailedPack] = useState('');
+  const canManage = useHas('technical', 'billing.subscriptions_manage') && serviceOn('/api/billing/subscriptions');
+  const load = useCallback(async () => {
+    const [usage, history, subscriptions] = await Promise.all([api.storage(revision > 0), api.storageHistory(30), api.subscriptions()]);
+    return { usage, history, subscriptions };
+  }, [api, revision]);
+  const read = useRetainedRead('storage', load);
+
+  useEffect(() => {
+    if (cooldown <= Date.now()) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
+  const seconds = Math.max(0, Math.ceil((cooldown - now) / 1000));
+  const refresh = () => {
+    setCooldown(Date.now() + 60_000);
+    setNow(Date.now());
+    setRevision((value) => value + 1);
+  };
+  const requestPack = async (item: string) => {
+    setBusy(item); setNotice(''); setFailedPack('');
+    try { await api.requestSubscription(item, 1); setNotice(t('Storage pack requested. The team will confirm it with you.', 'طلبنا حزمة التخزين. سيؤكدها معك الفريق.')); }
+    catch { setFailedPack(item); }
+    finally { setBusy(''); }
+  };
+
+  return <>
+    {notice && <Notice tone="success">{notice}</Notice>}
+    {failedPack && <Notice tone="danger" action={<PlanButton tone="secondary" onClick={() => void requestPack(failedPack)}>{t('Retry', 'إعادة المحاولة')}</PlanButton>}>{actionError(new Error('request'), isAr)}</Notice>}
+    <ReadBoundary read={read} t={t} isAr={isAr} showRefresh={false} empty={t('Storage use, history and available packs will appear here.', 'سيظهر استخدام التخزين وسجله والحزم المتاحة هنا.')} isEmpty={(data) => data.usage.total_bytes === 0 && data.usage.quota_bytes === 0 && !data.history.length && !data.subscriptions.catalogue.length}>
+      {(data) => {
+        const { usage } = data;
+        const used = Math.max(0, Math.min(100, Number(usage.used_pct)));
+        const packs = data.subscriptions.catalogue.filter((item) => item.item.toLowerCase().includes('storage'));
+        return <>
+          <Panel title={t('Storage used', 'التخزين المستخدم')} hint={t('Database and file use against your current quota.', 'استخدام قاعدة البيانات والملفات مقارنة بالمساحة الحالية.')} actions={<PlanButton tone="secondary" disabled={read.loading || seconds > 0} onClick={refresh}><RefreshCw size={20} aria-hidden="true" />{seconds > 0 ? t(`Refresh in ${seconds}s`, `تحديث بعد ${seconds} ث`) : t('Refresh', 'تحديث')}</PlanButton>}>
+            <div className="mb-2 flex flex-wrap items-end justify-between gap-2"><strong className="text-2xl text-brand-earth"><bdi>{storageText(usage.total_bytes, isAr)}</bdi></strong><span className="text-base text-brand-earth">{t('of', 'من')} <bdi>{storageText(usage.quota_bytes, isAr)}</bdi></span></div>
+            <div role="progressbar" aria-label={t('Storage quota used', 'المستخدم من مساحة التخزين')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(used)} className="h-3 overflow-hidden rounded-full bg-brand-sand/40"><div className={`h-full rounded-full ${usage.level === 'full' ? 'bg-plan-danger' : 'bg-brand-sand'}`} style={{ width: `${used}%` }} /></div>
+            <p className="mt-2 text-sm leading-6 text-brand-earth"><bdi>{Math.floor(used)}%</bdi> {t('used', 'مستخدم')} · {usage.cached ? t('saved reading', 'قراءة محفوظة') : t('read now', 'قراءة الآن')}: <bdi>{instantText(usage.read_at, isAr)}</bdi></p>
+            {usage.level === 'full' ? <Notice tone="danger">{t('The storage quota is full. New uploads may be refused until space is freed or a pack is added.', 'امتلأت مساحة التخزين. قد تُرفض الملفات الجديدة حتى تُفرّغ مساحة أو تضيف حزمة.')}</Notice>
+              : usage.level === 'warn80' ? <Notice>{t('Storage has reached 80% of its quota. Free up space or add a pack.', 'وصل التخزين إلى 80% من المساحة المتاحة. فرّغ مساحة أو أضف حزمة.')}</Notice> : null}
+            {seconds > 0 && <p className="mb-3 text-sm leading-6 text-brand-earth">{t('The last reading stays visible while the refresh waits.', 'تبقى آخر قراءة ظاهرة أثناء انتظار التحديث.')}</p>}
+            <div className="mt-4 grid grid-cols-2 gap-4 text-base"><div><span className="text-sm leading-6 text-brand-earth">{t('Database', 'قاعدة البيانات')}</span><p className="font-bold"><bdi>{storageText(usage.db_bytes, isAr)}</bdi></p></div><div><span className="text-sm leading-6 text-brand-earth">{t('Files', 'الملفات')}</span><p className="font-bold"><bdi>{storageText(usage.files_bytes, isAr)}</bdi></p></div></div>
+          </Panel>
+          <Panel title={t('Files by bucket', 'الملفات حسب المجموعة')} hint={t('File storage grouped by bucket.', 'تخزين الملفات مجمعاً حسب المجموعة.')}>
+            {!usage.by_bucket.length ? <PlanEmpty>{t('File buckets and their sizes will appear here.', 'ستظهر مجموعات الملفات وأحجامها هنا.')}</PlanEmpty> : <ul className="space-y-3 sm:space-y-0 sm:divide-y sm:divide-brand-earth/10">{usage.by_bucket.map((bucket) => <li key={bucket.bucket} className="flex items-center justify-between gap-3 rounded-xl border border-brand-earth/20 p-4 text-base sm:rounded-none sm:border-0 sm:px-0 sm:py-3"><span className="min-w-0 wrap-break-word">{westernDigits(bucket.bucket)}</span><bdi className="whitespace-nowrap">{storageText(bucket.bytes, isAr)}</bdi></li>)}</ul>}
+          </Panel>
+          <Panel title={t('Daily storage, last 30 days', 'التخزين اليومي، آخر 30 يوماً')} hint={t('Daily total storage against the current quota.', 'إجمالي التخزين اليومي مقارنة بالمساحة الحالية.')}>
+            {!data.history.length ? <PlanEmpty>{t('Daily storage readings will appear here after the first snapshot.', 'ستظهر قراءات التخزين اليومية هنا بعد أول لقطة.')}</PlanEmpty> : <ul className="space-y-2">{[...data.history].reverse().map((row) => {
+              const maximum = Math.max(Number(usage.quota_bytes), 1);
+              return <li key={row.day} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2 text-sm sm:grid-cols-[10rem_minmax(3rem,1fr)_7rem]">
+                <span className="text-brand-earth">{dayText(row.day, isAr)}</span><bdi className="text-end text-base sm:col-start-3 sm:row-start-1">{storageText(row.total_bytes, isAr)}</bdi><span role="img" aria-label={`${dayText(row.day, isAr)}: ${storageText(row.total_bytes, isAr)}`} className="col-span-2 h-3 overflow-hidden rounded-full bg-brand-sand/40 sm:col-span-1 sm:col-start-2 sm:row-start-1"><span className="block h-full rounded-full bg-brand-sand" style={{ width: `${Math.min(100, Number(row.total_bytes) / maximum * 100)}%` }} /></span>
+              </li>;
+            })}</ul>}
+          </Panel>
+          <Panel title={t('Storage packs', 'حزم التخزين')} hint={t('Request more space and the team will confirm it.', 'اطلب مساحة إضافية وسيؤكدها الفريق.')}>
+            {!packs.length ? <PlanEmpty>{t('Storage packs available for your company will appear here.', 'ستظهر حزم التخزين المتاحة لشركتك هنا.')}</PlanEmpty> : <ul className="grid gap-3 sm:grid-cols-2">{packs.map((pack, index) => <li key={pack.item} className="rounded-xl border border-brand-earth/20 p-4"><h3 className="text-base font-bold text-brand-earth">{labelOf(isAr, pack, pack.item)}</h3><p className="my-2 text-base"><bdi>{pack.price_sar === null ? t('Price to be set', 'يحدد لاحقاً') : money(pack.price_sar, isAr)}</bdi></p>{canManage && pack.self_serve && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={busy === pack.item} disabled={busy !== ''} onClick={() => void requestPack(pack.item)}>{busy === pack.item ? t('Sending…', 'جارٍ الإرسال…') : t('Request', 'طلب')}</PlanButton>}</li>)}</ul>}
+          </Panel>
+        </>;
+      }}
+    </ReadBoundary>
+  </>;
+}

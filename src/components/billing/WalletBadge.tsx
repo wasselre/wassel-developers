@@ -1,0 +1,43 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Wallet } from 'lucide-react';
+import { useHas } from '@/lib/access/useAccess';
+import { useAppStore } from '@/stores/appStore';
+import { money } from '@/pages/Settings/Plan/planFormat';
+import { planApi, type PlanApi, type WalletSummary } from '@/pages/Settings/Plan/planApi';
+
+export default function WalletBadge({ api = planApi, intervalMs = 600_000 }: { api?: Pick<PlanApi, 'summary'>; intervalMs?: number }) {
+  const isAr = useAppStore((state) => state.language === 'ar');
+  const allowed = useHas('technical', 'billing.view');
+  const [summary, setSummary] = useState<WalletSummary | null>(null);
+
+  useEffect(() => {
+    if (!allowed) { setSummary(null); return; }
+    let live = true;
+    const read = async () => {
+      try {
+        const next = await api.summary();
+        if (live) setSummary(next);
+      } catch {
+        // A header badge never interrupts the person's work because its read failed.
+      }
+    };
+    void read();
+    const timer = setInterval(() => void read(), intervalMs);
+    return () => { live = false; clearInterval(timer); };
+  }, [allowed, api, intervalMs]);
+
+  if (!allowed || !summary) return null;
+  const owed = Number(summary.owed_sar) > 0;
+  const readOnly = summary.state === 'read_only' || summary.read_only_on !== null;
+  if (!summary.low && !owed && summary.state !== 'grace' && !readOnly) return null;
+  const label = readOnly
+    ? (isAr ? 'المحفظة للقراءة فقط' : 'Wallet read only')
+    : summary.state === 'grace' || owed
+      ? (isAr ? `مبلغ مستحق ${money(summary.owed_sar, true)}` : `Amount due ${money(summary.owed_sar, false)}`)
+      : (isAr ? 'الرصيد منخفض' : 'Low balance');
+  return <Link to="/settings/plan" aria-label={isAr ? `${label}، فتح الباقة والاستخدام` : `${label}, open Plan and usage`} title={label}
+    className={`pill min-h-11 min-w-11 sm:min-h-10 justify-center gap-2 font-tajawal text-sm font-bold ${readOnly || owed ? 'bg-plan-danger-soft text-plan-danger' : 'bg-brand-sand text-brand-earth'}`}>
+    <Wallet size={20} aria-hidden="true" /><span className="hidden sm:inline">{label}</span>
+  </Link>;
+}

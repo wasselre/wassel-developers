@@ -1,0 +1,7 @@
+@theme {
+  --color-plan-danger: rgb(142 47 34);
+  --color-plan-danger-soft: rgb(246 222 216);
+  --color-plan-success: rgb(47 86 52);
+  --color-plan-success-soft: rgb(226 236 223);
+  --color-plan-quiet: rgb(138 122 108);
+}

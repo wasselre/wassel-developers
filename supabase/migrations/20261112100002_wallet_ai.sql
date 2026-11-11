@@ -371,15 +371,33 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'mode', 'wallet', 'granted_sar', granted, 'expired_sar', expired, 'month', cur);
 END $$;
 
-CREATE OR REPLACE FUNCTION public.app_wallet_switch_mode(p_mode text, p_reason text) RETURNS jsonb
+CREATE TABLE public.app_wallet_mode_changes (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  from_mode text NOT NULL CHECK (from_mode IN ('ai_postpaid', 'wallet')),
+  to_mode text NOT NULL CHECK (to_mode IN ('ai_postpaid', 'wallet')),
+  reason text,
+  forced boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.app_wallet_mode_changes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_wallet_mode_changes FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.app_wallet_mode_changes TO service_role;
+
+CREATE OR REPLACE FUNCTION app_private.wallet_switch_mode_on(p_mode text, p_reason text, p_force boolean, p_today date)
+RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
-DECLARE w public.app_wallet; cur date := app_private.ai_month_of(now()); carried numeric := 0; credit jsonb;
-  open_topup boolean := false; activated jsonb;
+DECLARE w public.app_wallet; cur date; carried numeric := 0; credit jsonb;
+  open_topup boolean := false; activated jsonb; forced boolean := coalesce(p_force, false);
 BEGIN
   IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only Wassel switches billing mode' USING ERRCODE = '42501'; END IF;
   IF p_mode NOT IN ('wallet', 'ai_postpaid') THEN RAISE EXCEPTION 'Unknown billing mode' USING ERRCODE = 'WS422'; END IF;
+  IF p_today IS NULL THEN RAISE EXCEPTION 'A switch date is required' USING ERRCODE = 'WS422'; END IF;
+  cur := date_trunc('month', p_today)::date;
   w := app_private.wallet_lock();
+  IF to_regprocedure('app_private.wallet_expire_payments()') IS NOT NULL THEN
+    EXECUTE 'SELECT app_private.wallet_expire_payments()';
+  END IF;
   IF w.billing_mode = p_mode THEN RETURN jsonb_build_object('ok', true, 'mode', p_mode, 'carried_sar', 0, 'already', true); END IF;
   IF to_regclass('public.app_wallet_payments') IS NOT NULL THEN
     EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.app_wallet_payments WHERE status = ''started'')' INTO open_topup;
@@ -389,12 +407,19 @@ BEGIN
       'message_en', 'Finish or expire the open wallet top-up before changing billing mode.',
       'message_ar', 'أكمل عملية شحن المحفظة المفتوحة أو أغلقها قبل تغيير وضع الفوترة.');
   END IF;
+  IF p_mode = 'wallet' AND extract(day FROM p_today) > 3 AND (NOT forced OR nullif(btrim(p_reason), '') IS NULL) THEN
+    RETURN jsonb_build_object('ok', false, 'mode', w.billing_mode, 'reason', 'switch_window',
+      'message_en', 'Switch to wallet mode on days 1 to 3 of the Riyadh month, or use force with a reason.',
+      'message_ar', 'يتم التحويل إلى وضع المحفظة خلال الأيام ١ إلى ٣ من الشهر بتوقيت الرياض، أو باستخدام التجاوز مع ذكر السبب.');
+  END IF;
   IF p_mode = 'wallet' THEN
     IF EXISTS (SELECT 1 FROM public.app_ai_months WHERE month < cur AND closed_at IS NULL) THEN
       RAISE EXCEPTION 'Close the previous AI month first' USING ERRCODE = 'WS409';
     END IF;
     carried := app_private.ai_prepaid_available(cur);
     UPDATE public.app_wallet SET billing_mode = 'wallet', version = version + 1, updated_at = now() WHERE id;
+    INSERT INTO public.app_wallet_mode_changes(from_mode, to_mode, reason, forced)
+    VALUES (w.billing_mode, p_mode, p_reason, forced);
     IF carried > 0 THEN
       credit := public.app_wallet_credit('adjust', carried, 'mode_switch:' || to_char(cur, 'YYYY-MM'), p_reason,
         jsonb_build_object('from', 'ai_postpaid', 'reason', p_reason));
@@ -402,7 +427,11 @@ BEGIN
         INSERT INTO public.app_ai_credit(kind, amount_sar, month, note) VALUES ('adjust', -carried, cur, 'Carried to the wallet: ' || coalesce(p_reason, ''));
       END IF;
     END IF;
-    credit := app_private.wallet_month_roll();
+    IF extract(day FROM p_today) = 1 THEN
+      credit := app_private.wallet_month_roll();
+    ELSE
+      UPDATE public.app_wallet SET included_month = cur, version = version + 1, updated_at = now() WHERE id;
+    END IF;
     IF to_regprocedure('public.app_subscription_activate_shadow()') IS NOT NULL THEN
       EXECUTE 'SELECT public.app_subscription_activate_shadow()' INTO activated;
     END IF;
@@ -413,8 +442,18 @@ BEGIN
       RAISE EXCEPTION 'The wallet must have zero balance and no open holds' USING ERRCODE = 'WS409';
     END IF;
     UPDATE public.app_wallet SET billing_mode = 'ai_postpaid', version = version + 1, updated_at = now() WHERE id;
+    INSERT INTO public.app_wallet_mode_changes(from_mode, to_mode, reason, forced)
+    VALUES (w.billing_mode, p_mode, p_reason, forced);
   END IF;
   RETURN jsonb_build_object('ok', true, 'mode', p_mode, 'carried_sar', carried);
+END $$;
+
+DROP FUNCTION IF EXISTS public.app_wallet_switch_mode(text, text);
+CREATE OR REPLACE FUNCTION public.app_wallet_switch_mode(p_mode text, p_reason text, p_force boolean DEFAULT false) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
+AS $$
+BEGIN
+  RETURN app_private.wallet_switch_mode_on(p_mode, p_reason, p_force, (now() AT TIME ZONE app_private.ai_zone())::date);
 END $$;
 
 CREATE OR REPLACE FUNCTION app_private.ai_usage_rebill() RETURNS trigger
@@ -474,14 +513,14 @@ BEGIN
   FOREACH f IN ARRAY ARRAY[
     'app_private.wallet_ai_debit(text,numeric,text,jsonb)', 'app_private.wallet_ai_reserve(text,text,uuid,numeric,jsonb)',
     'app_private.wallet_ai_usage_bill(public.ai_usage)', 'app_private.wallet_ai_month_close(date,boolean)',
-    'app_private.wallet_month_roll()'
+    'app_private.wallet_month_roll()', 'app_private.wallet_switch_mode_on(text,text,boolean,date)'
   ] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
   END LOOP;
 END $wallet_ai_grants$;
-REVOKE ALL ON FUNCTION public.app_wallet_switch_mode(text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.app_wallet_switch_mode(text, text) TO service_role;
+REVOKE ALL ON FUNCTION public.app_wallet_switch_mode(text, text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_wallet_switch_mode(text, text, boolean) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

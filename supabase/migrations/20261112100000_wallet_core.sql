@@ -280,6 +280,7 @@ CREATE OR REPLACE FUNCTION public.app_wallet_credit(p_kind text, p_amount_sar nu
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
 DECLARE w public.app_wallet; mode text; paid numeric := 0; service text; pocket text; existing numeric;
+  removed record;
 BEGIN
   w := app_private.wallet_lock();
   mode := CASE WHEN w.billing_mode = 'wallet' THEN 'wallet' ELSE 'shadow' END;
@@ -318,7 +319,14 @@ BEGIN
   END IF;
   IF p_kind = 'topup' AND w.owed_sar = 0 AND to_regclass('public.app_subscriptions') IS NOT NULL THEN
     EXECUTE 'UPDATE public.app_subscriptions SET state = ''active'', meta = meta || ''{"reactivated_by_topup":true}''::jsonb
-      WHERE state = ''owed'' OR (state = ''paused'' AND meta ? ''owed_amount_sar'')';
+      WHERE state = ''owed'' OR (state = ''paused'' AND meta ? ''owed_amount_sar'' AND meta->>''provider_removed_at'' IS NULL)';
+    FOR removed IN EXECUTE 'SELECT id FROM public.app_subscriptions
+      WHERE item = ''pitr'' AND state = ''paused'' AND meta ? ''owed_amount_sar'' AND meta->>''provider_removed_at'' IS NOT NULL' LOOP
+      PERFORM app_private.wallet_notice('grace_step', 'provider_removed:' || removed.id || ':' || p_ref,
+        'Point-in-time recovery must be requested again', 'يجب طلب الاستعادة إلى نقطة زمنية مرة أخرى',
+        'Point-in-time recovery was removed and will stay paused. Request point-in-time recovery again to turn it back on.',
+        'أُزيلت الاستعادة إلى نقطة زمنية وستبقى متوقفة. اطلب الاستعادة إلى نقطة زمنية مرة أخرى لإعادة تشغيلها.');
+    END LOOP;
   END IF;
   RETURN jsonb_build_object('ok', true, 'credited_sar', round(p_amount_sar, 4), 'owed_paid_sar', paid, 'mode', mode);
 END $$;

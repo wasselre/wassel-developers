@@ -79,7 +79,7 @@ export const settings: AlertSettings = {
 export function makeApi(overrides: Partial<PlanApi> = {}): PlanApi {
   const missing = async (): Promise<never> => { throw new Error('Unexpected API call'); };
   return {
-    summary: vi.fn(missing), usage: vi.fn(missing), subscriptions: vi.fn(missing), storage: vi.fn(missing), storageHistory: vi.fn(missing),
+    summary: vi.fn(async () => summary), usage: vi.fn(missing), subscriptions: vi.fn(missing), storage: vi.fn(missing), storageHistory: vi.fn(missing),
     statements: vi.fn(missing), statement: vi.fn(missing), alertSettings: vi.fn(missing), saveAlertSettings: vi.fn(missing),
     startTopup: vi.fn(missing), confirmTopup: vi.fn(missing), requestSubscription: vi.fn(missing), cancelSubscription: vi.fn(missing),
     billingNotices: vi.fn(async () => []), readBillingNotice: vi.fn(async () => undefined),

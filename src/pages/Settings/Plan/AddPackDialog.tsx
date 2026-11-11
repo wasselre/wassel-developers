@@ -1,10 +1,22 @@
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import type { CatalogueItem } from './planApi';
 import { labelOf, money } from './planFormat';
-import { usePlanLanguage } from './planShared';
+import { Notice, PlanButton, usePlanLanguage } from './planShared';
 
 export function isStoragePack(item: string): boolean {
   return item.toLowerCase().includes('storage');
+}
+
+export function isTopUpFirst(value: unknown): boolean {
+  if (value instanceof Error) return value.message.includes('topup_first');
+  return typeof value === 'object' && value !== null && 'reason' in value && value.reason === 'topup_first';
+}
+
+export function chargedSar(value: unknown): number | null {
+  if (typeof value !== 'object' || value === null || !('charged_sar' in value)) return null;
+  const raw = value.charged_sar;
+  const amount = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  return Number.isFinite(amount) ? amount : null;
 }
 
 export function proratedCharge(monthlySar: number, now = new Date()): number | null {
@@ -19,12 +31,15 @@ export function proratedCharge(monthlySar: number, now = new Date()): number | n
   return Math.round(amount * 10_000) / 10_000;
 }
 
-export default function AddPackDialog({ pack, busy, onClose, onConfirm, now }: {
+export default function AddPackDialog({ pack, busy, onClose, onConfirm, now, issue = null, canTopUp = false, onTopUp }: {
   pack: CatalogueItem | null;
   busy: boolean;
   onClose: () => void;
   onConfirm: () => void;
   now?: Date;
+  issue?: 'topup_first' | null;
+  canTopUp?: boolean;
+  onTopUp?: () => void;
 }) {
   const { isAr, t } = usePlanLanguage();
   const charge = pack?.price_sar !== null && pack?.price_sar !== undefined ? proratedCharge(pack.price_sar, now) : null;
@@ -42,6 +57,12 @@ export default function AddPackDialog({ pack, busy, onClose, onConfirm, now }: {
           : <bdi>{money(charge, isAr)}</bdi>}</p>
       </>}
       <p>{t('Cancelling takes effect at the end of the paid period.', 'يسري الإلغاء في نهاية الفترة المدفوعة.')}</p>
+      {issue === 'topup_first' && <Notice tone="danger">
+        <p>{t('Top up the wallet first.', 'اشحن المحفظة أولاً.')}</p>
+        {canTopUp && onTopUp
+          ? <PlanButton tone="secondary" className="mt-3" onClick={onTopUp}>{t('Top up', 'شحن المحفظة')}</PlanButton>
+          : <p className="mt-2">{t('Ask an admin who can pay to top up the wallet.', 'اطلب من مسؤول يملك صلاحية الدفع شحن المحفظة.')}</p>}
+      </Notice>}
     </div>}
     confirmLabel={confirmLabel} cancelLabel={t('Not now', 'ليس الآن')} busy={busy} onClose={onClose} onConfirm={onConfirm} />;
 }

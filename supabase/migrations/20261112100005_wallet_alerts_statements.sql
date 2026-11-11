@@ -381,7 +381,8 @@ BEGIN
       RETURN jsonb_build_object('ok', false, 'balance_sar', w.balance_sar, 'mode', mode, 'reason', 'month_not_closed');
     END IF;
     IF EXISTS (SELECT 1 FROM public.app_wallet_ledger l
-      WHERE l.kind <> 'refund' AND l.at >= app_private.ai_month_end(m.month)) THEN
+      WHERE l.kind <> 'refund' AND l.pocket = 'main' AND l.amount_sar <> 0
+        AND l.at >= app_private.ai_month_end(m.month)) THEN
       RETURN jsonb_build_object('ok', false, 'balance_sar', w.balance_sar, 'mode', mode, 'reason', 'activity_after_close');
     END IF;
   END IF;

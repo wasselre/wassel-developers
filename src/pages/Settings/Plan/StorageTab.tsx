@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
-import AddPackDialog, { isStoragePack } from './AddPackDialog';
+import AddPackDialog, { chargedSar, isStoragePack, isTopUpFirst } from './AddPackDialog';
 import { actionError, bucketText, dayText, instantText, labelOf, money, storageText } from './planFormat';
 import { planApi, type CatalogueItem, type PlanApi } from './planApi';
 import { Notice, Panel, PlanButton, PlanEmpty, ReadBoundary, StatusChip, usePlanLanguage, useRetainedRead } from './planShared';
+import TopUpDialog from './TopUpDialog';
 
 const OPEN_REQUESTS = new Set(['requested', 'in_progress', 'pending', 'open', 'approved']);
 const NO_SUBSCRIPTIONS = { items: [], catalogue: [], requests: [] };
@@ -18,16 +19,24 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<{ text: string; success: boolean } | null>(null);
   const [selectedPack, setSelectedPack] = useState<CatalogueItem | null>(null);
+  const [packIssue, setPackIssue] = useState<'topup_first' | null>(null);
+  const [topupOpen, setTopupOpen] = useState(false);
   const [failedPack, setFailedPack] = useState<CatalogueItem | null>(null);
   const [packOutcomes, setPackOutcomes] = useState<Record<string, 'added' | 'existing'>>({});
   const [showAllHistory, setShowAllHistory] = useState(false);
   const canManage = useHas('technical', 'billing.subscriptions_manage') && serviceOn('/api/billing/subscriptions');
   const canViewSubscriptions = useHas('technical', 'billing.view');
+  const canPay = useHas('technical', 'billing.pay') && serviceOn('/api/billing/pay');
   const load = useCallback(async () => {
-    const [usage, history, subscriptions] = await Promise.all([api.storage(revision > 0), api.storageHistory(30), canViewSubscriptions ? api.subscriptions() : Promise.resolve(NO_SUBSCRIPTIONS)]);
-    return { usage, history, subscriptions };
+    const [usage, history, subscriptions, summary] = await Promise.all([
+      api.storage(revision > 0), api.storageHistory(30),
+      canViewSubscriptions ? api.subscriptions() : Promise.resolve(NO_SUBSCRIPTIONS),
+      canViewSubscriptions ? api.summary() : Promise.resolve(null),
+    ]);
+    return { usage, history, subscriptions, summary };
   }, [api, revision, canViewSubscriptions]);
   const read = useRetainedRead('storage', load);
+  const canTopUp = canPay && read.data?.summary?.shadow === false;
 
   useEffect(() => {
     if (cooldown <= Date.now()) return;
@@ -44,21 +53,33 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
     setBusy(pack.item);
     setNotice(null);
     setFailedPack(null);
+    setPackIssue(null);
     try {
       const result = await api.requestSubscription(pack.item, 1);
+      if (isTopUpFirst(result)) {
+        setPackIssue('topup_first');
+        return;
+      }
+      if (typeof result === 'object' && result !== null && 'ok' in result && result.ok === false) throw new Error('request');
       const already = typeof result === 'object' && result !== null && 'already' in result && result.already === true;
+      const charged = chargedSar(result);
       setPackOutcomes((current) => ({ ...current, [pack.item]: already ? 'existing' : 'added' }));
       setNotice({
         success: !already,
         text: already
           ? t('An open request already exists for this pack. The existing request is shown below.', 'يوجد طلب مفتوح لهذه الحزمة. الطلب الحالي ظاهر أدناه.')
-          : t('Storage pack added. The storage quota has been refreshed.', 'أضفنا حزمة التخزين. تم تحديث المساحة المتاحة.'),
+          : charged !== null
+            ? t(`Storage pack added. Charged ${money(charged, false)} today. The storage quota has been refreshed.`, `أضفنا حزمة التخزين. خُصم ${money(charged, true)} اليوم. تم تحديث المساحة المتاحة.`)
+            : t('Storage pack added. The storage quota has been refreshed.', 'أضفنا حزمة التخزين. تم تحديث المساحة المتاحة.'),
       });
       setSelectedPack(null);
       setRevision((value) => value + 1);
-    } catch {
-      setFailedPack(pack);
-      setSelectedPack(null);
+    } catch (error) {
+      if (isTopUpFirst(error)) setPackIssue('topup_first');
+      else {
+        setFailedPack(pack);
+        setSelectedPack(null);
+      }
     } finally {
       setBusy('');
     }
@@ -104,11 +125,13 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
               <ul className="grid gap-3 sm:grid-cols-2">{packs.map((pack, index) => {
                 const hasOpenRequest = openRequests.some((request) => request.item === pack.item);
                 const outcome = packOutcomes[pack.item];
+                const readOnly = data.summary?.state === 'read_only';
                 return <li key={pack.item} className="rounded-xl border border-brand-earth/20 p-4">
                   <div className="flex flex-wrap items-center gap-2"><h3 className="text-base font-bold text-brand-earth">{labelOf(isAr, pack, pack.item)}</h3>{outcome === 'added' && <StatusChip tone="success">{t('Added', 'أُضيفت')}</StatusChip>}</div>
                   <p className="my-2 text-base"><bdi>{pack.price_sar === null ? t('Price to be set; nothing is charged now.', 'السعر يحدد لاحقاً، لن يُخصم شيء الآن.') : money(pack.price_sar, isAr)}</bdi></p>
                   {hasOpenRequest && <p role="status" className="mb-2 text-sm leading-6 text-brand-earth">{t('A request for this pack is already open.', 'يوجد طلب مفتوح لهذه الحزمة بالفعل.')}</p>}
-                  {canManage && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={busy === pack.item} disabled={busy !== '' || hasOpenRequest} onClick={() => { setNotice(null); setFailedPack(null); setSelectedPack(pack); }}>{busy === pack.item ? t('Adding…', 'جارٍ الإضافة…') : t('Add pack', 'إضافة الحزمة')}</PlanButton>}
+                  {canManage && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={busy === pack.item} disabled={busy !== '' || hasOpenRequest || readOnly} onClick={() => { setNotice(null); setFailedPack(null); setPackIssue(null); setSelectedPack(pack); }}>{busy === pack.item ? t('Adding…', 'جارٍ الإضافة…') : t('Add pack', 'إضافة الحزمة')}</PlanButton>}
+                  {canManage && readOnly && <p className="mt-2 text-sm leading-6 text-brand-earth">{t('New paid services are paused until the amount due is paid.', 'تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق.')}</p>}
                 </li>;
               })}</ul>
               {openRequests.length > 0 && <div className="mt-5 border-t border-brand-earth/10 pt-4"><h3 className="mb-3 text-base font-bold text-brand-earth">{t('Open storage requests', 'طلبات التخزين المفتوحة')}</h3><ul className="space-y-3">{openRequests.map((request) => {
@@ -120,6 +143,10 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
         </>;
       }}
     </ReadBoundary>
-    <AddPackDialog pack={selectedPack} busy={selectedPack !== null && busy === selectedPack.item} onClose={() => { if (!busy) setSelectedPack(null); }} onConfirm={() => { if (selectedPack) void requestPack(selectedPack); }} />
+    <AddPackDialog pack={selectedPack} busy={selectedPack !== null && busy === selectedPack.item} issue={packIssue} canTopUp={canTopUp}
+      onTopUp={() => { setSelectedPack(null); setPackIssue(null); setTopupOpen(true); }}
+      onClose={() => { if (!busy) { setSelectedPack(null); setPackIssue(null); } }} onConfirm={() => { if (selectedPack) void requestPack(selectedPack); }} />
+    {canTopUp && <TopUpDialog key={`${read.data?.summary?.topup_min_sar ?? 50}:${read.data?.summary?.topup_max_sar ?? 20_000}`} api={api} open={topupOpen} onClose={() => setTopupOpen(false)}
+      minSar={read.data?.summary?.topup_min_sar ?? 50} maxSar={read.data?.summary?.topup_max_sar ?? 20_000} />}
   </>;
 }

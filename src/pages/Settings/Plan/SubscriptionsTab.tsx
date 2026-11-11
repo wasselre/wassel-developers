@@ -2,20 +2,29 @@ import { useCallback, useState } from 'react';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
-import AddPackDialog, { isStoragePack } from './AddPackDialog';
+import AddPackDialog, { chargedSar, isStoragePack, isTopUpFirst } from './AddPackDialog';
 import { actionError, count, dayText, instantText, labelOf, money, westernDigits } from './planFormat';
 import { planApi, type CatalogueItem, type PlanApi, type SubscriptionItem, type SubscriptionsData } from './planApi';
 import { Notice, Panel, PlanButton, PlanEmpty, ReadBoundary, StatusChip, usePlanLanguage, useRetainedRead } from './planShared';
+import TopUpDialog from './TopUpDialog';
 
 const OPEN_REQUESTS = new Set(['requested', 'in_progress', 'pending', 'open', 'approved']);
 
 export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
   const { isAr, t } = usePlanLanguage();
-  const list = useCallback(() => api.subscriptions(), [api]);
+  const canViewSummary = useHas('technical', 'billing.view');
+  const list = useCallback(async () => {
+    const [subscriptions, summary] = await Promise.all([api.subscriptions(), canViewSummary ? api.summary() : Promise.resolve(null)]);
+    return { subscriptions, summary };
+  }, [api, canViewSummary]);
   const read = useRetainedRead('subscriptions', list);
   const canManage = useHas('technical', 'billing.subscriptions_manage') && serviceOn('/api/billing/subscriptions');
+  const canPay = useHas('technical', 'billing.pay') && serviceOn('/api/billing/pay');
+  const canTopUp = canPay && read.data?.summary?.shadow === false;
   const [cancel, setCancel] = useState<SubscriptionItem | null>(null);
   const [pack, setPack] = useState<CatalogueItem | null>(null);
+  const [packIssue, setPackIssue] = useState<'topup_first' | null>(null);
+  const [topupOpen, setTopupOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
   const [failed, setFailed] = useState<{ key: string; action: () => Promise<unknown> } | null>(null);
@@ -37,17 +46,42 @@ export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
     }
   };
   const addPack = async (item: CatalogueItem) => {
-    const added = await run(`request-${item.item}`, () => api.requestSubscription(item.item, 1));
-    setPack(null);
-    if (added) setNotice(t('Storage pack added.', 'أضفنا حزمة التخزين.'));
+    const key = `request-${item.item}`;
+    const action = () => api.requestSubscription(item.item, 1);
+    setBusy(key);
+    setFailed(null);
+    setPackIssue(null);
+    try {
+      const result = await action();
+      if (isTopUpFirst(result)) {
+        setPackIssue('topup_first');
+        return;
+      }
+      if (typeof result === 'object' && result !== null && 'ok' in result && result.ok === false) throw new Error('request');
+      await read.reload();
+      const charged = chargedSar(result);
+      setNotice(charged === null
+        ? t('Storage pack added.', 'أضفنا حزمة التخزين.')
+        : t(`Storage pack added. Charged ${money(charged, false)} today.`, `أضفنا حزمة التخزين. خُصم ${money(charged, true)} اليوم.`));
+      setPack(null);
+    } catch (error) {
+      if (isTopUpFirst(error)) setPackIssue('topup_first');
+      else {
+        setPack(null);
+        setFailed({ key, action });
+      }
+    } finally {
+      setBusy('');
+    }
   };
 
   return <>
     {notice && <Notice tone="success">{notice}</Notice>}
     {failed && <Notice tone="danger" action={<PlanButton tone="secondary" onClick={() => void run(failed.key, failed.action)}>{t('Retry', 'إعادة المحاولة')}</PlanButton>}>{actionError(new Error('action'), isAr)}</Notice>}
-    <ReadBoundary read={read} t={t} isAr={isAr} empty={t('Subscriptions, available add-ons and requests will appear here.', 'ستظهر الاشتراكات والإضافات المتاحة والطلبات هنا.')} isEmpty={(data) => !data.items.length && !data.catalogue.some((item) => item.self_serve) && !data.requests.some((request) => OPEN_REQUESTS.has(request.state))}>
-      {(data) => {
+    <ReadBoundary read={read} t={t} isAr={isAr} empty={t('Subscriptions, available add-ons and requests will appear here.', 'ستظهر الاشتراكات والإضافات المتاحة والطلبات هنا.')} isEmpty={(data) => !data.subscriptions.items.length && !data.subscriptions.catalogue.some((item) => item.self_serve) && !data.subscriptions.requests.some((request) => OPEN_REQUESTS.has(request.state))}>
+      {({ subscriptions: data, summary }) => {
         const selfServe = data.catalogue.filter((item) => item.self_serve);
+        const readOnly = summary?.state === 'read_only';
         return <>
           <Panel title={t('Your subscriptions', 'اشتراكاتك')} hint={t('Your current items and their renewal dates.', 'عناصرك الحالية ومواعيد تجديدها.')}>
             {!data.items.length ? <PlanEmpty>{t('Your current subscriptions will appear here. Available add-ons are below.', 'ستظهر اشتراكاتك الحالية هنا. الإضافات المتاحة موجودة أدناه.')}</PlanEmpty> : <ul className="space-y-3 sm:space-y-0 sm:divide-y sm:divide-brand-earth/10">{data.items.map((item) => {
@@ -74,12 +108,14 @@ export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
                 <h3 className="text-base font-bold text-brand-earth">{labelOf(isAr, item, item.item)}</h3>
                 <p className="my-2 text-base leading-7 text-brand-shade"><bdi>{item.price_sar === null ? storagePack ? t('Price to be set; nothing is charged now.', 'السعر يحدد لاحقاً، لن يُخصم شيء الآن.') : t('Price to be set', 'يحدد لاحقاً') : money(item.price_sar, isAr)}</bdi></p>
                 {!storagePack && <p className="mb-3 text-sm leading-6 text-brand-earth">{t('The team will confirm this add-on with you.', 'سيؤكد الفريق هذه الإضافة معك.')}</p>}
-                {canManage && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={requestBusy} disabled={busy !== ''} onClick={() => {
+                {canManage && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={requestBusy} disabled={busy !== '' || (storagePack && readOnly)} onClick={() => {
                   setNotice('');
                   setFailed(null);
+                  setPackIssue(null);
                   if (storagePack) setPack(item);
                   else void run(`request-${item.item}`, () => api.requestSubscription(item.item, 1));
                 }}>{requestBusy ? storagePack ? t('Adding…', 'جارٍ الإضافة…') : t('Sending…', 'جارٍ الإرسال…') : storagePack ? t('Add pack', 'إضافة الحزمة') : t('Request', 'طلب')}</PlanButton>}
+                {canManage && storagePack && readOnly && <p className="mt-2 text-sm leading-6 text-brand-earth">{t('New paid services are paused until the amount due is paid.', 'تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق.')}</p>}
               </li>;
             })}</ul>}
           </Panel>
@@ -93,7 +129,11 @@ export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
         </>;
       }}
     </ReadBoundary>
-    <AddPackDialog pack={pack} busy={pack !== null && busy === `request-${pack.item}`} onClose={() => { if (!busy) setPack(null); }} onConfirm={() => { if (pack) void addPack(pack); }} />
+    <AddPackDialog pack={pack} busy={pack !== null && busy === `request-${pack.item}`} issue={packIssue} canTopUp={canTopUp}
+      onTopUp={() => { setPack(null); setPackIssue(null); setTopupOpen(true); }}
+      onClose={() => { if (!busy) { setPack(null); setPackIssue(null); } }} onConfirm={() => { if (pack) void addPack(pack); }} />
+    {canTopUp && <TopUpDialog key={`${read.data?.summary?.topup_min_sar ?? 50}:${read.data?.summary?.topup_max_sar ?? 20_000}`} api={api} open={topupOpen} onClose={() => setTopupOpen(false)}
+      minSar={read.data?.summary?.topup_min_sar ?? 50} maxSar={read.data?.summary?.topup_max_sar ?? 20_000} />}
     {cancel && <ConfirmModal open danger={false} title={t('Cancel this subscription?', 'إلغاء هذا الاشتراك؟')}
       message={<>{t('At the end of the current paid period, this add-on and its included allowance will end. You cannot undo the cancellation here.', 'في نهاية الفترة المدفوعة الحالية، ستنتهي هذه الإضافة وما تشمله. لا يمكنك التراجع عن الإلغاء هنا.')} {cancel.renews_on && <bdi>{dayText(cancel.renews_on, isAr)}</bdi>}</>}
       confirmLabel={t('Cancel subscription', 'إلغاء الاشتراك')} cancelLabel={t('Keep subscription', 'الإبقاء على الاشتراك')} busy={busy === `cancel-${cancel.id}`}

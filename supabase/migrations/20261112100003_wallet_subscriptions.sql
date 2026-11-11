@@ -310,10 +310,11 @@ END $$;
 CREATE OR REPLACE FUNCTION public.app_addon_request(p_item text, p_quantity integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
-DECLARE i public.app_subscription_items; r public.app_addon_requests; activation jsonb;
+DECLARE w public.app_wallet; i public.app_subscription_items; r public.app_addon_requests; activation jsonb;
+  today date; next_month date; price numeric; amount numeric; days_in_month integer; days_left integer; gate jsonb;
 BEGIN
   IF NOT app_private.has('technical', 'billing.subscriptions_manage') THEN RAISE EXCEPTION 'Permission required: subscriptions manage' USING ERRCODE = '42501'; END IF;
-  PERFORM app_private.wallet_lock();
+  w := app_private.wallet_lock();
   SELECT * INTO i FROM public.app_subscription_items WHERE item = p_item;
   IF i.item IS NULL OR (NOT i.self_serve AND NOT i.needs_fleet) THEN RAISE EXCEPTION 'This add-on is not self-serve' USING ERRCODE = 'WS422'; END IF;
   IF p_quantity IS NULL OR p_quantity <= 0 THEN RAISE EXCEPTION 'Choose a quantity of at least one' USING ERRCODE = 'WS422'; END IF;
@@ -322,6 +323,19 @@ BEGIN
   IF r.id IS NOT NULL THEN
     RETURN jsonb_build_object('ok', true, 'id', r.id, 'request_id', r.id, 'item', r.item, 'quantity', r.quantity,
       'state', r.state, 'created_at', r.created_at, 'already', true);
+  END IF;
+  IF i.self_serve AND NOT i.needs_fleet AND w.billing_mode = 'wallet' AND w.subscriptions_enabled THEN
+    today := (now() AT TIME ZONE app_private.ai_zone())::date;
+    next_month := (date_trunc('month', today) + interval '1 month')::date;
+    price := app_private.price_for(p_item, today);
+    days_in_month := extract(day FROM (next_month - interval '1 day')::date)::integer;
+    days_left := days_in_month - extract(day FROM today)::integer + 1;
+    amount := CASE WHEN price IS NULL THEN 0 ELSE round(price * p_quantity * days_left / days_in_month, 4) END;
+    gate := public.app_wallet_can_spend(p_item, amount);
+    IF w.state = 'read_only' OR NOT coalesce((gate->>'ok')::boolean, false) THEN
+      RETURN jsonb_build_object('ok', false, 'charged_sar', 0, 'mode', 'wallet', 'reason', 'topup_first',
+        'message_en', 'Top up the wallet first', 'message_ar', 'اشحن المحفظة أولاً');
+    END IF;
   END IF;
   INSERT INTO public.app_addon_requests(item, quantity, requested_by, ref)
   VALUES (p_item, p_quantity, app_private.app_user_id(), 'request:' || gen_random_uuid()::text) RETURNING * INTO r;
@@ -355,7 +369,7 @@ DO $subscription_cron$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
     PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'app-billing-renew';
-    PERFORM cron.schedule('app-billing-renew', '10 21 * * *', 'DO $job$ BEGIN IF EXISTS (SELECT 1 FROM public.app_wallet WHERE id AND billing_mode = ''wallet'') THEN PERFORM app_private.wallet_month_roll(); PERFORM app_private.wallet_expire_holds(); PERFORM public.app_subscription_renew(); PERFORM app_private.wallet_check_alerts(); END IF; END $job$;');
+    PERFORM cron.schedule('app-billing-renew', '10 21 * * *', 'DO $job$ BEGIN IF EXISTS (SELECT 1 FROM public.app_wallet WHERE id AND billing_mode = ''wallet'') THEN PERFORM app_private.wallet_expire_payments(); PERFORM app_private.wallet_month_roll(); PERFORM app_private.wallet_expire_holds(); PERFORM public.app_subscription_renew(); PERFORM app_private.wallet_check_alerts(); END IF; END $job$;');
   END IF;
 END $subscription_cron$;
 

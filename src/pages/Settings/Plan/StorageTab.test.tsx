@@ -5,9 +5,10 @@ vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appSt
 vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).accessModule);
 vi.mock('@/lib/services', async () => (await import('./planTestUtils')).servicesModule);
 vi.mock('@/components/ui/ConfirmModal', async () => (await import('./planTestUtils')).confirmModule);
+vi.mock('@/components/ui/Modal', async () => (await import('./planTestUtils')).modalModule);
 
 import StorageTab from './StorageTab';
-import { button, click, deferred, flush, hasButton, makeApi, renderPlan, resetPlanTestEnvironment, showLoading, storage, storageHistory, subscriptions, testEnvironment, text } from './planTestUtils';
+import { button, click, deferred, flush, hasButton, makeApi, renderPlan, resetPlanTestEnvironment, showLoading, storage, storageHistory, subscriptions, summary, testEnvironment, text } from './planTestUtils';
 
 beforeEach(() => {
   resetPlanTestEnvironment();
@@ -88,7 +89,7 @@ describe('Plan storage', () => {
     expect(renderer.root.findAll((node) => node.type === 'span' && node.props.role === 'img')).toHaveLength(30);
   });
 
-  it('shows Added and refreshes the quota after an immediate pack activation', async () => {
+  it('shows Added with the actual zero charge and refreshes the quota after immediate activation', async () => {
     testEnvironment.permissions['billing.subscriptions_manage'] = true;
     testEnvironment.services['/api/billing/subscriptions'] = true;
     let currentStorage = storage;
@@ -98,7 +99,7 @@ describe('Plan storage', () => {
       requestSubscription: vi.fn(async () => {
         currentStorage = { ...storage, cached: false, quota_bytes: 200_000_000_000 };
         currentSubscriptions = { ...currentSubscriptions, items: [subscriptions.items[0]!] };
-        return { ok: true, state: 'active', activated: true };
+        return { ok: true, state: 'active', activated: true, charged_sar: 0 };
       }),
     });
     const renderer = await renderPlan(<StorageTab api={api} />);
@@ -110,8 +111,46 @@ describe('Plan storage', () => {
     await click(button(renderer, 'Add pack; nothing is charged now'));
     expect(api.requestSubscription).toHaveBeenCalledWith('storage_100', 1);
     expect(api.storage).toHaveBeenNthCalledWith(2, true);
+    expect(text(renderer)).toContain('Storage pack added. Charged 0 SAR today. The storage quota has been refreshed.');
     expect(text(renderer)).toContain('Added');
     expect(text(renderer)).toContain('200.0 GB');
+  });
+
+  it('keeps a topup_first refusal in the dialog and opens top up only with its key and service', async () => {
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.permissions['billing.pay'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    testEnvironment.services['/api/billing/pay'] = true;
+    const api = makeApi({
+      storage: vi.fn().mockResolvedValue(storage), storageHistory: vi.fn().mockResolvedValue([]),
+      subscriptions: vi.fn().mockResolvedValue({ ...subscriptions, catalogue: [subscriptions.catalogue[0]!], requests: [] }),
+      requestSubscription: vi.fn().mockResolvedValue({ ok: false, reason: 'topup_first' }),
+    });
+    const renderer = await renderPlan(<StorageTab api={api} />);
+    await click(button(renderer, 'Add pack'));
+    await click(button(renderer, 'Add pack; nothing is charged now'));
+    expect(text(renderer)).toContain('Add storage pack?');
+    expect(text(renderer)).toContain('Top up the wallet first.');
+    expect(text(renderer)).not.toContain('Storage pack added.');
+    expect(api.storage).toHaveBeenCalledTimes(1);
+    await click(button(renderer, 'Top up'));
+    expect(text(renderer)).toContain('Top up your wallet');
+    expect(text(renderer)).not.toContain('Add storage pack?');
+    expect(api.startTopup).not.toHaveBeenCalled();
+  });
+
+  it('disables paid pack additions with the full reason when the wallet is read-only', async () => {
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    const requestSubscription = vi.fn();
+    const api = makeApi({
+      storage: vi.fn().mockResolvedValue(storage), storageHistory: vi.fn().mockResolvedValue([]),
+      subscriptions: vi.fn().mockResolvedValue(subscriptions), summary: vi.fn().mockResolvedValue({ ...summary, state: 'read_only' as const }), requestSubscription,
+    });
+    const renderer = await renderPlan(<StorageTab api={api} />);
+    expect(button(renderer, 'Add pack').props.disabled).toBe(true);
+    expect(text(renderer)).toContain('New paid services are paused until the amount due is paid.');
+    expect(requestSubscription).not.toHaveBeenCalled();
   });
 
   it('shows and disables an existing storage request instead of adding a duplicate', async () => {

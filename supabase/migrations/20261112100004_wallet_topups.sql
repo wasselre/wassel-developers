@@ -23,6 +23,18 @@ CREATE TABLE public.app_wallet_payments (
   CHECK (method <> 'transfer' OR bank_ref IS NOT NULL)
 );
 
+CREATE OR REPLACE FUNCTION app_private.wallet_expire_payments() RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
+AS $$
+DECLARE expired integer;
+BEGIN
+  UPDATE public.app_wallet_payments SET status = 'expired', failed_reason = coalesce(failed_reason, 'abandoned')
+   WHERE status = 'started' AND (created_at < now() - interval '24 hours'
+     OR (nullif(btrim(provider_ref), '') IS NULL AND created_at < now() - interval '30 minutes'));
+  GET DIAGNOSTICS expired = ROW_COUNT;
+  RETURN expired;
+END $$;
+
 CREATE TABLE public.app_wallet_tax_exports (
   payment_id uuid PRIMARY KEY REFERENCES public.app_wallet_payments(id),
   format text NOT NULL DEFAULT 'wassel.invoice.v2' CHECK (format = 'wassel.invoice.v2'),
@@ -192,10 +204,10 @@ BEGIN
   ALTER TABLE public.app_wallet_tax_exports ENABLE ROW LEVEL SECURITY;
   REVOKE ALL ON public.app_wallet_payments, public.app_wallet_tax_exports FROM PUBLIC, anon, authenticated;
   GRANT ALL ON public.app_wallet_payments, public.app_wallet_tax_exports TO service_role;
-  REVOKE ALL ON FUNCTION app_private.wallet_tax_export(uuid),
+  REVOKE ALL ON FUNCTION app_private.wallet_tax_export(uuid), app_private.wallet_expire_payments(),
     public.app_wallet_payment_paid(uuid, bigint, text), public.app_wallet_transfer_topup(numeric, text, text)
     FROM PUBLIC, anon, authenticated;
-  GRANT EXECUTE ON FUNCTION app_private.wallet_tax_export(uuid),
+  GRANT EXECUTE ON FUNCTION app_private.wallet_tax_export(uuid), app_private.wallet_expire_payments(),
     public.app_wallet_payment_paid(uuid, bigint, text), public.app_wallet_transfer_topup(numeric, text, text) TO service_role;
 END $topup_grants$;
 REVOKE ALL ON FUNCTION public.app_wallet_topup_start(numeric) FROM PUBLIC, anon;

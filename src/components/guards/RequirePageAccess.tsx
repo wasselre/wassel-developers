@@ -3,6 +3,8 @@ import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
+import { moduleClosed } from '@/lib/modules/state';
+import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
 import { useGuardReady } from './useGuardReady';
 
 /**
@@ -33,16 +35,18 @@ export default function RequirePageAccess({
   const configFromDevice = useAppStore((s) => s.configFromDevice);
   const addToast = useAppStore((s) => s.addToast);
   const allowed = useCanAccessPage(pageId);
+  const closed = moduleClosed(pageId);
   const toastedRef = useRef(false);
 
   useEffect(() => {
-    if (!initialized || configFromDevice) return;
+    if (closed || !initialized || configFromDevice) return;
     if (allowed) return;
     if (toastedRef.current) return;
     toastedRef.current = true;
     addToast(t('access.access_denied'), 'error');
-  }, [initialized, configFromDevice, allowed, addToast, t]);
+  }, [closed, initialized, configFromDevice, allowed, addToast, t]);
 
+  if (closed) return <NotInPlanPage />;
   if (!initialized) return null;
   if (!allowed) return configFromDevice ? null : <Navigate to="/" replace />;
   return <>{children}</>;

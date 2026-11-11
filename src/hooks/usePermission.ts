@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { useModules } from '@/lib/modules/useModules';
 import { useAppStore } from '@/stores/appStore';
 import {
   applyViewScopeToRecords,
@@ -31,6 +32,7 @@ import type {
 /** Re-render when workspace access loads: permissions follow workspace roles. */
 function useWorkspaceAccess(currentUserId: string | null) {
   useAccessStore((s) => s.me);
+  useModules();
   const loadAccess = useAccessStore((s) => s.load);
   useEffect(() => { if (currentUserId) void loadAccess(); }, [currentUserId, loadAccess]);
 }

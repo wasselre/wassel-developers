@@ -47,6 +47,14 @@
         "translationPollLoop"
       ],
       "cronJobs": ["app-capture-drain", "app-cron-history-trim"],
+      "planned": {
+        "pages": ["settings_plan_contents"],
+        "apiPrefixes": ["/api/billing/"],
+        "permissionPrefixes": [
+          { "kind": "technical", "prefix": "billing." }
+        ],
+        "cronJobs": ["app-ai-worker-rewake"]
+      },
       "files": [
         "api/_lib/isolation.ts",
         "api/_lib/workspaceAccess.ts",
@@ -125,11 +133,9 @@
       ],
       "apiPrefixes": ["/api/sales/intake", "/api/sales/sweep"],
       "permissionPrefixes": [
-        { "kind": "sales", "prefix": "assistant." },
         { "kind": "sales", "prefix": "automations." },
         { "kind": "sales", "prefix": "board." },
         { "kind": "sales", "prefix": "broadcasts." },
-        { "kind": "sales", "prefix": "calls." },
         { "kind": "sales", "prefix": "chat_templates." },
         { "kind": "sales", "prefix": "clients." },
         { "kind": "sales", "prefix": "contacts." },
@@ -451,7 +457,15 @@
       "permissionPrefixes": [],
       "configs": ["config/whatsapp-cloud-phone.json", "config/whatsapp.json"],
       "workerLanes": ["inboundMediaPollLoop", "scheduledWhatsappPollLoop", "unitPdfPollLoop"],
-      "cronJobs": []
+      "cronJobs": [],
+      "planned": {
+        "apiPrefixes": [
+          "/api/whatsapp/line-order",
+          "/api/whatsapp/line-order-callback",
+          "/api/whatsapp/line-probe"
+        ],
+        "configs": ["config/whatsapp-line-service.json"]
+      }
     },
     {
       "key": "whatsapp_official",
@@ -480,10 +494,13 @@
         "/api/whatsapp/agent-turn",
         "/api/whatsapp/basic-reply"
       ],
-      "permissionPrefixes": [],
+      "permissionPrefixes": [{ "kind": "sales", "prefix": "assistant." }],
       "configs": ["config/whatsapp-agent.json"],
       "workerLanes": ["chatOutcomePollLoop", "drainWhatsAppAgentOnce", "waAgentPollLoop"],
-      "cronJobs": []
+      "cronJobs": [],
+      "planned": {
+        "cronJobs": ["app-wa-agent-tick"]
+      }
     },
     {
       "key": "ai_summary",
@@ -493,11 +510,16 @@
       "name_ar": "ملخص العميل بالذكاء الاصطناعي",
       "alwaysOn": false,
       "pages": [],
-      "apiPrefixes": ["/api/client-summary"],
+      "apiPrefixes": ["/api/client-summary", "/api/client-summary-worker"],
       "permissionPrefixes": [],
       "configs": [],
       "workerLanes": [],
-      "cronJobs": ["app-client-summary-worker"]
+      "cronJobs": ["app-client-summary-worker"],
+      "planned": {
+        "permissionPrefixes": [
+          { "kind": "sales", "prefix": "client_summary.view" }
+        ]
+      }
     },
     {
       "key": "ai_file",
@@ -511,7 +533,12 @@
       "permissionPrefixes": [],
       "configs": ["config/file-ai.json"],
       "workerLanes": ["enrichmentPollLoop", "fileAi"],
-      "cronJobs": []
+      "cronJobs": [],
+      "planned": {
+        "permissionPrefixes": [
+          { "kind": "technical", "prefix": "files.ai_review" }
+        ]
+      }
     },
     {
       "key": "ai_transcription",
@@ -525,7 +552,11 @@
       "permissionPrefixes": [],
       "configs": [],
       "workerLanes": [],
-      "cronJobs": []
+      "cronJobs": [],
+      "planned": {
+        "configs": ["config/transcription.json"],
+        "workerLanes": ["transcription"]
+      }
     },
     {
       "key": "ai_writer",
@@ -539,7 +570,12 @@
       "permissionPrefixes": [{ "kind": "marketing", "prefix": "studio." }],
       "configs": ["config/studio-writer.json"],
       "workerLanes": ["creativeJobsLoop", "scriptPollLoop", "studioWriter"],
-      "cronJobs": []
+      "cronJobs": [],
+      "planned": {
+        "apiPrefixes": ["/api/studio-writer-tick"],
+        "workerLanes": ["writerBackup"],
+        "cronJobs": ["app-studio-writer-tick"]
+      }
     },
     {
       "key": "ai_designer",
@@ -575,7 +611,15 @@
       "permissionPrefixes": [],
       "configs": [],
       "workerLanes": [],
-      "cronJobs": []
+      "cronJobs": [],
+      "planned": {
+        "configs": ["config/studio-brochures.json"],
+        "workerLanes": ["brochures"],
+        "permissionPrefixes": [
+          { "kind": "marketing", "prefix": "studio.brochure_make" },
+          { "kind": "marketing", "prefix": "studio.brochure_release" }
+        ]
+      }
     },
     {
       "key": "calling",
@@ -586,7 +630,7 @@
       "alwaysOn": false,
       "pages": [],
       "apiPrefixes": ["/api/maqsam/", "/api/webhook/maqsam-call"],
-      "permissionPrefixes": [],
+      "permissionPrefixes": [{ "kind": "sales", "prefix": "calls." }],
       "configs": [
         "config/maqsam-auto-import.json",
         "config/maqsam-incoming.json",
@@ -594,7 +638,15 @@
         "config/maqsam.json"
       ],
       "workerLanes": [],
-      "cronJobs": []
+      "cronJobs": [],
+      "edgeFunctions": ["maqsam-auto-import", "maqsam-incoming-alerts"],
+      "planned": {
+        "pages": ["settings_calling"],
+        "apiPrefixes": ["/api/telephony/"],
+        "configs": ["config/telephony.json"],
+        "cronJobs": ["app-hatif-contact-sync", "app-telephony-health"],
+        "edgeFunctions": ["hatif-call", "hatif-contact-sync"]
+      }
     },
     {
       "key": "social_publishing",
@@ -613,7 +665,12 @@
       "permissionPrefixes": [{ "kind": "marketing", "prefix": "publishing." }],
       "configs": ["config/bundle-social.json", "config/instagram-capability.json"],
       "workerLanes": [],
-      "cronJobs": []
+      "cronJobs": [],
+      "planned": {
+        "pages": ["/marketing/connections"],
+        "apiPrefixes": ["/api/connect/"],
+        "configs": ["config/social-connect.json", "config/social-adapters.json"]
+      }
     },
     {
       "key": "paid_ads",
@@ -627,7 +684,11 @@
       "permissionPrefixes": [{ "kind": "any", "prefix": "ad_links." }],
       "configs": ["config/meta-ads.json"],
       "workerLanes": ["metaAdLoop", "refreshCycleLoop"],
-      "cronJobs": []
+      "cronJobs": [],
+      "planned": {
+        "pages": ["/marketing/spend", "/marketing/ad-reviews"],
+        "configs": ["config/ads-billing.json", "config/marketing-compliance.json"]
+      }
     },
     {
       "key": "recovery",

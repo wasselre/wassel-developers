@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseCatalog, parsePageGrants, WORKSPACE_SLOTS } from './check-access.mjs';
+import { parseCatalog, parsePageGrants, parseRoutes, WORKSPACE_SLOTS } from './check-access.mjs';
 
 export const NON_CAPABILITY_CONFIGS = new Set([
   'api-isolation-inventory.json',
@@ -54,6 +54,19 @@ export function pageInventory(root) {
     for (const [id, grant] of parsePageGrants(readFileSync(join(root, slot.grants), 'utf8'))) pages.set(id, grant);
   }
   return pages;
+}
+
+export function routeInventory(root) {
+  const files = ['src/App.tsx', ...WORKSPACE_SLOTS.map((slot) => slot.routes)];
+  return new Set(files.flatMap((file) => parseRoutes(readFileSync(join(root, file), 'utf8')).map((route) => route.path)).filter(Boolean));
+}
+
+export function edgeFunctionInventory(root) {
+  const directory = join(root, 'supabase/functions');
+  if (!existsSync(directory)) return new Set();
+  return new Set(readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(directory, entry.name, 'index.ts')))
+    .map((entry) => entry.name));
 }
 
 export function cronInventory(migrationSources) {
@@ -110,10 +123,12 @@ export function apiInventory(root) {
   return paths;
 }
 
-function owners(modules, field, label, problems) {
+function owners(modules, field, label, problems, known = null) {
   const result = new Map();
   for (const module of modules) {
-    for (const item of module[field] ?? []) {
+    const actual = module[field] ?? [];
+    const planned = (module.planned?.[field] ?? []).filter((item) => known?.has(item));
+    for (const item of [...actual, ...planned]) {
       const owners = result.get(item) ?? [];
       if (!owners.includes(module.key)) owners.push(module.key);
       result.set(item, owners);
@@ -137,7 +152,7 @@ function apiOwner(modules, path) {
   let longest = -1;
   let keys = [];
   for (const module of modules) {
-    for (const prefix of module.apiPrefixes ?? []) {
+    for (const prefix of [...(module.apiPrefixes ?? []), ...(module.planned?.apiPrefixes ?? [])]) {
       if (!path.startsWith(prefix)) continue;
       if (prefix.length > longest) { longest = prefix.length; keys = [module.key]; }
       else if (prefix.length === longest && !keys.includes(module.key)) keys.push(module.key);
@@ -151,7 +166,7 @@ function permissionOwner(modules, kind, key) {
   let exact = false;
   let keys = [];
   for (const module of modules) {
-    for (const permission of module.permissionPrefixes ?? []) {
+    for (const permission of [...(module.permissionPrefixes ?? []), ...(module.planned?.permissionPrefixes ?? [])]) {
       if ((permission.kind !== kind && permission.kind !== 'any') || !key.startsWith(permission.prefix)) continue;
       const exactCandidate = permission.kind === kind;
       const moreSpecific = permission.prefix.length > longest
@@ -221,6 +236,7 @@ export function checkRepository(root, injected = {}) {
 
   const migrationSources = injected.migrations ?? migrations(root);
   const pages = injected.pages ?? pageInventory(root);
+  const routes = injected.routes ?? routeInventory(root);
   const catalog = injected.catalog ?? parseCatalog(migrationSources);
   const apis = injected.apis ?? apiInventory(root);
   const configs = injected.configs ?? new Set(readdirSync(join(root, 'config'))
@@ -231,10 +247,12 @@ export function checkRepository(root, injected = {}) {
     readJson(root, 'worker/package.json'),
     readFileSync(join(root, 'worker/src/appWhatsAppAgent/index.ts'), 'utf8'),
   );
+  const edgeFunctions = injected.edgeFunctions ?? edgeFunctionInventory(root);
 
-  const pageOwners = owners(modules, 'pages', 'page', problems);
+  const knownPages = new Set([...pages.keys(), ...routes]);
+  const pageOwners = owners(modules, 'pages', 'page', problems, knownPages);
   for (const page of pages.keys()) requireOne(pageOwners, page, 'page', problems);
-  for (const page of pageOwners.keys()) requireOne(pageOwners, page, 'page', problems, { known: new Set(pages.keys()) });
+  for (const page of pageOwners.keys()) requireOne(pageOwners, page, 'page', problems, { known: knownPages });
 
   for (const path of apis) {
     const keys = apiOwner(modules, path);
@@ -248,17 +266,20 @@ export function checkRepository(root, injected = {}) {
     else if (keys.length > 1) problems.push(`permission ${kind}/${key} belongs to more than one module: ${keys.join(', ')}`);
   }
 
-  const configOwners = owners(modules, 'configs', 'capability config', problems);
+  const configOwners = owners(modules, 'configs', 'capability config', problems, configs);
   for (const file of configs) requireOne(configOwners, file, 'capability config', problems);
   for (const file of configOwners.keys()) requireOne(configOwners, file, 'capability config', problems, { known: configs });
 
-  const cronOwners = owners(modules, 'cronJobs', 'cron job', problems);
+  const cronOwners = owners(modules, 'cronJobs', 'cron job', problems, cronJobs);
   for (const job of cronJobs) requireOne(cronOwners, job, 'cron job', problems);
   for (const job of cronOwners.keys()) requireOne(cronOwners, job, 'cron job', problems, { known: cronJobs });
 
-  const workerOwners = owners(modules, 'workerLanes', 'worker lane', problems);
+  const workerOwners = owners(modules, 'workerLanes', 'worker lane', problems, workerLanes);
   for (const lane of workerLanes) requireOne(workerOwners, lane, 'worker lane', problems);
   for (const lane of workerOwners.keys()) requireOne(workerOwners, lane, 'worker lane', problems, { known: workerLanes });
+
+  const edgeOwners = owners(modules, 'edgeFunctions', 'edge function', problems, edgeFunctions);
+  for (const fn of edgeOwners.keys()) requireOne(edgeOwners, fn, 'edge function', problems, { known: edgeFunctions });
 
   problems.push(...importBoundaryProblems(root, modules, editions));
   return [...new Set(problems)].sort();

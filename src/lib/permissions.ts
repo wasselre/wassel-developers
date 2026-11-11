@@ -15,6 +15,7 @@ import { getCustomPage } from './customPages';
 import { buildWorkspaceProfile } from './access/workspaceProfile';
 import { builderPageClosed } from './isolation/builders';
 import { pageRetired } from './access/retired';
+import { moduleClosed } from './modules/state';
 import { useAppStore } from '@/stores/appStore';
 import { useAccessStore } from './access/useAccess';
 
@@ -210,7 +211,7 @@ export function canAccessPage(
   pageId: string,
   previewProfileId?: string | null,
 ): boolean {
-  if (builderPageClosed(pageId) || pageRetired(pageId)) return false;
+  if (builderPageClosed(pageId) || pageRetired(pageId) || moduleClosed(pageId)) return false;
   if (currentUserId === null) return true;
   const resolved = resolveActiveProfile(currentUserId, users, profiles, previewProfileId);
   if (!resolved) return false;

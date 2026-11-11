@@ -4,6 +4,8 @@ import type { CatalogEntry, GrantScope, RolePermission, Scope } from '@/lib/acce
 import { scopeRank } from '@/lib/access/types';
 import { builderKeyClosed } from '@/lib/isolation/builders';
 import { keyRetired } from '@/lib/access/retired';
+import { filterRoleCatalog } from '@/lib/modules/state';
+import { useModules } from '@/lib/modules/useModules';
 import { Button, Field, Panel, ScopePicker, inputClass, nameOf, useIsAr, type SectionProps } from './ui';
 import { RoleSchedulePanel } from './SchedulePanels';
 
@@ -12,6 +14,7 @@ const blank: Draft = { id: null, name_en: '', name_ar: '', description: '', perm
 
 export default function RolesSection({ config, save, busy }: SectionProps) {
   const isAr = useIsAr();
+  const { modules } = useModules();
   const [selected, setSelected] = useState<string | null>(config.roles[0]?.id ?? null);
   const [draft, setDraft] = useState<Draft>(blank);
   const mine = config.my_permissions;
@@ -26,14 +29,14 @@ export default function RolesSection({ config, save, busy }: SectionProps) {
   }, [selected, config.roles]);
 
   const groups = useMemo(() => {
-    const offered = config.catalog.filter((c) => !builderKeyClosed(c.key) && !keyRetired(c.key));
+    const offered = filterRoleCatalog(config.catalog).filter((c) => !builderKeyClosed(c.key) && !keyRetired(c.key));
     const ws = offered.filter((c) => c.workspace_kind === 'any');
     const own = offered.filter((c) => c.workspace_kind === config.workspace.kind);
     return [
       { title: isAr ? 'هذه المساحة' : config.workspace.name_en, rows: own },
       { title: isAr ? 'إدارة المساحة' : 'Workspace administration', rows: ws },
     ];
-  }, [config.catalog, config.workspace, isAr]);
+  }, [config.catalog, config.workspace, isAr, modules]);
 
   const maxFor = (key: string): Scope => (config.is_owner ? 'all' : mine[key] ?? 'none');
   const toggle = (c: CatalogEntry, on: boolean) => setDraft((d) => {

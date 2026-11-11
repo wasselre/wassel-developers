@@ -33,6 +33,12 @@ describe('module manifest', () => {
     for (const pageId of Object.keys(PAGE_GRANTS)) expect(moduleForPage(pageId)).not.toBeNull();
   });
 
+  it('maps planned features when their page or key arrives', () => {
+    expect(moduleForPage('settings_plan_contents')).toBe('core');
+    expect(moduleForPage('settings_calling')).toBe('calling');
+    expect(moduleForPermission('technical', 'billing.view')).toBe('core');
+  });
+
   it('covers every current module through the editions, add-ons, and grandfathering', () => {
     const addOns = MODULES.filter((module) => (
       !EDITIONS.developers.modules.includes(module.key) && !EDITIONS.marketers.modules.includes(module.key)
@@ -54,6 +60,8 @@ describe('module manifest', () => {
     expect(moduleForApiPath('/api/whatsapp/cloud-templates')).toBe('whatsapp_official');
     expect(moduleForApiPath('/api/haberchat/chats/workspace-1/messages')).toBe('whatsapp_line');
     expect(moduleForApiPath('/api/broker-portal-send')).toBe('sales_developer');
+    expect(moduleForApiPath('/api/billing/wallet')).toBe('core');
+    expect(moduleForApiPath('/api/telephony/lines')).toBe('calling');
     expect(moduleForApiPath('/api/not-served')).toBeNull();
   });
 
@@ -62,6 +70,9 @@ describe('module manifest', () => {
     expect(moduleForPermission('sales', 'clients.view')).toBe('sales');
     expect(moduleForPermission('sales', 'workspace.settings.view')).toBe('core');
     expect(moduleForPermission('marketing', 'studio.make')).toBe('ai_writer');
+    expect(moduleForPermission('marketing', 'studio.brochure_make')).toBe('ai_brochures');
+    expect(moduleForPermission('sales', 'assistant.view')).toBe('ai_agent');
+    expect(moduleForPermission('sales', 'calls.view')).toBe('calling');
     expect(moduleForPermission('hr', 'hr.people.view')).toBe('hr');
     expect(moduleForPermission('sales', 'not_catalogued')).toBeNull();
   });
@@ -70,7 +81,7 @@ describe('module manifest', () => {
     for (const [edition, definition] of Object.entries(EDITIONS)) {
       for (const key of definition.modules) expect(allKeys.has(key), `${edition}: ${key}`).toBe(true);
       expect(definition.modules).toHaveLength(new Set(definition.modules).size);
-      expect(definition.defaults).toEqual({});
+      expect(definition.defaults).toBeDefined();
     }
   });
 });

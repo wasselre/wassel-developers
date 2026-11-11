@@ -24,6 +24,8 @@ import { CONFIG_CACHE_FLAG_MEMO_KEY, CONFIG_CACHE_OVERRIDE_KEY, cacheMode, readL
 import { takeConfigPrefetch } from '@/lib/recordCache/prefetch';
 import { appSessionStorage } from '@/lib/isolation/storage';
 import type { User } from '@/types';
+import { getModuleState } from '@/lib/modules/state';
+import type { ModuleRow } from '@/lib/modules/state';
 import { CONFIG_FORMAT, judgeConfigRow } from './core';
 import type { BootConfig, ConfigRow } from './core';
 
@@ -56,6 +58,7 @@ export interface DeviceConfig {
   user: User;
   /** The workspace access stored with the copy (app_access_me). */
   access: unknown;
+  modules?: ModuleRow[] | null;
 }
 
 let activeBoot: ConfigBoot | null = null;
@@ -180,7 +183,7 @@ export class ConfigBoot {
       this.stats.source = 'device';
       this.stats.reason = null;
       markEvent('init:config-from-device');
-      return { config: verdict.config, user: verdict.user, access: verdict.access };
+      return { config: verdict.config, user: verdict.user, access: verdict.access, modules: verdict.modules };
     } catch (err) {
       this.noteError('read failed', err);
       return null;
@@ -216,7 +219,7 @@ export class ConfigBoot {
       const db = await openCacheDb();
       if (!db || this.cancelled) return;
       const t0 = performance.now();
-      const row: ConfigRow = { scope: this.scope, f: CONFIG_FORMAT, writtenAt: Date.now(), userId, config, access };
+      const row: ConfigRow = { scope: this.scope, f: CONFIG_FORMAT, writtenAt: Date.now(), userId, config, access, modules: getModuleState() };
       await writeConfigRow(db, row);
       writeLocal(USED_KEY, '1');
       this.stats.writes += 1;

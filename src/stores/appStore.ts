@@ -66,6 +66,8 @@ import type { DeviceConfig } from '@/lib/configCache/session';
 import { CONFIG_TABLES } from '@/lib/configCache/core';
 import type { BootConfig } from '@/lib/configCache/core';
 import { useAccessStore } from '@/lib/access/useAccess';
+import { resetModules } from '@/lib/modules/useModules';
+import { setModuleState } from '@/lib/modules/state';
 import type { MyAccess } from '@/lib/access/types';
 import { isRetiredModel } from '@/lib/featureFlags';
 import type {
@@ -552,6 +554,7 @@ function bootWorkspaceAccess(): Promise<unknown> {
 
 /** A different person, or nobody: forget the previous person's workspace access. */
 function resetWorkspaceAccess(): void {
+  resetModules();
   useAccessStore.setState({ me: null, status: 'idle', error: '' });
 }
 
@@ -3074,6 +3077,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         // Screens decide access from the workspace access stored with the copy
         // until the server's answer (read above) replaces it.
         if (!useAccessStore.getState().me) useAccessStore.setState({ me: device.access as MyAccess, status: 'ready', error: '' });
+        if (Array.isArray(device.modules)) setModuleState(device.modules);
         set({
           models: c.models, groups: c.groups, profiles: c.profiles, roles: c.roles, users: c.users,
           views: c.views, metricDefinitions: c.metricDefinitions,

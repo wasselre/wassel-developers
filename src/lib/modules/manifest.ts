@@ -39,6 +39,17 @@ export interface PermissionPrefix {
   prefix: string;
 }
 
+export interface PlannedModuleInventory {
+  pages?: readonly string[];
+  apiPrefixes?: readonly string[];
+  permissionPrefixes?: readonly PermissionPrefix[];
+  configs?: readonly string[];
+  workerLanes?: readonly string[];
+  cronJobs?: readonly string[];
+  edgeFunctions?: readonly string[];
+  files?: readonly string[];
+}
+
 export interface ModuleManifest {
   key: ModuleKey;
   kind: ModuleKind;
@@ -52,6 +63,8 @@ export interface ModuleManifest {
   configs: readonly string[];
   workerLanes: readonly string[];
   cronJobs: readonly string[];
+  edgeFunctions?: readonly string[];
+  planned?: PlannedModuleInventory;
   files?: readonly string[];
 }
 
@@ -73,14 +86,14 @@ export function moduleByKey(key: string): ModuleManifest | undefined {
 }
 
 export function moduleForPage(pageId: string): ModuleKey | null {
-  return MODULES.find((module) => module.pages.includes(pageId))?.key ?? null;
+  return MODULES.find((module) => module.pages.includes(pageId) || module.planned?.pages?.includes(pageId))?.key ?? null;
 }
 
 export function moduleForApiPath(path: string): ModuleKey | null {
   let match: ModuleManifest | undefined;
   let longest = -1;
   for (const module of MODULES) {
-    for (const prefix of module.apiPrefixes) {
+    for (const prefix of [...module.apiPrefixes, ...(module.planned?.apiPrefixes ?? [])]) {
       if (path.startsWith(prefix) && prefix.length > longest) {
         match = module;
         longest = prefix.length;
@@ -95,7 +108,7 @@ export function moduleForPermission(kind: string, key: string): ModuleKey | null
   let longest = -1;
   let exactKind = false;
   for (const module of MODULES) {
-    for (const permission of module.permissionPrefixes) {
+    for (const permission of [...module.permissionPrefixes, ...(module.planned?.permissionPrefixes ?? [])]) {
       if ((permission.kind !== kind && permission.kind !== 'any') || !key.startsWith(permission.prefix)) continue;
       const exact = permission.kind === kind;
       if (permission.prefix.length > longest || (permission.prefix.length === longest && exact && !exactKind)) {

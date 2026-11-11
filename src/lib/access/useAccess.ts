@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { loadMyAccess } from './client';
+import { loadModules } from '@/lib/modules/useModules';
 import type { GrantScope, MyAccess, Scope, WorkspaceKind } from './types';
 import { atLeast } from './types';
 
@@ -20,7 +21,8 @@ export const useAccessStore = create<AccessState>((set, get) => ({
     if (!force && (get().status === 'loading' || get().status === 'ready')) return;
     set({ status: 'loading', error: '' });
     try {
-      set({ me: await loadMyAccess(), status: 'ready' });
+      const [me] = await Promise.all([loadMyAccess(), loadModules(force)]);
+      set({ me, status: 'ready' });
     } catch (e) {
       set({ status: 'error', error: e instanceof Error ? e.message : String(e) });
     }

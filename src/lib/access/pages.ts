@@ -1,4 +1,5 @@
 import type { MyAccess, WorkspaceKind } from './types';
+import { moduleClosed } from '@/lib/modules/state';
 import { scopeFor } from './useAccess';
 
 // The new workspaces' pages: each workspace session edits only its own file (docs/shared-groundwork.md).
@@ -142,6 +143,7 @@ export function isWorkspacePage(pageId: string): boolean {
 }
 
 export function workspacePageGrant(me: MyAccess | null, pageId: string): boolean {
+  if (moduleClosed(pageId)) return false;
   const grant = PAGE_GRANTS[pageId];
   if (!me || !grant) return false;
   if (me.is_owner) return true;

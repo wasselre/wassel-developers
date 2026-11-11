@@ -17,6 +17,8 @@ import { useGuardReady } from '@/components/guards/useGuardReady';
 import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
+import { moduleClosed } from '@/lib/modules/state';
+import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
 import type { MosContentType, MosProject, MosRole, RolePerson, SurfaceKey, SurfaceLevel } from '@/lib/marketingOS/client';
 import { MARKETING_SECTIONS, settingsVisible, visibleSections } from './sections';
 import './mos.css';
@@ -124,14 +126,16 @@ export function RequireMarketingWorkspace({ children }: { children: ReactNode })
   const addToast = useAppStore((s) => s.addToast);
   const isAr = useAppStore((s) => s.language) === 'ar';
   const allowed = useCanAccessPage('marketing_management');
+  const closed = moduleClosed('marketing_management');
   const toasted = useRef(false);
 
   useEffect(() => {
-    if (!initialized || configFromDevice || allowed || toasted.current) return;
+    if (closed || !initialized || configFromDevice || allowed || toasted.current) return;
     toasted.current = true;
     addToast(t('access.access_denied'), 'error');
-  }, [initialized, configFromDevice, allowed, addToast, t]);
+  }, [closed, initialized, configFromDevice, allowed, addToast, t]);
 
+  if (closed) return <NotInPlanPage />;
   if (!initialized) return <BootShell isAr={isAr} />;
   if (!allowed) return configFromDevice ? <BootShell isAr={isAr} /> : <Navigate to="/" replace />;
   return <>{children}</>;

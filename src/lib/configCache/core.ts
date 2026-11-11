@@ -42,6 +42,7 @@ import type {
   WorkflowGroup,
 } from '@/types';
 import { resolveCacheUser } from '@/lib/recordCache/core';
+import type { ModuleRow } from '@/lib/modules/state';
 
 /** Bump to discard every device config copy (shape of BootConfig changed). */
 export const CONFIG_FORMAT = 1;
@@ -100,10 +101,12 @@ export interface ConfigRow {
   /** What app_access_me answered on the boot that wrote the copy (workspace
    *  access), or null when it could not be read then. */
   access: unknown;
+  /** Older copies have no module answer; their browser gates stay open. */
+  modules?: ModuleRow[] | null;
 }
 
 export type ConfigVerdict =
-  | { ok: true; config: BootConfig; user: User; access: unknown }
+  | { ok: true; config: BootConfig; user: User; access: unknown; modules?: ModuleRow[] | null }
   | { ok: false; reason: string };
 
 /**
@@ -137,5 +140,5 @@ export function judgeConfigRow(
   if (user.is_active === false) return { ok: false, reason: 'account disabled' };
   if (user.id !== row.userId) return { ok: false, reason: 'different app user' };
   if (!full.profiles.some((p) => p.id === user.profile_id)) return { ok: false, reason: 'no profile' };
-  return { ok: true, config: full, user, access: row.access };
+  return { ok: true, config: full, user, access: row.access, modules: row.modules };
 }

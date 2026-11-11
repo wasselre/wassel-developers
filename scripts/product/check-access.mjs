@@ -308,7 +308,7 @@ export function checkRepository(root) {
   const customPages = ['src/lib/customPages.ts', ...WORKSPACE_SLOTS.map((slot) => slot.pages)]
     .flatMap((file) => [...read(file).matchAll(/^\s+id:\s*'([a-z_]+)',/gm)].map((m) => m[1]));
   const named = new Set(code.flatMap((f) => [...read(f).matchAll(/\b(?:useCanAccessPage|workspacePageGrant)\(\s*["']([a-z_]+)["']|\bpageId="([a-z_]+)"/g)].map((m) => m[1] ?? m[2])));
-  const pageProblems = [...new Set([...customPages, ...named])].filter((id) => !grants.has(id) && !RETIRED_PAGES[id]).map((id) => `page ${id} has no entry in PAGE_GRANTS`);
+  const pageProblems = [...new Set([...customPages, ...named])].filter((id) => !grants.has(id) && !RETIRED_PAGES[id] && !PENDING_PAGE_GRANTS[id]).map((id) => `page ${id} has no entry in PAGE_GRANTS`);
   return [
     ...routeProblems([read('src/App.tsx'), ...WORKSPACE_SLOTS.map((slot) => read(slot.routes))].flatMap(parseRoutes), grants),
     ...tabProblems([...TAB_SOURCES, ...WORKSPACE_SLOTS.map((slot) => slot.tabs).filter((t) => tabEntries(read(t.file), t.list)?.length)], grants, read),
@@ -320,6 +320,9 @@ export function checkRepository(root) {
     ...pageProblems,
   ];
 }
+
+/** Page ids whose permission key is arriving in a reviewed parallel change. */
+export const PENDING_PAGE_GRANTS = { settings_plan_contents: 'billing.view arrives with the wallet stream' };
 
 /** In customPages.ts for old links, with no route or tab left to open. */
 export const RETIRED_PAGES = { follow_up_queue: 'its route was deleted' };

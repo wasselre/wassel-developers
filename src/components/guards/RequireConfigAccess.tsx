@@ -6,6 +6,8 @@ import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { getCurrentAal, isAuthAvailable } from '@/lib/auth';
 import { requiresMfaChallenge } from '@/lib/authAssurance';
+import { moduleClosed } from '@/lib/modules/state';
+import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
 
 /**
  * Gate for the routes where the app's configuration is edited. `pageId` names
@@ -31,8 +33,9 @@ export default function RequireConfigAccess({ pageId, children }: { pageId: stri
   const initialized = storeReady && !configFromDevice;
   const addToast = useAppStore((s) => s.addToast);
   const allowed = useCanAccessPage(pageId);
+  const closed = moduleClosed(pageId);
   const accessStatus = useAccessStore((s) => s.status);
-  const accessPending = !allowed && (accessStatus === 'idle' || accessStatus === 'loading');
+  const accessPending = !closed && !allowed && (accessStatus === 'idle' || accessStatus === 'loading');
   const toastedRef = useRef(false);
 
   // null while the AAL is still resolving.
@@ -62,11 +65,12 @@ export default function RequireConfigAccess({ pageId, children }: { pageId: stri
   }, [initialized, allowed]);
 
   useEffect(() => {
-    if (!initialized || accessPending || allowed || toastedRef.current) return;
+    if (closed || !initialized || accessPending || allowed || toastedRef.current) return;
     toastedRef.current = true;
     addToast(t('access.access_denied'), 'error');
-  }, [initialized, accessPending, allowed, addToast, t]);
+  }, [closed, initialized, accessPending, allowed, addToast, t]);
 
+  if (closed) return <NotInPlanPage />;
   if (!initialized || accessPending) return null;
   if (!allowed) return <Navigate to="/" replace />;
   // Wait for the AAL probe to finish before deciding.

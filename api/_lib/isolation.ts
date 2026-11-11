@@ -1,5 +1,7 @@
 import './networkIsolation.js';
 import { apiPathEnabled, deploymentBound, UNBOUND_RESPONSE } from '../../src/lib/isolation/policy.js';
+import { moduleByKey, moduleForApiPath } from '../../src/lib/modules/manifest.js';
+import { requireModule } from './modules.js';
 
 /**
  * Handles both Web Request/Response and Node serverless handlers. `route` is the API path the
@@ -22,6 +24,24 @@ export function isolatedHandler<T extends (...args: any[]) => any>(handler: T, r
         return;
       }
       return Response.json(payload, { status: 503 });
+    }
+    const moduleKey = moduleForApiPath(pathname);
+    if (pathname !== '/api/version' && moduleKey && !moduleByKey(moduleKey)?.alwaysOn) {
+      const gate = await requireModule(moduleKey);
+      if (!gate.ok) {
+        const gatePayload = {
+          error: gate.status === 403 ? "This module is not in this company's plan." : 'Module state is temporarily unavailable.',
+          code: gate.code,
+        };
+        const res = args[1] as { statusCode: number; setHeader?(name: string, value: string): void; end(body: string): void } | undefined;
+        if (typeof res?.setHeader === 'function') {
+          res.statusCode = gate.status;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(gatePayload));
+          return;
+        }
+        return Response.json(gatePayload, { status: gate.status });
+      }
     }
     return handler(...args);
   }) as T;

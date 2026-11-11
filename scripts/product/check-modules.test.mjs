@@ -30,6 +30,24 @@ describe('module repository check', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ ok: true, problems: [] });
   }, 60_000);
+
+  it('accepts a planned page once it exists without complaining about future paths', () => {
+    const manifest = cloneManifest();
+    const sales = manifest.modules.find((module) => module.key === 'sales');
+    sales.pages = sales.pages.filter((page) => page !== 'sw_clients');
+    sales.planned = { pages: ['sw_clients'], configs: ['config/not-built-yet.json'] };
+    expect(checkRepository(root, { manifest })).toEqual([]);
+  }, 60_000);
+
+  it('accepts planned and current edge functions and rejects duplicate owners', () => {
+    const manifest = cloneManifest();
+    const calling = manifest.modules.find((module) => module.key === 'calling');
+    calling.edgeFunctions = calling.edgeFunctions.filter((name) => name !== 'maqsam-incoming-alerts');
+    calling.planned.edgeFunctions.push('maqsam-incoming-alerts');
+    expect(checkRepository(root, { manifest })).toEqual([]);
+    manifest.modules.find((module) => module.key === 'marketing').edgeFunctions = ['maqsam-auto-import'];
+    expect(checkRepository(root, { manifest })).toContain('edge function maqsam-auto-import belongs to more than one module: marketing, calling');
+  }, 60_000);
 });
 
 describe('worker lane parser', () => {

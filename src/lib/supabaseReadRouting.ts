@@ -71,6 +71,7 @@
 const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_access_me: [],
   app_access_workspace: [],
+  app_modules_me: [],
   app_ai_estimate: [],
   app_ai_invoice: [],
   app_ai_notices: [],

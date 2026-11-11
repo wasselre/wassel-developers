@@ -18,7 +18,8 @@ export const modulesConfig = {
         "settings_ai_usage",
         "settings_document_templates",
         "settings_team",
-        "settings_translations"
+        "settings_translations",
+        "setup"
       ],
       "apiPrefixes": [
         "/api/ai-billing/",
@@ -29,6 +30,14 @@ export const modulesConfig = {
         {
           "kind": "any",
           "prefix": "records."
+        },
+        {
+          "kind": "any",
+          "prefix": "setup.view"
+        },
+        {
+          "kind": "any",
+          "prefix": "setup.skip"
         },
         {
           "kind": "any",

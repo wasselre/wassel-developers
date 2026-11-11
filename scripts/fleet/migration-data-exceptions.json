@@ -1,5 +1,6 @@
 {
   "exceptions": [
-    {"table": "app_entitlement_log", "reason": "seed log of grandfathered entitlements"}
+    {"table": "app_entitlement_log", "reason": "seed log of grandfathered entitlements"},
+    {"table": "app_workspace_role_permissions", "reason": "AGENTS.md access rule: a new permission key is seeded to existing roles in its own migration (catalogue seed, no business rows)"}
   ]
 }

@@ -52,8 +52,8 @@ function migrations(root) {
 
 export function pageInventory(root) {
   const pages = parsePageGrants(readFileSync(join(root, 'src/lib/access/pages.ts'), 'utf8'));
-  for (const slot of WORKSPACE_SLOTS) {
-    for (const [id, grant] of parsePageGrants(readFileSync(join(root, slot.grants), 'utf8'))) pages.set(id, grant);
+  for (const file of [...WORKSPACE_SLOTS.map((slot) => slot.grants), 'src/lib/setup/pageGrants.ts']) {
+    for (const [id, grant] of parsePageGrants(readFileSync(join(root, file), 'utf8'))) pages.set(id, grant);
   }
   return pages;
 }

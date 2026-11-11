@@ -63,5 +63,6 @@ jobs:
       - run: node scripts/engineering-preflight.mjs
       - run: npm test -- --maxWorkers=2
       - run: npm run test:sessions
+      - run: npm run test:onboarding
       - run: npm run typecheck
         working-directory: worker

@@ -1,0 +1,146 @@
+/**
+ * Plans one sleeping combined AI worker per company. Provider commands are injectable and dry-run
+ * by default; secrets travel to `fly secrets import` on stdin and are never written to the log.
+ */
+export const SHARED_KEY_NAMES = ['APP_ANTHROPIC_API_KEY', 'FAL_KEY'];
+export const DEFAULT_WORKER_TEMPLATE = 'infra/ai-worker/fly.toml';
+
+const REF_PATTERN = /^[a-z0-9]{20}$/;
+
+export function workerAppName(slug) {
+  if (typeof slug !== 'string' || !/^[a-z0-9-]{1,30}$/.test(slug)) {
+    throw new Error('Worker slug must be 1-30 lowercase letters, digits or hyphens.');
+  }
+  return `wd-${slug}-ai`;
+}
+
+/** Renders only the sleeping combined-worker template; always-on templates are not accepted. */
+export function renderFlyToml(template, { slug, region = 'bom' } = {}) {
+  const name = workerAppName(slug);
+  if (typeof region !== 'string' || !/^[a-z0-9-]+$/.test(region)) throw new Error('Worker region is not valid.');
+  if (typeof template !== 'string'
+    || !/^\s*auto_stop_machines\s*=\s*(['"])stop\1\s*$/m.test(template)
+    || !/^\s*min_machines_running\s*=\s*0\s*$/m.test(template)) {
+    throw new Error('worker template must sleep when idle');
+  }
+  const appLine = /^(\s*app\s*=\s*)(['"])wd-SLUG-ai\2(\s*)$/m;
+  if (!appLine.test(template)) throw new Error('Worker template app must be "wd-SLUG-ai".');
+  let rendered = template.replace(appLine, (_line, prefix, quote, suffix) => `${prefix}${quote}${name}${quote}${suffix}`);
+  rendered = rendered.replace(
+    /^(\s*primary_region\s*=\s*)(['"])[a-z0-9-]+\2(\s*)$/m,
+    (_line, prefix, quote, suffix) => `${prefix}${quote}${region}${quote}${suffix}`,
+  );
+  return rendered;
+}
+
+/**
+ * Binds a worker to its own registry entry. Pass that entry as `company` or as the second argument;
+ * the single-argument form also works when its fields came straight from the registry.
+ */
+export function workerSecrets(options, registryEntry) {
+  const { slug, ref, origin, wakeSecret, env = process.env } = options ?? {};
+  const company = registryEntry ?? options?.company ?? options?.registryEntry;
+  workerAppName(slug);
+  if (!REF_PATTERN.test(ref ?? '')) throw new Error('Worker APP_PROJECT_REF is not a valid project ref.');
+  if (company && (company.slug !== slug || company.ref !== ref)) {
+    throw new Error('Worker project ref does not match this company\'s registry entry.');
+  }
+  if (company?.origin && new URL(origin).origin !== new URL(company.origin).origin) {
+    throw new Error('Worker origin does not match this company\'s registry entry.');
+  }
+  if (typeof wakeSecret !== 'string' || !wakeSecret.trim()) throw new Error('AI_WORKER_WAKE_SECRET is required.');
+  const parsedOrigin = new URL(origin);
+  if (parsedOrigin.protocol !== 'https:') throw new Error('Worker APP_ORIGIN must use HTTPS.');
+
+  const secrets = {
+    APP_PROJECT_REF: ref,
+    APP_ORIGIN: parsedOrigin.origin,
+    AI_WORKER_WAKE_SECRET: wakeSecret,
+  };
+  for (const name of SHARED_KEY_NAMES) {
+    if (env[name] !== undefined && env[name] !== '') secrets[name] = env[name];
+  }
+  return secrets;
+}
+
+function anyLaneOn(lanesOn) {
+  if (lanesOn instanceof Set) return lanesOn.size > 0;
+  if (Array.isArray(lanesOn)) return lanesOn.some(Boolean);
+  if (lanesOn && typeof lanesOn === 'object') return Object.values(lanesOn).some((on) => on === true);
+  return Boolean(lanesOn);
+}
+
+/** One app at most: every enabled lane shares the same deployment steps. */
+export function planDeploy({ company, lanesOn, image, org = 'wassel', config = DEFAULT_WORKER_TEMPLATE }) {
+  if (!anyLaneOn(lanesOn)) return [{ kind: 'skip', detail: 'no lane switched on: no worker' }];
+  const name = workerAppName(company?.slug);
+  return [
+    { kind: 'create_app', detail: { name, org: company?.flyOrg ?? org } },
+    { kind: 'set_secrets', detail: { name } },
+    { kind: 'deploy_image', detail: { name, image: image ?? `registry.fly.io/${name}:latest`, config } },
+    { kind: 'scale_zero_check', detail: { name } },
+  ];
+}
+
+export function planDestroy({ company }) {
+  return [{ kind: 'destroy_app', detail: { name: workerAppName(company?.slug) } }];
+}
+
+function commandFor(step) {
+  const detail = step.detail ?? {};
+  switch (step.kind) {
+    case 'create_app':
+      return { args: ['apps', 'create', detail.name, '--org', detail.org] };
+    case 'set_secrets': {
+      const secrets = detail.secrets ?? {};
+      const input = Object.entries(secrets).map(([name, value]) => {
+        if (typeof value !== 'string' || /[\r\n]/.test(value)) throw new Error(`Worker secret ${name} must be one line.`);
+        return `${name}=${value}\n`;
+      }).join('');
+      return { args: ['secrets', 'import', '-a', detail.name], input, secretCount: Object.keys(secrets).length };
+    }
+    case 'deploy_image':
+      return { args: ['deploy', '-a', detail.name, '--image', detail.image, '--config', detail.config, '--strategy', 'immediate'] };
+    case 'scale_zero_check':
+      return { args: ['scale', 'show', '-a', detail.name] };
+    case 'destroy_app':
+      return { args: ['apps', 'destroy', detail.name, '--yes'] };
+    default:
+      throw new Error(`Unknown worker plan step: ${step.kind}`);
+  }
+}
+
+const displayArg = (value) => /^[A-Za-z0-9_./:@-]+$/.test(String(value)) ? String(value) : JSON.stringify(String(value));
+
+export async function runPlan(steps, { exec, dryRun = true, log = console.log } = {}) {
+  for (const step of steps) {
+    if (step.kind === 'skip') {
+      log(`SKIP ${step.detail}`);
+      continue;
+    }
+    const { args, input, secretCount } = commandFor(step);
+    log(`${dryRun ? 'DRY-RUN ' : ''}fly ${args.map(displayArg).join(' ')}`);
+    if (secretCount !== undefined) log(`${secretCount} secrets`);
+    if (!dryRun) {
+      if (typeof exec !== 'function') throw new Error('An exec function is required to run a worker plan.');
+      await exec('fly', args, { input });
+    }
+  }
+}
+
+/** Reads only the worker's own version route through the caller's fetch implementation. */
+export async function readWorkerVersion(company, { fetchImpl } = {}) {
+  try {
+    if (typeof fetchImpl !== 'function') throw new Error('fetchImpl is required.');
+    const name = workerAppName(company?.slug ?? company);
+    const response = await fetchImpl(`https://${name}.fly.dev/version`);
+    if (!response.ok) return { error: `Worker version returned HTTP ${response.status}.` };
+    const version = await response.json();
+    if (typeof version?.image !== 'string' || typeof version?.sha !== 'string') {
+      return { error: 'Worker version response must contain image and sha.' };
+    }
+    return { image: version.image, sha: version.sha };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}

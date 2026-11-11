@@ -1,0 +1,208 @@
+/**
+ * Combined-worker planning tests with sleeping Fly templates, fake company refs, injected command
+ * runners and spawned CLI dry-runs. No test contacts a provider or uses a real credential.
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  SHARED_KEY_NAMES,
+  planDeploy,
+  planDestroy,
+  readWorkerVersion,
+  renderFlyToml,
+  runPlan,
+  workerAppName,
+  workerSecrets,
+} from './lib/workers.mjs';
+
+const REF = 'fakeabcdefghijklmno1';
+const OTHER_REF = 'fakeabcdefghijklmno2';
+const WAKE = 'synthetic-wake-value';
+const COMPANY = { slug: 'acme', ref: REF, origin: 'https://acme.example.invalid' };
+const TEMPLATE = `app = "wd-SLUG-ai"
+primary_region = 'bom'
+
+[http_service]
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+`;
+const CLI = fileURLToPath(new URL('./ai-worker.mjs', import.meta.url));
+const dirs = [];
+
+afterEach(() => { while (dirs.length) rmSync(dirs.pop(), { recursive: true, force: true }); });
+
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'fleet-worker-test-'));
+  dirs.push(dir);
+  mkdirSync(join(dir, 'fleet'), { recursive: true });
+  const registry = join(dir, 'fleet', 'companies.json');
+  const template = join(dir, 'fly.toml');
+  writeFileSync(registry, `${JSON.stringify({ companies: { acme: COMPANY } }, null, 2)}\n`);
+  writeFileSync(template, TEMPLATE);
+  return { dir, registry, template };
+}
+
+function providerEnv(extra = {}) {
+  const env = {
+    ...process.env,
+    FLEET_REGISTRY: 'file',
+    FLEET_ALLOW_PROVIDER_WRITES: '0',
+    AI_WORKER_WAKE_SECRET: WAKE,
+    APP_ANTHROPIC_API_KEY: 'synthetic-anthropic-value',
+    FAL_KEY: 'synthetic-fal-value',
+    ...extra,
+  };
+  delete env.FLEET_CONTROL_REF;
+  return env;
+}
+
+describe('worker names and sleeping templates', () => {
+  it('accepts lowercase letters, digits and hyphens up to 30 characters', () => {
+    expect(workerAppName('acme-2')).toBe('wd-acme-2-ai');
+    expect(workerAppName('a'.repeat(30))).toBe(`wd-${'a'.repeat(30)}-ai`);
+  });
+
+  it.each(['', 'Acme', 'acme_ai', 'acme.ai', 'a'.repeat(31), undefined])('refuses invalid slug %s', (slug) => {
+    expect(() => workerAppName(slug)).toThrow(/slug/i);
+  });
+
+  it('refuses a template that does not stop machines and keep the minimum at zero', () => {
+    expect(() => renderFlyToml(TEMPLATE.replace("'stop'", "'off'"), { slug: 'acme' }))
+      .toThrow('worker template must sleep when idle');
+    expect(() => renderFlyToml(TEMPLATE.replace('min_machines_running = 0', 'min_machines_running = 1'), { slug: 'acme' }))
+      .toThrow('worker template must sleep when idle');
+  });
+
+  it('substitutes the one company app name and region', () => {
+    const rendered = renderFlyToml(TEMPLATE, { slug: 'acme', region: 'bom' });
+    expect(rendered).toContain('app = "wd-acme-ai"');
+    expect(rendered).toContain("primary_region = 'bom'");
+    expect(rendered).not.toContain('SLUG');
+  });
+});
+
+describe('company binding and plans', () => {
+  it('returns only the worker names and explicitly shared keys for the same company', () => {
+    const env = {
+      APP_ANTHROPIC_API_KEY: 'synthetic-anthropic-value',
+      FAL_KEY: 'synthetic-fal-value',
+      APP_PROJECT_REF: OTHER_REF,
+      UNRELATED_SECRET: 'must-not-pass-through',
+    };
+    const secrets = workerSecrets({ ...COMPANY, wakeSecret: WAKE, env }, COMPANY);
+    expect(SHARED_KEY_NAMES).toEqual(['APP_ANTHROPIC_API_KEY', 'FAL_KEY']);
+    expect(secrets).toEqual({
+      APP_PROJECT_REF: REF,
+      APP_ORIGIN: COMPANY.origin,
+      AI_WORKER_WAKE_SECRET: WAKE,
+      APP_ANTHROPIC_API_KEY: env.APP_ANTHROPIC_API_KEY,
+      FAL_KEY: env.FAL_KEY,
+    });
+    expect(JSON.stringify(secrets)).not.toContain(OTHER_REF);
+    expect(secrets.UNRELATED_SECRET).toBeUndefined();
+  });
+
+  it('refuses a ref or origin belonging to another company', () => {
+    expect(() => workerSecrets({ ...COMPANY, ref: OTHER_REF, wakeSecret: WAKE, env: {} }, COMPANY))
+      .toThrow(/does not match this company/);
+    expect(() => workerSecrets({ ...COMPANY, origin: 'https://other.example.invalid', wakeSecret: WAKE, env: {} }, COMPANY))
+      .toThrow(/origin does not match/);
+  });
+
+  it('skips the worker when no lane is on', () => {
+    expect(planDeploy({ company: COMPANY, lanesOn: [] })).toEqual([
+      { kind: 'skip', detail: 'no lane switched on: no worker' },
+    ]);
+    expect(planDeploy({ company: COMPANY, lanesOn: { fileAi: false, transcription: false } })[0].kind).toBe('skip');
+  });
+
+  it('plans one shared app however many lanes are on', () => {
+    const steps = planDeploy({ company: COMPANY, lanesOn: ['fileAi', 'transcription', 'designer', 'brochures'] });
+    expect(steps.map((step) => step.kind)).toEqual(['create_app', 'set_secrets', 'deploy_image', 'scale_zero_check']);
+    expect(steps.filter((step) => step.kind === 'create_app')).toHaveLength(1);
+    expect(new Set(steps.map((step) => step.detail.name))).toEqual(new Set(['wd-acme-ai']));
+  });
+
+  it('plans removal of that same app for later offboarding', async () => {
+    const exec = vi.fn();
+    await runPlan(planDestroy({ company: COMPANY }), { exec, dryRun: false, log: () => {} });
+    expect(exec).toHaveBeenCalledWith('fly', ['apps', 'destroy', 'wd-acme-ai', '--yes'], { input: undefined });
+  });
+});
+
+describe('running a plan without exposing secrets', () => {
+  it('dry-run executes nothing and logs commands and a secret count only', async () => {
+    const exec = vi.fn();
+    const lines = [];
+    const steps = planDeploy({ company: COMPANY, lanesOn: ['fileAi'], image: 'registry.example.invalid/worker:fake1', config: '/tmp/rendered-fly.toml' });
+    steps[1].detail.secrets = workerSecrets({
+      ...COMPANY,
+      wakeSecret: WAKE,
+      env: { APP_ANTHROPIC_API_KEY: 'synthetic-anthropic-value', FAL_KEY: 'synthetic-fal-value' },
+    }, COMPANY);
+    await runPlan(steps, { exec, log: (line) => lines.push(line) });
+    const output = lines.join('\n');
+    expect(exec).not.toHaveBeenCalled();
+    expect(output).toContain('DRY-RUN fly apps create wd-acme-ai --org wassel');
+    expect(output).toContain('DRY-RUN fly secrets import -a wd-acme-ai');
+    expect(output).toContain('5 secrets');
+    expect(output).toContain('DRY-RUN fly deploy -a wd-acme-ai --image registry.example.invalid/worker:fake1 --config /tmp/rendered-fly.toml --strategy immediate');
+    expect(output).toContain('DRY-RUN fly scale show -a wd-acme-ai');
+    expect(output).not.toContain('scale count');
+    for (const secret of [WAKE, 'synthetic-anthropic-value', 'synthetic-fal-value']) expect(output).not.toContain(secret);
+  });
+
+  it('apply uses injected exec and sends secret values only in stdin', async () => {
+    const calls = [];
+    const exec = vi.fn(async (...args) => { calls.push(args); });
+    const steps = planDeploy({ company: COMPANY, lanesOn: ['fileAi'] });
+    steps[1].detail.secrets = { AI_WORKER_WAKE_SECRET: WAKE };
+    await runPlan(steps, { exec, dryRun: false, log: () => {} });
+    expect(calls).toHaveLength(4);
+    expect(calls[1][1]).toEqual(['secrets', 'import', '-a', 'wd-acme-ai']);
+    expect(calls[1][1].join(' ')).not.toContain(WAKE);
+    expect(calls[1][2].input).toBe(`AI_WORKER_WAKE_SECRET=${WAKE}\n`);
+    expect(calls[3][1]).toEqual(['scale', 'show', '-a', 'wd-acme-ai']);
+  });
+});
+
+describe('version reads and the CLI', () => {
+  it('reads the worker version through the injected fetch function', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, json: async () => ({ image: 'worker:fake1', sha: 'a'.repeat(40) }) }));
+    await expect(readWorkerVersion(COMPANY, { fetchImpl })).resolves.toEqual({ image: 'worker:fake1', sha: 'a'.repeat(40) });
+    expect(fetchImpl).toHaveBeenCalledWith('https://wd-acme-ai.fly.dev/version');
+    await expect(readWorkerVersion(COMPANY, { fetchImpl: async () => ({ ok: false, status: 503 }) })).resolves.toEqual({ error: 'Worker version returned HTTP 503.' });
+  });
+
+  it('runs a complete CLI dry-run against fixture files without exposing a secret', () => {
+    const { dir, registry, template } = fixture();
+    const run = spawnSync(process.execPath, [
+      CLI, '--slug', 'acme', '--deploy', '--lanes', 'fileAi,transcription',
+      '--registry', registry, '--template', template, '--image', 'registry.example.invalid/worker:fake1',
+    ], { cwd: dir, env: providerEnv(), encoding: 'utf8' });
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe('');
+    expect(readFileSync(template, 'utf8')).toBe(TEMPLATE);
+    expect(run.stdout).toContain('DRY-RUN fly apps create wd-acme-ai --org wassel');
+    expect(run.stdout).toContain('--config ');
+    expect(run.stdout).not.toContain(WAKE);
+    expect(run.stdout).not.toContain('synthetic-anthropic-value');
+    expect(run.stdout).not.toContain('synthetic-fal-value');
+  });
+
+  it('--apply without the provider-write environment flag refuses before running Fly', () => {
+    const { dir, registry, template } = fixture();
+    const run = spawnSync(process.execPath, [
+      CLI, '--slug', 'acme', '--deploy', '--apply', '--lanes', 'fileAi',
+      '--registry', registry, '--template', template,
+    ], { cwd: dir, env: providerEnv(), encoding: 'utf8' });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('provider writes are off tonight');
+    expect(run.stdout).not.toContain('fly apps create');
+  });
+});

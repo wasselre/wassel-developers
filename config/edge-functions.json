@@ -1,0 +1,16 @@
+{
+  "always": [
+    "invite-user",
+    "delete-user"
+  ],
+  "byCapability": {
+    "maqsam-incoming-alerts": "calling",
+    "maqsam-auto-import": "calling",
+    "hatif-call": "calling",
+    "hatif-contact-sync": "calling"
+  },
+  "notDeployed": {
+    "inbox": "no script deploys it to a company yet",
+    "project-details-ai-v2": "not part of the product yet"
+  }
+}

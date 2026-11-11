@@ -13,7 +13,8 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { api, runSql } from './lib/supabase.mjs';
-import { ensureProject, readCompanySecrets, writeCompanySecrets } from './lib/project.mjs';
+import { ensureProject } from './lib/project.mjs';
+import { readCompanySecretsAsync, writeCompanySecretsAsync } from './lib/secrets.mjs';
 import { deployHosting, deployProduction, TEAM } from './lib/hosting.mjs';
 import { partyProblems } from './lib/aiBilling.mjs';
 import { buildAuthEmailPatch, ensureSendingKey, resendClient } from './lib/email.mjs';
@@ -56,9 +57,9 @@ async function migrationsStep(ctx) {
 async function keysAndSignInStep(ctx) {
   await ctx.keys();
   await configureAuth(ctx.ref, ctx.origin, ctx.reachableOrigin, {}, ctx.api);
-  const secrets = ctx.readSecrets(ctx.slug);
+  const secrets = await ctx.readSecrets(ctx.slug);
   const workerSecret = secrets.clientSummaryWorkerSecret ?? randomBytes(32).toString('base64url');
-  ctx.writeSecrets(ctx.slug, { clientSummaryWorkerSecret: workerSecret });
+  await ctx.writeSecrets(ctx.slug, { clientSummaryWorkerSecret: workerSecret });
   await setVaultSecret(ctx.ref, 'app_origin', ctx.origin, ctx.runSql);
   await setVaultSecret(ctx.ref, 'project_url', ctx.url, ctx.runSql);
   await setVaultSecret(ctx.ref, 'client_summary_worker_secret', workerSecret, ctx.runSql);
@@ -233,7 +234,7 @@ async function registryStep(ctx) {
     edition: ctx.edition,
     status: 'active',
     createdAt: ctx.previous?.createdAt ?? ctx.now(),
-  }, { ...ctx.registryOptions, importModule: ctx.importModule });
+  }, ctx.registryOptions);
   return `${ctx.nameEn}: ${ctx.origin}`;
 }
 
@@ -356,18 +357,18 @@ export async function runOnboarding(options, dependencies = {}) {
   }
 
   const importModule = dependencies.importModule ?? ((path) => import(path));
-  const registryOptions = dependencies.registryOptions ?? {};
-  const registry = dependencies.registry ?? await (dependencies.readRegistry ?? readFleetRegistry)({ ...registryOptions, importModule });
+  const registryOptions = { log, allowFileFallback: false, ...dependencies.registryOptions };
+  const registry = dependencies.registry ?? await (dependencies.readRegistry ?? readFleetRegistry)(registryOptions);
   const previous = registry.onboarding?.[opts.slug];
   const legacy = registry.companies?.[opts.slug];
   const initial = opts.resume ? previous ?? (legacy?.onboarding ? { ...legacy.onboarding, context: legacy } : undefined) : undefined;
   const recorder = dependencies.recorder ?? createStepRecorder({
     slug: opts.slug,
-    sink: dependencies.sink ?? ((slug, onboarding) => upsertFleetOnboarding(slug, onboarding, { ...registryOptions, importModule })),
+    sink: dependencies.sink ?? ((slug, onboarding) => upsertFleetOnboarding(slug, onboarding, registryOptions)),
     initial,
     now: dependencies.now,
     summaryPath: dependencies.summaryPath,
-    registryOptions: { ...registryOptions, importModule },
+    registryOptions,
   });
   const order = steps.map((step) => step.key);
   const first = opts.resume ? recorder.firstUnfinished(order) : order[0];
@@ -377,6 +378,7 @@ export async function runOnboarding(options, dependencies = {}) {
 
   const callApi = dependencies.api ?? api;
   const query = dependencies.runSql ?? runSql;
+  const secretOptions = dependencies.secretOptions ?? {};
   const saved = initial?.context ?? {};
   const ctx = {
     ...opts,
@@ -399,8 +401,8 @@ export async function runOnboarding(options, dependencies = {}) {
     importModule,
     upsertCompany: dependencies.upsertCompany ?? upsertFleetCompany,
     registryOptions,
-    readSecrets: dependencies.readSecrets ?? readCompanySecrets,
-    writeSecrets: dependencies.writeSecrets ?? writeCompanySecrets,
+    readSecrets: dependencies.readSecrets ?? ((slug) => readCompanySecretsAsync(slug, secretOptions)),
+    writeSecrets: dependencies.writeSecrets ?? ((slug, values) => writeCompanySecretsAsync(slug, values, secretOptions)),
     resend: dependencies.resend,
     authFetch: dependencies.authFetch,
     issuer: dependencies.issuer,

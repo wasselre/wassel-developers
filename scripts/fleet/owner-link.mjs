@@ -71,7 +71,7 @@ export async function main(argv = process.argv.slice(2), {
   };
   const slug = option('slug');
   if (!slug) throw new Error('Pass --slug.');
-  const { companies } = await readRegistry();
+  const { companies } = await readRegistry({ allowFileFallback: !argv.includes('--send') });
   if (!companies[slug]) throw new Error(`Company not found in the registry: ${slug}`);
   const selected = activeRegistryCompanies({ [slug]: companies[slug] }, warn);
   if (!selected.length) return { skipped: true, slug };

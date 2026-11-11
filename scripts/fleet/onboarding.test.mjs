@@ -8,8 +8,9 @@ import { buildAuthEmailPatch, ensureSendingKey, fillTemplate, redactPatch, resen
 import { deployHosting, deployProduction, hostingEnvironment, vercel, waitForDomain } from './lib/hosting.mjs';
 import {
   activeRegistryCompanies, companyArguments, createStepRecorder, deployFunctions, ensureOwner, EXTRA_FUNCTIONS, FUNCTIONS,
-  sendOwnerPasswordEmail, upsertFleetOnboarding, readFleetRegistry,
+  sendOwnerPasswordEmail, upsertFleetCompany, upsertFleetOnboarding, readFleetRegistry,
 } from './lib/onboardingSteps.mjs';
+import { registrySource } from './lib/registry.mjs';
 import { EXTRA_STEPS, orderedSteps, runOnboarding } from './new-company.mjs';
 import { sendOwnerLink } from './owner-link.mjs';
 import { collectSetupProgress, companyProgress, writeSetupProgress } from './setup-progress.mjs';
@@ -682,29 +683,88 @@ test('failed-run registry shape is ignored by companiesFrom and rollout ordering
   assert.deepEqual(Object.keys(release.companies), ['test']);
 });
 
-test('registry resolution uses the real lib URL and local onboarding writes preserve companies', async (t) => {
-  const expected = new URL('./lib/registry.mjs', import.meta.url).href;
-  const registry = await readFleetRegistry({
-    importModule: async (path) => {
-      assert.equal(path, expected);
-      return {
-        registrySource: async () => 'fake',
-        readRegistry: async ({ source }) => {
-          assert.equal(source, 'fake');
-          return { companies: {}, onboarding: {} };
-        },
-      };
-    },
-  });
-  assert.deepEqual(registry, { companies: {}, onboarding: {} });
-
+test('file registry mode preserves our onboarding records across company upserts', async (t) => {
   const directory = temporaryDirectory(t);
-  const registryPath = join(directory, 'nested', 'companies.json');
-  writeFileSync(join(directory, 'placeholder'), '');
-  const missing = async () => { throw Object.assign(new Error('not installed'), { code: 'ERR_MODULE_NOT_FOUND' }); };
-  await upsertFleetOnboarding('demo1', { status: 'failed', steps: {} }, { importModule: missing, registryPath });
-  const saved = JSON.parse(readFileSync(registryPath, 'utf8'));
-  assert.deepEqual(saved, { companies: {}, onboarding: { demo1: { status: 'failed', steps: {} } } });
+  const file = join(directory, 'companies.json');
+  writeFileSync(file, JSON.stringify({
+    companies: { demo1: { ref: 'fakecompanyref000001', status: 'onboarding', createdAt: 'original-date' } },
+    onboarding: { earlier: { status: 'done' } },
+  }));
+  assert.equal(registrySource({ FLEET_CONTROL_REF: 'fakecontrolref000001' }), 'file');
+  const registry = await readFleetRegistry({ source: 'file', file });
+  assert.equal(registry.companies.demo1.slug, 'demo1');
+  assert.equal(registry.onboarding.earlier.status, 'done');
+
+  await upsertFleetOnboarding('demo1', { status: 'failed', steps: {} }, { source: 'file', file });
+  await upsertFleetCompany({
+    slug: 'demo1', ref: 'fakecompanyref000001', status: 'active', createdAt: 'replacement-date',
+  }, { source: 'file', file });
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(saved.companies.demo1.createdAt, 'original-date');
+  assert.equal(saved.companies.demo1.edition, 'developers');
+  assert.deepEqual(saved.onboarding, {
+    earlier: { status: 'done' },
+    demo1: { status: 'failed', steps: {} },
+  });
+});
+
+test('control registry mode uses injected SQL and skips step persistence with a note', async () => {
+  assert.equal(registrySource({ FLEET_REGISTRY: 'control' }), 'control');
+  assert.equal(registrySource({ FLEET_REGISTRY: 'file', FLEET_CONTROL_REF: 'fakecontrolref000001' }), 'file');
+  const queries = [];
+  const notes = [];
+  const run = async (sql) => {
+    queries.push(sql);
+    if (sql.includes('control_private.registry()')) {
+      return [{ registry: { companies: { demo1: { ref: 'fakecompanyref000001' } } } }];
+    }
+    return [];
+  };
+  const registry = await readFleetRegistry({ source: 'control', run, allowFileFallback: false });
+  assert.equal(registry.companies.demo1.slug, 'demo1');
+  assert.deepEqual(registry.onboarding, {});
+  const skipped = await upsertFleetOnboarding('demo1', { status: 'running' }, {
+    source: 'control', log: (line) => notes.push(line),
+  });
+  assert.deepEqual(skipped, { skipped: true });
+  assert.equal(queries.length, 1);
+  assert.match(notes[0], /not persisted yet/);
+  await upsertFleetCompany({ slug: 'demo1', ref: 'fakecompanyref000001' }, { source: 'control', run });
+  assert.match(queries[1], /control_private\.company_upsert/);
+});
+
+test('a control-mode run awaits async secrets and finalizes the company without step SQL', async () => {
+  const ref = 'fakecompanyref000001';
+  const controlSql = [];
+  const logs = [];
+  const run = async (sql) => {
+    controlSql.push(sql);
+    if (sql.includes('control_private.registry()')) return [{ registry: { companies: {} } }];
+    if (sql.includes('control_private.secret_get(')) return [{ value: '{}' }];
+    if (sql.includes('control_private.secret_set(') || sql.includes('control_private.company_upsert(')) return [];
+    throw new Error(`Unexpected control SQL: ${sql}`);
+  };
+  const selected = ['database', 'keys-and-sign-in', 'registry']
+    .map((key) => orderedSteps().find((step) => step.key === key));
+  const result = await runOnboarding(companyOptions, {
+    steps: selected,
+    ensureProject: async () => ({ ref, region: 'ap-south-1' }),
+    api: async (path) => path.includes('/api-keys?')
+      ? [{ name: 'anon', api_key: 'fake-anon' }, { name: 'service_role', api_key: 'fake-service-role' }]
+      : {},
+    runSql: async () => [],
+    registryOptions: { source: 'control', run, allowFileFallback: false },
+    secretOptions: { source: 'control', run },
+    summaryPath: '',
+    now: () => '2026-11-11T00:00:00.000Z',
+    log: (line) => logs.push(line),
+  });
+  assert.equal(result.status, 'done');
+  assert.equal(controlSql.filter((sql) => sql.includes('control_private.secret_set(')).length, 2);
+  assert.equal(controlSql.filter((sql) => sql.includes('control_private.company_upsert(')).length, 1);
+  assert.equal(controlSql.some((sql) => sql.includes('onboarding')), false);
+  assert.equal(controlSql.some((sql) => sql.includes('fake-anon') || sql.includes('fake-service-role')), false);
+  assert.match(logs.join('\n'), /onboarding step records for demo1 are not persisted yet/);
 });
 
 test('dry-run prints concrete masked plans without provider calls or HTML', async (t) => {
@@ -866,7 +926,8 @@ test('workflows require both actors, resume support and an explicit setup-progre
   assert.match(onboarding, /args\+=\(--skip-hosting\)/);
   assert.match(progress, /setup-progress\.mjs --write/);
   const runbook = readFileSync(new URL('../../docs/onboarding.md', import.meta.url), 'utf8');
-  assert.match(runbook, /real GitHub run cannot be resumed/);
+  assert.match(runbook, /FLEET_CONTROL_REF` alone does not select either control store/);
+  assert.match(runbook, /control step tables do not exist yet/);
   assert.match(runbook, /Download `fleet\/companies\.json`/);
   assert.equal(runbook.includes('ai-' + 'keys.mjs'), false);
 });

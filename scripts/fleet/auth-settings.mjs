@@ -35,7 +35,7 @@ export async function main(argv = process.argv.slice(2), {
   const apply = argv.includes('--apply');
   const redirects = argv.includes('--redirects');
   const templates = argv.includes('--templates');
-  const { companies } = await readRegistry();
+  const { companies } = await readRegistry({ allowFileFallback: !apply });
   const matching = Object.entries(companies ?? {}).filter(([key]) => !slug || key === slug);
   if (slug && !matching.length) throw new Error(`Company not found in the registry: ${slug}`);
   const selected = activeRegistryCompanies(Object.fromEntries(matching), warn);

@@ -11,7 +11,7 @@
 
 ### Create a company
 
-Run real onboarding locally until the control registry and secrets are available (see the GitHub caveat below):
+Real onboarding uses the JSON registry and ignored secret files by default. To use fleet-ops' control registry and Vault instead, explicitly set `FLEET_REGISTRY=control`, `FLEET_SECRETS=control` and the separate control project's `FLEET_CONTROL_REF`. Setting `FLEET_CONTROL_REF` alone does not select either control store:
 
 ```sh
 node scripts/fleet/new-company.mjs \
@@ -24,7 +24,7 @@ Check the plan first by adding `--dry-run`. It makes no provider calls or writes
 
 From a phone, open **GitHub → Actions → Onboard company → Run workflow**, fill in the company and owner, then untick **dry run**. The optional **resume** and **skip hosting** switches pass `--resume` and `--skip-hosting`.
 
-**GitHub limitation:** until fleet-ops' control registry and secrets are live, a real GitHub run cannot be resumed. Its runner-local database password, Supabase Auth keys, worker secret and Resend key ID disappear with the runner. Download `fleet/companies.json` from the run's `company-registry-<slug>` artifact and commit it by hand. This hand step is why real runs should be local for now.
+**GitHub limitation:** with the default file stores, an interrupted real GitHub run has no resumable remote state. Its runner-local database password, Supabase Auth keys, worker secret and Resend key ID disappear with the runner. Download `fleet/companies.json` from the run's `company-registry-<slug>` artifact and commit it by hand, or finish locally. Explicit control mode preserves company registry entries and non-fetchable secrets in the control project, but control step tables do not exist yet: step writes are skipped with a visible note, so `--resume` cannot reconstruct the previous run's steps in either storage mode on a fresh runner.
 
 ### After the run
 
@@ -55,11 +55,11 @@ The order is:
 
 The owner step reads Auth SMTP settings first. Without `smtp.resend.com`, it still creates or links the `public.users` row but does not send email. New or never-signed-in owners use `/invite` with `data: { owner: true, name }`; existing logins use `/recover`. Redirects are query parameters. The returned Auth id is linked to the public row; no random password or persisted sign-in link is created.
 
-Each transition records `{ status, at, detail }` under top-level `onboarding[slug]`, alongside `runId`, timing, overall status and non-secret resume context. Done and skipped steps are complete on resume; failed, running and needs-attention steps are not. SQL/vault failures record only `SQL failed in <step>`. Details and `GITHUB_STEP_SUMMARY` never intentionally include credentials, and Still-to-do actions are appended to that summary.
+In file mode, each transition records `{ status, at, detail }` under top-level `onboarding[slug]`, alongside `runId`, timing, overall status and non-secret resume context. Done and skipped steps are complete on resume; failed, running and needs-attention steps are not. Control mode keeps these transitions in memory only and logs that their persistence is skipped until control step tables arrive. SQL/vault failures record only `SQL failed in <step>`. Details and `GITHUB_STEP_SUMMARY` never intentionally include credentials, and Still-to-do actions are appended to that summary.
 
 The `companies[slug]` entry is written only by the registry step, complete with slug, ref, region, origins, hosting, bilingual names, edition, `status: active` and `createdAt`. A failed early run therefore does not expose a partial company to `companiesFrom()` or rollout ordering. Registry readers in `auth-settings.mjs`, `owner-link.mjs` and `setup-progress.mjs` warn and skip non-active or ref-less entries; legacy entries with a ref and no status still work.
 
-`readFleetRegistry`, `upsertFleetOnboarding` and `upsertFleetCompany` in `lib/onboardingSteps.mjs` resolve `lib/registry.mjs` relative to their own module when fleet-ops supplies it, with `fleet/companies.json` as the local fallback. Step recording stays in this stream.
+`readFleetRegistry`, `upsertFleetOnboarding` and `upsertFleetCompany` in `lib/onboardingSteps.mjs` use fleet-ops' `readRegistry`, `registrySource` and `upsertCompany`. The wrapper retains only this stream's top-level onboarding records in file mode. Secret reads and writes use `readCompanySecretsAsync` and `writeCompanySecretsAsync`; real onboarding and apply/send commands disable the registry's file fallback, while status and dry-run readers may use its warning fallback.
 
 `STEPS` contains the base steps. `EXTRA_STEPS` accepts `{ key, label, run, after? }`. A run returns a detail string or `{ status: 'skipped' | 'needs-attention', detail, action? }`. `ctx` carries company identity, edition, origins, `runSql`, `api`, lazy `keys()` and hosting/deployment results.
 

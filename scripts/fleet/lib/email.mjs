@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { writeCompanySecrets } from './project.mjs';
+import { writeCompanySecretsAsync } from './secrets.mjs';
 
 export const AUTH_EMAIL_SETTINGS = JSON.parse(readFileSync(new URL('../../../config/auth-email-templates/settings.json', import.meta.url), 'utf8'));
 
@@ -85,7 +85,7 @@ export async function ensureSendingKey({
   dryRun,
   smtpConfigured = false,
   rotate = false,
-  writeSecrets = writeCompanySecrets,
+  writeSecrets = writeCompanySecretsAsync,
 }) {
   if (dryRun) return { created: false, dryRun: true };
   const listed = await resend.listKeys();

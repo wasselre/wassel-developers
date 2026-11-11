@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { api, runSql } from './supabase.mjs';
-import { writeCompanySecrets } from './project.mjs';
+import { writeCompanySecretsAsync } from './secrets.mjs';
+import { readRegistry, registrySource, upsertCompany } from './registry.mjs';
 import { AUTH_SETTINGS, buildAuthPatch } from '../auth-settings.mjs';
 
 export const SYSTEM_ADMINISTRATOR_PROFILE = 'ed8349bc-e083-46cb-9bcb-34727fb7fb78';
@@ -51,11 +52,11 @@ export function companyArguments(argv) {
   };
 }
 
-export async function ensureKeys(ref, slug, call = api, writeSecrets = writeCompanySecrets) {
+export async function ensureKeys(ref, slug, call = api, writeSecrets = writeCompanySecretsAsync) {
   const keys = await call(`/projects/${ref}/api-keys?reveal=true`);
   const key = (name) => keys.find((entry) => entry.name === name)?.api_key;
   if (!key('anon') || !key('service_role')) throw new Error('The project has no anon or service_role key.');
-  writeSecrets(slug, { ref, anonKey: key('anon'), serviceRoleKey: key('service_role') });
+  await writeSecrets(slug, { ref, anonKey: key('anon'), serviceRoleKey: key('service_role') });
   return { anonKey: key('anon'), serviceRoleKey: key('service_role') };
 }
 
@@ -183,59 +184,41 @@ export async function deployFunctions(ref, origin, {
   return `deployed: ${present.join(', ') || 'none'}; missing directories skipped: ${missing.join(', ') || 'none'}${withoutJwt.length ? `; no-verify-jwt: ${withoutJwt.join(', ')}` : ''}`;
 }
 
-function localRegistry(filePath = 'fleet/companies.json') {
-  const registry = existsSync(filePath) ? JSON.parse(readFileSync(filePath, 'utf8')) : {};
-  return { companies: registry.companies ?? {}, onboarding: registry.onboarding ?? {} };
-}
-
-function writeLocalRegistry(registry, filePath = 'fleet/companies.json') {
+function writeLocalRegistry(registry, filePath) {
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, `${JSON.stringify(registry, null, 2)}\n`);
 }
 
-async function fleetRegistryModule(importModule) {
-  try {
-    return await importModule(new URL('./registry.mjs', import.meta.url).href);
-  } catch (error) {
-    if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-    return null;
-  }
+export async function readFleetRegistry({ source = registrySource(), file = 'fleet/companies.json', ...options } = {}) {
+  const registry = await readRegistry({ ...options, source, file });
+  const stored = source === 'file' && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  return { ...registry, onboarding: stored.onboarding ?? {} };
 }
 
-export async function readFleetRegistry({ importModule = (path) => import(path), ...options } = {}) {
-  const registry = await fleetRegistryModule(importModule);
-  if (registry) {
-    const source = options.source ?? await registry.registrySource?.();
-    return registry.readRegistry({ ...options, source });
+export async function upsertFleetOnboarding(slug, onboarding, {
+  source = registrySource(), file = 'fleet/companies.json', log = console.log, ...options
+} = {}) {
+  if (source === 'control') {
+    log(`NOTE: control registry selected; onboarding step records for ${slug} are not persisted yet (control step tables come later).`);
+    return { skipped: true };
   }
-  return localRegistry(options.registryPath);
-}
-
-export async function upsertFleetOnboarding(slug, onboarding, { importModule = (path) => import(path), ...options } = {}) {
-  const registry = await fleetRegistryModule(importModule);
-  if (typeof registry?.upsertOnboarding === 'function') {
-    const source = options.source ?? await registry.registrySource?.();
-    return registry.upsertOnboarding(slug, onboarding, { ...options, source });
-  }
-  const current = localRegistry(options.registryPath);
+  const current = await readFleetRegistry({ ...options, source, file, log });
   current.onboarding[slug] = onboarding;
-  writeLocalRegistry(current, options.registryPath);
+  writeLocalRegistry(current, file);
   return onboarding;
 }
 
-export async function upsertFleetCompany(company, { importModule = (path) => import(path), ...options } = {}) {
-  const registry = await fleetRegistryModule(importModule);
-  if (registry) {
-    const source = options.source ?? await registry.registrySource?.();
-    return registry.upsertCompany(company, { ...options, source });
-  }
-  const current = localRegistry(options.registryPath);
-  current.companies[company.slug] = {
+export async function upsertFleetCompany(company, { source = registrySource(), file = 'fleet/companies.json', ...options } = {}) {
+  if (source === 'control') return upsertCompany(company, { ...options, source });
+  const current = await readFleetRegistry({ ...options, source, file });
+  await upsertCompany({
     ...company,
     createdAt: current.companies[company.slug]?.createdAt ?? company.createdAt,
-  };
-  writeLocalRegistry(current, options.registryPath);
-  return current.companies[company.slug];
+  }, { ...options, source, file });
+  const updated = await readFleetRegistry({ ...options, source, file });
+  updated.onboarding = current.onboarding;
+  writeLocalRegistry(updated, file);
+  return updated.companies[company.slug];
 }
 
 export async function recordCompany(entry) {

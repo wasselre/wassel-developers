@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Check, Circle, Minus } from 'lucide-react';
 import type { SetupItemState } from '@/lib/setup/items';
 
@@ -30,9 +30,20 @@ export function SetupStateChip({ state, isAr }: { state: SetupItemState; isAr: b
   return <span className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-3 text-sm font-bold ${style}`}><Icon size={16} aria-hidden="true" />{label}</span>;
 }
 
-export function SetupError({ children, retry, onRetry }: { children: ReactNode; retry: string; onRetry: () => void }) {
+export function useSetupSkeleton(loading: boolean): boolean {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    setShow(false);
+    if (!loading) return;
+    const timer = window.setTimeout(() => setShow(true), 300);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+  return loading && show;
+}
+
+export function SetupError({ children, retry, onRetry }: { children: ReactNode; retry?: string; onRetry?: () => void }) {
   return <div role="alert" className="rounded-xl border border-[#8E2F22] bg-[#F6DED8] p-4 text-base leading-6 text-[#8E2F22]">
     <p>{children}</p>
-    <button type="button" className={`${setupSecondaryButtonClass} mt-3`} onClick={onRetry}>{retry}</button>
+    {retry && onRetry && <button type="button" className={`${setupSecondaryButtonClass} mt-3`} onClick={onRetry}>{retry}</button>}
   </div>;
 }

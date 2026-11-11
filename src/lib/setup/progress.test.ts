@@ -11,7 +11,8 @@ describe('setupProgress', () => {
     ])).toEqual({ complete: 2, total: 3, percent: 67, done: false });
   });
 
-  it('is complete when nothing is required', () => {
-    expect(setupProgress([])).toEqual({ complete: 0, total: 0, percent: 100, done: true });
+  it('does not report an empty checklist as complete', () => {
+    expect(setupProgress([])).toEqual({ complete: 0, total: 0, percent: 0, done: false });
+    expect(setupProgress([{ required: false, state: 'done' }])).toEqual({ complete: 0, total: 0, percent: 0, done: false });
   });
 });

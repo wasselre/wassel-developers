@@ -22,6 +22,8 @@ export interface SetupStatusItem {
   sort_order: number;
   module: string | null;
   service: string | null;
+  can_skip?: boolean;
+  missing?: string[];
 }
 
 const registered = new Map<string, SetupItem>();

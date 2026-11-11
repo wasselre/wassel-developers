@@ -4,8 +4,8 @@ const coreItems: SetupItem[] = [
   {
     key: 'company_details', kind: 'technical', order: 10, required: true,
     labelAr: 'بيانات الشركة والفاتورة', labelEn: 'Company and invoice details',
-    hintAr: 'الاسم النظامي والسجل التجاري والرقم الضريبي والعنوان والشعار وبريد الدعم.',
-    hintEn: 'Legal name, commercial registration, VAT number, address, logo and support email.',
+    hintAr: 'يكتمل العنصر بالاسم والرقم الضريبي والعنوان المحفوظين في بيانات مشتري الفاتورة. السجل التجاري اختياري.',
+    hintEn: 'Completion needs the name, VAT number and address stored on the invoice buyer. Commercial registration is optional.',
     link: '/settings/company', module: 'technical',
   },
   {
@@ -18,7 +18,8 @@ const coreItems: SetupItem[] = [
   {
     key: 'sales_team_ready', kind: 'sales', order: 110, required: true,
     labelAr: 'مدير المبيعات والموظف', labelEn: 'Sales manager and agent',
-    hintAr: 'عضو نشط بدور مدير المبيعات وعضو نشط بدور موظف المبيعات.', hintEn: 'An active member in the Sales manager role and one in the agent role.',
+    hintAr: 'ينشئ مالك النظام أو مدير Technical الأشخاص ويرسل دعوات الفريق، ثم تُسند أدوار مدير المبيعات والموظف من إعدادات المبيعات.',
+    hintEn: 'A system owner or Technical administrator creates people and sends team invitations; assign the Sales manager and agent roles in Sales settings.',
     link: '/sales-workspace/settings', module: 'sales',
   },
   {
@@ -26,12 +27,6 @@ const coreItems: SetupItem[] = [
     labelAr: 'مشروع للبيع', labelEn: 'A project to sell',
     hintAr: 'مشروع واحد على الأقل في سجل المشاريع.', hintEn: 'At least one project in the projects register.',
     link: '/projects-inventory', module: 'sales',
-  },
-  {
-    key: 'sales_capture_on', kind: 'sales', order: 130, required: true,
-    labelAr: 'التقاط جهات الاتصال', labelEn: 'Contact capture',
-    hintAr: 'تفعيل التقاط جهات الاتصال في إعدادات المبيعات.', hintEn: 'Contact capture is enabled in Sales settings.',
-    link: '/sales-workspace/settings', module: 'sales',
   },
   {
     key: 'marketing_brand_ready', kind: 'marketing', order: 210, required: true,
@@ -83,8 +78,8 @@ const coreItems: SetupItem[] = [
   },
   {
     key: 'procurement_links_chosen', kind: 'procurement', order: 520, required: true,
-    labelAr: 'روابط المالية والقانوني', labelEn: 'Finance and Legal links',
-    hintAr: 'حفظ خيارات المشتريات بما فيها حد الاستثناء القانوني.', hintEn: 'Saved procurement options, including the Legal exemption limit.',
+    labelAr: 'حد المراجعة القانونية', labelEn: 'Legal review threshold',
+    hintAr: 'حفظ حد الاستثناء من المراجعة القانونية في إعدادات المشتريات.', hintEn: 'Save the Legal review exemption threshold in Procurement settings.',
     link: '/procurement/settings', module: 'procurement',
   },
   {
@@ -132,7 +127,7 @@ const coreItems: SetupItem[] = [
   {
     key: 'hr_enabled', kind: 'hr', order: 710, required: true,
     labelAr: 'تفعيل الموارد البشرية', labelEn: 'Enable HR',
-    hintAr: 'تشغيل مساحة عمل الموارد البشرية من مفاتيح مساحات العمل.', hintEn: 'Switch the HR workspace on in workspace switches.',
+    hintAr: 'الموارد البشرية مفعّلة افتراضياً. يمكنك التأكيد أو إيقافها من إعدادات الموارد البشرية.', hintEn: 'HR is on by default. Confirm it or switch it off in HR settings.',
     link: '/hr/settings', module: 'hr',
   },
   {

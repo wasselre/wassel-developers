@@ -1,4 +1,14 @@
 // Synthetic PGlite checks for Get started. No environment files or remote calls.
+// Real-migration attempts: 20261101110000_company_profile.sql first collides with
+// bootAssistantDatabase's app_company_profile_public() read stub; after dropping
+// that stub it stops at storage.buckets (relation absent in PGlite). The AI core
+// 20261103800000_ai_billing_core.sql stops at missing public.ai_price_book because
+// its ledger predecessor is not in the synthetic boot; the following operator
+// migration then lacks app_ai_billing_settings. Therefore this harness explicitly
+// stands in for app_company_profile/_get, app_ai_billing_settings, workspace
+// evidence tables, files.document_type/archived_at, file_links and file_may_leave.
+// It uses the real 20261104800000_ai_billing_contact.sql party validator below,
+// which checks unknown/non-text fields and required names, not VAT/CR formats.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { bootAssistantDatabase, PEOPLE, uuid } from './lib/assistant-database.mjs';
@@ -34,15 +44,8 @@ await db.exec(`
     issuer jsonb NOT NULL DEFAULT '{"name_en":"Synthetic issuer"}', plan_key text NOT NULL DEFAULT 'base', margin_pct numeric NOT NULL DEFAULT 30,
     version integer NOT NULL DEFAULT 1, updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid);
   INSERT INTO public.app_ai_billing_settings(id) VALUES (true);
-  CREATE FUNCTION app_private.ai_party_problems(p_kind text, p jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
-    SELECT CASE WHEN p IS NULL OR jsonb_typeof(p) <> 'object' THEN ARRAY[p_kind || ': not an object'] ELSE array_remove(ARRAY[
-      (SELECT p_kind || ': unknown field ' || string_agg(k, ', ') FROM jsonb_object_keys(p) k
-        WHERE k !~ '^(name|vat_number|cr_number|address|bank_name|iban|account_name|phone|email)(_ar|_en)?$'),
-      (SELECT p_kind || ': not text: ' || string_agg(e.key, ', ') FROM jsonb_each(p) e WHERE jsonb_typeof(e.value) <> 'string'),
-      CASE WHEN NOT EXISTS (SELECT 1 FROM jsonb_each_text(p) e WHERE e.key ~ '^name(_ar|_en)?$' AND btrim(e.value) <> '') THEN p_kind || ': a name is needed' END
-    ], NULL) END
-  $$;
 `);
+await load('_ai_billing_contact.sql');
 await load('_first_run_setup.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
@@ -70,10 +73,30 @@ await db.exec('DELETE FROM app_workspace_member_roles; DELETE FROM app_workspace
 let passed = 0;
 const check = async (name, fn) => { await fn(); passed += 1; console.log('ok', name); };
 
-await check('empty company is open for its owner', async () => {
+await check('every seeded Manager and Technical admin role re-saves unchanged and Roles offers setup keys', async () => {
+  const roles = await q(`SELECT r.id, r.workspace_id, r.name_en, r.name_ar, r.description, w.kind,
+    coalesce((SELECT jsonb_agg(jsonb_build_object('key',rp.permission_key,'scope',rp.scope)) FROM app_workspace_role_permissions rp WHERE rp.role_id=r.id),'[]') AS permissions
+    FROM app_workspace_roles r JOIN app_workspaces w ON w.id=r.workspace_id WHERE r.key='manager' OR (w.kind='technical' AND r.key='admin')`);
+  assert.ok(roles.length >= 3);
+  for (const role of roles) {
+    await call(PEOPLE.owner, 'app_access_save', role.workspace_id, 'role_save', { id: role.id, name_en: role.name_en, name_ar: role.name_ar, description: role.description, permissions: role.permissions });
+    const config = await call(PEOPLE.owner, 'app_access_workspace', role.workspace_id);
+    for (const key of ['setup.view', 'setup.skip']) {
+      assert.ok(config.catalog.some((entry) => entry.key === key && entry.workspace_kind === 'any'), `${role.kind} Roles offers ${key}`);
+      assert.ok(config.roles.find((entry) => entry.id === role.id).permissions.some((entry) => entry.key === key));
+    }
+  }
+  await db.query(`INSERT INTO public.app_workspace_kinds(kind,name_en,name_ar) VALUES ('future','Future','Future')`);
+  const inherited = await q(`SELECT c.key FROM app_workspace_role_permissions rp JOIN app_workspace_roles r ON r.id=rp.role_id
+    JOIN app_workspaces w ON w.id=r.workspace_id JOIN app_permission_catalog c ON c.key=rp.permission_key WHERE w.kind='future' AND r.key='manager' AND c.key LIKE 'setup.%'`);
+  assert.deepEqual(inherited.map((row) => row.key).sort(), ['setup.skip', 'setup.view']);
+});
+
+await check('empty company is open for its owner and reports buyer-only missing fields', async () => {
   const rows = await status(PEOPLE.owner);
   assert.equal(one(rows, 'company_details').state, 'open');
   assert.equal(one(rows, 'team_invited').state, 'open');
+  assert.deepEqual(one(rows, 'company_details').missing?.sort(), ['address', 'name', 'vat_number'], JSON.stringify(one(rows, 'company_details')));
 });
 await member('sales', salesManager);
 await check('Sales manager sees no Technical items; person without setup.view is refused', async () => {
@@ -82,12 +105,22 @@ await check('Sales manager sees no Technical items; person without setup.view is
   assert.equal(one(rows, 'team_invited'), undefined);
   assert.equal(await refusal(outsider, 'app_setup_status'), 'permission_required');
 });
-await check('real company details and an active non-owner member complete the checks', async () => {
+await check('profile-only evidence cannot complete Company details; an active non-owner completes Team', async () => {
   await db.query(`update app_company_profile set legal_name_en='Synthetic Company', address_en='Synthetic address', vat_number='300000000000003'`);
   await member('sales', outsider, 'agent');
   const rows = await status(PEOPLE.owner);
-  assert.equal(one(rows, 'company_details').state, 'done');
+  assert.equal(one(rows, 'company_details').state, 'open');
+  assert.deepEqual(one(rows, 'company_details').missing?.sort(), ['address', 'name', 'vat_number'], JSON.stringify(one(rows, 'company_details')));
   assert.equal(one(rows, 'team_invited').state, 'done');
+});
+await check('a company-action key opens only its item, without setup.view', async () => {
+  const workspace = (await q(`select id from app_workspaces where kind='technical'`))[0].id;
+  await db.exec(`INSERT INTO app_permission_catalog(key,workspace_kind,scoped,external,label_en,label_ar,sort) VALUES ('company.profile.manage','technical',false,false,'Manage company profile','Manage company profile',1) ON CONFLICT (key) DO NOTHING`);
+  const role = (await db.query(`insert into app_workspace_roles(workspace_id,key,name_en,name_ar) values($1,'company_editor','Company editor','Company editor') returning id`, [workspace])).rows[0].id;
+  await db.query(`insert into app_workspace_role_permissions(role_id,permission_key,scope) values($1,'company.profile.manage','all')`, [role]);
+  await member('technical', outsider, 'company_editor');
+  const rows = await status(outsider);
+  assert.deepEqual(rows.map((item) => item.key), ['company_details']);
 });
 await check('Company profile saves VAT and an older tab cannot erase it', async () => {
   const profile = { display_name_en: 'Synthetic Company', legal_name_en: 'Synthetic Company', address_en: 'Synthetic address', vat_number: '300000000000003' };
@@ -98,23 +131,29 @@ await check('Company profile saves VAT and an older tab cannot erase it', async 
   assert.match(await refusal(PEOPLE.owner, 'app_company_profile_save', { ...profile, vat_number: '123' }, legacy.version), /15-digit VAT/);
   assert.equal((await q('select vat_number from app_company_profile'))[0].vat_number, '300000000000003');
 });
-await check('combined company save writes only the invoice buyer and validates both numbers', async () => {
+await check('combined save merges buyer, falls back to display name and accepts unchanged legacy CR', async () => {
   const before = (await q('select issuer, plan_key, margin_pct, version from app_ai_billing_settings'))[0];
+  await db.exec(`UPDATE app_ai_billing_settings SET buyer='{"name_en":"Previous buyer","vat_number":"300000000000003","address_en":"Previous address","cr_number":"legacy","bank_name":"Synthetic Bank","email":"old@example.test"}';
+    UPDATE app_company_profile SET commercial_registration='legacy'`);
   const profile = (await q('select * from app_company_profile'))[0];
-  assert.match(await refusal(outsider, 'app_company_billing_save', { base_version: profile.version, display_name_en: 'Outsider' }), /permission_required|Permission required/);
+  assert.match(await refusal(salesManager, 'app_company_billing_save', { base_version: profile.version, display_name_en: 'Outsider' }), /permission_required|Permission required/);
   const saved = await call(PEOPLE.owner, 'app_company_billing_save', {
-    base_version: profile.version, display_name_en: 'Synthetic Company', legal_name_en: 'Synthetic Buyer',
-    address_en: 'Synthetic address', support_email: 'support@example.test', vat_number: '300000000000003', commercial_registration: '1234567890',
+    base_version: profile.version, display_name_en: 'Synthetic Company', legal_name_en: '',
+    address_en: 'Synthetic address', support_email: 'support@example.test', vat_number: '300000000000003', commercial_registration: 'legacy',
   });
   assert.equal(saved.vat_number, '300000000000003');
   const settings = (await q('select * from app_ai_billing_settings'))[0];
-  assert.equal(settings.buyer.name_en, 'Synthetic Buyer');
-  assert.equal(settings.buyer.cr_number, '1234567890');
+  assert.equal(settings.buyer.name_en, 'Synthetic Company');
+  assert.equal(settings.buyer.cr_number, 'legacy');
+  assert.equal(settings.buyer.bank_name, 'Synthetic Bank');
   assert.equal(settings.buyer.email, 'support@example.test');
   assert.deepEqual(settings.issuer, before.issuer);
   assert.equal(settings.plan_key, before.plan_key);
   assert.equal(settings.margin_pct, before.margin_pct);
   assert.ok(settings.version > before.version);
+  const company = one(await status(PEOPLE.owner), 'company_details');
+  assert.equal(company.state, 'done');
+  assert.deepEqual(company.missing, []);
   const unchanged = settings.buyer;
   for (const patch of [{ vat_number: '123' }, { commercial_registration: '123' }, { issuer: { name_en: 'Replacement' } }]) {
     assert.ok(await refusal(PEOPLE.owner, 'app_company_billing_save', { base_version: saved.version, ...patch }));
@@ -122,6 +161,21 @@ await check('combined company save writes only the invoice buyer and validates b
   assert.deepEqual((await q('select buyer from app_ai_billing_settings'))[0].buyer, unchanged);
   assert.equal((await q('select version from app_company_profile'))[0].version, saved.version, 'a rejected buyer change rolls back the whole save');
 });
+await check('workspace setup.skip is local to that item and the reason round-trips', async () => {
+  const before = one(await status(salesManager), 'sales_project_added');
+  assert.equal(before.can_skip, true);
+  assert.equal(await refusal(salesManager, 'app_setup_skip', 'company_details', 'not mine'), 'permission_required');
+  await call(salesManager, 'app_setup_skip', 'sales_project_added', 'Handled by the inventory lead');
+  const skipped = one(await status(salesManager), 'sales_project_added');
+  assert.equal(skipped.state, 'skipped');
+  assert.equal(skipped.reason, 'Handled by the inventory lead');
+  assert.equal((await q(`select reason from app_setup_state where item_key='sales_project_added'`))[0].reason, 'Handled by the inventory lead');
+  assert.equal((await q(`select payload->>'reason' as reason from app_access_audit where action='setup.skip' and payload->>'item_key'='sales_project_added' limit 1`))[0].reason, 'Handled by the inventory lead');
+  await call(salesManager, 'app_setup_unskip', 'sales_project_added');
+  assert.equal(one(await status(salesManager), 'sales_project_added').state, 'open');
+  assert.ok(await refusal(salesManager, 'app_setup_skip', 'sales_project_added', 'x'.repeat(501)));
+});
+
 await check('skip needs setup.skip and unskip restores the derived state', async () => {
   assert.equal(await refusal(outsider, 'app_setup_skip', 'company_details', 'not needed'), 'permission_required');
   await call(PEOPLE.owner, 'app_setup_skip', 'company_details', 'not needed');
@@ -144,6 +198,10 @@ await check('items whose check function has not arrived are omitted', async () =
   assert.equal(one(await status(PEOPLE.owner), 'future_item'), undefined);
 });
 
+await check('HR defaults on without its switch table', async () => {
+  assert.equal((await q('select app_private.setup_check_hr_enabled() as done'))[0].done, true);
+});
+
 await check('every workspace evidence check is false on its empty tables', async () => {
   await db.exec(`
     CREATE TABLE public.app_marketing_brand(logo_file_id uuid, colors jsonb NOT NULL DEFAULT '[]', house_rules jsonb NOT NULL DEFAULT '[]');
@@ -162,9 +220,14 @@ await check('every workspace evidence check is false on its empty tables', async
     CREATE FUNCTION app_private.file_may_leave(f public.files, p_to text DEFAULT 'clients') RETURNS boolean
       LANGUAGE sql STABLE AS $$ SELECT f.archived_at IS NULL $$;
   `);
+  assert.equal((await q('select app_private.setup_check_hr_enabled() as done'))[0].done, true);
+  await db.exec(`INSERT INTO app_workspace_switches VALUES ('hr',false)`);
+  assert.equal((await q('select app_private.setup_check_hr_enabled() as done'))[0].done, false);
+  assert.equal(one(await status(PEOPLE.owner), 'hr_enabled').state, 'open');
+  await db.exec(`DELETE FROM app_workspace_switches WHERE kind='hr'`);
   const checks = (await q(`select check_fn from app_private.setup_items where kind <> 'technical' and to_regprocedure(check_fn || '()') is not null order by sort_order`)).map((row) => row.check_fn);
   for (const fn of checks) {
-    if (fn === 'app_private.setup_check_sales_team_ready' || fn === 'app_private.setup_check_sales_project_added') continue;
+    if (fn === 'app_private.setup_check_sales_team_ready' || fn === 'app_private.setup_check_sales_project_added' || fn === 'app_private.setup_check_hr_enabled') continue;
     const result = await q(`select ${fn}() as done`);
     assert.notEqual(result[0].done, true, `${fn} must not infer done from empty data`);
   }
@@ -220,11 +283,11 @@ await check('saved workspace facts complete every implemented evidence check', a
 });
 await check('module filtering happens at call time and Sales managers see only Sales items', async () => {
   const rows = await status(salesManager);
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 2);
   assert.ok(rows.every((item) => item.kind === 'sales'));
   await db.exec(`CREATE FUNCTION app_private.module_on(p_module text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT p_module <> 'website' $$`);
   assert.equal(one(await status(PEOPLE.owner), 'website_domain_chosen'), undefined);
-  assert.ok(one(await status(PEOPLE.owner), 'sales_capture_on'));
+  assert.equal(one(await status(PEOPLE.owner), 'sales_capture_on'), undefined);
 });
 
 console.log(`setup database: ${passed} checks passed`);

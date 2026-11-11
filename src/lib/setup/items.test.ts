@@ -5,7 +5,7 @@ import './items/core';
 describe('Get started item registry', () => {
   it('lists core items in order and filters by workspace kind', () => {
     expect(setupItems('technical').map((item) => item.key)).toEqual(['company_details', 'team_invited']);
-    expect(setupItems('sales').map((item) => item.key)).toEqual(['sales_team_ready', 'sales_project_added', 'sales_capture_on']);
+    expect(setupItems('sales').map((item) => item.key)).toEqual(['sales_team_ready', 'sales_project_added']);
     expect(setupItems().filter((item) => item.module === 'technical' || item.module === item.kind)).toHaveLength(setupItems().length);
   });
 

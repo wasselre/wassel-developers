@@ -49,7 +49,7 @@ export default function SetupBanner() {
     <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
       <ListChecks size={20} className="shrink-0 text-[#B8734F]" aria-hidden="true" />
       <Link to="/setup" className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 rounded-lg text-base text-[#302820] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B8734F]">
-        <strong>{t('أكمل تجهيز شركتك', 'Finish setting up your company')}</strong>
+        <strong>{t('دليل البدء', 'Get started')}</strong>
         <bdi dir="ltr" className="text-[#6B4226]">{progress.complete} / {progress.total}</bdi>
         <ArrowRight size={20} className="shrink-0 text-[#B8734F] rtl:rotate-180" aria-hidden="true" />
       </Link>

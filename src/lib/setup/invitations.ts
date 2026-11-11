@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import { inviteUser } from '@/lib/auth';
-import { saveWorkspace } from '@/lib/access/client';
+import { loadWorkspaceConfig, saveWorkspace } from '@/lib/access/client';
 import { useAppStore } from '@/stores/appStore';
 import { confirmInvitationPerson } from '@/lib/users/invitations';
 import type { User } from '@/types';
@@ -14,14 +14,15 @@ export interface SetupInvitationDraft {
 }
 
 export interface SetupInvitationResult {
-  status: 'emailed' | 'link' | 'error';
+  status: 'emailed' | 'link' | 'member_added' | 'error';
   invitationUrl?: string;
   error?: string;
 }
 
 export interface SetupInvitationServices {
   savePerson: (user: User) => { ok: boolean; reason?: string };
-  saveMember: (workspaceId: string, userId: string, roleId: string) => Promise<unknown>;
+  saveMember: (workspaceId: string, userId: string, roleIds: string[]) => Promise<unknown>;
+  memberRoles: (workspaceId: string, userId: string) => Promise<string[]>;
   confirmPerson: (id: string, email: string) => Promise<string | null>;
   invite: (email: string) => Promise<{ error: string | null; invitationUrl?: string; authUid?: string; emailed?: boolean }>;
   applyAuthUid: (userId: string, authUid: string) => void;
@@ -31,7 +32,11 @@ export interface SetupInvitationServices {
 
 const liveServices: SetupInvitationServices = {
   savePerson: (user) => useAppStore.getState().saveUser(user),
-  saveMember: (workspaceId, userId, roleId) => saveWorkspace(workspaceId, 'member_save', { user_id: userId, role_ids: [roleId], team_id: null, status: 'active' }),
+  saveMember: (workspaceId, userId, roleIds) => saveWorkspace(workspaceId, 'member_save', { user_id: userId, role_ids: roleIds, team_id: null, status: 'active' }),
+  memberRoles: async (workspaceId, userId) => {
+    const config = await loadWorkspaceConfig(workspaceId);
+    return config.members.find((member) => member.user_id === userId)?.role_ids ?? [];
+  },
   confirmPerson: confirmInvitationPerson,
   invite: inviteUser,
   applyAuthUid: (userId, authUid) => useAppStore.setState((state) => ({
@@ -41,31 +46,47 @@ const liveServices: SetupInvitationServices = {
   now: () => new Date().toISOString(),
 };
 
+export function setupInvitationMissing(draft: SetupInvitationDraft): string | null {
+  if (!draft.name.trim() && !draft.email.trim() && !draft.workspaceId && !draft.roleId) return null;
+  if (!draft.name.trim()) return 'missing_name';
+  if (!draft.email.trim()) return 'missing_email';
+  if (!draft.workspaceId) return 'missing_workspace';
+  if (!draft.roleId) return 'missing_role';
+  return null;
+}
+
 export async function inviteSetupMember(draft: SetupInvitationDraft, services: SetupInvitationServices = liveServices): Promise<SetupInvitationResult> {
   const state = useAppStore.getState();
-  const profile = state.profiles.find((candidate) => !candidate.is_admin);
   const email = draft.email.trim().toLowerCase();
-  if (!profile) return { status: 'error', error: 'missing_profile' };
-  if (!draft.name.trim() || !email || !draft.workspaceId || !draft.roleId) return { status: 'error', error: 'incomplete' };
-  if (state.users.some((person) => person.id !== draft.id && person.email.trim().toLowerCase() === email)) return { status: 'error', error: 'duplicate' };
-  const timestamp = services.now();
-  const existing = state.users.find((person) => person.id === draft.id);
-  const user: User = {
-    id: draft.id || services.newId(), name_ar: draft.name.trim(), name_en: draft.name.trim(), email,
-    phone: existing?.phone ?? null, profile_id: profile.id, role_assignments: existing?.role_assignments ?? [], is_active: true, can_preview_profiles: false,
-    auth_uid: existing?.auth_uid, created_at: existing?.created_at ?? timestamp, updated_at: timestamp,
-  };
+  const missing = setupInvitationMissing(draft);
+  if (missing) return { status: 'error', error: missing };
+  const existingPerson = state.users.find((person) => person.email.trim().toLowerCase() === email && person.id !== draft.id);
   try {
+    if (existingPerson) {
+      const roles = await services.memberRoles(draft.workspaceId, existingPerson.id);
+      await services.saveMember(draft.workspaceId, existingPerson.id, [...new Set([...roles, draft.roleId])]);
+      return { status: 'member_added' };
+    }
+    const profile = state.profiles.find((candidate) => !candidate.is_admin);
+    if (!profile) return { status: 'error', error: 'missing_profile' };
+    const timestamp = services.now();
+    const existing = state.users.find((person) => person.id === draft.id);
+    const user: User = {
+      id: draft.id || services.newId(), name_ar: draft.name.trim(), name_en: draft.name.trim(), email,
+      phone: existing?.phone ?? null, profile_id: profile.id, role_assignments: existing?.role_assignments ?? [], is_active: true, can_preview_profiles: false,
+      auth_uid: existing?.auth_uid, created_at: existing?.created_at ?? timestamp, updated_at: timestamp,
+    };
     const saved = services.savePerson(user);
     if (!saved.ok) return { status: 'error', error: saved.reason ?? 'person_not_saved' };
-    await services.saveMember(draft.workspaceId, user.id, draft.roleId);
+    await services.saveMember(draft.workspaceId, user.id, [draft.roleId]);
     const persistenceError = await services.confirmPerson(user.id, email);
     if (persistenceError) return { status: 'error', error: persistenceError };
     const result = await services.invite(email);
+    if (result.error) return { status: 'error', error: result.error };
     if (result.authUid) services.applyAuthUid(user.id, result.authUid);
-    if (!result.error && result.emailed) return { status: 'emailed' };
-    if (!result.error && result.invitationUrl) return { status: 'link', invitationUrl: result.invitationUrl };
-    return { status: 'error', error: result.error ?? 'invitation_not_created' };
+    if (result.emailed) return { status: 'emailed' };
+    if (result.invitationUrl) return { status: 'link', invitationUrl: result.invitationUrl };
+    return { status: 'error', error: 'invitation_not_created' };
   } catch (cause) {
     return { status: 'error', error: cause instanceof Error ? cause.message : String(cause) };
   }

@@ -88,11 +88,14 @@ describe('workspacePageGrant', () => {
     me.workspaces[0]!.can_configure = true;
     expect(workspacePageGrant(me, 'settings_team')).toBe(true);
   });
-  it('opens Get started when any workspace role holds the system permission', () => {
+  it('opens Get started for a workspace viewer or a company-level action', () => {
     const me = access('sales', {});
     expect(workspacePageGrant(me, 'setup')).toBe(false);
     me.workspaces[1]!.permissions['setup.view'] = 'own';
     expect(workspacePageGrant(me, 'setup')).toBe(true);
+    const company = access('sales', {});
+    company.workspaces.push({ id: 't', kind: 'technical', name_en: '', name_ar: '', member: true, can_configure: false, permissions: { 'company.profile.manage': 'all' } });
+    expect(workspacePageGrant(company, 'setup')).toBe(true);
   });
   it('never opens an unknown page', () => {
     expect(workspacePageGrant({ ...access('sales', {}), is_owner: true }, 'made_up')).toBe(false);

@@ -5,8 +5,8 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
 
 INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
-  ('setup.view', 'system', false, false, 'Open Get started', 'فتح دليل البدء', 90),
-  ('setup.skip', 'system', false, false, 'Mark a Get started item as not needed', 'تحديد عنصر في دليل البدء بأنه غير مطلوب', 91)
+  ('setup.view', 'any', false, false, 'Open Get started', 'فتح دليل البدء', 90),
+  ('setup.skip', 'any', false, false, 'Mark a Get started item as not needed', 'تحديد عنصر في دليل البدء بأنه غير مطلوب', 91)
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO public.app_workspace_role_permissions(role_id, permission_key, scope)
@@ -17,7 +17,6 @@ JOIN public.app_permission_catalog c ON c.key IN ('setup.view', 'setup.skip')
 WHERE r.key = 'manager' OR (w.kind = 'technical' AND r.key = 'admin')
 ON CONFLICT (role_id, permission_key) DO NOTHING;
 
--- System keys are held by workspace roles; expose them beside each role's own keys.
 CREATE OR REPLACE FUNCTION public.app_access_me() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE me uuid := app_private.app_user_id(); owner boolean := app_private.is_system_owner();
@@ -36,7 +35,7 @@ BEGIN
       'can_configure', app_private.can_configure(w.id),
       'permissions', coalesce((SELECT jsonb_object_agg(c.key, app_private.user_scope(w.id, me, c.key))
         FROM public.app_permission_catalog c
-        WHERE c.workspace_kind IN ('any', w.kind, 'system') AND app_private.user_scope(w.id, me, c.key) <> 'none'), '{}'::jsonb)
+        WHERE c.workspace_kind IN ('any', w.kind) AND app_private.user_scope(w.id, me, c.key) <> 'none'), '{}'::jsonb)
       ) ORDER BY (SELECT k.sort FROM public.app_workspace_kinds k WHERE k.kind = w.kind)) FROM public.app_workspaces w), '[]'::jsonb));
 END $$;
 
@@ -63,14 +62,9 @@ ALTER TABLE public.app_setup_state ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_setup_state FROM PUBLIC, anon, authenticated;
 
 CREATE FUNCTION app_private.setup_permission(p_kind text, p_key text) RETURNS boolean
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-BEGIN
-  IF app_private.is_system_owner() THEN RETURN true; END IF;
-  IF p_kind = 'system' THEN
-    RETURN EXISTS (SELECT 1 FROM public.app_workspaces w WHERE app_private.can_in(w.id, p_key) <> 'none');
-  END IF;
-  RETURN app_private.can(p_kind, p_key) <> 'none';
-END $$;
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+  SELECT app_private.is_system_owner() OR app_private.can(p_kind, p_key) <> 'none'
+$$;
 
 CREATE FUNCTION app_private.setup_may_configure(p_kind text, p_key text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -101,14 +95,19 @@ CREATE FUNCTION public.app_setup_status() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE item app_private.setup_items; done boolean; skipped public.app_setup_state; answer jsonb := '[]'::jsonb;
 BEGIN
-  IF NOT app_private.setup_permission('system', 'setup.view') THEN
+  IF NOT app_private.is_system_owner()
+    AND NOT EXISTS (SELECT 1 FROM public.app_workspaces w WHERE app_private.can_in(w.id, 'setup.view') <> 'none')
+    AND NOT app_private.setup_permission('technical', 'company.profile.manage')
+    AND NOT app_private.setup_permission('technical', 'users.invite') THEN
     RAISE EXCEPTION 'permission_required: Open Get started' USING ERRCODE = '42501';
   END IF;
   FOR item IN
     SELECT i.* FROM app_private.setup_items i
     JOIN public.app_workspaces w ON w.kind = i.kind
-    WHERE app_private.setup_may_configure(i.kind, i.settings_key)
-      AND app_private.setup_module_on(i.module)
+    WHERE app_private.setup_module_on(i.module)
+      AND ((i.key = 'company_details' AND app_private.setup_permission('technical', 'company.profile.manage'))
+        OR (i.key = 'team_invited' AND app_private.setup_permission('technical', 'users.invite'))
+        OR (i.key NOT IN ('company_details', 'team_invited') AND app_private.setup_permission(i.kind, 'setup.view')))
     ORDER BY i.sort_order, i.key
   LOOP
     done := app_private.setup_item_done(item.check_fn);
@@ -118,7 +117,9 @@ BEGIN
       'key', item.key, 'kind', item.kind, 'required', item.required,
       'state', CASE WHEN done THEN 'done' WHEN skipped.item_key IS NOT NULL THEN 'skipped' ELSE 'open' END,
       'reason', skipped.reason, 'sort_order', item.sort_order,
-      'module', item.module, 'service', item.service);
+      'module', item.module, 'service', item.service,
+      'can_skip', app_private.setup_permission(item.kind, 'setup.skip') AND app_private.setup_may_configure(item.kind, item.settings_key),
+      'missing', CASE WHEN item.key = 'company_details' THEN to_jsonb(coalesce(app_private.setup_company_missing(), '{}'::text[])) ELSE '[]'::jsonb END);
   END LOOP;
   RETURN answer;
 END $$;
@@ -150,7 +151,7 @@ DECLARE item app_private.setup_items; actor uuid := app_private.app_user_id();
 BEGIN
   SELECT * INTO item FROM app_private.setup_items WHERE key = p_key;
   IF item.key IS NULL THEN RAISE EXCEPTION 'unknown_setup_item' USING ERRCODE = 'WS404'; END IF;
-  IF NOT app_private.setup_permission('system', 'setup.skip')
+  IF NOT app_private.setup_permission(item.kind, 'setup.skip')
     OR NOT app_private.setup_may_configure(item.kind, item.settings_key) THEN
     RAISE EXCEPTION 'permission_required: Mark a Get started item as not needed' USING ERRCODE = '42501';
   END IF;
@@ -158,6 +159,7 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM public.app_workspaces w WHERE w.kind = item.kind) THEN
     RAISE EXCEPTION 'unknown_setup_item' USING ERRCODE = 'WS404';
   END IF;
+  IF char_length(coalesce(p_reason, '')) > 500 THEN RAISE EXCEPTION 'The reason is limited to 500 characters' USING ERRCODE = 'WS422'; END IF;
   INSERT INTO public.app_setup_state(item_key, state, reason, by, at)
   VALUES (p_key, 'skipped', nullif(btrim(coalesce(p_reason, '')), ''), actor, now())
   ON CONFLICT (item_key) DO UPDATE SET state = 'skipped', reason = EXCLUDED.reason, by = EXCLUDED.by, at = EXCLUDED.at;
@@ -171,7 +173,7 @@ DECLARE item app_private.setup_items; actor uuid := app_private.app_user_id();
 BEGIN
   SELECT * INTO item FROM app_private.setup_items WHERE key = p_key;
   IF item.key IS NULL THEN RAISE EXCEPTION 'unknown_setup_item' USING ERRCODE = 'WS404'; END IF;
-  IF NOT app_private.setup_permission('system', 'setup.skip')
+  IF NOT app_private.setup_permission(item.kind, 'setup.skip')
     OR NOT app_private.setup_may_configure(item.kind, item.settings_key) THEN
     RAISE EXCEPTION 'permission_required: Restore a Get started item' USING ERRCODE = '42501';
   END IF;
@@ -231,15 +233,27 @@ END $$;
 
 CREATE FUNCTION app_private.ai_billing_buyer_apply(p_buyer jsonb, p_actor uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE saved jsonb;
+DECLARE existing public.app_ai_billing_settings; saved jsonb; patch jsonb; merged jsonb; problems text[]; key text; value text;
 BEGIN
-  IF cardinality(app_private.ai_party_problems('buyer', p_buyer)) > 0 THEN
-    RAISE EXCEPTION 'Invoice details: %', array_to_string(app_private.ai_party_problems('buyer', p_buyer), '; ') USING ERRCODE = 'WS422';
+  IF jsonb_typeof(p_buyer) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Invoice details: buyer: not an object' USING ERRCODE = 'WS422'; END IF;
+  SELECT * INTO existing FROM public.app_ai_billing_settings WHERE id FOR UPDATE;
+  IF existing.id IS NULL THEN RAISE EXCEPTION 'AI billing settings are missing' USING ERRCODE = 'WS409'; END IF;
+  SELECT coalesce(jsonb_object_agg(e.key, to_jsonb(btrim(e.value))), '{}'::jsonb) INTO patch
+  FROM jsonb_each_text(p_buyer) e WHERE btrim(e.value) <> '';
+  merged := coalesce(existing.buyer, '{}'::jsonb) || patch;
+  problems := app_private.ai_party_problems('buyer', merged - 'cr_number' - 'cr_number_ar' - 'cr_number_en');
+  IF cardinality(problems) > 0 THEN
+    RAISE EXCEPTION 'Invoice details: %', array_to_string(problems, '; ') USING ERRCODE = 'WS422';
   END IF;
+  FOR key IN SELECT k FROM jsonb_object_keys(patch) AS k WHERE k ~ '^cr_number(_ar|_en)?$' LOOP
+    value := btrim(patch->>key);
+    IF value IS DISTINCT FROM btrim(coalesce(existing.buyer->>key, '')) AND value !~ '^[0-9]{10}$' THEN
+      RAISE EXCEPTION 'Enter a 10-digit commercial registration number' USING ERRCODE = 'WS422';
+    END IF;
+  END LOOP;
   UPDATE public.app_ai_billing_settings
-  SET buyer = p_buyer, version = version + 1, updated_at = now(), updated_by = p_actor
+  SET buyer = merged, version = version + 1, updated_at = now(), updated_by = p_actor
   WHERE id RETURNING buyer INTO saved;
-  IF saved IS NULL THEN RAISE EXCEPTION 'AI billing settings are missing' USING ERRCODE = 'WS409'; END IF;
   RETURN saved;
 END $$;
 
@@ -254,7 +268,6 @@ DECLARE
     'commercial_registration', 'vat_number', 'primary_color'];
   key text;
   vat text := btrim(coalesce(p->>'vat_number', ''));
-  cr text := btrim(coalesce(p->>'commercial_registration', ''));
 BEGIN
   IF NOT app_private.has('technical', 'company.profile.manage') THEN
     RAISE EXCEPTION 'Permission required: company profile' USING ERRCODE = '42501';
@@ -272,19 +285,16 @@ BEGIN
   IF vat <> '' AND vat !~ '^3[0-9]{13}3$' THEN
     RAISE EXCEPTION 'Enter a 15-digit VAT number that starts and ends with 3' USING ERRCODE = 'WS422';
   END IF;
-  IF cr <> '' AND cr !~ '^[0-9]{10}$' THEN
-    RAISE EXCEPTION 'Enter a 10-digit commercial registration number' USING ERRCODE = 'WS422';
-  END IF;
   profile := public.app_company_profile_save(p - 'base_version', (p->>'base_version')::integer);
   buyer := jsonb_strip_nulls(jsonb_build_object(
-    'name_ar', nullif(btrim(coalesce(profile->>'legal_name_ar', profile->>'display_name_ar', '')), ''),
-    'name_en', nullif(btrim(coalesce(profile->>'legal_name_en', profile->>'display_name_en', '')), ''),
-    'vat_number', nullif(btrim(coalesce(profile->>'vat_number', '')), ''),
-    'cr_number', nullif(btrim(coalesce(profile->>'commercial_registration', '')), ''),
-    'address_ar', nullif(btrim(coalesce(profile->>'address_ar', '')), ''),
-    'address_en', nullif(btrim(coalesce(profile->>'address_en', '')), ''),
-    'email', nullif(btrim(coalesce(profile->>'support_email', '')), ''),
-    'phone', nullif(btrim(coalesce(profile->>'support_phone', '')), '')));
+    'name_ar', coalesce(nullif(btrim(p->>'legal_name_ar'), ''), nullif(btrim(p->>'display_name_ar'), '')),
+    'name_en', coalesce(nullif(btrim(p->>'legal_name_en'), ''), nullif(btrim(p->>'display_name_en'), '')),
+    'vat_number', nullif(btrim(coalesce(p->>'vat_number', '')), ''),
+    'cr_number', nullif(btrim(coalesce(p->>'commercial_registration', '')), ''),
+    'address_ar', nullif(btrim(coalesce(p->>'address_ar', '')), ''),
+    'address_en', nullif(btrim(coalesce(p->>'address_en', '')), ''),
+    'email', nullif(btrim(coalesce(p->>'support_email', '')), ''),
+    'phone', nullif(btrim(coalesce(p->>'support_phone', '')), '')));
   PERFORM app_private.ai_billing_buyer_apply(buyer, actor);
   INSERT INTO public.app_access_audit(actor_user_id, workspace_id, action, payload)
   VALUES (actor, app_private.workspace_of_kind('technical'), 'company_billing.save',
@@ -292,17 +302,21 @@ BEGIN
   RETURN profile;
 END $$;
 
+CREATE FUNCTION app_private.setup_company_missing() RETURNS text[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE buyer jsonb;
+BEGIN
+  SELECT s.buyer INTO buyer FROM public.app_ai_billing_settings s WHERE s.id;
+  RETURN array_remove(ARRAY[
+    CASE WHEN coalesce(nullif(btrim(buyer->>'name'), ''), nullif(btrim(buyer->>'name_ar'), ''), nullif(btrim(buyer->>'name_en'), '')) IS NULL THEN 'name' END,
+    CASE WHEN coalesce(coalesce(nullif(btrim(buyer->>'vat_number'), ''), nullif(btrim(buyer->>'vat_number_ar'), ''), nullif(btrim(buyer->>'vat_number_en'), '')) !~ '^3[0-9]{13}3$', true) THEN 'vat_number' END,
+    CASE WHEN coalesce(nullif(btrim(buyer->>'address'), ''), nullif(btrim(buyer->>'address_ar'), ''), nullif(btrim(buyer->>'address_en'), '')) IS NULL THEN 'address' END
+  ], NULL);
+END $$;
+
 CREATE FUNCTION app_private.setup_check_company_details() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT coalesce(nullif(btrim(p.legal_name_ar), ''), nullif(btrim(p.legal_name_en), ''),
-                  nullif(btrim(s.buyer->>'name'), ''), nullif(btrim(s.buyer->>'name_ar'), ''), nullif(btrim(s.buyer->>'name_en'), '')) IS NOT NULL
-    AND coalesce(nullif(btrim(s.buyer->>'vat_number'), ''), nullif(btrim(p.vat_number), ''),
-                 nullif(btrim(s.buyer->>'vat_number_ar'), ''), nullif(btrim(s.buyer->>'vat_number_en'), '')) ~ '^3[0-9]{13}3$'
-    AND coalesce(nullif(btrim(p.address_ar), ''), nullif(btrim(p.address_en), ''),
-                 nullif(btrim(s.buyer->>'address'), ''), nullif(btrim(s.buyer->>'address_ar'), ''), nullif(btrim(s.buyer->>'address_en'), '')) IS NOT NULL
-  FROM public.app_company_profile p
-  LEFT JOIN public.app_ai_billing_settings s ON s.id
-  WHERE p.id
+  SELECT coalesce(cardinality(app_private.setup_company_missing()) = 0, false)
 $$;
 
 CREATE FUNCTION app_private.setup_check_team_invited() RETURNS boolean
@@ -356,11 +370,6 @@ $$;
 CREATE FUNCTION app_private.setup_check_sales_project_added() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM public.records r JOIN public.models m ON m.id = r.model_id WHERE m.name = 'all_projects')
-$$;
-
-CREATE FUNCTION app_private.setup_check_sales_capture_on() RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT app_private.setup_saved_setting('sales', 'capture', 'enabled') = 'true'::jsonb
 $$;
 
 CREATE FUNCTION app_private.setup_check_marketing_brand_ready() RETURNS boolean
@@ -479,9 +488,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
 $$;
 
 CREATE FUNCTION app_private.setup_check_hr_enabled() RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-  SELECT app_private.setup_rows('app_workspace_switches', 'kind = ''hr'' AND enabled')
-$$;
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE enabled boolean;
+BEGIN
+  IF to_regclass('public.app_workspace_switches') IS NULL THEN RETURN true; END IF;
+  EXECUTE 'SELECT s.enabled FROM public.app_workspace_switches s WHERE s.kind = ''hr'' LIMIT 1' INTO enabled;
+  RETURN coalesce(enabled, true);
+END $$;
 
 CREATE FUNCTION app_private.setup_check_hr_calendar_ready() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
@@ -532,10 +545,9 @@ INSERT INTO app_private.setup_items(key, kind, sort_order, required, settings_ke
   ('team_invited', 'technical', 20, true, 'users.invite', 'app_private.setup_check_team_invited', 'technical', NULL),
   ('sales_team_ready', 'sales', 110, true, 'workspace.settings.manage', 'app_private.setup_check_sales_team_ready', 'sales', NULL),
   ('sales_project_added', 'sales', 120, true, 'workspace.settings.manage', 'app_private.setup_check_sales_project_added', 'sales', NULL),
-  ('sales_capture_on', 'sales', 130, true, 'workspace.settings.manage', 'app_private.setup_check_sales_capture_on', 'sales', NULL),
   ('marketing_brand_ready', 'marketing', 210, true, 'studio.brand', 'app_private.setup_check_marketing_brand_ready', 'marketing', NULL),
   ('inventory_project_units', 'inventory', 310, true, 'workspace.settings.manage', 'app_private.setup_check_inventory_project_units', 'inventory', NULL),
-  ('inventory_price_list', 'inventory', 320, false, 'project_files.view', 'app_private.setup_check_inventory_price_list', 'inventory', NULL),
+  ('inventory_price_list', 'inventory', 320, false, 'workspace.settings.manage', 'app_private.setup_check_inventory_price_list', 'inventory', NULL),
   ('inventory_payment_plans', 'inventory', 330, false, 'workspace.settings.manage', 'app_private.setup_check_inventory_payment_plans', 'inventory', NULL),
   ('property_unit_managed', 'property', 410, true, 'pm.properties.manage', 'app_private.setup_check_property_unit_managed', 'property', NULL),
   ('property_manager_assigned', 'property', 420, true, 'pm.properties.manage', 'app_private.setup_check_property_manager_assigned', 'property', NULL),

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
+import SetupSettingsLink from '@/pages/Setup/SetupSettingsLink';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { canAccessPage } from '@/lib/permissions';
 import { serviceOn } from '@/lib/services';
@@ -329,6 +330,7 @@ export default function SettingsPage() {
                 {isAr ? section.titleAr : section.titleEn}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {section.id === 'system_admin' && <SetupSettingsLink />}
                 {sectionCards.map((card) => {
                   const Icon = card.icon;
                   return (

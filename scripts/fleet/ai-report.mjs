@@ -7,16 +7,15 @@
  *   node scripts/fleet/ai-report.mjs --alert [--send]
  *
  * FLEET_ANTHROPIC_ORG_CAP_USD sets the same cap. Warn at 80%; exit 1 at 95%. Company reads are
- * read-only. Needs SUPABASE_ACCESS_TOKEN. --alert dry-runs one email on exit 1 unless --send is
- * present. FLEET_ONCALL_EMAIL and RESEND_API_KEY configure delivery. Usage errors exit 2.
+ * read-only. Needs SUPABASE_ACCESS_TOKEN. --alert dry-runs one actionable email unless --send is
+ * present. FLEET_ONCALL_EMAIL and RESEND_API_KEY configure delivery; FLEET_ALERT_STATE_FILE keeps
+ * problem-set deduplication and the daily reminder. Usage errors exit 2.
  */
 import { pathToFileURL } from 'node:url';
 import { readOnly } from './lib/apply.mjs';
 import { runSql } from './lib/supabase.mjs';
-import { sendAlertEmail } from './lib/alertEmail.mjs';
+import { deliverFleetAlert } from './lib/fleetAlert.mjs';
 import { anthropicCostFromSummary, companiesFrom, optionValue, runAiReport } from './lib/aiBilling.mjs';
-
-const ALERT_SUBJECT = 'Wassel AI fleet report needs attention';
 
 async function readCompanyPosition(company) {
   const read = readOnly((sql) => runSql(company.ref, sql));
@@ -33,8 +32,9 @@ export async function runAiReportCli(args, {
   companies,
   readPosition = readCompanyPosition,
   runReport = runAiReport,
-  sendAlert = sendAlertEmail,
+  deliverAlert = deliverFleetAlert,
   fetchImpl = fetch,
+  now,
   log = console.log,
   error = console.error,
 } = {}) {
@@ -44,25 +44,32 @@ export async function runAiReportCli(args, {
     if (!Number.isFinite(orgCapUsd) || orgCapUsd <= 0) throw new Error('--org-cap-usd / FLEET_ANTHROPIC_ORG_CAP_USD must be a positive dollar amount.');
     if (args.includes('--send') && !args.includes('--alert')) throw new Error('--send needs --alert.');
     const reportLines = [];
+    const actions = [];
+    let cap = null;
     const exitCode = await runReport({
       args,
       companies: companies ?? companiesFrom(args),
       orgCapUsd,
       readPosition,
+      now,
+      onAction: (item) => actions.push(item),
+      onCap: (value) => { cap = value; },
       log: (line = '') => {
         const text = String(line);
         reportLines.push(text);
         log(text);
       },
     });
-    if (exitCode === 1 && args.includes('--alert')) {
+    if (args.includes('--alert') && actions.length) {
       try {
-        await sendAlert({
-          subject: ALERT_SUBJECT,
-          text: `The Wassel fleet AI report exited 1.\n\n${reportLines.join('\n')}`,
+        await deliverAlert({
+          actions,
+          cap,
+          reportText: reportLines.join('\n'),
           dryRun: !args.includes('--send'),
           env,
           fetchImpl,
+          now,
           log: args.includes('--json') ? error : log,
         });
       } catch (caught) {

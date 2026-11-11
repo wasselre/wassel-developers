@@ -159,27 +159,53 @@ const spendCapDate = (until) => until ? String(until).slice(0, 10) : 'the next m
  */
 export function aiPositionProblems({ slug, position: p, now = new Date() }) {
   const problems = [];
-  let needsWassel = 0;
+  const actions = [];
+  const capStep = 'raise the organization limit or tier in the Anthropic Console, or pause AI work';
+  const action = (id, summary, step) => actions.push({ id, summary, step });
   if (Number(p.blocked_runner_calls ?? 0) > 0) {
     problems.push(`${p.blocked_runner_calls} blocked runner ${p.blocked_runner_calls === 1 ? 'call' : 'calls'} this month: not charged; inspect the AI billing safeguard`);
-    needsWassel += 1;
+    action(`${slug}:blocked-runner`, `${slug}: ${p.blocked_runner_calls} blocked runner ${p.blocked_runner_calls === 1 ? 'call' : 'calls'} this month`, 'inspect the AI billing safeguard; runner calls are not charged');
   }
   if (p.reached_at) problems.push(`ceiling reached ${p.reached_at}`);
   const spendCap = spendCapPosition(p);
   // One organization cap pauses many features, but it is one problem for Wassel to fix.
-  const wasselPauses = p.paused.filter((f) => f.reason !== 'manual' && !(f.reason === 'quota' && isAnthropicSpendCapDetail(f.detail)));
   for (const f of p.paused) {
     if (f.reason === 'quota' && isAnthropicSpendCapDetail(f.detail)) continue;
     problems.push(`${f.feature} paused (${f.reason === 'manual' ? "the company's admin chose it" : f.reason}${f.detail ? `: ${String(f.detail).slice(0, 80)}` : ''})`);
+    if (f.reason === 'manual') continue;
+    const rejected = f.reason === 'rejected_key';
+    action(`${slug}:pause:${f.feature}`, `${slug}: ${f.feature} paused${rejected ? ' for a key' : ` (${f.reason})`}`,
+      rejected ? 'restore the shared provider key, then run node scripts/fleet/provider-keys.mjs --check'
+        : 'inspect the provider error in its Console, fix the cause, and let the feature probe again');
   }
-  if (spendCap) problems.push(`AI paused by the Anthropic organization spend cap until ${spendCapDate(spendCap.until)} (${spendCap.count} features)`);
-  for (const u of p.unknown_prices) problems.push(`no price for ${u.provider}/${u.model} (${u.calls} calls)`);
-  if (p.unclassified) problems.push(`${p.unclassified} ledger rows not classified (run ai-billing.mjs recount)`);
+  if (spendCap) {
+    problems.push(`AI paused by the Anthropic organization spend cap until ${spendCapDate(spendCap.until)} (${spendCap.count} features)`);
+    action('anthropic-organization-cap', `${slug}: AI paused by the Anthropic organization spend cap until ${spendCapDate(spendCap.until)} (${spendCap.count} features)`, capStep);
+  }
+  for (const u of p.unknown_prices) {
+    problems.push(`no price for ${u.provider}/${u.model} (${u.calls} calls)`);
+    action(`${slug}:price:${u.provider}/${u.model}`, `${slug}: no price for ${u.provider}/${u.model} (${u.calls} calls)`,
+      `add the price to ai_price_book, then run node scripts/fleet/ai-billing.mjs reprice --slug ${slug}`);
+  }
+  if (p.unclassified) {
+    problems.push(`${p.unclassified} ledger rows not classified (run ai-billing.mjs recount)`);
+    action(`${slug}:unclassified`, `${slug}: ${p.unclassified} ledger rows not classified`, `node scripts/fleet/ai-billing.mjs recount --slug ${slug}`);
+  }
   // The database closes a month two days after it ends (late calls count); before that it is not due.
   const riyadhDay = Number(new Date(now.getTime() + 3 * 3600_000).toISOString().slice(8, 10));
   const closable = p.open_months.filter((m) => String(m) < p.month.slice(0, 7) + '-01' && (riyadhDay >= 3 || String(m) < previousMonth(p.month)));
   if (p.open_months.length) problems.push(`months to close: ${p.open_months.join(', ')}${closable.length ? '' : ' (not yet: two days after the month)'} (ai-statements.mjs --close)`);
-  for (const m of p.uninvoiced_months ?? []) problems.push(`${String(m.month).slice(0, 7)}: SAR ${m.extra_sar} to invoice and no live invoice (ai-billing.mjs reissue --slug ${slug} --month ${String(m.month).slice(0, 7)})`);
+  if (closable.length) {
+    const first = [...closable].sort()[0];
+    action(`${slug}:close:${[...closable].sort().join(',')}`, `${slug}: ${closable.length} ${closable.length === 1 ? 'month is' : 'months are'} ready to close`,
+      `node scripts/fleet/ai-statements.mjs --month ${String(first).slice(0, 7)} --slug ${slug} --close`);
+  }
+  for (const m of p.uninvoiced_months ?? []) {
+    const month = String(m.month).slice(0, 7);
+    problems.push(`${month}: SAR ${m.extra_sar} to invoice and no live invoice (ai-billing.mjs reissue --slug ${slug} --month ${month})`);
+    action(`${slug}:uninvoiced:${month}`, `${slug}: ${month} has SAR ${m.extra_sar} to invoice and no live invoice`,
+      `node scripts/fleet/ai-billing.mjs reissue --slug ${slug} --month ${month}`);
+  }
   const today = now.toISOString().slice(0, 10);
   const overdue = p.open_invoices.filter((i) => String(i.due_on) < today);
   // Until a tax invoice is linked the reminder lasts after payment too. An older release lists
@@ -187,34 +213,44 @@ export function aiPositionProblems({ slug, position: p, now = new Date() }) {
   const hasMissingTax = p.missing_tax_invoices !== undefined;
   const noTaxInvoice = hasMissingTax ? p.missing_tax_invoices : p.open_invoices.filter((i) => i.connector_status !== 'sent');
   for (const i of p.open_invoices) {
-    problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on}${String(i.due_on) < today ? ' OVERDUE' : ''}`
+    const late = String(i.due_on) < today;
+    problems.push(`invoice ${i.number} SAR ${i.total_sar} due ${i.due_on}${late ? ' OVERDUE' : ''}`
       + (hasMissingTax || i.connector_status === 'sent' ? '' : ` (${i.connector_status}: issue the tax invoice, then ai-billing.mjs tax-invoice)`));
+    if (late) action(`${slug}:overdue:${i.number}`, `${slug}: invoice ${i.number} is overdue`,
+      `collect or record payment with node scripts/fleet/ai-billing.mjs paid --slug ${slug} --invoice ${i.number} --ref <bank-reference>`);
   }
   if (hasMissingTax) {
     for (const i of noTaxInvoice) {
+      const exportFirst = ['not_connected', 'failed'].includes(i.connector_status)
+        ? `node scripts/fleet/ai-billing.mjs export --slug ${slug} --invoice ${i.number}; then ` : '';
       problems.push(`invoice ${i.number} SAR ${i.total_sar} (${i.status}, ${i.connector_status === 'pending'
-        ? 'exported to a file, waiting for the tax invoice' : i.connector_status}): ${['not_connected', 'failed'].includes(i.connector_status)
-          ? `export it first: node scripts/fleet/ai-billing.mjs export --slug ${slug} --invoice ${i.number}; then ` : ''}issue the tax invoice, then ai-billing.mjs tax-invoice`);
+        ? 'exported to a file, waiting for the tax invoice' : i.connector_status}): ${exportFirst ? `export it first: ${exportFirst}` : ''}issue the tax invoice, then ai-billing.mjs tax-invoice`);
+      action(`${slug}:tax:${i.number}`, `${slug}: invoice ${i.number} still needs its tax invoice`,
+        `${exportFirst}issue the tax invoice, then node scripts/fleet/ai-billing.mjs tax-invoice --slug ${slug} --invoice ${i.number} --ref <reference> [--url <https-link>]`);
     }
   }
   for (const i of p.void_without_credit_note ?? []) {
-    problems.push(`voided invoice ${i.number} has a linked tax invoice but no credit note: node scripts/fleet/ai-billing.mjs credit-note --slug ${slug} --invoice ${i.number} --ref <credit-note-reference> [--url <https-link>]; then node scripts/fleet/ai-billing.mjs reissue --slug ${slug} --month ${String(i.month).slice(0, 7)}`);
+    const step = `node scripts/fleet/ai-billing.mjs credit-note --slug ${slug} --invoice ${i.number} --ref <credit-note-reference> [--url <https-link>]; then node scripts/fleet/ai-billing.mjs reissue --slug ${slug} --month ${String(i.month).slice(0, 7)}`;
+    problems.push(`voided invoice ${i.number} has a linked tax invoice but no credit note: ${step}`);
+    action(`${slug}:credit-note:${i.number}`, `${slug}: voided invoice ${i.number} has no recorded credit note`, step);
   }
   if (p.repair_until) problems.push(`repair window open until ${p.repair_until}`);
-  if (p.support_set === false) problems.push('Wassel\'s support contact is not set: the page says "contact Wassel" with no contact (ai-billing.mjs configure --support-email)');
-  needsWassel += wasselPauses.length + (spendCap ? 1 : 0) + (closable.length ? 1 : 0) + (p.uninvoiced_months ?? []).length + overdue.length + noTaxInvoice.length
-    + (p.void_without_credit_note ?? []).length + (p.support_set === false ? 1 : 0);
+  if (p.support_set === false) {
+    problems.push('Wassel\'s support contact is not set: the page says "contact Wassel" with no contact (ai-billing.mjs configure --support-email)');
+    action(`${slug}:support`, `${slug}: Wassel's support contact is not set`,
+      `node scripts/fleet/ai-billing.mjs configure --slug ${slug} --support-email <email> --support-phone <phone>`);
+  }
   // Before the first invoice: a ceiling above the allowance can lead to one.
   const d = p.invoice_details;
   if (d && Number(p.admin_ceiling_sar) > Number(p.allowance_sar) && (!d.issuer || !d.buyer || !d.prefix)) {
     problems.push(`invoice details missing (${[!d.issuer && "Wassel's", !d.buyer && "the buyer's", !d.prefix && 'the number prefix'].filter(Boolean).join(', ')}): ai-billing.mjs configure`);
-    needsWassel += 1;
+    action(`${slug}:invoice-details`, `${slug}: invoice details are incomplete`, `node scripts/fleet/ai-billing.mjs configure --slug ${slug}`);
   }
-  return { problems, trouble: p.unknown_prices.length + (p.unclassified ? 1 : 0) + needsWassel, spendCap };
+  return { problems, trouble: actions.length, spendCap, actions };
 }
 
 /** Run the report with injected reads, so human and JSON output always share the same exit status. */
-export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1000, now = () => new Date(), log = console.log }) {
+export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1000, now = () => new Date(), log = console.log, onAction, onCap }) {
   const rows = [];
   for (const company of companies) {
     try {
@@ -226,10 +262,14 @@ export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1
 
   let trouble = 0;
   const spendCaps = [];
+  const actions = new Map();
+  const collect = (item) => { if (!actions.has(item.id)) actions.set(item.id, item); };
   for (const row of rows) {
     const { slug, position: p, error } = row;
     if (error) {
       trouble += 1;
+      row.actions = [{ id: `${slug}:read`, summary: `${slug}: could not read the AI position`, step: `check the fleet read credentials, then rerun node scripts/fleet/ai-report.mjs --slug ${slug}` }];
+      collect(row.actions[0]);
       if (!args.includes('--json')) log(`${slug}: could not read: ${error}`);
       continue;
     }
@@ -238,7 +278,9 @@ export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1
       continue;
     }
     const classified = aiPositionProblems({ slug, position: p, now: now() });
+    row.actions = classified.actions;
     trouble += classified.trouble;
+    for (const item of classified.actions) collect(item);
     if (classified.spendCap) {
       row.spend_cap = true;
       spendCaps.push(classified.spendCap);
@@ -251,7 +293,15 @@ export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1
   }
   const spendUsd = rows.reduce((sum, row) => sum + Number(row.position?.anthropic_cost_usd ?? row.position?.cost_usd ?? 0), 0);
   const cap = fleetOrganizationCap(spendUsd, orgCapUsd);
+  cap.month = rows.map((row) => row.position?.month).filter(Boolean).sort().at(-1) ?? `${now().toISOString().slice(0, 7)}-01`;
   if (cap.trouble) trouble += 1;
+  if (cap.warn) collect({
+    id: 'anthropic-organization-cap',
+    summary: `fleet: Anthropic month spend is ${cap.percent.toFixed(1)}% of the organization cap`,
+    step: 'raise the organization limit or tier in the Anthropic Console, or pause AI work',
+  });
+  onCap?.(cap);
+  for (const item of actions.values()) onAction?.(item);
   if (!args.includes('--json')) {
     if (spendCaps.length) {
       const until = spendCaps.map((item) => item.until).filter(Boolean).sort().at(-1) ?? null;
@@ -260,7 +310,7 @@ export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1
     log(`Fleet Anthropic month spend: $${cap.spendUsd.toFixed(2)} of $${cap.capUsd.toFixed(2)} organization cap (${cap.percent.toFixed(1)}%)`
       + `${cap.trouble ? ': ACTION REQUIRED, at or above 95%' : cap.warn ? ': warning, at or above 80%' : ''}`);
   }
-  if (args.includes('--json')) log(JSON.stringify(rows, null, 2));
+  if (args.includes('--json')) log(JSON.stringify({ companies: rows, fleet: { anthropic_cap: cap, actions: [...actions.values()] } }, null, 2));
   return trouble ? 1 : 0;
 }
 

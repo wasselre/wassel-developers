@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runAiReport } from './lib/aiBilling.mjs';
 
 const NOW = new Date('2026-11-04T12:00:00Z');
@@ -13,7 +13,7 @@ const cleanPosition = () => ({
   open_months: [], open_invoices: [], missing_tax_invoices: [], void_without_credit_note: [], last_call_at: null,
 });
 
-async function report(args, position, orgCapUsd = 1000) {
+async function report(args, position, orgCapUsd = 1000, callbacks = {}) {
   const output = [];
   const exitCode = await runAiReport({
     args,
@@ -22,6 +22,7 @@ async function report(args, position, orgCapUsd = 1000) {
     orgCapUsd,
     now: () => NOW,
     log: (line) => output.push(line),
+    ...callbacks,
   });
   return { exitCode, output: output.join('\n') };
 }
@@ -32,7 +33,7 @@ describe('the AI fleet report exit status', () => {
     expect(result.exitCode).toBe(1);
     if (args.includes('--json')) {
       expect(result.output).toContain('blocked_runner_calls');
-      expect(JSON.parse(result.output)[0].position.blocked_runner_calls).toBe(1);
+      expect(JSON.parse(result.output).companies[0].position.blocked_runner_calls).toBe(1);
     } else expect(result.output).toContain('1 blocked runner call this month');
   });
 
@@ -42,7 +43,7 @@ describe('the AI fleet report exit status', () => {
       paused: [{ feature: 'translation', reason: 'manual', since: null, retry_at: null, detail: null }],
     });
     expect(result.exitCode).toBe(0);
-    if (args.includes('--json')) expect(JSON.parse(result.output)[0].position.paused[0].reason).toBe('manual');
+    if (args.includes('--json')) expect(JSON.parse(result.output).companies[0].position.paused[0].reason).toBe('manual');
     else {
       expect(result.output).toContain("the company's admin chose it");
       expect(result.output).toContain('repair window');
@@ -59,10 +60,18 @@ describe('the AI fleet report exit status', () => {
     expect(result.output).toContain('node scripts/fleet/ai-billing.mjs reissue --slug synthetic --month 2026-10');
   });
 
-  it('warns at 80% of the fleet organization cap without failing', async () => {
-    const result = await report([], { ...cleanPosition(), anthropic_cost_usd: 800 });
+  it('warns and emits an alert action at 80% of the cap without failing, including it in JSON', async () => {
+    const onAction = vi.fn();
+    const onCap = vi.fn();
+    const result = await report(['--json'], { ...cleanPosition(), anthropic_cost_usd: 800 }, 1000, { onAction, onCap });
     expect(result.exitCode).toBe(0);
-    expect(result.output).toContain('$800.00 of $1000.00 organization cap (80.0%): warning');
+    const parsed = JSON.parse(result.output);
+    expect(parsed.fleet.anthropic_cap).toMatchObject({ spendUsd: 800, capUsd: 1000, percent: 80, warn: true, trouble: false, month: '2026-11-01' });
+    expect(parsed.fleet.actions).toHaveLength(1);
+    expect(onAction).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'anthropic-organization-cap', step: 'raise the organization limit or tier in the Anthropic Console, or pause AI work',
+    }));
+    expect(onCap).toHaveBeenCalledWith(parsed.fleet.anthropic_cap);
   });
 
   it('fails at 95% of the fleet organization cap', async () => {
@@ -83,7 +92,7 @@ describe('the AI fleet report exit status', () => {
   it.each([['human', []], ['JSON', ['--json']]])('reports one organization-cap problem per company in %s output', async (_format, args) => {
     const detail = '{"type":"error","error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}';
     const result = await report(args, {
-      ...cleanPosition(),
+      ...cleanPosition(), anthropic_cost_usd: 1000,
       paused: [
         { feature: 'translation', reason: 'quota', since: null, retry_at: '2026-12-01T00:00:00Z', detail },
         { feature: 'document_reader', reason: 'quota', since: null, retry_at: '2026-12-01T00:00:00Z', detail },
@@ -92,8 +101,10 @@ describe('the AI fleet report exit status', () => {
     });
     expect(result.exitCode).toBe(1);
     if (args.includes('--json')) {
-      const [row] = JSON.parse(result.output);
-      expect(row.spend_cap).toBe(true);
+      const parsed = JSON.parse(result.output);
+      expect(parsed.companies[0].spend_cap).toBe(true);
+      expect(parsed.fleet.actions).toHaveLength(1);
+      expect(parsed.fleet.actions[0].id).toBe('anthropic-organization-cap');
       expect(result.output).not.toContain('ANTHROPIC ORGANIZATION SPEND CAP REACHED');
       return;
     }
@@ -103,5 +114,18 @@ describe('the AI fleet report exit status', () => {
     expect(result.output).toContain('ANTHROPIC ORGANIZATION SPEND CAP REACHED: 1 companies paused until 2026-12-01. Raise the cap in the Console, then run ai-billing.mjs resume-spend-cap --all');
     expect(result.output).not.toContain('translation paused');
     expect(result.output).not.toContain('document_reader paused');
+  });
+
+  it('gives a rejected-key pause a stable identity and a concise actionable summary', async () => {
+    const position = {
+      ...cleanPosition(), paused: [{ feature: 'translation', reason: 'rejected_key', since: null, retry_at: null, detail: 'invalid key' }],
+    };
+    const first = await report(['--json'], position);
+    const second = await report(['--json'], { ...position, anthropic_cost_usd: 30 });
+    const firstAction = JSON.parse(first.output).fleet.actions[0];
+    const secondAction = JSON.parse(second.output).fleet.actions[0];
+    expect(firstAction).toEqual(secondAction);
+    expect(firstAction).toMatchObject({ id: 'synthetic:pause:translation', summary: 'synthetic: translation paused for a key' });
+    expect(firstAction.step).toContain('provider-keys.mjs --check');
   });
 });

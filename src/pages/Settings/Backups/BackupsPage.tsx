@@ -127,7 +127,7 @@ function AvailableBackupsPage({ api, initialStatus, now }: { api: BackupsApi; in
       : openRestore ? t('A restore request is already open.', 'يوجد طلب استعادة مفتوح بالفعل.') : '';
   const addonDisabled = Boolean(addonReason) || busy !== null;
   const restoreDisabled = Boolean(restoreReason) || busy !== null;
-  const money = price === null ? null : new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(price);
+  const money = price === null ? null : new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(price);
 
   return <main className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-8 sm:py-6">
     {back}{heading}

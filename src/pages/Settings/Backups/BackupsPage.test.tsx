@@ -110,13 +110,13 @@ describe('Settings → Backups', () => {
 
   it('formats the monthly price with VAT in Arabic and English', () => {
     capability.enabled = true;
-    const priced = { ...baseStatus, monthlyPriceSar: 150 };
+    const priced = { ...baseStatus, monthlyPriceSar: 487.5 };
     const arabic = renderToStaticMarkup(page(fakeApi(priced), priced));
-    expect(arabic).toContain('<bdi>150</bdi> ريال شهرياً + ضريبة القيمة المضافة');
+    expect(arabic).toContain('<bdi>487.50</bdi> ريال شهرياً + ضريبة القيمة المضافة');
     expect(arabic).not.toContain('SAR a month');
     appStore.language = 'en';
     const english = renderToStaticMarkup(page(fakeApi(priced), priced));
-    expect(english).toContain('<bdi>150</bdi> SAR a month, plus VAT');
+    expect(english).toContain('<bdi>487.50</bdi> SAR a month, plus VAT');
     expect(english).not.toContain('ريال شهرياً');
   });
 
@@ -237,16 +237,49 @@ describe('restore time picker', () => {
     await act(async () => { renderer!.unmount(); });
   });
 
-  it('lists the newest day first and highlights the matching quick pick', async () => {
+  it('lists seven selectable dates newest-first and highlights the matching quick pick', async () => {
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(picker(vi.fn())); });
     expect(buttonNamed(renderer!, 'One hour ago').props['aria-pressed']).toBe(true);
     expect(buttonNamed(renderer!, 'Three hours ago').props['aria-pressed']).toBe(false);
+    expect(renderer!.root.findAllByType('h3').some((heading) => textOf(heading) === 'Last 7 days')).toBe(true);
     const group = renderer!.root.findAllByType('div').find((node) => node.props.role === 'group' && node.props['aria-label'] === 'Restore day')!;
     const days = group.findAllByType('button');
-    expect(days).toHaveLength(8);
+    expect(days).toHaveLength(7);
     expect(textOf(days[0]!)).toContain('12 Nov');
+    expect(textOf(days.at(-1)!)).toContain('6 Nov');
+    await act(async () => { renderer!.unmount(); });
+  });
+
+  it('allows every selectable day and visibly adjusts only an out-of-range chosen time', async () => {
+    const onChange = vi.fn();
+    let renderer: ReactTestRenderer;
+    await act(async () => { renderer = create(picker(onChange, '2026-11-11T18:00:00.000Z')); });
+    const dayButtons = () => renderer!.root.findAllByType('div').find((node) => node.props.role === 'group' && node.props['aria-label'] === 'Restore day')!.findAllByType('button');
+    expect(dayButtons()[0]!.props.disabled).toBe(false);
+    await act(async () => { dayButtons()[0]!.props.onClick(); });
+    expect(onChange).toHaveBeenCalledWith('2026-11-12T08:59:00.000Z');
+    await act(async () => { renderer!.update(picker(onChange, '2026-11-12T08:59:00.000Z')); });
+    expect(textOf(renderer!.root)).toContain('Restore to this minute: Thursday 12 November · 11:59 AM');
+
+    onChange.mockClear();
+    await act(async () => { renderer!.update(picker(onChange, '2026-11-11T06:00:00.000Z')); });
+    await act(async () => { dayButtons()[0]!.props.onClick(); });
+    expect(onChange).toHaveBeenCalledWith('2026-11-12T06:00:00.000Z');
+    await act(async () => { renderer!.unmount(); });
+  });
+
+  it('omits today at midnight when it has no selectable minute', async () => {
+    let renderer: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<RestoreTimePicker value="2026-11-11T18:00:00.000Z" onChange={vi.fn()} now={new Date('2026-11-11T21:00:00.000Z')} isAr={false} disabled={false} />);
+    });
+    const group = renderer!.root.findAllByType('div').find((node) => node.props.role === 'group' && node.props['aria-label'] === 'Restore day')!;
+    const days = group.findAllByType('button');
+    expect(days).toHaveLength(7);
+    expect(textOf(days[0]!)).toContain('11 Nov');
     expect(textOf(days.at(-1)!)).toContain('5 Nov');
+    expect(textOf(group)).not.toContain('12 Nov');
     await act(async () => { renderer!.unmount(); });
   });
 });

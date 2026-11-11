@@ -1,6 +1,6 @@
-// A native-picker-free restore time choice: quick picks, the rolling last seven Riyadh days,
-// common times as buttons, and minute/hour steppers. Out-of-range choices stay disabled and
-// a tap never clamps the requested minute to a different time.
+// A native-picker-free restore time choice with quick picks, seven selectable Riyadh dates,
+// common times and steppers. Day changes keep the chosen time when valid or visibly select
+// that day's nearest allowed minute; out-of-range time buttons stay disabled.
 
 import { ArrowDown, ArrowUp, Clock3 } from 'lucide-react';
 
@@ -73,7 +73,11 @@ export default function RestoreTimePicker({ value, onChange, now, isAr, disabled
     const start = todayStart - index * DAY;
     const parts = partsAt(new Date(start - OFFSET));
     return { start, parts, key: `${parts.year}-${pad(parts.month + 1)}-${pad(parts.day)}` };
-  });
+  }).filter(({ start }) => {
+    const dayStart = start - OFFSET;
+    const dayEnd = dayStart + DAY - MINUTE;
+    return dayStart <= bounds.latest && dayEnd >= bounds.earliest;
+  }).slice(0, 7);
   const quickChoices = [
     { en: 'One hour ago', ar: 'قبل ساعة', value: now.getTime() - 60 * MINUTE },
     { en: 'Three hours ago', ar: 'قبل ثلاث ساعات', value: now.getTime() - 3 * 60 * MINUTE },
@@ -83,7 +87,13 @@ export default function RestoreTimePicker({ value, onChange, now, isAr, disabled
   const change = (candidate: number) => {
     if (inRange(candidate)) onChange(new Date(candidate).toISOString());
   };
-  const changeDay = (start: number) => change(start + selected.hour * 60 * MINUTE + selected.minute * MINUTE - OFFSET);
+  const changeDay = (start: number) => {
+    const dayStart = start - OFFSET;
+    const dayEnd = dayStart + DAY - MINUTE;
+    const candidate = dayStart + selected.hour * 60 * MINUTE + selected.minute * MINUTE;
+    const nearest = Math.min(dayEnd, bounds.latest, Math.max(dayStart, bounds.earliest, candidate));
+    change(nearest);
+  };
   const commonTimestamp = (time: string) => {
     const [hour, minute] = time.split(':').map(Number);
     return selectedDay + hour! * 60 * MINUTE + minute! * MINUTE - OFFSET;
@@ -105,16 +115,13 @@ export default function RestoreTimePicker({ value, onChange, now, isAr, disabled
     </div>
 
     <div>
-      <h3 className="text-base font-bold text-[#302820]">{isAr ? <>اليوم خلال آخر <bdi>7</bdi> أيام</> : 'Day in the last 7 days'}</h3>
-      <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-8" role="group" aria-label={t('Restore day', 'يوم الاستعادة')}>
+      <h3 className="text-base font-bold text-[#302820]">{days.length === 7 ? (isAr ? <>آخر <bdi>7</bdi> أيام</> : 'Last 7 days') : t('Restore day', 'يوم الاستعادة')}</h3>
+      <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7" role="group" aria-label={t('Restore day', 'يوم الاستعادة')}>
         {days.map(({ start, parts, key }) => {
           const active = start === selectedDay;
-          const candidate = start + selected.hour * 60 * MINUTE + selected.minute * MINUTE - OFFSET;
-          const outside = !inRange(candidate);
           const dayName = (isAr ? WEEKDAYS_AR : WEEKDAYS_EN)[parts.weekday]!;
           return <button
-            key={key} type="button" aria-pressed={active} aria-describedby="restore-time-range" title={outside ? outsideReason : undefined}
-            disabled={disabled || outside} onClick={() => changeDay(start)}
+            key={key} type="button" aria-pressed={active} disabled={disabled} onClick={() => changeDay(start)}
             className={`min-h-[56px] rounded-xl border px-1 py-1 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40 ${active ? 'border-[#B8734F] bg-[#E8D9C0] text-[#302820]' : 'border-[#6B4226]/20 bg-white text-[#6B4226]'}`}
           ><span className="block">{dayName}</span><bdi className="block text-base">{parts.day} {isAr ? MONTHS_AR[parts.month] : MONTHS_EN[parts.month]!.slice(0, 3)}</bdi></button>;
         })}

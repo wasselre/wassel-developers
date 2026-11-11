@@ -153,4 +153,47 @@ describe('server-reachable JSON imports', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('middleware.ts:1: server-reachable import of config/server.json');
   });
+
+  it('rejects attributes in a helper outside api reached from an api file', () => {
+    const root = fixture({
+      'api/entry.ts': "import '../supabase/functions/_shared/hatif.js';\n",
+      'supabase/functions/_shared/hatif.ts': "import config from '../../../config/telephony.json' with { type: 'json' };\nexport default config;\n",
+      'config/telephony.json': '{}\n',
+    });
+    const problems = checkRepository(root);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("supabase/functions/_shared/hatif.ts:1: JSON import attributes are rejected by Vercel's function bundler");
+  });
+
+  it('rejects a bare JSON import in a helper outside api reached from an api file', () => {
+    const root = fixture({
+      'api/entry.ts': "import '../worker/src/serverConfig.js';\n",
+      'worker/src/serverConfig.ts': "import config from '../../config/server.json';\nexport default config;\n",
+      'config/server.json': '{}\n',
+    });
+    const problems = checkRepository(root);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('worker/src/serverConfig.ts:1: server-reachable import of config/server.json');
+  });
+});
+
+describe('browser and Deno reachability', () => {
+  it('rejects attributes in a cross-directory helper reached from the browser', () => {
+    const root = fixture({
+      'src/main.tsx': "import '../worker/src/browserHelper.js';\n",
+      'worker/src/browserHelper.ts': "import config from '../../config/browser.json' with { type: 'json' };\nexport default config;\n",
+      'config/browser.json': '{}\n',
+    });
+    const problems = checkRepository(root);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("worker/src/browserHelper.ts:1: JSON import attributes are rejected by Vercel's function bundler");
+  });
+
+  it('leaves an unreached Deno-only function alone', () => {
+    const root = fixture({
+      'supabase/functions/deno-only/index.ts': "import config from '../../../config/telephony.json' with { type: 'json' };\nexport default config;\n",
+      'config/telephony.json': '{}\n',
+    });
+    expect(checkRepository(root)).toEqual([]);
+  });
 });

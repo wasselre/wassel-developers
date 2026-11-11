@@ -152,30 +152,47 @@ function importTarget(root, file, specifier) {
   return source ? { source } : null;
 }
 
-function serverSource(file) {
-  return file === 'middleware.ts' || file.startsWith('api/') || file.startsWith('src/');
+function repositoryParser(root) {
+  const cache = new Map();
+  return (file) => {
+    if (!cache.has(file)) cache.set(file, parseSource(file, readFileSync(join(root, file), 'utf8')));
+    return cache.get(file);
+  };
 }
 
-export function serverJsonImports(root) {
+function serverEntries(root) {
   const entries = walk(root, 'api').filter((file) => !TEST_FILE.test(file));
   if (isFile(root, 'middleware.ts')) entries.push('middleware.ts');
+  return entries;
+}
+
+function importGraph(root, entries, collectJson, parseFile) {
   const visited = new Set();
   const found = [];
+  const problems = [];
   const visit = (file) => {
     if (visited.has(file)) return;
     visited.add(file);
-    const { imports } = parseSource(file, readFileSync(join(root, file), 'utf8'));
-    for (const item of imports) {
+    const parsed = parseFile(file);
+    problems.push(...parsed.problems);
+    for (const item of parsed.imports) {
       const target = importTarget(root, file, item.specifier);
       if (target?.json) {
-        if (!item.attributed && serverSource(file)) found.push({ file, json: target.json, line: item.line });
+        if (collectJson && !item.attributed) found.push({ file, json: target.json, line: item.line });
       } else if (target?.source) {
         visit(target.source);
       }
     }
   };
   for (const entry of entries.sort()) visit(entry);
-  return found.sort((a, b) => a.file.localeCompare(b.file) || a.json.localeCompare(b.json) || a.line - b.line);
+  return {
+    jsonImports: found.sort((a, b) => a.file.localeCompare(b.file) || a.json.localeCompare(b.json) || a.line - b.line),
+    problems,
+  };
+}
+
+export function serverJsonImports(root) {
+  return importGraph(root, serverEntries(root), true, repositoryParser(root)).jsonImports;
 }
 
 function exceptionKey(file, json) {
@@ -190,8 +207,15 @@ function readExceptions(root) {
 }
 
 export function checkRepository(root) {
-  const problems = sourceFiles(root).flatMap((file) => sourceProblems(file, readFileSync(join(root, file), 'utf8')));
-  const imports = serverJsonImports(root);
+  const parseFile = repositoryParser(root);
+  const server = importGraph(root, serverEntries(root), true, parseFile);
+  const browser = importGraph(root, isFile(root, 'src/main.tsx') ? ['src/main.tsx'] : [], false, parseFile);
+  const problems = [...new Set([
+    ...sourceFiles(root).flatMap((file) => parseFile(file).problems),
+    ...server.problems,
+    ...browser.problems,
+  ])];
+  const imports = server.jsonImports;
   const exceptions = new Map();
   for (const exception of readExceptions(root)) {
     if (!exception || typeof exception.file !== 'string' || typeof exception.json !== 'string' || typeof exception.reason !== 'string') {

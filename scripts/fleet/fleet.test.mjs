@@ -17,6 +17,15 @@ import { readFingerprint } from './lib/fingerprint.mjs';
 import { controlRecords, memoryRecords } from './lib/release.mjs';
 import { continueRelease, decide, startRelease } from './lib/rollout.mjs';
 import { retrying } from './lib/supabase.mjs';
+import { ensureProject } from './lib/project.mjs';
+
+const projectFakes = vi.hoisted(() => ({ api: vi.fn(), writeAsync: vi.fn(), writeSync: vi.fn() }));
+vi.mock('./lib/supabase.mjs', async (importOriginal) => ({
+  ...await importOriginal(), api: projectFakes.api,
+}));
+vi.mock('./lib/secrets.mjs', async (importOriginal) => ({
+  ...await importOriginal(), writeCompanySecretsAsync: projectFakes.writeAsync, writeCompanySecrets: projectFakes.writeSync,
+}));
 
 const dirs = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop(), { recursive: true, force: true }); });
@@ -321,5 +330,27 @@ it('the reviewed differences file is valid JSON with exact hashes', () => {
     expect(entry.applied).toMatch(/^[0-9a-f]{64}$/);
     expect(entry.current).toMatch(/^[0-9a-f]{64}$/);
     expect(entry.ref).toMatch(/^[a-z0-9]{20}$/);
+  }
+});
+
+it('stores a new project password through async control secrets without a sync write', async () => {
+  const ref = 'fakecompanyref000001';
+  projectFakes.api.mockImplementation(async (path, options) => {
+    if (path === '/projects' && !options) return [];
+    if (path === '/projects' && options?.method === 'POST') return { ref };
+    if (path === `/projects/${ref}`) return { ref, status: 'ACTIVE_HEALTHY' };
+    throw new Error(`unexpected Management API call ${path}`);
+  });
+  projectFakes.writeAsync.mockResolvedValue(undefined);
+  projectFakes.writeSync.mockImplementation(() => { throw new Error('synchronous secret write in control mode'); });
+  vi.stubEnv('FLEET_SECRETS', 'control');
+  try {
+    expect(await ensureProject({ slug: 'demo1', organizationSlug: 'fake-org', region: 'ap-south-1' })).toMatchObject({ ref });
+    const created = projectFakes.api.mock.calls.find(([path, options]) => path === '/projects' && options?.method === 'POST');
+    expect(projectFakes.writeAsync).toHaveBeenCalledWith('demo1', { dbPassword: created[1].body.db_pass, ref });
+    expect(projectFakes.writeSync).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+    for (const fake of Object.values(projectFakes)) fake.mockReset();
   }
 });

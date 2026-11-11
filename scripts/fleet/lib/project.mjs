@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { api } from './supabase.mjs';
 
 export { readCompanySecrets, writeCompanySecrets } from './secrets.mjs';
-import { writeCompanySecrets } from './secrets.mjs';
+import { writeCompanySecretsAsync } from './secrets.mjs';
 
 export const projectName = (slug) => `wd-${slug}`;
 
@@ -32,6 +32,6 @@ export async function ensureProject({ slug, organizationSlug, region }) {
     method: 'POST',
     body: { name: projectName(slug), organization_slug: organizationSlug, db_pass: dbPassword, region },
   });
-  await writeCompanySecrets(slug, { dbPassword, ref: created.ref ?? created.id });
+  await writeCompanySecretsAsync(slug, { dbPassword, ref: created.ref ?? created.id });
   return waitUntilHealthy(created.ref ?? created.id);
 }

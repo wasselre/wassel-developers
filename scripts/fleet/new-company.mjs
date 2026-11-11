@@ -79,7 +79,7 @@ async function emailStep(ctx) {
   const resend = ctx.resend ?? resendClient(process.env.RESEND_API_KEY);
   const key = await ensureSendingKey({
     slug: ctx.slug, resend, dryRun: ctx.dryRun, smtpConfigured,
-    rotate: ctx.rotateEmailKey, writeSecrets: ctx.writeSecrets,
+    rotate: ctx.rotateEmailKey, readSecrets: ctx.readSecrets, writeSecrets: ctx.writeSecrets,
   });
   if (!key.created) return `existing Resend key ${key.keyId}; SMTP left unchanged`;
   const patch = buildAuthEmailPatch({ nameEn: ctx.nameEn, nameAr: ctx.nameAr, smtpPassword: key.token });
@@ -116,6 +116,7 @@ async function ownerInviteStep(ctx) {
       action: `node scripts/fleet/owner-link.mjs --slug ${ctx.slug} --send`,
     };
   }
+  if (!owner.emailSent) return { status: 'skipped', detail: 'owner already signed in; no new email sent' };
   return owner.created ? 'owner invited' : 'owner sign-in email sent or existing owner linked';
 }
 
@@ -328,7 +329,7 @@ function dryRunPlan(step, options) {
     database: `create or reuse project wd-${options.slug} in ${REGION}`,
     migrations: 'apply every migration in the company chain',
     edition: `apply the ${options.edition} edition and its defaults`,
-    'keys-and-sign-in': 'configure sign-in, redirects and the worker vault secret; missing SUPABASE_ACCESS_TOKEN prevents a real run',
+    'keys-and-sign-in': `configure sign-in, redirects and the worker vault secret; ${process.env.SUPABASE_ACCESS_TOKEN ? 'SUPABASE_ACCESS_TOKEN is present' : 'missing SUPABASE_ACCESS_TOKEN prevents a real run'}`,
     email: `configure Resend SMTP; invite template ${Buffer.byteLength(emailPatch.mailer_templates_invite_content)} bytes, recovery template ${Buffer.byteLength(emailPatch.mailer_templates_recovery_content)} bytes; ${process.env.RESEND_API_KEY ? 'RESEND_API_KEY is present' : 'RESEND_API_KEY is missing: email and owner delivery need attention'}`,
     profile: 'write the Arabic and English company profile',
     capture: 'enable Sales contact capture',
@@ -371,10 +372,11 @@ export async function runOnboarding(options, dependencies = {}) {
     registryOptions,
   });
   const order = steps.map((step) => step.key);
-  const first = opts.resume ? recorder.firstUnfinished(order) : order[0];
-  if (!first) return { status: await recorder.finish(), steps: [] };
-  const startIndex = order.indexOf(first);
-  if (startIndex === -1) throw new Error(`Unknown resume step: ${first}`);
+  const recorded = recorder.snapshot().steps;
+  const pendingSteps = opts.resume ? steps.filter((step) => !['done', 'skipped'].includes(recorded[step.key]?.status)) : steps;
+  if (!pendingSteps.length) return { status: await recorder.finish(), steps: [] };
+  const startIndex = order.indexOf(pendingSteps[0].key);
+  if (startIndex === -1) throw new Error(`Unknown resume step: ${pendingSteps[0].key}`);
 
   const callApi = dependencies.api ?? api;
   const query = dependencies.runSql ?? runSql;
@@ -422,7 +424,7 @@ export async function runOnboarding(options, dependencies = {}) {
   });
   await remember();
   const completed = [];
-  for (const step of steps.slice(startIndex)) {
+  for (const step of pendingSteps) {
     log(`\n== ${step.label}`);
     await recorder.start(step.key);
     try {
@@ -451,6 +453,12 @@ export async function runOnboarding(options, dependencies = {}) {
   if (attention.length) {
     const lines = ['', '== Still to do', ...attention.map((item) => `- ${item.key}: ${item.action}`)];
     log(lines.join('\n'));
+    if (dependencies.githubActions ?? process.env.GITHUB_ACTIONS === 'true') {
+      for (const item of attention) {
+        const warning = safeStepDetail(`${item.key}: ${item.action}`).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+        log(`::warning ::${warning}`);
+      }
+    }
     const summaryPath = dependencies.summaryPath ?? process.env.GITHUB_STEP_SUMMARY;
     if (summaryPath) appendFileSync(summaryPath, `\n## Still to do\n${attention.map((item) => `- \`${item.key}\`: ${item.action}`).join('\n')}\n`);
     return { status: 'needs-attention', steps: completed, attention };

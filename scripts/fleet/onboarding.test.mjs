@@ -12,7 +12,7 @@ import {
 } from './lib/onboardingSteps.mjs';
 import { registrySource } from './lib/registry.mjs';
 import { EXTRA_STEPS, orderedSteps, runOnboarding } from './new-company.mjs';
-import { sendOwnerLink } from './owner-link.mjs';
+import { ownerHostingStatus, sendOwnerLink } from './owner-link.mjs';
 import { collectSetupProgress, companyProgress, writeSetupProgress } from './setup-progress.mjs';
 import { companiesFrom } from './lib/aiBilling.mjs';
 import { startRelease } from './lib/rollout.mjs';
@@ -64,6 +64,8 @@ test('both Auth emails render distinct owner and team wording without an owner i
   assert.equal(patch.smtp_user, 'resend');
   assert.equal(patch.smtp_admin_email, 'app@wassel.re');
   assert.equal(patch.smtp_sender_name, 'Demo & Co via Wassel');
+  assert.equal(ownerVariant(patch.mailer_subjects_invite, true), "منصة وصل لشركتك جاهزة | Your company's Wassel is ready");
+  assert.equal(ownerVariant(patch.mailer_subjects_invite, false), 'دعوة إلى شركة <تجربة> | Invitation to Demo & Co');
   for (const [kind, content] of Object.entries({
     invite: patch.mailer_templates_invite_content,
     recovery: patch.mailer_templates_recovery_content,
@@ -128,6 +130,7 @@ test('dry-run sending-key checks make no Resend calls or writes', async () => {
 test('an existing sending key with configured SMTP is unchanged', async () => {
   const result = await ensureSendingKey({
     slug: 'demo1', smtpConfigured: true,
+    readSecrets: async () => ({ resendKeyId: 'key_1' }),
     resend: {
       listKeys: async () => ({ data: [{ id: 'key_1', name: 'wd-demo1' }] }),
       listDomains: async () => { throw new Error('not needed'); },
@@ -135,6 +138,23 @@ test('an existing sending key with configured SMTP is unchanged', async () => {
     },
   });
   assert.deepEqual(result, { created: false, keyId: 'key_1', supersededKeyIds: [] });
+});
+
+test('configured SMTP keeps the recorded new Resend key after an old-key deletion failed', async () => {
+  const resend = {
+    listKeys: async () => ({ data: [
+      { id: 'old-first', name: 'wd-demo1', created_at: '2026-11-10T00:00:00Z' },
+      { id: 'new-second', name: 'wd-demo1', created_at: '2026-11-11T00:00:00Z' },
+    ] }),
+    listDomains: async () => { throw new Error('must not create another key'); },
+    createKey: async () => { throw new Error('must not create another key'); },
+  };
+  for (const secrets of [{ resendKeyId: 'new-second' }, {}]) {
+    const result = await ensureSendingKey({
+      slug: 'demo1', smtpConfigured: true, resend, readSecrets: async () => secrets,
+    });
+    assert.deepEqual(result, { created: false, keyId: 'new-second', supersededKeyIds: [] });
+  }
 });
 
 test('email replacement creates and patches before deleting every superseded key', async (t) => {
@@ -370,7 +390,7 @@ test('owner recovery uses the exact redirect and invites carry owner metadata wi
   assert.match(sql[1], /auth-owner/);
 });
 
-test('an existing login preserves its metadata, gains owner=true, then receives recovery', async () => {
+test('an already signed-in owner is linked without metadata changes or another email', async () => {
   const calls = [];
   const sql = [];
   const owner = await ensureOwner({
@@ -384,12 +404,10 @@ test('an existing login preserves its metadata, gains owner=true, then receives 
         : {});
     },
   });
-  assert.equal(owner.created, false);
-  const metadataUpdate = new URL(calls[1].url);
-  assert.equal(metadataUpdate.pathname, '/auth/v1/admin/users/existing-auth');
-  assert.equal(calls[1].options.method, 'PUT');
-  assert.deepEqual(JSON.parse(calls[1].options.body), { user_metadata: { name: 'Owner', custom: 'keep', owner: true } });
-  assert.equal(new URL(calls[2].url).pathname, '/auth/v1/recover');
+  assert.deepEqual(owner, { created: false, authId: 'existing-auth', emailSent: false });
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url).pathname, '/auth/v1/admin/users');
+  assert.equal(calls.some(({ options }) => ['PUT', 'POST'].includes(options.method)), false);
   assert.match(sql[1], /existing-auth/);
 });
 
@@ -411,7 +429,7 @@ test('a linked owner receives recovery on resume instead of being mistaken for e
   assert.equal(calls.some(({ options }) => options.method === 'PUT'), false);
 });
 
-async function runOwnerGate({ smtpHost, deployment, skipHosting = false }) {
+async function runOwnerGate({ smtpHost, deployment, skipHosting = false, authUsers = [] }) {
   const sql = [];
   const authCalls = [];
   const writes = [];
@@ -427,7 +445,7 @@ async function runOwnerGate({ smtpHost, deployment, skipHosting = false }) {
     runSql: async (ref, query) => { sql.push(query); return []; },
     authFetch: async (url, options) => {
       authCalls.push({ url, options });
-      return response(url.includes('/admin/users') ? { users: [] } : { id: 'new-owner-auth' });
+      return response(url.includes('/admin/users') ? { users: authUsers } : { id: 'new-owner-auth' });
     },
     sink: async (slug, value) => writes.push(value), log: () => {},
   });
@@ -457,6 +475,16 @@ test('skip-hosting explicitly allows the owner invitation', async () => {
   assert.equal(authCalls.some(({ url }) => url.includes('/invite')), true);
 });
 
+test('owner-invite skips delivery when the admin login has already signed in', async () => {
+  const { result, authCalls, writes } = await runOwnerGate({
+    smtpHost: 'smtp.resend.com', skipHosting: true,
+    authUsers: [{ id: 'signed-in', email: companyOptions.ownerEmail, last_sign_in_at: '2026-11-10T00:00:00Z' }],
+  });
+  assert.equal(result.status, 'done');
+  assert.equal(writes.at(-1).steps['owner-invite'].status, 'skipped');
+  assert.equal(authCalls.some(({ url }) => url.includes('/invite') || url.includes('/recover')), false);
+});
+
 test('owner-link dry runs read the ordered roster but never fetch a service key', async () => {
   const queries = [];
   const dry = await sendOwnerLink({
@@ -484,6 +512,7 @@ test('owner-link refuses an unknown email unless replacement is explicit, then l
   const queries = [];
   const sent = await sendOwnerLink({
     company, email: 'new@example.com', replaceOwner: true, send: true,
+    checkHosting: async () => ({ ready: true }),
     query: async (ref, query) => { queries.push(query); return query.startsWith('SELECT') ? owners : []; },
     call: async (path) => path.endsWith('/config/auth')
       ? { smtp_host: 'smtp.resend.com' }
@@ -495,6 +524,51 @@ test('owner-link refuses an unknown email unless replacement is explicit, then l
   assert.deepEqual(sent, { email: 'new@example.com', sent: true, delivery: 'recovery', replaceOwner: true });
   assert.match(queries.at(-1), /UPDATE public.users SET email = 'new@example.com'/);
   assert.match(queries.at(-1), /auth_uid = 'new-auth'/);
+});
+
+test('owner-link hosting status requires a READY production deployment and a ready domain', async () => {
+  const company = { slug: 'demo1', origin: origins.origin };
+  let domainOptions;
+  const ready = await ownerHostingStatus(company, {
+    request: async (path) => {
+      assert.equal(path, '/v9/projects/wd-demo1');
+      return { id: 'prj_fake', latestDeployments: [{ id: 'dpl_fake', target: 'production', readyState: 'READY' }] };
+    },
+    domainStatus: async (options) => { domainOptions = options; return { status: 'ready', detail: 'domain ready' }; },
+  });
+  assert.equal(ready.ready, true);
+  assert.equal(domainOptions.projectId, 'prj_fake');
+  assert.equal(domainOptions.host, 'demo1.app.wassel.re');
+  assert.equal(domainOptions.timeoutMs, 0);
+  const building = await ownerHostingStatus(company, {
+    request: async () => ({ id: 'prj_fake', latestDeployments: [{ id: 'dpl_fake', target: 'production', readyState: 'BUILDING' }] }),
+    domainStatus: async () => { throw new Error('must not check domain before deployment is READY'); },
+  });
+  assert.equal(building.ready, false);
+  assert.match(building.detail, /BUILDING/);
+});
+
+test('owner-link refuses unready hosting and --force deliberately bypasses only that gate', async () => {
+  const company = { ref: 'fakecompanyref000001', origin: origins.origin };
+  const owners = [{ id: 'owner-row', email: 'owner@example.com', name_en: 'Owner' }];
+  await assert.rejects(sendOwnerLink({
+    company, send: true,
+    query: async () => owners,
+    checkHosting: async () => ({ ready: false, detail: 'latest deployment is BUILDING' }),
+    call: async () => { throw new Error('must refuse before Auth or keys'); },
+  }), /production hosting is not ready.*--force/);
+  const sent = await sendOwnerLink({
+    company, send: true, force: true,
+    query: async (ref, query) => query.startsWith('SELECT') ? owners : [],
+    checkHosting: async () => { throw new Error('force must bypass the hosting check'); },
+    call: async (path) => path.endsWith('/config/auth')
+      ? { smtp_host: 'smtp.resend.com' }
+      : [{ name: 'service_role', api_key: 'fake-service-key' }],
+    fetchImpl: async (url) => response(url.includes('/admin/users')
+      ? { users: [{ id: 'signed-in', email: 'owner@example.com', last_sign_in_at: '2026-11-01T00:00:00Z' }] }
+      : {}),
+  });
+  assert.deepEqual(sent, { email: 'owner@example.com', sent: true, delivery: 'recovery' });
 });
 
 test('a missing AI-billing issuer is needs-attention with an owner action', async () => {
@@ -616,31 +690,39 @@ test('AI key details use key or name, and skipped or dry-run plans have a redepl
   assert.equal(received.projectId, 'prj_fake');
 });
 
-test('needs-attention is resumable, exits through a successful result and prints Still to do with a summary', async (t) => {
+test('resume skips every done step and GitHub gets one warning per Still-to-do item', async (t) => {
   const directory = temporaryDirectory(t);
   const summaryPath = join(directory, 'summary.md');
   writeFileSync(summaryPath, '');
   const ran = [];
-  const steps = ['database', 'migrations', 'capture'].map((key) => ({ key, label: key, run: async () => {
+  const steps = ['database', 'migrations', 'profile', 'capture'].map((key) => ({ key, label: key, run: async () => {
     ran.push(key);
-    return key === 'migrations' ? { status: 'needs-attention', detail: 'waiting', action: 'node exact-command --yes' } : key;
+    if (key === 'migrations') return { status: 'needs-attention', detail: 'waiting', action: 'node exact-command --yes' };
+    if (key === 'capture') return { status: 'needs-attention', detail: 'also waiting', action: 'node second-command --yes' };
+    return key;
   } }));
   const registry = { companies: {}, onboarding: { demo1: {
     context: { ref: 'fakecompanyref000001' },
-    steps: { database: { status: 'done' }, migrations: { status: 'needs-attention' } },
+    steps: { database: { status: 'done' }, migrations: { status: 'needs-attention' }, profile: { status: 'done' } },
   } } };
   const writes = [];
   const logs = [];
   const result = await runOnboarding({ ...companyOptions, resume: true }, {
-    steps, registry, sink: async (slug, value) => writes.push(value), summaryPath, log: (line) => logs.push(line),
+    steps, registry, sink: async (slug, value) => writes.push(value), summaryPath,
+    githubActions: true, log: (line) => logs.push(line),
   });
-  assert.deepEqual(ran, ['migrations', 'capture']);
+  assert.deepEqual(ran, ['migrations', 'capture'], 'done profile after an unfinished step must not rerun');
   assert.equal(result.status, 'needs-attention');
   assert.equal(writes.at(-1).status, 'needs-attention');
   assert.match(logs.join('\n'), /Still to do[\s\S]*node exact-command --yes/);
+  const warnings = logs.filter((line) => line.startsWith('::warning ::'));
+  assert.deepEqual(warnings, [
+    '::warning ::migrations: node exact-command --yes',
+    '::warning ::capture: node second-command --yes',
+  ]);
   assert.match(readFileSync(summaryPath, 'utf8'), /## Still to do\n- `migrations`: node exact-command --yes/);
   const recorder = createStepRecorder({ slug: 'demo1', sink: async () => {}, initial: writes.at(-1) });
-  assert.equal(recorder.firstUnfinished(['database', 'migrations', 'capture']), 'migrations');
+  assert.equal(recorder.firstUnfinished(['database', 'migrations', 'profile', 'capture']), 'migrations');
 });
 
 test('failed runs keep partial state outside companies and redact SQL/vault errors completely', async () => {
@@ -798,6 +880,17 @@ test('dry-run prints concrete masked plans without provider calls or HTML', asyn
   assert.equal(output.includes('<table'), false);
   assert.equal(output.includes('smtp_pass'), false);
   assert.equal(output.includes('{{company_name'), false);
+  process.env.SUPABASE_ACCESS_TOKEN = 'fake-management-token';
+  const presentLogs = [];
+  await runOnboarding({ ...companyOptions, dryRun: true }, {
+    readRegistry: forbidden, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
+    runSql: forbidden, deployHosting: forbidden, importModule: forbidden,
+    readSecrets: forbidden, writeSecrets: forbidden,
+    spawn: () => { calls += 1; }, sink: forbidden, log: (line) => presentLogs.push(line),
+  });
+  assert.match(presentLogs.join('\n'), /SUPABASE_ACCESS_TOKEN is present/);
+  assert.equal(presentLogs.join('\n').includes('missing SUPABASE_ACCESS_TOKEN'), false);
+  assert.equal(calls, 0);
 });
 
 test('Auth settings print only changed fields and require explicit redirects/templates', async () => {
@@ -924,6 +1017,7 @@ test('workflows require both actors, resume support and an explicit setup-progre
   assert.match(onboarding, /resume:\n[\s\S]*?type: boolean/);
   assert.match(onboarding, /args\+=\(--resume\)/);
   assert.match(onboarding, /args\+=\(--skip-hosting\)/);
+  assert.match(onboarding, /timeout-minutes: 60/);
   assert.match(progress, /setup-progress\.mjs --write/);
   const runbook = readFileSync(new URL('../../docs/onboarding.md', import.meta.url), 'utf8');
   assert.match(runbook, /FLEET_CONTROL_REF` alone does not select either control store/);

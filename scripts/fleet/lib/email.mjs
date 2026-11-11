@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { writeCompanySecretsAsync } from './secrets.mjs';
+import { readCompanySecretsAsync, writeCompanySecretsAsync } from './secrets.mjs';
 
 export const AUTH_EMAIL_SETTINGS = JSON.parse(readFileSync(new URL('../../../config/auth-email-templates/settings.json', import.meta.url), 'utf8'));
 
@@ -85,13 +85,19 @@ export async function ensureSendingKey({
   dryRun,
   smtpConfigured = false,
   rotate = false,
+  readSecrets = readCompanySecretsAsync,
   writeSecrets = writeCompanySecretsAsync,
 }) {
   if (dryRun) return { created: false, dryRun: true };
   const listed = await resend.listKeys();
   const name = `wd-${slug}`;
   const existing = (listed.data ?? []).filter((key) => key.name === name);
-  if (existing.length && smtpConfigured && !rotate) return { created: false, keyId: existing[0].id, supersededKeyIds: [] };
+  if (existing.length && smtpConfigured && !rotate) {
+    const stored = await readSecrets(slug);
+    const selected = existing.find((key) => key.id === stored.resendKeyId)
+      ?? existing.reduce((newest, key) => Date.parse(key.created_at ?? '') > Date.parse(newest.created_at ?? '') ? key : newest);
+    return { created: false, keyId: selected.id, supersededKeyIds: [] };
+  }
 
   const domains = await resend.listDomains();
   const domain = (domains.data ?? []).find((entry) => entry.name === 'wassel.re');

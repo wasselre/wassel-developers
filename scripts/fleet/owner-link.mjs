@@ -1,9 +1,26 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
 import { api, runSql } from './lib/supabase.mjs';
+import { vercel, waitForDomain } from './lib/hosting.mjs';
 import {
   activeRegistryCompanies, quote, readFleetRegistry, safeStepDetail, sendOwnerSignInEmail, SYSTEM_ADMINISTRATOR_PROFILE,
 } from './lib/onboardingSteps.mjs';
+
+export async function ownerHostingStatus(company, { request = vercel, domainStatus = waitForDomain, now = Date.now } = {}) {
+  const projectName = company.hosting ?? (company.slug ? `wd-${company.slug}` : null);
+  if (!projectName) throw new Error('The company needs a hosting project name or slug.');
+  const project = await request(`/v9/projects/${projectName}`);
+  const deployment = (project.latestDeployments ?? []).find((entry) => entry.target === 'production')
+    ?? project.latestDeployments?.[0];
+  if (!deployment) return { ready: false, detail: 'no deployment was found' };
+  if (deployment.readyState !== 'READY') {
+    return { ready: false, detail: `latest deployment ${deployment.id ?? ''} is ${deployment.readyState ?? 'not READY'}`, deployment };
+  }
+  const domain = await domainStatus({
+    host: new URL(company.origin).hostname, projectId: project.id, call: request, timeoutMs: 0, now,
+  });
+  return { ready: domain.status === 'ready', detail: domain.detail, deployment, domain };
+}
 
 async function serviceRoleKey(ref, call) {
   const keys = await call(`/projects/${ref}/api-keys?reveal=true`);
@@ -18,9 +35,12 @@ export async function sendOwnerLink({
   name,
   send = false,
   replaceOwner = false,
+  force = false,
   call = api,
   query = runSql,
   fetchImpl,
+  request = vercel,
+  checkHosting = ownerHostingStatus,
 }) {
   if (!company?.ref || !company.origin) throw new Error('The company needs a project ref and origin.');
   const owners = await query(company.ref, `SELECT id, email, name_en, auth_uid FROM public.users
@@ -38,6 +58,12 @@ export async function sendOwnerLink({
   if (!person?.email) throw new Error('Pass --email; no active system owner was found.');
   if (!send) return { email: person.email, sent: false, ...(replacing ? { replaceOwner: true } : {}) };
 
+  if (!force) {
+    const hosting = await checkHosting(company, { request });
+    if (!hosting.ready) {
+      throw new Error(`owner email not sent — production hosting is not ready (${hosting.detail}); use --force to override.`);
+    }
+  }
   const auth = await call(`/projects/${company.ref}/config/auth`);
   if (auth.smtp_host !== 'smtp.resend.com') {
     throw new Error('owner email not sent — no company email sender: configure Resend SMTP first.');
@@ -82,6 +108,7 @@ export async function main(argv = process.argv.slice(2), {
     name: option('name'),
     send: argv.includes('--send'),
     replaceOwner: argv.includes('--replace-owner'),
+    force: argv.includes('--force'),
     ...dependencies,
   });
   log(result.sent

@@ -104,49 +104,55 @@ async function ensureOwnerMetadata({ url, apiKey, user, name, fetchImpl }) {
   if (!updated.ok) throw new Error(`Could not set the owner's metadata: ${updated.status} ${updated.data?.error_code ?? updated.data?.msg ?? ''}`);
 }
 
-export async function sendOwnerPasswordEmail({ url, apiKey, email, name, origin, user, fetchImpl }) {
+export async function sendOwnerPasswordEmail({ url, apiKey, email, name, origin, user, fetchImpl, skipSignedIn = false }) {
   const owner = user ?? await findAuthUserByEmail({ url, apiKey, email, fetchImpl });
+  if (skipSignedIn && owner?.last_sign_in_at) return { delivery: 'already-signed-in', authId: owner.id, emailSent: false };
   await ensureOwnerMetadata({ url, apiKey, user: owner, name, fetchImpl });
   const redirect = `${origin}/auth/reset-password`;
   const sent = await authRequest(url, apiKey, `/recover?redirect_to=${encodeURIComponent(redirect)}`, { email }, { fetchImpl });
   if (!sent.ok) throw new Error(`Could not send the owner's password email: ${sent.status} ${sent.data?.error_code ?? sent.data?.msg ?? ''}`);
+  return { delivery: 'recovery', authId: owner?.id ?? null, emailSent: true };
 }
 
-export async function sendOwnerSignInEmail({ url, apiKey, email, name, origin, fetchImpl }) {
+export async function sendOwnerSignInEmail({ url, apiKey, email, name, origin, fetchImpl, skipSignedIn = false }) {
   let user = await findAuthUserByEmail({ url, apiKey, email, fetchImpl });
+  if (skipSignedIn && user?.last_sign_in_at) return { delivery: 'already-signed-in', authId: user.id, emailSent: false };
   if (!user?.last_sign_in_at) {
     const redirect = `${origin}/auth/reset-password`;
     const invited = await authRequest(url, apiKey, `/invite?redirect_to=${encodeURIComponent(redirect)}`, {
       email, data: { owner: true, name },
     }, { fetchImpl });
-    if (invited.ok && invited.data.id) return { delivery: 'invite', authId: invited.data.id };
+    if (invited.ok && invited.data.id) return { delivery: 'invite', authId: invited.data.id, emailSent: true };
     if (!['email_exists', 'user_already_exists'].includes(invited.data?.error_code)) {
       throw new Error(`Could not invite the owner: ${invited.status} ${invited.data?.error_code ?? invited.data?.msg ?? ''}`);
     }
     user = await findAuthUserByEmail({ url, apiKey, email, fetchImpl });
+    if (skipSignedIn && user?.last_sign_in_at) return { delivery: 'already-signed-in', authId: user.id, emailSent: false };
   }
   if (!user?.id) throw new Error('The owner login could not be found after inviting.');
-  await sendOwnerPasswordEmail({ url, apiKey, email, name, origin, user, fetchImpl });
-  return { delivery: 'recovery', authId: user.id };
+  await sendOwnerPasswordEmail({ url, apiKey, email, name, origin, user, fetchImpl, skipSignedIn });
+  return { delivery: 'recovery', authId: user.id, emailSent: true };
 }
 
 export async function ensureOwner({ ref, url, serviceRoleKey, email, name, origin, runQuery = runSql, fetchImpl, sendEmail = true }) {
   const known = await runQuery(ref, `SELECT id, auth_uid FROM public.users WHERE lower(email) = lower(${quote(email)})`);
   if (known[0]?.auth_uid) {
-    if (sendEmail) await sendOwnerPasswordEmail({ url, apiKey: serviceRoleKey, email, origin, fetchImpl });
-    return { created: false, authId: known[0].auth_uid, emailSent: sendEmail };
+    const sent = sendEmail
+      ? await sendOwnerPasswordEmail({ url, apiKey: serviceRoleKey, email, origin, fetchImpl, skipSignedIn: true })
+      : { emailSent: false };
+    return { created: false, authId: known[0].auth_uid, emailSent: sent.emailSent };
   }
   const existing = sendEmail ? null : await findAuthUserByEmail({ url, apiKey: serviceRoleKey, email, fetchImpl });
   const sent = sendEmail
-    ? await sendOwnerSignInEmail({ url, apiKey: serviceRoleKey, email, name, origin, fetchImpl })
-    : { authId: existing?.id ?? null, delivery: 'not-sent' };
+    ? await sendOwnerSignInEmail({ url, apiKey: serviceRoleKey, email, name, origin, fetchImpl, skipSignedIn: true })
+    : { authId: existing?.id ?? null, delivery: 'not-sent', emailSent: false };
   if (known[0]) {
     await runQuery(ref, `UPDATE public.users SET auth_uid = ${sent.authId ? quote(sent.authId) : 'NULL'} WHERE id = ${quote(known[0].id)} AND auth_uid IS NULL`);
   } else {
     await runQuery(ref, `INSERT INTO public.users(name_ar, name_en, email, profile_id, auth_uid, is_active)
       VALUES (${quote(name)}, ${quote(name)}, ${quote(email)}, ${quote(SYSTEM_ADMINISTRATOR_PROFILE)}, ${sent.authId ? quote(sent.authId) : 'NULL'}, true)`);
   }
-  return { created: sent.delivery === 'invite', authId: sent.authId, emailSent: sendEmail };
+  return { created: sent.delivery === 'invite', authId: sent.authId, emailSent: sent.emailSent };
 }
 
 export async function writeCompanyProfile(ref, nameEn, nameAr, origin, query = runSql) {

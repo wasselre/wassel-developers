@@ -8,7 +8,7 @@
   "rateLimitEmailSent": 100,
   "mailerOtpExp": 86400,
   "invite": {
-    "subject": "دعوة إلى {{company_name_ar}} | Invitation to {{company_name_en}}",
+    "subject": "{{ if .Data.owner }}منصة وصل لشركتك جاهزة | Your company's Wassel is ready{{ else }}دعوة إلى {{company_name_ar}} | Invitation to {{company_name_en}}{{ end }}",
     "template": "invite.html"
   },
   "recovery": {

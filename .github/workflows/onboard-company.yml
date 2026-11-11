@@ -53,7 +53,7 @@ permissions:
 jobs:
   onboard:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check actor
         env:

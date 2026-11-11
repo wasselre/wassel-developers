@@ -11,7 +11,7 @@
 
 ### Create a company
 
-Real onboarding uses the JSON registry and ignored secret files by default. To use fleet-ops' control registry and Vault instead, explicitly set `FLEET_REGISTRY=control`, `FLEET_SECRETS=control` and the separate control project's `FLEET_CONTROL_REF`. Setting `FLEET_CONTROL_REF` alone does not select either control store:
+Real onboarding uses the JSON registry and ignored secret files by default:
 
 ```sh
 node scripts/fleet/new-company.mjs \
@@ -28,7 +28,9 @@ From a phone, open **GitHub → Actions → Onboard company → Run workflow**, 
 
 ### After the run
 
-Read **Still to do**. Each line has one exact command or owner action. `needs-attention` means the run reached the end but something remains, such as the sender, issuer, AI keys, deployment, domain or owner email; it exits 0 and `--resume` revisits those steps. An actual failure exits 1. Only a READY production deployment with a verified, correctly configured domain and an unexpired certificate triggers the owner invitation. `--skip-hosting` deliberately permits the invitation without those hosting checks.
+Read **Still to do**. Each line has one exact command or owner action. `needs-attention` means the run reached the end but something remains, such as the sender, issuer, AI keys, deployment, domain or owner email; it exits 0 and GitHub emits one warning per item. `--resume` revisits only steps that are not done or skipped. An actual failure exits 1. Only a READY production deployment with a verified, correctly configured domain and an unexpired certificate triggers the owner invitation. `--skip-hosting` deliberately permits the invitation without those hosting checks.
+
+An issuer follow-up after a GitHub run needs a laptop with `.fleet/wassel-issuer.json`, then the shown local resume command; the runner does not carry that file. This remains necessary until `fleet_issuer` exists.
 
 When AI keys are incomplete, run:
 
@@ -42,6 +44,8 @@ Then redeploy: newly linked variables take effect on the next deployment.
 
 Provider calls are **built to the published specs, not observed live**. The subsets used here are in `docs/onboarding/providers/`. In particular, a domain-restricted Resend `sending_access` key as an SMTP password is specified by the integration design but not observed live.
 
+To use fleet-ops' control registry and Vault instead of the default file stores, explicitly set `FLEET_REGISTRY=control`, `FLEET_SECRETS=control` and the separate control project's `FLEET_CONTROL_REF`. Setting `FLEET_CONTROL_REF` alone does not select either control store.
+
 ### Steps and recorder
 
 The order is:
@@ -53,7 +57,7 @@ The order is:
 
 `hosting` creates or configures the Vercel project. `ai-keys` links shared variables next. `deployment` posts `/v13/deployments` with the connected GitHub repository and `main` for test or `release` for other companies, then polls `readyState` for up to 15 minutes. ERROR/CANCELED fails the step; timeout needs attention. READY starts the separate domain wait: project-domain `verified`, `misconfigured === false`, and a `/v8/certs` entry whose `cns` contains the host and whose numeric `expiresAt` is in the future. There is no `/api/version` TLS probe.
 
-The owner step reads Auth SMTP settings first. Without `smtp.resend.com`, it still creates or links the `public.users` row but does not send email. New or never-signed-in owners use `/invite` with `data: { owner: true, name }`; existing logins use `/recover`. Redirects are query parameters. The returned Auth id is linked to the public row; no random password or persisted sign-in link is created.
+The owner step reads Auth SMTP settings first. Without `smtp.resend.com`, it still creates or links the `public.users` row but does not send email. New or never-signed-in owners use `/invite` with `data: { owner: true, name }`; existing logins use `/recover`. Onboarding checks the admin user record and skips delivery when `last_sign_in_at` is present. Redirects are query parameters. The returned Auth id is linked to the public row; no random password or persisted sign-in link is created.
 
 In file mode, each transition records `{ status, at, detail }` under top-level `onboarding[slug]`, alongside `runId`, timing, overall status and non-secret resume context. Done and skipped steps are complete on resume; failed, running and needs-attention steps are not. Control mode keeps these transitions in memory only and logs that their persistence is skipped until control step tables arrive. SQL/vault failures record only `SQL failed in <step>`. Details and `GITHUB_STEP_SUMMARY` never intentionally include credentials, and Still-to-do actions are appended to that summary.
 
@@ -71,9 +75,9 @@ The edition step calls `applyEditionToCompany({ runSql, edition, reason: 'onboar
 
 ### Email and existing companies
 
-Resend SMTP uses `smtp.resend.com:465`, user `resend`, sender `app@wassel.re`, bilingual subjects and company-filled templates. A key named `wd-<slug>` is scoped to `sending_access` on verified `wassel.re`; only its ID is stored. When replacing or rotating a key, the order is create new key → successful SMTP PATCH → delete the other same-name keys by ID. A failed PATCH leaves the old keys intact.
+Resend SMTP uses `smtp.resend.com:465`, user `resend`, sender `app@wassel.re`, bilingual subjects and company-filled templates. A key named `wd-<slug>` is scoped to `sending_access` on verified `wassel.re`; only its ID is stored. When replacing or rotating a key, the order is create new key → successful SMTP PATCH → delete the other same-name keys by ID. A failed PATCH leaves the old keys intact. On the next run, configured SMTP keeps the stored `resendKeyId` when it is still listed, or otherwise the newest listed same-name key, rather than relying on list order.
 
-Both invite and recovery templates use `{{ if .Data.owner }}…{{ else }}…{{ end }}` for owner/team wording and point to Wassel support. Supabase exposes `auth.users.user_metadata` as `.Data` on recovery too. Before `/recover`, the owner code preserves the existing metadata and merges `owner: true` and the owner's name through `PUT /auth/v1/admin/users/<id>`, so existing logins also receive the owner wording. Owner recovery never says to ignore the email; the team recovery path retains that warning. Both templates use only the design standard's named colours, text of at least 14px, Western digits, and separate RTL Arabic and LTR English fallback lines. `--rotate-email-key` rotates the sender key. Update wording on existing companies separately:
+Both invite and recovery templates use `{{ if .Data.owner }}…{{ else }}…{{ end }}` for owner/team wording and point to Wassel support. The owner invite subject is «منصة وصل لشركتك جاهزة | Your company's Wassel is ready»; team invitations retain the company-named subject. Supabase exposes `auth.users.user_metadata` as `.Data` on recovery too. Before `/recover`, the owner code preserves the existing metadata and merges `owner: true` and the owner's name through `PUT /auth/v1/admin/users/<id>`, so existing logins also receive the owner wording. Owner recovery never says to ignore the email; the team recovery path retains that warning. Both templates use only the design standard's named colours, text of at least 14px, Western digits, and separate RTL Arabic and LTR English fallback lines. `--rotate-email-key` rotates the sender key. Update wording on existing companies separately:
 
 ```sh
 node scripts/fleet/auth-settings.mjs --slug demo1 --templates --apply
@@ -88,11 +92,11 @@ node scripts/fleet/owner-link.mjs --slug demo1
 node scripts/fleet/owner-link.mjs --slug demo1 --send
 ```
 
-Owner-link is dry-run by default and fetches a Management API service key only with `--send`. Without `--email`, it selects the first active system administrator by `created_at`. Another email must match that roster or the command refuses it. `--replace-owner` explicitly updates the current owner row's email and links the new Auth login.
+Owner-link is dry-run by default and fetches a Management API service key only with `--send`. Sending first requires the company's latest production deployment to be READY and its domain to pass the same verification, DNS and certificate checks as onboarding; otherwise it refuses with a clear reason. `--force` deliberately overrides this hosting gate only. Without `--email`, it selects the first active system administrator by `created_at`. Another email must match that roster or the command refuses it. `--replace-owner` explicitly updates the current owner row's email and links the new Auth login.
 
 ### GitHub and setup progress
 
-`onboard-company.yml` is manual, limited to 45 minutes with per-slug concurrency, and defaults to dry-run. Both workflows require `GITHUB_ACTOR` and `github.triggering_actor` (passed as `TRIGGERING`) to equal nonempty `FLEET_ALLOWED_ACTOR`. Inputs travel through environment variables. Onboarding runs `npm ci` and uploads only `fleet/companies.json`.
+`onboard-company.yml` is manual, limited to 60 minutes with per-slug concurrency, and defaults to dry-run. Both workflows require `GITHUB_ACTOR` and `github.triggering_actor` (passed as `TRIGGERING`) to equal nonempty `FLEET_ALLOWED_ACTOR`. Inputs travel through environment variables. Onboarding runs `npm ci` and uploads only `fleet/companies.json`.
 
 ```sh
 node scripts/fleet/setup-progress.mjs

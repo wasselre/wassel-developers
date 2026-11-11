@@ -247,6 +247,8 @@ export interface SavedClientSummary {
   waiting_for: string | null;
   /** People who can raise the ceiling or see why the feature is paused. */
   ask_admins: { name_ar: string; name_en: string }[];
+  /** Only the wallet/postpaid mode; never a balance. Older servers omit it. */
+  billing_mode?: string | null;
   /** Edition availability and what this viewer may do about it. */
   not_in_plan?: boolean;
   can_manage_ai?: boolean;

@@ -191,10 +191,14 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
 interface AiFeaturePlan { key: string; in_plan: boolean; shown?: boolean }
 let lastFeaturePlans: AiFeaturePlan[] | null = null;
 
-function featurePlansNotInstalled(error: unknown): boolean {
+function readRpcNotInstalled(error: unknown, name: string): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /\b(?:PGRST202|42883)\b/.test(message)
-    || (/app_ai_features_in_plan/.test(message) && /could not find|does not exist|not found/i.test(message));
+    || (message.includes(name) && /could not find|does not exist|not found/i.test(message));
+}
+
+function featurePlansNotInstalled(error: unknown): boolean {
+  return readRpcNotInstalled(error, 'app_ai_features_in_plan');
 }
 
 function mergeFeaturePlans(usage: AiUsage, plans: AiFeaturePlan[] | null): AiUsage {
@@ -239,6 +243,13 @@ async function post<T>(path: string, body: Record<string, unknown>): Promise<T> 
 
 export const aiUsageApi = {
   load: (month: string | null) => withFeaturePlans(rpc<AiUsage>('app_ai_usage', { p_month: month })),
+  billingMode: async (): Promise<string> => {
+    try { return await rpc<string>('app_ai_billing_mode'); }
+    catch (error) {
+      if (readRpcNotInstalled(error, 'app_ai_billing_mode')) return 'ai_postpaid';
+      throw error;
+    }
+  },
   actions: (month: string, feature: string | null, userId: string | null, before: AiAction | null, limit = 50) => rpc<AiAction[]>('app_ai_usage_actions', {
     p_month: month, p_feature: feature, p_user_id: userId, p_before: before?.at ?? null, p_before_id: before?.id ?? null, p_limit: limit,
   }),

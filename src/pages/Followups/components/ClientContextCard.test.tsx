@@ -105,3 +105,35 @@ describe('client summary edition availability', () => {
     await act(async () => renderer.unmount());
   });
 });
+
+describe('client summary wallet budget', () => {
+  it.each([
+    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on the Plan and usage page; waiting work resumes by itself.', link: 'Plan and usage' },
+    { language: 'en' as const, payService: false, message: 'The wallet is empty. Ask Wassel to top up the wallet. Waiting work resumes by itself.', link: null },
+    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من صفحة الباقة؛ تستأنف الأعمال المنتظرة تلقائيًا.', link: 'الباقة والاستخدام' },
+    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تستأنف الأعمال المنتظرة تلقائيًا.', link: null },
+  ])('shows wallet waiting work in $language with payService=$payService', async ({ language, payService, message, link }) => {
+    state.language = language;
+    state.payService = payService;
+    const { renderer } = await mount({ ...baseSummary, pending: true, waiting_for: 'budget_reached', billing_mode: 'wallet' });
+    expect(text(renderer)).toContain(message);
+    expect(text(renderer)).not.toContain('raise the ceiling');
+    expect(text(renderer)).not.toContain('رفع السقف');
+    const planLink = renderer.root.findAll((node) => node.type === 'a' && node.props.href === '/settings/plan');
+    if (link) {
+      expect(planLink).toHaveLength(1);
+      expect(text(renderer)).toContain(link);
+    } else {
+      expect(planLink).toHaveLength(0);
+    }
+    await act(async () => renderer.unmount());
+  });
+
+  it('keeps the postpaid ceiling explanation', async () => {
+    const { renderer } = await mount({ ...baseSummary, waiting_for: 'budget_reached', billing_mode: 'ai_postpaid' });
+    expect(text(renderer)).toContain("AI is paused for this month's ceiling");
+    expect(text(renderer)).toContain('raise the ceiling');
+    expect(text(renderer)).not.toContain('The wallet is empty');
+    await act(async () => renderer.unmount());
+  });
+});

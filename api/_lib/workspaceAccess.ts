@@ -23,13 +23,17 @@ export async function holdsAny(db: Pick<SupabaseClient, 'rpc'>, needs: readonly 
   return false;
 }
 
-/** For an endpoint inside withAuth: answers 403 unless the caller holds one of the permissions. */
-export async function requirePermission(req: Request, needs: readonly Need[]): Promise<void> {
+/** Database reads under the caller's own JWT, never the service role. */
+export function callerSupabase(req: Request): SupabaseClient {
   const authorization = req.headers.get('Authorization');
   if (!authorization?.toLowerCase().startsWith('bearer ')) throw new AuthError(401, 'missing bearer token');
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const anon = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY;
   if (!url || !anon) throw new AuthError(503, 'Authentication is not configured.');
-  const db = createClient(assertProjectUrl(url), anon, { auth: { persistSession: false }, global: { headers: { Authorization: authorization } } });
-  if (!(await holdsAny(db, needs))) throw new AuthError(403, 'Workspace permission required.');
+  return createClient(assertProjectUrl(url), anon, { auth: { persistSession: false }, global: { headers: { Authorization: authorization } } });
+}
+
+/** For an endpoint inside withAuth: answers 403 unless the caller holds one of the permissions. */
+export async function requirePermission(req: Request, needs: readonly Need[]): Promise<void> {
+  if (!(await holdsAny(callerSupabase(req), needs))) throw new AuthError(403, 'Workspace permission required.');
 }

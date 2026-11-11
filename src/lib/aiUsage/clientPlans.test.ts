@@ -62,4 +62,14 @@ describe('AI usage plan reads after writes', () => {
     expect(loaded.features[0]?.in_plan).toBeUndefined();
     expect(loaded.features[0]?.shown).toBeUndefined();
   });
+
+  it('reads only the billing mode and retains postpaid behavior with an older database', async () => {
+    rpc.mockResolvedValue({ data: 'wallet', error: null });
+    await expect(aiUsageApi.billingMode()).resolves.toBe('wallet');
+    expect(rpc).toHaveBeenCalledWith('app_ai_billing_mode', {});
+    rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find app_ai_billing_mode' } });
+    await expect(aiUsageApi.billingMode()).resolves.toBe('ai_postpaid');
+    rpc.mockResolvedValue({ data: null, error: { message: 'synthetic mode-read failure' } });
+    await expect(aiUsageApi.billingMode()).rejects.toThrow('synthetic mode-read failure');
+  });
 });

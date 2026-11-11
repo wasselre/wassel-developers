@@ -5,6 +5,9 @@ import type { IncomingMessage, ServerResponse } from 'http';
 // with a plain reason, and the worker puts each refused job back to wait and stops its batches.
 const s = vi.hoisted(() => ({
   refuse: null as null | { reason: 'budget_reached' | 'feature_paused' | 'feature_not_offered'; retryAt: string | null },
+  billingMode: 'ai_postpaid' as string | null,
+  billingModeError: false,
+  payService: false,
   rpc: [] as [string, Record<string, unknown>][],
   claims: 0,
 }));
@@ -14,7 +17,23 @@ vi.mock('../auth', () => ({
   jsonOk: (body: unknown) => Response.json(body),
   jsonError: (status: number, error: string) => Response.json({ error }, { status }),
 }));
-vi.mock('../workspaceAccess', () => ({ requirePermission: async () => undefined }));
+vi.mock('../workspaceAccess', () => ({
+  requirePermission: async () => undefined,
+  callerSupabase: () => ({
+    rpc: async (name: string, args: Record<string, unknown> = {}) => {
+      s.rpc.push([name, args]);
+      if (name === 'app_ai_billing_mode') {
+        return s.billingModeError
+          ? { data: null, error: new Error('synthetic mode-read failure') }
+          : { data: s.billingMode, error: null };
+      }
+      return { data: null, error: null };
+    },
+  }),
+}));
+vi.mock('../../../src/lib/isolation/policy.js', () => ({
+  apiPathEnabled: (path: string) => path === '/api/billing/pay' && s.payService,
+}));
 vi.mock('../clientSummaryAi', async () => {
   const { AiBudgetRefusal } = await import('../aiUsage');
   return {
@@ -62,6 +81,7 @@ async function runWorker(): Promise<{ status: number; body: { done: Record<strin
 
 beforeEach(() => {
   s.refuse = null; s.rpc = []; s.claims = 0;
+  s.billingMode = 'ai_postpaid'; s.billingModeError = false; s.payService = false;
   process.env.CLIENT_SUMMARY_WORKER_SECRET = 'test-secret';
 });
 
@@ -88,6 +108,33 @@ describe('the client summary when the AI budget refuses', () => {
     res = await ask();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ result: 'A short summary.' });
+  });
+
+  it.each([
+    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on the Plan and usage page; waiting work resumes by itself.' },
+    { language: 'en' as const, payService: false, message: 'The wallet is empty. Ask Wassel to top up the wallet. Waiting work resumes by itself.' },
+    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من صفحة الباقة؛ تستأنف الأعمال المنتظرة تلقائيًا.' },
+    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تستأنف الأعمال المنتظرة تلقائيًا.' },
+  ])('uses wallet wording in $language with payService=$payService', async ({ language, payService, message }) => {
+    s.refuse = { reason: 'budget_reached', retryAt: null };
+    s.billingMode = 'wallet';
+    s.payService = payService;
+    const res = await ask(language);
+    expect(res.status).toBe(409);
+    expect((await res.json() as { error: string }).error).toBe(message);
+    expect(s.rpc.filter(([name]) => name === 'app_ai_billing_mode')).toEqual([['app_ai_billing_mode', {}]]);
+  });
+
+  it('uses neutral waiting wording when the caller-scoped mode read fails', async () => {
+    s.refuse = { reason: 'budget_reached', retryAt: null };
+    s.billingModeError = true;
+    let res = await ask('en');
+    expect((await res.json() as { error: string }).error).toBe('AI summaries are paused for now. They resume by themselves; see Settings > AI use.');
+    res = await ask('ar');
+    const message = (await res.json() as { error: string }).error;
+    expect(message).toBe('ملخصات العملاء متوقفة مؤقتًا. تستأنف تلقائيًا؛ راجع استخدام الذكاء الاصطناعي.');
+    expect(message).not.toContain('synthetic mode-read failure');
+    expect(message).not.toContain('رفع السقف');
   });
 
   it('puts each refused job back to wait and stops taking batches', async () => {

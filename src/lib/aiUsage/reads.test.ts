@@ -57,6 +57,9 @@ vi.mock('react', async () => {
 
 const store = vi.hoisted(() => ({
   language: 'en' as 'en' | 'ar',
+  billingMode: 'ai_postpaid',
+  billingModeError: false,
+  payService: true,
   toasts: [] as { message: string; tone: string }[],
 }));
 
@@ -75,7 +78,7 @@ vi.mock('@/stores/appStore', () => {
 });
 
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
-vi.mock('@/lib/services', () => ({ serviceOn: () => true }));
+vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/billing/pay' ? store.payService : true }));
 vi.mock('@/pages/Settings/components/BackToSettings', () => ({ default: () => null }));
 
 type ApiMethod = keyof AiUsageApi;
@@ -106,6 +109,9 @@ class FakeApi {
 
   readonly api: AiUsageApi = {
     load: (month) => this.defer<AiUsage>('load', [month]),
+    billingMode: () => store.billingModeError
+      ? Promise.reject(new Error('synthetic billing-mode failure'))
+      : Promise.resolve(store.billingMode),
     actions: (month, feature, userId, before, limit) =>
       this.defer<AiAction[]>('actions', [month, feature, userId, before, limit]),
     saveSettings: (ceiling, shares, people, version) =>
@@ -433,6 +439,9 @@ let assignMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   store.language = 'en';
+  store.billingMode = 'ai_postpaid';
+  store.billingModeError = false;
+  store.payService = true;
   store.toasts = [];
   navigate = null;
   effectReplay.active = false;
@@ -1413,6 +1422,70 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.text()).toContain('77');
     expect(page.text()).not.toContain('55');
     expect(page.fake.calls.filter((call) => call.name === 'actions')).toHaveLength(2);
+  });
+
+  it.each([
+    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on the Plan and usage page; waiting work resumes by itself.', link: 'Plan and usage' },
+    { language: 'en' as const, payService: false, message: 'The wallet is empty. Ask Wassel to top up the wallet. Waiting work resumes by itself.', link: null },
+    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من صفحة الباقة؛ تستأنف الأعمال المنتظرة تلقائيًا.', link: 'الباقة والاستخدام' },
+    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تستأنف الأعمال المنتظرة تلقائيًا.', link: null },
+  ])('shows wallet budget waits without ceiling controls in $language with payService=$payService', async ({ language, payService, message, link }) => {
+    store.language = language;
+    store.billingMode = 'wallet';
+    store.payService = payService;
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      budget_state: 'closed', remaining_sar: 0, can_pay: true,
+      features: [{ ...feature('client_summary'), blocked: 'budget_reached', waiting: 1 }],
+    }));
+    await settle(page.fake.next('actions'), []);
+    expect(page.text()).toContain(message);
+    expect(page.text()).not.toContain('raise the ceiling');
+    expect(page.text()).not.toContain('رفع السقف');
+    expect(page.hosts('input').some((node) => node.props.type === 'number')).toBe(false);
+    expect(page.hosts('button').some((node) => /Raise the ceiling|رفع السقف/.test(nodeText(node)))).toBe(false);
+    expect(page.hosts('button').some((node) => node.props['aria-label'] === 'Change the ceiling' || node.props['aria-label'] === 'تعديل السقف')).toBe(false);
+    expect(page.text()).not.toContain('Add AI credit by card');
+    expect(page.text()).not.toContain('إضافة رصيد ذكاء اصطناعي بالبطاقة');
+    const planLinks = page.hosts('a').filter((node) => node.props.href === '/settings/plan');
+    expect(planLinks).toHaveLength(link ? 2 : 0);
+    if (link) expect(page.text()).toContain(link);
+  });
+
+  it('keeps postpaid ceiling controls and saves wallet alerts without changing a ceiling', async () => {
+    const postpaidPage = await mount('usage');
+    await settle(postpaidPage.fake.next('load'), usage({ budget_state: 'closed', remaining_sar: 0, can_pay: true }));
+    await settle(postpaidPage.fake.next('actions'), []);
+    expect(postpaidPage.button('Raise the ceiling')).toBeDefined();
+    expect(postpaidPage.button('Change')).toBeDefined();
+    expect(postpaidPage.ceilingInput()).toBeDefined();
+    expect(postpaidPage.text()).toContain('Add AI credit by card');
+    expect(postpaidPage.text()).not.toContain('The wallet is empty');
+
+    store.billingMode = 'wallet';
+    const walletPage = await mount('usage');
+    await settle(walletPage.fake.next('load'), usage({ budget_state: 'closed', remaining_sar: 0 }));
+    await settle(walletPage.fake.next('actions'), []);
+    await walletPage.click('Save');
+    const write = walletPage.fake.next('saveSettings');
+    expect(write.args).toEqual([null, [50, 80, 100], [], 1]);
+    await settle(write, usage({ budget_state: 'closed', remaining_sar: 0, settings: { ceiling_sar: null, alert_pcts: [50, 80, 100], alert_user_ids: [], version: 2, people: [] } }));
+    await settle(walletPage.fake.next('actions'), []);
+    expect(walletPage.text()).toContain('Saved.');
+  });
+
+  it('keeps budget wording neutral when the billing mode cannot be read', async () => {
+    store.billingModeError = true;
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({ budget_state: 'closed', remaining_sar: 0 }));
+    await settle(page.fake.next('actions'), []);
+    expect(diagnostic).toHaveBeenCalled();
+    expect(page.text()).toContain('AI work is waiting for billing');
+    expect(page.text()).toContain('Some AI work is waiting. It resumes when billing allows it.');
+    expect(page.text()).not.toContain('synthetic billing-mode failure');
+    expect(page.hosts('button').some((node) => nodeText(node).includes('Raise the ceiling'))).toBe(false);
+    expect(page.hosts('input').some((node) => node.props.type === 'number')).toBe(false);
   });
 
   it('shows the plan message without a switch or queue for unavailable features in English and Arabic', async () => {

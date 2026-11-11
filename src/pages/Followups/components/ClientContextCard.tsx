@@ -18,6 +18,7 @@ import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import { loadSavedSummary, requestSummaryRewrite, type SavedClientSummary } from '@/lib/clientSummary/client';
 import { startClientSummaryPolling } from '@/lib/clientSummary/poll';
 import { aiSupportContact, featurePlanText } from '@/lib/aiUsage/client';
+import WalletBudgetNotice from '@/lib/aiUsage/WalletBudgetNotice';
 // The chat popup's code loads when it is first opened.
 const WhatsAppHistoryPanel = lazy(() => import('@/pages/Records/components/WhatsAppHistoryPanel'));
 
@@ -140,7 +141,9 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
     .map((a) => (isAr ? a.name_ar || a.name_en : a.name_en || a.name_ar))
     .filter(Boolean).join(isAr ? '، ' : ', ')
     || (isAr ? 'مدير النظام في شركتك' : "your company's admin");
-  const waitingMessage = !waiting ? '' : waiting === 'budget_reached' || waiting === 'budget_tight'
+  const waitingMessage = !waiting ? '' : waiting === 'budget_reached' && saved?.billing_mode === 'wallet'
+    ? <WalletBudgetNotice isAr={isAr} />
+    : waiting === 'budget_reached' || waiting === 'budget_tight'
     ? (isAr
       ? `الذكاء الاصطناعي متوقف لبلوغ سقف هذا الشهر، فينتظر هذا الملخص. اطلب من ${adminNames} رفع السقف في استخدام الذكاء الاصطناعي، وسيُحدَّث الملخص تلقائيًا بعدها.`
       : `AI is paused for this month's ceiling, so this summary waits. Ask ${adminNames} to raise the ceiling in AI use; the summary updates by itself afterwards.`)

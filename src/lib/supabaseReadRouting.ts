@@ -61,6 +61,7 @@
  * ai_ceiling, ai_prepaid_available, ai_waiting, ai_client_statement, has) only read. The month's row is
  * made by the server's budget hold, never by these. app_ai_features_in_plan (20261112500002) reads only
  * the feature registry and the optional, STABLE edition entitlement through ai_feature_in_plan.
+ * app_ai_billing_mode reads only the optional wallet's mode through its STABLE helper, never money.
  *
  * app_company_profile_public and app_company_profile_get (2026-11-01) are STABLE,
  * read one row and call only app_user_id and has, which read.
@@ -73,6 +74,7 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_access_me: [],
   app_access_workspace: [],
   app_modules_me: [],
+  app_ai_billing_mode: [],
   app_ai_estimate: [],
   app_ai_features_in_plan: [],
   app_ai_invoice: [],

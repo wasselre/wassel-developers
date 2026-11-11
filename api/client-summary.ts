@@ -17,7 +17,9 @@ import { isolatedHandler } from './_lib/isolation.js';
  */
 
 import { withAuth, jsonError, jsonOk } from './_lib/auth.js';
-import { requirePermission } from './_lib/workspaceAccess.js';
+import { callerSupabase, requirePermission } from './_lib/workspaceAccess.js';
+import { apiPathEnabled } from '../src/lib/isolation/policy.js';
+import { walletBudgetText } from '../src/lib/aiUsage/wallet.js';
 import { SYSTEM_PROMPT, kimiSummary, summaryUserContent } from './_lib/clientSummaryAi.js';
 import { isAiBudgetRefusal } from './_lib/aiUsage.js';
 
@@ -58,9 +60,25 @@ async function handler(req: Request): Promise<Response> {
             ? 'Client summaries are not in your plan. Ask Wassel.'
             : 'ملخصات العملاء ليست ضمن باقتك. تواصل مع وصل.');
         }
-        return jsonError(409, err.reason === 'budget_reached'
-          ? 'AI is paused: the AI ceiling for this month is reached. An admin can raise it in Settings > AI use.'
-          : 'AI summaries are paused for now. They resume by themselves; see Settings > AI use.');
+        if (err.reason === 'budget_reached') {
+          let billingMode: string | null = null;
+          try {
+            const { data, error } = await callerSupabase(req).rpc('app_ai_billing_mode');
+            if (!error && typeof data === 'string') billingMode = data;
+          } catch {
+            billingMode = null;
+          }
+          if (billingMode === 'wallet') {
+            return jsonError(409, walletBudgetText(body.language !== 'en', apiPathEnabled('/api/billing/pay')));
+          }
+          if (billingMode === 'ai_postpaid') {
+            return jsonError(409, 'AI is paused: the AI ceiling for this month is reached. An admin can raise it in Settings > AI use.');
+          }
+          return jsonError(409, body.language === 'en'
+            ? 'AI summaries are paused for now. They resume by themselves; see Settings > AI use.'
+            : 'ملخصات العملاء متوقفة مؤقتًا. تستأنف تلقائيًا؛ راجع استخدام الذكاء الاصطناعي.');
+        }
+        return jsonError(409, 'AI summaries are paused for now. They resume by themselves; see Settings > AI use.');
       }
       return jsonError(502, `client-summary failed: ${err instanceof Error ? err.message : String(err)}`);
     }

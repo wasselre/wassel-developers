@@ -237,6 +237,7 @@ function Preview() {
 
   const api = useMemo<AiUsageApi>(() => ({
     load: async () => usage(stateRef.current),
+    billingMode: async () => 'ai_postpaid',
     actions: async (_m, feature, _u, before) => (before ? [] : actions.filter((a) => !feature || a.feature === feature)),
     saveSettings: async (ceiling, alertPcts, alertPeople, version) => {
       const current = stateRef.current;

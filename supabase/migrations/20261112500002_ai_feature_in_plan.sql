@@ -41,6 +41,31 @@ INSERT INTO public.app_ai_features(key, label_ar, label_en, sort_order, reserve_
 ON CONFLICT (key) DO NOTHING;
 UPDATE public.app_ai_features SET shown = false WHERE key IN ('transcription', 'brochure_design');
 
+-- The wallet migration is optional on a blank database. Only its mode crosses
+-- into AI billing; balances stay behind the wallet's own permissioned reads.
+CREATE FUNCTION app_private.ai_billing_mode() RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_mode text;
+BEGIN
+  IF to_regclass('public.app_wallet') IS NULL THEN
+    RETURN 'ai_postpaid';
+  END IF;
+  EXECUTE 'SELECT billing_mode FROM public.app_wallet LIMIT 1' INTO v_mode;
+  RETURN v_mode;
+END
+$$;
+
+CREATE FUNCTION public.app_ai_billing_mode() RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  IF NOT app_private.ai_can_view() THEN RAISE EXCEPTION 'Permission required: AI use' USING ERRCODE = 'WS403'; END IF;
+  RETURN app_private.ai_billing_mode();
+END
+$$;
+
 -- One read-only companion to app_ai_usage, so its wallet-owned shape stays unchanged.
 CREATE FUNCTION public.app_ai_features_in_plan() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
@@ -106,6 +131,7 @@ BEGIN
     'stale', stale, 'pending', in_plan AND EXISTS (SELECT 1 FROM public.app_client_summary_queue WHERE client_id = p_client),
     'last_error', (SELECT last_error FROM public.app_client_summary_queue WHERE client_id = p_client AND attempts > 0),
     'waiting_for', live_wait,
+    'billing_mode', app_private.ai_billing_mode(),
     'not_in_plan', NOT in_plan,
     'can_manage_ai', manage_ai,
     'support', CASE WHEN manage_ai THEN coalesce((SELECT support_contact FROM public.app_ai_billing_settings WHERE id), '{}'::jsonb) ELSE '{}'::jsonb END,
@@ -115,6 +141,10 @@ END $$;
 
 REVOKE ALL ON FUNCTION app_private.ai_feature_module(text), app_private.ai_feature_in_plan(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION app_private.ai_feature_in_plan(text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION app_private.ai_billing_mode() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION app_private.ai_billing_mode() TO postgres, service_role;
+REVOKE ALL ON FUNCTION public.app_ai_billing_mode() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_ai_billing_mode() TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.app_ai_features_in_plan() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_ai_features_in_plan() TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.file_enrichment_fail(uuid, text), public.file_enrichment_fail(uuid, text, text) FROM PUBLIC, anon, authenticated, service_role;

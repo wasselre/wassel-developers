@@ -237,6 +237,30 @@ await check('an off-plan client summary queues nothing and exposes support only 
   await q(`update app_ai_billing_settings set support_contact = '{}'`);
 });
 
+await check('billing mode is guarded, replays without the wallet table and exposes no money to summaries', async () => {
+  assert.equal(await call(PEOPLE.owner, 'app_ai_billing_mode'), 'ai_postpaid');
+  assert.match(await refusal(PEOPLE.other, 'app_ai_billing_mode') ?? '', /Permission required/);
+  const client = uuid(703);
+  const postpaid = await call(PEOPLE.agent, 'app_client_summary', client, false);
+  assert.equal(postpaid.billing_mode, 'ai_postpaid');
+  assert.equal(postpaid.available_sar, undefined);
+  assert.equal(postpaid.balance_sar, undefined);
+  await db.exec(`CREATE TABLE public.app_wallet(billing_mode text);
+    INSERT INTO public.app_wallet(billing_mode) VALUES ('wallet');`);
+  try {
+    assert.equal(await call(PEOPLE.owner, 'app_ai_billing_mode'), 'wallet');
+    assert.match(await refusal(PEOPLE.other, 'app_ai_billing_mode') ?? '', /Permission required/);
+    const wallet = await call(PEOPLE.agent, 'app_client_summary', client, false);
+    assert.equal(wallet.billing_mode, 'wallet');
+    assert.equal(wallet.available_sar, undefined);
+    assert.equal(wallet.balance_sar, undefined);
+    assert.equal(await scalar(`select provolatile::text from pg_proc where oid = 'app_private.ai_billing_mode()'::regprocedure`), 's');
+  } finally {
+    await db.exec(`DROP TABLE public.app_wallet`);
+  }
+  assert.equal(await call(PEOPLE.owner, 'app_ai_billing_mode'), 'ai_postpaid');
+});
+
 await check('a file entitlement skip stores a plain bilingual error and its kind separately', async () => {
   const id = uuid(701);
   await q(`insert into file_enrichment_jobs(id, file_id, status) values ($1, $2, 'running')`, [id, uuid(702)]);

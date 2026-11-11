@@ -88,7 +88,7 @@ export async function waitForVercelHolder({ vercel, holder, deploymentId, attemp
         const servedSha = version?.version ?? version?.commit ?? version?.sha ?? '';
         if (sha && !String(servedSha).startsWith(String(sha).slice(0, 12))) return { problem: 'production /api/version is not serving this deployment commit' };
         const host = new URL(holder.origin).hostname;
-        if (deployment.alias?.length && !deployment.alias.includes(host)) return { problem: 'production alias is not attached yet' };
+        if (!deployment.alias?.includes(host)) return { problem: 'production alias is not attached yet' };
         if (!sha) {
           const latest = await vercel.latestProductionDeployment(holder.projectId);
           const latestId = latest?.id ?? latest?.uid;

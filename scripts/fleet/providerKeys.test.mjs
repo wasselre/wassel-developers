@@ -10,7 +10,7 @@ import {
   SHARED_VARIABLES,
 } from './provider-keys.mjs';
 import { deactivateWorkspaceKey, workspaceKeys } from './lib/aiBilling.mjs';
-import { providerHolders } from './lib/providerRotation.mjs';
+import { providerHolders, waitForVercelHolder } from './lib/providerRotation.mjs';
 
 const secrets = {
   anthropic: 'sk-ant-api03-R2D2xxxxxxxxxxxxigAA',
@@ -355,6 +355,24 @@ describe('shared provider keys', () => {
     expect(vercel.updateSharedVariable).not.toHaveBeenCalled();
     expect(logs.join('\n')).toContain('old key still active; 0 of');
     expect(logs.join('\n')).toContain('safe to rerun; the old key is still active');
+  });
+
+  it('waits for the production alias even when READY and the version commit already match', async () => {
+    const sha = '0123456789abcdef0123456789abcdef01234567';
+    const host = 'synthetic.invalid';
+    let alias = [];
+    const vercel = {
+      getDeployment: vi.fn(async () => ({ id: 'dpl_synthetic', projectId: 'prj_synthetic', readyState: 'READY', target: 'production', alias, meta: { githubCommitSha: sha } })),
+      readVersion: vi.fn(async () => ({ version: sha })),
+    };
+    const sleep = vi.fn(async () => { alias = [host]; });
+    await waitForVercelHolder({
+      vercel,
+      holder: { id: 'vercel:synthetic', projectId: 'prj_synthetic', origin: `https://${host}` },
+      deploymentId: 'dpl_synthetic', attempts: 2, sleep,
+    });
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(vercel.getDeployment).toHaveBeenCalledTimes(2);
   });
 
   it('Edge Function readers prefer the shared Anthropic key and retain the legacy fallback', () => {

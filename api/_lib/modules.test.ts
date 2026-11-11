@@ -76,6 +76,8 @@ describe('server module gate', () => {
   it.each([
     ['PostgREST function not found', { message: 'function not found' }],
     ['PGRST202', { code: 'PGRST202', message: 'function not found' }],
+    ['PGRST205', { code: 'PGRST205', message: 'Could not find the table public.app_entitlements in the schema cache' }],
+    ['PostgREST table not found message', { message: 'Could not find the table public.app_entitlements in the schema cache' }],
     ['42883 undefined_function', { code: '42883', message: 'undefined_function' }],
     ['42P01 undefined_table', { code: '42P01', message: 'undefined_table' }],
     ['HTTP 404', { status: 404, message: 'Not found' }],

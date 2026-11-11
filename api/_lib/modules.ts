@@ -24,9 +24,9 @@ function entitlementsNotInstalled(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const { code, status, statusCode, message, details } = error as Record<string, unknown>;
   const text = `${String(message ?? '')} ${String(details ?? '')}`;
-  return ['PGRST202', '42883', '42P01'].includes(String(code))
+  return ['PGRST202', 'PGRST205', '42883', '42P01'].includes(String(code))
     || Number(status ?? statusCode) === 404
-    || /function\b.*\bnot found|undefined_function|undefined_table/i.test(text);
+    || /function\b.*\bnot found|could not find the (?:table|function)\b|undefined_function|undefined_table/i.test(text);
 }
 
 function allModulesOn(): ModuleRow[] {

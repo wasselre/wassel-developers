@@ -94,7 +94,7 @@ describe('browser module state', () => {
     expect(workspacePageGrant(ownerAccess, 'sw_clients')).toBe(false);
   });
 
-  it('renders the module-denial page instead of the protected page or a plan link', async () => {
+  it('renders the named module-denial page instead of the protected page or a plan link', async () => {
     setModuleState([row('sales', { entitled: false, on: true })]);
     await i18n.changeLanguage('en');
     const guard = () => createElement(
@@ -103,10 +103,33 @@ describe('browser module state', () => {
       createElement(RequirePageAccess, { pageId: 'sw_clients' }, createElement('div', null, 'protected sales page')),
     );
     const english = renderToStaticMarkup(guard());
-    expect(english).toContain('This isn&#x27;t in your company&#x27;s plan');
+    expect(english).toContain('Sales isn&#x27;t in your company&#x27;s plan.');
+    expect(english).toContain('Ask your company&#x27;s system owner to contact Wassel to add it.');
+    expect(english).toContain('Back to home');
+    expect(english).toContain('href="/"');
+    expect(english).not.toContain('<main');
     expect(english).not.toContain('protected sales page');
     expect(english).not.toContain('/settings/plan');
     await i18n.changeLanguage('ar');
-    expect(renderToStaticMarkup(guard())).toContain('هذه الميزة ليست ضمن باقة شركتك');
+    expect(renderToStaticMarkup(guard())).toContain('المبيعات ليست ضمن باقة شركتك.');
+  });
+
+  it('shows the end date and renewal wording for an expired entitlement', async () => {
+    setModuleState([row('sales', { paid_until: '2020-01-15T12:00:00Z', on: true })]);
+    await i18n.changeLanguage('en');
+    const guard = createElement(
+      MemoryRouter,
+      null,
+      createElement(RequirePageAccess, { pageId: 'sw_clients' }, createElement('div', null, 'protected sales page')),
+    );
+    const english = renderToStaticMarkup(guard);
+    expect(english).toContain('Your company&#x27;s Sales ended on 15 January 2020.');
+    expect(english).toContain('Ask your company&#x27;s system owner to contact Wassel to renew it.');
+    expect(english).toContain('Back to home');
+    await i18n.changeLanguage('ar');
+    const arabic = renderToStaticMarkup(guard);
+    expect(arabic).toContain('انتهى اشتراك شركتك في المبيعات بتاريخ 15 يناير 2020.');
+    expect(arabic).toContain('اطلب من مالك النظام في شركتك التواصل مع وصل لتجديدها.');
+    expect(arabic).not.toMatch(/[٠-٩]/);
   });
 });

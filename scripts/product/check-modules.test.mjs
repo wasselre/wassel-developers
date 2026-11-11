@@ -48,6 +48,22 @@ describe('module repository check', () => {
     manifest.modules.find((module) => module.key === 'marketing').edgeFunctions = ['maqsam-auto-import'];
     expect(checkRepository(root, { manifest })).toContain('edge function maqsam-auto-import belongs to more than one module: marketing, calling');
   }, 60_000);
+
+  it('rejects invalid sale categories and unknown requirements', () => {
+    const manifest = cloneManifest();
+    manifest.modules.find((module) => module.key === 'sales').sale = 'free';
+    manifest.modules.find((module) => module.key === 'ai_agent').requires = ['unknown_module'];
+    expect(checkRepository(root, { manifest })).toEqual(expect.arrayContaining([
+      'module sales has an invalid sale value',
+      'module ai_agent requires unknown module unknown_module',
+    ]));
+  }, 60_000);
+
+  it('requires a valid requirements array', () => {
+    const manifest = cloneManifest();
+    manifest.modules.find((module) => module.key === 'sales').requires = 'whatsapp_line';
+    expect(checkRepository(root, { manifest })).toContain('module sales requires must be an array');
+  }, 60_000);
 });
 
 describe('worker lane parser', () => {

@@ -19,11 +19,13 @@ export interface ModuleRow {
 export interface ModuleSnapshot {
   rows: ModuleRow[] | null;
   loading: boolean;
+  settled: boolean;
+  error: boolean;
 }
 
 type Listener = () => void;
 
-let snapshot: ModuleSnapshot = { rows: null, loading: false };
+let snapshot: ModuleSnapshot = { rows: null, loading: false, settled: false, error: false };
 const listeners = new Set<Listener>();
 
 function notify(): void {
@@ -36,8 +38,12 @@ export function setModuleState(rows: ModuleRow[] | null): void {
 }
 
 export function setModuleLoading(loading: boolean): void {
-  if (snapshot.loading === loading) return;
-  snapshot = { ...snapshot, loading };
+  snapshot = { ...snapshot, loading, ...(loading ? { error: false } : {}) };
+  notify();
+}
+
+export function setModuleSettled(settled: boolean, error = false): void {
+  snapshot = { ...snapshot, loading: false, settled, error };
   notify();
 }
 

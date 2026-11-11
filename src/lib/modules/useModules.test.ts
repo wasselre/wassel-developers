@@ -4,7 +4,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import type { MyAccess } from '@/lib/access/types';
 import { getModuleSnapshot, getModuleState, moduleClosed, moduleOn } from './state';
 import { MODULES } from './manifest';
-import { loadModules, resetModules } from './useModules';
+import { applyDeviceModules, loadModules, resetModules } from './useModules';
 import type { ModuleRow } from './state';
 
 vi.mock('@/lib/access/client', () => ({ accessRpc: vi.fn(), loadMyAccess: vi.fn() }));
@@ -31,6 +31,23 @@ describe('module boot loading', () => {
     expect(accessRpc).toHaveBeenCalledWith('app_modules_me');
     expect(getModuleState()).toEqual(modules);
     expect(getModuleSnapshot().loading).toBe(false);
+  });
+
+  it('does not let a late device copy overwrite the network-first answer', async () => {
+    vi.mocked(accessRpc).mockResolvedValue(modules);
+    await loadModules();
+    applyDeviceModules([{ ...modules[0], name_en: 'Cached sales' }]);
+    expect(getModuleState()).toEqual(modules);
+    expect(getModuleSnapshot().settled).toBe(true);
+  });
+
+  it('still loads the server answer when the device copy paints first', async () => {
+    applyDeviceModules([{ ...modules[0], name_en: 'Cached sales' }]);
+    expect(getModuleState()?.[0].name_en).toBe('Cached sales');
+    vi.mocked(accessRpc).mockResolvedValue(modules);
+    await loadModules();
+    expect(accessRpc).toHaveBeenCalledOnce();
+    expect(getModuleState()).toEqual(modules);
   });
 
   it('keeps the last answer after a failed refresh', async () => {

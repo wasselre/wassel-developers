@@ -32,6 +32,7 @@ export const MODULE_KEYS = [
 
 export type ModuleKey = typeof MODULE_KEYS[number];
 export type ModuleKind = 'core' | 'workspace' | 'service';
+export type ModuleSale = 'always' | 'base' | 'addon' | 'pilot' | 'not_built';
 export type EditionKey = keyof typeof editionsConfig.editions;
 
 export interface PermissionPrefix {
@@ -56,6 +57,8 @@ export interface ModuleManifest {
   workspaceKind: string | null;
   name_en: string;
   name_ar: string;
+  sale: ModuleSale;
+  requires: readonly ModuleKey[];
   alwaysOn: boolean;
   pages: readonly string[];
   apiPrefixes: readonly string[];

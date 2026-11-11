@@ -7,6 +7,7 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { getCurrentAal, isAuthAvailable } from '@/lib/auth';
 import { requiresMfaChallenge } from '@/lib/authAssurance';
 import { moduleClosed } from '@/lib/modules/state';
+import { moduleForPage } from '@/lib/modules/manifest';
 import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
 
 /**
@@ -70,7 +71,7 @@ export default function RequireConfigAccess({ pageId, children }: { pageId: stri
     addToast(t('access.access_denied'), 'error');
   }, [closed, initialized, accessPending, allowed, addToast, t]);
 
-  if (closed) return <NotInPlanPage />;
+  if (closed) return <NotInPlanPage moduleKey={moduleForPage(pageId)} />;
   if (!initialized || accessPending) return null;
   if (!allowed) return <Navigate to="/" replace />;
   // Wait for the AAL probe to finish before deciding.

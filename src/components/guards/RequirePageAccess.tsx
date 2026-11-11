@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { moduleClosed } from '@/lib/modules/state';
+import { moduleForPage } from '@/lib/modules/manifest';
 import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
 import { useGuardReady } from './useGuardReady';
 
@@ -46,7 +47,7 @@ export default function RequirePageAccess({
     addToast(t('access.access_denied'), 'error');
   }, [closed, initialized, configFromDevice, allowed, addToast, t]);
 
-  if (closed) return <NotInPlanPage />;
+  if (closed) return <NotInPlanPage moduleKey={moduleForPage(pageId)} />;
   if (!initialized) return null;
   if (!allowed) return configFromDevice ? null : <Navigate to="/" replace />;
   return <>{children}</>;

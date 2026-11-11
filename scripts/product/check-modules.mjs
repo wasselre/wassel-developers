@@ -229,6 +229,16 @@ export function checkRepository(root, injected = {}) {
     if ((module.key === 'core' || module.key === 'technical') !== (module.alwaysOn === true)) {
       problems.push(`module ${module.key} has an invalid alwaysOn value; only core and technical are always on`);
     }
+    if (!['always', 'base', 'addon', 'pilot', 'not_built'].includes(module.sale)) {
+      problems.push(`module ${module.key} has an invalid sale value`);
+    }
+    if ((module.sale === 'always') !== (module.alwaysOn === true)) {
+      problems.push(`module ${module.key} sale and alwaysOn values disagree`);
+    }
+    if (!Array.isArray(module.requires)) problems.push(`module ${module.key} requires must be an array`);
+    else for (const required of module.requires) {
+      if (!moduleKeys.includes(required)) problems.push(`module ${module.key} requires unknown module ${required}`);
+    }
   }
   for (const [edition, definition] of Object.entries(editions.editions ?? {})) {
     for (const key of definition.modules ?? []) if (!moduleKeys.includes(key)) problems.push(`edition ${edition} names unknown module ${key}`);

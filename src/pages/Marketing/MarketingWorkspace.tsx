@@ -18,6 +18,7 @@ import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { moduleClosed } from '@/lib/modules/state';
+import { moduleForPage } from '@/lib/modules/manifest';
 import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
 import type { MosContentType, MosProject, MosRole, RolePerson, SurfaceKey, SurfaceLevel } from '@/lib/marketingOS/client';
 import { MARKETING_SECTIONS, settingsVisible, visibleSections } from './sections';
@@ -135,7 +136,7 @@ export function RequireMarketingWorkspace({ children }: { children: ReactNode })
     addToast(t('access.access_denied'), 'error');
   }, [closed, initialized, configFromDevice, allowed, addToast, t]);
 
-  if (closed) return <NotInPlanPage />;
+  if (closed) return <NotInPlanPage moduleKey={moduleForPage('marketing_management')} />;
   if (!initialized) return <BootShell isAr={isAr} />;
   if (!allowed) return configFromDevice ? <BootShell isAr={isAr} /> : <Navigate to="/" replace />;
   return <>{children}</>;

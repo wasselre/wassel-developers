@@ -1,17 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create } from 'react-test-renderer';
+import { accessRpc } from '@/lib/access/client';
 import i18n from '@/lib/i18n';
-import { setModuleState } from '@/lib/modules/state';
+import { setModuleSettled, setModuleState } from '@/lib/modules/state';
 import { resetModules } from '@/lib/modules/useModules';
 import type { ModuleRow } from '@/lib/modules/state';
 import WhatsInYourPlan, { formatPlanDate, groupModules, planTab } from './WhatsInYourPlan';
 
+vi.mock('@/lib/access/client', () => ({ accessRpc: vi.fn() }));
+
 const NOW = Date.parse('2026-11-11T12:00:00Z');
+const mounted: Array<ReturnType<typeof create>> = [];
 
 function row(key: string, over: Partial<ModuleRow> = {}): ModuleRow {
   return {
     key,
-    kind: key === 'core' ? 'core' : key.startsWith('ai_') || ['calling', 'social_publishing', 'paid_ads', 'whatsapp_line'].includes(key) ? 'service' : 'workspace',
+    kind: key === 'core' ? 'core' : key.startsWith('ai_') || ['calling', 'social_publishing', 'paid_ads', 'whatsapp_line', 'whatsapp_official'].includes(key) ? 'service' : 'workspace',
     workspace_kind: null,
     name_en: key,
     name_ar: `اسم ${key}`,
@@ -28,30 +33,40 @@ const rows = [
   row('core', { source: 'grandfathered' }),
   row('technical'),
   row('sales'),
-  row('ai_writer', { name_en: 'AI writer', source: 'addon', paid_until: '2027-01-16T12:00:00Z' }),
-  row('website', { name_en: 'Website', source: 'grandfathered' }),
-  row('whatsapp_line', { name_en: 'WhatsApp line', source: 'trial', on: false }),
-  row('social_publishing', { name_en: 'Social publishing', entitled: false, source: null }),
-  row('paid_ads', { name_en: 'Paid ads', source: 'addon', paid_until: '2026-11-01T12:00:00Z' }),
+  row('ai_writer', { source: 'addon', paid_until: '2027-01-16T12:00:00Z' }),
+  row('website', { name_en: 'Stale database name', source: 'grandfathered' }),
+  row('whatsapp_line', { source: 'trial', paid_until: '2027-01-16T12:00:00Z', on: false }),
+  row('whatsapp_official', { entitled: false, source: null }),
+  row('property', { entitled: false, source: null }),
+  row('social_publishing', { entitled: false, source: null }),
+  row('paid_ads', { source: 'addon', paid_until: '2026-11-01T12:00:00Z' }),
 ];
+
+async function mount() {
+  await act(async () => { mounted.push(create(<WhatsInYourPlan />)); });
+  return mounted[mounted.length - 1];
+}
 
 describe("What's in your plan", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     resetModules();
+    vi.mocked(accessRpc).mockReset();
   });
 
   afterEach(() => {
+    for (const renderer of mounted.splice(0)) act(() => { renderer.unmount(); });
     resetModules();
     vi.useRealTimers();
   });
 
-  it('groups base entitlements, add-ons, unavailable and expired modules', () => {
+  it('groups by sale category and keeps expired entitlements out of available add-ons', () => {
     const groups = groupModules(rows, NOW);
-    expect(groups.included.map((module) => module.key)).toEqual(['core', 'technical', 'sales']);
-    expect(groups.addOns.map((module) => module.key)).toEqual(['ai_writer', 'website', 'whatsapp_line']);
-    expect(groups.available.map((module) => module.key)).toEqual(['social_publishing', 'paid_ads']);
+    expect(groups.included.map((module) => module.key)).toEqual(['sales', 'ai_writer']);
+    expect(groups.addOns.map((module) => module.key)).toEqual(['website', 'whatsapp_line', 'paid_ads']);
+    expect(groups.available.map((module) => module.key)).toEqual(['whatsapp_official']);
+    expect(groups.pilot.map((module) => module.key)).toEqual(['property']);
   });
 
   it('keeps entitled workspaces in the plan when the company switch is off', () => {
@@ -64,31 +79,112 @@ describe("What's in your plan", () => {
     expect(groups.available).toEqual([]);
   });
 
-  it('renders entitled add-ons and ask notes in English', async () => {
+  it('shows entitled unfinished features as included and never offers unavailable ones', () => {
+    const groups = groupModules([
+      row('calling'),
+      row('sales_marketer'),
+      row('ai_brochures', { entitled: false, source: null }),
+    ], NOW);
+    expect(groups.included.map((module) => module.key)).toEqual(['calling', 'sales_marketer']);
+    expect(groups.addOns).toEqual([]);
+    expect(groups.available).toEqual([]);
+  });
+
+  it('renders plain names, entitled add-ons, expiry, and available add-ons in English', async () => {
     await i18n.changeLanguage('en');
     setModuleState(rows);
+    setModuleSettled(true);
     const html = renderToStaticMarkup(<WhatsInYourPlan />);
     expect(html).toContain('Included in your plan');
     expect(html).toContain('Add-ons');
     expect(html).toContain('AI writer');
+    expect(html).toContain('Website');
+    expect(html).not.toContain('Stale database name');
+    expect(html).not.toContain('Basics');
+    expect(html).not.toContain('Technical settings');
     expect(html).toContain('Paid through');
     expect(html).toContain('16 January 2027');
     expect(html).toContain('No end date');
-    expect(html).toContain('Included (existing company)');
+    expect(html).toContain('Included for existing companies');
+    expect(html.match(/Included for existing companies/g)).toHaveLength(1);
+    expect(html).toContain('Ended on');
+    expect(html).toContain('1 November');
+    expect(html).toContain('ask Wassel to renew');
     expect(html).toContain('Available to add');
+    expect(html).toContain('Official WhatsApp line');
     expect(html).toContain('Ask Wassel to add it');
+    expect(html).toContain('Coming after a pilot');
+    expect(html).toContain('Property management');
+    expect(html).not.toContain('Social publishing');
     expect(html).toContain('dir="ltr"');
   });
 
-  it('renders Arabic RTL copy without Arabic-Indic digits', async () => {
+  it('renders Arabic RTL copy without Arabic-Indic digits or the old modules wording', async () => {
     await i18n.changeLanguage('ar');
     setModuleState(rows);
+    setModuleSettled(true);
     const html = renderToStaticMarkup(<WhatsInYourPlan />);
     expect(html).toContain('المشمول في باقتك');
     expect(html).toContain('اطلب من وصل إضافتها');
-    expect(html).toContain('مشمولة (شركة قائمة)');
+    expect(html).toContain('مشمولة للشركات الحالية');
+    expect(html).toContain('انتهت في');
+    expect(html).toContain('اطلب من وصل تجديدها');
+    expect(html).not.toContain('الوحدات');
     expect(html).toContain('dir="rtl"');
     expect(html).not.toMatch(/[٠-٩]/);
+  });
+
+  it('has section-specific empty text, including the empty add-ons case', async () => {
+    await i18n.changeLanguage('en');
+    setModuleState([
+      row('sales'),
+      row('website', { entitled: false, source: null }),
+      row('property', { entitled: false, source: null }),
+    ]);
+    setModuleSettled(true);
+    const html = renderToStaticMarkup(<WhatsInYourPlan />);
+    expect(html).toContain('No add-ons yet.');
+    expect(html).not.toContain('Nothing is included yet; ask Wassel to set up your plan.');
+    expect(html).not.toContain('Every add-on is already in your plan.');
+  });
+
+  it('shows a requirement only when neither WhatsApp line has a current entitlement', async () => {
+    await i18n.changeLanguage('en');
+    setModuleState([
+      row('ai_agent'),
+      row('whatsapp_line', { entitled: false, source: null }),
+      row('whatsapp_official', { entitled: false, source: null }),
+    ]);
+    setModuleSettled(true);
+    expect(renderToStaticMarkup(<WhatsInYourPlan />)).toContain('Needs a WhatsApp line');
+    setModuleState([
+      row('ai_agent'),
+      row('whatsapp_line'),
+      row('whatsapp_official', { entitled: false, source: null }),
+    ]);
+    expect(renderToStaticMarkup(<WhatsInYourPlan />)).not.toContain('Needs a WhatsApp line');
+  });
+
+  it('loads on mount and shows three skeleton cards before the first answer', async () => {
+    vi.mocked(accessRpc).mockReturnValue(new Promise(() => {}));
+    const renderer = await mount();
+    expect(accessRpc).toHaveBeenCalledWith('app_modules_me');
+    expect(renderer.root.findAll((node) => node.type === 'span' && node.props['aria-hidden'] === 'true' && node.props.className.includes('bg-sand'))).toHaveLength(3);
+    expect(renderer.root.findByProps({ role: 'status' }).props['aria-busy']).toBe('true');
+  });
+
+  it('offers a retry after failure and renders the retried answer', async () => {
+    await i18n.changeLanguage('en');
+    vi.mocked(accessRpc).mockRejectedValueOnce(new Error('offline'));
+    const renderer = await mount();
+    expect(renderer.root.findByProps({ role: 'alert' })).toBeDefined();
+    const retry = renderer.root.findByProps({ type: 'button' });
+    expect(retry.children.join('')).toContain('Try again');
+    vi.mocked(accessRpc).mockResolvedValueOnce([row('sales')]);
+    await act(async () => { retry.props.onClick(); });
+    expect(accessRpc).toHaveBeenCalledTimes(2);
+    expect(renderer.root.findAllByProps({ role: 'alert' })).toHaveLength(0);
+    expect(JSON.stringify(renderer.toJSON())).toContain('Sales');
   });
 
   it('omits this year and includes another year with Western digits', () => {

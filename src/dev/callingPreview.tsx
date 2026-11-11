@@ -72,10 +72,10 @@ function liveHatif(): CallingConnection {
 }
 
 const STATE_DEFINITIONS = [
-  ['none', 'No connection', 'لا يوجد ربط'], ['credentials', '1–2 · Provider / keys', '١–٢ · المزود والمفاتيح'],
-  ['check', '3 · Check', '٣ · الفحص'], ['wrong-key', 'Wrong key', 'مفتاح خاطئ'], ['no-channels', 'No channels', 'لا قنوات'],
-  ['webhook', '4 · Webhook', '٤ · Webhook'], ['waiting', '5 · Waiting', '٥ · الانتظار'], ['timeout', 'Test timed out', 'انتهت مهلة الاختبار'],
-  ['staff', '6 · Staff (auto test)', '٦ · الموظفون (اختبار تلقائي)'], ['live', '7 · Live Hatif', '٧ · هاتف متصل'],
+  ['none', 'No connection', 'لا يوجد ربط'], ['credentials', '1–2 · Provider / keys', '1–2 · المزود والمفاتيح'],
+  ['check', '3 · Check', '3 · الفحص'], ['wrong-key', 'Wrong key', 'مفتاح خاطئ'], ['no-channels', 'No channels', 'لا قنوات'],
+  ['webhook', '4 · Webhook', '4 · Webhook'], ['waiting', '5 · Waiting', '5 · الانتظار'], ['timeout', 'Test timed out', 'انتهت مهلة الاختبار'],
+  ['staff', '6 · Staff (auto test)', '6 · الموظفون (اختبار تلقائي)'], ['live', '7 · Live Hatif', '7 · هاتف متصل'],
   ['maqsam-waiting', 'Maqsam waiting / import', 'مقسم بانتظار الاستيراد'], ['maqsam', 'Live Maqsam', 'مقسم متصل'], ['paused', 'Paused', 'متوقف'], ['failed', 'Failed', 'فشل'], ['unhealthy', 'Health warning', 'تنبيه الصحة'], ['retry-health', 'Call retry warning', 'تنبيه معالجة المكالمات'],
 ] as const;
 type PreviewState = typeof STATE_DEFINITIONS[number][0];
@@ -318,11 +318,11 @@ function PreviewShell() {
     catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
     finally { setBusy(false); }
   };
-  const chip = 'min-h-9 shrink-0 rounded-full border border-white/40 px-3 py-1.5 text-xs font-semibold disabled:opacity-50';
+  const chip = 'min-h-9 shrink-0 rounded-full border border-chocolate/30 px-3 py-1.5 text-xs font-semibold disabled:opacity-50';
   const activeChip = 'bg-white text-chocolate';
   const waiting = store.getConnection()?.status === 'waiting_for_test_call';
-  return <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-[#FAF8F5] text-chocolate">
-    <header className="bg-chocolate px-4 py-4 text-white md:px-6">
+  return <div dir={ar ? 'rtl' : 'ltr'} className="min-h-screen bg-cream text-chocolate">
+    <header className="bg-charcoal px-4 py-4 text-white md:px-6">
       <div className="mx-auto max-w-7xl space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <PhoneCall size={20} aria-hidden="true" />

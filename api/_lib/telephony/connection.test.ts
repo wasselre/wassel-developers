@@ -13,6 +13,7 @@ function setup(overrides: Partial<ConnectionDependencies> = {}) {
   const callerRpc = vi.fn(async (name: string) => ({ data: name === 'app_telephony_actor_id' ? id : safeStatus, error: null }));
   const provider = { channels: vi.fn(async () => [{ id: '00000000-0000-4000-8000-000000000021', name: 'Synthetic line', number: '+966500000000' }]), users: vi.fn(async () => [{ id: 'agent-1', userId: 'agent-1', name: 'Agent', email: 'agent@example.test', active: true }]) };
   const deps: ConnectionDependencies = {
+    requireModule: vi.fn(async () => ({ ok: true as const })),
     requirePermission: vi.fn(async () => {}), caller: () => ({ rpc: callerRpc }) as unknown as RpcClient,
     service: () => ({ rpc: serviceRpc }) as unknown as RpcClient, hatif: () => provider,
     maqsamAgents: vi.fn(async () => []), ...overrides,
@@ -23,6 +24,18 @@ const request = (body: unknown) => new Request('https://app.invalid/api/telephon
 beforeEach(() => vi.clearAllMocks());
 
 describe('calling connection endpoint', () => {
+  it('denies a connection outside the company plan before permission, database or provider work', async () => {
+    const { deps, callerRpc, serviceRpc, provider } = setup({ requireModule: vi.fn(async () => ({ ok: false as const, status: 403 as const, code: 'MODULE_NOT_IN_PLAN' as const })) });
+    const response = await connectionAction(request({ action: 'check', connection_id: id }), deps);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "This module is not in this company's plan.", code: 'MODULE_NOT_IN_PLAN' });
+    expect(deps.requireModule).toHaveBeenCalledWith('calling');
+    expect(deps.requirePermission).not.toHaveBeenCalled();
+    expect(callerRpc).not.toHaveBeenCalled(); expect(serviceRpc).not.toHaveBeenCalled();
+    expect(provider.channels).not.toHaveBeenCalled(); expect(provider.users).not.toHaveBeenCalled();
+    expect(deps.maqsamAgents).not.toHaveBeenCalled();
+  });
+
   it('denies a caller without the connection permission before any database or provider work', async () => {
     const { deps, callerRpc, serviceRpc } = setup({ requirePermission: vi.fn(async () => { throw new AuthError(403, 'Workspace permission required.'); }) });
     const response = await connectionAction(request({ action: 'create_draft', provider: 'hatif' }), deps);

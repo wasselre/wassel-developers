@@ -1034,47 +1034,58 @@ export const modulesConfig = {
       "sale": "not_built",
       "requires": [],
       "alwaysOn": false,
-      "pages": [],
+      "pages": [
+        "settings_calling"
+      ],
       "apiPrefixes": [
         "/api/maqsam/",
+        "/api/telephony/",
         "/api/webhook/maqsam-call"
       ],
       "permissionPrefixes": [
         {
           "kind": "sales",
           "prefix": "calls."
+        },
+        {
+          "kind": "technical",
+          "prefix": "calls.agents_map"
+        },
+        {
+          "kind": "technical",
+          "prefix": "calls.connection_manage"
+        },
+        {
+          "kind": "technical",
+          "prefix": "calls.contact_sync_manage"
+        },
+        {
+          "kind": "technical",
+          "prefix": "calls.transcription_manage"
         }
       ],
       "configs": [
         "config/maqsam-auto-import.json",
         "config/maqsam-incoming.json",
         "config/maqsam-voice.json",
-        "config/maqsam.json"
+        "config/maqsam.json",
+        "config/telephony.json"
       ],
       "workerLanes": [],
-      "cronJobs": [],
+      "cronJobs": [
+        "app-hatif-contact-sync",
+        "app-hatif-recording-drain",
+        "app-calling-recording-wallet",
+        "app-maqsam-auto-import"
+      ],
       "edgeFunctions": [
         "maqsam-auto-import",
-        "maqsam-incoming-alerts"
+        "maqsam-incoming-alerts",
+        "hatif-call",
+        "hatif-contact-sync"
       ],
       "planned": {
-        "pages": [
-          "settings_calling"
-        ],
-        "apiPrefixes": [
-          "/api/telephony/"
-        ],
-        "configs": [
-          "config/telephony.json"
-        ],
-        "cronJobs": [
-          "app-hatif-contact-sync",
-          "app-telephony-health"
-        ],
-        "edgeFunctions": [
-          "hatif-call",
-          "hatif-contact-sync"
-        ]
+        "edgeFunctions": []
       }
     },
     {

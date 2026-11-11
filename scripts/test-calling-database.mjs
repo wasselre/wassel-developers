@@ -8,7 +8,7 @@ const migration = suffix => {
   assert.ok(name, `migration ${suffix}`);
   return readFileSync('supabase/migrations/' + name, 'utf8');
 };
-const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql','_calling_fix_round_1.sql'];
+const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql','_calling_fix_round_1.sql','_calling_live_periods.sql'];
 async function load(db, suffix) {
   const sql = migration(suffix);
   try { await db.exec(sql); }
@@ -392,6 +392,7 @@ try {
   await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[hatif.connection_id]);
   await root();
   assert.equal((await one('SELECT count(*)::int n FROM public.wallet_subscription_calls')).n,1);
+  const firstPeriod = (await one('SELECT calling_live_period_id FROM public.app_telephony_connections WHERE id=$1',[hatif.connection_id])).calling_live_period_id;
   await connectionAction('rotate_webhook_secret',hatif.connection_id);
   assert.equal((await one('SELECT status FROM public.app_telephony_connections WHERE id=$1',[hatif.connection_id])).status,'live');
   assert.equal((await one('SELECT count(*)::int n FROM public.wallet_subscription_calls')).n,1);
@@ -403,14 +404,22 @@ try {
   await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[hatif.connection_id]);
   await root();
   assert.equal((await one('SELECT count(*)::int n FROM public.wallet_subscription_calls')).n,3);
+  const secondPeriod = (await one('SELECT calling_live_period_id FROM public.app_telephony_connections WHERE id=$1',[hatif.connection_id])).calling_live_period_id;
   await connectionAction('pause',hatif.connection_id);
   await connectionAction('archive',hatif.connection_id);
   const subscriptions = await all('SELECT * FROM public.wallet_subscription_calls ORDER BY ctid');
   assert.deepEqual(subscriptions.map(row=>[row.item,row.at_period_end,row.ended]),[
     ['calling_connection_month',null,false], [null,true,true], ['calling_connection_month',null,false], [null,true,true], [null,false,true],
   ]);
-  assert.ok(subscriptions.every(row=>row.ref===`calling_connection:${hatif.connection_id}`));
-  pass('rotation preserves live, resume waits without activation, and each live period activates once');
+  assert.ok(subscriptions.every(row=>/^calling_connection:[0-9a-f-]{36}:[0-9a-f-]{36}$/.test(row.ref)));
+  assert.ok(firstPeriod); assert.ok(secondPeriod); assert.notEqual(firstPeriod,secondPeriod);
+  assert.equal(subscriptions[0].ref,`calling_connection:${hatif.connection_id}:${firstPeriod}`);
+  assert.equal(subscriptions[1].ref,subscriptions[0].ref);
+  assert.equal(subscriptions[2].ref,`calling_connection:${hatif.connection_id}:${secondPeriod}`);
+  assert.equal(subscriptions[3].ref,subscriptions[2].ref);
+  assert.equal(subscriptions[4].ref,subscriptions[2].ref);
+  assert.notEqual(subscriptions[0].ref,subscriptions[2].ref);
+  pass('rotation preserves live, resume waits without activation, and each live period activates and ends its own reference');
 
   assert.equal(Number((await one(`SELECT app_private.calling_working_hours_between('2026-11-13 08:00+03','2026-11-16 08:00+03') v`)).v),9);
   assert.equal(Number((await one(`SELECT app_private.calling_working_hours_between('2026-11-16 08:00+03','2026-11-19 17:00+03') v`)).v),36);
@@ -472,7 +481,7 @@ try {
   assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_telephony_connections`)).rows[0].n,0);
   assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_calling_settings WHERE id AND NOT contact_sync AND NOT own_transcription AND recording_retention_days IS NULL`)).rows[0].n,1);
   await replay.close();
-  pass('all six calling migrations replay on a second blank disposable database with defaults off');
+  pass('all seven calling migrations replay on a second blank disposable database with defaults off');
   console.log(`${passed} calling database checks passed; synthetic data only.`);
 } catch (error) {
   console.error(error);

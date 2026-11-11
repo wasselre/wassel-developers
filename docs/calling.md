@@ -33,9 +33,9 @@ The page opens with `calls.connection_manage` **or** `calls.agents_map`. A mappi
 
 ## Data and functions
 
-The six Calling migrations are `20261112200000` through `20261112200500` in `supabase/migrations/`. Optional onboarding, editions, AI-worker and wallet objects may arrive separately: every integration checks for them and a blank database replays without them.
+The seven Calling migrations are `20261112200000` through `20261112200600` in `supabase/migrations/`. Optional onboarding, editions, AI-worker and wallet objects may arrive separately: every integration checks for them and a blank database replays without them.
 
-- `public.app_telephony_connections`: provider, lifecycle state, validated Maqsam origin, non-secret status and Vault secret **names**. A partial unique index permits only one non-archived connection in a company database. `test_started_at` marks the current provider check.
+- `public.app_telephony_connections`: provider, lifecycle state, validated Maqsam origin, non-secret status and Vault secret **names**. A partial unique index permits only one non-archived connection in a company database. `test_started_at` marks the current provider check; `calling_live_period_id` identifies the current wallet subscription period.
 - `public.app_telephony_channels`: provider channel identity, number, signing-key Vault name and webhook confirmation time.
 - `public.app_telephony_agents`: provider identity/email/name and explicit app-user mapping. Exact email can map automatically. Normalized Arabic **or** English names are compared separately; only a name belonging to exactly one app user becomes a proposal, and `name_confirmed` repeats that rule. Inactive app users remain mappable.
 - `public.app_calling_settings`: contact sync, own transcription and silent-hours threshold. Both optional behaviors default off.
@@ -104,7 +104,7 @@ The guarded `app-maqsam-auto-import` pg_cron entry invokes `app_maqsam_auto_impo
 
 ## Settings → Calling
 
-`/settings/calling` is a service-gated Technical page protected by `calls.connection_manage` or `calls.agents_map`. Its Settings card uses the same service/page grant. Editions browser/API helpers are not on this branch; database jobs use the guarded `app_private.module_on('calling')` helper and default to allowed only when it is absent.
+`/settings/calling` is a service-gated Technical page protected by `calls.connection_manage` or `calls.agents_map`. Its Settings card uses the same service/page grant. The module manifest assigns this page and `/api/telephony/` to `calling`; the connection action explicitly runs `requireModule('calling')` before permission, database or provider work. Database jobs use the guarded `app_private.module_on('calling')` helper and default to allowed only when the helper itself is absent.
 
 The Arabic/English wizard numbers only the steps used by the selected provider. During setup it precedes the overview. It validates individual fields, retains saved credentials for retryable check failures, and gives a Hatif timeout a route back to webhook/signing review. Instructions agree in both languages and say that the 10-minute wait can run while the person works elsewhere. Test completion uses server `test_started_at`, so an older event cannot complete a new wait.
 
@@ -132,7 +132,7 @@ Holders of `calls.connection_manage` see a service-gated in-app banner that poll
 
 The wallet migration seeds `calling_connection_month` and `calling_recording_gb_month` only when optional wallet tables exist. Both are protected `core` services with a 30% margin. Price rows deliberately have `fixed_price_sar=NULL`, zero fixed cost and `is_active=false`: no selling price was approved or invented. `calling_minute` belongs to the wallet stream and is not price-seeded here.
 
-Only a transition into live activates `app_subscription_activate('calling_connection_month',1,'calling_connection:<id>')`, at most once per live period with that stable idempotency reference. Repeated live events and live-preserving rotation do not activate again. Pause ends the reference at period end, archive ends it immediately, and resume waits for a test call without activating. Each newly completed call records rounded-up minutes once with provider call ID as reference.
+Each transition into live stores a fresh `calling_live_period_id` and activates `app_subscription_activate('calling_connection_month',1,'calling_connection:<id>:<period id>')`, at most once per live period. The stored period gives pause and archive that exact reference to end: pause at period end, archive immediately. A new live period never reactivates an ENDED reference. Repeated live events and live-preserving rotation do not activate again, and resume waits for a test call without activating. Each newly completed call records rounded-up minutes once with provider call ID as reference.
 
 The guarded daily job sums active recording bytes and records **bytes/GiB divided by the number of days in that Riyadh month**, with reference `rec_gb:<YYYY-MM-DD>`. A month's daily quantities therefore sum to GiB-months rather than charging a whole month each day. Repeating a day uses the wallet idempotency reference. All wallet calls are checked with `to_regprocedure`; failures and shadow-mode outcomes never block calls or recordings.
 
@@ -142,7 +142,7 @@ The guarded daily job sums active recording bytes and records **bytes/GiB divide
 - C3.4 automatic Hatif workspace/key/webhook provisioning still needs Hatif's partner API and approval.
 - C2.6 Maqsam IVR/incoming-call behavior remains unbuilt and unverified.
 - C6 AI calling remains a later optional capability with its own resources, permissions and billing.
-- Wire the setup registry import and browser/API editions helpers when those shared streams land; the AI-services stream supplies the transcription worker.
+- Wire the setup registry import when that shared stream lands; the AI-services stream supplies the transcription worker.
 - The shared `ConfirmModal` styling issue is explicitly excluded from this fix round and was not edited.
 
 ## Local preview
@@ -172,7 +172,7 @@ node scripts/product/check-neutral.mjs
 node scripts/audit-isolation.mjs
 ```
 
-The database test covers permission denials, mapper-only narrow responses, distinct name proposals, Vault save-twice/readback, one open company connection, history-only Maqsam import, ingest-created staff, unmapped names, equivalent provider rows and capture tasks, private Files attachments, retries, contact backoff, optional-module gates, health, setup, transcript preservation and wallet lifecycle/meters. Its blank replay creates a second disposable PGlite database from the existing bootstrap, selected real prerequisites and all six Calling migrations. It is **not** a replay of the repository's entire historical migration chain, a remote database test or a live Vault encryption test.
+The database test covers permission denials, mapper-only narrow responses, distinct name proposals, Vault save-twice/readback, one open company connection, history-only Maqsam import, ingest-created staff, unmapped names, equivalent provider rows and capture tasks, private Files attachments, retries, contact backoff, optional-module gates, health, setup, transcript preservation and wallet lifecycle/meters. Its blank replay creates a second disposable PGlite database from the existing bootstrap, selected real prerequisites and all seven Calling migrations. It is **not** a replay of the repository's entire historical migration chain, a remote database test or a live Vault encryption test.
 
 Vitest covers provider failure codes, service-authorized mutations, mapper endpoints, wizard recovery and server test-start behavior, permission/service gates, staff feedback, auto-saving options, live channel repair, UTC timestamps, retry draining and health messages. Tests use synthetic data and mocked providers; they do not establish provider delivery, a live AI worker or a real wallet charge.
 

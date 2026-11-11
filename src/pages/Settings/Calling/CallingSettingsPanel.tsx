@@ -14,7 +14,7 @@ interface Props {
 function Switch({ checked, disabled, onChange, label }: { checked: boolean; disabled: boolean; onChange: () => void; label: string }) {
   return <button type="button" role="switch" aria-label={label} aria-checked={checked} aria-busy={disabled} disabled={disabled} onClick={onChange}
     className="min-h-11 min-w-14 flex items-center shrink-0" >
-    <span className="relative block h-8 w-14 rounded-full border" style={{ backgroundColor: checked ? '#2F5634' : '#E8D9C0', borderColor: checked ? '#2F5634' : '#BFA98D' }}>
+    <span className="relative block h-8 w-14 rounded-full border" style={{ backgroundColor: checked ? '#2F5634' : '#E8D9C0', borderColor: checked ? '#2F5634' : 'rgba(107,66,38,0.30)' }}>
       <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6 rtl:-translate-x-6' : 'translate-x-1 rtl:-translate-x-1'}`} />
     </span>
   </button>;

@@ -2,6 +2,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
 import { AuthError, jsonError, withAuth } from '../_lib/auth.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
 import { requirePermission, type Need } from '../_lib/workspaceAccess.js';
+import { requireModule, type ModuleGateResult } from '../_lib/modules.js';
 import { telephonyCallerClient, type RpcClient } from '../_lib/telephony/database.js';
 import { hatifProvider, maqsamAgents, parseTelephonyCredentials, telephonyProviderFailure, TelephonyProviderError, type TelephonyAgent, type TelephonyCredentials } from '../_lib/telephony/providers.js';
 
@@ -9,6 +10,7 @@ export const config = { runtime: 'edge', regions: ['bom1'] };
 
 type Channel = { id: string; name: string; number: string | null };
 export type ConnectionDependencies = {
+  requireModule: (key: string) => Promise<ModuleGateResult>;
   requirePermission: (req: Request, needs: readonly Need[]) => Promise<void>;
   caller: (req: Request) => RpcClient;
   service: () => RpcClient | null;
@@ -17,6 +19,7 @@ export type ConnectionDependencies = {
 };
 
 const liveDependencies: ConnectionDependencies = {
+  requireModule,
   requirePermission,
   caller: telephonyCallerClient,
   service: () => makeServiceClient('api:telephony-connection'),
@@ -85,6 +88,11 @@ async function runProviderAction(req: Request, deps: ConnectionDependencies, act
 
 export async function connectionAction(req: Request, deps: ConnectionDependencies = liveDependencies): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, 'Method not allowed.');
+  const gate = await deps.requireModule('calling');
+  if (!gate.ok) return respond({
+    error: gate.status === 403 ? "This module is not in this company's plan." : 'Module state is temporarily unavailable.',
+    code: gate.code,
+  }, gate.status);
   let body: Record<string, unknown>;
   try {
     const text = await req.text();

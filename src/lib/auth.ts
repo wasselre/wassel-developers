@@ -15,6 +15,7 @@ import type { AuthError, Session } from '@supabase/supabase-js';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import invitationConfig from '../../config/team-invitations.json';
+import authSettings from '../../config/auth-settings.json';
 
 export interface AuthResult {
   session: Session | null;
@@ -387,7 +388,7 @@ function mapAuthError(err: AuthError | Error): string {
     return 'No account exists with that email.';
   }
   if (lower.includes('password') && (lower.includes('short') || lower.includes('weak'))) {
-    return 'Password must be at least 12 characters.';
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
   }
   return msg;
 }
@@ -398,4 +399,4 @@ function mapAuthError(err: AuthError | Error): string {
  * pages use this for inline validation; the Edge Function / Supabase server
  * is the source of truth on enforcement.
  */
-export const MIN_PASSWORD_LENGTH = 12;
+export const MIN_PASSWORD_LENGTH = authSettings.settings.password_min_length;

@@ -1,0 +1,18 @@
+{
+  "domain": "wassel.re",
+  "fromEmail": "app@wassel.re",
+  "smtpHost": "smtp.resend.com",
+  "smtpPort": "465",
+  "smtpUser": "resend",
+  "smtpMaxFrequency": 30,
+  "rateLimitEmailSent": 100,
+  "mailerOtpExp": 86400,
+  "invite": {
+    "subject": "دعوة إلى {{company_name_ar}} | Invitation to {{company_name_en}}",
+    "template": "invite.html"
+  },
+  "recovery": {
+    "subject": "إعادة تعيين كلمة المرور — {{company_name_ar}} | Password reset — {{company_name_en}}",
+    "template": "reset-password.html"
+  }
+}

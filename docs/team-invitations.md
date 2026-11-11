@@ -1,15 +1,18 @@
 # Team invitations
 
-Settings → Team & Access → People sends administrator-only invitations by email, like Wassel. Save an active person with an access profile; a new login gets Supabase Auth's invitation email and an existing login gets a password-reset email. Links land on `https://demo.app.wassel.re/auth/reset-password`.
+Settings → Team & Access → People sends administrator-only invitations through Supabase Auth. Save an active person with an access profile first. A new login receives the invitation email; an existing login receives the password-recovery email. Both land on that company's `/auth/reset-password` page.
 
-Email goes through Auth's custom SMTP: Resend (`smtp.resend.com:465`, user `resend`, an Alkhoyool-only API key) from `app@wassel.re`, configured by the owner on 2026-10-11. `config/team-invitations.json` `delivery: "email"` selects this; the function still answers `copy_link` requests from older tabs with a single-use link. Email wording lives in Auth → Emails → Templates (see `docs/auth-email-templates/`).
+Each company uses its own Auth configuration and custom SMTP sender. Onboarding configures the sender, bilingual subjects and templates, and a 24-hour invitation/recovery link lifetime. The product templates live in `config/auth-email-templates/`; onboarding fills only the company-name placeholders and preserves Supabase's Go template variables. `config/team-invitations.json` selects email delivery for the app.
 
-Invitation links land on the existing public production domain `https://wassel-developers.vercel.app`. The older `wassel-developers.vercel.app` administrator alias remains an approved caller, but requires Vercel authentication and must not be the recipient redirect. Both exact password-setup URLs are already allowed by Auth; project deployment protection remains unchanged.
+The `invite-user` Edge Function verifies the caller's Auth token, requires the Technical `users.invite` permission and AAL2 for enrolled MFA, rejects unapproved origins and redirects, and requires an active roster row. Public sign-ups remain disabled. Existing-login recovery does not change the person's bound Auth identity. Older tabs may still request a copyable single-use link; it remains in component state only and is never logged or saved to browser storage.
 
-Only `invite-user` is activated. The manifest binds the independent project, approved administrator profile, production origin and password-setup redirect. The endpoint validates the caller with Auth, requires the approved active administrator and AAL2 for enrolled MFA, rejects other origins and redirects, and requires a persisted active roster row. It generates the link server-side and binds the Auth UID with a conditional update; mismatched or concurrently changed identities never receive a link. Responses have `Cache-Control: no-store`. Links are held in component state only, never logged or saved to browser storage.
+For the first owner, `node scripts/fleet/new-company.mjs ...` invites a new Auth login and links the returned Auth id to `public.users`. To send another owner email, use:
 
-The additive bootstrap migration grants active, provisioned people read access to their own user/profile and model/role configuration. It does not reactivate inherited business policies. Sales record access continues through the existing `app_sales_agents` registry, configured in Sales settings; marketing execution and other capabilities retain their existing gates. Inactive and unprovisioned users remain denied. Public signups remain disabled.
+```sh
+node scripts/fleet/owner-link.mjs --slug <slug> [--email <owner email>]
+node scripts/fleet/owner-link.mjs --slug <slug> [--email <owner email>] --send
+```
 
-The record-read gate evaluates sales membership once before the existing row predicate. This preserves the existing denial for nonmembers while preventing first-login timeouts on the imported client catalogue. Rollback-only SQL verifies the full denied count under a two-second statement limit; a synthetic predicate that throws if called for a nonmember verifies the guard locally.
+The first command is a dry run. The second reads the service key from the Supabase Management API and sends an invite for a new or never-signed-in login, otherwise a recovery email. It does not generate or persist a sign-in link.
 
-Release requires the owner's explicit deployment request and release lock. Reconcile migration history, apply only pending reviewed migrations, deploy `invite-user` with `verify_jwt=false` (the handler verifies each token itself), push the reviewed app revision, and verify the bound Vercel deployment and changed screen. The shared factory and JSON manifest must be included in the Edge deployment. Other Edge Functions remain disabled.
+Only approved Edge Functions are deployed by onboarding. Other capabilities retain their existing gates, and inactive or unprovisioned users remain denied.

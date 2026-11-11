@@ -29,6 +29,14 @@ on:
         options:
           - developers
           - marketers
+      ring:
+        description: Release ring for this company
+        required: true
+        default: rest
+        type: choice
+        options:
+          - test
+          - rest
       dry_run:
         description: Print the plan without provider calls or writes
         required: true
@@ -82,6 +90,7 @@ jobs:
           OWNER_EMAIL: ${{ inputs.owner_email }}
           OWNER_NAME: ${{ inputs.owner_name }}
           EDITION: ${{ inputs.edition }}
+          RING: ${{ inputs.ring }}
           DRY_RUN: ${{ inputs.dry_run }}
           RESUME: ${{ inputs.resume }}
           SKIP_HOSTING: ${{ inputs.skip_hosting }}
@@ -89,7 +98,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
-          args=(--slug "$SLUG" --name-en "$NAME_EN" --name-ar "$NAME_AR" --owner-email "$OWNER_EMAIL" --owner-name "$OWNER_NAME" --edition "$EDITION")
+          args=(--slug "$SLUG" --name-en "$NAME_EN" --name-ar "$NAME_AR" --owner-email "$OWNER_EMAIL" --owner-name "$OWNER_NAME" --edition "$EDITION" --ring "$RING")
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           if [ "$RESUME" = "true" ]; then args+=(--resume); fi
           if [ "$SKIP_HOSTING" = "true" ]; then args+=(--skip-hosting); fi

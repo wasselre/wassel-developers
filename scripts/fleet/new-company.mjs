@@ -5,8 +5,8 @@
  *   node scripts/fleet/new-company.mjs --slug mena --name-en "Mena" --name-ar "مينا" \
  *     --owner-email owner@example.com --owner-name "First owner"
  *
- * Use --dry-run for a provider-free plan, --resume after an interrupted run, and --skip-hosting
- * to skip Vercel and its deployment. No secret is printed.
+ * Use --dry-run for a provider-free plan, --resume after an interrupted run, --ring test|rest
+ * to choose the release ring, and --skip-hosting to skip Vercel and its deployment. No secret is printed.
  */
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -16,6 +16,7 @@ import { api, runSql } from './lib/supabase.mjs';
 import { ensureProject } from './lib/project.mjs';
 import { readCompanySecretsAsync, writeCompanySecretsAsync } from './lib/secrets.mjs';
 import { deployHosting, deployProduction, TEAM } from './lib/hosting.mjs';
+import { branchFor } from './lib/testCompanies.mjs';
 import { partyProblems } from './lib/aiBilling.mjs';
 import { buildAuthEmailPatch, ensureSendingKey, resendClient } from './lib/email.mjs';
 import {
@@ -35,10 +36,20 @@ const maskedEmail = (email) => {
 };
 const invoicePrefix = (slug) => `WD-${slug.toUpperCase()}`.slice(0, 25);
 
+function registryForOnboarding(registry, options) {
+  return {
+    ...registry,
+    companies: {
+      ...registry?.companies,
+      [options.slug]: { ...registry?.companies?.[options.slug], slug: options.slug, ring: options.ring },
+    },
+  };
+}
+
 function resumeCommand(options) {
   return ['node scripts/fleet/new-company.mjs', '--slug', options.slug, '--name-en', options.nameEn,
     '--name-ar', options.nameAr, '--owner-email', options.ownerEmail, '--owner-name', options.ownerName,
-    '--edition', options.edition, '--resume'].map(shellArgument).join(' ');
+    '--edition', options.edition, '--ring', options.ring ?? 'rest', '--resume'].map(shellArgument).join(' ');
 }
 
 async function databaseStep(ctx) {
@@ -94,6 +105,14 @@ async function profileStep(ctx) {
 }
 
 async function ownerInviteStep(ctx) {
+  const edition = ctx.recordedStep?.('edition');
+  if (['needs-attention', 'failed'].includes(edition?.status)) {
+    return {
+      status: 'needs-attention',
+      detail: 'waiting for the edition',
+      action: edition.action ?? resumeCommand(ctx),
+    };
+  }
   const auth = await ctx.api(`/projects/${ctx.ref}/config/auth`);
   const senderReady = auth.smtp_host === 'smtp.resend.com';
   const hostingReady = ctx.skipHosting || (ctx.deployment?.status === 'ready' && ctx.deployment.domain?.status === 'ready');
@@ -165,10 +184,13 @@ async function hostingStep(ctx) {
 }
 
 function providerKeyDetail(result) {
-  const plan = result?.dryRun ? result.plan ?? {} : result;
-  const applied = (plan?.applied ?? (Array.isArray(plan) ? plan : [])).map((entry) => typeof entry === 'string' ? entry : entry.key ?? entry.name);
-  const skipped = (plan?.skipped ?? []).map((entry) => typeof entry === 'string' ? entry : entry.key ?? entry.name);
-  return `applied: ${applied.filter(Boolean).join(', ') || 'none'}; skipped: ${skipped.filter(Boolean).join(', ') || 'none'}`;
+  const plan = result?.plan ?? result ?? {};
+  const names = (entries) => (Array.isArray(entries) ? entries : [])
+    .map((entry) => typeof entry === 'string' ? entry : entry?.key ?? entry?.name)
+    .filter((name) => typeof name === 'string' && name.trim());
+  const applied = names(Array.isArray(plan) ? plan : plan.applied);
+  const skipped = names(plan.skipped);
+  return `applied: ${applied.join(', ') || 'none'}; skipped: ${skipped.join(', ') || 'none'}`;
 }
 
 async function aiKeysStep(ctx) {
@@ -186,7 +208,13 @@ async function aiKeysStep(ctx) {
   }
   let result;
   if (typeof providerKeys.applyProviderKeys === 'function') {
-    result = await providerKeys.applyProviderKeys({ slug: ctx.slug, projectId, teamId: TEAM, dryRun: ctx.dryRun });
+    const company = {
+      ...ctx.registry?.companies?.[ctx.slug],
+      slug: ctx.slug,
+      ref: ctx.ref,
+      hosting: ctx.hosting.projectName,
+    };
+    result = await providerKeys.applyProviderKeys({ slug: ctx.slug, projectId, teamId: TEAM, dryRun: ctx.dryRun, company });
   } else if (typeof providerKeys.linkSharedVariables === 'function') {
     result = await providerKeys.linkSharedVariables({ projectId, teamId: TEAM, token: process.env.VERCEL_TOKEN, dryRun: ctx.dryRun });
   } else {
@@ -210,6 +238,7 @@ async function deploymentStep(ctx) {
     slug: ctx.slug,
     projectName: ctx.hosting.projectName,
     projectId: ctx.hosting.projectId,
+    registry: ctx.registry,
     releaseBranch: ctx.hosting.releaseBranch,
     origin: ctx.origin,
     request: ctx.hostingRequest,
@@ -233,10 +262,19 @@ async function registryStep(ctx) {
     nameEn: ctx.nameEn,
     nameAr: ctx.nameAr,
     edition: ctx.edition,
+    ring: ctx.ring,
     status: 'active',
     createdAt: ctx.previous?.createdAt ?? ctx.now(),
   }, ctx.registryOptions);
   return `${ctx.nameEn}: ${ctx.origin}`;
+}
+
+function editionRepairAction(ctx, currentEdition, reason) {
+  const flags = [];
+  if (!reason.includes('every entitlement row to be grandfathered')) flags.push('--replace-grandfathered');
+  if ((currentEdition?.edition && currentEdition.edition !== ctx.edition)
+    || (ctx.previous?.edition && ctx.previous.edition !== ctx.edition)) flags.push('--change-edition');
+  return `node scripts/fleet/entitlements.mjs apply-edition --slug ${ctx.slug} --allow-company ${ctx.slug} --edition ${ctx.edition} --reason "onboarding repair"${flags.length ? ` ${flags.join(' ')}` : ''}`;
 }
 
 async function editionStep(ctx) {
@@ -256,11 +294,26 @@ async function editionStep(ctx) {
     const exists = await ctx.runSql(ctx.ref, "SELECT to_regclass('public.app_entitlements') IS NOT NULL AS present");
     if (!exists[0]?.present) return { status: 'skipped', detail: 'app_entitlements is not in this chain yet' };
   }
+  const boundRunSql = (sql) => ctx.runSql(ctx.ref, sql);
+  const currentEdition = typeof entitlements.readCompanyEdition === 'function'
+    ? await entitlements.readCompanyEdition(boundRunSql)
+    : null;
+  if (currentEdition?.edition === ctx.edition) {
+    return { status: 'skipped', detail: `edition already ${ctx.edition}` };
+  }
   try {
-    return await entitlements.applyEditionToNewCompany({ runSql: ctx.runSql, edition: ctx.edition, reason: 'onboarding', dryRun: ctx.dryRun });
+    return await entitlements.applyEditionToNewCompany({
+      runSql: boundRunSql,
+      edition: ctx.edition,
+      reason: 'onboarding',
+      dryRun: ctx.dryRun,
+      registryEntry: ctx.previous,
+    });
   } catch (error) {
     const reason = String(error?.message ?? error);
-    if (reason.startsWith('--new-company')) return { status: 'needs-attention', detail: reason };
+    if (reason.startsWith('--new-company')) {
+      return { status: 'needs-attention', detail: reason, action: editionRepairAction(ctx, currentEdition, reason) };
+    }
     throw error;
   }
 }
@@ -313,6 +366,7 @@ function normalizedOptions(options) {
   const normalized = {
     ...options,
     edition: options.edition ?? 'developers',
+    ring: options.ring ?? 'rest',
     dryRun: options.dryRun === true,
     resume: options.resume === true,
     skipHosting: options.skipHosting === true,
@@ -322,6 +376,7 @@ function normalizedOptions(options) {
     if (!normalized[key]) throw new Error(`Missing ${key}.`);
   }
   if (!['developers', 'marketers'].includes(normalized.edition)) throw new Error('Use edition developers or marketers.');
+  if (!['test', 'rest'].includes(normalized.ring)) throw new Error('Use ring test or rest.');
   assertSafeCompanyNames(normalized.nameEn, normalized.nameAr);
   return normalized;
 }
@@ -341,7 +396,7 @@ function dryRunPlan(step, options) {
     'edge-functions': `deploy available Edge Functions (${FUNCTIONS.join(', ')}); missing directories are listed`,
     hosting: `configure Vercel project wd-${options.slug}; address ${options.slug}.app.wassel.re; ${process.env.VERCEL_TOKEN ? 'VERCEL_TOKEN is present' : 'VERCEL_TOKEN is missing: use the signed-in Vercel CLI'}`,
     'ai-keys': 'link team shared AI keys before deployment; missing shared values need attention',
-    deployment: `deploy ${options.slug === 'test' ? 'main' : 'release'} to production, then require a verified domain, correct DNS and an unexpired certificate`,
+    deployment: `deploy ${branchFor(options.slug, registryForOnboarding({}, options))} to production, then require a verified domain, correct DNS and an unexpired certificate`,
     registry: 'add the complete active company to fleet/companies.json',
     'owner-invite': `send the owner invitation to ${maskedEmail(options.ownerEmail)} after deployment and sender checks`,
   };
@@ -356,7 +411,7 @@ export async function runOnboarding(options, dependencies = {}) {
   const log = dependencies.log ?? console.log;
   if (opts.dryRun) {
     for (const step of steps) log(`\n== ${step.label} (${step.key})\n${dryRunPlan(step, opts)}`);
-    log(`\nEdition: ${opts.edition}; hosting: ${opts.skipHosting ? 'skipped' : 'included'}. Dry run complete.`);
+    log(`\nEdition: ${opts.edition}; ring: ${opts.ring}; hosting: ${opts.skipHosting ? 'skipped' : 'included'}. Dry run complete.`);
     return { status: 'dry-run', steps: steps.map((step) => step.key) };
   }
 
@@ -390,7 +445,7 @@ export async function runOnboarding(options, dependencies = {}) {
   const saved = initial?.context ?? {};
   const ctx = {
     ...opts,
-    registry,
+    registry: registryForOnboarding(registry, opts),
     ref: saved.ref,
     url: saved.url,
     origin: `https://${opts.slug}.app.wassel.re`,
@@ -398,6 +453,7 @@ export async function runOnboarding(options, dependencies = {}) {
     hosting: saved.hosting,
     deployment: saved.deployment,
     previous: legacy,
+    recordedStep: (key) => recorder.snapshot().steps[key],
     runSql: query,
     api: callApi,
     ensureProject: dependencies.ensureProject ?? ensureProject,

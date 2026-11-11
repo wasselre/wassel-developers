@@ -6,6 +6,7 @@ import test from 'node:test';
 import { AUTH_SETTINGS, buildAuthPatch, main as authSettingsMain } from './auth-settings.mjs';
 import { buildAuthEmailPatch, ensureSendingKey, fillTemplate, redactPatch, resendClient } from './lib/email.mjs';
 import { deployHosting, deployProduction, hostingEnvironment, vercel, waitForDomain } from './lib/hosting.mjs';
+import { COMPANY_EDITION_ROWS_SQL, COMPANY_EDITION_TABLE_SQL, readCompanyEdition } from './lib/entitlements.mjs';
 import {
   activeRegistryCompanies, companyArguments, createStepRecorder, deployFunctions, ensureOwner, EXTRA_FUNCTIONS, FUNCTIONS,
   sendOwnerPasswordEmail, upsertFleetCompany, upsertFleetOnboarding, readFleetRegistry,
@@ -256,7 +257,7 @@ test('hosting configures Mumbai, staging and the client-summary switch without w
 test('hosting follows main for test-ring companies and release for every other company', async () => {
   const registry = { companies: {
     'test-mkt': { slug: 'test-mkt', ring: 'test' },
-    demo1: { slug: 'demo1', ring: 'production' },
+    demo1: { slug: 'demo1', ring: 'rest' },
   } };
   for (const [slug, branch] of [['test-mkt', 'main'], ['demo1', 'release']]) {
     const ref = 'fakecompanyref000001';
@@ -277,15 +278,27 @@ test('hosting follows main for test-ring companies and release for every other c
     assert.equal(result.releaseBranch, branch);
     assert.equal(calls.some(({ path }) => path.endsWith('/branch')), branch === 'release');
   }
+  await assert.rejects(deployHosting({ slug: 'demo1' }), /requires an explicit registry/);
+
   const step = orderedSteps().find((entry) => entry.key === 'hosting');
   let forwarded;
-  await runOnboarding({ ...companyOptions, slug: 'test-mkt' }, {
+  await runOnboarding({ ...companyOptions, slug: 'new-test', ring: 'test' }, {
     steps: [step], registry,
     ensureKeys: async () => ({ anonKey: 'anon', serviceRoleKey: 'service' }),
-    deployHosting: async (options) => { forwarded = options; return { projectName: 'wd-test-mkt', releaseBranch: 'main' }; },
+    deployHosting: async (options) => { forwarded = options; return { projectName: 'wd-new-test', releaseBranch: 'main' }; },
     sink: async () => {}, log: () => {},
   });
-  assert.equal(forwarded.registry, registry);
+  assert.equal(forwarded.registry.companies['new-test'].ring, 'test');
+  assert.equal(registry.companies['new-test'], undefined, 'the supplied registry is not mutated');
+  assert.equal(hostingEnvironment(forwarded).releaseBranch, 'main');
+
+  let saved;
+  await orderedSteps().find((entry) => entry.key === 'registry').run({
+    slug: 'new-test', ring: 'test', edition: 'marketers', ref: 'fakecompanyref000001', ...origins,
+    nameEn: 'Demo', nameAr: 'تجربة', previous: null, now: () => '2026-11-12T00:00:00Z',
+    upsertCompany: async (entry) => { saved = entry; },
+  });
+  assert.equal(saved.ring, 'test');
 });
 
 test('CLI JSON errors acquire HTTP-equivalent statuses for creation and domain reruns', async () => {
@@ -342,17 +355,17 @@ test('domain readiness requires verification, correct DNS and an unexpired match
 test('the first production deployment uses the connected release branch and waits for a valid domain', async () => {
   const calls = [];
   let now = 0;
+  const request = async (path, options = {}) => {
+    calls.push({ path, options });
+    if (path === '/v13/deployments') return { id: 'dpl_1', readyState: 'QUEUED' };
+    if (path === '/v13/deployments/dpl_1') return { id: 'dpl_1', readyState: 'READY' };
+    if (path.startsWith('/v9/')) return { verified: true };
+    if (path.startsWith('/v6/')) return { misconfigured: false };
+    return { certs: [{ cns: ['demo1.app.wassel.re'], expiresAt: now + 1000 }] };
+  };
   const result = await deployProduction({
     slug: 'demo1', projectName: 'wd-demo1', projectId: 'prj_demo', releaseBranch: 'release', origin: origins.origin,
-    now: () => now, sleep: async () => { now += 10; },
-    request: async (path, options = {}) => {
-      calls.push({ path, options });
-      if (path === '/v13/deployments') return { id: 'dpl_1', readyState: 'QUEUED' };
-      if (path === '/v13/deployments/dpl_1') return { id: 'dpl_1', readyState: 'READY' };
-      if (path.startsWith('/v9/')) return { verified: true };
-      if (path.startsWith('/v6/')) return { misconfigured: false };
-      return { certs: [{ cns: ['demo1.app.wassel.re'], expiresAt: now + 1000 }] };
-    },
+    now: () => now, sleep: async () => { now += 10; }, request,
   });
   assert.equal(result.status, 'ready');
   assert.equal(result.id, 'dpl_1');
@@ -361,6 +374,14 @@ test('the first production deployment uses the connected release branch and wait
     gitSource: { type: 'github', org: 'wasselre', repo: 'wassel-developers', ref: 'release' },
   });
   assert.equal(calls[0].options.method, 'POST');
+
+  calls.length = 0;
+  await deployProduction({
+    slug: 'test-mkt', projectName: 'wd-test-mkt', projectId: 'prj_test', origin: origins.origin,
+    registry: { companies: { 'test-mkt': { slug: 'test-mkt', ring: 'test' } } },
+    now: () => now, sleep: async () => { now += 10; }, request,
+  });
+  assert.equal(calls[0].options.body.gitSource.ref, 'main');
 });
 
 test('deployment ERROR and CANCELED fail, while a polling timeout needs attention', async () => {
@@ -383,11 +404,13 @@ test('company arguments reject unsafe names and a flag used as another option va
   const args = ['--slug', 'demo1', '--name-en', 'Demo', '--name-ar', 'تجريبي', '--owner-email', 'owner@example.com', '--owner-name', 'Owner'];
   assert.deepEqual(companyArguments(args), {
     slug: 'demo1', nameEn: 'Demo', nameAr: 'تجريبي', ownerEmail: 'owner@example.com', ownerName: 'Owner',
-    edition: 'developers', dryRun: false, resume: false, skipHosting: false, rotateEmailKey: false,
+    edition: 'developers', ring: 'rest', dryRun: false, resume: false, skipHosting: false, rotateEmailKey: false,
   });
+  assert.equal(companyArguments([...args, '--ring', 'test']).ring, 'test');
   assert.throws(() => companyArguments(args.slice(2)), /--slug/);
   assert.throws(() => companyArguments(['--slug', 'Bad Slug']), /lowercase slug/);
   assert.throws(() => companyArguments([...args, '--edition', 'unknown']), /--edition/);
+  assert.throws(() => companyArguments([...args, '--ring', 'production']), /--ring test or rest/);
   assert.throws(() => companyArguments(['--slug', '--name-en', 'Demo']), /--slug needs a value/);
   assert.throws(() => companyArguments(args.map((value) => value === 'Demo' ? '{{Demo}}' : value)), /cannot contain/);
   await assert.rejects(runOnboarding({ ...companyOptions, nameAr: '{{شركة}}' }), /cannot contain/);
@@ -464,18 +487,19 @@ test('a linked owner receives recovery on resume instead of being mistaken for e
   assert.equal(calls.some(({ options }) => options.method === 'PUT'), false);
 });
 
-async function runOwnerGate({ smtpHost, deployment, skipHosting = false, authUsers = [] }) {
+async function runOwnerGate({ smtpHost, deployment, skipHosting = false, authUsers = [], edition }) {
   const sql = [];
   const authCalls = [];
+  const managementCalls = [];
   const writes = [];
   const step = orderedSteps().find((entry) => entry.key === 'owner-invite');
   const result = await runOnboarding({ ...companyOptions, resume: true, skipHosting }, {
     steps: [step],
     registry: { companies: {}, onboarding: { demo1: {
-      steps: { 'owner-invite': { status: 'needs-attention' } },
+      steps: { 'owner-invite': { status: 'needs-attention' }, ...(edition ? { edition } : {}) },
       context: { ref: 'fakecompanyref000001', url: 'https://fakecompanyref000001.supabase.co', deployment },
     } } },
-    api: async () => ({ smtp_host: smtpHost }),
+    api: async (path) => { managementCalls.push(path); return { smtp_host: smtpHost }; },
     ensureKeys: async () => ({ serviceRoleKey: 'fake-service-key' }),
     runSql: async (ref, query) => { sql.push(query); return []; },
     authFetch: async (url, options) => {
@@ -484,8 +508,23 @@ async function runOwnerGate({ smtpHost, deployment, skipHosting = false, authUse
     },
     sink: async (slug, value) => writes.push(value), log: () => {},
   });
-  return { result, sql, authCalls, writes };
+  return { result, sql, authCalls, managementCalls, writes };
 }
+
+test('owner-invite waits for an unresolved edition without Auth, keys or delivery', async () => {
+  for (const status of ['needs-attention', 'failed']) {
+    const { result, sql, authCalls, managementCalls } = await runOwnerGate({
+      smtpHost: 'smtp.resend.com', skipHosting: true,
+      edition: { status, action: 'node scripts/fleet/entitlements.mjs apply-edition --reason "onboarding repair"' },
+    });
+    assert.equal(result.status, 'needs-attention');
+    assert.equal(result.attention[0].detail, 'waiting for the edition');
+    assert.match(result.attention[0].action, /entitlements\.mjs apply-edition/);
+    assert.equal(managementCalls.length, 0);
+    assert.equal(authCalls.length, 0);
+    assert.equal(sql.length, 0);
+  }
+});
 
 test('owner-invite without company SMTP provisions a null-linked public row but sends no email', async () => {
   const { result, sql, authCalls } = await runOwnerGate({
@@ -630,21 +669,65 @@ test('steps place AI keys before deployment and owner invitation last', () => {
   assert.deepEqual(FUNCTIONS, ['invite-user', 'delete-user', ...EXTRA_FUNCTIONS]);
 });
 
-test('edition applies entitlements, defaults and metadata through the new-company contract', async () => {
+test('edition binds every query to the company ref and forwards the registry entry', async () => {
+  const ref = 'fakecompanyref000001';
+  const previous = { slug: 'demo1', ring: 'rest' };
+  const expected = [
+    "SELECT to_regclass('public.app_entitlements') IS NOT NULL AS present",
+    COMPANY_EDITION_TABLE_SQL,
+    COMPANY_EDITION_ROWS_SQL,
+    'SELECT apply marketers edition',
+  ];
+  const replies = [[{ present: true }], [{ present: true }], [], []];
+  let calls = 0;
+  const runSql = async (receivedRef, sql) => {
+    assert.equal(receivedRef, ref);
+    assert.equal(sql, expected[calls]);
+    return replies[calls++];
+  };
   let received;
-  const runSql = async () => [{ present: true }];
   const step = orderedSteps().find((entry) => entry.key === 'edition');
   const detail = await step.run({
-    edition: 'marketers', dryRun: false, runSql,
+    slug: 'demo1', ref, previous, edition: 'marketers', dryRun: false, runSql,
     importModule: async () => ({
-      applyEditionToNewCompany: async (options) => { received = options; return 'edition, defaults and edition record applied'; },
+      readCompanyEdition,
+      applyEditionToNewCompany: async (options) => {
+        received = options;
+        await options.runSql(expected[3]);
+        return 'edition, defaults and edition record applied';
+      },
     }),
   });
   assert.equal(detail, 'edition, defaults and edition record applied');
-  assert.deepEqual(received, { runSql, edition: 'marketers', reason: 'onboarding', dryRun: false });
+  assert.equal(calls, expected.length);
+  assert.deepEqual(Object.keys(received), ['runSql', 'edition', 'reason', 'dryRun', 'registryEntry']);
+  assert.equal(received.registryEntry, previous);
+  assert.notEqual(received.runSql, runSql);
 });
 
-test('an edition freshness refusal is recorded as needs-attention with its reason', async () => {
+test('an already recorded matching edition skips the new-company apply', async () => {
+  let applied = false;
+  let calls = 0;
+  const step = orderedSteps().find((entry) => entry.key === 'edition');
+  const result = await step.run({
+    slug: 'demo1', ref: 'fakecompanyref000001', edition: 'marketers', dryRun: false,
+    runSql: async (ref, sql) => {
+      assert.equal(ref, 'fakecompanyref000001');
+      calls += 1;
+      if (calls === 1 || sql === COMPANY_EDITION_TABLE_SQL) return [{ present: true }];
+      assert.equal(sql, COMPANY_EDITION_ROWS_SQL);
+      return [{ edition: 'marketers' }];
+    },
+    importModule: async () => ({
+      readCompanyEdition,
+      applyEditionToNewCompany: async () => { applied = true; },
+    }),
+  });
+  assert.deepEqual(result, { status: 'skipped', detail: 'edition already marketers' });
+  assert.equal(applied, false);
+});
+
+test('an edition freshness refusal is needs-attention with an executable repair action', async () => {
   const reason = '--new-company requires zero people and zero client records (found 1 people and 0 client records).';
   const step = orderedSteps().find((entry) => entry.key === 'edition');
   const writes = [];
@@ -661,9 +744,25 @@ test('an edition freshness refusal is recorded as needs-attention with its reaso
   });
   assert.equal(result.status, 'needs-attention');
   assert.equal(result.attention[0].detail, reason);
+  assert.equal(result.attention[0].action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition developers --reason "onboarding repair" --replace-grandfathered');
   assert.equal(writes.at(-1).status, 'needs-attention');
   assert.equal(writes.at(-1).steps.edition.status, 'needs-attention');
   assert.equal(writes.at(-1).steps.edition.detail, reason);
+});
+
+test('an edition mismatch refusal names both explicit repair flags', async () => {
+  const step = orderedSteps().find((entry) => entry.key === 'edition');
+  const result = await step.run({
+    slug: 'demo1', ref: 'fakecompanyref000001', edition: 'marketers', dryRun: false,
+    previous: { slug: 'demo1', edition: 'developers' },
+    runSql: async () => [{ present: true }],
+    importModule: async () => ({
+      readCompanyEdition: async () => ({ tablePresent: true, rowPresent: true, edition: 'developers' }),
+      applyEditionToNewCompany: async () => { throw new Error('--new-company requires app_company_edition to have no row.'); },
+    }),
+  });
+  assert.equal(result.status, 'needs-attention');
+  assert.equal(result.action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition marketers --reason "onboarding repair" --replace-grandfathered --change-edition');
 });
 
 test('edition remains mandatory with entitlements and skips a chain without its table', async () => {
@@ -727,16 +826,19 @@ test('only config-less maqsam-auto-import gets a separate no-verify-jwt deployme
   assert.deepEqual(spawns[1].slice(3, 4), ['maqsam-auto-import']);
 });
 
-test('AI key details use key or name, and skipped or dry-run plans have a redeploy action', async () => {
+test('AI key details use every string/key/name shape, and skipped or dry-run plans have a redeploy action', async () => {
   const step = orderedSteps().find((entry) => entry.key === 'ai-keys');
   const result = await step.run({
     slug: 'demo1', dryRun: false, hosting: { projectId: 'prj_fake' },
     importModule: async () => ({
-      applyProviderKeys: async () => ({ applied: [{ key: 'APP_ANTHROPIC_API_KEY' }], skipped: [{ name: 'DEEPSEEK_API_KEY', reason: 'not created yet' }] }),
+      applyProviderKeys: async () => ({
+        applied: ['PLAIN_KEY', { key: 'OBJECT_KEY' }, { name: 'NAMED_KEY' }, '', { name: '  ' }],
+        skipped: ['PLAIN_SKIP', { key: 'OBJECT_SKIP' }, { name: 'NAMED_SKIP', reason: 'not created yet' }],
+      }),
     }),
   });
   assert.equal(result.status, 'needs-attention');
-  assert.equal(result.detail, 'applied: APP_ANTHROPIC_API_KEY; skipped: DEEPSEEK_API_KEY');
+  assert.equal(result.detail, 'applied: PLAIN_KEY, OBJECT_KEY, NAMED_KEY; skipped: PLAIN_SKIP, OBJECT_SKIP, NAMED_SKIP');
   assert.equal(result.action, 'node scripts/fleet/provider-keys.mjs --apply --slug demo1 --yes; then redeploy (variables take effect on the next deployment)');
   const dry = await step.run({
     slug: 'demo1', dryRun: true, hosting: { projectId: 'prj_fake' },
@@ -751,6 +853,22 @@ test('AI key details use key or name, and skipped or dry-run plans have a redepl
     importModule: async () => ({ linkSharedVariables: async (options) => { received = options; return { applied: [], skipped: [] }; } }),
   });
   assert.equal(received.projectId, 'prj_fake');
+});
+
+test('the real provider-key module lists dry-run names without fetch, undefined or blanks', async (t) => {
+  const previousFetch = globalThis.fetch;
+  let fetches = 0;
+  globalThis.fetch = async () => { fetches += 1; throw new Error('provider fetch in dry-run'); };
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const step = orderedSteps().find((entry) => entry.key === 'ai-keys');
+  const result = await step.run({
+    slug: 'demo1', ref: 'fakecompanyref000001', dryRun: true,
+    hosting: { projectId: 'prj_fake', projectName: 'wd-demo1' },
+    importModule: (path) => import(path),
+  });
+  assert.equal(result, 'applied: APP_ANTHROPIC_API_KEY, APP_WHATSAPP_ANTHROPIC_KEY, FAL_KEY, KIMI_API_KEY; skipped: none');
+  assert.equal(result.includes('undefined'), false);
+  assert.equal(fetches, 0);
 });
 
 test('resume skips every done step and GitHub gets one warning per Still-to-do item', async (t) => {
@@ -992,6 +1110,18 @@ test('dry-run prints concrete masked plans without provider calls or HTML', asyn
   assert.equal(output.includes('<table'), false);
   assert.equal(output.includes('smtp_pass'), false);
   assert.equal(output.includes('{{company_name'), false);
+  assert.match(output, /deploy release to production/);
+
+  const ringLogs = [];
+  await runOnboarding({ ...companyOptions, slug: 'test-mkt', edition: 'marketers', ring: 'test', dryRun: true }, {
+    readRegistry: forbidden, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
+    runSql: forbidden, deployHosting: forbidden, importModule: forbidden,
+    readSecrets: forbidden, writeSecrets: forbidden,
+    spawn: () => { calls += 1; }, sink: forbidden, log: (line) => ringLogs.push(line),
+  });
+  assert.match(ringLogs.join('\n'), /deploy main to production/);
+  assert.match(ringLogs.join('\n'), /Edition: marketers; ring: test/);
+  assert.equal(calls, 0);
   process.env.SUPABASE_ACCESS_TOKEN = 'fake-management-token';
   const presentLogs = [];
   await runOnboarding({ ...companyOptions, dryRun: true }, {
@@ -1151,6 +1281,9 @@ test('workflows require both actors, resume support and an explicit setup-progre
     assert.match(workflow, /\$TRIGGERING" != "\$ALLOWED/);
   }
   assert.match(onboarding, /resume:\n[\s\S]*?type: boolean/);
+  assert.match(onboarding, /ring:\n[\s\S]*?default: rest\n[\s\S]*?type: choice\n[\s\S]*?- test\n[\s\S]*?- rest/);
+  assert.match(onboarding, /RING: \$\{\{ inputs\.ring \}\}/);
+  assert.match(onboarding, /--ring "\$RING"/);
   assert.match(onboarding, /args\+=\(--resume\)/);
   assert.match(onboarding, /args\+=\(--skip-hosting\)/);
   assert.match(onboarding, /timeout-minutes: 60/);

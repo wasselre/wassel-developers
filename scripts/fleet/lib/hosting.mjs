@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { branchFor } from './testCompanies.mjs';
 
 export const TEAM = process.env.FLEET_VERCEL_TEAM ?? 'team_3UCVfsGz7gmIizM7AsVfczzW';
@@ -121,9 +120,12 @@ export async function deployHosting({
   origin,
   anonKey,
   serviceRoleKey,
-  registry = JSON.parse(readFileSync('fleet/companies.json', 'utf8')),
+  registry,
   request = vercel,
 }) {
+  if (!registry || typeof registry !== 'object' || Array.isArray(registry)) {
+    throw new Error('deployHosting requires an explicit registry argument.');
+  }
   const { releaseBranch, variables } = hostingEnvironment({ slug, ref, origin, anonKey, serviceRoleKey, registry });
   const projectName = `wd-${slug}`;
   const host = new URL(origin).hostname;
@@ -164,7 +166,8 @@ export async function deployProduction({
   slug,
   projectName,
   projectId,
-  releaseBranch = slug === 'test' ? 'main' : 'release',
+  registry,
+  releaseBranch = branchFor(slug, registry),
   origin,
   request = vercel,
   now = Date.now,

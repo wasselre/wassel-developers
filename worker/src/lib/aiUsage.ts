@@ -520,6 +520,10 @@ export interface AnthropicFinalStream<T> {
   finalMessage(): Promise<T>;
 }
 
+interface AnthropicStreamEvents {
+  on?(event: 'streamEvent', listener: (event: unknown, snapshot: unknown) => void): unknown;
+}
+
 export interface TrackAnthropicStreamOptions extends TrackOptions {
   signal?: AbortSignal;
 }
@@ -534,11 +538,37 @@ function isStreamAbort(err: unknown, signal?: AbortSignal): boolean {
     || String(shape.message ?? '').includes('FetchRequestCanceledException');
 }
 
+function collectStreamUsage(usage: AiTokenUsage, event: unknown): void {
+  const shape = event as {
+    type?: unknown;
+    message?: unknown;
+    usage?: { output_tokens?: unknown };
+  };
+  if (shape.type === 'message_start') {
+    const tokens = anthropicTokens(shape.message);
+    usage.inputTokens = tokens.inputTokens;
+    usage.cacheReadTokens = tokens.cacheReadTokens;
+    usage.cacheWriteTokens = tokens.cacheWriteTokens;
+  } else if (shape.type === 'message_delta') {
+    const output = shape.usage?.output_tokens;
+    if (typeof output === 'number' && Number.isFinite(output)) usage.outputTokens = output;
+  }
+}
+
+async function releasePreSendAbort(hold: AiHold | null, callSite: string): Promise<void> {
+  try {
+    await releaseAiBudget(hold);
+  } catch (releaseError) {
+    console.error(`[aiUsage] hold release after a pre-send abort failed for ${callSite}`, releaseError);
+  }
+}
+
 /**
  * Hold and meter one Anthropic stream. `run` creates messages.stream (or its beta
  * equivalent); optional `consume` drains events without calling finalMessage.
- * The final Message is the one usage record: message_delta counts are cumulative,
- * so event deltas must never be summed into a second total.
+ * Success uses only finalMessage usage. Once a stream exists, an error or abort
+ * records an error row with message-start input/cache tokens and the latest
+ * cumulative message-delta output. Only a pre-send abort releases its hold.
  */
 export async function trackedAnthropicStream<S extends AnthropicFinalStream<unknown>>(
   opts: TrackAnthropicStreamOptions,
@@ -548,8 +578,12 @@ export async function trackedAnthropicStream<S extends AnthropicFinalStream<unkn
   const hold = await reserveAiBudget(opts);
   const meta = withHold(opts.meta, hold);
   const started = Date.now();
+  let stream: S | null = null;
+  const partialUsage: AiTokenUsage = {};
   try {
-    const stream = await run();
+    stream = await run();
+    const events = stream as S & AnthropicStreamEvents;
+    events.on?.('streamEvent', (event) => { collectStreamUsage(partialUsage, event); });
     if (consume) await consume(stream);
     const res = await stream.finalMessage();
     await recordAiUsage({
@@ -561,8 +595,8 @@ export async function trackedAnthropicStream<S extends AnthropicFinalStream<unkn
     });
     return res as Awaited<ReturnType<S['finalMessage']>>;
   } catch (err) {
-    if (isStreamAbort(err, opts.signal)) {
-      await releaseAiBudget(hold);
+    if (!stream && isStreamAbort(err, opts.signal)) {
+      await releasePreSendAbort(hold, opts.callSite);
     } else {
       await recordAiUsage({
         ...opts,
@@ -570,6 +604,7 @@ export async function trackedAnthropicStream<S extends AnthropicFinalStream<unkn
         status: 'error',
         error: providerErrorText(err),
         latencyMs: Date.now() - started,
+        ...partialUsage,
       });
     }
     throw err;

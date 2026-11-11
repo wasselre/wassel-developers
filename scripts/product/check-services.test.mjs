@@ -89,6 +89,51 @@ describe('direct AI provider access', () => {
     expect(providerProblems(source, 'scripts/file-ai/verify-provider-access.mjs')).toEqual([]);
     expect(APPROVED_PROVIDER_FILES['scripts/fleet/lib/aiBilling.mjs']).toContain('no inference');
   });
+
+  it('rejects a stream on a tracked client outside the stream wrapper', () => {
+    const source = `
+      const client = trackedAnthropic(new Anthropic({}), ref);
+      const turn = () => client.messages.stream({ model: 'claude-opus-5-5' });
+      await turn().finalMessage();
+    `;
+    const problems = providerProblems(source, 'worker/src/example.ts');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('.stream(...) on a trackedAnthropic client');
+    expect(providerProblems(
+      "await trackedAnthropic(new Anthropic({}), ref).messages.stream({ model: 'claude-opus-5-5' });",
+      'worker/src/example.ts',
+    )).toHaveLength(1);
+  });
+
+  it('accepts inline and named factories owned by the stream wrapper', () => {
+    const source = `
+      const client = trackedAnthropic(new Anthropic({}), ref);
+      await trackedAnthropicStream(ref, () => client.messages.stream({ model: 'claude-opus-5-5' }));
+      await trackedAnthropicStream(ref, () => trackedAnthropic(new Anthropic({}), ref).messages.stream({ model: 'claude-opus-5-5' }));
+      const createTurn = () => (client.beta.messages as unknown as BetaMessages).stream({ model: 'claude-opus-5-5' });
+      await trackedAnthropicStream(ref, createTurn, consume);
+    `;
+    expect(providerProblems(source, 'worker/src/example.ts')).toEqual([]);
+  });
+
+  it('rejects fetch URLs built from Anthropic or fal environment values', () => {
+    const source = `
+      const base = process.env.FAL_BASE_URL ?? 'https://models.example.test';
+      await fetch(\`${'${base}'}/model\`);
+      await fetchImpl(process.env['ANTHROPIC_BASE_URL'] + '/v1/messages');
+    `;
+    const problems = providerProblems(source, 'worker/src/example.ts');
+    expect(problems).toHaveLength(2);
+    expect(problems.every((line) => line.includes('provider environment URL'))).toBe(true);
+  });
+
+  it('does not mistake an environment API key in headers for a provider URL', () => {
+    const source = `
+      const key = process.env.FAL_KEY;
+      await fetch('/api/ai', { headers: { Authorization: key } });
+    `;
+    expect(providerProblems(source, 'worker/src/example.ts')).toEqual([]);
+  });
 });
 
 describe('this repository', () => {

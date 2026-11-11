@@ -4,7 +4,7 @@ import { AiBudgetRefusal, isAiBudgetRefusal, providerErrorText, reserveAiBudget,
 const URL_BASE = 'https://fakeproject0.supabase.co';
 type Call = { url: string; body: Record<string, unknown> };
 
-function stubDatabase(reserveAnswer: unknown, reserveStatus = 200) {
+function stubDatabase(reserveAnswer: unknown, reserveStatus = 200, releaseStatus = 201) {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body?: string }) => {
     const body = init?.body ? JSON.parse(init.body) : {};
@@ -12,6 +12,7 @@ function stubDatabase(reserveAnswer: unknown, reserveStatus = 200) {
     if (url.endsWith('/rpc/app_ai_reserve')) {
       return new Response(JSON.stringify(reserveAnswer), { status: reserveStatus, headers: { 'content-type': 'application/json' } });
     }
+    if (url.endsWith('/rpc/app_ai_release')) return new Response('', { status: releaseStatus });
     return new Response('', { status: 201 });
   }));
   return calls;
@@ -180,16 +181,91 @@ describe('the AI budget check before a call', () => {
     expect(calls.some((c) => c.url.endsWith('/rpc/app_ai_release'))).toBe(false);
   });
 
-  it('releases a stream hold on abort without inventing a usage row', async () => {
+  const streamRef = { area: 'marketing' as const, callSite: 'worker/runDeckJob', provider: 'anthropic' as const, model: 'claude-opus-5-5' };
+
+  function failingPartialStream(failure: Error) {
+    const messageStart = {
+      type: 'message_start',
+      message: {
+        id: 'msg_1nZdL29xx5MUA1yADyHTEsnR8uuvGzszyY', type: 'message', role: 'assistant', content: [],
+        model: 'claude-opus-5-5', stop_reason: null, stop_sequence: null,
+        // NOT VERIFIED against docs: cache counters are added to the verbatim message-start fixture.
+        usage: { input_tokens: 25, output_tokens: 1, cache_read_input_tokens: 40, cache_creation_input_tokens: 5 },
+      },
+    };
+    const messageDelta = {
+      type: 'message_delta',
+      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 15 },
+    };
+    let emit: ((event: unknown, snapshot: unknown) => void) | undefined;
+    const turn = {
+      on: vi.fn((event: string, listener: (event: unknown, snapshot: unknown) => void) => {
+        if (event === 'streamEvent') emit = listener;
+      }),
+      finalMessage: vi.fn(async () => ({})),
+    };
+    const consume = vi.fn(async () => {
+      emit?.(messageStart, {});
+      // NOT VERIFIED against docs: an earlier cumulative event proves deltas are replaced, not summed.
+      emit?.({ ...messageDelta, usage: { output_tokens: 7 } }, {});
+      emit?.(messageDelta, {});
+      throw failure;
+    });
+    return { turn, consume };
+  }
+
+  it('settles a post-send stream error with its accumulated real usage', async () => {
+    const calls = stubDatabase({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+    const failure = Object.assign(new Error('Overloaded'), {
+      error: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+    });
+    const { turn, consume } = failingPartialStream(failure);
+    await expect(trackedAnthropicStream(streamRef, () => turn, consume)).rejects.toBe(failure);
+    expect(turn.on).toHaveBeenCalledWith('streamEvent', expect.any(Function));
+    const row = calls.find((c) => c.url.endsWith('/ai_usage'))!.body;
+    expect(row).toMatchObject({
+      status: 'error', input_tokens: 25, output_tokens: 15, cache_read_tokens: 40, cache_write_tokens: 5,
+    });
+    expect(row.error).toContain('overloaded_error');
+    expect(row.meta).toMatchObject({ ai_hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+    expect(calls.some((c) => c.url.endsWith('/rpc/app_ai_release'))).toBe(false);
+  });
+
+  it('settles a post-send abort with accumulated usage instead of releasing it', async () => {
     const calls = stubDatabase({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
     // NOT VERIFIED against docs: this local AbortError represents the SDK's caller-abort path.
     const abort = Object.assign(new Error('Request was aborted.'), { name: 'AbortError' });
-    const ref = { area: 'marketing' as const, callSite: 'worker/runDeckJob', provider: 'anthropic' as const, model: 'claude-opus-5-5' };
-    const run = () => ({ finalMessage: async () => { throw abort; } });
-    await expect(trackedAnthropicStream(ref, run)).rejects.toBe(abort);
+    const { turn, consume } = failingPartialStream(abort);
+    await expect(trackedAnthropicStream(streamRef, () => turn, consume)).rejects.toBe(abort);
+    const row = calls.find((c) => c.url.endsWith('/ai_usage'))!.body;
+    expect(row).toMatchObject({
+      status: 'error', input_tokens: 25, output_tokens: 15, cache_read_tokens: 40, cache_write_tokens: 5,
+    });
+    expect(calls.some((c) => c.url.endsWith('/rpc/app_ai_release'))).toBe(false);
+  });
+
+  it('releases a pre-send abort without inventing a usage row', async () => {
+    const calls = stubDatabase({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+    // NOT VERIFIED against docs: this local AbortError represents the SDK's caller-abort path.
+    const abort = Object.assign(new Error('Request was aborted.'), { name: 'AbortError' });
+    const run = vi.fn(() => { throw abort; });
+    await expect(trackedAnthropicStream(streamRef, run)).rejects.toBe(abort);
     const release = calls.find((c) => c.url.endsWith('/rpc/app_ai_release'));
     expect(release?.body).toEqual({ p_hold_id: '11111111-1111-4111-8111-111111111111' });
     expect(calls.some((c) => c.url.endsWith('/ai_usage'))).toBe(false);
+  });
+
+  it('logs a failed pre-send release and rethrows the original abort', async () => {
+    const calls = stubDatabase({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' }, 200, 503);
+    // NOT VERIFIED against docs: this local AbortError represents the SDK's caller-abort path.
+    const abort = Object.assign(new Error('Request was aborted.'), { name: 'AbortError' });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(trackedAnthropicStream(streamRef, () => { throw abort; })).rejects.toBe(abort);
+    expect(calls.some((c) => c.url.endsWith('/rpc/app_ai_release'))).toBe(true);
+    expect(calls.some((c) => c.url.endsWith('/ai_usage'))).toBe(false);
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('pre-send abort'), expect.anything());
+    consoleError.mockRestore();
   });
 
   it('a closed budget refuses a stream before stream creation or any provider network call', async () => {

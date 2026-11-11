@@ -38,6 +38,37 @@ function callName(expression) {
   return '';
 }
 
+function providerEnvName(node) {
+  let env;
+  let name;
+  if (ts.isPropertyAccessExpression(node)) {
+    env = node.expression;
+    name = node.name.text;
+  } else if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+    env = node.expression;
+    name = node.argumentExpression.text;
+  } else return null;
+  if (!ts.isPropertyAccessExpression(env) || env.name.text !== 'env' || !ts.isIdentifier(env.expression) || env.expression.text !== 'process') return null;
+  return /ANTHROPIC|FAL/.test(name) ? name : null;
+}
+
+function rootIdentifier(node) {
+  if (ts.isIdentifier(node)) return node.text;
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'trackedAnthropic') return 'trackedAnthropic';
+  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return rootIdentifier(node.expression);
+  if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)) return rootIdentifier(node.expression);
+  return '';
+}
+
+function enclosingStreamFactory(node) {
+  let current = node.parent;
+  while (current && !ts.isFunctionLike(current)) current = current.parent;
+  if (!current) return '';
+  if (ts.isVariableDeclaration(current.parent) && ts.isIdentifier(current.parent.name)) return current.parent.name.text;
+  if ((ts.isFunctionDeclaration(current) || ts.isFunctionExpression(current)) && current.name) return current.name.text;
+  return '';
+}
+
 /** Find raw Anthropic construction and provider fetches without reading comments as code. */
 export function providerProblems(source, file, approvedFiles = APPROVED_PROVIDER_FILES) {
   const normalized = file.replaceAll('\\', '/');
@@ -49,7 +80,35 @@ export function providerProblems(source, file, approvedFiles = APPROVED_PROVIDER
   const parsed = ts.createSourceFile(normalized, source, ts.ScriptTarget.Latest, true, kind);
   const rawConstructors = [];
   const providerFetches = [];
+  const unwrappedStreams = [];
+  const trackedClients = new Set(['trackedAnthropic']);
+  const meteredFactories = new Set();
+  const providerEnvValues = new Set();
   let namesProviderOrigin = false;
+  const hasProviderEnv = (node) => {
+    if (providerEnvName(node)) return true;
+    if (ts.isIdentifier(node) && providerEnvValues.has(node.text)) return true;
+    let found = false;
+    ts.forEachChild(node, (child) => { if (hasProviderEnv(child)) found = true; });
+    return found;
+  };
+  const collect = (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      if (ts.isCallExpression(node.initializer) && ts.isIdentifier(node.initializer.expression)
+        && node.initializer.expression.text === 'trackedAnthropic') trackedClients.add(node.name.text);
+      if (hasProviderEnv(node.initializer)) providerEnvValues.add(node.name.text);
+    }
+    if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && hasProviderEnv(node.right)) providerEnvValues.add(node.left.text);
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'trackedAnthropicStream') {
+      const factory = node.arguments[1];
+      if (factory && ts.isIdentifier(factory)) meteredFactories.add(factory.text);
+    }
+    ts.forEachChild(node, collect);
+  };
+  // Two passes also catch a factory declared after the wrapper that receives it.
+  collect(parsed);
+  collect(parsed);
   const visit = (node) => {
     if (ts.isNewExpression(node) && callName(node.expression) === 'Anthropic') {
       const parent = node.parent;
@@ -57,8 +116,19 @@ export function providerProblems(source, file, approvedFiles = APPROVED_PROVIDER
         && ts.isIdentifier(parent.expression) && parent.expression.text === 'trackedAnthropic';
       if (!tracked) rawConstructors.push(node);
     }
-    if (ts.isCallExpression(node) && ['fetch', 'fetchImpl'].includes(callName(node.expression))) {
-      providerFetches.push(node);
+    if (ts.isCallExpression(node)) {
+      if (['fetch', 'fetchImpl'].includes(callName(node.expression))) providerFetches.push(node);
+      if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'stream') {
+        const client = rootIdentifier(node.expression.expression);
+        if (trackedClients.has(client)) {
+          let factory = node.parent;
+          let direct = false;
+          while (factory && !ts.isFunctionLike(factory)) factory = factory.parent;
+          if (factory && ts.isCallExpression(factory.parent) && ts.isIdentifier(factory.parent.expression)
+            && factory.parent.expression.text === 'trackedAnthropicStream' && factory.parent.arguments[1] === factory) direct = true;
+          if (!direct && !meteredFactories.has(enclosingStreamFactory(node))) unwrappedStreams.push(node);
+        }
+      }
     }
     if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
       && PROVIDER_ORIGINS.some((origin) => node.text.includes(origin))) {
@@ -70,9 +140,12 @@ export function providerProblems(source, file, approvedFiles = APPROVED_PROVIDER
   const at = (node) => `${normalized}:${parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1}`;
   const problems = rawConstructors.map((node) =>
     `${at(node)}: raw new Anthropic(...) must be directly nested in trackedAnthropic(...) or an approved budget-owning adapter`);
-  if (namesProviderOrigin) {
-    for (const node of providerFetches) {
-      problems.push(`${at(node)}: raw ${callName(node.expression)}(...) in a file naming an Anthropic/fal origin must use an approved budget wrapper`);
+  for (const node of unwrappedStreams) {
+    problems.push(`${at(node)}: .stream(...) on a trackedAnthropic client must be created by trackedAnthropicStream or an approved adapter`);
+  }
+  for (const node of providerFetches) {
+    if (namesProviderOrigin || (node.arguments[0] && hasProviderEnv(node.arguments[0]))) {
+      problems.push(`${at(node)}: raw ${callName(node.expression)}(...) with an Anthropic/fal origin or provider environment URL must use an approved budget wrapper`);
     }
   }
   return problems;

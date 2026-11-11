@@ -807,7 +807,7 @@ export async function runDiscover(
   // bigger indexes; a still-larger one trips the loud truncation guard below.
   const call = (model: string) =>
     trackedAnthropicStream(
-      { area: 'internal', callSite: 'worker/migrateAgent', provider: 'anthropic', model },
+      { area: 'internal', callSite: 'worker/migrateAgent', provider: 'anthropic', model, feature: 'document_reader' },
       () => client.messages.stream({
         model,
         max_tokens: 32000,

@@ -1,14 +1,12 @@
 import { readFileSync } from 'node:fs';
 
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const MODULES_CONFIG = readJson('../../../config/modules.json');
 const EDITIONS_CONFIG = readJson('../../../config/editions.json');
-const DEFAULT_EDITION = 'developers';
-export const DEFAULT_KEYS = Object.freeze(['salesStages', 'menuOrder', 'assistantPersona', 'checklist']);
-export const CHECKLIST_FORMAT = 'module-keys: src/lib/setup is not present in this tree';
+export const DEFAULT_KEYS = Object.freeze(['salesStages']);
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const present = (value) => value === true || value === 'true' || value === 't' || value === 1;
 
 function definition(edition, editionsConfig) {
   const value = editionsConfig.editions?.[edition];
@@ -20,82 +18,72 @@ function salesCatalog() {
   return readJson('../../../config/sales-catalog.json');
 }
 
-function validateModuleList(value, label, moduleKeys) {
-  if (!Array.isArray(value) || value.some((key) => !moduleKeys.has(key)) || new Set(value).size !== value.length) {
-    throw new Error(`${label} must be a list of unique module keys from config/modules.json.`);
-  }
-}
-
-export function resolveEditionDefaults(edition, {
+export function resolveEditionCatalog(edition, {
   editionsConfig = EDITIONS_CONFIG,
-  modulesConfig = MODULES_CONFIG,
   catalog,
 } = {}) {
   const editionDefinition = definition(edition, editionsConfig);
-  const defaults = editionDefinition.defaults ?? {};
-  const moduleKeys = new Set(modulesConfig.modules.map((module) => module.key));
-  validateModuleList(defaults.menuOrder, `${edition}.defaults.menuOrder`, moduleKeys);
-  if (defaults.menuOrder.length !== moduleKeys.size) throw new Error(`${edition}.defaults.menuOrder must list every module exactly once.`);
-  validateModuleList(defaults.checklist, `${edition}.defaults.checklist`, moduleKeys);
-  const expectedPersona = edition === 'developers' ? 'developer-sales' : 'marketer-sales';
-  if (defaults.assistantPersona !== expectedPersona) throw new Error(`${edition}.defaults.assistantPersona must be ${expectedPersona}.`);
-
-  let stages = defaults.salesStages;
-  let sourceCatalog = catalog;
-  if (stages?.salesCatalog) {
-    if (stages.salesCatalog !== 'config/sales-catalog.json') throw new Error(`${edition}.defaults.salesStages has an unknown catalogue reference.`);
-    sourceCatalog ??= salesCatalog();
-    stages = sourceCatalog.stages;
+  const settings = editionDefinition.defaults?.salesStages;
+  if (settings?.salesCatalog !== 'config/sales-catalog.json') {
+    throw new Error(`${edition}.defaults.salesStages must reference config/sales-catalog.json.`);
   }
-  if (!Array.isArray(stages) || !stages.length || stages.some((stage) => !stage.value || !stage.label_en || !stage.label_ar)) {
-    throw new Error(`${edition}.defaults.salesStages must resolve to bilingual sales stages.`);
+  const resolved = structuredClone(catalog ?? salesCatalog());
+  if (!Array.isArray(resolved.stages) || !resolved.stages.length || !Array.isArray(resolved.followup_types)) {
+    throw new Error('The referenced sales catalogue needs stages and followup_types.');
   }
-  return {
-    salesStages: structuredClone(stages),
-    menuOrder: structuredClone(defaults.menuOrder),
-    assistantPersona: defaults.assistantPersona,
-    checklist: structuredClone(defaults.checklist),
-  };
+  const overrides = settings.overrides ?? {};
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
+    throw new Error(`${edition}.defaults.salesStages.overrides must be an object keyed by stage value.`);
+  }
+  const byValue = new Map(resolved.stages.map((stage) => [stage.value, stage]));
+  for (const [value, override] of Object.entries(overrides)) {
+    const stage = byValue.get(value);
+    if (!stage) throw new Error(`${edition}.defaults.salesStages overrides unknown stage "${value}".`);
+    if (!override || typeof override !== 'object' || Array.isArray(override)
+      || Object.keys(override).some((key) => !['label_en', 'label_ar', 'order', 'is_suspended'].includes(key))) {
+      throw new Error(`${edition}.defaults.salesStages may override only labels, order and is_suspended.`);
+    }
+    Object.assign(stage, structuredClone(override));
+  }
+  for (const stage of resolved.stages) {
+    if (!stage.value || !stage.label_en || !stage.label_ar || !Number.isFinite(stage.order)
+      || ('is_suspended' in stage && typeof stage.is_suspended !== 'boolean')) {
+      throw new Error(`${edition}.defaults.salesStages must resolve to ordered bilingual sales stages.`);
+    }
+  }
+  if (new Set(resolved.stages.map((stage) => stage.order)).size !== resolved.stages.length) {
+    throw new Error(`${edition}.defaults.salesStages orders must be unique.`);
+  }
+  resolved.stages.sort((left, right) => left.order - right.order);
+  return resolved;
 }
 
-function catalogForInsert(edition, stages, catalog) {
-  if (edition === 'developers') return structuredClone(catalog ?? salesCatalog());
-  return { stages: structuredClone(stages), followup_types: [] };
+export function resolveEditionDefaults(edition, options = {}) {
+  return { salesStages: structuredClone(resolveEditionCatalog(edition, options).stages) };
 }
 
-function salesInsertSql(edition, stages, catalog) {
-  const value = JSON.stringify(catalogForInsert(edition, stages, catalog));
+function salesInsertSql(catalog) {
+  const value = JSON.stringify(catalog);
   return `INSERT INTO public.app_sales_policy(id, config, catalog)
   SELECT true, '{}'::jsonb, ${quote(value)}::jsonb
   WHERE NOT EXISTS (SELECT 1 FROM public.app_sales_policy WHERE id = true)
   RETURNING id;`;
 }
 
-const UNSUPPORTED = {
-  menuOrder: 'no settings row maps sidebar order to module keys',
-  assistantPersona: 'the assistant settings schema has no persona id',
-  checklist: CHECKLIST_FORMAT,
-};
-
 /** Inserts only into an absent settings row; an existing company catalogue is never updated. */
 export async function applyEditionDefaults({ runSql, edition, dryRun = false, catalog } = {}) {
   if (typeof runSql !== 'function') throw new Error('runSql(sql) is required.');
-  const defaults = resolveEditionDefaults(edition, { catalog });
+  const resolved = resolveEditionCatalog(edition, { catalog });
   const [probe] = await runSql("SELECT to_regclass('public.app_sales_policy') IS NOT NULL AS present");
-  const skipped = [];
-  const skippedReasons = {};
-  for (const key of DEFAULT_KEYS) {
-    if (key === 'salesStages' && probe?.present) continue;
-    skipped.push(key);
-    skippedReasons[key] = key === 'salesStages' ? 'public.app_sales_policy does not exist' : UNSUPPORTED[key];
-  }
-
+  const tablePresent = present(probe?.present);
+  const skipped = tablePresent ? [] : ['salesStages'];
+  const skippedReasons = tablePresent ? {} : { salesStages: 'public.app_sales_policy does not exist' };
   const statements = [];
   let applied = [];
   let unchanged = [];
   let planned = [];
-  if (probe?.present) {
-    const sql = salesInsertSql(edition, defaults.salesStages, catalog);
+  if (tablePresent) {
+    const sql = salesInsertSql(resolved);
     if (dryRun) {
       planned = ['salesStages'];
       statements.push(sql);
@@ -114,19 +102,17 @@ export async function applyEditionDefaults({ runSql, edition, dryRun = false, ca
 }
 
 /** Read only the defaults that have a real current settings representation. */
-export async function readEditionDefaultValues({ runSql, edition }) {
-  definition(edition, EDITIONS_CONFIG);
+export async function readEditionDefaultValues({ runSql }) {
   const values = {};
   const skipped = [];
   const [probe] = await runSql("SELECT to_regclass('public.app_sales_policy') IS NOT NULL AS present");
-  if (probe?.present) {
+  if (present(probe?.present)) {
     const rows = await runSql("SELECT catalog->'stages' AS stages FROM public.app_sales_policy WHERE id = true");
     if (rows.length && Array.isArray(rows[0].stages)) values.salesStages = rows[0].stages;
     else skipped.push('salesStages');
   } else {
     skipped.push('salesStages');
   }
-  skipped.push('menuOrder', 'assistantPersona', 'checklist');
   return { values, skipped };
 }
 
@@ -144,29 +130,30 @@ export function defaultsEqual(left, right) {
 export function buildDefaultsDrift({
   registry, snapshots,
   editionsConfig = EDITIONS_CONFIG,
-  modulesConfig = MODULES_CONFIG,
   catalog,
 } = {}) {
   const companies = Object.values(registry?.companies ?? {});
   const bySlug = new Map((snapshots ?? []).map((snapshot) => [snapshot.slug, snapshot]));
-  const rows = [];
+  const knownEditions = Object.keys(editionsConfig.editions ?? {});
+  const editionFor = (company) => {
+    const candidate = bySlug.get(company.slug)?.edition ?? company.edition;
+    return knownEditions.includes(candidate) ? candidate : 'unknown';
+  };
   const errors = companies.flatMap((company) => {
     const snapshot = bySlug.get(company.slug);
-    return snapshot?.error ? [{ slug: company.slug, edition: company.edition ?? DEFAULT_EDITION, error: snapshot.error }] : [];
+    return snapshot?.error ? [{ slug: company.slug, edition: editionFor(company), error: snapshot.error }] : [];
   });
-  for (const edition of Object.keys(editionsConfig.editions ?? {})) {
-    const defaults = resolveEditionDefaults(edition, { editionsConfig, modulesConfig, catalog });
-    const members = companies.filter((company) => (company.edition ?? DEFAULT_EDITION) === edition);
+  const rows = [];
+  for (const edition of knownEditions) {
+    const defaults = resolveEditionDefaults(edition, { editionsConfig, catalog });
+    const members = companies.filter((company) => editionFor(company) === edition);
     for (const key of DEFAULT_KEYS) {
       const readable = [];
       let errorCount = 0;
       for (const company of members) {
         const snapshot = bySlug.get(company.slug);
-        if (snapshot?.error) {
-          errorCount += 1;
-        } else if (snapshot && own(snapshot.values ?? {}, key)) {
-          readable.push({ slug: company.slug, value: snapshot.values[key] });
-        }
+        if (snapshot?.error) errorCount += 1;
+        else if (snapshot && own(snapshot.values ?? {}, key)) readable.push({ slug: company.slug, value: snapshot.values[key] });
       }
       const changedCompanies = readable.filter((company) => !defaultsEqual(company.value, defaults[key])).map((company) => company.slug);
       const percentage = members.length ? Math.round((changedCompanies.length / members.length) * 1000) / 10 : null;
@@ -181,6 +168,18 @@ export function buildDefaultsDrift({
         percentage,
         flagged: members.length > 0 && changedCompanies.length / members.length > 0.5,
         changedCompanies,
+      });
+    }
+  }
+  const unknown = companies.filter((company) => editionFor(company) === 'unknown');
+  if (unknown.length) {
+    for (const key of DEFAULT_KEYS) {
+      const read = unknown.filter((company) => own(bySlug.get(company.slug)?.values ?? {}, key)).length;
+      const errorCount = unknown.filter((company) => bySlug.get(company.slug)?.error).length;
+      rows.push({
+        edition: 'unknown', key, companies: unknown.length, read,
+        unavailable: unknown.length - read - errorCount,
+        errors: errorCount, changed: null, percentage: null, flagged: false, changedCompanies: [],
       });
     }
   }

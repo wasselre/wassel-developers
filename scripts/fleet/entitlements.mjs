@@ -8,22 +8,27 @@
  *   node scripts/fleet/entitlements.mjs diff --slug test --edition developers
  *   node scripts/fleet/entitlements.mjs apply-edition --slug test --edition developers --reason "Edition review"
  *
- * A non-test slug also needs --allow-company <same-slug>. Onboarding may instead pass
- * --new-company, which implies --replace-grandfathered and applies edition defaults too.
+ * Every non-test slug also needs --allow-company <same-slug>, including --new-company.
+ * New-company mode verifies the untouched seed and applies entitlements, defaults and edition metadata.
  */
 import { pathToFileURL } from 'node:url';
 import { companiesFrom, REGISTRY } from './lib/aiBilling.mjs';
 import { readOnly } from './lib/apply.mjs';
 import { runSql as managementRunSql } from './lib/supabase.mjs';
 import {
-  applyEditionDefaults,
-  computeEditionChanges,
+  applyEditionToNewCompany,
+  assertEditionChangeAllowed,
+  companyEditionSetSql,
+  companyEditionSetterPresent,
+  computeEditionPlan,
   editionDetail,
   entitlementSetSql,
   formatEditionDiff,
   formatEntitlementTable,
+  formatEntitlementValue,
   parseEntitlementArgs,
   planEditionApply,
+  readCompanyEdition,
   readEntitlementRows,
 } from './lib/entitlements.mjs';
 
@@ -44,19 +49,28 @@ export async function main(args, {
 
   if (options.command === 'diff') {
     const rows = await readEntitlementRows(readOnly(runSql));
-    const changes = computeEditionChanges({
+    const plan = computeEditionPlan({
       rows,
       edition: options.edition,
-      replaceGrandfathered: options.replaceGrandfathered,
+      replaceGrandfathered: true,
+      dropAddons: options.dropAddons,
     });
-    log(changes.length ? formatEditionDiff(changes) : `${options.edition} edition already applied; no entitlement changes.`);
+    if (plan.changes.length || plan.kept.length) log(formatEditionDiff(plan));
+    log(editionDetail({ ...plan, edition: options.edition, dryRun: true }));
     return;
   }
 
   if (options.command === 'set') {
     const sql = entitlementSetSql(options, options.reason);
     if (options.dryRun) {
-      log(`DRY RUN ${company.slug}: planned call`);
+      const rows = await readEntitlementRows(readOnly(runSql));
+      const current = rows.find((row) => row.key === options.module);
+      if (!current) throw new Error(`The company has no ${options.module} module row.`);
+      log(`DRY RUN ${company.slug}: ${options.module} ${formatEntitlementValue({
+        entitled: current.entitled,
+        source: current.source,
+        paidUntil: current.paid_until,
+      })} → ${formatEntitlementValue(options)}`);
       log(sql);
       return;
     }
@@ -65,26 +79,55 @@ export async function main(args, {
     return;
   }
 
+  if (options.newCompany) {
+    let planned;
+    const detail = await applyEditionToNewCompany({
+      runSql,
+      edition: options.edition,
+      reason: options.reason,
+      dryRun: options.dryRun,
+      registryEntry: company,
+      dropAddons: options.dropAddons,
+      onPlan: (plan) => { planned = plan; },
+    });
+    if (options.dryRun) {
+      log(`DRY RUN ${company.slug}: ${planned.changes.length} entitlement calls; ${planned.kept.length} kept`);
+      if (planned.changes.length || planned.kept.length) log(formatEditionDiff(planned));
+      if (planned.statements.length) log(planned.statements.join('\n'));
+    }
+    log(detail);
+    return;
+  }
+
+  const currentEdition = await readCompanyEdition(readOnly(runSql));
+  assertEditionChangeAllowed({
+    edition: options.edition,
+    registryEdition: company.edition,
+    databaseEdition: currentEdition.edition,
+    changeEdition: options.changeEdition,
+  });
   const plan = await planEditionApply({
-    runSql,
+    runSql: options.dryRun ? readOnly(runSql) : runSql,
     edition: options.edition,
     reason: options.reason,
     dryRun: options.dryRun,
     replaceGrandfathered: options.replaceGrandfathered,
+    dropAddons: options.dropAddons,
   });
+  const editionSql = options.changeEdition ? companyEditionSetSql(options.edition, options.reason) : '';
+  if (editionSql && !await companyEditionSetterPresent(options.dryRun ? readOnly(runSql) : runSql)) {
+    throw new Error('--change-edition requires app_private.edition_set(text,text).');
+  }
   if (options.dryRun) {
-    log(`DRY RUN ${company.slug}: ${plan.changes.length} planned calls`);
+    log(`DRY RUN ${company.slug}: ${plan.changes.length} entitlement calls; ${plan.kept.length} kept`);
+    if (plan.changes.length || plan.kept.length) log(formatEditionDiff(plan));
     if (plan.sql) log(plan.sql);
-  } else if (plan.sql) {
-    await runSql(plan.sql);
+    if (editionSql) log(editionSql);
+  } else {
+    if (plan.sql) await runSql(plan.sql);
+    if (editionSql) await runSql(editionSql);
   }
   log(editionDetail(plan));
-
-  if (options.newCompany) {
-    const defaults = await applyEditionDefaults({ runSql, edition: options.edition, dryRun: options.dryRun });
-    if (options.dryRun && defaults.statements.length) log(defaults.statements.join('\n'));
-    log(defaults.detail);
-  }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

@@ -1,6 +1,9 @@
 {
   "version": 1,
   "grandfathered": "all",
+  "packs": {
+    "operations": ["procurement", "finance", "legal"]
+  },
   "editions": {
     "developers": {
       "name_en": "Developers",
@@ -22,50 +25,7 @@
       "defaults": {
         "salesStages": {
           "salesCatalog": "config/sales-catalog.json"
-        },
-        "menuOrder": [
-          "core",
-          "technical",
-          "sales",
-          "sales_developer",
-          "sales_marketer",
-          "marketing",
-          "inventory",
-          "website",
-          "property",
-          "procurement",
-          "finance",
-          "legal",
-          "hr",
-          "whatsapp_line",
-          "whatsapp_official",
-          "ai_agent",
-          "ai_summary",
-          "ai_file",
-          "ai_transcription",
-          "ai_writer",
-          "ai_designer",
-          "ai_brochures",
-          "calling",
-          "social_publishing",
-          "paid_ads",
-          "recovery"
-        ],
-        "assistantPersona": "developer-sales",
-        "checklist": [
-          "core",
-          "technical",
-          "sales",
-          "sales_developer",
-          "marketing",
-          "inventory",
-          "ai_agent",
-          "ai_summary",
-          "ai_file",
-          "ai_transcription",
-          "social_publishing",
-          "paid_ads"
-        ]
+        }
       }
     },
     "marketers": {
@@ -89,110 +49,65 @@
         "paid_ads"
       ],
       "defaults": {
-        "salesStages": [
-          {
-            "value": "new_lead",
-            "label_ar": "عميل جديد",
-            "label_en": "New lead",
-            "order": 0,
-            "color": "#3B82F6",
-            "followup_types": []
-          },
-          {
-            "value": "contacted",
-            "label_ar": "تم التواصل",
-            "label_en": "Contacted",
-            "order": 1,
-            "color": "#C09B5F",
-            "followup_types": []
-          },
-          {
-            "value": "viewing_booked",
-            "label_ar": "تم حجز المعاينة",
-            "label_en": "Viewing booked",
-            "order": 2,
-            "color": "#10B981",
-            "followup_types": []
-          },
-          {
-            "value": "viewing_done",
-            "label_ar": "تمت المعاينة",
-            "label_en": "Viewing done",
-            "order": 3,
-            "color": "#10B981",
-            "followup_types": []
-          },
-          {
-            "value": "offer",
-            "label_ar": "عرض سعر",
-            "label_en": "Offer",
-            "order": 4,
-            "color": "#C09B5F",
-            "followup_types": []
-          },
-          {
-            "value": "won",
-            "label_ar": "مغلق ناجح",
-            "label_en": "Won",
-            "order": 5,
-            "color": "#10B981",
-            "followup_types": []
-          },
-          {
-            "value": "lost",
-            "label_ar": "خاسر",
-            "label_en": "Lost",
-            "order": 6,
-            "color": "#8E4E3A",
-            "followup_types": []
+        "salesStages": {
+          "salesCatalog": "config/sales-catalog.json",
+          "overrides": {
+            "جديد": {
+              "label_en": "New lead",
+              "label_ar": "عميل جديد",
+              "order": 0
+            },
+            "مهتم": {
+              "label_en": "Contacted",
+              "label_ar": "تم التواصل",
+              "order": 1
+            },
+            "موعد زيارة": {
+              "label_en": "Viewing booked",
+              "label_ar": "تم حجز المعاينة",
+              "order": 2
+            },
+            "زيارة": {
+              "label_en": "Viewing done",
+              "label_ar": "تمت المعاينة",
+              "order": 3
+            },
+            "طلب حجز": {
+              "label_en": "Offer",
+              "label_ar": "عرض سعر",
+              "order": 4
+            },
+            "مغلق ناجح": {
+              "label_en": "Won",
+              "order": 5
+            },
+            "خاسر": {
+              "label_en": "Lost",
+              "order": 6
+            },
+            "غير مؤهل": {
+              "order": 7
+            },
+            "يريد إيجار": {
+              "order": 8
+            },
+            "طلب غير مجاب": {
+              "order": 9
+            },
+            "حجز": {
+              "order": 10,
+              "is_suspended": true
+            },
+            "تمويل": {
+              "order": 11,
+              "is_suspended": true
+            },
+            "الإفراغ": {
+              "order": 12,
+              "is_suspended": true
+            }
           }
-        ],
-        "menuOrder": [
-          "core",
-          "technical",
-          "sales",
-          "sales_marketer",
-          "sales_developer",
-          "marketing",
-          "inventory",
-          "website",
-          "property",
-          "procurement",
-          "finance",
-          "legal",
-          "hr",
-          "whatsapp_line",
-          "whatsapp_official",
-          "ai_agent",
-          "ai_summary",
-          "ai_file",
-          "ai_transcription",
-          "ai_writer",
-          "ai_designer",
-          "ai_brochures",
-          "calling",
-          "social_publishing",
-          "paid_ads",
-          "recovery"
-        ],
-        "assistantPersona": "marketer-sales",
-        "checklist": [
-          "core",
-          "technical",
-          "sales",
-          "sales_marketer",
-          "marketing",
-          "inventory",
-          "ai_agent",
-          "ai_summary",
-          "ai_file",
-          "ai_transcription",
-          "ai_writer",
-          "ai_designer",
-          "ai_brochures",
-          "social_publishing",
-          "paid_ads"
-        ]
+        }
       }
     }
   }

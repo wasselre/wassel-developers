@@ -6,6 +6,7 @@ export const MODULES_CONFIG = readJson('../../../config/modules.json');
 export const EDITIONS_CONFIG = readJson('../../../config/editions.json');
 export const EDITION_KEYS = Object.freeze(['developers', 'marketers']);
 export const ENTITLEMENT_SOURCES = Object.freeze(['addon', 'trial', 'custom', 'edition']);
+const PRESERVED_SOURCES = new Set(['addon', 'trial', 'custom']);
 
 export const ENTITLEMENT_ROWS_SQL = `SELECT m.key, m.always_on,
     coalesce(e.entitled, m.always_on, false) AS entitled,
@@ -13,6 +14,9 @@ export const ENTITLEMENT_ROWS_SQL = `SELECT m.key, m.always_on,
   FROM public.app_modules m
   LEFT JOIN public.app_entitlements e ON e.module = m.key
   ORDER BY m.sort, m.key`;
+export const COMPANY_EDITION_TABLE_SQL = "SELECT to_regclass('public.app_company_edition') IS NOT NULL AS present";
+export const COMPANY_EDITION_ROWS_SQL = 'SELECT edition FROM public.app_company_edition WHERE id = true';
+export const EDITION_SET_PRESENT_SQL = "SELECT to_regprocedure('app_private.edition_set(text,text)') IS NOT NULL AS present";
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 const boolean = (value) => value === true || value === 'true' || value === 't' || value === 1;
@@ -22,6 +26,12 @@ function requiredOption(args, name) {
   const value = optionValue(args, name);
   if (value === undefined || !value.trim()) throw new Error(`Pass --${name} with a non-blank value.`);
   return value.trim();
+}
+
+function requiredReason(reason) {
+  const note = String(reason ?? '').trim();
+  if (!note) throw new Error('Pass --reason with a non-blank explanation.');
+  return note;
 }
 
 export function editionDefinition(edition, editionsConfig = EDITIONS_CONFIG) {
@@ -57,8 +67,8 @@ export function normalizePaidUntil(value) {
   return date.toISOString();
 }
 
-export function assertCompanyAllowed({ slug, allowCompany, newCompany = false }) {
-  if (newCompany || slug === 'test' || allowCompany === slug) return;
+export function assertCompanyAllowed({ slug, allowCompany }) {
+  if (slug === 'test' || allowCompany === slug) return;
   throw new Error(`Refusing company "${slug}": pass --allow-company ${slug} as well; only test is allowed without it.`);
 }
 
@@ -66,8 +76,8 @@ const OPTION_VALUES = new Set(['slug', 'allow-company', 'module', 'source', 'pai
 const COMMAND_OPTIONS = {
   show: new Set(['slug', 'allow-company']),
   set: new Set(['slug', 'allow-company', 'module', 'on', 'off', 'source', 'paid-until', 'reason', 'dry-run']),
-  'apply-edition': new Set(['slug', 'allow-company', 'edition', 'reason', 'dry-run', 'replace-grandfathered', 'new-company']),
-  diff: new Set(['slug', 'allow-company', 'edition', 'replace-grandfathered']),
+  'apply-edition': new Set(['slug', 'allow-company', 'edition', 'reason', 'dry-run', 'replace-grandfathered', 'new-company', 'drop-addons', 'change-edition']),
+  diff: new Set(['slug', 'allow-company', 'edition', 'drop-addons']),
 };
 
 export function parseEntitlementArgs(args, { modulesConfig = MODULES_CONFIG } = {}) {
@@ -95,10 +105,13 @@ export function parseEntitlementArgs(args, { modulesConfig = MODULES_CONFIG } = 
   if (allowCompany !== undefined && !allowCompany) throw new Error('--allow-company needs a non-blank value.');
   if (allowCompany !== undefined && allowCompany !== slug) throw new Error('--allow-company must repeat the same --slug.');
   const newCompany = command === 'apply-edition' && has(rest, 'new-company');
+  const changeEdition = command === 'apply-edition' && has(rest, 'change-edition');
+  if (newCompany && changeEdition) throw new Error('--change-edition is not valid with --new-company.');
   const parsed = {
-    command, slug, allowCompany, newCompany,
+    command, slug, allowCompany, newCompany, changeEdition,
     dryRun: has(rest, 'dry-run'),
     replaceGrandfathered: has(rest, 'replace-grandfathered') || newCompany,
+    dropAddons: has(rest, 'drop-addons'),
   };
   assertCompanyAllowed(parsed);
 
@@ -131,6 +144,31 @@ export async function readEntitlementRows(runSql) {
   }));
 }
 
+export async function readCompanyEdition(runSql) {
+  const [table] = await runSql(COMPANY_EDITION_TABLE_SQL);
+  if (!table?.present || !boolean(table.present)) return { tablePresent: false, rowPresent: false, edition: null };
+  const rows = await runSql(COMPANY_EDITION_ROWS_SQL);
+  if (!Array.isArray(rows)) throw new Error('The company edition query returned no rows.');
+  return { tablePresent: true, rowPresent: rows.length > 0, edition: rows[0]?.edition ?? null };
+}
+
+export async function companyEditionSetterPresent(runSql) {
+  const [probe] = await runSql(EDITION_SET_PRESENT_SQL);
+  return !!probe?.present && boolean(probe.present);
+}
+
+export function companyEditionSetSql(edition, reason) {
+  editionDefinition(edition);
+  return `SELECT app_private.edition_set(${quote(edition)}, ${quote(requiredReason(reason))});`;
+}
+
+export function assertEditionChangeAllowed({ edition, registryEdition, databaseEdition, changeEdition = false }) {
+  const conflicts = [registryEdition, databaseEdition].filter((value) => value && value !== edition);
+  if (conflicts.length && !changeEdition) {
+    throw new Error(`The registry or database records a different edition (${[...new Set(conflicts)].join(', ')}). Pass --change-edition to replace it with ${edition}.`);
+  }
+}
+
 function assertCatalogMatches(rows, modulesConfig) {
   const expected = modulesConfig.modules.map((module) => module.key);
   const actual = rows.map((row) => row.key);
@@ -147,8 +185,16 @@ function currentPaidUntil(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
 }
 
-export function computeEditionChanges({
-  rows, edition, replaceGrandfathered = false,
+function currentValue(row) {
+  return row ? {
+    entitled: boolean(row.entitled),
+    source: row.source ?? null,
+    paidUntil: currentPaidUntil(row.paid_until),
+  } : null;
+}
+
+export function computeEditionPlan({
+  rows, edition, replaceGrandfathered = false, dropAddons = false,
   modulesConfig = MODULES_CONFIG, editionsConfig = EDITIONS_CONFIG,
 }) {
   const definition = editionDefinition(edition, editionsConfig);
@@ -158,28 +204,31 @@ export function computeEditionChanges({
   }
   const included = new Set(definition.modules);
   const current = new Map(rows.map((row) => [row.key, row]));
-  return modulesConfig.modules.flatMap((module) => {
+  const changes = [];
+  const kept = [];
+  for (const module of modulesConfig.modules) {
     const entitled = included.has(module.key);
     if (module.alwaysOn && !entitled) throw new Error(`${module.key} is always on and must belong to the ${edition} edition.`);
     const row = current.get(module.key);
-    const unchanged = row && row.entitled === entitled && row.source === 'edition' && currentPaidUntil(row.paid_until) === null;
-    return unchanged ? [] : [{
-      module: module.key,
-      entitled,
-      source: 'edition',
-      paidUntil: null,
-      current: row ? {
-        entitled: row.entitled,
-        source: row.source ?? null,
-        paidUntil: currentPaidUntil(row.paid_until),
-      } : null,
-    }];
-  });
+    const existing = currentValue(row);
+    if (!dropAddons && row && PRESERVED_SOURCES.has(row.source)) {
+      kept.push({ module: module.key, ...existing, current: existing });
+      continue;
+    }
+    const unchanged = row && existing.entitled === entitled && row.source === 'edition' && existing.paidUntil === null;
+    if (!unchanged) {
+      changes.push({ module: module.key, entitled, source: 'edition', paidUntil: null, current: existing });
+    }
+  }
+  return { changes, kept };
+}
+
+export function computeEditionChanges(options) {
+  return computeEditionPlan(options).changes;
 }
 
 export function entitlementSetSql(change, reason) {
-  const note = String(reason ?? '').trim();
-  if (!note) throw new Error('Pass --reason with a non-blank explanation.');
+  const note = requiredReason(reason);
   const module = MODULES_CONFIG.modules.find((entry) => entry.key === change.module);
   if (!module) throw new Error(`Unknown module "${change.module}".`);
   if (typeof change.entitled !== 'boolean') throw new Error('Pass exactly one of --on or --off.');
@@ -189,35 +238,100 @@ export function entitlementSetSql(change, reason) {
   return `SELECT app_private.entitlement_set(${quote(change.module)}, ${change.entitled ? 'true' : 'false'}, ${quote(change.source)}, ${paidUntil ? `${quote(paidUntil)}::timestamptz` : 'NULL'}, ${quote(note)});`;
 }
 
+export function grantAddonPlan({
+  module, pack, paidUntil, reference,
+  modulesConfig = MODULES_CONFIG, editionsConfig = EDITIONS_CONFIG,
+} = {}) {
+  if (!!module === !!pack) throw new Error('Pass exactly one of module or pack.');
+  const referenceText = String(reference ?? '').trim();
+  if (!referenceText) throw new Error('Pass a non-blank order reference.');
+  const periodEnd = normalizePaidUntil(paidUntil);
+  if (!periodEnd) throw new Error('Pass the paid period end as paidUntil.');
+  let modules;
+  if (pack) {
+    if (!Object.hasOwn(editionsConfig.packs ?? {}, pack)) throw new Error(`Unknown add-on pack "${pack}".`);
+    modules = editionsConfig.packs[pack];
+  } else {
+    modules = [module];
+  }
+  if (!Array.isArray(modules) || !modules.length || new Set(modules).size !== modules.length
+    || modules.some((key) => !modulesConfig.modules.some((entry) => entry.key === key))) {
+    throw new Error('The add-on plan contains an unknown or duplicate module.');
+  }
+  return modules.map((key) => {
+    const call = entitlementSetSql({ module: key, entitled: true, source: 'addon', paidUntil: periodEnd }, `Add-on order: ${referenceText}`).slice(0, -1);
+    return `${call}
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.app_entitlements
+    WHERE module = ${quote(key)} AND entitled
+      AND (paid_until IS NULL OR paid_until >= ${quote(periodEnd)}::timestamptz)
+  );`;
+  });
+}
+
 export function editionChangeSql(changes, reason) {
-  if (!String(reason ?? '').trim()) throw new Error('Pass --reason with a non-blank explanation.');
+  requiredReason(reason);
   return changes.map((change) => entitlementSetSql(change, reason)).join('\n');
 }
 
-export function editionDetail({ edition, changes, dryRun = false }) {
-  if (!changes.length) return `${edition} edition already applied; no entitlement changes.`;
+export function editionDetail({ edition, changes, kept = [], dryRun = false }) {
+  const keptDetail = kept.length ? ` Kept ${kept.length} addon/trial/custom entitlement rows.` : '';
+  if (!changes.length) return `${edition} edition already applied; no entitlement changes.${keptDetail}`;
   const on = changes.filter((change) => change.entitled).length;
   const off = changes.length - on;
-  return `${dryRun ? 'Would apply' : 'Applied'} ${edition} edition: ${changes.length} entitlement changes (${on} on, ${off} off).`;
+  return `${dryRun ? 'Would apply' : 'Applied'} ${edition} edition: ${changes.length} entitlement changes (${on} on, ${off} off).${keptDetail}`;
 }
 
 export async function planEditionApply({
-  runSql, edition, reason, dryRun = false, replaceGrandfathered = true,
+  runSql, rows: suppliedRows, edition, reason, dryRun = false, replaceGrandfathered = false, dropAddons = false,
   modulesConfig = MODULES_CONFIG, editionsConfig = EDITIONS_CONFIG,
 }) {
   if (typeof runSql !== 'function') throw new Error('runSql(sql) is required.');
-  const note = String(reason ?? '').trim();
-  if (!note) throw new Error('Pass --reason with a non-blank explanation.');
-  const rows = await readEntitlementRows(runSql);
-  const changes = computeEditionChanges({ rows, edition, replaceGrandfathered, modulesConfig, editionsConfig });
-  return { edition, reason: note, dryRun, changes, sql: editionChangeSql(changes, note) };
+  const note = requiredReason(reason);
+  const rows = suppliedRows ?? await readEntitlementRows(runSql);
+  const { changes, kept } = computeEditionPlan({ rows, edition, replaceGrandfathered, dropAddons, modulesConfig, editionsConfig });
+  return { edition, reason: note, dryRun, changes, kept, sql: editionChangeSql(changes, note) };
 }
 
-/** Onboarding entry point: its migration seed is grandfathered and is replaced by default. */
-export async function applyEditionToCompany({ runSql, edition, reason, dryRun = false, ...options }) {
-  const plan = await planEditionApply({ runSql, edition, reason, dryRun, ...options });
+/** Compatibility entry point for applying entitlements only; onboarding uses applyEditionToNewCompany. */
+export async function applyEditionToCompany({ runSql, edition, reason, dryRun = false, replaceGrandfathered = true, ...options }) {
+  const plan = await planEditionApply({ runSql, edition, reason, dryRun, replaceGrandfathered, ...options });
   if (!dryRun && plan.sql) await runSql(plan.sql);
   return editionDetail(plan);
+}
+
+/** New-company entry point: validate the untouched seed, then entitlements, defaults and edition metadata. */
+export async function applyEditionToNewCompany({
+  runSql, edition, reason, dryRun = false, registryEntry, onPlan, ...options
+}) {
+  editionDefinition(edition);
+  requiredReason(reason);
+  if (registryEntry?.edition) throw new Error('--new-company requires no edition in the registry entry.');
+  const rows = await readEntitlementRows(runSql);
+  if (!rows.length || rows.some((row) => row.source !== 'grandfathered')) {
+    throw new Error('--new-company requires every entitlement row to be grandfathered.');
+  }
+  const companyEdition = await readCompanyEdition(runSql);
+  if (companyEdition.rowPresent) throw new Error('--new-company requires app_company_edition to have no row.');
+  const plan = await planEditionApply({
+    runSql, rows, edition, reason, dryRun, replaceGrandfathered: true, ...options,
+  });
+  const { applyEditionDefaults } = await import('./editionDefaults.mjs');
+  const plannedDefaults = await applyEditionDefaults({ runSql, edition, dryRun: true });
+  const setterPresent = await companyEditionSetterPresent(runSql);
+  const editionSql = setterPresent ? companyEditionSetSql(edition, reason) : '';
+  const statements = [plan.sql, ...plannedDefaults.statements, editionSql].filter(Boolean);
+  await onPlan?.({ ...plan, defaults: plannedDefaults, editionSql, statements });
+  let defaults = plannedDefaults;
+  if (!dryRun) {
+    if (plan.sql) await runSql(plan.sql);
+    defaults = await applyEditionDefaults({ runSql, edition, dryRun: false });
+    if (editionSql) await runSql(editionSql);
+  }
+  const editionStatus = setterPresent
+    ? `${dryRun ? 'Would record' : 'Recorded'} company edition ${edition}.`
+    : 'app_private.edition_set is unavailable; company edition was not recorded.';
+  return `${editionDetail(plan)} ${defaults.detail} ${editionStatus}`;
 }
 
 export function formatTable(headers, rows) {
@@ -232,13 +346,26 @@ export function formatEntitlementTable(rows) {
   ]));
 }
 
-export function formatEditionDiff(changes) {
-  return formatTable(['module', 'current', 'target', 'paid_until'], changes.map((change) => [
-    change.module,
-    change.current ? `${change.current.entitled ? 'on' : 'off'} / ${change.current.source ?? '—'}` : 'missing',
-    `${change.entitled ? 'on' : 'off'} / ${change.source}`,
-    change.current?.paidUntil ?? '—',
-  ]));
+export function formatEntitlementValue(row) {
+  if (!row) return 'missing';
+  const entitled = row.entitled ?? row.current?.entitled;
+  const source = row.source ?? row.current?.source;
+  const paidUntil = row.paidUntil ?? row.current?.paidUntil;
+  return `${entitled ? 'on' : 'off'} / ${source ?? '—'} / ${paidUntil ?? '—'}`;
+}
+
+export function formatEditionDiff(plan) {
+  const { changes, kept = [] } = Array.isArray(plan) ? { changes: plan, kept: [] } : plan;
+  return formatTable(['module', 'current', 'target', 'paid_until', 'status'], [
+    ...changes.map((change) => [
+      change.module,
+      formatEntitlementValue(change.current),
+      `${change.entitled ? 'on' : 'off'} / ${change.source}`,
+      change.paidUntil ?? '—',
+      'change',
+    ]),
+    ...kept.map((row) => [row.module, formatEntitlementValue(row), formatEntitlementValue(row), row.paidUntil ?? '—', 'kept']),
+  ]);
 }
 
 export { applyEditionDefaults } from './editionDefaults.mjs';

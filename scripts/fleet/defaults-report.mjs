@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { companiesFrom, REGISTRY } from './lib/aiBilling.mjs';
 import { readOnly } from './lib/apply.mjs';
 import { buildDefaultsDrift, readEditionDefaultValues } from './lib/editionDefaults.mjs';
-import { formatTable } from './lib/entitlements.mjs';
+import { formatTable, readCompanyEdition } from './lib/entitlements.mjs';
 import { runSql } from './lib/supabase.mjs';
 
 export function formatDefaultsTable(report) {
@@ -22,7 +22,7 @@ export function formatDefaultsTable(report) {
     row.read,
     row.unavailable,
     row.errors,
-    row.changed,
+    row.changed ?? '—',
     row.percentage === null ? '—' : `${row.percentage}%`,
     row.flagged ? 'CHANGED BY MOST' : '',
   ]));
@@ -37,11 +37,15 @@ export async function main(args, {
   const registry = { companies: Object.fromEntries(selected.map((company) => [company.slug, company])) };
   const snapshots = [];
   for (const company of selected) {
+    let edition = company.edition ?? 'unknown';
     try {
-      const snapshot = await readEditionDefaultValues({ runSql: readOnly(runForCompany(company)), edition: company.edition ?? 'developers' });
-      snapshots.push({ slug: company.slug, ...snapshot });
+      const read = readOnly(runForCompany(company));
+      const current = await readCompanyEdition(read);
+      edition = current.edition ?? company.edition ?? 'unknown';
+      const snapshot = await readEditionDefaultValues({ runSql: read });
+      snapshots.push({ slug: company.slug, edition, ...snapshot });
     } catch (error) {
-      snapshots.push({ slug: company.slug, error: String(error instanceof Error ? error.message : error).slice(0, 500) });
+      snapshots.push({ slug: company.slug, edition, error: String(error instanceof Error ? error.message : error).slice(0, 500) });
     }
   }
   const report = buildDefaultsDrift({ registry, snapshots });

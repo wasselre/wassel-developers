@@ -35,16 +35,21 @@ export function groupModules(rows: readonly ModuleRow[], now = Date.now()): Modu
   return groups;
 }
 
+/**
+ * paid_until is the first instant NOT covered (a date-only purchase "through 31 December" is stored
+ * as midnight Riyadh at the end of that day), so the day shown is the last covered day.
+ */
 export function formatPlanDate(value: string, isAr: boolean, now = Date.now()): string {
   const timeZone = 'Asia/Riyadh';
+  const lastCovered = new Date(Date.parse(value) - 1);
   const year = new Intl.DateTimeFormat('en-CA-u-nu-latn-ca-gregory', { timeZone, year: 'numeric' });
-  const withYear = year.format(new Date(value)) !== year.format(now);
+  const withYear = year.format(lastCovered) !== year.format(now);
   return new Intl.DateTimeFormat(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB-u-nu-latn-ca-gregory', {
     timeZone,
     day: 'numeric',
     month: 'long',
     ...(withYear ? { year: 'numeric' as const } : {}),
-  }).format(new Date(value));
+  }).format(lastCovered);
 }
 
 const words = {

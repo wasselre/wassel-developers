@@ -213,6 +213,18 @@ describe("What's in your plan", () => {
     expect(formatPlanDate('2027-01-16T12:00:00Z', true, NOW)).not.toMatch(/[٠-٩]/);
   });
 
+  it('shows the last covered day for an end stored as midnight Riyadh (BW-18)', () => {
+    // A purchase paid through 31 December is stored as 2026-12-31T21:00:00Z (midnight Riyadh, 1 January).
+    const en = formatPlanDate('2026-12-31T21:00:00Z', false, NOW);
+    const ar = formatPlanDate('2026-12-31T21:00:00Z', true, NOW);
+    expect(en).toContain('31');
+    expect(en).toContain('December');
+    expect(en).not.toContain('2027');
+    expect(ar).toContain('31');
+    expect(ar).toContain('ديسمبر');
+    expect(ar).not.toMatch(/[٠-٩]/);
+  });
+
   it('exports the tab the wallet stream mounts', () => {
     expect(planTab).toEqual({ id: 'modules', label_en: "What's in your plan", label_ar: 'ما تشمله باقتك', Component: WhatsInYourPlan });
   });

@@ -8,7 +8,10 @@ vi.mock('@/lib/services', async () => (await import('./planTestUtils')).services
 import StorageTab from './StorageTab';
 import { button, click, deferred, flush, hasButton, makeApi, renderPlan, resetPlanTestEnvironment, showLoading, storage, storageHistory, subscriptions, testEnvironment, text } from './planTestUtils';
 
-beforeEach(resetPlanTestEnvironment);
+beforeEach(() => {
+  resetPlanTestEnvironment();
+  testEnvironment.permissions['billing.view'] = true;
+});
 
 describe('Plan storage', () => {
   it('covers loading, error and retry, and empty storage readings', async () => {
@@ -33,11 +36,11 @@ describe('Plan storage', () => {
     const renderer = await renderPlan(<StorageTab api={api} />);
     expect(api.storage).toHaveBeenNthCalledWith(1, false);
     expect(api.storageHistory).toHaveBeenCalledWith(30);
-    expect(text(renderer)).toContain('25.33 GB');
+    expect(text(renderer)).toContain('27.2 GB');
     await click(button(renderer, 'Refresh'));
     expect(api.storage).toHaveBeenNthCalledWith(2, true);
     expect(text(renderer)).toContain('The last successfully read information remains visible.');
-    expect(text(renderer)).toContain('25.33 GB');
+    expect(text(renderer)).toContain('27.2 GB');
     expect(button(renderer, /Refresh in/.source).props.disabled).toBe(true);
     await click(button(renderer, 'Retry'));
     expect(api.storage).toHaveBeenNthCalledWith(3, true);
@@ -66,5 +69,65 @@ describe('Plan storage', () => {
     testEnvironment.services['/api/billing/subscriptions'] = true;
     renderer = await renderPlan(<StorageTab api={api} />);
     expect(hasButton(renderer, 'Request')).toBe(true);
+  });
+
+  it('shows plain file-type names and expands seven history rows to 30 days', async () => {
+    const history = Array.from({ length: 30 }, (_, index) => ({ ...storageHistory[0]!, day: `2026-10-${String(index + 1).padStart(2, '0')}` }));
+    const api = makeApi({
+      storage: vi.fn().mockResolvedValue({ ...storage, by_bucket: [{ bucket: 'project-files', bytes: 1000 }, { bucket: 'internal-private-id', bytes: 2000 }] }),
+      storageHistory: vi.fn().mockResolvedValue(history), subscriptions: vi.fn().mockResolvedValue(subscriptions),
+    });
+    const renderer = await renderPlan(<StorageTab api={api} />);
+    expect(text(renderer)).toContain('Files by type');
+    expect(text(renderer)).toContain('Project files');
+    expect(text(renderer)).toContain('Other files');
+    expect(text(renderer)).not.toContain('internal-private-id');
+    expect(renderer.root.findAll((node) => node.type === 'span' && node.props.role === 'img')).toHaveLength(7);
+    await click(button(renderer, 'Show 30 days'));
+    expect(renderer.root.findAll((node) => node.type === 'span' && node.props.role === 'img')).toHaveLength(30);
+  });
+
+  it('shows Added and refreshes the quota after an immediate pack activation', async () => {
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    let currentStorage = storage;
+    let currentSubscriptions = { ...subscriptions, items: [], catalogue: [subscriptions.catalogue[0]!], requests: [] };
+    const api = makeApi({
+      storage: vi.fn(async () => currentStorage), storageHistory: vi.fn().mockResolvedValue([]), subscriptions: vi.fn(async () => currentSubscriptions),
+      requestSubscription: vi.fn(async () => {
+        currentStorage = { ...storage, cached: false, quota_bytes: 200_000_000_000 };
+        currentSubscriptions = { ...currentSubscriptions, items: [subscriptions.items[0]!] };
+        return { ok: true, state: 'active', activated: true };
+      }),
+    });
+    const renderer = await renderPlan(<StorageTab api={api} />);
+    expect(text(renderer)).toContain('100.0 GB');
+    await click(button(renderer, 'Request'));
+    expect(api.requestSubscription).toHaveBeenCalledWith('storage_100', 1);
+    expect(api.storage).toHaveBeenNthCalledWith(2, true);
+    expect(text(renderer)).toContain('Added');
+    expect(text(renderer)).toContain('200.0 GB');
+  });
+
+  it('shows and disables an existing storage request instead of adding a duplicate', async () => {
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    const existing = { id: 'storage-request', item: 'storage_100', quantity: 1, state: 'in_progress', created_at: '2026-11-10T10:00:00Z', note: null };
+    let currentSubscriptions = { ...subscriptions, catalogue: [subscriptions.catalogue[0]!], requests: [] as typeof subscriptions.requests };
+    const api = makeApi({
+      storage: vi.fn().mockResolvedValue(storage), storageHistory: vi.fn().mockResolvedValue([]), subscriptions: vi.fn(async () => currentSubscriptions),
+      requestSubscription: vi.fn(async () => {
+        currentSubscriptions = { ...currentSubscriptions, requests: [existing] };
+        return { already: true, ...existing };
+      }),
+    });
+    const renderer = await renderPlan(<StorageTab api={api} />);
+    await click(button(renderer, 'Request'));
+    expect(text(renderer)).toContain('The existing request is shown below.');
+    expect(text(renderer)).toContain('Being reviewed');
+    expect(text(renderer)).toContain('A request for this pack is already open.');
+    expect(button(renderer, 'Request').props.disabled).toBe(true);
+    expect(text(renderer)).not.toContain('Added');
+    expect(api.storage).toHaveBeenNthCalledWith(2, true);
   });
 });

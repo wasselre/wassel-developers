@@ -1,5 +1,4 @@
 import { daysText } from '@/lib/commerce/format';
-import './plan.css';
 
 export { daysText };
 
@@ -24,7 +23,7 @@ export function money(value: unknown, isAr: boolean): string {
     minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
     maximumFractionDigits: 2,
   });
-  return `${westernDigits(text)} ${isAr ? 'ريال' : 'SAR'}`;
+  return `\u2066${westernDigits(text)}\u2069 ${isAr ? 'ريال' : 'SAR'}`;
 }
 
 export function count(value: unknown, isAr: boolean): string {
@@ -45,15 +44,19 @@ export function monthText(month: string, isAr: boolean, now = new Date()): strin
   }));
 }
 
+function calendarText(date: Date, isAr: boolean, now: Date): string {
+  return westernDigits(date.toLocaleDateString(LOCALE(isAr), {
+    weekday: 'long', day: 'numeric', month: 'long',
+    ...(riyadhYear(date) !== riyadhYear(now) ? { year: 'numeric' as const } : {}),
+    timeZone: 'Asia/Riyadh',
+  })).replace(/^([^,،]+)[,،]\s+/, '$1 ');
+}
+
 export function dayText(value: unknown, isAr: boolean): string {
   if (!value) return '—';
   const date = new Date(`${String(value).slice(0, 10)}T12:00:00+03:00`);
   if (Number.isNaN(date.getTime())) return westernDigits(String(value));
-  return westernDigits(date.toLocaleDateString(LOCALE(isAr), {
-    weekday: 'long', day: 'numeric', month: 'long',
-    ...(riyadhYear(date) !== riyadhYear(new Date()) ? { year: 'numeric' as const } : {}),
-    timeZone: 'Asia/Riyadh',
-  }));
+  return calendarText(date, isAr, new Date());
 }
 
 function timeText(date: Date, isAr: boolean): string {
@@ -81,12 +84,7 @@ export function instantText(value: string | null | undefined, isAr: boolean, now
   if (date.getTime() <= now.getTime() && dayDistance === 1) {
     return `${isAr ? 'أمس' : 'Yesterday'} ${timeText(date, isAr)}`;
   }
-  const dateText = westernDigits(date.toLocaleDateString(LOCALE(isAr), {
-    weekday: 'long', day: 'numeric', month: 'long',
-    ...(riyadhYear(date) !== riyadhYear(now) ? { year: 'numeric' as const } : {}),
-    timeZone: 'Asia/Riyadh',
-  }));
-  return `${dateText} · ${timeText(date, isAr)}`;
+  return `${calendarText(date, isAr, now)} · ${timeText(date, isAr)}`;
 }
 
 export function lastTwelveMonths(now = new Date()): string[] {
@@ -116,9 +114,11 @@ function amountCents(value: string): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
-export function topupCents(value: string): number | null {
+export function topupCents(value: string, minSar = 50, maxSar = 20_000): number | null {
   const cents = amountCents(value);
-  return cents !== null && cents >= 5_000 && cents <= 2_000_000 ? cents : null;
+  const minimum = Number.isFinite(minSar) ? Math.ceil(Math.max(0, minSar) * 100) : 5_000;
+  const maximum = Number.isFinite(maxSar) ? Math.floor(maxSar * 100) : 2_000_000;
+  return cents !== null && cents >= minimum && cents <= maximum ? cents : null;
 }
 
 export function formatAmountInput(value: string): string {
@@ -190,8 +190,34 @@ export function storageText(value: unknown, isAr: boolean): string {
   const units = isAr ? ['بايت', 'كيلوبايت', 'ميغابايت', 'غيغابايت', 'تيرابايت'] : ['B', 'KB', 'MB', 'GB', 'TB'];
   let amount = bytes;
   let unit = 0;
-  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
-  return westernDigits(`${amount.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: unit === 0 ? 0 : 2 })} ${units[unit]}`);
+  while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; unit += 1; }
+  return westernDigits(`${amount.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${units[unit]}`);
+}
+
+export function unitText(unit: string, isAr: boolean): string | null {
+  const names: Record<string, [string, string]> = {
+    message: ['message', 'رسالة'], minute: ['minute', 'دقيقة'], post: ['post', 'منشور'],
+    sar: ['SAR', 'ريال'], month: ['month', 'شهر'],
+  };
+  const name = names[unit.trim().toLowerCase()];
+  return name ? t(name[0], name[1]) : null;
+  function t(en: string, ar: string): string { return isAr ? ar : en; }
+}
+
+export function bucketText(bucket: string, isAr: boolean): string {
+  const names: Record<string, [string, string]> = {
+    'wassel-files': ['Company files', 'ملفات الشركة'],
+    'company-files': ['Company files', 'ملفات الشركة'],
+    'company-public': ['Public company files', 'ملفات الشركة العامة'],
+    'marketing-assets': ['Marketing files', 'ملفات التسويق'],
+    'call-recordings': ['Call recordings', 'تسجيلات المكالمات'],
+    'market-raw': ['Market files', 'ملفات السوق'],
+    'portal-registrations': ['Registration files', 'ملفات التسجيل'],
+    'project-files': ['Project files', 'ملفات المشاريع'],
+    'customer-documents': ['Customer documents', 'مستندات العملاء'],
+  };
+  const name = names[bucket];
+  return name ? (isAr ? name[1] : name[0]) : (isAr ? 'ملفات أخرى' : 'Other files');
 }
 
 export function labelOf(isAr: boolean, row: { label_ar?: string | null; label_en?: string | null }, fallback: string): string {

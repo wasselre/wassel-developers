@@ -118,6 +118,65 @@ CREATE OR REPLACE FUNCTION public.app_wallet_available(p_service text) RETURNS n
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$ SELECT greatest(0, round(app_private.wallet_raw_available(p_service), 4)) $$;
 
+CREATE OR REPLACE FUNCTION app_private.wallet_record_owed(p_service text, p_amount numeric, p_ref text,
+  p_meta jsonb DEFAULT '{}'::jsonb, p_label_en text DEFAULT NULL, p_label_ar text DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
+AS $$
+DECLARE w public.app_wallet; s public.app_wallet_services; label_en text; label_ar text;
+BEGIN
+  IF p_amount IS NULL OR p_amount <= 0 THEN RETURN jsonb_build_object('ok', true, 'owed_sar', 0); END IF;
+  w := app_private.wallet_lock();
+  SELECT * INTO s FROM public.app_wallet_services WHERE service_key = p_service;
+  label_en := coalesce(p_label_en, s.label_en, p_service, 'Paid service');
+  label_ar := coalesce(p_label_ar, s.label_ar, p_service, 'الخدمة المدفوعة');
+  UPDATE public.app_wallet SET owed_sar = owed_sar + round(p_amount, 4),
+    state = CASE WHEN state = 'read_only' THEN 'read_only' ELSE 'grace' END,
+    grace_since = coalesce(grace_since, now()), version = version + 1, updated_at = now()
+   WHERE id RETURNING * INTO w;
+  INSERT INTO public.app_wallet_ledger(kind, service_key, amount_sar, pocket, ref, meta, balance_after, by_user)
+  VALUES ('owed', p_service, 0, 'main', p_ref,
+    coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('owed_amount_sar', round(p_amount, 4)),
+    w.balance_sar, app_private.app_user_id());
+  PERFORM app_private.wallet_notice('owed', 'owed:' || p_ref,
+    'A payment is owed', 'هناك مبلغ مستحق',
+    'SAR ' || app_private.ai_money(p_amount) || ' is owed for ' || label_en || '. The next wallet top-up pays this first.',
+    'المبلغ المستحق هو ' || app_private.ai_money(p_amount) || ' ريال مقابل ' || label_ar || '. يُسدد أولاً من شحن المحفظة القادم.');
+  RETURN jsonb_build_object('ok', true, 'owed_sar', round(p_amount, 4));
+END $$;
+
+CREATE OR REPLACE FUNCTION app_private.wallet_incurred_debit(p_service text, p_amount numeric, p_ref text,
+  p_meta jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
+AS $$
+DECLARE w public.app_wallet; s public.app_wallet_services; available numeric; amount numeric := round(p_amount, 4);
+  charged numeric; outstanding numeric; debit jsonb; owed jsonb; existing numeric;
+BEGIN
+  w := app_private.wallet_lock();
+  SELECT * INTO s FROM public.app_wallet_services WHERE service_key = p_service;
+  IF s.service_key IS NULL THEN RETURN jsonb_build_object('ok', false, 'charged_sar', 0, 'reason', 'unknown_service'); END IF;
+  IF amount IS NULL OR amount < 0 OR nullif(btrim(p_ref), '') IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'charged_sar', 0, 'reason', 'invalid_input');
+  END IF;
+  IF w.billing_mode <> 'wallet' THEN
+    RETURN jsonb_build_object('ok', true, 'charged_sar', 0, 'owed_sar', 0, 'mode', 'shadow');
+  END IF;
+  SELECT -sum(amount_sar) INTO existing FROM public.app_wallet_ledger
+   WHERE kind = 'charge' AND ref IN (p_ref, p_ref || ':inc', p_ref || ':main');
+  IF existing IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'charged_sar', existing,
+      'owed_sar', coalesce((SELECT (meta->>'owed_amount_sar')::numeric FROM public.app_wallet_ledger WHERE kind = 'owed' AND ref = p_ref), 0),
+      'mode', 'wallet', 'already', true);
+  END IF;
+  available := greatest(0, app_private.wallet_raw_available(p_service, true));
+  charged := least(amount, available);
+  debit := app_private.wallet_write_debit('charge', p_service, charged, p_ref, coalesce(p_meta, '{}'::jsonb));
+  outstanding := round(amount - charged, 4);
+  owed := app_private.wallet_record_owed(p_service, outstanding, p_ref,
+    coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('incurred', true), s.label_en, s.label_ar);
+  RETURN jsonb_build_object('ok', true, 'charged_sar', charged, 'owed_sar', outstanding,
+    'owed', outstanding > 0, 'mode', 'wallet') || debit;
+END $$;
+
 CREATE OR REPLACE FUNCTION public.app_wallet_can_spend(p_service text, p_amount_sar numeric) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
@@ -131,6 +190,9 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'available_sar', 0, 'state', w.state, 'mode', mode, 'reason', 'invalid_amount');
   END IF;
   available := greatest(0, app_private.wallet_raw_available(p_service));
+  IF p_amount_sar = 0 THEN
+    RETURN jsonb_build_object('ok', true, 'available_sar', round(available, 4), 'state', w.state, 'mode', mode);
+  END IF;
   IF NOT s.protected AND w.state = 'read_only' THEN
     RETURN jsonb_build_object('ok', false, 'available_sar', round(available, 4), 'state', w.state, 'mode', mode, 'reason', 'wallet_read_only');
   END IF;
@@ -246,14 +308,17 @@ BEGIN
   IF p_kind = 'topup' AND w.owed_sar > 0 THEN
     paid := least(p_amount_sar, w.owed_sar);
     UPDATE public.app_wallet SET balance_sar = balance_sar - paid, owed_sar = owed_sar - paid,
-      state = CASE WHEN owed_sar - paid = 0 THEN 'active' ELSE state END,
-      grace_since = CASE WHEN owed_sar - paid = 0 THEN NULL ELSE grace_since END,
       version = version + 1, updated_at = now() WHERE id RETURNING * INTO w;
     INSERT INTO public.app_wallet_ledger(kind, service_key, amount_sar, pocket, ref, meta, balance_after, by_user)
     VALUES ('owed_paid', NULL, -paid, 'main', p_ref || ':owed', jsonb_build_object('reason', p_reason), w.balance_sar, app_private.app_user_id());
-    IF w.owed_sar = 0 AND to_regclass('public.app_subscriptions') IS NOT NULL THEN
-      EXECUTE 'UPDATE public.app_subscriptions SET state = ''active'' WHERE state = ''owed''';
-    END IF;
+  END IF;
+  IF p_kind IN ('topup', 'adjust') AND w.owed_sar = 0 THEN
+    UPDATE public.app_wallet SET state = 'active', grace_since = NULL, version = version + 1, updated_at = now()
+     WHERE id AND (state <> 'active' OR grace_since IS NOT NULL) RETURNING * INTO w;
+  END IF;
+  IF p_kind = 'topup' AND w.owed_sar = 0 AND to_regclass('public.app_subscriptions') IS NOT NULL THEN
+    EXECUTE 'UPDATE public.app_subscriptions SET state = ''active'', meta = meta || ''{"reactivated_by_topup":true}''::jsonb
+      WHERE state = ''owed'' OR (state = ''paused'' AND meta ? ''owed_amount_sar'')';
   END IF;
   RETURN jsonb_build_object('ok', true, 'credited_sar', round(p_amount_sar, 4), 'owed_paid_sar', paid, 'mode', mode);
 END $$;
@@ -298,7 +363,8 @@ CREATE OR REPLACE FUNCTION public.app_wallet_hold_settle(p_ref text, p_settled_t
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
 DECLARE w public.app_wallet; h public.app_wallet_holds; mode text; delta numeric; outstanding numeric;
-  extra numeric; reduction numeric; released numeric := 0; over numeric; gate jsonb;
+  reduction numeric; released numeric := 0; over numeric; over_delta numeric; requested numeric;
+  previous_requested numeric; previous_over numeric; target numeric;
 BEGIN
   w := app_private.wallet_lock();
   SELECT * INTO h FROM public.app_wallet_holds WHERE ref = p_ref FOR UPDATE;
@@ -307,42 +373,44 @@ BEGIN
   IF p_settled_total_sar IS NULL OR p_settled_total_sar < 0 THEN
     RETURN jsonb_build_object('ok', false, 'settled_sar', 0, 'released_sar', 0, 'over_hold_sar', 0, 'mode', mode, 'reason', 'invalid_amount');
   END IF;
-  over := greatest(0, p_settled_total_sar - h.amount_sar);
+  requested := round(p_settled_total_sar, 4);
+  previous_requested := coalesce((h.meta->>'requested_settled_sar')::numeric, h.settled_sar);
+  previous_over := coalesce((h.meta->>'over_hold_sar')::numeric, 0);
+  over := greatest(0, requested - h.amount_sar);
+  over_delta := greatest(0, over - previous_over);
   IF h.state IN ('settled', 'released', 'expired') THEN
-    IF h.state = 'settled' AND p_settled_total_sar = h.settled_sar THEN
+    IF h.state = 'settled' AND requested = previous_requested THEN
       RETURN jsonb_build_object('ok', true, 'settled_sar', 0, 'released_sar', 0, 'over_hold_sar', over, 'mode', mode, 'already', true);
     END IF;
     RETURN jsonb_build_object('ok', false, 'settled_sar', 0, 'released_sar', 0, 'over_hold_sar', over, 'mode', mode, 'reason', 'hold_closed');
   END IF;
-  delta := p_settled_total_sar - h.settled_sar;
-  IF delta < 0 THEN
+  IF requested < previous_requested THEN
     RETURN jsonb_build_object('ok', false, 'settled_sar', 0, 'released_sar', 0, 'over_hold_sar', over, 'mode', mode, 'reason', 'settlement_regresses');
   END IF;
+  IF h.meta ? 'requested_settled_sar' AND requested = previous_requested THEN
+    RETURN jsonb_build_object('ok', true, 'settled_sar', 0, 'released_sar', 0, 'over_hold_sar', over, 'mode', mode, 'already', true);
+  END IF;
+  target := least(requested, h.amount_sar);
+  delta := target - h.settled_sar;
   outstanding := greatest(0, h.amount_sar - h.settled_sar);
-  IF p_final THEN released := greatest(0, h.amount_sar - p_settled_total_sar); END IF;
+  IF p_final THEN released := greatest(0, h.amount_sar - target); END IF;
   IF mode = 'shadow' THEN
-    UPDATE public.app_wallet_holds SET settled_sar = p_settled_total_sar,
+    UPDATE public.app_wallet_holds SET settled_sar = target,
       state = CASE WHEN p_final THEN 'settled' ELSE 'open' END, closed_at = CASE WHEN p_final THEN now() ELSE closed_at END,
-      meta = meta || coalesce(p_meta, '{}'::jsonb) WHERE id = h.id;
+      meta = meta || coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('requested_settled_sar', requested, 'over_hold_sar', over) WHERE id = h.id;
     RETURN jsonb_build_object('ok', true, 'settled_sar', 0, 'released_sar', 0, 'over_hold_sar', over, 'mode', mode);
   END IF;
-  extra := greatest(0, delta - outstanding);
-  IF extra > 0 THEN
-    gate := public.app_wallet_can_spend(h.service_key, extra);
-    IF NOT (gate->>'ok')::boolean THEN
-      RETURN jsonb_build_object('ok', false, 'settled_sar', 0, 'released_sar', 0, 'over_hold_sar', over, 'mode', mode, 'reason', gate->>'reason');
-    END IF;
-  END IF;
-  reduction := CASE WHEN p_final THEN outstanding ELSE least(delta, outstanding) END;
-  IF delta > 0 THEN
+  reduction := CASE WHEN p_final THEN outstanding ELSE delta END;
+  IF delta > 0 OR over_delta > 0 THEN
     PERFORM app_private.wallet_write_debit('hold_settle', h.service_key, round(delta, 4),
-      'hold:' || p_ref || ':settle:' || trim(to_char(p_settled_total_sar, 'FM999999999999990.0000')),
-      jsonb_build_object('hold_ref', p_ref, 'over_hold_sar', over) || coalesce(p_meta, '{}'::jsonb));
+      'hold:' || p_ref || ':settle:' || trim(to_char(requested, 'FM999999999999990.0000')),
+      jsonb_build_object('hold_ref', p_ref, 'over_hold_sar', over, 'over_hold_delta_sar', over_delta) || coalesce(p_meta, '{}'::jsonb));
   END IF;
-  UPDATE public.app_wallet SET held_sar = greatest(0, held_sar - reduction), version = version + 1, updated_at = now() WHERE id;
-  UPDATE public.app_wallet_holds SET settled_sar = p_settled_total_sar,
+  UPDATE public.app_wallet SET held_sar = greatest(0, held_sar - reduction), version = version + 1, updated_at = now()
+   WHERE id RETURNING * INTO w;
+  UPDATE public.app_wallet_holds SET settled_sar = target,
     state = CASE WHEN p_final THEN 'settled' ELSE 'open' END, closed_at = CASE WHEN p_final THEN now() ELSE closed_at END,
-    meta = meta || coalesce(p_meta, '{}'::jsonb) WHERE id = h.id;
+    meta = meta || coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('requested_settled_sar', requested, 'over_hold_sar', over) WHERE id = h.id;
   IF p_final THEN
     INSERT INTO public.app_wallet_ledger(kind, service_key, amount_sar, pocket, ref, meta, balance_after, by_user)
     VALUES ('hold_release', h.service_key, 0, 'main', 'hold:' || p_ref || ':final',
@@ -381,6 +449,7 @@ AS $$
 DECLARE w public.app_wallet; h record; n integer := 0;
 BEGIN
   w := app_private.wallet_lock();
+  IF w.billing_mode <> 'wallet' THEN RETURN 0; END IF;
   FOR h IN SELECT ref FROM public.app_wallet_holds WHERE state = 'open' AND expires_at <= now() ORDER BY opened_at FOR UPDATE LOOP
     PERFORM public.app_wallet_hold_release(h.ref, 'expired');
     n := n + 1;
@@ -391,11 +460,12 @@ END $$;
 CREATE OR REPLACE FUNCTION public.app_wallet_summary() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
-DECLARE w public.app_wallet; held numeric; included numeric := 0; available numeric; avg_daily numeric;
+DECLARE w public.app_wallet; s public.app_ai_billing_settings; held numeric; included numeric := 0; available numeric; avg_daily numeric;
   today_spend numeric; alerts jsonb; low_threshold numeric; alarm numeric; start_day date;
 BEGIN
   IF NOT app_private.has('technical', 'billing.view') THEN RAISE EXCEPTION 'Permission required: billing view' USING ERRCODE = '42501'; END IF;
   SELECT * INTO w FROM public.app_wallet WHERE id;
+  SELECT * INTO s FROM public.app_ai_billing_settings WHERE id;
   IF w.included_month = app_private.ai_month_of(now()) THEN included := w.included_sar; END IF;
   held := w.held_sar + app_private.wallet_ai_holds();
   available := greatest(0, w.balance_sar + included - held - w.floor_sar);
@@ -414,7 +484,8 @@ BEGIN
     'owed_sar', round(w.owed_sar, 2), 'grace_since', w.grace_since, 'read_only_on', app_private.wallet_read_only_on(),
     'runway_days', CASE WHEN avg_daily > 0 THEN round(available / avg_daily, 1) END,
     'today_spend_sar', round(today_spend, 2), 'alarm_sar', round(alarm, 2), 'low_balance_sar', round(low_threshold, 2),
-    'low', available <= low_threshold);
+    'topup_min_sar', s.topup_min_sar, 'topup_max_sar', s.topup_max_sar,
+    'low', w.billing_mode = 'wallet' AND available <= low_threshold);
 END $$;
 
 DO $wallet_grants$
@@ -429,6 +500,8 @@ BEGIN
     'app_private.wallet_append_only()', 'app_private.wallet_lock()', 'app_private.wallet_ai_holds()',
     'app_private.wallet_raw_available(text,boolean)', 'app_private.wallet_alert_values()', 'app_private.wallet_check_alerts()',
     'app_private.wallet_notice(text,text,text,text,text,text,text)', 'app_private.wallet_read_only_on()',
+    'app_private.wallet_record_owed(text,numeric,text,jsonb,text,text)',
+    'app_private.wallet_incurred_debit(text,numeric,text,jsonb)',
     'app_private.wallet_write_debit(text,text,numeric,text,jsonb,boolean)', 'app_private.wallet_expire_holds()'
   ] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);

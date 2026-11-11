@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './pages/Settings/Plan/plan.css';
 
 @theme {
   /* The Wassel identity (brand/tokens.json in the Wassel repository). The app's

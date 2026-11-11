@@ -87,7 +87,7 @@ CREATE OR REPLACE FUNCTION public.app_meter_record(p_service text, p_quantity nu
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
 DECLARE w public.app_wallet; s public.app_wallet_services; p public.app_price_list; e public.app_meter_events;
-  price numeric; amount numeric; mode text; charge jsonb; target numeric; h public.app_wallet_holds;
+  price numeric; amount numeric; mode text; charge jsonb; target numeric; h public.app_wallet_holds; charged numeric := 0;
 BEGIN
   w := app_private.wallet_lock();
   mode := CASE WHEN w.billing_mode = 'wallet' THEN 'wallet' ELSE 'shadow' END;
@@ -99,17 +99,14 @@ BEGIN
   SELECT * INTO e FROM public.app_meter_events WHERE service_key = p_service AND ref = p_ref;
   IF e.id IS NOT NULL THEN
     RETURN jsonb_build_object('ok', e.outcome <> 'refused', 'charged_sar', CASE WHEN e.outcome = 'charged' THEN e.amount_sar ELSE 0 END,
-      'price_sar', e.price_sar, 'mode', CASE WHEN e.shadow THEN 'shadow' ELSE 'wallet' END, 'reason', e.reason, 'already', true);
+      'price_sar', e.price_sar, 'mode', CASE WHEN e.shadow THEN 'shadow' ELSE 'wallet' END, 'reason', e.reason,
+      'owed_sar', coalesce((e.meta->>'owed_sar')::numeric, 0), 'already', true);
   END IF;
   SELECT * INTO p FROM public.app_price_list
    WHERE service_key = p_service AND is_active AND effective_from <= (now() AT TIME ZONE app_private.ai_zone())::date
    ORDER BY effective_from DESC LIMIT 1;
   price := app_private.price_for(p_service);
   IF p.id IS NULL OR price IS NULL THEN
-    INSERT INTO public.app_meter_events(service_key, quantity, unit, price_sar, amount_sar, ref, hold_ref, source, meta, month, shadow, outcome, reason)
-    VALUES (p_service, p_quantity, coalesce(p.unit, 'unit'), NULL, 0, p_ref, p_hold_ref,
-      coalesce(nullif(p_meta->>'source', ''), 'segment'), coalesce(p_meta, '{}'::jsonb), app_private.ai_month_of(now()), mode = 'shadow', 'refused', 'no_price')
-    RETURNING * INTO e;
     RETURN jsonb_build_object('ok', false, 'charged_sar', 0, 'price_sar', NULL, 'mode', mode, 'reason', 'no_price');
   END IF;
   amount := round(p_quantity * price, 4);
@@ -128,16 +125,21 @@ BEGIN
       charge := public.app_wallet_hold_settle(p_hold_ref, target, false, jsonb_build_object('meter_ref', p_ref) || coalesce(p_meta, '{}'::jsonb));
     END IF;
   ELSE
-    charge := public.app_wallet_charge(p_service, amount, 'meter:' || p_service || ':' || p_ref, p_meta);
+    charge := app_private.wallet_incurred_debit(p_service, amount, 'meter:' || p_service || ':' || p_ref, p_meta);
   END IF;
+  charged := coalesce((charge->>'charged_sar')::numeric, (charge->>'settled_sar')::numeric, 0);
   INSERT INTO public.app_meter_events(service_key, quantity, unit, price_sar, amount_sar, ref, hold_ref, source, meta, month, shadow, outcome, reason)
-  VALUES (p_service, p_quantity, p.unit, price, CASE WHEN (charge->>'ok')::boolean THEN amount ELSE 0 END, p_ref, p_hold_ref,
-    coalesce(nullif(p_meta->>'source', ''), 'segment'), coalesce(p_meta, '{}'::jsonb), app_private.ai_month_of(now()), false,
-    CASE WHEN (charge->>'ok')::boolean THEN 'charged' ELSE 'refused' END, charge->>'reason') RETURNING * INTO e;
-  IF NOT (charge->>'ok')::boolean THEN
+  VALUES (p_service, p_quantity, p.unit, price, CASE WHEN coalesce((charge->>'ok')::boolean, false) THEN charged ELSE 0 END, p_ref, p_hold_ref,
+    coalesce(nullif(p_meta->>'source', ''), 'segment'), coalesce(p_meta, '{}'::jsonb) || jsonb_build_object(
+      'owed_sar', coalesce((charge->>'owed_sar')::numeric, 0), 'over_hold_sar', coalesce((charge->>'over_hold_sar')::numeric, 0)),
+    app_private.ai_month_of(now()), false, CASE WHEN coalesce((charge->>'ok')::boolean, false) THEN 'charged' ELSE 'refused' END,
+    charge->>'reason') RETURNING * INTO e;
+  IF NOT coalesce((charge->>'ok')::boolean, false) THEN
     RETURN jsonb_build_object('ok', false, 'charged_sar', 0, 'price_sar', price, 'mode', mode, 'reason', charge->>'reason');
   END IF;
-  RETURN jsonb_build_object('ok', true, 'charged_sar', amount, 'price_sar', price, 'mode', mode);
+  PERFORM app_private.wallet_check_alerts();
+  RETURN jsonb_build_object('ok', true, 'charged_sar', charged, 'price_sar', price, 'mode', mode,
+    'owed_sar', coalesce((charge->>'owed_sar')::numeric, 0), 'over_hold_sar', coalesce((charge->>'over_hold_sar')::numeric, 0));
 END $$;
 
 DO $meter_grants$

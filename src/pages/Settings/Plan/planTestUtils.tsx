@@ -82,6 +82,7 @@ export function makeApi(overrides: Partial<PlanApi> = {}): PlanApi {
     summary: vi.fn(missing), usage: vi.fn(missing), subscriptions: vi.fn(missing), storage: vi.fn(missing), storageHistory: vi.fn(missing),
     statements: vi.fn(missing), statement: vi.fn(missing), alertSettings: vi.fn(missing), saveAlertSettings: vi.fn(missing),
     startTopup: vi.fn(missing), confirmTopup: vi.fn(missing), requestSubscription: vi.fn(missing), cancelSubscription: vi.fn(missing),
+    billingNotices: vi.fn(async () => []), readBillingNotice: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -116,12 +117,13 @@ export async function renderPlan(ui: ReactElement, route = '/'): Promise<ReactTe
   return renderer;
 }
 
+function readableText(value: string): string { return value.replace(/ /g, ' ').replace(/[\u061c\u2066-\u2069]/g, ''); }
 function jsonText(node: ReactTestRendererJSON | string | null): string {
   if (node === null) return '';
-  if (typeof node === 'string') return node.replace(/ /g, ' ');
+  if (typeof node === 'string') return readableText(node);
   return `${node.children?.map(jsonText).join(' ') ?? ''}`;
 }
-export function instanceText(instance: ReactTestInstance): string { return instance.children.map((child) => typeof child === 'string' ? child : instanceText(child)).join(' '); }
+export function instanceText(instance: ReactTestInstance): string { return readableText(instance.children.map((child) => typeof child === 'string' ? child : instanceText(child)).join(' ')); }
 export function text(renderer: ReactTestRenderer): string { const tree = renderer.toJSON(); return Array.isArray(tree) ? tree.map(jsonText).join(' ') : jsonText(tree); }
 export function button(renderer: ReactTestRenderer, label: string): ReactTestInstance {
   return renderer.root.find((node) => node.type === 'button' && (node.props['aria-label'] === label || instanceText(node).includes(label)));

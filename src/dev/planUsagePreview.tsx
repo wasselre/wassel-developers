@@ -39,13 +39,13 @@ const tabs: Choice<Tab>[] = [
 const baseSummary: WalletSummary = {
   mode: 'wallet', shadow: false, state: 'active', balance_sar: 1700, included_sar: 280, included_month: '2026-11-01', held_sar: 42.5,
   floor_sar: 200, available_sar: 1737.5, owed_sar: 0, grace_since: null, read_only_on: null, runway_days: 17.4,
-  today_spend_sar: 46.25, alarm_sar: 100, low_balance_sar: 200, low: false,
+  today_spend_sar: 46.25, alarm_sar: 100, low_balance_sar: 200, low: false, topup_min_sar: 50, topup_max_sar: 1000,
 };
 function summaryFor(scenario: Scenario): WalletSummary {
   if (scenario === 'shadow') return { ...baseSummary, mode: 'ai_postpaid', shadow: true };
   if (scenario === 'low') return { ...baseSummary, available_sar: 45, balance_sar: 250, low: true, runway_days: 2.1 };
   if (scenario === 'owed') return { ...baseSummary, owed_sar: 125.5 };
-  if (scenario === 'grace') return { ...baseSummary, state: 'grace', owed_sar: 125.5, grace_since: '2026-11-08T09:00:00Z' };
+  if (scenario === 'grace') return { ...baseSummary, state: 'grace', owed_sar: 125.5, grace_since: '2026-11-08T09:00:00Z', read_only_on: '2026-11-18T09:00:00Z' };
   if (scenario === 'read_only') return { ...baseSummary, state: 'read_only', owed_sar: 125.5, read_only_on: '2026-11-11T00:00:00Z' };
   if (scenario === 'empty') return { ...baseSummary, balance_sar: 0, included_sar: 0, held_sar: 0, available_sar: 0, runway_days: null, today_spend_sar: 0 };
   return baseSummary;
@@ -63,7 +63,7 @@ const baseSubscriptions: SubscriptionsData = {
   requests: [{ id: 'r1', item: 'extra_people', quantity: 2, state: 'open', created_at: '2026-11-10T10:00:00Z', note: null }],
 };
 const baseMonth: StatementMonth = {
-  month: '2026-10-01', opening_sar: 1400, topups_sar: 1000, money_in_sar: 1000, money_out_sar: 700, charges_by_service: { ai: 590, storage: 110 },
+  month: '2026-10-01', opening_sar: 1400, topups_sar: 1000, money_in_sar: 1300, money_out_sar: 700, charges_by_service: { ai: 590, storage: 110 },
   holds_open_sar: 42.5, included_granted_sar: 300, included_expired_sar: 20, owed_sar: 0, closing_sar: 1700, closed_at: '2026-11-03T00:00:00Z', frozen: false,
 };
 const baseStatement: WalletStatement = {
@@ -89,6 +89,7 @@ function settingsFor(scenario: Scenario): AlertSettings {
 function makePreviewApi(scenario: Scenario): PlanApi {
   let subscriptions = subscriptionsFor(scenario);
   let settings = settingsFor(scenario);
+  let addedStorage = 0;
   const respond = <T,>(data: T): Promise<T> => {
     if (scenario === 'loading') return new Promise<T>(() => undefined);
     if (scenario === 'error') return Promise.reject(new Error('Synthetic read failure'));
@@ -97,23 +98,27 @@ function makePreviewApi(scenario: Scenario): PlanApi {
   return {
     summary: () => respond(summaryFor(scenario)),
     usage: (month) => respond({ month: month ?? '2026-11-01', by_service: scenario === 'empty' ? [] : [
-      { service_key: 'ai', label_ar: 'استخدام الذكاء الاصطناعي', label_en: 'AI use', amount_sar: 138.65, quantity: 1840, unit: 'عملية' },
-      { service_key: 'storage', label_ar: 'التخزين', label_en: 'Storage', amount_sar: 100, quantity: 1, unit: 'حزمة' },
+      { service_key: 'ai', label_ar: 'الرسائل', label_en: 'Messages', amount_sar: 138.65, quantity: 1840, unit: 'message' },
+      { service_key: 'storage', label_ar: 'التخزين', label_en: 'Storage', amount_sar: 100, quantity: 1, unit: 'month' },
     ], by_day: scenario === 'empty' ? [] : [1, 2, 3, 4, 5].map((day) => ({ day: `2026-11-${String(day).padStart(2, '0')}`, amount_sar: day * 12.35 })) }),
     subscriptions: () => respond(subscriptions),
-    storage: (refresh) => respond({
-      db_bytes: scenario === 'empty' ? 0 : 3_200_000_000, files_bytes: scenario === 'empty' ? 0 : scenario === 'storage_warning' ? 82_000_000_000 : scenario === 'storage_full' ? 102_000_000_000 : 24_000_000_000,
-      total_bytes: scenario === 'empty' ? 0 : scenario === 'storage_warning' ? 85_200_000_000 : scenario === 'storage_full' ? 105_200_000_000 : 27_200_000_000,
-      by_bucket: scenario === 'empty' ? [] : [{ bucket: 'project-files', bytes: 14_000_000_000 }, { bucket: 'customer-documents', bytes: 10_000_000_000 }],
-      read_at: '2026-11-11T09:30:00Z', cached: !refresh, quota_bytes: scenario === 'empty' ? 0 : 100_000_000_000,
-      used_pct: scenario === 'empty' ? 0 : scenario === 'storage_warning' ? 85.2 : scenario === 'storage_full' ? 105.2 : 27.2, level: scenario === 'storage_full' ? 'full' : scenario === 'storage_warning' ? 'warn80' : 'ok',
-    }),
+    storage: (refresh) => {
+      const totalBytes = scenario === 'empty' ? 0 : scenario === 'storage_warning' ? 85_200_000_000 : scenario === 'storage_full' ? 105_200_000_000 : 27_200_000_000;
+      const quotaBytes = scenario === 'empty' ? 0 : 100_000_000_000 + addedStorage;
+      return respond({
+        db_bytes: scenario === 'empty' ? 0 : 3_200_000_000, files_bytes: scenario === 'empty' ? 0 : scenario === 'storage_warning' ? 82_000_000_000 : scenario === 'storage_full' ? 102_000_000_000 : 24_000_000_000,
+        total_bytes: totalBytes,
+        by_bucket: scenario === 'empty' ? [] : [{ bucket: 'project-files', bytes: 14_000_000_000 }, { bucket: 'customer-documents', bytes: 10_000_000_000 }, { bucket: 'internal-files', bytes: 500_000_000 }],
+        read_at: '2026-11-11T09:30:00Z', cached: !refresh, quota_bytes: quotaBytes,
+        used_pct: totalBytes / Math.max(1, quotaBytes) * 100, level: scenario === 'storage_full' ? 'full' : scenario === 'storage_warning' ? 'warn80' : 'ok',
+      });
+    },
     storageHistory: () => respond(scenario === 'empty' ? [] : Array.from({ length: 30 }, (_, index) => ({
       day: `2026-10-${String(index + 1).padStart(2, '0')}`, db_bytes: 3_000_000_000 + index * 4_000_000,
       files_bytes: 20_000_000_000 + index * 90_000_000, total_bytes: 23_000_000_000 + index * 94_000_000,
       quota_bytes: 100_000_000_000, used_pct: 23 + index * 0.094, read_at: '2026-11-11T09:30:00Z',
     }))),
-    statements: () => respond({ months: scenario === 'empty' ? [] : [baseMonth], topups: scenario === 'empty' ? [] : [{ payment_id: 'payment-1', net_sar: 1000, vat_sar: 150, gross_sar: 1150, paid_at: '2026-11-03T10:00:00Z', method: 'card', bank_ref: null, tax_export_status: 'pending' }] }),
+    statements: () => respond({ months: scenario === 'empty' ? [] : [baseMonth], topups: scenario === 'empty' ? [] : [{ payment_id: 'payment-1', net_sar: 1000, vat_sar: 150, gross_sar: 1150, paid_at: '2026-11-03T10:00:00Z', method: 'transfer', bank_ref: null, tax_export_status: 'pending' }] }),
     statement: () => respond(baseStatement),
     alertSettings: () => respond(settings),
     saveAlertSettings: async (input) => {
@@ -123,6 +128,14 @@ function makePreviewApi(scenario: Scenario): PlanApi {
     startTopup: async () => { throw new Error('Card payments are switched off in this synthetic preview.'); },
     confirmTopup: async () => { throw new Error('Card payments are switched off in this synthetic preview.'); },
     requestSubscription: async (item, quantity) => {
+      if (item.toLowerCase().includes('storage')) {
+        const request = subscriptions.requests.find((entry) => entry.item === item && ['requested', 'in_progress', 'pending', 'open', 'approved'].includes(entry.state));
+        if (request) return { already: true, ...request };
+        addedStorage += 100_000_000_000;
+        const pack = subscriptions.catalogue.find((entry) => entry.item === item);
+        subscriptions = { ...subscriptions, items: [...subscriptions.items, { id: `activated-${Date.now()}`, item, label_ar: pack?.label_ar ?? 'حزمة تخزين', label_en: pack?.label_en ?? 'Storage pack', price_sar: pack?.price_sar ?? null, quantity, state: 'active', starts_on: '2026-11-11', renews_on: '2026-12-01', cancel_at_period_end: false }] };
+        return { ok: true, item, quantity, state: 'active', activated: true };
+      }
       subscriptions = { ...subscriptions, requests: [{ id: `request-${Date.now()}`, item, quantity, state: 'open', created_at: new Date().toISOString(), note: null }, ...subscriptions.requests] };
       return { ok: true };
     },
@@ -130,6 +143,8 @@ function makePreviewApi(scenario: Scenario): PlanApi {
       subscriptions = { ...subscriptions, items: subscriptions.items.map((item) => item.id === id ? { ...item, cancel_at_period_end: true } : item) };
       return { ok: true };
     },
+    billingNotices: () => respond([]),
+    readBillingNotice: async () => undefined,
   };
 }
 

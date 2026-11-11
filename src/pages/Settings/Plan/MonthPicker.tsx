@@ -16,7 +16,7 @@ export default function MonthPicker({ months, value, onChange }: { months: strin
   const close = () => { setOpen(false); setQuery(''); };
 
   return <>
-    <PlanButton tone="secondary" label={t('Usage month', 'شهر الاستخدام')} onClick={() => setOpen(true)}>
+    <PlanButton tone="secondary" label={t(`Usage month: ${monthText(value, false)}`, `شهر الاستخدام: ${monthText(value, true)}`)} onClick={() => setOpen(true)}>
       <CalendarDays size={20} aria-hidden="true" className="text-brand-copper" />
       {monthText(value, isAr)}
     </PlanButton>

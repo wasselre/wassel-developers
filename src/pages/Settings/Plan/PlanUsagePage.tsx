@@ -23,12 +23,26 @@ const editionsPage = 'settings_plan_contents';
 type TabId = 'overview' | 'subscriptions' | 'usage' | 'storage' | 'statements' | 'settings' | 'contents';
 type PlanTab = { id: TabId; label: string };
 
+function useDesktopTabs(): boolean {
+  const [desktop, setDesktop] = useState(() => typeof window === 'undefined' || typeof window.matchMedia !== 'function' ? true : window.matchMedia('(min-width: 640px)').matches);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(min-width: 640px)');
+    const update = () => setDesktop(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return desktop;
+}
+
 export default function PlanUsagePage({ api = planApi }: { api?: PlanApi }) {
   const { isAr, t } = usePlanLanguage();
+  const desktopTabs = useDesktopTabs();
   const [params, setParams] = useSearchParams();
   const [refreshKey, setRefreshKey] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
-  const overview = useCanAccessPage('settings_plan');
+  const overview = useCanAccessPage('settings_plan_usage');
   const subscriptions = useCanAccessPage('settings_plan_subscriptions');
   const usage = useCanAccessPage('settings_plan_usage');
   const storage = useCanAccessPage('settings_plan_storage');
@@ -48,8 +62,9 @@ export default function PlanUsagePage({ api = planApi }: { api?: PlanApi }) {
   const requested = params.get('tab');
   const active = tabs.find((tab) => tab.id === requested)?.id ?? tabs[0]?.id ?? null;
   const activeTab = tabs.find((tab) => tab.id === active);
-  const mobileTabs = tabs.slice(0, 3);
-  if (activeTab && !mobileTabs.some((tab) => tab.id === activeTab.id)) mobileTabs.splice(2, 1, activeTab);
+  const preferred: TabId[] = ['overview', 'statements', 'storage'];
+  const mobileTabs = [...preferred.map((id) => tabs.find((tab) => tab.id === id)).filter((tab): tab is PlanTab => Boolean(tab)), ...tabs.filter((tab) => !preferred.includes(tab.id))].slice(0, 3);
+  if (activeTab && !mobileTabs.some((tab) => tab.id === activeTab.id)) mobileTabs.splice(-1, 1, activeTab);
   const moreTabs = tabs.filter((tab) => !mobileTabs.some((mobile) => mobile.id === tab.id));
   const paymentParam = params.get('payment');
   const [paymentId, setPaymentId] = useState<string | null>(paymentParam);
@@ -91,7 +106,7 @@ export default function PlanUsagePage({ api = planApi }: { api?: PlanApi }) {
           <ChevronDown size={20} aria-hidden="true" className="text-brand-copper" />{t('More', 'المزيد')}
         </button>}
       </div>
-      <div role="tabpanel" id="plan-active-panel" aria-labelledby={active ? `plan-desktop-tab-${active} plan-mobile-tab-${active}` : undefined}>
+      <div role="tabpanel" id="plan-active-panel" aria-labelledby={active ? `plan-${desktopTabs ? 'desktop' : 'mobile'}-tab-${active}` : undefined}>
         {active === 'overview' && <OverviewTab api={api} refreshKey={refreshKey} />}
         {active === 'subscriptions' && <SubscriptionsTab api={api} />}
         {active === 'usage' && <UsageTab api={api} />}

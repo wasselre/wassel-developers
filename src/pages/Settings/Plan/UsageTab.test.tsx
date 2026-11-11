@@ -6,7 +6,7 @@ vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).
 vi.mock('@/components/ui/Modal', async () => (await import('./planTestUtils')).modalModule);
 
 import UsageTab from './UsageTab';
-import { button, click, deferred, flush, instanceText, makeApi, renderPlan, resetPlanTestEnvironment, showLoading, text, usage } from './planTestUtils';
+import { button, click, deferred, flush, instanceText, makeApi, renderPlan, resetPlanTestEnvironment, showLoading, testEnvironment, text, usage } from './planTestUtils';
 
 beforeEach(resetPlanTestEnvironment);
 
@@ -29,6 +29,7 @@ describe('Plan usage', () => {
     const api = makeApi({ usage: vi.fn().mockResolvedValueOnce(usage).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(usage) });
     const renderer = await renderPlan(<UsageTab api={api} />);
     expect(text(renderer)).toContain('138.65 SAR');
+    expect(button(renderer, 'Usage month: November').props['aria-label']).toBe('Usage month: November');
     expect(text(renderer)).toContain('Open AI use');
     await click(button(renderer, 'Refresh'));
     expect(text(renderer)).toContain('The last successfully read information remains visible.');
@@ -42,7 +43,7 @@ describe('Plan usage', () => {
     const api = makeApi({ usage: vi.fn().mockResolvedValueOnce(usage).mockReturnValueOnce(next.promise) });
     const renderer = await renderPlan(<UsageTab api={api} />);
     expect(text(renderer)).toContain('138.65 SAR');
-    await click(button(renderer, 'Usage month'));
+    await click(button(renderer, 'Usage month: November'));
     const october = renderer.root.find((node) => node.type === 'button' && node.props.role === 'option' && instanceText(node).includes('October'));
     await click(october);
     await showLoading();
@@ -52,5 +53,24 @@ describe('Plan usage', () => {
     await flush();
     expect(text(renderer)).toContain('Service use for this month will appear here once it is recorded.');
     expect(api.usage).toHaveBeenLastCalledWith('2026-10-01');
+  });
+
+  it('maps known unit keys and hides unknown unit names', async () => {
+    testEnvironment.language = 'ar';
+    const localized = {
+      ...usage,
+      by_service: [
+        { ...usage.by_service[0]!, service_key: 'messages', unit: 'message' },
+        { ...usage.by_service[0]!, service_key: 'minutes', unit: 'minute' },
+        { ...usage.by_service[0]!, service_key: 'posts', unit: 'post' },
+        { ...usage.by_service[0]!, service_key: 'internal', unit: 'private-unit' },
+      ],
+    };
+    const renderer = await renderPlan(<UsageTab api={makeApi({ usage: vi.fn().mockResolvedValue(localized) })} />);
+    expect(text(renderer)).toContain('رسالة');
+    expect(text(renderer)).toContain('دقيقة');
+    expect(text(renderer)).toContain('منشور');
+    expect(text(renderer)).not.toContain('private-unit');
+    expect(renderer.root.find((node) => node.type === 'p' && node.props.role === 'status' && node.props.className === 'sr-only').children.join(' ')).toContain('نوفمبر');
   });
 });

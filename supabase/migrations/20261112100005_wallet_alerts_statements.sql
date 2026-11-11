@@ -377,8 +377,12 @@ BEGIN
   END IF;
   IF p_kind = 'refund' THEN
     SELECT * INTO m FROM public.app_wallet_months ORDER BY month DESC LIMIT 1;
-    IF m.month IS NULL OR NOT m.frozen THEN
+    IF m.month IS NULL OR NOT m.frozen OR m.month <> (date_trunc('month', now() AT TIME ZONE app_private.ai_zone()) - interval '1 month')::date THEN
       RETURN jsonb_build_object('ok', false, 'balance_sar', w.balance_sar, 'mode', mode, 'reason', 'month_not_closed');
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.app_wallet_ledger l
+      WHERE l.kind <> 'refund' AND l.at >= app_private.ai_month_end(m.month)) THEN
+      RETURN jsonb_build_object('ok', false, 'balance_sar', w.balance_sar, 'mode', mode, 'reason', 'activity_after_close');
     END IF;
   END IF;
   meta := coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('reason', p_reason);
@@ -389,8 +393,19 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'balance_sar', round(w.balance_sar, 4), 'mode', mode);
 END $$;
 
-REVOKE ALL ON FUNCTION app_private.wallet_monitor_summary(), public.app_wallet_status() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION app_private.wallet_monitor_summary(), public.app_wallet_status() TO service_role;
+CREATE OR REPLACE FUNCTION app_private.wallet_over_hold_month(p_month date DEFAULT NULL) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, app_private, pg_temp
+AS $$
+  WITH selected AS (SELECT coalesce(date_trunc('month', p_month)::date, app_private.ai_month_of(now())) AS month)
+  SELECT jsonb_build_object('month', selected.month, 'over_hold_sar', round(coalesce(sum(
+    (l.meta->>'over_hold_delta_sar')::numeric) FILTER (WHERE l.kind = 'hold_settle'), 0), 4))
+  FROM selected LEFT JOIN public.app_wallet_ledger l ON l.at >= app_private.ai_month_start(selected.month)
+    AND l.at < app_private.ai_month_end(selected.month)
+  GROUP BY selected.month
+$$;
+
+REVOKE ALL ON FUNCTION app_private.wallet_monitor_summary(), app_private.wallet_over_hold_month(date), public.app_wallet_status() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION app_private.wallet_monitor_summary(), app_private.wallet_over_hold_month(date), public.app_wallet_status() TO service_role;
 
 DO $statement_grants$
 DECLARE t text; f text;

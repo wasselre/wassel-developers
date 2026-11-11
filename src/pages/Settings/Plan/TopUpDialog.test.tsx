@@ -7,7 +7,7 @@ vi.mock('@/lib/services', async () => (await import('./planTestUtils')).services
 vi.mock('@/components/ui/Modal', async () => (await import('./planTestUtils')).modalModule);
 
 import TopUpDialog, { PaymentReturn } from './TopUpDialog';
-import { button, change, click, input, makeApi, renderPlan, resetPlanTestEnvironment, testEnvironment, text } from './planTestUtils';
+import { button, change, click, hasButton, input, makeApi, renderPlan, resetPlanTestEnvironment, testEnvironment, text } from './planTestUtils';
 
 beforeEach(resetPlanTestEnvironment);
 afterEach(() => vi.useRealTimers());
@@ -21,10 +21,32 @@ describe('Wallet top-up', () => {
     expect(text(renderer)).toContain('100.01 SAR');
     expect(text(renderer)).toContain('15 SAR');
     expect(text(renderer)).toContain('115.01 SAR');
-    expect(text(renderer)).toContain('The tax invoice will follow by e-mail.');
+    expect(text(renderer)).toContain('The tax invoice will be issued and shown under Statements.');
+    expect(text(renderer)).not.toContain('e-mail');
     await click(button(renderer, 'Continue to payment'));
     expect(api.startTopup).toHaveBeenCalledWith(100.01);
     expect(redirect).toHaveBeenCalledWith('https://payments.invalid/checkout');
+  });
+
+  it('uses summary limits, hides unavailable presets and calculates VAT at the new limits', async () => {
+    const api = makeApi({ startTopup: vi.fn().mockResolvedValue({ payment_id: 'p1', url: 'https://payments.invalid/checkout' }) });
+    const renderer = await renderPlan(<TopUpDialog api={api} open onClose={vi.fn()} redirect={vi.fn()} minSar={750} maxSar={1000} />);
+    expect(input(renderer, 'Amount before VAT (SAR)').props.value).toBe('1,000');
+    expect(hasButton(renderer, '500 SAR')).toBe(false);
+    expect(hasButton(renderer, '1,000 SAR')).toBe(true);
+    expect(hasButton(renderer, '5,000 SAR')).toBe(false);
+    expect(text(renderer)).toContain('Enter 750 SAR to 1,000 SAR');
+    await change(input(renderer, 'Amount before VAT (SAR)'), '749.99');
+    await click(button(renderer, 'Continue to payment'));
+    expect(api.startTopup).not.toHaveBeenCalled();
+    await change(input(renderer, 'Amount before VAT (SAR)'), '1000.01');
+    await click(button(renderer, 'Continue to payment'));
+    expect(api.startTopup).not.toHaveBeenCalled();
+    await change(input(renderer, 'Amount before VAT (SAR)'), '1000');
+    expect(text(renderer)).toContain('150 SAR');
+    expect(text(renderer)).toContain('1,150 SAR');
+    await click(button(renderer, 'Continue to payment'));
+    expect(api.startTopup).toHaveBeenCalledWith(1000);
   });
 
   it.each(['49.99', '20000.01', '50.001', 'not-a-number'])('rejects %s without starting a payment', async (amount) => {
@@ -54,6 +76,8 @@ describe('Wallet top-up', () => {
     expect(onPaid).toHaveBeenCalledTimes(1);
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(text(renderer)).toContain('Payment received. Your wallet has been topped up.');
+    expect(text(renderer)).toContain('The tax invoice will be issued and shown under Statements.');
+    expect(text(renderer)).not.toContain('e-mail');
     renderer.unmount();
   });
 

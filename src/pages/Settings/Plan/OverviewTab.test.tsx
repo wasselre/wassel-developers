@@ -57,12 +57,39 @@ describe('Plan overview', () => {
     expect(hasButton(renderer, 'Top up')).toBe(true);
   });
 
-  it('uses calm Arabic wording while the wallet is not switched on', async () => {
+  it('shows only calm information while the wallet is not switched on', async () => {
     testEnvironment.language = 'ar';
-    const api = makeApi({ summary: vi.fn().mockResolvedValue({ ...summary, shadow: true, mode: 'ai_postpaid' }) });
+    testEnvironment.permissions['billing.pay'] = true;
+    testEnvironment.services['/api/billing/pay'] = true;
+    const api = makeApi({ summary: vi.fn().mockResolvedValue({ ...summary, shadow: true, low: true, owed_sar: 100, mode: 'ai_postpaid' }) });
     const renderer = await renderPlan(<OverviewTab api={api} />);
     expect(text(renderer)).toContain('المحفظة غير مفعّلة بعد لهذه الشركة. الاستخدام يُحتسب كما هو اليوم.');
-    expect(text(renderer)).toContain('محجوز لعمليات جارية');
+    expect(text(renderer)).toContain('للعلم فقط، لا يُخصم شيء.');
+    expect(text(renderer)).not.toContain('محجوز لعمليات جارية');
+    expect(text(renderer)).not.toContain('المبلغ المستحق');
+    expect(hasButton(renderer, 'شحن المحفظة')).toBe(false);
     expect(text(renderer)).not.toContain('shadow');
+  });
+
+  it('uses the pause date during grace and the required paid-service wording when read only', async () => {
+    const api = makeApi({ summary: vi.fn().mockResolvedValue({ ...summary, state: 'grace', owed_sar: 20, read_only_on: '2026-12-01T09:00:00Z' }) });
+    const renderer = await renderPlan(<OverviewTab api={api} />);
+    expect(text(renderer)).toContain('Paid services pause on');
+    expect(text(renderer)).not.toContain('limited time');
+    renderer.unmount();
+    const stopped = makeApi({ summary: vi.fn().mockResolvedValue({ ...summary, state: 'read_only', owed_sar: 20 }) });
+    const next = await renderPlan(<OverviewTab api={stopped} />);
+    expect(text(next)).toContain('New paid services are paused until the amount due is paid.');
+    expect(text(next)).toContain('Ask an admin who can pay to top up the wallet.');
+    expect(text(next)).not.toContain('Changes');
+  });
+
+  it('does not tell someone who can pay to ask another admin', async () => {
+    testEnvironment.permissions['billing.pay'] = true;
+    testEnvironment.services['/api/billing/pay'] = true;
+    const api = makeApi({ summary: vi.fn().mockResolvedValue({ ...summary, low: true }) });
+    const renderer = await renderPlan(<OverviewTab api={api} />);
+    expect(text(renderer)).not.toContain('Ask an admin who can pay');
+    expect(hasButton(renderer, 'Top up')).toBe(true);
   });
 });

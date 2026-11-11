@@ -4,13 +4,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { bootAssistantDatabase, PEOPLE, uuid } from './lib/assistant-database.mjs';
 
-const db = await bootAssistantDatabase();
-const load = async (name) => {
+const load = async (db, name) => {
   const sql = readFileSync('supabase/migrations/' + name, 'utf8');
   try { await db.exec(sql); }
   catch (e) {
     console.error('MIGRATION FAILED:', name, e.message, e.where ?? '', e.position ? sql.slice(Math.max(0, e.position - 300), +e.position + 100) : '');
-    process.exit(1);
+    throw e;
   }
 };
 const aiMigration = (suffix) => {
@@ -19,7 +18,7 @@ const aiMigration = (suffix) => {
   return name;
 };
 
-await db.exec(`
+const fixtureSql = `
 CREATE TABLE public.ai_price_book (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), provider text NOT NULL, model text NOT NULL,
   input_per_m numeric(12,6), output_per_m numeric(12,6), cache_read_per_m numeric(12,6), cache_write_per_m numeric(12,6),
   unit_price numeric(12,6), unit_kind text, effective_from timestamptz NOT NULL DEFAULT '-infinity', source text, notes text,
@@ -86,15 +85,22 @@ CREATE TABLE public.mos_writing_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid
   input jsonb NOT NULL DEFAULT '{}', result jsonb, error text, error_kind text, stage text, attempts integer NOT NULL DEFAULT 0, max_attempts integer NOT NULL DEFAULT 3,
   worker_id text, heartbeat_at timestamptz, run_after timestamptz NOT NULL DEFAULT now(), cost_usd numeric, requested_by_user_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now());
-`);
-for (const suffix of ['_ai_billing_core.sql', '_ai_budget_waits.sql', '_ai_billing_fixes.sql', '_ai_billing_notices.sql',
+`;
+const aiMigrationNames = ['_ai_billing_core.sql', '_ai_budget_waits.sql', '_ai_billing_fixes.sql', '_ai_billing_notices.sql',
   '_ai_billing_operator.sql', '_ai_billing_contact.sql', '_ai_billing_handoffs.sql', '_ai_billing_corrections.sql',
-  '_ai_billing_support_shape.sql', '_ai_billing_approved_maximum.sql']) await load(aiMigration(suffix));
-for (const name of [
+  '_ai_billing_support_shape.sql', '_ai_billing_approved_maximum.sql'].map(aiMigration);
+const walletMigrationNames = [
   '20261112100000_wallet_core.sql', '20261112100001_wallet_price_list_meters.sql', '20261112100002_wallet_ai.sql',
   '20261112100003_wallet_subscriptions.sql', '20261112100004_wallet_topups.sql', '20261112100005_wallet_alerts_statements.sql',
   '20261112100006_storage_usage.sql', '20261112100007_wallet_permissions.sql',
-]) await load(name);
+];
+const bootWalletDatabase = async () => {
+  const database = await bootAssistantDatabase();
+  await database.exec(fixtureSql);
+  for (const name of [...aiMigrationNames, ...walletMigrationNames]) await load(database, name);
+  return database;
+};
+const db = await bootWalletDatabase();
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -212,9 +218,10 @@ await check('shadow charges, meters, holds, subscriptions and payments move no m
   assert.equal((await server('app_wallet_hold_settle', hold.hold_ref, 10, true, {})).mode, 'shadow');
   const sub = await server('app_subscription_activate', 'pitr', 1, 'shadow-sub', {});
   assert.equal(sub.mode, 'shadow'); assert.equal(await scalar(`select count(*)::int from test_entitlements`), 0);
-  const payment = await call(PEOPLE.owner, 'app_wallet_topup_start', 100);
-  const paid = await server('app_wallet_payment_paid', payment.id, payment.amount_halalas, 'shadow-provider');
-  assert.equal(paid.mode, 'shadow'); near(paid.credited_sar, 0);
+  const refused = await call(PEOPLE.owner, 'app_wallet_topup_start', 100);
+  assert.equal(refused.ok, false); assert.equal(refused.reason, 'wallet_not_active');
+  assert.ok(refused.message_en.length > 0 && refused.message_ar.length > 0);
+  assert.equal((await server('app_wallet_transfer_topup', 100, 'shadow-bank', null)).reason, 'wallet_not_active');
   assert.equal((await server('app_wallet_can_spend', 'ads_spend', 1)).mode, 'shadow');
   const shadowDebit = await server('app_wallet_debit', 'adjust', 25, 'shadow-adjust', 'synthetic correction', {});
   assert.equal(shadowDebit.mode, 'shadow'); near(shadowDebit.balance_sar, 0);
@@ -222,7 +229,10 @@ await check('shadow charges, meters, holds, subscriptions and payments move no m
   assert.equal(shadowRefund.mode, 'shadow'); near(shadowRefund.balance_sar, 0);
   assert.equal((await server('app_wallet_debit', 'refund', 1, 'shadow-no-note', 'synthetic refund', {})).reason, 'credit_note_required');
   assert.equal(await scalar(`select count(*)::int from app_ai_payments`), 0, 'wallet payments use their own table');
-  assert.equal(await scalar(`select count(*)::int from app_wallet_tax_exports`), 1);
+  assert.equal(await scalar(`select count(*)::int from app_wallet_payments`), 0);
+  assert.equal(await scalar(`select count(*)::int from app_wallet_tax_exports`), 0);
+  const summary = await call(PEOPLE.owner, 'app_wallet_summary');
+  assert.equal(summary.low, false); near(summary.topup_min_sar, 50); near(summary.topup_max_sar, 20000);
   assert.equal(await scalar(`select count(*)::int from app_wallet_ledger`), 0);
   const w = await wallet(); near(w.balance_sar, 0); near(w.included_sar, 0); near(w.held_sar, 0);
 });
@@ -261,6 +271,8 @@ await check('switching to wallet carries unused AI credit once', async () => {
   near((await wallet()).balance_sar, 50);
   assert.equal((await server('app_wallet_switch_mode', 'wallet', 'retry')).already, true);
   near((await wallet()).balance_sar, 50);
+  near((await wallet()).included_sar, 300);
+  assert.equal(await scalar(`select included_month::text from app_wallet where id`), month);
   near(await scalar(`select sum(amount_sar) from app_ai_credit`), 0);
   await resetWallet(1000);
 });
@@ -291,10 +303,16 @@ await check('holds settle cumulatively and idempotently, report over-hold, relea
   assert.equal((await server('app_wallet_hold_settle', 'hold-main', 30, false, {})).settled_sar, 0);
   near((await wallet()).balance_sar, before);
   near((await server('app_wallet_hold_settle', 'hold-main', 80, false, {})).settled_sar, 50);
+  const beforeOver = Number((await wallet()).balance_sar);
   const over = await server('app_wallet_hold_settle', 'hold-main', 130, true, {});
-  near(over.settled_sar, 50); near(over.over_hold_sar, 30); near(over.released_sar, 0);
+  near(over.settled_sar, 20); near(over.over_hold_sar, 30); near(over.released_sar, 0);
+  near((await wallet()).balance_sar, beforeOver - 20);
   near((await wallet()).held_sar, 0);
+  const hold = await one(`select settled_sar,meta from app_wallet_holds where ref='hold-main'`);
+  near(hold.settled_sar, 100); near(hold.meta.requested_settled_sar, 130); near(hold.meta.over_hold_sar, 30);
+  near((await privateCall('wallet_over_hold_month', month)).over_hold_sar, 30);
   assert.equal((await server('app_wallet_hold_settle', 'hold-main', 130, true, {})).already, true);
+  near((await privateCall('wallet_over_hold_month', month)).over_hold_sar, 30);
   await server('app_wallet_hold_open', 'ads_spend', 100, 'hold-final', null, {});
   const final = await server('app_wallet_hold_settle', 'hold-final', 40, true, {});
   near(final.released_sar, 60);
@@ -320,8 +338,15 @@ await check('prices use the rate, factor, margin and discount; missing prices re
   near((await wallet()).balance_sar, before);
   const missing = await server('app_meter_record', 'ai', 1, 'meter-no-price', {}, null);
   assert.equal(missing.ok, false); assert.equal(missing.reason, 'no_price');
-  assert.equal((await one(`select outcome,reason from app_meter_events where ref='meter-no-price'`)).outcome, 'refused');
+  assert.equal(await scalar(`select count(*)::int from app_meter_events where ref='meter-no-price'`), 0);
+  await q(`insert into app_price_list(service_key,unit,label_ar,label_en,cost_basis,fixed_price_sar,effective_from,source)
+    values ('ai','unit','استخدام الذكاء الاصطناعي','AI use','fixed',2,'2026-01-02','synthetic-test')`);
+  near((await server('app_meter_record', 'ai', 3, 'meter-no-price', {}, null)).charged_sar, 6);
   assert.equal(await scalar(`select count(*)::int from app_price_list where service_key='calling_seat'`), 0);
+  near(await privateCall('price_for', 'calling_minute', null), 0);
+  const calling = await server('app_meter_record', 'calling_minute', 15, 'calling-zero', {}, null);
+  assert.equal(calling.ok, true); near(calling.charged_sar, 0);
+  assert.equal((await wallet()).state, 'active'); near((await wallet()).owed_sar, 0);
   await balanceInvariant();
 });
 
@@ -361,6 +386,7 @@ await check('1,000 mixed charges and holds preserve the balance to four decimals
 
 await check('subscriptions prorate, keep NULL prices free, renew once and update entitlements', async () => {
   await resetWallet(1000, 100);
+  await server('app_wallet_subscriptions_set', true);
   const today = await scalar(`select (now() at time zone app_private.ai_zone())::date::text`);
   const [year, mon, day] = today.split('-').map(Number);
   const days = new Date(Date.UTC(year, mon, 0)).getUTCDate();
@@ -403,6 +429,7 @@ await check('base owed enters grace, read-only after 14 days and top-up pays owe
   await configureParties();
   await q(`insert into app_price_list(service_key,unit,label_ar,label_en,cost_basis,cost_amount,fixed_price_sar,module,effective_from,source)
     values ('base_developers','month','اختبار','Synthetic base','fixed',null,100,'developers','2026-02-01','synthetic-test')`);
+  await server('app_wallet_subscriptions_set', true);
   const sub = await server('app_subscription_activate', 'base_developers', 1, 'base-owed', {});
   assert.equal(sub.owed, true);
   const owed = Number((await wallet()).owed_sar);
@@ -432,6 +459,7 @@ await check('add-on grace gives notice and line subscriptions pause after 30 day
   await resetWallet(0);
   await q(`insert into app_price_list(service_key,unit,label_ar,label_en,cost_basis,cost_amount,fixed_price_sar,effective_from,source)
     values ('whatsapp_line_official','month','اختبار','Synthetic line','fixed',null,100,'2026-02-01','synthetic-test')`);
+  await server('app_wallet_subscriptions_set', true);
   const sub = await server('app_subscription_activate', 'whatsapp_line_official', 1, 'line-grace', {});
   assert.equal(sub.owed, true);
   const today = await scalar(`select (now() at time zone app_private.ai_zone())::date::text`);
@@ -504,11 +532,8 @@ await check('wallet AI corrections adjust the wallet and month close issues no i
   assert.equal(closed.billing_mode, 'wallet'); near(closed.total_sar, 0); assert.equal(closed.invoice_id, undefined);
   assert.equal(await scalar(`select count(*)::int from app_ai_invoices where month=$1`, [lastMonth]), 0);
   near((await wallet()).balance_sar, before - 4.875);
-  await setIncluded(7, lastMonth);
   const rolled = await privateCall('wallet_month_roll');
-  near(rolled.expired_sar, 7); near(rolled.granted_sar, 300);
-  near((await wallet()).included_sar, 300);
-  assert.equal((await privateCall('wallet_month_roll')).already, true);
+  assert.equal(rolled.already, true); near(rolled.granted_sar, 0);
   const includedRefs = await q(`select kind,ref,amount_sar from app_wallet_ledger where ref like 'inc:%'`);
   assert.equal(includedRefs.filter((l) => l.kind === 'included_grant' && l.ref === `inc:${month.slice(0, 7)}`).length, 1,
     JSON.stringify({ month, rolled, includedRefs }));
@@ -768,29 +793,195 @@ await check('wallet month close reconciles and statements show only customer mon
   await balanceInvariant();
 });
 
-await check('outward refunds require a credit note and a frozen statement and credit nothing twice', async () => {
-  const before = Number((await wallet()).balance_sar);
-  const refunded = await server('app_wallet_debit', 'refund', 100.25, 'refund-complete', 'synthetic contract end', {
-    credit_note: '  CN-SYNTH-001  ', document: 'synthetic only',
-  });
-  assert.equal(refunded.ok, true); assert.equal(refunded.mode, 'wallet'); near(refunded.balance_sar, before - 100.25);
-  near((await wallet()).balance_sar, before - 100.25);
-  const entry = await one(`select amount_sar,pocket,service_key,meta,balance_after from app_wallet_ledger
-    where kind='refund' and ref='refund-complete'`);
-  near(entry.amount_sar, -100.25); near(entry.balance_after, before - 100.25);
-  assert.equal(entry.pocket, 'main'); assert.equal(entry.service_key, null);
-  assert.equal(entry.meta.credit_note, 'CN-SYNTH-001'); assert.equal(entry.meta.reason, 'synthetic contract end');
-  assert.equal(entry.meta.document, 'synthetic only');
-  const retry = await server('app_wallet_debit', 'refund', 100.25, 'refund-complete', 'synthetic contract end', {
-    credit_note: 'CN-SYNTH-001',
-  });
-  assert.equal(retry.already, true); near(retry.balance_sar, before - 100.25);
-  near((await wallet()).balance_sar, before - 100.25);
-  assert.equal(await scalar(`select count(*)::int from app_wallet_ledger where kind='refund' and ref='refund-complete'`), 1);
-  assert.equal((await one(`select month::text as month,frozen from app_wallet_months order by month desc limit 1`)).month, twoBack);
-  await denied(PEOPLE.owner, 'app_wallet_debit', 'refund', 1, 'refund-not-service', 'synthetic', { credit_note: 'CN-DENIED' });
-  assert.equal(await scalar(`select count(*)::int from app_wallet_ledger where ref='refund-not-service'`), 0);
+await check('BW-1 zero charges skip funds and credits clear settled grace', async () => {
+  await resetWallet(0);
+  await q(`update app_wallet set state='read_only',grace_since=now() where id`);
+  assert.equal((await server('app_wallet_can_spend', 'ads_spend', 0)).ok, true);
+  assert.equal((await server('app_wallet_charge', 'ads_spend', 0, 'zero-charge', {})).ok, true);
+  near((await wallet()).owed_sar, 0);
+  const zeroSub = await server('app_subscription_activate', 'base_marketers', 1, 'zero-subscription', {});
+  assert.equal(zeroSub.mode, 'shadow');
+  await server('app_wallet_subscriptions_set', true);
+  assert.equal((await one(`select state from app_subscriptions where ref='zero-subscription'`)).state, 'active');
+  near((await wallet()).owed_sar, 0);
+  const adjusted = await server('app_wallet_credit', 'adjust', 5, 'credit-active-adjust', 'synthetic', {});
+  assert.equal(adjusted.ok, true); assert.equal((await wallet()).state, 'active');
+  assert.equal((await wallet()).grace_since, null);
+  await q(`update app_wallet set state='read_only',grace_since=now() where id`);
+  await configureParties();
+  const topped = await server('app_wallet_transfer_topup', 50, 'zero-state-topup', null);
+  assert.equal(topped.ok, true); assert.equal((await wallet()).state, 'active');
+  const ai = await record({ cost: 0 });
+  assert.equal(ai.bill_class, 'billable'); near(ai.billed_sar, 0); near((await wallet()).owed_sar, 0);
   await balanceInvariant();
+});
+
+await check('BW-2/BW-16 self-serve add-ons activate once and duplicate open requests', async () => {
+  await resetWallet(1000);
+  await server('app_wallet_subscriptions_set', true);
+  const storage = await call(PEOPLE.owner, 'app_addon_request', 'storage_pack_50', 2);
+  assert.equal(storage.state, 'done'); assert.ok(storage.charged_sar > 0);
+  assert.equal(await scalar(`select count(*)::int from app_subscriptions where ref=$1`, [`addon:${storage.id}`]), 1);
+  const pitr = await call(PEOPLE.owner, 'app_addon_request', 'pitr', 1);
+  const duplicate = await call(PEOPLE.owner, 'app_addon_request', 'pitr', 3);
+  assert.equal(pitr.state, 'requested'); assert.equal(duplicate.already, true); assert.equal(duplicate.id, pitr.id);
+  assert.equal(duplicate.quantity, 1);
+  assert.equal(await scalar(`select count(*)::int from app_addon_requests where item='pitr'`), 1);
+  const line = await call(PEOPLE.owner, 'app_addon_request', 'whatsapp_line_official', 1);
+  assert.equal(line.state, 'requested');
+  assert.equal(await scalar(`select count(*)::int from app_subscriptions where item='whatsapp_line_official'`), 0);
+  await balanceInvariant();
+});
+
+await check('BW-10/RV-6 shadow subscriptions materialize when enabled', async () => {
+  await resetWallet(1000);
+  const storage = await server('app_subscription_activate', 'storage_pack_50', 1, 'materialize-storage', {});
+  assert.equal(storage.mode, 'shadow'); near(storage.charged_sar, 0);
+  const enabled = await server('app_wallet_subscriptions_set', true);
+  assert.equal(enabled.activated, 1); assert.ok(enabled.charged_sar > 0);
+  assert.equal((await one(`select shadow,state from app_subscriptions where ref='materialize-storage'`)).shadow, false);
+  assert.ok((await call(PEOPLE.owner, 'app_subscriptions_list')).items.some((s) => s.id === storage.subscription_id));
+  near(await scalar(`select public.app_storage_quota()`), 58 * 1073741824);
+  await server('app_wallet_subscriptions_set', false);
+  await server('app_subscription_activate', 'base_marketers', 1, 'materialize-null', {});
+  const again = await server('app_wallet_subscriptions_set', true);
+  assert.equal(again.activated, 1); near(again.charged_sar, 0);
+  assert.equal((await one(`select meta->>'price_unset' as unset from app_wallet_ledger where kind='charge' and ref='sub:materialize-null'`)).unset, 'true');
+  await balanceInvariant();
+});
+
+await check('RV-5/RV-7/BW-9 owed payments reactivate and preserve read-only', async () => {
+  await resetWallet(0);
+  await server('app_wallet_subscriptions_set', true);
+  const pitr = await server('app_subscription_activate', 'pitr', 1, 'pitr-owed-grace', {});
+  assert.equal(pitr.owed, true);
+  assert.equal((await one(`select state from app_subscriptions where ref='pitr-owed-grace'`)).state, 'owed');
+  await q(`update app_wallet set grace_since=now()-interval '8 days' where id`);
+  await privateCall('wallet_subscription_renew_on', await scalar(`select (now() at time zone app_private.ai_zone())::date::text`));
+  assert.equal((await one(`select state from app_subscriptions where ref='pitr-owed-grace'`)).state, 'paused');
+  await configureParties();
+  await server('app_wallet_transfer_topup', 500, 'pitr-recovery-topup', null);
+  assert.equal((await one(`select state from app_subscriptions where ref='pitr-owed-grace'`)).state, 'active');
+  assert.equal((await wallet()).state, 'active'); near((await wallet()).owed_sar, 0);
+  await resetWallet(0);
+  await q(`update app_wallet set state='read_only',grace_since=now() where id`);
+  await server('app_wallet_subscriptions_set', true);
+  const owed = await server('app_subscription_activate', 'storage_pack_50', 1, 'read-only-new-owed', {});
+  assert.equal(owed.owed, true); assert.equal((await wallet()).state, 'read_only');
+  assert.ok(Number((await wallet()).owed_sar) > 0);
+  await balanceInvariant();
+});
+
+await check('BW-5/RV-3 incurred meters charge partial and never refuse for money', async () => {
+  await resetWallet(100);
+  const meter = await server('app_meter_record', 'x_post_link', 200, 'incurred-meter-partial', {}, null);
+  assert.equal(meter.ok, true); near(meter.charged_sar, 100); near(meter.owed_sar, 95);
+  assert.notEqual(meter.reason, 'insufficient_funds');
+  near((await wallet()).balance_sar, 0); near((await wallet()).owed_sar, 95);
+  assert.equal((await wallet()).state, 'grace');
+  const retry = await server('app_meter_record', 'x_post_link', 200, 'incurred-meter-partial', {}, null);
+  assert.equal(retry.already, true); near(retry.charged_sar, 100);
+  assert.equal((await server('app_wallet_charge', 'ads_spend', 1, 'meter-preflight-still-refuses', {})).reason, 'insufficient_funds');
+  await balanceInvariant();
+});
+
+await check('BW-5/RV-3 incurred AI classifies, settles holds and records owed', async () => {
+  await resetWallet(100);
+  await q(`update app_wallet set floor_sar=0 where id`);
+  const hold = await server('app_ai_reserve', 'translation', 'worker/translateProvider', null, 1, {});
+  assert.equal(hold.ok, true);
+  const row = await record({ cost: 40, meta: { ai_hold_id: hold.hold_id } });
+  assert.equal(row.bill_class, 'billable'); near(row.billed_sar, 195);
+  assert.equal((await one(`select settled_at,outcome from app_ai_holds where id=$1`, [hold.hold_id])).outcome, 'settled');
+  assert.ok((await one(`select settled_at from app_ai_holds where id=$1`, [hold.hold_id])).settled_at);
+  near((await wallet()).balance_sar, 0); near((await wallet()).owed_sar, 95);
+  near((await one(`select meta->>'owed_amount_sar' as owed from app_wallet_ledger where kind='owed' and ref=$1`, [row.id])).owed, 95);
+  await balanceInvariant();
+});
+
+await check('BW-12/BW-13/BW-14 notices use labels and the limited read-only wording', async () => {
+  await resetWallet(0);
+  await server('app_wallet_subscriptions_set', true);
+  await server('app_subscription_activate', 'base_developers', 1, 'notice-base-owed', {});
+  await q(`update app_wallet set grace_since=now()-interval '14 days' where id`);
+  await privateCall('wallet_subscription_renew_on', await scalar(`select (now() at time zone app_private.ai_zone())::date::text`));
+  const readOnly = await one(`select body_en,body_ar from app_billing_notices where kind='read_only'`);
+  assert.match(readOnly.body_en, /New paid services are paused until the amount due is paid/);
+  assert.match(readOnly.body_ar, /تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق/);
+  assert.doesNotMatch(readOnly.body_en, /workspace is now read-only/i);
+  const owed = await one(`select body_en,body_ar from app_billing_notices where kind='owed' order by created_at desc limit 1`);
+  assert.match(owed.body_en, /Developers base plan/); assert.match(owed.body_ar, /الباقة الأساسية للمطورين/);
+  assert.doesNotMatch(owed.body_en, /base_developers/);
+  await configureParties();
+  const card = await call(PEOPLE.owner, 'app_wallet_topup_start', 100);
+  await server('app_wallet_payment_paid', card.id, card.amount_halalas, 'notice-card');
+  const topup = await one(`select body_en,body_ar from app_billing_notices where kind='topup_paid' order by created_at desc limit 1`);
+  assert.match(topup.body_en, /The tax invoice will be issued and shown under Statements\./);
+  assert.match(topup.body_ar, /ستصدر الفاتورة الضريبية وتظهر في كشوف الحساب/);
+});
+
+await check('BW-6/RV-2 and BW-7 open top-ups block switching and daily work is wallet-only', async () => {
+  const clean = await bootWalletDatabase();
+  try {
+    await clean.query(`insert into app_wallet_payments(net_sar,vat_sar,gross_sar,shadow) values (100,15,115,false)`);
+    const blocked = (await clean.query(`select public.app_wallet_switch_mode('wallet','synthetic') as v`)).rows[0].v;
+    assert.equal(blocked.ok, false); assert.equal(blocked.reason, 'open_topup');
+    await clean.query(`update app_wallet_payments set status='expired'`);
+    const switched = (await clean.query(`select public.app_wallet_switch_mode('wallet','synthetic') as v`)).rows[0].v;
+    assert.equal(switched.ok, true);
+    assert.equal(Number((await clean.query(`select included_sar from app_wallet where id`)).rows[0].included_sar), 300);
+    const missingCredit = await clean.query(`insert into app_wallet_payments(net_sar,vat_sar,gross_sar,status,paid_halalas,shadow)
+      values (50,7.5,57.5,'paid',5750,false) returning id`);
+    const missingId = missingCredit.rows[0].id;
+    const missing = (await clean.query(`select public.app_wallet_payment_paid($1,5750,'synthetic-missing') as v`, [missingId])).rows[0].v;
+    assert.equal(missing.ok, false); assert.equal(missing.reason, 'credit_missing'); assert.equal(Number(missing.credited_sar), 0);
+    await clean.query(`insert into app_wallet_holds(service_key,ref,amount_sar,expires_at) values ('ads_spend','daily-expiry',1,now()-interval '1 minute')`);
+    assert.equal((await clean.query(`select app_private.wallet_expire_holds() as v`)).rows[0].v, 1);
+    const roll = (await clean.query(`select app_private.wallet_month_roll() as v`)).rows[0].v;
+    assert.equal(roll.already, true);
+    const cronSql = readFileSync('supabase/migrations/20261112100003_wallet_subscriptions.sql', 'utf8');
+    assert.match(cronSql, /wallet_month_roll\(\)/); assert.match(cronSql, /wallet_expire_holds\(\)/);
+  } finally { await clean.close(); }
+});
+
+await check('BW-7 previous included credit expires once on a clean month roll', async () => {
+  const clean = await bootWalletDatabase();
+  try {
+    await clean.query(`update app_wallet set billing_mode='wallet',included_sar=7,included_month=$1`, [lastMonth]);
+    await clean.query(`insert into app_wallet_ledger(kind,service_key,amount_sar,pocket,ref,at,balance_after)
+      values ('included_grant','ai',7,'included','synthetic-previous-included',$1,7)`, [`${lastMonth}T12:00:00Z`]);
+    const rolled = (await clean.query(`select app_private.wallet_month_roll() as v`)).rows[0].v;
+    assert.equal(Number(rolled.expired_sar), 7); assert.equal(Number(rolled.granted_sar), 300);
+    assert.equal((await clean.query(`select app_private.wallet_month_roll() as v`)).rows[0].v.already, true);
+    assert.equal(Number((await clean.query(`select included_sar from app_wallet where id`)).rows[0].included_sar), 300);
+  } finally { await clean.close(); }
+});
+
+await check('BW-11 refunds require previous close and no later activity', async () => {
+  const clean = await bootWalletDatabase();
+  const oneClean = async (sql, args = []) => (await clean.query(sql, args)).rows[0];
+  try {
+    await clean.query(`update app_wallet set billing_mode='wallet'`);
+    await clean.query(`insert into app_wallet_ledger(kind,service_key,amount_sar,pocket,ref,at,balance_after) values
+      ('topup',null,500,'main','refund-opening-topup',$1,500),
+      ('charge','ads_spend',-100,'main','refund-opening-charge',$1,400)`, [`${lastMonth}T12:00:00Z`]);
+    await clean.query(`update app_wallet set balance_sar=400`);
+    assert.equal((await oneClean(`select public.app_wallet_debit('refund',1,'refund-before-close','synthetic','{"credit_note":"CN-BEFORE"}') as v`)).v.reason, 'month_not_closed');
+    const closed = (await oneClean(`select public.app_wallet_month_close($1) as v`, [lastMonth])).v;
+    assert.equal(Number(closed.closing_sar), 400);
+    const refunded = (await oneClean(`select public.app_wallet_debit('refund',100.25,'refund-complete','synthetic contract end',$1) as v`,
+      [JSON.stringify({ credit_note: '  CN-SYNTH-001  ', document: 'synthetic only' })])).v;
+    assert.equal(refunded.ok, true); assert.equal(Number(refunded.balance_sar), 299.75);
+    const entry = await oneClean(`select meta,balance_after from app_wallet_ledger where kind='refund' and ref='refund-complete'`);
+    assert.equal(entry.meta.credit_note, 'CN-SYNTH-001'); assert.equal(Number(entry.balance_after), 299.75);
+    assert.equal((await oneClean(`select public.app_wallet_debit('refund',100.25,'refund-complete','synthetic','{"credit_note":"CN-SYNTH-001"}') as v`)).v.already, true);
+    await clean.query(`insert into app_wallet_ledger(kind,amount_sar,pocket,ref,balance_after) values ('adjust',1,'main','after-close-activity',300.75)`);
+    await clean.query(`update app_wallet set balance_sar=balance_sar+1`);
+    const blocked = (await oneClean(`select public.app_wallet_debit('refund',1,'refund-after-activity','synthetic','{"credit_note":"CN-AFTER"}') as v`)).v;
+    assert.equal(blocked.ok, false); assert.equal(blocked.reason, 'activity_after_close');
+    assert.equal(Number((await oneClean(`select balance_sar from app_wallet where id`)).balance_sar), 300.75);
+    assert.equal(Number((await oneClean(`select sum(amount_sar) as sum from app_wallet_ledger where pocket='main'`)).sum), 300.75);
+  } finally { await clean.close(); }
 });
 
 console.log(`${passed} wallet checks passed, ${failed} failed`);

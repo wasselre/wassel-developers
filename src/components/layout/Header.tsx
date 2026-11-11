@@ -6,6 +6,7 @@ import { isAuthAvailable } from '@/lib/auth';
 import WhatsAppOwnerBell from '@/components/WhatsAppOwnerBell';
 import WhatsAppLineNotices from '@/components/WhatsAppLineNotices';
 import AiBillingNotices from '@/components/AiBillingNotices';
+import BillingNotices from '@/components/billing/BillingNotices';
 import WalletBadge from '@/components/billing/WalletBadge';
 // Each new workspace names its own title in its slot file (docs/shared-groundwork.md).
 import { PROCUREMENT_HEADER } from '@/lib/procurement/navigation';
@@ -222,6 +223,7 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
 
           {/* ── AI ceiling, paused features and invoices, for the people AI alerts reach ── */}
           <AiBillingNotices />
+          <BillingNotices />
           <WalletBadge />
 
           {/* ── Clients-waiting bell (owner WhatsApp inbox) ───────── */}

@@ -6,15 +6,9 @@ CREATE OR REPLACE FUNCTION app_private.wallet_ai_debit(p_feature text, p_amount 
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
-DECLARE w public.app_wallet; available numeric; protected boolean := p_feature = 'whatsapp_assistant';
 BEGIN
-  w := app_private.wallet_lock();
-  available := app_private.wallet_raw_available('ai', protected);
-  IF NOT protected AND w.state = 'read_only' THEN RETURN jsonb_build_object('ok', false, 'reason', 'wallet_read_only'); END IF;
-  IF available + (CASE WHEN protected THEN w.credit_limit_sar ELSE 0 END) < p_amount THEN
-    RETURN jsonb_build_object('ok', false, 'reason', 'insufficient_funds');
-  END IF;
-  RETURN jsonb_build_object('ok', true) || app_private.wallet_write_debit('charge', 'ai', round(p_amount, 4), p_ref, p_meta);
+  RETURN app_private.wallet_incurred_debit('ai', p_amount, p_ref,
+    coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('feature', p_feature));
 END $$;
 
 CREATE OR REPLACE FUNCTION app_private.wallet_ai_reserve(p_feature text, p_call_site text, p_user_id uuid,
@@ -48,7 +42,7 @@ BEGIN
   est := CASE WHEN wassel THEN 0 ELSE round(coalesce(nullif(greatest(p_estimate_usd, 0), 0), f.reserve_usd) * m.usd_to_sar * (1 + m.margin_pct / 100), 4) END;
   protected := fkey = 'whatsapp_assistant';
   available := app_private.wallet_raw_available('ai', protected);
-  IF NOT wassel AND ((NOT protected AND w.state = 'read_only') OR available + (CASE WHEN protected THEN w.credit_limit_sar ELSE 0 END) < est) THEN
+  IF NOT wassel AND est > 0 AND ((NOT protected AND w.state = 'read_only') OR available + (CASE WHEN protected THEN w.credit_limit_sar ELSE 0 END) < est) THEN
     UPDATE public.app_ai_months SET refused_calls = refused_calls + 1, reached_at = coalesce(reached_at, at_ts), updated_at = at_ts WHERE month = m.month;
     PERFORM app_private.wallet_check_alerts();
     RETURN jsonb_build_object('ok', false, 'reason', 'budget_reached', 'feature', f.key, 'month', m.month,
@@ -256,7 +250,30 @@ BEGIN
     END IF;
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'ai_usage_bill: % (%)', SQLERRM, SQLSTATE;
-    NEW.bill_class := NULL; NEW.billed_sar := NULL;
+    IF wallet_mode = 'wallet' THEN
+      NEW.user_id := app_private.ai_person(NEW.user_id);
+      NEW.feature := app_private.ai_feature_of(NEW.call_site, NEW.area, coalesce(NEW.meta, '{}'::jsonb));
+      IF hold_ref IS NULL AND coalesce(NEW.meta->>'ai_hold_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+        hold_ref := (NEW.meta->>'ai_hold_id')::uuid;
+      END IF;
+      IF hold_ref IS NOT NULL THEN SELECT * INTO h FROM public.app_ai_holds WHERE id = hold_ref FOR UPDATE; END IF;
+      wassel := coalesce(h.wassel, app_private.ai_is_wassel(NEW.user_id, coalesce(NEW.meta, '{}'::jsonb), NEW.created_at));
+      cls := CASE WHEN NEW.provider = 'runner' THEN 'blocked' WHEN NEW.status = 'error' THEN 'failed' WHEN wassel THEN 'wassel'
+        WHEN NOT NEW.cost_known OR NEW.cost_usd IS NULL THEN 'unknown' ELSE 'billable' END;
+      target := coalesce(h.month, app_private.ai_month_of(NEW.created_at));
+      m := app_private.ai_month_open(target);
+      NEW.bill_month := m.month;
+      NEW.bill_class := cls;
+      NEW.billed_sar := CASE WHEN cls = 'billable' THEN round(NEW.cost_usd * m.usd_to_sar * (1 + m.margin_pct / 100), 4) END;
+      NEW.hold_id := h.id;
+      IF h.id IS NOT NULL THEN
+        UPDATE public.app_ai_months SET held_sar = greatest(0, held_sar - h.amount_sar), updated_at = now() WHERE month = h.month AND h.settled_at IS NULL;
+        UPDATE public.app_ai_holds SET settled_at = coalesce(settled_at, now()), outcome = coalesce(outcome, 'settled'),
+          usage_id = coalesce(usage_id, NEW.id) WHERE id = h.id;
+      END IF;
+    ELSE
+      NEW.bill_class := NULL; NEW.billed_sar := NULL;
+    END IF;
   END;
   RETURN NEW;
 END $$;
@@ -344,9 +361,13 @@ BEGIN
   END IF;
   SELECT * INTO s FROM public.app_ai_billing_settings WHERE id;
   SELECT * INTO p FROM public.app_ai_plans WHERE key = s.plan_key;
-  credit := public.app_wallet_credit('included_grant', coalesce(p.allowance_sar, 0), 'inc:' || to_char(cur, 'YYYY-MM'),
-    'Monthly plan allowance', jsonb_build_object('month', cur));
-  granted := coalesce((credit->>'credited_sar')::numeric, 0);
+  IF coalesce(p.allowance_sar, 0) > 0 THEN
+    credit := public.app_wallet_credit('included_grant', p.allowance_sar, 'inc:' || to_char(cur, 'YYYY-MM'),
+      'Monthly plan allowance', jsonb_build_object('month', cur));
+    granted := coalesce((credit->>'credited_sar')::numeric, 0);
+  ELSE
+    UPDATE public.app_wallet SET included_month = cur, version = version + 1, updated_at = now() WHERE id;
+  END IF;
   RETURN jsonb_build_object('ok', true, 'mode', 'wallet', 'granted_sar', granted, 'expired_sar', expired, 'month', cur);
 END $$;
 
@@ -354,11 +375,20 @@ CREATE OR REPLACE FUNCTION public.app_wallet_switch_mode(p_mode text, p_reason t
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
 DECLARE w public.app_wallet; cur date := app_private.ai_month_of(now()); carried numeric := 0; credit jsonb;
+  open_topup boolean := false; activated jsonb;
 BEGIN
   IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only Wassel switches billing mode' USING ERRCODE = '42501'; END IF;
   IF p_mode NOT IN ('wallet', 'ai_postpaid') THEN RAISE EXCEPTION 'Unknown billing mode' USING ERRCODE = 'WS422'; END IF;
   w := app_private.wallet_lock();
   IF w.billing_mode = p_mode THEN RETURN jsonb_build_object('ok', true, 'mode', p_mode, 'carried_sar', 0, 'already', true); END IF;
+  IF to_regclass('public.app_wallet_payments') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.app_wallet_payments WHERE status = ''started'')' INTO open_topup;
+  END IF;
+  IF open_topup THEN
+    RETURN jsonb_build_object('ok', false, 'mode', w.billing_mode, 'reason', 'open_topup',
+      'message_en', 'Finish or expire the open wallet top-up before changing billing mode.',
+      'message_ar', 'أكمل عملية شحن المحفظة المفتوحة أو أغلقها قبل تغيير وضع الفوترة.');
+  END IF;
   IF p_mode = 'wallet' THEN
     IF EXISTS (SELECT 1 FROM public.app_ai_months WHERE month < cur AND closed_at IS NULL) THEN
       RAISE EXCEPTION 'Close the previous AI month first' USING ERRCODE = 'WS409';
@@ -371,6 +401,10 @@ BEGIN
       IF NOT coalesce((credit->>'already')::boolean, false) THEN
         INSERT INTO public.app_ai_credit(kind, amount_sar, month, note) VALUES ('adjust', -carried, cur, 'Carried to the wallet: ' || coalesce(p_reason, ''));
       END IF;
+    END IF;
+    credit := app_private.wallet_month_roll();
+    IF to_regprocedure('public.app_subscription_activate_shadow()') IS NOT NULL THEN
+      EXECUTE 'SELECT public.app_subscription_activate_shadow()' INTO activated;
     END IF;
   ELSE
     IF w.balance_sar <> 0 OR w.included_sar <> 0 OR w.owed_sar <> 0 OR w.held_sar <> 0

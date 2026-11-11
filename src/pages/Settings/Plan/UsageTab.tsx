@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { planApi, type PlanApi } from './planApi';
-import { count, dayText, labelOf, lastTwelveMonths, money, westernDigits } from './planFormat';
+import { count, dayText, labelOf, lastTwelveMonths, money, monthText, unitText } from './planFormat';
 import MonthPicker from './MonthPicker';
 import { linkClass, Panel, PlanButton, PlanEmpty, ReadBoundary, usePlanLanguage, useRetainedRead } from './planShared';
 
@@ -21,12 +21,12 @@ export default function UsageTab({ api = planApi }: { api?: PlanApi }) {
     </div>
     <ReadBoundary read={read} t={t} isAr={isAr} showRefresh={false} empty={t('Service use for this month will appear here once it is recorded.', 'سيظهر استخدام الخدمات لهذا الشهر هنا عند تسجيله.')} isEmpty={(data) => !data.by_service.length && !data.by_day.length}>
       {(data) => <>
-        <p className="sr-only" role="status">{t('Showing', 'عرض')} {westernDigits(data.month)}</p>
+        <p className="sr-only" role="status">{t('Showing', 'عرض')} {monthText(data.month, isAr)}</p>
         <Panel title={t('Usage by service', 'الاستخدام حسب الخدمة')}>
           {!data.by_service.length ? <PlanEmpty>{t('Service use will appear here when this month has activity.', 'سيظهر استخدام الخدمات هنا عند وجود نشاط هذا الشهر.')}</PlanEmpty> : <ul className="space-y-3 sm:space-y-0 sm:divide-y sm:divide-brand-earth/10">{data.by_service.map((service) => <li key={service.service_key} className="rounded-xl border border-brand-earth/20 p-4 sm:rounded-none sm:border-0 sm:px-0 sm:py-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0"><h3 className="text-base font-bold text-brand-earth">{labelOf(isAr, service, service.service_key)}</h3>
-                <span className="ms-0 text-sm leading-6 text-brand-earth sm:ms-3"><bdi>{count(service.quantity, isAr)}</bdi> {westernDigits(service.unit)}</span>
+                <span className="ms-0 text-sm leading-6 text-brand-earth sm:ms-3"><bdi>{count(service.quantity, isAr)}</bdi> {unitText(service.unit, isAr)}</span>
                 {service.service_key === 'ai' && <Link to="/settings/ai-usage" className={`${linkClass} ms-3`}>{t('Open AI use', 'فتح استخدام الذكاء الاصطناعي')}</Link>}
               </div>
               <bdi className="whitespace-nowrap text-base font-bold">{money(service.amount_sar, isAr)}</bdi>

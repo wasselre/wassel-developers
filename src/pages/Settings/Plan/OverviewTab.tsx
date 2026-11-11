@@ -17,19 +17,22 @@ export default function OverviewTab({ api = planApi, refreshKey = 0 }: { api?: P
 
   return <>
     <ReadBoundary read={read} t={t} isAr={isAr} empty={t('Wallet information will appear here after the first reading.', 'ستظهر معلومات المحفظة هنا بعد أول قراءة.')}>
-      {(data) => <>
-        {data.shadow && <Notice>
-          {t('The wallet is not switched on for this company yet. Use is billed as it is today.', 'المحفظة غير مفعّلة بعد لهذه الشركة. الاستخدام يُحتسب كما هو اليوم.')} {' '}
-          <Link to="/settings/ai-usage" className={linkClass}>{t('Open AI use', 'فتح استخدام الذكاء الاصطناعي')}</Link>
-        </Notice>}
+      {(data) => data.shadow ? <Notice>
+        {t('The wallet is not switched on for this company yet. Use is billed as it is today.', 'المحفظة غير مفعّلة بعد لهذه الشركة. الاستخدام يُحتسب كما هو اليوم.')} {' '}
+        {t('For information only; nothing is charged.', 'للعلم فقط، لا يُخصم شيء.')} {' '}
+        <Link to="/settings/ai-usage" className={linkClass}>{t('Open AI use', 'فتح استخدام الذكاء الاصطناعي')}</Link>
+      </Notice> : <>
         {(data.low || data.state !== 'active' || Number(data.owed_sar) > 0) && <Notice tone={data.state === 'read_only' || Number(data.owed_sar) > 0 ? 'danger' : 'info'}>
           {data.state === 'read_only'
-            ? t('Changes and new paid work are paused. Top up or ask your admin to review the wallet.', 'التغييرات والعمليات المدفوعة الجديدة متوقفة. اشحن المحفظة أو اطلب من المشرف مراجعتها.')
+            ? t('New paid services are paused until the amount due is paid.', 'تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق.')
             : data.state === 'grace'
-              ? <>{t('There is an amount due. Existing work continues for a limited time.', 'يوجد مبلغ مستحق. يستمر العمل الحالي لفترة محدودة.')} {data.grace_since && <bdi>{instantText(data.grace_since, isAr)}</bdi>}</>
+              ? data.read_only_on
+                ? <>{t('Paid services pause on', 'تتوقف الخدمات المدفوعة في')} <bdi>{instantText(data.read_only_on, isAr)}</bdi>.</>
+                : t('There is an amount due. Existing work continues for a limited time.', 'يوجد مبلغ مستحق. يستمر العمل الحالي لفترة محدودة.')
               : Number(data.owed_sar) > 0
                 ? t('There is an amount due on this wallet.', 'يوجد مبلغ مستحق على هذه المحفظة.')
                 : t('The available balance is low. Top up to keep paid work running.', 'الرصيد المتاح منخفض. اشحن المحفظة ليستمر العمل المدفوع.')}
+          {!canPay && (data.low || data.state === 'read_only') && <> {t('Ask an admin who can pay to top up the wallet.', 'اطلب من مسؤول يملك صلاحية الدفع شحن المحفظة.')}</>}
         </Notice>}
         <Panel title={t('Wallet balance', 'رصيد المحفظة')} actions={canPay ? <PlanButton onClick={() => setTopupOpen(true)}><Plus size={20} aria-hidden="true" />{t('Top up', 'شحن المحفظة')}</PlanButton> : undefined}>
           <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3">
@@ -52,6 +55,7 @@ export default function OverviewTab({ api = planApi, refreshKey = 0 }: { api?: P
         </Panel>
       </>}
     </ReadBoundary>
-    {canPay && <TopUpDialog api={api} open={topupOpen} onClose={() => setTopupOpen(false)} />}
+    {canPay && !read.data?.shadow && <TopUpDialog key={`${read.data?.topup_min_sar ?? 50}:${read.data?.topup_max_sar ?? 20_000}`} api={api} open={topupOpen} onClose={() => setTopupOpen(false)}
+      minSar={read.data?.topup_min_sar ?? 50} maxSar={read.data?.topup_max_sar ?? 20_000} />}
   </>;
 }

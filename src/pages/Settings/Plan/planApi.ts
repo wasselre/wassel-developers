@@ -22,6 +22,8 @@ export interface WalletSummary {
   alarm_sar: number;
   low_balance_sar: number;
   low: boolean;
+  topup_min_sar?: number | null;
+  topup_max_sar?: number | null;
 }
 
 export interface WalletUsage {
@@ -153,6 +155,17 @@ export interface WalletPayment {
   paid_at: string | null;
 }
 
+export interface BillingNotice {
+  id: string;
+  kind: string;
+  title_ar: string;
+  title_en: string;
+  body_ar: string;
+  body_en: string;
+  url: string | null;
+  created_at: string;
+}
+
 export interface PlanApi {
   summary(): Promise<WalletSummary>;
   usage(month: string | null): Promise<WalletUsage>;
@@ -167,6 +180,8 @@ export interface PlanApi {
   confirmTopup(paymentId: string): Promise<WalletPayment>;
   requestSubscription(item: string, quantity: number): Promise<unknown>;
   cancelSubscription(id: string): Promise<unknown>;
+  billingNotices(): Promise<BillingNotice[]>;
+  readBillingNotice(id: string): Promise<void>;
 }
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -208,4 +223,6 @@ export const planApi: PlanApi = {
   confirmTopup: (paymentId) => request<WalletPayment>(`/api/billing/confirm?payment=${encodeURIComponent(paymentId)}`, { method: 'GET' }),
   requestSubscription: (item, quantity) => request('/api/billing/subscriptions', { method: 'POST', body: JSON.stringify({ action: 'request', item, quantity }) }),
   cancelSubscription: (id) => request('/api/billing/subscriptions', { method: 'POST', body: JSON.stringify({ action: 'cancel', id }) }),
+  billingNotices: () => rpc<BillingNotice[]>('app_billing_notices_list'),
+  readBillingNotice: async (id) => { await rpc<void>('app_billing_notice_read', { p_id: id }); },
 };

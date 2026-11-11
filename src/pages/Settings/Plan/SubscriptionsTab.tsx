@@ -6,7 +6,7 @@ import { actionError, count, dayText, instantText, labelOf, money, westernDigits
 import { planApi, type PlanApi, type SubscriptionItem, type SubscriptionsData } from './planApi';
 import { Notice, Panel, PlanButton, PlanEmpty, ReadBoundary, StatusChip, usePlanLanguage, useRetainedRead } from './planShared';
 
-const OPEN_REQUESTS = new Set(['requested', 'pending', 'open', 'approved']);
+const OPEN_REQUESTS = new Set(['requested', 'in_progress', 'pending', 'open', 'approved']);
 
 export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
   const { isAr, t } = usePlanLanguage();

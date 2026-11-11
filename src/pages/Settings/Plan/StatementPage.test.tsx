@@ -24,12 +24,13 @@ describe('Plan statement detail', () => {
     expect(text(renderer)).toContain('Statement entries and service charges will appear here.');
   });
 
-  it('loads the first day of the route month and formats Riyadh timestamps', async () => {
-    const api = makeApi({ statement: vi.fn().mockResolvedValue(statement) });
+  it('loads the route month, uses money in, and formats signed Riyadh entries', async () => {
+    const api = makeApi({ statement: vi.fn().mockResolvedValue({ ...statement, money_in_sar: 1300 }) });
     const renderer = await renderPlan(<StatementPage api={api} />, '/settings/plan/statement/2026-10');
     expect(api.statement).toHaveBeenCalledWith('2026-10-01');
     expect(text(renderer)).toContain('Statement for October');
     expect(text(renderer)).toContain('Sunday 1 November · 2:30 am');
+    expect(text(renderer)).toContain('1,300 SAR');
     expect(text(renderer)).toContain('-590 SAR');
     expect(text(renderer)).toContain('Main balance');
   });

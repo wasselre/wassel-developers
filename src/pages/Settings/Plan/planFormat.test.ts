@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { amountWords, formatAmountInput, instantText, lastTwelveMonths, money, statementMonth, topupCents, topupQuote, westernDigits } from './planFormat';
+import { amountWords, bucketText, dayText, formatAmountInput, instantText, lastTwelveMonths, money, statementMonth, storageText, topupCents, topupQuote, unitText, westernDigits } from './planFormat';
 
 describe('Plan display and top-up arithmetic', () => {
   it('uses Western digits in Arabic and rounds money to the halala', () => {
-    expect(money(100.015, true)).toBe('100.02 ريال');
-    expect(money(100.015, false)).toBe('100.02 SAR');
+    expect(money(100.015, true)).toBe('\u2066100.02\u2069 ريال');
+    expect(money(100.015, false)).toBe('\u2066100.02\u2069 SAR');
     expect(money(0.004, false)).toContain('under 0.01');
     expect(westernDigits(String.fromCodePoint(...Array.from({ length: 10 }, (_, index) => 1632 + index)))).toBe('0123456789');
     expect(westernDigits(String.fromCodePoint(...Array.from({ length: 10 }, (_, index) => 1776 + index)))).toBe('0123456789');
@@ -37,5 +37,51 @@ describe('Plan display and top-up arithmetic', () => {
     expect(statementMonth('2026-10')).toBe('2026-10-01');
     expect(statementMonth('2026-13')).toBeNull();
     expect(instantText('2026-10-31T23:30:00Z', false, new Date('2026-11-11T00:00:00Z'))).toBe('Sunday 1 November · 2:30 am');
+  });
+});
+
+describe('Plan formatting review fixes', () => {
+  it('isolates signed amounts left to right and keeps the currency after the number', () => {
+    expect(money(-590, false)).toBe('\u2066-590\u2069 SAR');
+    expect(money(-125.5, true)).toMatch(/^\u2066.*-125\.50\u2069 ريال$/);
+    expect(money(125.5, true)).toMatch(/^\u2066125\.50\u2069 ريال$/);
+  });
+
+  it('uses decimal storage units with one decimal place', () => {
+    expect(storageText(0, false)).toBe('0.0 B');
+    expect(storageText(27_200_000_000, false)).toBe('27.2 GB');
+    expect(storageText(100_000_000_000, false)).toBe('100.0 GB');
+    expect(storageText(999, false)).toBe('999.0 B');
+    expect(storageText(1000, false)).toBe('1.0 KB');
+  });
+
+  it.each([
+    ['message', 'message', 'رسالة'], ['minute', 'minute', 'دقيقة'], ['post', 'post', 'منشور'],
+    ['sar', 'SAR', 'ريال'], ['month', 'month', 'شهر'],
+  ])('maps the %s unit to plain language', (unit, en, ar) => {
+    expect(unitText(unit, false)).toBe(en);
+    expect(unitText(unit, true)).toBe(ar);
+  });
+
+  it('hides unknown units and bucket ids', () => {
+    expect(unitText('internal-action', false)).toBeNull();
+    expect(bucketText('call-recordings', false)).toBe('Call recordings');
+    expect(bucketText('project-files', true)).toBe('ملفات المشاريع');
+    expect(bucketText('private-internal-id', false)).toBe('Other files');
+    expect(bucketText('private-internal-id', true)).toBe('ملفات أخرى');
+  });
+
+  it('honours dynamic top-up limits to the halala', () => {
+    expect(topupCents('750', 750, 1000)).toBe(75_000);
+    expect(topupCents('749.99', 750, 1000)).toBeNull();
+    expect(topupCents('1000.01', 750, 1000)).toBeNull();
+    expect(topupCents('50')).toBe(5_000);
+    expect(topupCents('20000')).toBe(2_000_000);
+  });
+
+  it('does not put a comma after the weekday', () => {
+    expect(dayText('2026-11-01', false)).toBe('Sunday 1 November');
+    expect(instantText('2026-11-01T09:00:00Z', false, new Date('2026-11-11T09:00:00Z'))).not.toContain('Sunday,');
+    expect(dayText('2026-11-01', true)).not.toMatch(/^[^0-9]+،/u);
   });
 });

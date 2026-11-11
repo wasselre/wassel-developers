@@ -46,6 +46,8 @@ CREATE TABLE public.app_addon_requests (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX app_addon_requests_one_open_per_item ON public.app_addon_requests(item)
+  WHERE state IN ('requested', 'in_progress');
 
 CREATE OR REPLACE FUNCTION app_private.wallet_entitlement(p_item text, p_ref text, p_entitled boolean,
   p_paid_until date, p_note text) RETURNS void
@@ -85,45 +87,40 @@ CREATE OR REPLACE FUNCTION app_private.wallet_subscription_debit(p_subscription 
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
-DECLARE w public.app_wallet; s public.app_subscriptions; charge jsonb;
+DECLARE w public.app_wallet; s public.app_subscriptions; i public.app_subscription_items; charge jsonb; owed jsonb;
 BEGIN
   w := app_private.wallet_lock();
   SELECT * INTO s FROM public.app_subscriptions WHERE id = p_subscription FOR UPDATE;
+  SELECT * INTO i FROM public.app_subscription_items WHERE item = s.item;
   charge := public.app_wallet_charge(s.item, p_amount, p_ref, p_meta);
   IF coalesce((charge->>'ok')::boolean, false) THEN
-    UPDATE public.app_subscriptions SET state = 'active', meta = meta || jsonb_build_object('last_charge_ref', p_ref, 'last_charged_sar', p_amount) WHERE id = s.id;
-    RETURN jsonb_build_object('ok', true, 'charged_sar', p_amount, 'owed', false);
+    UPDATE public.app_subscriptions SET state = 'active',
+      meta = meta || jsonb_build_object('last_charge_ref', p_ref, 'last_charged_sar', p_amount) WHERE id = s.id;
+    RETURN jsonb_build_object('ok', true, 'charged_sar', coalesce((charge->>'charged_sar')::numeric, 0), 'owed', false);
   END IF;
   IF (charge->>'reason') NOT IN ('insufficient_funds', 'wallet_read_only') THEN RETURN charge; END IF;
-  UPDATE public.app_wallet SET owed_sar = owed_sar + p_amount, state = 'grace', grace_since = coalesce(grace_since, now()),
-    version = version + 1, updated_at = now() WHERE id;
-  UPDATE public.app_subscriptions SET state = CASE WHEN s.item = 'pitr' THEN 'paused' ELSE 'owed' END,
+  owed := app_private.wallet_record_owed(s.item, p_amount, p_ref,
+    coalesce(p_meta, '{}'::jsonb) || jsonb_build_object('subscription_id', s.id), i.label_en, i.label_ar);
+  UPDATE public.app_subscriptions SET state = 'owed',
     meta = meta || jsonb_build_object('owed_ref', p_ref, 'owed_amount_sar', p_amount) WHERE id = s.id;
-  INSERT INTO public.app_wallet_ledger(kind, service_key, amount_sar, pocket, ref, meta, balance_after, by_user)
-  VALUES ('owed', s.item, 0, 'main', p_ref, jsonb_build_object('owed_amount_sar', p_amount, 'subscription_id', s.id), w.balance_sar, app_private.app_user_id());
-  PERFORM app_private.wallet_notice('owed', 'owed:' || p_ref,
-    'A subscription payment is owed', 'هناك مبلغ مستحق لاشتراك',
-    'SAR ' || app_private.ai_money(p_amount) || ' is owed for ' || s.item || '. The next wallet top-up pays this first.',
-    'المبلغ المستحق هو ' || app_private.ai_money(p_amount) || ' ريال للاشتراك ' || s.item || '. يُسدد أولاً من شحن المحفظة القادم.');
-  RETURN jsonb_build_object('ok', true, 'charged_sar', 0, 'owed', true, 'reason', 'insufficient_funds');
+  RETURN jsonb_build_object('ok', true, 'charged_sar', 0, 'owed', true, 'owed_sar', p_amount);
 END $$;
 
-CREATE OR REPLACE FUNCTION public.app_subscription_activate(p_item text, p_quantity integer, p_ref text,
+CREATE OR REPLACE FUNCTION app_private.wallet_subscription_activate(p_item text, p_quantity integer, p_ref text,
   p_meta jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
 DECLARE w public.app_wallet; i public.app_subscription_items; s public.app_subscriptions; today date;
   next_month date; price numeric; amount numeric; days_in_month integer; days_left integer; mode text; charge jsonb;
 BEGIN
-  IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only the server activates a subscription' USING ERRCODE = '42501'; END IF;
   w := app_private.wallet_lock();
-  mode := CASE WHEN w.billing_mode = 'wallet' THEN 'wallet' ELSE 'shadow' END;
+  mode := CASE WHEN w.billing_mode = 'wallet' AND w.subscriptions_enabled THEN 'wallet' ELSE 'shadow' END;
   SELECT * INTO i FROM public.app_subscription_items WHERE item = p_item;
   IF i.item IS NULL THEN RETURN jsonb_build_object('ok', false, 'charged_sar', 0, 'mode', mode, 'reason', 'unknown_service'); END IF;
   IF p_quantity IS NULL OR p_quantity <= 0 OR nullif(btrim(p_ref), '') IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'charged_sar', 0, 'mode', mode, 'reason', 'invalid_input');
   END IF;
-  SELECT * INTO s FROM public.app_subscriptions WHERE ref = p_ref;
+  SELECT * INTO s FROM public.app_subscriptions WHERE ref = p_ref FOR UPDATE;
   IF s.id IS NOT NULL THEN
     RETURN jsonb_build_object('ok', true, 'subscription_id', s.id, 'charged_sar', 0,
       'mode', CASE WHEN s.shadow THEN 'shadow' ELSE 'wallet' END, 'already', true);
@@ -150,6 +147,60 @@ BEGIN
     'owed', coalesce((charge->>'owed')::boolean, false));
 END $$;
 
+CREATE OR REPLACE FUNCTION public.app_subscription_activate(p_item text, p_quantity integer, p_ref text,
+  p_meta jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only the server activates a subscription' USING ERRCODE = '42501'; END IF;
+  RETURN app_private.wallet_subscription_activate(p_item, p_quantity, p_ref, p_meta);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.app_subscription_activate_shadow() RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
+AS $$
+DECLARE w public.app_wallet; s record; today date; next_month date; price numeric; amount numeric;
+  days_in_month integer; days_left integer; charge jsonb; activated integer := 0; charged numeric := 0;
+BEGIN
+  IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only Wassel activates shadow subscriptions' USING ERRCODE = '42501'; END IF;
+  w := app_private.wallet_lock();
+  IF w.billing_mode <> 'wallet' OR NOT w.subscriptions_enabled THEN
+    RETURN jsonb_build_object('ok', true, 'mode', 'shadow', 'activated', 0, 'charged_sar', 0);
+  END IF;
+  today := (now() AT TIME ZONE app_private.ai_zone())::date;
+  next_month := (date_trunc('month', today) + interval '1 month')::date;
+  days_in_month := extract(day FROM (next_month - interval '1 day')::date)::integer;
+  days_left := days_in_month - extract(day FROM today)::integer + 1;
+  FOR s IN SELECT q.* FROM public.app_subscriptions q WHERE q.shadow AND q.state <> 'cancelled' ORDER BY q.starts_on, q.id FOR UPDATE LOOP
+    UPDATE public.app_subscriptions SET shadow = false WHERE id = s.id;
+    price := app_private.price_for(s.item, today);
+    amount := CASE WHEN price IS NULL THEN 0 ELSE round(price * s.quantity * days_left / days_in_month, 4) END;
+    charge := app_private.wallet_subscription_debit(s.id, amount, 'sub:' || s.ref,
+      s.meta || jsonb_build_object('prorated_days', days_left, 'days_in_month', days_in_month,
+        'price_unset', price IS NULL, 'subscription_id', s.id, 'materialized_from_shadow', true));
+    IF NOT coalesce((charge->>'ok')::boolean, false) THEN RAISE EXCEPTION 'Shadow subscription activation failed: %', charge->>'reason' USING ERRCODE = 'WS409'; END IF;
+    PERFORM app_private.wallet_entitlement(s.item, s.ref, true, next_month, 'activated from shadow');
+    activated := activated + 1;
+    charged := charged + coalesce((charge->>'charged_sar')::numeric, 0);
+  END LOOP;
+  RETURN jsonb_build_object('ok', true, 'mode', 'wallet', 'activated', activated, 'charged_sar', charged);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.app_wallet_subscriptions_set(p_enabled boolean) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
+AS $$
+DECLARE w public.app_wallet; activated jsonb;
+BEGIN
+  IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Only Wassel changes subscription billing' USING ERRCODE = '42501'; END IF;
+  IF p_enabled IS NULL THEN RAISE EXCEPTION 'Choose whether subscriptions are enabled' USING ERRCODE = 'WS422'; END IF;
+  w := app_private.wallet_lock();
+  UPDATE public.app_wallet SET subscriptions_enabled = p_enabled, version = version + 1, updated_at = now() WHERE id;
+  IF p_enabled THEN activated := public.app_subscription_activate_shadow(); END IF;
+  RETURN jsonb_build_object('ok', true, 'subscriptions_enabled', p_enabled,
+    'mode', CASE WHEN w.billing_mode = 'wallet' THEN 'wallet' ELSE 'shadow' END,
+    'activated', coalesce(activated->'activated', '0'::jsonb), 'charged_sar', coalesce(activated->'charged_sar', '0'::jsonb));
+END $$;
+
 CREATE OR REPLACE FUNCTION public.app_subscription_end(p_ref text, p_at_period_end boolean DEFAULT true) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
@@ -166,7 +217,7 @@ END $$;
 CREATE OR REPLACE FUNCTION app_private.wallet_subscription_renew_on(p_today date) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
-DECLARE w public.app_wallet; s record; today date; mon date; price numeric; amount numeric; charge jsonb;
+DECLARE w public.app_wallet; s record; i public.app_subscription_items; today date; mon date; price numeric; amount numeric; charge jsonb;
   charged numeric := 0; renewed integer := 0; cancelled integer := 0; grace_days numeric;
 BEGIN
   IF p_today IS NULL THEN RAISE EXCEPTION 'A renewal date is required' USING ERRCODE = 'WS422'; END IF;
@@ -177,11 +228,11 @@ BEGIN
   today := p_today;
   mon := date_trunc('month', today)::date;
   IF extract(day FROM today)::integer = 1 THEN
-    FOR s IN SELECT q.* FROM public.app_subscriptions q WHERE q.state IN ('active', 'owed') AND q.cancel_at_period_end FOR UPDATE LOOP
+    FOR s IN SELECT q.* FROM public.app_subscriptions q WHERE q.state IN ('active', 'owed') AND q.cancel_at_period_end AND NOT q.shadow FOR UPDATE LOOP
       UPDATE public.app_subscriptions SET state = 'cancelled' WHERE id = s.id;
       cancelled := cancelled + 1;
     END LOOP;
-    FOR s IN SELECT q.* FROM public.app_subscriptions q WHERE q.state = 'active' AND q.renews_on <= today ORDER BY q.renews_on, q.id FOR UPDATE LOOP
+    FOR s IN SELECT q.* FROM public.app_subscriptions q WHERE q.state = 'active' AND q.renews_on <= today AND NOT q.shadow ORDER BY q.renews_on, q.id FOR UPDATE LOOP
       IF EXISTS (SELECT 1 FROM public.app_wallet_ledger WHERE kind = 'charge' AND ref = 'renew:' || s.id || ':' || to_char(mon, 'YYYY-MM'))
          OR EXISTS (SELECT 1 FROM public.app_wallet_ledger WHERE kind = 'owed' AND ref = 'renew:' || s.id || ':' || to_char(mon, 'YYYY-MM')) THEN
         UPDATE public.app_subscriptions SET renews_on = (mon + interval '1 month')::date WHERE id = s.id;
@@ -199,26 +250,30 @@ BEGIN
     END LOOP;
   END IF;
   SELECT * INTO w FROM public.app_wallet WHERE id;
-  FOR s IN SELECT q.* FROM public.app_subscriptions q WHERE q.state = 'owed' ORDER BY q.starts_on, q.id FOR UPDATE LOOP
+  FOR s IN SELECT q.* FROM public.app_subscriptions q WHERE q.state = 'owed' AND NOT q.shadow ORDER BY q.starts_on, q.id FOR UPDATE LOOP
+    SELECT * INTO i FROM public.app_subscription_items WHERE item = s.item;
     grace_days := coalesce(extract(epoch FROM (now() - w.grace_since)) / 86400, 0);
     IF s.item LIKE 'base_%' AND grace_days >= 14 AND w.state <> 'read_only' THEN
       UPDATE public.app_wallet SET state = 'read_only', version = version + 1, updated_at = now() WHERE id RETURNING * INTO w;
       PERFORM app_private.wallet_notice('read_only', 'read_only:' || to_char(mon, 'YYYY-MM'),
-        'The workspace is now read-only', 'أصبحت مساحة العمل للقراءة فقط',
-        'The base plan has been owed for 14 days. Records and messages remain available; paid changes wait until the balance is topped up.',
-        'مضى ١٤ يوماً على استحقاق الباقة الأساسية. تبقى السجلات والرسائل متاحة، وتنتظر التغييرات المدفوعة حتى شحن الرصيد.');
+        'New paid services are paused', 'تم إيقاف الخدمات المدفوعة الجديدة',
+        'The base plan has been owed for 14 days. New paid services are paused until the amount due is paid. Existing records and messages remain available.',
+        'مضى ١٤ يوماً على استحقاق الباقة الأساسية. تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق. تبقى السجلات والرسائل الحالية متاحة.');
     ELSIF s.item NOT LIKE 'base_%' AND grace_days >= 7 THEN
-      PERFORM app_private.wallet_notice('grace_step', 'grace:' || s.id || ':' || today,
+      PERFORM app_private.wallet_notice('grace_step', 'grace:' || s.id || ':' || mon,
         'A paid add-on is still waiting for payment', 'خدمة مدفوعة ما زالت تنتظر السداد',
-        s.item || ' is still active while its payment is owed. Top up the wallet to keep it running.',
-        'الخدمة ' || s.item || ' ما زالت تعمل مع وجود مبلغ مستحق. اشحن المحفظة لاستمرارها.');
+        i.label_en || ' is still active while its payment is owed. Top up the wallet to keep it running.',
+        'الخدمة «' || i.label_ar || '» ما زالت تعمل مع وجود مبلغ مستحق. اشحن المحفظة لاستمرارها.');
+      IF s.item = 'pitr' THEN
+        UPDATE public.app_subscriptions SET state = 'paused', meta = meta || jsonb_build_object('paused_after_owed', true) WHERE id = s.id;
+      END IF;
     END IF;
     IF s.item IN ('whatsapp_line_unofficial', 'whatsapp_line_official') AND grace_days >= 30 THEN
-      UPDATE public.app_subscriptions SET state = 'paused' WHERE id = s.id;
+      UPDATE public.app_subscriptions SET state = 'paused', meta = meta || jsonb_build_object('paused_after_owed', true) WHERE id = s.id;
       PERFORM app_private.wallet_notice('grace_step', 'paused:' || s.id || ':' || to_char(mon, 'YYYY-MM'),
         'A WhatsApp line subscription is paused', 'توقف اشتراك خط واتساب',
-        'The line is paused after 30 days owed. Incoming records are kept. Top up and contact Wassel to restore the line.',
-        'توقف الخط بعد ٣٠ يوماً من الاستحقاق مع بقاء السجلات. اشحن المحفظة وتواصل مع وصل لإعادته.');
+        i.label_en || ' is paused after 30 days owed. Incoming records are kept. Top up the wallet to restore the line.',
+        'توقفت خدمة «' || i.label_ar || '» بعد ٣٠ يوماً من الاستحقاق مع بقاء السجلات. اشحن المحفظة لإعادتها.');
     END IF;
   END LOOP;
   PERFORM app_private.wallet_check_alerts();
@@ -232,7 +287,7 @@ AS $$ SELECT app_private.wallet_subscription_renew_on((now() AT TIME ZONE app_pr
 CREATE OR REPLACE FUNCTION app_private.wallet_read_only_on() RETURNS timestamptz
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
-  SELECT CASE WHEN EXISTS (SELECT 1 FROM public.app_subscriptions WHERE state = 'owed' AND item LIKE 'base_%')
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM public.app_subscriptions WHERE state = 'owed' AND item LIKE 'base_%' AND NOT shadow)
     THEN (SELECT grace_since + interval '14 days' FROM public.app_wallet WHERE id) ELSE NULL END
 $$;
 
@@ -255,15 +310,30 @@ END $$;
 CREATE OR REPLACE FUNCTION public.app_addon_request(p_item text, p_quantity integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, app_private, pg_temp
 AS $$
-DECLARE i public.app_subscription_items; r public.app_addon_requests;
+DECLARE i public.app_subscription_items; r public.app_addon_requests; activation jsonb;
 BEGIN
   IF NOT app_private.has('technical', 'billing.subscriptions_manage') THEN RAISE EXCEPTION 'Permission required: subscriptions manage' USING ERRCODE = '42501'; END IF;
+  PERFORM app_private.wallet_lock();
   SELECT * INTO i FROM public.app_subscription_items WHERE item = p_item;
-  IF i.item IS NULL OR NOT i.self_serve THEN RAISE EXCEPTION 'This add-on is not self-serve' USING ERRCODE = 'WS422'; END IF;
+  IF i.item IS NULL OR (NOT i.self_serve AND NOT i.needs_fleet) THEN RAISE EXCEPTION 'This add-on is not self-serve' USING ERRCODE = 'WS422'; END IF;
   IF p_quantity IS NULL OR p_quantity <= 0 THEN RAISE EXCEPTION 'Choose a quantity of at least one' USING ERRCODE = 'WS422'; END IF;
+  SELECT * INTO r FROM public.app_addon_requests WHERE item = p_item AND state IN ('requested', 'in_progress')
+    ORDER BY created_at, id LIMIT 1 FOR UPDATE;
+  IF r.id IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'id', r.id, 'request_id', r.id, 'item', r.item, 'quantity', r.quantity,
+      'state', r.state, 'created_at', r.created_at, 'already', true);
+  END IF;
   INSERT INTO public.app_addon_requests(item, quantity, requested_by, ref)
-  VALUES (p_item, p_quantity, app_private.app_user_id(), 'addon:' || gen_random_uuid()::text) RETURNING * INTO r;
-  RETURN jsonb_build_object('ok', true, 'id', r.id, 'item', r.item, 'quantity', r.quantity, 'state', r.state, 'created_at', r.created_at);
+  VALUES (p_item, p_quantity, app_private.app_user_id(), 'request:' || gen_random_uuid()::text) RETURNING * INTO r;
+  IF i.self_serve AND NOT i.needs_fleet THEN
+    activation := app_private.wallet_subscription_activate(p_item, p_quantity, 'addon:' || r.id::text,
+      jsonb_build_object('addon_request_id', r.id, 'requested_by', r.requested_by));
+    UPDATE public.app_addon_requests SET state = 'done', updated_at = now() WHERE id = r.id RETURNING * INTO r;
+    RETURN activation || jsonb_build_object('id', r.id, 'request_id', r.id, 'item', r.item, 'quantity', r.quantity,
+      'state', r.state, 'created_at', r.created_at, 'already', false);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'id', r.id, 'request_id', r.id, 'item', r.item, 'quantity', r.quantity,
+    'state', r.state, 'created_at', r.created_at, 'already', false);
 END $$;
 
 CREATE OR REPLACE FUNCTION public.app_subscription_cancel(p_id uuid) RETURNS jsonb
@@ -285,7 +355,7 @@ DO $subscription_cron$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
     PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'app-billing-renew';
-    PERFORM cron.schedule('app-billing-renew', '10 21 * * *', 'select public.app_subscription_renew(); select app_private.wallet_check_alerts();');
+    PERFORM cron.schedule('app-billing-renew', '10 21 * * *', 'DO $job$ BEGIN IF EXISTS (SELECT 1 FROM public.app_wallet WHERE id AND billing_mode = ''wallet'') THEN PERFORM app_private.wallet_month_roll(); PERFORM app_private.wallet_expire_holds(); PERFORM public.app_subscription_renew(); PERFORM app_private.wallet_check_alerts(); END IF; END $job$;');
   END IF;
 END $subscription_cron$;
 
@@ -299,8 +369,9 @@ BEGIN
   END LOOP;
   FOREACH f IN ARRAY ARRAY['app_private.wallet_entitlement(text,text,boolean,date,text)',
     'app_private.wallet_subscription_entitlement()', 'app_private.wallet_subscription_debit(uuid,numeric,text,jsonb)',
-    'app_private.wallet_subscription_renew_on(date)',
-    'public.app_subscription_activate(text,integer,text,jsonb)', 'public.app_subscription_end(text,boolean)', 'public.app_subscription_renew()'] LOOP
+    'app_private.wallet_subscription_activate(text,integer,text,jsonb)', 'app_private.wallet_subscription_renew_on(date)',
+    'public.app_subscription_activate(text,integer,text,jsonb)', 'public.app_subscription_activate_shadow()',
+    'public.app_wallet_subscriptions_set(boolean)', 'public.app_subscription_end(text,boolean)', 'public.app_subscription_renew()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
   END LOOP;

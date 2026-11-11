@@ -32,13 +32,23 @@ describe('Wallet header badge', () => {
     [{ ...summary, low: true }, 'Low balance'],
     [{ ...summary, owed_sar: 20 }, 'Amount due'],
     [{ ...summary, state: 'grace' as const }, 'Amount due'],
-    [{ ...summary, state: 'read_only' as const }, 'Wallet read only'],
+    [{ ...summary, state: 'read_only' as const }, 'New paid services are paused until the amount due is paid'],
   ])('renders the required warning and plan link', async (value, label) => {
     testEnvironment.permissions['billing.view'] = true;
     const api = makeApi({ summary: vi.fn().mockResolvedValue(value) });
     const renderer = await renderPlan(<WalletBadge api={api} />);
     expect(text(renderer)).toContain(label);
     expect(renderer.root.find((node) => node.type === 'a').props.href).toBe('/settings/plan');
+  });
+
+  it('stays hidden in shadow mode and does not treat a future pause date as read only', async () => {
+    testEnvironment.permissions['billing.view'] = true;
+    const shadow = await renderPlan(<WalletBadge api={makeApi({ summary: vi.fn().mockResolvedValue({ ...summary, shadow: true, low: true, owed_sar: 20 }) })} />);
+    expect(text(shadow)).toBe('');
+    shadow.unmount();
+    const grace = await renderPlan(<WalletBadge api={makeApi({ summary: vi.fn().mockResolvedValue({ ...summary, state: 'grace', owed_sar: 20, read_only_on: '2026-12-01T00:00:00Z' }) })} />);
+    expect(text(grace)).toContain('Amount due');
+    expect(text(grace)).not.toContain('New paid services are paused');
   });
 
   it('fetches immediately and every ten minutes', async () => {

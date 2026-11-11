@@ -181,7 +181,7 @@ export function aiPositionProblems({ slug, position: p, now = new Date() }) {
   }
   if (spendCap) {
     problems.push(`AI paused by the Anthropic organization spend cap until ${spendCapDate(spendCap.until)} (${spendCap.count} features)`);
-    action('anthropic-organization-cap', `${slug}: AI paused by the Anthropic organization spend cap until ${spendCapDate(spendCap.until)} (${spendCap.count} features)`, capStep);
+    action('anthropic-organization-cap:paused', `${slug}: AI paused by the Anthropic organization spend cap until ${spendCapDate(spendCap.until)} (${spendCap.count} features)`, capStep);
   }
   for (const u of p.unknown_prices) {
     problems.push(`no price for ${u.provider}/${u.model} (${u.calls} calls)`);
@@ -297,7 +297,7 @@ export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1
   cap.month = rows.map((row) => row.position?.month).filter(Boolean).sort().at(-1) ?? `${now().toISOString().slice(0, 7)}-01`;
   if (cap.trouble) trouble += 1;
   if (cap.warn) collect({
-    id: 'anthropic-organization-cap',
+    id: cap.trouble ? 'anthropic-organization-cap:95' : 'anthropic-organization-cap:80',
     summary: `fleet: Anthropic month spend is ${cap.percent.toFixed(1)}% of the organization cap`,
     step: 'raise the organization limit or tier in the Anthropic Console, or pause AI work',
   });

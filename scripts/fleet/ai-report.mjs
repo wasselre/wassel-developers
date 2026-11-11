@@ -8,8 +8,9 @@
  *
  * FLEET_ANTHROPIC_ORG_CAP_USD sets the same cap. Warn at 80%; exit 1 at 95%. Company reads are
  * read-only. Needs SUPABASE_ACCESS_TOKEN. --alert dry-runs one actionable email unless --send is
- * present. FLEET_ONCALL_EMAIL and RESEND_API_KEY configure delivery; FLEET_ALERT_STATE_FILE keeps
- * problem-set deduplication and the daily reminder. Usage errors exit 2.
+ * present. FLEET_ONCALL_EMAIL and RESEND_API_KEY configure delivery; fleet-ops must persist
+ * FLEET_ALERT_STATE_FILE for problem-set deduplication and the daily reminder. Without it, --send
+ * still sends and prints "dedupe off: FLEET_ALERT_STATE_FILE not set". Usage errors exit 2.
  */
 import { pathToFileURL } from 'node:url';
 import { readOnly } from './lib/apply.mjs';

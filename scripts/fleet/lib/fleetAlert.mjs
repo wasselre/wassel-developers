@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { sendAlertEmail } from './alertEmail.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const oneLine = (value) => String(value).replace(/\s+/g, ' ').trim();
 
 export function fleetAlertStatePath(env = process.env) {
-  return env.FLEET_ALERT_STATE_FILE?.trim() || join(tmpdir(), 'wassel-fleet-ai-alert-state.json');
+  return env.FLEET_ALERT_STATE_FILE?.trim() || null;
 }
 
 export function fleetAlertHash(actions) {
@@ -53,18 +52,19 @@ export async function deliverFleetAlert({
   if (!actions.length) return { sent: false, reason: 'no actionable problems' };
   const at = now();
   const hash = fleetAlertHash(actions);
-  const previous = readState(stateFile);
+  const previous = stateFile ? readState(stateFile) : {};
   const lastSent = Date.parse(previous.lastSentAt ?? '');
-  const changed = previous.hash !== hash;
-  const dailyReminder = !Number.isFinite(lastSent) || at.getTime() - lastSent >= DAY_MS;
-  const capCrossing = Boolean(cap?.warn && previous.cap80Month !== cap.month);
-  if (!changed && !dailyReminder && !capCrossing) {
+  const changed = !stateFile || previous.hash !== hash;
+  const dailyReminder = stateFile ? !Number.isFinite(lastSent) || at.getTime() - lastSent >= DAY_MS : false;
+  const capCrossing = stateFile ? Boolean(cap?.warn && previous.cap80Month !== cap.month) : false;
+  if (stateFile && !changed && !dailyReminder && !capCrossing) {
     log('Fleet alert problem set is unchanged and the daily reminder is not due; no email sent.');
     return { sent: false, reason: 'unchanged', hash };
   }
+  if (!dryRun && !stateFile) log('dedupe off: FLEET_ALERT_STATE_FILE not set');
   const message = formatFleetAlert({ actions, reportText });
   const result = await sendAlert({ ...message, dryRun, env, fetchImpl, log });
-  if (!dryRun && result.sent) {
+  if (!dryRun && result.sent && stateFile) {
     writeState(stateFile, {
       version: 1,
       hash,

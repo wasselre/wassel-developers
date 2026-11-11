@@ -69,15 +69,17 @@ describe('the AI fleet report exit status', () => {
     expect(parsed.fleet.anthropic_cap).toMatchObject({ spendUsd: 800, capUsd: 1000, percent: 80, warn: true, trouble: false, month: '2026-11-01' });
     expect(parsed.fleet.actions).toHaveLength(1);
     expect(onAction).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'anthropic-organization-cap', step: 'raise the organization limit or tier in the Anthropic Console, or pause AI work',
+      id: 'anthropic-organization-cap:80', step: 'raise the organization limit or tier in the Anthropic Console, or pause AI work',
     }));
     expect(onCap).toHaveBeenCalledWith(parsed.fleet.anthropic_cap);
   });
 
-  it('fails at 95% of the fleet organization cap', async () => {
-    const result = await report([], { ...cleanPosition(), anthropic_cost_usd: 950 });
+  it('fails with a separate 95% alert identity at the fleet organization cap', async () => {
+    const result = await report(['--json'], { ...cleanPosition(), anthropic_cost_usd: 950 });
     expect(result.exitCode).toBe(1);
-    expect(result.output).toContain('ACTION REQUIRED, at or above 95%');
+    const parsed = JSON.parse(result.output);
+    expect(parsed.fleet.anthropic_cap).toMatchObject({ percent: 95, warn: true, trouble: true });
+    expect(parsed.fleet.actions.map((item) => item.id)).toEqual(['anthropic-organization-cap:95']);
   });
 
   it('has no per-company workspace or spend-limit warning', async () => {
@@ -89,7 +91,7 @@ describe('the AI fleet report exit status', () => {
     expect(result.output).not.toContain('spend limit');
   });
 
-  it.each([['human', []], ['JSON', ['--json']]])('reports one organization-cap problem per company in %s output', async (_format, args) => {
+  it.each([['human', []], ['JSON', ['--json']]])('merges cap pauses separately from the 95% threshold in %s output', async (_format, args) => {
     const detail = '{"type":"error","error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}';
     const result = await report(args, {
       ...cleanPosition(), anthropic_cost_usd: 1000,
@@ -103,8 +105,7 @@ describe('the AI fleet report exit status', () => {
     if (args.includes('--json')) {
       const parsed = JSON.parse(result.output);
       expect(parsed.companies[0].spend_cap).toBe(true);
-      expect(parsed.fleet.actions).toHaveLength(1);
-      expect(parsed.fleet.actions[0].id).toBe('anthropic-organization-cap');
+      expect(parsed.fleet.actions.map((item) => item.id)).toEqual(['anthropic-organization-cap:paused', 'anthropic-organization-cap:95']);
       expect(result.output).not.toContain('ANTHROPIC ORGANIZATION SPEND CAP REACHED');
       return;
     }

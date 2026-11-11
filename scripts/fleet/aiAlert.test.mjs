@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runAiReportCli } from './ai-report.mjs';
-import { fleetAlertHash } from './lib/fleetAlert.mjs';
+import { fleetAlertHash, fleetAlertStatePath } from './lib/fleetAlert.mjs';
 
 const NOW = new Date('2026-11-11T10:00:00Z');
 const actions = [
@@ -11,7 +11,7 @@ const actions = [
   { id: 'test:unclassified', summary: 'test: 2 ledger rows not classified', step: 'node scripts/fleet/ai-billing.mjs recount --slug test' },
 ];
 const capAction = {
-  id: 'anthropic-organization-cap', summary: 'fleet: Anthropic month spend is 80.0% of the organization cap',
+  id: 'anthropic-organization-cap:80', summary: 'fleet: Anthropic month spend is 80.0% of the organization cap',
   step: 'raise the organization limit or tier in the Anthropic Console, or pause AI work',
 };
 const temporaryDirectories = [];
@@ -121,6 +121,39 @@ describe('fleet AI report email alerts', () => {
     expect(JSON.parse(readFileSync(env.FLEET_ALERT_STATE_FILE, 'utf8')).cap80Month).toBe('2026-11-01');
     await runAiReportCli(['--alert', '--send'], options);
     expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it('sends separate emails as the cap escalates from 80% to 95% to paused', async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ id: 'email_synthetic' }));
+    const at95 = { ...capAction, id: 'anthropic-organization-cap:95', summary: 'fleet: Anthropic month spend is 95.0% of the organization cap' };
+    const paused = { id: 'anthropic-organization-cap:paused', summary: 'test: AI paused by the Anthropic organization spend cap', step: capAction.step };
+    const stages = [
+      { exitCode: 0, items: [capAction], cap: { warn: true, trouble: false, month: '2026-11-01' } },
+      { exitCode: 1, items: [at95], cap: { warn: true, trouble: true, month: '2026-11-01' } },
+      { exitCode: 1, items: [{ ...at95, summary: 'fleet: Anthropic month spend is 100.0% of the organization cap' }, paused], cap: { warn: true, trouble: true, month: '2026-11-01' } },
+    ];
+    let stateFile;
+    for (let index = 0; index < stages.length; index += 1) {
+      const current = dependencies(fetchImpl, { ...stages[index], stateFile });
+      stateFile = current.env.FLEET_ALERT_STATE_FILE;
+      await expect(runAiReportCli(['--alert', '--send'], current.options)).resolves.toBe(stages[index].exitCode);
+      expect(fetchImpl).toHaveBeenCalledTimes(index + 1);
+      expect(JSON.parse(readFileSync(stateFile, 'utf8')).hash).toBe(fleetAlertHash(stages[index].items));
+    }
+    const finalBody = JSON.parse(fetchImpl.mock.calls[2][1].body);
+    expect(finalBody.subject).toContain('Wassel AI: 2 items need action');
+    expect(finalBody.text).toContain('test: AI paused by the Anthropic organization spend cap');
+  });
+
+  it('sends without dedupe when no state file is configured', async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ id: 'email_synthetic' }));
+    const { logs, options, env } = dependencies(fetchImpl);
+    delete env.FLEET_ALERT_STATE_FILE;
+    expect(fleetAlertStatePath(env)).toBeNull();
+    await expect(runAiReportCli(['--alert', '--send'], options)).resolves.toBe(1);
+    await expect(runAiReportCli(['--alert', '--send'], options)).resolves.toBe(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(logs.filter((line) => line === 'dedupe off: FLEET_ALERT_STATE_FILE not set')).toHaveLength(2);
   });
 
   it('prints a dry-run notice and never fetches or writes state without --send', async () => {

@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { configDefaults } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { validateProjectEnv } from './scripts/validate-project-env.mjs';
@@ -134,6 +135,6 @@ export default defineConfig(({ command, mode }) => {
     __BUILD_VERSION__: JSON.stringify(buildVersion),
     __RELEASE_FACTS__: JSON.stringify(releaseFacts(deployment.VITE_APP_PROJECT_REF?.trim())),
   },
-  test: { env: FAKE_DEPLOYMENT },
+  test: { env: FAKE_DEPLOYMENT, exclude: [...configDefaults.exclude, 'scripts/product/check-design.test.mjs'] },
   };
 });

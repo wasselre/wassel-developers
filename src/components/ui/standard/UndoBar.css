@@ -1,0 +1,72 @@
+.standard-undo-bar-reservation {
+  height: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+.standard-undo-bar {
+  position: fixed;
+  z-index: 60;
+  inset-inline: var(--standard-space-16);
+  bottom: calc(var(--standard-space-16) + env(safe-area-inset-bottom, 0px));
+  width: min(560px, calc(100% - var(--standard-space-32)));
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-shade);
+  box-shadow: var(--standard-shadow);
+  color: var(--standard-cream);
+  font-family: var(--standard-font-family);
+}
+
+.standard-undo-bar__body {
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-8) var(--standard-space-8) var(--standard-space-12);
+}
+
+.standard-undo-bar__body p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-undo-bar__undo.standard-button {
+  flex-shrink: 0;
+  background: transparent;
+  color: var(--standard-sand);
+}
+
+.standard-undo-bar__undo.standard-button:hover:not(:disabled),
+.standard-undo-bar__undo.standard-button:focus-visible {
+  background: var(--standard-shade);
+  color: var(--standard-cream);
+}
+
+.standard-undo-bar__time {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: var(--standard-space-4);
+  transform-origin: right center;
+  background: var(--standard-copper);
+  animation-name: standard-undo-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.standard-undo-bar__time--paused {
+  animation-play-state: paused;
+}
+
+@keyframes standard-undo-countdown {
+  to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .standard-undo-bar__time {
+    animation-timing-function: steps(8, end);
+  }
+}

@@ -1,7 +1,7 @@
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import type { CatalogueItem } from './planApi';
 import { labelOf, money } from './planFormat';
-import { Notice, PlanButton, usePlanLanguage } from './planShared';
+import { Notice, usePlanLanguage } from './planShared';
 
 export function isStoragePack(item: string): boolean {
   return item.toLowerCase().includes('storage');
@@ -47,6 +47,9 @@ export default function AddPackDialog({ pack, busy, onClose, onConfirm, now, iss
     : pack.price_sar === null ? t('Add pack; nothing is charged now', 'إضافة الحزمة، لن يُخصم شيء الآن')
       : charge !== null ? t(`Add and charge ${money(charge, false)}`, `إضافة وخصم ${money(charge, true)}`)
         : t('Add pack', 'إضافة الحزمة');
+  const topUpFirst = issue === 'topup_first';
+  const finalLabel = topUpFirst ? (canTopUp && onTopUp ? t('Top up', 'شحن المحفظة') : t('Close', 'إغلاق')) : confirmLabel;
+  const finalConfirm = topUpFirst ? (canTopUp && onTopUp ? onTopUp : onClose) : onConfirm;
   return <ConfirmModal open={pack !== null} danger={false} title={t('Add storage pack?', 'إضافة حزمة التخزين؟')}
     message={pack && <div className="space-y-3 text-base leading-7 text-brand-shade">
       <p className="font-bold text-brand-earth">{labelOf(isAr, pack, pack.item)}</p>
@@ -57,12 +60,10 @@ export default function AddPackDialog({ pack, busy, onClose, onConfirm, now, iss
           : <bdi>{money(charge, isAr)}</bdi>}</p>
       </>}
       <p>{t('Cancelling takes effect at the end of the paid period.', 'يسري الإلغاء في نهاية الفترة المدفوعة.')}</p>
-      {issue === 'topup_first' && <Notice tone="danger">
-        <p>{t('Top up the wallet first.', 'اشحن المحفظة أولاً.')}</p>
-        {canTopUp && onTopUp
-          ? <PlanButton tone="secondary" className="mt-3" onClick={onTopUp}>{t('Top up', 'شحن المحفظة')}</PlanButton>
-          : <p className="mt-2">{t('Ask an admin who can pay to top up the wallet.', 'اطلب من مسؤول يملك صلاحية الدفع شحن المحفظة.')}</p>}
+      {topUpFirst && <Notice tone="danger">
+        <p>{t("The pack was not added: the available balance does not cover today's charge. Nothing was charged.", 'لم تُضف الحزمة: الرصيد المتاح لا يكفي لمبلغ اليوم. لم يُخصم شيء.')}</p>
+        {!(canTopUp && onTopUp) && <p className="mt-2">{t('Ask an admin who can pay to top up the wallet.', 'اطلب من مسؤول يملك صلاحية الدفع شحن المحفظة.')}</p>}
       </Notice>}
     </div>}
-    confirmLabel={confirmLabel} cancelLabel={t('Not now', 'ليس الآن')} busy={busy} onClose={onClose} onConfirm={onConfirm} />;
+    confirmLabel={finalLabel} cancelLabel={t('Not now', 'ليس الآن')} busy={busy} onClose={onClose} onConfirm={finalConfirm} />;
 }

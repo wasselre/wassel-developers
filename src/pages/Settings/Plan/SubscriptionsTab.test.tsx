@@ -92,7 +92,7 @@ describe('Plan subscriptions', () => {
     await click(button(renderer, 'Add pack'));
     await click(button(renderer, 'Add pack; nothing is charged now'));
     expect(text(renderer)).toContain('Add storage pack?');
-    expect(text(renderer)).toContain('Top up the wallet first.');
+    expect(text(renderer)).toContain("The pack was not added: the available balance does not cover today's charge. Nothing was charged.");
     expect(text(renderer)).toContain('Ask an admin who can pay to top up the wallet.');
     expect(hasButton(renderer, 'Top up')).toBe(false);
     expect(text(renderer)).not.toContain('Storage pack added.');

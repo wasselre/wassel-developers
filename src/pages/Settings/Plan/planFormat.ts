@@ -51,7 +51,7 @@ function calendarText(date: Date, isAr: boolean, now: Date): string {
     ...(riyadhYear(date) !== riyadhYear(now) ? { year: 'numeric' as const } : {}),
     timeZone: 'Asia/Riyadh',
   })).replace(/^([^,،]+)[,،]\s+/, '$1 ');
-  return isAr ? `يوم ${text.replace(/^في\s+/u, '')}` : text;
+  return text;
 }
 
 export function dayText(value: unknown, isAr: boolean): string {

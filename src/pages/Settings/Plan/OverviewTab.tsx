@@ -27,7 +27,7 @@ export default function OverviewTab({ api = planApi, refreshKey = 0 }: { api?: P
             ? t('New paid services are paused until the amount due is paid.', 'تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق.')
             : data.state === 'grace'
               ? data.read_only_on
-                ? <>{t('Paid services pause on', 'تتوقف الخدمات المدفوعة في')} <bdi>{instantText(data.read_only_on, isAr)}</bdi>.</>
+                ? <>{t('Paid services pause on', 'تتوقف الخدمات المدفوعة يوم')} <bdi>{instantText(data.read_only_on, isAr)}</bdi>.</>
                 : t('There is an amount due. Existing work continues for a limited time.', 'يوجد مبلغ مستحق. يستمر العمل الحالي لفترة محدودة.')
               : Number(data.owed_sar) > 0
                 ? t('There is an amount due on this wallet.', 'يوجد مبلغ مستحق على هذه المحفظة.')

@@ -83,7 +83,7 @@ describe('Plan formatting review fixes', () => {
   it('formats weekdays plainly without a comma or في', () => {
     expect(dayText('2026-11-01', false)).toBe('Sunday 1 November');
     expect(instantText('2026-11-01T09:00:00Z', false, new Date('2026-11-11T09:00:00Z'))).not.toContain('Sunday,');
-    expect(dayText('2026-11-11', true)).toBe('يوم الأربعاء 11 نوفمبر');
+    expect(dayText('2026-11-11', true)).toBe('الأربعاء 11 نوفمبر');
     expect(dayText('2026-11-01', true)).not.toMatch(/^[^0-9]+،/u);
   });
 });

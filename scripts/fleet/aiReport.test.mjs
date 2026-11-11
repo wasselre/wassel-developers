@@ -79,4 +79,29 @@ describe('the AI fleet report exit status', () => {
     expect(result.output).not.toContain('workspace not recorded');
     expect(result.output).not.toContain('spend limit');
   });
+
+  it.each([['human', []], ['JSON', ['--json']]])('reports one organization-cap problem per company in %s output', async (_format, args) => {
+    const detail = '{"type":"error","error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}';
+    const result = await report(args, {
+      ...cleanPosition(),
+      paused: [
+        { feature: 'translation', reason: 'quota', since: null, retry_at: '2026-12-01T00:00:00Z', detail },
+        { feature: 'document_reader', reason: 'quota', since: null, retry_at: '2026-12-01T00:00:00Z', detail },
+        { feature: 'studio_writer', reason: 'manual', since: null, retry_at: null, detail: null },
+      ],
+    });
+    expect(result.exitCode).toBe(1);
+    if (args.includes('--json')) {
+      const [row] = JSON.parse(result.output);
+      expect(row.spend_cap).toBe(true);
+      expect(result.output).not.toContain('ANTHROPIC ORGANIZATION SPEND CAP REACHED');
+      return;
+    }
+    expect(result.output.match(/AI paused by the Anthropic organization spend cap/g)).toHaveLength(1);
+    expect(result.output).toContain('AI paused by the Anthropic organization spend cap until 2026-12-01 (2 features)');
+    expect(result.output.match(/ANTHROPIC ORGANIZATION SPEND CAP REACHED/g)).toHaveLength(1);
+    expect(result.output).toContain('ANTHROPIC ORGANIZATION SPEND CAP REACHED: 1 companies paused until 2026-12-01. Raise the cap in the Console, then run ai-billing.mjs resume-spend-cap --all');
+    expect(result.output).not.toContain('translation paused');
+    expect(result.output).not.toContain('document_reader paused');
+  });
 });

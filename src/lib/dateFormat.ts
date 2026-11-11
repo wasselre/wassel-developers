@@ -230,3 +230,30 @@ export function formatDateHumanEn(value: string | Date | null | undefined): stri
   const monthName = MONTH_NAMES_EN[parsed.month - 1] ?? String(parsed.month);
   return `${dayName}, ${parsed.day} ${monthName} ${parsed.year} ${time}`;
 }
+
+/** A full Riyadh date and time for an instant, with Latin digits and no redundant current year. */
+export function formatRiyadhDateTime(value: string | Date | null | undefined, isAr: boolean, now: Date = new Date()): string {
+  if (value === null || value === undefined || value === '') return '';
+  const instant = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(instant.getTime()) || Number.isNaN(now.getTime())) return '';
+  const wallClock = (date: Date): RiyadhWallClock => {
+    const shifted = new Date(date.getTime() + RIYADH_TZ_OFFSET_HOURS * MS_PER_HOUR);
+    const year = shifted.getUTCFullYear();
+    const month = shifted.getUTCMonth() + 1;
+    const day = shifted.getUTCDate();
+    return {
+      year, month, day,
+      hour: shifted.getUTCHours(), minute: shifted.getUTCMinutes(), weekday: shifted.getUTCDay(),
+      dateOnlyMs: Date.UTC(year, month - 1, day),
+    };
+  };
+  const parsed = wallClock(instant);
+  const year = parsed.year === wallClock(now).year ? '' : ` ${parsed.year}`;
+  let h12 = parsed.hour % 12;
+  if (h12 === 0) h12 = 12;
+  const time = `${h12}:${String(parsed.minute).padStart(2, '0')}`;
+  if (isAr) {
+    return `${DAY_NAMES_AR[parsed.weekday] ?? ''} ${parsed.day} ${MONTH_NAMES_AR[parsed.month - 1] ?? parsed.month}${year} · ${time} ${parsed.hour < 12 ? 'ص' : 'م'}`;
+  }
+  return `${DAY_NAMES_EN[parsed.weekday] ?? ''} ${parsed.day} ${MONTH_NAMES_EN[parsed.month - 1] ?? parsed.month}${year}, ${time} ${parsed.hour < 12 ? 'AM' : 'PM'}`;
+}

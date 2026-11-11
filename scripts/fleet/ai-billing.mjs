@@ -12,6 +12,7 @@
  *   node scripts/fleet/ai-billing.mjs repair --slug s --hours 4      # Wassel's calls in that window are not billed; --hours 0 ends it
  *   node scripts/fleet/ai-billing.mjs staff --slug s [--emails a@x,b@y | --add a@x | --remove a@x]  # Wassel staff in the company: not billed
  *   node scripts/fleet/ai-billing.mjs reprice [--slug s]               # record the cost of calls whose price was unknown (they stay unbilled)
+ *   node scripts/fleet/ai-billing.mjs resume-spend-cap (--slug s | --all) [--yes]  # after raising Anthropic's cap; dry-run without --yes
  *   node scripts/fleet/ai-billing.mjs recount --slug s --month 2026-11 # rebuild a month's counter from its ledger
  *   node scripts/fleet/ai-billing.mjs paid --slug s --invoice WD-X-202611 --ref <bank reference>   # a bank transfer arrived
  *   node scripts/fleet/ai-billing.mjs tax-invoice --slug s --invoice WD-X-202611 --url <link> [--ref <tool's number>] [--connector manual]
@@ -132,6 +133,13 @@ if (command === 'configure') {
     const [r] = await runSql(c.ref, 'SELECT public.app_ai_reprice_unknown() AS n');
     return `${r.n} calls priced: their cost is recorded for the bill check; a call of unknown cost is never billed`;
   });
+} else if (command === 'resume-spend-cap') {
+  if ((option('slug') !== undefined) === args.includes('--all')) throw new Error('Pass exactly one of --slug or --all.');
+  await each(async (c) => {
+    if (!args.includes('--yes')) return 'dry run: raise the cap in the Console, then rerun with --yes to let its spend-cap pauses probe now';
+    const [r] = await runSql(c.ref, 'SELECT public.app_ai_spend_cap_resume() AS n');
+    return `${r.n} spend-cap pauses can probe now`;
+  });
 } else if (command === 'recount') {
   const { month } = monthBounds(option('month'));
   if (!option('slug')) throw new Error('Pass --slug.');
@@ -216,7 +224,7 @@ if (command === 'configure') {
     return line;
   });
 } else {
-  console.error('Commands: configure, plan, repair, staff, reprice, recount, paid, tax-invoice, credit-note, void, reissue, export. See the header of this file.');
+  console.error('Commands: configure, plan, repair, staff, reprice, resume-spend-cap, recount, paid, tax-invoice, credit-note, void, reissue, export. See the header of this file.');
   process.exit(2);
 }
 } catch (error) {

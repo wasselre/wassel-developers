@@ -10,6 +10,7 @@ import { ArrowUp, CreditCard, FileText, Pause, Play, RefreshCw, Save } from 'luc
 import { useAppStore } from '@/stores/appStore';
 import { serviceOn } from '@/lib/services';
 import { dayText } from '@/lib/commerce/format';
+import { formatRiyadhDateTime } from '@/lib/dateFormat';
 import BackToSettings from './components/BackToSettings';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import {
@@ -297,12 +298,19 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const today = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
   const providerShort = data.is_current && data.provider_ceiling_sar !== null && data.provider_ceiling_sar !== undefined
     && Number(data.ceiling_sar) > Number(data.provider_ceiling_sar);
+  const spendCapPauses = data.features.filter((f) => f.state === 'paused' && f.paused_kind === 'spend_cap');
+  const spendCapRetryTimes = spendCapPauses.map((f) => f.retry_at).filter((at): at is string => Boolean(at)).sort();
+  const spendCapRetryAt = spendCapRetryTimes[spendCapRetryTimes.length - 1] ?? null;
+  const spendCapRetryTime = spendCapRetryAt ? new Date(spendCapRetryAt).getTime() : NaN;
+  const spendCapStarting = Number.isFinite(spendCapRetryTime) && spendCapRetryTime <= Date.now();
+  const spendCapRetryText = formatRiyadhDateTime(spendCapRetryAt, isAr);
 
   const featureState = (f: AiFeatureUse) => {
     if (f.state === 'paused') {
+      if (f.paused_kind === 'spend_cap') return <span className="text-red-700">{t('Paused: see above', 'متوقفة: انظر أعلاه')}</span>;
       return f.paused_reason === 'manual'
         ? <span className="text-red-700">{t('Paused by an admin', 'أوقفها أحد المشرفين')}</span>
-        : <span className="text-red-700">{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined, f.retry_at)}.</span>;
+        : <span className="text-red-700">{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined)}.</span>;
     }
     if (f.blocked && f.blocked !== 'feature_paused') return <span className="text-amber-800">{blockedText(f.blocked, isAr, f.key)}</span>;
     if (data.is_current && f.calls === 0) return <span className="text-charcoal/70">{t('Not used this month', 'لم تُستخدم هذا الشهر')}</span>;
@@ -344,6 +352,22 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           : payment.status === 'failed' ? t('The payment did not go through. Nothing was charged.', 'لم تتم عملية الدفع، ولم يُخصم شيء.')
             : t('The payment is not confirmed yet. Refresh in a minute.', 'لم يتأكد الدفع بعد. حدّث الصفحة بعد دقيقة.')}
       </p>}
+
+      {spendCapPauses.length > 0 && <div role="status" className="rounded-xl border px-4 py-3 mb-4 text-sm bg-red-50 border-red-200 text-red-800">
+        <p className="font-bold">{t('AI is paused: Wassel\'s provider spending limit', 'توقف الذكاء الاصطناعي: حدّ الإنفاق لدى مزوّد وصل')}</p>
+        <p className="mt-1">
+          {data.can_manage
+            ? t('AI is paused for a reason on Wassel\'s side: Wassel\'s AI provider account reached its monthly spending limit. Contact Wassel', 'الذكاء الاصطناعي متوقف لسبب من جهة وصل: بلغ حساب وصل لدى مزوّد الذكاء الاصطناعي حدّ الإنفاق الشهري. تواصل مع وصل')
+            : t('AI is paused for a reason on Wassel\'s side: Wassel\'s AI provider account reached its monthly spending limit. Ask an admin to contact Wassel.', 'الذكاء الاصطناعي متوقف لسبب من جهة وصل: بلغ حساب وصل لدى مزوّد الذكاء الاصطناعي حدّ الإنفاق الشهري. اطلب من أحد المشرفين التواصل مع وصل.')}
+          {data.can_manage && contact ? <> {t('at', 'على')} <bdi dir="ltr">{contact}</bdi></> : null}
+          {data.can_manage ? '.' : null}
+        </p>
+        <p className="mt-1">{spendCapStarting
+          ? t('Starting again', 'تعود للعمل الآن')
+          : spendCapRetryText
+            ? <>{t('It starts again by itself on ', 'يعود تلقائيًا يوم ')}<bdi>{spendCapRetryText}</bdi>{t(' (Riyadh time).', ' بتوقيت الرياض.')}</>
+            : t('Wassel will restart it after raising the spending limit.', 'تعيده وصل للعمل بعد رفع حدّ الإنفاق.')}</p>
+      </div>}
 
       {(state === 'closed' || state === 'tight') && <div role="status" className={`rounded-xl border px-4 py-3 mb-4 text-sm ${state === 'closed' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
         <p className="font-bold">{state === 'closed'

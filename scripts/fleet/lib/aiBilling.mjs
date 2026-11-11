@@ -137,6 +137,22 @@ const previousMonth = (month) => {
   return d.toISOString().slice(0, 10);
 };
 
+/** The two documented Anthropic spend-limit stops, including the role lane's status-less text. */
+export function isAnthropicSpendCapDetail(detail) {
+  const text = String(detail ?? '');
+  return (text.toLowerCase().includes('enforced_spend_limit_reached') && !/retry[-_ ]?after\s*[:=]/i.test(text))
+    || (/\b400\b/.test(text) && /you have reached your specified (workspace )?api usage limits?/i.test(text));
+}
+
+function spendCapPosition(p) {
+  const paused = p.paused.filter((f) => f.reason === 'quota' && isAnthropicSpendCapDetail(f.detail));
+  if (!paused.length) return null;
+  const until = paused.map((f) => f.retry_at).filter(Boolean).sort().at(-1) ?? null;
+  return { count: paused.length, until };
+}
+
+const spendCapDate = (until) => until ? String(until).slice(0, 10) : 'the next monthly reset';
+
 /**
  * Classify one fleet position independently of the report's output format. `trouble` is what makes
  * the command exit 1; reached ceilings, manual pauses and repair windows are listed but not counted.
@@ -149,11 +165,14 @@ export function aiPositionProblems({ slug, position: p, now = new Date() }) {
     needsWassel += 1;
   }
   if (p.reached_at) problems.push(`ceiling reached ${p.reached_at}`);
-  // A pause an admin chose is theirs; a key, an account or failing calls are Wassel's to fix.
-  const wasselPauses = p.paused.filter((f) => f.reason !== 'manual');
+  const spendCap = spendCapPosition(p);
+  // One organization cap pauses many features, but it is one problem for Wassel to fix.
+  const wasselPauses = p.paused.filter((f) => f.reason !== 'manual' && !(f.reason === 'quota' && isAnthropicSpendCapDetail(f.detail)));
   for (const f of p.paused) {
+    if (f.reason === 'quota' && isAnthropicSpendCapDetail(f.detail)) continue;
     problems.push(`${f.feature} paused (${f.reason === 'manual' ? "the company's admin chose it" : f.reason}${f.detail ? `: ${String(f.detail).slice(0, 80)}` : ''})`);
   }
+  if (spendCap) problems.push(`AI paused by the Anthropic organization spend cap until ${spendCapDate(spendCap.until)} (${spendCap.count} features)`);
   for (const u of p.unknown_prices) problems.push(`no price for ${u.provider}/${u.model} (${u.calls} calls)`);
   if (p.unclassified) problems.push(`${p.unclassified} ledger rows not classified (run ai-billing.mjs recount)`);
   // The database closes a month two days after it ends (late calls count); before that it is not due.
@@ -183,7 +202,7 @@ export function aiPositionProblems({ slug, position: p, now = new Date() }) {
   }
   if (p.repair_until) problems.push(`repair window open until ${p.repair_until}`);
   if (p.support_set === false) problems.push('Wassel\'s support contact is not set: the page says "contact Wassel" with no contact (ai-billing.mjs configure --support-email)');
-  needsWassel += wasselPauses.length + (closable.length ? 1 : 0) + (p.uninvoiced_months ?? []).length + overdue.length + noTaxInvoice.length
+  needsWassel += wasselPauses.length + (spendCap ? 1 : 0) + (closable.length ? 1 : 0) + (p.uninvoiced_months ?? []).length + overdue.length + noTaxInvoice.length
     + (p.void_without_credit_note ?? []).length + (p.support_set === false ? 1 : 0);
   // Before the first invoice: a ceiling above the allowance can lead to one.
   const d = p.invoice_details;
@@ -191,7 +210,7 @@ export function aiPositionProblems({ slug, position: p, now = new Date() }) {
     problems.push(`invoice details missing (${[!d.issuer && "Wassel's", !d.buyer && "the buyer's", !d.prefix && 'the number prefix'].filter(Boolean).join(', ')}): ai-billing.mjs configure`);
     needsWassel += 1;
   }
-  return { problems, trouble: p.unknown_prices.length + (p.unclassified ? 1 : 0) + needsWassel };
+  return { problems, trouble: p.unknown_prices.length + (p.unclassified ? 1 : 0) + needsWassel, spendCap };
 }
 
 /** Run the report with injected reads, so human and JSON output always share the same exit status. */
@@ -206,7 +225,9 @@ export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1
   }
 
   let trouble = 0;
-  for (const { slug, position: p, error } of rows) {
+  const spendCaps = [];
+  for (const row of rows) {
+    const { slug, position: p, error } = row;
     if (error) {
       trouble += 1;
       if (!args.includes('--json')) log(`${slug}: could not read: ${error}`);
@@ -218,6 +239,10 @@ export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1
     }
     const classified = aiPositionProblems({ slug, position: p, now: now() });
     trouble += classified.trouble;
+    if (classified.spendCap) {
+      row.spend_cap = true;
+      spendCaps.push(classified.spendCap);
+    }
     if (args.includes('--json')) continue;
     const share = p.ceiling_sar > 0 ? Math.round((p.used_sar / p.ceiling_sar) * 100) : 0;
     log(`${slug} ${p.month.slice(0, 7)}: SAR ${p.used_sar} of ${p.ceiling_sar} (${share}%), allowance ${p.allowance_sar}, cost $${p.cost_usd}, `
@@ -228,6 +253,10 @@ export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1
   const cap = fleetOrganizationCap(spendUsd, orgCapUsd);
   if (cap.trouble) trouble += 1;
   if (!args.includes('--json')) {
+    if (spendCaps.length) {
+      const until = spendCaps.map((item) => item.until).filter(Boolean).sort().at(-1) ?? null;
+      log(`ANTHROPIC ORGANIZATION SPEND CAP REACHED: ${spendCaps.length} companies paused until ${spendCapDate(until)}. Raise the cap in the Console, then run ai-billing.mjs resume-spend-cap --all`);
+    }
     log(`Fleet Anthropic month spend: $${cap.spendUsd.toFixed(2)} of $${cap.capUsd.toFixed(2)} organization cap (${cap.percent.toFixed(1)}%)`
       + `${cap.trouble ? ': ACTION REQUIRED, at or above 95%' : cap.warn ? ': warning, at or above 80%' : ''}`);
   }

@@ -56,6 +56,35 @@ async function runCli(script, args, answerSql) {
 }
 
 describe('the fleet\'s AI billing pieces', () => {
+  it('dry-runs the organization-cap resume without touching a company database', async () => {
+    const result = await runCli('ai-billing', ['resume-spend-cap', '--all'], async (sql) => { throw new Error(`Unexpected synthetic SQL: ${sql}`); });
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain('synthetic: dry run');
+    expect(result.output).toContain('raise the cap in the Console');
+    expect(result.output).toContain('--yes');
+    expect(cli.runSql).not.toHaveBeenCalled();
+  });
+
+  it('resumes the capped features only after explicit confirmation and scope selection', async () => {
+    const result = await runCli('ai-billing', ['resume-spend-cap', '--slug', 'synthetic', '--yes'], async (sql) => {
+      expect(sql).toBe('SELECT public.app_ai_spend_cap_resume() AS n');
+      return [{ n: 3 }];
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain('synthetic: 3 spend-cap pauses can probe now');
+    expect(cli.runSql).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['without a scope', ['resume-spend-cap']],
+    ['with both scopes', ['resume-spend-cap', '--slug', 'synthetic', '--all']],
+  ])('refuses an ambiguous organization-cap resume %s', async (_case, args) => {
+    const result = await runCli('ai-billing', args, async (sql) => { throw new Error(`Unexpected synthetic SQL: ${sql}`); });
+    expect(result.exitCode).toBe(2);
+    expect(result.output).toContain('Pass exactly one of --slug or --all');
+    expect(cli.runSql).not.toHaveBeenCalled();
+  });
+
   it('never send one company\'s plan, buyer, prefix or staff to every company', () => {
     expect(configureScopeProblems({ plan_key: 'growth' }, undefined)).toEqual(['plan_key belongs to one company: pass --slug']);
     expect(configureScopeProblems({ buyer: { name: 'A' } }, undefined)).toEqual(['buyer belongs to one company: pass --slug']);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatRiyadhDateTime } from '@/lib/dateFormat';
 import { aiReadError, aiSar, aiSaveRefusal, aiSupportContact, blockedText, canResume, classText, countText, instantDay, monthText, pauseText, usedShare } from './client';
 
 describe('the AI use page helpers', () => {
@@ -29,9 +30,8 @@ describe('the AI use page helpers', () => {
     expect(pauseText('rejected_key', false)).not.toMatch(/has been told/);
     expect(pauseText('quota', true)).toContain('من جهة وصل');
     expect(pauseText('rejected_key', false, 'support@example.test')).toMatch(/contact Wassel at support@example\.test$/);
-    const nextMonth = new Date(Date.UTC(2099, 11, 1)).toISOString();
-    expect(pauseText('quota', false, undefined, nextMonth)).toMatch(/Contact Wassel.*00:00 UTC.*first of next month/);
-    expect(pauseText('quota', true, undefined, nextMonth)).toMatch(/تواصل مع وصل.*00:00 UTC.*الشهر القادم/);
+    expect(pauseText('quota', false)).not.toContain('00:00 UTC');
+    expect(pauseText('quota', true)).not.toContain('00:00 UTC');
   });
 
   it('keep a phone-only contact in order and on one line inside a pause sentence', () => {
@@ -106,6 +106,18 @@ describe('the AI use page helpers', () => {
   it('date an instant in Riyadh, not by its UTC day', () => {
     expect(instantDay('2026-11-30T22:30:00Z', false)).toBe('1 Dec 2026');
     expect(instantDay(null, false)).toBe('—');
+  });
+
+  it('format the cap retry as a full Riyadh date and time with Latin digits', () => {
+    const retry = '2026-12-01T00:00:00Z';
+    const now = new Date('2026-11-11T12:00:00Z');
+    expect(formatRiyadhDateTime(retry, false, now)).toBe('Tuesday 1 December, 3:00 AM');
+    expect(formatRiyadhDateTime(retry, true, now)).toBe('الثلاثاء 1 ديسمبر · 3:00 ص');
+    expect(formatRiyadhDateTime(retry, false, new Date('2025-11-11T12:00:00Z'))).toBe('Tuesday 1 December 2026, 3:00 AM');
+    expect(formatRiyadhDateTime(retry, true, new Date('2025-11-11T12:00:00Z'))).toBe('الثلاثاء 1 ديسمبر 2026 · 3:00 ص');
+    expect(formatRiyadhDateTime(retry, true, now)).not.toMatch(/[٠-٩]/);
+    expect(formatRiyadhDateTime(retry, false, now)).not.toContain('00:00 UTC');
+    expect(formatRiyadhDateTime('not-a-date', false, now)).toBe('');
   });
 
   it('name a month without slipping across time zones', () => {

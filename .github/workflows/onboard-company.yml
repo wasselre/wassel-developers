@@ -30,9 +30,8 @@ on:
           - developers
           - marketers
       ring:
-        description: Release ring for this company
-        required: true
-        default: rest
+        description: Optional release ring; empty keeps the recorded ring and new companies use rest
+        required: false
         type: choice
         options:
           - test
@@ -99,7 +98,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
-          args=(--slug "$SLUG" --name-en "$NAME_EN" --name-ar "$NAME_AR" --owner-email "$OWNER_EMAIL" --owner-name "$OWNER_NAME" --edition "$EDITION" --ring "$RING")
+          args=(--slug "$SLUG" --name-en "$NAME_EN" --name-ar "$NAME_AR" --owner-email "$OWNER_EMAIL" --owner-name "$OWNER_NAME" --edition "$EDITION")
+          if [ -n "$RING" ]; then args+=(--ring "$RING"); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           if [ "$RESUME" = "true" ]; then args+=(--resume); fi
           if [ "$SKIP_HOSTING" = "true" ]; then args+=(--skip-hosting); fi

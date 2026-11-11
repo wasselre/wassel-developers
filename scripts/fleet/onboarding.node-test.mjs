@@ -301,6 +301,45 @@ test('hosting follows main for test-ring companies and release for every other c
   assert.equal(saved.ring, 'test');
 });
 
+test('registered test companies keep their ring without --ring and changes require --change-ring', async () => {
+  const hosting = orderedSteps().find((entry) => entry.key === 'hosting');
+  const registryStep = orderedSteps().find((entry) => entry.key === 'registry');
+  for (const slug of ['test', 'test-mkt']) {
+    const ref = 'fakecompanyref000001';
+    const registry = {
+      companies: { [slug]: { slug, ref, ring: 'test', status: 'active' } },
+      onboarding: { [slug]: { context: { ref }, steps: {} } },
+    };
+    let forwarded;
+    let saved;
+    await runOnboarding({ ...companyOptions, slug, resume: true }, {
+      steps: [hosting, registryStep], registry,
+      ensureKeys: async () => ({ anonKey: 'anon', serviceRoleKey: 'service' }),
+      deployHosting: async (options) => { forwarded = options; return { projectName: `wd-${slug}`, releaseBranch: 'main' }; },
+      upsertCompany: async (entry) => { saved = entry; },
+      sink: async () => {}, log: () => {},
+    });
+    assert.equal(forwarded.registry.companies[slug].ring, 'test');
+    assert.equal(hostingEnvironment(forwarded).releaseBranch, 'main');
+    assert.equal(saved.ring, 'test');
+  }
+
+  const registry = { companies: { test: { slug: 'test', ring: 'test' } } };
+  await assert.rejects(runOnboarding({ ...companyOptions, slug: 'test', ring: 'rest' }, {
+    steps: [hosting], registry,
+    deployHosting: async () => { throw new Error('an unapproved ring change must not reach hosting'); },
+    sink: async () => {}, log: () => {},
+  }), /--change-ring/);
+
+  const logs = [];
+  const changed = await runOnboarding({ ...companyOptions, slug: 'test', ring: 'rest', changeRing: true, dryRun: true }, {
+    registry, log: (line) => logs.push(line),
+  });
+  assert.equal(changed.status, 'dry-run');
+  assert.match(logs.join('\n'), /deploy release to production/);
+  assert.match(logs.join('\n'), /ring: rest/);
+});
+
 test('CLI JSON errors acquire HTTP-equivalent statuses for creation and domain reruns', async () => {
   for (const [body, status] of [
     [{ error: { code: 'not_found', message: 'missing' } }, 404],
@@ -404,9 +443,10 @@ test('company arguments reject unsafe names and a flag used as another option va
   const args = ['--slug', 'demo1', '--name-en', 'Demo', '--name-ar', 'تجريبي', '--owner-email', 'owner@example.com', '--owner-name', 'Owner'];
   assert.deepEqual(companyArguments(args), {
     slug: 'demo1', nameEn: 'Demo', nameAr: 'تجريبي', ownerEmail: 'owner@example.com', ownerName: 'Owner',
-    edition: 'developers', ring: 'rest', dryRun: false, resume: false, skipHosting: false, rotateEmailKey: false,
+    edition: 'developers', ring: undefined, dryRun: false, resume: false, skipHosting: false, rotateEmailKey: false, changeRing: false,
   });
   assert.equal(companyArguments([...args, '--ring', 'test']).ring, 'test');
+  assert.equal(companyArguments([...args, '--change-ring']).changeRing, true);
   assert.throws(() => companyArguments(args.slice(2)), /--slug/);
   assert.throws(() => companyArguments(['--slug', 'Bad Slug']), /lowercase slug/);
   assert.throws(() => companyArguments([...args, '--edition', 'unknown']), /--edition/);
@@ -487,13 +527,13 @@ test('a linked owner receives recovery on resume instead of being mistaken for e
   assert.equal(calls.some(({ options }) => options.method === 'PUT'), false);
 });
 
-async function runOwnerGate({ smtpHost, deployment, skipHosting = false, authUsers = [], edition }) {
+async function runOwnerGate({ smtpHost, deployment, skipHosting = false, authUsers = [], edition, ring, changeRing }) {
   const sql = [];
   const authCalls = [];
   const managementCalls = [];
   const writes = [];
   const step = orderedSteps().find((entry) => entry.key === 'owner-invite');
-  const result = await runOnboarding({ ...companyOptions, resume: true, skipHosting }, {
+  const result = await runOnboarding({ ...companyOptions, resume: true, skipHosting, ring, changeRing }, {
     steps: [step],
     registry: { companies: {}, onboarding: { demo1: {
       steps: { 'owner-invite': { status: 'needs-attention' }, ...(edition ? { edition } : {}) },
@@ -519,11 +559,18 @@ test('owner-invite waits for an unresolved edition without Auth, keys or deliver
     });
     assert.equal(result.status, 'needs-attention');
     assert.equal(result.attention[0].detail, 'waiting for the edition');
-    assert.match(result.attention[0].action, /entitlements\.mjs apply-edition/);
+    assert.match(result.attention[0].action, /^after the edition repair: 'node scripts\/fleet\/new-company\.mjs'/);
+    assert.match(result.attention[0].action, /--resume/);
+    assert.equal(result.attention[0].action.includes('--ring'), false);
     assert.equal(managementCalls.length, 0);
     assert.equal(authCalls.length, 0);
     assert.equal(sql.length, 0);
   }
+  const { result } = await runOwnerGate({
+    smtpHost: 'smtp.resend.com', skipHosting: true, ring: 'test', changeRing: true,
+    edition: { status: 'needs-attention', action: 'repair first' },
+  });
+  assert.match(result.attention[0].action, /'--ring' 'test' '--change-ring' '--resume'/);
 });
 
 test('owner-invite without company SMTP provisions a null-linked public row but sends no email', async () => {
@@ -744,7 +791,7 @@ test('an edition freshness refusal is needs-attention with an executable repair 
   });
   assert.equal(result.status, 'needs-attention');
   assert.equal(result.attention[0].detail, reason);
-  assert.equal(result.attention[0].action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition developers --reason "onboarding repair" --replace-grandfathered');
+  assert.equal(result.attention[0].action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition developers --reason "onboarding repair" --replace-grandfathered; then apply the edition defaults with build-editions\' applyEditionDefaults');
   assert.equal(writes.at(-1).status, 'needs-attention');
   assert.equal(writes.at(-1).steps.edition.status, 'needs-attention');
   assert.equal(writes.at(-1).steps.edition.detail, reason);
@@ -762,7 +809,7 @@ test('an edition mismatch refusal names both explicit repair flags', async () =>
     }),
   });
   assert.equal(result.status, 'needs-attention');
-  assert.equal(result.action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition marketers --reason "onboarding repair" --replace-grandfathered --change-edition');
+  assert.equal(result.action, 'node scripts/fleet/entitlements.mjs apply-edition --slug demo1 --allow-company demo1 --edition marketers --reason "onboarding repair" --replace-grandfathered --change-edition; then apply the edition defaults with build-editions\' applyEditionDefaults');
 });
 
 test('edition remains mandatory with entitlements and skips a chain without its table', async () => {
@@ -1164,10 +1211,15 @@ test('dry-run prints concrete masked plans without provider calls or HTML', asyn
     }
   });
   let calls = 0;
+  let registryReads = 0;
   const forbidden = async () => { calls += 1; throw new Error('provider call in dry-run'); };
+  const dryRegistry = async () => {
+    registryReads += 1;
+    return { companies: { 'test-mkt': { slug: 'test-mkt', ring: 'test' } } };
+  };
   const logs = [];
   const result = await runOnboarding({ ...companyOptions, dryRun: true }, {
-    readRegistry: forbidden, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
+    readRegistry: dryRegistry, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
     runSql: forbidden, deployHosting: forbidden, importModule: forbidden,
     readSecrets: forbidden, writeSecrets: forbidden,
     spawn: () => { calls += 1; }, sink: forbidden, log: (line) => logs.push(line),
@@ -1186,10 +1238,11 @@ test('dry-run prints concrete masked plans without provider calls or HTML', asyn
   assert.equal(output.includes('smtp_pass'), false);
   assert.equal(output.includes('{{company_name'), false);
   assert.match(output, /deploy release to production/);
+  assert.match(output, /Edition: developers; ring: rest/);
 
   const ringLogs = [];
-  await runOnboarding({ ...companyOptions, slug: 'test-mkt', edition: 'marketers', ring: 'test', dryRun: true }, {
-    readRegistry: forbidden, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
+  await runOnboarding({ ...companyOptions, slug: 'test-mkt', edition: 'marketers', dryRun: true }, {
+    readRegistry: dryRegistry, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
     runSql: forbidden, deployHosting: forbidden, importModule: forbidden,
     readSecrets: forbidden, writeSecrets: forbidden,
     spawn: () => { calls += 1; }, sink: forbidden, log: (line) => ringLogs.push(line),
@@ -1200,7 +1253,7 @@ test('dry-run prints concrete masked plans without provider calls or HTML', asyn
   process.env.SUPABASE_ACCESS_TOKEN = 'fake-management-token';
   const presentLogs = [];
   await runOnboarding({ ...companyOptions, dryRun: true }, {
-    readRegistry: forbidden, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
+    readRegistry: dryRegistry, ensureProject: forbidden, ensureKeys: forbidden, api: forbidden,
     runSql: forbidden, deployHosting: forbidden, importModule: forbidden,
     readSecrets: forbidden, writeSecrets: forbidden,
     spawn: () => { calls += 1; }, sink: forbidden, log: (line) => presentLogs.push(line),
@@ -1208,6 +1261,7 @@ test('dry-run prints concrete masked plans without provider calls or HTML', asyn
   assert.match(presentLogs.join('\n'), /SUPABASE_ACCESS_TOKEN is present/);
   assert.equal(presentLogs.join('\n').includes('missing SUPABASE_ACCESS_TOKEN'), false);
   assert.equal(calls, 0);
+  assert.equal(registryReads, 3);
 });
 
 test('Auth settings print only changed fields and require explicit redirects/templates', async () => {
@@ -1356,9 +1410,11 @@ test('workflows require both actors, resume support and an explicit setup-progre
     assert.match(workflow, /\$TRIGGERING" != "\$ALLOWED/);
   }
   assert.match(onboarding, /resume:\n[\s\S]*?type: boolean/);
-  assert.match(onboarding, /ring:\n[\s\S]*?default: rest\n[\s\S]*?type: choice\n[\s\S]*?- test\n[\s\S]*?- rest/);
+  const ringInput = onboarding.split('      ring:\n')[1].split('      dry_run:')[0];
+  assert.match(ringInput, /required: false/);
+  assert.doesNotMatch(ringInput, /default:/);
   assert.match(onboarding, /RING: \$\{\{ inputs\.ring \}\}/);
-  assert.match(onboarding, /--ring "\$RING"/);
+  assert.match(onboarding, /if \[ -n "\$RING" \]; then args\+=\(--ring "\$RING"\); fi/);
   assert.match(onboarding, /args\+=\(--resume\)/);
   assert.match(onboarding, /args\+=\(--skip-hosting\)/);
   assert.match(onboarding, /timeout-minutes: 60/);

@@ -35,8 +35,8 @@ export function companyArguments(argv) {
   if (!/^[a-z][a-z0-9-]{1,30}$/.test(slug)) throw new Error('Use a short lowercase slug.');
   const edition = option('edition') ?? 'developers';
   if (!['developers', 'marketers'].includes(edition)) throw new Error('Use --edition developers or marketers.');
-  const ring = option('ring') ?? 'rest';
-  if (!['test', 'rest'].includes(ring)) throw new Error('Use --ring test or rest.');
+  const ring = option('ring');
+  if (ring !== undefined && !['test', 'rest'].includes(ring)) throw new Error('Use --ring test or rest.');
   const nameEn = required('name-en');
   const nameAr = required('name-ar');
   assertSafeCompanyNames(nameEn, nameAr);
@@ -52,6 +52,7 @@ export function companyArguments(argv) {
     resume: argv.includes('--resume'),
     skipHosting: argv.includes('--skip-hosting'),
     rotateEmailKey: argv.includes('--rotate-email-key'),
+    changeRing: argv.includes('--change-ring'),
   };
 }
 

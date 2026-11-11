@@ -5,8 +5,9 @@
  *   node scripts/fleet/new-company.mjs --slug mena --name-en "Mena" --name-ar "مينا" \
  *     --owner-email owner@example.com --owner-name "First owner"
  *
- * Use --dry-run for a provider-free plan, --resume after an interrupted run, --ring test|rest
- * to choose the release ring, and --skip-hosting to skip Vercel and its deployment. No secret is printed.
+ * Use --dry-run for a provider-free plan and --resume after an interrupted run. A registered
+ * company keeps its ring unless --ring test|rest and --change-ring are given. New companies
+ * default to rest. --skip-hosting skips Vercel and its deployment. No secret is printed.
  */
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -47,9 +48,12 @@ function registryForOnboarding(registry, options) {
 }
 
 function resumeCommand(options) {
+  const ring = options.ringGiven
+    ? ['--ring', options.ring, ...(options.changeRing ? ['--change-ring'] : [])]
+    : [];
   return ['node scripts/fleet/new-company.mjs', '--slug', options.slug, '--name-en', options.nameEn,
     '--name-ar', options.nameAr, '--owner-email', options.ownerEmail, '--owner-name', options.ownerName,
-    '--edition', options.edition, '--ring', options.ring ?? 'rest', '--resume'].map(shellArgument).join(' ');
+    '--edition', options.edition, ...ring, '--resume'].map(shellArgument).join(' ');
 }
 
 async function databaseStep(ctx) {
@@ -110,7 +114,7 @@ async function ownerInviteStep(ctx) {
     return {
       status: 'needs-attention',
       detail: 'waiting for the edition',
-      action: edition.action ?? resumeCommand(ctx),
+      action: `after the edition repair: ${resumeCommand(ctx)}`,
     };
   }
   const auth = await ctx.api(`/projects/${ctx.ref}/config/auth`);
@@ -274,7 +278,7 @@ function editionRepairAction(ctx, currentEdition, reason) {
   if (!reason.includes('every entitlement row to be grandfathered')) flags.push('--replace-grandfathered');
   if ((currentEdition?.edition && currentEdition.edition !== ctx.edition)
     || (ctx.previous?.edition && ctx.previous.edition !== ctx.edition)) flags.push('--change-edition');
-  return `node scripts/fleet/entitlements.mjs apply-edition --slug ${ctx.slug} --allow-company ${ctx.slug} --edition ${ctx.edition} --reason "onboarding repair"${flags.length ? ` ${flags.join(' ')}` : ''}`;
+  return `node scripts/fleet/entitlements.mjs apply-edition --slug ${ctx.slug} --allow-company ${ctx.slug} --edition ${ctx.edition} --reason "onboarding repair"${flags.length ? ` ${flags.join(' ')}` : ''}; then apply the edition defaults with build-editions' applyEditionDefaults`;
 }
 
 async function editionStep(ctx) {
@@ -366,19 +370,33 @@ function normalizedOptions(options) {
   const normalized = {
     ...options,
     edition: options.edition ?? 'developers',
-    ring: options.ring ?? 'rest',
+    ring: options.ring ?? undefined,
+    ringGiven: options.ring !== undefined && options.ring !== null,
     dryRun: options.dryRun === true,
     resume: options.resume === true,
     skipHosting: options.skipHosting === true,
+    changeRing: options.changeRing === true,
   };
   if (!/^[a-z][a-z0-9-]{1,30}$/.test(normalized.slug ?? '')) throw new Error('Use a short lowercase slug.');
   for (const key of ['nameEn', 'nameAr', 'ownerEmail', 'ownerName']) {
     if (!normalized[key]) throw new Error(`Missing ${key}.`);
   }
   if (!['developers', 'marketers'].includes(normalized.edition)) throw new Error('Use edition developers or marketers.');
-  if (!['test', 'rest'].includes(normalized.ring)) throw new Error('Use ring test or rest.');
+  if (normalized.ring !== undefined && !['test', 'rest'].includes(normalized.ring)) throw new Error('Use ring test or rest.');
   assertSafeCompanyNames(normalized.nameEn, normalized.nameAr);
   return normalized;
+}
+
+function resolveRegistryRing(options, registry) {
+  const existing = registry?.companies?.[options.slug];
+  if (existing && options.ring !== undefined && options.ring !== existing.ring && !options.changeRing) {
+    throw new Error(`The registry records ${options.slug} in the ${existing.ring ?? 'unset'} ring; pass --change-ring to change it.`);
+  }
+  const ring = options.ring ?? existing?.ring ?? (existing ? undefined : 'rest');
+  if (ring !== undefined && !['test', 'rest'].includes(ring)) {
+    throw new Error(`The registry records an invalid ring for ${options.slug}.`);
+  }
+  return { ...options, ring };
 }
 
 function dryRunPlan(step, options) {
@@ -406,9 +424,12 @@ function dryRunPlan(step, options) {
 }
 
 export async function runOnboarding(options, dependencies = {}) {
-  const opts = normalizedOptions(options);
+  const normalized = normalizedOptions(options);
   const steps = dependencies.steps ?? orderedSteps();
   const log = dependencies.log ?? console.log;
+  const registryOptions = { log, allowFileFallback: false, ...dependencies.registryOptions };
+  const registry = dependencies.registry ?? await (dependencies.readRegistry ?? readFleetRegistry)(registryOptions);
+  const opts = resolveRegistryRing(normalized, registry);
   if (opts.dryRun) {
     for (const step of steps) log(`\n== ${step.label} (${step.key})\n${dryRunPlan(step, opts)}`);
     log(`\nEdition: ${opts.edition}; ring: ${opts.ring}; hosting: ${opts.skipHosting ? 'skipped' : 'included'}. Dry run complete.`);
@@ -416,8 +437,6 @@ export async function runOnboarding(options, dependencies = {}) {
   }
 
   const importModule = dependencies.importModule ?? ((path) => import(path));
-  const registryOptions = { log, allowFileFallback: false, ...dependencies.registryOptions };
-  const registry = dependencies.registry ?? await (dependencies.readRegistry ?? readFleetRegistry)(registryOptions);
   const previous = registry.onboarding?.[opts.slug];
   const legacy = registry.companies?.[opts.slug];
   const initial = opts.resume ? previous ?? (legacy?.onboarding ? { ...legacy.onboarding, context: legacy } : undefined) : undefined;

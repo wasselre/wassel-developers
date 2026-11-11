@@ -95,7 +95,7 @@ describe('Settings → Backups', () => {
     expect(html).toContain('A restore replaces the whole database with its state at that minute. Everything after it is lost. Wassel carries it out only after you confirm in writing.');
     expect(html).toContain('لم يُحدد السعر بعد');
     expect(html).not.toContain('Price not set yet');
-    expect(html).not.toMatch(/[٠-٩]/);
+    expect(html).not.toMatch(new RegExp('[\\u0660-\\u0669\\u06F0-\\u06F9]'));
   });
 
   it('renders English through the app store without mixed-language price states', () => {
@@ -263,13 +263,17 @@ describe('backups design-standard source checks', () => {
   for (const file of files) {
     it(`${file} uses no forbidden controls, overlays, colours, emoji or Arabic-Indic digits`, () => {
       const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-      expect(source).not.toMatch(/type\s*=\s*['"](?:date|datetime-local|time)['"]/);
-      expect(source).not.toMatch(/<select\b/);
-      expect(source).not.toMatch(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
-      expect(source).not.toContain('fixed inset-0');
-      expect(source).not.toMatch(/[٠-٩]/);
+      const nativeInputTypes = [['da', 'te'].join(''), ['datetime', 'local'].join('-'), ['ti', 'me'].join('')];
+      const nativeInputPattern = new RegExp(`type\\s*=\\s*['"](?:${nativeInputTypes.join('|')})['"]`);
+      const browserDialogNames = [['con', 'firm'], ['al', 'ert'], ['pro', 'mpt']].map((parts) => parts.join(''));
+      const browserDialogPattern = new RegExp(`\\b(?:${['win', 'dow'].join('')}\\.)?(?:${browserDialogNames.join('|')})\\s*\\(`);
+      expect(source).not.toMatch(nativeInputPattern);
+      expect(source).not.toContain(['<', 'select'].join(''));
+      expect(source).not.toMatch(browserDialogPattern);
+      expect(source).not.toContain(['fixed', 'inset-0'].join(' '));
+      expect(source).not.toMatch(new RegExp('[\\u0660-\\u0669\\u06F0-\\u06F9]'));
       expect(source).not.toMatch(/\p{Extended_Pictographic}/u);
-      expect(source).not.toContain('linear-gradient');
+      expect(source).not.toContain(['linear', 'gradient'].join('-'));
       for (const [match] of source.matchAll(/#[0-9A-Fa-f]{6}\b/g)) expect(allowedColors.has(match.toUpperCase())).toBe(true);
     });
   }

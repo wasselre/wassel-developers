@@ -8,13 +8,16 @@ import {
   collectInventory,
   flyApps,
   gcpBudgets,
+  gcpInventory,
   gcpProjects,
   inventoryMarkdown,
   matchRegistry,
+  resolveVercelScope,
   suggest,
   supabaseProjects,
   vercelProjects,
 } from './lib/inventory.mjs';
+import { parseInventoryArguments } from './inventory.mjs';
 import { probeMarkdown, probeRegions } from './region-probe.mjs';
 
 const FAKE_REF = 'fakeabcdefghijklmnop1';
@@ -47,6 +50,84 @@ describe('read-only account inventory', () => {
     expect(rows.map((row) => row.registrySlug)).toEqual(['synthetic', 'synthetic', null, 'synthetic']);
     expect(supabase[0]).toMatchObject({ ref: FAKE_REF, lastActivity: '2026-01-01T00:00:00Z', monthlyUsd: null, note: 'region: ap-south-1' });
     expect(fly[0]).toMatchObject({ lastActivity: '2026-01-02T00:00:00Z', note: 'organization: synthetic-org' });
+  });
+
+  it('selects a Vercel scope from an option, the environment, or exactly one team', async () => {
+    let teamReads = 0;
+    const listTeams = async () => {
+      teamReads += 1;
+      return { teams: [{ slug: 'synthetic-team' }], pagination: { next: null } };
+    };
+    expect(await resolveVercelScope({ environmentScope: 'environment-team', listTeams })).toBe('environment-team');
+    expect(teamReads).toBe(0);
+    expect(await resolveVercelScope({ scope: 'option-team', environmentScope: 'environment-team', listTeams })).toBe('option-team');
+    expect(await resolveVercelScope({ listTeams })).toBe('synthetic-team');
+    expect(teamReads).toBe(1);
+    await expect(resolveVercelScope({
+      listTeams: async () => ({ teams: [{ slug: 'team-one' }, { slug: 'team-two' }], pagination: { next: null } }),
+    })).rejects.toMatchObject({ code: 'VERCEL_SCOPE_REQUIRED' });
+    await expect(resolveVercelScope({
+      listTeams: async () => ({ teams: [{ slug: 'team-one' }], pagination: { next: 123 } }),
+    })).rejects.toMatchObject({ code: 'VERCEL_SCOPE_REQUIRED' });
+
+    const result = await collectInventory({
+      providers: ['vercel'],
+      dryRun: false,
+      readers: {
+        vercel: () => resolveVercelScope({ listTeams: async () => ({ teams: [{ slug: 'one' }, { slug: 'two' }] }) }),
+      },
+    });
+    expect(result.unread).toEqual([{ provider: 'vercel', reason: 'choose --vercel-scope' }]);
+    expect(inventoryMarkdown(result)).toContain('- vercel: not read: choose --vercel-scope');
+  });
+
+  it('follows Vercel pagination and recognizes the missing-scope JSON response', async () => {
+    const cursors = [];
+    const rows = await vercelProjects(async (cursor) => {
+      cursors.push(cursor);
+      if (cursors.length === 1) return { projects: [{ name: 'first-project', state: 'active' }], pagination: { next: 'next-page' } };
+      return { projects: [{ name: 'second-project', state: 'active' }], pagination: { next: null } };
+    });
+    expect(cursors).toEqual([undefined, 'next-page']);
+    expect(rows.map((row) => row.name)).toEqual(['first-project', 'second-project']);
+    await expect(vercelProjects(async () => ({ status: 'action_required', reason: 'missing_scope' })))
+      .rejects.toMatchObject({ code: 'VERCEL_SCOPE_REQUIRED' });
+  });
+
+  it('accepts repeated and comma-separated billing accounts', () => {
+    const options = parseInventoryArguments([
+      '--vercel-scope', 'synthetic-team',
+      '--billing-account', 'billingAccounts/one,billingAccounts/two',
+      '--billing-account', 'billingAccounts/three',
+      '--billing-account', 'billingAccounts/one',
+    ]);
+    expect(options.vercelScope).toBe('synthetic-team');
+    expect(options.billingAccounts).toEqual(['billingAccounts/one', 'billingAccounts/two', 'billingAccounts/three']);
+  });
+
+  it('keeps Google Cloud projects and other budgets when one account cannot be read', async () => {
+    const accounts = [];
+    const result = await collectInventory({
+      providers: ['gcp'],
+      dryRun: false,
+      readers: {
+        gcp: () => gcpInventory({
+          projects: async () => [{ projectId: 'synthetic-project', lifecycleState: 'ACTIVE' }],
+          budgets: async (billingAccount) => {
+            accounts.push(billingAccount);
+            if (billingAccount === 'billingAccounts/one') throw Object.assign(new Error('denied'), { status: 403 });
+            return [{ displayName: 'Working budget', notificationsRule: { monitoringNotificationChannels: ['channels/synthetic'] } }];
+          },
+          billingAccounts: ['billingAccounts/one', 'billingAccounts/two'],
+        }),
+      },
+    });
+    expect(accounts).toEqual(['billingAccounts/one', 'billingAccounts/two']);
+    expect(result.rows.map((row) => row.name)).toEqual(['synthetic-project', 'Working budget']);
+    expect(result.unread).toEqual([{ provider: 'gcp budgets', reason: 'billing account 1: gcp access was denied' }]);
+    const output = inventoryMarkdown(result);
+    expect(output).toContain('| gcp | project | synthetic-project |');
+    expect(output).toContain('- gcp budgets: not read: billing account 1: gcp access was denied');
   });
 
   it('normalizes Google Cloud projects and flags budgets with no recipients', async () => {

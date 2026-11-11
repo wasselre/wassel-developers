@@ -5,14 +5,15 @@
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import {
   INVENTORY_PROVIDERS,
   collectInventory,
   flyApps,
-  gcpBudgets,
-  gcpProjects,
+  gcpInventory,
   inventoryMarkdown,
   matchRegistry,
+  resolveVercelScope,
   suggest,
   supabaseProjects,
   vercelProjects,
@@ -28,7 +29,8 @@ Options:
   --out <path.md>                      Write the worksheet or JSON to a file
   --json                              Emit JSON instead of Markdown
   --foreign-prefix a,b                Prefixes belonging to other projects; leave them alone
-  --billing-account <id>              Also read Google Cloud budgets for this account
+  --vercel-scope <team>               Vercel team; defaults to VERCEL_SCOPE or one visible team
+  --billing-account <id>              Repeat or comma-separate Google Cloud billing accounts
   --live                              Make read-only provider requests
   --help                              Show this help
 
@@ -42,15 +44,20 @@ function optionValue(args, index, flag) {
   return value;
 }
 
-function parseArguments(args) {
+function commaValues(value) {
+  return value.split(',').map((item) => item.trim()).filter(Boolean);
+}
+
+export function parseInventoryArguments(args) {
   const options = {
     providers: INVENTORY_PROVIDERS,
     foreignPrefixes: [],
+    billingAccounts: [],
+    vercelScope: null,
     json: false,
     live: false,
     help: false,
     out: null,
-    billingAccount: null,
   };
   for (let index = 0; index < args.length; index += 1) {
     const flag = args[index];
@@ -58,24 +65,31 @@ function parseArguments(args) {
     else if (flag === '--json') options.json = true;
     else if (flag === '--live') options.live = true;
     else if (flag === '--providers') {
-      options.providers = [...new Set(optionValue(args, index, flag).split(',').map((value) => value.trim()).filter(Boolean))];
+      options.providers = [...new Set(commaValues(optionValue(args, index, flag)))];
       index += 1;
     } else if (flag === '--foreign-prefix') {
-      options.foreignPrefixes = optionValue(args, index, flag).split(',').map((value) => value.trim()).filter(Boolean);
+      options.foreignPrefixes = commaValues(optionValue(args, index, flag));
+      index += 1;
+    } else if (flag === '--billing-account') {
+      options.billingAccounts.push(...commaValues(optionValue(args, index, flag)));
+      index += 1;
+    } else if (flag === '--vercel-scope') {
+      options.vercelScope = optionValue(args, index, flag);
       index += 1;
     } else if (flag === '--out') {
       options.out = optionValue(args, index, flag);
       index += 1;
-    } else if (flag === '--billing-account') {
-      options.billingAccount = optionValue(args, index, flag);
-      index += 1;
     } else throw new Error('Unknown option. Use --help to list the accepted options.');
   }
+  options.billingAccounts = [...new Set(options.billingAccounts)];
   if (!options.providers.length || options.providers.some((provider) => !INVENTORY_PROVIDERS.includes(provider))) {
     throw new Error(`--providers accepts only ${INVENTORY_PROVIDERS.join(', ')}.`);
   }
-  if (options.billingAccount && !/^[A-Za-z0-9][A-Za-z0-9/_-]*$/.test(options.billingAccount)) {
+  if (options.billingAccounts.some((account) => !/^[A-Za-z0-9][A-Za-z0-9/_-]*$/.test(account))) {
     throw new Error('--billing-account contains unsupported characters.');
+  }
+  if (options.vercelScope && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(options.vercelScope)) {
+    throw new Error('--vercel-scope contains unsupported characters.');
   }
   return options;
 }
@@ -108,7 +122,7 @@ function runJson(command, args) {
 }
 
 async function main() {
-  const options = parseArguments(process.argv.slice(2));
+  const options = parseInventoryArguments(process.argv.slice(2));
   if (options.help) {
     console.log(HELP);
     return;
@@ -117,22 +131,27 @@ async function main() {
   const registry = JSON.parse(readFileSync('fleet/companies.json', 'utf8'));
   const readers = options.live ? {
     supabase: () => supabaseProjects(api),
-    vercel: () => vercelProjects(() => runJson('vercel', ['project', 'ls', '--json'])),
-    fly: () => flyApps(() => runJson('fly', ['apps', 'list', '--json'])),
-    gcp: async () => {
-      const rows = await gcpProjects(() => runJson('gcloud', ['projects', 'list', '--format=json']));
-      if (!options.billingAccount) return rows;
-      const budgets = await gcpBudgets(
-        (billingAccount) => runJson('gcloud', ['billing', 'budgets', 'list', `--billing-account=${billingAccount}`, '--format=json']),
-        options.billingAccount,
-      );
-      return [...rows, ...budgets];
+    vercel: async () => {
+      const scope = await resolveVercelScope({
+        scope: options.vercelScope,
+        environmentScope: process.env.VERCEL_SCOPE,
+        listTeams: () => runJson('vercel', ['teams', 'ls', '--json']),
+      });
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(scope)) throw new Error('Vercel scope contains unsupported characters.');
+      return vercelProjects((cursor) => {
+        const args = ['project', 'ls', '--json', '--limit', '100', '--scope', scope];
+        if (cursor !== undefined && cursor !== null) args.push('--next', String(cursor));
+        return runJson('vercel', args);
+      });
     },
+    fly: () => flyApps(() => runJson('fly', ['apps', 'list', '--json'])),
+    gcp: () => gcpInventory({
+      projects: () => runJson('gcloud', ['projects', 'list', '--format=json']),
+      budgets: (billingAccount) => runJson('gcloud', ['billing', 'budgets', 'list', `--billing-account=${billingAccount}`, '--format=json']),
+      billingAccounts: options.billingAccounts,
+    }),
   } : {};
   const result = await collectInventory({ providers: options.providers, readers, dryRun: !options.live });
-  if (options.live && !options.billingAccount && options.providers.includes('gcp')) {
-    result.unread.push({ provider: 'gcp budgets', reason: '--billing-account was not provided' });
-  }
   matchRegistry(result.rows, registry);
   const rows = result.rows.map((row) => ({ ...row, suggestion: suggest(row, options.foreignPrefixes) }));
   const output = options.json
@@ -142,7 +161,9 @@ async function main() {
   else process.stdout.write(output);
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : 'Inventory failed.');
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : 'Inventory failed.');
+    process.exitCode = 1;
+  });
+}

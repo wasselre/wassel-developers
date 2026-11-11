@@ -18,7 +18,9 @@ node scripts/fleet/inventory.mjs --live --providers supabase,vercel,fly,gcp --ou
 
 Supabase needs `SUPABASE_ACCESS_TOKEN` in the environment; the existing Supabase helper reads it and the inventory never prints it. Vercel, Fly, and Google Cloud use their signed-in CLIs. A missing CLI, a signed-out CLI, or an unavailable provider produces `not read: <reason>` and does not stop the other providers.
 
-To include budgets, add `--billing-account <billing-account-id>`. Without it, Google Cloud projects are still listed and the worksheet says budgets were not read. Budget amounts are limits, not measured spending, so they stay in the note rather than the Monthly USD column. A budget with no notification recipients is flagged `no recipients`.
+Vercel uses `--vercel-scope <team>` first, then `VERCEL_SCOPE`. If neither is set, the inventory lists teams and selects a scope only when exactly one team is visible; otherwise Vercel is `not read: choose --vercel-scope`. Every project-list request passes `--scope <team>`, and the collector follows `pagination.next` with `--next` until all pages are read.
+
+To include budgets, repeat `--billing-account <billing-account-id>` or provide a comma-separated list. Without an account, Google Cloud projects are still listed and the worksheet says budgets were not read. Each account's budget read is independent: a failure is reported as a separate `gcp budgets: not read: <reason>` line and never removes project rows or budgets read from other accounts. Budget amounts are limits, not measured spending, so they stay in the note rather than the Monthly USD column. A budget with no notification recipients is flagged `no recipients`.
 
 Use `--json` for machine-readable rows instead of Markdown. `--out` writes the selected format to a file; without it, output goes to stdout. Use `--foreign-prefix prefix-a,prefix-b` for name prefixes owned by other projects. Their suggestion is to leave them alone, and no company prefix is built into the code.
 

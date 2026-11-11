@@ -52,9 +52,40 @@ export async function supabaseProjects(api) {
   }));
 }
 
-/** Reads the signed-in CLI's project list through an injected JSON reader. */
+/** Uses an explicit scope, the environment's scope, or exactly one visible team. */
+export async function resolveVercelScope({ scope = null, environmentScope = null, listTeams } = {}) {
+  const selected = scope || environmentScope;
+  if (selected) return selected;
+  const page = typeof listTeams === 'function' ? await listTeams() : null;
+  const teams = list(page, 'teams');
+  const next = page?.pagination?.next ?? page?.next ?? null;
+  if (teams.length === 1 && next === null) {
+    const [team] = teams;
+    const value = typeof team === 'string' ? team : team?.slug ?? team?.id ?? team?.name;
+    if (value) return value;
+  }
+  throw Object.assign(new Error('choose --vercel-scope'), { code: 'VERCEL_SCOPE_REQUIRED' });
+}
+
+/** Reads every project page through an injected JSON reader; null means there is no next page. */
 export async function vercelProjects(run) {
-  const projects = list(await run(), 'projects');
+  const projects = [];
+  const seenCursors = new Set();
+  let cursor;
+  do {
+    const page = await run(cursor);
+    if (page?.status === 'action_required') {
+      const code = page.reason === 'missing_scope' ? 'VERCEL_SCOPE_REQUIRED' : 'VERCEL_ACTION_REQUIRED';
+      throw Object.assign(new Error(code === 'VERCEL_SCOPE_REQUIRED' ? 'choose --vercel-scope' : 'Vercel requires action'), { code });
+    }
+    projects.push(...list(page, 'projects'));
+    cursor = page?.pagination?.next ?? page?.next ?? null;
+    if (cursor !== null) {
+      const key = String(cursor);
+      if (seenCursors.has(key)) throw new Error('Vercel repeated a pagination cursor.');
+      seenCursors.add(key);
+    }
+  } while (cursor !== null);
   return projects.map((project) => baseRow('vercel', 'project', project.name, {
     state: project.paused ? 'paused' : project.status ?? project.state,
     lastActivity: project.updatedAt ?? project.updated_at ?? project.createdAt ?? project.created_at,
@@ -128,6 +159,21 @@ export async function gcpBudgets(run, billingAccount) {
   });
 }
 
+/** Keeps project rows when any billing account's independent budget read fails. */
+export async function gcpInventory({ projects, budgets, billingAccounts = [] }) {
+  const rows = await gcpProjects(projects);
+  const unread = [];
+  if (!billingAccounts.length) unread.push({ provider: 'gcp budgets', reason: '--billing-account was not provided' });
+  for (const [index, billingAccount] of billingAccounts.entries()) {
+    try {
+      rows.push(...await gcpBudgets(budgets, billingAccount));
+    } catch (error) {
+      unread.push({ provider: 'gcp budgets', reason: `billing account ${index + 1}: ${failureReason('gcp', error)}` });
+    }
+  }
+  return { rows, unread };
+}
+
 /** Fills registry slugs using the canonical ref and hosting names for each company. */
 export function matchRegistry(rows, registry) {
   const source = registry?.companies ?? registry ?? {};
@@ -167,6 +213,7 @@ export function suggest(row, foreignPrefixes = []) {
 
 function failureReason(provider, error) {
   if (error?.code === 'ENOENT') return `${CLI_NAMES[provider] ?? provider} CLI is missing`;
+  if (error?.code === 'VERCEL_SCOPE_REQUIRED') return 'choose --vercel-scope';
   if (error?.notSignedIn) return `${CLI_NAMES[provider] ?? provider} CLI is not signed in`;
   if (provider === 'supabase' && error?.message === 'SUPABASE_ACCESS_TOKEN is not set.') return 'SUPABASE_ACCESS_TOKEN is not set';
   if (error?.status === 401 || error?.status === 403) return `${provider} access was denied`;
@@ -187,7 +234,12 @@ export async function collectInventory({ providers = INVENTORY_PROVIDERS, reader
       continue;
     }
     try {
-      rows.push(...await readers[provider]());
+      const collected = await readers[provider]();
+      if (Array.isArray(collected)) rows.push(...collected);
+      else {
+        rows.push(...(collected?.rows ?? []));
+        unread.push(...(collected?.unread ?? []));
+      }
     } catch (error) {
       unread.push({ provider, reason: failureReason(provider, error) });
     }

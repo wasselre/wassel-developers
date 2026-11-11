@@ -68,7 +68,8 @@ const CASES: HrCase[] = [
         handoff: { id: 'h1', status: 'open', outcome: null, answer: {}, answered_mode: null, refusal_code: null, reason: null, source_version: 1, closed_at: null, closed_by: null, evidence_by: null, can_record_evidence: false, can_withdraw: true, receiver_on: true } }),
       task('k6', 'legal', 'مراجعة الشروط من الشؤون القانونية', 'Terms reviewed by Legal', { link: 'legal', due_on: null,
         handoff: { id: 'h2', status: 'open', outcome: null, answer: {}, answered_mode: null, refusal_code: null, reason: null, source_version: 1, closed_at: null, closed_by: null, evidence_by: null, can_record_evidence: true, can_withdraw: true, receiver_on: false } }),
-    ] as never, can: { manage: true, terms: true } },
+    // ?case=read shows the checklist to a reader who can neither add nor send terms.
+    ] as never, can: params.get('case') === 'read' ? { manage: false, terms: false } : { manage: true, terms: true } },
   { id: 'c2', kind: 'leaving', employee: brief(E1) as never, job: null, target_date: day(16), reason: 'resignation', contested: false, note: null, status: 'open', open_required: 2, ready: false, version: 2, terms: [],
     tasks: [task('m1', 'notice', 'خطاب الاستقالة أو إنهاء الخدمة', 'Resignation or termination letter', { status: 'done', done: true }),
       task('m2', 'access', 'إيقاف حساب الدخول إلى التطبيق', 'App sign-in removed', { link: 'access', handoff: { id: 'h3', status: 'answered', outcome: 'done', answer: {}, answered_mode: 'workspace', refusal_code: null, reason: null, source_version: 1, closed_at: new Date().toISOString(), closed_by: person('u-ta', 'الفريق والصلاحيات'), evidence_by: null, can_record_evidence: false, receiver_on: true }, done: true, status: 'done' }),
@@ -157,7 +158,8 @@ const api: HrApi = {
     people: [E2, E3, MGR].map((e, i) => ({ employee: brief(e), manager: null, can_cover: role === 'manager' || role === 'custodian', away: i === 1 ? [{ from: day(3), to: day(7) }] : i === 0 ? [{ from: day(10), to: day(12) }] : [],
       assignments: i < 2 ? [{ id: `a${i}`, from_date: day(-30), to_date: null, project: { id: 'pj', name: 'Synthetic Tower' }, role: 'Site engineer' }] : [] })),
     cover: [{ id: 'cv1', status: 'needed', note: null, version: 1, employee: brief(E3), from: day(3), to: day(7), assignment: { project: { name: 'Synthetic Tower' }, role: 'Site engineer' }, cover_employee: null,
-      can_decide: role === 'manager' || role === 'custodian' }] }),
+      // ?cover=own makes the absence the reader's own, which nobody decides for themselves.
+      can_decide: (role === 'manager' || role === 'custodian') && params.get('cover') !== 'own' }] }),
   coverDecide: async (id, v, s, c, n) => ok('coverDecide', { id, v, s, c, n }),
   leave: async () => ({ requests: LEAVE, can: { validate: full, approve: true, enter_for_others: full } }),
   leavePreview: async (_e, type, from) => ({ type, starts_on: from ?? day(1), ends_on: type === 'iddah_muslim' ? day(130) : from ?? day(1), default_ends_on: type === 'iddah_muslim' ? day(130) : from ?? day(1),

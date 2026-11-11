@@ -80,7 +80,7 @@ function CoverSection({ cover, can, people, onChanged }: { cover: Row[]; can: bo
   const t = useT();
   return <Section title={t('التغطية', 'Cover')}>
     <ul className="space-y-2">{cover.map((c) => <CoverRow key={String(c.id)} c={c} can={can} people={people} onChanged={onChanged} />)}</ul>
-    <p className="text-[11px] text-charcoal/60">{t('يقرر التغطية المدير المباشر لمن يديرهم، والموارد البشرية للجميع.', 'Line managers decide cover for the people they manage, and HR for everyone.')}</p>
+    <p className="text-[11px] text-charcoal/60">{t('يقرر التغطية المدير المباشر لمن يديرهم، والموارد البشرية للجميع، ولا يقرّر أحد تغطية غيابه هو.', 'Line managers decide cover for the people they manage, and HR for everyone, never for their own absence.')}</p>
 
   </Section>;
 }
@@ -105,6 +105,8 @@ function CoverRow({ c, can, people, onChanged }: { c: Row; can: boolean; people:
       <button type="button" className="app-secondary" onClick={() => setChoose('accepted')}>{t('التغطية مؤكدة', 'Cover in place')}</button>
       <button type="button" className="app-secondary" onClick={() => setChoose('replacement_needed')}>{t('يحتاج بديلاً', 'Replacement needed')}</button>
     </div>}
+    {/* A planner who may not decide this row (their own absence, or someone outside their cover reach) is told why no buttons show (R26-U-1). */}
+    {can && c.can_decide !== true && <p className="text-[11px] text-charcoal/60">{t('يقرّر التغطية لهذا الغياب شخص آخر.', 'Someone else decides cover for this absence.')}</p>}
     {choose && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => {
       e.preventDefault(); void act(() => api.coverDecide(String(c.id), Number(c.version), choose, cover || null, null), () => { setChoose(null); onChanged(); });
     }}>

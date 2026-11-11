@@ -1,5 +1,7 @@
 # Automatic Maqsam Calls import with client matching
 
+> **Current architecture:** Maqsam is one provider of the calling connection. Automatic import uses its per-company connection, Vault credentials and the shared telephony ingest path. All Maqsam manifests remain off. See [Calling connection](calling.md); the historical account and activation details below are retained only as background.
+
 This is a separate import capability for account `alkhyool`, Supabase project
 `bcarvwvdwybriatohjoz`. It reads Calls API v3 and private MP3 recordings from
 `https://api.mq.maqsam.com`. It does not use the disabled dialer sync, apply

@@ -1,5 +1,7 @@
 # Maqsam calls in Wassel for Developers
 
+> **Current architecture:** Maqsam is one provider of the company-owned calling connection. Origins and Vault credentials now come from `app_telephony_connections`, and imports use shared telephony ingest. See [Calling connection](calling.md) and the [Maqsam provider specification](calling/providers/maqsam.md). The historical account, activation and implementation notes below are not current setup instructions.
+
 Implemented locally on `codex/maqsam-98fe19db`. Activation remains off. No live migration, outbound call, recording upload, production push or deployment was performed.
 
 ## Verified account and APIs

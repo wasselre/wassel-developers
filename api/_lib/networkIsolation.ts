@@ -1,5 +1,4 @@
 import { guardedFetch } from '../../src/lib/isolation/network.js';
-import { maqsam } from '../../config/runtimeBindings.js';
 import { gatewaySession, permitsAssistantModel, permitsWhatsAppPairing } from '../../src/lib/isolation/whatsapp.js';
 import { permitsClientSummaryAi } from '../../src/lib/isolation/clientSummary.js';
 import { permitsAiBillingPayments } from '../../src/lib/isolation/aiBilling.js';
@@ -13,11 +12,9 @@ import { lineApproved } from './whatsappConnection.js';
 import { cloudAccountId, cloudPhoneNumberId, permitsWhatsAppCloud } from '../../src/lib/isolation/whatsappCloud.js';
 import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
+import { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 
-export function permitsMaqsam(url: URL, method: string): boolean {
-  if (!maqsam.enabled || process.env.MAQSAM_ENABLED !== 'true' || url.origin !== maqsam.apiOrigin || url.username || url.password) return false;
-  return (method === 'GET' && (/^\/v3\/calls(?:\/(?:id|reference_id)\/[A-Za-z0-9_-]+)?$/.test(url.pathname) || /^\/v3\/recording\/id\/[A-Za-z0-9_-]+$/.test(url.pathname) || /^\/v1\/agents\/page\/[0-9]+$/.test(url.pathname))) || (method === 'POST' && url.pathname === '/v2/token');
-}
+export { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 
 /** A reviewed route on this deployment's gateway and, when it names a line, a line this company's registry approved. */
 export async function permitsWhatsAppLine(url: URL, method: string, approved: (session: string) => Promise<boolean> = lineApproved): Promise<boolean> {
@@ -48,14 +45,18 @@ async function permitsAnyWhatsAppLine(url: URL, method: string): Promise<boolean
   return (await permitsWhatsAppLine(url, method)) || (await permitsWhatsAppCloudLine(url, method));
 }
 
+async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean> {
+  if (permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
+    || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
+    || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
+    || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))
+    || !!managedNode(url, method)) return true;
+  return (await permitsMaqsam(url, method)) || (await permitsTelephony(url, method)) || (await permitsAnyWhatsAppLine(url, method));
+}
+
 const marker = Symbol.for('app.fetch-isolation');
 const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
-  globalThis.fetch = guardMetaMutations(guardedFetch(globalThis.fetch.bind(globalThis), deploymentOrigin() ?? undefined,
-    (url, method) => permitsMaqsam(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method) || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
-      || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
-      || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url,method))
-      || !!managedNode(url, method)
-      || permitsAnyWhatsAppLine(url, method)));
+  globalThis.fetch = guardMetaMutations(guardedFetch(globalThis.fetch.bind(globalThis), deploymentOrigin() ?? undefined, permitsReviewedNetwork));
   state[marker] = true;
 }

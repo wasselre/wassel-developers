@@ -9,7 +9,7 @@ export function installVoicePreview(value:(action:Action)=>Promise<unknown>){if(
 export const voiceEnabled=()=>binding.enabled;
 export function validVoiceUrl(value:string){
  if(import.meta.env.DEV&&preview){try{const url=new URL(value);if(url.origin===window.location.origin&&url.pathname==='/maqsam-incoming-preview.html'&&url.search==='?voice=1'&&!url.hash)return true;}catch{/* Continue with production binding validation. */}}
- try{const url=new URL(value);return url.origin===binding.portalOrigin&&!url.username&&!url.password&&url.pathname==='/autologin'&&!!url.searchParams.get('auth_token')&&url.searchParams.get('continue_path')==='/phone/dialer'&&!url.hash&&[...url.searchParams.keys()].every(key=>['auth_token','continue_path'].includes(key));}catch{return false;}
+ try{const url=new URL(value);return /^https:\/\/portal\.[a-z0-9-]+\.maqsam\.com$/.test(url.origin)&&!url.username&&!url.password&&url.pathname==='/autologin'&&!!url.searchParams.get('auth_token')&&url.searchParams.get('continue_path')==='/phone/dialer'&&!url.hash&&[...url.searchParams.keys()].every(key=>['auth_token','continue_path'].includes(key));}catch{return false;}
 }
 export async function voiceRequest<T>(action:Action):Promise<T>{
  if(import.meta.env.DEV&&preview)return preview(action) as Promise<T>;

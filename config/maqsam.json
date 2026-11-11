@@ -1,8 +1,6 @@
 {
   "application": "wassel-developers",
-  "baseDomain": "mq.maqsam.com",
-  "apiOrigin": "https://api.mq.maqsam.com",
-  "portalOrigin": "https://portal.mq.maqsam.com",
+  "apiOriginPattern": "^https://api\\.[a-z0-9-]+\\.maqsam\\.com$",
   "enabled": false,
   "recordingBucket": "maqsam-recordings",
   "recordingMaxBytes": 26214400,

@@ -1,5 +1,7 @@
 # Maqsam receiving phone
 
+> **Current architecture:** Maqsam is one provider of the calling connection. Dialer, autologin and agent lookups resolve the company's stored API origin and Vault credentials; the voice manifest is off. See [Calling connection](calling.md). The account and device notes below are historical, not activation evidence.
+
 The Home Screen web app can embed the existing Maqsam dialer. Maqsam owns the
 Answer/Hang up/Mute controls and voice connection. This feature adds no custom
 voice SDK, SIP implementation, background microphone, or native lock-screen call

@@ -8,7 +8,6 @@ let preview:Preview|null=null;
 export function installIncomingPreview(value:Preview){if(!import.meta.env.DEV)throw new Error('Development preview only');preview=value;}
 export const incomingEnabled=()=>binding.enabled||(import.meta.env.DEV&&!!preview);
 export const incomingPreview=()=>import.meta.env.DEV&&!!preview;
-export const maqsamPhoneUrl=binding.portalUrl;
 export function liveCalls(rows:IncomingCall[],now=Date.now()) {return rows.filter(c=>c.state==='ringing'&&Number.isFinite(Date.parse(c.expires_at))&&Date.parse(c.expires_at)>now);}
 export async function loadSettings():Promise<IncomingSettings|null>{
  if(incomingPreview())return preview!.settings();if(!incomingEnabled()||!supabase)return null;

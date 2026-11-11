@@ -5,7 +5,7 @@ import {useAppStore} from '@/stores/appStore';
 import {voiceEnabled} from '@/lib/maqsamVoice/client';
 import {openVoicePhone,refreshVoiceStatus,useVoicePhone} from '@/lib/maqsamVoice/store';
 import {externalPhoneIsCurrent,prefersExternalPhone,prepareExternalPhone,useExternalPhone} from '@/lib/maqsamVoice/external';
-import binding from '../../config/maqsam-voice.json';
+import {maqsamPortalUrl} from '@/lib/maqsam/external';
 const messages:Record<string,string>={
  'Voice receiving is not activated':'استقبال المكالمات داخل التطبيق غير مفعّل بعد',
  'Your Maqsam receiving phone is not configured':'لم يتم إعداد هاتف الاستقبال لحسابك بعد',
@@ -58,7 +58,7 @@ function ReceivingPhonePanel(){
    {state.loading&&<p role="status" className="p-4">{isAr?'جارٍ فتح الهاتف…':'Opening phone…'}</p>}
    {state.error&&<div className="p-4"><p role="alert">{isAr?(messages[state.error]??'تعذر الاتصال بمقسم؛ أعد المحاولة'):state.error}</p>{!state.url&&<button type="button" onClick={()=>void openVoicePhone()} className="border rounded-lg p-2 mt-3">{isAr?'إعادة المحاولة':'Retry'}</button>}</div>}
    {state.url&&<iframe title={isAr?'هاتف مقسم':'Maqsam phone'} src={state.url} allow="microphone; autoplay" referrerPolicy="no-referrer" className="w-full border-0" style={{height:480}}/>}
-   {state.url&&<div className="p-4"><p className="text-sm text-charcoal/70">{isAr?'اسمح بالميكروفون واختر «متاح». أجب من الهاتف أعلاه وأبقِ التطبيق مفتوحاً.':'Allow the microphone and select Available. Answer in the phone above and keep this app open.'}</p><div className="mt-3 flex flex-wrap gap-3 text-sm"><button type="button" onClick={()=>void refreshVoiceStatus()} className="inline-flex gap-2 items-center"><RefreshCw size={15}/>{isAr?'تحديث الحالة':'Check status'}</button><a href={`${binding.portalOrigin}/phone/dialer`} target="_blank" rel="noopener noreferrer" className="inline-flex gap-2 items-center"><ExternalLink size={15}/>{isAr?'فتح مقسم مستقلاً':'Open Maqsam separately'}</a></div></div>}
+   {state.url&&<div className="p-4"><p className="text-sm text-charcoal/70">{isAr?'اسمح بالميكروفون واختر «متاح». أجب من الهاتف أعلاه وأبقِ التطبيق مفتوحاً.':'Allow the microphone and select Available. Answer in the phone above and keep this app open.'}</p><div className="mt-3 flex flex-wrap gap-3 text-sm"><button type="button" onClick={()=>void refreshVoiceStatus()} className="inline-flex gap-2 items-center"><RefreshCw size={15}/>{isAr?'تحديث الحالة':'Check status'}</button><a href={maqsamPortalUrl(state.url) ?? undefined} target="_blank" rel="noopener noreferrer" className="inline-flex gap-2 items-center"><ExternalLink size={15}/>{isAr?'فتح مقسم مستقلاً':'Open Maqsam separately'}</a></div></div>}
   </div>
  </aside>,document.body);
 }

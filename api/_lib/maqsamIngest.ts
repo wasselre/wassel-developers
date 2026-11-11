@@ -1,6 +1,6 @@
 import { getServiceSupabase } from './supabaseServer.js';
 import { normalizePhone } from '../../src/lib/phone.js';
-import { type MaqsamCall, MAQSAM_CHANNEL_ID, mapMaqsamDirection, mapMaqsamSentiment, mapMaqsamStatus, maqsamCallUuid, parseCall } from './maqsam.js';
+import { type MaqsamCall, type MaqsamConnection, maqsamCallData, maqsamCallUuid, parseCall, resolveApiMaqsamConnection } from './maqsam.js';
 import { archiveMaqsamRecording } from './maqsamAssets.js';
 
 export interface MaqsamIngestResult { id: string; maqsamId: string; skipped?: 'internal'; recording?: string }
@@ -19,44 +19,23 @@ export function providerPhone(raw: string | null | undefined): string | null {
   if (!raw || !/^[+0-9\s()-]+$/.test(raw)) return null;
   const trimmed = raw.trim();
   if (trimmed.startsWith('0') && !trimmed.startsWith('00')) return normalizePhone(trimmed);
-  const digits = trimmed.replace(/\D/g,'').replace(/^00/,'');
+  const digits = trimmed.replace(/\D/g, '').replace(/^00/, '');
   return /^[1-9]\d{7,14}$/.test(digits) ? `+${digits}` : null;
 }
-/** Metadata + Sales evidence commit atomically. Audio failures remain visible and retryable. */
-export async function ingestMaqsamCall(input: MaqsamCall, _rawEvent?: unknown): Promise<MaqsamIngestResult> {
-  const call = parseCall(input); const maqsamId = String(call.id); const id = await maqsamCallUuid(maqsamId);
-  if (call.type === 'internal') return { id, maqsamId, skipped: 'internal' };
+
+/** The same trusted ingest path as Edge imports; audio remains independently retryable. */
+export async function ingestMaqsamCall(input: MaqsamCall, _rawEvent?: unknown, suppliedConnection?: MaqsamConnection): Promise<MaqsamIngestResult> {
+  const call = parseCall(input); const maqsamId = String(call.id); const fallbackId = await maqsamCallUuid(maqsamId);
+  if (call.type === 'internal') return { id: fallbackId, maqsamId, skipped: 'internal' };
+  const connection = suppliedConnection ?? await resolveApiMaqsamConnection();
+  const data = maqsamCallData(call);
+  const contactPhone = providerPhone(typeof data.customer_phone === 'string' ? data.customer_phone : null);
+  if (!contactPhone) throw new Error('Call has no valid customer number.');
+  data.customer_phone = contactPhone;
   const supa = getServiceSupabase();
-  const direction = mapMaqsamDirection(call.type); const status = mapMaqsamStatus(call.state);
-  const contactPhone = providerPhone(direction === 'inbound' ? call.callerNumber : call.calleeNumber);
-  if (!contactPhone || !/^\+[1-9]\d{7,14}$/.test(contactPhone)) throw new Error('Call has no valid customer number.');
-  const creationTime = new Date(call.timestamp! * 1000).toISOString();
-  const text = transcriptionText(call); const summary = callSummary(call);
-  const emails = (call.agents ?? []).map(a => a.email?.trim().toLowerCase()).filter((e): e is string => !!e);
-  let agentUserId: string | null = null;
-  if (emails.length) {
-    const { data, error } = await supa.from('app_maqsam_agents').select('user_id,email').eq('enabled', true).in('email', emails);
-    if (error) throw new Error('Agent attribution lookup failed.');
-    agentUserId = data?.find(a => a.email === emails[0])?.user_id ?? null;
-  }
-  const log = {
-    id, channel_id: MAQSAM_CHANNEL_ID, provider: 'maqsam', direction, status,
-    caller_number: call.callerNumber ?? null, callee_number: call.calleeNumber ?? null,
-    contact_phone: contactPhone, agent_user_id: agentUserId, agent_name: call.agents?.[0]?.name ?? null,
-    duration_seconds: typeof call.duration === 'number' && Number.isFinite(call.duration) ? Math.max(0, Math.floor(call.duration)) : null,
-    ...(summary ? { summary } : {}), sentiment: mapMaqsamSentiment(call.sentiment),
-    ...(text ? { transcription: { text, words: [], segments: call.segments ?? [] } } : {}),
-    raw_event: { maqsamId, referenceId: call.referenceId, state: call.state, type: call.type }, creation_time: creationTime,
-  };
-  const mirror = {
-    call_id: id, provider: 'maqsam', maqsam_call_id: maqsamId, reference_id: call.referenceId,
-    direction, status, customer_phone: contactPhone, duration_seconds: log.duration_seconds,
-    call_time: creationTime, agent_name: agentUserId,
-    ...(summary ? { ai_summary: summary } : {}), ...(text ? { transcription_text: text } : {}),
-    sentiment: log.sentiment, recording_url: null,
-  };
-  const { error } = await supa.rpc('app_maqsam_ingest', { p_id: id, p_log: log, p_data: mirror });
-  if (error) throw new Error('Call and Sales evidence could not be saved.');
-  const recording = status !== 'active' && status !== 'ringing' ? await archiveMaqsamRecording(id, maqsamId) : 'pending';
+  const { data: id, error } = await supa.rpc('app_telephony_ingest_service', { p_connection: connection.connectionId, p_call: data });
+  if (error || typeof id !== 'string') throw new Error('Call and Sales evidence could not be saved.');
+  const status = typeof data.status === 'string' ? data.status : 'unknown';
+  const recording = status !== 'active' && status !== 'ringing' ? await archiveMaqsamRecording(id, maqsamId, connection) : 'pending';
   return { id, maqsamId, recording };
 }

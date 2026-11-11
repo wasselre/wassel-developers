@@ -1,8 +1,8 @@
 import { maqsam as binding } from '../../config/runtimeBindings.js';
 import { getServiceSupabase } from './supabaseServer.js';
-import { fetchRecording } from './maqsam.js';
+import { fetchRecording, type MaqsamConnection } from './maqsam.js';
 
-export async function archiveMaqsamRecording(id: string, providerId: string): Promise<string> {
+export async function archiveMaqsamRecording(id: string, providerId: string, connection?: MaqsamConnection): Promise<string> {
   const supa = getServiceSupabase();
   const { data: claim, error } = await supa.rpc('app_maqsam_asset_claim', { p_id: id, p_provider_id: providerId });
   if (error) throw new Error('Recording retry state could not be claimed.');
@@ -14,7 +14,7 @@ export async function archiveMaqsamRecording(id: string, providerId: string): Pr
   let state = 'pending'; let code: string | null = null; let byteLength: number | null = null; let sha256: string | null = null;
   const path = `${id}.mp3`;
   try {
-    const bytes = await fetchRecording(providerId);
+    const bytes = await fetchRecording(providerId, connection);
     if (bytes) {
       const { error: uploadError } = await supa.storage.from(binding.recordingBucket).upload(path, bytes, { contentType: 'audio/mpeg', upsert: true });
       if (uploadError) throw new Error('storage_upload_failed');

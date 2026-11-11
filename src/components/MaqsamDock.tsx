@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Phone, Minus, X, Maximize2, RefreshCw, ExternalLink, Volume2, Copy } from 'lucide-react';
-import { maqsam as binding } from '../../config/runtimeBindings.js';
+import { maqsamPortalUrl } from '@/lib/maqsam/external';
 import { useAppStore } from '@/stores/appStore';
 import { useMaqsamDialer } from '@/lib/maqsam/store';
 import { maqsamApi, maqsamEnabled, syncAgentCalls, syncCalls, type AgentStatus } from '@/lib/maqsam/client';
@@ -110,7 +110,7 @@ export default function MaqsamDock() {
         <div className="maqsam-dock-actions"><button type="button" onClick={() => void testSound()}><Volume2 size={14}/>{isAr ? 'اختبار الصوت' : 'Test sound'}</button><button type="button" onClick={() => void checkStatus()}><RefreshCw size={14}/>{isAr?'تحديث الحالة':'Check status'}</button></div>
         {soundMessage && <p className="maqsam-hint" role="status">{soundMessage}</p>}
         <div className="maqsam-dock-actions"><button type="button" disabled={syncing} onClick={() => void sync()}><RefreshCw size={14}/>{isAr ? 'تحديث المكالمات' : 'Sync calls'}</button>
-        <a href={`${binding.portalOrigin}/phone/dialer`} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/>{isAr ? 'فتح هاتف مقسم مستقلاً' : 'Open Maqsam phone separately'}</a></div>
+        <a href={maqsamPortalUrl(state.url) ?? undefined} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/>{isAr ? 'فتح هاتف مقسم مستقلاً' : 'Open Maqsam phone separately'}</a></div>
         {syncError && <p role="alert" className="maqsam-error">{syncError}</p>}
       </>}
     </div>

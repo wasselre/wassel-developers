@@ -2,7 +2,5 @@
   "application": "wassel-developers",
   "functionName": "maqsam-incoming-alerts",
   "functionRegion": "ap-south-1",
-  "portalOrigin": "https://portal.mq.maqsam.com",
-  "apiOrigin": "https://api.mq.maqsam.com",
   "enabled": false
 }

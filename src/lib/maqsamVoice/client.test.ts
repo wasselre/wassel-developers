@@ -4,8 +4,8 @@ vi.mock('@/lib/supabase',()=>({supabase:{auth:{getSession:async()=>({data:{sessi
 vi.mock('../../../config/maqsam-voice.json',async(load)=>({default:{...((await load()) as {default:object}).default,enabled:true}}));
 afterEach(()=>{vi.unstubAllGlobals();});
 describe('trusted receiving URL',()=>{
- const valid='https://portal.mq.maqsam.com/autologin?auth_token=token&continue_path=%2Fphone%2Fdialer';
- it('accepts the account-specific idle dialer only',()=>{expect(validVoiceUrl(valid)).toBe(true);for(const bad of [valid.replace('portal.mq.maqsam.com','attacker.example'),valid.replace('continue_path=%2Fphone%2Fdialer','continue_path=%2Fphone%2Fdialer%23autodial%3D966500000001'),valid+'&phone=966500000001',valid+'#autodial=966500000001',valid.replace('https://','https://user@'),'/autologin'])expect(validVoiceUrl(bad)).toBe(false);});
+ const valid='https://portal.fake1.maqsam.com/autologin?auth_token=token&continue_path=%2Fphone%2Fdialer';
+ it('accepts the account-specific idle dialer only',()=>{expect(validVoiceUrl(valid)).toBe(true);for(const bad of [valid.replace('portal.fake1.maqsam.com','attacker.example'),valid.replace('continue_path=%2Fphone%2Fdialer','continue_path=%2Fphone%2Fdialer%23autodial%3D966500000001'),valid+'&phone=966500000001',valid+'#autodial=966500000001',valid.replace('https://','https://user@'),'/autologin'])expect(validVoiceUrl(bad)).toBe(false);});
 });
 describe('receiving phone requests',()=>{
  it('run the function next to the Mumbai database and send only headers its CORS allow-list accepts',async()=>{

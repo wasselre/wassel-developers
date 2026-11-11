@@ -1,0 +1,21 @@
+{
+  "application": "wassel-developers",
+  "enabled": false,
+  "providers": {
+    "hatif": {
+      "enabled": false,
+      "apiOrigin": "https://api.voxa.sa"
+    },
+    "maqsam": {
+      "enabled": false,
+      "apiOriginPattern": "^https://api\\.[a-z0-9-]+\\.maqsam\\.com$"
+    }
+  },
+  "recordingBucket": "call-recordings",
+  "recordingMaxBytes": 26214400,
+  "signedUrlSeconds": 300,
+  "testCallWaitMinutes": 10,
+  "contactSyncWritesPerTick": 45,
+  "silentHoursAlert": 8,
+  "apiPaths": ["/api/telephony/connection"]
+}

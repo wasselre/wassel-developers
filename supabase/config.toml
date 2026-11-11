@@ -5,3 +5,11 @@ verify_jwt = false
 
 [functions.delete-user]
 verify_jwt = false
+
+# Provider HMAC/channel-key authentication, not a browser JWT.
+[functions.hatif-call]
+verify_jwt = false
+
+# The database scheduler authenticates with its own random Bearer secret.
+[functions.hatif-contact-sync]
+verify_jwt = false

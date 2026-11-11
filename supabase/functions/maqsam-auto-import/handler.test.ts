@@ -52,8 +52,8 @@ describe('Automatic Maqsam import',()=>{
   }
  });
  it('only performs GET reads to the exact account, rejecting redirects and oversized audio',async()=>{
-  const transport=vi.fn(async()=>new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}}));const provider=createProvider('https://api.mq.maqsam.com','key','secret',transport);
-  await expect(provider.recording('1',2)).rejects.toThrow('Audio too large');expect(transport).toHaveBeenCalledWith('https://api.mq.maqsam.com/v3/recording/id/1',expect.objectContaining({method:'GET',redirect:'error'}));
+  const transport=vi.fn(async()=>new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'audio/mpeg'}}));const provider=createProvider('https://api.fake1.maqsam.com','key','secret',transport);
+  await expect(provider.recording('1',2)).rejects.toThrow('Audio too large');expect(transport).toHaveBeenCalledWith('https://api.fake1.maqsam.com/v3/recording/id/1',expect.objectContaining({method:'GET',redirect:'error'}));
   await expect(provider.get('../token')).rejects.toThrow('Invalid call ID');expect(()=>createProvider('https://wrong.invalid','key','secret',transport)).toThrow();
  });
 });

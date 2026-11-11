@@ -42,6 +42,7 @@
     "api/broker-portal-send.ts",
     "api/tracked-link.ts",
     "api/tracked-links/create.ts",
+    "api/telephony/connection.ts",
     "api/ai-billing/pay.ts",
     "api/ai-billing/confirm.ts",
     "api/ai-billing/moyasar-webhook.ts",

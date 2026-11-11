@@ -37,6 +37,6 @@ export function validSessionUrl(value: string): boolean {
   try {
     const url = new URL(value);
     if (import.meta.env.DEV && preview && url.origin === window.location.origin && url.pathname === '/maqsam-preview.html') return true;
-    return url.origin === binding.portalOrigin && !url.username && !url.password && url.pathname === '/autologin' && !!url.searchParams.get('auth_token');
+    return /^https:\/\/portal\.[a-z0-9-]+\.maqsam\.com$/.test(url.origin) && !url.username && !url.password && url.pathname === '/autologin' && !!url.searchParams.get('auth_token');
   } catch { return false; }
 }

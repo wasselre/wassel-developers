@@ -315,6 +315,7 @@ function statusLabelOf(s: CallStatus, isAr: boolean): string {
     cancelled: 'ملغاة',
     failed: 'فشلت',
     ringing: 'يرن',
+    unknown: 'غير معروفة',
   };
   const en: Record<CallStatus, string> = {
     active: 'Active',
@@ -326,6 +327,7 @@ function statusLabelOf(s: CallStatus, isAr: boolean): string {
     cancelled: 'Cancelled',
     failed: 'Failed',
     ringing: 'Ringing',
+    unknown: 'Unknown',
   };
   return (isAr ? ar : en)[s];
 }
@@ -341,6 +343,7 @@ function statusBadgeClass(s: CallStatus): string {
     case 'failed': return 'bg-charcoal/10 text-charcoal/70';
     case 'ringing':
     case 'active': return 'bg-gold/30 text-chocolate';
+    case 'unknown': return 'bg-charcoal/10 text-charcoal/70';
   }
 }
 

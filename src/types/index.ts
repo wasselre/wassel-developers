@@ -2341,7 +2341,8 @@ export type CallStatus =
   | 'no_answer'
   | 'cancelled'
   | 'failed'
-  | 'ringing';
+  | 'ringing'
+  | 'unknown';
 
 export type CallSentiment = 'positive' | 'neutral' | 'negative' | 'mixed' | 'unknown';
 

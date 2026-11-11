@@ -4,5 +4,5 @@
   "enabled": false,
   "ringSeconds": 90,
   "maxCallAgeSeconds": 120,
-  "portalUrl": "https://portal.mq.maqsam.com/phone/dialer"
+  "portalPath": "/phone/dialer"
 }

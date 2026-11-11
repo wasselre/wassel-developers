@@ -3,11 +3,12 @@ import {PhoneIncoming,VolumeX,ExternalLink} from 'lucide-react';
 import {useAppStore} from '@/stores/appStore';
 import {supabase} from '@/lib/supabase';
 import {startPoll} from '@/lib/poll';
-import {incomingEnabled,incomingPreview,loadCalls,loadSettings,liveCalls,maqsamPhoneUrl,SETTINGS_SAVED_EVENT,type IncomingCall,type IncomingSettings} from '@/lib/maqsamIncoming/client';
+import {incomingEnabled,incomingPreview,loadCalls,loadSettings,liveCalls,SETTINGS_SAVED_EVENT,type IncomingCall,type IncomingSettings} from '@/lib/maqsamIncoming/client';
 import {armRingtone,resetRingtone,soundReady,startRingtone,stopRingtone} from '@/lib/maqsamIncoming/ringtone';
 import {healDevice} from '@/lib/maqsamIncoming/device';
 import {openVoicePhone,useVoicePhone} from '@/lib/maqsamVoice/store';
 import {voiceEnabled} from '@/lib/maqsamVoice/client';
+import {openMaqsamDialer} from '@/lib/maqsam/session';
 
 // Realtime (filtered to this recipient) delivers a ring at once; this poll is only a safety net.
 const SAFETY_POLL_MS=30_000;
@@ -73,7 +74,7 @@ export default function MaqsamIncomingAlerts(){
   {!connected&&<p role="alert" className="bg-white border rounded-xl p-3">{isAr?'تعذر الاتصال بتنبيهات المكالمات':'Call alert connection unavailable'}</p>}
   {visibleCalls.map(c=><section key={c.provider_id} role="alert" aria-label={isAr?'مكالمة واردة':'Incoming call'} className="bg-white shadow-xl rounded-2xl border border-copper/30 p-5 mb-3">
    <div className="flex items-center gap-3"><PhoneIncoming size={26} className="text-copper"/><div><h2 className="font-semibold text-copper">{isAr?'مكالمة واردة من مقسم':'Incoming Maqsam call'}</h2><p dir="ltr" className="text-lg">{c.caller_phone||(isAr?'رقم غير متاح':'Number unavailable')}</p></div></div>
-   <div className="flex flex-wrap gap-2 mt-4">{voiceEnabled()&&voice?.active&&voice.incomingEnabled?<button type="button" onClick={()=>{stopRingtone();setMuted(old=>new Set(old).add(c.provider_id));void openVoicePhone();}} className="rounded-xl bg-copper text-white px-4 py-2 inline-flex items-center gap-2"><PhoneIncoming size={16}/>{isAr?'فتح هاتف الاستقبال':'Open receiving phone'}</button>:<a href={maqsamPhoneUrl} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-copper text-white px-4 py-2 inline-flex items-center gap-2"><ExternalLink size={16}/>{isAr?'فتح مقسم':'Open Maqsam'}</a>}<button type="button" onClick={()=>setMuted(old=>{const next=new Set(old);if(next.has(c.provider_id))next.delete(c.provider_id);else next.add(c.provider_id);return next;})} className="rounded-xl border px-4 py-2 inline-flex items-center gap-2"><VolumeX size={16}/>{muted.has(c.provider_id)?(isAr?'إعادة الصوت':'Resume sound'):(isAr?'كتم هذه المكالمة':'Silence this call')}</button></div>
+   <div className="flex flex-wrap gap-2 mt-4">{voiceEnabled()&&voice?.active&&voice.incomingEnabled?<button type="button" onClick={()=>{stopRingtone();setMuted(old=>new Set(old).add(c.provider_id));void openVoicePhone();}} className="rounded-xl bg-copper text-white px-4 py-2 inline-flex items-center gap-2"><PhoneIncoming size={16}/>{isAr?'فتح هاتف الاستقبال':'Open receiving phone'}</button>:<button type="button" onClick={()=>void openMaqsamDialer()} className="rounded-xl bg-copper text-white px-4 py-2 inline-flex items-center gap-2"><ExternalLink size={16}/>{isAr?'فتح مقسم':'Open Maqsam'}</button>}<button type="button" onClick={()=>setMuted(old=>{const next=new Set(old);if(next.has(c.provider_id))next.delete(c.provider_id);else next.add(c.provider_id);return next;})} className="rounded-xl border px-4 py-2 inline-flex items-center gap-2"><VolumeX size={16}/>{muted.has(c.provider_id)?(isAr?'إعادة الصوت':'Resume sound'):(isAr?'كتم هذه المكالمة':'Silence this call')}</button></div>
   </section>)}
   {message&&<p role="status" className="bg-white p-2 rounded-xl">{message}</p>}
  </div>;

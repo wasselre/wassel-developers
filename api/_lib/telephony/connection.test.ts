@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthError } from '../auth.js';
+import { connectionAction, type ConnectionDependencies } from '../../telephony/connection.js';
+import type { RpcClient } from './database.js';
+import type { TelephonyCredentials } from './providers.js';
+
+const id = '00000000-0000-4000-8000-000000000011';
+const safeStatus = [{ id, provider: 'hatif', credentials_saved: true, channels: [{ id: 'channel-1', signing_key_saved: true }] }];
+const credentials: TelephonyCredentials = { connection_id: id, provider: 'hatif', status: 'draft', api_origin: null, client_id: 'synthetic-client', client_secret: 'synthetic-secret' };
+
+function setup(overrides: Partial<ConnectionDependencies> = {}) {
+  const serviceRpc = vi.fn(async (name: string) => ({ data: name === 'app_telephony_credentials' ? credentials : { saved: true }, error: null }));
+  const callerRpc = vi.fn(async (name: string) => ({ data: name === 'app_telephony_connection_action' && name.includes('create') ? { connection_id: id } : safeStatus, error: null }));
+  const provider = { channels: vi.fn(async () => [{ id: '00000000-0000-4000-8000-000000000021', name: 'Synthetic line', number: '+966500000000' }]), users: vi.fn(async () => [{ id: 'agent-1', userId: 'agent-1', name: 'Agent', email: 'agent@example.test', active: true }]) };
+  const deps: ConnectionDependencies = {
+    requirePermission: vi.fn(async () => {}), caller: () => ({ rpc: callerRpc }) as unknown as RpcClient,
+    service: () => ({ rpc: serviceRpc }) as unknown as RpcClient, hatif: () => provider,
+    maqsamAgents: vi.fn(async () => []), ...overrides,
+  };
+  return { deps, serviceRpc, callerRpc, provider };
+}
+const request = (body: unknown) => new Request('https://app.invalid/api/telephony/connection', { method: 'POST', headers: { Authorization: 'Bearer synthetic' }, body: JSON.stringify(body) });
+beforeEach(() => vi.clearAllMocks());
+
+describe('calling connection endpoint', () => {
+  it('denies a caller without the connection permission before any database or provider work', async () => {
+    const { deps, callerRpc, serviceRpc } = setup({ requirePermission: vi.fn(async () => { throw new AuthError(403, 'Workspace permission required.'); }) });
+    const response = await connectionAction(request({ action: 'create_draft', provider: 'hatif' }), deps);
+    expect(response.status).toBe(403); expect(callerRpc).not.toHaveBeenCalled(); expect(serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('uses the caller JWT for local actions and never reflects submitted credentials', async () => {
+    const { deps, callerRpc } = setup();
+    for (const action of ['create_draft', 'pause', 'resume', 'archive', 'rotate_webhook_secret', 'save_channel_signing_key', 'status']) {
+      const response = await connectionAction(request({ action, connection_id: action === 'create_draft' ? undefined : id, provider: 'hatif', provider_channel_id: 'channel-1', signing_key: 'synthetic-signing-key' }), deps);
+      expect(response.status).toBe(200);
+    }
+    const response = await connectionAction(request({ action: 'save_credentials', connection_id: id, client_id: 'synthetic-client', client_secret: 'synthetic-secret' }), deps);
+    expect(JSON.stringify(await response.json())).not.toContain('synthetic-secret');
+    expect(callerRpc).toHaveBeenCalledWith('app_telephony_connection_action', expect.objectContaining({ p_action: 'save_credentials' }));
+  });
+
+  it('uses the staff mapping permission and no broader provider privilege', async () => {
+    const { deps, callerRpc, serviceRpc } = setup();
+    await connectionAction(request({ action: 'map_agent', connection_id: id, provider_user_id: 'agent-1', user_id: id, mapped_by: 'manual' }), deps);
+    expect(deps.requirePermission).toHaveBeenCalledWith(expect.anything(), [['technical', 'calls.agents_map']]);
+    expect(callerRpc).toHaveBeenCalledWith('app_telephony_connection_action', expect.objectContaining({ p_action: 'map_agent' }));
+    expect(serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('checks Hatif, saves its channels, and advances to waiting for a test call', async () => {
+    const { deps, serviceRpc, provider } = setup();
+    const response = await connectionAction(request({ action: 'check', connection_id: id }), deps);
+    expect(response.status).toBe(200); expect(provider.channels).toHaveBeenCalledOnce();
+    expect(serviceRpc).toHaveBeenCalledWith('app_telephony_service_action', expect.objectContaining({ p_action: 'save_channels' }));
+    expect(serviceRpc).toHaveBeenCalledWith('app_telephony_service_action', expect.objectContaining({ p_action: 'check_succeeded' }));
+    expect(JSON.stringify(await response.json())).not.toContain('synthetic-secret');
+  });
+
+  it('loads Hatif staff for email matching and keeps Maqsam on its documented Agents/default-channel contract', async () => {
+    const { deps, provider, serviceRpc } = setup();
+    await connectionAction(request({ action: 'list_agents', connection_id: id }), deps);
+    expect(provider.users).toHaveBeenCalledOnce();
+    const maqsam = { ...credentials, provider: 'maqsam' as const, api_origin: 'https://api.fake1.maqsam.com' };
+    serviceRpc.mockImplementation(async (name: string) => ({ data: name === 'app_telephony_credentials' ? maqsam : { saved: true }, error: null }));
+    await connectionAction(request({ action: 'list_channels', connection_id: id }), deps);
+    expect(serviceRpc).toHaveBeenCalledWith('app_telephony_service_action', expect.objectContaining({ p_action: 'save_channels', p_payload: { channels: [{ id: 'default', name: 'Maqsam', number: null }] } }));
+    await connectionAction(request({ action: 'check', connection_id: id }), deps);
+    expect(deps.maqsamAgents).toHaveBeenCalledWith(maqsam);
+  });
+
+  it('records only a generic provider-check failure and refuses invalid stored origins', async () => {
+    const { deps, serviceRpc } = setup({ hatif: () => { throw new Error('sensitive upstream detail'); } });
+    const response = await connectionAction(request({ action: 'check', connection_id: id }), deps);
+    expect(response.status).toBe(502);
+    expect(serviceRpc).toHaveBeenCalledWith('app_telephony_service_action', expect.objectContaining({ p_action: 'check_failed', p_payload: { error: 'Provider check failed. Verify the credentials and try again.' } }));
+    expect(JSON.stringify(await response.json())).not.toContain('sensitive upstream detail');
+    serviceRpc.mockImplementation(async (name: string) => ({ data: name === 'app_telephony_credentials' ? { ...credentials, provider: 'maqsam', api_origin: 'https://evil.invalid' } : { saved: true }, error: null }));
+    await expect(connectionAction(request({ action: 'check', connection_id: id }), deps)).resolves.toMatchObject({ status: 503 });
+    expect(deps.maqsamAgents).not.toHaveBeenCalled();
+  });
+});

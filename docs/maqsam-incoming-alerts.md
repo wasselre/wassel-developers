@@ -1,5 +1,7 @@
 # Incoming Maqsam alerts
 
+> **Current architecture:** Maqsam is one provider of the calling connection. Its API origin and Vault credentials are resolved per company; the incoming and voice manifests are off. See [Calling connection](calling.md). The notes below are historical and do not describe an active release.
+
 The incoming capability is enabled in app configuration for the explicitly
 authorized release. The migration starts with routing disabled and no recipient;
 deployment selects the approved owner account explicitly. Deployment is separate

@@ -7,9 +7,7 @@ export const isolation = {
 
 export const maqsam = {
   "application": "wassel-developers",
-  "baseDomain": "mq.maqsam.com",
-  "apiOrigin": "https://api.mq.maqsam.com",
-  "portalOrigin": "https://portal.mq.maqsam.com",
+  "apiOriginPattern": "^https://api\\.[a-z0-9-]+\\.maqsam\\.com$",
   "enabled": false,
   "recordingBucket": "maqsam-recordings",
   "recordingMaxBytes": 26214400,
@@ -19,6 +17,30 @@ export const maqsam = {
     "/api/maqsam/settings",
     "/api/maqsam/sync-calls",
     "/api/maqsam/recording"
+  ]
+};
+
+export const telephony = {
+  "application": "wassel-developers",
+  "enabled": false,
+  "providers": {
+    "hatif": {
+      "enabled": false,
+      "apiOrigin": "https://api.voxa.sa"
+    },
+    "maqsam": {
+      "enabled": false,
+      "apiOriginPattern": "^https://api\\.[a-z0-9-]+\\.maqsam\\.com$"
+    }
+  },
+  "recordingBucket": "call-recordings",
+  "recordingMaxBytes": 26214400,
+  "signedUrlSeconds": 300,
+  "testCallWaitMinutes": 10,
+  "contactSyncWritesPerTick": 45,
+  "silentHoursAlert": 8,
+  "apiPaths": [
+    "/api/telephony/connection"
   ]
 };
 

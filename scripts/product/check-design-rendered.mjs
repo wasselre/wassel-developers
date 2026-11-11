@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { runInNewContext } from 'node:vm';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const port = Number(process.env.DESIGN_PREVIEW_PORT || 5191);
-const origin = `http://127.0.0.1:${port}`;
-const previewUrl = `${origin}/design-standard-preview.html`;
+const previewPath = '/design-standard-preview.html';
+const previewSourcePath = '/src/dev/designStandardPreview.tsx';
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -25,17 +26,71 @@ function browserExecutable() {
   return candidates.find((candidate) => candidate && existsSync(candidate)) || null;
 }
 
-async function servesPreview() {
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close();
+        reject(new Error('Could not allocate a design preview port'));
+        return;
+      }
+      const { port } = address;
+      server.close((error) => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
+export function decodeRawModule(text) {
+  const match = /^\s*export\s+default\s+([\s\S]*?);?\s*$/.exec(text);
+  if (!match) throw new Error('Vite did not return a raw source module');
+  const value = runInNewContext(match[1], Object.create(null), { timeout: 1000 });
+  if (typeof value !== 'string') throw new Error('Vite raw source export was not a string');
+  return value;
+}
+
+export async function assertPreviewSource(origin, expected = readFileSync(`${root}${previewSourcePath}`, 'utf8')) {
+  let response;
   try {
-    const response = await fetch(previewUrl, { signal: AbortSignal.timeout(1500) });
-    return response.ok && (await response.text()).includes('/src/dev/designStandardPreview.tsx');
+    response = await fetch(`${origin}${previewSourcePath}?raw`, { signal: AbortSignal.timeout(5000) });
+  } catch (error) {
+    throw new Error(`DESIGN_PREVIEW_URL cannot serve this worktree: ${error.message}`);
+  }
+  if (!response.ok) throw new Error(`DESIGN_PREVIEW_URL source check returned ${response.status}`);
+  const served = decodeRawModule(await response.text());
+  if (served !== expected) throw new Error('DESIGN_PREVIEW_URL belongs to another worktree or has different preview source');
+}
+
+function previewUrl(origin) {
+  return `${origin}${previewPath}`;
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(previewSourcePath);
   } catch {
     return false;
   }
 }
 
 async function startServer() {
-  if (await servesPreview()) return null;
+  const configured = process.env.DESIGN_PREVIEW_URL?.trim();
+  if (configured) {
+    const url = new URL(configured);
+    const origin = url.origin;
+    await assertPreviewSource(origin);
+    const urlForPreview = url.pathname.endsWith('.html') ? url.href : previewUrl(origin);
+    if (!await servesPreview(urlForPreview)) throw new Error('DESIGN_PREVIEW_URL does not serve the design preview');
+    return { child: null, url: urlForPreview };
+  }
+
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const url = previewUrl(origin);
   const child = spawn(process.execPath, [
     'node_modules/vite/bin/vite.js',
     '--host', '127.0.0.1',
@@ -44,20 +99,103 @@ async function startServer() {
   ], { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
   let spawnError = null;
   child.once('error', (error) => { spawnError = error; });
-  const deadline = Date.now() + 30000;
-  while (Date.now() < deadline) {
-    if (spawnError) throw spawnError;
-    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
-    if (await servesPreview()) return child;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+  try {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+      if (await servesPreview(url)) {
+        await assertPreviewSource(origin);
+        return { child, url };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error('Vite did not serve the design preview within 30 seconds');
+  } catch (error) {
+    child.kill('SIGTERM');
+    throw error;
   }
-  child.kill('SIGTERM');
-  throw new Error('Vite did not serve the design preview within 30 seconds');
 }
 
-async function checkState(page, state, width, height) {
+async function checkButtonStates(page, state) {
+  const busy = page.locator('.standard-button--busy').first();
+  const busySnapshot = await busy.ariaSnapshot();
+  if (!busySnapshot.includes('جارٍ إرسال الوحدتين') || await busy.getAttribute('aria-busy') !== 'true') {
+    throw new Error(`${state}: busy button lost its accessible name or busy state: ${busySnapshot}`);
+  }
+  if (await busy.getAttribute('aria-live') !== null) throw new Error(`${state}: Button must not be its own live region`);
+
+  const disabled = page.getByRole('button', { name: 'إرسال الوحدات', exact: true });
+  const disabledStyle = await disabled.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, border: style.borderTopColor, color: style.color };
+  });
+  if (disabledStyle.background !== 'rgb(248, 245, 233)'
+    || disabledStyle.border !== 'rgba(107, 66, 38, 0.2)'
+    || disabledStyle.color !== 'rgb(107, 66, 38)') {
+    throw new Error(`${state}: disabled style ${JSON.stringify(disabledStyle)}`);
+  }
+}
+
+async function checkAutomaticSave(page) {
+  const button = page.locator('button[data-save-count]');
+  const before = await button.boundingBox();
+  await button.click();
+  await page.waitForSelector('button[data-save-count][aria-busy="true"]');
+  const busySnapshot = await button.ariaSnapshot();
+  if (!busySnapshot.includes('حفظ بيانات سارة') || await button.getAttribute('aria-busy') !== 'true') {
+    throw new Error(`automatic save: busy accessible state ${busySnapshot}`);
+  }
+  await button.evaluate((element) => element.click());
+  await page.waitForSelector('button[data-save-count][data-result="saved"]');
+  if (await button.getAttribute('data-save-count') !== '1') throw new Error('automatic save: busy click fired twice');
+  const saved = await button.boundingBox();
+  if (!before || !saved || before.width !== saved.width || before.height !== saved.height) {
+    throw new Error('automatic save: button size changed');
+  }
+  await button.evaluate((element) => element.click());
+  if (await button.getAttribute('data-save-count') !== '1') throw new Error('automatic save: result click fired twice');
+  await page.waitForSelector('button[data-save-count]:not([data-result])', { timeout: 3000 });
+}
+
+async function checkFailureAndFocus(page) {
+  const retry = page.getByRole('button', { name: 'إعادة المحاولة', exact: true });
+  await retry.click();
+  await page.waitForSelector('.standard-failure-banner__retry-failure');
+  if (!await retry.evaluate((element) => document.activeElement === element)) {
+    throw new Error('failure retry: focus did not return to retry after failure');
+  }
+  await retry.click();
+  await page.waitForSelector('.standard-failure-banner', { state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.id === 'preview-name');
+
+  const show = page.getByRole('button', { name: 'إظهار رسالة الفشل', exact: true });
+  await show.click();
+  await page.waitForSelector('.standard-failure-banner');
+  await page.getByRole('button', { name: 'إغلاق', exact: true }).click();
+  await page.waitForSelector('.standard-failure-banner', { state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.id === 'preview-name');
+  await show.click();
+  await page.waitForSelector('.standard-failure-banner');
+}
+
+async function checkUndo(page) {
+  const bar = page.locator('.standard-undo-bar');
+  if (!await bar.isVisible()) throw new Error('undo: directly loaded state did not show the bar');
+  if (await bar.getAttribute('role') !== null) throw new Error('undo: bar must use the shared live region');
+  const undo = bar.getByRole('button', { name: 'تراجع', exact: true });
+  const box = await undo.boundingBox();
+  if (!box || box.width >= 100) throw new Error(`undo: ordinary button reserved save-result width (${box?.width})`);
+  await undo.click();
+  await bar.waitFor({ state: 'detached' });
+  if (await page.locator('.standard-live-region').textContent() !== 'نقلنا سارة إلى: موعد') {
+    throw new Error('undo: shared live-region announcement missing');
+  }
+}
+
+async function checkState(page, state, width, height, url) {
   await page.setViewportSize({ width, height });
-  await page.goto(`${previewUrl}?state=${state}`, { waitUntil: 'networkidle' });
+  await page.goto(`${url}?state=${state}`, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
 
   const mainButtons = page.locator('button[data-tone="main"]:visible');
@@ -153,6 +291,12 @@ async function checkState(page, state, width, height) {
   });
   if (contrast.failures.length) throw new Error(`${state}: contrast ${JSON.stringify(contrast.failures)}`);
 
+  await checkButtonStates(page, state);
+  if (state === 'computer') {
+    await checkAutomaticSave(page);
+    await checkFailureAndFocus(page);
+  }
+  if (state === 'undo') await checkUndo(page);
   console.log(`ok ${state}: one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
 }
 
@@ -166,22 +310,26 @@ async function main() {
   }
   if (!existsSync(executablePath)) throw new Error(`Browser executable does not exist: ${executablePath}`);
 
-  let server = null;
+  let child = null;
   let browser = null;
   try {
-    server = await startServer();
+    const server = await startServer();
+    child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
     const page = await browser.newPage();
-    await checkState(page, 'phone', 390, 844);
-    await checkState(page, 'computer', 1366, 900);
+    await checkState(page, 'phone', 390, 844, server.url);
+    await checkState(page, 'computer', 1366, 900, server.url);
+    await checkState(page, 'undo', 390, 844, server.url);
     console.log('Design rendered checks passed.');
   } finally {
     if (browser) await browser.close();
-    if (server) server.kill('SIGTERM');
+    if (child) child.kill('SIGTERM');
   }
 }
 
-main().catch((error) => {
-  console.error(`FAIL design rendered checks: ${error.message}`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL design rendered checks: ${error.message}`);
+    process.exitCode = 1;
+  });
+}

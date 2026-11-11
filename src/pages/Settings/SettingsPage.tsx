@@ -7,7 +7,6 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { canAccessPage } from '@/lib/permissions';
 import { serviceOn } from '@/lib/services';
-import { useCanAccessPage } from '@/hooks/usePermission';
 import {
   Hammer, Zap, Languages, Megaphone,
   Building2, Users, ChevronRight,

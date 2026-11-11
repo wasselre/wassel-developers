@@ -67,6 +67,18 @@ export interface AppUser {
   is_active: boolean;
 }
 
+export interface CallingHealthRow {
+  connection_id: string;
+  provider: 'hatif' | 'maqsam';
+  status: string;
+  health_status: 'ok' | 'off' | 'stale' | 'error';
+  silent: boolean;
+  needs_credentials: boolean;
+  last_error: string | null;
+  provider_auth_failures: number;
+  silent_hours_alert: number;
+}
+
 export type CallingErrorCode = 'wrong_credentials' | 'no_channels' | 'provider_unavailable' | 'invalid_provider_response' | 'test_call_timeout' | 'request_failed';
 
 export const EMPTY_SETTINGS: CallingSettings = {

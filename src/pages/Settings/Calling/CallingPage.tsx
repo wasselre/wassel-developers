@@ -10,7 +10,7 @@ import StaffMapping from './StaffMapping';
 import { initialWizard, wizardReducer } from './wizard';
 import type { AppUser, CallingAgent } from './types';
 
-export default function CallingPage() {
+export default function CallingPage({ pollIntervalMs }: { pollIntervalMs?: number } = {}) {
   const isAr = useAppStore(state => state.language) === 'ar';
   const canMap = useHas('technical', 'calls.agents_map');
   const canContactSync = useHas('technical', 'calls.contact_sync_manage');
@@ -70,7 +70,7 @@ export default function CallingPage() {
       {!loaded && <p className="text-sm text-chocolate">{isAr ? 'جارٍ قراءة الربط…' : 'Reading the connection…'}</p>}
       {loaded && <>
         {wizard.connection && <ConnectionOverview connection={wizard.connection} isAr={isAr} busy={busy} onAction={action} />}
-        {wizard.connection?.status !== 'paused' && <ConnectionWizard state={wizard} dispatch={dispatch} isAr={isAr} />}
+        {wizard.connection?.status !== 'paused' && <ConnectionWizard state={wizard} dispatch={dispatch} isAr={isAr} pollIntervalMs={pollIntervalMs} />}
         {wizard.connection?.status === 'paused' && <section className="rounded-2xl border border-sand/30 bg-white p-5"><p className="text-base text-chocolate">{isAr ? 'استأنف الربط من الأعلى عندما تكون جاهزاً. سيطلب التطبيق مكالمة تجريبية جديدة.' : 'Resume from above when ready. The app will ask for a new test call.'}</p></section>}
         {wizard.connection && <StaffMapping connection={wizard.connection} users={users} canMap={canMap} isAr={isAr} onMap={mapAgent} />}
         <CallingSettingsPanel isAr={isAr} canContactSync={canContactSync} canTranscribe={canTranscribe} />

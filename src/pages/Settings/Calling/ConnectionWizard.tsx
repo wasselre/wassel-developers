@@ -6,7 +6,7 @@ import { CallingApiError, connectionRequest, draftConnection, hatifWebhookUrl } 
 import type { CallingErrorCode, CallingProvider } from './types';
 import type { WizardEvent, WizardState } from './wizard';
 
-interface Props { state: WizardState; dispatch: Dispatch<WizardEvent>; isAr: boolean }
+interface Props { state: WizardState; dispatch: Dispatch<WizardEvent>; isAr: boolean; pollIntervalMs?: number }
 
 const stepNumbers = { provider: 1, credentials: 2, check: 3, webhook: 4, test_call: 5, staff: 6, live: 7 };
 
@@ -22,7 +22,7 @@ export function callingErrorText(code: CallingErrorCode, isAr: boolean): string 
   return isAr ? messages[code][0] : messages[code][1];
 }
 
-export default function ConnectionWizard({ state, dispatch, isAr }: Props) {
+export default function ConnectionWizard({ state, dispatch, isAr, pollIntervalMs = 10_000 }: Props) {
   const { connection, provider, step, busy, error } = state;
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
@@ -81,9 +81,9 @@ export default function ConnectionWizard({ state, dispatch, isAr }: Props) {
       } catch { if (live) dispatch({ type: 'FAIL', error: 'provider_unavailable' }); }
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), 10_000);
+    const timer = window.setInterval(() => void poll(), pollIntervalMs);
     return () => { live = false; window.clearInterval(timer); };
-  }, [step, connection?.id, error, dispatch]);
+  }, [step, connection?.id, error, dispatch, pollIntervalMs]);
 
   const webhook = connection ? hatifWebhookUrl(connection.id) : '';
   const copyWebhook = async () => {

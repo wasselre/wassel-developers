@@ -140,6 +140,16 @@ The guarded `app-calling-recording-wallet` daily job sums active recording bytes
 - C6 AI calling remains a later optional capability with its own resources, permissions and billing.
 - Wire the setup registry import and browser/API editions helpers when those shared streams land; the AI-services stream supplies the transcription worker.
 
+## Local preview
+
+With no database configured, run `npm run dev -- --port 5207 --strictPort` and open <http://localhost:5207/calling-preview.html>. The entry refuses production mode or a configured database. It renders the real Calling page, access guards and health banner against an in-memory backend; provider, API and database requests are blocked. The sample ID, secret and channel signing keys never leave the browser. This does not activate any provider capability or prove live delivery.
+
+Use `?lang=en` for English, `?role=viewer` for a role without `calls.connection_manage`, or `?role=mapper` for a role with only `calls.agents_map`; both restricted roles are refused by the real page grant. `?switches=off` hides the page and its preview navigation entry. The toolbar switches these without editing the URL.
+
+`?state=<name>` accepts `none` (provider choice), `credentials`, `check`, `wrong-key`, `no-channels`, `webhook`, `waiting`, `timeout`, `staff`, `live`, `maqsam`, `paused`, `failed`, and `unhealthy`. Live Hatif has two channels in mixed webhook/signing states, proposed and confirmed mappings, an inactive linked user and a last call. The failed and unhealthy states exercise the health banner.
+
+In `waiting`, **Simulate the first test call** signs the full synthetic Call Completed example from [the Hatif specification](calling/providers/hatif.md#44-example-payload) and passes it through `createHatifWebhookHandler` and its normalizer in memory. The real reducer advances to staff only after the resulting call is read. `staff` seeds the waiting state and performs the same delivery automatically; preview polling is accelerated to 250 ms. In `timeout`, retry the wait before or after simulating so polling resumes.
+
 ## Verification and remaining live work
 
 Local-only checks use PGlite, fake project origins and synthetic credentials. Run:

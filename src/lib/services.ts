@@ -1,5 +1,12 @@
 import { apiPathEnabled } from '@/lib/isolation/policy';
 
+let previewServices: Record<string, boolean> | null = null;
+
+export function setPreviewService(path: string, enabled: boolean): void {
+  if (!import.meta.env.DEV) throw new Error('A stand-in service switch is for local previews only.');
+  previewServices = { ...previewServices, [path]: enabled };
+}
+
 /**
  * Whether this deployment answers an /api path. Every other path gets 503
  * CAPABILITY_DISABLED from middleware.ts, so a screen hides what depends on a
@@ -8,7 +15,7 @@ import { apiPathEnabled } from '@/lib/isolation/policy';
  * scripts/product/check-services.mjs fails on a call to a path nobody decided on.
  */
 export function serviceOn(path: string): boolean {
-  return apiPathEnabled(path);
+  return (import.meta.env.DEV ? previewServices?.[path] : undefined) ?? apiPathEnabled(path);
 }
 
 /** The service behind a custom button's action. An action not listed needs none. */

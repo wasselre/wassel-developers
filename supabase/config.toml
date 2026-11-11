@@ -13,3 +13,7 @@ verify_jwt = false
 # The database scheduler authenticates with its own random Bearer secret.
 [functions.hatif-contact-sync]
 verify_jwt = false
+
+# The scheduler authenticates with its own Bearer secret.
+[functions.maqsam-auto-import]
+verify_jwt = false

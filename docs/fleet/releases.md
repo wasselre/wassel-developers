@@ -100,3 +100,22 @@ pg_cron keeps a row for every run of every job and never deletes them: the test 
 - The schema comparison covers the company's own schemas (`public`, `app_private`), storage policies and buckets, and scheduled jobs. Supabase's own schemas and server environment variables are not compared.
 - The scheduler keeps every run and indexes only the run id, so the health page reads the newest 20,000 runs (about two days); a job that ran earlier than that shows no last run. Until a release applies the clean-up above, the run history keeps growing by about 9,000 rows a day per company.
 - Code switches set in a server's environment do not show on the health page.
+
+## Breaking changes are checked
+
+`node scripts/fleet/check-compat.mjs` checks migration files whose 14-digit version is newer than `since` in `scripts/fleet/accepted-breaking.json`. Files at or below that baseline are already part of the chain and are grandfathered. The check also runs beside `check-chain.mjs` in `scripts/verify.mjs` and CI. It reads only local SQL; it does not contact a company or a provider.
+
+It reports dropped tables, columns, functions, views, schemas and types; table and column renames; and column type changes. Comments, strings and dollar-quoted function bodies are ignored. A file may create and then drop its own temporary object, and trigger, policy and index drops are not treated as breaking old code. A dropped function immediately recreated under the same name is reported as `replace_function`, whether or not its argument list changed, so the replacement needs an explicit review.
+
+An intentional break needs an entry in the `accepted` array that names the exact migration file and object reported by the check:
+
+```json
+{
+  "file": "<14-digit version>_<name>.sql",
+  "object": "public.old_table",
+  "stoppedUsingIn": "<release id or commit>",
+  "why": "Where it was verified that old callers no longer use this object."
+}
+```
+
+`stoppedUsingIn` identifies the release or commit after which deployed code no longer uses the old object. `why` records the evidence for that decision. An entry for a different file or object does not silence the check.

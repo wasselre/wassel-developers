@@ -36,6 +36,8 @@ jobs:
       - run: npm run check:isolation
       - run: node scripts/audit-isolation.mjs
       - run: npm run check:service-clients
+      # Migration files stay ordered and backward compatible (AGENTS.md, Product rule 5).
+      - run: node scripts/fleet/check-chain.mjs && node scripts/fleet/check-compat.mjs
       - run: node scripts/product/check-neutral.mjs
       # No feature without a permission (AGENTS.md, Product rule 1).
       - run: node scripts/product/check-access.mjs

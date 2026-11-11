@@ -6,6 +6,7 @@ const cli = vi.hoisted(() => ({
   registry: { companies: { synthetic: { slug: 'synthetic', ref: 'fake-synthetic-1' } } },
 }));
 vi.mock('./lib/supabase.mjs', () => ({ runSql: cli.runSql }));
+vi.mock('./lib/registry.mjs', () => ({ readRegistry: vi.fn(async () => cli.registry) }));
 vi.mock('./lib/project.mjs', () => ({ readCompanySecrets: () => ({}) }));
 vi.mock('./lib/apply.mjs', () => ({ readOnly: (run) => run }));
 vi.mock('node:fs', async (importOriginal) => {

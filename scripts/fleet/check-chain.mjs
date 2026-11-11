@@ -82,7 +82,7 @@ export function outsideFunctionBodies(sql) {
   return out;
 }
 
-const DATA_WRITE = /\b(INSERT\s+INTO|UPDATE(?!\s+(?:OR|OF|SET)\b)|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:(?:"?([A-Za-z_][A-Za-z0-9_$]*)"?\s*)\.\s*)?"?([A-Za-z_][A-Za-z0-9_$]*)"?/gi;
+const DATA_WRITE = /\b(INSERT\s+INTO|UPDATE(?!\s+(?:OR|OF|SET|ON)\b)|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:(?:"?([A-Za-z_][A-Za-z0-9_$]*)"?\s*)\.\s*)?"?([A-Za-z_][A-Za-z0-9_$]*)"?/gi;
 const allowedTable = (table) => ALLOWED_TABLES.has(table) || /^app_.*_(?:settings|catalog|kinds|types)$/.test(table);
 
 /** New files only: return a file/line/table problem for every top-level business-row write. */

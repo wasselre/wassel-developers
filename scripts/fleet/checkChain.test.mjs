@@ -67,11 +67,12 @@ describe('business data in new migrations', () => {
     expect(problems[0]).toMatch(/fixture\.sql:12 .*public\.collections/);
   });
 
-  it('does not mistake trigger events or conflict updates for table targets', () => {
+  it('does not mistake trigger events, conflict updates or privilege grants for table targets', () => {
     const sql = [
       'CREATE TRIGGER append_only BEFORE UPDATE OR DELETE ON public.app_entitlement_log FOR EACH ROW EXECUTE FUNCTION app_private.gw_append_only();',
       'CREATE TRIGGER before_change BEFORE UPDATE OF data ON public.records FOR EACH ROW EXECUTE FUNCTION app_private.keep_version();',
       'INSERT INTO public.app_modules VALUES (1) ON CONFLICT (key) DO UPDATE SET name_en = EXCLUDED.name_en;',
+      'GRANT SELECT, INSERT, UPDATE ON TABLE public.app_ai_bill_difference_overrides TO service_role;',
     ].join('\n');
     expect(checkMigrationData([migration(sql)], [])).toEqual([]);
   });

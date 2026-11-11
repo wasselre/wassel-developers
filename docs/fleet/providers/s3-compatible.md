@@ -82,7 +82,7 @@ Temporary credentials: add `X-Amz-Security-Token` and, for S3, sign it (include 
 
 Addressing: virtual-hosted style `https://<bucket>.<endpoint>/<key>` as in the AWS syntax blocks (`Host: Bucket.s3.amazonaws.com`). Many S3-compatible providers use path style `https://<endpoint>/<bucket>/<key>`; then the bucket is part of `CanonicalURI`. Which style a provider needs is configuration, not documented here.
 
-The fleet's streaming backup uploader uses 64 MiB parts and does not buffer a whole dump in memory. It is **built to the published spec, not observed live**. The captured official pages above do not state a multipart contract to quote, so this document does not present those request details as independently verified here.
+The fleet's streaming backup uploader uses 64 MiB parts and does not buffer a whole dump in memory. It is **built to the published spec, not observed live**. The multipart contract was read from the official S3 API Reference on 2026-11-12 and is quoted in "Multipart upload" at the end of this document; it has not been exercised against a provider.
 
 ### PutObject (single PUT)
 
@@ -246,3 +246,188 @@ Contract tests should assert all three intermediate values: SHA-256 of the canon
 - The old error page `ErrorResponses.html` (sample XML with `RequestId`/`Resource`) redirects away; only `Code`, `Message`, `Key`, `VersionId` from the `Error` data type are confirmed.
 - Path-style versus virtual-hosted addressing and the region string are provider-specific (S3-compatible services differ).
 - `XAmzContentSHA256Mismatch` (wrong payload hash) is not listed in the API_Error page read.
+
+## Multipart upload
+
+- Read on: 2026-11-12. Not exercised against a provider.
+- Sources (official):
+  - https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateMultipartUpload.html
+  - https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPart.html
+  - https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html
+  - https://docs.aws.amazon.com/AmazonS3/latest/API/API_AbortMultipartUpload.html
+  - https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListMultipartUploads.html
+  - https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html (multipart limits)
+  - https://docs.aws.amazon.com/AmazonS3/latest/userguide/upload-objects.html (single PUT limit)
+
+Request syntax below is the general-purpose-bucket form; only the headers the fleet needs are listed (the pages also define checksum, SSE-C, request-payer and expected-bucket-owner headers). Bucket and Key are the only "Required: Yes" parameters besides the query parameters named.
+
+### Limits
+
+| Item | Value (quoted) |
+|---|---|
+| Part size | "5 MiB to 5 GiB. There is no minimum size limit on the last part of your multipart upload." |
+| Parts per upload | 10,000 |
+| Part numbers | "1 to 10,000 (inclusive)" |
+| Maximum object size (multipart) | 48.8 TiB (qfacts); upload-objects says "up to 50 TB" |
+| Single PUT | "With a single `PUT` operation, you can upload a single object up to 5 GB in size." |
+| ListParts / ListMultipartUploads page | 1,000 |
+
+With 64 MiB parts the fleet's ceiling is 10,000 x 64 MiB = 625 GiB per object; a dump larger than that needs a larger part size.
+
+### Signing (all five operations)
+
+CreateMultipartUpload: "You sign each request individually. There is nothing special about signing multipart upload requests." So each call is a normal SigV4 request as above, service `s3`, with `x-amz-content-sha256` signed:
+
+- Create, Abort, ListMultipartUploads: no body, so the empty-string hash.
+- UploadPart: the hex SHA-256 of **that part's bytes** (or `UNSIGNED-PAYLOAD`). UploadPart: "If the upload request is signed with Signature Version 4, then AWS S3 uses the `x-amz-content-sha256` header as a checksum instead of `Content-MD5`." Hashing the part means reading it fully before sending, which a 64 MiB buffer allows.
+- Complete: the hex SHA-256 of the XML body.
+
+Canonical query strings (derived from the rules above, not from an AWS example): `?uploads` -> `uploads=`; `?partNumber=1&uploadId=X` -> `partNumber=1&uploadId=<UriEncode(X)>`; `?uploads&max-uploads=3` -> `max-uploads=3&uploads=`. Upload IDs are opaque; always `UriEncode` them.
+
+### CreateMultipartUpload
+
+```
+POST /{Key+}?uploads HTTP/1.1
+Host: {Bucket}.s3.amazonaws.com
+Content-Type: {ContentType}
+```
+
+No request body. Content-Type, metadata and storage class are set here, not on parts. No special errors listed. Documented example response (trimmed):
+
+```xml
+<InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Bucket>amzn-s3-demo-bucket</Bucket>
+  <Key>example-object</Key>
+  <UploadId>VXBsb2FkIElEIGZvciA2aWWpbmcncyBteS1tb3ZpZS5tMnRzIHVwbG9hZA</UploadId>
+</InitiateMultipartUploadResult>
+```
+
+Fields: `Bucket`, `Key`, `UploadId`. Headers `x-amz-abort-date` / `x-amz-abort-rule-id` appear when a lifecycle rule will abort the upload.
+
+### UploadPart
+
+```
+PUT /{Key+}?partNumber={PartNumber}&uploadId={UploadId} HTTP/1.1
+Host: {Bucket}.s3.amazonaws.com
+Content-Length: {ContentLength}
+Content-MD5: {ContentMD5}
+
+{Body}
+```
+
+- `partNumber` "a positive integer between 1 and 10,000" and `uploadId` are required. Re-sending a part number overwrites the earlier part, so a retry of one part is safe.
+- `Content-MD5` is optional (required only with object lock parameters).
+- Body: the part's binary data.
+- Response `200`, empty body, header `ETag`: "You need to retain this value for use when you send the Complete Multipart Upload request." Documented example (trimmed):
+
+```
+HTTP/1.1 200 OK
+ETag: "b54357faf0632cce46e942fa68356b38"
+Content-Length: 0
+```
+
+- Special error: `NoSuchUpload` 404 ("The upload ID might be invalid, or the multipart upload might have been aborted or completed.").
+
+### CompleteMultipartUpload
+
+```
+POST /{Key+}?uploadId={UploadId} HTTP/1.1
+Host: {Bucket}.s3.amazonaws.com
+```
+
+Body (documented example, quoted):
+
+```xml
+<CompleteMultipartUpload>
+ <Part>
+    <PartNumber>1</PartNumber>
+   <ETag>"a54357aff0632cce46d942af68356b38"</ETag>
+ </Part>
+ <Part>
+    <PartNumber>2</PartNumber>
+   <ETag>"0c78aef83f66abc1fa1e8477f296d394"</ETag>
+ </Part>
+ <Part>
+   <PartNumber>3</PartNumber>
+   <ETag>"acbd18db4cc2f85cedef654fccc4a4d8"</ETag>
+ </Part>
+</CompleteMultipartUpload>
+```
+
+The Request Syntax block adds the namespace: `<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`.
+
+- List every part, ascending by `PartNumber`, each with the `ETag` returned by its UploadPart.
+- ETag quoting: the documented example sends each ETag **with its double quotes**, as the UploadPart `ETag` header returned it. The page does not say whether an unquoted value is accepted; send the header value verbatim.
+- "You can't use `Content-Type: application/x-www-form-urlencoded`"; sending no Content-Type still works.
+- Optional: `If-None-Match: *` (412 if the key exists), `x-amz-mp-object-size` (400 `InvalidRequest` on mismatch).
+- **A `200 OK` can carry an error.** S3 sends 200 early, keeps the connection alive with whitespace, and may then return an `<Error>` body. Parse the body: success only when it is `CompleteMultipartUploadResult`. The page says to be prepared to retry failed requests, including 500s.
+
+Documented example response (trimmed):
+
+```xml
+<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+ <Location>http://amzn-s3-demo-bucket.s3.<Region>.amazonaws.com/Example-Object</Location>
+ <Bucket>amzn-s3-demo-bucket</Bucket>
+ <Key>Example-Object</Key>
+ <ETag>"3858f62230ac3c915f300c664312c11f-9"</ETag>
+</CompleteMultipartUploadResult>
+```
+
+Fields: `Location`, `Bucket`, `Key`, `ETag` (opaque, not an MD5 of the object), optional checksums; header `x-amz-version-id` when versioned.
+
+Special errors:
+
+| Code | HTTP | Meaning (quoted, trimmed) |
+|---|---|---|
+| `EntityTooSmall` | 400 | "Each part must be at least 5 MB in size, except the last part." |
+| `InvalidPart` | 400 | "the specified ETag might not have matched the uploaded part's ETag" |
+| `InvalidPartOrder` | 400 | "The parts list must be specified in order by part number." |
+| `NoSuchUpload` | 404 | upload ID invalid, aborted or completed |
+
+`EntityTooSmall` is reported by Complete, not by UploadPart.
+
+### AbortMultipartUpload
+
+```
+DELETE /{Key+}?uploadId={UploadId} HTTP/1.1
+Host: {Bucket}.s3.amazonaws.com
+```
+
+No body. Response `204`, no body. Error: `NoSuchUpload` 404. Parts still in flight "might or might not succeed", so abort may need repeating; the page says to confirm with ListParts that no parts remain. On any failed backup the uploader should abort, and treat `NoSuchUpload` on abort as already gone.
+
+### ListMultipartUploads
+
+```
+GET /?uploads&delimiter={Delimiter}&encoding-type={EncodingType}&key-marker={KeyMarker}&max-uploads={MaxUploads}&prefix={Prefix}&upload-id-marker={UploadIdMarker} HTTP/1.1
+Host: {Bucket}.s3.amazonaws.com
+```
+
+All query parameters except `uploads` are optional; no body. `max-uploads` 1 to 1,000 (default 1,000). While `IsTruncated` is `true`, repeat with `key-marker=<NextKeyMarker>` and `upload-id-marker=<NextUploadIdMarker>`. Sorted by key, then initiation time. No special errors listed. Documented example (trimmed to one upload):
+
+```xml
+<ListMultipartUploadsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Bucket>bucket</Bucket>
+  <KeyMarker></KeyMarker>
+  <UploadIdMarker></UploadIdMarker>
+  <NextKeyMarker>my-movie.m2ts</NextKeyMarker>
+  <NextUploadIdMarker>YW55IGlkZWEgd2h5IGVsdmluZydzIHVwbG9hZCBmYWlsZWQ</NextUploadIdMarker>
+  <MaxUploads>3</MaxUploads>
+  <IsTruncated>true</IsTruncated>
+  <Upload>
+    <Key>my-movie.m2ts</Key>
+    <UploadId>VXBsb2FkIElEIGZvciBlbHZpbmcncyBteS1tb3ZpZS5tMnRzIHVwbG9hZA</UploadId>
+    <StorageClass>STANDARD</StorageClass>
+    <Initiated>2010-11-10T20:48:33.000Z</Initiated>
+  </Upload>
+</ListMultipartUploadsResult>
+```
+
+Use it with `prefix=` to find and abort uploads a crashed run left behind (they are billed until completed or aborted).
+
+### Not confirmed
+
+- Whether S3 accepts an unquoted ETag in Complete (only quoted values appear in the docs).
+- Whether `EntityTooSmall` uses MB or MiB: the error text says "5 MB", the limits table "5 MiB". 64 MiB parts clear both.
+- The 48.8 TiB versus "50 TB" maximum object size: two official pages differ; irrelevant at the fleet's 625 GiB ceiling.
+- The canonical query strings above are derived from the SigV4 rules, not from an AWS example; no official signed multipart vector was found.
+- S3-compatible providers may differ (minimum part size, ETag format, the 200-with-error behaviour); confirm in a contract test per provider.

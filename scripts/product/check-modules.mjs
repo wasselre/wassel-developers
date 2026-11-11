@@ -9,6 +9,8 @@ export const NON_CAPABILITY_CONFIGS = new Set([
   'auth-settings.json',
   'builders.json',
   'editions.json',
+  // Fleet deployment routing, cross-checked against module edgeFunctions below.
+  'edge-functions.json',
   'engineering.json',
   'isolation.json',
   'modules.json',
@@ -258,6 +260,7 @@ export function checkRepository(root, injected = {}) {
     readFileSync(join(root, 'worker/src/appWhatsAppAgent/index.ts'), 'utf8'),
   );
   const edgeFunctions = injected.edgeFunctions ?? edgeFunctionInventory(root);
+  const edgeFunctionDeployment = injected.edgeFunctionDeployment ?? readJson(root, 'config/edge-functions.json');
 
   const knownPages = new Set([...pages.keys(), ...routes]);
   const pageOwners = owners(modules, 'pages', 'page', problems, knownPages);
@@ -290,6 +293,17 @@ export function checkRepository(root, injected = {}) {
 
   const edgeOwners = owners(modules, 'edgeFunctions', 'edge function', problems, edgeFunctions);
   for (const fn of edgeOwners.keys()) requireOne(edgeOwners, fn, 'edge function', problems, { known: edgeFunctions });
+  for (const [fn, key] of Object.entries(edgeFunctionDeployment.byCapability ?? {})) {
+    if (!moduleKeys.includes(key)) {
+      problems.push(`edge function ${fn} in config/edge-functions.json belongs to unknown module ${key}`);
+      continue;
+    }
+    const module = modules.find((candidate) => candidate.key === key);
+    const declared = [...(module.edgeFunctions ?? []), ...(module.planned?.edgeFunctions ?? [])];
+    if (!declared.includes(fn)) {
+      problems.push(`edge function ${fn} in config/edge-functions.json is assigned to ${key} but missing from that module's current or planned edgeFunctions`);
+    }
+  }
 
   problems.push(...importBoundaryProblems(root, modules, editions));
   return [...new Set(problems)].sort();

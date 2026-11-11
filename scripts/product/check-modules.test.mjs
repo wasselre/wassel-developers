@@ -64,6 +64,20 @@ describe('module repository check', () => {
     manifest.modules.find((module) => module.key === 'sales').requires = 'whatsapp_line';
     expect(checkRepository(root, { manifest })).toContain('module sales requires must be an array');
   }, 60_000);
+
+  it('rejects unknown edge-function module mappings', () => {
+    const edgeFunctionDeployment = { byCapability: { 'maqsam-auto-import': 'unknown_module' } };
+    expect(checkRepository(root, { edgeFunctionDeployment })).toContain(
+      'edge function maqsam-auto-import in config/edge-functions.json belongs to unknown module unknown_module',
+    );
+  }, 60_000);
+
+  it('requires edge functions in the assigned module current or planned inventory', () => {
+    const edgeFunctionDeployment = { byCapability: { 'maqsam-auto-import': 'marketing' } };
+    expect(checkRepository(root, { edgeFunctionDeployment })).toContain(
+      "edge function maqsam-auto-import in config/edge-functions.json is assigned to marketing but missing from that module's current or planned edgeFunctions",
+    );
+  }, 60_000);
 });
 
 describe('worker lane parser', () => {

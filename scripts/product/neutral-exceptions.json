@@ -42,7 +42,7 @@
     {"file":"scripts/fleet/accepted-drift.json","max":17,"reason":"Fleet release evidence names the registered company whose reviewed migration hashes these rows pin."},
     {"file":"scripts/fleet/ai-billing.mjs","max":1,"reason":"Command usage example for the registered fleet company; no credentials or customer business rows."},
     {"file":"scripts/fleet/aiBilling.test.mjs","max":17,"reason":"Synthetic fleet-script tests using registered slugs and a generic test display name."},
-    {"file":"scripts/fleet/fleet.test.mjs","max":16,"reason":"Synthetic PGlite rollout fixtures use the registered fleet slugs; no live company access."},
+    {"file":"scripts/fleet/fleet.test.mjs","max":18,"reason":"Synthetic PGlite rollout and registry tests use the registered fleet slugs; no live company access."},
     {"file":"scripts/fleet/lib/chain.mjs","max":1,"reason":"Historical comment records that the pinned migration pair was applied on the named companies."},
     {"file":"scripts/fleet/new-company.mjs","max":2,"reason":"CLI usage example names an existing fleet company; no credentials or business data."},
     {"file":"scripts/lib/assistant-database.mjs","max":1,"reason":"Test database helper uses a generic synthetic test-company display name."},

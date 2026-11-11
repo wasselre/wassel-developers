@@ -1,0 +1,59 @@
+import { jsonError, jsonOk } from './auth.js';
+import { makeServiceClient } from './serviceClient.js';
+import { isWhatsAppLineOrderState } from '../../src/lib/whatsappLineOrders/types.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_CALLBACK_BODY = 16_384;
+
+export async function validLineServiceSignature(
+  rawBody: string,
+  timestamp: string | null,
+  signature: string | null,
+  secret: string | undefined,
+  now = Date.now(),
+): Promise<boolean> {
+  if (!secret || !timestamp || !/^\d{10}$/.test(timestamp) || !signature || !/^[0-9a-f]{64}$/i.test(signature)) return false;
+  const at = Number(timestamp) * 1000;
+  if (!Number.isFinite(at) || Math.abs(now - at) > 300_000) return false;
+  try {
+    const key = await globalThis.crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const bytes = new Uint8Array(32);
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Number.parseInt(signature.slice(i * 2, i * 2 + 2), 16);
+    return await globalThis.crypto.subtle.verify('HMAC', key, bytes, new TextEncoder().encode(`${timestamp}.${rawBody}`));
+  } catch {
+    return false;
+  }
+}
+
+export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonError(405, 'POST required.');
+  if (Number(req.headers.get('content-length') ?? 0) > MAX_CALLBACK_BODY) return jsonError(413, 'Request too large.');
+  const rawBody = await req.text();
+  if (new TextEncoder().encode(rawBody).length > MAX_CALLBACK_BODY) return jsonError(413, 'Request too large.');
+  const timestamp = req.headers.get('x-wassel-timestamp');
+  const signature = req.headers.get('x-wassel-signature');
+  if (!(await validLineServiceSignature(rawBody, timestamp, signature, process.env.APP_WHATSAPP_LINE_SERVICE_KEY))) {
+    return jsonError(401, 'Invalid line-service signature.');
+  }
+  let input: Record<string, unknown>;
+  try { input = JSON.parse(rawBody) as Record<string, unknown>; } catch { return jsonError(400, 'Invalid JSON body.'); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return jsonError(400, 'Invalid JSON body.');
+  const eventId = typeof input.event_id === 'string' ? input.event_id.trim() : '';
+  const orderId = typeof input.order_id === 'string' ? input.order_id : '';
+  const detail = input.detail ?? {};
+  if (!eventId || eventId.length > 200 || !UUID.test(orderId) || !isWhatsAppLineOrderState(input.state)) return jsonError(400, 'Invalid callback event.');
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return jsonError(400, 'detail must be an object.');
+  const service = makeServiceClient('api:whatsapp-line-order-callback');
+  if (!service) return jsonError(500, 'Server database settings are missing.');
+  const { data, error } = await service.rpc('app_whatsapp_line_order_advance', {
+    p_order: orderId,
+    p_state: input.state,
+    p_event_id: eventId,
+    p_detail: detail,
+  });
+  if (error) {
+    const status = error.code === 'WS404' ? 404 : error.code === 'WS422' ? 422 : error.code === 'WS409' ? 409 : 500;
+    return jsonError(status, error.message);
+  }
+  return jsonOk({ ok: true, order: data });
+}

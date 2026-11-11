@@ -60,6 +60,13 @@ export const whatsapp = {
   "mediaWorkerEnabled": false
 };
 
+export const whatsappLineService = {
+  "orderingEnabled": true,
+  "callbackEnabled": true,
+  "lineServiceEgressEnabled": true,
+  "officialSignupEnabled": false
+};
+
 export const metaAds = {
   "application": "wassel-developers",
   "graphVersion": "v26.0",

@@ -4,22 +4,27 @@
  * policy, as tabs of one page. Who can SEE which chats is an access question,
  * so it lives in Team & Access → Access levels.
  */
-import { MessageCircle, Phone, Bot, BellRing, BadgeCheck, FileText, Tags } from 'lucide-react';
+import { MessageCircle, Phone, Bot, BellRing, BadgeCheck, FileText, Tags, CirclePlus } from 'lucide-react';
 import SettingsTabsShell from './components/SettingsTabsShell';
 import WhatsAppAiPage from './WhatsAppAiPage';
 import WhatsAppSetupPanel from './components/WhatsAppSetupPanel';
+import WhatsAppAddLinePanel from './components/WhatsAppAddLinePanel';
 import WhatsAppLineAlertsPanel from './components/WhatsAppLineAlertsPanel';
 import { useHas } from '@/lib/access/useAccess';
+import { serviceOn } from '@/lib/services';
 import OfficialLinesPanel from '@/pages/WhatsAppCloud/OfficialLinesPanel';
 import TemplatesPanel from '@/pages/WhatsAppCloud/TemplatesPanel';
 import TagsPanel from '@/pages/WhatsAppCloud/TagsPanel';
 
 export default function WhatsAppSettingsPage() {
-  // Holders of the connections permission manage the lines; assistant.view opens the assistant.
+  // Connections, line orders, line alerts and the assistant each have their own key.
   const canConnect = useHas('technical', 'connections.manage');
   const canAssignLines = useHas('sales', 'lines.assign');
   const canAlerts = useHas('technical', 'connections.alerts.manage');
   const canAssistant = useHas('sales', 'assistant.view');
+  const canOrderLines = useHas('technical', 'whatsapp.lines.order');
+  const canCancelLines = useHas('technical', 'whatsapp.lines.cancel');
+  const canViewUsage = useHas('technical', 'whatsapp.usage.view');
   // Official lines on Meta's platform: their templates and the conversation tags (docs/whatsapp/official-platform.md).
   const canTemplates = useHas('sales', 'templates.manage');
   const canTags = useHas('sales', 'tags.manage');
@@ -27,12 +32,13 @@ export default function WhatsAppSettingsPage() {
     <SettingsTabsShell
       titleAr="واتساب"
       titleEn="WhatsApp"
-      descAr="تجهيز خطوط الشركة وربطها لاحقاً. صلاحيات المحادثات تُضبط في «الفريق والصلاحيات»."
-      descEn="Prepare company lines and pair them later. Conversation access is set in Team & Access."
+      descAr="طلب خطوط الشركة وتجهيزها وربطها. صلاحيات المحادثات تُضبط في «الفريق والصلاحيات»."
+      descEn="Order, prepare and pair company lines. Conversation access is set in Team & Access."
       icon={MessageCircle}
       color="#5b3d83"
       tabs={[
         { id: 'numbers', page: 'settings_whatsapp', allowed: canConnect || canAssignLines, ar: 'الاتصال والأرقام', en: 'Connection & numbers', icon: Phone, render: () => <WhatsAppSetupPanel /> },
+        { id: 'add-line', page: 'settings_whatsapp_add_line', allowed: serviceOn('/api/whatsapp/line-order') && (canOrderLines || canCancelLines || canViewUsage), ar: 'إضافة خط', en: 'Add a line', icon: CirclePlus, render: () => <WhatsAppAddLinePanel /> },
         { id: 'official', page: 'settings_whatsapp', allowed: canConnect, ar: 'الخطوط الرسمية', en: 'Official lines', icon: BadgeCheck, render: () => <OfficialLinesPanel /> },
         { id: 'templates', page: 'settings_whatsapp', allowed: canTemplates, ar: 'قوالب الرسائل', en: 'Templates', icon: FileText, render: () => <TemplatesPanel /> },
         { id: 'tags', page: 'settings_whatsapp', allowed: canTags, ar: 'الوسوم', en: 'Tags', icon: Tags, render: () => <TagsPanel /> },

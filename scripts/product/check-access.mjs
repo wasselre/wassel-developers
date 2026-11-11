@@ -95,6 +95,7 @@ export const API_WITHOUT_PERMISSION = {
   'api/sales/sweep.ts': 'service: bearer CRON_SECRET',
   'api/client-summary-worker.ts': 'service: bearer CLIENT_SUMMARY_WORKER_SECRET',
   'api/whatsapp/cloud-tick.ts': 'service: bearer APP_WA_CLOUD_TICK_SECRET',
+  'api/whatsapp/line-order-callback.ts': 'webhook: timestamped HMAC-SHA256 signature from the line service (APP_WHATSAPP_LINE_SERVICE_KEY)',
   'api/whatsapp/agent-turn.ts': 'service: the agent runner\'s secret',
   'api/whatsapp/basic-reply.ts': 'service: the agent runner\'s secret',
   'api/meta-insights.ts': 'service: the scheduler\'s secret, or app_meta_insights_can_refresh, which checks the person in SQL',

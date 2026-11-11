@@ -14,6 +14,7 @@ import { cloudAccountId, cloudPhoneNumberId, permitsWhatsAppCloud } from '../../
 import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines.js';
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
+import { permitsWhatsAppLineService } from '../../src/lib/isolation/whatsappLineService.js';
 
 export { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 
@@ -53,7 +54,7 @@ async function permitsAnyWhatsAppLine(url: URL, method: string): Promise<boolean
 }
 
 async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean> {
-  if (permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
+  if (permitsWhatsAppLineService(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
     || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
     || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
     || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))

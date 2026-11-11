@@ -1,0 +1,179 @@
+import { createHmac } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WhatsAppLineOrder, WhatsAppLineOrderState } from '../../../src/lib/whatsappLineOrders/types';
+
+const f = vi.hoisted(() => ({
+  requirePermission: vi.fn(),
+  scopedRpc: vi.fn(),
+  serviceRpc: vi.fn(),
+  fetch: vi.fn(),
+}));
+
+vi.mock('../isolation', () => ({ isolatedHandler: (handler: unknown) => handler }));
+vi.mock('../auth', () => ({
+  AuthError: class extends Error { constructor(public status: number, message: string) { super(message); } },
+  withAuth: async (_req: Request, handler: (user: unknown) => Promise<Response>) => {
+    try { return await handler({ userId: 'synthetic-user' }); }
+    catch (error) { return Response.json({ error: (error as Error).message }, { status: (error as { status?: number }).status ?? 500 }); }
+  },
+  jsonOk: (body: unknown, status = 200) => Response.json(body, { status }),
+  jsonError: (status: number, error: string) => Response.json({ error }, { status }),
+}));
+vi.mock('../workspaceAccess', () => ({ requirePermission: f.requirePermission }));
+vi.mock('../whatsappChatAccess', () => ({ scopedClient: () => ({ rpc: f.scopedRpc }) }));
+vi.mock('../serviceClient', () => ({ makeServiceClient: () => ({ rpc: f.serviceRpc }) }));
+
+import orderHandler from '../../whatsapp/line-order';
+import callbackHandler from '../../whatsapp/line-order-callback';
+
+const id = '123e4567-e89b-42d3-a456-426614174000';
+const key = 'synthetic-line-service-key';
+const secret = '123456';
+const order = (state: WhatsAppLineOrderState = 'ordered'): WhatsAppLineOrder => ({
+  id, kind: 'wassel', state, phone_e164: '+966551234567', connection_session: null,
+  wallet_subscription_ref: null, requested_by: null, risk_notice_accepted_at: '2026-11-11T00:00:00Z',
+  attempts: 0, failure_reason: null, last_event_id: null,
+  created_at: '2026-11-11T00:00:00Z', updated_at: '2026-11-11T00:00:00Z',
+});
+const listData = (current: WhatsAppLineOrder) => ({
+  orders: [current],
+  settings: { ordering_enabled: true, line_service_configured: false, new_contact_daily_cap: 20, gentle_period_days: 14, gentle_new_contact_daily_cap: 5, included_proxy_gb: 5, grace_days: 7, updated_at: '2026-11-11T00:00:00Z' },
+  prices: {},
+});
+const request = (body: Record<string, unknown>) => new Request('https://app.example.test/api/whatsapp/line-order', {
+  method: 'POST', headers: { Authorization: 'Bearer synthetic-token', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+});
+
+function callback(body: Record<string, unknown>, timestamp = Math.floor(Date.now() / 1000).toString(), signature?: string): Request {
+  const raw = JSON.stringify(body);
+  const signed = signature ?? createHmac('sha256', key).update(`${timestamp}.${raw}`).digest('hex');
+  return new Request('https://app.example.test/api/whatsapp/line-order-callback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-wassel-timestamp': timestamp, 'x-wassel-signature': signed },
+    body: raw,
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', '');
+  vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', '');
+  vi.stubGlobal('fetch', f.fetch);
+  f.requirePermission.mockResolvedValue(undefined);
+  f.scopedRpc.mockImplementation(async (name: string) => {
+    if (name === 'app_whatsapp_line_order_create') return { data: order(), error: null };
+    if (name === 'app_whatsapp_line_order_cancel') return { data: order('cancelled'), error: null };
+    if (name === 'app_whatsapp_line_orders_list') return { data: listData(order('waiting_for_code')), error: null };
+    return { data: null, error: { message: 'unexpected RPC' } };
+  });
+  f.serviceRpc.mockImplementation(async (_name: string, args: { p_state: WhatsAppLineOrderState }) => ({ data: order(args.p_state), error: null }));
+  f.fetch.mockResolvedValue(Response.json({ ignored: true }));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe('line-order route permissions and assisted setup', () => {
+  it('returns 403 before touching an order when the caller lacks the action permission', async () => {
+    f.requirePermission.mockRejectedValue(Object.assign(new Error('Workspace permission required.'), { status: 403 }));
+    const response = await orderHandler(request({ action: 'create', kind: 'wassel', phone: '+966551234567', risk_accepted: true }));
+    expect(response.status).toBe(403);
+    expect(f.requirePermission).toHaveBeenCalledWith(expect.any(Request), [['technical', 'whatsapp.lines.order']]);
+    expect(f.scopedRpc).not.toHaveBeenCalled();
+    expect(f.fetch).not.toHaveBeenCalled();
+  });
+
+  it('uses the caller-scoped create RPC and moves an unconfigured order to needs_help', async () => {
+    const response = await orderHandler(request({ action: 'create', kind: 'wassel', phone: '+966551234567', risk_accepted: true }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ order: { id, state: 'needs_help' } });
+    expect(f.scopedRpc).toHaveBeenCalledWith('app_whatsapp_line_order_create', { p_kind: 'wassel', p_phone: '+966551234567', p_risk_accepted: true });
+    expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_advance', expect.objectContaining({ p_order: id, p_state: 'needs_help', p_detail: { reason: 'line_service_not_configured' } }));
+    expect(f.fetch).not.toHaveBeenCalled();
+  });
+
+  it('forwards a configured create to the one allowed endpoint', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    const response = await orderHandler(request({ action: 'create', kind: 'wassel', phone: '+966551234567', risk_accepted: true }));
+    expect(response.status).toBe(200);
+    expect(f.fetch).toHaveBeenCalledOnce();
+    expect(f.fetch.mock.calls[0][0]).toBe(`https://lines.example.com/v1/line-orders/${id}/create`);
+    expect(f.fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: expect.objectContaining({ Authorization: `Bearer ${key}` }) });
+    expect(f.serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 NOT_CONFIGURED for a code when assisted setup has no line service', async () => {
+    const response = await orderHandler(request({ action: 'send_code', order_id: id, code: secret }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'NOT_CONFIGURED' });
+    expect(f.fetch).not.toHaveBeenCalled();
+    expect(f.serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('validates both secrets and checks the order state before forwarding', async () => {
+    for (const [action, field] of [['send_code', 'code'], ['send_pin', 'pin']] as const) {
+      const invalid = await orderHandler(request({ action, order_id: id, [field]: '12ab' }));
+      expect(invalid.status).toBe(400);
+    }
+    const wrongState = await orderHandler(request({ action: 'send_pin', order_id: id, pin: secret }));
+    expect(wrongState.status).toBe(409);
+    expect(f.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('line-service callback authentication and replay', () => {
+  beforeEach(() => { vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key); });
+  const event = { event_id: 'event-1', order_id: id, state: 'phone_ready', detail: {} };
+
+  it('returns 401 for a bad signature without calling the advance RPC', async () => {
+    const response = await orderHandler(request({ action: 'list' }));
+    expect(response.status).toBe(200);
+    const denied = await callbackHandler(callback(event, undefined, '0'.repeat(64)));
+    expect(denied.status).toBe(401);
+    expect(f.serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('returns 401 for a stale timestamp', async () => {
+    const stale = (Math.floor(Date.now() / 1000) - 301).toString();
+    const response = await callbackHandler(callback(event, stale));
+    expect(response.status).toBe(401);
+    expect(f.serviceRpc).not.toHaveBeenCalled();
+  });
+
+  it('accepts a signed event and leaves a replay at the row returned by the idempotent RPC', async () => {
+    const ready = order('phone_ready');
+    f.serviceRpc.mockResolvedValue({ data: ready, error: null });
+    const first = await callbackHandler(callback(event));
+    const replay = await callbackHandler(callback(event));
+    expect(first.status).toBe(200);
+    expect(replay.status).toBe(200);
+    expect(await first.json()).toEqual({ ok: true, order: ready });
+    expect(await replay.json()).toEqual({ ok: true, order: ready });
+    expect(f.serviceRpc).toHaveBeenCalledTimes(2);
+    expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_advance', { p_order: id, p_state: 'phone_ready', p_event_id: 'event-1', p_detail: {} });
+  });
+});
+
+describe('code and PIN handling', () => {
+  it('never writes a submitted code or PIN to console output or the HTTP response', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
+    f.fetch.mockResolvedValue(Response.json({ secret }, { status: 500 }));
+    const codeResponse = await orderHandler(request({ action: 'send_code', order_id: id, code: secret }));
+    expect(codeResponse.status).toBe(502);
+    f.scopedRpc.mockResolvedValue({ data: listData(order('pin_needed')), error: null });
+    const pinResponse = await orderHandler(request({ action: 'send_pin', order_id: id, pin: secret }));
+    expect(pinResponse.status).toBe(502);
+    const logged = spies.flatMap((spy) => spy.mock.calls);
+    expect(logged.length).toBeGreaterThan(0);
+    expect(JSON.stringify(logged)).not.toContain(secret);
+    expect(await codeResponse.text()).not.toContain(secret);
+    expect(await pinResponse.text()).not.toContain(secret);
+    expect(f.fetch).toHaveBeenCalledTimes(2);
+  });
+});

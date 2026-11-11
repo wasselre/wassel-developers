@@ -324,7 +324,7 @@ export function checkRepository(root) {
 }
 
 /** Page ids whose permission key is arriving in a reviewed parallel change. */
-export const PENDING_PAGE_GRANTS = { settings_plan_contents: 'billing.view arrives with the wallet stream' };
+export const PENDING_PAGE_GRANTS = {};
 
 /** In customPages.ts for old links, with no route or tab left to open. */
 export const RETIRED_PAGES = { follow_up_queue: 'its route was deleted' };

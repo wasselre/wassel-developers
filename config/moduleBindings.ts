@@ -17,12 +17,20 @@ export const modulesConfig = {
         "settings_ai_invoice",
         "settings_ai_usage",
         "settings_document_templates",
+        "settings_plan",
+        "settings_plan_contents",
+        "settings_plan_settings",
+        "settings_plan_statements",
+        "settings_plan_storage",
+        "settings_plan_subscriptions",
+        "settings_plan_usage",
         "settings_team",
         "settings_translations",
         "setup"
       ],
       "apiPrefixes": [
         "/api/ai-billing/",
+        "/api/billing/",
         "/api/files/",
         "/api/version"
       ],
@@ -57,6 +65,10 @@ export const modulesConfig = {
         },
         {
           "kind": "technical",
+          "prefix": "billing."
+        },
+        {
+          "kind": "technical",
           "prefix": "company_files."
         },
         {
@@ -66,6 +78,10 @@ export const modulesConfig = {
         {
           "kind": "technical",
           "prefix": "files."
+        },
+        {
+          "kind": "technical",
+          "prefix": "storage.usage_view"
         },
         {
           "kind": "technical",
@@ -89,22 +105,12 @@ export const modulesConfig = {
         "translationPollLoop"
       ],
       "cronJobs": [
+        "app-billing-renew",
         "app-capture-drain",
-        "app-cron-history-trim"
+        "app-cron-history-trim",
+        "app-storage-snapshot"
       ],
       "planned": {
-        "pages": [
-          "settings_plan_contents"
-        ],
-        "apiPrefixes": [
-          "/api/billing/"
-        ],
-        "permissionPrefixes": [
-          {
-            "kind": "technical",
-            "prefix": "billing."
-          }
-        ],
         "cronJobs": [
           "app-ai-worker-rewake"
         ]

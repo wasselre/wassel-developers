@@ -1,6 +1,9 @@
 {
   "exceptions": [
     {"table": "app_entitlement_log", "reason": "seed log of grandfathered entitlements"},
-    {"table": "app_workspace_role_permissions", "reason": "AGENTS.md access rule: a new permission key is seeded to existing roles in its own migration (catalogue seed, no business rows)"}
+    {"table": "app_workspace_role_permissions", "reason": "AGENTS.md access rule: a new permission key is seeded to existing roles in its own migration (catalogue seed, no business rows)"},
+    {"table": "app_wallet_services", "reason": "seed the company-neutral wallet service catalogue"},
+    {"table": "app_wallet", "reason": "create the single empty wallet settings row with zero balance and postpaid mode"},
+    {"table": "app_subscription_items", "reason": "seed the company-neutral add-on catalogue without prices"}
   ]
 }

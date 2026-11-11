@@ -31,6 +31,17 @@ Run these checks from earliest to latest:
 5. After release, a monthly report lists settings that most companies of one edition change away from the default.
    A default most companies change is the wrong default for that edition.
 
+## Owner question: grandfathering and money (2026-11-11)
+
+Open for the owner: What does "grandfathered" mean for money — free until when? How does an existing customer
+company move to an edition plus add-ons? What does a wallet purchase do over a grandfathered row?
+
+**ASSUMED until the owner decides:** Grandfathered rows stay in place, with no free-until date, until the owner
+converts the company with
+`scripts/fleet/entitlements.mjs apply-edition --allow-company <slug> --replace-grandfathered`. During conversion,
+each paid add-on the company uses is first written as a `custom` row with a note. A wallet purchase over a
+grandfathered row keeps it open-ended, with no `paid_until`, and logs the purchase.
+
 ## Register
 
 When an entry is resolved, replace "open" with the chosen step and name the test that protects the decision.
@@ -38,3 +49,6 @@ When an entry is resolved, replace "open" with the chosen step and name the test
 | Date | Feature | Step chosen | Guarding test | Decided by |
 | --- | --- | --- | --- | --- |
 | 2026-11-11 | Careers/Hire versus HR "recruiting not in v1" | **Open** — no step chosen; owner question 7 asks whether they stay Wassel-only or become a later HR add-on | To be named with the decision | Owner; awaiting decision |
+| 2026-11-11 | Sales split into core sales, `sales_developer` and `sales_marketer` | **Step 2** — split into a module | `scripts/product/check-modules.mjs` import boundary | assumed by the build, awaiting owner |
+| 2026-11-11 | Per-edition sales stage labels and order | **Step 1** — setting with a per-edition default | `entitlements.test`: "Marketers catalogue keeps closed-stage values" | assumed by the build, awaiting owner |
+| 2026-11-11 | Projects & Inventory for marketers: other developers' projects | **Step 2 later** — ED-72, deferred | To be named with ED-72 | assumed by the build, awaiting owner |

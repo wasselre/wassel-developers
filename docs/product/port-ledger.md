@@ -27,8 +27,8 @@ equivalent base behavior, not copied code or exact interface parity. **Not porte
 | `Marketing/contentSettings`, `Marketing/library` | Writing and design profiles, learned libraries, post groups and multi-slide posts | marketers | not ported |
 | `Marketing/ads` | Paid-ad rules, automatic replacements, approvals and results automation | marketers | not ported |
 | `CompetitorWatch`, `MarketingIntelligence`, `MarketIntelligence` | Competitor attribution, visual reads, reference companies and market reports | marketers | not ported |
-| `TrackedLink` | Basic tracked project links | core | ported |
-| `TrackedLink/card` | Rich one-page project card with brochure and video presentation | marketers | not ported |
+| `TrackedLink` | Basic tracked project links in `sales` | core | ported |
+| `TrackedLink/card` | Rich one-page project card for tracked links in `sales`, with brochure and video presentation | core | not ported |
 | `BrokerPortal` | Project, unit, plan and marketing-library sharing | developers | ported |
 | `Financing` | Sales financing calculator | core | ported |
 | `Files`, `Documents`, `DocumentTemplates` | File library, media metadata and generated documents | core | ported |
@@ -57,7 +57,8 @@ equivalent base behavior, not copied code or exact interface parity. **Not porte
 | `maqsam*` | Maqsam ingestion, recordings and call-analysis foundation | core | ported |
 | `aiUsage`, `aiBalance`, `textLlm` | AI metering, budget controls and model wrappers | core | ported |
 | `chatIngest`, `waha`, `whatsapp*` | WhatsApp ingestion, sending, media and line-health foundation | core | ported |
-| `trackedLinks`, `brokerPortal` | Tracked-link and broker-portal server foundation | developers | ported |
+| `trackedLinks` | Tracked-link server foundation in `sales` | core | ported |
+| `brokerPortal` | Broker-portal server foundation | developers | ported |
 | `files`, `signedUrlCache` | Private files, signing and media handling | core | ported |
 | `careers` | Recruiting and hiring backend | Wassel-only | not ported |
 | `builderAgent`, `workflow*` | Builder and workflow automation | Wassel-only | dropped |

@@ -44,6 +44,10 @@
     "api/tracked-links/create.ts",
     "api/ai-billing/pay.ts",
     "api/ai-billing/confirm.ts",
-    "api/ai-billing/moyasar-webhook.ts"
+    "api/ai-billing/moyasar-webhook.ts",
+    "api/billing/pay.ts",
+    "api/billing/confirm.ts",
+    "api/billing/moyasar-webhook.ts",
+    "api/billing/subscriptions.ts"
   ]
 }

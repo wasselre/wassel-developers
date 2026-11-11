@@ -110,6 +110,12 @@ for (const [file, required] of Object.entries(guards)) {
 const instagram = JSON.parse(readFileSync('config/instagram-capability.json', 'utf8'));
 const metaAds = JSON.parse(readFileSync('config/meta-ads.json', 'utf8'));
 if (metaAds.writesEnabled !== false) throw new Error('Meta advertising activation requires a separate review; paused campaign creation has its own scope.');
+const billingSource = readFileSync('src/lib/isolation/billing.ts', 'utf8');
+const billingBody = /export const billingCapability = \{([\s\S]*?)\} as const;/.exec(billingSource)?.[1] ?? '';
+if (!billingBody) throw new Error('Wallet billing capability could not be checked.');
+for (const [, name, value] of billingBody.matchAll(/(\w+)\s*:\s*(true|false)\b/g)) {
+  if (value === 'true') throw new Error(`Wallet billing switch ${name} requires a separate reviewed capability change.`);
+}
 if (readFileSync('config/runtimeBindings.ts', 'utf8').replaceAll('\r\n', '\n') !== runtimeBindingsSource()) throw new Error('Runtime bindings must match reviewed manifests');
 if (readFileSync('config/moduleBindings.ts', 'utf8').replaceAll('\r\n', '\n') !== moduleBindingsSource()) throw new Error('Module bindings must match config/modules.json and config/editions.json: run node scripts/generate-runtime-bindings.mjs');
 const inventory = [...JSON.parse(readFileSync('config/api-isolation-inventory.json', 'utf8')).wrappedEntryPoints, ...instagram.wrappedEntryPoints, ...metaAds.wrappedEntryPoints];

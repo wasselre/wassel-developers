@@ -1,11 +1,11 @@
 /**
- * Moyasar for AI credit and AI invoices (src/lib/isolation/aiBilling.ts, docs/ai-billing.md).
- * The server opens a Moyasar invoice for an app_ai_payments row and sends the browser to
- * Moyasar's hosted page; afterwards it reads the invoice back with the secret key and credits
- * only what Moyasar reports as paid, to the halala. A notice from Moyasar, or the browser coming
- * back, is only a reason to read it again.
+ * Moyasar for AI credit, AI invoices and wallet top-ups. The server opens an invoice for a
+ * database payment row and sends the browser to Moyasar's hosted page; afterwards it reads the
+ * invoice back with the secret key and credits only what Moyasar reports as paid, to the halala.
+ * A notice from Moyasar, or the browser coming back, is only a reason to read it again.
  */
 import { aiBillingCapability } from '../../src/lib/isolation/aiBilling.js';
+import { billingCapability, isMoyasarTestKey } from '../../src/lib/isolation/billing.js';
 import { getServiceSupabase } from './supabaseServer.js';
 
 const TIMEOUT_MS = 15_000;
@@ -16,18 +16,33 @@ export interface AiPaymentRow { id: string; purpose: 'topup' | 'invoice'; status
 
 export class PaymentsOff extends Error {}
 
-function secretKey(): string {
-  if (process.env[aiBillingCapability.enableEnvironmentVariable] !== 'true' || !aiBillingCapability.cardPaymentsEnabled) {
+type MoyasarCapability = typeof aiBillingCapability | typeof billingCapability;
+
+function secretKey(capability: MoyasarCapability): string {
+  const switchedOn = 'walletEnabled' in capability
+    ? capability.walletEnabled && capability.cardTopupsEnabled
+    : capability.cardPaymentsEnabled;
+  if (process.env[capability.enableEnvironmentVariable] !== 'true' || !switchedOn) {
     throw new PaymentsOff('Card payments are not switched on for this company.');
   }
-  const key = (process.env[aiBillingCapability.credentialEnvironmentVariable] ?? '').trim();
-  if (!key) throw new PaymentsOff(`${aiBillingCapability.credentialEnvironmentVariable} is not set.`);
+  const key = (process.env[capability.credentialEnvironmentVariable] ?? '').trim();
+  if (!key) throw new PaymentsOff(`${capability.credentialEnvironmentVariable} is not set.`);
+  if ('liveKeyEnvironmentVariable' in capability) {
+    if (!/^sk_(?:test|live)_/.test(key)) throw new PaymentsOff(`${capability.credentialEnvironmentVariable} is not a Moyasar secret key.`);
+    if (!isMoyasarTestKey(key) && process.env[capability.liveKeyEnvironmentVariable] !== 'true') {
+      throw new PaymentsOff(`A live Moyasar key needs ${capability.liveKeyEnvironmentVariable}=true.`);
+    }
+  }
   return key;
 }
 
-async function moyasar<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<T> {
-  const key = secretKey();
-  const res = await fetch(`${aiBillingCapability.apiOrigin}${path}`, {
+export function assertMoyasarReady(capability: MoyasarCapability = aiBillingCapability): void {
+  secretKey(capability);
+}
+
+async function moyasar<T>(method: 'GET' | 'POST', path: string, body: Record<string, unknown> | undefined, capability: MoyasarCapability): Promise<T> {
+  const key = secretKey(capability);
+  const res = await fetch(`${capability.apiOrigin}${path}`, {
     method,
     headers: { Authorization: `Basic ${btoa(`${key}:`)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -38,22 +53,36 @@ async function moyasar<T>(method: 'GET' | 'POST', path: string, body?: Record<st
   return json;
 }
 
-export function createMoyasarInvoice(args: { amountHalalas: number; description: string; successUrl: string; backUrl: string; callbackUrl: string }): Promise<MoyasarInvoice> {
-  return moyasar<MoyasarInvoice>('POST', aiBillingCapability.invoicesPath, {
+export function createMoyasarInvoice(args: {
+  amountHalalas: number;
+  description: string;
+  successUrl: string;
+  backUrl: string;
+  callbackUrl: string;
+  expiredAt?: string;
+  metadata?: Record<string, string>;
+}, capability: MoyasarCapability = aiBillingCapability): Promise<MoyasarInvoice> {
+  return moyasar<MoyasarInvoice>('POST', capability.invoicesPath, {
     amount: args.amountHalalas,
     currency: 'SAR',
     description: args.description,
     success_url: args.successUrl,
     back_url: args.backUrl,
     callback_url: args.callbackUrl,
-    // An unpaid link stops working after an hour; a new one is made each time.
-    expired_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-  });
+    expired_at: args.expiredAt ?? new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    ...(args.metadata ? { metadata: args.metadata } : {}),
+  }, capability);
 }
 
-export function fetchMoyasarInvoice(id: string): Promise<MoyasarInvoice> {
+export function fetchMoyasarInvoice(id: string, capability: MoyasarCapability = aiBillingCapability): Promise<MoyasarInvoice> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error('Not a Moyasar invoice id.');
-  return moyasar<MoyasarInvoice>('GET', `${aiBillingCapability.invoicesPath}/${id}`);
+  return moyasar<MoyasarInvoice>('GET', `${capability.invoicesPath}/${id}`, undefined, capability);
+}
+
+export function paidPaymentMatching(invoice: MoyasarInvoice, amountHalalas: number): MoyasarPayment | null {
+  if (invoice.status !== 'paid' || invoice.amount !== amountHalalas || invoice.currency !== 'SAR') return null;
+  return (invoice.payments ?? []).find((payment) =>
+    (payment.status === 'paid' || payment.status === 'captured') && payment.amount === amountHalalas) ?? null;
 }
 
 const FAILED = ['failed', 'canceled', 'expired', 'voided'];

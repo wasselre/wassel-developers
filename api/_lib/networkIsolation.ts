@@ -3,6 +3,7 @@ import { maqsam } from '../../config/runtimeBindings.js';
 import { gatewaySession, permitsAssistantModel, permitsWhatsAppPairing } from '../../src/lib/isolation/whatsapp.js';
 import { permitsClientSummaryAi } from '../../src/lib/isolation/clientSummary.js';
 import { permitsAiBillingPayments } from '../../src/lib/isolation/aiBilling.js';
+import { permitsBillingPayments } from '../../src/lib/isolation/billing.js';
 import { permitsReservationSms, permitsReservationWhatsApp } from '../../src/lib/isolation/reservationLink.js';
 import { permitsMetaRead, permitsMetaPausedCreation } from '../../src/lib/metaConnection/policy.js';
 import { guardMetaMutations } from './meta/transport.js';
@@ -51,7 +52,7 @@ const marker = Symbol.for('app.fetch-isolation');
 const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
   globalThis.fetch = guardMetaMutations(guardedFetch(globalThis.fetch.bind(globalThis), deploymentOrigin() ?? undefined,
-    (url, method) => permitsMaqsam(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
+    (url, method) => permitsMaqsam(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method) || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
       || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
       || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url,method))
       || !!managedNode(url, method)

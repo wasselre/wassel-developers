@@ -1,0 +1,342 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  nextMonthStart, parsePriceSet, parseProviderBills, priceSar, priceSetSql, reconciliationDifferences,
+  runAddons, runBillingClose, runBillingCommand, runBillingReport, walletMonthIdentity,
+} from './lib/billing.mjs';
+
+const NOW = new Date('2026-11-11T12:00:00Z');
+const priceArgs = ['price', 'set', '--service', 'pitr', '--cost', '100', '--basis', 'usd', '--from', '2026-12-01', '--all'];
+
+describe('fleet wallet prices and arguments', () => {
+  it('parses a fleet-wide price and writes the reviewed row shape', () => {
+    const parsed = parsePriceSet(priceArgs, NOW);
+    expect(parsed).toMatchObject({ service: 'pitr', cost: 100, basis: 'usd', margin: 30, factor: 1, from: '2026-12-01', all: true });
+    const sql = priceSetSql(parsed);
+    expect(sql).toContain("cost_basis, cost_amount");
+    expect(sql).toContain("'usd', 100, 1, 30");
+    expect(sql).toContain("'2026-12-01'::date");
+  });
+
+  it('requires an explicit company scope and a future month unless --now has a reason', () => {
+    expect(() => parsePriceSet(priceArgs.slice(0, -1), NOW)).toThrow(/--slug.*--all/);
+    expect(() => parsePriceSet([...priceArgs.slice(0, -2), '2026-11-01', '--all'], NOW)).toThrow(/no earlier than 2026-12-01/);
+    expect(() => parsePriceSet([...priceArgs.slice(0, -2), '2026-11-01', '--all', '--now'], NOW)).toThrow(/--now needs --reason/);
+    expect(parsePriceSet([...priceArgs.slice(0, -2), '2026-11-01', '--all', '--now', '--reason', 'approved correction'], NOW).from).toBe('2026-11-01');
+    expect(nextMonthStart(NOW)).toBe('2026-12-01');
+  });
+
+  it('requires a deliberate fixed value or NULL for subscription prices', () => {
+    const base = ['price', 'set', '--service', 'base_developers', '--cost', '46', '--basis', 'fixed', '--from', '2026-12-01', '--all'];
+    expect(() => parsePriceSet(base, NOW)).toThrow(/--fixed N or --unset/);
+    expect(parsePriceSet([...base, '--unset'], NOW).fixed).toBeNull();
+    expect(priceSetSql(parsePriceSet([...base, '--unset'], NOW))).toContain('NULL, 1, 30,\n  NULL');
+    expect(parsePriceSet([...base, '--fixed', '500'], NOW).fixed).toBe(500);
+  });
+
+  it('matches the database price arithmetic at four decimals, including an unset fixed price', () => {
+    expect(priceSar({ basis: 'usd', cost: 1, factor: 1.02, margin: 30, discountPct: 10 })).toBe(4.4753);
+    expect(priceSar({ basis: 'sar', cost: 100, factor: 1.1, margin: 30 })).toBe(143);
+    expect(priceSar({ basis: 'fixed', cost: 46, fixed: 500, discountPct: 10 })).toBe(450);
+    expect(priceSar({ basis: 'fixed', cost: null, fixed: null })).toBeNull();
+  });
+});
+
+const position = () => ({
+  balance_sar: 500, state: 'active', owed_sar: 0, expired_holds: [], unclosed_months: [], tax_exports_pending: [],
+  margin: [{ service_key: 'ai', billed_sar: 130, cost_sar: 100 }],
+});
+
+describe('fleet reconciliation report', () => {
+  it.each([[103, 1], [101, 0]])('exits correctly for a planted provider difference of SAR %s', async (provider, expectedExit) => {
+    const logs = [];
+    const exit = await runBillingReport({
+      companies: [{ slug: 'synthetic', ref: 'fake-synthetic-1' }],
+      readPosition: async () => position(),
+      bills: { synthetic: { ai: provider } },
+      log: (line) => logs.push(line),
+    });
+    expect(exit).toBe(expectedExit);
+    expect(logs.join('\n')).toContain('synthetic/ai');
+  });
+
+  it('compares both missing and additional provider totals and validates the input shape', () => {
+    const rows = reconciliationDifferences([{ slug: 'synthetic', service: 'ai', cost_sar: 100 }], { synthetic: { ads_spend: 10 } });
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => !row.matches)).toBe(true);
+    expect(parseProviderBills('{"synthetic":{"ai":100}}')).toEqual({ synthetic: { ai: 100 } });
+    expect(() => parseProviderBills('[]')).toThrow(/object/);
+  });
+});
+
+const company = { slug: 'synthetic', ref: 'fake-synthetic-1' };
+const addonWork = {
+  requests: [{ id: '11111111-1111-4111-8111-111111111111', item: 'pitr', quantity: 1, ref: 'addon:synthetic', state: 'requested' }],
+  cancellations: [],
+};
+
+function addonSql(work = addonWork) {
+  const calls = [];
+  return {
+    calls,
+    run: async (_company, sql) => {
+      calls.push(sql);
+      if (sql.includes('FROM public.app_addon_requests')) return work.requests;
+      if (sql.includes('FROM public.app_subscriptions')) return work.cancellations;
+      if (sql.includes('app_subscription_activate') || sql.includes('app_subscription_end')) return [{ r: { ok: true, mode: 'wallet' } }];
+      return [];
+    },
+  };
+}
+
+describe('PITR fleet add-ons', () => {
+  it('does nothing without --apply and needs no token or provider fetch', async () => {
+    const { calls, run } = addonSql();
+    const fetchImpl = vi.fn();
+    const logs = [];
+    const exit = await runAddons({ companies: [company], runSqlFor: run, fetchImpl, today: '2026-11-11', log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(calls.every((sql) => sql.startsWith('SELECT'))).toBe(true);
+    expect(logs.join('\n')).toContain('would activate PITR pitr_7');
+  });
+
+  it('applies pitr_7, confirms it, then activates the subscription and completes the request', async () => {
+    const { calls, run } = addonSql();
+    const providerCalls = [];
+    const available = { selected_addons: [], available_addons: [{ type: 'pitr', variants: [{ id: 'pitr_7', name: '7 days' }] }] };
+    const selected = { ...available, selected_addons: [{ type: 'pitr', variant: { id: 'pitr_7', name: '7 days' } }] };
+    const fetchImpl = vi.fn(async (url, init) => {
+      providerCalls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
+      return new Response(JSON.stringify(providerCalls.length === 3 ? selected : available), { status: 200 });
+    });
+    const logs = [];
+    const exit = await runAddons({ companies: [company], apply: true, token: 'synthetic-token', runSqlFor: run, fetchImpl, sleep: async () => {}, today: '2026-11-11', log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(providerCalls.map((call) => call.method)).toEqual(['GET', 'PATCH', 'GET']);
+    expect(providerCalls[1].body).toEqual({ addon_type: 'pitr', addon_variant: 'pitr_7' });
+    expect(providerCalls.every((call) => call.url.startsWith('https://api.supabase.com/v1/projects/fake-synthetic-1/billing/addons'))).toBe(true);
+    expect(calls.some((sql) => sql.includes("app_subscription_activate('pitr', 1, 'pitr:synthetic'"))).toBe(true);
+    expect(calls.at(-1)).toContain("state = 'done'");
+    expect(logs.join('\n')).not.toContain('synthetic-token');
+  });
+
+  it('refuses when PITR is unavailable and never changes compute or activates a subscription', async () => {
+    const { calls, run } = addonSql();
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ selected_addons: [], available_addons: [] }), { status: 200 }));
+    const logs = [];
+    const exit = await runAddons({ companies: [company], apply: true, token: 'synthetic-token', runSqlFor: run, fetchImpl, sleep: async () => {}, today: '2026-11-11', log: (line) => logs.push(line) });
+    expect(exit).toBe(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(calls.some((sql) => sql.includes('app_subscription_activate'))).toBe(false);
+    expect(logs.join('\n')).toContain('compute size needed');
+  });
+
+  it('removes an elapsed cancelled subscription, confirms removal, then ends it', async () => {
+    const work = { requests: [], cancellations: [{ id: 'sub-1', ref: 'pitr:synthetic', renews_on: '2026-11-01', state: 'cancelled' }] };
+    const { calls, run } = addonSql(work);
+    const methods = [];
+    const fetchImpl = vi.fn(async (_url, init) => {
+      methods.push(init.method);
+      return new Response(JSON.stringify({ selected_addons: [], available_addons: [{ type: 'pitr', variants: [{ id: 'pitr_7' }] }] }), { status: 200 });
+    });
+    const exit = await runAddons({ companies: [company], apply: true, token: 'synthetic-token', runSqlFor: run, fetchImpl, sleep: async () => {}, today: '2026-11-11', log: () => {} });
+    expect(exit).toBe(0);
+    expect(methods).toEqual(['DELETE', 'GET']);
+    expect(calls.some((sql) => sql.includes("app_subscription_end('pitr:synthetic', false)"))).toBe(true);
+  });
+});
+
+describe('fleet billing commands', () => {
+  it.each([
+    ['mode', ['mode', '--slug', 'synthetic', '--wallet', '--reason', 'approved migration']],
+    ['price set', priceArgs],
+    ['topup', ['topup', '--slug', 'synthetic', '--amount', '100', '--ref', 'bank-synthetic-1']],
+    ['positive adjustment', ['adjust', '--slug', 'synthetic', '--amount', '10', '--reason', 'wrong charge']],
+    ['negative adjustment', ['adjust', '--slug', 'synthetic', '--amount', '-10', '--reason', 'correction']],
+    ['discount', ['discount', '--slug', 'synthetic', '--pct', '10', '--reason', 'approved setting']],
+    ['floor', ['floor', '--slug', 'synthetic', '--sar', '200', '--reason', 'approved setting']],
+    ['credit limit', ['credit-limit', '--slug', 'synthetic', '--sar', '300', '--reason', 'approved setting']],
+    ['included storage', ['storage-gb', '--slug', 'synthetic', '--gb', '12', '--reason', 'approved setting']],
+  ])('%s dry run prints a plan and performs no SQL write', async (_label, args) => {
+    const run = vi.fn();
+    const logs = [];
+    const exit = await runBillingCommand({ args, companies: [company], runSqlFor: run, now: NOW, log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(run).not.toHaveBeenCalled();
+    expect(logs.join('\n')).toContain('dry run; no write');
+  });
+
+  it('records a bank top-up only with apply, using the bank reference idempotently', async () => {
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      return [{ r: { ok: true, payment_id: 'payment-synthetic', credited_sar: 100, mode: 'wallet', already: false } }];
+    });
+    const args = ['topup', '--slug', 'synthetic', '--amount', '100', '--ref', "bank's synthetic", '--note', 'received'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: () => {} });
+    expect(exit).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("app_wallet_transfer_topup(100, 'bank''s synthetic', 'received')");
+  });
+
+  it('uses a positive debit for a negative adjustment, with a stable idempotency ref', async () => {
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      return [{ r: { ok: true, balance_sar: 490, mode: 'wallet' } }];
+    });
+    const args = ['adjust', '--slug', 'synthetic', '--amount', '-10', '--reason', 'correction', '--ref', 'correction-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: () => {} });
+    expect(exit).toBe(0);
+    expect(calls).toEqual([`SELECT public.app_wallet_debit('adjust', 10, 'correction-synthetic', 'correction', '{"source":"fleet:billing.mjs adjust"}'::jsonb) AS r`]);
+  });
+
+  it('retains the positive-only credit RPC for a positive adjustment', async () => {
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      return [{ r: { ok: true, credited_sar: 10, owed_paid_sar: 0, mode: 'wallet' } }];
+    });
+    const args = ['adjust', '--slug', 'synthetic', '--amount', '10', '--reason', 'goodwill', '--ref', 'goodwill-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: () => {} });
+    expect(exit).toBe(0);
+    expect(calls[0]).toContain("app_wallet_credit('adjust', 10, 'goodwill-synthetic', 'goodwill'");
+  });
+
+  const openRefund = { balance_sar: 500, closed_month: '2026-10-01', month_frozen: true, generic_hold: false, ai_hold: false };
+
+  it('refuses a refund before the latest statement is closed and never writes', async () => {
+    const run = vi.fn(async () => [{ ...openRefund, month_frozen: false }]);
+    const logs = [];
+    const args = ['refund', '--slug', 'synthetic', '--amount', '100', '--to', 'transfer', '--credit-note', 'CN-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(1);
+    expect(run).toHaveBeenCalledOnce();
+    expect(run.mock.calls[0][1]).toContain('FROM public.app_wallet w');
+    expect(run.mock.calls[0][1]).toContain('ORDER BY month DESC LIMIT 1');
+    expect(logs.join('\n')).toContain('latest wallet month 2026-10 is not closed');
+  });
+
+  it.each(['generic_hold', 'ai_hold'])('refuses a refund while an open %s exists', async (hold) => {
+    const run = vi.fn(async () => [{ ...openRefund, [hold]: true }]);
+    const logs = [];
+    const args = ['refund', '--slug', 'synthetic', '--amount', '100', '--to', 'transfer', '--credit-note', 'CN-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(1);
+    expect(run).toHaveBeenCalledOnce();
+    expect(logs.join('\n')).toContain('open wallet or AI holds');
+  });
+
+  it('runs only the refund preflight on a dry run', async () => {
+    const run = vi.fn(async () => [openRefund]);
+    const logs = [];
+    const args = ['refund', '--slug', 'synthetic', '--amount', '100', '--to', 'transfer', '--credit-note', 'CN-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(run).toHaveBeenCalledOnce();
+    expect(run.mock.calls[0][1]).not.toContain('app_wallet_debit');
+    expect(logs.join('\n')).toContain('dry run; no write');
+  });
+
+  it('records a transfer refund with the credit note as its idempotency ref and metadata', async () => {
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      if (sql.includes('app_wallet_debit')) return [{ r: { ok: true, balance_sar: 400, mode: 'wallet' } }];
+      return [openRefund];
+    });
+    const logs = [];
+    const args = ['refund', '--slug', 'synthetic', '--amount', '100', '--to', 'transfer', '--credit-note', 'CN-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toBe(`SELECT public.app_wallet_debit('refund', 100, 'CN-synthetic', 'Contract-end wallet refund', '{"credit_note":"CN-synthetic","to":"transfer","source":"fleet:billing.mjs refund"}'::jsonb) AS r`);
+    expect(logs.join('\n')).toContain('balance SAR 400.00');
+  });
+
+  it('prints card payment ids for manual refund without making a provider request', async () => {
+    const provider = vi.fn();
+    vi.stubGlobal('fetch', provider);
+    try {
+      const calls = [];
+      const run = vi.fn(async (_company, sql) => {
+        calls.push(sql);
+        if (sql.includes('app_wallet_debit')) return [{ r: { ok: true, balance_sar: 400, mode: 'wallet' } }];
+        if (sql.includes('FROM public.app_wallet_payments')) return [
+          { payment_id: 'wallet-payment-1', provider_ref: 'synthetic-paid-payment', gross_sar: '115.00' },
+          { payment_id: 'wallet-payment-2', provider_ref: 'synthetic-paid-payment-2', gross_sar: '57.50' },
+        ];
+        return [openRefund];
+      });
+      const logs = [];
+      const args = ['refund', '--slug', 'synthetic', '--amount', '100', '--to', 'card', '--credit-note', 'CN-synthetic', '--reason', 'contract ended'];
+      const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+      expect(exit).toBe(0);
+      expect(calls).toHaveLength(3);
+      expect(calls[1]).toContain("'CN-synthetic', 'contract ended'");
+      expect(calls[1]).toContain('"to":"card"');
+      expect(logs.join('\n')).toContain('Moyasar: payment id synthetic-paid-payment ');
+      expect(logs.join('\n')).toContain('Moyasar: payment id synthetic-paid-payment-2 ');
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ['discount', ['discount', '--slug', 'synthetic', '--pct', '10'], '10, NULL, NULL, NULL'],
+    ['floor', ['floor', '--slug', 'synthetic', '--sar', '200'], 'NULL, 200, NULL, NULL'],
+    ['credit limit', ['credit-limit', '--slug', 'synthetic', '--sar', '300'], 'NULL, NULL, 300, NULL'],
+    ['included storage', ['storage-gb', '--slug', 'synthetic', '--gb', '12'], 'NULL, NULL, NULL, 12'],
+  ])('%s uses the settings RPC position and records its reason', async (_label, args, values) => {
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      return [{ r: { ok: true, discount_pct: 10, floor_sar: 200, credit_limit_sar: 300, included_storage_gb: 12 } }];
+    });
+    const exit = await runBillingCommand({ args: [...args, '--reason', 'approved setting'], companies: [company], apply: true, runSqlFor: run, log: () => {} });
+    expect(exit).toBe(0);
+    expect(calls).toEqual([`SELECT public.app_wallet_settings_set(${values}, 'approved setting') AS r`]);
+  });
+
+  it.each([
+    ['discount', '--pct', '10'],
+    ['floor', '--sar', '200'],
+    ['credit-limit', '--sar', '300'],
+    ['storage-gb', '--gb', '12'],
+  ])('%s requires an operator reason', async (command, option, value) => {
+    const run = vi.fn();
+    const args = [command, '--slug', 'synthetic', option, value];
+    await expect(runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: () => {} })).rejects.toThrow('Pass --reason.');
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('wallet month close', () => {
+  it('does not close without apply', async () => {
+    const run = vi.fn(async (_company, sql) => sql.includes('to_regprocedure') ? [{ ok: true }] : []);
+    const logs = [];
+    const exit = await runBillingClose({ companies: [company], month: '2026-10', runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls.every((call) => call[1].startsWith('SELECT'))).toBe(true);
+    expect(logs.join('\n')).toContain('would close');
+  });
+
+  it('prints opening, in, out and closing after the database closes the month', async () => {
+    const closed = { opening_sar: 100, money_in_sar: 50, money_out_sar: 30, closing_sar: 120 };
+    const run = vi.fn(async (_company, sql) => sql.includes('to_regprocedure') ? [{ ok: true }] : [{ r: closed }]);
+    const logs = [];
+    const exit = await runBillingClose({ companies: [company], month: '2026-10', apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(run.mock.calls[1][1]).toContain("app_wallet_month_close('2026-10-01'::date)");
+    expect(logs.join('\n')).toContain('opening SAR 100.00, in SAR 50.00, out SAR 30.00, closing SAR 120.00');
+    expect(walletMonthIdentity(closed)).toBe(true);
+  });
+
+  it('exits 1 when opening plus in minus out is not closing', async () => {
+    const run = vi.fn(async (_company, sql) => sql.includes('to_regprocedure') ? [{ ok: true }] : [{ r: { opening_sar: 100, money_in_sar: 50, money_out_sar: 30, closing_sar: 121 } }]);
+    const exit = await runBillingClose({ companies: [company], month: '2026-10', apply: true, runSqlFor: run, log: () => {} });
+    expect(exit).toBe(1);
+  });
+});

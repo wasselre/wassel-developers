@@ -33,7 +33,7 @@ const touches = (...prefixes) => full || changed === null || changed.some(f => p
 
 const tasks = [
   ['whitespace', base ? `git diff --check ${base}` : 'git diff --check'],
-  ['guards', 'node scripts/check-isolation.mjs && node scripts/audit-isolation.mjs && node scripts/check-service-clients.mjs && node scripts/check-retryable-sqlstate.mjs && node scripts/product/check-access.mjs && node scripts/product/check-modules.mjs && node scripts/product/check-json-imports.mjs && node scripts/product/check-services.mjs && node scripts/fleet/check-chain.mjs && node scripts/fleet/check-compat.mjs'],
+  ['guards', 'node scripts/check-isolation.mjs && node scripts/audit-isolation.mjs && node scripts/sync-wallet-copy.mjs --check && node scripts/check-service-clients.mjs && node scripts/check-retryable-sqlstate.mjs && node scripts/product/check-access.mjs && node scripts/product/check-modules.mjs && node scripts/product/check-json-imports.mjs && node scripts/product/check-services.mjs && node scripts/fleet/check-chain.mjs && node scripts/fleet/check-compat.mjs'],
   ['neutral', 'node scripts/product/check-neutral.mjs'],
   ['typecheck', 'npx tsc -p tsconfig.api.json'],
   ['tests', full || !base ? `npx vitest run --maxWorkers=${testWorkers}` : `npx vitest run --changed ${base} --passWithNoTests --maxWorkers=${testWorkers}`],

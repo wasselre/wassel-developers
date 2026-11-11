@@ -42,6 +42,7 @@ jobs:
       # No feature without a permission (AGENTS.md, Product rule 1).
       - run: node scripts/product/check-access.mjs
       - run: node scripts/product/check-modules.mjs
+      - run: node scripts/product/check-json-imports.mjs
       - name: Module tests for both editions
         run: |
           APP_TEST_EDITION=developers npx vitest run src/lib/modules/manifest.test.ts src/lib/modules/editionMatrix.test.ts scripts/product/check-modules.test.mjs --maxWorkers=2

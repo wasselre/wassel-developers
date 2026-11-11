@@ -2,18 +2,20 @@
 // Matches the pattern in haberchat-webhook/claude.ts.
 
 import Anthropic from "npm:@anthropic-ai/sdk@0.35.0";
+import { trackedAnthropic, type AiCallRef } from "./aiUsage.ts";
 
 export const CLAUDE_MODEL = "claude-sonnet-4-6";
 export const MAX_TOKENS = 8000;
 
 let cached: Anthropic | null = null;
 
-export function getAnthropic(): Anthropic {
-  if (cached) return cached;
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) throw new Error("ANTHROPIC_API_KEY missing from env");
-  cached = new Anthropic({ apiKey: key });
-  return cached;
+export function getAnthropic(ref: AiCallRef): Anthropic {
+  if (!cached) {
+    const key = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!key) throw new Error("ANTHROPIC_API_KEY missing from env");
+    cached = new Anthropic({ apiKey: key });
+  }
+  return trackedAnthropic(cached, ref);
 }
 
 // deno-lint-ignore no-explicit-any

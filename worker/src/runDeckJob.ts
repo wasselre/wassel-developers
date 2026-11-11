@@ -27,7 +27,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk';
-import { trackedAnthropic } from './lib/aiUsage.js';
+import { trackedAnthropic, trackedAnthropicStream } from './lib/aiUsage.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WorkerEnv } from './env.js';
 import { pdfToImages } from './pdfToImages.js';
@@ -474,7 +474,7 @@ export async function runDeckJob({ supabase, env, job }: RunArgs): Promise<void>
   ];
 
   // ── Call Anthropic (streaming) ──────────────────────────────────────
-  const turn = (anthropic.beta.messages as unknown as {
+  const createTurn = () => (anthropic.beta.messages as unknown as {
     stream: (args: Record<string, unknown>) => {
       [Symbol.asyncIterator]: () => AsyncIterator<{ type: string; [k: string]: unknown }>;
       finalMessage: () => Promise<{ content: unknown[] }>;
@@ -505,9 +505,6 @@ export async function runDeckJob({ supabase, env, job }: RunArgs): Promise<void>
     messages: [{ role: 'user', content: userContentBlocks }],
     tools: [{ type: 'code_execution_20250825', name: 'code_execution' }],
   });
-  console.log(
-    `[run] stream-created model=${model} content_blocks=${userContentBlocks.length} attachments=${uploadedAttachments.length}`,
-  );
 
   let outputFileId: string | null = null;
   const captureFileId = (root: unknown): void => {
@@ -545,71 +542,80 @@ export async function runDeckJob({ supabase, env, job }: RunArgs): Promise<void>
     }
   };
 
-  // Heartbeat — keep the deck record's updated_at fresh even when no
-  // new tool-start event has fired in a while. Without this, Claude
-  // sitting inside one long `text_editor_code_execution` tool call for
-  // 5+ min (which happens routinely with the newer combined editor)
-  // makes the client-side stuck-detector fire a false alarm. We don't
-  // change `phase_detail` here so the UI text stays correct; just bump
-  // updated_at via a no-op patch.
-  const HEARTBEAT_INTERVAL_MS = 30_000;
-  const heartbeat = setInterval(() => {
-    void updateRecord({}).catch((err) => {
-      console.warn(`[run] heartbeat update failed (non-fatal): ${(err as Error).message}`);
-    });
-  }, HEARTBEAT_INTERVAL_MS);
+  let finalStartedAtMs = Date.now();
+  const response = await trackedAnthropicStream(
+    { area: 'marketing', callSite: 'worker/runDeckJob', provider: 'anthropic', model },
+    createTurn,
+    async (turn) => {
+      console.log(
+        `[run] stream-created model=${model} content_blocks=${userContentBlocks.length} attachments=${uploadedAttachments.length}`,
+      );
 
-  try {
-    for await (const event of turn) {
-      eventCount++;
-      lastEventType = event.type;
-      if (eventCount === 1) {
-        console.log(
-          `[run] stream-first-event type=${event.type} elapsed_ms=${Date.now() - iterStartedAtMs}`,
-        );
-      }
-      if (eventCount % 50 === 0) {
-        console.log(
-          `[run] stream-progress events=${eventCount} last_type=${event.type} elapsed_ms=${Date.now() - iterStartedAtMs}`,
-        );
-      }
-      captureFileId(event);
-      if (event.type === 'content_block_start') {
-        const cb = (event as unknown as { content_block?: { type?: string; name?: string } })
-          .content_block;
-        const cbType = cb?.type ?? 'unknown';
-        console.log(`[run] content_block_start type=${cbType} name=${cb?.name ?? 'n/a'}`);
-        if (cbType === 'server_tool_use') {
-          await tryWritePhaseDetail(`tool: ${cb?.name ?? 'unknown'}`);
+      // Heartbeat — keep the deck record's updated_at fresh even when no
+      // new tool-start event has fired in a while. Without this, Claude
+      // sitting inside one long `text_editor_code_execution` tool call for
+      // 5+ min (which happens routinely with the newer combined editor)
+      // makes the client-side stuck-detector fire a false alarm. We don't
+      // change `phase_detail` here so the UI text stays correct; just bump
+      // updated_at via a no-op patch.
+      const HEARTBEAT_INTERVAL_MS = 30_000;
+      const heartbeat = setInterval(() => {
+        void updateRecord({}).catch((err) => {
+          console.warn(`[run] heartbeat update failed (non-fatal): ${(err as Error).message}`);
+        });
+      }, HEARTBEAT_INTERVAL_MS);
+
+      try {
+        for await (const event of turn) {
+          eventCount++;
+          lastEventType = event.type;
+          if (eventCount === 1) {
+            console.log(
+              `[run] stream-first-event type=${event.type} elapsed_ms=${Date.now() - iterStartedAtMs}`,
+            );
+          }
+          if (eventCount % 50 === 0) {
+            console.log(
+              `[run] stream-progress events=${eventCount} last_type=${event.type} elapsed_ms=${Date.now() - iterStartedAtMs}`,
+            );
+          }
+          captureFileId(event);
+          if (event.type === 'content_block_start') {
+            const cb = (event as unknown as { content_block?: { type?: string; name?: string } })
+              .content_block;
+            const cbType = cb?.type ?? 'unknown';
+            console.log(`[run] content_block_start type=${cbType} name=${cb?.name ?? 'n/a'}`);
+            if (cbType === 'server_tool_use') {
+              await tryWritePhaseDetail(`tool: ${cb?.name ?? 'unknown'}`);
+            }
+          }
+          if (event.type === 'message_stop' || event.type === 'error') {
+            console.log(`[run] stream-terminal type=${event.type}`);
+          }
         }
+        console.log(
+          `[run] stream-iter-done events=${eventCount} last_type=${lastEventType ?? 'none'} elapsed_ms=${Date.now() - iterStartedAtMs}`,
+        );
+        console.log(`[run] final-message-start`);
+        finalStartedAtMs = Date.now();
+      } catch (streamErr) {
+        const msg = streamErr instanceof Error ? streamErr.message : String(streamErr);
+        console.error(
+          `[run] stream-iter-FAIL events=${eventCount} last_type=${lastEventType ?? 'none'} elapsed_ms=${Date.now() - iterStartedAtMs} error=${msg}`,
+        );
+        throw streamErr;
+      } finally {
+        // The for-await above is where the worker blocks the longest (often
+        // 3-10 min) — that's where the heartbeat earns its keep. After this
+        // point the remaining steps (finalMessage, byte extraction, storage
+        // upload, sign URL, record save) are all fast (~10-60s combined),
+        // so it's safe to drop the heartbeat here. Doing this in `finally`
+        // guarantees we never leak an interval, even on early throws inside
+        // the loop.
+        clearInterval(heartbeat);
       }
-      if (event.type === 'message_stop' || event.type === 'error') {
-        console.log(`[run] stream-terminal type=${event.type}`);
-      }
-    }
-    console.log(
-      `[run] stream-iter-done events=${eventCount} last_type=${lastEventType ?? 'none'} elapsed_ms=${Date.now() - iterStartedAtMs}`,
-    );
-  } catch (streamErr) {
-    const msg = streamErr instanceof Error ? streamErr.message : String(streamErr);
-    console.error(
-      `[run] stream-iter-FAIL events=${eventCount} last_type=${lastEventType ?? 'none'} elapsed_ms=${Date.now() - iterStartedAtMs} error=${msg}`,
-    );
-    throw streamErr;
-  } finally {
-    // The for-await above is where the worker blocks the longest (often
-    // 3-10 min) — that's where the heartbeat earns its keep. After this
-    // point the remaining steps (finalMessage, byte extraction, storage
-    // upload, sign URL, record save) are all fast (~10-60s combined),
-    // so it's safe to drop the heartbeat here. Doing this in `finally`
-    // guarantees we never leak an interval, even on early throws inside
-    // the loop.
-    clearInterval(heartbeat);
-  }
-
-  console.log(`[run] final-message-start`);
-  const finalStartedAtMs = Date.now();
-  const response = await turn.finalMessage();
+    },
+  );
   console.log(
     `[run] final-message-OK elapsed_ms=${Date.now() - finalStartedAtMs} blocks=${response.content.length}`,
   );

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AiBudgetRefusal, isAiBudgetRefusal, providerErrorText, reserveAiBudget, trackAnthropic, trackedAnthropic, withHold } from '../aiUsage';
+import { AiBudgetRefusal, isAiBudgetRefusal, providerErrorText, reserveAiBudget, trackAnthropic, trackedAnthropic, trackedAnthropicStream, withHold } from '../aiUsage';
 
 const URL_BASE = 'https://fakeproject0.supabase.co';
 type Call = { url: string; body: Record<string, unknown> };
@@ -123,6 +123,84 @@ describe('the AI budget check before a call', () => {
     const err = await client.messages.create({ model: 'claude-opus-5-5' }).catch((e: unknown) => e);
     expect(isAiBudgetRefusal(err)).toBe(true);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('a stream holds first, drains events, and meters only the final cumulative usage', async () => {
+    const calls = stubDatabase({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+    const messageStart = {
+      type: 'message_start',
+      message: {
+        id: 'msg_1nZdL29xx5MUA1yADyHTEsnR8uuvGzszyY', type: 'message', role: 'assistant', content: [],
+        model: 'claude-opus-5-5', stop_reason: null, stop_sequence: null,
+        usage: { input_tokens: 25, output_tokens: 1 },
+      },
+    };
+    const messageDelta = {
+      type: 'message_delta',
+      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      usage: { output_tokens: 15 },
+    };
+    // NOT VERIFIED against docs: this represents the SDK's finalMessage assembly from the verbatim events above.
+    const final = {
+      ...messageStart.message,
+      content: [{ type: 'text', text: 'Hello!' }],
+      stop_reason: messageDelta.delta.stop_reason,
+      usage: { ...messageStart.message.usage, ...messageDelta.usage },
+    };
+    const turn = { finalMessage: vi.fn(async () => final) };
+    const run = vi.fn(() => {
+      expect(calls.map((c) => c.url)).toEqual([`${URL_BASE}/rest/v1/rpc/app_ai_reserve`]);
+      return turn;
+    });
+    const consume = vi.fn(async (stream: typeof turn) => {
+      expect(stream).toBe(turn);
+    });
+    const ref = { area: 'marketing' as const, callSite: 'worker/runDeckJob', provider: 'anthropic' as const, model: 'claude-opus-5-5' };
+    await expect(trackedAnthropicStream(ref, run, consume)).resolves.toBe(final);
+    expect(consume).toHaveBeenCalledOnce();
+    expect(turn.finalMessage.mock.invocationCallOrder[0]).toBeGreaterThan(consume.mock.invocationCallOrder[0]);
+    const row = calls.find((c) => c.url.endsWith('/ai_usage'))!.body;
+    expect(row).toMatchObject({ input_tokens: 25, output_tokens: 15, status: 'ok' });
+    expect(row.meta).toMatchObject({ ai_hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+    expect(calls.some((c) => c.url.endsWith('/rpc/app_ai_release'))).toBe(false);
+  });
+
+  it('settles a stream hold through the error ledger row', async () => {
+    const calls = stubDatabase({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+    const failure = Object.assign(new Error('Overloaded'), {
+      error: { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+    });
+    const ref = { area: 'marketing' as const, callSite: 'worker/runDeckJob', provider: 'anthropic' as const, model: 'claude-opus-5-5' };
+    const run = () => ({ finalMessage: async () => { throw failure; } });
+    await expect(trackedAnthropicStream(ref, run)).rejects.toBe(failure);
+    const row = calls.find((c) => c.url.endsWith('/ai_usage'))!.body;
+    expect(row).toMatchObject({ status: 'error' });
+    expect(row.error).toContain('overloaded_error');
+    expect(row.meta).toMatchObject({ ai_hold_id: '11111111-1111-4111-8111-111111111111' });
+    expect(calls.some((c) => c.url.endsWith('/rpc/app_ai_release'))).toBe(false);
+  });
+
+  it('releases a stream hold on abort without inventing a usage row', async () => {
+    const calls = stubDatabase({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+    // NOT VERIFIED against docs: this local AbortError represents the SDK's caller-abort path.
+    const abort = Object.assign(new Error('Request was aborted.'), { name: 'AbortError' });
+    const ref = { area: 'marketing' as const, callSite: 'worker/runDeckJob', provider: 'anthropic' as const, model: 'claude-opus-5-5' };
+    const run = () => ({ finalMessage: async () => { throw abort; } });
+    await expect(trackedAnthropicStream(ref, run)).rejects.toBe(abort);
+    const release = calls.find((c) => c.url.endsWith('/rpc/app_ai_release'));
+    expect(release?.body).toEqual({ p_hold_id: '11111111-1111-4111-8111-111111111111' });
+    expect(calls.some((c) => c.url.endsWith('/ai_usage'))).toBe(false);
+  });
+
+  it('a closed budget refuses a stream before stream creation or any provider network call', async () => {
+    const calls = stubDatabase({ ok: false, reason: 'budget_reached', feature: 'studio_writer' });
+    const run = vi.fn();
+    const ref = { area: 'marketing' as const, callSite: 'worker/runDeckJob', provider: 'anthropic' as const, model: 'claude-opus-5-5' };
+    const err = await trackedAnthropicStream(ref, run).catch((e) => e);
+    expect(err).toBeInstanceOf(AiBudgetRefusal);
+    expect(err.reason).toBe('budget_reached');
+    expect(run).not.toHaveBeenCalled();
+    expect(calls.map((c) => c.url)).toEqual([`${URL_BASE}/rest/v1/rpc/app_ai_reserve`]);
   });
 
   it('without database credentials nothing can be held, and the call goes ahead', async () => {

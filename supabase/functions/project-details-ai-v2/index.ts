@@ -26,7 +26,7 @@ import { setupOnlyHandler } from '../_shared/isolation.ts';
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk@0.35.0";
-import { recordAiUsage, anthropicTokens, openAiCompatTokens, openAiCompatModel } from "../_shared/aiUsage.ts";
+import { recordAiUsage, trackedAnthropic, openAiCompatTokens, openAiCompatModel } from "../_shared/aiUsage.ts";
 
 const CLAUDE_MODEL = "claude-sonnet-4-6";
 const MAX_TOKENS = 8000;
@@ -236,7 +236,13 @@ Deno.serve(setupOnlyHandler(async (req: Request): Promise<Response> => {
     const localizedLocation = await resolveProjectLocation(sb, project.data ?? {});
 
     step = "call_model";
-    const client = new Anthropic({ apiKey: anthropicKey });
+    const client = trackedAnthropic(new Anthropic({ apiKey: anthropicKey }), {
+      area: "website",
+      callSite: "edge/project-details-ai-v2",
+      feature: "project_details",
+      isFallback: true,
+      fallbackFrom: "deepseek",
+    });
     const HIDDEN_KEYS = new Set([
       "is_public","image_url","location_url","created_by","updated_by",
       // `location` holds geography UUIDs — replaced by the resolved names below.
@@ -309,27 +315,13 @@ Deno.serve(setupOnlyHandler(async (req: Request): Promise<Response> => {
       }
     }
 
-    // ── Fallback: Claude (original path, unchanged) ────────────────────
+    // ── Fallback: Claude ───────────────────────────────────────────────
     if (!text) {
-      const claudeStarted = Date.now();
       const response = await client.messages.create({
         model: CLAUDE_MODEL,
         max_tokens: MAX_TOKENS,
         system,
         messages: [{ role: "user", content: user }],
-      });
-      // Reached only when DeepSeek failed above, so this row is always the
-      // fallback leg — counting them shows how often the cheap path is missing.
-      await recordAiUsage({
-        area: "website",
-        callSite: "edge/project-details-ai-v2",
-        provider: "anthropic",
-        model: CLAUDE_MODEL,
-        status: "ok",
-        isFallback: true,
-        fallbackFrom: "deepseek",
-        latencyMs: Date.now() - claudeStarted,
-        ...anthropicTokens(response),
       });
       // deno-lint-ignore no-explicit-any
       const content = response.content as any[];

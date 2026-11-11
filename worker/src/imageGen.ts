@@ -1,17 +1,9 @@
 /**
- * ⚠️  COPY of api/_lib/imageGen.ts — keep in sync.
- *
- * The Fly.io worker is a standalone npm package (worker/tsconfig.json has
- * rootDir:"src"; the Dockerfile copies only worker/src/), so it cannot import
- * from api/_lib/. This is a verbatim copy — the decks pipeline does the same
- * (worker/src/runDeckJob.ts is "ported from api/generate-deck.ts"). When you
- * change the chat functions (resolveChatModelSlug / imageGenChat /
- * startChatGeneration / pollImageGen / stub mode) in api/_lib/imageGen.ts,
- * change them here too. The ONLY import is the aiUsage recorder, which each
- * package has its own copy of — otherwise this copies clean.
+ * Worker-local fal adapter. The standalone worker package cannot import from
+ * api/_lib; budget metering uses the synced worker aiUsage module.
  */
 
-import { recordAiUsage, type AiCallRef } from './lib/aiUsage.js';
+import { recordAiUsage, reserveAiBudget, withHold, type AiCallRef, type AiHold } from './lib/aiUsage.js';
 
 /**
  * Image generation adapter — fal.ai's `nano-banana-pro/edit`
@@ -62,6 +54,8 @@ export interface ImageGenStartResult {
   /** fal model this request was submitted to — carried so pollImageGen can
    *  bill the right row without the caller repeating it. */
   modelId: string;
+  /** The submission's budget hold, settled by the terminal poll usage row. */
+  hold?: AiHold | null;
 }
 
 export interface ImageGenPollResult {
@@ -360,170 +354,98 @@ export async function imageGenChat(opts: ChatGenOpts): Promise<ImageGenStartResu
   return startChatGeneration(env, opts);
 }
 
-/**
- * Internal: submit a chat-flow generation. Differs from
- * `startGeneration` in that it forwards `aspect_ratio` and `num_images`
- * from the caller instead of hardcoding them.
- */
-async function startChatGeneration(
-  env: FalEnv,
-  opts: ChatGenOpts,
-): Promise<ImageGenStartResult> {
-  const modelPath = env.modelId.startsWith('/') ? env.modelId.slice(1) : env.modelId;
-  const url = `${env.baseUrl.replace(/\/$/, '')}/${modelPath}`;
+type ImageGenPhase = 'cleanup' | 'editing' | 'design' | 'icon' | 'chat' | 'clean-text';
 
+/** Reserve before fal submission and carry that hold into the terminal poll row. */
+async function submitImageGeneration(
+  env: FalEnv,
+  phase: ImageGenPhase,
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<ImageGenStartResult> {
+  const hold = await reserveAiBudget({ callSite: 'worker/imageGen', feature: 'image_design' });
+  const started = Date.now();
+  try {
+    const modelPath = env.modelId.startsWith('/') ? env.modelId.slice(1) : env.modelId;
+    const url = `${env.baseUrl.replace(/\/$/, '')}/${modelPath}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: authHeader(env),
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`Image-gen ${phase} start failed (${res.status}): ${errBody.slice(0, 300)}`);
+    }
+    const json = (await res.json()) as {
+      request_id?: string;
+      status_url?: string;
+      response_url?: string;
+    };
+    const requestId = json.request_id ?? '';
+    const statusUrl = json.status_url ?? '';
+    const responseUrl = json.response_url ?? '';
+    if (!requestId || !statusUrl || !responseUrl) {
+      throw new Error(
+        `Image-gen ${phase} response missing request_id/status_url/response_url: ${JSON.stringify(json).slice(0, 200)}`,
+      );
+    }
+    return { requestId, statusUrl, responseUrl, modelId: env.modelId, hold };
+  } catch (err) {
+    await recordAiUsage({
+      area: 'marketing', callSite: 'worker/imageGen', operation: 'submit', feature: 'image_design',
+      provider: 'fal', model: env.modelId, status: 'error',
+      error: err instanceof Error ? err.message : String(err), units: 0, unitKind: 'image',
+      latencyMs: Date.now() - started, meta: withHold({ phase }, hold),
+    });
+    throw err;
+  }
+}
+
+/** Chat forwards the caller's aspect ratio and variation count. */
+async function startChatGeneration(env: FalEnv, opts: ChatGenOpts): Promise<ImageGenStartResult> {
   const body: Record<string, unknown> = {
     prompt: opts.prompt,
     num_images: Math.max(1, Math.min(4, opts.numVariations)),
     aspect_ratio: opts.aspectRatio,
     output_format: 'png',
   };
-  if (opts.imageUrls.length > 0) {
-    body.image_urls = opts.imageUrls;
-  }
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: authHeader(env),
-    },
-    body: JSON.stringify(body),
-    signal: opts.signal,
-  });
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`Image-gen chat start failed (${res.status}): ${errBody.slice(0, 300)}`);
-  }
-  const json = (await res.json()) as {
-    request_id?: string;
-    status_url?: string;
-    response_url?: string;
-  };
-  const requestId = json.request_id ?? '';
-  const statusUrl = json.status_url ?? '';
-  const responseUrl = json.response_url ?? '';
-  if (!requestId || !statusUrl || !responseUrl) {
-    throw new Error(
-      `Image-gen chat response missing request_id/status_url/response_url: ${JSON.stringify(json).slice(0, 200)}`,
-    );
-  }
-  return { requestId, statusUrl, responseUrl, modelId: env.modelId };
+  if (opts.imageUrls.length > 0) body.image_urls = opts.imageUrls;
+  return submitImageGeneration(env, 'chat', body, opts.signal);
 }
 
-/**
- * Submit a Nano Banana 2 request to fal.ai's queue. Same body shape as
- * the marketing-deck startGeneration but accepts an empty imageUrls
- * array for the text-to-image variant (the model id flips between
- * `/nano-banana-pro` and `/nano-banana-pro/edit`).
- */
+/** Icon generation accepts no input image or a Nano Banana edit image array. */
 async function startNanoBanana(
   env: FalEnv,
-  opts: {
-    prompt: string;
-    imageUrls: string[];
-    signal?: AbortSignal;
-    phase: 'icon';
-  },
+  opts: { prompt: string; imageUrls: string[]; signal?: AbortSignal; phase: 'icon' },
 ): Promise<ImageGenStartResult> {
-  const modelPath = env.modelId.startsWith('/') ? env.modelId.slice(1) : env.modelId;
-  const url = `${env.baseUrl.replace(/\/$/, '')}/${modelPath}`;
-
   const body: Record<string, unknown> = {
     prompt: opts.prompt,
     num_images: 1,
     aspect_ratio: '1:1',
     output_format: 'png',
   };
-  if (opts.imageUrls.length > 0) {
-    body.image_urls = opts.imageUrls;
-  }
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: authHeader(env),
-    },
-    body: JSON.stringify(body),
-    signal: opts.signal,
-  });
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`Image-gen ${opts.phase} start failed (${res.status}): ${errBody.slice(0, 300)}`);
-  }
-  const json = (await res.json()) as {
-    request_id?: string;
-    status_url?: string;
-    response_url?: string;
-  };
-  const requestId = json.request_id ?? '';
-  const statusUrl = json.status_url ?? '';
-  const responseUrl = json.response_url ?? '';
-  if (!requestId || !statusUrl || !responseUrl) {
-    throw new Error(
-      `Image-gen ${opts.phase} response missing request_id/status_url/response_url: ${JSON.stringify(json).slice(0, 200)}`,
-    );
-  }
-  return { requestId, statusUrl, responseUrl, modelId: env.modelId };
+  if (opts.imageUrls.length > 0) body.image_urls = opts.imageUrls;
+  return submitImageGeneration(env, opts.phase, body, opts.signal);
 }
 
-/**
- * Submit a generation request to fal.ai's queue API. Returns the
- * tracking URLs the poller uses.
- */
+/** Submit one cleanup, editing or design request to fal's queue. */
 async function startGeneration(
   env: FalEnv,
-  opts: {
-    prompt: string;
-    imageUrls: string[];
-    signal?: AbortSignal;
-    phase: 'cleanup' | 'editing' | 'design';
-  },
+  opts: { prompt: string; imageUrls: string[]; signal?: AbortSignal; phase: 'cleanup' | 'editing' | 'design' },
 ): Promise<ImageGenStartResult> {
-  const modelPath = env.modelId.startsWith('/') ? env.modelId.slice(1) : env.modelId;
-  const url = `${env.baseUrl.replace(/\/$/, '')}/${modelPath}`;
-
-  const body = {
+  return submitImageGeneration(env, opts.phase, {
     prompt: opts.prompt,
     image_urls: opts.imageUrls,
     num_images: 1,
     aspect_ratio: '1:1',
     output_format: 'png',
-  };
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: authHeader(env),
-    },
-    body: JSON.stringify(body),
-    signal: opts.signal,
-  });
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`Image-gen ${opts.phase} start failed (${res.status}): ${errBody.slice(0, 300)}`);
-  }
-  const json = (await res.json()) as {
-    status?: string;
-    request_id?: string;
-    status_url?: string;
-    response_url?: string;
-    cancel_url?: string;
-  };
-  const requestId = json.request_id ?? '';
-  const statusUrl = json.status_url ?? '';
-  const responseUrl = json.response_url ?? '';
-  if (!requestId || !statusUrl || !responseUrl) {
-    throw new Error(
-      `Image-gen ${opts.phase} response missing request_id/status_url/response_url: ${JSON.stringify(json).slice(0, 200)}`,
-    );
-  }
-  return { requestId, statusUrl, responseUrl, modelId: env.modelId };
+  }, opts.signal);
 }
 
 /**
@@ -653,42 +575,12 @@ async function startTextRemoval(
   imageUrl: string,
   signal?: AbortSignal,
 ): Promise<ImageGenStartResult> {
-  const modelPath = env.modelId.startsWith('/') ? env.modelId.slice(1) : env.modelId;
-  const url = `${env.baseUrl.replace(/\/$/, '')}/${modelPath}`;
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: authHeader(env),
-    },
-    body: JSON.stringify({
-      prompt: process.env.FAL_CLEAN_TEXT_PROMPT ?? CLEAN_TEXT_PROMPT,
-      image_urls: [imageUrl],
-      num_images: 1,
-      output_format: 'png',
-    }),
-    signal,
-  });
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new Error(`Image-gen clean-text start failed (${res.status}): ${errBody.slice(0, 300)}`);
-  }
-  const json = (await res.json()) as {
-    request_id?: string;
-    status_url?: string;
-    response_url?: string;
-  };
-  const requestId = json.request_id ?? '';
-  const statusUrl = json.status_url ?? '';
-  const responseUrl = json.response_url ?? '';
-  if (!requestId || !statusUrl || !responseUrl) {
-    throw new Error(
-      `Image-gen clean-text response missing request_id/status_url/response_url: ${JSON.stringify(json).slice(0, 200)}`,
-    );
-  }
-  return { requestId, statusUrl, responseUrl, modelId: env.modelId };
+  return submitImageGeneration(env, 'clean-text', {
+    prompt: process.env.FAL_CLEAN_TEXT_PROMPT ?? CLEAN_TEXT_PROMPT,
+    image_urls: [imageUrl],
+    num_images: 1,
+    output_format: 'png',
+  }, signal);
 }
 
 interface PollOpts {
@@ -738,7 +630,7 @@ export async function pollImageGen(
       latencyMs: Date.now() - started,
       entityKind: opts.entityKind ?? null,
       entityId: opts.entityId ?? null,
-      meta: { request_id: start.requestId },
+      meta: withHold({ request_id: start.requestId }, start.hold ?? null),
     });
   };
 
@@ -758,63 +650,67 @@ export async function pollImageGen(
     return { status: 'completed', imageUrls: stubUrls };
   }
 
-  const env = readEnv();
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (opts.signal?.aborted) {
-      throw new Error('poll aborted');
-    }
-    const res = await fetch(start.statusUrl, {
-      headers: { Authorization: authHeader(env) },
-      signal: opts.signal,
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Image-gen poll failed (${res.status}): ${body.slice(0, 300)}`);
-    }
-    const json = (await res.json()) as {
-      status?: string;
-      error?: string;
-      detail?: string;
-      logs?: Array<{ message?: string }>;
-    };
-    const status = (json.status ?? '').toUpperCase();
-    if (status === 'COMPLETED') {
-      // Fetch the actual result from the response URL.
-      const resultRes = await fetch(start.responseUrl, {
+  try {
+    const env = readEnv();
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (opts.signal?.aborted) {
+        throw new Error('poll aborted');
+      }
+      const res = await fetch(start.statusUrl, {
         headers: { Authorization: authHeader(env) },
         signal: opts.signal,
       });
-      if (!resultRes.ok) {
-        const body = await resultRes.text().catch(() => '');
-        throw new Error(`Image-gen response fetch failed (${resultRes.status}): ${body.slice(0, 300)}`);
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(`Image-gen poll failed (${res.status}): ${body.slice(0, 300)}`);
       }
-      const resultJson = (await resultRes.json()) as {
-        images?: Array<{ url?: string }>;
-        description?: string;
+      const json = (await res.json()) as {
+        status?: string;
+        error?: string;
+        detail?: string;
+        logs?: Array<{ message?: string }>;
       };
-      const urls = (resultJson.images ?? [])
-        .map((i) => i?.url)
-        .filter((u): u is string => typeof u === 'string');
-      await bill(urls.length, 'ok');
-      return { status: 'completed', imageUrls: urls };
+      const status = (json.status ?? '').toUpperCase();
+      if (status === 'COMPLETED') {
+        // Fetch the actual result from the response URL.
+        const resultRes = await fetch(start.responseUrl, {
+          headers: { Authorization: authHeader(env) },
+          signal: opts.signal,
+        });
+        if (!resultRes.ok) {
+          const body = await resultRes.text().catch(() => '');
+          throw new Error(`Image-gen response fetch failed (${resultRes.status}): ${body.slice(0, 300)}`);
+        }
+        const resultJson = (await resultRes.json()) as {
+          images?: Array<{ url?: string }>;
+          description?: string;
+        };
+        const urls = (resultJson.images ?? [])
+          .map((i) => i?.url)
+          .filter((u): u is string => typeof u === 'string');
+        await bill(urls.length, 'ok');
+        return { status: 'completed', imageUrls: urls };
+      }
+      if (status === 'FAILED' || status === 'ERROR') {
+        const lastLog = json.logs?.[json.logs.length - 1]?.message;
+        const failErr = json.error ?? json.detail ?? lastLog ?? 'unknown error';
+        await bill(0, 'error', failErr);
+        return { status: 'failed', rawError: failErr };
+      }
+      if (status === 'NSFW' || status === 'CONTENT_POLICY_VIOLATION') {
+        const nsfwErr = json.error ?? json.detail ?? 'flagged content';
+        await bill(0, 'error', nsfwErr);
+        return { status: 'nsfw', rawError: nsfwErr };
+      }
+      // IN_QUEUE | IN_PROGRESS → keep waiting
+      await new Promise((r) => setTimeout(r, intervalMs));
     }
-    if (status === 'FAILED' || status === 'ERROR') {
-      const lastLog = json.logs?.[json.logs.length - 1]?.message;
-      const failErr = json.error ?? json.detail ?? lastLog ?? 'unknown error';
-      await bill(0, 'error', failErr);
-      return { status: 'failed', rawError: failErr };
-    }
-    if (status === 'NSFW' || status === 'CONTENT_POLICY_VIOLATION') {
-      const nsfwErr = json.error ?? json.detail ?? 'flagged content';
-      await bill(0, 'error', nsfwErr);
-      return { status: 'nsfw', rawError: nsfwErr };
-    }
-    // IN_QUEUE | IN_PROGRESS → keep waiting
-    await new Promise((r) => setTimeout(r, intervalMs));
+    throw new Error('Image-gen poll timed out');
+  } catch (err) {
+    await bill(0, 'error', err instanceof Error ? err.message : String(err));
+    throw err;
   }
-  await bill(0, 'error', 'poll timed out');
-  throw new Error('Image-gen poll timed out');
 }
 
 function stubStart(phase: 'cleanup' | 'editing' | 'design' | 'icon' | 'chat' | 'clean-text'): ImageGenStartResult {

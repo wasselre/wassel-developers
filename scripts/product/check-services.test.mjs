@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkRepository, guarded, namedPaths, served, serviceProblems } from './check-services.mjs';
+import { APPROVED_PROVIDER_FILES, checkRepository, guarded, namedPaths, providerProblems, served, serviceProblems } from './check-services.mjs';
 
 const entries = ['api/version.ts', 'api/haberchat/chats/[wid].ts', 'api/maqsam/session.ts'];
 const check = (input) => serviceProblems({ guardedList: [], behind: {}, guardSource: '', ...input });
@@ -43,6 +43,51 @@ describe('what fails', () => {
   it('passes a call that is served or decided', () => {
     const called = new Set(['/api/version', '/api/a', '/api/b']);
     expect(check({ called, entries, guardedList: ['/api/a'], behind: { '/api/b': 'why' }, guardSource: "serviceOn('/api/a')" })).toEqual([]);
+  });
+});
+
+describe('direct AI provider access', () => {
+  it('rejects raw Anthropic construction outside a tracked client', () => {
+    const problems = providerProblems('const client = new Anthropic({ apiKey });', 'worker/src/example.ts');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('worker/src/example.ts:1: raw new Anthropic(...)');
+  });
+
+  it('accepts a constructor directly nested in the tracked client', () => {
+    expect(providerProblems(
+      "const client = trackedAnthropic(new Anthropic({ apiKey }), { area: 'sales', callSite: 'example' });",
+      'worker/src/example.ts',
+    )).toEqual([]);
+  });
+
+  it('rejects direct and dynamic Anthropic/fal fetches', () => {
+    const source = `
+      const origin = process.env.AI_ORIGIN ?? 'https://api.anthropic.com';
+      await fetch(\`${'${origin}'}/v1/messages\`);
+      await fetchImpl('https://queue.fal.run/model', {});
+    `;
+    const problems = providerProblems(source, 'worker/src/example.ts');
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('raw fetch(...)');
+    expect(problems[1]).toContain('raw fetchImpl(...)');
+  });
+
+  it('ignores comments, tests, __tests__, and provider URL constants without network calls', () => {
+    const source = `
+      // new Anthropic({}); fetch('https://api.anthropic.com/v1/messages');
+      const documentedOrigin = 'https://queue.fal.run';
+    `;
+    expect(providerProblems(source, 'worker/src/example.ts')).toEqual([]);
+    expect(providerProblems('new Anthropic({});', 'worker/src/example.test.ts')).toEqual([]);
+    expect(providerProblems('new Anthropic({});', 'worker/src/__tests__/example.ts')).toEqual([]);
+  });
+
+  it('accepts only explicitly approved budget-owning or diagnostic adapters', () => {
+    const source = "new Anthropic({}); fetch('https://api.anthropic.com/v1/messages');";
+    expect(providerProblems(source, 'worker/src/imageGen.ts')).toEqual([]);
+    expect(providerProblems(source, 'worker/src/ai/providers/anthropic.ts')).toEqual([]);
+    expect(providerProblems(source, 'scripts/file-ai/verify-provider-access.mjs')).toEqual([]);
+    expect(APPROVED_PROVIDER_FILES['scripts/fleet/lib/aiBilling.mjs']).toContain('no inference');
   });
 });
 

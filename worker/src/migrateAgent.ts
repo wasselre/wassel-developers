@@ -30,7 +30,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk';
-import { trackedAnthropic } from './lib/aiUsage.js';
+import { trackedAnthropic, trackedAnthropicStream } from './lib/aiUsage.js';
 
 export const EXTRACT_MODEL = 'claude-opus-4-7';
 export const EXTRACT_FALLBACK_MODEL = 'claude-sonnet-4-6';
@@ -806,16 +806,17 @@ export async function runDiscover(
   // returns one JSON blob, so it is NOT client-facing SSE. 32000 covers far
   // bigger indexes; a still-larger one trips the loud truncation guard below.
   const call = (model: string) =>
-    client.messages
-      .stream({
+    trackedAnthropicStream(
+      { area: 'internal', callSite: 'worker/migrateAgent', provider: 'anthropic', model },
+      () => client.messages.stream({
         model,
         max_tokens: 32000,
         system: DISCOVER_SYSTEM + (hasTableField(targetFields) ? TABLE_FIELDS_RULE : '') + langNote,
         tools: [DISCOVER_TOOL],
         tool_choice: { type: 'tool', name: 'emit_unit_index' },
         messages: [{ role: 'user', content: blocks }],
-      })
-      .finalMessage();
+      }),
+    );
 
   let response;
   try {

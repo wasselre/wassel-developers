@@ -11,6 +11,72 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+/** Direct provider access is allowed only where this file documents its budget owner. */
+export const APPROVED_PROVIDER_FILES = {
+  'api/_lib/aiUsage.ts': 'canonical budget and metering wrappers',
+  'worker/src/lib/aiUsage.ts': 'generated copy of the canonical wrappers',
+  'worker/src/ai/providers/anthropic.ts': 'the role lane owns one hold around each attempt',
+  'worker/src/imageGen.ts': 'fal submission holds are settled by terminal polling rows',
+  'worker/src/marketing/content/falTranscribe.ts': 'fal transcription reserves and records its units',
+  'worker/src/studioDesigner/fal.ts': 'trackUnits owns the fal hold and settlement',
+  'supabase/functions/_shared/aiUsage.ts': 'Deno budget and metering wrappers',
+  'supabase/functions/_shared/anthropic.ts': 'the cached Deno client is returned through trackedAnthropic',
+  'scripts/file-ai/verify-provider-access.mjs': 'provider QA uses the approved inference wrappers; raw fetches are own-project storage only',
+  'scripts/fleet/lib/aiBilling.mjs': 'administrative Anthropic organization API only; no inference',
+};
+
+const PROVIDER_ORIGINS = ['api.anthropic.com', 'queue.fal.run', 'fal.run'];
+const PROVIDER_SCAN_DIRS = ['api', 'worker/src', 'supabase/functions', 'scripts', 'src'];
+const SKIPPED_SOURCE_NAME = /^(?:\.env(?:\..*)?|\.kimi(?:\..*)?|\.fleet|secrets|node_modules|\.git)$/;
+const TEST_SOURCE = /(?:^|\/)(?:__tests__\/|[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$)/;
+
+function callName(expression) {
+  if (ts.isIdentifier(expression) || ts.isPrivateIdentifier(expression)) return expression.text;
+  if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
+  return '';
+}
+
+/** Find raw Anthropic construction and provider fetches without reading comments as code. */
+export function providerProblems(source, file, approvedFiles = APPROVED_PROVIDER_FILES) {
+  const normalized = file.replaceAll('\\', '/');
+  if (TEST_SOURCE.test(normalized) || Object.hasOwn(approvedFiles, normalized)) return [];
+  const kind = normalized.endsWith('.tsx')
+    ? ts.ScriptKind.TSX
+    : normalized.endsWith('.jsx') ? ts.ScriptKind.JSX
+      : /\.[cm]?js$/.test(normalized) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  const parsed = ts.createSourceFile(normalized, source, ts.ScriptTarget.Latest, true, kind);
+  const rawConstructors = [];
+  const providerFetches = [];
+  let namesProviderOrigin = false;
+  const visit = (node) => {
+    if (ts.isNewExpression(node) && callName(node.expression) === 'Anthropic') {
+      const parent = node.parent;
+      const tracked = ts.isCallExpression(parent) && parent.arguments[0] === node
+        && ts.isIdentifier(parent.expression) && parent.expression.text === 'trackedAnthropic';
+      if (!tracked) rawConstructors.push(node);
+    }
+    if (ts.isCallExpression(node) && ['fetch', 'fetchImpl'].includes(callName(node.expression))) {
+      providerFetches.push(node);
+    }
+    if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
+      && PROVIDER_ORIGINS.some((origin) => node.text.includes(origin))) {
+      namesProviderOrigin = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  const at = (node) => `${normalized}:${parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1}`;
+  const problems = rawConstructors.map((node) =>
+    `${at(node)}: raw new Anthropic(...) must be directly nested in trackedAnthropic(...) or an approved budget-owning adapter`);
+  if (namesProviderOrigin) {
+    for (const node of providerFetches) {
+      problems.push(`${at(node)}: raw ${callName(node.expression)}(...) in a file naming an Anthropic/fal origin must use an approved budget wrapper`);
+    }
+  }
+  return problems;
+}
 
 /** Paths with a guard of their own: the control or page stays hidden while the path is off (src/lib/services.ts). */
 export const GUARDED = [
@@ -90,6 +156,7 @@ export function serviceProblems({ called, entries, guardSource, guardedList = GU
 }
 
 const walk = (dir) => readdirSync(dir).flatMap((name) => {
+  if (SKIPPED_SOURCE_NAME.test(name)) return [];
   const file = join(dir, name);
   return statSync(file).isDirectory() ? walk(file) : [file];
 });
@@ -118,6 +185,18 @@ export function loadedFiles(root, entry = join(root, 'src/main.tsx')) {
   return seen;
 }
 
+export function providerRepositoryProblems(root) {
+  const problems = [];
+  for (const dir of PROVIDER_SCAN_DIRS) {
+    for (const file of walk(join(root, dir))) {
+      if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+      const name = relative(root, file).replaceAll('\\', '/');
+      problems.push(...providerProblems(readFileSync(file, 'utf8'), name));
+    }
+  }
+  return problems;
+}
+
 export function checkRepository(root) {
   const entries = walk(join(root, 'api')).map((file) => relative(root, file).replaceAll('\\', '/'))
     .filter((file) => file.endsWith('.ts') && !file.startsWith('api/_lib/') && !file.endsWith('.test.ts'));
@@ -129,7 +208,10 @@ export function checkRepository(root) {
     if (relative(root, file).replaceAll('\\', '/') === 'config/moduleBindings.ts') continue;
     if (/\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)) for (const path of namedPaths(readFileSync(file, 'utf8'))) called.add(path);
   }
-  return serviceProblems({ called, entries, guardSource: sources.map((file) => readFileSync(file, 'utf8')).join('\n') });
+  return [
+    ...serviceProblems({ called, entries, guardSource: sources.map((file) => readFileSync(file, 'utf8')).join('\n') }),
+    ...providerRepositoryProblems(root),
+  ];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -138,5 +220,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(`Services: ${problems.length} problem(s):\n${problems.map((p) => `  ${p}`).join('\n')}`);
     process.exit(1);
   }
-  console.log(`Services: every /api call the app makes is served or decided (${GUARDED.length} guarded, ${Object.keys(BEHIND).length} behind them).`);
+  console.log(`Services: every /api call is served or decided, and direct Anthropic/fal access is budget-wrapped (${Object.keys(APPROVED_PROVIDER_FILES).length} approved adapters).`);
 }

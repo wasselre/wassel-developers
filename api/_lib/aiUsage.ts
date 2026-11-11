@@ -247,6 +247,40 @@ export async function reserveAiBudget(req: AiBudgetRequest): Promise<AiHold | nu
   throw new AiBudgetRefusal(reason, body?.feature ?? req.feature ?? null, body?.retry_at ?? null);
 }
 
+/** Give an unused hold back when a caller aborts before a provider response can be metered. */
+export async function releaseAiBudget(hold: AiHold | null): Promise<void> {
+  if (!hold) return;
+  const env = serviceEnv();
+  if (!env) throw new AiBudgetRefusal('budget_unavailable', hold.feature, null, 'release has no database binding');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), RESERVE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${env.url}/rest/v1/rpc/app_ai_release`, {
+      method: 'POST',
+      headers: {
+        apikey: env.key,
+        Authorization: `Bearer ${env.key}`,
+        'Content-Type': 'application/json',
+        'x-wassel-service': 'ai-budget',
+      },
+      body: JSON.stringify({ p_hold_id: hold.holdId }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      console.error(`[aiUsage] hold release failed for ${hold.holdId}: HTTP ${res.status} ${text.slice(0, 300)}`);
+      throw new AiBudgetRefusal('budget_unavailable', hold.feature, null, `release HTTP ${res.status}`);
+    }
+  } catch (err) {
+    if (isAiBudgetRefusal(err)) throw err;
+    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    console.error(`[aiUsage] hold release threw for ${hold.holdId}: ${msg}`);
+    throw new AiBudgetRefusal('budget_unavailable', hold.feature, null, msg);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The call's metadata with its hold, so its ledger row settles the hold under the same feature. */
 export function withHold(meta: Record<string, unknown> | undefined, hold: AiHold | null): Record<string, unknown> | undefined {
   if (!hold) return meta;
@@ -477,6 +511,66 @@ export async function trackAnthropic<T>(opts: TrackOptions, run: () => Promise<T
   }
 }
 
+export interface AnthropicFinalStream<T> {
+  finalMessage(): Promise<T>;
+}
+
+export interface TrackAnthropicStreamOptions extends TrackOptions {
+  signal?: AbortSignal;
+}
+
+function isStreamAbort(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (!err || typeof err !== 'object') return false;
+  const shape = err as { name?: unknown; message?: unknown; constructor?: { name?: unknown } };
+  // NOT VERIFIED against docs: the SDK's abort class names are not in the provider reference.
+  return shape.name === 'AbortError'
+    || shape.constructor?.name === 'APIUserAbortError'
+    || String(shape.message ?? '').includes('FetchRequestCanceledException');
+}
+
+/**
+ * Hold and meter one Anthropic stream. `run` creates messages.stream (or its beta
+ * equivalent); optional `consume` drains events without calling finalMessage.
+ * The final Message is the one usage record: message_delta counts are cumulative,
+ * so event deltas must never be summed into a second total.
+ */
+export async function trackedAnthropicStream<S extends AnthropicFinalStream<unknown>>(
+  opts: TrackAnthropicStreamOptions,
+  run: () => S | Promise<S>,
+  consume?: (stream: S) => Promise<unknown>,
+): Promise<Awaited<ReturnType<S['finalMessage']>>> {
+  const hold = await reserveAiBudget(opts);
+  const meta = withHold(opts.meta, hold);
+  const started = Date.now();
+  try {
+    const stream = await run();
+    if (consume) await consume(stream);
+    const res = await stream.finalMessage();
+    await recordAiUsage({
+      ...opts,
+      meta,
+      status: 'ok',
+      latencyMs: Date.now() - started,
+      ...anthropicTokens(res),
+    });
+    return res as Awaited<ReturnType<S['finalMessage']>>;
+  } catch (err) {
+    if (isStreamAbort(err, opts.signal)) {
+      await releaseAiBudget(hold);
+    } else {
+      await recordAiUsage({
+        ...opts,
+        meta,
+        status: 'error',
+        error: providerErrorText(err),
+        latencyMs: Date.now() - started,
+      });
+    }
+    throw err;
+  }
+}
+
 /**
  * Wrap one OpenAI-compatible call whose parsed JSON body carries `usage`
  * (DeepSeek). `run` must resolve to the PARSED body.
@@ -520,9 +614,8 @@ export async function trackOpenAiCompat<T>(opts: TrackOptions, run: () => Promis
  * (non-streaming) calls: a future call added to the same file is metered
  * automatically instead of being forgotten.
  *
- * `messages.stream` is deliberately NOT wrapped — a stream's usage is only
- * known at `finalMessage()`, so streaming call sites record explicitly (see
- * api/builder-agent.ts). Streaming still works through this wrapper untouched.
+ * `messages.stream` still passes through untouched here so callers can drain
+ * events; use trackedAnthropicStream around it to hold and meter finalMessage().
  *
  * The casts below are the price of preserving the SDK's exact overloads at
  * every call site. They are confined to this function and assert only that the

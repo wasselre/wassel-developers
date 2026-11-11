@@ -6,7 +6,7 @@ Migrations `20261103800000_ai_billing_core.sql` (prices, settings, the monthly c
 
 ## How a call is checked, priced and counted
 
-1. **Before the call** the server takes a hold on the company's month (`app_ai_reserve`). Every wrapper in `api/_lib/aiUsage.ts` does it first (`trackAnthropic`, `trackOpenAiCompat`, `trackedAnthropic`, `trackUnits`), as do the role lanes (`worker/src/ai/roles.ts`) and audio transcription (`falTranscribe.ts`). `worker/src/lib/aiUsage.ts` is the same file (`node scripts/sync-ai-usage-copy.mjs`, `--check` in the tests).
+1. **Before the call** the server takes a hold on the company's month (`app_ai_reserve`). Every wrapper in `api/_lib/aiUsage.ts` does it first (`trackAnthropic`, `trackedAnthropicStream`, `trackOpenAiCompat`, `trackedAnthropic`, `trackUnits`), as do the role lanes (`worker/src/ai/roles.ts`) and audio transcription (`falTranscribe.ts`). Deck and data-discovery streams use final-message usage; call and chat outcome jobs use the OpenAI-compatible wrapper; fal image submission carries its hold into the terminal polling row; the Deno project-details fallback has the same budget client wrapper. `worker/src/lib/aiUsage.ts` is the same file (`node scripts/sync-ai-usage-copy.mjs`, `--check` in the tests).
 2. The hold locks **one row per company and month** (`app_ai_months`), so workers running at once cannot spend past the ceiling: no worker reads the total and then acts on it. Locks are always taken month first, then hold, then feature, in the hold and in the ledger trigger alike, so they cannot deadlock.
 3. **Refused** (`AiBudgetRefusal`, thrown before any provider is called, nothing recorded): `budget_reached`, `feature_paused`, `hourly_cap`, or `budget_unavailable` when the database cannot confirm the hold. The check fails closed: a call that cannot be checked cannot be capped. Only with no database credentials at all (local work, tests) does a call go ahead unchecked, as the recorder already warns.
 4. **The ledger row** (`ai_usage`) carries the hold in `meta.ai_hold_id`. Trigger `ai_usage_zz_bill` runs after the cost is filled (`ai_usage_cost_fill`), classifies the call, settles the hold and adds it to the month. It never fails the write; a row it could not classify keeps `bill_class` empty and shows in the fleet report.
@@ -118,8 +118,6 @@ The runner spends a Claude subscription, which may never answer another company'
 
 ## Not done, and why
 
-- Streaming calls (`messages.stream` in the deck builder and the data-migration discovery step) are neither metered nor checked; both run only in the generic worker, which is off. Meter and check them before that worker is turned on.
-- Call analysis (`runCallAnalysisJob`), chat outcomes (`runChatOutcomeJob`) and image generation (`imageGen`) are metered but take no hold first; they too run only in the generic worker, which is off. Add the hold before it is turned on.
 - Nothing runs the fleet report on a timer yet: `ai-report.mjs` exits 1 when something needs Wassel, so a scheduled run can alert, but where it runs and who it tells is the owner's choice.
 - The owner's to decide:
   - who at Wassel receives AI alerts, and where the fleet report runs on a timer (until then a refused key or a spend limit that lags a raised ceiling is seen only when someone runs `ai-report.mjs`);
@@ -135,6 +133,6 @@ The runner spends a Claude subscription, which may never answer another company'
   - whether a change of margin or exchange rate should be announced to companies before the month it applies (today it is not);
   - whether a company's first, partial month gets the whole allowance (today it does);
   - whether bulk file uploads count as a big job that asks before it starts; how the contract words the margin (the page says only that AI is priced in riyals per action); and, with the accountant, VAT on top-ups (added at payment today).
-- The project-details Edge Function always answers 503 and has no budget check of its own.
+- The project-details Edge Function still answers 503. Its Anthropic fallback is budget-checked for when that service is separately reviewed and enabled.
 - Anthropic's spend limit and key per workspace are Console steps (above). Moonshot, DeepSeek and fal give no per-company key or bill; one key each serves every company, split only by the ledger.
 - The decision list's lawyer review (AI terms in the contract: allowance, ceiling, price changes with notice; buyers' messages going to providers outside the Kingdom) and the accountant's answer on VAT for bills paid to foreign providers are the owner's.

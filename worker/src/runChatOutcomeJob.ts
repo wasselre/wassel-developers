@@ -30,7 +30,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isAdOpenerTemplate } from './lib/adOpener.js';
 import type { WorkerEnv } from './env.js';
-import { recordAiUsage, openAiCompatTokens } from './lib/aiUsage.js';
+import { trackOpenAiCompat } from './lib/aiUsage.js';
 import {
   OUTCOMES_BY_TYPE, OUTCOME_HELP, NEEDS_DATE, NEEDS_LOST_REASON, LOST_REASONS,
   parseJsonObject, str,
@@ -305,37 +305,32 @@ export async function runChatOutcomeJob({ supabase, env, job }: RunArgs): Promis
   const base = env.DEEPSEEK_BASE_URL.replace(/\/$/, '');
   const model = env.DEEPSEEK_MODEL;
   const nowIso = new Date().toISOString();
-  const started = Date.now();
   const usageRef = {
     area: 'sales' as const, callSite: 'worker/runChatOutcomeJob', operation: 'outcome',
     provider: 'deepseek' as const, model, entityKind: 'client', entityId: job.clientId,
   };
-
-  const res = await fetch(`${base}/v1/chat/completions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      // 2000 was not enough: deepseek-v4-pro spends its reasoning inside the
-      // same budget and 14 of the first 44 readings came back with EMPTY
-      // content at exactly 2000 output tokens (2026-09-27 → 10-03).
-      max_tokens: 8000,
-      messages: [
-        { role: 'system', content: buildSystemPrompt(allowed, nowIso, context, projects) },
-        { role: 'user', content: `المحادثة (الأقدم أولًا):\n${dialogue}` },
-      ],
-    }),
+  const body = await trackOpenAiCompat(usageRef, async () => {
+    const res = await fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        // 2000 was not enough: deepseek-v4-pro spends its reasoning inside the
+        // same budget and 14 of the first 44 readings came back with EMPTY
+        // content at exactly 2000 output tokens (2026-09-27 → 10-03).
+        max_tokens: 8000,
+        messages: [
+          { role: 'system', content: buildSystemPrompt(allowed, nowIso, context, projects) },
+          { role: 'user', content: `المحادثة (الأقدم أولًا):\n${dialogue}` },
+        ],
+      }),
+    });
+    if (!res.ok) throw new Error(`deepseek ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    return (await res.json()) as {
+      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number };
+    };
   });
-  if (!res.ok) {
-    const err = new Error(`deepseek ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    await recordAiUsage({ ...usageRef, status: 'error', error: err.message, latencyMs: Date.now() - started });
-    throw err;
-  }
-  const body = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number };
-  };
-  await recordAiUsage({ ...usageRef, status: 'ok', latencyMs: Date.now() - started, ...openAiCompatTokens(body) });
 
   const content = body.choices?.[0]?.message?.content ?? '';
   if (!content.trim() && body.choices?.[0]?.finish_reason === 'length') {

@@ -7,8 +7,9 @@ import { useAccessStore } from '@/lib/access/useAccess';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { canAccessPage } from '@/lib/permissions';
 import { serviceOn } from '@/lib/services';
+import { backupsAddonCapability } from '@/lib/isolation/backupsAddon';
 import {
-  Hammer, Zap, Languages, Megaphone,
+  Hammer, Zap, Languages, Megaphone, DatabaseBackup,
   Building2, Users, ChevronRight,
   Settings, ScrollText, ListOrdered, MessageCircle,
   Globe, FileText, MapPin, Activity, Film, Wallet, Compass, HeartPulse, PhoneCall,
@@ -308,6 +309,19 @@ const CARDS: SettingsCard[] = [
     section: 'marketing',
   },
 ];
+
+if (backupsAddonCapability.enabled) CARDS.push({
+  titleAr: 'النسخ الاحتياطية',
+  titleEn: 'Backups',
+  descAr: 'النسخ اليومية وطلبات الاستعادة لنقطة زمنية',
+  descEn: 'Daily copies and point-in-time recovery requests',
+  icon: DatabaseBackup,
+  color: '#B8734F',
+  bg: '#E8D9C0',
+  route: '/settings/backups',
+  page: 'settings_backups',
+  section: 'system_admin',
+});
 
 export default function SettingsPage() {
   const navigate = useNavigate();

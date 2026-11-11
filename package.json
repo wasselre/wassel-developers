@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "control:dev": "vite --config control/app/vite.config.ts --strictPort",
     "check:service-clients": "node scripts/check-service-clients.mjs",
     "build": "npm run typecheck && vite build",
     "build:deploy": "node scripts/check-isolation.mjs && vite build",
@@ -24,6 +25,7 @@
     "test:setup:db": "node scripts/test-setup-database.mjs",
     "test:wallet:db": "node scripts/test-wallet-database.mjs",
     "test:fleet-monitor:db": "node scripts/test-fleet-monitor-database.mjs",
+    "test:backups:db": "node scripts/test-backups-pitr-database.mjs",
     "generate:sales": "node scripts/generate-sales-catalog.mjs && node scripts/generate-sales-migration.mjs"
   },
   "dependencies": {

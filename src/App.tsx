@@ -123,6 +123,8 @@ const ReservationLinkPage = lazy(() => import('@/pages/ReservationLink/Reservati
 const PrivacyPolicyPage = lazy(() => import('@/pages/Privacy/PrivacyPolicyPage'));
 import RequireConfigAccess from '@/components/guards/RequireConfigAccess';
 import RequirePageAccess from '@/components/guards/RequirePageAccess';
+import { backupsAddonCapability } from '@/lib/isolation/backupsAddon';
+const BackupsPage = lazy(() => import('@/pages/Settings/Backups/BackupsPage'));
 import RequireService from '@/components/guards/RequireService';
 import RequireWorkflowView from '@/components/guards/RequireWorkflowView';
 import Login from '@/pages/Login';
@@ -538,6 +540,7 @@ export default function App() {
           <Route path="/settings/plan" element={<RequireConfigAccess pageId="settings_plan"><PlanUsagePage /></RequireConfigAccess>} />
           <Route path="/settings/plan/statement/:month" element={<RequireConfigAccess pageId="settings_plan_statements"><StatementPage /></RequireConfigAccess>} />
           <Route path="/settings/health" element={<RequireConfigAccess pageId="settings_health"><HealthPage /></RequireConfigAccess>} />
+          <Route path="/settings/backups" element={backupsAddonCapability.enabled ? <RequireConfigAccess pageId="settings_backups"><BackupsPage /></RequireConfigAccess> : <Navigate to="/settings" replace />} />
           <Route path="/settings/geo-elements" element={<RequireConfigAccess pageId="settings_geo_elements"><RequireService path="/api/geo-elements-admin"><GeoElementsPage /></RequireService></RequireConfigAccess>} />
           <Route path="/settings/geo-zones" element={<RequireConfigAccess pageId="settings_geo_zones"><GeoZonesPage /></RequireConfigAccess>} />
           <Route path="/settings/marketing-ops" element={<RequireConfigAccess pageId="settings_marketing_ops"><RequireService path="/api/marketing"><MarketingOpsPage /></RequireService></RequireConfigAccess>} />

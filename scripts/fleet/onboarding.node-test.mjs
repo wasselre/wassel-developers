@@ -9,7 +9,7 @@ import { deployHosting, deployProduction, hostingEnvironment, vercel, waitForDom
 import { COMPANY_EDITION_ROWS_SQL, COMPANY_EDITION_TABLE_SQL, readCompanyEdition } from './lib/entitlements.mjs';
 import {
   activeRegistryCompanies, companyArguments, createStepRecorder, deployFunctions, ensureOwner, EXTRA_FUNCTIONS, FUNCTIONS,
-  sendOwnerPasswordEmail, upsertFleetCompany, upsertFleetOnboarding, readFleetRegistry,
+  safeStepDetail, sendOwnerPasswordEmail, startFleetOnboarding, upsertFleetCompany, upsertFleetOnboarding, readFleetRegistry,
 } from './lib/onboardingSteps.mjs';
 import { registrySource } from './lib/registry.mjs';
 import { EXTRA_STEPS, orderedSteps, runOnboarding } from './new-company.mjs';
@@ -971,6 +971,81 @@ test('file registry mode preserves our onboarding records across company upserts
   });
 });
 
+test('step details redact every supported credential shape and stay within 500 characters', () => {
+  const jwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c';
+  const cases = [
+    ['postgres URL', 'postgresql://fleet:fake-pg-secret@db.example.test/wassel', 'postgresql://[redacted]@db.example.test/wassel'],
+    ['postgres short scheme', 'postgres://fleet:fake-pg-secret@db.example.test/wassel?sslmode=require', 'postgresql://[redacted]@db.example.test/wassel?sslmode=require'],
+    ['Bearer', 'Authorization: Bearer fake-bearer-secret', 'Authorization: Bearer [redacted]'],
+    ['Basic', 'Authorization: Basic ZmFrZS11c2VyOmZha2UtcGFzc3dvcmQ=', 'Authorization: Basic [redacted]'],
+    ['Supabase secret', 'sb_secret_fake-supabase-secret', '[redacted]'],
+    ['Supabase publishable', 'sb_publishable_fake-supabase-key', '[redacted]'],
+    ['Supabase personal token', 'sbp_fakePersonalToken123', '[redacted]'],
+    ['OpenAI-style key', 'sk-fakeProviderSecret123', '[redacted]'],
+    ['Resend key', 're_fakeResendSecret123', '[redacted]'],
+    ['JWT', jwt, '[redacted]'],
+    ['JSON password', '{"password":"fake-json-secret", "ok":true}', '{"password":"[redacted]", "ok":true}'],
+    ['JSON token', '{"token" : "fake-json-token"}', '{"token" : "[redacted]"}'],
+    ['JSON secret', '{"secret":"fake-json-secret"}', '{"secret":"[redacted]"}'],
+    ['JSON api key', '{"api_key":"fake-json-api-key"}', '{"api_key":"[redacted]"}'],
+    ['JSON hyphenated api key', '{"api-key":"fake-json-api-key"}', '{"api-key":"[redacted]"}'],
+    ['JSON escaped value', '{"password":"fake\\"json-secret"}', '{"password":"[redacted]"}'],
+    ['generic token', 'token=fake-token-secret', 'token=[redacted]'],
+    ['generic password', 'password: fake-password-secret', 'password: [redacted]'],
+    ['generic secret', 'secret = fake-secret-value', 'secret = [redacted]'],
+    ['generic API key', 'api_key=fake-api-key-secret', 'api_key=[redacted]'],
+  ];
+  for (const [name, input, expected] of cases) assert.equal(safeStepDetail(input), expected, name);
+  assert.equal(safeStepDetail(null), '');
+  assert.equal(safeStepDetail('ordinary detail'), 'ordinary detail');
+  assert.equal(safeStepDetail('x'.repeat(600)).length, 500);
+});
+
+test('control registry runs reads honor file fallback and redact its warning', async (t) => {
+  const directory = temporaryDirectory(t);
+  const file = join(directory, 'companies.json');
+  const fileOnboarding = { demo1: { status: 'needs-attention', steps: { database: { status: 'done' } } } };
+  writeFileSync(file, JSON.stringify({ companies: {}, onboarding: fileOnboarding }));
+  const run = async (sql) => {
+    if (sql.includes('control_private.registry()')) return [{ registry: { companies: { control1: { ref: 'fakecontrolcompany001' } } } }];
+    if (sql.includes('control_private.onboarding_runs(')) throw new Error('control read failed password=fake-control-read-secret');
+    throw new Error(`Unexpected control SQL: ${sql}`);
+  };
+  const warnings = [];
+  const registry = await readFleetRegistry({ source: 'control', file, run, log: (line) => warnings.push(line) });
+  assert.equal(registry.companies.control1.slug, 'control1');
+  assert.deepEqual(registry.onboarding, fileOnboarding);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /using .*companies\.json onboarding records/);
+  assert.equal(warnings[0].includes('fake-control-read-secret'), false);
+  assert.match(warnings[0], /password=\[redacted\]/);
+  await assert.rejects(
+    readFleetRegistry({ source: 'control', file, run, allowFileFallback: false, log: () => {} }),
+    /control read failed/,
+  );
+});
+
+test('control run start records GitHub, requesting and approving actors', async (t) => {
+  const keys = ['GITHUB_RUN_ID', 'GITHUB_ACTOR', 'FLEET_ALLOWED_ACTOR'];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  t.after(() => {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  });
+  process.env.GITHUB_RUN_ID = '123456';
+  process.env.GITHUB_ACTOR = 'octocat';
+  process.env.FLEET_ALLOWED_ACTOR = 'release-manager';
+  const queries = [];
+  const runId = '00000000-0000-4000-8000-000000000504';
+  const run = async (sql) => { queries.push(sql); return [{ id: runId }]; };
+  assert.equal(await startFleetOnboarding({ slug: 'demo1', edition: 'developers' }, { source: 'control', run }), runId);
+  assert.match(queries[0], /SELECT control_private\.onboarding_run_start\(/);
+  const values = [...queries[0].matchAll(/\$fleet_[0-9a-f]+\$([\s\S]*?)\$fleet_[0-9a-f]+\$/g)].map((match) => match[1]);
+  assert.deepEqual(values, ['demo1', 'developers', '123456', 'octocat', 'release-manager']);
+});
+
 test('control registry mode reads runs and records only changed steps', async () => {
   assert.equal(registrySource({ FLEET_REGISTRY: 'control' }), 'control');
   assert.equal(registrySource({ FLEET_REGISTRY: 'file', FLEET_CONTROL_REF: 'fakecontrolref000001' }), 'file');
@@ -981,7 +1056,7 @@ test('control registry mode reads runs and records only changed steps', async ()
     if (sql.includes('control_private.registry()')) {
       return [{ registry: { companies: { demo1: { ref: 'fakecompanyref000001' } } } }];
     }
-    if (sql.includes('control_onboarding_runs(')) return [{ runs: [] }];
+    if (sql.includes('control_private.onboarding_runs(')) return [{ runs: [] }];
     return [];
   };
   const registry = await readFleetRegistry({ source: 'control', run, allowFileFallback: false });
@@ -989,7 +1064,7 @@ test('control registry mode reads runs and records only changed steps', async ()
   assert.deepEqual(registry.onboarding, {});
   const running = { runId, status: 'running', steps: { database: { status: 'running', detail: '' } } };
   await upsertFleetOnboarding('demo1', running, { source: 'control', run });
-  assert.equal(queries.filter((sql) => sql.includes('control_onboarding_step_record(')).length, 1);
+  assert.equal(queries.filter((sql) => sql.includes('control_private.onboarding_step_record(')).length, 1);
   assert.match(queries.at(-1), /started/);
   const count = queries.length;
   await upsertFleetOnboarding('demo1', running, { source: 'control', run });
@@ -997,7 +1072,7 @@ test('control registry mode reads runs and records only changed steps', async ()
   await upsertFleetOnboarding('demo1', {
     runId, status: 'failed', steps: { database: { status: 'failed', detail: 'token=fake-onboarding-secret' } },
   }, { source: 'control', run });
-  assert.equal(queries.filter((sql) => sql.includes('control_onboarding_run_finish(')).length, 1);
+  assert.equal(queries.filter((sql) => sql.includes('control_private.onboarding_run_finish(')).length, 1);
   assert.equal(JSON.stringify(queries).includes('fake-onboarding-secret'), false);
   await upsertFleetCompany({ slug: 'demo1', ref: 'fakecompanyref000001' }, { source: 'control', run });
   assert.match(queries.at(-1), /control_private\.company_upsert/);
@@ -1010,11 +1085,11 @@ test('a control-mode run starts a run, awaits async secrets and records its step
   const run = async (sql) => {
     controlSql.push(sql);
     if (sql.includes('control_private.registry()')) return [{ registry: { companies: {} } }];
-    if (sql.includes('control_onboarding_runs(')) return [{ runs: [] }];
-    if (sql.includes('control_onboarding_run_start(')) return [{ id: runId }];
+    if (sql.includes('control_private.onboarding_runs(')) return [{ runs: [] }];
+    if (sql.includes('control_private.onboarding_run_start(')) return [{ id: runId }];
     if (sql.includes('control_private.secret_get(')) return [{ value: '{}' }];
     if (sql.includes('control_private.secret_set(') || sql.includes('control_private.company_upsert(')
-      || sql.includes('control_onboarding_step_record(') || sql.includes('control_onboarding_run_finish(')) return [];
+      || sql.includes('control_private.onboarding_step_record(') || sql.includes('control_private.onboarding_run_finish(')) return [];
     throw new Error(`Unexpected control SQL: ${sql}`);
   };
   const selected = ['database', 'keys-and-sign-in', 'registry']
@@ -1033,9 +1108,9 @@ test('a control-mode run starts a run, awaits async secrets and records its step
     log: () => {},
   });
   assert.equal(result.status, 'done');
-  assert.equal(controlSql.filter((sql) => sql.includes('control_onboarding_run_start(')).length, 1);
-  assert.equal(controlSql.filter((sql) => sql.includes('control_onboarding_step_record(')).length, 6, 'three steps each record started and done');
-  assert.equal(controlSql.filter((sql) => sql.includes('control_onboarding_run_finish(')).length, 1);
+  assert.equal(controlSql.filter((sql) => sql.includes('control_private.onboarding_run_start(')).length, 1);
+  assert.equal(controlSql.filter((sql) => sql.includes('control_private.onboarding_step_record(')).length, 6, 'three steps each record started and done');
+  assert.equal(controlSql.filter((sql) => sql.includes('control_private.onboarding_run_finish(')).length, 1);
   assert.equal(controlSql.filter((sql) => sql.includes('control_private.secret_set(')).length, 2);
   assert.equal(controlSql.filter((sql) => sql.includes('control_private.company_upsert(')).length, 1);
   assert.equal(controlSql.some((sql) => sql.includes('fake-anon') || sql.includes('fake-service-role')), false);
@@ -1048,7 +1123,7 @@ test('a control resume reuses its run and does not rewrite completed steps', asy
   const run = async (sql) => {
     controlSql.push(sql);
     if (sql.includes('control_private.registry()')) return [{ registry: { companies: {} } }];
-    if (sql.includes('control_onboarding_runs(')) return [{ runs: [{
+    if (sql.includes('control_private.onboarding_runs(')) return [{ runs: [{
       runId, slug: 'demo1', edition: 'developers', status: 'needs-attention',
       startedAt: '2026-11-11T00:00:00.000Z', finishedAt: '2026-11-11T00:01:00.000Z',
       steps: {
@@ -1057,8 +1132,8 @@ test('a control resume reuses its run and does not rewrite completed steps', asy
       },
     }] }];
     if (sql.includes('control_private.secret_get(')) return [{ value: '{}' }];
-    if (sql.includes('control_private.secret_set(') || sql.includes('control_onboarding_step_record(')
-      || sql.includes('control_onboarding_run_finish(')) return [];
+    if (sql.includes('control_private.secret_set(') || sql.includes('control_private.onboarding_step_record(')
+      || sql.includes('control_private.onboarding_run_finish(')) return [];
     throw new Error(`Unexpected control SQL: ${sql}`);
   };
   const selected = ['database', 'keys-and-sign-in']
@@ -1072,11 +1147,11 @@ test('a control resume reuses its run and does not rewrite completed steps', asy
     secretOptions: { source: 'control', run }, summaryPath: '', log: () => {},
   });
   assert.equal(result.status, 'done');
-  assert.equal(controlSql.some((sql) => sql.includes('control_onboarding_run_start(')), false);
-  const steps = controlSql.filter((sql) => sql.includes('control_onboarding_step_record('));
+  assert.equal(controlSql.some((sql) => sql.includes('control_private.onboarding_run_start(')), false);
+  const steps = controlSql.filter((sql) => sql.includes('control_private.onboarding_step_record('));
   assert.equal(steps.length, 1);
   assert.match(steps[0], /keys-and-sign-in/);
-  assert.equal(controlSql.filter((sql) => sql.includes('control_onboarding_run_finish(')).length, 1);
+  assert.equal(controlSql.filter((sql) => sql.includes('control_private.onboarding_run_finish(')).length, 1);
 });
 
 test('dry-run prints concrete masked plans without provider calls or HTML', async (t) => {
@@ -1262,9 +1337,9 @@ test('control setup progress writes replace each company through the RPC', async
   });
   assert.deepEqual(written, { written: 2, skipped: false });
   assert.equal(queries.length, 2);
-  assert.match(queries[0], /control_setup_progress_write/);
+  assert.match(queries[0], /control_private.setup_progress_write/);
   assert.match(queries[0], /"required":false/);
-  assert.match(queries[1], /control_setup_progress_write/);
+  assert.match(queries[1], /control_private.setup_progress_write/);
   await writeSetupProgress([], { source: 'control', slugs: ['demo1'], run });
   assert.equal(queries.length, 3);
   assert.match(queries[2], /\[\]\$fleet_[0-9a-f]+\$::jsonb/);
@@ -1287,10 +1362,12 @@ test('workflows require both actors, resume support and an explicit setup-progre
   assert.match(onboarding, /args\+=\(--resume\)/);
   assert.match(onboarding, /args\+=\(--skip-hosting\)/);
   assert.match(onboarding, /timeout-minutes: 60/);
+  assert.match(onboarding, /FLEET_ALLOWED_ACTOR: \$\{\{ vars\.FLEET_ALLOWED_ACTOR \}\}/);
   assert.match(progress, /setup-progress\.mjs --write/);
   const runbook = readFileSync(new URL('../../docs/onboarding.md', import.meta.url), 'utf8');
   assert.match(runbook, /FLEET_CONTROL_REF` alone does not select either control store/);
-  assert.match(runbook, /control_onboarding_step_record/);
+  assert.match(runbook, /control_private.onboarding_step_record/);
+  assert.match(runbook, /T3\.1 \(Console\).*fleet\.owner_link\.send.*fleet\.secrets\.rotate.*until then those keys gate nothing/);
   assert.match(runbook, /Download `fleet\/companies\.json`/);
   assert.equal(runbook.includes('ai-' + 'keys.mjs'), false);
 });

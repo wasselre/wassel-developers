@@ -93,7 +93,7 @@ export async function writeSetupProgress(rows, {
     if (!companies.size) return { written: 0, skipped: false };
     const query = run ?? controlRunner({ file });
     for (const [slug, items] of companies) {
-      await query(`SELECT public.control_setup_progress_write(${literal(slug)}, ${literal(JSON.stringify(items))}::jsonb)`);
+      await query(`SELECT control_private.setup_progress_write(${literal(slug)}, ${literal(JSON.stringify(items))}::jsonb)`);
     }
     return { written: rows.length, skipped: false };
   }

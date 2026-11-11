@@ -11,21 +11,37 @@ const IDS = {
   viewer: '00000000-0000-4000-8000-000000000202',
   outsider: '00000000-0000-4000-8000-000000000203',
 };
-const RUN_START = 'SELECT public.control_onboarding_run_start($1, $2, $3) AS id';
+const SERVICE_RUN_START = 'SELECT control_private.onboarding_run_start($1, $2, $3, $4, $5) AS id';
+const STAFF_RUN_START = 'SELECT public.control_onboarding_run_start($1, $2, $3) AS id';
 const db = new PGlite();
 let runId;
 
-async function queryAs(role, userId, sql, params = []) {
+async function clearIdentity() {
   await db.exec('RESET ROLE');
+  await db.query(`SELECT
+    set_config('test.auth_uid', '', false),
+    set_config('request.jwt.claim.role', '', false),
+    set_config('request.jwt.claims', '', false)`);
+}
+
+async function serviceQuery(sql, params = []) {
+  await clearIdentity();
+  try {
+    return (await db.query(sql, params)).rows;
+  } finally {
+    await clearIdentity();
+  }
+}
+
+async function queryAs(role, userId, sql, params = []) {
+  await clearIdentity();
   await db.query(`SELECT set_config('test.auth_uid', $1, false)`, [userId ?? '']);
   await db.query(`SELECT set_config('request.jwt.claim.role', $1, false)`, [role]);
   await db.exec(`SET ROLE ${role}`);
   try {
     return (await db.query(sql, params)).rows;
   } finally {
-    await db.exec('RESET ROLE');
-    await db.query(`SELECT set_config('test.auth_uid', '', false)`);
-    await db.query(`SELECT set_config('request.jwt.claim.role', '', false)`);
+    await clearIdentity();
   }
 }
 
@@ -62,7 +78,9 @@ beforeAll(async () => {
     ('synthetic-old', 'fakeoldcompany000001', 'https://old.example.test', now() - interval '4 days'),
     ('synthetic-new', 'fakenewcompany000001', 'https://new.example.test', now() - interval '1 day'),
     ('synthetic-optional', 'fakeoptional00000001', 'https://optional.example.test', now() - interval '4 days')`);
-  runId = (await queryAs('service_role', null, RUN_START, ['synthetic-before-company', 'developers', 'github-run-1']))[0].id;
+  runId = (await serviceQuery(SERVICE_RUN_START, [
+    'synthetic-before-company', 'developers', '101', 'octocat', 'release-manager',
+  ]))[0].id;
 }, 30_000);
 
 afterAll(async () => {
@@ -70,59 +88,116 @@ afterAll(async () => {
 });
 
 describe('control onboarding', () => {
-  it('starts runs before a company exists and requires fleet.onboard unless service_role calls', async () => {
-    for (const userId of [IDS.viewer, IDS.outsider]) {
-      expect(await refusal(queryAs('authenticated', userId, RUN_START, ['synthetic-refused', 'developers', null]))).toBe('42501');
-    }
-    expect(await refusal(queryAs('anon', null, RUN_START, ['synthetic-refused', 'developers', null]))).toBe('42501');
-    const rows = await queryAs('authenticated', IDS.onboard, RUN_START, ['synthetic-operator', 'marketers', 'github-run-2']);
-    expect(rows[0].id).toMatch(/^[0-9a-f-]{36}$/);
-    const saved = await db.query('SELECT slug, edition, requested_by, status, github_run_id FROM fleet_onboarding_runs WHERE id = $1', [rows[0].id]);
-    expect(saved.rows[0]).toMatchObject({
-      slug: 'synthetic-operator', edition: 'marketers', requested_by: IDS.onboard, status: 'running', github_run_id: 'github-run-2',
+  it('starts service runs with no JWT claims and keeps staff start behind fleet.onboard', async () => {
+    const identity = await serviceQuery(`SELECT
+      current_setting('test.auth_uid', true) AS uid,
+      current_setting('request.jwt.claim.role', true) AS role,
+      current_setting('request.jwt.claims', true) AS claims`);
+    expect(identity[0]).toEqual({ uid: '', role: '', claims: '' });
+    const savedService = await db.query(`SELECT slug, edition, requested_by, approved_by, status, github_run_id
+      FROM fleet_onboarding_runs WHERE id = $1`, [runId]);
+    expect(savedService.rows[0]).toMatchObject({
+      slug: 'synthetic-before-company', edition: 'developers', requested_by: 'octocat', approved_by: 'release-manager',
+      status: 'running', github_run_id: '101',
     });
-    expect((await db.query('SELECT requested_by FROM fleet_onboarding_runs WHERE id = $1', [runId])).rows[0].requested_by).toBe('service_role');
+
+    for (const userId of [IDS.viewer, IDS.outsider]) {
+      expect(await refusal(queryAs('authenticated', userId, STAFF_RUN_START, ['synthetic-refused', 'developers', null]))).toBe('42501');
+    }
+    expect(await refusal(queryAs('anon', null, STAFF_RUN_START, ['synthetic-refused', 'developers', null]))).toBe('42501');
+    expect(await refusal(queryAs('service_role', null, STAFF_RUN_START, ['synthetic-refused', 'developers', null]))).toBe('42501');
+    const rows = await queryAs('authenticated', IDS.onboard, STAFF_RUN_START, ['synthetic-operator', 'marketers', '102']);
+    expect(rows[0].id).toMatch(/^[0-9a-f-]{36}$/);
+    const savedStaff = await db.query(`SELECT requested_by, approved_by, github_run_id FROM fleet_onboarding_runs WHERE id = $1`, [rows[0].id]);
+    expect(savedStaff.rows[0]).toEqual({ requested_by: IDS.onboard, approved_by: IDS.onboard, github_run_id: '102' });
+
+    for (const role of ['anon', 'authenticated']) {
+      expect(await refusal(queryAs(role, IDS.onboard, SERVICE_RUN_START, [
+        'synthetic-refused', 'developers', '103', 'actor', 'approver',
+      ]))).toBe('42501');
+    }
+    for (const invalid of ['github-run-1', '12x', '-1']) {
+      expect(await refusal(serviceQuery(SERVICE_RUN_START, [
+        'synthetic-invalid-run', 'developers', invalid, 'actor', 'approver',
+      ]))).toBe('23514');
+    }
+    expect(await refusal(serviceQuery(SERVICE_RUN_START, [
+      'synthetic-invalid-actor', 'developers', '104', null, 'approver',
+    ]))).toBe('23502');
+    expect(await refusal(serviceQuery(SERVICE_RUN_START, [
+      'synthetic-invalid-actor', 'developers', '104', 'actor', null,
+    ]))).toBe('23502');
   });
 
-  it('records and updates steps, finishes runs, and restricts writes to service_role', async () => {
-    const step = 'SELECT public.control_onboarding_step_record($1, $2, $3, $4)';
+  it('records and finishes no-claims service runs without exposing service writes to browsers', async () => {
+    const step = 'SELECT control_private.onboarding_step_record($1, $2, $3, $4)';
     expect(await refusal(queryAs('authenticated', IDS.onboard, step, [runId, 'database', 'started', '']))).toBe('42501');
     expect(await refusal(queryAs('anon', null, step, [runId, 'database', 'started', '']))).toBe('42501');
-    await queryAs('service_role', null, step, [runId, 'database', 'started', 'started']);
-    await queryAs('service_role', null, step, [runId, 'database', 'done', 'done token=fake-step-secret']);
-    await queryAs('service_role', null, step, [runId, 'migrations', 'needs-attention', 'waiting']);
+    await serviceQuery(step, [runId, 'database', 'started', 'started']);
+    await serviceQuery(step, [runId, 'database', 'done', 'done token=fake-step-secret']);
+    await serviceQuery(step, [runId, 'migrations', 'needs-attention', 'waiting']);
 
-    const finish = 'SELECT public.control_onboarding_run_finish($1, $2, $3)';
+    const finish = 'SELECT control_private.onboarding_run_finish($1, $2, $3)';
     expect(await refusal(queryAs('authenticated', IDS.onboard, finish, [runId, 'failed', 'no']))).toBe('42501');
     expect(await refusal(queryAs('anon', null, finish, [runId, 'failed', 'no']))).toBe('42501');
-    await queryAs('service_role', null, finish, [runId, 'needs-attention', 'password=fake-run-secret']);
-    const saved = await db.query('SELECT status, current_step, finished_at, error FROM fleet_onboarding_runs WHERE id = $1', [runId]);
-    expect(saved.rows[0]).toMatchObject({ status: 'needs-attention', current_step: 'migrations', error: 'password=[redacted]' });
-    expect(saved.rows[0].finished_at).not.toBeNull();
+    await serviceQuery(finish, [runId, 'needs-attention', 'password=fake-run-secret']);
+    let saved = (await db.query('SELECT status, current_step, finished_at, error FROM fleet_onboarding_runs WHERE id = $1', [runId])).rows[0];
+    expect(saved).toMatchObject({ status: 'needs-attention', current_step: 'migrations', error: 'password=[redacted]' });
+    expect(saved.finished_at).not.toBeNull();
     const steps = await db.query('SELECT step_key, status, detail FROM fleet_onboarding_steps WHERE run_id = $1 ORDER BY step_key', [runId]);
     expect(steps.rows).toEqual([
       { step_key: 'database', status: 'done', detail: 'done token=[redacted]' },
       { step_key: 'migrations', status: 'needs-attention', detail: 'waiting' },
     ]);
-    expect(await refusal(queryAs('service_role', null, finish, [runId, 'running', '']))).toBe('22023');
+    expect(await refusal(serviceQuery(finish, [runId, 'running', '']))).toBe('22023');
+
+    await serviceQuery(step, [runId, 'migrations', 'started', 'resumed']);
+    saved = (await db.query('SELECT status, finished_at, error FROM fleet_onboarding_runs WHERE id = $1', [runId])).rows[0];
+    expect(saved).toMatchObject({ status: 'running', finished_at: null, error: null });
+    await serviceQuery(finish, [runId, 'needs-attention', 'password=fake-run-secret']);
   });
 
-  it('returns recent runs with their steps only to fleet.view or service_role', async () => {
-    const sql = 'SELECT public.control_onboarding_runs($1) AS runs';
-    expect(await refusal(queryAs('authenticated', IDS.outsider, sql, [50]))).toBe('42501');
-    expect(await refusal(queryAs('anon', null, sql, [50]))).toBe('42501');
-    const rows = await queryAs('authenticated', IDS.viewer, sql, [50]);
+  it('does not reopen done runs but permits a failed run to resume', async () => {
+    const start = async (slug, githubRunId) => (await serviceQuery(SERVICE_RUN_START, [
+      slug, 'developers', githubRunId, 'actor', 'approver',
+    ]))[0].id;
+    const step = 'SELECT control_private.onboarding_step_record($1, $2, $3, $4)';
+    const finish = 'SELECT control_private.onboarding_run_finish($1, $2, $3)';
+    const doneId = await start('synthetic-done', '105');
+    await serviceQuery(step, [doneId, 'database', 'done', 'complete']);
+    await serviceQuery(finish, [doneId, 'done', null]);
+    await expect(serviceQuery(step, [doneId, 'database', 'started', 'reopen']))
+      .rejects.toMatchObject({ code: '22023', message: expect.stringContaining('onboarding_run_done') });
+    expect((await db.query('SELECT status, current_step FROM fleet_onboarding_runs WHERE id = $1', [doneId])).rows[0])
+      .toEqual({ status: 'done', current_step: 'database' });
+    expect((await db.query('SELECT status, detail FROM fleet_onboarding_steps WHERE run_id = $1', [doneId])).rows[0])
+      .toEqual({ status: 'done', detail: 'complete' });
+
+    const failedId = await start('synthetic-failed', '106');
+    await serviceQuery(finish, [failedId, 'failed', 'temporary']);
+    await serviceQuery(step, [failedId, 'database', 'started', 'retry']);
+    expect((await db.query('SELECT status, finished_at, error FROM fleet_onboarding_runs WHERE id = $1', [failedId])).rows[0])
+      .toMatchObject({ status: 'running', finished_at: null, error: null });
+  });
+
+  it('returns recent runs with both actors through private service and fleet.view staff reads', async () => {
+    const staffRead = 'SELECT public.control_onboarding_runs($1) AS runs';
+    const serviceRead = 'SELECT control_private.onboarding_runs($1) AS runs';
+    expect(await refusal(queryAs('authenticated', IDS.outsider, staffRead, [50]))).toBe('42501');
+    expect(await refusal(queryAs('anon', null, staffRead, [50]))).toBe('42501');
+    expect(await refusal(queryAs('authenticated', IDS.viewer, serviceRead, [50]))).toBe('42501');
+    const rows = await queryAs('authenticated', IDS.viewer, staffRead, [50]);
     const saved = rows[0].runs.find((run) => run.runId === runId);
     expect(saved).toMatchObject({
-      slug: 'synthetic-before-company', edition: 'developers', requestedBy: 'service_role',
-      status: 'needs-attention', currentStep: 'migrations', githubRunId: 'github-run-1',
+      slug: 'synthetic-before-company', edition: 'developers', requestedBy: 'octocat', approvedBy: 'release-manager',
+      status: 'needs-attention', currentStep: 'migrations', githubRunId: '101',
     });
     expect(saved.steps.database.status).toBe('done');
-    expect(saved.steps.migrations.status).toBe('needs-attention');
-    expect((await queryAs('service_role', null, sql, [1]))[0].runs).toHaveLength(1);
+    expect(saved.steps.migrations.status).toBe('started');
+    expect((await serviceQuery(serviceRead, [1]))[0].runs).toHaveLength(1);
   });
 
-  it('gets and replaces the singleton issuer with fleet.issuer.manage and an audit row', async () => {
+  it('gets and replaces the singleton issuer only through staff permission checks', async () => {
     const details = { legalName: 'Synthetic Wassel', vatNumber: '300000000000003', supportEmail: 'support@example.test' };
     const set = 'SELECT public.control_issuer_set($1::jsonb)';
     const get = 'SELECT public.control_issuer_get() AS details';
@@ -130,36 +205,42 @@ describe('control onboarding', () => {
     expect(await refusal(queryAs('authenticated', IDS.outsider, get, []))).toBe('42501');
     expect(await refusal(queryAs('anon', null, get, []))).toBe('42501');
     expect(await refusal(queryAs('anon', null, set, [JSON.stringify(details)]))).toBe('42501');
+    expect(await refusal(queryAs('service_role', null, get, []))).toBe('42501');
+    expect(await refusal(serviceQuery(get, []))).toBe('42501');
     await queryAs('authenticated', IDS.onboard, set, [JSON.stringify(details)]);
     expect((await queryAs('authenticated', IDS.viewer, get, []))[0].details).toEqual(details);
-    expect((await queryAs('service_role', null, get, []))[0].details).toEqual(details);
     await queryAs('authenticated', IDS.onboard, set, [JSON.stringify({ ...details, supportEmail: 'new@example.test' })]);
     expect((await db.query('SELECT count(*)::integer AS count FROM fleet_issuer')).rows[0].count).toBe(1);
     const audit = await db.query(`SELECT actor, action FROM fleet_audit WHERE action = 'issuer_set' ORDER BY id DESC LIMIT 1`);
     expect(audit.rows[0]).toEqual({ actor: IDS.onboard, action: 'issuer_set' });
-    await queryAs('service_role', null, set, [JSON.stringify(details)]);
-    expect((await db.query('SELECT updated_by FROM fleet_issuer WHERE id')).rows[0].updated_by).toBe('service_role');
+    expect((await db.query('SELECT updated_by FROM fleet_issuer WHERE id')).rows[0].updated_by).toBe(IDS.onboard);
   });
 
-  it('replaces each company setup rows and calculates required totals and the stuck flag', async () => {
-    const write = 'SELECT public.control_setup_progress_write($1, $2::jsonb)';
+  it('writes setup rows through the no-claims service function and reads them with fleet.view', async () => {
+    const write = 'SELECT control_private.setup_progress_write($1, $2::jsonb)';
     expect(await refusal(queryAs('authenticated', IDS.onboard, write, ['synthetic-old', '[]']))).toBe('42501');
     expect(await refusal(queryAs('anon', null, write, ['synthetic-old', '[]']))).toBe('42501');
-    await queryAs('service_role', null, write, ['synthetic-old', JSON.stringify([
+    await serviceQuery(write, ['synthetic-old', JSON.stringify([
       { key: 'profile', state: 'open', required: true },
       { item_key: 'team', state: 'done', required: true },
       { key: 'website', state: 'open', required: false },
     ])]);
-    await queryAs('service_role', null, write, ['synthetic-old', JSON.stringify([
+    await serviceQuery(write, ['synthetic-old', JSON.stringify([
       { item_key: 'profile', state: 'open', required: true },
       { item_key: 'team', state: 'done', required: true },
     ])]);
-    await queryAs('service_role', null, write, ['synthetic-new', JSON.stringify([
+    await serviceQuery(write, ['synthetic-new', JSON.stringify([
       { item_key: 'profile', state: 'open', required: true },
     ])]);
-    await queryAs('service_role', null, write, ['synthetic-optional', JSON.stringify([
+    await serviceQuery(write, ['synthetic-optional', JSON.stringify([
       { item_key: 'website', state: 'open', required: false },
     ])]);
+    expect((await db.query(`SELECT count(*)::integer AS count FROM fleet_setup_progress WHERE slug = 'synthetic-old'`)).rows[0].count).toBe(2);
+
+    for (const item of [{ item_key: 'profile' }, { item_key: 'profile', state: null }]) {
+      await expect(serviceQuery(write, ['synthetic-old', JSON.stringify([item])]))
+        .rejects.toMatchObject({ code: '22023', message: expect.stringContaining('setup_item_state_required') });
+    }
     expect((await db.query(`SELECT count(*)::integer AS count FROM fleet_setup_progress WHERE slug = 'synthetic-old'`)).rows[0].count).toBe(2);
 
     const read = 'SELECT public.control_setup_progress($1) AS progress';
@@ -169,7 +250,41 @@ describe('control onboarding', () => {
     expect(rows.find((row) => row.slug === 'synthetic-old')).toMatchObject({ requiredDone: 1, requiredTotal: 2, stuck: true });
     expect(rows.find((row) => row.slug === 'synthetic-new')).toMatchObject({ requiredDone: 0, requiredTotal: 1, stuck: false });
     expect(rows.find((row) => row.slug === 'synthetic-optional')).toMatchObject({ requiredDone: 0, requiredTotal: 0, stuck: false });
-    expect((await queryAs('service_role', null, read, [1]))[0].progress).toHaveLength(1);
+    expect((await queryAs('authenticated', IDS.viewer, read, [1]))[0].progress).toHaveLength(1);
+  });
+
+  it('redacts every supported credential shape in SQL and keeps the 500-character bound', async () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c';
+    const cases = [
+      ['null', null, null],
+      ['plain', 'ordinary detail', 'ordinary detail'],
+      ['postgres URL', 'postgresql://fleet:fake-pg-secret@db.example.test/wassel', 'postgresql://[redacted]@db.example.test/wassel'],
+      ['postgres short scheme', 'postgres://fleet:fake-pg-secret@db.example.test/wassel?sslmode=require', 'postgresql://[redacted]@db.example.test/wassel?sslmode=require'],
+      ['Bearer', 'Authorization: Bearer fake-bearer-secret', 'Authorization: Bearer [redacted]'],
+      ['Basic', 'Authorization: Basic ZmFrZS11c2VyOmZha2UtcGFzc3dvcmQ=', 'Authorization: Basic [redacted]'],
+      ['Supabase secret', 'sb_secret_fake-supabase-secret', '[redacted]'],
+      ['Supabase publishable', 'sb_publishable_fake-supabase-key', '[redacted]'],
+      ['Supabase personal token', 'sbp_fakePersonalToken123', '[redacted]'],
+      ['OpenAI-style key', 'sk-fakeProviderSecret123', '[redacted]'],
+      ['Resend key', 're_fakeResendSecret123', '[redacted]'],
+      ['JWT', jwt, '[redacted]'],
+      ['JSON password', '{"password":"fake-json-secret", "ok":true}', '{"password":"[redacted]", "ok":true}'],
+      ['JSON token', '{"token" : "fake-json-token"}', '{"token" : "[redacted]"}'],
+      ['JSON secret', '{"secret":"fake-json-secret"}', '{"secret":"[redacted]"}'],
+      ['JSON api key', '{"api_key":"fake-json-api-key"}', '{"api_key":"[redacted]"}'],
+      ['JSON hyphenated api key', '{"api-key":"fake-json-api-key"}', '{"api-key":"[redacted]"}'],
+      ['JSON escaped value', '{"password":"fake\\"json-secret"}', '{"password":"[redacted]"}'],
+      ['generic token', 'token=fake-token-secret', 'token=[redacted]'],
+      ['generic password', 'password: fake-password-secret', 'password: [redacted]'],
+      ['generic secret', 'secret = fake-secret-value', 'secret = [redacted]'],
+      ['generic API key', 'api_key=fake-api-key-secret', 'api_key=[redacted]'],
+    ];
+    for (const [name, input, expected] of cases) {
+      const rows = await serviceQuery('SELECT control_private.onboarding_safe($1) AS safe', [input]);
+      expect(rows[0].safe, name).toBe(expected);
+    }
+    expect((await serviceQuery('SELECT control_private.onboarding_safe($1) AS safe', ['x'.repeat(600)]))[0].safe).toHaveLength(500);
+    expect(await refusal(queryAs('authenticated', IDS.onboard, 'SELECT control_private.onboarding_safe($1)', ['token=fake']))).toBe('42501');
   });
 
   it('enables RLS, denies direct browser reads, and stores no supplied credentials', async () => {

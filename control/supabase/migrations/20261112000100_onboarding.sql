@@ -1,17 +1,20 @@
 -- Onboarding runs, Wassel's invoice issuer and first-run setup progress. These tables
 -- belong only to the separate control project, never to a company's migration chain.
+-- T3.1 (Console) adds the staff functions that check fleet.owner_link.send and
+-- fleet.secrets.rotate; until then those permission keys gate nothing.
 
 CREATE TABLE public.fleet_onboarding_runs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
   edition text NOT NULL CHECK (edition IN ('developers', 'marketers')),
   requested_by text NOT NULL,
+  approved_by text NOT NULL,
   status text NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'done', 'needs-attention', 'failed')),
   current_step text,
   started_at timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz,
   error text,
-  github_run_id text
+  github_run_id text CHECK (github_run_id ~ '^[0-9]+$')
 );
 
 CREATE TABLE public.fleet_onboarding_steps (
@@ -46,52 +49,66 @@ INSERT INTO public.fleet_permission_catalog(key, label_en, label_ar) VALUES
   ('fleet.issuer.manage', 'Manage invoice issuer', 'إدارة بيانات جهة إصدار الفواتير')
 ON CONFLICT (key) DO NOTHING;
 
-CREATE FUNCTION control_private.is_service_role() RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
-  SELECT coalesce(current_setting('request.jwt.claim.role', true), '') = 'service_role'
-    OR coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role'
-    OR coalesce(current_setting('role', true), '') = 'service_role';
-$$;
-
 CREATE FUNCTION control_private.onboarding_safe(value text) RETURNS text
-LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
-  SELECT CASE WHEN value IS NULL THEN NULL ELSE left(
-    regexp_replace(
-      regexp_replace(
-        regexp_replace(
-          regexp_replace(value, 'Bearer[[:space:]]+[^[:space:]]+', 'Bearer [redacted]', 'gi'),
-          '\mre_[A-Za-z0-9_-]+\M', '[redacted]', 'g'
-        ),
-        '\meyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\M', '[redacted]', 'g'
-      ),
-      '(token|password|secret|api[_-]?key)([[:space:]]*[:=][[:space:]]*)[^[:space:]]+', '\1\2[redacted]', 'gi'
-    ), 500
-  ) END;
+LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+BEGIN
+  IF value IS NULL THEN RETURN NULL; END IF;
+  value := regexp_replace(value, '\mpostgres(ql)?://[^[:space:]/@]+:[^[:space:]/@]+@', 'postgresql://[redacted]@', 'gi');
+  value := regexp_replace(value, 'Bearer[[:space:]]+[^[:space:]]+', 'Bearer [redacted]', 'gi');
+  value := regexp_replace(value, 'Basic[[:space:]]+[^[:space:]]+', 'Basic [redacted]', 'gi');
+  value := regexp_replace(value, '\m(sb_secret_|sb_publishable_|sbp_|sk-)[A-Za-z0-9_-]+\M', '[redacted]', 'g');
+  value := regexp_replace(value, '\mre_[A-Za-z0-9_-]+\M', '[redacted]', 'g');
+  value := regexp_replace(value, '\meyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\M', '[redacted]', 'g');
+  value := regexp_replace(value,
+    '("(?:token|password|secret|api[_-]?key)"[[:space:]]*:[[:space:]]*)("(\\.|[^"\\])*"|[^,[:space:]}]+)',
+    '\1"[redacted]"', 'gi');
+  value := regexp_replace(value,
+    '(token|password|secret|api[_-]?key)([[:space:]]*[:=][[:space:]]*)[^[:space:]]+',
+    '\1\2[redacted]', 'gi');
+  RETURN left(value, 500);
+END;
 $$;
 
-CREATE FUNCTION public.control_onboarding_run_start(p_slug text, p_edition text, p_github_run_id text) RETURNS uuid
+CREATE FUNCTION control_private.onboarding_run_start(
+  p_slug text, p_edition text, p_github_run_id text, p_requested_by text, p_approved_by text
+) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE
   v_id uuid;
 BEGIN
-  IF NOT control_private.is_service_role() AND NOT control_private.can('fleet.onboard') THEN
-    RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501';
-  END IF;
-  INSERT INTO public.fleet_onboarding_runs(slug, edition, requested_by, github_run_id)
-  VALUES (p_slug, p_edition, coalesce(auth.uid()::text, 'service_role'), p_github_run_id)
+  INSERT INTO public.fleet_onboarding_runs(slug, edition, requested_by, approved_by, github_run_id)
+  VALUES (p_slug, p_edition, p_requested_by, p_approved_by, p_github_run_id)
   RETURNING id INTO v_id;
   INSERT INTO public.fleet_audit(actor, action, slug, detail)
-  VALUES (coalesce(auth.uid()::text, 'service_role'), 'onboarding_run_start', p_slug,
-    jsonb_build_object('runId', v_id, 'edition', p_edition));
+  VALUES (p_requested_by, 'onboarding_run_start', p_slug,
+    jsonb_build_object('runId', v_id, 'edition', p_edition, 'approvedBy', p_approved_by));
   RETURN v_id;
 END;
 $$;
 
-CREATE FUNCTION public.control_onboarding_step_record(p_run_id uuid, p_step_key text, p_status text, p_detail text) RETURNS void
+CREATE FUNCTION public.control_onboarding_run_start(p_slug text, p_edition text, p_github_run_id text) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
-  IF NOT control_private.is_service_role() THEN
+  IF NOT control_private.can('fleet.onboard') THEN
     RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501';
+  END IF;
+  RETURN control_private.onboarding_run_start(
+    p_slug, p_edition, p_github_run_id, auth.uid()::text, auth.uid()::text
+  );
+END;
+$$;
+
+CREATE FUNCTION control_private.onboarding_step_record(p_run_id uuid, p_step_key text, p_status text, p_detail text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+DECLARE
+  v_status text;
+BEGIN
+  SELECT r.status INTO v_status FROM public.fleet_onboarding_runs r WHERE r.id = p_run_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'onboarding_run_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_status = 'done' THEN
+    RAISE EXCEPTION 'onboarding_run_done' USING ERRCODE = '22023';
   END IF;
   INSERT INTO public.fleet_onboarding_steps(run_id, step_key, status, detail)
   VALUES (p_run_id, p_step_key, p_status, control_private.onboarding_safe(p_detail))
@@ -107,12 +124,9 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.control_onboarding_run_finish(p_run_id uuid, p_status text, p_error text) RETURNS void
+CREATE FUNCTION control_private.onboarding_run_finish(p_run_id uuid, p_status text, p_error text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
-  IF NOT control_private.is_service_role() THEN
-    RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501';
-  END IF;
   IF p_status NOT IN ('done', 'needs-attention', 'failed') THEN
     RAISE EXCEPTION 'invalid_onboarding_finish_status' USING ERRCODE = '22023';
   END IF;
@@ -129,46 +143,50 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION control_private.onboarding_runs(p_limit integer) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
+  SELECT coalesce(jsonb_agg(run ORDER BY started_at DESC, run_id), '[]'::jsonb)
+  FROM (
+    SELECT
+      r.id AS run_id,
+      jsonb_build_object(
+        'runId', r.id,
+        'slug', r.slug,
+        'edition', r.edition,
+        'requestedBy', r.requested_by,
+        'approvedBy', r.approved_by,
+        'status', r.status,
+        'currentStep', r.current_step,
+        'startedAt', r.started_at,
+        'finishedAt', r.finished_at,
+        'error', r.error,
+        'githubRunId', r.github_run_id,
+        'steps', coalesce((
+          SELECT jsonb_object_agg(s.step_key, jsonb_build_object('status', s.status, 'detail', s.detail, 'at', s.at) ORDER BY s.step_key)
+          FROM public.fleet_onboarding_steps s WHERE s.run_id = r.id
+        ), '{}'::jsonb)
+      ) AS run,
+      r.started_at
+    FROM public.fleet_onboarding_runs r
+    ORDER BY r.started_at DESC, r.id
+    LIMIT greatest(1, least(coalesce(p_limit, 50), 1000))
+  ) recent;
+$$;
+
 CREATE FUNCTION public.control_onboarding_runs(p_limit integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
-  IF NOT control_private.is_service_role() AND NOT control_private.can('fleet.view') THEN
+  IF NOT control_private.can('fleet.view') THEN
     RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501';
   END IF;
-  RETURN (
-    SELECT coalesce(jsonb_agg(run ORDER BY started_at DESC, run_id), '[]'::jsonb)
-    FROM (
-      SELECT
-        r.id AS run_id,
-        jsonb_build_object(
-          'runId', r.id,
-          'slug', r.slug,
-          'edition', r.edition,
-          'requestedBy', r.requested_by,
-          'status', r.status,
-          'currentStep', r.current_step,
-          'startedAt', r.started_at,
-          'finishedAt', r.finished_at,
-          'error', r.error,
-          'githubRunId', r.github_run_id,
-          'steps', coalesce((
-            SELECT jsonb_object_agg(s.step_key, jsonb_build_object('status', s.status, 'detail', s.detail, 'at', s.at) ORDER BY s.step_key)
-            FROM public.fleet_onboarding_steps s WHERE s.run_id = r.id
-          ), '{}'::jsonb)
-        ) AS run,
-        r.started_at
-      FROM public.fleet_onboarding_runs r
-      ORDER BY r.started_at DESC, r.id
-      LIMIT greatest(1, least(coalesce(p_limit, 50), 1000))
-    ) recent
-  );
+  RETURN control_private.onboarding_runs(p_limit);
 END;
 $$;
 
 CREATE FUNCTION public.control_issuer_get() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
-  IF NOT control_private.is_service_role() AND NOT control_private.can('fleet.view') THEN
+  IF NOT control_private.can('fleet.view') THEN
     RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501';
   END IF;
   RETURN (SELECT i.details FROM public.fleet_issuer i WHERE i.id);
@@ -178,30 +196,33 @@ $$;
 CREATE FUNCTION public.control_issuer_set(p_details jsonb) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
-  IF NOT control_private.is_service_role() AND NOT control_private.can('fleet.issuer.manage') THEN
+  IF NOT control_private.can('fleet.issuer.manage') THEN
     RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501';
   END IF;
   IF p_details IS NULL OR jsonb_typeof(p_details) <> 'object' THEN
     RAISE EXCEPTION 'issuer_details_must_be_an_object' USING ERRCODE = '22023';
   END IF;
   INSERT INTO public.fleet_issuer(id, details, updated_by)
-  VALUES (true, p_details, coalesce(auth.uid()::text, 'service_role'))
+  VALUES (true, p_details, auth.uid()::text)
   ON CONFLICT (id) DO UPDATE SET details = excluded.details, updated_at = now(), updated_by = excluded.updated_by;
   INSERT INTO public.fleet_audit(actor, action, detail)
-  VALUES (coalesce(auth.uid()::text, 'service_role'), 'issuer_set', '{}'::jsonb);
+  VALUES (auth.uid()::text, 'issuer_set', '{}'::jsonb);
 END;
 $$;
 
-CREATE FUNCTION public.control_setup_progress_write(p_slug text, p_items jsonb) RETURNS void
+CREATE FUNCTION control_private.setup_progress_write(p_slug text, p_items jsonb) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 DECLARE
   v_count integer;
 BEGIN
-  IF NOT control_private.is_service_role() THEN
-    RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501';
-  END IF;
   IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' THEN
     RAISE EXCEPTION 'setup_items_must_be_an_array' USING ERRCODE = '22023';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_to_recordset(p_items) AS item(state text)
+    WHERE item.state IS NULL
+  ) THEN
+    RAISE EXCEPTION 'setup_item_state_required' USING ERRCODE = '22023';
   END IF;
   IF EXISTS (
     SELECT 1 FROM jsonb_to_recordset(p_items) AS item(key text, item_key text, state text, required boolean, at timestamptz)
@@ -230,7 +251,7 @@ $$;
 CREATE FUNCTION public.control_setup_progress(p_limit integer) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, control_private, pg_temp AS $$
 BEGIN
-  IF NOT control_private.is_service_role() AND NOT control_private.can('fleet.view') THEN
+  IF NOT control_private.can('fleet.view') THEN
     RAISE EXCEPTION 'permission_required' USING ERRCODE = '42501';
   END IF;
   RETURN (
@@ -264,22 +285,28 @@ REVOKE ALL ON public.fleet_onboarding_steps FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.fleet_issuer FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.fleet_setup_progress FROM PUBLIC, anon, authenticated;
 
-REVOKE ALL ON FUNCTION control_private.is_service_role() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION control_private.onboarding_safe(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.onboarding_run_start(text, text, text, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.onboarding_step_record(uuid, text, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.onboarding_run_finish(uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.onboarding_runs(integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION control_private.setup_progress_write(text, jsonb) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION control_private.onboarding_safe(text) TO service_role;
+GRANT EXECUTE ON FUNCTION control_private.onboarding_run_start(text, text, text, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION control_private.onboarding_step_record(uuid, text, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION control_private.onboarding_run_finish(uuid, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION control_private.onboarding_runs(integer) TO service_role;
+GRANT EXECUTE ON FUNCTION control_private.setup_progress_write(text, jsonb) TO service_role;
+
 REVOKE ALL ON FUNCTION public.control_onboarding_run_start(text, text, text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.control_onboarding_step_record(uuid, text, text, text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.control_onboarding_run_finish(uuid, text, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.control_onboarding_runs(integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.control_issuer_get() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.control_issuer_set(jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.control_setup_progress_write(text, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.control_setup_progress(integer) FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.control_onboarding_run_start(text, text, text) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.control_onboarding_step_record(uuid, text, text, text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.control_onboarding_run_finish(uuid, text, text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.control_onboarding_runs(integer) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.control_issuer_get() TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.control_issuer_set(jsonb) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.control_setup_progress_write(text, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.control_setup_progress(integer) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.control_onboarding_run_start(text, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.control_onboarding_runs(integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.control_issuer_get() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.control_issuer_set(jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.control_setup_progress(integer) TO authenticated;

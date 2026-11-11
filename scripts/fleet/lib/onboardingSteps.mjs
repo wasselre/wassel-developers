@@ -206,13 +206,24 @@ function restoreControlSteps(steps = {}) {
   }]));
 }
 
-export async function readFleetRegistry({ source = registrySource(), file = 'fleet/companies.json', ...options } = {}) {
-  const registry = await readRegistry({ ...options, source, file });
+export async function readFleetRegistry({
+  source = registrySource(), file = 'fleet/companies.json', log = console.log, allowFileFallback = true, ...options
+} = {}) {
+  const registry = await readRegistry({ ...options, source, file, log, allowFileFallback });
   if (source === 'control') {
     const query = options.run ?? controlRunner({ file });
-    const [row] = await query('SELECT public.control_onboarding_runs(1000) AS runs');
+    let runs;
+    try {
+      const [row] = await query('SELECT control_private.onboarding_runs(1000) AS runs');
+      runs = row?.runs ?? [];
+    } catch (error) {
+      if (!allowFileFallback) throw error;
+      log(`WARNING: could not read control onboarding runs (${safeStepDetail(error?.message ?? error)}); using ${file} onboarding records. This is allowed only for status or dry-run.`);
+      const stored = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+      return { ...registry, onboarding: stored.onboarding ?? {} };
+    }
     const onboarding = {};
-    for (const run of row?.runs ?? []) {
+    for (const run of runs) {
       if (!run.slug || onboarding[run.slug]) continue;
       onboarding[run.slug] = { ...run, steps: restoreControlSteps(run.steps) };
       controlSnapshots.set(run.runId, structuredClone(onboarding[run.slug]));
@@ -223,12 +234,18 @@ export async function readFleetRegistry({ source = registrySource(), file = 'fle
   return { ...registry, onboarding: stored.onboarding ?? {} };
 }
 
-export async function startFleetOnboarding({ slug, edition, githubRunId = process.env.GITHUB_RUN_ID ?? null }, {
+export async function startFleetOnboarding({
+  slug,
+  edition,
+  githubRunId = process.env.GITHUB_RUN_ID ?? null,
+  requestedBy = process.env.GITHUB_ACTOR ?? 'local',
+  approvedBy = process.env.FLEET_ALLOWED_ACTOR ?? requestedBy,
+}, {
   source = registrySource(), file = 'fleet/companies.json', ...options
 } = {}) {
   if (source !== 'control') return null;
   const query = options.run ?? controlRunner({ file });
-  const [row] = await query(`SELECT public.control_onboarding_run_start(${literal(slug)}, ${literal(edition)}, ${githubRunId ? literal(githubRunId) : 'NULL'}) AS id`);
+  const [row] = await query(`SELECT control_private.onboarding_run_start(${literal(slug)}, ${literal(edition)}, ${githubRunId ? literal(githubRunId) : 'NULL'}, ${literal(requestedBy)}, ${literal(approvedBy)}) AS id`);
   if (!row?.id) throw new Error('Control onboarding did not return a run id.');
   return row.id;
 }
@@ -246,12 +263,12 @@ export async function upsertFleetOnboarding(slug, onboarding, {
     });
     for (const [key, step] of changed) {
       const status = step.status === 'running' ? 'started' : step.status;
-      await query(`SELECT public.control_onboarding_step_record(${literal(onboarding.runId)}, ${literal(key)}, ${literal(status)}, ${literal(safeStepDetail(step.detail))})`);
+      await query(`SELECT control_private.onboarding_step_record(${literal(onboarding.runId)}, ${literal(key)}, ${literal(status)}, ${literal(safeStepDetail(step.detail))})`);
     }
     if (onboarding.status !== 'running' && (previous?.status !== onboarding.status || changed.length)) {
       const failed = Object.values(onboarding.steps ?? {}).find((step) => step.status === 'failed');
       const error = onboarding.status === 'failed' ? safeStepDetail(failed?.detail ?? 'onboarding failed') : null;
-      await query(`SELECT public.control_onboarding_run_finish(${literal(onboarding.runId)}, ${literal(onboarding.status)}, ${error ? literal(error) : 'NULL'})`);
+      await query(`SELECT control_private.onboarding_run_finish(${literal(onboarding.runId)}, ${literal(onboarding.status)}, ${error ? literal(error) : 'NULL'})`);
     }
     controlSnapshots.set(onboarding.runId, structuredClone(onboarding));
     return onboarding;
@@ -295,9 +312,13 @@ export function activeRegistryCompanies(companies, warn = console.warn) {
 
 export function safeStepDetail(value) {
   return String(value ?? '')
+    .replace(/\bpostgres(?:ql)?:\/\/[^\s/@]+:[^\s/@]+@/gi, 'postgresql://[redacted]@')
     .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/Basic\s+\S+/gi, 'Basic [redacted]')
+    .replace(/\b(?:sb_secret_|sb_publishable_|sbp_|sk-)[A-Za-z0-9_-]+\b/g, '[redacted]')
     .replace(/\bre_[A-Za-z0-9_-]+\b/g, '[redacted]')
-    .replace(/\b(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g, '[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted]')
+    .replace(/("(?:token|password|secret|api[_-]?key)"\s*:\s*)("(?:\\.|[^"\\])*"|[^,\s}]+)/gi, '$1"[redacted]"')
     .replace(/(token|password|secret|api[_-]?key)(\s*[:=]\s*)\S+/gi, '$1$2[redacted]')
     .slice(0, 500);
 }

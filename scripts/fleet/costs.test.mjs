@@ -273,13 +273,13 @@ describe('costs CLI', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('prints 10 USD for mena from 20 shared over two companies even with --slug mena', async () => {
+  it('prints 10 USD for sample-b from 20 shared over two companies even with --slug sample-b', async () => {
     const file = temporaryManual([{ slug: null, provider: 'duoplus', item: 'subscription', amountUsd: 20, source: 'manual-test' }]);
     const output = [];
     const result = await runCosts({
-      args: ['--month', '2026-11', '--manual', file, '--slug', 'mena'],
+      args: ['--month', '2026-11', '--manual', file, '--slug', 'sample-b'],
       companies: [
-        { slug: 'mena', ref: 'fakeabcdefghijklmnop1', status: 'active' },
+        { slug: 'sample-b', ref: 'fakeabcdefghijklmnop1', status: 'active' },
         { slug: 'suspended', ref: 'fakebcdefghijklmnop2', status: 'suspended' },
         { slug: 'leaving', ref: 'fakecdefghijklmnop3', status: 'offboarding' },
         { slug: 'removed', ref: 'fakeddefghijklmnop4', status: 'removed' },
@@ -287,10 +287,10 @@ describe('costs CLI', () => {
       env: {}, log: (line) => output.push(line),
     });
     const printed = output.join('\n');
-    expect(printed).toContain('mena | duoplus | 10.0000');
+    expect(printed).toContain('sample-b | duoplus | 10.0000');
     expect(printed).not.toContain('suspended | duoplus');
     expect(result.rows.filter((row) => row.allocated)).toEqual([
-      expect.objectContaining({ slug: 'mena', amountUsd: 10 }),
+      expect.objectContaining({ slug: 'sample-b', amountUsd: 10 }),
       expect.objectContaining({ slug: 'suspended', amountUsd: 10 }),
     ]);
     expect(result.controlRows).toHaveLength(3);

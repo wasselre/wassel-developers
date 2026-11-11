@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- fixture, not recorded from a device -->
+<hierarchy rotation="0">
+  <node class="android.widget.TextView" resource-id="com.whatsapp.w4b:id/title" text="Linked devices" content-desc="" clickable="false" bounds="[24,60][500,120]" />
+  <node class="android.widget.Button" resource-id="com.whatsapp.w4b:id/link_device" text="Link a device" content-desc="Link a device" clickable="true" bounds="[40,700][680,790]" />
+</hierarchy>

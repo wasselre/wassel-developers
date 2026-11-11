@@ -351,3 +351,26 @@ Limits are per endpoint, so other endpoints keep working after one returns `429`
 ## `vercel api` CLI (documented)
 
 `vercel api [endpoint]` sends authenticated requests to `https://api.vercel.com` using the CLI session. With no endpoint it starts interactive mode. Options: `-X/--method` (defaults to GET, or POST when a body is given), `-F/--field key=value` (typed; `@file` reads a file), `-f/--raw-field` (string), `-H/--header`, `--input <file|->`, `--paginate`, `-i/--include` (headers), `--silent` (exit code only), `--verbose`, `--raw`, `--refresh` (OpenAPI cache), `--generate=curl`, `--dangerously-skip-permissions` (DELETE confirmation; DELETE fails in CI without it), `--scope <team>`, and a `list` subcommand. Documented examples: `vercel api /v9/projects --scope my-team`, `vercel api /v10/projects -X POST -F name=my-project -F framework=nextjs`, `vercel api /v10/projects -X POST --input config.json`.
+
+## Create a deployment from the connected GitHub repository (added 2026-11-11)
+
+Source: https://vercel.com/docs/rest-api/deployments/create-a-new-deployment (read 2026-11-11, page last_updated 2026-11-11).
+
+`POST /v13/deployments?teamId=<team>` — bearer token. Optional query `forceNew` (0|1), `skipAutoDetectionConfirmation` (0|1).
+
+Body (fields used here):
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string, required | project name used in the deployment URL |
+| `project` | string | target project id; overrides `name` |
+| `target` | string | `production`, `staging`, a custom environment, or omitted (= preview) |
+| `gitSource` | object (anyOf) | GitHub by name: `{ type: 'github', org, repo, ref, sha? }` (required type, ref, org, repo); GitHub by id: `{ type: 'github', repoId, ref, sha? }` (required type, ref, repoId). Cannot be combined with `files`. |
+
+Response 200 (fields used): `id` (string, e.g. `dpl_89qyp1cskzkLrVicDaZoDbjyHuDJ`), `readyState` (enum `BLOCKED`, `BUILDING`, `CANCELED`, `ERROR`, `INITIALIZING`, `QUEUED`, `READY`), `alias` (string[]), `aliasAssigned` (boolean), `errorCode`, `errorMessage` (strings).
+States progress `QUEUED → INITIALIZING → BUILDING → READY | ERROR`; poll `readyState` (GET `/v13/deployments/{idOrUrl}` returns the same deployment object — NOT re-read on its own page; treat the poll shape as the create response's fields).
+
+Documented example response (types per the table, not the stringly-typed example):
+```json
+{ "alias": [], "aliasAssigned": false, "id": "dpl_89qyp1cskzkLrVicDaZoDbjyHuDJ", "readyState": "READY", "target": null }
+```
+Built to the published spec, not observed live.

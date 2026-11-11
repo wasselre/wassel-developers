@@ -1,0 +1,21 @@
+{
+  "agent": {
+    "minScore": 0.95,
+    "minGuardPassRate": 0.98,
+    "minFactRecall": 0.95,
+    "minHandoverAccuracy": 1,
+    "minNoInventionRate": 1
+  },
+  "summary": {
+    "minScore": 0.9,
+    "minFormatPassRate": 0.98,
+    "minFactRecall": 0.9,
+    "minNoInventionRate": 1
+  },
+  "files": {
+    "minScore": 0.85,
+    "minTagPrecision": 0.85,
+    "minTagRecall": 0.8,
+    "minExactCaseRate": 0.75
+  }
+}

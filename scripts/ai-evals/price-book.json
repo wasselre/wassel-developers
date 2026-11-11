@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "currency": "USD",
+  "source": "public.ai_price_book snapshot; supabase/migrations/20261103800000_ai_billing_core.sql and 20261112500000_ai_price_haiku55.sql",
+  "models": {
+    "claude-opus-5-5": {
+      "provider": "anthropic",
+      "inputPerM": 4,
+      "outputPerM": 20,
+      "cacheReadPerM": 0.2,
+      "cacheWritePerM": 5
+    },
+    "claude-sonnet-5-5": {
+      "provider": "anthropic",
+      "inputPerM": 2,
+      "outputPerM": 10,
+      "cacheReadPerM": 0.1,
+      "cacheWritePerM": 2.5
+    },
+    "claude-haiku-4-5": {
+      "provider": "anthropic",
+      "inputPerM": 1,
+      "outputPerM": 5,
+      "cacheReadPerM": 0.1,
+      "cacheWritePerM": 1.25,
+      "aliases": ["claude-haiku-4-5-20251001"]
+    },
+    "claude-haiku-5-5": {
+      "provider": "anthropic",
+      "inputPerM": 0.1,
+      "outputPerM": 0.5,
+      "cacheReadPerM": 0.01,
+      "cacheWritePerM": 0.125,
+      "promptTokensAbove": 0,
+      "upperBand": {
+        "promptTokensAbove": 100000,
+        "inputPerM": 0.5,
+        "outputPerM": 2.5,
+        "cacheReadPerM": 0.05,
+        "cacheWritePerM": 0.625
+      }
+    },
+    "kimi-k3": {
+      "provider": "moonshot",
+      "inputPerM": 3,
+      "outputPerM": 15,
+      "cacheReadPerM": 0.3,
+      "cacheWritePerM": 3
+    }
+  }
+}

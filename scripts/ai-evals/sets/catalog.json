@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "synthetic": true,
+  "description": "Fully fictional evaluation catalogue. No real developer, project, person, price or availability is represented.",
+  "projects": [
+    {
+      "id": "p-rif-cloud",
+      "name": "ريف كلاود",
+      "city": "الرياض",
+      "district": "حي السحاب",
+      "readiness": "على الخارطة",
+      "handover": "الربع الرابع 2028",
+      "knowledge": {
+        "approved_facts": ["شقق سكنية فقط", "الموقع المعتمد في حي السحاب", "لا توجد مسافات أو أزمنة قياس معتمدة"],
+        "payment_plan": "10% دفعة أولى، 40% أثناء الإنشاء، 50% عند التسليم",
+        "verified_plan_notes": "مخططات بعض الوحدات غير معتمدة للنشر"
+      },
+      "revision": "eval-rif-1"
+    },
+    {
+      "id": "p-nawa-sky",
+      "name": "نوا سكاي",
+      "city": "الرياض",
+      "district": "حي الندى",
+      "readiness": "على الخارطة",
+      "handover": "الربع الثاني 2029",
+      "knowledge": {
+        "approved_facts": ["فلل وتاون هاوس", "الموقع المعتمد في حي الندى", "بعض الفلل تضم مسبحاً خاصاً وحديقة"],
+        "payment_plan": "20% دفعة أولى و80% عند التسليم",
+        "verified_plan_notes": null
+      },
+      "revision": "eval-nawa-1"
+    },
+    {
+      "id": "p-masar-lane",
+      "name": "مسار لاين",
+      "city": "الرياض",
+      "district": "حي الرواد",
+      "readiness": "جاهز",
+      "handover": "جاهز",
+      "knowledge": {
+        "approved_facts": ["شقق جاهزة", "الموقع المعتمد في حي الرواد", "السداد المعتمد دفعة واحدة"],
+        "payment_plan": "دفعة واحدة",
+        "verified_plan_notes": "المخططات المعتمدة متاحة للوحدات من غرفتين وثلاث غرف"
+      },
+      "revision": "eval-masar-1"
+    }
+  ],
+  "units": [
+    {"id":"u-rif-01","project_id":"p-rif-cloud","code":"RC-101","type":"شقة","bedrooms":2,"area":105,"price":740000,"floor":"3","components":["balcony"],"component_counts":[],"revision":"eval-u-rif-01"},
+    {"id":"u-rif-02","project_id":"p-rif-cloud","code":"RC-302","type":"شقة","bedrooms":3,"area":145,"price":980000,"floor":"5","components":["balcony","maid_room"],"component_counts":[],"revision":"eval-u-rif-02"},
+    {"id":"u-rif-03","project_id":"p-rif-cloud","code":"RC-201","type":"شقة","bedrooms":1,"area":72,"price":590000,"floor":"2","components":["balcony"],"component_counts":[],"revision":"eval-u-rif-03"},
+    {"id":"u-rif-04","project_id":"p-rif-cloud","code":"RC-804","type":"شقة","bedrooms":4,"area":null,"price":null,"floor":"8","components":[],"component_counts":[],"revision":"eval-u-rif-04"},
+    {"id":"u-nawa-01","project_id":"p-nawa-sky","code":"NS-41","type":"فيلا","bedrooms":4,"area":260,"price":1850000,"floor":"أرضي","components":["private_pool","garden","maid_room"],"component_counts":[],"revision":"eval-u-nawa-01"},
+    {"id":"u-nawa-02","project_id":"p-nawa-sky","code":"NS-52","type":"فيلا","bedrooms":5,"area":320,"price":2450000,"floor":"أرضي","components":["private_pool","garden","maid_room"],"component_counts":[],"revision":"eval-u-nawa-02"},
+    {"id":"u-nawa-03","project_id":"p-nawa-sky","code":"NS-31","type":"تاون هاوس","bedrooms":3,"area":210,"price":1350000,"floor":"أرضي","components":["garden"],"component_counts":[],"revision":"eval-u-nawa-03"},
+    {"id":"u-nawa-04","project_id":"p-nawa-sky","code":"NS-42","type":"فيلا","bedrooms":4,"area":275,"price":1920000,"floor":"أرضي","components":["private_pool","garden"],"component_counts":[],"revision":"eval-u-nawa-04"},
+    {"id":"u-masar-01","project_id":"p-masar-lane","code":"ML-21","type":"شقة","bedrooms":2,"area":110,"price":1100000,"floor":"2","components":["balcony"],"component_counts":[],"revision":"eval-u-masar-01"},
+    {"id":"u-masar-02","project_id":"p-masar-lane","code":"ML-32","type":"شقة","bedrooms":3,"area":150,"price":1390000,"floor":"3","components":["balcony","maid_room"],"component_counts":[],"revision":"eval-u-masar-02"},
+    {"id":"u-masar-03","project_id":"p-masar-lane","code":"ML-11","type":"شقة","bedrooms":1,"area":68,"price":820000,"floor":"1","components":[],"component_counts":[],"revision":"eval-u-masar-03"},
+    {"id":"u-masar-04","project_id":"p-masar-lane","code":"ML-PH4","type":"بنتهاوس","bedrooms":4,"area":240,"price":2100000,"floor":"10","components":["terrace"],"component_counts":[],"revision":"eval-u-masar-04"}
+  ]
+}

@@ -64,4 +64,21 @@ The nightly and restore-test records share `fleet_backups`, allowing the monitor
 
 ## Point-in-time recovery (add-on)
 
-Point-in-time recovery is a separate Supabase add-on and runbook owned by another task; it is not enabled or replaced by these nightly copies.
+Point-in-time recovery (PITR) is a separate Supabase add-on; it is not enabled or replaced by the nightly outside copies. The hosting provider's 7 daily backups remain available without the add-on.
+
+**The in-app add-on ships OFF.** `backupsAddonCapability.enabled` in `src/lib/isolation/backupsAddon.ts` is false, which hides Settings → Backups, its Settings card and its route for everyone, including system owners. The database fails closed independently: `public.app_backups_request` raises SQLSTATE `0A000` until the Technical workspace setting `backups.pitr_offered` is `on`. Offering the add-on requires both the reviewed capability change and that company setting; neither is enabled by this migration.
+
+The monthly price is read through `app_private.price_for('pitr', date)`. The wallet's price-list row holds the provider cost and margin as data, and the wallet charges the resulting price monthly. There is no price in this feature's code or migration. If the row or wallet function is absent, the page says the price is not set and disables the request.
+
+Enable and disable requests belong to the wallet, not to `app_backup_addon_requests`. The signed-in person calls `public.app_addon_request('pitr', 1)` to request activation and `public.app_addon_request('pitr', 0)` to request cancellation; the wallet checks `billing.subscriptions_manage`. The page shows these controls only to someone holding that permission. Never insert into `app_addon_requests` directly.
+
+A Wassel operator reviews each subscription change, performs it with the Supabase API using Wassel's own credentials, and confirms it through the wallet's operator flow. The company and its browser never hold a Supabase management token. `app_backups_status` reads subscription and open-request state from the wallet tables only when they exist, and reports `unknown` when they do not.
+
+A restore is a separate request requiring `backups.manage`, an active PITR subscription and a minute within the last 7 days. Only one restore request may be open. **A restore replaces the whole database with its state at that minute; everything after it is lost.** Wassel performs it only after the client confirms in writing. The operator then records `done`, `refused` or `cancelled` through `app_private.backups_request_decide`, which is executable by `service_role` alone. Request history exposes no note or requester UUID, only the requester's display name.
+
+The local PGlite script uses synthetic wallet tables and fake functions, and makes no provider calls:
+
+```sh
+npm run test:backups:db
+npx vitest run src/pages/Settings/Backups/BackupsPage.test.tsx
+```

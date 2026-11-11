@@ -119,30 +119,139 @@ describe('encryption and S3 contract', () => {
     expect(result).toMatchObject({ sizeBytes: 25, checksum: sha256('encrypted synthetic bytes'), location: 's3://synthetic-backups/alpha/2026-11-11/db.dump.enc' });
   });
 
-  it('streams multipart parts and completes with their ETags without buffering the whole object', async () => {
+  const documentedUploadId = 'VXBsb2FkIElEIGZvciA2aWWpbmcncyBteS1tb3ZpZS5tMnRzIHVwbG9hZA';
+  const documentedCreateResponse = `<InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Bucket>amzn-s3-demo-bucket</Bucket>
+  <Key>example-object</Key>
+  <UploadId>VXBsb2FkIElEIGZvciA2aWWpbmcncyBteS1tb3ZpZS5tMnRzIHVwbG9hZA</UploadId>
+</InitiateMultipartUploadResult>`;
+  const documentedUploadPartEtag = '"b54357faf0632cce46e942fa68356b38"';
+  const documentedCompleteRequest = `<CompleteMultipartUpload>
+ <Part>
+    <PartNumber>1</PartNumber>
+   <ETag>"a54357aff0632cce46d942af68356b38"</ETag>
+ </Part>
+ <Part>
+    <PartNumber>2</PartNumber>
+   <ETag>"0c78aef83f66abc1fa1e8477f296d394"</ETag>
+ </Part>
+ <Part>
+   <PartNumber>3</PartNumber>
+   <ETag>"acbd18db4cc2f85cedef654fccc4a4d8"</ETag>
+ </Part>
+</CompleteMultipartUpload>`;
+  const documentedCompleteResponse = `<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+ <Location>http://amzn-s3-demo-bucket.s3.<Region>.amazonaws.com/Example-Object</Location>
+ <Bucket>amzn-s3-demo-bucket</Bucket>
+ <Key>Example-Object</Key>
+ <ETag>"3858f62230ac3c915f300c664312c11f-9"</ETag>
+</CompleteMultipartUploadResult>`;
+  const compactXml = (value) => value.replace(/>\s+</g, '><');
+  const multipartTarget = (fetchImpl) => ({
+    endpoint: 'https://storage.example.invalid', bucket: 'synthetic-backups', region: 'ap-south-1',
+    accessKeyId: 'synthetic-access', secretAccessKey: 'synthetic-secret', now: () => new Date('2026-11-11T01:02:03Z'), fetchImpl,
+  });
+
+  it('follows the documented multipart XML, query, ETag and SigV4 contract', async () => {
     const requests = [];
-    const target = {
-      endpoint: 'https://storage.example.invalid', bucket: 'synthetic-backups', region: 'ap-south-1',
-      accessKeyId: 'synthetic-access', secretAccessKey: 'synthetic-secret', now: () => new Date('2026-11-11T01:02:03Z'),
-      fetchImpl: async (url, init) => {
-        requests.push({ url: new URL(url), init });
-        const create = new URL(url).searchParams.has('uploads') && init.method === 'POST';
-        return {
-          ok: true, status: 200,
-          headers: new Map([['ETag', `"part-${requests.length}"`]]),
-          text: async () => create ? '<InitiateMultipartUploadResult><UploadId>synthetic-upload</UploadId></InitiateMultipartUploadResult>' : '',
-        };
-      },
-    };
+    const partEtags = [
+      documentedUploadPartEtag,
+      '"0c78aef83f66abc1fa1e8477f296d394"',
+      '"acbd18db4cc2f85cedef654fccc4a4d8"',
+    ];
+    const target = multipartTarget(async (url, init) => {
+      const parsed = new URL(url);
+      requests.push({ url: parsed, init });
+      if (init.method === 'POST' && parsed.searchParams.has('uploads')) {
+        return { ok: true, status: 200, headers: new Map(), text: async () => documentedCreateResponse };
+      }
+      if (init.method === 'PUT') {
+        const etag = partEtags[Number(parsed.searchParams.get('partNumber')) - 1];
+        return { ok: true, status: 200, headers: new Map([['ETag', etag]]), text: async () => '' };
+      }
+      return { ok: true, status: 200, headers: new Map(), text: async () => documentedCompleteResponse };
+    });
     const result = await uploadMultipart(target, {
       key: 'alpha/2026-11-11/db.dump.enc', stream: Readable.from(['abcd', 'efgh', 'ij']),
     }, 4);
+
     expect(requests.map(({ init }) => init.method)).toEqual(['POST', 'PUT', 'PUT', 'PUT', 'POST']);
-    expect(requests[0].url.searchParams.has('uploads')).toBe(true);
-    expect(requests.slice(1, 4).map(({ init }) => Buffer.from(init.body).toString())).toEqual(['abcd', 'efgh', 'ij']);
-    expect(requests.at(-1).url.searchParams.get('uploadId')).toBe('synthetic-upload');
-    expect(Buffer.from(requests.at(-1).init.body).toString()).toContain('<CompleteMultipartUpload>');
-    expect(result).toMatchObject({ sizeBytes: 10, checksum: sha256('abcdefghij'), parts: 3 });
+    expect([...requests[0].url.searchParams]).toEqual([['uploads', '']]);
+    expect(requests[0].init.headers['content-type']).toBe('application/octet-stream');
+    for (const [index, body] of ['abcd', 'efgh', 'ij'].entries()) {
+      const request = requests[index + 1];
+      expect([...request.url.searchParams]).toEqual([['partNumber', String(index + 1)], ['uploadId', documentedUploadId]]);
+      expect(Buffer.from(request.init.body).toString()).toBe(body);
+      expect(request.init.headers['x-amz-content-sha256']).toBe(sha256(body));
+    }
+    const completeBody = Buffer.from(requests.at(-1).init.body).toString();
+    const expectedComplete = documentedCompleteRequest
+      .replace('<CompleteMultipartUpload>', '<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">')
+      .replace('"a54357aff0632cce46d942af68356b38"', documentedUploadPartEtag);
+    expect(compactXml(completeBody)).toBe(compactXml(expectedComplete));
+    expect([...requests.at(-1).url.searchParams]).toEqual([['uploadId', documentedUploadId]]);
+    expect(requests.at(-1).init.headers['content-type']).toBeUndefined();
+    for (const { init } of requests) {
+      const payloadHash = sha256(init.body ?? '');
+      expect(init.headers['x-amz-content-sha256']).toBe(payloadHash);
+      expect(init.headers.Authorization).toContain('AWS4-HMAC-SHA256 Credential=synthetic-access/20261111/ap-south-1/s3/aws4_request');
+      expect(init.headers.Authorization).toMatch(/SignedHeaders=[^,]*x-amz-content-sha256/);
+    }
+    expect(result).toMatchObject({
+      sizeBytes: 10, checksum: sha256('abcdefghij'), parts: 3,
+      etag: '"3858f62230ac3c915f300c664312c11f-9"',
+    });
+  });
+
+  it('aborts a CompleteMultipartUpload 200 Error and reports that original failure', async () => {
+    const requests = [];
+    const target = multipartTarget(async (url, init) => {
+      const parsed = new URL(url);
+      requests.push({ url: parsed, init });
+      if (parsed.searchParams.has('uploads')) {
+        return { ok: true, status: 200, headers: new Map(), text: async () => documentedCreateResponse };
+      }
+      if (init.method === 'PUT') {
+        return { ok: true, status: 200, headers: new Map([['ETag', documentedUploadPartEtag]]), text: async () => '' };
+      }
+      if (init.method === 'POST') {
+        return { ok: true, status: 200, headers: new Map(), text: async () => '  <Error><Code>InternalError</Code><Message>synthetic provider detail</Message></Error>' };
+      }
+      return { ok: true, status: 204, headers: new Map(), text: async () => '' };
+    });
+    await expect(uploadMultipart(target, {
+      key: 'alpha/2026-11-11/db.dump.enc', stream: Readable.from(['synthetic part']),
+    })).rejects.toThrow('S3 CompleteMultipartUpload returned an Error in its 200 response.');
+    expect(requests.map(({ init }) => init.method)).toEqual(['POST', 'PUT', 'POST', 'DELETE']);
+    expect([...requests.at(-1).url.searchParams]).toEqual([['uploadId', documentedUploadId]]);
+    expect(requests.at(-1).init.body).toBeUndefined();
+    expect(requests.at(-1).init.headers['x-amz-content-sha256']).toBe(sha256(''));
+    expect(requests.at(-1).init.headers.Authorization).toMatch(/SignedHeaders=[^,]*x-amz-content-sha256/);
+  });
+
+  it('makes a best-effort abort without replacing an UploadPart failure', async () => {
+    const requests = [];
+    const target = multipartTarget(async (url, init) => {
+      requests.push({ url: new URL(url), init });
+      if (init.method === 'POST') {
+        return { ok: true, status: 200, headers: new Map(), text: async () => documentedCreateResponse };
+      }
+      return { ok: false, status: init.method === 'PUT' ? 500 : 503, headers: new Map(), text: async () => '' };
+    });
+    await expect(uploadMultipart(target, {
+      key: 'alpha/2026-11-11/db.dump.enc', stream: Readable.from(['synthetic part']),
+    })).rejects.toThrow('S3 PUT failed with status 500; provider detail redacted.');
+    expect(requests.map(({ init }) => init.method)).toEqual(['POST', 'PUT', 'DELETE']);
+    expect(requests.at(-1).url.searchParams.get('uploadId')).toBe(documentedUploadId);
+  });
+
+  it('refuses an object over 625 GiB at 64 MiB before any provider request', async () => {
+    let calls = 0;
+    const target = multipartTarget(async () => { calls += 1; throw new Error('must not upload'); });
+    await expect(uploadMultipart(target, {
+      key: 'alpha/2026-11-11/db.dump.enc', stream: Readable.from([]), sizeBytes: 625 * 1024 ** 3 + 1,
+    })).rejects.toThrow(/more than 10,000 parts at 64 MiB each.*625 GiB/);
+    expect(calls).toBe(0);
   });
 });
 

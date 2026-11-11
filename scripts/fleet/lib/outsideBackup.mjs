@@ -232,41 +232,53 @@ async function s3Send(target, { method = 'GET', key = '', query = {}, body = Buf
 
 export const backupObjectKey = (slug, date, name) => `${slug}/${date}/${name}`;
 export const MULTIPART_PART_BYTES = 64 * 1024 * 1024;
+const MAX_MULTIPART_PARTS = 10_000;
 
 const etagOf = (response) => response.headers?.get?.('ETag') ?? response.headers?.get?.('etag') ?? null;
 const xmlEscape = (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const xmlRoot = (text, name) => new RegExp(`^\\s*<${name}(?:\\s[^>]*)?>`).test(text);
+const multipartLimitError = (partSize) => new Error(partSize === MULTIPART_PART_BYTES
+  ? 'The object would need more than 10,000 parts at 64 MiB each, exceeding the 625 GiB limit. Use a larger part size before uploading.'
+  : `The object would need more than 10,000 parts at ${partSize} bytes each. Use a larger part size before uploading.`);
 
 /**
  * Stream an object through S3 multipart upload in 64 MiB parts. Only one part is buffered.
- * Built to the published spec, not observed live.
+ * A declared object.sizeBytes is checked before CreateMultipartUpload; unknown-size streams are
+ * still refused before part 10,001. Built to the published spec, not observed live.
  */
 export async function uploadMultipart(target, object, partSize = MULTIPART_PART_BYTES) {
   if (!Number.isSafeInteger(partSize) || partSize < 1) throw new Error('The multipart part size is invalid.');
+  if (object.sizeBytes !== undefined) {
+    if (!Number.isSafeInteger(object.sizeBytes) || object.sizeBytes < 0) throw new Error('The multipart object size is invalid.');
+    if (object.sizeBytes > partSize * MAX_MULTIPART_PARTS) throw multipartLimitError(partSize);
+  }
   const input = object.body ?? object.stream;
   const created = await s3Send(target, {
     method: 'POST', key: object.key, query: { uploads: '' },
     contentType: object.contentType ?? 'application/octet-stream',
   });
-  const uploadId = xmlDecode(xmlText(await created.text(), 'UploadId'));
-  if (!uploadId) throw new Error('S3 CreateMultipartUpload returned no UploadId.');
-
-  const parts = [];
-  const hash = createHash('sha256');
-  let pending = Buffer.alloc(0);
-  let sizeBytes = 0;
-
-  async function uploadPart() {
-    const partNumber = parts.length + 1;
-    const response = await s3Send(target, {
-      method: 'PUT', key: object.key, query: { partNumber, uploadId }, body: pending,
-    });
-    const etag = etagOf(response);
-    if (!etag) throw new Error(`S3 UploadPart ${partNumber} returned no ETag.`);
-    parts.push({ partNumber, etag });
-    pending = Buffer.alloc(0);
-  }
-
+  let uploadId;
   try {
+    uploadId = xmlDecode(xmlText(await created.text(), 'UploadId'));
+    if (!uploadId) throw new Error('S3 CreateMultipartUpload returned no UploadId.');
+
+    const parts = [];
+    const hash = createHash('sha256');
+    let pending = Buffer.alloc(0);
+    let sizeBytes = 0;
+
+    async function uploadPart() {
+      if (parts.length >= MAX_MULTIPART_PARTS) throw multipartLimitError(partSize);
+      const partNumber = parts.length + 1;
+      const response = await s3Send(target, {
+        method: 'PUT', key: object.key, query: { partNumber, uploadId }, body: pending,
+      });
+      const etag = etagOf(response);
+      if (!etag) throw new Error(`S3 UploadPart ${partNumber} returned no ETag.`);
+      parts.push({ partNumber, etag });
+      pending = Buffer.alloc(0);
+    }
+
     for await (const chunk of input ?? []) {
       const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       if (!data.length) continue;
@@ -285,16 +297,21 @@ export async function uploadMultipart(target, object, partSize = MULTIPART_PART_
     const checksum = hash.digest('hex');
     if (object.checksum && object.checksum !== checksum) throw new Error('The encrypted backup checksum changed before upload.');
 
-    const body = Buffer.from(`<CompleteMultipartUpload>${parts.map((part) => `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${xmlEscape(part.etag)}</ETag></Part>`).join('')}</CompleteMultipartUpload>`);
+    const body = Buffer.from(`<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${parts.map((part) => `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${xmlEscape(part.etag)}</ETag></Part>`).join('')}</CompleteMultipartUpload>`);
     const completed = await s3Send(target, {
-      method: 'POST', key: object.key, query: { uploadId }, body, contentType: 'application/xml',
+      method: 'POST', key: object.key, query: { uploadId }, body,
     });
+    const completedBody = await completed.text();
+    if (xmlRoot(completedBody, 'Error')) throw new Error('S3 CompleteMultipartUpload returned an Error in its 200 response.');
+    if (!xmlRoot(completedBody, 'CompleteMultipartUploadResult')) throw new Error('S3 CompleteMultipartUpload returned no CompleteMultipartUploadResult.');
     return {
       key: object.key, location: `s3://${s3Config(target).bucket}/${object.key}`,
-      sizeBytes, checksum, etag: etagOf(completed), parts: parts.length,
+      sizeBytes, checksum, etag: xmlDecode(xmlText(completedBody, 'ETag')) || null, parts: parts.length,
     };
   } catch (error) {
-    try { await s3Send(target, { method: 'DELETE', key: object.key, query: { uploadId } }); } catch { /* Keep the original upload failure. */ }
+    if (uploadId) {
+      try { await s3Send(target, { method: 'DELETE', key: object.key, query: { uploadId } }); } catch { /* Keep the original upload failure. */ }
+    }
     throw error;
   }
 }

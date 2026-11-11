@@ -7,7 +7,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import App from '../app/src/App';
 import { createFakeFleetSource, fakeFleetCompanies } from '../app/src/data/fake';
 import type { FleetSource } from '../app/src/data/fleet';
-import { ControlI18nProvider, formatFleetDate, formatSummaryLabel, type Language } from '../app/src/i18n';
+import { ControlI18nProvider, formatFleetDate, formatFleetTime, formatSummaryLabel, type Language } from '../app/src/i18n';
 import FleetPage from '../app/src/pages/FleetPage';
 
 const mounted: ReactTestRenderer[] = [];
@@ -140,10 +140,16 @@ describe('fleet view', () => {
     expect(renderer.root.findAllByType('tbody')[0]!.findAllByType('tr')).toHaveLength(fakeFleetCompanies.length);
   });
 
-  it('shows the empty state without table rows', async () => {
+  it('shows only the empty card refresh without a summary or quiet refresh', async () => {
     const renderer = await renderPage(createFakeFleetSource([], []));
-    expect(normalizedText(renderer.root)).toContain('No companies yet');
+    const text = normalizedText(renderer.root);
+    expect(text).toContain('No companies yet');
+    expect(text).not.toContain('0 companies');
+    expect(text).not.toContain('Last updated');
     expect(renderer.root.findAllByType('tr')).toHaveLength(0);
+    const refreshButtons = renderer.root.findAllByType('button').filter((button) => normalizedText(button).includes('Refresh the fleet'));
+    expect(refreshButtons).toHaveLength(1);
+    expect(refreshButtons[0]!.props.className).toContain('bg-brand-earth');
   });
 
   it('defaults to Arabic RTL and switches the banner and tab title with the language', async () => {
@@ -199,14 +205,16 @@ describe('fleet view', () => {
     const healthy = createFakeFleetSource();
     const source: FleetSource = { rpc: vi.fn((name: string) => healthy.rpc(name)) };
     const renderer = await renderPage(source);
-    expect(normalizedText(renderer.root)).toContain('Last updated: Just now');
+    expect(normalizedText(renderer.root)).toMatch(/Last updated \d{1,2}:\d{2} [AP]M/);
+    expect(normalizedText(renderer.root)).not.toContain('Just now');
     const refresh = renderer.root.findAllByType('button').find((button) => normalizedText(button).includes('Refresh the fleet'))!;
     await act(async () => {
       refresh.props.onClick();
       await flushPromises();
     });
     expect(source.rpc).toHaveBeenCalledTimes(4);
-    expect(normalizedText(renderer.root)).toContain('Last updated: Just now');
+    expect(normalizedText(renderer.root)).toMatch(/Last updated \d{1,2}:\d{2} [AP]M/);
+    expect(normalizedText(renderer.root)).not.toContain('Just now');
   });
 
   it('shows release dates and results, keeps full IDs in titles, and marks failures in danger colours', async () => {
@@ -238,6 +246,8 @@ describe('fleet view', () => {
     expect(formatFleetDate('2026-11-12T10:00:00Z', 'ar', now)).toBe('قبل ساعتين');
     expect(formatFleetDate('2026-11-11T06:12:00Z', 'ar', now)).toBe('أمس 9:12 ص');
     expect(formatFleetDate('2026-11-12T12:00:00Z', 'en', now)).toBe('Just now');
+    expect(formatFleetTime('2026-11-12T09:04:00Z', 'en')).toBe('12:04 PM');
+    expect(formatFleetTime('2026-11-12T09:04:00Z', 'ar')).toBe('12:04 م');
     expect(formatFleetDate('2027-01-01T01:30:00Z', 'en', now)).toContain('January 2027');
   });
 });

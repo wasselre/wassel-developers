@@ -221,6 +221,11 @@ function formatFullDate(date: Date, language: Language, now: Date): string {
   return `${part(parts, 'weekday')} ${part(parts, 'day')} ${part(parts, 'month')}${yearText} · ${part(parts, 'hour')}:${part(parts, 'minute')} ${part(parts, 'dayPeriod')}`;
 }
 
+export function formatFleetTime(value: string | Date, language: Language): string {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : formatTime(date, language);
+}
+
 function formatTime(date: Date, language: Language): string {
   const parts = dateParts(date, language, false);
   return `${part(parts, 'hour')}:${part(parts, 'minute')} ${part(parts, 'dayPeriod')}`;

@@ -3,7 +3,7 @@ import { Building2, RefreshCw, ShieldX } from 'lucide-react';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { fakeFleetSource } from '../data/fake';
 import { FleetAccessError, loadFleet, type FleetCompany, type FleetData, type FleetSource } from '../data/fleet';
-import { formatFleetDate, formatNumber, formatSummaryLabel, formatUsd, useControlI18n, type Language, type MessageKey } from '../i18n';
+import { formatFleetDate, formatFleetTime, formatNumber, formatSummaryLabel, formatUsd, useControlI18n, type Language, type MessageKey } from '../i18n';
 
 type FleetPageProps = {
   source?: FleetSource;
@@ -102,7 +102,7 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
         </p>
       )}
 
-      {state === 'ready' && data && (
+      {state === 'ready' && data && companies.length > 0 && (
         <>
           <section aria-label={t('fleetTitle')} className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-base leading-6 text-brand-earth">
             <p><strong className="me-1 text-xl text-brand-shade"><bdi>{formatNumber(companies.length, language)}</bdi></strong>{formatSummaryLabel('companies', companies.length, language)}</p>
@@ -115,7 +115,7 @@ export default function FleetPage({ source = fakeFleetSource, fakeMode = true, o
               {t('refresh')}
             </button>
             {lastUpdated && (
-              <p className="text-base text-brand-earth">{`${t('lastUpdated')}: `}<bdi>{formatFleetDate(lastUpdated.toISOString(), language)}</bdi></p>
+              <p className="text-base text-brand-earth">{`${t('lastUpdated')}${language === 'ar' ? ': ' : ' '}`}<bdi>{formatFleetTime(lastUpdated, language)}</bdi></p>
             )}
           </div>
         </>

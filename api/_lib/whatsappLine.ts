@@ -1,14 +1,16 @@
 /**
  * Is a WhatsApp line up? (docs/whatsapp/line-alerts.md)
  *
- * app_whatsapp_line_observe in Postgres is the one writer of a line's state; everything
- * here only reports to it or reads it. This file knows nothing of the gateway, so the
+ * app_whatsapp_line_observe in Postgres is the one writer of a line's health state;
+ * restriction observations stay separate. Everything here reports or reads that state.
+ * This file knows nothing of the gateway, so the
  * webhook and the gateway module can both use it.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { HaberchatError } from './whatsappTypes.js';
 
 export const LINE_DOWN_CODE = 'LINE_DOWN';
+export const NEW_CONTACT_SEND_BLOCKED_CODE = 'NEW_CONTACT_SEND_BLOCKED';
 
 /** Enough to tell a person which line, since when and what to do. */
 export interface DownLine {
@@ -18,6 +20,8 @@ export interface DownLine {
   status: string;
   down_since: string | null;
   needs_relink: boolean;
+  failure_kind?: 'banned' | 'outdated' | 'logged_out' | null;
+  banned_until?: string | null;
   time_zone?: string;
 }
 
@@ -33,9 +37,9 @@ export class WhatsAppLineDownError extends HaberchatError {
  * Report what was seen. Bookkeeping: it logs a failure and never throws, because it runs inside
  * the webhook and the send paths. Returns whether the report reached the database.
  */
-export async function observeLine(svc: SupabaseClient, session: string, status: string, source: string, at?: string | null): Promise<boolean> {
+export async function observeLine(svc: SupabaseClient, session: string, status: string, source: string, at?: string | null, detail: Record<string, unknown> | null = null): Promise<boolean> {
   try {
-    const { error } = await svc.rpc('app_whatsapp_line_observe', { p_session: session, p_status: status, p_source: source, p_at: at ?? null });
+    const { error } = await svc.rpc('app_whatsapp_line_observe', { p_session: session, p_status: status, p_source: source, p_at: at ?? null, p_detail: detail });
     if (error) { console.error(`[whatsapp-line] observe failed for ${session}: ${error.message}`); return false; }
     return true;
   } catch (err) {
@@ -49,6 +53,16 @@ export async function readDownLine(svc: SupabaseClient, session: string): Promis
   const { data, error } = await svc.rpc('app_whatsapp_line_down_state', { p_session: session });
   if (error) throw new Error(`app_whatsapp_line_down_state failed: ${error.message}`);
   return (data ?? null) as DownLine | null;
+}
+
+/**
+ * Only a genuinely new contact is refused. A failed lookup throws: treating it as "not blocked"
+ * could repeat exactly the sends WhatsApp restricted, and this is not a down-line verdict.
+ */
+export async function isNewContactSendBlocked(svc: SupabaseClient, session: string, chatWid: string): Promise<boolean> {
+  const { data, error } = await svc.rpc('app_whatsapp_new_contact_send_blocked', { p_session: session, p_chat_wid: chatWid });
+  if (error) throw new HaberchatError(503, `WhatsApp restriction state is unavailable: ${error.message}`);
+  return data === true;
 }
 
 /**

@@ -17,7 +17,24 @@ function approved(binding: PairingBinding): boolean {
 
 const SEGMENT = '[^/?#]+';
 const SESSION = 'app_[a-z0-9_]{1,48}';
+const SESSION_RE = new RegExp(`^${SESSION}$`);
+const TENANT_RE = /^[a-z][a-z0-9]{1,15}$/;
+const TENANT_SESSION = /^app_([a-z][a-z0-9]{1,15})_([a-z0-9_]+)$/;
 const NAMED_SESSION = new RegExp(`^/waha/api/(?:sessions/|files/)?(${SESSION})(?:/|$)`);
+
+/**
+ * With a relay tenant configured, app_<tenant>_<line> is the only new qualified shape.
+ * Unqualified legacy names remain eligible for the registry check; app_sales is the original one.
+ * The registry still decides whether an eligible name is an approved line of this deployment.
+ */
+export function permitsTenantSession(session: string, tenant: string | null | undefined): boolean {
+  if (!SESSION_RE.test(session)) return false;
+  if (tenant == null || tenant === '') return true;
+  if (!TENANT_RE.test(tenant)) return false;
+  if (session.startsWith(`app_${tenant}_`)) return session.length > `app_${tenant}_`.length;
+  const qualified = session.match(TENANT_SESSION);
+  return qualified === null;
+}
 
 /**
  * The line a gateway URL names, or null for a route that names none (the session
@@ -85,5 +102,5 @@ export function permitsWhatsAppPairing(url: URL, method: string, binding: Pairin
       && /^\/waha\/api\/send(?:Image|File|Video|Voice)$/.test(url.pathname)) return true;
   // LID → phone, group names and transient media for inbound messages.
   return binding.inboundEnabled === true && method === 'GET'
-    && (route(`/waha/api/${SESSION}/(?:lids|groups)/${SEGMENT}`) || route(`/waha/api/files/${SESSION}/${SEGMENT}`));
+    && (route(`/waha/api/${SESSION}/me`) || route(`/waha/api/${SESSION}/(?:lids|groups)/${SEGMENT}`) || route(`/waha/api/files/${SESSION}/${SEGMENT}`));
 }

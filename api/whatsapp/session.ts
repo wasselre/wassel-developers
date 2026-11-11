@@ -21,6 +21,7 @@ import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { makeServiceClient } from '../_lib/serviceClient.js';
 import { scopedClient } from '../_lib/whatsappChatAccess.js';
 import { createSession, startSession, restartSession, stopSession, requestPairingCode, getSessionStatus, getQrImage, reportLine, WahaError } from '../_lib/whatsappGateway.js';
+import { assertNewTenantSession, tenantPrefix, whatsappTenant } from '../_lib/whatsappTenant.js';
 
 export const config = {
   runtime: 'edge',
@@ -44,10 +45,13 @@ async function handler(req: Request): Promise<Response> {
 
     try {
       assertPairingEnabled();
+      const tenant = whatsappTenant();
+      const sessionPrefix = tenantPrefix();
       if (req.method === 'GET') {
         const url = new URL(req.url);
         const session = url.searchParams.get('session') ?? '';
         const mode = url.searchParams.get('mode') ?? 'status';
+        if (mode === 'tenant') return jsonOk({ tenant, session_prefix: sessionPrefix });
         if (!session) return jsonError(400, 'session is required');
         const registered = await requireRegisteredSession(session, true);
         if (!['qr','status'].includes(mode)) return jsonError(400, 'mode must be qr or status');
@@ -61,10 +65,10 @@ async function handler(req: Request): Promise<Response> {
             },
           });
         }
-        const st = await getSessionStatus(session);
+        const st = await getSessionStatus(session, undefined, true);
         verifyPairedIdentity(registered.expected_phone, st);
         await reportLine(session, st.status, 'settings');
-        return jsonOk(st);
+        return jsonOk({ ...st, tenant, session_prefix: sessionPrefix });
       }
 
       if (req.method === 'POST') {
@@ -72,6 +76,7 @@ async function handler(req: Request): Promise<Response> {
         const session = body.session ?? '';
         const action = body.action ?? 'create';
         if (!session) return jsonError(400, 'session is required');
+        if (action === 'create') assertNewTenantSession(session);
         const registered = await requireRegisteredSession(session, true);
         if (action === 'request-code') {
           const code = await requestPairingCode(session, registered.expected_phone);
@@ -103,7 +108,7 @@ async function handler(req: Request): Promise<Response> {
         const st = await getSessionStatus(session);
         verifyPairedIdentity(registered.expected_phone, st);
         await reportLine(session, st.status, 'settings');
-        return jsonOk(st);
+        return jsonOk({ ...st, tenant, session_prefix: sessionPrefix });
       }
 
       return jsonError(405, `Method ${req.method} not allowed`);

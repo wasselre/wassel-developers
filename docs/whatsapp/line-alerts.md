@@ -12,9 +12,26 @@ select * from system_alerts where kind like 'level_zero_channel:whatsapp:%' and 
 
 `down_since` is the start of the outage and is empty while the line is up. `status` is what was last seen, `last_good_at` the last time anyone saw it WORKING, and `recovered_at` when the last outage ended.
 
-## One writer
+## One writer of health state
 
-`app_whatsapp_line_observe(session, status, source, at)` is the only writer of that table. It ignores a session that is not a line, orders reports by when they were seen so a late webhook retry cannot undo something newer, and never raises. Any WORKING ends the outage, however the line came back.
+`app_whatsapp_line_observe(session, status, source, at, detail)` is the only writer of the status and outage columns. The new `detail` argument is optional (`NULL` for existing callers), and the signed webhook passes `payload.data` through it. The observer ignores a session that is not a line, orders reports by when they were seen so a late webhook retry cannot undo something newer, and never raises. Any WORKING ends the outage, however the line came back.
+
+### Why the line failed
+
+Migration `20261112400300_whatsapp_line_failure_kind.sql` maps `detail.reason` with `_waha_failure_kind`:
+
+| WAHA reason | `failure_kind` | Re-link? |
+| --- | --- | --- |
+| `TemporaryBan`, or reason 402, 403 or 406 | `banned` | No |
+| `ClientOutdated`, or reason 405 | `outdated` | No |
+| `LoggedOut`, or reason 401 | `logged_out` | Yes |
+| Any other or missing reason | `NULL` | Only when the status asks for a scan |
+
+`failure_detail` retains the reason and its derived `expires_at`; a ban's `Expire` is nanoseconds relative to the event time. `failure_at` records when that reason was seen. A late reason can annotate the current outage without moving `status`, `status_at` or the source, and cannot replace a reason already recorded. WORKING clears all three failure fields.
+
+`app_whatsapp_line_down_state`, `app_whatsapp_lines_down` and the health detail expose `failure_kind` and `banned_until`. `DownLine` carries the same two fields. A ban or an outdated gateway never asks for a re-link; a logout does. Reason-specific banner labels live in `src/lib/whatsappLine/labels.ts`, used by `src/components/chat/WhatsAppLineBanner.tsx`, rather than in the server adapter.
+
+`restart_outcome` and `app_private.whatsapp_line_restart_lock` reserve the automatic-restart lock: once a restart sourced as `automatic_restart` lands on `SCAN_QR_CODE`, the lock stays on until WORKING, including through later non-WORKING reports. **There is no automatic-restart caller in this repository.** Settings restarts are manual and do not take the lock; no watchdog or worker was added.
 
 | Who reports | When | `source` |
 | --- | --- | --- |
@@ -71,6 +88,16 @@ Nothing is recorded against the customer: no failed row, no used-up turn, no los
 **A workflow's message** has no queue, so it does not wait: it is skipped, shows as `line_down` in the run, and leaves nothing on the customer's thread. It is not sent later.
 
 The scheduled queue's worker (`worker/src/runScheduledWhatsappJob.ts`) is off and has no line check. Add one before switching it on.
+
+## A restriction is not a down line
+
+Migration `20261112400400_whatsapp_line_restrictions.sql` stores `restriction_kind`, `restricted_until` and `restriction_seen_at` separately from the outage fields. Settings' explicit status read probes the session's `me` endpoint for `reachoutTimelock` and `messageCapping`. `readRestrictions` records `timelock`, `capped` or `capping_warning` through the service-role-only `app_whatsapp_line_restriction_observe`; no periodic probe or worker was added. An empty explicit reading or an expired restriction clears the stored restriction. A missing restriction field does not clear it.
+
+The line stays WORKING and does not appear in the down-line banner or alerts. `isNewContactSendBlocked` calls `app_whatsapp_new_contact_send_blocked` before every WAHA send. An active timelock or cap refuses a chat with no inbound message on that line with 409 `NEW_CONTACT_SEND_BLOCKED`, before media resolution or a gateway request. A lookup failure also refuses rather than risking another restricted send. An inbound message from the customer makes it a reply, which stays allowed. A warning alone does not block, and a line down still blocks replies through the existing down-line rules.
+
+`wa_agent_block` and its agent reasons are unchanged by this work; restrictions are not silently converted into `line_down`.
+
+Tenancy coverage is in `api/_lib/whatsappTenant.test.ts`, `api/_lib/__tests__/wahaTenancyRestrictions.test.ts`, `src/lib/isolation/whatsappTenant.test.ts` and `src/lib/whatsappSetup/{tenancy,client}.test.ts`. The database tests include the three failure shapes, late reasons, the restart lock, restriction/reply behavior and service-role-only access.
 
 ## Settings and permissions
 

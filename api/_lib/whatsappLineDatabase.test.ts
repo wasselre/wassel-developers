@@ -24,7 +24,12 @@ const OTHER = 'app_second';
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const ahead = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 const observe = (status: string, at?: string, line = LINE, source = 'webhook') => service(() => call('app_whatsapp_line_observe', line, status, source, at ?? null));
-const state = (line = LINE) => q<{ status: string; down_since: string | null; last_good_at: string | null; recovered_at: string | null; source: string }>('select * from app_whatsapp_line_state where session_name=$1', [line]).then((r) => r[0]);
+const observeDetail = (status: string, detail: unknown, at?: string, line = LINE, source = 'webhook') => service(() => call('app_whatsapp_line_observe', line, status, source, at ?? null, detail));
+const restrict = (kind: string | null, until?: string, line = LINE) => service(() => call('app_whatsapp_line_restriction_observe', line, kind, until ?? null));
+const newContactBlocked = (chat: string, line = LINE) => service(() => call('app_whatsapp_new_contact_send_blocked', line, chat)) as Promise<boolean>;
+const downState = (line = LINE) => service(() => call('app_whatsapp_line_down_state', line)) as Promise<{ failure_kind: string | null; banned_until: string | null; needs_relink: boolean } | null>;
+const restartLock = (line = LINE) => service(() => scalar<boolean>('select app_private.whatsapp_line_restart_lock($1)', [line]));
+const state = (line = LINE) => q<{ status: string; status_at: string; down_since: string | null; last_good_at: string | null; recovered_at: string | null; source: string; failure_kind: string | null; failure_detail: { reason: Record<string, unknown>; expires_at: string | null } | null; failure_at: string | null; restart_outcome: string | null; restriction_kind: string | null; restricted_until: string | null; restriction_seen_at: string | null }>('select * from app_whatsapp_line_state where session_name=$1', [line]).then((r) => r[0]);
 const tick = (at = new Date().toISOString()) => scalar<{ raised: number; resolved: number; reminded: number }>('select app_private.health_tick($1)', [at]);
 const openAlerts = (line = LINE) => q<{ id: string; severity: string; detail: { error: string } }>(`select * from system_alerts where kind=$1 and resolved_at is null`, [`level_zero_channel:whatsapp:${line}`]);
 const alertsEver = (line = LINE) => scalar<number>(`select count(*)::int from system_alerts where kind=$1`, [`level_zero_channel:whatsapp:${line}`]);
@@ -68,6 +73,8 @@ const clearQueues = async () => {
 
 beforeAll(async () => {
   db = await bootAssistantDatabase('./');
+  await db.exec(readFileSync('supabase/migrations/20261112400300_whatsapp_line_failure_kind.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112400400_whatsapp_line_restrictions.sql', 'utf8'));
   await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,label_ar,label_en,pairing_enabled,paired_phone,inbound_enabled) VALUES
     ('${LINE}','+966500000000','sales','خط المبيعات','Sales line',true,'+966500000000',true),
     ('${OTHER}','+966500000009','sales','','',true,'+966500000009',true),
@@ -141,6 +148,112 @@ describe('one writer of a line\'s state', () => {
     // app_whatsapp_line_activate is not in this chain; the live proof exercises it.
     const sql = readFileSync('supabase/migrations/20261102600000_whatsapp_line_state.sql', 'utf8');
     expect(sql).toMatch(/public\.app_whatsapp_line_activate\(text,text\)[\s\S]*?PERFORM public\.app_whatsapp_line_observe\(p_session, 'WORKING', 'activate'\)/);
+  });
+});
+
+describe('why a line failed', () => {
+  it('stores a temporary ban and its expiry without asking for a re-link', async () => {
+    const at = ago(10);
+    const nanoseconds = 3 * 24 * 60 * 60 * 1_000_000_000;
+    const reason = { event: 'TemporaryBan', Code: 402, Expire: String(nanoseconds) };
+    await observeDetail('FAILED', { reason }, at);
+    const current = (await state())!;
+    const expectedUntil = new Date(new Date(at).getTime() + nanoseconds / 1_000_000).toISOString();
+    expect(current).toMatchObject({ failure_kind: 'banned', failure_at: new Date(at), restart_outcome: null });
+    expect(current.failure_detail).toMatchObject({ reason });
+    expect(new Date(current.failure_detail!.expires_at!).getTime()).toBe(new Date(expectedUntil).getTime());
+    const down = (await downState())!;
+    expect(down).toMatchObject({ failure_kind: 'banned', needs_relink: false });
+    expect(new Date(down.banned_until!).getTime()).toBe(new Date(expectedUntil).getTime());
+    expect((await health()).detail).toMatchObject({ failure_kind: 'banned', needs_relink: false });
+    const banner = await as(PEOPLE.agent, () => q<{ failure_kind: string; banned_until: string; needs_relink: boolean }>('select * from app_whatsapp_lines_down()'));
+    expect(banner).toHaveLength(1);
+    expect(banner[0]).toMatchObject({ failure_kind: 'banned', needs_relink: false });
+    expect(await restartLock()).toBe(true);
+  });
+
+  it('distinguishes an outdated client from a logout', async () => {
+    const outdated = { reason: { event: 'ClientOutdated' } };
+    await observeDetail('FAILED', outdated, ago(10));
+    expect(await state()).toMatchObject({ failure_kind: 'outdated', failure_detail: outdated });
+    expect(await downState()).toMatchObject({ failure_kind: 'outdated', banned_until: null, needs_relink: false });
+
+    await observe('WORKING', ago(5));
+    await observeDetail('FAILED', { reason: { event: 'LoggedOut', Reason: 401 } }, ago(2));
+    expect(await state()).toMatchObject({ failure_kind: 'logged_out' });
+    expect(await downState()).toMatchObject({ failure_kind: 'logged_out', needs_relink: true });
+  });
+
+  it('maps the documented numeric reasons and leaves an unknown reason empty', async () => {
+    expect(await service(() => call('_waha_failure_kind', { event: 'LoggedOut', Reason: 406 }))).toBe('banned');
+    expect(await service(() => call('_waha_failure_kind', { event: 'ConnectFailure', Reason: 405 }))).toBe('outdated');
+    expect(await service(() => call('_waha_failure_kind', { event: 'LoggedOut', Reason: 401 }))).toBe('logged_out');
+    expect(await service(() => call('_waha_failure_kind', { event: 'CATRefreshError' }))).toBeNull();
+  });
+
+  it('lets a late webhook explain the current outage without reordering it, and WORKING clears it', async () => {
+    const probeAt = ago(5);
+    const webhookAt = ago(6);
+    await observe('FAILED', probeAt, LINE, 'send');
+    expect(await observeDetail('FAILED', { reason: { event: 'ClientOutdated' } }, webhookAt)).toBe(false);
+    const current = (await state())!;
+    expect(new Date(current.status_at).getTime()).toBe(new Date(probeAt).getTime());
+    expect(current).toMatchObject({ source: 'send', failure_kind: 'outdated', failure_at: new Date(webhookAt) });
+    await observe('WORKING', ago(1));
+    expect(await state()).toMatchObject({ failure_kind: null, failure_detail: null, failure_at: null, restart_outcome: null });
+  });
+
+  it('locks automatic restarts after one lands on QR until the line works again', async () => {
+    await observe('WORKING', ago(30));
+    await observe('STARTING', ago(11), LINE, 'automatic_restart');
+    expect(await restartLock()).toBe(false);
+    await observe('SCAN_QR_CODE', ago(10), LINE, 'automatic_restart');
+    expect(await restartLock()).toBe(true);
+    await observe('STARTING', ago(9), LINE, 'automatic_restart');
+    expect((await state())!.restart_outcome).toBe('SCAN_QR_CODE');
+    expect(await restartLock()).toBe(true);
+    await observe('WORKING', ago(1));
+    expect(await restartLock()).toBe(false);
+    await observe('SCAN_QR_CODE', ago(1), LINE, 'settings');
+    expect(await restartLock()).toBe(false);
+  });
+});
+
+describe('restrictions on a WORKING line', () => {
+  it('blocks a new contact but not a reply, and never becomes a down-line reason', async () => {
+    const existing = await customer();
+    await observe('WORKING', ago(2));
+    await enqueue(await existing.message());
+    expect(await restrict('timelock', ahead(60))).toBe(true);
+    expect(await state()).toMatchObject({ status: 'WORKING', down_since: null, restriction_kind: 'timelock' });
+    expect((await state())!.restriction_seen_at).toBeTruthy();
+    expect(await newContactBlocked(existing.chat)).toBe(false);
+    expect(await block(existing.chat)).toBeNull();
+    expect(await as(PEOPLE.agent, () => q('select * from app_whatsapp_lines_down()'))).toHaveLength(0);
+
+    const fresh = await customer();
+    await fresh.message('out', 'Our first outreach');
+    expect(await newContactBlocked(fresh.chat)).toBe(true);
+  });
+
+  it('blocks capping, only records warnings, and clears an expired reading', async () => {
+    const c = await customer();
+    await observe('WORKING');
+    await restrict('capped', ahead(60));
+    expect(await newContactBlocked(c.chat)).toBe(true);
+    await restrict('capping_warning', ahead(30));
+    expect(await state()).toMatchObject({ status: 'WORKING', restriction_kind: 'capping_warning' });
+    expect(await newContactBlocked(c.chat)).toBe(false);
+    await restrict('timelock', ago(1));
+    expect(await state()).toMatchObject({ restriction_kind: null, restricted_until: null });
+    expect((await state())!.restriction_seen_at).toBeTruthy();
+    expect(await newContactBlocked(c.chat)).toBe(false);
+  });
+
+  it('is readable and writable by the service role alone', async () => {
+    await observe('WORKING');
+    await expect(as(PEOPLE.owner, () => call('app_whatsapp_line_restriction_observe', LINE, 'capped', ahead(60)))).rejects.toThrow(/permission denied/);
+    await expect(as(PEOPLE.owner, () => call('app_whatsapp_new_contact_send_blocked', LINE, '966500000001@c.us'))).rejects.toThrow(/permission denied/);
   });
 });
 

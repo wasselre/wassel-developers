@@ -17,8 +17,27 @@ export interface WhatsAppDraft {
   /** `meta_cloud` for an official line on Meta's platform; those have their own panel. */
   provider?: 'waha' | 'meta_cloud';
 }
-export function emptySalesDraft(): WhatsAppDraft {
-  return { session_name: config.salesSession, expected_phone: null, purpose: 'sales', label_ar: 'المبيعات', label_en: 'Sales', pairing_enabled: false, version: 0 };
+let serverTenant: string | null = null;
+const TENANT = /^[a-z][a-z0-9]{1,15}$/;
+
+export function setWhatsAppTenant(tenant: string | null): void {
+  if (tenant !== null && !TENANT.test(tenant)) throw new Error('The server returned an invalid WhatsApp tenant.');
+  serverTenant = tenant;
+}
+
+/** Only this server-supplied tenant is used; no deployment value is exposed to the browser bundle. */
+export function proposedWhatsAppSession(line = 'sales', tenant: string | null | undefined = serverTenant): string {
+  const suffix = line.replace(/^app_/, '') || 'sales';
+  const legacy = `app_${suffix}`;
+  if (tenant == null) return legacy;
+  if (!TENANT.test(tenant)) throw new Error('The server returned an invalid WhatsApp tenant.');
+  const session = legacy.startsWith(`app_${tenant}_`) ? legacy : `app_${tenant}_${suffix}`;
+  if (!validOwnSession(session)) throw new Error('The WhatsApp session name is too long.');
+  return session;
+}
+
+export function emptySalesDraft(tenant?: string | null): WhatsAppDraft {
+  return { session_name: proposedWhatsAppSession(config.salesSession, tenant), expected_phone: null, purpose: 'sales', label_ar: 'المبيعات', label_en: 'Sales', pairing_enabled: false, version: 0 };
 }
 export function normalizeWhatsAppPhone(value: string): string | null {
   let phone = value.trim().replace(/[٠-٩]/g, n => String('٠١٢٣٤٥٦٧٨٩'.indexOf(n))).replace(/[\s()-]/g, '');

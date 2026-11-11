@@ -27,8 +27,11 @@
  */
 
 import { makeServiceClient } from './serviceClient.js';
-import { gatewayTransport, assertSendingEnabled } from './whatsappConnection.js';
+import { gatewayTransport, assertSendingEnabled, registeredSessions } from './whatsappConnection.js';
 import { buildWhatsAppSessionConfig } from './whatsappSessionConfig.js';
+import { assertNewTenantSession, tenantPrefix, whatsappTenant } from './whatsappTenant.js';
+import { permitsTenantSession } from '../../src/lib/isolation/whatsapp.js';
+import { isNewContactSendBlocked, NEW_CONTACT_SEND_BLOCKED_CODE } from './whatsappLine.js';
 import { pairingPhone, safePairingCode } from '../../src/lib/whatsappSetup/pairing.js';
 import { outgoingFileName } from './whatsappMediaFacts.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
@@ -382,10 +385,19 @@ function isAdOrigin(ctx: Record<string, unknown>): boolean {
 
 // ─── Sessions (devices) ──────────────────────────────────────────────
 
-/** List WAHA sessions as devices. Maps a session → HaberchatDevice shape. */
+/** List WAHA sessions as devices, narrowed again after the relay's tenant filtering. */
 export async function listDevices(): Promise<HaberchatDevice[]> {
-  const raw = await request<WahaSessionRaw[]>(`/api/sessions?all=true`);
-  const items = Array.isArray(raw) ? raw : [];
+  const [raw, registered] = await Promise.all([
+    request<WahaSessionRaw[]>(`/api/sessions?all=true`),
+    registeredSessions(),
+  ]);
+  const tenant = whatsappTenant();
+  const prefix = tenantPrefix();
+  const names = new Set(registered);
+  const items = (Array.isArray(raw) ? raw : []).filter((s) => {
+    const name = s.name ?? '';
+    return names.has(name) || (name.startsWith(prefix) && permitsTenantSession(name, tenant));
+  });
   return items.map((s) => {
     const meId = s.me?.id ?? '';
     const phone = meId ? (extractPhoneFromWid(meId) ?? meId.replace(/@.*$/, '')) : '';
@@ -405,12 +417,66 @@ export interface WahaSessionStatus {
   activityTs: number | null;
 }
 
-/** Full status for one session — feeds the pairing UI + the zombie watchdog. */
-export async function getSessionStatus(session: string, timeoutMs?: number): Promise<WahaSessionStatus> {
+export type WahaRestrictionKind = 'timelock' | 'capped' | 'capping_warning';
+export interface WahaRestriction {
+  kind: WahaRestrictionKind | null;
+  until: string | null;
+}
+
+function activeRestrictionEnd(value: unknown, now: number): { active: boolean; until: string | null } {
+  if (value == null || value === '') return { active: true, until: null };
+  const text = String(value);
+  if (!/^\d+$/.test(text)) return { active: false, until: null };
+  const milliseconds = Number(text) * 1000;
+  if (!Number.isSafeInteger(milliseconds) || milliseconds <= now) return { active: false, until: null };
+  const date = new Date(milliseconds);
+  return Number.isFinite(date.getTime())
+    ? { active: true, until: date.toISOString() }
+    : { active: false, until: null };
+}
+
+/** WhatsApp's reachoutTimelock/messageCapping reading, with the gateway's precedence. */
+export function parseWahaRestriction(detail: unknown, now = Date.now()): WahaRestriction {
+  const raw = asRecord(detail);
+  const lock = asRecord(raw?.reachoutTimelock);
+  const cap = asRecord(raw?.messageCapping);
+  const lockEnd = activeRestrictionEnd(lock?.timeEnforcementEnds, now);
+  if (String(lock?.isActive) === 'true' && lockEnd.active) return { kind: 'timelock', until: lockEnd.until };
+  const capEnd = activeRestrictionEnd(cap?.cycleEnd, now);
+  if (cap?.cappingStatus === 'CAPPED' && capEnd.active) return { kind: 'capped', until: capEnd.until };
+  if ((cap?.cappingStatus === 'FIRST_WARNING' || cap?.cappingStatus === 'SECOND_WARNING') && capEnd.active) {
+    return { kind: 'capping_warning', until: capEnd.until };
+  }
+  return { kind: null, until: null };
+}
+
+/** Probe the session's own WhatsApp account and record only an explicit restriction reading. */
+export async function readRestrictions(session: string): Promise<WahaRestriction> {
+  const raw = await request<Record<string, unknown>>(`/api/${encodeURIComponent(session)}/me`);
+  const detail = asRecord(raw);
+  const reading = parseWahaRestriction(detail);
+  if (!detail || !('reachoutTimelock' in detail || 'messageCapping' in detail)) return reading;
+  try {
+    const { data, error } = await svc().rpc('app_whatsapp_line_restriction_observe', {
+      p_session: session, p_kind: reading.kind, p_until: reading.until,
+    });
+    if (error || data !== true) console.error(`[waha.readRestrictions] observe failed for ${session}: ${error?.message ?? 'line is not working'}`);
+  } catch (err) {
+    console.error(`[waha.readRestrictions] observe failed for ${session}:`, err instanceof Error ? err.message : String(err));
+  }
+  return reading;
+}
+
+/** Full status for one session; Settings can additionally ask for its restriction reading. */
+export async function getSessionStatus(session: string, timeoutMs?: number, probeRestrictions = false): Promise<WahaSessionStatus> {
   const raw = await request<WahaSessionRaw & { timestamps?: { activity?: number | null } | null }>(
     `/api/sessions/${encodeURIComponent(session)}`,
     timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {},
   );
+  if (probeRestrictions && raw.status === 'WORKING') {
+    try { await readRestrictions(session); }
+    catch (err) { console.error(`[waha.readRestrictions] probe failed for ${session}:`, err instanceof Error ? err.message : String(err)); }
+  }
   return {
     name: raw.name ?? session,
     status: raw.status ?? 'UNKNOWN',
@@ -424,6 +490,7 @@ export async function getSessionStatus(session: string, timeoutMs?: number): Pro
  * per-session webhook pointing at our WAHA webhook, HMAC-signed + retried.
  */
 export async function createSession(session: string, webhookUrl: string, hmacKey: string): Promise<void> {
+  assertNewTenantSession(session);
   const origin = new URL(webhookUrl).origin;
   const config = buildWhatsAppSessionConfig(origin, hmacKey, process.env.APP_WHATSAPP_WEBHOOK_BYPASS);
   if (config.webhooks[0]?.url !== webhookUrl) throw new WahaError(503, 'Unexpected webhook destination');
@@ -697,6 +764,11 @@ export async function sendMessage(input: {
 
   const chatId = toChatId(target, Boolean(input.group), Boolean(input.channel));
   const session = input.deviceId;
+  if (await isNewContactSendBlocked(svc(), session, chatId)) {
+    throw new WahaError(409, 'WhatsApp is restricting new-contact sends from this line; existing customer replies are still allowed.', {
+      code: NEW_CONTACT_SEND_BLOCKED_CODE, session, chatId,
+    });
+  }
   const reply_to = input.quotedWid || undefined;
 
   let path: string;

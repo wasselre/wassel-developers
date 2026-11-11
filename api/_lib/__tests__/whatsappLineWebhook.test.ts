@@ -51,7 +51,12 @@ describe('session.status reaches the line state', () => {
 
   it('reports a drop the moment it arrives, with the time it happened', async () => {
     expect((await post(statusEvent('FAILED'))).status).toBe(200);
-    expect(observed()).toEqual([{ p_session: 'app_sales', p_status: 'FAILED', p_source: 'webhook', p_at: new Date(AT).toISOString() }]);
+    expect(observed()).toEqual([{ p_session: 'app_sales', p_status: 'FAILED', p_source: 'webhook', p_at: new Date(AT).toISOString(), p_detail: null }]);
+  });
+  it('passes the FAILED reason detail through unchanged', async () => {
+    const data = { reason: { event: 'TemporaryBan', Code: 402, Expire: '120000000000' } };
+    await post(statusEvent('FAILED', { payload: { name: 'app_sales', status: 'FAILED', data } }));
+    expect(observed()).toEqual([{ p_session: 'app_sales', p_status: 'FAILED', p_source: 'webhook', p_at: new Date(AT).toISOString(), p_detail: data }]);
   });
   it('reports WORKING too: that is what ends an outage after a re-link', async () => {
     await post(statusEvent('WORKING'));
@@ -102,7 +107,7 @@ describe('a message proves its line is up', () => {
 
   it('heals a line whose WORKING event was lost, by the message\'s own time', async () => {
     expect((await post(message('m1', 'app_heartbeat_a'))).status).toBe(200);
-    expect(observed()).toEqual([{ p_session: 'app_heartbeat_a', p_status: 'WORKING', p_source: 'message', p_at: new Date(AT).toISOString() }]);
+    expect(observed()).toEqual([{ p_session: 'app_heartbeat_a', p_status: 'WORKING', p_source: 'message', p_at: new Date(AT).toISOString(), p_detail: null }]);
   });
   it('reports once a minute per line, not per message', async () => {
     await post(message('m2', 'app_heartbeat_b'));

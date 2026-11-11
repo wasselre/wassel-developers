@@ -1,5 +1,6 @@
 import { guardedFetch } from '../../src/lib/isolation/network.js';
-import { gatewaySession, permitsAssistantModel, permitsWhatsAppPairing } from '../../src/lib/isolation/whatsapp.js';
+import { gatewaySession, permitsAssistantModel, permitsTenantSession, permitsWhatsAppPairing } from '../../src/lib/isolation/whatsapp.js';
+import { whatsappTenant } from './whatsappTenant.js';
 import { permitsClientSummaryAi } from '../../src/lib/isolation/clientSummary.js';
 import { permitsAiBillingPayments } from '../../src/lib/isolation/aiBilling.js';
 import { permitsBillingPayments } from '../../src/lib/isolation/billing.js';
@@ -20,7 +21,13 @@ export { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 export async function permitsWhatsAppLine(url: URL, method: string, approved: (session: string) => Promise<boolean> = lineApproved): Promise<boolean> {
   if (!permitsWhatsAppPairing(url, method)) return false;
   const session = gatewaySession(url);
-  return session === null || approved(session);
+  if (session === null) return true;
+  try {
+    if (!permitsTenantSession(session, whatsappTenant())) return false;
+  } catch {
+    return false;
+  }
+  return approved(session);
 }
 
 /**

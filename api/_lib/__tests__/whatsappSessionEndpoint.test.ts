@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+afterEach(() => vi.unstubAllEnvs());
 const f = vi.hoisted(() => ({
   allowed: true as boolean, accessError: null as { message: string } | null, enabled: true, asked: [] as unknown[],
   rpc: vi.fn(async (_name: string, _args: unknown) => ({ data: { inbound_enabled: true }, error: null as { message: string } | null })),
@@ -26,6 +28,7 @@ const req=(action:string, extra:object={})=>new Request('https://fixture.invalid
 describe('Cloud phone linking from Settings', () => {
   beforeEach(()=>{
     vi.clearAllMocks(); f.allowed=true;f.accessError=null;f.asked=[];f.enabled=true;
+    vi.stubEnv('APP_WHATSAPP_TENANT', '');
     process.env.WAHA_WEBHOOK_SECRET='h'.repeat(64);
     f.registered.mockResolvedValue({expected_phone:'+966500000009'});
     f.code.mockResolvedValue({code:'ABCD-EFGH'});
@@ -86,5 +89,33 @@ describe('Cloud phone linking from Settings', () => {
     f.state.mockResolvedValue({name:'app_sales',status:'WORKING',me:{id:'966500000009@c.us'}});
     f.rpc.mockResolvedValueOnce({data:null as never,error:{message:'database down'}});
     expect((await handler(req('activate'))).status).toBe(500);
+  });
+  it('returns the server tenant to the browser without requiring a session name', async()=>{
+    vi.stubEnv('APP_WHATSAPP_TENANT', 'mine');
+    const response = await handler(new Request('https://fixture.invalid/api/whatsapp/session?mode=tenant'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ tenant: 'mine', session_prefix: 'app_mine_' });
+    expect(f.registered).not.toHaveBeenCalled();
+  });
+  it('refuses to create another tenant\'s session before contacting the gateway', async()=>{
+    vi.stubEnv('APP_WHATSAPP_TENANT', 'mine');
+    const response = await handler(req('create', { session: 'app_other_x' }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'TENANT_SESSION_REQUIRED' });
+    expect(f.create).not.toHaveBeenCalled();
+    expect(f.registered).not.toHaveBeenCalled();
+  });
+  it('keeps an existing legacy line valid for lifecycle actions', async()=>{
+    vi.stubEnv('APP_WHATSAPP_TENANT', 'mine');
+    const response = await handler(req('restart'));
+    expect(response.status).toBe(200);
+    expect(f.restart).toHaveBeenCalledWith('app_sales');
+    expect(await response.json()).toMatchObject({ tenant: 'mine', session_prefix: 'app_mine_' });
+  });
+  it('probes restrictions on a Settings status read', async()=>{
+    f.state.mockResolvedValue({name:'app_sales',status:'WORKING',me:{id:'966500000009@c.us'}});
+    const response = await handler(new Request('https://fixture.invalid/api/whatsapp/session?session=app_sales&mode=status'));
+    expect(response.status).toBe(200);
+    expect(f.state).toHaveBeenCalledWith('app_sales', undefined, true);
   });
 });

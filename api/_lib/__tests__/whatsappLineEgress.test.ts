@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+afterEach(() => vi.unstubAllEnvs());
 
 // A line is approved by this company's registry, not by a committed list: the egress
 // guard must ask it, and any doubt must keep the request from leaving.
@@ -18,6 +20,7 @@ const approved = { data: { expected_phone: '+966500000009', pairing_enabled: tru
 describe('WhatsApp lines come from the registry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('APP_WHATSAPP_TENANT', '');
     registry.available = true;
     registry.lookup.mockResolvedValue({ data: null, error: null });
   });
@@ -85,5 +88,21 @@ describe('WhatsApp lines come from the registry', () => {
     await expect(registeredSessions()).resolves.toEqual(['app_sales', 'app_rep_ahmed']);
     registry.select.mockResolvedValue({ data: null, error: { message: 'database down' } });
     await expect(registeredSessions()).rejects.toThrow('registry is unavailable');
+  });
+
+  it('refuses another tenant before the registry, while legacy app_sales remains eligible', async () => {
+    vi.stubEnv('APP_WHATSAPP_TENANT', 'mine');
+    const ask = vi.fn(async (session: string) => session === 'app_mine_sales' || session === 'app_sales');
+    expect(await permitsWhatsAppLine(url('/sessions/app_mine_sales'), 'GET', ask)).toBe(true);
+    expect(await permitsWhatsAppLine(url('/sessions/app_sales'), 'GET', ask)).toBe(true);
+    expect(await permitsWhatsAppLine(url('/sessions/app_other_x'), 'GET', ask)).toBe(false);
+    expect(ask).not.toHaveBeenCalledWith('app_other_x');
+  });
+
+  it('fails closed when the tenant setting is malformed', async () => {
+    vi.stubEnv('APP_WHATSAPP_TENANT', 'INVALID');
+    const ask = vi.fn(async () => true);
+    expect(await permitsWhatsAppLine(url('/sessions/app_sales'), 'GET', ask)).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
   });
 });

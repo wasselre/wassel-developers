@@ -11,6 +11,14 @@ A salesperson's own number is a WAHA session on the existing gateway. It is link
 
 The line is **ready** only when it is paired with its registered phone, approved for inbound, and active. Without an active row the gateway would send on the default line, so a line that is not ready never sends.
 
+### Relay tenant and session names
+
+The optional **server-only** `APP_WHATSAPP_TENANT` matches `[a-z][a-z0-9]{1,15}`. `api/_lib/whatsappTenant.ts` turns it into `app_<tenant>_`; with no tenant, the prefix remains the legacy `app_`. The outer rule in `config/whatsapp.json` remains `sessionPrefix: "app_"`, and no `VITE_` variable exposes the tenant.
+
+The authenticated `/api/whatsapp/session?mode=tenant` response supplies `{ tenant, session_prefix }`. Normal status responses carry these fields too. `src/lib/whatsappSetup` uses that response to propose `app_<tenant>_<line>` for a new draft; it never rewrites a saved name. Both the session endpoint and `createSession` refuse a newly created session outside the configured prefix. Existing lifecycle actions and registered legacy names such as `app_sales` remain valid.
+
+The relay filters its session list, and `listDevices` additionally keeps only own-prefixed or registry-approved names. Server egress uses `permitsTenantSession` before the registry: own-prefixed and unqualified legacy names can proceed to the registry check, while a name shaped as another tenant's session is refused before any gateway call. A malformed tenant fails closed. One unavoidable ambiguity remains: an old qualified name such as `app_rep_ahmed` has the same shape as a tenant-qualified foreign name, so it is refused by the tenant check when a tenant is configured, even though `listDevices` can retain it as a registry-approved legacy row. Such a line needs an explicit reviewed migration decision, not a relaxed egress rule.
+
 ## Sending a project from a task
 
 Every follow-up task has **Send a project on WhatsApp**:
@@ -78,7 +86,7 @@ The company number is `waha:<session>`, so these deadlines are reported separate
 
 All of this happens in Settings → WhatsApp, and needs the Technical workspace's `connections.manage` permission (system owners have it). Nothing is deployed and no SQL is written.
 
-1. Add a line: a session name such as `app_rep_<name>`, its phone, and its purpose. Save it. A Sales manager sets the owner.
+1. Add a line: the setup proposes `app_<tenant>_<line>` when the server has a tenant, or a legacy name such as `app_rep_<name>` otherwise. Enter its phone and purpose and save it. A Sales manager sets the owner.
 2. **Open line for pairing** (`app_whatsapp_pairing_set`). This approves the line for the gateway.
 3. Create the session, then request the code. The owner enters it on the phone within about 2 minutes.
 4. When the status is `WORKING`, **Confirm link and activate line**. The server checks that the gateway reports the registered phone, then `app_whatsapp_line_activate` sets `paired_phone` and `inbound_enabled` and writes the `whatsapp_numbers` row. The company's first sales line becomes its default.

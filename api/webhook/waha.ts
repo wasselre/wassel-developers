@@ -51,7 +51,7 @@ interface WahaEvent {
   event?: string;
   session?: string;
   timestamp?: number;
-  payload?: WahaMessageRaw & { id?: string; ack?: number | string; ackName?: string };
+  payload?: WahaMessageRaw & { id?: string; ack?: number | string; ackName?: string; data?: Record<string, unknown> | null };
   [k: string]: unknown;
 }
 
@@ -175,7 +175,7 @@ async function handleSessionStatus(event: WahaEvent, session: string): Promise<v
     return;
   }
   const at = typeof event.timestamp === 'number' ? new Date(event.timestamp).toISOString() : null;
-  if (await observeLine(getServiceSupabase(), session, status, 'webhook', at)) return;
+  if (await observeLine(getServiceSupabase(), session, status, 'webhook', at, event.payload?.data ?? null)) return;
   await writeDlq('session.status', session, event, new Error('app_whatsapp_line_observe failed')).catch((e) => console.error('[webhook.waha] DLQ failed:', e));
 }
 

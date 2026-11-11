@@ -8,7 +8,7 @@ vi.mock('../whatsappConnection', async () => {
     gatewayTransport: () => ({ url: 'https://gateway-fixture.invalid', headers: { 'X-Api-Key': 'fixture-only' } }),
   };
 });
-vi.mock('../serviceClient', () => ({ makeServiceClient: () => ({ storage: { from: () => ({ upload: f.upload }) } }) }));
+vi.mock('../serviceClient', () => ({ makeServiceClient: () => ({ rpc: vi.fn(async () => ({ data: false, error: null })), storage: { from: () => ({ upload: f.upload }) } }) }));
 import { outgoingFileName, wahaMediaFacts } from '../whatsappMediaFacts';
 import { sendMessage } from '../waha';
 

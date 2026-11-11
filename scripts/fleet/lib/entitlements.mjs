@@ -59,12 +59,29 @@ export function normalizePaidUntil(value) {
   }
   const day = value.slice(0, 10);
   const calendarDay = new Date(`${day}T00:00:00Z`);
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime()) || Number.isNaN(calendarDay.getTime())
-    || calendarDay.toISOString().slice(0, 10) !== day) {
+  if (Number.isNaN(calendarDay.getTime()) || calendarDay.toISOString().slice(0, 10) !== day) {
     throw new Error('--paid-until must be an ISO date or date-time.');
   }
+  const date = new Date(value.length === 10 ? `${day}T21:00:00Z` : value);
+  if (Number.isNaN(date.getTime())) throw new Error('--paid-until must be an ISO date or date-time.');
   return date.toISOString();
+}
+
+export const NEW_COMPANY_FRESHNESS_SQL = `SELECT
+  (SELECT count(*)::int FROM public.users) AS people,
+  (SELECT count(*)::int FROM public.records r
+    JOIN public.models m ON m.id = r.model_id AND m.name = 'clients') AS clients`;
+
+export async function assertNewCompanyFreshness(runSql) {
+  const [counts] = await runSql(NEW_COMPANY_FRESHNESS_SQL);
+  const validCount = (value) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+    || (typeof value === 'string' && /^\d+$/.test(value));
+  if (!validCount(counts?.people) || !validCount(counts?.clients)) {
+    throw new Error('--new-company could not verify zero people and zero client records.');
+  }
+  if (Number(counts.people) !== 0 || Number(counts.clients) !== 0) {
+    throw new Error(`--new-company requires zero people and zero client records (found ${counts.people} people and ${counts.clients} client records).`);
+  }
 }
 
 export function assertCompanyAllowed({ slug, allowCompany }) {
@@ -72,11 +89,11 @@ export function assertCompanyAllowed({ slug, allowCompany }) {
   throw new Error(`Refusing company "${slug}": pass --allow-company ${slug} as well; only test is allowed without it.`);
 }
 
-const OPTION_VALUES = new Set(['slug', 'allow-company', 'module', 'source', 'paid-until', 'reason', 'edition']);
+const OPTION_VALUES = new Set(['slug', 'allow-company', 'module', 'source', 'paid-until', 'reason', 'edition', 'keep-current-as']);
 const COMMAND_OPTIONS = {
   show: new Set(['slug', 'allow-company']),
   set: new Set(['slug', 'allow-company', 'module', 'on', 'off', 'source', 'paid-until', 'reason', 'dry-run']),
-  'apply-edition': new Set(['slug', 'allow-company', 'edition', 'reason', 'dry-run', 'replace-grandfathered', 'new-company', 'drop-addons', 'change-edition']),
+  'apply-edition': new Set(['slug', 'allow-company', 'edition', 'reason', 'dry-run', 'replace-grandfathered', 'new-company', 'drop-addons', 'change-edition', 'keep-current-as']),
   diff: new Set(['slug', 'allow-company', 'edition', 'drop-addons']),
 };
 
@@ -106,9 +123,12 @@ export function parseEntitlementArgs(args, { modulesConfig = MODULES_CONFIG } = 
   if (allowCompany !== undefined && allowCompany !== slug) throw new Error('--allow-company must repeat the same --slug.');
   const newCompany = command === 'apply-edition' && has(rest, 'new-company');
   const changeEdition = command === 'apply-edition' && has(rest, 'change-edition');
+  const keepCurrentAs = command === 'apply-edition' ? optionValue(rest, 'keep-current-as') : undefined;
   if (newCompany && changeEdition) throw new Error('--change-edition is not valid with --new-company.');
+  if (keepCurrentAs !== undefined && keepCurrentAs !== 'custom') throw new Error('--keep-current-as must be custom.');
+  if (newCompany && keepCurrentAs) throw new Error('--keep-current-as is not valid with --new-company.');
   const parsed = {
-    command, slug, allowCompany, newCompany, changeEdition,
+    command, slug, allowCompany, newCompany, changeEdition, keepCurrentAs,
     dryRun: has(rest, 'dry-run'),
     replaceGrandfathered: has(rest, 'replace-grandfathered') || newCompany,
     dropAddons: has(rest, 'drop-addons'),
@@ -194,11 +214,12 @@ function currentValue(row) {
 }
 
 export function computeEditionPlan({
-  rows, edition, replaceGrandfathered = false, dropAddons = false,
+  rows, edition, replaceGrandfathered = false, dropAddons = false, keepCurrentAs = false,
   modulesConfig = MODULES_CONFIG, editionsConfig = EDITIONS_CONFIG,
 }) {
   const definition = editionDefinition(edition, editionsConfig);
   assertCatalogMatches(rows, modulesConfig);
+  if (keepCurrentAs !== false && keepCurrentAs !== 'custom') throw new Error('--keep-current-as must be custom.');
   if (!replaceGrandfathered && rows.some((row) => row.source === 'grandfathered')) {
     throw new Error('This company has grandfathered entitlements. Pass --replace-grandfathered to replace them with an edition.');
   }
@@ -215,10 +236,14 @@ export function computeEditionPlan({
       kept.push({ module: module.key, ...existing, current: existing });
       continue;
     }
-    const unchanged = row && existing.entitled === entitled && row.source === 'edition' && existing.paidUntil === null;
-    if (!unchanged) {
-      changes.push({ module: module.key, entitled, source: 'edition', paidUntil: null, current: existing });
-    }
+    const keepAtConversion = keepCurrentAs === 'custom' && row?.source === 'grandfathered'
+      && existing.entitled && !entitled;
+    const target = keepAtConversion
+      ? { entitled: true, source: 'custom', paidUntil: existing.paidUntil, note: 'kept at conversion' }
+      : { entitled, source: 'edition', paidUntil: null };
+    const unchanged = !keepAtConversion && row && existing.entitled === entitled
+      && row.source === 'edition' && existing.paidUntil === null;
+    if (!unchanged) changes.push({ module: module.key, ...target, current: existing });
   }
   return { changes, kept };
 }
@@ -239,10 +264,11 @@ export function entitlementSetSql(change, reason) {
 }
 
 export function grantAddonPlan({
-  module, pack, paidUntil, reference,
+  module, pack, paidUntil, reference, source = 'addon', allowPilot = false, rows = [], current,
   modulesConfig = MODULES_CONFIG, editionsConfig = EDITIONS_CONFIG,
 } = {}) {
   if (!!module === !!pack) throw new Error('Pass exactly one of module or pack.');
+  if (!['addon', 'trial'].includes(source)) throw new Error('The add-on source must be addon or trial.');
   const referenceText = String(reference ?? '').trim();
   if (!referenceText) throw new Error('Pass a non-blank order reference.');
   const periodEnd = normalizePaidUntil(paidUntil);
@@ -258,8 +284,29 @@ export function grantAddonPlan({
     || modules.some((key) => !modulesConfig.modules.some((entry) => entry.key === key))) {
     throw new Error('The add-on plan contains an unknown or duplicate module.');
   }
-  return modules.map((key) => {
-    const call = entitlementSetSql({ module: key, entitled: true, source: 'addon', paidUntil: periodEnd }, `Add-on order: ${referenceText}`).slice(0, -1);
+  const definitions = modules.map((key) => ({ key, definition: modulesConfig.modules.find((entry) => entry.key === key) }));
+  for (const { key, definition } of definitions) {
+    if (definition.sale !== 'addon' && source !== 'trial' && !allowPilot) {
+      throw new Error(`Module "${key}" has sale "${definition.sale}" and cannot be granted as a paid add-on; pass source: 'trial' or allowPilot: true.`);
+    }
+  }
+  const currentRows = current ? [current, ...rows] : rows;
+  return definitions.map(({ key, definition }) => {
+    const existing = currentRows.find((row) => (row.key ?? row.module) === key);
+    const openEnded = existing && boolean(existing.entitled)
+      && ['grandfathered', 'custom'].includes(existing.source)
+      && (existing.paid_until ?? existing.paidUntil) == null;
+    if (openEnded) {
+      const note = `purchase ${referenceText} over open-ended row`;
+      const log = `INSERT INTO public.app_entitlement_log(module, entitled, source, paid_until, note)
+  SELECT module, entitled, source, paid_until, ${quote(note)}
+  FROM public.app_entitlements
+  WHERE module = ${quote(key)} AND entitled
+    AND source IN ('grandfathered', 'custom') AND paid_until IS NULL;`;
+      return { skipped: 'open_ended', log };
+    }
+    const effectiveSource = source === 'trial' || (allowPilot && definition.sale !== 'addon') ? 'trial' : 'addon';
+    const call = entitlementSetSql({ module: key, entitled: true, source: effectiveSource, paidUntil: periodEnd }, `Add-on order: ${referenceText}`).slice(0, -1);
     return `${call}
   WHERE NOT EXISTS (
     SELECT 1 FROM public.app_entitlements
@@ -271,7 +318,7 @@ export function grantAddonPlan({
 
 export function editionChangeSql(changes, reason) {
   requiredReason(reason);
-  return changes.map((change) => entitlementSetSql(change, reason)).join('\n');
+  return changes.map((change) => entitlementSetSql(change, change.note ?? reason)).join('\n');
 }
 
 export function editionDetail({ edition, changes, kept = [], dryRun = false }) {
@@ -284,12 +331,12 @@ export function editionDetail({ edition, changes, kept = [], dryRun = false }) {
 
 export async function planEditionApply({
   runSql, rows: suppliedRows, edition, reason, dryRun = false, replaceGrandfathered = false, dropAddons = false,
-  modulesConfig = MODULES_CONFIG, editionsConfig = EDITIONS_CONFIG,
+  keepCurrentAs = false, modulesConfig = MODULES_CONFIG, editionsConfig = EDITIONS_CONFIG,
 }) {
   if (typeof runSql !== 'function') throw new Error('runSql(sql) is required.');
   const note = requiredReason(reason);
   const rows = suppliedRows ?? await readEntitlementRows(runSql);
-  const { changes, kept } = computeEditionPlan({ rows, edition, replaceGrandfathered, dropAddons, modulesConfig, editionsConfig });
+  const { changes, kept } = computeEditionPlan({ rows, edition, replaceGrandfathered, dropAddons, keepCurrentAs, modulesConfig, editionsConfig });
   return { edition, reason: note, dryRun, changes, kept, sql: editionChangeSql(changes, note) };
 }
 
@@ -313,6 +360,7 @@ export async function applyEditionToNewCompany({
   }
   const companyEdition = await readCompanyEdition(runSql);
   if (companyEdition.rowPresent) throw new Error('--new-company requires app_company_edition to have no row.');
+  await assertNewCompanyFreshness(runSql);
   const plan = await planEditionApply({
     runSql, rows, edition, reason, dryRun, replaceGrandfathered: true, ...options,
   });
@@ -362,7 +410,7 @@ export function formatEditionDiff(plan) {
       formatEntitlementValue(change.current),
       `${change.entitled ? 'on' : 'off'} / ${change.source}`,
       change.paidUntil ?? '—',
-      'change',
+      change.note === 'kept at conversion' ? 'kept at conversion' : 'change',
     ]),
     ...kept.map((row) => [row.module, formatEntitlementValue(row), formatEntitlementValue(row), row.paidUntil ?? '—', 'kept']),
   ]);

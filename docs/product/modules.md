@@ -73,6 +73,8 @@ company move to an edition plus add-ons? What does a wallet purchase do over a g
 
 **ASSUMED until the owner decides:** Grandfathered rows stay in place, with no free-until date, until the owner
 converts the company with
-`scripts/fleet/entitlements.mjs apply-edition --allow-company <slug> --replace-grandfathered`. During conversion,
-each paid add-on the company uses is first written as a `custom` row with a note. A wallet purchase over a
-grandfathered row keeps it open-ended, with no `paid_until`, and logs the purchase.
+`scripts/fleet/entitlements.mjs apply-edition --slug <slug> --allow-company <slug> --edition <developers|marketers> --replace-grandfathered --keep-current-as custom --reason "<reason>"`.
+Every currently entitled grandfathered module outside the edition stays on as `custom`, with note
+`kept at conversion`; its existing `paid_until` is preserved. A wallet purchase planned over an entitled,
+open-ended `grandfathered` or `custom` row returns `{ skipped: 'open_ended', log }`, leaves that row open-ended
+with no `paid_until`, and inserts `app_entitlement_log` with note `purchase <reference> over open-ended row`.

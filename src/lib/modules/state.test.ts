@@ -111,7 +111,7 @@ describe('browser module state', () => {
     expect(english).not.toContain('protected sales page');
     expect(english).not.toContain('/settings/plan');
     await i18n.changeLanguage('ar');
-    expect(renderToStaticMarkup(guard())).toContain('المبيعات ليست ضمن باقة شركتك.');
+    expect(renderToStaticMarkup(guard())).toContain('لا تشمل باقة شركتك المبيعات.');
   });
 
   it('shows the end date and renewal wording for an expired entitlement', async () => {
@@ -123,7 +123,7 @@ describe('browser module state', () => {
       createElement(RequirePageAccess, { pageId: 'sw_clients' }, createElement('div', null, 'protected sales page')),
     );
     const english = renderToStaticMarkup(guard);
-    expect(english).toContain('Your company&#x27;s Sales ended on 15 January 2020.');
+    expect(english).toContain('Your company&#x27;s Sales add-on ended on 15 January 2020.');
     expect(english).toContain('Ask your company&#x27;s system owner to contact Wassel to renew it.');
     expect(english).toContain('Back to home');
     await i18n.changeLanguage('ar');

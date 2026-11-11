@@ -15,8 +15,8 @@ export default function NotInPlanPage({ moduleKey = null }: { moduleKey?: string
   const title = expired && row.paid_until
     ? isAr
       ? `انتهى اشتراك شركتك في ${name} بتاريخ ${formatPlanDate(row.paid_until, true)}.`
-      : `Your company's ${name} ended on ${formatPlanDate(row.paid_until, false)}.`
-    : isAr ? `${name} ليست ضمن باقة شركتك.` : `${name} isn't in your company's plan.`;
+      : `Your company's ${name} add-on ended on ${formatPlanDate(row.paid_until, false)}.`
+    : isAr ? `لا تشمل باقة شركتك ${name}.` : `${name} isn't in your company's plan.`;
   return (
     <section dir={isAr ? 'rtl' : 'ltr'} className="py-8 font-tajawal text-charcoal sm:py-12">
       <div className="mx-auto max-w-lg rounded-2xl border border-chocolate/20 bg-white p-6 sm:p-8">

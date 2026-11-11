@@ -76,6 +76,8 @@ function companyRunner({
   setterPresent = true,
   salesPresent = true,
   inserted = [{ id: true }],
+  people = 0,
+  clients = 0,
 } = {}) {
   const calls = [];
   const runSql = async (sql) => {
@@ -84,6 +86,7 @@ function companyRunner({
     if (statement.startsWith('SELECT m.key')) return rows;
     if (statement.includes("to_regclass('public.app_company_edition')")) return [{ present: editionTable }];
     if (statement.startsWith('SELECT edition FROM public.app_company_edition')) return edition ? [{ edition }] : [];
+    if (statement.includes('AS people') && statement.includes('AS clients')) return [{ people, clients }];
     if (statement.includes("to_regprocedure('app_private.edition_set(text,text)')")) return [{ present: setterPresent }];
     if (statement.includes("to_regclass('public.app_sales_policy')")) return [{ present: salesPresent }];
     if (statement.startsWith('INSERT INTO public.app_sales_policy')) return inserted;
@@ -109,8 +112,8 @@ describe('entitlement arguments and validation', () => {
       'apply-edition', '--slug', 'new-co', '--allow-company', 'new-co', '--edition', 'marketers', '--new-company', '--reason', 'Onboarding',
     ])).toMatchObject({ edition: 'marketers', newCompany: true, replaceGrandfathered: true });
     expect(parseEntitlementArgs([
-      'apply-edition', '--slug', 'test', '--edition', 'marketers', '--change-edition', '--drop-addons', '--reason', 'Change',
-    ])).toMatchObject({ changeEdition: true, dropAddons: true });
+      'apply-edition', '--slug', 'test', '--edition', 'marketers', '--change-edition', '--drop-addons', '--keep-current-as', 'custom', '--reason', 'Change',
+    ])).toMatchObject({ changeEdition: true, dropAddons: true, keepCurrentAs: 'custom' });
     expect(parseEntitlementArgs(['show', '--slug', 'other', '--allow-company', 'other']).slug).toBe('other');
   });
 
@@ -127,6 +130,8 @@ describe('entitlement arguments and validation', () => {
       ['diff', '--slug', 'test', '--edition', 'developers', '--dry-run'],
       ['diff', '--slug', 'test', '--edition', 'developers', '--replace-grandfathered'],
       ['apply-edition', '--slug', 'test', '--edition', 'marketers', '--new-company', '--change-edition', '--reason', 'Conflict'],
+      ['apply-edition', '--slug', 'test', '--edition', 'marketers', '--keep-current-as', 'edition', '--reason', 'Bad conversion'],
+      ['apply-edition', '--slug', 'test', '--edition', 'marketers', '--new-company', '--keep-current-as', 'custom', '--reason', 'Conflict'],
       ['show', '--slug', 'test', '--slug', 'test'],
       ['show', '--slug', 'test', 'extra'],
     ];
@@ -145,9 +150,11 @@ describe('entitlement arguments and validation', () => {
     expect(editionFromArgs(['--edition', 'marketers'])).toBe('marketers');
   });
 
-  it('normalizes valid ISO values and protects always-on modules before SQL is sent', () => {
+  it('uses the end of a Riyadh date-only period and leaves full timestamps as instants', () => {
     expect(normalizePaidUntil(null)).toBeNull();
-    expect(normalizePaidUntil('2026-12-01')).toBe('2026-12-01T00:00:00.000Z');
+    expect(normalizePaidUntil('2026-12-01')).toBe('2026-12-01T21:00:00.000Z');
+    expect(normalizePaidUntil('2026-12-01T12:34:56+03:00')).toBe('2026-12-01T09:34:56.000Z');
+    expect(normalizePaidUntil('2027-01-01T00:00:00Z')).toBe('2027-01-01T00:00:00.000Z');
     expect(() => entitlementSetSql({ module: 'core', entitled: false, source: 'edition', paidUntil: null }, 'Invalid')).toThrow(/always on/);
     expect(() => entitlementSetSql({ module: 'hr', source: 'edition', paidUntil: null }, 'Missing flag')).toThrow(/--on or --off/);
     expect(() => normalizePaidUntil('2026-99-99')).toThrow(/ISO/);
@@ -192,6 +199,25 @@ describe('edition entitlement planning and application', () => {
       edition: 'developers', reason: 'Reapply without cancelling purchases',
     });
     expect(writes.join('\n')).not.toContain("entitlement_set('hr'");
+  });
+
+  it('keeps entitled grandfathered modules as custom during an explicit conversion', async () => {
+    const rows = entitlementRows('developers', 'grandfathered');
+    expect(() => computeEditionPlan({ rows, edition: 'marketers', keepCurrentAs: 'custom' })).toThrow(/--replace-grandfathered/);
+    const options = { rows, edition: 'marketers', replaceGrandfathered: true, keepCurrentAs: 'custom' };
+    const plan = computeEditionPlan(options);
+    expect(plan.changes.find((change) => change.module === 'sales_developer')).toMatchObject({
+      entitled: true, source: 'custom', paidUntil: null, note: 'kept at conversion',
+    });
+    expect(plan.changes.find((change) => change.module === 'sales')).toMatchObject({ entitled: true, source: 'edition' });
+    expect(plan.changes.find((change) => change.module === 'hr')).toMatchObject({ entitled: false, source: 'edition' });
+    expect(formatEditionDiff(plan)).toContain('kept at conversion');
+    const planned = await planEditionApply({
+      runSql: async () => rows, edition: 'marketers', reason: 'Conversion', dryRun: true,
+      replaceGrandfathered: true, keepCurrentAs: 'custom',
+    });
+    expect(planned.sql).toContain("entitlement_set('sales_developer', true, 'custom', NULL, 'kept at conversion')");
+    expect(formatEditionDiff(planned)).toContain('kept at conversion');
   });
 
   it('is idempotent, clears stale edition paid-until values, and rejects a mismatched catalogue', () => {
@@ -241,20 +267,40 @@ describe('edition entitlement planning and application', () => {
 });
 
 describe('add-on grants', () => {
-  it('plans every operations pack module with the period end and order reference', () => {
+  it('offers paid addons only for addon sale mode and makes pilot grants trials', () => {
     expect(editionsJson.packs).toEqual({ operations: ['procurement', 'finance', 'legal'] });
-    const calls = grantAddonPlan({ pack: 'operations', paidUntil: '2026-12-11', reference: "Order O'47" });
+    expect(() => grantAddonPlan({ pack: 'operations', paidUntil: '2026-12-11', reference: 'Operations' })).toThrow(/procurement.*pilot/);
+    expect(() => grantAddonPlan({ module: 'hr', paidUntil: '2026-12-11', reference: 'HR' })).toThrow(/cannot be granted as a paid add-on/);
+    const calls = grantAddonPlan({ pack: 'operations', paidUntil: '2026-12-11', reference: "Order O'47", allowPilot: true });
     expect(calls).toHaveLength(3);
     for (const [index, module] of ['procurement', 'finance', 'legal'].entries()) {
-      expect(calls[index]).toContain(`entitlement_set('${module}', true, 'addon', '2026-12-11T00:00:00.000Z'::timestamptz`);
+      expect(calls[index]).toContain(`entitlement_set('${module}', true, 'trial', '2026-12-11T21:00:00.000Z'::timestamptz`);
       expect(calls[index]).toContain("Add-on order: Order O''47");
       expect(calls[index]).toContain('paid_until IS NULL OR paid_until >=');
     }
-    expect(grantAddonPlan({ module: 'hr', paidUntil: '2026-12-11', reference: 'HR-1' })).toHaveLength(1);
-    expect(() => grantAddonPlan({ module: 'hr', pack: 'operations', paidUntil: '2026-12-11', reference: 'Bad' })).toThrow(/exactly one/);
+    expect(grantAddonPlan({ module: 'hr', source: 'trial', paidUntil: '2026-12-11', reference: 'HR-1' })[0]).toContain("'hr', true, 'trial'");
+    expect(grantAddonPlan({ module: 'website', paidUntil: '2026-12-11', reference: 'Web-1' })[0]).toContain("'website', true, 'addon'");
+    expect(grantAddonPlan({ module: 'website', allowPilot: true, paidUntil: '2026-12-11', reference: 'Web-1' })[0]).toContain("'website', true, 'addon'");
+    expect(() => grantAddonPlan({ module: 'website', source: 'custom', paidUntil: '2026-12-11', reference: 'Bad' })).toThrow(/addon or trial/);
+    expect(() => grantAddonPlan({ module: 'website', pack: 'operations', paidUntil: '2026-12-11', reference: 'Bad' })).toThrow(/exactly one/);
     expect(() => grantAddonPlan({ pack: 'unknown', paidUntil: '2026-12-11', reference: 'Bad' })).toThrow(/Unknown add-on pack/);
-    expect(() => grantAddonPlan({ module: 'hr', paidUntil: '2026-12-11', reference: ' ' })).toThrow(/reference/);
-    expect(() => grantAddonPlan({ module: 'hr', reference: 'Missing period' })).toThrow(/period end/);
+    expect(() => grantAddonPlan({ module: 'website', paidUntil: '2026-12-11', reference: ' ' })).toThrow(/reference/);
+    expect(() => grantAddonPlan({ module: 'website', reference: 'Missing period' })).toThrow(/period end/);
+  });
+
+  it('returns a log-only purchase plan for open-ended grandfathered and custom rows', () => {
+    for (const source of ['grandfathered', 'custom']) {
+      const [planned] = grantAddonPlan({
+        module: 'website', paidUntil: '2026-12-11', reference: "Order O'47",
+        current: { key: 'website', entitled: true, source, paid_until: null },
+      });
+      expect(planned).toMatchObject({ skipped: 'open_ended' });
+      expect(Object.keys(planned)).toEqual(['skipped', 'log']);
+      expect(planned.log).toContain('INSERT INTO public.app_entitlement_log');
+      expect(planned.log).toContain("purchase Order O''47 over open-ended row");
+      expect(planned.log).toContain("source IN ('grandfathered', 'custom') AND paid_until IS NULL");
+      expect(planned.log).not.toContain('entitlement_set');
+    }
   });
 
   it('renews only forward on PGlite and never shortens an existing paid period', async () => {
@@ -270,18 +316,50 @@ describe('add-on grants', () => {
             paid_until = EXCLUDED.paid_until, note = EXCLUDED.note
         $$;
       `);
-      const [initial] = grantAddonPlan({ module: 'hr', paidUntil: '2026-12-11', reference: 'Initial' });
-      const [older] = grantAddonPlan({ module: 'hr', paidUntil: '2026-12-10', reference: 'Older renewal' });
-      const [newer] = grantAddonPlan({ module: 'hr', paidUntil: '2026-12-12', reference: 'Later renewal' });
+      const [initial] = grantAddonPlan({ module: 'website', paidUntil: '2026-12-11', reference: 'Initial' });
+      const [older] = grantAddonPlan({ module: 'website', paidUntil: '2026-12-10', reference: 'Older renewal' });
+      const [newer] = grantAddonPlan({ module: 'website', paidUntil: '2026-12-12', reference: 'Later renewal' });
       await db.exec(initial);
       await db.exec(older);
-      let rows = await db.query("SELECT paid_until, note FROM public.app_entitlements WHERE module = 'hr'");
-      expect(rows.rows[0].paid_until.toISOString()).toBe('2026-12-11T00:00:00.000Z');
+      let rows = await db.query("SELECT paid_until, note FROM public.app_entitlements WHERE module = 'website'");
+      expect(rows.rows[0].paid_until.toISOString()).toBe('2026-12-11T21:00:00.000Z');
       expect(rows.rows[0].note).toContain('Initial');
       await db.exec(newer);
-      rows = await db.query("SELECT paid_until, note FROM public.app_entitlements WHERE module = 'hr'");
-      expect(rows.rows[0].paid_until.toISOString()).toBe('2026-12-12T00:00:00.000Z');
+      rows = await db.query("SELECT paid_until, note FROM public.app_entitlements WHERE module = 'website'");
+      expect(rows.rows[0].paid_until.toISOString()).toBe('2026-12-12T21:00:00.000Z');
       expect(rows.rows[0].note).toContain('Later renewal');
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('preserves an open-ended row on PGlite while inserting the purchase log', async () => {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const db = new PGlite();
+    try {
+      await db.exec(`
+        CREATE TABLE public.app_entitlements(module text PRIMARY KEY, entitled boolean NOT NULL, source text NOT NULL, paid_until timestamptz, note text NOT NULL);
+        CREATE TABLE public.app_entitlement_log(
+          id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, module text NOT NULL, entitled boolean NOT NULL,
+          source text NOT NULL, paid_until timestamptz, note text NOT NULL,
+          changed_at timestamptz NOT NULL DEFAULT now(), changed_by uuid
+        );
+        INSERT INTO public.app_entitlements VALUES ('website', true, 'custom', NULL, 'Existing open-ended access');
+      `);
+      const [planned] = grantAddonPlan({
+        module: 'website', paidUntil: '2026-12-11', reference: 'Wallet-42',
+        rows: [{ module: 'website', entitled: true, source: 'custom', paid_until: null }],
+      });
+      expect(planned.skipped).toBe('open_ended');
+      await db.exec(planned.log);
+      const entitlement = await db.query("SELECT entitled, source, paid_until, note FROM public.app_entitlements WHERE module = 'website'");
+      expect(entitlement.rows[0]).toMatchObject({ entitled: true, source: 'custom', paid_until: null, note: 'Existing open-ended access' });
+      const logs = await db.query("SELECT module, entitled, source, paid_until, note FROM public.app_entitlement_log");
+      expect(logs.rows).toHaveLength(1);
+      expect(logs.rows[0]).toMatchObject({
+        module: 'website', entitled: true, source: 'custom', paid_until: null,
+        note: 'purchase Wallet-42 over open-ended row',
+      });
     } finally {
       await db.close();
     }
@@ -315,6 +393,22 @@ describe('new-company onboarding', () => {
     const registry = companyRunner();
     await expect(applyEditionToNewCompany({ runSql: registry.runSql, edition: 'developers', reason: 'Onboarding', registryEntry: company('new-co', { edition: 'developers' }) })).rejects.toThrow(/no edition in the registry/);
     expect(registry.calls).toHaveLength(0);
+  });
+
+  it('refuses a seed with a person or client record before any write', async () => {
+    for (const counts of [{ people: 1, clients: 0 }, { people: 0, clients: 1 }]) {
+      const fake = companyRunner(counts);
+      await expect(applyEditionToNewCompany({
+        runSql: fake.runSql, edition: 'developers', reason: 'Onboarding',
+      })).rejects.toThrow(/zero people and zero client records/);
+      expect(fake.calls.some((sql) => sql.includes('entitlement_set('))).toBe(false);
+      expect(fake.calls.some((sql) => sql.startsWith('INSERT INTO public.app_sales_policy'))).toBe(false);
+      expect(fake.calls.some((sql) => sql.startsWith('SELECT app_private.edition_set'))).toBe(false);
+    }
+    const unknown = companyRunner({ people: null });
+    await expect(applyEditionToNewCompany({
+      runSql: unknown.runSql, edition: 'developers', reason: 'Onboarding',
+    })).rejects.toThrow(/could not verify zero people/);
   });
 
   it('allows an absent edition table and keeps dry-run probes free of writes', async () => {
@@ -422,6 +516,41 @@ describe('entitlement CLI with fake company SQL', () => {
     expect(fake.calls.some((sql) => sql.startsWith('INSERT INTO public.app_sales_policy'))).toBe(true);
     expect(fake.calls.some((sql) => sql.includes("edition_set('marketers'"))).toBe(true);
     expect(output.join('\n')).toContain('Recorded company edition marketers');
+  });
+
+  it('shows custom retention in conversion dry-run output without writing', async () => {
+    const fake = companyRunner({ rows: entitlementRows('developers', 'grandfathered') });
+    const output = [];
+    await entitlementsMain([
+      'apply-edition', '--slug', 'test', '--edition', 'marketers', '--replace-grandfathered',
+      '--keep-current-as', 'custom', '--dry-run', '--reason', 'Conversion',
+    ], {
+      companies: () => [company('test')], runForCompany: () => fake.runSql, log: (line) => output.push(line),
+    });
+    expect(output.join('\n')).toContain('kept at conversion');
+    expect(output.join('\n')).toContain("entitlement_set('sales_developer', true, 'custom', NULL, 'kept at conversion')");
+    expect(fake.calls.some((sql) => sql.includes('app_private.entitlement_set('))).toBe(false);
+    expect(fake.calls.some((sql) => sql.startsWith('SELECT app_private.edition_set('))).toBe(false);
+  });
+
+  it('records a previously unrecorded edition with an absent or matching registry edition', async () => {
+    for (const entry of [company('test'), company('test', { edition: 'developers' })]) {
+      const fake = companyRunner({ rows: entitlementRows('developers') });
+      await entitlementsMain(['apply-edition', '--slug', 'test', '--edition', 'developers', '--reason', 'Record initial'], {
+        companies: () => [entry], runForCompany: () => fake.runSql, log: () => {},
+      });
+      expect(fake.calls.some((sql) => sql.startsWith("SELECT app_private.edition_set('developers', 'Record initial')"))).toBe(true);
+    }
+  });
+
+  it('checks the edition setter before writing a newly recorded edition', async () => {
+    const fake = companyRunner({ rows: entitlementRows('developers', 'grandfathered'), setterPresent: false });
+    await expect(entitlementsMain([
+      'apply-edition', '--slug', 'test', '--edition', 'marketers', '--replace-grandfathered', '--reason', 'Conversion',
+    ], {
+      companies: () => [company('test')], runForCompany: () => fake.runSql, log: () => {},
+    })).rejects.toThrow(/requires app_private\.edition_set/);
+    expect(fake.calls.some((sql) => sql.includes('app_private.entitlement_set('))).toBe(false);
   });
 
   it('refuses a different registry or database edition unless change-edition is given', async () => {

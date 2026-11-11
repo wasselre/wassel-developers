@@ -20,7 +20,7 @@ export function groupModules(rows: readonly ModuleRow[], now = Date.now()): Modu
   const groups: ModuleGroups = { included: [], addOns: [], available: [], pilot: [] };
   for (const row of rows) {
     const definition = moduleByKey(row.key);
-    if (!definition || definition.alwaysOn) continue;
+    if (!definition || definition.alwaysOn || definition.sale === 'not_built') continue;
     const expired = row.entitled && row.paid_until !== null && Date.parse(row.paid_until) <= now;
     if (expired || (currentEntitlement(row, now) && definition.sale === 'addon')) {
       groups.addOns.push(row);
@@ -100,13 +100,26 @@ export default function WhatsInYourPlan() {
 
   useEffect(() => { void loadModules(); }, []);
 
-  if (!modules && loading) {
+  const hasRows = (modules?.length ?? 0) > 0;
+  const failureBanner = (
+    <div role="alert" className="rounded-2xl border border-chocolate/20 bg-[#F6DED8] p-4 text-[#8E2F22]">
+      <p className="text-base leading-7">{t.unavailable}</p>
+      <button type="button" onClick={() => { void loadModules(true); }} className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl bg-chocolate px-4 text-base font-bold text-cream">
+        {t.retry}
+      </button>
+    </div>
+  );
+
+  if (!hasRows && loading) {
     return (
       <div dir={isAr ? 'rtl' : 'ltr'} aria-busy="true" role="status" aria-label={t.loading} className="grid gap-6 px-4 py-6 font-tajawal sm:px-0">
         <span className="sr-only">{t.loading}</span>
         {[0, 1, 2].map((card) => <span key={card} aria-hidden="true" className="block h-24 animate-pulse rounded-2xl bg-sand" />)}
       </div>
     );
+  }
+  if (!hasRows && error) {
+    return <div dir={isAr ? 'rtl' : 'ltr'} className="px-4 py-6 font-tajawal sm:px-0">{failureBanner}</div>;
   }
 
   const groups = groupModules(modules ?? []);
@@ -171,14 +184,7 @@ export default function WhatsInYourPlan() {
 
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} aria-busy={loading} className="grid gap-6 px-4 py-6 font-tajawal sm:px-0">
-      {error && (
-        <div role="alert" className="rounded-2xl border border-chocolate/20 bg-[#F6DED8] p-4 text-[#8E2F22]">
-          <p className="text-base leading-7">{t.unavailable}</p>
-          <button type="button" onClick={() => { void loadModules(true); }} className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl bg-chocolate px-4 text-base font-bold text-cream">
-            {t.retry}
-          </button>
-        </div>
-      )}
+      {error && failureBanner}
       {hasGrandfathered && <p className="text-base leading-7 text-chocolate">{t.existing}</p>}
       {section('included', t.included)}
       {section('addOns', t.addOns)}

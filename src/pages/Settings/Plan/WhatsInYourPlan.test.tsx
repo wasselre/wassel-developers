@@ -4,7 +4,7 @@ import { act, create } from 'react-test-renderer';
 import { accessRpc } from '@/lib/access/client';
 import i18n from '@/lib/i18n';
 import { setModuleSettled, setModuleState } from '@/lib/modules/state';
-import { resetModules } from '@/lib/modules/useModules';
+import { loadModules, resetModules } from '@/lib/modules/useModules';
 import type { ModuleRow } from '@/lib/modules/state';
 import WhatsInYourPlan, { formatPlanDate, groupModules, planTab } from './WhatsInYourPlan';
 
@@ -79,15 +79,17 @@ describe("What's in your plan", () => {
     expect(groups.available).toEqual([]);
   });
 
-  it('shows entitled unfinished features as included and never offers unavailable ones', () => {
-    const groups = groupModules([
-      row('calling'),
-      row('sales_marketer'),
-      row('ai_brochures', { entitled: false, source: null }),
-    ], NOW);
-    expect(groups.included.map((module) => module.key)).toEqual(['calling', 'sales_marketer']);
-    expect(groups.addOns).toEqual([]);
-    expect(groups.available).toEqual([]);
+  it('hides every unfinished feature for a grandfathered company', async () => {
+    const unfinished = ['sales_marketer', 'ai_brochures', 'calling', 'recovery'].map((key) => row(key, { source: 'grandfathered' }));
+    const groups = groupModules(unfinished, NOW);
+    expect(groups).toEqual({ included: [], addOns: [], available: [], pilot: [] });
+    await i18n.changeLanguage('en');
+    setModuleState([...unfinished, row('sales', { source: 'grandfathered' })]);
+    setModuleSettled(true);
+    const html = renderToStaticMarkup(<WhatsInYourPlan />);
+    for (const name of ['Marketer sales', 'AI brochures', 'Calling', 'Restore to an earlier time']) {
+      expect(html).not.toContain(name);
+    }
   });
 
   it('renders plain names, entitled add-ons, expiry, and available add-ons in English', async () => {
@@ -173,11 +175,13 @@ describe("What's in your plan", () => {
     expect(renderer.root.findByProps({ role: 'status' }).props['aria-busy']).toBe('true');
   });
 
-  it('offers a retry after failure and renders the retried answer', async () => {
+  it('shows only the failure banner and retry when no rows are available', async () => {
     await i18n.changeLanguage('en');
     vi.mocked(accessRpc).mockRejectedValueOnce(new Error('offline'));
     const renderer = await mount();
     expect(renderer.root.findByProps({ role: 'alert' })).toBeDefined();
+    expect(renderer.root.findAll((node) => node.type === 'section')).toHaveLength(0);
+    expect(JSON.stringify(renderer.toJSON())).not.toContain('Included in your plan');
     const retry = renderer.root.findByProps({ type: 'button' });
     expect(retry.children.join('')).toContain('Try again');
     vi.mocked(accessRpc).mockResolvedValueOnce([row('sales')]);
@@ -185,6 +189,21 @@ describe("What's in your plan", () => {
     expect(accessRpc).toHaveBeenCalledTimes(2);
     expect(renderer.root.findAllByProps({ role: 'alert' })).toHaveLength(0);
     expect(JSON.stringify(renderer.toJSON())).toContain('Sales');
+  });
+
+  it('keeps older rows visible below the banner when a refresh fails', async () => {
+    await i18n.changeLanguage('en');
+    setModuleState([row('sales'), row('website')]);
+    setModuleSettled(true);
+    vi.mocked(accessRpc).mockRejectedValueOnce(new Error('offline'));
+    const renderer = await mount();
+    await act(async () => { await loadModules(true); });
+    const markup = JSON.stringify(renderer.toJSON());
+    expect(renderer.root.findAllByProps({ role: 'alert' })).toHaveLength(1);
+    expect(renderer.root.findAll((node) => node.type === 'section')).toHaveLength(3);
+    expect(markup).toContain('Sales');
+    expect(markup).toContain('Website');
+    expect(markup.indexOf('Plan details could not be loaded')).toBeLessThan(markup.indexOf('Included in your plan'));
   });
 
   it('omits this year and includes another year with Western digits', () => {

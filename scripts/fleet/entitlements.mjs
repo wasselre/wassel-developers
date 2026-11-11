@@ -113,10 +113,13 @@ export async function main(args, {
     dryRun: options.dryRun,
     replaceGrandfathered: options.replaceGrandfathered,
     dropAddons: options.dropAddons,
+    keepCurrentAs: options.keepCurrentAs,
   });
-  const editionSql = options.changeEdition ? companyEditionSetSql(options.edition, options.reason) : '';
+  const recordEdition = options.changeEdition
+    || (!currentEdition.rowPresent && (!company.edition || company.edition === options.edition));
+  const editionSql = recordEdition ? companyEditionSetSql(options.edition, options.reason) : '';
   if (editionSql && !await companyEditionSetterPresent(options.dryRun ? readOnly(runSql) : runSql)) {
-    throw new Error('--change-edition requires app_private.edition_set(text,text).');
+    throw new Error('Recording the company edition requires app_private.edition_set(text,text).');
   }
   if (options.dryRun) {
     log(`DRY RUN ${company.slug}: ${plan.changes.length} entitlement calls; ${plan.kept.length} kept`);

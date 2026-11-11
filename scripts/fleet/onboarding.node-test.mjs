@@ -1411,10 +1411,11 @@ test('workflows require both actors, resume support and an explicit setup-progre
   }
   assert.match(onboarding, /resume:\n[\s\S]*?type: boolean/);
   const ringInput = onboarding.split('      ring:\n')[1].split('      dry_run:')[0];
-  assert.match(ringInput, /required: false/);
-  assert.doesNotMatch(ringInput, /default:/);
+  // GitHub preselects the first choice, so the safe "keep" must be first and the default (BW-H-7).
+  assert.match(ringInput, /default: keep/);
+  assert.match(ringInput, /options:\n\s+- keep\n/);
   assert.match(onboarding, /RING: \$\{\{ inputs\.ring \}\}/);
-  assert.match(onboarding, /if \[ -n "\$RING" \]; then args\+=\(--ring "\$RING"\); fi/);
+  assert.match(onboarding, /if \[ -n "\$RING" \] && \[ "\$RING" != "keep" \]; then args\+=\(--ring "\$RING"\); fi/);
   assert.match(onboarding, /args\+=\(--resume\)/);
   assert.match(onboarding, /args\+=\(--skip-hosting\)/);
   assert.match(onboarding, /timeout-minutes: 60/);

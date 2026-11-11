@@ -30,12 +30,14 @@ on:
           - developers
           - marketers
       ring:
-        description: Optional release ring; empty keeps the recorded ring and new companies use rest
-        required: false
+        description: Release ring. keep = the recorded ring, or rest for a new company; test makes it follow main
+        required: true
+        default: keep
         type: choice
         options:
-          - test
+          - keep
           - rest
+          - test
       dry_run:
         description: Print the plan without provider calls or writes
         required: true
@@ -99,7 +101,7 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
           args=(--slug "$SLUG" --name-en "$NAME_EN" --name-ar "$NAME_AR" --owner-email "$OWNER_EMAIL" --owner-name "$OWNER_NAME" --edition "$EDITION")
-          if [ -n "$RING" ]; then args+=(--ring "$RING"); fi
+          if [ -n "$RING" ] && [ "$RING" != "keep" ]; then args+=(--ring "$RING"); fi
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           if [ "$RESUME" = "true" ]; then args+=(--resume); fi
           if [ "$SKIP_HOSTING" = "true" ]; then args+=(--skip-hosting); fi

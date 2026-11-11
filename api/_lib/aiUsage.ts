@@ -398,6 +398,33 @@ export function openAiCompatModel(body: unknown, requested: string): string {
 // Wrappers — time the call, record success AND failure, re-throw unchanged
 // ---------------------------------------------------------------------------
 
+interface ProviderErrorShape {
+  status?: unknown;
+  error?: unknown;
+  body?: unknown;
+  headers?: { get?: (name: string) => unknown; 'retry-after'?: unknown } | Record<string, unknown>;
+}
+
+/** Preserve the provider status and structured body for the database breaker. */
+export function providerErrorText(err: unknown): string {
+  const shape = (err && typeof err === 'object' ? err : {}) as ProviderErrorShape;
+  const status = typeof shape.status === 'number' && Number.isFinite(shape.status) ? `HTTP ${shape.status}` : '';
+  const body = shape.error ?? shape.body;
+  let detail = '';
+  if (typeof body === 'string') detail = body;
+  else if (body !== undefined) {
+    try { detail = JSON.stringify(body); } catch { detail = ''; }
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  let retryAfter = '';
+  try {
+    const headers = shape.headers as ProviderErrorShape['headers'];
+    const value = typeof headers?.get === 'function' ? headers.get('retry-after') : headers?.['retry-after'];
+    if (value !== undefined && value !== null) retryAfter = `retry-after: ${String(value)}`;
+  } catch { retryAfter = ''; }
+  return [status, detail, message, retryAfter].filter(Boolean).join(' ').slice(0, 2000);
+}
+
 export interface TrackOptions extends AiCallRef {
   provider: AiProvider;
   model: string;
@@ -443,7 +470,7 @@ export async function trackAnthropic<T>(opts: TrackOptions, run: () => Promise<T
       ...opts,
       meta,
       status: 'error',
-      error: err instanceof Error ? err.message : String(err),
+      error: providerErrorText(err),
       latencyMs: Date.now() - started,
     });
     throw err;
@@ -473,7 +500,7 @@ export async function trackOpenAiCompat<T>(opts: TrackOptions, run: () => Promis
       ...opts,
       meta,
       status: 'error',
-      error: err instanceof Error ? err.message : String(err),
+      error: providerErrorText(err),
       latencyMs: Date.now() - started,
     });
     throw err;
@@ -544,7 +571,7 @@ export function trackedAnthropic<T extends object>(client: T, ref: TrackedClient
         provider,
         model,
         status: 'error',
-        error: err instanceof Error ? err.message : String(err),
+        error: providerErrorText(err),
         isFallback: ref.isFallback,
         fallbackFrom: ref.fallbackFrom,
         userId: ref.userId,
@@ -619,7 +646,7 @@ export async function trackUnits<T>(
       ...opts,
       meta,
       status: 'error',
-      error: err instanceof Error ? err.message : String(err),
+      error: providerErrorText(err),
       units: 0,
       latencyMs: Date.now() - started,
     });

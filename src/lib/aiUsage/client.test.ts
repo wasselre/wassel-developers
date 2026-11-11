@@ -29,6 +29,9 @@ describe('the AI use page helpers', () => {
     expect(pauseText('rejected_key', false)).not.toMatch(/has been told/);
     expect(pauseText('quota', true)).toContain('من جهة وصل');
     expect(pauseText('rejected_key', false, 'support@example.test')).toMatch(/contact Wassel at support@example\.test$/);
+    const nextMonth = new Date(Date.UTC(2099, 11, 1)).toISOString();
+    expect(pauseText('quota', false, undefined, nextMonth)).toMatch(/Contact Wassel.*00:00 UTC.*first of next month/);
+    expect(pauseText('quota', true, undefined, nextMonth)).toMatch(/تواصل مع وصل.*00:00 UTC.*الشهر القادم/);
   });
 
   it('keep a phone-only contact in order and on one line inside a pause sentence', () => {

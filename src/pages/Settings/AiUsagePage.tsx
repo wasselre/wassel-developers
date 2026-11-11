@@ -302,7 +302,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
     if (f.state === 'paused') {
       return f.paused_reason === 'manual'
         ? <span className="text-red-700">{t('Paused by an admin', 'أوقفها أحد المشرفين')}</span>
-        : <span className="text-red-700">{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined)}.</span>;
+        : <span className="text-red-700">{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined, f.retry_at)}.</span>;
     }
     if (f.blocked && f.blocked !== 'feature_paused') return <span className="text-amber-800">{blockedText(f.blocked, isAr, f.key)}</span>;
     if (data.is_current && f.calls === 0) return <span className="text-charcoal/70">{t('Not used this month', 'لم تُستخدم هذا الشهر')}</span>;

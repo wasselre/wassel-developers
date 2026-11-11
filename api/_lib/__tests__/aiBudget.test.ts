@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AiBudgetRefusal, isAiBudgetRefusal, reserveAiBudget, trackAnthropic, trackedAnthropic, withHold } from '../aiUsage';
+import { AiBudgetRefusal, isAiBudgetRefusal, providerErrorText, reserveAiBudget, trackAnthropic, trackedAnthropic, withHold } from '../aiUsage';
 
 const URL_BASE = 'https://fakeproject0.supabase.co';
 type Call = { url: string; body: Record<string, unknown> };
@@ -16,6 +16,40 @@ function stubDatabase(reserveAnswer: unknown, reserveStatus = 200) {
   }));
   return calls;
 }
+
+describe('recorded Anthropic provider errors', () => {
+  it('keeps the organization spend-cap status and structured body', () => {
+    const error = Object.assign(new Error('Organization spend limit reached'), {
+      status: 429,
+      error: { error: { type: 'rate_limit_error', details: { error_code: 'enforced_spend_limit_reached' } } },
+    });
+    const text = providerErrorText(error);
+    expect(text).toContain('HTTP 429');
+    expect(text).toContain('"details":{"error_code":"enforced_spend_limit_reached"}');
+    expect(text).not.toContain('retry-after');
+  });
+
+  it('keeps the workspace API-usage-limit 400 body', () => {
+    const error = Object.assign(new Error('Workspace limit reached'), {
+      status: 400,
+      error: { error: { type: 'invalid_request_error', message: 'You have reached your specified API usage limits. You will regain access next month.' } },
+    });
+    expect(providerErrorText(error)).toContain('HTTP 400');
+    expect(providerErrorText(error)).toContain('You have reached your specified API usage limits');
+  });
+
+  it('leaves an ordinary rate-limit 429 distinguishable, including retry-after', () => {
+    const error = Object.assign(new Error('Too many requests'), {
+      status: 429,
+      error: { error: { type: 'rate_limit_error', message: 'Too many requests' } },
+      headers: { get: (name: string) => name === 'retry-after' ? '2' : null },
+    });
+    const text = providerErrorText(error);
+    expect(text).toContain('HTTP 429');
+    expect(text).toContain('retry-after: 2');
+    expect(text).not.toContain('enforced_spend_limit_reached');
+  });
+});
 
 describe('the AI budget check before a call', () => {
   beforeEach(() => {

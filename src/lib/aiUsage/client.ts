@@ -242,12 +242,18 @@ export function aiSupportContact(support: AiUsage['support'] | null | undefined)
 }
 
 /** What a paused feature's reason means to the company, in its words. */
-export function pauseText(reason: AiPauseReason | null, isAr: boolean, contact?: string): string {
+export function pauseText(reason: AiPauseReason | null, isAr: boolean, contact?: string, retryAt?: string | null): string {
   const oneLine = contact?.replace(/ /g, '\u{00a0}');
   const at = oneLine ? (isAr ? ` على \u2068${oneLine}\u2069` : ` at ${oneLine}`) : '';
+  const retry = retryAt ? new Date(retryAt) : null;
+  const nextMonth = retry && Number.isFinite(retry.getTime()) && retry.getTime() > Date.now() + 2 * 3600_000
+    && retry.getUTCDate() === 1 && retry.getUTCHours() === 0 && retry.getUTCMinutes() === 0 && retry.getUTCSeconds() === 0;
   switch (reason) {
     case 'rejected_key': return isAr ? `مشكلة من جهة وصل. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side. It tries again every hour; if it stays paused, contact Wassel${at}`;
-    case 'quota': return isAr ? `مشكلة من جهة وصل: بلغ حسابها لدى المزوّد حدّه. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side: its provider account hit its limit. It tries again every hour; if it stays paused, contact Wassel${at}`;
+    case 'quota': if (nextMonth) return isAr
+      ? `مشكلة من جهة وصل: بلغت منظمة المزوّد لديها حدّ الإنفاق. تواصل مع وصل${at}. تُعاد المحاولة الساعة 00:00 UTC في اليوم الأول من الشهر القادم`
+      : `a problem on Wassel's side: its provider organization hit its spend limit. Contact Wassel${at}. It tries again at 00:00 UTC on the first of next month`;
+      return isAr ? `مشكلة من جهة وصل: بلغ حسابها لدى المزوّد حدّه. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل${at}` : `a problem on Wassel's side: its provider account hit its limit. It tries again every hour; if it stays paused, contact Wassel${at}`;
     case 'failures': return isAr ? 'فشلت عدة طلبات متتالية، وتُعاد المحاولة بعد قليل' : 'several AI actions failed in a row; it tries again shortly';
     case 'manual': return isAr ? 'أوقفها أحد المشرفين' : 'Paused by an admin';
     default: return '';

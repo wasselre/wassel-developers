@@ -102,6 +102,7 @@ await load('_ai_billing_corrections.sql');
 await load('_ai_billing_support_shape.sql');
 await load('_ai_billing_approved_maximum.sql');
 await load('_ai_price_haiku55.sql');
+await load('_ai_spend_cap.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -505,6 +506,40 @@ await check('repeated failures pause after the limit; quota and per-day limits p
   assert.deepEqual(
     await q(`select app_private.ai_error_kind(e) as k from unnest(array['429 Too many requests', '429 quota exceeded for requests per day', 'Request timed out after 401 ms', 'HTTP 403 Forbidden', 'Your credit balance is too low', 'HTTP 400: You have reached your specified API usage limits. You will regain access on 2026-12-01']) e`).then((r) => r.map((x) => x.k)),
     ['other', 'quota', 'other', 'rejected_key', 'quota', 'quota'], 'the workspace spend limit is a provider limit, not a failure to resume');
+  await resetMonth();
+});
+
+await check('one Anthropic spend-cap error pauses every feature once until next month; ordinary 429 keeps its breaker', async () => {
+  const ordinary = 'HTTP 429 {"error":{"type":"rate_limit_error","message":"Too many requests"}} retry-after: 2';
+  await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error: ordinary });
+  assert.equal(await scalar(`select count(*)::int from app_ai_features where state = 'paused'`), 0);
+  assert.equal(await scalar(`select failures from app_ai_features where key = 'file_tagging'`), 1);
+  await resetMonth();
+
+  const spendCap = 'HTTP 429 {"error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}';
+  const workspaceLimit = 'HTTP 400 {"error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access next month."}}';
+  assert.deepEqual(await q(`select app_private.ai_is_spend_cap(e) as cap from unnest(array[$1::text, $2::text, $3::text]) e`, [spendCap, workspaceLimit, ordinary]).then((r) => r.map((x) => x.cap)),
+    [true, true, false]);
+  await record({ status: 'error', error: spendCap });
+  const featureCount = await scalar(`select count(*)::int from app_ai_features`);
+  const paused = await q(`select * from app_ai_features`);
+  assert.equal(paused.length, featureCount);
+  assert.ok(paused.every((f) => f.state === 'paused' && f.paused_reason === 'quota'));
+  assert.equal(await scalar(`select count(*)::int from app_ai_features
+    where retry_at = ((date_trunc('month', now() at time zone 'UTC') + interval '1 month') at time zone 'UTC')`), featureCount);
+  assert.equal((await notices('ai_paused:')).length, featureCount, 'one company notice per feature');
+  assert.match((await notices('ai_paused:whatsapp_assistant'))[0].body_en, /contact Wassel.*00:00 UTC.*first of next month/i);
+  assert.match((await notices('ai_paused:whatsapp_assistant'))[0].body_ar, /تواصل مع وصل.*00:00 UTC.*الشهر القادم/);
+  const fleet = await server('app_ai_fleet_position');
+  assert.equal(fleet.paused.length, featureCount);
+  assert.ok(fleet.paused.every((f) => f.reason === 'quota' && f.detail.includes('enforced_spend_limit_reached')));
+  assert.equal((await server('app_ai_reserve', 'studio_writer', 'role:writer_card', null, null, {})).reason, 'feature_paused');
+  await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error: spendCap });
+  assert.equal((await notices('ai_paused:')).length, featureCount, 'a repeated cap error raises no second round of alerts');
+  await resetMonth();
+
+  await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-5-5', status: 'error', error: workspaceLimit });
+  assert.equal(await scalar(`select count(*)::int from app_ai_features where state = 'paused' and paused_reason = 'quota'`), featureCount);
   await resetMonth();
 });
 

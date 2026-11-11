@@ -38,6 +38,9 @@ const tasks = [
   ['typecheck', 'npx tsc -p tsconfig.api.json'],
   ['tests', full || !base ? `npx vitest run --maxWorkers=${testWorkers}` : `npx vitest run --changed ${base} --passWithNoTests --maxWorkers=${testWorkers}`],
 ];
+if (touches('src/components/ui/standard/', 'design-standard-preview.html', 'src/dev/designStandardPreview')) {
+  tasks.push(['design rendered', 'node scripts/product/check-design-rendered.mjs']);
+}
 if (touches('scripts/session', 'scripts/ship.mjs', 'scripts/verify.mjs')) tasks.push(['session tools', 'node --test scripts/session-tool-checks.mjs']);
 if (touches('worker/')) {
   const install = existsSync('worker/node_modules') ? '' : 'npm ci --prefix worker --no-audit --no-fund && ';

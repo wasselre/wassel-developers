@@ -42,6 +42,8 @@ jobs:
       - run: node scripts/product/check-neutral.mjs
       - run: node scripts/product/check-design.mjs
       - run: node --test scripts/product/check-design.test.mjs
+      - run: npx playwright-core install chromium
+      - run: node scripts/product/check-design-rendered.mjs
       # No feature without a permission (AGENTS.md, Product rule 1).
       - run: node scripts/product/check-access.mjs
       - run: node scripts/product/check-modules.mjs

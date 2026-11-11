@@ -11,10 +11,10 @@
  * restore-report.json beside the rows. It holds the company's business rows: keep it as you would
  * the database itself, and delete it when the exercise is done. Exit code 1 when anything differs.
  */
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOnly } from './lib/apply.mjs';
 import { exportCompany, restoreAndCompare } from './lib/backup.mjs';
+import { readRegistry } from './lib/registry.mjs';
 import { runSql } from './lib/supabase.mjs';
 
 const args = process.argv.slice(2);
@@ -25,7 +25,7 @@ async function main() {
   let dir = option('restore');
   if (!dir) {
     const slug = option('company');
-    const company = slug && JSON.parse(readFileSync('fleet/companies.json', 'utf8')).companies[slug];
+    const company = slug && (await readRegistry()).companies[slug];
     if (!company) throw new Error('Pass --company <slug from fleet/companies.json>, or --restore <folder>.');
     dir = join('.fleet', 'backups', `${slug}-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`);
     await exportCompany({ read: readOnly((sql) => runSql(company.ref, sql)), out: dir, ref: company.ref, log });

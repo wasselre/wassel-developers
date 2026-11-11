@@ -1,0 +1,55 @@
+name: Fleet release continue
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: fleet-release
+  cancel-in-progress: false
+env:
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+  FLEET_CONTROL_REF: ${{ secrets.FLEET_CONTROL_REF }}
+  FLEET_REGISTRY: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
+  FLEET_RELEASES: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
+  FLEET_CODE_DEPLOY: ${{ vars.FLEET_CODE_DEPLOY || 'branch' }}
+  FLEET_ALLOW_PROVIDER_WRITES: '1'
+jobs:
+  continue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check release operator
+        env:
+          EXPECTED_ACTOR: ${{ vars.FLEET_ALLOWED_ACTOR }}
+        run: |
+          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ]; then
+            echo "only the allowed person may run releases"
+            exit 1
+          fi
+      - name: Require durable records
+        if: ${{ vars.FLEET_CONTROL_ENABLED != 'true' }}
+        run: |
+          echo "Continue needs FLEET_CONTROL_ENABLED=true: release records would vanish with the runner in file mode."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: release
+        run: node scripts/fleet/rollout.mjs --continue
+      - name: Write release summary
+        if: ${{ always() && steps.release.conclusion != '' }}
+        run: |
+          {
+            echo "## Fleet release continue"
+            echo "Job status: ${{ job.status }}"
+            echo '```text'
+            node scripts/fleet/rollout.mjs --status || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

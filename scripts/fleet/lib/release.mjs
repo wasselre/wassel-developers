@@ -1,11 +1,12 @@
 /**
- * Release records: one JSON file per release in the ignored .fleet/releases folder, written as
- * the release goes, so an interrupted, paused or stopped release says exactly where it is. Each
- * company also keeps its own row in fleet.releases (lib/apply.mjs). No secrets go in a record.
+ * Release records live in ignored JSON files or the control project and are written as the release
+ * goes, so an interrupted, paused or stopped release says exactly where it is. Each company also
+ * keeps its own row in fleet.releases (lib/apply.mjs). No secrets go in a record.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sha256 } from './chain.mjs';
+import { controlRunner, literal } from './registry.mjs';
 
 export const RECORDS_DIR = '.fleet/releases';
 
@@ -39,6 +40,31 @@ export function memoryRecords() {
     latest: () => [...saved.values()].sort((a, b) => a.id.localeCompare(b.id)).at(-1) ?? null,
     save: (record) => { saved.set(record.id, structuredClone(record)); return record.id; },
   };
+}
+
+/** Release records in the control project; a caller can be injected instead for small test fakes. */
+export function controlRecords(run) {
+  const call = typeof run === 'function' ? null : run?.call;
+  if (!call && typeof run !== 'function') throw new Error('controlRecords needs a SQL runner or caller.');
+  return {
+    async latest() {
+      if (call) return await call('release_latest') ?? null;
+      const [row] = await run('SELECT control_private.release_latest() AS record');
+      return row?.record ?? null;
+    },
+    async save(record) {
+      if (call) await call('release_save', record);
+      else await run(`SELECT control_private.release_save(${literal(JSON.stringify(record))}::jsonb)`);
+      return record.id;
+    },
+  };
+}
+
+/** File is the default for one release; FLEET_RELEASES=control moves the operating record. */
+export function recordsFor(source = process.env.FLEET_RELEASES ?? 'file', run) {
+  if (source === 'file') return fileRecords();
+  if (source === 'control') return controlRecords(run ?? controlRunner());
+  throw new Error(`Unknown release record source: ${source}`);
 }
 
 export const releaseId = (at, sha) => `${at.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${sha.slice(0, 12)}`;

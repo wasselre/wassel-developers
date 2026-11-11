@@ -1,24 +1,12 @@
 /**
  * Creates or finds one company's Supabase project and keeps its database password
- * in the ignored .fleet folder. Nothing here prints a secret.
+ * in the selected fleet secrets store. Nothing here prints a secret.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { api } from './supabase.mjs';
 
-const FLEET_DIR = '.fleet';
-const secretsPath = (slug) => join(FLEET_DIR, `${slug}.json`);
-
-export function readCompanySecrets(slug) {
-  const path = secretsPath(slug);
-  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
-}
-
-export function writeCompanySecrets(slug, values) {
-  mkdirSync(FLEET_DIR, { recursive: true });
-  writeFileSync(secretsPath(slug), JSON.stringify({ ...readCompanySecrets(slug), ...values }, null, 2));
-}
+export { readCompanySecrets, writeCompanySecrets } from './secrets.mjs';
+import { writeCompanySecrets } from './secrets.mjs';
 
 export const projectName = (slug) => `wd-${slug}`;
 
@@ -44,6 +32,6 @@ export async function ensureProject({ slug, organizationSlug, region }) {
     method: 'POST',
     body: { name: projectName(slug), organization_slug: organizationSlug, db_pass: dbPassword, region },
   });
-  writeCompanySecrets(slug, { dbPassword, ref: created.ref ?? created.id });
+  await writeCompanySecrets(slug, { dbPassword, ref: created.ref ?? created.id });
   return waitUntilHealthy(created.ref ?? created.id);
 }

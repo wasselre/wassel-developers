@@ -4,17 +4,18 @@
  * on throwaway databases.
  *
  * start:    every company is checked first, read-only; any reason to stop stops before anything
- *           changes. Then the test company is migrated and read back, and the release pauses.
- * continue: a person has looked at the test company. Each other company is checked, migrated and
- *           compared with the test company: its schema must match object for object. The first
- *           problem stops the release, leaving the release branch and every later company as they
- *           were. When all match, the release branch moves and each company's version is read back.
+ *           changes. Then every test company is migrated and read back, and the release pauses.
+ * continue: a person has looked at the test companies. Each other company is checked, migrated and
+ *           compared with the first test company. Branch mode then pushes release once; waves mode
+ *           deploys functions, workers and code company by company before pushing release.
  * decide:   records what a person decided about a stopped or unfinished release (a forward fix,
  *           a rollback, a retry). A stopped release blocks the next one until a decision is recorded.
  */
 import { applyChain, checkCompany, readOnly } from './apply.mjs';
 import { deserialize, readFingerprint, schemaMismatches, serialize } from './fingerprint.mjs';
 import { chainDigest, releaseId, UNFINISHED } from './release.mjs';
+import { testSlugs as registryTestSlugs } from './registry.mjs';
+import { runWaves, waitForVersion } from './waves.mjs';
 
 const HEALTH_PROBE = `SELECT to_regprocedure('app_private.health_report()') IS NOT NULL AS present`;
 
@@ -26,11 +27,17 @@ export async function readHealth(read) {
   return row?.report ?? null;
 }
 
-function ordered(registry, testSlug) {
+function ordered(registry, testSlug, suppliedTestSlugs) {
   const companies = Object.values(registry.companies);
-  const test = companies.find((company) => company.slug === testSlug);
-  if (!test) throw new Error('the test company is not in the registry');
-  return { test, others: companies.filter((company) => company.slug !== testSlug) };
+  const names = suppliedTestSlugs ?? (registryTestSlugs(registry).length ? registryTestSlugs(registry) : testSlug ? [testSlug] : []);
+  const tests = names.map((slug) => {
+    const company = companies.find((entry) => entry.slug === slug);
+    if (!company) throw new Error(`the test company ${slug} is not in the registry`);
+    return company;
+  }).sort((a, b) => (a.slug === 'test' ? -1 : b.slug === 'test' ? 1 : 0));
+  if (!tests.length) throw new Error('the test company is not in the registry');
+  const selected = new Set(tests.map((company) => company.slug));
+  return { test: tests[0], tests, others: companies.filter((company) => !selected.has(company.slug)) };
 }
 
 const summary = (check) => ({
@@ -50,27 +57,30 @@ async function readBack(deps, company, run, fingerprint) {
   return { at: deps.now().toISOString(), ledger: summary(after), roles, version, health: await readHealth(read), fingerprint, problems };
 }
 
-function stop(deps, record, reason, details = {}) {
+async function stop(deps, record, reason, details = {}) {
   record.stage = 'stopped';
   record.stopped = { at: deps.now().toISOString(), reason, ...details };
   record.events.push({ at: record.stopped.at, what: `stopped: ${reason}` });
-  deps.records.save(record);
+  await deps.records.save(record);
   deps.log(`Stopped: ${reason}`);
   return record;
 }
 
 export async function startRelease(deps, { dryRun = false } = {}) {
-  const latest = deps.records.latest();
-  if (latest && UNFINISHED.has(latest.stage)) {
+  const latest = await deps.records.latest();
+  if (latest && (UNFINISHED.has(latest.stage) || latest.stage === 'waves')) {
     throw new Error(`release ${latest.id} is ${latest.stage}: continue it with --continue, or record a decision with --decide "<what and why>"`);
   }
   if (latest?.stage === 'stopped' && !latest.decisions?.length) {
     throw new Error(`release ${latest.id} stopped (${latest.stopped?.reason}) and no decision is recorded: record one with --decide "<what and why>"`);
   }
-  const { test, others } = ordered(deps.registry, deps.testSlug);
-  const served = await deps.served(test);
-  if (!served?.sha || !deps.sha.startsWith(served.sha)) {
-    throw new Error(`the test company serves ${served?.sha}, not ${deps.sha.slice(0, 12)}. Wait for its build, then check it.`);
+  const { test, tests, others } = ordered(deps.registry, deps.testSlug, deps.testSlugs);
+  for (const company of tests) {
+    const served = await deps.served(company);
+    if (!served?.sha || !deps.sha.startsWith(served.sha)) {
+      const subject = tests.length === 1 ? 'the test company' : company.slug;
+      throw new Error(`${subject} serves ${served?.sha}, not ${deps.sha.slice(0, 12)}. Wait for its build, then check it.`);
+    }
   }
   const at = deps.now();
   const record = {
@@ -79,7 +89,7 @@ export async function startRelease(deps, { dryRun = false } = {}) {
     companies: {}, events: [{ at: at.toISOString(), what: `started ${deps.sha.slice(0, 12)}` }], decisions: [],
   };
   const stops = [];
-  for (const company of [test, ...others]) {
+  for (const company of [...tests, ...others]) {
     const check = await checkCompany({ run: deps.runFor(company), chain: deps.chain, accepted: deps.accepted, ref: company.ref });
     record.companies[company.slug] = { ref: company.ref, before: summary(check), result: 'waiting' };
     stops.push(...check.stops.map((reason) => `${company.slug}: ${reason}`));
@@ -87,56 +97,72 @@ export async function startRelease(deps, { dryRun = false } = {}) {
   }
   if (dryRun) {
     stops.forEach((reason) => deps.log(`STOP: ${reason}`));
-    deps.log(stops.length ? 'A release would stop before changing anything.' : `A release would migrate ${test.slug}, then pause.`);
+    deps.log(stops.length ? 'A release would stop before changing anything.' : `A release would migrate ${tests.map((company) => company.slug).join(', ')}, then pause.`);
     return record;
   }
   if (stops.length) return stop(deps, record, 'a company failed the checks before anything changed', { reasons: stops });
 
   record.stage = 'test';
-  deps.records.save(record);
-  const run = deps.runFor(test);
-  const result = await applyChain({ run, chain: deps.chain, accepted: deps.accepted, ref: test.ref, release: record.id, sha: deps.sha, log: deps.log });
-  const entry = record.companies[test.slug];
-  entry.migrated = { at: deps.now().toISOString(), result: result.result, appliedNow: result.appliedNow, failed: result.failed ?? null };
-  if (result.result !== 'applied') {
-    entry.result = 'failed';
-    return stop(deps, record, `migrations ${result.result} on ${test.slug}`, { failed: result.failed ?? null, reasons: result.stops });
+  await deps.records.save(record);
+  for (const company of tests) {
+    const run = deps.runFor(company);
+    const result = await applyChain({ run, chain: deps.chain, accepted: deps.accepted, ref: company.ref, release: record.id, sha: deps.sha, log: deps.log });
+    const entry = record.companies[company.slug];
+    entry.migrated = { at: deps.now().toISOString(), result: result.result, appliedNow: result.appliedNow, failed: result.failed ?? null };
+    if (result.result !== 'applied') {
+      entry.result = 'failed';
+      return stop(deps, record, `migrations ${result.result} on ${company.slug}`, { failed: result.failed ?? null, reasons: result.stops });
+    }
+    entry.readBack = await readBack(deps, company, run, serialize(result.fingerprint));
+    if (entry.readBack.problems.length) {
+      entry.result = 'failed';
+      return stop(deps, record, `${company.slug} did not read back cleanly`, { reasons: entry.readBack.problems });
+    }
+    entry.result = 'ok';
+    if (tests.length > 1) {
+      record.events.push({ at: deps.now().toISOString(), what: `${company.slug} migrated and read back` });
+      await deps.records.save(record);
+    }
   }
-  entry.readBack = await readBack(deps, test, run, serialize(result.fingerprint));
-  if (entry.readBack.problems.length) {
-    entry.result = 'failed';
-    return stop(deps, record, `${test.slug} did not read back cleanly`, { reasons: entry.readBack.problems });
-  }
-  entry.result = 'ok';
   record.stage = 'paused';
-  record.events.push({ at: deps.now().toISOString(), what: `${test.slug} migrated and read back; waiting for a person` });
-  deps.records.save(record);
-  deps.log(`${test.slug} is migrated (${result.appliedNow.length} files) and reads back cleanly. Open it, check the change, then run:`);
+  record.events.push({ at: deps.now().toISOString(), what: tests.length === 1 ? `${test.slug} migrated and read back; waiting for a person` : `${tests.map((company) => company.slug).join(', ')} migrated and read back; waiting for a person` });
+  await deps.records.save(record);
+  deps.log(tests.length === 1
+    ? `${test.slug} is migrated (${record.companies[test.slug].migrated.appliedNow.length} files) and reads back cleanly. Open it, check the change, then run:`
+    : `${tests.map((company) => company.slug).join(', ')} are migrated and read back cleanly. Open them, check the change, then run:`);
   deps.log('  node scripts/fleet/rollout.mjs --continue');
   return record;
 }
 
 export async function continueRelease(deps) {
-  const record = deps.records.latest();
-  if (!record || !['paused', 'others'].includes(record.stage)) throw new Error(`nothing waits to continue (latest release: ${record ? `${record.id}, ${record.stage}` : 'none'})`);
+  const record = await deps.records.latest();
+  const waveRetry = record?.stage === 'waves' || (record?.stage === 'stopped' && record.stopped?.stage === 'waves');
+  if (!record || (!['paused', 'others'].includes(record.stage) && !waveRetry)) throw new Error(`nothing waits to continue (latest release: ${record ? `${record.id}, ${record.stage}` : 'none'})`);
+  if (record.stage === 'stopped' && !record.decisions?.length) throw new Error('record a retry decision with --decide before continuing a stopped wave release');
   if (record.sha !== deps.sha) throw new Error(`release ${record.id} is of ${record.sha.slice(0, 12)}; check out that commit to continue it`);
   if (record.code.chainDigest !== chainDigest(deps.chain)) throw new Error('the migration files differ from the ones this release started with');
-  const { test, others } = ordered(deps.registry, deps.testSlug);
+  if (![undefined, 'branch', 'waves'].includes(deps.codeDeploy)) throw new Error(`Unknown code deployment mode: ${deps.codeDeploy}`);
+  const { test, tests, others } = ordered(deps.registry, deps.testSlug, deps.testSlugs);
   record.stage = 'others';
+  delete record.stopped;
   record.events.push({ at: deps.now().toISOString(), what: 'continued by a person' });
-  deps.records.save(record);
+  await deps.records.save(record);
 
-  // Nobody may have changed the test company while it was being looked at.
-  const reference = await readFingerprint(readOnly(deps.runFor(test)));
-  const checked = deserialize(record.companies[test.slug].readBack.fingerprint);
-  if (reference.digest !== checked.digest) {
-    const changed = schemaMismatches(checked, reference);
-    return stop(deps, record, `${test.slug} changed after it was checked`, { mismatches: changed });
+  // Nobody may have changed any test company while the release was being looked at.
+  let reference = null;
+  for (const company of tests) {
+    const current = await readFingerprint(readOnly(deps.runFor(company)));
+    const checked = deserialize(record.companies[company.slug].readBack.fingerprint);
+    if (current.digest !== checked.digest) {
+      const changed = schemaMismatches(checked, current);
+      return stop(deps, record, `${company.slug} changed after it was checked`, { mismatches: changed });
+    }
+    if (company.slug === test.slug) reference = current;
   }
 
   for (const company of others) {
     const entry = record.companies[company.slug] ?? (record.companies[company.slug] = { ref: company.ref, result: 'waiting' });
-    if (entry.result === 'ok') continue;
+    if (entry.result === 'ok' || entry.waves) continue;
     const run = deps.runFor(company);
     const check = await checkCompany({ run, chain: deps.chain, accepted: deps.accepted, ref: company.ref });
     entry.before = summary(check);
@@ -161,45 +187,47 @@ export async function continueRelease(deps) {
     }
     entry.result = 'ok';
     record.events.push({ at: deps.now().toISOString(), what: `${company.slug} migrated, matches ${test.slug}` });
-    deps.records.save(record);
+    await deps.records.save(record);
     deps.log(`${company.slug}: migrated (${result.appliedNow.length} files), schema matches ${test.slug}`);
+  }
+
+  if (deps.codeDeploy === 'waves') {
+    record.stage = 'waves';
+    record.events.push({ at: deps.now().toISOString(), what: 'code deployment in waves' });
+    await deps.records.save(record);
+    const result = await runWaves(deps, record);
+    if (result.stage === 'stopped') return result;
   }
 
   deps.pushRelease(record.sha);
   record.stage = 'released';
   record.releasedAt = deps.now().toISOString();
   record.events.push({ at: record.releasedAt, what: `release branch moved to ${record.sha.slice(0, 12)}` });
-  deps.records.save(record);
+  await deps.records.save(record);
 
-  // Each company builds the release branch; read back the version it serves.
-  for (const company of others) {
-    const deadline = Date.now() + deps.wait.timeoutMs;
-    let version = null;
-    for (;;) {
-      try { version = await deps.served(company); } catch (error) { version = { error: String(error.message) }; }
-      if (version?.sha && record.sha.startsWith(version.sha)) break;
-      if (Date.now() >= deadline) break;
-      await deps.wait.sleep(deps.wait.intervalMs);
+  if (deps.codeDeploy !== 'waves') {
+    // Each company builds the release branch; read back the version it serves.
+    for (const company of others) {
+      const { version, serving } = await waitForVersion(deps, company, record.sha);
+      record.companies[company.slug].served = { at: deps.now().toISOString(), ...version, serving };
+      deps.log(`${company.slug}: ${serving ? `serves ${version.sha}` : `still serves ${version?.sha ?? 'nothing readable'}; check its build`}`);
     }
-    const serving = Boolean(version?.sha && record.sha.startsWith(version.sha));
-    record.companies[company.slug].served = { at: deps.now().toISOString(), ...version, serving };
-    deps.log(`${company.slug}: ${serving ? `serves ${version.sha}` : `still serves ${version?.sha ?? 'nothing readable'}; check its build`}`);
+    await deps.records.save(record);
   }
-  deps.records.save(record);
   return record;
 }
 
-export function decide(deps, text) {
-  const record = deps.records.latest();
+export async function decide(deps, text) {
+  const record = await deps.records.latest();
   if (!record) throw new Error('there is no release to record a decision for');
   if (!text?.trim()) throw new Error('say what was decided and why');
   const at = deps.now().toISOString();
   record.decisions.push({ at, by: deps.who, text: text.trim() });
-  if (UNFINISHED.has(record.stage)) {
+  if (UNFINISHED.has(record.stage) || record.stage === 'waves') {
     record.events.push({ at, what: `abandoned at stage ${record.stage}` });
     record.stopped = record.stopped ?? { at, reason: `abandoned at stage ${record.stage}` };
     record.stage = 'stopped';
   }
-  deps.records.save(record);
+  await deps.records.save(record);
   return record;
 }

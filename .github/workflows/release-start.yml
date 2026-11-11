@@ -1,0 +1,75 @@
+name: Fleet release start
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check only; change nothing
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: fleet-release
+  cancel-in-progress: false
+env:
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+  FLEET_CONTROL_REF: ${{ secrets.FLEET_CONTROL_REF }}
+  FLEET_REGISTRY: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
+  FLEET_RELEASES: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check release operator
+        env:
+          EXPECTED_ACTOR: ${{ vars.FLEET_ALLOWED_ACTOR }}
+        run: |
+          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ]; then
+            echo "only the allowed person may run releases"
+            exit 1
+          fi
+      - name: Require durable records for a real release
+        if: ${{ inputs.dry_run == false && vars.FLEET_CONTROL_ENABLED != 'true' }}
+        run: |
+          echo "A real start needs FLEET_CONTROL_ENABLED=true: release records would vanish with the runner in file mode."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: release
+        name: Start release
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            node scripts/fleet/rollout.mjs --dry-run
+          else
+            node scripts/fleet/rollout.mjs
+          fi
+      - name: Write release summary
+        if: ${{ always() && steps.release.conclusion != '' }}
+        run: |
+          {
+            echo "## Fleet release start"
+            echo "Job status: ${{ job.status }}"
+            echo '```text'
+            node scripts/fleet/rollout.mjs --status || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
+          import { appendFileSync } from 'node:fs';
+          import { readRegistry, testSlugs } from './scripts/fleet/lib/registry.mjs';
+          const registry = await readRegistry({ source: process.env.FLEET_REGISTRY });
+          const slugs = testSlugs(registry);
+          const slug = slugs.includes('test') ? 'test' : slugs[0];
+          const company = registry.companies[slug];
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, company ? `Test company: [${slug}](${company.origin})\n` : 'No test company is registered.\n');
+          NODE

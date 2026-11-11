@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Wassel's AI billing settings across the fleet (docs/ai-billing.md). Every command changes the
- * named company, or every company in fleet/companies.json; each prints what it set.
+ * named company, or every company in the selected registry; each prints what it set.
  *
  *   node scripts/fleet/ai-billing.mjs configure [--slug s] [--plan base] [--margin 30] [--usd-to-sar 3.75] [--vat 15]
  *        [--prefix WD-MENA] [--connector none] [--terms 14] [--issuer-file .fleet/wassel-issuer.json] [--buyer-file <json>]
@@ -25,7 +25,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { runSql } from './lib/supabase.mjs';
-import { companiesFrom, configureScopeProblems, contactProblems, exportInvoiceFile, monthBounds, optionValue, partyProblems } from './lib/aiBilling.mjs';
+import { readRegistry } from './lib/registry.mjs';
+import { configureScopeProblems, contactProblems, exportInvoiceFile, monthBounds, optionValue, partyProblems } from './lib/aiBilling.mjs';
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -37,7 +38,16 @@ const readJson = (path) => (path ? JSON.parse(readFileSync(path, 'utf8')) : unde
 
 async function each(fn) {
   // On invoice actions --ref is evidence, not a project selector; --slug still chooses one company.
-  const companies = companiesFrom(args, undefined, { projectRef: !['paid', 'tax-invoice', 'credit-note'].includes(command) });
+  const all = Object.values((await readRegistry()).companies);
+  const selector = (name) => {
+    const value = option(name);
+    if (value !== undefined && !value.trim()) throw new Error(`--${name} needs a non-blank value.`);
+    return value;
+  };
+  const slug = selector('slug');
+  const ref = ['paid', 'tax-invoice', 'credit-note'].includes(command) ? undefined : selector('ref');
+  const companies = all.filter((company) => (!slug || company.slug === slug) && (!ref || company.ref === ref));
+  if ((slug || ref) && !companies.length) throw new Error(`No company ${slug ?? ref} in fleet/companies.json.`);
   for (const company of companies) {
     try { console.log(`${company.slug}: ${await fn(company)}`); }
     catch (error) { console.log(`${company.slug}: FAILED ${error.message}`); process.exitCode = 1; }

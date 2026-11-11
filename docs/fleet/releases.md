@@ -105,6 +105,8 @@ pg_cron keeps a row for every run of every job and never deletes them: the test 
 
 `node scripts/fleet/check-compat.mjs` checks migration files whose 14-digit version is newer than `since` in `scripts/fleet/accepted-breaking.json`. Files at or below that baseline are already part of the chain and are grandfathered. The check also runs beside `check-chain.mjs` in `scripts/verify.mjs` and CI. It reads only local SQL; it does not contact a company or a provider.
 
+It starts in `"mode": "warn"`: findings are printed with the `migration compat (warning):` prefix and the command exits successfully so in-flight migrations remain visible without blocking other work. The owner switches to `"mode": "enforce"` in `scripts/fleet/accepted-breaking.json` to make findings fail the check. If `mode` is missing, the check enforces.
+
 It reports dropped tables, columns, functions, views, schemas and types; table and column renames; and column type changes. Comments, strings and dollar-quoted function bodies are ignored. A file may create and then drop its own temporary object, and trigger, policy and index drops are not treated as breaking old code. A dropped function immediately recreated under the same name is reported as `replace_function`, whether or not its argument list changed, so the replacement needs an explicit review.
 
 An intentional break needs an entry in the `accepted` array that names the exact migration file and object reported by the check:
@@ -119,3 +121,50 @@ An intentional break needs an entry in the `accepted` array that names the exact
 ```
 
 `stoppedUsingIn` identifies the release or commit after which deployed code no longer uses the old object. `why` records the evidence for that decision. An entry for a different file or object does not silence the check.
+
+## Registry and records in the control project
+
+The default remains the laptop layout: `fleet/companies.json` supplies companies and `.fleet/releases` holds release records. `FLEET_REGISTRY=control` reads the registry from the control project; setting `FLEET_CONTROL_REF` also selects control unless `FLEET_REGISTRY=file` is explicit. `--registry file|control` overrides the registry for a rollout. A failed control read temporarily falls back to the file with a warning. Releases include `active` and `suspended` companies, but never `offboarding` or `removed` companies. `testSlugs(registry)` in `scripts/fleet/lib/registry.mjs` returns every company in the test ring, which can contain more than one company; this rollout still passes `testSlug: 'test'` and uses only `test` as its test company for now.
+
+`FLEET_RELEASES=control` moves the latest/save release record calls to the control project; `file` is the default. `FLEET_CONTROL_REF` supplies its project ref. Status and dry-run remain read-only, and dry-run saves nothing. Import the JSON registry and rebuild historical records with `scripts/fleet/import-registry.mjs`; both modes are dry-run unless `--apply` is present. See [Fleet secrets and the control project](secrets.md) for Vault storage, recovery actions and workflow secrets.
+
+Every company whose registry ring is `test` is a test company. Start checks the served commit, migrates and reads back **every** test company, and pauses only when all pass. Continue uses the first test company as the schema and Edge Function reference: the company named `test` when present, otherwise the first test-ring company.
+
+## Releases from GitHub
+
+The four manual buttons under GitHub Actions are **Fleet release start**, **Fleet release continue**, **Fleet release decision** and **Fleet code rollback**. None runs on a push or a schedule, and all four share the non-cancelling `fleet-release` concurrency group so two release operations cannot overlap.
+
+- **Start** checks out `main` with full history and runs the rollout dry-run by default. Turning off `dry_run` performs the real preflight and test stage, then pauses for a person.
+- **Continue** runs `rollout.mjs --continue`. It can push the `release` branch; the other workflows have read-only repository permission.
+- **Decision** passes the required decision text through an environment variable to `--decide`, never through shell interpolation.
+- **Code rollback** is the owner deliberately applying `rollback.mjs --apply` for one company, with an optional deployment id.
+
+The first step of every job requires `github.actor` to equal the repository variable `FLEET_ALLOWED_ACTOR`. The run fails when that variable is empty or names somebody else. Configure the repository secrets `SUPABASE_ACCESS_TOKEN`, `VERCEL_TOKEN`, `FLY_API_TOKEN` and `FLEET_CONTROL_REF`; workflows never print them.
+
+Set `FLEET_CONTROL_ENABLED=true` to use the control registry and durable control release records. Without it the workflows select file mode, where records would vanish with the temporary runner, so start refuses a non-dry release and continue always refuses. A dry-run remains available in file mode. Start's job summary includes release status and the first test company's link (preferring `test`); continue includes release status.
+
+## Code in waves
+
+The default `FLEET_CODE_DEPLOY=branch` keeps the original behavior: after every other company migrates and matches, push `release` once and poll every company's `/api/version`. Set the repository variable `FLEET_CODE_DEPLOY=waves` to deploy code company by company instead.
+
+`planWaves` uses each registry company's `ring`:
+
+1. Wave 0 contains every `test` company. Main already deployed these companies, so the wave only verifies their version, smoke checks and function versions.
+2. The next wave contains `early` companies.
+3. `rest` companies follow in waves of at most 10, in registry order.
+
+For each company after wave 0, the runner deploys the Edge Functions selected by `config/edge-functions.json` (`always`, plus `byCapability` entries only when that company's capability is on), reads their versions back, deploys its combined worker when at least one worker lane is on, creates its Vercel production deployment at the exact release SHA, waits for `/api/version`, and checks the sign-in page and health report. The smoke step also compares the company's deployed function versions with the first test company's versions for the functions that company needs. A company with no worker lane records an explicit worker skip.
+
+Each company's wave number, deployment id, function versions, worker image and result are saved before the next company starts. A failure marks that company and step `failed`, stops the release, and leaves every later company untouched. A retry skips companies whose wave result is already `ok`. Only after the last wave succeeds does the runner move `release`; this keeps a newly created company built from that branch on the released code.
+
+**Required Vercel change first:** the owner must stop automatic production builds of `release` (the `ignoreCommand` behavior) before selecting waves. Otherwise a branch push or another automatic build can race the per-company deployments and waves provide no isolation. Changing that provider setting is a separate reviewed operation; this repository change does not change it. The Vercel adapter creates an exact-SHA deployment through the REST API, or uses a company's stored deploy-hook URL when present. Function deployment uses the Supabase CLI without a shell; worker deployment uses the existing sleeping-worker plan.
+
+## A stopped release: retry, forward fix or roll back the code
+
+There are three named recovery outcomes:
+
+- **Retry:** fix the interrupted provider condition or broken build, record why with `--decide "retry: …"`, then run the same `--continue`. Completed companies and waves are skipped; the failed company is retried and later waves remain stopped until it passes.
+- **Forward fix:** record the decision, make a new reviewed commit and release. Database corrections are additive forward migrations; an old migration is never edited or rolled backwards.
+- **Roll back the code:** run `node scripts/fleet/rollback.mjs --slug <slug> [--to <deploymentId>]` for a dry-run. It shows the current and previous production deployment ids stored by the wave release. With `--apply`, it fills missing history from Vercel and promotes the selected earlier deployment; `--apply` also requires `FLEET_ALLOW_PROVIDER_WRITES=1`. The GitHub rollback button supplies that flag deliberately.
+
+**The database is never rolled back.** Code selected for rollback must remain compatible with the current schema. If it is not, keep the code stop in place and prepare a forward-fix migration instead. Verify `/api/version`, the sign-in page and company health after any applied code rollback.

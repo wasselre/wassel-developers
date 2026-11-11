@@ -14,7 +14,7 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 import { checkFiles, compareLedger, controlsTransactions, readAcceptedDrift, readChain, sha256 } from './lib/chain.mjs';
 import { applyChain, checkCompany } from './lib/apply.mjs';
 import { readFingerprint } from './lib/fingerprint.mjs';
-import { memoryRecords } from './lib/release.mjs';
+import { controlRecords, memoryRecords } from './lib/release.mjs';
 import { continueRelease, decide, startRelease } from './lib/rollout.mjs';
 import { retrying } from './lib/supabase.mjs';
 
@@ -42,6 +42,20 @@ const FILES = {
   '20260101000100_business_action.sql': '-- Stands for a business action that must never run twice.\nINSERT INTO public.t VALUES (1);\n',
   '20260101000200_more.sql': 'CREATE TABLE public.u(y int);\n',
 };
+
+const RECORD_STORES = [
+  ['memory', memoryRecords],
+  ['control', () => {
+    const saved = new Map();
+    const records = controlRecords({ call: async (fn, record) => {
+      if (fn === 'release_save') { saved.set(record.id, structuredClone(record)); return null; }
+      if (fn === 'release_latest') return [...saved.values()].sort((a, b) => a.id.localeCompare(b.id)).at(-1) ?? null;
+      throw new Error(`unexpected control call ${fn}`);
+    } });
+    records.saved = saved;
+    return records;
+  }],
+];
 
 describe('the chain rules', () => {
   it('pass on the real chain, with the one shared version pinned', () => {
@@ -198,14 +212,14 @@ describe('applying the chain to one company', () => {
   });
 });
 
-describe('the staged rollout', () => {
+describe.each(RECORD_STORES)('the staged rollout with %s records', (_store, makeRecords) => {
   const SHA = 'a'.repeat(40);
   async function fleet({ menaSetup } = {}) {
     const test = await company();
     const mena = await company();
     if (menaSetup) await mena.run(menaSetup);
     const pushed = [];
-    const records = memoryRecords();
+    const records = makeRecords();
     const fake = chainOf(FILES);
     const deps = {
       registry: { companies: { test: { slug: 'test', ref: 'faketest00000000000a' }, mena: { slug: 'mena', ref: 'fakemena00000000000b' } } },
@@ -235,7 +249,7 @@ describe('the staged rollout', () => {
     expect(done.stage).toBe('released');
     expect(done.companies.mena).toMatchObject({ result: 'ok', readBack: { mismatches: { missing: [], extra: [], changed: [] } }, served: { serving: true } });
     expect(pushed).toEqual([SHA]);
-    expect(records.latest().events.map((e) => e.what).join(' | ')).toMatch(/started .* waiting for a person .* continued by a person .* mena migrated, matches test .* release branch moved/);
+    expect((await records.latest()).events.map((e) => e.what).join(' | ')).toMatch(/started .* waiting for a person .* continued by a person .* mena migrated, matches test .* release branch moved/);
   });
 
   it('a company with a changed record stops the release before anything changes, until a decision is recorded', async () => {
@@ -248,7 +262,7 @@ describe('the staged rollout', () => {
     expect(await test.rows("SELECT to_regclass('fleet.applied') IS NULL AS untouched")).toEqual([{ untouched: true }]);
     expect(pushed).toEqual([]);
     await expect(startRelease(deps)).rejects.toThrow(/no decision is recorded/);
-    decide(deps, 'forward fix: restore the record from the reviewed file');
+    await decide(deps, 'forward fix: restore the record from the reviewed file');
     await mena.run(`UPDATE fleet.applied SET sha256 = '${deps.chain[0].sha256}' WHERE file = '20260101000000_tables.sql'`);
     deps.now = () => new Date('2026-11-03T09:00:00Z');
     expect((await startRelease(deps)).stage).toBe('paused');
@@ -280,11 +294,20 @@ describe('the staged rollout', () => {
     expect(record).toMatchObject({ stage: 'stopped', stopped: { reasons: ["role check failed: an agent sees another agent's client"] } });
   });
 
+  it('a dry run checks every company but records and migrates nothing', async () => {
+    const { test, mena, records, deps } = await fleet();
+    const record = await startRelease(deps, { dryRun: true });
+    expect(record.stage).toBe('preflight');
+    expect(await records.latest()).toBeNull();
+    expect(await test.rows("SELECT to_regclass('fleet.applied') IS NULL AS untouched")).toEqual([{ untouched: true }]);
+    expect(await mena.rows("SELECT to_regclass('fleet.applied') IS NULL AS untouched")).toEqual([{ untouched: true }]);
+  });
+
   it('a paused release can be abandoned with a recorded decision', async () => {
     const { records, deps } = await fleet();
     await startRelease(deps);
-    decide(deps, 'rollback: the test company showed a wrong total');
-    expect(records.latest()).toMatchObject({ stage: 'stopped', decisions: [{ by: 'tester', text: 'rollback: the test company showed a wrong total' }] });
+    await decide(deps, 'rollback: the test company showed a wrong total');
+    expect(await records.latest()).toMatchObject({ stage: 'stopped', decisions: [{ by: 'tester', text: 'rollback: the test company showed a wrong total' }] });
   });
 });
 

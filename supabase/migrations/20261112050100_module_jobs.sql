@@ -120,10 +120,7 @@ REVOKE ALL ON FUNCTION public.app_client_summary_due() FROM PUBLIC, anon, authen
 GRANT EXECUTE ON FUNCTION public.app_client_summary_due() TO service_role;
 
 DO $cron$
-BEGIN
-  IF to_regnamespace('cron') IS NOT NULL THEN
-    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'app-client-summary-worker';
-    PERFORM cron.schedule('app-client-summary-worker', '* * * * *', $job$
+DECLARE job bigint; wanted text := $job$
   select net.http_post(
     url:=rtrim((select decrypted_secret from vault.decrypted_secrets where name='app_origin'),'/')||'/api/client-summary-worker',
     headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||
@@ -132,7 +129,12 @@ BEGIN
   where public.app_client_summary_due()
     and exists (select 1 from vault.decrypted_secrets where name='client_summary_worker_secret')
     and exists (select 1 from vault.decrypted_secrets where name='app_origin');
-$job$);
+$job$;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN RETURN; END IF;
+  SELECT jobid INTO job FROM cron.job WHERE jobname = 'app-client-summary-worker';
+  IF job IS NOT NULL AND (SELECT j.command FROM cron.job j WHERE j.jobid = job) IS DISTINCT FROM wanted THEN
+    PERFORM cron.alter_job(job, command := wanted);
   END IF;
 END $cron$;
 

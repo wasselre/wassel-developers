@@ -149,6 +149,28 @@ await test('replaying both migrations adds no entitlement or history duplicates'
   assert.equal(await scalar(`select count(*)::int from app_entitlements where source <> 'grandfathered' or not entitled`), 0);
 });
 
+await test('the cron repair only alters an existing command and never creates or reschedules a job', async () => {
+  await db.exec(`
+    CREATE SCHEMA cron;
+    CREATE TABLE cron.job(jobid bigint PRIMARY KEY, jobname text UNIQUE, schedule text NOT NULL, command text NOT NULL, active boolean NOT NULL);
+    CREATE FUNCTION cron.alter_job(job_id bigint, command text) RETURNS void LANGUAGE sql AS
+      $$ UPDATE cron.job AS j SET command = $2 WHERE j.jobid = $1 $$;
+    INSERT INTO pg_catalog.pg_extension(oid, extname, extowner, extnamespace, extrelocatable, extversion)
+      SELECT 999991, 'pg_cron', 10, oid, false, 'synthetic' FROM pg_catalog.pg_namespace WHERE nspname = 'cron';
+  `);
+  await load('_module_jobs.sql');
+  assert.equal(await scalar('select count(*)::int from cron.job'), 0, 'no job is created when none exists');
+  await db.query(`insert into cron.job values (41, 'app-client-summary-worker', '37 3 * * *', 'synthetic old command', false)`);
+  await load('_module_jobs.sql');
+  const job = (await q('select * from cron.job'))[0];
+  assert.equal(job.schedule, '37 3 * * *');
+  assert.equal(job.active, false);
+  assert.match(job.command, /public\.app_client_summary_due\(\)/);
+  await load('_module_jobs.sql');
+  assert.equal(await scalar('select count(*)::int from cron.job'), 1);
+  assert.equal((await q('select schedule, active from cron.job'))[0].active, false);
+});
+
 await test('permission modules are backfilled without changing any permission keys', async () => {
   assert.equal(await scalar('select count(*)::int from app_permission_catalog where module is null'), 0);
   assert.ok(await scalar(`select count(*)::int from app_permission_catalog where key like 'deals.%'`) > 0);
@@ -193,9 +215,17 @@ await test('expiry disables HR and re-enabling preserves its existing rows', asy
   const restored = await call(PEOPLE.owner, 'app_hr_person', employee.id);
   assert.equal(restored.employee_number, 'ED-001');
   assert.equal(restored.name_en, 'Synthetic Employee');
+});
+
+await test('an entitled but switched-off HR workspace keeps its original read and write behavior', async () => {
   await call(PEOPLE.owner, 'app_hr_settings_save', {}, false, 'Synthetic switch check');
-  assert.equal(await scalar(`select app_private.module_on('hr')`), false, 'the raw switch still gates a workspace module');
-  await denied(call(PEOPLE.owner, 'app_hr_people', {}), 'WS403');
+  assert.equal(await scalar(`select app_private.module_entitled('hr')`), true);
+  assert.equal(await scalar(`select app_private.module_on('hr')`), false, 'module_on still includes the raw switch');
+  const people = await call(PEOPLE.owner, 'app_hr_people', {});
+  assert.ok(people.people.some((person) => person.id === employee.id), 'HR reads still work while switched off');
+  assert.equal((await call(PEOPLE.owner, 'app_hr_person', employee.id)).employee_number, 'ED-001');
+  await denied(call(PEOPLE.owner, 'app_hr_person_save', null, null, { ...employeeFields, employee_number: 'ED-003' }, null), 'WS423');
+  assert.equal(await scalar(`select count(*)::int from app_hr_employees where employee_number = 'ED-003'`), 0);
   await call(PEOPLE.owner, 'app_hr_settings');
   await call(PEOPLE.owner, 'app_hr_settings_save', {}, true, null);
   assert.equal(await scalar(`select app_private.module_on('hr')`), true);
@@ -232,6 +262,62 @@ await test('the signed-in module list has 26 rows and anonymous callers are refu
   assert.ok(rows.every((r) => typeof r.on === 'boolean' && typeof r.entitled === 'boolean'));
   await denied(asUser(null, () => q('select public.app_modules_me()'), 'anon'));
   await denied(asUser(null, () => q('select public.app_modules_me()')), 'WS403');
+});
+
+await test('workspace plan state separates entitlement and switch without changing the switches payload', async () => {
+  const readState = () => asUser(PEOPLE.owner, () => q('select * from public.app_workspace_plan_state()'));
+  let rows = await readState();
+  assert.equal(rows.length, await scalar('select count(*)::int from app_workspace_kinds'));
+  assert.deepEqual(rows.find((row) => row.kind === 'hr'), { kind: 'hr', in_plan: true, switch_on: true });
+  await call(PEOPLE.owner, 'app_hr_settings_save', {}, false, 'Synthetic plan-state switch');
+  rows = await readState();
+  assert.deepEqual(rows.find((row) => row.kind === 'hr'), { kind: 'hr', in_plan: true, switch_on: false });
+  const legacy = (await call(PEOPLE.owner, 'app_workspace_switches')).find((row) => row.kind === 'hr');
+  assert.deepEqual(Object.keys(legacy).sort(), ['changed_at', 'enabled', 'kind', 'reason']);
+  assert.equal(legacy.enabled, false);
+  await setEntitlement('hr', false);
+  rows = await readState();
+  assert.deepEqual(rows.find((row) => row.kind === 'hr'), { kind: 'hr', in_plan: false, switch_on: false });
+  await denied(asUser(null, () => q('select public.app_workspace_plan_state()'), 'anon'));
+  await denied(asUser(null, () => q('select public.app_workspace_plan_state()')), 'WS403');
+  await setEntitlement('hr', true, 'custom', null, 'Restore synthetic HR plan');
+  await call(PEOPLE.owner, 'app_hr_settings_save', {}, true, null);
+});
+
+await test('company edition starts unknown and only the service function sets and logs it', async () => {
+  assert.equal(await scalar('select count(*)::int from app_company_edition'), 0);
+  assert.deepEqual(await asUser(PEOPLE.owner, () => q('select * from public.app_company_edition_me()')), []);
+  await denied(asUser(PEOPLE.owner, () => scalar(`select app_private.edition_set('developers','Forbidden')`)), '42501');
+  await denied(asUser(PEOPLE.owner, () => q(`insert into public.app_company_edition(edition) values ('developers')`)), '42501');
+  await denied(asUser(null, () => q('select public.app_company_edition_me()'), 'anon'));
+  await denied(asUser(null, () => q('select public.app_company_edition_me()')), 'WS403');
+  await as(null, 'service_role');
+  await denied(db.query(`insert into public.app_company_edition(edition) values ('developers')`), '42501');
+  await reset();
+  const chosen = edition ?? 'developers';
+  const setEdition = async (note) => {
+    await as(PEOPLE.owner, 'service_role');
+    try { return await scalar('select to_jsonb(app_private.edition_set($1,$2))', [chosen, note]); }
+    finally { await reset(); }
+  };
+  const first = await setEdition('First synthetic edition');
+  assert.equal(first.edition, chosen);
+  assert.equal(first.note, 'First synthetic edition');
+  assert.equal(first.set_by, PEOPLE.owner);
+  assert.ok(first.set_at);
+  const second = await setEdition('  Replacement synthetic edition  ');
+  assert.equal(second.note, 'Replacement synthetic edition');
+  assert.equal(await scalar('select count(*)::int from app_company_edition'), 1);
+  const rows = await asUser(PEOPLE.owner, () => q('select * from public.app_company_edition_me()'));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].edition, chosen);
+  assert.equal(rows[0].set_by, PEOPLE.owner);
+  const logs = await q(`select module, entitled, source, note, changed_by from app_entitlement_log
+    where module = 'core' and source = 'edition' order by id`);
+  assert.equal(logs.length, 2);
+  assert.ok(logs.every((log) => log.entitled && log.note === `edition: ${chosen}` && log.changed_by === PEOPLE.owner));
+  await as(null, 'service_role');
+  await denied(scalar(`select app_private.edition_set('enterprise','Invalid synthetic edition')`), 'WS422');
 });
 
 await test('Sales jobs skip only Sales steps and core capture still drains with Sales off', async () => {

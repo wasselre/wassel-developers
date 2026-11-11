@@ -70,6 +70,15 @@ CREATE TABLE IF NOT EXISTS public.app_entitlement_log (
   changed_by uuid
 );
 
+-- No seed: an existing company's edition is unknown until Wassel sets it.
+CREATE TABLE IF NOT EXISTS public.app_company_edition (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  edition text NOT NULL CHECK (edition IN ('developers', 'marketers')),
+  set_at timestamptz NOT NULL DEFAULT now(),
+  set_by uuid,
+  note text
+);
+
 DROP TRIGGER IF EXISTS app_entitlement_log_append_only ON public.app_entitlement_log;
 CREATE TRIGGER app_entitlement_log_append_only BEFORE UPDATE OR DELETE ON public.app_entitlement_log
   FOR EACH ROW EXECUTE FUNCTION app_private.gw_append_only();
@@ -77,8 +86,11 @@ CREATE TRIGGER app_entitlement_log_append_only BEFORE UPDATE OR DELETE ON public
 ALTER TABLE public.app_modules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_entitlements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_entitlement_log ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.app_modules, public.app_entitlements, public.app_entitlement_log FROM PUBLIC, anon, authenticated;
+ALTER TABLE public.app_company_edition ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_modules, public.app_entitlements, public.app_entitlement_log, public.app_company_edition
+  FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.app_modules, public.app_entitlements, public.app_entitlement_log TO service_role;
+GRANT SELECT ON public.app_company_edition TO service_role;
 REVOKE ALL ON SEQUENCE public.app_entitlement_log_id_seq FROM PUBLIC, anon, authenticated;
 GRANT ALL ON SEQUENCE public.app_entitlement_log_id_seq TO service_role;
 
@@ -197,17 +209,64 @@ BEGIN
     ORDER BY m.sort, m.key;
 END $$;
 
+CREATE OR REPLACE FUNCTION public.app_workspace_plan_state()
+RETURNS TABLE(kind text, in_plan boolean, switch_on boolean)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
+  RETURN QUERY
+    SELECT k.kind, app_private.kind_entitled(k.kind), app_private.workspace_switch_on(k.kind)
+    FROM public.app_workspace_kinds k
+    ORDER BY k.sort, k.kind;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.app_company_edition_me()
+RETURNS TABLE(edition text, set_at timestamptz, set_by uuid, note text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
+  RETURN QUERY
+    SELECT e.edition, e.set_at, e.set_by, e.note
+    FROM public.app_company_edition e
+    WHERE e.id;
+END $$;
+
+CREATE OR REPLACE FUNCTION app_private.edition_set(p_edition text, p_note text)
+RETURNS public.app_company_edition
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE row_out public.app_company_edition; who uuid := app_private.app_user_id();
+BEGIN
+  IF p_edition IS NULL OR p_edition NOT IN ('developers', 'marketers') THEN
+    RAISE EXCEPTION 'unknown_edition: %', coalesce(p_edition, '(null)') USING ERRCODE = 'WS422';
+  END IF;
+  INSERT INTO public.app_company_edition(id, edition, set_at, set_by, note)
+  VALUES (true, p_edition, now(), who, nullif(btrim(p_note), ''))
+  ON CONFLICT (id) DO UPDATE SET
+    edition = EXCLUDED.edition,
+    set_at = EXCLUDED.set_at,
+    set_by = EXCLUDED.set_by,
+    note = EXCLUDED.note
+  RETURNING * INTO row_out;
+  INSERT INTO public.app_entitlement_log(module, entitled, source, paid_until, note, changed_by)
+  VALUES ('core', true, 'edition', NULL, 'edition: ' || p_edition, who);
+  RETURN row_out;
+END $$;
+
 REVOKE ALL ON FUNCTION app_private.workspace_switch_on(text), app_private.module_entitled(text),
   app_private.kind_entitled(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION app_private.module_on(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.module_on(text) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION app_private.entitlement_set(text, boolean, text, timestamptz, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION app_private.entitlement_set(text, boolean, text, timestamptz, text) TO service_role;
-REVOKE ALL ON FUNCTION public.app_modules_me() FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.app_modules_me() TO authenticated;
+REVOKE ALL ON FUNCTION app_private.edition_set(text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION app_private.edition_set(text, text) TO service_role;
+REVOKE ALL ON FUNCTION public.app_modules_me(), public.app_workspace_plan_state(), public.app_company_edition_me()
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.app_modules_me(), public.app_workspace_plan_state(), public.app_company_edition_me()
+  TO authenticated;
 
--- Workspace permission guards follow the module gate without changing role/scope rules.
--- Shared-groundwork settings stay reachable while switched off so a workspace can re-enable.
+-- Workspace guards add entitlement checks without changing existing role, scope or
+-- company-switch behavior. The existing *_require_on helpers still enforce the switch.
 CREATE OR REPLACE FUNCTION app_private.require(p_workspace uuid, p_key text) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$ BEGIN
@@ -215,7 +274,7 @@ AS $$ BEGIN
     LEFT JOIN public.app_permission_catalog c ON c.key = p_key
     CROSS JOIN LATERAL (SELECT coalesce(c.module,
       (SELECT m.key FROM public.app_modules m WHERE m.key = w.kind)) AS module) resolved
-    WHERE w.id = p_workspace AND resolved.module IS NOT NULL AND NOT app_private.module_on(resolved.module)) THEN
+    WHERE w.id = p_workspace AND resolved.module IS NOT NULL AND NOT app_private.module_entitled(resolved.module)) THEN
     RAISE EXCEPTION 'not_entitled: %', p_key USING ERRCODE = 'WS403';
   END IF;
   IF app_private.can_in(p_workspace, p_key) = 'none' THEN
@@ -226,7 +285,6 @@ END $$;
 CREATE OR REPLACE FUNCTION app_private.hr_scope(p_key text) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
   SELECT CASE WHEN NOT app_private.module_entitled('hr') THEN 'none'
-              WHEN p_key IS DISTINCT FROM 'hr.settings' AND NOT app_private.module_on('hr') THEN 'none'
               WHEN app_private.is_system_owner() THEN 'all'
               WHEN x.s = 'none' THEN 'none'
               WHEN coalesce((SELECT c.scoped FROM public.app_permission_catalog c WHERE c.key = p_key), false) THEN x.s
@@ -247,7 +305,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
      ORDER BY rp.permission_key, app_private.scope_rank(rp.scope) DESC),
   held AS MATERIALIZED (
     SELECT c.key, CASE WHEN NOT app_private.module_entitled('hr') THEN 'none'
-                       WHEN c.key IS DISTINCT FROM 'hr.settings' AND NOT app_private.module_on('hr') THEN 'none'
                        WHEN (SELECT is_owner FROM me) THEN 'all'
                        WHEN b.scope IS NULL OR b.scope NOT IN ('own', 'team', 'all') THEN 'none'
                        WHEN c.scoped THEN b.scope
@@ -256,9 +313,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
      WHERE c.key LIKE 'hr.%')
   SELECT jsonb_build_object('me', me.id, 'owner', me.is_owner,
     'keys', coalesce((SELECT jsonb_object_agg(h.key, h.s) FROM held h), '{}'::jsonb),
-    'mine', CASE WHEN app_private.module_on('hr') THEN
-      coalesce((SELECT jsonb_agg(e.id) FROM public.app_hr_employees e WHERE me.id IS NOT NULL AND e.user_id = me.id), '[]'::jsonb)
-      ELSE '[]'::jsonb END,
+    'mine', coalesce((SELECT jsonb_agg(e.id) FROM public.app_hr_employees e WHERE me.id IS NOT NULL AND e.user_id = me.id), '[]'::jsonb),
     'team', CASE WHEN EXISTS (SELECT 1 FROM held WHERE held.s = 'team')
                  THEN coalesce((SELECT jsonb_agg(t) FROM app_private.hr_team_ids() t), '[]'::jsonb) END)
   FROM me $$;
@@ -269,10 +324,6 @@ DECLARE me uuid := app_private.hr_actor();
 BEGIN
   IF me IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
   IF NOT app_private.module_entitled('hr') THEN RAISE EXCEPTION 'not_entitled: hr' USING ERRCODE = 'WS403'; END IF;
-  -- Settings stay reachable so an entitled company can switch HR back on.
-  IF p_key IS DISTINCT FROM 'hr.settings' AND NOT app_private.module_on('hr') THEN
-    RAISE EXCEPTION 'workspace_off: HR is switched off' USING ERRCODE = 'WS403';
-  END IF;
   IF NOT app_private.hr_holds(p_key) THEN RAISE EXCEPTION 'permission_required: %', p_key USING ERRCODE = 'WS403'; END IF;
   RETURN me;
 END $$;
@@ -283,9 +334,6 @@ DECLARE me uuid := app_private.proc_actor();
 BEGIN
   IF me IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
   IF NOT app_private.module_entitled('procurement') THEN RAISE EXCEPTION 'not_entitled: procurement' USING ERRCODE = 'WS403'; END IF;
-  IF p_key IS DISTINCT FROM 'procurement.settings' AND NOT app_private.module_on('procurement') THEN
-    RAISE EXCEPTION 'workspace_off: Procurement is switched off' USING ERRCODE = 'WS403';
-  END IF;
   IF NOT app_private.proc_holds(p_key) THEN RAISE EXCEPTION 'permission_required: %', p_key USING ERRCODE = 'WS403'; END IF;
   RETURN me;
 END $$;
@@ -295,9 +343,6 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, a
 DECLARE me uuid := app_private.gw_signed_in(); k text;
 BEGIN
   IF NOT app_private.module_entitled('finance') THEN RAISE EXCEPTION 'not_entitled: finance' USING ERRCODE = 'WS403'; END IF;
-  IF NOT ('finance.settings' = ANY(coalesce(p_keys, '{}'))) AND NOT app_private.module_on('finance') THEN
-    RAISE EXCEPTION 'workspace_off: Finance is switched off' USING ERRCODE = 'WS403';
-  END IF;
   FOREACH k IN ARRAY p_keys LOOP
     IF app_private.has('finance', k) THEN RETURN me; END IF;
   END LOOP;
@@ -310,9 +355,6 @@ DECLARE me uuid := app_private.legal_actor();
 BEGIN
   IF me IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
   IF NOT app_private.module_entitled('legal') THEN RAISE EXCEPTION 'not_entitled: legal' USING ERRCODE = 'WS403'; END IF;
-  IF p_key IS DISTINCT FROM 'legal.settings' AND NOT app_private.module_on('legal') THEN
-    RAISE EXCEPTION 'workspace_off: Legal is switched off' USING ERRCODE = 'WS403';
-  END IF;
   IF p_key IS NOT NULL AND NOT app_private.legal_holds_key(p_key) THEN
     RAISE EXCEPTION 'permission_required: %', p_key USING ERRCODE = 'WS403';
   END IF;
@@ -323,7 +365,7 @@ CREATE OR REPLACE FUNCTION app_private.pm_require(p_key text) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
   IF app_private.pm_actor() IS NULL THEN RAISE EXCEPTION 'sign_in_required: Sign in first' USING ERRCODE = 'WS403'; END IF;
-  IF NOT app_private.module_on('property') THEN RAISE EXCEPTION 'not_entitled: property' USING ERRCODE = 'WS403'; END IF;
+  IF NOT app_private.module_entitled('property') THEN RAISE EXCEPTION 'not_entitled: property' USING ERRCODE = 'WS403'; END IF;
   IF NOT app_private.pm_holds(p_key) THEN RAISE EXCEPTION 'permission_required: %', p_key USING ERRCODE = 'WS403'; END IF;
 END $$;
 
@@ -331,14 +373,14 @@ CREATE OR REPLACE FUNCTION app_private.site_require(p_key text) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
   IF app_private.app_user_id() IS NULL THEN RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501'; END IF;
-  IF NOT app_private.module_on('website') THEN RAISE EXCEPTION 'not_entitled: website' USING ERRCODE = 'WS403'; END IF;
+  IF NOT app_private.module_entitled('website') THEN RAISE EXCEPTION 'not_entitled: website' USING ERRCODE = 'WS403'; END IF;
   IF NOT app_private.has('website', p_key) THEN RAISE EXCEPTION 'permission_required: %', p_key USING ERRCODE = 'WS403'; END IF;
 END $$;
 
 CREATE OR REPLACE FUNCTION app_private.mk_require(p_key text) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$ BEGIN
-  IF NOT app_private.module_on('marketing') THEN RAISE EXCEPTION 'not_entitled: marketing' USING ERRCODE = 'WS403'; END IF;
+  IF NOT app_private.module_entitled('marketing') THEN RAISE EXCEPTION 'not_entitled: marketing' USING ERRCODE = 'WS403'; END IF;
   IF NOT app_private.has('marketing', p_key) THEN RAISE EXCEPTION 'MARKETING:ACCESS_DENIED %', p_key USING ERRCODE = '42501'; END IF;
 END $$;
 
@@ -346,7 +388,7 @@ CREATE OR REPLACE FUNCTION app_private.mw_require(p_key text) RETURNS uuid
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE me uuid := app_private.app_user_id();
 BEGIN
-  IF NOT app_private.module_on('marketing') THEN RAISE EXCEPTION 'not_entitled: marketing' USING ERRCODE = 'WS403'; END IF;
+  IF NOT app_private.module_entitled('marketing') THEN RAISE EXCEPTION 'not_entitled: marketing' USING ERRCODE = 'WS403'; END IF;
   IF me IS NULL OR NOT app_private.has('marketing', p_key) THEN
     RAISE EXCEPTION 'permission_required: %', p_key USING ERRCODE = 'WS403';
   END IF;
@@ -356,7 +398,7 @@ END $$;
 CREATE OR REPLACE FUNCTION app_private.commerce_require(p_key text) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 BEGIN
-  IF NOT app_private.module_on('sales_developer') THEN RAISE EXCEPTION 'not_entitled: sales_developer' USING ERRCODE = 'WS403'; END IF;
+  IF NOT app_private.module_entitled('sales_developer') THEN RAISE EXCEPTION 'not_entitled: sales_developer' USING ERRCODE = 'WS403'; END IF;
   IF NOT (app_private.is_foundation_administrator() OR app_private.has('sales', p_key)) THEN
     RAISE EXCEPTION 'permission_required: %', p_key USING ERRCODE = 'WS403';
   END IF;

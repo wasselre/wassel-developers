@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const ANTHROPIC_VARIABLES = ['APP_ANTHROPIC_API_KEY', 'APP_WHATSAPP_ANTHROPIC_KEY'];
+const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const INFRA_MANIFESTS = ['infra/file-ai/fly.toml', 'infra/studio-writer/fly.toml', 'infra/studio-designer/fly.toml'];
 
 export function discoverInfraFlyApps(readFile = readFileSync) {
   return INFRA_MANIFESTS.map((path) => {
-    const match = readFile(path, 'utf8').match(/^app\s*=\s*['"]([^'"]+)['"]/m);
+    const absolutePath = join(REPOSITORY_ROOT, path);
+    const match = readFile(absolutePath, 'utf8').match(/^app\s*=\s*['"]([^'"]+)['"]/m);
     if (!match) throw new Error(`${path} does not name its Fly app.`);
     return match[1];
   });
@@ -33,8 +37,9 @@ export function printProviderRotationPlan(holders, log, { retireOld = false, ret
       : `  - ${holder.id}: if the app exists, stage ANTHROPIC_API_KEY, restart once, and wait for healthy machines.`);
   }
   log('  - team shared Anthropic variables are updated once before any redeploy; project values prevent an override retaining the old key.');
-  log('  - enabled Edge Functions receive APP_ANTHROPIC_API_KEY through supabase secrets; project-details-ai-v2 is disabled and is not a current holder.');
+  log('  - set APP_ANTHROPIC_API_KEY with `supabase secrets set` by hand if an Edge Function is enabled; none is today.');
   log('  - if used, a local .env.file-ai.local must be updated by hand; this command never reads it.');
+  log('  - FLEET_ROTATION_STATE_FILE keeps mode-0600 move evidence (IDs/timestamps only); persist it for retirement.');
   log(retireOld || retire
     ? `DRY RUN retirement: verify every present holder, then deactivate ${retire ? `key ${retire}` : 'one unambiguous old key'}; no key is changed without --yes.`
     : 'DRY RUN: the old key stays active. After --rotate anthropic --yes and --check, retire separately with --rotate anthropic --retire-old --yes.');
@@ -116,44 +121,99 @@ export async function waitForFlyHolder({ fly, app, attempts = 60, intervalMs = 5
   });
 }
 
+// The CLI release envelope is not verified against Fly's REST Machines API documentation.
+export function currentFlyRelease(payload) {
+  const rows = Array.isArray(payload) ? payload : payload?.releases ?? payload?.data;
+  const release = Array.isArray(rows)
+    ? rows.find((row) => row.current || row.status === 'current') ?? rows[0]
+    : payload?.current ?? payload?.release ?? payload;
+  const id = release?.id ?? release?.release_id ?? release?.version ?? release?.Version;
+  if (id === undefined || id === null || id === '') return null;
+  return { id: String(id), createdAt: release?.created_at ?? release?.createdAt ?? release?.updated_at ?? release?.updatedAt };
+}
+
 function projectVariables(response) {
   if (Array.isArray(response)) return response;
   return response?.envs ?? response?.data ?? [];
 }
 
-export async function verifyVercelHolder({ vercel, holder, expectedKey }) {
+function recordedHolder(rotationState, holder) {
+  const record = rotationState?.holders?.[holder.id];
+  if (!record || record.kind !== holder.kind) return { problem: 'holder is missing from the move-run state file' };
+  return { record };
+}
+
+export async function verifyVercelHolder({ vercel, holder, expectedKey, newKey, rotationState }) {
+  const { record, problem } = recordedHolder(rotationState, holder);
+  if (problem) return { moved: false, reason: problem };
+  const keyCreated = timestamp(newKey.created_at ?? newKey.createdAt);
+  if (!keyCreated) return { moved: false, reason: "the new key's creation time is unavailable" };
+  const projectWrites = ANTHROPIC_VARIABLES.map((name) => record.writes?.find((row) => row.name === name));
+  const sharedWrites = ANTHROPIC_VARIABLES.map((name) => rotationState.sharedWrites?.find((row) => row.name === name));
+  if ([...projectWrites, ...sharedWrites].some((row) => !row?.variableId || !timestamp(row.writtenAt))) {
+    return { moved: false, reason: 'the move run lacks a shared/project variable id or write time' };
+  }
+  const writes = [...projectWrites, ...sharedWrites];
+  const latestWrite = Math.max(...writes.map((row) => timestamp(row.writtenAt)));
+  if (writes.some((row) => timestamp(row.writtenAt) < keyCreated)) {
+    return { moved: false, reason: "a recorded value write predates the new key's creation" };
+  }
+  if (!record.deploymentId) return { moved: false, reason: 'the move run has no Vercel deployment id' };
+  if (timestamp(record.readyAt) < latestWrite) return { moved: false, reason: 'the recorded deployment was not ready after the value writes' };
+
   const rows = projectVariables(await vercel.listProjectVariables(holder.projectId));
   const selected = ANTHROPIC_VARIABLES.map((key) => rows.find((row) => row.key === key));
   if (selected.some((row) => !row)) return { moved: false, reason: 'one or both project Anthropic values are missing' };
-  if (selected.every((row) => typeof row.value === 'string' && row.value.length > 0)) {
-    return selected.every((row) => row.value === expectedKey)
-      ? { moved: true, evidence: 'readable values match' }
-      : { moved: false, reason: 'a readable project value still differs' };
+  for (let i = 0; i < selected.length; i += 1) {
+    const row = selected[i];
+    if (!row.id || row.id !== projectWrites[i].variableId) return { moved: false, reason: 'a current project variable id differs from the move-run write' };
+    const updated = timestamp(row.updatedAt ?? row.updated_at);
+    if (updated && updated < keyCreated) return { moved: false, reason: "a provider value update predates the new key's creation" };
+    const sensitive = row.decrypted === false || row.type === 'sensitive';
+    const readable = !sensitive && (row.decrypted === true || row.type !== 'encrypted');
+    if (readable && typeof row.value === 'string' && row.value.length > 0 && row.value !== expectedKey) {
+      return { moved: false, reason: 'a readable project value still differs' };
+    }
   }
-  const writtenAt = Math.max(...selected.map((row) => timestamp(row.updatedAt ?? row.updated_at)));
-  if (!writtenAt) return { moved: false, reason: 'values are unreadable and their update time is unavailable' };
   const latest = await vercel.latestProductionDeployment(holder.projectId);
+  const latestId = latest?.id ?? latest?.uid;
   const createdAt = timestamp(latest?.createdAt ?? latest?.created);
-  if (!['READY', undefined].includes(latest?.readyState ?? latest?.state) || !createdAt || createdAt < writtenAt) {
-    return { moved: false, reason: 'no READY production deployment was created after both value writes' };
+  if (latestId !== record.deploymentId || (latest?.readyState ?? latest?.state) !== 'READY' || !createdAt || createdAt < latestWrite) {
+    return { moved: false, reason: 'the recorded READY production deployment is not current after both value writes' };
   }
-  return { moved: true, evidence: 'READY production deployment follows both value writes', deploymentId: latest.id ?? latest.uid };
+  await waitForVercelHolder({ vercel, holder, deploymentId: record.deploymentId, attempts: 1 });
+  return { moved: true, evidence: 'recorded value writes and the current READY deployment follow new-key creation', deploymentId: latestId };
 }
 
-export async function verifyFlyHolder({ fly, holder, expectedKey }) {
+export async function verifyFlyHolder({ fly, holder, expectedKey, newKey, rotationState }) {
+  const { record, problem } = recordedHolder(rotationState, holder);
+  if (problem) return { moved: false, reason: problem };
+  const keyCreated = timestamp(newKey.created_at ?? newKey.createdAt);
+  const write = record.writes?.find((row) => row.name === 'ANTHROPIC_API_KEY');
+  if (!keyCreated) return { moved: false, reason: "the new key's creation time is unavailable" };
+  if (!write || !timestamp(write.writtenAt)) return { moved: false, reason: 'the move run has no Fly secret write time' };
+  const writtenAt = timestamp(write.writtenAt);
+  if (writtenAt < keyCreated) return { moved: false, reason: "the recorded Fly secret write predates the new key's creation" };
+  if (!record.releaseId) return { moved: false, reason: 'the move run has no Fly release id' };
+  if (timestamp(record.readyAt) < writtenAt) return { moved: false, reason: 'the recorded Fly release was not healthy after the secret write' };
+
   const secrets = await fly.listSecrets(holder.app);
   const rows = Array.isArray(secrets) ? secrets : secrets?.secrets ?? [];
   const secret = rows.find((row) => (row.name ?? row.key) === 'ANTHROPIC_API_KEY');
   if (!secret) return { moved: false, reason: 'ANTHROPIC_API_KEY is absent' };
-  if (typeof secret.value === 'string' && secret.value.length > 0) {
-    return secret.value === expectedKey ? { moved: true, evidence: 'readable value matches' } : { moved: false, reason: 'the readable value still differs' };
+  if (typeof secret.value === 'string' && secret.value.length > 0 && secret.value !== expectedKey) {
+    return { moved: false, reason: 'the readable value still differs' };
   }
   const secretUpdated = timestamp(secret.updated_at ?? secret.updatedAt ?? secret.created_at ?? secret.createdAt);
-  if (!secretUpdated) return { moved: false, reason: 'the secret is unreadable and its update time is unavailable' };
+  if (!secretUpdated || secretUpdated < keyCreated) return { moved: false, reason: "the provider secret update is unavailable or predates the new key's creation" };
+  if (secretUpdated < writtenAt) return { moved: false, reason: 'the provider secret predates the move-run write' };
+  const release = currentFlyRelease(await fly.getRelease(holder.app));
+  if (!release || release.id !== record.releaseId) return { moved: false, reason: 'the current Fly release differs from the move run' };
+  if (timestamp(release.createdAt) && timestamp(release.createdAt) < writtenAt) return { moved: false, reason: 'the current Fly release predates the secret write' };
   const machines = await fly.listMachines(holder.app);
   if (!machinesHealthy(machines)) return { moved: false, reason: 'machines are not healthy' };
-  if (machines.some((machine) => timestamp(machine.updated_at ?? machine.updatedAt) < secretUpdated)) {
+  if (machines.some((machine) => timestamp(machine.updated_at ?? machine.updatedAt) < writtenAt)) {
     return { moved: false, reason: 'a healthy machine predates the secret write' };
   }
-  return { moved: true, evidence: 'healthy machines follow the secret write' };
+  return { moved: true, evidence: 'the recorded secret write, current Fly release and healthy machines follow new-key creation', releaseId: release.id };
 }

@@ -5,8 +5,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export const REGISTRY = 'fleet/companies.json';
+export const REGISTRY = fileURLToPath(new URL('../../../fleet/companies.json', import.meta.url));
 const ANTHROPIC = 'https://api.anthropic.com';
 const ANTHROPIC_VERSION = '2026-10-21';
 

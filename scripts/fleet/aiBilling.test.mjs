@@ -14,8 +14,8 @@ vi.mock('node:fs', async (importOriginal) => {
     ...actual,
     mkdirSync: cli.mkdirSync,
     writeFileSync: cli.writeFileSync,
-    existsSync: (path) => path === 'fleet/companies.json' ? true : actual.existsSync(path),
-    readFileSync: (path, ...args) => path === 'fleet/companies.json' ? JSON.stringify(cli.registry) : actual.readFileSync(path, ...args),
+    existsSync: (path) => String(path).replaceAll('\\', '/').endsWith('/fleet/companies.json') ? true : actual.existsSync(path),
+    readFileSync: (path, ...args) => String(path).replaceAll('\\', '/').endsWith('/fleet/companies.json') ? JSON.stringify(cli.registry) : actual.readFileSync(path, ...args),
   };
 });
 
@@ -352,6 +352,7 @@ describe('the fleet\'s AI billing pieces', () => {
       if (sql.includes('to_regprocedure')) return [{ ok: true }];
       if (sql.includes('app_ai_month_summary')) return [{ s: statement(ref === 'fake-synthetic-1' ? 40 : 60) }];
       if (sql.includes('app_ai_fleet_position')) return [{ p: { invoice_details: { issuer: true, buyer: true } } }];
+      if (sql.includes('app_ai_bill_difference_accept')) return [{ a: { month: '2026-10-01' } }];
       if (sql.includes('app_ai_month_close')) return [{ c: { total_sar: 0 } }];
       throw new Error(`Unexpected synthetic SQL: ${sql}`);
     };
@@ -380,13 +381,16 @@ describe('the fleet\'s AI billing pieces', () => {
       const reason = "synthetic worker use; Wassel's test";
       const accepted = await runCli('ai-statements', ['--month', '2026-10', '--slug', 'synthetic', '--close', '--accept-bill-difference', reason], answerSql);
       expect(accepted.exitCode).toBe(0);
+      const acceptCall = cli.runSql.mock.calls.find(([, sql]) => sql.includes('app_ai_bill_difference_accept'));
       const closeCall = cli.runSql.mock.calls.find(([, sql]) => sql.includes('app_ai_month_close'));
-      expect(closeCall).toBeDefined();
-      const evidenceText = closeCall[1].match(/, '(\{.*\})'::jsonb/)?.[1];
+      expect(acceptCall).toBeDefined();
+      expect(closeCall?.[1]).toBe("SELECT public.app_ai_month_close('2026-10-01'::date, false) AS c");
+      const evidenceText = acceptCall[1].match(/, '(\{.*\})'::jsonb/)?.[1];
       expect(JSON.parse(evidenceText.replaceAll("''", "'"))).toMatchObject({
-        reason, ledger_usd: 100, bill_usd: 110, difference_usd: 10, tolerance_usd: 2.2,
+        reason, ledger_usd: 100, bill_usd: 110, difference_usd: 10, tolerance_usd: 2.2, created_by: 'ai-statements.mjs',
       });
-      expect(accepted.output).toContain('app_ai_months.summary.bill_difference');
+      expect(cli.runSql.mock.calls.indexOf(acceptCall)).toBeLessThan(cli.runSql.mock.calls.indexOf(closeCall));
+      expect(accepted.output).toContain('app_ai_bill_difference_overrides');
     } finally {
       globalThis.fetch = originalFetch;
     }

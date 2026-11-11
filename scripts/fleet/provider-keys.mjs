@@ -11,7 +11,8 @@
  * Secret source: FLEET_ANTHROPIC_API_KEY, FLEET_FAL_KEY and FLEET_KIMI_API_KEY. With
  * --key-stdin, stdin is a JSON object using those names (or anthropic, fal and kimi).
  * ANTHROPIC_ADMIN_KEY is needed for setup, check and rotation. Live Vercel calls use
- * FLEET_VERCEL_TOKEN or VERCEL_TOKEN. Nothing prints a secret.
+ * FLEET_VERCEL_TOKEN or VERCEL_TOKEN. FLEET_ROTATION_STATE_FILE persists mode-0600 move evidence
+ * for the separate retirement step. Nothing prints a secret.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -26,6 +27,7 @@ import {
 } from './lib/aiBilling.mjs';
 import {
   ANTHROPIC_VARIABLES,
+  currentFlyRelease,
   printProviderRotationPlan,
   providerHolders,
   verifyFlyHolder,
@@ -33,6 +35,14 @@ import {
   waitForFlyHolder,
   waitForVercelHolder,
 } from './lib/providerRotation.mjs';
+import {
+  readRotationState,
+  recordHolderReady,
+  recordHolderWrite,
+  recordSharedWrite,
+  rotationStatePath,
+  startRotationState,
+} from './lib/rotationState.mjs';
 
 export const FLEET_WORKSPACE_NAME = 'wassel-fleet';
 export const SHARED_VARIABLES = ['APP_ANTHROPIC_API_KEY', 'APP_WHATSAPP_ANTHROPIC_KEY', 'FAL_KEY', 'KIMI_API_KEY'];
@@ -170,7 +180,7 @@ function printPlan(plan, log) {
   log(`DRY RUN ${plan.slug} (${plan.ref}): Vercel project ${plan.projectName}`);
   for (const key of plan.vercelKeys) log(`  - link team shared variable ${key}; set a project variable only as fallback`);
   log(`  - if Fly app ${plan.flyApp} exists, set secrets: ${plan.flyKeys.join(', ')}; otherwise skip it`);
-  log('  - for an enabled Edge Function, set APP_ANTHROPIC_API_KEY with supabase secrets; project-details-ai-v2 is disabled and is not a current holder');
+  log('  - set APP_ANTHROPIC_API_KEY with `supabase secrets set` by hand if an Edge Function is enabled; none is today');
   log('  - no values shown and no remote changes made; pass --yes to apply');
 }
 
@@ -184,17 +194,22 @@ function makeVercelAdapter({ env, teamId, token, fetchImpl }) {
   };
   return {
     getProject: async (name) => request(`/v9/projects/${encodeURIComponent(name)}`),
-    setProjectVariable: async ({ key, value, projectId }) => request(`/v10/projects/${encodeURIComponent(projectId)}/env?upsert=true`, {
-      method: 'POST', body: { key, value, type: 'encrypted', target: TARGET },
-    }),
+    setProjectVariable: async ({ key, value, projectId }) => {
+      const result = await request(`/v10/projects/${encodeURIComponent(projectId)}/env?upsert=true`, {
+        method: 'POST', body: { key, value, type: 'encrypted', target: TARGET },
+      });
+      const row = result.created?.[0] ?? result.env ?? result;
+      return { id: row.id ?? result.created?.id, key, updatedAt: row.updatedAt ?? row.updated_at ?? row.createdAt ?? row.created_at };
+    },
     updateSharedVariable: async ({ key, value }) => {
       const rows = sharedRows(await request('/v1/env'));
       const row = rows.find((candidate) => candidate.key === key);
       if (!row?.id) throw new Error(`Team shared variable ${key} was not found; create it before rotating.`);
       // Verified against Vercel OpenAPI updateSharedEnvVariable: a value write, not a link.
       const result = await request('/v1/env', { method: 'PATCH', body: { updates: { [row.id]: { value } } } });
-      if (!(result.updated ?? []).some((item) => item.id === row.id)) throw new Error(`Vercel did not confirm the new value for shared variable ${key}.`);
-      return { id: row.id, key };
+      const updated = (result.updated ?? []).find((item) => item.id === row.id);
+      if (!updated) throw new Error(`Vercel did not confirm the new value for shared variable ${key}.`);
+      return { id: row.id, key, updatedAt: updated.updatedAt ?? updated.updated_at };
     },
     listProjectVariables: async (projectId) => request(`/v10/projects/${encodeURIComponent(projectId)}/env`),
     redeploy: async ({ projectName, branch }) => request('/v13/deployments?forceNew=1', {
@@ -241,8 +256,9 @@ function makeFlyAdapter() {
     setSecrets: async (app, secrets, { stage = false } = {}) => run(['secrets', 'import', '--app', app, ...(stage ? ['--stage'] : [])],
       `${Object.entries(secrets).map(([key, value]) => `${key}=${value}`).join('\n')}\n`),
     restart: async (app) => run(['restart', app, '--yes']),
-    // NOT VERIFIED against docs: fly CLI JSON envelopes for secrets and machines.
+    // NOT VERIFIED against docs: fly CLI JSON envelopes for secrets, releases and machines.
     listSecrets: async (app) => jsonOutput(run(['secrets', 'list', '--app', app, '--json']), 'secret list'),
+    getRelease: async (app) => jsonOutput(run(['releases', '--app', app, '--json']), 'release'),
     listMachines: async (app) => jsonOutput(run(['machines', 'list', '--app', app, '--json']), 'machine list'),
   };
 }
@@ -383,6 +399,8 @@ async function resolveRotationHolders(candidates, vercel, fly, log) {
   return holders;
 }
 
+const FILE_AI_PROVISION_REMINDER = 'Rerun node scripts/file-ai/provision-local.mjs with its usual --source-project, --team and --vercel-cli arguments so a later file-AI deploy cannot re-import the retired key.';
+
 export async function rotateProviderKeys({
   provider = 'anthropic',
   companies,
@@ -398,6 +416,8 @@ export async function rotateProviderKeys({
   fly,
   sleep,
   pollAttempts,
+  now = () => new Date(),
+  stateFile,
   log = console.log,
 } = {}) {
   if (provider !== 'anthropic') throw new UsageError('Only --rotate anthropic is supported.');
@@ -412,6 +432,7 @@ export async function rotateProviderKeys({
   let moved = 0;
   let total = candidates.length;
   let retirementAttempted = false;
+  const statePath = stateFile ?? rotationStatePath(env);
   try {
     const providerKeys = keys ?? readProviderKeys({ env, keyStdin, stdin });
     requireKeys(providerKeys, ['anthropic']);
@@ -419,22 +440,36 @@ export async function rotateProviderKeys({
     const { workspace } = await findOrCreateWorkspace(adminKey, FLEET_WORKSPACE_NAME, fetchImpl, { create: false });
     if (!workspace) throw new Error(`Anthropic workspace ${FLEET_WORKSPACE_NAME} was not found.`);
     const active = await workspaceKeys(adminKey, workspace.id, fetchImpl);
-    if (!active.some((key) => keyMatchesHint(providerKeys.anthropic, key.partial_key_hint))) {
-      throw new Error(`The new fleet key is not an active key in ${FLEET_WORKSPACE_NAME}; no holder was changed.`);
+    const matching = active.filter((key) => keyMatchesHint(providerKeys.anthropic, key.partial_key_hint));
+    if (matching.length !== 1) {
+      throw new Error(`The new fleet key must match exactly one active key in ${FLEET_WORKSPACE_NAME}; no holder was changed.`);
     }
+    const [newKey] = matching;
+    const newKeyCreatedAt = newKey.created_at ?? newKey.createdAt;
+    if (!Number.isFinite(Date.parse(newKeyCreatedAt ?? ''))) throw new Error('The new Anthropic workspace key has no readable created_at; rotation cannot prove holder writes came later.');
     const liveToken = vercelToken(env);
     const v = vercel ?? makeVercelAdapter({ env, token: liveToken, fetchImpl });
     const f = fly ?? makeFlyAdapter();
     if (f.isAvailable && !(await f.isAvailable())) throw new Error('Fly CLI unavailable; rotation cannot verify every holder.');
     const holders = await resolveRotationHolders(candidates, v, f, log);
     total = holders.length;
+    let rotationState;
+    if (retiring) {
+      rotationState = readRotationState(statePath);
+      if (rotationState.workspaceId !== workspace.id || rotationState.newKey.id !== newKey.id
+        || Date.parse(rotationState.newKey.createdAt) !== Date.parse(newKeyCreatedAt)) {
+        throw new Error('Retirement refused: the move-run state belongs to a different workspace or new key.');
+      }
+    } else {
+      rotationState = startRotationState({ path: statePath, workspaceId: workspace.id, newKey, now });
+    }
 
     if (retiring) {
       const unmoved = [];
       for (const holder of holders) {
         const evidence = holder.kind === 'vercel'
-          ? await verifyVercelHolder({ vercel: v, holder, expectedKey: providerKeys.anthropic })
-          : await verifyFlyHolder({ fly: f, holder, expectedKey: providerKeys.anthropic });
+          ? await verifyVercelHolder({ vercel: v, holder, expectedKey: providerKeys.anthropic, newKey, rotationState })
+          : await verifyFlyHolder({ fly: f, holder, expectedKey: providerKeys.anthropic, newKey, rotationState });
         if (evidence.moved) {
           moved += 1;
           log(`${holder.id}: new-key evidence confirmed (${evidence.evidence}).`);
@@ -456,45 +491,55 @@ export async function rotateProviderKeys({
       }
       if (!selected) {
         log('No previous active workspace key remains.');
+        log(FILE_AI_PROVISION_REMINDER);
         return { dryRun: false, moved, total, retired: null };
       }
       retirementAttempted = true;
       await deactivateWorkspaceKey(adminKey, selected.id, fetchImpl);
       log(`Previous workspace key ${selected.name ?? selected.id} is inactive after ${moved} of ${total} holders were verified.`);
+      log(FILE_AI_PROVISION_REMINDER);
       return { dryRun: false, moved, total, retired: selected.id };
     }
 
     for (const name of ANTHROPIC_VARIABLES) {
-      await v.updateSharedVariable({ key: name, value: providerKeys.anthropic });
+      const written = await v.updateSharedVariable({ key: name, value: providerKeys.anthropic });
+      recordSharedWrite({ path: statePath, name, variableId: written.id, writtenAt: written.updatedAt ?? now() });
       log(`Updated team shared variable ${name} with the new Anthropic value.`);
     }
     const results = [];
     for (const holder of holders) {
       if (holder.kind === 'vercel') {
         for (const name of ANTHROPIC_VARIABLES) {
-          await v.setProjectVariable({ key: name, value: providerKeys.anthropic, projectId: holder.projectId });
+          const written = await v.setProjectVariable({ key: name, value: providerKeys.anthropic, projectId: holder.projectId });
+          recordHolderWrite({ path: statePath, holder, name, variableId: written?.id, writtenAt: written?.updatedAt ?? written?.updated_at ?? now() });
         }
         const deployment = await v.redeploy({ projectName: holder.projectName, branch: holder.branch });
         const deploymentId = deployment.id ?? deployment.uid;
         if (!deploymentId) throw new Error(`${holder.id}: Vercel did not return a deployment id.`);
         await waitForVercelHolder({ vercel: v, holder, deploymentId, sleep, attempts: pollAttempts ?? 90 });
+        recordHolderReady({ path: statePath, holder, deploymentId, readyAt: now() });
+        results.push({ id: holder.id, moved: true, deploymentId });
         log(`${holder.id}: value writes confirmed; production deployment ${deploymentId} is READY and serving.`);
       } else {
-        await f.setSecrets(holder.app, { ANTHROPIC_API_KEY: providerKeys.anthropic }, { stage: true });
+        const written = await f.setSecrets(holder.app, { ANTHROPIC_API_KEY: providerKeys.anthropic }, { stage: true });
+        recordHolderWrite({ path: statePath, holder, name: 'ANTHROPIC_API_KEY', writtenAt: written?.updatedAt ?? written?.updated_at ?? now() });
         await f.restart(holder.app);
+        const release = currentFlyRelease(await f.getRelease(holder.app));
+        if (!release) throw new Error(`${holder.id}: Fly did not return a current release id.`);
         await waitForFlyHolder({ fly: f, app: holder.app, sleep, attempts: pollAttempts ?? 60 });
-        log(`${holder.id}: staged value write and one restart confirmed; machines are healthy.`);
+        recordHolderReady({ path: statePath, holder, releaseId: release.id, readyAt: now() });
+        results.push({ id: holder.id, moved: true, releaseId: release.id });
+        log(`${holder.id}: staged value write and one restart confirmed; release ${release.id} has healthy machines.`);
       }
       moved += 1;
-      results.push({ id: holder.id, moved: true });
     }
     log(`${moved} of ${total} holders moved; old key still active. Run --check, then --rotate anthropic --retire-old --yes when every holder is confirmed.`);
-    return { dryRun: false, moved, total, results, retired: null };
+    log(FILE_AI_PROVISION_REMINDER);
+    return { dryRun: false, moved, total, results, retired: null, stateFile: statePath };
   } catch (caught) {
     if (!retirementAttempted) {
       log(`Rotation could not finish: ${caught instanceof Error ? caught.message : String(caught)}`);
       log(`old key still active; ${moved} of ${total} holders moved; safe to rerun`);
-      log('safe to rerun; the old key is still active');
     }
     throw caught;
   }

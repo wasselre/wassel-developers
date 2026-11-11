@@ -144,7 +144,7 @@ const planNotices = (plan) => q(`select * from notifications where kind = 'ai_bi
 const near = (a, b, eps = 0.0001) => assert.ok(Math.abs(Number(a) - Number(b)) <= eps, `${a} is not ${b}`);
 const resetMonth = async () => {
   await db.exec(`DELETE FROM ai_usage; DELETE FROM app_ai_holds; DELETE FROM app_ai_credit; DELETE FROM app_ai_payments; DELETE FROM app_ai_invoices;
-    DELETE FROM app_ai_months; DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM system_alerts WHERE kind LIKE 'ai_%';
+    DELETE FROM app_ai_bill_difference_overrides; DELETE FROM app_ai_months; DELETE FROM notifications WHERE kind = 'ai_billing'; DELETE FROM system_alerts WHERE kind LIKE 'ai_%';
     UPDATE app_ai_billing_settings SET ceiling_sar = NULL, alert_pcts = '{50,80,100}', alert_user_ids = '{}', repair_until = NULL, staff_user_ids = '{}',
       issuer = '{}', buyer = '{}', invoice_prefix = NULL, provider_limit_usd = NULL, provider_workspace_id = NULL, support_contact = '{}', plan_key = 'base', margin_pct = 30;
     UPDATE app_ai_features SET state = 'on', paused_reason = NULL, paused_at = NULL, paused_detail = NULL, retry_at = NULL, probe_until = NULL,
@@ -698,17 +698,31 @@ await check('notices: each person reads and closes their own', async () => {
 
 // ---------------------------------------------------------------- top-ups, month close, invoices
 
-await check('an accepted fleet bill difference keeps its reason and evidence in the frozen close summary', async () => {
-  const evidence = { reason: 'synthetic worker use outside the ledgers', ledger_usd: 100, bill_usd: 110, difference_usd: 10, tolerance_usd: 2.2 };
-  assert.match(await serverRefusal('app_ai_month_close', lastMonth, true, { ...evidence, reason: ' ' }) ?? '', /nonblank reason/);
-  assert.match(await refusal(PEOPLE.owner, 'app_ai_month_close', lastMonth, true, evidence) ?? '', /permission denied|Only Wassel/);
-  const fig = await server('app_ai_month_close', lastMonth, true, evidence);
-  assert.equal(fig.bill_difference.reason, evidence.reason);
-  assert.equal(Number(fig.bill_difference.difference_usd), 10);
-  assert.ok(fig.bill_difference.accepted_at);
+await check('a fleet bill difference is recorded separately before the unchanged two-argument close', async () => {
+  const evidence = { reason: 'synthetic worker use outside the ledgers', ledger_usd: 100, bill_usd: 110, difference_usd: 10, tolerance_usd: 2.2, created_by: 'synthetic-fleet-operator' };
+  assert.equal(await scalar(`select to_regprocedure('public.app_ai_month_close(date,boolean,jsonb)') is null`), true, 'no wallet close overload');
+  assert.equal(await scalar(`select to_regprocedure('public.app_ai_month_close(date,boolean)') is not null`), true, 'the existing close stays installed');
+  assert.match(await serverRefusal('app_ai_bill_difference_accept', lastMonth, ' ', evidence) ?? '', /nonblank reason/);
+  assert.match(await serverRefusal('app_ai_bill_difference_accept', lastMonth.slice(0, -2) + '02', evidence.reason, evidence) ?? '', /first day/);
+  assert.match(await serverRefusal('app_ai_bill_difference_accept', lastMonth, evidence.reason, { ...evidence, bill_usd: null }) ?? '', /nonnegative/);
+  assert.match(await refusal(PEOPLE.owner, 'app_ai_bill_difference_accept', lastMonth, evidence.reason, evidence) ?? '', /permission denied|Only Wassel/);
+  await as(PEOPLE.owner);
+  assert.match(await db.query('select * from public.app_ai_bill_difference_overrides').then(() => '').catch((error) => error.message), /permission denied/);
+  await reset();
+  assert.equal(await scalar(`select relrowsecurity from pg_class where oid = 'public.app_ai_bill_difference_overrides'::regclass`), true);
+  const accepted = await server('app_ai_bill_difference_accept', lastMonth, evidence.reason, evidence);
+  assert.equal(accepted.month, lastMonth);
+  assert.equal(accepted.reason, evidence.reason);
+  assert.equal(accepted.created_by, 'synthetic-fleet-operator');
+  assert.equal(Number(accepted.difference_usd ?? accepted.detail.difference_usd), 10);
+  assert.ok(accepted.created_at);
+  await server('app_ai_bill_difference_accept', lastMonth, evidence.reason, evidence);
+  assert.equal(await scalar('select count(*)::int from public.app_ai_bill_difference_overrides'), 1, 'a retry replaces the same month');
+  const fig = await server('app_ai_month_close', lastMonth, true);
+  assert.equal(fig.bill_difference, undefined, 'the wallet close does not absorb fleet evidence');
   const frozen = await one(`select summary from app_ai_months where month = $1`, [lastMonth]);
-  assert.equal(frozen.summary.bill_difference.reason, evidence.reason);
-  assert.equal(frozen.summary.bill_difference.bill_usd, 110);
+  assert.equal(frozen.summary.bill_difference, undefined);
+  assert.equal((await one('select bill_usd, ledger_usd, detail from public.app_ai_bill_difference_overrides')).detail.reason, evidence.reason);
   await resetMonth();
 });
 

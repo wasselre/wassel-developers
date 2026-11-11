@@ -11,8 +11,9 @@
  *
  * --close closes only a company whose month is in order; the others are listed with why and the
  * exit code is 1. Never closed: ledger rows not classified, an invoice due without Wassel's and
- * the buyer's details. A bill difference needs --accept-bill-difference with a reason, frozen in
- * app_ai_months.summary. Closed only when asked: a bill not checked (--accept-unchecked), calls
+ * the buyer's details. A bill difference needs --accept-bill-difference with a reason, recorded in
+ * app_ai_bill_difference_overrides before the unchanged two-argument close. Closed only when asked:
+ * a bill not checked (--accept-unchecked), calls
  * whose cost is still unknown (--accept-unknown; never billed either way). --force is the
  * database's: close within two days of the month's end or with calls still running.
  *
@@ -106,7 +107,7 @@ try {
         : `bill lower than ledgers by $${Math.abs(verdict.diffUsd).toFixed(2)}: check for ledger usage assigned to the wrong workspace`;
       console.log(`Fleet bill check: ${direction} (tolerance $${verdict.tolerance.toFixed(2)}).`);
       console.log(acceptedDifference
-        ? `Accepted for this close: ${acceptedDifference.reason}; the reason and amounts are stored in app_ai_months.summary.bill_difference.`
+        ? `Accepted for this close: ${acceptedDifference.reason}; the reason and amounts are stored in app_ai_bill_difference_overrides.`
         : `Next: investigate the difference, then close with node scripts/fleet/ai-statements.mjs --month ${option('month')} --close --accept-bill-difference "<reason>"`);
     }
   }
@@ -149,8 +150,11 @@ try {
     if (blockers.length) { notClosed += 1; console.log(`  NOT CLOSED: ${blockers.join('; ')}`); continue; }
     let c;
     try {
-      const override = acceptedDifference ? `, ${quote(JSON.stringify(acceptedDifference))}::jsonb` : '';
-      const [closed] = await runSql(company.ref, `SELECT public.app_ai_month_close(${quote(month)}::date, ${args.includes('--force') ? 'true' : 'false'}${override}) AS c`);
+      if (acceptedDifference) {
+        const evidence = { ...acceptedDifference, created_by: process.env.FLEET_OPERATOR?.trim() || 'ai-statements.mjs' };
+        await runSql(company.ref, `SELECT public.app_ai_bill_difference_accept(${quote(month)}::date, ${quote(acceptedDifference.reason)}, ${quote(JSON.stringify(evidence))}::jsonb) AS a`);
+      }
+      const [closed] = await runSql(company.ref, `SELECT public.app_ai_month_close(${quote(month)}::date, ${args.includes('--force') ? 'true' : 'false'}) AS c`);
       c = closed.c;
     } catch (caught) {
       notClosed += 1;

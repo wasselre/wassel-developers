@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyProviderKeys,
   checkFleetProviderKey,
@@ -11,6 +13,7 @@ import {
 } from './provider-keys.mjs';
 import { deactivateWorkspaceKey, workspaceKeys } from './lib/aiBilling.mjs';
 import { providerHolders, waitForVercelHolder } from './lib/providerRotation.mjs';
+import { writeRotationState } from './lib/rotationState.mjs';
 
 const secrets = {
   anthropic: 'sk-ant-api03-R2D2xxxxxxxxxxxxigAA',
@@ -35,6 +38,24 @@ const oldKey = {
 };
 const fleetWorkspace = { id: 'wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ', name: 'wassel-fleet' };
 const json = (body, status = 200) => Response.json(body, { status });
+const WRITE_AT = '2024-10-31T01:00:00.000Z';
+const DEPLOY_AT = '2024-10-31T01:01:00.000Z';
+const READY_AT = '2024-10-31T01:02:00.000Z';
+const rotationNow = () => new Date(READY_AT);
+const temporaryDirectories = [];
+afterEach(() => {
+  for (const path of temporaryDirectories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+function rotationEnv() {
+  const directory = mkdtempSync(join(tmpdir(), 'wassel-rotation-test-'));
+  temporaryDirectories.push(directory);
+  return {
+    ANTHROPIC_ADMIN_KEY: 'admin-secret',
+    FLEET_VERCEL_TOKEN: 'vercel-secret',
+    FLEET_ROTATION_STATE_FILE: join(directory, 'rotation-state.json'),
+  };
+}
 
 function anthropicFetch(events = [], keys = [documentedKey, oldKey]) {
   return vi.fn(async (url, init = {}) => {
@@ -51,19 +72,19 @@ function anthropicFetch(events = [], keys = [documentedKey, oldKey]) {
   });
 }
 
-function rotationAdapters({ flyApps = [], events = [], projectWrites = true, deploymentAfterWrite = true } = {}) {
+function rotationAdapters({ flyApps = [], events = [], deploymentAfterWrite = true } = {}) {
   const deployments = new Map();
   const vercel = {
     getProject: vi.fn(async (name) => ({ id: `prj_${name}` })),
     updateSharedVariable: vi.fn(async ({ key, value }) => {
       expect(value).toBe(secrets.anthropic);
       events.push(`shared:${key}`);
-      return { key };
+      return { id: `env_shared_${key}`, key, updatedAt: WRITE_AT };
     }),
     setProjectVariable: vi.fn(async ({ key, value, projectId }) => {
       expect(value).toBe(secrets.anthropic);
-      if (projectWrites) events.push(`project:${projectId}:${key}`);
-      return {};
+      events.push(`project:${projectId}:${key}`);
+      return { id: `env_${projectId}_${key}`, key, updatedAt: WRITE_AT };
     }),
     redeploy: vi.fn(async ({ projectName }) => {
       const id = `dpl_${projectName}`;
@@ -73,16 +94,15 @@ function rotationAdapters({ flyApps = [], events = [], projectWrites = true, dep
     }),
     getDeployment: vi.fn(async (id) => {
       const projectName = id.replace('dpl_', '');
-      return { id, projectId: `prj_${projectName}`, readyState: 'READY', target: 'production', createdAt: 2000 };
+      return { id, projectId: `prj_${projectName}`, readyState: 'READY', target: 'production', createdAt: DEPLOY_AT };
     }),
     latestProductionDeployment: vi.fn(async (projectId) => ({
       id: deployments.get(projectId.replace('prj_', '')) ?? `dpl_${projectId.replace('prj_', '')}`,
-      projectId, readyState: 'READY', target: 'production', createdAt: deploymentAfterWrite ? 2000 : 500,
+      projectId, readyState: 'READY', target: 'production', createdAt: deploymentAfterWrite ? DEPLOY_AT : '2024-10-30T00:00:00.000Z',
     })),
-    listProjectVariables: vi.fn(async () => [
-      { key: 'APP_ANTHROPIC_API_KEY', updatedAt: 1000 },
-      { key: 'APP_WHATSAPP_ANTHROPIC_KEY', updatedAt: 1000 },
-    ]),
+    listProjectVariables: vi.fn(async (projectId) => ['APP_ANTHROPIC_API_KEY', 'APP_WHATSAPP_ANTHROPIC_KEY'].map((key) => ({
+      id: `env_${projectId}_${key}`, key, updatedAt: WRITE_AT, type: 'sensitive', decrypted: false, value: 'encrypted-value-not-a-provider-key',
+    }))),
     readVersion: vi.fn(async () => ({})),
   };
   const fly = {
@@ -92,10 +112,12 @@ function rotationAdapters({ flyApps = [], events = [], projectWrites = true, dep
       expect(values).toEqual({ ANTHROPIC_API_KEY: secrets.anthropic });
       expect(options).toEqual({ stage: true });
       events.push(`fly-write:${app}`);
+      return { updatedAt: WRITE_AT };
     }),
     restart: vi.fn(async (app) => events.push(`fly-restart:${app}`)),
-    listMachines: vi.fn(async () => [{ id: 'machine_synthetic', state: 'started', updated_at: 2000, checks: [{ status: 'passing' }] }]),
-    listSecrets: vi.fn(async () => [{ name: 'ANTHROPIC_API_KEY', updated_at: 1000 }]),
+    getRelease: vi.fn(async (app) => [{ id: `release_${app}`, status: 'current', createdAt: DEPLOY_AT }]),
+    listMachines: vi.fn(async () => [{ id: 'machine_synthetic', state: 'started', updated_at: READY_AT, checks: [{ status: 'passing' }] }]),
+    listSecrets: vi.fn(async () => [{ name: 'ANTHROPIC_API_KEY', updated_at: WRITE_AT }]),
   };
   return { vercel, fly };
 }
@@ -124,8 +146,7 @@ describe('shared provider keys', () => {
     const output = [...logs, ...errors].join('\n');
     expect(output).toContain('fake-project-1');
     expect(output).toContain('DRY RUN');
-    expect(output).toContain('supabase secrets');
-    expect(output).toContain('project-details-ai-v2 is disabled');
+    expect(output).toContain('`supabase secrets set` by hand if an Edge Function is enabled; none is today');
     for (const name of SHARED_VARIABLES) expect(output).toContain(name);
     for (const value of Object.values(secrets)) expect(output).not.toContain(value);
   });
@@ -272,17 +293,17 @@ describe('shared provider keys', () => {
     expect(output).toContain('old key stays active');
   });
 
-  it('writes every new value before redeploying and never retires in the move phase', async () => {
+  it('writes every new value before redeploying and records only private id/timestamp evidence', async () => {
     const events = [];
+    const env = rotationEnv();
     const { vercel, fly } = rotationAdapters({ events, flyApps: ['app-file-ai'] });
     const fetchImpl = anthropicFetch(events);
     const logs = [];
     const result = await rotateProviderKeys({
-      companies: [company], dryRun: false, keys: secrets,
-      env: { ANTHROPIC_ADMIN_KEY: 'admin-secret', FLEET_VERCEL_TOKEN: 'vercel-secret' },
+      companies: [company], dryRun: false, keys: secrets, env, now: rotationNow,
       fetchImpl, vercel, fly, sleep: async () => {}, pollAttempts: 1, log: (line) => logs.push(String(line)),
     });
-    expect(result).toMatchObject({ moved: 2, total: 2, retired: null });
+    expect(result).toMatchObject({ moved: 2, total: 2, retired: null, stateFile: env.FLEET_ROTATION_STATE_FILE });
     expect(vercel.setProjectVariable).toHaveBeenCalledTimes(2);
     expect(vercel.updateSharedVariable).toHaveBeenCalledTimes(2);
     expect(fly.setSecrets).toHaveBeenCalledOnce();
@@ -291,21 +312,36 @@ describe('shared provider keys', () => {
     expect(events.indexOf('fly-write:app-file-ai')).toBeLessThan(events.indexOf('fly-restart:app-file-ai'));
     expect(events.some((event) => event.startsWith('deactivate:'))).toBe(false);
     expect(logs.join('\n')).toContain('old key still active');
+    expect(logs.join('\n')).toContain('node scripts/file-ai/provision-local.mjs');
+
+    const stateText = readFileSync(env.FLEET_ROTATION_STATE_FILE, 'utf8');
+    const state = JSON.parse(stateText);
+    expect(statSync(env.FLEET_ROTATION_STATE_FILE).mode & 0o777).toBe(0o600);
+    expect(state.newKey).toEqual({ id: documentedKey.id, createdAt: '2024-10-30T23:58:27.427Z' });
+    expect(state.holders['vercel:synthetic']).toMatchObject({ deploymentId: 'dpl_wd-synthetic', readyAt: READY_AT });
+    expect(state.holders['vercel:synthetic'].writes.map((row) => row.variableId)).toEqual([
+      'env_prj_wd-synthetic_APP_ANTHROPIC_API_KEY', 'env_prj_wd-synthetic_APP_WHATSAPP_ANTHROPIC_KEY',
+    ]);
+    expect(state.holders['fly:app-file-ai']).toMatchObject({ releaseId: 'release_app-file-ai', readyAt: READY_AT });
+    for (const secret of [...Object.values(secrets), documentedKey.partial_key_hint, oldKey.partial_key_hint]) {
+      expect(stateText).not.toContain(secret);
+      expect(logs.join('\n')).not.toContain(secret);
+    }
   });
 
-  it('retires only after every holder has post-write evidence, with value writes before deactivation', async () => {
+  it('retires only after every holder has recorded post-creation evidence and current releases', async () => {
     const events = [];
+    const env = rotationEnv();
     const { vercel, fly } = rotationAdapters({ events, flyApps: ['app-file-ai'] });
     const fetchImpl = anthropicFetch(events);
+    const logs = [];
     await rotateProviderKeys({
-      companies: [company], dryRun: false, keys: secrets,
-      env: { ANTHROPIC_ADMIN_KEY: 'admin-secret', FLEET_VERCEL_TOKEN: 'vercel-secret' },
+      companies: [company], dryRun: false, keys: secrets, env, now: rotationNow,
       fetchImpl, vercel, fly, sleep: async () => {}, pollAttempts: 1, log: () => {},
     });
     const result = await rotateProviderKeys({
-      companies: [company], dryRun: false, retireOld: true, keys: secrets,
-      env: { ANTHROPIC_ADMIN_KEY: 'admin-secret', FLEET_VERCEL_TOKEN: 'vercel-secret' },
-      fetchImpl, vercel, fly, log: () => {},
+      companies: [company], dryRun: false, retireOld: true, keys: secrets, env,
+      fetchImpl, vercel, fly, log: (line) => logs.push(String(line)),
     });
     expect(result.retired).toBe('apikey_old');
     const firstValueWrite = events.findIndex((event) => event.startsWith('project:') || event.startsWith('fly-write:'));
@@ -313,28 +349,107 @@ describe('shared provider keys', () => {
     expect(firstValueWrite).toBeGreaterThanOrEqual(0);
     expect(deactivation).toBeGreaterThan(firstValueWrite);
     expect(deactivation).toBeGreaterThan(events.lastIndexOf('fly-restart:app-file-ai'));
+    expect(fly.getRelease).toHaveBeenCalledWith('app-file-ai');
+    expect(logs.join('\n')).toContain('node scripts/file-ai/provision-local.mjs');
   });
 
-  it('refuses retirement when a deployment predates the value write', async () => {
+  it('refuses retirement when a deployment predates the recorded value write', async () => {
     const events = [];
+    const env = rotationEnv();
     const { vercel, fly } = rotationAdapters({ events, deploymentAfterWrite: false });
+    const fetchImpl = anthropicFetch(events);
     const logs = [];
+    await rotateProviderKeys({
+      companies: [company], dryRun: false, keys: secrets, env, now: rotationNow,
+      fetchImpl, vercel, fly, sleep: async () => {}, pollAttempts: 1, log: () => {},
+    });
     await expect(rotateProviderKeys({
-      companies: [company], dryRun: false, retireOld: true, keys: secrets,
-      env: { ANTHROPIC_ADMIN_KEY: 'admin-secret', FLEET_VERCEL_TOKEN: 'vercel-secret' },
-      fetchImpl: anthropicFetch(events), vercel, fly, log: (line) => logs.push(String(line)),
+      companies: [company], dryRun: false, retireOld: true, keys: secrets, env,
+      fetchImpl, vercel, fly, log: (line) => logs.push(String(line)),
     })).rejects.toThrow('Retirement refused');
     expect(events).not.toContain('deactivate:apikey_old');
-    expect(logs.join('\n')).toContain('safe to rerun');
+    expect(logs.join('\n').match(/safe to rerun/g)).toHaveLength(1);
+  });
+
+  it('refuses retirement when a recorded write predates the new key creation', async () => {
+    const events = [];
+    const env = rotationEnv();
+    const { vercel, fly } = rotationAdapters({ events });
+    const fetchImpl = anthropicFetch(events);
+    await rotateProviderKeys({
+      companies: [company], dryRun: false, keys: secrets, env, now: rotationNow,
+      fetchImpl, vercel, fly, sleep: async () => {}, pollAttempts: 1, log: () => {},
+    });
+    const state = JSON.parse(readFileSync(env.FLEET_ROTATION_STATE_FILE, 'utf8'));
+    state.sharedWrites.forEach((row) => { row.writtenAt = '2024-10-30T00:00:00.000Z'; });
+    state.holders['vercel:synthetic'].writes.forEach((row) => { row.writtenAt = '2024-10-30T00:00:00.000Z'; });
+    writeRotationState(env.FLEET_ROTATION_STATE_FILE, state);
+    await expect(rotateProviderKeys({
+      companies: [company], dryRun: false, retireOld: true, keys: secrets, env,
+      fetchImpl, vercel, fly, log: () => {},
+    })).rejects.toThrow("predates the new key's creation");
+    expect(events).not.toContain('deactivate:apikey_old');
+  });
+
+  it('refuses retirement when the provider Fly secret predates the new key creation', async () => {
+    const events = [];
+    const env = rotationEnv();
+    const { vercel, fly } = rotationAdapters({ events, flyApps: ['app-file-ai'] });
+    const fetchImpl = anthropicFetch(events);
+    await rotateProviderKeys({
+      companies: [company], dryRun: false, keys: secrets, env, now: rotationNow,
+      fetchImpl, vercel, fly, sleep: async () => {}, pollAttempts: 1, log: () => {},
+    });
+    fly.listSecrets.mockResolvedValue([{ name: 'ANTHROPIC_API_KEY', updated_at: '2024-10-30T00:00:00.000Z' }]);
+    await expect(rotateProviderKeys({
+      companies: [company], dryRun: false, retireOld: true, keys: secrets, env,
+      fetchImpl, vercel, fly, log: () => {},
+    })).rejects.toThrow("predates the new key's creation");
+    expect(events).not.toContain('deactivate:apikey_old');
+  });
+
+  it('refuses retirement when a current holder is missing from the move-run state', async () => {
+    const events = [];
+    const env = rotationEnv();
+    const { vercel, fly } = rotationAdapters({ events, flyApps: ['app-file-ai'] });
+    const fetchImpl = anthropicFetch(events);
+    await rotateProviderKeys({
+      companies: [company], dryRun: false, keys: secrets, env, now: rotationNow,
+      fetchImpl, vercel, fly, sleep: async () => {}, pollAttempts: 1, log: () => {},
+    });
+    const state = JSON.parse(readFileSync(env.FLEET_ROTATION_STATE_FILE, 'utf8'));
+    delete state.holders['fly:app-file-ai'];
+    writeRotationState(env.FLEET_ROTATION_STATE_FILE, state);
+    await expect(rotateProviderKeys({
+      companies: [company], dryRun: false, retireOld: true, keys: secrets, env,
+      fetchImpl, vercel, fly, log: () => {},
+    })).rejects.toThrow('holder is missing from the move-run state file');
+    expect(events).not.toContain('deactivate:apikey_old');
+  });
+
+  it('refuses retirement without a move-run state file', async () => {
+    const events = [];
+    const env = rotationEnv();
+    const { vercel, fly } = rotationAdapters({ events });
+    await expect(rotateProviderKeys({
+      companies: [company], dryRun: false, retireOld: true, keys: secrets, env,
+      fetchImpl: anthropicFetch(events), vercel, fly, log: () => {},
+    })).rejects.toThrow('no move run is recorded');
+    expect(events).not.toContain('deactivate:apikey_old');
   });
 
   it('retires an explicitly named old key but refuses the new key or an unknown name', async () => {
     const events = [];
+    const env = rotationEnv();
     const { vercel, fly } = rotationAdapters({ events });
+    const fetchImpl = anthropicFetch(events);
+    await rotateProviderKeys({
+      companies: [company], dryRun: false, keys: secrets, env, now: rotationNow,
+      fetchImpl, vercel, fly, sleep: async () => {}, pollAttempts: 1, log: () => {},
+    });
     const options = {
-      companies: [company], dryRun: false, retire: 'Previous fleet key', keys: secrets,
-      env: { ANTHROPIC_ADMIN_KEY: 'admin-secret', FLEET_VERCEL_TOKEN: 'vercel-secret' },
-      fetchImpl: anthropicFetch(events), vercel, fly, log: () => {},
+      companies: [company], dryRun: false, retire: 'Previous fleet key', keys: secrets, env,
+      fetchImpl, vercel, fly, log: () => {},
     };
     await expect(rotateProviderKeys(options)).resolves.toMatchObject({ retired: 'apikey_old' });
     await expect(rotateProviderKeys({ ...options, retire: documentedKey.id })).rejects.toThrow('must name exactly one old active key');
@@ -342,19 +457,19 @@ describe('shared provider keys', () => {
     expect(events.filter((event) => event === 'deactivate:apikey_old')).toHaveLength(1);
   });
 
-  it('fails rotation before writes when Fly cannot be checked and says the old key is safe', async () => {
+  it('fails rotation before writes when Fly cannot be checked and says safe to rerun once', async () => {
     const events = [];
+    const env = rotationEnv();
     const { vercel, fly } = rotationAdapters({ events });
     fly.isAvailable.mockResolvedValue(false);
     const logs = [];
     await expect(rotateProviderKeys({
-      companies: [company], dryRun: false, keys: secrets,
-      env: { ANTHROPIC_ADMIN_KEY: 'admin-secret', FLEET_VERCEL_TOKEN: 'vercel-secret' },
+      companies: [company], dryRun: false, keys: secrets, env,
       fetchImpl: anthropicFetch(events), vercel, fly, log: (line) => logs.push(String(line)),
     })).rejects.toThrow('Fly CLI unavailable');
     expect(vercel.updateSharedVariable).not.toHaveBeenCalled();
     expect(logs.join('\n')).toContain('old key still active; 0 of');
-    expect(logs.join('\n')).toContain('safe to rerun; the old key is still active');
+    expect(logs.join('\n').match(/safe to rerun/g)).toHaveLength(1);
   });
 
   it('waits for the production alias even when READY and the version commit already match', async () => {

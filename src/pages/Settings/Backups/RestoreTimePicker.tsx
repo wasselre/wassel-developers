@@ -1,5 +1,6 @@
-// A native-picker-free restore time choice: quick picks, the last seven Riyadh calendar days,
-// common times as buttons, and minute/hour steppers for every other minute in the allowed range.
+// A native-picker-free restore time choice: quick picks, the rolling last seven Riyadh days,
+// common times as buttons, and minute/hour steppers. Out-of-range choices stay disabled and
+// a tap never clamps the requested minute to a different time.
 
 import { ArrowDown, ArrowUp, Clock3 } from 'lucide-react';
 
@@ -36,15 +37,11 @@ function atMinute(parts: DateParts): number {
 }
 
 export function restoreBounds(now: Date): { earliest: number; latest: number } {
-  const latest = Math.floor(now.getTime() / MINUTE) * MINUTE;
-  return { earliest: latest - 7 * DAY, latest };
-}
-
-export function clampRestoreTime(value: string, now: Date): string {
-  const { earliest, latest } = restoreBounds(now);
-  const candidate = new Date(value).getTime();
-  if (!Number.isFinite(candidate)) return new Date(latest - 60 * MINUTE).toISOString();
-  return new Date(Math.min(latest, Math.max(earliest, Math.floor(candidate / MINUTE) * MINUTE))).toISOString();
+  const currentMinute = Math.floor(now.getTime() / MINUTE) * MINUTE;
+  return {
+    earliest: Math.ceil((now.getTime() - 7 * DAY) / MINUTE) * MINUTE,
+    latest: currentMinute - MINUTE,
+  };
 }
 
 export function formatRestoreDate(value: string, now: Date, isAr: boolean): string {
@@ -66,46 +63,58 @@ export default function RestoreTimePicker({ value, onChange, now, isAr, disabled
   disabled: boolean;
 }) {
   const t = (en: string, ar: string) => (isAr ? ar : en);
+  const bounds = restoreBounds(now);
   const selected = partsAt(value);
+  const selectedTimestamp = atMinute(selected);
   const selectedDay = Date.UTC(selected.year, selected.month, selected.day);
   const today = partsAt(now);
   const todayStart = Date.UTC(today.year, today.month, today.day);
-  const days = Array.from({ length: 7 }, (_, index) => {
-    const start = todayStart - (6 - index) * DAY;
+  const days = Array.from({ length: 8 }, (_, index) => {
+    const start = todayStart - index * DAY;
     const parts = partsAt(new Date(start - OFFSET));
     return { start, parts, key: `${parts.year}-${pad(parts.month + 1)}-${pad(parts.day)}` };
   });
-  const change = (candidate: number) => onChange(clampRestoreTime(new Date(candidate).toISOString(), now));
-  const changeDay = (start: number) => change(start + selected.hour * 60 * MINUTE + selected.minute * MINUTE - OFFSET);
-  const setCommonTime = (time: string) => {
-    const [hour, minute] = time.split(':').map(Number);
-    change(selectedDay + hour! * 60 * MINUTE + minute! * MINUTE - OFFSET);
+  const quickChoices = [
+    { en: 'One hour ago', ar: 'قبل ساعة', value: now.getTime() - 60 * MINUTE },
+    { en: 'Three hours ago', ar: 'قبل ثلاث ساعات', value: now.getTime() - 3 * 60 * MINUTE },
+    { en: 'This time yesterday', ar: 'هذا الوقت أمس', value: now.getTime() - DAY },
+  ].map((choice) => ({ ...choice, value: Math.floor(choice.value / MINUTE) * MINUTE }));
+  const inRange = (candidate: number) => candidate >= bounds.earliest && candidate <= bounds.latest;
+  const change = (candidate: number) => {
+    if (inRange(candidate)) onChange(new Date(candidate).toISOString());
   };
+  const changeDay = (start: number) => change(start + selected.hour * 60 * MINUTE + selected.minute * MINUTE - OFFSET);
+  const commonTimestamp = (time: string) => {
+    const [hour, minute] = time.split(':').map(Number);
+    return selectedDay + hour! * 60 * MINUTE + minute! * MINUTE - OFFSET;
+  };
+  const outsideReason = t('Outside the selectable restore range', 'خارج نطاق الاستعادة المتاح');
 
   return <div className="grid gap-4">
     <div>
       <h3 className="text-base font-bold text-[#302820]">{t('Quick choices', 'اختيارات سريعة')}</h3>
       <div className="mt-2 flex flex-wrap gap-2">
-        {[
-          { en: 'One hour ago', ar: 'قبل ساعة', value: now.getTime() - 60 * MINUTE },
-          { en: 'Three hours ago', ar: 'قبل ثلاث ساعات', value: now.getTime() - 3 * 60 * MINUTE },
-          { en: 'This time yesterday', ar: 'هذا الوقت أمس', value: now.getTime() - DAY },
-        ].map((choice) => <button
-          key={choice.en} type="button" disabled={disabled} onClick={() => change(choice.value)}
-          className="min-h-[44px] rounded-full border border-[#6B4226]/30 bg-white px-4 text-sm font-bold text-[#6B4226] focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40"
-        >{isAr ? choice.ar : choice.en}</button>)}
+        {quickChoices.map((choice) => {
+          const active = selectedTimestamp === choice.value;
+          return <button
+            key={choice.en} type="button" aria-pressed={active} disabled={disabled || !inRange(choice.value)} onClick={() => change(choice.value)}
+            className={`min-h-[44px] rounded-full border px-4 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40 ${active ? 'border-[#B8734F] bg-[#E8D9C0] text-[#302820]' : 'border-[#6B4226]/30 bg-white text-[#6B4226]'}`}
+          >{isAr ? choice.ar : choice.en}</button>;
+        })}
       </div>
     </div>
 
     <div>
       <h3 className="text-base font-bold text-[#302820]">{isAr ? <>اليوم خلال آخر <bdi>7</bdi> أيام</> : 'Day in the last 7 days'}</h3>
-      <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7" role="group" aria-label={t('Restore day', 'يوم الاستعادة')}>
+      <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-8" role="group" aria-label={t('Restore day', 'يوم الاستعادة')}>
         {days.map(({ start, parts, key }) => {
           const active = start === selectedDay;
+          const candidate = start + selected.hour * 60 * MINUTE + selected.minute * MINUTE - OFFSET;
+          const outside = !inRange(candidate);
           const dayName = (isAr ? WEEKDAYS_AR : WEEKDAYS_EN)[parts.weekday]!;
           return <button
-            key={key} type="button" aria-pressed={active} disabled={disabled || start + DAY - OFFSET <= restoreBounds(now).earliest}
-            onClick={() => changeDay(start)}
+            key={key} type="button" aria-pressed={active} aria-describedby="restore-time-range" title={outside ? outsideReason : undefined}
+            disabled={disabled || outside} onClick={() => changeDay(start)}
             className={`min-h-[56px] rounded-xl border px-1 py-1 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40 ${active ? 'border-[#B8734F] bg-[#E8D9C0] text-[#302820]' : 'border-[#6B4226]/20 bg-white text-[#6B4226]'}`}
           ><span className="block">{dayName}</span><bdi className="block text-base">{parts.day} {isAr ? MONTHS_AR[parts.month] : MONTHS_EN[parts.month]!.slice(0, 3)}</bdi></button>;
         })}
@@ -116,9 +125,12 @@ export default function RestoreTimePicker({ value, onChange, now, isAr, disabled
       <h3 className="text-base font-bold text-[#302820]">{t('Time', 'الوقت')}</h3>
       <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t('Common restore times', 'أوقات استعادة شائعة')}>
         {COMMON_TIMES.map((time) => {
-          const active = `${pad(selected.hour)}:${pad(selected.minute)}` === time;
+          const candidate = commonTimestamp(time);
+          const outside = !inRange(candidate);
+          const active = selectedTimestamp === candidate;
           return <button
-            key={time} type="button" aria-pressed={active} disabled={disabled} onClick={() => setCommonTime(time)}
+            key={time} type="button" aria-pressed={active} aria-describedby="restore-time-range" title={outside ? outsideReason : undefined}
+            disabled={disabled || outside} onClick={() => change(candidate)}
             className={`min-h-[44px] min-w-[64px] rounded-xl border px-3 text-base font-bold focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40 ${active ? 'border-[#B8734F] bg-[#E8D9C0] text-[#302820]' : 'border-[#6B4226]/20 bg-white text-[#6B4226]'}`}
           ><bdi>{time}</bdi></button>;
         })}
@@ -127,12 +139,19 @@ export default function RestoreTimePicker({ value, onChange, now, isAr, disabled
         {([
           { unit: 'hour', labelEn: 'Hour', labelAr: 'الساعة', amount: 60 * MINUTE, display: pad(selected.hour) },
           { unit: 'minute', labelEn: 'Minute', labelAr: 'الدقيقة', amount: MINUTE, display: pad(selected.minute) },
-        ]).map((control) => <div key={control.unit} className="grid grid-cols-[44px_1fr_44px] items-center gap-1 rounded-xl border border-[#6B4226]/20 bg-white p-1">
-          <button type="button" aria-label={t(`Decrease ${control.unit}`, `إنقاص ${control.labelAr}`)} disabled={disabled} onClick={() => change(atMinute(selected) - control.amount)} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#6B4226] focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40"><ArrowDown size={20} aria-hidden="true" /></button>
-          <span className="text-center text-sm font-bold text-[#302820]"><span className="block">{isAr ? control.labelAr : control.labelEn}</span><bdi className="text-base">{control.display}</bdi></span>
-          <button type="button" aria-label={t(`Increase ${control.unit}`, `زيادة ${control.labelAr}`)} disabled={disabled} onClick={() => change(atMinute(selected) + control.amount)} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#6B4226] focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40"><ArrowUp size={20} aria-hidden="true" /></button>
-        </div>)}
+        ]).map((control) => {
+          const previous = selectedTimestamp - control.amount;
+          const next = selectedTimestamp + control.amount;
+          const previousOutside = !inRange(previous);
+          const nextOutside = !inRange(next);
+          return <div key={control.unit} className="grid grid-cols-[44px_1fr_44px] items-center gap-1 rounded-xl border border-[#6B4226]/20 bg-white p-1">
+            <button type="button" aria-label={t(`Decrease ${control.unit}`, `إنقاص ${control.labelAr}`)} aria-describedby="restore-time-range" title={previousOutside ? outsideReason : undefined} disabled={disabled || previousOutside} onClick={() => change(previous)} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#6B4226] focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40"><ArrowDown size={20} aria-hidden="true" /></button>
+            <span className="text-center text-sm font-bold text-[#302820]"><span className="block">{isAr ? control.labelAr : control.labelEn}</span><bdi className="text-base">{control.display}</bdi></span>
+            <button type="button" aria-label={t(`Increase ${control.unit}`, `زيادة ${control.labelAr}`)} aria-describedby="restore-time-range" title={nextOutside ? outsideReason : undefined} disabled={disabled || nextOutside} onClick={() => change(next)} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#6B4226] focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40"><ArrowUp size={20} aria-hidden="true" /></button>
+          </div>;
+        })}
       </div>
+      <p id="restore-time-range" className="mt-2 text-base text-[#6B4226]">{t('Times outside the last 7 days or within the current minute are disabled.', 'الأوقات خارج آخر سبعة أيام أو خلال الدقيقة الحالية معطّلة.')}</p>
     </div>
 
     <div className="flex items-start gap-2 rounded-xl bg-[#E8D9C0] p-3 text-base font-bold text-[#302820]">

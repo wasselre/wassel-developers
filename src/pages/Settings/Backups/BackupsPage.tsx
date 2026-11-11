@@ -10,7 +10,7 @@ import { useCan } from '@/lib/access/useAccess';
 import { backupsAddonCapability } from '@/lib/isolation/backupsAddon';
 import { useAppStore } from '@/stores/appStore';
 import { backupsApi, type BackupsApi, type BackupsStatus, type BackupRestoreRequest } from './client';
-import RestoreTimePicker, { clampRestoreTime, formatRestoreDate } from './RestoreTimePicker';
+import RestoreTimePicker, { formatRestoreDate } from './RestoreTimePicker';
 
 const RESTORE_WARNING_AR = 'تستبدل الاستعادة قاعدة البيانات كاملة بحالتها في تلك الدقيقة. تفقدون كل ما جاء بعدها. لا تنفّذ واصل الاستعادة إلا بعد تأكيدكم كتابياً.';
 const RESTORE_WARNING_EN = 'A restore replaces the whole database with its state at that minute. Everything after it is lost. Wassel carries it out only after you confirm in writing.';
@@ -50,11 +50,12 @@ function AvailableBackupsPage({ api, initialStatus, now }: { api: BackupsApi; in
   const canManageSubscription = useCan('technical', 'billing.subscriptions_manage') !== 'none';
   const [status, setStatus] = useState<BackupsStatus | null>(initialStatus ?? null);
   const [loading, setLoading] = useState(!initialStatus);
+  const [showLoading, setShowLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState<'addon' | 'restore' | null>(null);
   const [saved, setSaved] = useState<'addon' | 'restore' | null>(null);
   const [actionFailed, setActionFailed] = useState<'addon' | 'restore' | null>(null);
-  const [restoreTo, setRestoreTo] = useState(() => clampRestoreTime(new Date(now.getTime() - 60 * 60 * 1000).toISOString(), now));
+  const [restoreTo, setRestoreTo] = useState(() => new Date(Math.floor((now.getTime() - 60 * 60 * 1000) / 60_000) * 60_000).toISOString());
   const [note, setNote] = useState('');
 
   const load = useCallback(async () => {
@@ -65,6 +66,14 @@ function AvailableBackupsPage({ api, initialStatus, now }: { api: BackupsApi; in
     finally { setLoading(false); }
   }, [api]);
   useEffect(() => { if (!initialStatus) void load(); }, [initialStatus, load]);
+  useEffect(() => {
+    if (!loading || status) {
+      setShowLoading(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowLoading(true), 300);
+    return () => clearTimeout(timer);
+  }, [loading, status]);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(null), 2000);
@@ -101,8 +110,8 @@ function AvailableBackupsPage({ api, initialStatus, now }: { api: BackupsApi; in
     <p className="mt-2 text-base leading-7 text-[#6B4226]">{t('Daily copies and point-in-time recovery for this company.', 'النسخ اليومية والاستعادة لنقطة زمنية لهذه الشركة.')}</p>
   </header>;
 
-  if (!status && loading) return <main dir="rtl" className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-8 sm:py-6">{back}{heading}<div role="status" className="grid gap-4 rounded-2xl border border-[#6B4226]/20 bg-white p-6 text-base text-[#6B4226]"><span className="h-6 w-2/3 rounded-xl bg-[#E8D9C0]" /><span className="h-24 rounded-xl bg-[#E8D9C0]" />{t('Reading backup settings…', 'جارٍ قراءة إعدادات النسخ الاحتياطية…')}</div></main>;
-  if (!status) return <main dir="rtl" className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-8 sm:py-6">{back}{heading}<section className="rounded-2xl border border-[#8E2F22]/30 bg-[#F6DED8] p-5 text-[#8E2F22]"><h2 className="text-xl font-bold">{t('Backup settings could not be read', 'تعذّرت قراءة إعدادات النسخ الاحتياطية')}</h2><p className="mt-2 text-base leading-7">{t('Nothing was changed. Check the connection and try again.', 'لم يتغير شيء. تحققوا من الاتصال وأعيدوا المحاولة.')}</p><Button variant="secondary" onClick={() => void load()} disabled={loading} className="mt-4 min-h-[44px] !border-[#6B4226]/30 !text-[#6B4226] !shadow-none hover:!bg-white focus:!ring-[#B8734F]">{t('Retry', 'إعادة المحاولة')}</Button></section></main>;
+  if (!status && loading) return <main className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-8 sm:py-6">{back}{heading}{showLoading && <div role="status" className="grid gap-4 rounded-2xl border border-[#6B4226]/20 bg-white p-6 text-base text-[#6B4226]"><span className="h-6 w-2/3 rounded-xl bg-[#E8D9C0]" /><span className="h-24 rounded-xl bg-[#E8D9C0]" />{t('Reading backup settings…', 'جارٍ قراءة إعدادات النسخ الاحتياطية…')}</div>}</main>;
+  if (!status) return <main className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-8 sm:py-6">{back}{heading}<section className="rounded-2xl border border-[#6B4226]/20 bg-[#F6DED8] p-5 text-[#8E2F22]"><h2 className="text-xl font-bold">{t('Backup settings could not be read', 'تعذّرت قراءة إعدادات النسخ الاحتياطية')}</h2><p className="mt-2 text-base leading-7">{t('Nothing was changed. Check the connection and try again.', 'لم يتغير شيء. تحققوا من الاتصال وأعيدوا المحاولة.')}</p><Button variant="secondary" onClick={() => void load()} disabled={loading} className="mt-4 min-h-[44px] !border-[#6B4226]/30 !text-[#6B4226] !shadow-none hover:!bg-white focus:!ring-[#B8734F]">{t('Retry', 'إعادة المحاولة')}</Button></section></main>;
 
   const price = priceNumber(status.monthlyPriceSar);
   const openRestore = status.requests.some((request) => request.state === 'requested');
@@ -114,13 +123,13 @@ function AvailableBackupsPage({ api, initialStatus, now }: { api: BackupsApi; in
           : status.addon === 'unknown' ? t('The subscription service is not available yet.', 'خدمة الاشتراكات غير متاحة بعد.') : '';
   const restoreReason = !canManage
     ? t('A Technical administrator must give you backups management access.', 'يجب أن يمنحك مسؤول تقني صلاحية إدارة النسخ الاحتياطية.')
-    : status.addon !== 'on' ? t('Point-in-time recovery must be on first.', 'يجب تفعيل الاستعادة لنقطة زمنية أولاً.')
+    : status.addon !== 'on' ? t('Point-in-time recovery must be switched on first.', 'يجب تفعيل الاستعادة لنقطة زمنية أولاً.')
       : openRestore ? t('A restore request is already open.', 'يوجد طلب استعادة مفتوح بالفعل.') : '';
   const addonDisabled = Boolean(addonReason) || busy !== null;
   const restoreDisabled = Boolean(restoreReason) || busy !== null;
-  const money = price === null ? null : `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(price)} ريال`;
+  const money = price === null ? null : new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(price);
 
-  return <main dir="rtl" className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-8 sm:py-6">
+  return <main className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-8 sm:py-6">
     {back}{heading}
     {loadFailed && <div role="alert" className="mb-4 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]">{t('The latest refresh failed; the last known settings are still shown. Try again.', 'فشل التحديث الأخير؛ ما زالت آخر إعدادات معروفة ظاهرة. أعيدوا المحاولة.')} <button type="button" onClick={() => void load()} className="min-h-[44px] px-2 font-bold underline focus:outline-none focus:ring-2 focus:ring-[#B8734F]">{t('Retry', 'إعادة المحاولة')}</button></div>}
 
@@ -130,28 +139,27 @@ function AvailableBackupsPage({ api, initialStatus, now }: { api: BackupsApi; in
 
     <section className="mb-4 rounded-2xl border border-[#6B4226]/20 bg-white p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold text-[#302820]">{t('Point-in-time recovery', 'الاستعادة لنقطة زمنية')}</h2><p className="mt-2 text-base leading-7 text-[#6B4226]">{t('A paid add-on, charged monthly from the wallet. A Wassel operator carries out each approved change with the hosting provider.', 'خدمة مدفوعة تُخصم قيمتها شهرياً من المحفظة. ينفّذ مشغّل من واصل كل تغيير معتمد لدى مزوّد الاستضافة.')}</p></div><span className="inline-flex min-h-[28px] items-center rounded-full bg-[#E8D9C0] px-3 text-sm font-bold text-[#302820]">{ADDON_LABELS[status.addon][isAr ? 1 : 0]}</span></div>
-      <p className="mt-4 text-lg font-bold text-[#302820]">{money ? <><bdi>{money}</bdi> {t('monthly', 'شهرياً')}</> : <>{t('Price not set yet', 'لم يُحدد السعر بعد')}<span dir="ltr" className="mt-1 block text-left text-base">Price not set yet</span></>}</p>
-      {canManageSubscription && <div className="mt-4">
+      <p className="mt-4 text-lg font-bold text-[#302820]">{money ? <><bdi>{money}</bdi>{t(' SAR a month, plus VAT', ' ريال شهرياً + ضريبة القيمة المضافة')}</> : t('Price not set yet', 'لم يُحدد السعر بعد')}</p>
+      <div className="mt-4">
         <Button variant="secondary" onClick={() => void requestAddon()} disabled={addonDisabled} className="min-h-[48px] w-full !border-[#6B4226]/30 !text-[#6B4226] !shadow-none hover:!bg-white focus:!ring-[#B8734F] sm:w-auto">
           {busy === 'addon' ? <LoaderCircle size={20} className="animate-spin" aria-hidden="true" /> : saved === 'addon' ? <Check size={20} aria-hidden="true" /> : null}
-          {saved === 'addon' ? t('Request sent', 'أرسلنا الطلب') : actionFailed === 'addon' ? t('Retry the request', 'إعادة محاولة الطلب') : status.addon === 'on' ? t('Request add-on cancellation', 'طلب إيقاف الخدمة') : t('Request add-on activation', 'طلب تفعيل الخدمة')}
+          <span className="text-base">{saved === 'addon' ? t('Request sent', 'أرسلنا الطلب') : actionFailed === 'addon' ? t('Retry the request', 'إعادة محاولة الطلب') : status.addon === 'on' ? t('Request add-on cancellation', 'طلب إيقاف الخدمة') : t('Request add-on activation', 'طلب تفعيل الخدمة')}</span>
         </Button>
         {addonReason && <p className="mt-2 text-base text-[#6B4226]">{addonReason}</p>}
-        {!status.addonRequestAvailable && <p dir="ltr" className="text-left text-base text-[#6B4226]">Not available yet</p>}
         {actionFailed === 'addon' && <p role="alert" className="mt-2 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]">{t('The request was not sent and nothing changed. Check the connection, then retry.', 'لم يُرسل الطلب ولم يتغير شيء. تحققوا من الاتصال ثم أعيدوا المحاولة.')}</p>}
-      </div>}
-      {!canManageSubscription && <p className="mt-3 text-base text-[#6B4226]">{addonReason}</p>}
+      </div>
     </section>
 
     <section className="mb-4 rounded-2xl border border-[#6B4226]/20 bg-white p-4 sm:p-6">
       <h2 className="text-xl font-bold text-[#302820]">{t('Request a restore', 'طلب استعادة')}</h2>
-      <div className="mt-4 rounded-xl bg-[#F6DED8] p-4 text-[#8E2F22]"><p className="text-lg font-bold leading-8">{RESTORE_WARNING_AR}</p><p dir="ltr" className="mt-3 text-left text-base leading-7">{RESTORE_WARNING_EN}</p></div>
+      <div className="mt-4 rounded-xl bg-[#F6DED8] p-4 text-[#8E2F22]"><p dir="rtl" className="text-lg font-bold leading-8">{RESTORE_WARNING_AR}</p><p dir="ltr" className="mt-3 text-left text-base leading-7">{RESTORE_WARNING_EN}</p></div>
+      {status.addon !== 'on' && <p className="mt-4 text-base font-bold text-[#6B4226]">{t('Point-in-time recovery must be switched on first.', 'يجب تفعيل الاستعادة لنقطة زمنية أولاً.')}</p>}
       <div className="mt-5"><RestoreTimePicker value={restoreTo} onChange={setRestoreTo} now={now} isAr={isAr} disabled={!canManage || busy !== null} /></div>
       <div className="mt-4"><label htmlFor="backups-restore-note" className="mb-2 block text-base font-bold text-[#302820]">{t('Note for the operator (optional)', 'ملاحظة للمشغّل (اختيارية)')}</label><textarea id="backups-restore-note" value={note} onChange={(event) => setNote(event.target.value)} disabled={!canManage || busy !== null} maxLength={2000} className="min-h-[112px] w-full rounded-xl border border-[#6B4226]/30 bg-white p-3 text-base text-[#302820] focus:outline-none focus:ring-2 focus:ring-[#B8734F] disabled:opacity-40" /></div>
       {actionFailed === 'restore' && <p role="alert" className="mt-3 rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]">{t('The restore request was not saved and no restore started. Your choices are still here; retry.', 'لم يُحفظ طلب الاستعادة ولم تبدأ أي استعادة. اختياراتكم ما زالت هنا؛ أعيدوا المحاولة.')}</p>}
       <Button variant="secondary" onClick={() => void requestRestore()} disabled={restoreDisabled} className="mt-4 min-h-[48px] w-full !border-[#6B4226] !bg-[#6B4226] !text-[#F8F5E9] !shadow-none hover:!bg-[#6B4226] sm:w-auto">
         {busy === 'restore' ? <LoaderCircle size={20} className="animate-spin" aria-hidden="true" /> : saved === 'restore' ? <Check size={20} aria-hidden="true" /> : null}
-        {saved === 'restore' ? t('Restore request sent', 'أرسلنا طلب الاستعادة') : actionFailed === 'restore' ? t('Retry the restore request', 'إعادة إرسال طلب الاستعادة') : t('Send restore request', 'إرسال طلب الاستعادة')}
+        <span className="text-base">{saved === 'restore' ? t('Restore request sent', 'أرسلنا طلب الاستعادة') : actionFailed === 'restore' ? t('Retry the restore request', 'إعادة إرسال طلب الاستعادة') : t('Send restore request', 'إرسال طلب الاستعادة')}</span>
       </Button>
       {restoreReason && <p className="mt-2 text-base text-[#6B4226]">{restoreReason}</p>}
     </section>

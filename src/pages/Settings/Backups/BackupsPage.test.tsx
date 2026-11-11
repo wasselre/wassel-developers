@@ -1,5 +1,5 @@
-// Component checks for the OFF gate, bilingual destructive warning, wallet-only subscription
-// requests, missing-price state, restore boundaries, and the design standard's forbidden UI patterns.
+// Component checks for the OFF gate, direction, current-language pricing, wallet-only requests,
+// delayed loading, restore boundaries, and the design standard's forbidden UI patterns.
 
 import { readFileSync } from 'node:fs';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -9,21 +9,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const capability = vi.hoisted(() => ({ enabled: false }));
 const permissions = vi.hoisted(() => ({ backups: true, subscriptions: true }));
+const appStore = vi.hoisted(() => ({ language: 'ar' }));
 vi.mock('@/lib/isolation/backupsAddon', () => ({ backupsAddonCapability: capability }));
 vi.mock('@/lib/access/useAccess', () => ({
   useCan: (_kind: string, key: string) => (key === 'backups.manage' ? permissions.backups : permissions.subscriptions) ? 'all' : 'none',
 }));
 vi.mock('@/stores/appStore', () => ({
-  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: appStore.language }),
 }));
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc } }));
 
 import BackupsPage from './BackupsPage';
-import { clampRestoreTime, restoreBounds } from './RestoreTimePicker';
+import RestoreTimePicker, { restoreBounds } from './RestoreTimePicker';
 import { backupsApi, type BackupsApi, type BackupsStatus } from './client';
 
 const NOW = new Date('2026-11-12T09:00:00.000Z');
+const DEFAULT_RESTORE = '2026-11-12T08:00:00.000Z';
 const baseStatus: BackupsStatus = {
   addon: 'off', dailyBackupsDays: 7, monthlyPriceSar: null, addonRequestAvailable: true, requests: [],
 };
@@ -34,6 +36,8 @@ const fakeApi = (status: BackupsStatus = baseStatus): BackupsApi => ({
 });
 const page = (api: BackupsApi, status: BackupsStatus = baseStatus) =>
   <MemoryRouter><BackupsPage api={api} initialStatus={status} now={NOW} /></MemoryRouter>;
+const picker = (onChange: (value: string) => void, value = DEFAULT_RESTORE) =>
+  <RestoreTimePicker value={value} onChange={onChange} now={NOW} isAr={false} disabled={false} />;
 const textOf = (node: ReactTestInstance): string => node.children.map((child) =>
   typeof child === 'string' ? child : textOf(child)).join('');
 const buttonNamed = (renderer: ReactTestRenderer, name: string) => {
@@ -41,15 +45,24 @@ const buttonNamed = (renderer: ReactTestRenderer, name: string) => {
   if (!button) throw new Error(`Missing button: ${name}`);
   return button;
 };
+const buttonLabelled = (renderer: ReactTestRenderer, name: string) => {
+  const button = renderer.root.findAllByType('button').find((candidate) => candidate.props['aria-label'] === name);
+  if (!button) throw new Error(`Missing labelled button: ${name}`);
+  return button;
+};
 
 beforeEach(() => {
   capability.enabled = false;
   permissions.backups = true;
   permissions.subscriptions = true;
+  appStore.language = 'ar';
   rpc.mockReset();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('backups database client', () => {
   it('maps subscription changes to the mocked wallet RPC with quantities 1 and 0', async () => {
@@ -58,9 +71,9 @@ describe('backups database client', () => {
     await backupsApi.requestAddon(0);
     expect(rpc).toHaveBeenNthCalledWith(1, 'app_addon_request', { p_item: 'pitr', p_quantity: 1 });
     expect(rpc).toHaveBeenNthCalledWith(2, 'app_addon_request', { p_item: 'pitr', p_quantity: 0 });
-    await backupsApi.requestRestore('2026-11-12T08:00:00.000Z', 'synthetic');
+    await backupsApi.requestRestore(DEFAULT_RESTORE, 'synthetic');
     expect(rpc).toHaveBeenNthCalledWith(3, 'app_backups_request', {
-      p_action: 'restore', p_restore_to: '2026-11-12T08:00:00.000Z', p_note: 'synthetic',
+      p_action: 'restore', p_restore_to: DEFAULT_RESTORE, p_note: 'synthetic',
     });
   });
 });
@@ -72,25 +85,90 @@ describe('Settings → Backups', () => {
     expect(api.status).not.toHaveBeenCalled();
   });
 
-  it('shows the destructive warning in both languages and disables an unpriced request', () => {
+  it('uses document direction and keeps only the restore warning bilingual', () => {
     capability.enabled = true;
-    const api = fakeApi();
-    const html = renderToStaticMarkup(page(api));
-    expect(html).toContain('النسخ الاحتياطية');
+    const html = renderToStaticMarkup(page(fakeApi()));
+    expect(html).not.toContain('<main dir=');
+    expect(html.match(/dir="rtl"/g)).toHaveLength(1);
+    expect(html.match(/dir="ltr"/g)).toHaveLength(1);
     expect(html).toContain('تستبدل الاستعادة قاعدة البيانات كاملة بحالتها في تلك الدقيقة.');
     expect(html).toContain('A restore replaces the whole database with its state at that minute. Everything after it is lost. Wassel carries it out only after you confirm in writing.');
-    expect(html).toContain('Price not set yet');
     expect(html).toContain('لم يُحدد السعر بعد');
-    expect(html).toContain('dir="rtl"');
+    expect(html).not.toContain('Price not set yet');
     expect(html).not.toMatch(/[٠-٩]/);
   });
 
-  it('keeps the enable button visible but disabled with its missing-price reason', async () => {
+  it('renders English through the app store without mixed-language price states', () => {
+    capability.enabled = true;
+    appStore.language = 'en';
+    const html = renderToStaticMarkup(page(fakeApi()));
+    expect(html).toContain('<h1 class="text-2xl font-extrabold text-[#302820] sm:text-[28px]">Backups</h1>');
+    expect(html).toContain('Price not set yet');
+    expect(html).not.toContain('لم يُحدد السعر بعد');
+    expect(html).not.toContain('<main dir=');
+  });
+
+  it('formats the monthly price with VAT in Arabic and English', () => {
+    capability.enabled = true;
+    const priced = { ...baseStatus, monthlyPriceSar: 150 };
+    const arabic = renderToStaticMarkup(page(fakeApi(priced), priced));
+    expect(arabic).toContain('<bdi>150</bdi> ريال شهرياً + ضريبة القيمة المضافة');
+    expect(arabic).not.toContain('SAR a month');
+    appStore.language = 'en';
+    const english = renderToStaticMarkup(page(fakeApi(priced), priced));
+    expect(english).toContain('<bdi>150</bdi> SAR a month, plus VAT');
+    expect(english).not.toContain('ريال شهرياً');
+  });
+
+  it('keeps the enable button visible, disabled and explained without subscription permission', async () => {
+    capability.enabled = true;
+    permissions.subscriptions = false;
+    const status = { ...baseStatus, monthlyPriceSar: 150 };
+    let renderer: ReactTestRenderer;
+    await act(async () => { renderer = create(page(fakeApi(status), status)); });
+    const button = buttonNamed(renderer!, 'طلب تفعيل الخدمة');
+    expect(button.props.disabled).toBe(true);
+    expect(textOf(renderer!.root)).toContain('يجب أن يطلبها مسؤول تقني يملك صلاحية إدارة الاشتراكات.');
+    expect(button.findAllByType('span').some((span) => span.props.className === 'text-base' && textOf(span).includes('طلب تفعيل الخدمة'))).toBe(true);
+    expect(buttonNamed(renderer!, 'إرسال طلب الاستعادة').findAllByType('span').some((span) => span.props.className === 'text-base')).toBe(true);
+    await act(async () => { renderer!.unmount(); });
+  });
+
+  it('keeps the enable button disabled with its missing-price reason', async () => {
     capability.enabled = true;
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(page(fakeApi())); });
     expect(buttonNamed(renderer!, 'طلب تفعيل الخدمة').props.disabled).toBe(true);
     expect(textOf(renderer!.root)).toContain('لم يُحدد السعر بعد');
+    await act(async () => { renderer!.unmount(); });
+  });
+
+  it('shows the unavailable wallet state in the current language only', () => {
+    capability.enabled = true;
+    appStore.language = 'en';
+    const html = renderToStaticMarkup(page(fakeApi(), { ...baseStatus, addonRequestAvailable: false, monthlyPriceSar: 150 }));
+    expect(html).toContain('Not available yet');
+    expect(html).not.toContain('غير متاح بعد');
+  });
+
+  it('says the add-on must be switched on above the restore picker', () => {
+    capability.enabled = true;
+    appStore.language = 'en';
+    const html = renderToStaticMarkup(page(fakeApi(), { ...baseStatus, monthlyPriceSar: 150 }));
+    expect(html).toContain('Point-in-time recovery must be switched on first.');
+  });
+
+  it('delays the loading skeleton for 300 ms', async () => {
+    capability.enabled = true;
+    vi.useFakeTimers();
+    const api: BackupsApi = { ...fakeApi(), status: vi.fn(() => new Promise<BackupsStatus>(() => {})) };
+    let renderer: ReactTestRenderer;
+    await act(async () => { renderer = create(<MemoryRouter><BackupsPage api={api} now={NOW} /></MemoryRouter>); });
+    expect(renderer!.root.findAllByProps({ role: 'status' })).toHaveLength(0);
+    await act(async () => { vi.advanceTimersByTime(299); });
+    expect(renderer!.root.findAllByProps({ role: 'status' })).toHaveLength(0);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(renderer!.root.findAllByProps({ role: 'status' })).toHaveLength(1);
     await act(async () => { renderer!.unmount(); });
   });
 
@@ -111,28 +189,65 @@ describe('Settings → Backups', () => {
     await act(async () => { renderer!.unmount(); });
   });
 
-  it('submits only a restore request to the backups RPC and clamps it to the last seven days', async () => {
+  it('submits only a restore request to the backups RPC', async () => {
     capability.enabled = true;
     const activeStatus: BackupsStatus = { ...baseStatus, addon: 'on', monthlyPriceSar: 130 };
     const api = fakeApi(activeStatus);
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(page(api, activeStatus)); });
     await act(async () => { buttonNamed(renderer!, 'إرسال طلب الاستعادة').props.onClick(); });
-    expect(api.requestRestore).toHaveBeenCalledWith('2026-11-12T08:00:00.000Z', '');
+    expect(api.requestRestore).toHaveBeenCalledWith(DEFAULT_RESTORE, '');
     expect(api.requestAddon).not.toHaveBeenCalled();
-    const bounds = restoreBounds(NOW);
-    expect(clampRestoreTime('2026-11-01T00:00:00.000Z', NOW)).toBe(new Date(bounds.earliest).toISOString());
-    expect(clampRestoreTime('2026-11-13T00:00:00.000Z', NOW)).toBe(new Date(bounds.latest).toISOString());
     expect(renderer!.root.findAllByType('input')).toHaveLength(0);
     expect(renderer!.root.findAllByType('select')).toHaveLength(0);
     await act(async () => { renderer!.unmount(); });
   });
+});
 
-  it('shows Not available yet when the wallet RPC is absent', () => {
-    capability.enabled = true;
-    const html = renderToStaticMarkup(page(fakeApi(), { ...baseStatus, addonRequestAvailable: false, monthlyPriceSar: 130 }));
-    expect(html).toContain('Not available yet');
-    expect(html).toContain('غير متاح بعد');
+describe('restore time picker', () => {
+  it('makes 21:00 untappable at noon and never clamps it to a valid time', async () => {
+    const onChange = vi.fn();
+    let renderer: ReactTestRenderer;
+    await act(async () => { renderer = create(picker(onChange)); });
+    const late = buttonNamed(renderer!, '21:00');
+    expect(late.props.disabled).toBe(true);
+    late.props.onClick();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(buttonNamed(renderer!, '09:00').props.disabled).toBe(false);
+    await act(async () => { renderer!.unmount(); });
+  });
+
+  it('uses now minus one minute as the latest choice and disables both stepper boundaries', async () => {
+    const bounds = restoreBounds(NOW);
+    expect(new Date(bounds.latest).toISOString()).toBe('2026-11-12T08:59:00.000Z');
+    expect(new Date(bounds.earliest).toISOString()).toBe('2026-11-05T09:00:00.000Z');
+    const onChange = vi.fn();
+    let renderer: ReactTestRenderer;
+    await act(async () => { renderer = create(picker(onChange, '2026-11-12T08:59:00.000Z')); });
+    expect(buttonLabelled(renderer!, 'Increase minute').props.disabled).toBe(true);
+    expect(buttonLabelled(renderer!, 'Increase hour').props.disabled).toBe(true);
+    expect(buttonLabelled(renderer!, 'Decrease minute').props.disabled).toBe(false);
+    await act(async () => { renderer!.unmount(); });
+    await act(async () => { renderer = create(picker(onChange, '2026-11-05T09:00:00.000Z')); });
+    expect(buttonLabelled(renderer!, 'Decrease minute').props.disabled).toBe(true);
+    expect(buttonLabelled(renderer!, 'Decrease hour').props.disabled).toBe(true);
+    expect(buttonLabelled(renderer!, 'Increase minute').props.disabled).toBe(false);
+    expect(buttonNamed(renderer!, '09:00').props.disabled).toBe(true);
+    expect(buttonNamed(renderer!, '12:00').props.disabled).toBe(false);
+    await act(async () => { renderer!.unmount(); });
+  });
+
+  it('lists the newest day first and highlights the matching quick pick', async () => {
+    let renderer: ReactTestRenderer;
+    await act(async () => { renderer = create(picker(vi.fn())); });
+    expect(buttonNamed(renderer!, 'One hour ago').props['aria-pressed']).toBe(true);
+    expect(buttonNamed(renderer!, 'Three hours ago').props['aria-pressed']).toBe(false);
+    const group = renderer!.root.findAllByType('div').find((node) => node.props.role === 'group' && node.props['aria-label'] === 'Restore day')!;
+    const days = group.findAllByType('button');
+    expect(days).toHaveLength(8);
+    expect(textOf(days[0]!)).toContain('12 Nov');
+    expect(textOf(days.at(-1)!)).toContain('5 Nov');
+    await act(async () => { renderer!.unmount(); });
   });
 });
 

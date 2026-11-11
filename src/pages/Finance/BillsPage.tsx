@@ -13,6 +13,7 @@ import { lineAmount, money, qtyText, toHalalas, fromHalalas, vatPreview } from '
 import { HANDOFF_STATUS_WORDS } from '@/lib/handoffs/api';
 import { partyName, type Party } from '@/lib/parties/api';
 import { AmountLines, ConfirmStep, Empty, Field, FilePick, HandoffFiles, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName,
+  repairCostLine,
   riyadhToday, useAct, useFinApi, useFinLoad, useIsAr, useMe, useT, type Tone } from './parts';
 
 const STATUS_TONE: Record<string, Tone> = { on_hold: 'bad', ready: 'warn', registered: 'warn', approved: 'good', exported: 'info', posted: 'info', part_paid: 'info', paid: 'good', cancelled: 'quiet' };
@@ -215,6 +216,7 @@ function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
   if (!b) return <Loading />;
   const open = b.holds.filter((h) => h.status === 'open');
   const limitText = b.can.limit.limit ? money(b.can.limit.limit, isAr) : t('بلا حد', 'no limit');
+  const costNow = repairCostLine(b, isAr);
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className="app-secondary" onClick={onBack}><Back size={14} />{t('الفواتير', 'Bills')}</button>
@@ -234,8 +236,8 @@ function BillPage({ id, onBack }: { id: string; onBack: () => void }) {
           {b.order_number && <><dt className="text-charcoal/60">{t('أمر الشراء', 'Order')}</dt><dd>{b.order_number}</dd></>}
           <dt className="text-charcoal/60">{t('سجّلها', 'Registered by')}</dt><dd>{personName(b.registered_by, isAr)} · {day(b.registered_at, isAr)}</dd>
           <dt className="text-charcoal/60">{t('المسدد', 'Paid')}</dt><dd>{money(b.paid, isAr)}</dd>
-          {b.repair_cost_below && <><dt className="text-charcoal/60">{t('تكلفة الصيانة الآن', 'Repair cost now')}</dt>
-            <dd className="text-amber-800">{money(b.repair_cost_now, isAr)} · {t('أقل من الفاتورة: اتفق مع المقاول على إشعار دائن، أو سدّد حتى التكلفة المعتمدة فقط.', 'below the bill: agree a credit note with the contractor, or pay only up to the approved cost.')}</dd></>}
+          {costNow && <><dt className="text-charcoal/60">{t('تكلفة الصيانة الآن', 'Repair cost now')}</dt>
+            <dd className={costNow.below ? 'text-amber-800' : 'text-charcoal/70'}>{costNow.text}</dd></>}
         </dl>
         <AmountLines amount={b.amount} />
         {b.files.length > 0 && <ul className="flex flex-wrap gap-2 text-xs">{b.files.map((f) => <li key={f.file_id + f.kind}>
@@ -323,11 +325,11 @@ function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: ()
   if (!data) return <Loading />;
   const receipts = data.receipts.filter((r) => r.status === 'open' || r.bills.length === 0);
   // A repair waits while it has no bill, or when a new approved cost arrived for a repair billed on an earlier one.
-  const repairs = data.repairs.filter((r) => !r.bill || (r.bill.this_version === false && r.status === 'open'));
+  const unsettled = (r: RepairIn) => !!r.bill && r.bill.this_version === false && (r.status === 'open' || r.status === 'accepted');
+  const repairs = data.repairs.filter((r) => !r.bill || unsettled(r));
   /** Why a person who may take incoming handoffs on sees no button on this one. */
-  const whyNot = (h: { status: string; receiver_on: boolean; opened_by: { id: string } | null; can: { answer: boolean } }) =>
+  const whyNot = (h: { status: string; opened_by: { id: string } | null; can: { answer: boolean } }) =>
     h.status !== 'open' || !data.can.take || h.can.answer ? null
-      : !h.receiver_on ? t('المالية متوقفة؛ يُسجَّل الرد بإثبات لدى المُرسِل.', 'Finance is off; the sender records the answer with evidence.')
       : h.opened_by?.id === me ? t('أرسلتَ هذه بنفسك، فيستلمها زميل.', 'You sent this, so a colleague takes it on.')
       : t('يستلمها من يصل دوره في المالية إليها.', 'Someone whose Finance role reaches it takes it on.');
   const holds = data.legal_holds.filter((h) => h.status !== 'answered' || h.in_force);
@@ -356,7 +358,8 @@ function Inbox({ onRegisterRepair, onOpenBill, refresh }: { onRegisterRepair: ()
         {r.bill && <p className="mt-1 text-amber-800">{t('تكلفة معتمدة جديدة لصيانة لها فاتورة', 'A new approved cost for a repair already billed')}: {r.bill.ref} · {word(BILL_STATUS, r.bill.status, isAr)}. {['registered', 'on_hold', 'ready'].includes(r.bill.status) ? t('استلامها ينقل الفاتورة إليها ويطابقها من جديد.', 'Taking it on moves the bill to it and matches it again.') : t('اعتُمدت الفاتورة قبل هذه التكلفة: استلمها لتُبلِغ إدارة الأملاك، ولا تتغير الفاتورة المعتمدة.', 'The bill was approved before this cost: take it on to tell Property management; the approved bill does not change.')}</p>}
         {whyNot(r) && <p className="mt-1 text-charcoal/60">{whyNot(r)}</p>}
         <div className="mt-1 flex flex-wrap gap-2">
-          {r.status === 'open' && data.can.take && r.can.answer && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.takeRepair(r.id), reload)}>{t('استلام', 'Take on')}</button>}
+          {(r.status === 'open' || unsettled(r)) && data.can.take && r.can.answer && <button type="button" className="app-secondary" disabled={busy}
+            onClick={() => void act(() => api.takeRepair(r.id), reload)}>{r.status === 'accepted' ? t('استلام من جديد لإبلاغ إدارة الأملاك', 'Take on again to tell Property management') : t('استلام', 'Take on')}</button>}
           {data.can.take && !r.bill && <button type="button" className="app-secondary" onClick={onRegisterRepair}>{t('تسجيل فاتورة المقاول', 'Register the contractor\'s bill')}</button>}
           {r.bill && <button type="button" className="app-secondary" onClick={() => onOpenBill(r.bill!.id)}>{t('فتح الفاتورة', 'Open the bill')} {r.bill.ref}</button>}
         </div>
@@ -416,7 +419,9 @@ export default function BillsPage() {
     {list.data && (bills.length === 0 ? <Empty text={t('لا فواتير هنا.', 'No bills here.')} /> : <ul className="grid gap-2 md:grid-cols-2">{bills.map((b) => <li key={b.id}>
       <button type="button" className="w-full space-y-1 rounded-xl border border-[#e3ccb866] bg-white p-3 text-start text-xs hover:border-[#6B4226]" onClick={() => open(b.id)}>
         <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{b.ref}</strong><span>{nameOf(b.supplier, isAr)}</span>
-          <Pill tone={STATUS_TONE[b.status]} text={word(BILL_STATUS, b.status, isAr)} />{b.manual && <Pill tone="warn" text={t('يدوية', 'Manual')} />}</div>
+          <Pill tone={STATUS_TONE[b.status]} text={word(BILL_STATUS, b.status, isAr)} />{b.manual && <Pill tone="warn" text={t('يدوية', 'Manual')} />}
+          {repairCostLine(b, isAr) && <Pill tone={repairCostLine(b, isAr)!.below ? 'warn' : 'info'}
+            text={repairCostLine(b, isAr)!.below ? t('تكلفة الصيانة الآن أقل', 'Repair cost now lower') : t('تكلفة الصيانة الآن أعلى', 'Repair cost now higher')} />}</div>
         <div className="flex flex-wrap items-center justify-between gap-2"><span>{b.bill_number} · {day(b.bill_date, isAr)}{b.order_number ? ` · ${b.order_number}` : ''}</span>
           <span className="tabular-nums">{money(b.amount?.before_vat, isAr)} · <strong>{money(b.amount?.total, isAr)}</strong></span></div>
         {b.hold_kinds.length > 0 && <div className="flex flex-wrap gap-1">{b.hold_kinds.map((k) => <Pill key={k} tone="bad" text={word(HOLD_KIND, k, isAr)} />)}</div>}

@@ -42,7 +42,7 @@ const billRow = (id: string, ref: string, status: BillRow['status'], a: Amount, 
 const BILLS: BillRow[] = [
   billRow('b1', 'FB-000001', 'on_hold', amt('10000.00', '15.00', '1500.00', '11500.00')),
   billRow('b2', 'FB-000002', 'ready', amt('4000.00', '15.00', '600.00', '4600.00'), { supplier: label(S2), source: 'repair', order_id: null, order_number: null, cost_code: CODES[2]! }),
-  billRow('b3', 'FB-000003', 'approved', amt('500.00', '15.00', '75.00', '575.00'), { source: 'other', order_id: null, order_number: null }),
+  billRow('b3', 'FB-000003', 'approved', amt('500.00', '15.00', '75.00', '575.00'), { source: 'repair', order_id: null, order_number: null, repair_cost_now: '690.00', repair_cost_below: false }),
   billRow('b4', 'FB-000004', 'posted', amt('4000.00', '0.00', '0.00', '4000.00'), { paid: '2000.00', status: 'part_paid' }),
 ];
 const LIMIT = { limit: params.get('role') === 'controller' ? '50000.00' : null, roles: ['finance_controller'] };
@@ -146,7 +146,7 @@ const api: FinApi = {
         decided_at: null, decision_reason: null, payment: null, legal_hold: false, version: 1, bank_still_verified: true,
         bank: { id: 'k2', bank_name: 'Test Bank', account_name: 'Panels Trading Co.', iban: 'SA07 •••• 9911', iban_masked: true, status: 'verified',
           also_on_parties: [{ id: 'p9', name_ar: 'مؤسسة مشابهة', name_en: 'A similar firm' }] } },
-      { id: 'pr3', ref: 'PR-00003', bill: BILLS[3]!, amount: '300.00', status: 'approved', note: null, requested_by: other, requested_at: now, decided_by: other,
+      { id: 'pr3', ref: 'PR-00003', bill: { ...BILLS[3]!, repair_cost_now: '3500.00', repair_cost_below: true }, amount: '300.00', status: 'approved', note: null, requested_by: other, requested_at: now, decided_by: other,
         decided_at: now, decision_reason: null, payment: null, legal_hold: true, version: 2, bank_still_verified: true,
         bank: { id: 'k1', bank_name: 'Test Bank', account_name: 'Panels Trading Co.', iban: 'SA03 •••• 4321', iban_masked: true, status: 'verified', also_on_parties: [] } }] }),
   requestPayment: async () => ok('requestPayment', {} as never), decidePayment: async () => ok('decidePayment', {} as never),

@@ -9,7 +9,7 @@ import { finRequestKey, type PayableBill, type PaymentRequest } from '@/lib/fina
 import { PAYMENT_STATUS, word } from '@/lib/finance/labels';
 import { money } from '@/lib/finance/money';
 import { ALSO_ON_PARTIES_WORDS, ibanForDisplay } from '@/lib/parties/api';
-import { ConfirmStep, Empty, Field, FilePick, Heading, Loading, Note, Pill, ReasonForm, Refusal, Section, day, nameOf, personName, riyadhToday,
+import { ConfirmStep, Empty, Field, FilePick, Heading, Loading, Note, Pill, ReasonForm, Refusal, RepairCostNote, Section, day, nameOf, personName, repairCostLine, riyadhToday,
   useAct, useFinApi, useFinLoad, useIsAr, useT, type Tone } from './parts';
 
 const TONE: Record<string, Tone> = { requested: 'warn', approved: 'info', rejected: 'bad', paid: 'good', cancelled: 'quiet' };
@@ -22,7 +22,8 @@ function RequestForm({ bill, onDone, onClose }: { bill: PayableBill; onDone: () 
   const { busy, error, act } = useAct();
   return <form className="space-y-2 rounded-lg bg-cream/30 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.requestPayment(bill.id, amount, note || null, key), onDone); }}>
     <div className="flex flex-wrap items-end gap-2">
-      <Field label={t('المبلغ (ر.س)', 'Amount (SAR)')} hint={`${t('يمكن طلب', 'Can be asked for')}: ${money(bill.askable, isAr)}`}>
+      <Field label={t('المبلغ (ر.س)', 'Amount (SAR)')} hint={`${t('يمكن طلب', 'Can be asked for')}: ${money(bill.askable, isAr)}`
+        + (repairCostLine(bill, isAr)?.below ? ` · ${t('تكلفة الصيانة المعتمدة', 'approved repair cost')}: ${money(bill.repair_cost_now, isAr)}` : '')}>
         <input className="form-input w-40 text-xs" dir="ltr" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       <Field label={t('ملاحظة', 'Note')}><input className="form-input w-56 max-w-full text-xs" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
       <button type="submit" className="app-button" disabled={busy}><Send size={14} />{t('طلب السداد', 'Request payment')}</button>
@@ -55,6 +56,7 @@ function RequestCard({ r, me, can, onDone }: { r: PaymentRequest; me: string; ca
   const [mode, setMode] = useState<'none' | 'reject' | 'record' | 'cancel' | 'approve'>('none');
   const { busy, error, act } = useAct();
   const mine = r.requested_by?.id === me;
+  const canCancel = can.request || can.approve;
   return <li className="space-y-2 rounded-lg border border-[#e3ccb866] p-3 text-xs">
     <div className="flex flex-wrap items-center gap-2">
       <strong>{r.ref}</strong><span>{r.bill.ref} · {nameOf(r.bill.supplier, isAr)}</span>
@@ -64,6 +66,7 @@ function RequestCard({ r, me, can, onDone }: { r: PaymentRequest; me: string; ca
     </div>
     {r.bank && <p>{r.bank.bank_name} · {r.bank.account_name} · {ibanForDisplay(r.bank.iban)}
       {!r.bank_still_verified && <> · <span className="text-red-700">{t('لم يعد متحققاً منه', 'no longer verified')}</span></>}</p>}
+    <RepairCostNote bill={r.bill} />
     {(r.bank?.also_on_parties?.length ?? 0) > 0 && <p className="text-amber-800">{ALSO_ON_PARTIES_WORDS[isAr ? 0 : 1]} ({(r.bank?.also_on_parties ?? []).map((x) => nameOf(x, isAr)).join(isAr ? '، ' : ', ')})</p>}
     <p className="text-charcoal/70">{t('طلبه', 'Requested by')} {personName(r.requested_by, isAr)} · {day(r.requested_at, isAr)}
       {r.decided_by && ` · ${r.status === 'rejected' ? t('رفضه', 'rejected by') : t('اعتمده', 'approved by')} ${personName(r.decided_by, isAr)}`}</p>
@@ -81,8 +84,12 @@ function RequestCard({ r, me, can, onDone }: { r: PaymentRequest; me: string; ca
         </>)}
       {r.status === 'approved' && can.record && <button type="button" className="app-button" disabled={r.legal_hold || !r.bank_still_verified}
         onClick={() => setMode('record')}>{t('تسجيل الإثبات', 'Record the evidence')}</button>}
-      {r.status === 'approved' && can.record && r.legal_hold && <span className="w-full text-red-700">{t('انتظر حتى يرفع القسم القانوني الإيقاف، أو ألغِ هذا الطلب.', 'Wait until Legal lifts the hold, or cancel this request.')}</span>}
-      {r.status === 'approved' && can.record && !r.legal_hold && !r.bank_still_verified && <span className="w-full text-red-700">{t('ألغِ هذا الطلب، واطلب التحقق من الحساب، ثم اطلب السداد من جديد.', 'Cancel this request, have the account verified, then ask again.')}</span>}
+      {r.status === 'approved' && can.record && r.legal_hold && <span className="w-full text-red-700">{canCancel
+        ? t('انتظر حتى يرفع القسم القانوني الإيقاف، أو ألغِ هذا الطلب.', 'Wait until Legal lifts the hold, or cancel this request.')
+        : t('انتظر حتى يرفع القسم القانوني الإيقاف، أو اطلب ممن طلب السداد أو اعتمده إلغاءه.', 'Wait until Legal lifts the hold, or ask the requester or approver to cancel this request.')}</span>}
+      {r.status === 'approved' && can.record && !r.legal_hold && !r.bank_still_verified && <span className="w-full text-red-700">{canCancel
+        ? t('ألغِ هذا الطلب، واطلب التحقق من الحساب، ثم اطلب السداد من جديد.', 'Cancel this request, have the account verified, then ask again.')
+        : t('اطلب ممن طلب السداد أو اعتمده إلغاء هذا الطلب؛ ويُطلب السداد من جديد بعد التحقق من الحساب.', 'Ask the requester or approver to cancel this request; payment is asked for again once the account is verified.')}</span>}
       {(r.status === 'requested' || r.status === 'approved') && (can.request || can.approve) && <button type="button" className="app-secondary" onClick={() => setMode('cancel')}>{t('إلغاء الطلب', 'Cancel request')}</button>}
     </div>}
     {mode === 'approve' && <ConfirmStep busy={busy} action={t('نعم، اعتمد السداد', 'Yes, approve the payment')} onBack={() => setMode('none')}
@@ -119,7 +126,7 @@ export default function PaymentsPage() {
               <span className="ms-auto tabular-nums">{t('المتبقي', 'Outstanding')} <strong>{money(b.outstanding, isAr)}</strong></span></div>
             {!b.has_verified_bank && <p className="text-amber-800">{t('لا حساب بنكي متحقق منه للمورد؛ أضفه في قسم المستفيدين ويتحقق منه زميل.', 'The supplier has no verified bank account; add it under Payees and a colleague verifies it.')}</p>}
             {b.legal_hold && <p className="text-red-700">{t('على المورد إيقاف قانوني.', 'Legal holds this supplier.')}</p>}
-            {b.repair_cost_below && <p className="text-amber-800">{t('تكلفة الصيانة المعتمدة الآن', 'The repair\'s approved cost is now')} {money(b.repair_cost_now, isAr)}{t('، ', ', ')}{t('أقل من الفاتورة: اتفق مع المقاول على إشعار دائن، أو سدّد حتى التكلفة المعتمدة فقط.', 'below the bill: agree a credit note with the contractor, or pay only up to the approved cost.')}</p>}
+            <RepairCostNote bill={b} />
             {asking === b.id ? <RequestForm bill={b} onClose={() => setAsking(null)} onDone={async () => { setAsking(null); await reload(); }} />
               : Number(b.askable) > 0 && b.has_verified_bank && !b.legal_hold && data.can.on && <button type="button" className="app-secondary" onClick={() => setAsking(b.id)}>{t('طلب السداد', 'Request payment')}</button>}
           </li>)}</ul>}

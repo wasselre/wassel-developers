@@ -8,7 +8,7 @@ import { Check, FileUp, Loader2, Paperclip, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { FinApiContext, type Amount, type FinApi, type HandoffFile, type Pair } from '@/lib/finance/api';
 import { finError } from '@/lib/finance/labels';
-import { money, rateText } from '@/lib/finance/money';
+import { money, rateText, toHalalas } from '@/lib/finance/money';
 import { dayText } from '@/lib/commerce/format';
 import type { PersonRef } from '@/lib/parties/api';
 
@@ -178,6 +178,26 @@ export function HandoffFiles({ files }: { files: HandoffFile[] | undefined }) {
       : <span className="inline-flex items-center gap-1 text-charcoal/60" title={t('اطلب من المرسِل إتاحة الملف لك', 'Ask the sender for access to this file')}>
           <Paperclip size={12} />{f.name ?? t('ملف', 'File')} · {t('اطلب الإتاحة من المرسِل', 'ask the sender for access')}</span>}
   </li>)}</ul>;
+}
+
+/** Property management's approved cost for a repair whose bill was approved before it, when it differs from the bill
+ *  (R25-B-2): below the bill, Finance decides how the difference is handled; above it, the difference is not billed
+ *  in this version (how it should be billed is the owner's open question). */
+export function repairCostLine(bill: { repair_cost_now?: string | null; amount?: Amount | null } | null | undefined, isAr: boolean): { below: boolean; text: string } | null {
+  const now = toHalalas(bill?.repair_cost_now); const total = toHalalas(bill?.amount?.total);
+  if (now === null || total === null || now === total) return null;
+  const fig = money(bill?.repair_cost_now, isAr);
+  return now < total
+    ? { below: true, text: isAr ? `تكلفة الصيانة المعتمدة الآن ${fig}، أقل من الفاتورة: اتفق مع المقاول على إشعار دائن، أو سدّد حتى التكلفة المعتمدة فقط.`
+        : `The repair's approved cost is now ${fig}, below the bill: agree a credit note with the contractor, or pay only up to the approved cost.` }
+    : { below: false, text: isAr ? `تكلفة الصيانة المعتمدة الآن ${fig}، أعلى من الفاتورة: لا يُفوتَر الفرق في هذا الإصدار.`
+        : `The repair's approved cost is now ${fig}, above the bill: the difference is not billed in this version.` };
+}
+
+/** That line, in amber when the approved cost is below the bill. */
+export function RepairCostNote({ bill }: { bill: { repair_cost_now?: string | null; amount?: Amount | null } | null | undefined }) {
+  const line = repairCostLine(bill, useIsAr());
+  return line ? <p className={line.below ? 'text-amber-800' : 'text-charcoal/70'}>{line.text}</p> : null;
 }
 
 /** The signed-in person's id, to tell their own items from colleagues'. */

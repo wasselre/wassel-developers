@@ -116,6 +116,7 @@ const READ_ONLY_RPCS: Readonly<Record<string, readonly string[]>> = {
   app_sales_catalog: [],
   app_sales_policy_read: [],
   app_sales_settings: [],
+  app_setup_status: [],
   app_task_calls: [],
   app_inventory_snapshot_lean: [],
   app_whatsapp_insights: [],

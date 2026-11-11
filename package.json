@@ -20,6 +20,7 @@
     "prebuild": "node scripts/check-isolation.mjs",
     "prepreview": "node scripts/check-isolation.mjs --runtime",
     "test:sales:db": "node scripts/test-sales-database.mjs",
+    "test:setup:db": "node scripts/test-setup-database.mjs",
     "generate:sales": "node scripts/generate-sales-catalog.mjs && node scripts/generate-sales-migration.mjs"
   },
   "dependencies": {

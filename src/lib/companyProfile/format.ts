@@ -25,6 +25,7 @@ export interface PublicCompanyProfile {
 export interface CompanyProfile extends PublicCompanyProfile {
   stamp_path: string | null;
   commercial_registration: string;
+  vat_number: string;
   version: number;
   updated_by: string | null;
   updated_at: string;

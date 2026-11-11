@@ -8,6 +8,7 @@ import AppLayout from '@/components/layout/AppLayout';
 import ToastContainer from '@/components/ui/Toast';
 import UpdateBanner from '@/components/UpdateBanner';
 const HomePage = lazy(() => import('@/pages/Home/HomePage'));
+const SetupPage = lazy(() => import('@/pages/Setup/SetupPage'));
 const ModelBuilderPage = lazy(() => import('@/pages/Builder/ModelBuilderPage'));
 const BuilderAgentPage = lazy(() => import('@/pages/Builder/BuilderAgentPage'));
 const RecordListPage = lazy(() => import('@/pages/Records/RecordListPage'));
@@ -402,6 +403,7 @@ export default function App() {
           }
         >
           <Route path="/" element={<HomePage />} />
+          <Route path="/setup" element={<RequirePageAccess pageId="setup"><SetupPage /></RequirePageAccess>} />
           {/* Phase 3 · B5. /files is the Business Files Library when the flag
               is on and the folder-first page when it is off — FilesRoot is the
               whole of that switch, and the batch's rollback boundary. */}

@@ -7,6 +7,7 @@ import { PROCUREMENT_PAGE_GRANTS } from '@/lib/procurement/pageGrants';
 import { FINANCE_PAGE_GRANTS } from '@/lib/finance/pageGrants';
 import { LEGAL_PAGE_GRANTS } from '@/lib/legal/pageGrants';
 import { HR_PAGE_GRANTS } from '@/lib/hr/pageGrants';
+import { SETUP_PAGE_GRANTS } from '@/lib/setup/pageGrants';
 
 export interface PageGrant {
   kind: WorkspaceKind;
@@ -132,6 +133,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   ...FINANCE_PAGE_GRANTS,
   ...LEGAL_PAGE_GRANTS,
   ...HR_PAGE_GRANTS,
+  ...SETUP_PAGE_GRANTS,
 };
 
 /** Every app page decided by workspace permissions. */

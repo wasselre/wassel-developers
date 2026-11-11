@@ -32,6 +32,12 @@ export const useAccessStore = create<AccessState>((set, get) => ({
 export function scopeFor(me: MyAccess | null, kind: WorkspaceKind, key: string): Scope {
   if (!me) return 'none';
   if (me.is_owner) return 'all';
+  if (kind === 'system') {
+    return me.workspaces.reduce<Scope>((best, workspace) => {
+      const scope = workspace.permissions[key];
+      return scope && atLeast(scope, best) ? scope : best;
+    }, 'none');
+  }
   const ws = me.workspaces.find((w) => w.kind === kind);
   return (ws?.permissions[key] as GrantScope | undefined) ?? 'none';
 }

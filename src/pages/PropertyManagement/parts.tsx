@@ -6,7 +6,7 @@
 import { useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { dayText } from '@/lib/commerce/format';
+import { dayText, sar } from '@/lib/commerce/format';
 import {
   EVIDENCE_BY_COLLEAGUE_WORDS, EVIDENCE_HINT_WORDS, HANDOFF_EVENT_WORDS, HANDOFF_MODE_WORDS, HANDOFF_STATUS_WORDS, RECEIVER_OFF_WORDS,
 } from '@/lib/handoffs/api';
@@ -163,7 +163,12 @@ function HandoffItem({ h, receiverOn, onChanged, onWithdraw, showVersion }: {
   const done = async () => { setMode(null); await onChanged(); };
   const answer = h.answer ?? {};
   const numbers = [answer.request_number ? `${t('رقم الطلب', 'Request no.')} ${text(answer.request_number)}` : '',
-    answer.order_number ? `${t('أمر الشراء', 'Order no.')} ${text(answer.order_number)}` : ''].filter(Boolean);
+    answer.order_number ? `${t('أمر الشراء', 'Order no.')} ${text(answer.order_number)}` : '',
+    // Finance's earlier bill, beside the cost now approved (billed_earlier, R26-U-5).
+    h.outcome === 'billed_earlier' && answer.bill_number ? `${t('فاتورة المقاول', 'Contractor\'s bill')} ${text(answer.bill_number)}` : '',
+    h.outcome === 'billed_earlier' && answer.bill_total ? `${t('مبلغها', 'its total')} ${sar(answer.bill_total, isAr)}` : '',
+    h.outcome === 'billed_earlier' && answer.approved_total ? `${t('التكلفة المعتمدة الآن', 'cost approved now')} ${sar(answer.approved_total, isAr)}` : ''].filter(Boolean);
+  const earlierAbove = h.outcome === 'billed_earlier' && answer.below_bill !== true && Number(answer.approved_total) > Number(answer.bill_total);
   const legal = h.type === 'pm_agreement_review' || h.type === undefined;
   const canEvidence = Boolean(detail.data?.can.record_evidence) && live && !receiverOn;
   return <li className="space-y-1 rounded-lg border border-[#e3ccb866] p-2 text-xs">
@@ -177,7 +182,8 @@ function HandoffItem({ h, receiverOn, onChanged, onWithdraw, showVersion }: {
       <span className="text-charcoal/60">{t('أُرسلت', 'Sent')} {momentText(h.opened_at, isAr)}{h.opened_by ? ` · ${personText(h.opened_by, isAr)}` : ''}</span>
     </div>
     {numbers.length > 0 && <p>{numbers.join(' · ')}</p>}
-    {h.outcome === 'billed_earlier' && answer.below_bill === true && <p>{t('والتكلفة الجديدة أقل من الفاتورة.', 'The new cost is below the bill.')}</p>}
+    {h.outcome === 'billed_earlier' && answer.below_bill === true && <p>{t('التكلفة الجديدة أقل من الفاتورة؛ تقرّر المالية معالجة الفرق.', 'The new cost is below the bill; Finance decides how the difference is handled.')}</p>}
+    {earlierAbove && <p>{t('التكلفة الجديدة أعلى من الفاتورة؛ لا يُفوتر الفرق في هذه النسخة.', 'The new cost is above the bill; the difference is not billed in this version.')}</p>}
     {text(answer.conditions) && <p>{t('الشروط', 'Conditions')}: {text(answer.conditions)}</p>}
     {text(answer.notes) && <p>{t('التعديلات المطلوبة', 'Changes asked for')}: {text(answer.notes)}</p>}
     {h.status === 'answered' && h.answered_mode && <p className="text-charcoal/70">{HANDOFF_MODE_WORDS[h.answered_mode][isAr ? 0 : 1]}
@@ -185,7 +191,7 @@ function HandoffItem({ h, receiverOn, onChanged, onWithdraw, showVersion }: {
     {h.reason && ['withdrawn', 'refused'].includes(h.status) && <p>{t('السبب', 'Reason')}: {storedText(h.reason, isAr)}</p>}
     {h.type && h.status === 'answered' && h.answered_mode !== 'manual' && (h.committed
       ? <p className="text-charcoal/70">{h.type === 'pm_repair_cost' ? t('اعتمدت المالية الفاتورة، فيبقى الطلب كما هو ويُكمَل.', 'Finance approved the bill, so the repair stays as it is and is completed.')
-        : t('طلبت المشتريات الشراء، فيبقى الطلب كما هو ويُكمَل.', 'Procurement has ordered it, so the repair stays as it is and is completed.')}</p>
+        : t('أصدرت المشتريات أمر الشراء، فيبقى الطلب كما هو ويُكمَل.', 'Procurement has ordered it, so the repair stays as it is and is completed.')}</p>
       : h.receiver_cancelled
       ? <p className="text-charcoal/70">{h.type === 'pm_repair_cost' ? t('ألغت المالية ما أنشأته منها، فلم تعد تمسك الطلب.', 'Finance cancelled what it made from it, so it no longer holds the repair.')
         : t('ألغت المشتريات ما أنشأته منها، فلم تعد تمسك الطلب.', 'Procurement cancelled what it made from it, so it no longer holds the repair.')}</p>

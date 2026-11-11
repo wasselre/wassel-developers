@@ -39,6 +39,7 @@ await load('_pm_fixes_r9.sql');
 await load('_pm_routing.sql');
 await load('_pm_fixes_r21.sql');
 await load('_pm_fixes_r24.sql');
+await load('_pm_fixes_r27.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const scalar = async (sql, args = []) => Object.values((await q(sql, args))[0] ?? { v: null })[0];
@@ -878,6 +879,13 @@ await check('R24: a repair Procurement ordered, or whose bill Finance approved, 
   }
   const row = (await call(U.maint, 'app_pm_request_routing', r)).handoffs[0];
   assert.deepEqual([row.live, row.committed, row.receiver_cancelled], [true, true, false]);
+  // Procurement cancelled its request after all: nothing is committed or held any more (R26-B-3), and
+  // withdrawing it is already done (R26-B-2).
+  await db.query(`update app_proc_requests set status = 'cancelled' where id = $1`, [PR]);
+  const freed = (await call(U.maint, 'app_pm_request_routing', r)).handoffs[0];
+  assert.deepEqual([freed.live, freed.committed, freed.receiver_cancelled], [false, false, true]);
+  const settled = await call(U.maint, 'app_pm_route_action', 'withdraw', { id: r, handoff_id: b.handoff_id, reason: 'Nothing left' });
+  assert.deepEqual([settled.settled, settled.status], [true, 'answered']);
 
   // Finance's bill: cancelled there while it is not approved; once approved, the repair stays.
   const r2 = await officeRepair('Fix the roof hatch', '650');
@@ -886,8 +894,10 @@ await check('R24: a repair Procurement ordered, or whose bill Finance approved, 
   await db.query(`insert into app_fin_bills values ($1, 'ready')`, [BILL]);
   await answer(s2.handoff_id, 'app_fin_bills', BILL, 'bill_registered', { bill_id: BILL });
   assert.ok((await refusalText(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed' }))?.startsWith('route_acted_on: Finance'));
-  await db.query(`update app_fin_bills set status = 'approved' where id = $1`, [BILL]);
-  assert.ok((await refusalText(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed' }))?.startsWith('route_committed: Finance'));
+  await db.exec(`ALTER TABLE app_fin_bills ADD COLUMN IF NOT EXISTS bill_number text`);
+  await db.query(`update app_fin_bills set status = 'approved', bill_number = 'INV-2026-77' where id = $1`, [BILL]);
+  const approvedText = await refusalText(U.maint, 'app_pm_maintenance_action', 'cancel', { id: r2, reason: 'Not needed' });
+  assert.ok(approvedText?.startsWith('route_committed: Finance') && approvedText.includes('INV-2026-77'), approvedText ?? 'no refusal');
   assert.equal((await call(U.maint, 'app_pm_request_routing', r2)).handoffs[0].committed, true);
 });
 
@@ -906,6 +916,9 @@ await check('R24: a review Legal refused never covers, so it is sent again even 
   assert.ok(payload.note.includes('رسوم 7.5٪ من الإيجار المحصّل') && payload.note.includes('تحصيل الإيجار: نعم'), payload.note);
   assert.ok(payload.note.includes('fee 7.5% of rent collected; may collect rent: yes; may sign leases: no; repair approval limit: 1,500.00 SAR'), payload.note);
   assert.ok(!payload.note.includes('Owner of Apartment 4'));
+  // Each line keeps its own direction where Legal shows it (R26-U-6).
+  const [arLine, enLine] = payload.note.split(String.fromCharCode(10));
+  assert.deepEqual([arLine.endsWith(String.fromCharCode(0x200f)), enLine.endsWith(String.fromCharCode(0x200e))], [true, true]);
   await call(U.boss, 'app_handoff_record_evidence', h1, today, 'Cleared by the lawyer', null);
   // New terms (stale), sent again, refused by Legal, and the new terms rejected: the agreement is as Legal cleared it, but the latest review is refused.
   const added = (await call(U.mgr1, 'app_pm_agreement_action', 'terms_add', { id: ag, effective_from: day(30), fee_basis: 'fixed_monthly', fee_fixed: '400' })).id;

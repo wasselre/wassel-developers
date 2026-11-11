@@ -187,7 +187,10 @@ const api: PmApi = {
       : acted
       ? handoff('h1', { type: 'pm_repair_buying', status: 'answered', answered_mode: 'workspace', outcome: 'request_created', answer: { request_number: 'PR-2026-0042' }, live: true, receiver_cancelled: false })
       : handoff('h1', { type: 'pm_repair_buying', live: true, receiver_cancelled: false }),
-      handoff('h00', { type: 'pm_repair_cost', status: 'answered', answered_mode: 'workspace', outcome: 'bill_registered', live: false, receiver_cancelled: true,
+      params.get('earlier') === '1'
+        ? handoff('h00', { type: 'pm_repair_cost', status: 'answered', answered_mode: 'workspace', outcome: 'billed_earlier', live: true, receiver_cancelled: false, committed: true,
+          answer: { bill_number: 'INV-2026-77', bill_total: '575.00', approved_total: '500.00', below_bill: true }, opened_by: QA_PERSON, opened_at: new Date(Date.now() - 86400000).toISOString() })
+        : handoff('h00', { type: 'pm_repair_cost', status: 'answered', answered_mode: 'workspace', outcome: 'bill_registered', live: false, receiver_cancelled: true,
         opened_by: QA_PERSON, opened_at: new Date(Date.now() - 86400000).toISOString() }),
       handoff('h0', { type: 'pm_repair_cost', status: 'withdrawn', reason: 'Repair cancelled: Bought by head office instead', live: false, receiver_cancelled: false,
         opened_by: QA_PERSON, opened_at: new Date(Date.now() - 86400000 * 2).toISOString() })] : [],

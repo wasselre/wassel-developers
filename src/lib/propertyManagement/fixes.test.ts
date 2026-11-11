@@ -113,6 +113,12 @@ describe('property management fixes: words', () => {
       .toBe('Finance has approved the bill, so the repair stays as it is: complete it.');
     expect(pmError(new Error('request_state: Complete the work first'), false)).toBe('Record the work as done first, then close the repair.');
     expect(pmError(new Error('legal_review_stale: x'), false)).toContain('or its terms');
+    // R26-U-3, R26-U-5: "issued the order" in Arabic; Finance's refusal names its bill.
+    expect(pmError(new Error(ordered), true)).toContain('أصدرت المشتريات أمر الشراء PO-2026-0031');
+    expect(pmError(new Error('route_committed: Finance has approved bill INV-2026-77, so the repair stays as it is; complete it'), false))
+      .toBe('Finance has approved the bill INV-2026-77, so the repair stays as it is: complete it.');
+    expect(pmError(new Error('route_committed: Finance has approved bill without a number, so the repair stays as it is; complete it'), false))
+      .toBe('Finance has approved the bill, so the repair stays as it is: complete it.');
     for (const outcome of ['request_created', 'ordered', 'received', 'bill_registered', 'approved', 'posted', 'paid', 'billed_earlier']) {
       expect(word(REPAIR_OUTCOME, outcome, true), outcome).toMatch(/[؀-ۿ]/);
       expect(word(REPAIR_OUTCOME, outcome, false), outcome).not.toBe(outcome);

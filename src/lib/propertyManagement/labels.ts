@@ -438,11 +438,15 @@ export function pmError(e: unknown, isAr: boolean): string {
     if (rest.startsWith('Procurement')) {
       const order = /ordered it as (\S+),/.exec(rest)?.[1];
       const what = order && order !== 'an' ? order : '';
-      return isAr ? `طلبت المشتريات الشراء${what ? ` (أمر الشراء ${what})` : ''}، فيبقى الطلب كما هو: أكمله.`
+      return isAr ? `أصدرت المشتريات أمر الشراء${what ? ` ${what}` : ''}، فيبقى الطلب كما هو: أكمله.`
         : `Procurement has ordered it${what ? ` (order ${what})` : ''}, so the repair stays as it is: complete it.`;
     }
     if (rest.startsWith('Finance')) {
-      return isAr ? 'اعتمدت المالية الفاتورة، فيبقى الطلب كما هو: أكمله.' : 'Finance has approved the bill, so the repair stays as it is: complete it.';
+      // The bill's own number when Finance's bill has one (R26-U-5).
+      const bill = /approved bill (.+?), so the repair/.exec(rest)?.[1];
+      const named = bill && bill !== 'without a number' ? bill : '';
+      return isAr ? `اعتمدت المالية الفاتورة${named ? ` ${named}` : ''}، فيبقى الطلب كما هو: أكمله.`
+        : `Finance has approved the bill${named ? ` ${named}` : ''}, so the repair stays as it is: complete it.`;
     }
   }
   if (code === 'route_acted_on') {

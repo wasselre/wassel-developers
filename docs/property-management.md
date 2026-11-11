@@ -15,10 +15,11 @@ Migrations, in order:
 | `20261110110000_pm_fixes_intake.sql` | Fixes, part 1 (November 2026): search before creating, safe retries, a unit always has someone in charge, a sold unit's buyer as owner, one bill per repair, the assignee opens their repair. See "Fixes of November 2026" below |
 | `20261111140200_pm_fixes_r9.sql` | Fixes, part 1, corrections from the post-release reviews (R9): edits and moves are searched like additions, every way a bill opens is checked, and Finance lists posted bills left on cancelled repairs |
 | `20261111160000_pm_routing.sql` | Fixes, part 2: who pays routes a repair (Procurement, Finance, the warranty or the tenant), contractors on the shared supplier list, Legal's review of an agreement, and a new repair's request key. See "Part 2" under "Fixes of November 2026" |
-| `20261111168000_pm_fixes_r24.sql` | Fixes, part 2, corrections from the recheck (R24): a repair Procurement ordered or whose bill Finance approved stays and is completed, a refused review is sent again, resends compare the whole content, and Legal sees the terms. See "Corrections after release (R24)" |
 | `20261111164000_pm_fixes_r21.sql` | Fixes, part 2, corrections from the post-release reviews (R21): cancelling a repair takes its handoffs with it, a handoff Procurement or Finance acted on is undone there, both ways start from an approved quote, and Legal's clearance covers the terms. See "Corrections after release (R21)" |
+| `20261111168000_pm_fixes_r24.sql` | Fixes, part 2, corrections from the recheck (R24): a repair Procurement ordered or whose bill Finance approved stays and is completed, a refused review is sent again, resends compare the whole content, and Legal sees the terms. See "Corrections after release (R24)" |
+| `20261111170000_pm_fixes_r27.sql` | Fixes, part 2, the owner's last small round (R27, on the final recheck R26): a cancelled Procurement request is never "committed", Finance's committed refusal names the bill, withdrawing a handoff already settled is done, and the terms note for Legal keeps each line's direction. See "Last round (R27)" |
 
-All six are additive and backward compatible. Every table has row security on and no grants: browsers read and write only through the `app_pm_*` functions, which check the permission and the caller's scope, write to `app_pm_log` (append-only), and refuse with a stable code before a colon (`unit_not_found: …`) and a `WS4xx` SQLSTATE. `src/lib/propertyManagement/labels.ts` (`pmError`) words every refusal in Arabic and English.
+All of them are additive and backward compatible. Every table has row security on and no grants: browsers read and write only through the `app_pm_*` functions, which check the permission and the caller's scope, write to `app_pm_log` (append-only), and refuse with a stable code before a colon (`unit_not_found: …`) and a `WS4xx` SQLSTATE. `src/lib/propertyManagement/labels.ts` (`pmError`) words every refusal in Arabic and English.
 
 ## Status and what waits
 
@@ -180,6 +181,18 @@ The parent's recheck of R9 (round R13) also brought small screen fixes into part
 | The supplier bill takes the repair's contractor (R24-U-3) | `bill_from_request` uses the quote's contractor, else the repair's, as `send_cost` does. | `app_pm_maintenance_action` |
 | The receivers' answers in words | A repair's handoff shows Procurement's and Finance's answer (`request_created`, `ordered`, `received`, `bill_registered`, `approved`, `posted`, `paid`, and Finance's `billed_earlier`, saying when the new cost is below the bill). | `REPAIR_OUTCOME`, `HandoffItem` |
 | Smaller points (R24-U-4, simplicity) | A warranty claim against the contractor needs its reference until a contractor is picked; the Legal intro and `legal_review_stale` mention the terms; `request_state` has its own words for "complete first" and "only finished work reopens". A row reads the receiver's record once, and `rejected` is gone: neither receiver rejects what it made from a repair, so a cancelled record is what frees it. | `labels.ts`, `MaintenancePage`, `AgreementsPage`, `pm_route_live_as` |
+
+**Last round (R27, 2026-11-11).** The owner approved one small round on the final recheck R26 ("Yes, fix them"), in `20261111170000_pm_fixes_r27.sql` and the screens:
+
+| Fix | What happens | Where |
+| --- | --- | --- |
+| "Issued the order" (R26-U-3) | Where Procurement has ordered, the Arabic says «أصدرت المشتريات أمر الشراء» (it issued the order), in the refusal, the who-pays note and the handoff line. | `labels.ts`, `MaintenancePage`, `parts.tsx` |
+| Finance's earlier bill, named (R26-U-5) | A `billed_earlier` answer shows the contractor's bill number, its total and the cost approved now. Below the bill: «التكلفة الجديدة أقل من الفاتورة؛ تقرّر المالية معالجة الفرق» / "Finance decides how the difference is handled"; above it: the difference is not billed in this version. Finance's `route_committed` names the bill's number, read by name from Finance's bill (`pm_handoff_target_number`). | `parts.tsx`, `pm_route_acted` |
+| A cancelled request is not committed (R26-B-3) | A buying handoff counts as committed only while Procurement's request is not cancelled. | `pm_route_committed` |
+| Withdrawing what is settled (R26-B-2) | Withdrawing an answered handoff whose receiver cancelled what it made answers `settled` (nothing is held, so nothing is withdrawn), not a raw `handoff_closed`. | `app_pm_route_action` |
+| Direction in the terms note (R26-U-6) | The Arabic line of the terms note for Legal ends with U+200F and the English line with U+200E, so each line's full stop stays at its end on either screen. | `pm_agreement_terms_note` |
+
+The owner's open questions (a bank letter for bank verification, a seeded role that links contractors, and how a higher later cost is billed) are not in this round.
 
 The two lists share one scope function, `pm_handoff_reach(types)` (the caller's scope on each type's three keys and their teams, once per call), and one row, `pm_handoff_row` (R21-B-10). Finance's own corrections (its 162000) keep one live bill per repair across cost versions (R17-B-6, R21-B-3).
 

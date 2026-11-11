@@ -116,7 +116,7 @@ export function RequestPanel({ id, contractors, onChanged }: { id: string; contr
   const committed = held.find((h) => h.committed);
   const committedText = committed ? (committed.type === 'pm_repair_cost'
     ? t('اعتمدت المالية الفاتورة، فيبقى الطلب كما هو: أكمله.', 'Finance has approved the bill, so the repair stays as it is: complete it.')
-    : t('طلبت المشتريات الشراء، فيبقى الطلب كما هو: أكمله.', 'Procurement has ordered it, so the repair stays as it is: complete it.')) : '';
+    : t('أصدرت المشتريات أمر الشراء، فيبقى الطلب كما هو: أكمله.', 'Procurement has ordered it, so the repair stays as it is: complete it.')) : '';
   const bearerFixed = outside ? t('سُجّل أنه تمّ خارج التطبيق، فيبقى من يدفع كما هو.', 'It was recorded as done outside the app, so who pays stays as it is.')
     : committedText ? committedText
     : acted ? t(`تصرّفت ${actedBy(acted)} في الإحالة؛ يبقى من يدفع كما هو حتى تُلغي ما أنشأته هناك.`, `${actedBy(acted)} already acted on it; who pays stays as it is until they cancel what they made there.`)

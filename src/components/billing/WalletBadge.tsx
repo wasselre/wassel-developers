@@ -31,12 +31,13 @@ export default function WalletBadge({ api = planApi, intervalMs = 600_000 }: { a
   const owed = Number(summary.owed_sar) > 0;
   const readOnly = summary.state === 'read_only';
   if (!summary.low && !owed && summary.state !== 'grace' && !readOnly) return null;
-  const label = readOnly
+  const fullLabel = readOnly
     ? (isAr ? 'تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق' : 'New paid services are paused until the amount due is paid')
     : summary.state === 'grace' || owed
       ? (isAr ? `مبلغ مستحق ${money(summary.owed_sar, true)}` : `Amount due ${money(summary.owed_sar, false)}`)
       : (isAr ? 'الرصيد منخفض' : 'Low balance');
-  return <Link to="/settings/plan" aria-label={isAr ? `${label}، فتح الباقة والاستخدام` : `${label}, open Plan and usage`} title={label}
+  const label = readOnly ? (isAr ? 'الخدمات المدفوعة متوقفة' : 'Paid services paused') : fullLabel;
+  return <Link to="/settings/plan" aria-label={isAr ? `${fullLabel}، فتح الباقة والاستخدام` : `${fullLabel}, open Plan and usage`} title={fullLabel}
     className={`pill min-h-11 min-w-11 sm:min-h-10 justify-center gap-2 font-tajawal text-sm font-bold ${readOnly || owed ? 'bg-plan-danger-soft text-plan-danger' : 'bg-brand-sand text-brand-earth'}`}>
     <Wallet size={20} aria-hidden="true" /><span className="hidden max-w-56 truncate sm:inline">{label}</span>
   </Link>;

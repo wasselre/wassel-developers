@@ -51,7 +51,7 @@ export default function BillingNotices({ api = planApi, intervalMs = 60_000 }: {
     <button type="button" aria-label={`${label}: ${notices.length}`} title={label} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(true)}
       className="pill relative min-h-11 min-w-11 justify-center gap-2 font-tajawal text-sm font-bold sm:min-h-10">
       <Bell size={20} aria-hidden="true" className="text-brand-earth" />
-      <span aria-hidden="true" className="absolute -top-1 -end-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-earth px-1 text-xs font-bold text-brand-cream">{notices.length}</span>
+      <span aria-hidden="true" className="absolute -top-1 -end-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-earth px-1 text-sm font-bold text-brand-cream">{notices.length}</span>
     </button>
     <Modal open={open} onClose={() => setOpen(false)} title={label}>
       <ul className="divide-y divide-brand-earth/10" dir={isArabic ? 'rtl' : 'ltr'}>{notices.map((notice) => <li key={notice.id} className="py-4 first:pt-0 last:pb-0">

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useHas } from '@/lib/access/useAccess';
 import { serviceOn } from '@/lib/services';
+import AddPackDialog, { isStoragePack } from './AddPackDialog';
 import { actionError, bucketText, dayText, instantText, labelOf, money, storageText } from './planFormat';
-import { planApi, type PlanApi } from './planApi';
+import { planApi, type CatalogueItem, type PlanApi } from './planApi';
 import { Notice, Panel, PlanButton, PlanEmpty, ReadBoundary, StatusChip, usePlanLanguage, useRetainedRead } from './planShared';
 
 const OPEN_REQUESTS = new Set(['requested', 'in_progress', 'pending', 'open', 'approved']);
@@ -16,7 +17,8 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<{ text: string; success: boolean } | null>(null);
-  const [failedPack, setFailedPack] = useState('');
+  const [selectedPack, setSelectedPack] = useState<CatalogueItem | null>(null);
+  const [failedPack, setFailedPack] = useState<CatalogueItem | null>(null);
   const [packOutcomes, setPackOutcomes] = useState<Record<string, 'added' | 'existing'>>({});
   const [showAllHistory, setShowAllHistory] = useState(false);
   const canManage = useHas('technical', 'billing.subscriptions_manage') && serviceOn('/api/billing/subscriptions');
@@ -38,23 +40,25 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
     setNow(Date.now());
     setRevision((value) => value + 1);
   };
-  const requestPack = async (item: string) => {
-    setBusy(item);
+  const requestPack = async (pack: CatalogueItem) => {
+    setBusy(pack.item);
     setNotice(null);
-    setFailedPack('');
+    setFailedPack(null);
     try {
-      const result = await api.requestSubscription(item, 1);
+      const result = await api.requestSubscription(pack.item, 1);
       const already = typeof result === 'object' && result !== null && 'already' in result && result.already === true;
-      setPackOutcomes((current) => ({ ...current, [item]: already ? 'existing' : 'added' }));
+      setPackOutcomes((current) => ({ ...current, [pack.item]: already ? 'existing' : 'added' }));
       setNotice({
         success: !already,
         text: already
           ? t('An open request already exists for this pack. The existing request is shown below.', 'يوجد طلب مفتوح لهذه الحزمة. الطلب الحالي ظاهر أدناه.')
-          : t('Storage pack added. The storage quota has been refreshed.', 'أُضيفت حزمة التخزين وتم تحديث المساحة المتاحة.'),
+          : t('Storage pack added. The storage quota has been refreshed.', 'أضفنا حزمة التخزين. تم تحديث المساحة المتاحة.'),
       });
+      setSelectedPack(null);
       setRevision((value) => value + 1);
     } catch {
-      setFailedPack(item);
+      setFailedPack(pack);
+      setSelectedPack(null);
     } finally {
       setBusy('');
     }
@@ -62,13 +66,13 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
 
   return <>
     {notice && <Notice tone={notice.success ? 'success' : 'info'}>{notice.text}</Notice>}
-    {failedPack && <Notice tone="danger" action={<PlanButton tone="secondary" onClick={() => void requestPack(failedPack)}>{t('Retry', 'إعادة المحاولة')}</PlanButton>}>{actionError(new Error('request'), isAr)}</Notice>}
+    {failedPack && <Notice tone="danger" action={<PlanButton tone="secondary" onClick={() => { setFailedPack(null); setSelectedPack(failedPack); }}>{t('Retry', 'إعادة المحاولة')}</PlanButton>}>{actionError(new Error('request'), isAr)}</Notice>}
     <ReadBoundary read={read} t={t} isAr={isAr} showRefresh={false} empty={t('Storage use, history and available packs will appear here.', 'سيظهر استخدام التخزين وسجله والحزم المتاحة هنا.')} isEmpty={(data) => data.usage.total_bytes === 0 && data.usage.quota_bytes === 0 && !data.history.length && !data.subscriptions.catalogue.length}>
       {(data) => {
         const { usage } = data;
         const used = Math.max(0, Math.min(100, Number(usage.used_pct)));
-        const packs = data.subscriptions.catalogue.filter((item) => item.item.toLowerCase().includes('storage'));
-        const openRequests = data.subscriptions.requests.filter((request) => OPEN_REQUESTS.has(request.state) && request.item.toLowerCase().includes('storage'));
+        const packs = data.subscriptions.catalogue.filter((item) => item.self_serve && isStoragePack(item.item));
+        const openRequests = data.subscriptions.requests.filter((request) => OPEN_REQUESTS.has(request.state) && isStoragePack(request.item));
         const history = [...data.history].reverse();
         const visibleHistory = showAllHistory ? history : history.slice(0, 7);
         return <>
@@ -95,16 +99,16 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
               {history.length > 7 && <PlanButton tone="secondary" className="mt-3 w-full" onClick={() => setShowAllHistory((value) => !value)}>{showAllHistory ? t('Show fewer days', 'عرض أيام أقل') : t('Show 30 days', 'عرض 30 يوماً')}</PlanButton>}
             </>}
           </Panel>
-          <Panel title={t('Storage packs', 'حزم التخزين')} hint={t('Available self-serve packs are added immediately.', 'تُضاف الحزم المتاحة للخدمة الذاتية مباشرة.')}>
+          <Panel title={t('Storage packs', 'حزم التخزين')} hint={t('Add a pack now. See the charge today and monthly price before you confirm.', 'أضف الحزمة الآن. اطّلع على المبلغ المخصوم اليوم والسعر الشهري قبل التأكيد.')}>
             {!packs.length ? <PlanEmpty>{t('Storage packs available for your company will appear here.', 'ستظهر حزم التخزين المتاحة لشركتك هنا.')}</PlanEmpty> : <>
               <ul className="grid gap-3 sm:grid-cols-2">{packs.map((pack, index) => {
                 const hasOpenRequest = openRequests.some((request) => request.item === pack.item);
                 const outcome = packOutcomes[pack.item];
                 return <li key={pack.item} className="rounded-xl border border-brand-earth/20 p-4">
                   <div className="flex flex-wrap items-center gap-2"><h3 className="text-base font-bold text-brand-earth">{labelOf(isAr, pack, pack.item)}</h3>{outcome === 'added' && <StatusChip tone="success">{t('Added', 'أُضيفت')}</StatusChip>}</div>
-                  <p className="my-2 text-base"><bdi>{pack.price_sar === null ? t('Price to be set', 'يحدد لاحقاً') : money(pack.price_sar, isAr)}</bdi></p>
+                  <p className="my-2 text-base"><bdi>{pack.price_sar === null ? t('Price to be set; nothing is charged now.', 'السعر يحدد لاحقاً، لن يُخصم شيء الآن.') : money(pack.price_sar, isAr)}</bdi></p>
                   {hasOpenRequest && <p role="status" className="mb-2 text-sm leading-6 text-brand-earth">{t('A request for this pack is already open.', 'يوجد طلب مفتوح لهذه الحزمة بالفعل.')}</p>}
-                  {canManage && pack.self_serve && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={busy === pack.item} disabled={busy !== '' || hasOpenRequest} onClick={() => void requestPack(pack.item)}>{busy === pack.item ? t('Sending…', 'جارٍ الإرسال…') : t('Request', 'طلب')}</PlanButton>}
+                  {canManage && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={busy === pack.item} disabled={busy !== '' || hasOpenRequest} onClick={() => { setNotice(null); setFailedPack(null); setSelectedPack(pack); }}>{busy === pack.item ? t('Adding…', 'جارٍ الإضافة…') : t('Add pack', 'إضافة الحزمة')}</PlanButton>}
                 </li>;
               })}</ul>
               {openRequests.length > 0 && <div className="mt-5 border-t border-brand-earth/10 pt-4"><h3 className="mb-3 text-base font-bold text-brand-earth">{t('Open storage requests', 'طلبات التخزين المفتوحة')}</h3><ul className="space-y-3">{openRequests.map((request) => {
@@ -116,5 +120,6 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
         </>;
       }}
     </ReadBoundary>
+    <AddPackDialog pack={selectedPack} busy={selectedPack !== null && busy === selectedPack.item} onClose={() => { if (!busy) setSelectedPack(null); }} onConfirm={() => { if (selectedPack) void requestPack(selectedPack); }} />
   </>;
 }

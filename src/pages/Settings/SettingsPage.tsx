@@ -49,6 +49,8 @@ interface SettingsCard {
   service?: string;
 }
 
+const EARTH_CARD_COLORS = { color: '#6B4226', bg: '#6B422614' };
+
 const CARDS: SettingsCard[] = [
   {
     titleAr: 'ملف الشركة',
@@ -56,8 +58,7 @@ const CARDS: SettingsCard[] = [
     descAr: 'الاسم والشعار والختم وبيانات التواصل والسجل التجاري واللون، كما يراها عملاؤكم',
     descEn: 'Name, logo, stamp, contact details, commercial registration and colour, as your customers see them',
     icon: Building2,
-    color: '#6B4226',
-    bg: '#6B422614',
+    ...EARTH_CARD_COLORS,
     route: '/settings/company',
     section: 'system_admin',
     page: 'company_profile',
@@ -176,8 +177,7 @@ const CARDS: SettingsCard[] = [
     descAr: 'رصيد المحفظة والاشتراكات واستخدام الخدمات والتخزين وكشوف الحساب والتنبيهات',
     descEn: 'Wallet balance, subscriptions, service and storage use, statements and alerts',
     icon: Wallet,
-    color: '#6B4226',
-    bg: '#6B422614',
+    ...EARTH_CARD_COLORS,
     route: '/settings/plan',
     page: 'settings_plan',
     section: 'system_admin',

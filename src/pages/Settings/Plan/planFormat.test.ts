@@ -41,10 +41,11 @@ describe('Plan display and top-up arithmetic', () => {
 });
 
 describe('Plan formatting review fixes', () => {
-  it('isolates signed amounts left to right and keeps the currency after the number', () => {
+  it('removes locale direction marks so positive and negative Arabic amounts align identically', () => {
     expect(money(-590, false)).toBe('\u2066-590\u2069 SAR');
-    expect(money(-125.5, true)).toMatch(/^\u2066.*-125\.50\u2069 ريال$/);
-    expect(money(125.5, true)).toMatch(/^\u2066125\.50\u2069 ريال$/);
+    expect(money(-125.5, true)).toBe('\u2066-125.50\u2069 ريال');
+    expect(money(125.5, true)).toBe('\u2066125.50\u2069 ريال');
+    for (const amount of [money(-590, true), money(590, true)]) expect(amount).not.toMatch(/[\u200e\u200f\u061c]/u);
   });
 
   it('uses decimal storage units with one decimal place', () => {
@@ -79,9 +80,10 @@ describe('Plan formatting review fixes', () => {
     expect(topupCents('20000')).toBe(2_000_000);
   });
 
-  it('does not put a comma after the weekday', () => {
+  it('formats weekdays plainly without a comma or في', () => {
     expect(dayText('2026-11-01', false)).toBe('Sunday 1 November');
     expect(instantText('2026-11-01T09:00:00Z', false, new Date('2026-11-11T09:00:00Z'))).not.toContain('Sunday,');
+    expect(dayText('2026-11-11', true)).toBe('يوم الأربعاء 11 نوفمبر');
     expect(dayText('2026-11-01', true)).not.toMatch(/^[^0-9]+،/u);
   });
 });

@@ -4,6 +4,7 @@ import type { Mock } from 'vitest';
 vi.mock('@/stores/appStore', async () => (await import('./planTestUtils')).appStoreModule);
 vi.mock('@/lib/access/useAccess', async () => (await import('./planTestUtils')).accessModule);
 vi.mock('@/lib/services', async () => (await import('./planTestUtils')).servicesModule);
+vi.mock('@/components/ui/ConfirmModal', async () => (await import('./planTestUtils')).confirmModule);
 
 import StorageTab from './StorageTab';
 import { button, click, deferred, flush, hasButton, makeApi, renderPlan, resetPlanTestEnvironment, showLoading, storage, storageHistory, subscriptions, testEnvironment, text } from './planTestUtils';
@@ -59,16 +60,16 @@ describe('Plan storage', () => {
     const api = makeApi({ storage: vi.fn().mockResolvedValue(storage), storageHistory: vi.fn().mockResolvedValue([]), subscriptions: vi.fn().mockResolvedValue(subscriptions) });
     testEnvironment.services['/api/billing/subscriptions'] = true;
     let renderer = await renderPlan(<StorageTab api={api} />);
-    expect(hasButton(renderer, 'Request')).toBe(false);
+    expect(hasButton(renderer, 'Add pack')).toBe(false);
     renderer.unmount();
     testEnvironment.permissions['billing.subscriptions_manage'] = true;
     testEnvironment.services['/api/billing/subscriptions'] = false;
     renderer = await renderPlan(<StorageTab api={api} />);
-    expect(hasButton(renderer, 'Request')).toBe(false);
+    expect(hasButton(renderer, 'Add pack')).toBe(false);
     renderer.unmount();
     testEnvironment.services['/api/billing/subscriptions'] = true;
     renderer = await renderPlan(<StorageTab api={api} />);
-    expect(hasButton(renderer, 'Request')).toBe(true);
+    expect(hasButton(renderer, 'Add pack')).toBe(true);
   });
 
   it('shows plain file-type names and expands seven history rows to 30 days', async () => {
@@ -102,7 +103,11 @@ describe('Plan storage', () => {
     });
     const renderer = await renderPlan(<StorageTab api={api} />);
     expect(text(renderer)).toContain('100.0 GB');
-    await click(button(renderer, 'Request'));
+    await click(button(renderer, 'Add pack'));
+    expect(api.requestSubscription).not.toHaveBeenCalled();
+    expect(text(renderer)).toContain('Price to be set; nothing will be charged now.');
+    expect(text(renderer)).toContain('Cancelling takes effect at the end of the paid period.');
+    await click(button(renderer, 'Add pack; nothing is charged now'));
     expect(api.requestSubscription).toHaveBeenCalledWith('storage_100', 1);
     expect(api.storage).toHaveBeenNthCalledWith(2, true);
     expect(text(renderer)).toContain('Added');
@@ -122,11 +127,15 @@ describe('Plan storage', () => {
       }),
     });
     const renderer = await renderPlan(<StorageTab api={api} />);
-    await click(button(renderer, 'Request'));
+    await click(button(renderer, 'Add pack'));
+    expect(api.requestSubscription).not.toHaveBeenCalled();
+    expect(text(renderer)).toContain('Price to be set; nothing will be charged now.');
+    expect(text(renderer)).toContain('Cancelling takes effect at the end of the paid period.');
+    await click(button(renderer, 'Add pack; nothing is charged now'));
     expect(text(renderer)).toContain('The existing request is shown below.');
     expect(text(renderer)).toContain('Being reviewed');
     expect(text(renderer)).toContain('A request for this pack is already open.');
-    expect(button(renderer, 'Request').props.disabled).toBe(true);
+    expect(button(renderer, 'Add pack').props.disabled).toBe(true);
     expect(text(renderer)).not.toContain('Added');
     expect(api.storage).toHaveBeenNthCalledWith(2, true);
   });

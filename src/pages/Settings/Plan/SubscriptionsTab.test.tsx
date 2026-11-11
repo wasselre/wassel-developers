@@ -58,6 +58,27 @@ describe('Plan subscriptions', () => {
     expect(hasButton(renderer, 'Cancel')).toBe(true);
   });
 
+  it('confirms a storage charge before adding it and keeps team requests separate', async () => {
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    const priced = { ...subscriptions, catalogue: [{ ...subscriptions.catalogue[0]!, price_sar: 100 }, subscriptions.catalogue[1]!] };
+    const api = makeApi({ subscriptions: vi.fn().mockResolvedValue(priced), requestSubscription: vi.fn().mockResolvedValue({ ok: true, state: 'active' }) });
+    const renderer = await renderPlan(<SubscriptionsTab api={api} />);
+    expect(text(renderer)).toContain('Add a storage pack now, or request another add-on');
+    expect(text(renderer)).toContain('The team will confirm this add-on with you.');
+    expect(text(renderer)).not.toContain('self-serve');
+    await click(button(renderer, 'Add pack'));
+    expect(api.requestSubscription).not.toHaveBeenCalled();
+    expect(text(renderer)).toContain('Monthly price:');
+    expect(text(renderer)).toContain('Charged today for the rest of this month:');
+    expect(text(renderer)).toContain('Cancelling takes effect at the end of the paid period.');
+    await click(button(renderer, 'Add and charge'));
+    expect(api.requestSubscription).toHaveBeenNthCalledWith(1, 'storage_100', 1);
+    expect(text(renderer)).toContain('Storage pack added.');
+    await click(button(renderer, 'Request'));
+    expect(api.requestSubscription).toHaveBeenNthCalledWith(2, 'seats', 1);
+  });
+
   it('confirms self-serve cancellation and shows the changed subscription state', async () => {
     testEnvironment.permissions['billing.subscriptions_manage'] = true;
     testEnvironment.services['/api/billing/subscriptions'] = true;

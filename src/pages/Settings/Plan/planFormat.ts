@@ -23,7 +23,8 @@ export function money(value: unknown, isAr: boolean): string {
     minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
     maximumFractionDigits: 2,
   });
-  return `\u2066${westernDigits(text)}\u2069 ${isAr ? 'ريال' : 'SAR'}`;
+  const number = westernDigits(text).replace(/[\u200e\u200f\u061c]/g, '');
+  return `\u2066${number}\u2069 ${isAr ? 'ريال' : 'SAR'}`;
 }
 
 export function count(value: unknown, isAr: boolean): string {
@@ -45,11 +46,12 @@ export function monthText(month: string, isAr: boolean, now = new Date()): strin
 }
 
 function calendarText(date: Date, isAr: boolean, now: Date): string {
-  return westernDigits(date.toLocaleDateString(LOCALE(isAr), {
+  const text = westernDigits(date.toLocaleDateString(LOCALE(isAr), {
     weekday: 'long', day: 'numeric', month: 'long',
     ...(riyadhYear(date) !== riyadhYear(now) ? { year: 'numeric' as const } : {}),
     timeZone: 'Asia/Riyadh',
   })).replace(/^([^,،]+)[,،]\s+/, '$1 ');
+  return isAr ? `يوم ${text.replace(/^في\s+/u, '')}` : text;
 }
 
 export function dayText(value: unknown, isAr: boolean): string {

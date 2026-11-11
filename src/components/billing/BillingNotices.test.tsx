@@ -31,6 +31,14 @@ describe('Billing header notices', () => {
     expect(text(renderer)).toBe('');
   });
 
+  it('renders the unread count at 14px rather than the clipped 12px size', async () => {
+    testEnvironment.permissions['billing.view'] = true;
+    const renderer = await renderPlan(<BillingNotices api={makeApi({ billingNotices: vi.fn().mockResolvedValue([notice]) })} />);
+    const count = renderer.root.find((node) => node.type === 'span' && String(node.props.className).includes('absolute'));
+    expect(count.props.className).toContain('text-sm');
+    expect(count.props.className).not.toContain('text-xs');
+  });
+
   it('stays silent on a failed read and retains a notice if marking read fails', async () => {
     testEnvironment.permissions['billing.view'] = true;
     const failed = await renderPlan(<BillingNotices api={makeApi({ billingNotices: vi.fn().mockRejectedValue(new Error('offline')) })} />);

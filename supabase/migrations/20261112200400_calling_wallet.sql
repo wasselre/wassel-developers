@@ -9,17 +9,25 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,app_private,
 BEGIN
   IF to_regclass('public.app_wallet_services') IS NULL OR to_regclass('public.app_price_list') IS NULL THEN RETURN; END IF;
   EXECUTE $rows$INSERT INTO public.app_wallet_services(service_key,protected,label_ar,label_en,kind) VALUES
-    ('calling_connection_month',true,'ربط نظام الهاتف شهرياً','Phone connection subscription','subscription'),
-    ('calling_recording_gb_month',true,'تخزين تسجيلات المكالمات','Call recording storage','meter')
+    ('calling_connection_month',false,'ربط نظام الهاتف شهرياً','Phone connection subscription','subscription'),
+    ('calling_recording_gb_month',false,'تخزين تسجيلات المكالمات','Call recording storage','meter')
     ON CONFLICT DO NOTHING$rows$;
-  -- No selling price is invented. Inactive zero-cost placeholders stay uncharged
-  -- until the wallet owner supplies approved prices and activates the rows.
+  -- The connection fee is a subscription item, so app_subscription_activate can record it.
+  IF to_regclass('public.app_subscription_items') IS NOT NULL THEN
+    EXECUTE $rows$INSERT INTO public.app_subscription_items(item,label_ar,label_en,module,self_serve,needs_fleet) VALUES
+      ('calling_connection_month','ربط نظام الهاتف شهرياً','Phone connection subscription','core',false,false)
+      ON CONFLICT DO NOTHING$rows$;
+  END IF;
+  -- No selling price is invented. Unpriced, inactive placeholders, seeded the way the wallet
+  -- seeds calling_minute (cost_basis 'fixed', no cost, no price): price_for returns NULL until
+  -- the wallet owner sets a price and activates the row.
   EXECUTE $rows$INSERT INTO public.app_price_list(service_key,unit,label_ar,label_en,cost_basis,cost_amount,margin_pct,fixed_price_sar,module,effective_from,source,is_active) VALUES
-    ('calling_connection_month','month','ربط نظام الهاتف شهرياً','Phone connection subscription','fixed',0,30,null,'core',now(),'calling',false),
-    ('calling_recording_gb_month','gb_month','تخزين تسجيلات المكالمات','Call recording storage','fixed',0,30,null,'core',now(),'calling',false)
+    ('calling_connection_month','month','ربط نظام الهاتف شهرياً','Phone connection subscription','fixed',null,30,null,'core',(now() AT TIME ZONE 'Asia/Riyadh')::date,'calling',false),
+    ('calling_recording_gb_month','gb_month','تخزين تسجيلات المكالمات','Call recording storage','fixed',null,30,null,'core',(now() AT TIME ZONE 'Asia/Riyadh')::date,'calling',false)
     ON CONFLICT DO NOTHING$rows$;
-EXCEPTION WHEN undefined_column THEN
-  RAISE WARNING 'Calling wallet pricing was skipped because the optional wallet schema is incomplete';
+EXCEPTION WHEN OTHERS THEN
+  -- An optional catalogue seed must never abort the calling release.
+  RAISE WARNING 'Calling wallet pricing was skipped: %',SQLERRM;
 END $$;
 REVOKE ALL ON FUNCTION app_private.calling_wallet_seed() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION app_private.calling_wallet_seed() TO service_role;

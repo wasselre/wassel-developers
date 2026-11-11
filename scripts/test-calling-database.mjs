@@ -316,11 +316,21 @@ try {
     CREATE FUNCTION app_private.module_on(text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT enabled FROM app_private.module_flags WHERE key=$1 $$;
     CREATE TABLE app_private.ai_wakes(n integer);
     CREATE FUNCTION app_private.ai_worker_wake() RETURNS void LANGUAGE sql AS $$ INSERT INTO app_private.ai_wakes VALUES(1) $$;
-    CREATE TABLE public.app_wallet_services(service_key text PRIMARY KEY,protected boolean,label_ar text,label_en text,kind text);
-    CREATE TABLE public.app_price_list(service_key text PRIMARY KEY,unit text,label_ar text,label_en text,cost_basis text,cost_amount numeric,margin_pct numeric,fixed_price_sar numeric,module text,effective_from timestamptz,source text,is_active boolean);
+    -- The wallet tables mirror the constraints of 20261112100000/100001/100003 exactly (RV round 3).
+    CREATE TABLE public.app_wallet_services(service_key text PRIMARY KEY CHECK (service_key ~ '^[a-z][a-z0-9_]{1,60}$'),protected boolean NOT NULL DEFAULT false,
+      label_ar text NOT NULL,label_en text NOT NULL,kind text NOT NULL CHECK (kind IN ('meter','subscription','ai')));
+    CREATE TABLE public.app_price_list(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),service_key text NOT NULL REFERENCES public.app_wallet_services(service_key),
+      unit text NOT NULL,label_ar text NOT NULL,label_en text NOT NULL,cost_basis text NOT NULL CHECK (cost_basis IN ('usd','sar','fixed')),cost_amount numeric(14,6),
+      cost_factor numeric(6,4) NOT NULL DEFAULT 1.0 CHECK (cost_factor > 0),margin_pct numeric(5,2) NOT NULL DEFAULT 30 CHECK (margin_pct >= 0),fixed_price_sar numeric(14,4),
+      module text NOT NULL DEFAULT 'core' CHECK (module IN ('core','developers','marketers')),effective_from date NOT NULL,source text NOT NULL,is_active boolean NOT NULL DEFAULT true,
+      UNIQUE (service_key,effective_from),CHECK ((cost_basis = 'fixed') = (fixed_price_sar IS NOT NULL OR cost_amount IS NULL)),CHECK (cost_basis = 'fixed' OR cost_amount IS NOT NULL));
+    CREATE TABLE public.app_subscription_items(item text PRIMARY KEY REFERENCES public.app_wallet_services(service_key),label_ar text NOT NULL,label_en text NOT NULL,
+      module text NOT NULL CHECK (module IN ('core','developers','marketers')),self_serve boolean NOT NULL DEFAULT false,needs_fleet boolean NOT NULL DEFAULT false);
     CREATE TABLE public.wallet_subscription_calls(item text,quantity integer,ref text,at_period_end boolean,ended boolean);
-    CREATE FUNCTION public.app_subscription_activate(p_item text,p_quantity integer,p_ref text,p_meta jsonb) RETURNS jsonb LANGUAGE sql AS $$
-      INSERT INTO public.wallet_subscription_calls VALUES(p_item,p_quantity,p_ref,null,false) RETURNING jsonb_build_object('ok',true) $$;
+    -- Like the real activate, an item that is not in app_subscription_items is refused.
+    CREATE FUNCTION public.app_subscription_activate(p_item text,p_quantity integer,p_ref text,p_meta jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+      BEGIN IF NOT EXISTS (SELECT 1 FROM public.app_subscription_items WHERE item=p_item) THEN RAISE EXCEPTION 'unknown subscription item %',p_item USING ERRCODE='23503'; END IF;
+      INSERT INTO public.wallet_subscription_calls VALUES(p_item,p_quantity,p_ref,null,false); RETURN jsonb_build_object('ok',true); END $$;
     CREATE FUNCTION public.app_subscription_end(p_ref text,p_at_period_end boolean) RETURNS jsonb LANGUAGE sql AS $$
       INSERT INTO public.wallet_subscription_calls VALUES(null,null,p_ref,p_at_period_end,true) RETURNING jsonb_build_object('ok',true) $$;
     CREATE TABLE public.wallet_meter_calls(service text,quantity numeric,ref text,meta jsonb,UNIQUE(service,ref));
@@ -331,7 +341,8 @@ try {
   `);
   assert.equal((await one(`SELECT count(*)::int n FROM app_private.setup_items WHERE key='calling_connected' AND kind='technical' AND sort_order=60 AND NOT required AND settings_key='calls.connection_manage' AND check_fn='app_private.setup_check_calling_connected' AND module='calling' AND service='/api/telephony/connection'`)).n,1);
   assert.equal((await one(`SELECT count(*)::int n FROM public.app_wallet_services WHERE service_key IN ('calling_connection_month','calling_recording_gb_month')`)).n,2);
-  assert.equal((await one(`SELECT count(*)::int n FROM public.app_price_list WHERE service_key LIKE 'calling_%' AND fixed_price_sar IS NULL AND cost_basis='fixed' AND cost_amount=0 AND margin_pct=30 AND module='core' AND NOT is_active`)).n,2);
+  assert.equal((await one(`SELECT count(*)::int n FROM public.app_price_list WHERE service_key IN ('calling_connection_month','calling_recording_gb_month') AND fixed_price_sar IS NULL AND cost_basis='fixed' AND cost_amount IS NULL AND margin_pct=30 AND module='core' AND NOT is_active`)).n,2);
+  assert.equal((await one(`SELECT count(*)::int n FROM public.app_subscription_items WHERE item='calling_connection_month'`)).n,1);
   assert.deepEqual(await rpc(PEOPLE.agent,'app_telephony_setup_state',[]),{connected:true});
   pass('late optional setup and wallet schemas seed safely without inventing a selling price');
 

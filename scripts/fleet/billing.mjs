@@ -7,7 +7,7 @@
  *        [--fixed N|--unset] --from YYYY-MM-01 (--slug s|--all) [--now --reason "…"] [--apply]
  *   node scripts/fleet/billing.mjs price list --slug s
  *   node scripts/fleet/billing.mjs topup --slug s --amount N --ref <bank ref> [--note …] [--apply]
- *   node scripts/fleet/billing.mjs adjust --slug s --amount ±N --reason "…" [--ref <idempotency ref>] [--apply]
+ *   node scripts/fleet/billing.mjs adjust --slug s --amount ±N --ref <idempotency ref> --reason "…" [--apply]
  *   node scripts/fleet/billing.mjs refund --slug s --amount N --to card|transfer --credit-note <ref> [--reason "…"] [--apply]
  *   node scripts/fleet/billing.mjs discount --slug s --pct N --reason "…" [--apply]
  *   node scripts/fleet/billing.mjs floor --slug s --sar N --reason "…" [--apply]

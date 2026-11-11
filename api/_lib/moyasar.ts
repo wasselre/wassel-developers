@@ -27,6 +27,9 @@ function secretKey(capability: MoyasarCapability): string {
   }
   const key = (process.env[capability.credentialEnvironmentVariable] ?? '').trim();
   if (!key) throw new PaymentsOff(`${capability.credentialEnvironmentVariable} is not set.`);
+  if ('walletEnabled' in capability && !(process.env[capability.webhookTokenEnvironmentVariable] ?? '').trim()) {
+    throw new PaymentsOff(`${capability.webhookTokenEnvironmentVariable} is not set.`);
+  }
   if ('liveKeyEnvironmentVariable' in capability) {
     if (!/^sk_(?:test|live)_/.test(key)) throw new PaymentsOff(`${capability.credentialEnvironmentVariable} is not a Moyasar secret key.`);
     if (!isMoyasarTestKey(key) && process.env[capability.liveKeyEnvironmentVariable] !== 'true') {

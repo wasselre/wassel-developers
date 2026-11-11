@@ -5,6 +5,7 @@
  *   node scripts/fleet/billing-report.mjs [--month YYYY-MM] [--slug s] [--bills <json>]
  *
  * The bills JSON is { "company-slug": { "service_key": provider_total_sar } }.
+ * The report lists the month's over-hold amount absorbed by Wassel.
  * Differences above 2%, expired holds, due unclosed months and pending tax exports exit 1.
  */
 import { readFileSync } from 'node:fs';

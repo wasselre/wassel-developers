@@ -6,7 +6,7 @@ export interface WalletDb {
   rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { message: string } | null }>;
 }
 
-export type WalletMode = 'shadow' | 'wallet';
+export type WalletMode = 'shadow' | 'wallet' | 'unavailable';
 export type WalletResult = {
   ok: boolean;
   mode: WalletMode;
@@ -14,7 +14,7 @@ export type WalletResult = {
   [key: string]: unknown;
 };
 
-export const WALLET_UNAVAILABLE: WalletResult = { ok: false, mode: 'shadow', reason: 'wallet_unavailable' };
+export const WALLET_UNAVAILABLE: WalletResult = { ok: false, mode: 'unavailable', reason: 'wallet_unavailable' };
 
 export const WALLET_SERVICES = [
   'ai',

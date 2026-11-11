@@ -56,6 +56,17 @@ describe('wallet subscription route', () => {
     expect(state.rpc).toHaveBeenCalledWith('app_addon_request', { p_item: 'pitr', p_quantity: 1 });
   });
 
+  it('passes through an immediately activated storage pack and duplicate answer', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const answer = { ok: true, request_id: id, state: 'done', already: false, mode: 'wallet' };
+    state.rpc.mockResolvedValue({ data: answer, error: null });
+    const res = await post({ action: 'request', item: 'storage_pack_50', quantity: 1 });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject(answer);
+    state.rpc.mockResolvedValue({ data: { ...answer, already: true }, error: null });
+    expect(await (await post({ action: 'request', item: 'storage_pack_50', quantity: 1 })).json()).toMatchObject({ request_id: id, state: 'done', already: true });
+  });
+
   it('cancels a subscription at period end through the database rule', async () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const res = await post({ action: 'cancel', id });

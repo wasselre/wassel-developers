@@ -137,6 +137,7 @@ export async function runBillingReport({ companies, readPosition, bills = null, 
       const position = await readPosition(company);
       if (!position) { log(`${company.slug}: wallet billing is not installed yet`); continue; }
       log(`${company.slug}: balance SAR ${money(position.balance_sar)}, ${position.state}, owed SAR ${money(position.owed_sar)}`);
+      log(`${company.slug}: ${String(position.over_hold_month).slice(0, 7)} over-hold SAR ${money(position.over_hold_sar)} absorbed by Wassel`);
       for (const hold of position.expired_holds ?? []) { log(`  ! expired hold ${hold.ref} (${hold.service_key}), expiry ${hold.expires_at}`); trouble += 1; }
       for (const month of position.unclosed_months ?? []) { log(`  ! unclosed month ${String(month).slice(0, 7)}`); trouble += 1; }
       for (const invoice of position.tax_exports_pending ?? []) { log(`  ! tax export pending ${invoice}`); trouble += 1; }
@@ -183,17 +184,24 @@ export function pitrAvailable(addons) {
 
 export async function readAddonWork(run, today) {
   const requests = await run("SELECT id, item, quantity, ref, state FROM public.app_addon_requests WHERE item = 'pitr' AND state IN ('requested', 'in_progress') ORDER BY created_at, id");
-  const cancellations = await run(`SELECT id, ref, renews_on, state FROM public.app_subscriptions
-    WHERE item = 'pitr' AND renews_on <= ${quote(today)}::date
-      AND (state = 'cancelled' OR cancel_at_period_end) ORDER BY renews_on, id`);
+  const cancellations = await run(`SELECT id, ref, renews_on, state, cancel_at_period_end FROM public.app_subscriptions
+    WHERE item = 'pitr' AND meta->>'provider_removed_at' IS NULL
+      AND ((state = 'paused' AND meta->>'paused_after_owed' = 'true')
+        OR (renews_on <= ${quote(today)}::date AND (state = 'cancelled' OR cancel_at_period_end)))
+    ORDER BY renews_on, id`);
   return { requests, cancellations };
 }
 
+function livePitrSubscription(subscription, today) {
+  return subscription && ['active', 'owed'].includes(subscription.state)
+    && !(subscription.cancel_at_period_end && String(subscription.renews_on).slice(0, 10) <= today);
+}
+
 export async function runAddons({ companies, apply = false, runSqlFor, token, fetchImpl = fetch, today, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), log = console.log }) {
-  if (apply && !token) throw new Error('SUPABASE_ACCESS_TOKEN is not set.');
   let lastRequest = 0;
   let trouble = 0;
   const provider = async (ref, path, method = 'GET', body) => {
+    if (!token) throw new Error('SUPABASE_ACCESS_TOKEN is not set.');
     const wait = Math.max(0, 1000 - (Date.now() - lastRequest));
     if (wait) await sleep(wait);
     lastRequest = Date.now();
@@ -209,36 +217,77 @@ export async function runAddons({ companies, apply = false, runSqlFor, token, fe
 
   for (const company of companies) {
     const run = (sql) => runSqlFor(company, sql);
+    let work;
     try {
-      const work = await readAddonWork(run, today);
+      work = await readAddonWork(run, today);
       for (const request of work.requests) log(`${company.slug}: ${apply ? 'activate' : 'would activate'} PITR pitr_7, quantity ${request.quantity}, request ${request.id}`);
       for (const subscription of work.cancellations) log(`${company.slug}: ${apply ? 'remove' : 'would remove'} PITR pitr_7 for ${subscription.ref}`);
-      if (!apply) continue;
+    } catch (error) {
+      trouble += 1;
+      log(`${company.slug}: FAILED ${errorText(error)}`);
+      continue;
+    }
+    if (!apply) continue;
 
-      for (const request of work.requests) {
+    for (const request of work.requests) {
+      const ref = `pitr:${company.slug}:${request.id}`;
+      try {
+        if (!Number.isSafeInteger(Number(request.quantity)) || Number(request.quantity) <= 0) throw new Error('the request quantity is invalid; request left open');
+        const quantity = Number(request.quantity);
+        const [check] = await run(`SELECT w.billing_mode, w.subscriptions_enabled,
+          app_private.price_for('pitr') AS unit_price_sar,
+          public.app_wallet_can_spend('pitr', app_private.price_for('pitr') * ${quantity}) AS spending,
+          s.id AS subscription_id, s.item AS subscription_item, s.quantity AS subscription_quantity,
+          s.state AS subscription_state, s.renews_on, s.cancel_at_period_end
+          FROM public.app_wallet w
+          LEFT JOIN public.app_subscriptions s ON s.ref = ${quote(ref)}
+          WHERE w.id`);
+        if (!check) throw new Error('wallet is not installed; request left open');
+        if (check.billing_mode !== 'wallet') throw new Error(`wallet mode is off (billing_mode=${check.billing_mode}); request left open`);
+        if (check.subscriptions_enabled !== true) throw new Error('subscriptions are off; request left open');
+        const gate = check.spending;
+        if (!gate || gate.ok !== true) throw new Error(`wallet spending refused PITR (${gate?.reason ?? 'no database answer'}); request left open`);
+        const existing = check.subscription_id ? {
+          id: check.subscription_id, item: check.subscription_item, quantity: check.subscription_quantity,
+          state: check.subscription_state, renews_on: check.renews_on, cancel_at_period_end: check.cancel_at_period_end,
+        } : null;
+        if (existing && !livePitrSubscription(existing, today)) throw new Error(`subscription at ${ref} is ${existing.state ?? 'ended'}; request left open`);
+        if (existing && (existing.item !== 'pitr' || Number(existing.quantity) !== quantity)) throw new Error(`subscription at ${ref} does not match the request; request left open`);
+
         await run(`UPDATE public.app_addon_requests SET state = 'in_progress', updated_at = now() WHERE id = ${quote(request.id)}::uuid AND state IN ('requested', 'in_progress')`);
         const before = await provider(company.ref, '');
         if (!pitrAvailable(before)) throw new Error('compute size needed: Supabase does not offer PITR for this project; no compute change was made');
         await provider(company.ref, '', 'PATCH', { addon_type: 'pitr', addon_variant: 'pitr_7' });
         const confirmed = await provider(company.ref, '');
         if (!selectedPitr(confirmed)) throw new Error('Supabase did not confirm selected_addons contains pitr_7; the subscription was not activated');
-        const [activated] = await run(`SELECT public.app_subscription_activate('pitr', ${Number(request.quantity)}, ${quote(`pitr:${company.slug}`)}, ${sqlJson({ request_id: request.id })}) AS r`);
-        rpcResult(activated);
+        const [activated] = await run(`SELECT public.app_subscription_activate('pitr', ${quantity}, ${quote(ref)}, ${sqlJson({ request_id: request.id })}) AS r`);
+        const result = rpcResult(activated);
+        if (result.already) {
+          const [subscription] = await run(`SELECT id, item, quantity, state, renews_on, cancel_at_period_end FROM public.app_subscriptions WHERE ref = ${quote(ref)}`);
+          if (!livePitrSubscription(subscription, today)) throw new Error(`activation returned already for a cancelled, paused or ended subscription at ${ref}; request left open`);
+        }
         await run(`UPDATE public.app_addon_requests SET state = 'done', updated_at = now() WHERE id = ${quote(request.id)}::uuid`);
         log(`${company.slug}: PITR confirmed; subscription active and request ${request.id} done`);
+      } catch (error) {
+        trouble += 1;
+        log(`${company.slug}: request ${request.id} FAILED ${errorText(error)}`);
       }
+    }
 
-      for (const subscription of work.cancellations) {
+    for (const subscription of work.cancellations) {
+      try {
         await provider(company.ref, '/pitr_7', 'DELETE');
         const confirmed = await provider(company.ref, '');
         if (selectedPitr(confirmed)) throw new Error('Supabase still confirms PITR after removal; the subscription end was not recorded');
         const [ended] = await run(`SELECT public.app_subscription_end(${quote(subscription.ref)}, false) AS r`);
         rpcResult(ended);
-        log(`${company.slug}: PITR removal confirmed and subscription ended`);
+        await run(`UPDATE public.app_subscriptions SET meta = meta || jsonb_build_object('provider_removed_at', now(), 'provider_removed_variant', 'pitr_7')
+          WHERE id = ${quote(subscription.id)}::uuid AND meta->>'provider_removed_at' IS NULL`);
+        log(`${company.slug}: PITR removal confirmed, subscription ended and provider removal recorded`);
+      } catch (error) {
+        trouble += 1;
+        log(`${company.slug}: removal ${subscription.ref} FAILED ${errorText(error)}`);
       }
-    } catch (error) {
-      trouble += 1;
-      log(`${company.slug}: FAILED ${errorText(error)}`);
     }
   }
   return trouble ? 1 : 0;
@@ -347,10 +396,10 @@ export async function runBillingCommand({ args, companies, apply = false, runSql
       log(`${company.slug}: payment ${result.payment_id}, credited SAR ${money(result.credited_sar)}, mode ${result.mode}${result.already ? ' (already)' : ''}`);
     });
   } else if (command === 'adjust') {
-    const slug = requireSlug(args);
+    requireSlug(args);
     const amount = signedAmount(args);
     const reason = requireReason(args);
-    const ref = optionValue(args, 'ref')?.trim() || `adjust:${slug}:${reason}`;
+    const ref = requiredText(args, 'ref');
     await each(async (company) => {
       log(`${company.slug}: ${apply ? 'record' : 'would record'} adjustment ${amount > 0 ? '+' : ''}${money(amount)} SAR, ref ${ref}; reason: ${reason}${apply ? '' : ' (dry run; no write)'}`);
       if (!apply) return;
@@ -370,8 +419,11 @@ export async function runBillingCommand({ args, companies, apply = false, runSql
     const reason = optionValue(args, 'reason')?.trim() || 'Contract-end wallet refund';
     await each(async (company) => {
       const [check] = await runSqlFor(company, `SELECT w.balance_sar, latest.month AS closed_month, latest.frozen AS month_frozen,
+        (date_trunc('month', now() AT TIME ZONE app_private.ai_zone()) - interval '1 month')::date AS previous_month,
         EXISTS (SELECT 1 FROM public.app_wallet_holds WHERE state = 'open' AND NOT shadow) AS generic_hold,
-        EXISTS (SELECT 1 FROM public.app_ai_holds WHERE settled_at IS NULL) AS ai_hold
+        EXISTS (SELECT 1 FROM public.app_ai_holds WHERE settled_at IS NULL) AS ai_hold,
+        EXISTS (SELECT 1 FROM public.app_wallet_ledger l
+          WHERE latest.month IS NOT NULL AND l.kind <> 'refund' AND l.at >= app_private.ai_month_end(latest.month)) AS activity_after_close
         FROM public.app_wallet w
         LEFT JOIN LATERAL (SELECT month, frozen FROM public.app_wallet_months ORDER BY month DESC LIMIT 1) latest ON true
         WHERE w.id`);
@@ -379,7 +431,11 @@ export async function runBillingCommand({ args, companies, apply = false, runSql
       if (check.generic_hold || check.ai_hold) throw new Error('open wallet or AI holds must be settled or released before a refund; refund refused');
       if (amount > Number(check.balance_sar)) throw new Error(`refund SAR ${money(amount)} exceeds the main balance SAR ${money(check.balance_sar)}`);
       if (!check.closed_month || check.month_frozen !== true) throw new Error(`the latest wallet month ${check.closed_month ? String(check.closed_month).slice(0, 7) : 'is unknown'} is not closed; refund refused`);
-      log(`${company.slug}: ${apply ? 'refund' : 'would refund'} SAR ${money(amount)} to ${to}, credit note ${creditNote}; latest month ${String(check.closed_month).slice(0, 7)} is closed; reason: ${reason}${apply ? '' : ' (dry run; no write)'}`);
+      if (String(check.closed_month).slice(0, 10) !== String(check.previous_month).slice(0, 10)) {
+        throw new Error(`the previous calendar month ${String(check.previous_month).slice(0, 7)} must be the latest closed month, not ${String(check.closed_month).slice(0, 7)}; refund refused`);
+      }
+      if (check.activity_after_close) throw new Error('non-refund wallet activity exists after the previous month was closed; refund refused');
+      log(`${company.slug}: ${apply ? 'refund' : 'would refund'} SAR ${money(amount)} to ${to}, credit note ${creditNote}; previous month ${String(check.closed_month).slice(0, 7)} is closed; reason: ${reason}${apply ? '' : ' (dry run; no write)'}`);
       if (!apply) return;
       const [row] = await runSqlFor(company, `SELECT public.app_wallet_debit('refund', ${Number(amount)}, ${quote(creditNote)}, ${quote(reason)}, ${sqlJson({ credit_note: creditNote, to, source: 'fleet:billing.mjs refund' })}) AS r`);
       const result = rpcResult(row);
@@ -424,6 +480,8 @@ export async function readWalletPosition(company, month, runSqlFor) {
   if (!installed?.ok) return null;
   const [wallet] = await run('SELECT balance_sar, state, owed_sar FROM public.app_wallet WHERE id');
   if (!wallet) throw new Error('the wallet row is missing');
+  const [overHoldRow] = await run(`SELECT app_private.wallet_over_hold_month(${quote(month)}::date) AS r`);
+  const overHold = rpcResult(overHoldRow);
   const expired_holds = await run(`SELECT ref, service_key, expires_at FROM public.app_wallet_holds
     WHERE state = 'open' AND expires_at IS NOT NULL AND expires_at < now()
     UNION ALL
@@ -458,6 +516,8 @@ export async function readWalletPosition(company, month, runSqlFor) {
     FROM priced GROUP BY service_key ORDER BY service_key`);
   return {
     ...wallet,
+    over_hold_month: String(overHold.month).slice(0, 10),
+    over_hold_sar: Number(overHold.over_hold_sar),
     expired_holds,
     unclosed_months: unclosedMonths.map((row) => row.month),
     tax_exports_pending: pending.map((row) => row.payment_id),

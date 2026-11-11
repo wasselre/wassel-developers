@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * Applies requested PITR add-ons through Supabase's documented Management API.
+ * Applies only requested PITR add-ons through Supabase's documented Management API.
+ * Storage packs activate inside app_addon_request; other add-ons stay with their owning segment.
  * Dry run by default: prints the work and changes neither the database nor Supabase.
  *
  *   node scripts/fleet/addons.mjs [--slug s] [--apply]
  *
- * --apply needs SUPABASE_ACCESS_TOKEN. Provider calls are sequential and at most one per second.
+ * Actual provider work needs SUPABASE_ACCESS_TOKEN; an empty or fully blocked run does not.
+ * Provider calls are sequential and at most one per second.
  */
 import { runSql } from './lib/supabase.mjs';
 import { readOnly } from './lib/apply.mjs';

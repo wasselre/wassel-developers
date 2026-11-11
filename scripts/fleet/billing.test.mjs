@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  nextMonthStart, parsePriceSet, parseProviderBills, priceSar, priceSetSql, reconciliationDifferences,
+  nextMonthStart, parsePriceSet, parseProviderBills, priceSar, priceSetSql, readWalletPosition, reconciliationDifferences,
   runAddons, runBillingClose, runBillingCommand, runBillingReport, walletMonthIdentity,
 } from './lib/billing.mjs';
 
@@ -42,7 +43,8 @@ describe('fleet wallet prices and arguments', () => {
 });
 
 const position = () => ({
-  balance_sar: 500, state: 'active', owed_sar: 0, expired_holds: [], unclosed_months: [], tax_exports_pending: [],
+  balance_sar: 500, state: 'active', owed_sar: 0, over_hold_month: '2026-11-01', over_hold_sar: 12.3456,
+  expired_holds: [], unclosed_months: [], tax_exports_pending: [],
   margin: [{ service_key: 'ai', billed_sar: 130, cost_sar: 100 }],
 });
 
@@ -57,6 +59,21 @@ describe('fleet reconciliation report', () => {
     });
     expect(exit).toBe(expectedExit);
     expect(logs.join('\n')).toContain('synthetic/ai');
+    expect(logs.join('\n')).toContain('2026-11 over-hold SAR 12.35 absorbed by Wassel');
+  });
+
+  it('reads the month over-hold total as Wassel-absorbed wallet position', async () => {
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      if (sql.includes('to_regclass')) return [{ ok: true }];
+      if (sql.includes('SELECT balance_sar, state, owed_sar')) return [{ balance_sar: 500, state: 'active', owed_sar: 0 }];
+      if (sql.includes('wallet_over_hold_month')) return [{ r: { month: '2026-11-01', over_hold_sar: '12.3456' } }];
+      return [];
+    });
+    const result = await readWalletPosition({ slug: 'synthetic', ref: 'fake-synthetic-1' }, '2026-11-01', run);
+    expect(result).toMatchObject({ over_hold_month: '2026-11-01', over_hold_sar: 12.3456 });
+    expect(calls.some((sql) => sql.includes("app_private.wallet_over_hold_month('2026-11-01'::date)"))).toBe(true);
   });
 
   it('compares both missing and additional provider totals and validates the input shape', () => {
@@ -74,15 +91,75 @@ const addonWork = {
   cancellations: [],
 };
 
-function addonSql(work = addonWork) {
+function addonSql(work = addonWork, overrides = {}) {
   const calls = [];
+  const requests = (work.requests ?? []).map((request) => ({ ...request }));
+  const subscriptions = [...(work.subscriptions ?? []), ...(work.cancellations ?? [])].map((subscription) => ({ ...subscription }));
   return {
     calls,
+    requests,
+    subscriptions,
     run: async (_company, sql) => {
       calls.push(sql);
-      if (sql.includes('FROM public.app_addon_requests')) return work.requests;
-      if (sql.includes('FROM public.app_subscriptions')) return work.cancellations;
-      if (sql.includes('app_subscription_activate') || sql.includes('app_subscription_end')) return [{ r: { ok: true, mode: 'wallet' } }];
+      if (sql.startsWith('UPDATE public.app_addon_requests')) {
+        const state = sql.match(/SET state = '([^']+)'/)?.[1];
+        const id = sql.match(/WHERE id = '([^']+)'::uuid/)?.[1];
+        const request = requests.find((row) => row.id === id);
+        if (request) request.state = state;
+        return [];
+      }
+      if (sql.startsWith('UPDATE public.app_subscriptions')) {
+        const id = sql.match(/WHERE id = '([^']+)'::uuid/)?.[1];
+        const subscription = subscriptions.find((row) => row.id === id);
+        if (subscription) {
+          subscription.provider_removed_at = '2026-11-11T12:00:00Z';
+          subscription.provider_removed_variant = 'pitr_7';
+        }
+        return [];
+      }
+      if (sql.includes('FROM public.app_addon_requests')) return requests.filter((request) => ['requested', 'in_progress'].includes(request.state));
+      if (sql.includes('app_wallet_can_spend')) {
+        const ref = sql.match(/s\.ref = '([^']+)'/)?.[1];
+        const existing = subscriptions.find((subscription) => subscription.ref === ref);
+        return [{
+          billing_mode: 'wallet', subscriptions_enabled: true, unit_price_sar: 100,
+          ...overrides,
+          spending: overrides.spending ?? { ok: true, mode: 'wallet' },
+          subscription_id: existing?.id ?? null,
+          subscription_item: existing?.item ?? 'pitr',
+          subscription_quantity: existing?.quantity ?? 1,
+          subscription_state: existing?.state ?? null,
+          renews_on: existing?.renews_on ?? null,
+          cancel_at_period_end: existing?.cancel_at_period_end ?? false,
+        }];
+      }
+      if (sql.includes('app_subscription_activate')) {
+        const result = work.activationResult ?? { ok: true, mode: 'wallet' };
+        if (result.already && work.activationSubscription && !subscriptions.some((row) => row.ref === work.activationSubscription.ref)) {
+          subscriptions.push({ ...work.activationSubscription });
+        }
+        return [{ r: result }];
+      }
+      if (sql.includes('app_subscription_end')) {
+        const ref = sql.match(/app_subscription_end\('([^']+)'/)?.[1];
+        const subscription = subscriptions.find((row) => row.ref === ref);
+        if (subscription) {
+          subscription.state = 'cancelled';
+          subscription.cancel_at_period_end = false;
+        }
+        return [{ r: { ok: true } }];
+      }
+      if (sql.includes('FROM public.app_subscriptions') && sql.includes('WHERE ref =')) {
+        const ref = sql.match(/WHERE ref = '([^']+)'/)?.[1];
+        return subscriptions.filter((subscription) => subscription.ref === ref);
+      }
+      if (sql.includes('FROM public.app_subscriptions')) {
+        return subscriptions.filter((subscription) => !subscription.provider_removed_at && (
+          (subscription.state === 'paused' && subscription.paused_after_owed === true)
+          || (String(subscription.renews_on).slice(0, 10) <= '2026-11-11'
+            && (subscription.state === 'cancelled' || subscription.cancel_at_period_end))
+        ));
+      }
       return [];
     },
   };
@@ -115,9 +192,56 @@ describe('PITR fleet add-ons', () => {
     expect(providerCalls.map((call) => call.method)).toEqual(['GET', 'PATCH', 'GET']);
     expect(providerCalls[1].body).toEqual({ addon_type: 'pitr', addon_variant: 'pitr_7' });
     expect(providerCalls.every((call) => call.url.startsWith('https://api.supabase.com/v1/projects/fake-synthetic-1/billing/addons'))).toBe(true);
-    expect(calls.some((sql) => sql.includes("app_subscription_activate('pitr', 1, 'pitr:synthetic'"))).toBe(true);
+    const ref = 'pitr:synthetic:11111111-1111-4111-8111-111111111111';
+    expect(calls.some((sql) => sql.includes(`app_subscription_activate('pitr', 1, '${ref}'`))).toBe(true);
     expect(calls.at(-1)).toContain("state = 'done'");
     expect(logs.join('\n')).not.toContain('synthetic-token');
+  });
+
+  it.each([
+    ['wallet mode is off', { billing_mode: 'ai_postpaid' }, 'wallet mode is off'],
+    ['subscriptions are off', { subscriptions_enabled: false }, 'subscriptions are off'],
+    ['spending is refused', { spending: { ok: false, mode: 'wallet', reason: 'insufficient_funds' } }, 'insufficient_funds'],
+  ])('leaves PITR requested without provider work when %s', async (_label, override, reason) => {
+    const { calls, run, requests } = addonSql(addonWork, override);
+    const fetchImpl = vi.fn();
+    const logs = [];
+    const exit = await runAddons({ companies: [company], apply: true, runSqlFor: run, fetchImpl, today: '2026-11-11', log: (line) => logs.push(line) });
+    expect(exit).toBe(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(requests[0].state).toBe('requested');
+    expect(calls.some((sql) => sql.startsWith('UPDATE public.app_addon_requests'))).toBe(false);
+    expect(logs.join('\n')).toContain(reason);
+  });
+
+  it('refuses an existing cancelled subscription before any provider call', async () => {
+    const ref = 'pitr:synthetic:11111111-1111-4111-8111-111111111111';
+    const work = { ...addonWork, subscriptions: [{ id: 'sub-cancelled', ref, item: 'pitr', quantity: 1, state: 'cancelled', renews_on: '2026-12-01', cancel_at_period_end: false }] };
+    const { run, requests } = addonSql(work);
+    const fetchImpl = vi.fn();
+    const exit = await runAddons({ companies: [company], apply: true, runSqlFor: run, fetchImpl, today: '2026-11-11', log: () => {} });
+    expect(exit).toBe(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(requests[0].state).toBe('requested');
+  });
+
+  it('treats an already answer for a cancelled subscription as failure, never done', async () => {
+    const ref = 'pitr:synthetic:11111111-1111-4111-8111-111111111111';
+    const work = {
+      ...addonWork,
+      activationResult: { ok: true, mode: 'wallet', already: true },
+      activationSubscription: { id: 'sub-already', ref, item: 'pitr', quantity: 1, state: 'cancelled', renews_on: '2026-11-01', cancel_at_period_end: false },
+    };
+    const { run, requests } = addonSql(work);
+    const available = { selected_addons: [], available_addons: [{ type: 'pitr', variants: [{ id: 'pitr_7' }] }] };
+    const selected = { ...available, selected_addons: [{ type: 'pitr', variant: { id: 'pitr_7' } }] };
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(++calls === 3 ? selected : available), { status: 200 }));
+    const logs = [];
+    const exit = await runAddons({ companies: [company], apply: true, token: 'synthetic-token', runSqlFor: run, fetchImpl, today: '2026-11-11', log: (line) => logs.push(line) });
+    expect(exit).toBe(1);
+    expect(requests[0].state).toBe('in_progress');
+    expect(logs.join('\n')).toContain('already for a cancelled, paused or ended subscription');
   });
 
   it('refuses when PITR is unavailable and never changes compute or activates a subscription', async () => {
@@ -131,18 +255,44 @@ describe('PITR fleet add-ons', () => {
     expect(logs.join('\n')).toContain('compute size needed');
   });
 
-  it('removes an elapsed cancelled subscription, confirms removal, then ends it', async () => {
+  it('records an elapsed cancellation removal and a second apply has no work and needs no token', async () => {
     const work = { requests: [], cancellations: [{ id: 'sub-1', ref: 'pitr:synthetic', renews_on: '2026-11-01', state: 'cancelled' }] };
-    const { calls, run } = addonSql(work);
+    const { calls, run, subscriptions } = addonSql(work);
     const methods = [];
     const fetchImpl = vi.fn(async (_url, init) => {
       methods.push(init.method);
       return new Response(JSON.stringify({ selected_addons: [], available_addons: [{ type: 'pitr', variants: [{ id: 'pitr_7' }] }] }), { status: 200 });
     });
-    const exit = await runAddons({ companies: [company], apply: true, token: 'synthetic-token', runSqlFor: run, fetchImpl, sleep: async () => {}, today: '2026-11-11', log: () => {} });
-    expect(exit).toBe(0);
+    const options = { companies: [company], apply: true, runSqlFor: run, fetchImpl, sleep: async () => {}, today: '2026-11-11', log: () => {} };
+    expect(await runAddons({ ...options, token: 'synthetic-token' })).toBe(0);
     expect(methods).toEqual(['DELETE', 'GET']);
     expect(calls.some((sql) => sql.includes("app_subscription_end('pitr:synthetic', false)"))).toBe(true);
+    expect(calls.some((sql) => sql.includes("'provider_removed_at', now()") && sql.includes("'provider_removed_variant', 'pitr_7'"))).toBe(true);
+    expect(subscriptions[0].provider_removed_at).toBeTruthy();
+
+    const beforeSecondRun = calls.length;
+    fetchImpl.mockClear();
+    expect(await runAddons(options)).toBe(0);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(calls.slice(beforeSecondRun).every((sql) => sql.startsWith('SELECT'))).toBe(true);
+  });
+
+  it('removes PITR paused after its owed grace period and records the removal', async () => {
+    const work = { requests: [], cancellations: [{ id: 'sub-paused', ref: 'pitr:synthetic:paused', renews_on: '2026-12-01', state: 'paused', paused_after_owed: true }] };
+    const { calls, run, subscriptions } = addonSql(work);
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ selected_addons: [], available_addons: [] }), { status: 200 }));
+    const exit = await runAddons({ companies: [company], apply: true, token: 'synthetic-token', runSqlFor: run, fetchImpl, sleep: async () => {}, today: '2026-11-11', log: () => {} });
+    expect(exit).toBe(0);
+    expect(fetchImpl.mock.calls.map(([, init]) => init.method)).toEqual(['DELETE', 'GET']);
+    expect(calls.some((sql) => sql.includes("app_subscription_end('pitr:synthetic:paused', false)"))).toBe(true);
+    expect(subscriptions[0]).toMatchObject({ state: 'cancelled', provider_removed_variant: 'pitr_7' });
+  });
+
+  it('documents that only PITR is handled and storage packs activate in the database', () => {
+    const help = readFileSync(new URL('./addons.mjs', import.meta.url), 'utf8');
+    expect(help).toContain('Applies only requested PITR');
+    expect(help).toContain('Storage packs activate inside app_addon_request');
+    expect(help).toContain('other add-ons stay with their owning segment');
   });
 });
 
@@ -151,8 +301,8 @@ describe('fleet billing commands', () => {
     ['mode', ['mode', '--slug', 'synthetic', '--wallet', '--reason', 'approved migration']],
     ['price set', priceArgs],
     ['topup', ['topup', '--slug', 'synthetic', '--amount', '100', '--ref', 'bank-synthetic-1']],
-    ['positive adjustment', ['adjust', '--slug', 'synthetic', '--amount', '10', '--reason', 'wrong charge']],
-    ['negative adjustment', ['adjust', '--slug', 'synthetic', '--amount', '-10', '--reason', 'correction']],
+    ['positive adjustment', ['adjust', '--slug', 'synthetic', '--amount', '10', '--ref', 'adjustment-synthetic-1', '--reason', 'wrong charge']],
+    ['negative adjustment', ['adjust', '--slug', 'synthetic', '--amount', '-10', '--ref', 'adjustment-synthetic-2', '--reason', 'correction']],
     ['discount', ['discount', '--slug', 'synthetic', '--pct', '10', '--reason', 'approved setting']],
     ['floor', ['floor', '--slug', 'synthetic', '--sar', '200', '--reason', 'approved setting']],
     ['credit limit', ['credit-limit', '--slug', 'synthetic', '--sar', '300', '--reason', 'approved setting']],
@@ -179,6 +329,24 @@ describe('fleet billing commands', () => {
     expect(calls[0]).toContain("app_wallet_transfer_topup(100, 'bank''s synthetic', 'received')");
   });
 
+  it.each([
+    ['topup outside wallet mode', ['topup', '--slug', 'synthetic', '--amount', '100', '--ref', 'bank-synthetic-1'], 'wallet_not_active'],
+    ['wallet mode with an open top-up', ['mode', '--slug', 'synthetic', '--wallet', '--reason', 'approved migration'], 'open_topup'],
+  ])('prints the database refusal for %s and exits 1', async (_label, args, reason) => {
+    const run = vi.fn(async () => [{ r: { ok: false, reason } }]);
+    const logs = [];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(1);
+    expect(logs.join('\n')).toContain(`The database refused: ${reason}`);
+  });
+
+  it('requires an explicit adjustment idempotency ref before any SQL', async () => {
+    const run = vi.fn();
+    const args = ['adjust', '--slug', 'synthetic', '--amount', '-10', '--reason', 'correction'];
+    await expect(runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: () => {} })).rejects.toThrow('Pass --ref.');
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('uses a positive debit for a negative adjustment, with a stable idempotency ref', async () => {
     const calls = [];
     const run = vi.fn(async (_company, sql) => {
@@ -203,7 +371,7 @@ describe('fleet billing commands', () => {
     expect(calls[0]).toContain("app_wallet_credit('adjust', 10, 'goodwill-synthetic', 'goodwill'");
   });
 
-  const openRefund = { balance_sar: 500, closed_month: '2026-10-01', month_frozen: true, generic_hold: false, ai_hold: false };
+  const openRefund = { balance_sar: 500, closed_month: '2026-10-01', previous_month: '2026-10-01', month_frozen: true, generic_hold: false, ai_hold: false, activity_after_close: false };
 
   it('refuses a refund before the latest statement is closed and never writes', async () => {
     const run = vi.fn(async () => [{ ...openRefund, month_frozen: false }]);
@@ -214,7 +382,28 @@ describe('fleet billing commands', () => {
     expect(run).toHaveBeenCalledOnce();
     expect(run.mock.calls[0][1]).toContain('FROM public.app_wallet w');
     expect(run.mock.calls[0][1]).toContain('ORDER BY month DESC LIMIT 1');
+    expect(run.mock.calls[0][1]).toContain("l.kind <> 'refund' AND l.at >= app_private.ai_month_end(latest.month)");
     expect(logs.join('\n')).toContain('latest wallet month 2026-10 is not closed');
+  });
+
+  it('refuses a refund when the latest closed statement is not the previous calendar month', async () => {
+    const run = vi.fn(async () => [{ ...openRefund, closed_month: '2026-09-01' }]);
+    const logs = [];
+    const args = ['refund', '--slug', 'synthetic', '--amount', '100', '--to', 'transfer', '--credit-note', 'CN-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(1);
+    expect(run).toHaveBeenCalledOnce();
+    expect(logs.join('\n')).toContain('previous calendar month 2026-10 must be the latest closed month, not 2026-09');
+  });
+
+  it('refuses a refund after later non-refund wallet activity', async () => {
+    const run = vi.fn(async () => [{ ...openRefund, activity_after_close: true }]);
+    const logs = [];
+    const args = ['refund', '--slug', 'synthetic', '--amount', '100', '--to', 'transfer', '--credit-note', 'CN-synthetic'];
+    const exit = await runBillingCommand({ args, companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(1);
+    expect(run).toHaveBeenCalledOnce();
+    expect(logs.join('\n')).toContain('non-refund wallet activity exists after the previous month was closed');
   });
 
   it.each(['generic_hold', 'ai_hold'])('refuses a refund while an open %s exists', async (hold) => {

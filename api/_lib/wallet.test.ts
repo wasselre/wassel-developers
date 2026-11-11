@@ -57,9 +57,9 @@ describe('wallet service-role wrappers', () => {
     await expect(canSpend(db, 'ai', 1)).resolves.toEqual(WALLET_UNAVAILABLE);
   });
 
-  it('fails closed with an explicit shadow mode when the client throws', async () => {
+  it('fails closed with an explicit unavailable mode when the client throws', async () => {
     const db = { rpc: vi.fn(async () => { throw new Error('offline'); }) };
-    await expect(canSpend(db, 'ai', 1)).resolves.toEqual({ ok: false, mode: 'shadow', reason: 'wallet_unavailable' });
+    await expect(canSpend(db, 'ai', 1)).resolves.toEqual({ ok: false, mode: 'unavailable', reason: 'wallet_unavailable' });
   });
 
   it('preserves a database business refusal instead of allowing it', async () => {

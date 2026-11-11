@@ -36,7 +36,8 @@ async function handler(req: Request): Promise<Response> {
 
     const started = await getJwtClient(req).rpc('app_wallet_topup_start', { p_amount_sar: body.amount_sar });
     if (started.error) return jsonError(/WS409/.test(started.error.message) ? 409 : /WS422/.test(started.error.message) ? 422 : 400, started.error.message);
-    const payment = started.data as StartedWalletPayment;
+    const payment = started.data as StartedWalletPayment & { ok?: boolean; reason?: string };
+    if (payment?.ok === false) return jsonError(409, `The wallet refused the top-up: ${payment.reason ?? 'unknown reason'}.`);
     if (!payment?.id || payment.purpose !== 'wallet_topup' || !Number.isSafeInteger(payment.amount_halalas)) {
       return jsonError(502, 'The database returned no usable wallet payment.');
     }

@@ -189,6 +189,30 @@ describe('wallet card top-up routes', () => {
     expect(state.fetch).not.toHaveBeenCalled();
   });
 
+  it('answers 503 without a webhook token before starting a payment or trusting a callback', async () => {
+    vi.stubEnv('APP_MOYASAR_WEBHOOK_TOKEN', '');
+    const payResponse = await postPay();
+    expect(payResponse.status).toBe(503);
+    expect(await payResponse.text()).toContain('APP_MOYASAR_WEBHOOK_TOKEN');
+    expect(state.jwtRpc).not.toHaveBeenCalled();
+    expect(state.fetch).not.toHaveBeenCalled();
+
+    const webhookResponse = await postWebhook();
+    expect(webhookResponse.status).toBe(503);
+    expect(await webhookResponse.text()).toContain('APP_MOYASAR_WEBHOOK_TOKEN');
+    expect(state.serviceRpc).not.toHaveBeenCalled();
+    expect(state.fetch).not.toHaveBeenCalled();
+  });
+
+  it('returns a clear conflict when the wallet is not active for top-ups', async () => {
+    state.jwtRpc.mockResolvedValue({ data: { ok: false, reason: 'wallet_not_active' }, error: null });
+    const response = await postPay();
+    expect(response.status).toBe(409);
+    expect(await response.text()).toContain('wallet_not_active');
+    expect(state.fetch).not.toHaveBeenCalled();
+    expect(state.updates).toEqual([]);
+  });
+
   it('does not credit an invoice or paid payment whose amount differs from the gross', async () => {
     state.fetch.mockResolvedValue(providerResponse(paidInvoice(11500, 11499)));
     const response = await getConfirm();

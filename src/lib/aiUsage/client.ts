@@ -27,6 +27,8 @@ export interface AiFeatureUse {
   paused_kind?: 'spend_cap' | null;
   /** Undefined while an older server does not expose edition entitlements yet. */
   in_plan?: boolean;
+  /** False while this registry row has no product lane to show yet. */
+  shown?: boolean;
   /** Current month only: why its next call would wait, if it would. */
   blocked: AiBlocked | null;
   /** Items of this feature waiting in their queues for AI budget. */
@@ -186,7 +188,8 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
   return data as T;
 }
 
-interface AiFeaturePlan { key: string; in_plan: boolean }
+interface AiFeaturePlan { key: string; in_plan: boolean; shown?: boolean }
+let lastFeaturePlans: AiFeaturePlan[] | null = null;
 
 function featurePlansNotInstalled(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -194,20 +197,29 @@ function featurePlansNotInstalled(error: unknown): boolean {
     || (/app_ai_features_in_plan/.test(message) && /could not find|does not exist|not found/i.test(message));
 }
 
-async function withFeaturePlans(read: Promise<AiUsage>): Promise<AiUsage> {
+function mergeFeaturePlans(usage: AiUsage, plans: AiFeaturePlan[] | null): AiUsage {
+  if (plans === null) return usage;
+  const byKey = new Map(plans.map((plan) => [plan.key, plan]));
+  return { ...usage, features: usage.features.map((feature) => {
+    const plan = byKey.get(feature.key);
+    if (!plan) return feature;
+    return { ...feature, in_plan: plan.in_plan, ...(typeof plan.shown === 'boolean' ? { shown: plan.shown } : {}) };
+  }) };
+}
+
+async function withFeaturePlans(read: Promise<AiUsage>, strict = true): Promise<AiUsage> {
   const usage = await read;
-  let plans: AiFeaturePlan[] | null;
-  try { plans = await rpc<AiFeaturePlan[] | null>('app_ai_features_in_plan'); }
-  catch (error) {
+  try {
+    const plans = await rpc<AiFeaturePlan[] | null>('app_ai_features_in_plan');
+    lastFeaturePlans = plans ?? [];
+    return mergeFeaturePlans(usage, lastFeaturePlans);
+  } catch (error) {
     // During a rolling deploy, an older database keeps its previous feature controls.
     if (featurePlansNotInstalled(error)) return usage;
-    throw error;
+    if (strict) throw error;
+    // A successful write stays successful when its companion plan read fails.
+    return mergeFeaturePlans(usage, lastFeaturePlans);
   }
-  const byKey = new Map((plans ?? []).map((plan) => [plan.key, plan.in_plan]));
-  return { ...usage, features: usage.features.map((feature) => {
-    const inPlan = byKey.get(feature.key);
-    return typeof inPlan === 'boolean' ? { ...feature, in_plan: inPlan } : feature;
-  }) };
 }
 
 async function authHeader(): Promise<Record<string, string>> {
@@ -232,8 +244,8 @@ export const aiUsageApi = {
   }),
   saveSettings: (ceilingSar: number | null, alertPcts: number[], alertUserIds: string[], version: number) => withFeaturePlans(rpc<AiUsage>('app_ai_settings_save', {
     p_ceiling_sar: ceilingSar, p_alert_pcts: alertPcts, p_alert_user_ids: alertUserIds, p_version: version,
-  })),
-  setFeature: (feature: string, on: boolean) => withFeaturePlans(rpc<AiUsage>('app_ai_feature_set', { p_feature: feature, p_on: on })),
+  }), false),
+  setFeature: (feature: string, on: boolean) => withFeaturePlans(rpc<AiUsage>('app_ai_feature_set', { p_feature: feature, p_on: on }), false),
   invoice: (id: string) => rpc<AiInvoice>('app_ai_invoice', { p_id: id }),
   statement: (month: string) => rpc<AiStatement>('app_ai_statement', { p_month: month }),
   estimate: (feature: string, units: number) => rpc<AiEstimate>('app_ai_estimate', { p_feature: feature, p_units: units }),
@@ -283,9 +295,11 @@ export function pauseText(reason: AiPauseReason | null, isAr: boolean, contact?:
 }
 
 /** An unavailable feature explains the next step; true or unknown plan data adds no warning. */
-export function featurePlanText(inPlan: boolean | undefined, isAr: boolean): string {
+export function featurePlanText(inPlan: boolean | undefined, isAr: boolean, canManage = false, contact = ''): string {
   if (inPlan !== false) return '';
-  return isAr ? 'ليست ضمن باقتك. تواصل مع وصل.' : 'Not in your plan. Ask Wassel.';
+  if (!canManage) return isAr ? 'ليست ضمن باقتك. اطلب من أحد المشرفين.' : 'Not in your plan. Ask an admin.';
+  const at = contact ? (isAr ? ` على \u2068${contact}\u2069` : ` at ${contact}`) : '';
+  return isAr ? `ليست ضمن باقتك. تواصل مع وصل${at}.` : `Not in your plan. Ask Wassel${at}.`;
 }
 
 /** Only Wassel can fix a refused key or a provider account: the company has nothing to resume. */

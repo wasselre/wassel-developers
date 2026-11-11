@@ -34,9 +34,13 @@ describe('the AI use page helpers', () => {
     expect(pauseText('quota', true)).not.toContain('00:00 UTC');
   });
 
-  it('says when a feature is outside the plan, and stays quiet when included or not known yet', () => {
-    expect(featurePlanText(false, false)).toBe('Not in your plan. Ask Wassel.');
-    expect(featurePlanText(false, true)).toBe('ليست ضمن باقتك. تواصل مع وصل.');
+  it('says when a feature is outside the plan, with support for admins and an admin request for viewers', () => {
+    expect(featurePlanText(false, false)).toBe('Not in your plan. Ask an admin.');
+    expect(featurePlanText(false, true)).toBe('ليست ضمن باقتك. اطلب من أحد المشرفين.');
+    expect(featurePlanText(false, false, true)).toBe('Not in your plan. Ask Wassel.');
+    expect(featurePlanText(false, true, true, 'support@example.test')).toContain('تواصل مع وصل');
+    expect(featurePlanText(false, false, true, 'support@example.test')).toBe('Not in your plan. Ask Wassel at support@example.test.');
+    expect(featurePlanText(false, true, true, 'support@example.test')).toContain('support@example.test');
     expect(featurePlanText(true, false)).toBe('');
     expect(featurePlanText(true, true)).toBe('');
     expect(featurePlanText(undefined, false)).toBe('');

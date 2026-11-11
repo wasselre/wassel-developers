@@ -354,7 +354,7 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
   const { key, cfg } = await resolveOne(role, ctx);
   if (!isEmbeddingProvider(cfg.provider)) throw providerError(cfg.provider, `role '${key ?? cfg.model}' is not an embedding role (provider=${cfg.provider})`);
   const provider = embedderFor(cfg.provider, ctx);
-  const hold = await reserveAiBudget({ callSite: trackSite(key, cfg, ctx) });
+  const hold = await reserveAiBudget({ callSite: trackSite(key, cfg, ctx), ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}) });
   const started = Date.now();
   const inputs = (input.texts?.length ?? 0) + (input.image_urls?.length ?? 0);
   try {
@@ -362,6 +362,7 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
     await recordAiUsage({
       area: trackArea(key, ctx),
       callSite: trackSite(key, cfg, ctx),
+      ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}),
       provider: embedUsageProvider(cfg.provider),
       model: cfg.model,
       status: 'ok',
@@ -378,6 +379,7 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
     await recordAiUsage({
       area: trackArea(key, ctx),
       callSite: trackSite(key, cfg, ctx),
+      ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}),
       provider: embedUsageProvider(cfg.provider),
       model: cfg.model,
       status: 'error',
@@ -394,13 +396,14 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
   const { cfg } = await resolveOne('embed_text', ctx);
   const provider = embedderFor(cfg.provider, ctx);
   if (!provider.embedQuery) throw providerError(cfg.provider, 'embedding provider has no embedQuery()');
-  const hold = await reserveAiBudget({ callSite: 'role:embed_query' });
+  const hold = await reserveAiBudget({ callSite: 'role:embed_query', ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}) });
   const started = Date.now();
   try {
     const res = await provider.embedQuery(text);
     await recordAiUsage({
       area: 'competitors',
       callSite: 'role:embed_query',
+      ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}),
       provider: embedUsageProvider(cfg.provider),
       model: cfg.model,
       status: 'ok',
@@ -415,6 +418,7 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
     await recordAiUsage({
       area: 'competitors',
       callSite: 'role:embed_query',
+      ...(ctx.trackFeature ? { feature: ctx.trackFeature } : {}),
       provider: embedUsageProvider(cfg.provider),
       model: cfg.model,
       status: 'error',

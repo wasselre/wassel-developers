@@ -55,7 +55,7 @@ export async function ask<T>(ctx: JobCtx, a: Ask): Promise<T> {
   const res = await callRole<T>(
     { provider: 'anthropic', model: a.model, params: { max_tokens: a.maxTokens, ...(a.effort ? { effort: a.effort } : {}) } },
     { system: a.system, user: a.user, schema: a.schema },
-    { ...ctx.ai, trackAs: `writer_${a.operation}`, trackArea: 'marketing' },
+    { ...ctx.ai, trackAs: `writer_${a.operation}`, trackArea: 'marketing', trackFeature: 'studio_writer' },
   );
   if (typeof res.cost_usd === 'number') ctx.spend.usd += res.cost_usd;
   else ctx.spend.unknown += 1;

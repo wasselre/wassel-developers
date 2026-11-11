@@ -52,7 +52,7 @@ export interface ReadOutcome {
 async function embedSlideImage(imageUrl: string, deps: DesignReadDeps): Promise<number[] | null> {
   if (deps.embedImage) return deps.embedImage(imageUrl);
   if (!process.env.GEMINI_API_KEY) return null;
-  const res = await embed('embed_image', { image_urls: [imageUrl] }, { sb: deps.sb });
+  const res = await embed('embed_image', { image_urls: [imageUrl] }, { sb: deps.sb, trackFeature: 'marketing_research' });
   return res.vectors?.[0] ?? null;
 }
 

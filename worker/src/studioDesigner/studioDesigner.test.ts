@@ -199,7 +199,8 @@ describe('the AI budget', () => {
     expect(await runOne({ sb: sb as never, workerId: 'w1' })).toBe(true);
     expect(calls.map(([name]) => name)).toEqual(['mos_design_job_claim', 'mos_design_job_fail']);
     expect(calls[1]![1]).toMatchObject({ p_error_kind: 'feature_not_offered', p_retry: false });
-    expect(String(calls[1]![1].p_error)).toContain('feature_not_offered');
+    expect(calls[1]![1].p_error).toBe('Image design is not in your plan. Ask Wassel. / تصميم الصور ليس ضمن باقتك. تواصل مع وصل.');
+    expect(String(calls[1]![1].p_error)).not.toContain('feature_not_offered');
   });
 
   it('names image design on every AI call', () => {

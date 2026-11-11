@@ -86,6 +86,11 @@ CREATE TABLE public.app_client_summary_queue(client_id uuid PRIMARY KEY, reason 
   requested_at timestamptz NOT NULL DEFAULT now(), next_at timestamptz NOT NULL DEFAULT now(), attempts integer NOT NULL DEFAULT 0, claimed_at timestamptz, last_error text);
 CREATE FUNCTION app_private.client_summary_latest(p_client uuid) RETURNS timestamptz LANGUAGE sql STABLE AS $$ SELECT now() $$;
 CREATE FUNCTION app_private.client_summary_allowed(p_client uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT auth.uid() IS NOT NULL $$;
+CREATE FUNCTION app_private.client_summary_enqueue(p_client uuid, p_reason text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO public.app_client_summary_queue(client_id, reason) VALUES (p_client, p_reason)
+  ON CONFLICT (client_id) DO NOTHING;
+END $$;
 CREATE TABLE public.mos_writing_settings(id boolean PRIMARY KEY DEFAULT true, is_enabled boolean NOT NULL DEFAULT true);
 INSERT INTO mos_writing_settings VALUES (true, true);
 CREATE TABLE public.mos_writing_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, status text NOT NULL DEFAULT 'queued', card_id uuid,
@@ -163,14 +168,15 @@ await check('AI feature modules use the real registry keys and the two added fea
   }
   assert.equal(await scalar(`select app_private.ai_feature_module('content_writer')`), null);
   assert.equal(await scalar(`select app_private.ai_feature_module('unknown_feature')`), null);
-  const rows = await q(`select key, label_ar, label_en, reserve_usd, hourly_cap from app_ai_features where key in ('transcription', 'brochure_design') order by key`);
-  assert.deepEqual(rows.map((row) => [row.key, row.label_ar, row.label_en, Number(row.reserve_usd), row.hourly_cap]), [
-    ['brochure_design', 'تصميم البروشورات', 'Brochure design', 0.15, 200],
-    ['transcription', 'تحويل الصوت إلى نص', 'Audio transcription', 0.02, 600],
+  const rows = await q(`select key, label_ar, label_en, reserve_usd, hourly_cap, shown from app_ai_features where key in ('transcription', 'brochure_design') order by key`);
+  assert.deepEqual(rows.map((row) => [row.key, row.label_ar, row.label_en, Number(row.reserve_usd), row.hourly_cap, row.shown]), [
+    ['brochure_design', 'تصميم البروشورات', 'Brochure design', 0.15, 200, false],
+    ['transcription', 'تحويل الصوت إلى نص', 'Audio transcription', 0.02, 600, false],
   ]);
+  assert.equal(await scalar(`select shown from app_ai_features where key = 'studio_writer'`), true);
 });
 
-await check('without edition entitlements every AI feature remains in plan and the read returns its ordered key/in_plan shape', async () => {
+await check('without edition entitlements every AI feature remains in plan and the read returns its ordered key/in_plan/shown shape', async () => {
   assert.equal(await scalar(`select to_regprocedure('app_private.module_on(text)') is null`), true);
   assert.equal(await scalar(`select app_private.ai_feature_in_plan('brochure_design')`), true);
   assert.equal(await scalar(`select app_private.ai_feature_in_plan('unknown_feature')`), true);
@@ -178,7 +184,7 @@ await check('without edition entitlements every AI feature remains in plan and t
   const expectedKeys = (await q(`select key from app_ai_features order by sort_order, key`)).map((row) => row.key);
   assert.deepEqual(plans.map((plan) => plan.key), expectedKeys);
   assert.ok(plans.every((plan) => plan.in_plan === true));
-  assert.ok(plans.every((plan) => Object.keys(plan).sort().join(',') === 'in_plan,key'));
+  assert.ok(plans.every((plan) => Object.keys(plan).sort().join(',') === 'in_plan,key,shown'));
   assert.match(await refusal(PEOPLE.other, 'app_ai_features_in_plan') ?? '', /Permission required/);
 });
 
@@ -195,12 +201,53 @@ await check('only the edition module outside the plan is refused, and its read s
     assert.equal(plans.find((plan) => plan.key === 'brochure_design').in_plan, false);
     assert.equal(plans.find((plan) => plan.key === 'studio_writer').in_plan, true);
     assert.ok(plans.filter((plan) => plan.key !== 'brochure_design').every((plan) => plan.in_plan === true));
-    assert.ok(plans.every((plan) => Object.keys(plan).sort().join(',') === 'in_plan,key'));
+    assert.ok(plans.every((plan) => Object.keys(plan).sort().join(',') === 'in_plan,key,shown'));
     assert.match(await refusal(PEOPLE.other, 'app_ai_features_in_plan') ?? '', /Permission required/);
   } finally {
     await db.exec(`DROP FUNCTION app_private.module_on(text)`);
   }
   assert.equal(await scalar(`select app_private.ai_feature_in_plan('brochure_design')`), true);
+});
+
+await check('an off-plan client summary queues nothing and exposes support only to AI admins', async () => {
+  const client = uuid(700);
+  await q(`update app_ai_billing_settings set support_contact = '{"email":"support@example.test"}'`);
+  await db.exec(`CREATE FUNCTION app_private.module_on(p_module text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+    AS $$ SELECT p_module <> 'ai_summary' $$;`);
+  try {
+    for (const person of [PEOPLE.owner, PEOPLE.agent]) {
+      const summary = await call(person, 'app_client_summary', client, true);
+      assert.equal(summary.not_in_plan, true);
+      assert.equal(summary.pending, false);
+      assert.equal(summary.waiting_for, null);
+      assert.equal(summary.can_manage_ai, person === PEOPLE.owner);
+      assert.deepEqual(summary.support, person === PEOPLE.owner ? { email: 'support@example.test' } : {});
+      assert.equal(summary.summary, null);
+    }
+    assert.equal(await scalar(`select count(*)::int from app_client_summary_queue where client_id = $1`, [client]), 0);
+  } finally {
+    await db.exec(`DROP FUNCTION app_private.module_on(text)`);
+  }
+  const included = await call(PEOPLE.owner, 'app_client_summary', client, true);
+  assert.equal(included.not_in_plan, false);
+  assert.equal(included.pending, true);
+  assert.equal(await scalar(`select count(*)::int from app_client_summary_queue where client_id = $1`, [client]), 1);
+  await q(`delete from app_client_summary_queue where client_id = $1`, [client]);
+  await q(`update app_ai_billing_settings set support_contact = '{}'`);
+});
+
+await check('a file entitlement skip stores a plain bilingual error and its kind separately', async () => {
+  const id = uuid(701);
+  await q(`insert into file_enrichment_jobs(id, file_id, status) values ($1, $2, 'running')`, [id, uuid(702)]);
+  const message = 'File reading is not in your plan. Ask Wassel. / قراءة الملفات ليست ضمن باقتك. تواصل مع وصل.';
+  assert.equal(await server('file_enrichment_fail', id, message, 'feature_not_offered'), true);
+  const job = await one(`select status, error, error_kind from file_enrichment_jobs where id = $1`, [id]);
+  assert.equal(job.status, 'failed');
+  assert.equal(job.error, message);
+  assert.equal(job.error_kind, 'feature_not_offered');
+  assert.ok(!job.error.includes('feature_not_offered'));
+  await q(`delete from file_enrichment_jobs where id = $1`, [id]);
 });
 
 // ---------------------------------------------------------------- prices and the old door

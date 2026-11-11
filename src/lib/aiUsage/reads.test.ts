@@ -1415,13 +1415,16 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.fake.calls.filter((call) => call.name === 'actions')).toHaveLength(2);
   });
 
-  it('shows the plan message without a switch for unavailable features in English and Arabic', async () => {
+  it('shows the plan message without a switch or queue for unavailable features in English and Arabic', async () => {
     const page = await mount('usage');
     await settle(page.fake.next('load'), usage({
+      support: { email: 'support@example.test' },
       features: [
-        { ...feature('client_summary'), in_plan: false },
+        { ...feature('client_summary'), in_plan: false, waiting: 3 },
         { ...feature('image_design'), in_plan: false, state: 'paused', paused_reason: 'manual', paused_at: '2026-11-04T12:00:00Z' },
         { ...feature('translation'), in_plan: true },
+        feature('project_details'),
+        { ...feature('brochure_design'), in_plan: false, shown: false },
       ],
     }));
     await settle(page.fake.next('actions'), []);
@@ -1432,10 +1435,14 @@ describe('actual AI billing pages and read ownership', () => {
     for (const key of ['client_summary', 'image_design']) {
       const row = featureRow(key);
       expect(row).toBeDefined();
-      expect(nodeText(row!)).toContain('Not in your plan. Ask Wassel.');
+      expect(nodeText(row!)).toContain('Not in your plan. Ask Wassel at support@example.test.');
+      expect(nodeText(row!)).not.toContain('In the queue');
       expect(row!.findAllByType('button')).toHaveLength(0);
+      expect(row!.findAllByType('span').some((span) => span.props.style?.backgroundColor === '#E8D9C0' && span.props.style?.color === '#302820')).toBe(true);
     }
+    expect(featureRow('brochure_design')).toBeUndefined();
     expect(page.button('Pause translation')).toBeDefined();
+    expect(page.button('Pause project_details')).toBeDefined();
     expect(page.hosts('button').some((button) => /^(?:Pause|Resume) (?:client_summary|image_design)$/.test(String(button.props['aria-label'] ?? '')))).toBe(false);
 
     store.language = 'ar';
@@ -1443,9 +1450,32 @@ describe('actual AI billing pages and read ownership', () => {
     for (const key of ['client_summary', 'image_design']) {
       const row = featureRow(key);
       expect(row).toBeDefined();
-      expect(nodeText(row!)).toContain('ليست ضمن باقتك. تواصل مع وصل.');
+      expect(nodeText(row!)).toContain('ليست ضمن باقتك. تواصل مع وصل');
       expect(row!.findAllByType('button')).toHaveLength(0);
     }
+  });
+
+  it('gives a viewer an admin request for an off-plan paused feature, never its old Resume control', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      can_manage: false,
+      settings: null,
+      features: [{ ...feature('image_design'), in_plan: false, state: 'paused', paused_reason: 'manual', paused_at: '2026-11-04T12:00:00Z' }],
+    }));
+    await settle(page.fake.next('actions'), []);
+    expect(page.text()).toContain('Not in your plan. Ask an admin.');
+    expect(page.text()).not.toContain('Paused by an admin');
+    expect(page.hosts('button').some((button) => /Resume|Pause/.test(String(button.props['aria-label'] ?? nodeText(button))))).toBe(false);
+  });
+
+  it('never puts a raw feature-change server error in a toast', async () => {
+    const page = await boot();
+    const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await page.click('Pause translation');
+    await fail(page.fake.next('setFeature'), 'raw private SQL diagnostics');
+    expect(store.toasts.at(-1)?.message).toBe('The feature could not be changed. Try again.');
+    expect(store.toasts.at(-1)?.message).not.toContain('raw private SQL diagnostics');
+    expect(diagnostic).toHaveBeenCalled();
   });
 
   it('reloads the current feature filter when an older all-feature pause commits', async () => {

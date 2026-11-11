@@ -279,7 +279,7 @@ export async function runEnrichmentJob(
         try {
           const audio = await extractAudio(tmp.path);
           const tx = await withPrivateAudio(supabase, audio, (url) => transcribeAudioUrl(url, durationMs || null, {
-            track: { area: 'internal', callSite: 'worker/runEnrichmentJob', operation: 'transcribe' },
+            track: { area: 'internal', callSite: 'worker/runEnrichmentJob', operation: 'transcribe', feature: 'file_tagging' },
             language: null, // auto-detect: Saudi Arabic stays Arabic, English stays English
           }));
           transcript = (tx.text ?? '').trim().slice(0, 6000);
@@ -442,7 +442,7 @@ export async function runEnrichmentJob(
       user: v2Prompt,
       images: [{ base64: imageJpegB64, mime: 'image/jpeg' }],
       schema: v2Schema,
-    }, { sb: supabase });
+    }, { sb: supabase, trackFeature: 'file_tagging' });
     out = call.output ?? {};
     v2 = { model: call.model, cost_usd: call.cost_usd };
   } else {

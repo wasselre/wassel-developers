@@ -6,7 +6,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AiContext } from '../ai/index.js';
-import { aiQueueRefusalAction, isAiBudgetRefusal } from '../lib/aiUsage.js';
+import { aiFeatureNotOfferedMessage, aiQueueRefusalAction, isAiBudgetRefusal } from '../lib/aiUsage.js';
 import { JobCancelled, newSpend, spentUsd, type JobCtx, type JobRow } from './context.js';
 import { runProfileBuild, runProfileRead, runProfileSamples } from './profiles.js';
 import { runWrite } from './write.js';
@@ -71,8 +71,8 @@ export async function runOne(deps: WriterDeps): Promise<boolean> {
     }
     if (isAiBudgetRefusal(err)) {
       if (aiQueueRefusalAction(err.reason) === 'skip') {
-        const message = err.message;
         log(`skipped: feature_not_offered`);
+        const message = aiFeatureNotOfferedMessage('studio_writer');
         const skipped = await sb.rpc('mos_writing_job_fail', { p_job_id: job.id, p_worker_id: workerId, p_error: message, p_error_kind: 'feature_not_offered', p_retry: false });
         if (skipped.error) console.error(`[studio-writer] not-in-plan failure write failed for ${job.id}: ${skipped.error.message}`);
         return true;

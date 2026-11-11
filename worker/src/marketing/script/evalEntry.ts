@@ -139,7 +139,7 @@ export async function runScriptEval(input: ScriptEvalInput, roleOverrides?: Scri
   const mapped = toRoleConfigs(roleOverrides);
   // Overrides go straight into ctx.roles (per the contract); everything else
   // resolves through mos_settings.ai_roles exactly like a production job.
-  const aiCtx: AiContext = mapped ? { sb, roles: mapped } : { sb, roles: await resolveRoles(sb) };
+  const aiCtx: AiContext = mapped ? { sb, roles: mapped, trackFeature: 'studio_writer' } : { sb, roles: await resolveRoles(sb), trackFeature: 'studio_writer' };
   const call: CallRole = async <T,>(role: Parameters<CallRole>[0], req: Parameters<CallRole>[1]) => {
     const r = await callRole<T>(role, req, aiCtx);
     recordRoleUse(ledger, role, r);

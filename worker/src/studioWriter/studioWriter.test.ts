@@ -129,6 +129,42 @@ describe('the AI budget', () => {
     const calls = await refusedJob('feature_not_offered');
     expect(calls.map(([name]) => name)).toEqual(['mos_writing_job_claim', 'mos_writing_job_fail']);
     expect(calls[1]![1]).toMatchObject({ p_error_kind: 'feature_not_offered', p_retry: false });
-    expect(String(calls[1]![1].p_error)).toContain('feature_not_offered');
+    expect(calls[1]![1].p_error).toBe('The content writer is not in your plan. Ask Wassel. / كاتب المحتوى ليس ضمن باقتك. تواصل مع وصل.');
+    expect(String(calls[1]![1].p_error)).not.toContain('feature_not_offered');
+  });
+});
+
+
+describe('writer feature ownership', () => {
+  it('sends studio_writer to the real reserve wrapper before an injected provider call', async () => {
+    const { ask } = await import('./context.js');
+    const reserves: Record<string, unknown>[] = [];
+    vi.stubEnv('SUPABASE_URL', 'https://fakeproject0.supabase.co');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'synthetic-service-key');
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith('/rpc/app_ai_reserve')) {
+        reserves.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return Response.json({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+      }
+      if (url.endsWith('/ai_usage')) return new Response(null, { status: 201 });
+      throw new Error(`Unexpected fake URL: ${url}`);
+    }));
+    try {
+      const call = vi.fn().mockResolvedValue({ output: { ok: true }, cost_usd: 0, provider: 'anthropic', model: 'claude-sonnet-5-5', version: null, latency_ms: 1 });
+      const output = await ask({
+        sb: {} as never,
+        job: { id: 'job', kind: 'write', card_id: null, input: {}, attempts: 0, max_attempts: 1, requested_by_user_id: null },
+        ai: { providers: { llm: { anthropic: { kind: 'anthropic', call } } } },
+        spend: { usd: 0, unknown: 0 }, step: async () => undefined, log: () => undefined,
+      }, { model: 'claude-sonnet-5-5', operation: 'test', system: 'system', user: 'user', schema: { type: 'object' }, maxTokens: 20 });
+      expect(output).toEqual({ ok: true });
+      expect(call).toHaveBeenCalledOnce();
+      expect(reserves).toHaveLength(1);
+      expect(reserves[0]).toMatchObject({ p_call_site: 'role:writer_test', p_feature: 'studio_writer' });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 });

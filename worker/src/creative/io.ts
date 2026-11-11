@@ -242,7 +242,7 @@ export async function intentVector(
   try {
     const url = await resolveFileUrl(sb, top.storage_bucket as string, top.storage_path as string);
     if (!url) return null;
-    const res = await embed('embed_image', { image_urls: [url] }, { sb });
+    const res = await embed('embed_image', { image_urls: [url] }, { sb, trackFeature: 'marketing_research' });
     const vec = res.vectors?.[0] ?? null;
     if (vec) log?.(`intent vector embedded from top candidate asset ${top.file_id} (dim=${vec.length})`);
     return vec;

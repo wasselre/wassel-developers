@@ -113,7 +113,7 @@ export async function runInboundMediaJob({ supabase, env, job }: Deps): Promise<
         const { data: signed, error: signErr } = await supabase.storage.from(BUCKET).createSignedUrl(target, 600);
         if (signErr || !signed?.signedUrl) throw new Error(`sign: ${signErr?.message ?? 'no url'}`);
         const t = await transcribeAudioUrl(signed.signedUrl, null, {
-          track: { area: 'sales', callSite: 'worker/runInboundMediaJob' },
+          track: { area: 'sales', callSite: 'worker/runInboundMediaJob', feature: 'transcription' },
           language: null, // fal auto-detect — inbound is Saudi Arabic, sometimes mixed/English
         });
         transcriptText = (t.text ?? '').trim();

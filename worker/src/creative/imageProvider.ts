@@ -201,7 +201,7 @@ export function createImageProvider(cfg: CreativeRoleConfig, deps: ImageProvider
       // The creative lanes also keep their own per-job ledger on
       // mos_creative_jobs.roles; this row is the same spend in the central
       // table so one query covers every provider in the app.
-      track: { area: 'marketing', callSite: 'worker/creative/imageProvider', operation: what },
+      track: { area: 'marketing', callSite: 'worker/creative/imageProvider', operation: what, feature: 'image_design' },
     });
     if (poll.status !== 'completed') {
       throw creativeProviderError('fal', `${what} ${poll.status} (model=${model}): ${poll.rawError ?? 'no error detail'}`);

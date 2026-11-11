@@ -17,6 +17,7 @@ import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
 import { loadSavedSummary, requestSummaryRewrite, type SavedClientSummary } from '@/lib/clientSummary/client';
 import { startClientSummaryPolling } from '@/lib/clientSummary/poll';
+import { aiSupportContact, featurePlanText } from '@/lib/aiUsage/client';
 // The chat popup's code loads when it is first opened.
 const WhatsAppHistoryPanel = lazy(() => import('@/pages/Records/components/WhatsAppHistoryPanel'));
 
@@ -97,7 +98,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         const checked = await summaryApi.load(clientId, true);
         if (generationRef.current !== generation) return;
         setSaved(checked);
-        if (checked.pending) follow(clientId, generation);
+        if (checked.pending && !checked.not_in_plan) follow(clientId, generation);
       } catch (error) {
         if (generationRef.current !== generation) return;
         console.error('Client summary loading failed:', error);
@@ -112,7 +113,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
   }, [clientId, follow, stopPolling]);
 
   const refresh = () => {
-    if (!clientId) return;
+    if (!clientId || saved?.not_in_plan) return;
     const generation = ++generationRef.current;
     stopPolling();
     setLoadError(null);
@@ -131,7 +132,10 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
   };
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }) : '');
   const waiting = saved?.waiting_for ?? null;
-  const updating = !!saved?.pending && !waiting;
+  const notInPlan = saved?.not_in_plan === true;
+  const support = aiSupportContact(saved?.support);
+  const planMessage = featurePlanText(notInPlan ? false : undefined, isAr, saved?.can_manage_ai === true, support);
+  const updating = !!saved?.pending && !waiting && !notInPlan;
   const adminNames = (saved?.ask_admins ?? [])
     .map((a) => (isAr ? a.name_ar || a.name_en : a.name_en || a.name_ar))
     .filter(Boolean).join(isAr ? '، ' : ', ')
@@ -155,7 +159,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         <h2 className="flex items-center gap-1.5 text-sm font-bold text-chocolate">
           <Sparkles size={14} className="text-copper" /> {isAr ? 'ملخص العميل' : 'Client summary'}
         </h2>
-        <button
+        {!notInPlan && <button
           type="button"
           onClick={refresh}
           disabled={updating || !!waiting || !clientId}
@@ -164,10 +168,14 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         >
           {updating ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
           {isAr ? 'تحديث' : 'Refresh'}
-        </button>
+        </button>}
       </div>
 
-      {saved?.summary ? (
+      {notInPlan && <p role="status" className="mb-2 inline-flex min-h-7 items-center rounded-full px-3 py-1 text-sm font-bold" style={{ color: '#302820', backgroundColor: '#E8D9C0' }}>
+        {planMessage}{!saved?.summary && fallback ? ` · ${fallback}` : ''}
+      </p>}
+
+      {notInPlan && !saved?.summary ? null : saved?.summary ? (
         <>
           <Briefing text={saved.summary} />
           <p role="status" className={`mt-2 flex flex-wrap items-center gap-1.5 text-[11px] ${waiting ? 'text-charcoal/70' : 'text-charcoal/50'}`}>

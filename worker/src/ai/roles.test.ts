@@ -104,9 +104,14 @@ describe('role-lane metering', () => {
     const ctx = {
       roles: { embed_text: { provider: 'gemini' as const, model: 'gemini-embedding-2' } },
       providers: { embedding: { gemini: provider } },
+      trackFeature: 'marketing_research' as const,
     };
     await embed('embed_text', { texts: ['hello'] }, ctx);
     await embedQuery('hello', ctx);
+    const reserves = vi.mocked(fetch).mock.calls
+      .filter(([input]) => String(input instanceof Request ? input.url : input).endsWith('/rpc/app_ai_reserve'))
+      .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
+    expect(reserves.map((body) => body.p_feature)).toEqual(['marketing_research', 'marketing_research']);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
       call_site: 'role:embed_text', provider: 'gemini', model: 'gemini-embedding-2',

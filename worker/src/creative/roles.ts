@@ -361,7 +361,7 @@ export async function callCreativeRole<T>(
       if (cfg.params) explicit.params = { ...cfg.params };
       // trackAs: callRole receives an EXPLICIT config with no key, so the
       // creative role name has to be handed over for the ledger.
-      const res: CallResult<T> = await callRole<T>(explicit, req, { ...ctx, trackAs: key });
+      const res: CallResult<T> = await callRole<T>(explicit, req, { ...ctx, trackAs: key, trackFeature: 'studio_writer' });
       return res;
     }
   }

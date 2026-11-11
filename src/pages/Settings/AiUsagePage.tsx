@@ -23,6 +23,7 @@ const SHARES = [25, 50, 80, 90, 100];
 const PAGE = 50;
 const DANGER_TEXT_STYLE = { color: '#8E2F22' };
 const DANGER_NOTICE_STYLE = { ...DANGER_TEXT_STYLE, backgroundColor: '#F6DED8', borderColor: 'rgba(107,66,38,0.14)' };
+const PLAN_STATUS_STYLE = { color: '#302820', backgroundColor: '#E8D9C0' };
 const withVat = (v: number, vatPct: number) => Math.round(v * (1 + vatPct / 100) * 100) / 100;
 /** Pausing these hands work to people at once, so the page asks first. */
 const ASK_BEFORE_PAUSE = new Set(['whatsapp_assistant']);
@@ -224,7 +225,10 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const setFeature = async (key: string, on: boolean) => {
     setBusy(true);
     try { acceptMutation(await api.setFeature(key, on)); }
-    catch (e) { addToast(t('The feature could not be changed: ', 'تعذّر تغيير الميزة: ') + (e instanceof Error ? e.message : String(e)), 'error'); }
+    catch (e) {
+      reportAiReadError('feature change', e);
+      addToast(t('The feature could not be changed. Try again.', 'تعذّر تغيير الميزة. أعد المحاولة.'), 'error');
+    }
     finally { setBusy(false); setAskPause(null); }
   };
 
@@ -248,7 +252,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   </div> : null;
   const featureFilterControl = cachedData ? <select aria-label={t('Feature', 'الميزة')} className={inputClass} value={featureFilter} onChange={(e) => setFeatureFilter(e.target.value)}>
     <option value="">{t('All features', 'كل الميزات')}</option>
-    {cachedData.features.map((f) => <option key={f.key} value={f.key}>{isAr ? f.label_ar : f.label_en}</option>)}
+    {cachedData.features.filter((f) => f.shown !== false).map((f) => <option key={f.key} value={f.key}>{isAr ? f.label_ar : f.label_en}</option>)}
   </select> : null;
   const planName = data ? (isAr ? data.plan.label_ar ?? data.plan.key : data.plan.label_en ?? data.plan.key) : null;
   const header = <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -308,12 +312,12 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const spendCapRetryText = formatRiyadhDateTime(spendCapRetryAt, isAr);
 
   const featureState = (f: AiFeatureUse) => {
-    if (f.in_plan === false) return <span style={DANGER_TEXT_STYLE}>{featurePlanText(f.in_plan, isAr)}</span>;
+    if (f.in_plan === false) return <span className="inline-flex min-h-7 items-center rounded-full px-3 text-sm font-bold" style={PLAN_STATUS_STYLE}>{featurePlanText(f.in_plan, isAr, data.can_manage, contact)}</span>;
     if (f.state === 'paused') {
       if (f.paused_kind === 'spend_cap') return <span style={DANGER_TEXT_STYLE}>{t('Paused: see above', 'متوقفة: انظر أعلاه')}</span>;
       return f.paused_reason === 'manual'
-        ? <span className="text-red-700">{t('Paused by an admin', 'أوقفها أحد المشرفين')}</span>
-        : <span className="text-red-700">{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined)}.</span>;
+        ? <span style={DANGER_TEXT_STYLE}>{t('Paused by an admin', 'أوقفها أحد المشرفين')}</span>
+        : <span style={DANGER_TEXT_STYLE}>{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined)}.</span>;
     }
     if (f.blocked && f.blocked !== 'feature_paused') return <span className="text-amber-800">{blockedText(f.blocked, isAr, f.key)}</span>;
     if (data.is_current && f.calls === 0) return <span className="text-charcoal/70">{t('Not used this month', 'لم تُستخدم هذا الشهر')}</span>;
@@ -450,8 +454,8 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       </Panel>
 
       <Panel title={t('By feature', 'حسب الميزة')}>
-        {!data.features.length ? <Empty>{t('No AI use this month.', 'لا استخدام للذكاء الاصطناعي هذا الشهر.')}</Empty> : (
-          <ul className="divide-y divide-sand/30">{data.features.map((f) => <li key={f.key}
+        {!data.features.some((f) => f.shown !== false) ? <Empty>{t('No AI use this month.', 'لا استخدام للذكاء الاصطناعي هذا الشهر.')}</Empty> : (
+          <ul className="divide-y divide-sand/30">{data.features.filter((f) => f.shown !== false).map((f) => <li key={f.key}
             className="py-2.5 grid gap-1 sm:grid-cols-[minmax(0,13rem)_9rem_7rem_minmax(0,1fr)] sm:items-center sm:gap-4">
             <span className="text-sm font-bold text-chocolate">{isAr ? f.label_ar : f.label_en}</span>
             <span className="text-sm text-charcoal/80">{t('Actions', 'العمليات')}: {count(f.calls)}
@@ -459,7 +463,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             <span className="text-sm whitespace-nowrap">{money(f.sar)}</span>
             <span className="text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
               {featureState(f)}
-              {f.waiting > 0 && <span className="text-amber-800">{t(`In the queue: ${count(f.waiting)}`, `في قائمة الانتظار: ${count(f.waiting)}`)}</span>}
+              {f.waiting > 0 && f.in_plan !== false && <span className="text-amber-800">{t(`In the queue: ${count(f.waiting)}`, `في قائمة الانتظار: ${count(f.waiting)}`)}</span>}
               {featureControl(f)}
             </span>
           </li>)}</ul>

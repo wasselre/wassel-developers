@@ -74,3 +74,16 @@ describe('the assistant\'s model call', () => {
     expect(() => createAgentGenerator()).toThrow(/not been activated/);
   });
 });
+
+
+describe('assistant feature ownership', () => {
+  it('reserves the mapped whatsapp_assistant feature, never a null feature', async () => {
+    create.mockResolvedValue({ stop_reason: 'end_turn', content: [], usage: { input_tokens: 1, output_tokens: 1 } });
+    await createAgentGenerator()(request);
+    const reserves = vi.mocked(fetch).mock.calls
+      .filter(([url]) => String(url).endsWith('/rpc/app_ai_reserve'))
+      .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
+    expect(reserves).toHaveLength(1);
+    expect(reserves[0]).toMatchObject({ p_call_site: 'api/_lib/appAgent', p_feature: 'whatsapp_assistant' });
+  });
+});

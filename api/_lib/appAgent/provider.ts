@@ -22,7 +22,7 @@ export function createAgentGenerator(operation: 'whatsapp_agent_turn' | 'assista
     // Independent capability review supplies provider credentials for this company.
     if (!modelActive())
         throw new Error('WhatsApp model has not been activated');
-    const client = trackedAnthropic(new Anthropic({ apiKey: anthropicApiKey(), baseURL: config.providerOrigin, maxRetries: 0, timeout: config.deadlineMs }), { area: 'sales', callSite: 'api/_lib/appAgent', operation, entityKind: entity?.kind ?? null, entityId: entity?.id ?? null, userId: entity?.userId ?? null });
+    const client = trackedAnthropic(new Anthropic({ apiKey: anthropicApiKey(), baseURL: config.providerOrigin, maxRetries: 0, timeout: config.deadlineMs }), { area: 'sales', callSite: 'api/_lib/appAgent', operation, feature: 'whatsapp_assistant', entityKind: entity?.kind ?? null, entityId: entity?.id ?? null, userId: entity?.userId ?? null });
     return async (request) => {
         const res = await client.messages.create({ model: config.model!, max_tokens: config.maxOutputTokens, output_config: { effort: config.effort as 'low' }, system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }], tools: request.tools as Anthropic.Tool[], messages: request.messages as Anthropic.MessageParam[] }, { signal: request.signal });
         if (res.stop_reason === 'refusal' || res.stop_reason === 'max_tokens')

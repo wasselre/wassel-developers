@@ -143,7 +143,7 @@ export async function runScriptJob(
   const sb = supabase;
   const ledger = createRoleLedger();
   const roles = await resolveRoles(sb);
-  const aiCtx: AiContext = { sb, roles };
+  const aiCtx: AiContext = { sb, roles, trackFeature: 'studio_writer' };
   const call: CallRole = async <T,>(role: Parameters<CallRole>[0], input: Parameters<CallRole>[1]) => {
     const r = await callRole<T>(role, input, aiCtx);
     recordRoleUse(ledger, role, r);

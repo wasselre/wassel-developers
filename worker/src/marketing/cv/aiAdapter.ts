@@ -9,7 +9,7 @@ import { callRole, embed, type AiContext } from '../../ai/index.js';
 import type { CallRoleInput, CallRoleResult, CvAi, EmbedInput, EmbedResult, RoleKey } from './types.js';
 
 export function makeCvAi(sb: SupabaseClient): CvAi {
-  const ctx: AiContext = { sb };
+  const ctx: AiContext = { sb, trackFeature: 'marketing_research' };
   return {
     async callRole<T>(role: RoleKey, input: CallRoleInput): Promise<CallRoleResult<T>> {
       const r = await callRole<T>(role, {

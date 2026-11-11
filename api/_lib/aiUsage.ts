@@ -202,6 +202,16 @@ export function aiQueueRefusalAction(reason: AiRefusalReason): AiQueueRefusalAct
   return reason === 'feature_not_offered' ? 'skip' : 'wait';
 }
 
+/** Permanent skips tell the person what is unavailable; the technical refusal stays in error_kind. */
+export function aiFeatureNotOfferedMessage(feature: 'studio_writer' | 'image_design' | 'file_tagging'): string {
+  const text = {
+    studio_writer: ['The content writer is not in your plan. Ask Wassel.', 'كاتب المحتوى ليس ضمن باقتك. تواصل مع وصل.'],
+    image_design: ['Image design is not in your plan. Ask Wassel.', 'تصميم الصور ليس ضمن باقتك. تواصل مع وصل.'],
+    file_tagging: ['File reading is not in your plan. Ask Wassel.', 'قراءة الملفات ليست ضمن باقتك. تواصل مع وصل.'],
+  }[feature];
+  return `${text[0]} / ${text[1]}`;
+}
+
 interface ReserveAnswer { ok?: boolean; hold_id?: string; feature?: string; reason?: string; retry_at?: string | null }
 
 /**

@@ -6,6 +6,7 @@ import { loadFileAiEnvironment, fileAiFetch } from './fileAi/capability.js';
 import { runEnrichmentJob, type EnrichmentJob } from './runEnrichmentJob.js';
 import { sweepPrivateAudio } from './fileAi/privateAudio.js';
 import { aiQueueRefusalAction, isAiBudgetRefusal } from './lib/aiUsage.js';
+import { fileAiNotInPlan } from './fileAi/refusal.js';
 
 const env = loadFileAiEnvironment();
 globalThis.fetch = fileAiFetch(globalThis.fetch);
@@ -46,7 +47,7 @@ while (!stopping) {
         if (isAiBudgetRefusal(e)) {
           if (aiQueueRefusalAction(e.reason) === 'skip') {
             console.warn(`[file-ai] job=${job.id} skipped: feature_not_offered`);
-            const skipped = await sb.rpc('file_enrichment_fail', { p_job_id: job.id, p_error: message });
+            const skipped = await sb.rpc('file_enrichment_fail', { p_job_id: job.id, ...fileAiNotInPlan() });
             if (skipped.error) console.error(`[file-ai] not-in-plan failure recording: ${skipped.error.message}`);
             continue;
           }

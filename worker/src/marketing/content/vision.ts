@@ -146,6 +146,7 @@ export async function extractVisualText(images: Array<{ buffer: Buffer; mime: st
     area: 'competitors',
     callSite: 'worker/marketing/vision',
     operation: 'ocr',
+    feature: 'marketing_research',
   });
   const use = images.slice(0, MAX_IMAGES);
   const content: Anthropic.ContentBlockParam[] = [];

@@ -247,6 +247,10 @@ export interface SavedClientSummary {
   waiting_for: string | null;
   /** People who can raise the ceiling or see why the feature is paused. */
   ask_admins: { name_ar: string; name_en: string }[];
+  /** Edition availability and what this viewer may do about it. */
+  not_in_plan?: boolean;
+  can_manage_ai?: boolean;
+  support?: { email?: unknown; phone?: unknown };
 }
 
 /** The saved summary; with `check`, also look for newer activity and queue an update. */
@@ -255,7 +259,14 @@ export async function loadSavedSummary(clientId: string, check: boolean): Promis
   const { data, error } = await supabase.rpc('app_client_summary', { p_client: clientId, p_check: check });
   if (error) throw new Error(error.message);
   const saved = data as SavedClientSummary;
-  return { ...saved, waiting_for: saved.waiting_for ?? null, ask_admins: saved.ask_admins ?? [] };
+  return {
+    ...saved,
+    waiting_for: saved.waiting_for ?? null,
+    ask_admins: saved.ask_admins ?? [],
+    not_in_plan: saved.not_in_plan === true,
+    can_manage_ai: saved.can_manage_ai === true,
+    support: saved.support ?? {},
+  };
 }
 
 /** «تحديث»: a full rewrite from the whole history, in the background. */

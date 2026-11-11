@@ -46,11 +46,15 @@ export function useUndo() {
   return context;
 }
 
+export function useOptionalUndo() {
+  return useContext(UndoContext);
+}
+
 export function UndoProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState<UndoItem | null>(null);
   const [announcement, setAnnouncement] = useState<{ id: number; text: string } | null>(null);
   const activeRef = useRef<UndoItem | null>(null);
-  const queue = useRef<UndoItem[]>([]);
+  const bar = useRef<HTMLDivElement>(null);
   const nextId = useRef(0);
   const nextAnnouncement = useRef(0);
   const mounted = useRef(true);
@@ -64,33 +68,27 @@ export function UndoProvider({ children }: { children: ReactNode }) {
     setAnnouncement({ id: ++nextAnnouncement.current, text: message });
   }, []);
 
-  const pump = useCallback(() => {
-    if (activeRef.current || !queue.current.length || !mounted.current) return;
-    const next = queue.current.shift()!;
+  const show = useCallback((request: UndoRequest) => {
+    if (!mounted.current) return;
+    const next = {
+      ...request,
+      id: ++nextId.current,
+      returnFocus: focusedElement(),
+    };
     activeRef.current = next;
     setActive(next);
   }, []);
 
-  const show = useCallback((request: UndoRequest) => {
-    queue.current.push({
-      ...request,
-      id: ++nextId.current,
-      returnFocus: focusedElement(),
-    });
-    pump();
-  }, [pump]);
-
-  const finish = useCallback((id: number) => {
+  const finish = useCallback((id: number, expired = false) => {
     if (activeRef.current?.id !== id) return;
     const completed = activeRef.current;
+    const focused = typeof document === 'undefined' ? null : document.activeElement;
+    const shouldRestore = !expired || focused === null || focused === document.body
+      || Boolean(bar.current?.contains(focused));
     activeRef.current = null;
-    restoreFocus(completed.returnFocus);
+    if (shouldRestore) restoreFocus(completed.returnFocus);
     if (mounted.current) setActive(null);
   }, []);
-
-  useEffect(() => {
-    if (!active) pump();
-  }, [active, pump]);
 
   useEffect(() => {
     if (active) announce(active.message);
@@ -112,14 +110,16 @@ export function UndoProvider({ children }: { children: ReactNode }) {
         {announcement && <span key={announcement.id}>{announcement.text}</span>}
       </div>
       {active && (
-        <UndoBar
-          key={active.id}
-          message={active.message}
-          duration={active.duration}
-          onUndo={undo}
-          onExpire={() => finish(active.id)}
-          onDismiss={() => finish(active.id)}
-        />
+        <div ref={bar} data-undo-root>
+          <UndoBar
+            key={active.id}
+            message={active.message}
+            duration={active.duration}
+            onUndo={undo}
+            onExpire={() => finish(active.id, true)}
+            onDismiss={() => finish(active.id)}
+          />
+        </div>
       )}
     </UndoContext.Provider>
   );

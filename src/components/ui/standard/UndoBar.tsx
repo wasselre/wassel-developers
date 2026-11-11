@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react';
 import { Button } from './Button';
+import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './UndoBar.css';
 
@@ -12,9 +13,7 @@ export interface UndoBarProps {
 }
 
 function failureText(reason: unknown) {
-  return reason instanceof Error && reason.message
-    ? reason.message
-    : 'لم نتمكن من التراجع. بياناتك ما زالت هنا.';
+  return userFacingMessage(reason, 'لم نتمكن من التراجع. بياناتك ما زالت هنا.');
 }
 
 export function UndoBar({ message, onUndo, onExpire, onDismiss, duration = 5000 }: UndoBarProps) {

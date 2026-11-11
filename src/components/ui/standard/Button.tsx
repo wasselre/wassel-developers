@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type MouseEventHandler, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
-import { useUndo } from './UndoProvider';
+import { useOptionalUndo } from './UndoProvider';
 import './tokens.css';
 import './Button.css';
 
@@ -36,19 +36,21 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 }, ref) {
   const reasonId = useId();
   const reason = disabledReason?.trim();
-  const { announce } = useUndo();
+  const undo = useOptionalUndo();
+  const [localAnnouncement, setLocalAnnouncement] = useState<{ id: number; text: string } | null>(null);
   const [manualResult, setManualResult] = useState(false);
   const [automaticBusy, setAutomaticBusy] = useState(false);
   const [automaticResult, setAutomaticResult] = useState(false);
   const automaticLock = useRef(false);
   const mounted = useRef(true);
+  const nextAnnouncement = useRef(0);
   const resultEnd = useRef(onResultEnd);
   resultEnd.current = onResultEnd;
   const isBusy = busy || automaticBusy;
   const showResult = manualResult || automaticResult;
   const isDisabled = disabled || Boolean(reason);
   const isBlocked = isDisabled || isBusy || showResult;
-  const reservesResult = savable || result === 'saved' || automaticBusy || automaticResult;
+  const reservesResult = savable || result === 'saved';
   const classes = [
     'standard-button',
     `standard-button--${tone}`,
@@ -79,8 +81,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   }, [result]);
 
   useEffect(() => {
-    if (showResult) announce('تم الحفظ');
-  }, [showResult, announce]);
+    if (!showResult) return;
+    if (undo) undo.announce('تم الحفظ');
+    else setLocalAnnouncement({ id: ++nextAnnouncement.current, text: 'تم الحفظ' });
+  }, [showResult, undo]);
 
   const handleClick: MouseEventHandler<HTMLButtonElement> = (event) => {
     if (isBlocked || automaticLock.current) {
@@ -95,6 +99,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     Promise.resolve(pending).then(() => {
       if (!mounted.current) return;
       setAutomaticBusy(false);
+      if (!savable) {
+        automaticLock.current = false;
+        return;
+      }
       setAutomaticResult(true);
       const timer = window.setTimeout(() => {
         if (!mounted.current) return;
@@ -137,6 +145,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         {isBusy && <span className="standard-button__spinner" aria-hidden="true" />}
       </button>
       {reason && <span id={reasonId} className="standard-button__reason">{reason}</span>}
+      {!undo && (
+        <div className="standard-live-region" role="status" aria-live="polite" aria-atomic="true">
+          {localAnnouncement && <span key={localAnnouncement.id}>{localAnnouncement.text}</span>}
+        </div>
+      )}
     </span>
   );
 });

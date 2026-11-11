@@ -101,6 +101,38 @@ describe('Button', () => {
     expect(button().props['aria-disabled']).toBeUndefined();
   });
 
+  it('shows busy without a saved tick for a non-savable async click', async () => {
+    let finish!: () => void;
+    const onClick = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    act(() => { renderer = create(withProvider(<Button onClick={onClick}>إرسال</Button>)); });
+    const button = () => renderer!.root.findByType('button');
+
+    act(() => { button().props.onClick({ preventDefault() {} }); });
+    expect(button().props['aria-busy']).toBe(true);
+    expect(renderer!.root.findAllByProps({ className: 'standard-button__result' })).toHaveLength(0);
+
+    await act(async () => { finish(); await Promise.resolve(); });
+    expect(button().props['aria-busy']).toBeUndefined();
+    expect(button().props['data-result']).toBeUndefined();
+    expect(button().props['aria-disabled']).toBeUndefined();
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(button().props['data-result']).toBeUndefined();
+  });
+
+  it('announces saved through its own live region without an UndoProvider', async () => {
+    act(() => { renderer = create(<Button savable onClick={async () => {}}>حفظ</Button>); });
+    const button = () => renderer!.root.findByType('button');
+
+    await act(async () => {
+      button().props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+    });
+    expect(button().props['data-result']).toBe('saved');
+    const region = renderer!.root.findByProps({ className: 'standard-live-region' });
+    expect(region.props['aria-live']).toBe('polite');
+    expect(region.findByType('span').children).toContain('تم الحفظ');
+  });
+
   it('leaves a rejected click retryable without showing a saved result', async () => {
     const onClick = vi.fn(async () => { throw new Error('failed'); });
     act(() => { renderer = create(withProvider(<Button savable onClick={onClick}>حفظ</Button>)); });

@@ -23,7 +23,7 @@ function Host({ action, undo }: { action: () => void | Promise<void>; undo: () =
   return <button id="run" onClick={() => { void run({ action, undo, message: 'نقلنا سارة إلى موعد' }).catch(() => {}); }}>نقل</button>;
 }
 
-function QueueHost({ secondUndo }: { secondUndo: () => void }) {
+function ReplacementHost({ secondUndo }: { secondUndo: () => void }) {
   const { show } = useUndo();
   return (
     <>
@@ -80,26 +80,30 @@ describe('useUndoableAction', () => {
   });
 });
 
+function FocusHost() {
+  const { show } = useUndo();
+  return <button id="focus-trigger" onClick={() => show({ message: 'نقلنا السجل', undo: () => {} })}>نقل</button>;
+}
+
 describe('UndoProvider', () => {
-  it('keeps one bar and queues a second action instead of discarding the first undo', async () => {
+  it('replaces the current bar and offers only the newest undo immediately', async () => {
     const secondUndo = vi.fn();
-    act(() => { renderer = create(<UndoProvider><QueueHost secondUndo={secondUndo} /></UndoProvider>); });
+    act(() => { renderer = create(<UndoProvider><ReplacementHost secondUndo={secondUndo} /></UndoProvider>); });
     act(() => {
       renderer!.root.findByProps({ id: 'first' }).props.onClick();
       renderer!.root.findByProps({ id: 'second' }).props.onClick();
     });
 
     expect(renderer!.root.findAllByProps({ className: 'standard-undo-bar' })).toHaveLength(1);
-    expect(renderer!.root.findByProps({ className: 'standard-undo-bar' }).findByType('p').children).toContain('أول إجراء');
+    expect(renderer!.root.findByProps({ className: 'standard-undo-bar' }).findByType('p').children).toContain('ثاني إجراء');
     await act(async () => {
-      renderer!.root.findAllByType('button')[2].props.onClick({ preventDefault() {} });
+      renderer!.root.findByProps({ className: 'standard-undo-bar' }).findByType('button').props.onClick({ preventDefault() {} });
       await Promise.resolve();
     });
-    expect(renderer!.root.findAllByProps({ className: 'standard-undo-bar' })).toHaveLength(1);
-    expect(renderer!.root.findByProps({ className: 'standard-undo-bar' }).findByType('p').children).toContain('ثاني إجراء');
+    expect(secondUndo).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findAllByProps({ className: 'standard-undo-bar' })).toHaveLength(0);
 
     act(() => { vi.advanceTimersByTime(5000); });
-    expect(secondUndo).not.toHaveBeenCalled();
     expect(renderer!.root.findAllByType('button')).toHaveLength(2);
   });
 
@@ -128,5 +132,58 @@ describe('UndoProvider', () => {
     });
     expect(focus).toHaveBeenCalledTimes(1);
     expect(renderer!.root.findAllByProps({ className: 'standard-undo-bar' })).toHaveLength(0);
+  });
+
+  it('does not move focus from another input when the bar expires', () => {
+    const triggerFocus = vi.fn();
+    const outsideFocus = vi.fn();
+    const trigger = { focus: triggerFocus, isConnected: true };
+    const outside = { focus: outsideFocus, isConnected: true };
+    let activeElement: object | null = trigger;
+    vi.stubGlobal('document', {
+      body: {},
+      get activeElement() { return activeElement; },
+      querySelector: () => null,
+    });
+    act(() => {
+      renderer = create(<UndoProvider><FocusHost /></UndoProvider>, {
+        createNodeMock: (element) => element.props['data-undo-root']
+          ? { contains: () => false }
+          : { focus: vi.fn() },
+      });
+    });
+    act(() => { renderer!.root.findByProps({ id: 'focus-trigger' }).props.onClick(); });
+    activeElement = outside;
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(activeElement).toBe(outside);
+    expect(outsideFocus).not.toHaveBeenCalled();
+    expect(triggerFocus).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByProps({ className: 'standard-undo-bar' })).toHaveLength(0);
+  });
+
+  it.each(['inside', 'body', 'null'])('restores focus on expiry when focus is %s', (position) => {
+    const triggerFocus = vi.fn();
+    const trigger = { focus: triggerFocus, isConnected: true };
+    const inside = { focus: vi.fn() };
+    const body = {};
+    let activeElement: object | null = trigger;
+    vi.stubGlobal('document', {
+      body,
+      get activeElement() { return activeElement; },
+      querySelector: () => null,
+    });
+    act(() => {
+      renderer = create(<UndoProvider><FocusHost /></UndoProvider>, {
+        createNodeMock: (element) => element.props['data-undo-root']
+          ? { contains: (target: unknown) => target === inside }
+          : { focus: vi.fn() },
+      });
+    });
+    act(() => { renderer!.root.findByProps({ id: 'focus-trigger' }).props.onClick(); });
+    activeElement = position === 'inside' ? inside : position === 'body' ? body : null;
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(triggerFocus).toHaveBeenCalledTimes(1);
   });
 });

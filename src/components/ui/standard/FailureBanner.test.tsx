@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FailureBanner } from './FailureBanner';
 import { UndoProvider } from './UndoProvider';
+import { UserFacingError } from './UserFacingError';
 
 let renderer: ReactTestRenderer | null = null;
 const withProvider = (children: ReactElement) => <UndoProvider>{children}</UndoProvider>;
@@ -58,7 +59,7 @@ describe('FailureBanner', () => {
   });
 
   it('re-announces a failed retry and focuses the retry button', async () => {
-    const onRetry = vi.fn(async () => { throw new Error('لم تنجح إعادة المحاولة'); });
+    const onRetry = vi.fn(async () => { throw new UserFacingError('لم تنجح إعادة المحاولة'); });
     const focus = vi.fn();
     await act(async () => {
       renderer = create(
@@ -76,6 +77,32 @@ describe('FailureBanner', () => {
       .toContain('لم تنجح إعادة المحاولة');
     expect(renderer!.root.findAllByType('button')[0].props['aria-busy']).toBeUndefined();
     expect(focus).toHaveBeenCalled();
+  });
+
+  it('hides technical errors and shows only explicit user-facing error text', async () => {
+    const onRetry = vi.fn()
+      .mockRejectedValueOnce(new Error('Failed to fetch: database credentials'))
+      .mockRejectedValueOnce(new UserFacingError('تعذر الاتصال. بياناتك ما زالت هنا.'));
+    await act(async () => {
+      renderer = create(withProvider(
+        <FailureBanner message="لم يُحفظ" attempt={1} onRetry={onRetry} onClose={() => {}} />,
+      ));
+    });
+
+    await act(async () => {
+      renderer!.root.findAllByType('button')[0].props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+    });
+    const failure = () => renderer!.root.findByProps({ className: 'standard-failure-banner__retry-failure' });
+    expect(failure().children).toContain('لم تنجح إعادة المحاولة. بياناتك ما زالت هنا.');
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('Failed to fetch');
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('database credentials');
+
+    await act(async () => {
+      renderer!.root.findAllByType('button')[0].props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+    });
+    expect(failure().children).toContain('تعذر الاتصال. بياناتك ما زالت هنا.');
   });
 
   it('resets retry feedback for a new failure with the same message', async () => {

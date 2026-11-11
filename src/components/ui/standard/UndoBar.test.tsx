@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UndoBar } from './UndoBar';
 import { UndoProvider } from './UndoProvider';
+import { UserFacingError } from './UserFacingError';
 
 let renderer: ReactTestRenderer | null = null;
 const withProvider = (children: ReactElement) => <UndoProvider>{children}</UndoProvider>;
@@ -85,10 +86,35 @@ describe('UndoBar', () => {
     expect(onExpire).toHaveBeenCalledTimes(1);
   });
 
+  it('hides technical undo errors and permits explicit user-facing text', async () => {
+    const onUndo = vi.fn()
+      .mockRejectedValueOnce(new Error('NetworkError: failed to fetch'))
+      .mockRejectedValueOnce(new UserFacingError('تعذر التراجع. بياناتك ما زالت هنا.'));
+    act(() => {
+      renderer = create(withProvider(
+        <UndoBar message="نقلنا سارة" onUndo={onUndo} onExpire={() => {}} />,
+      ));
+    });
+
+    await act(async () => {
+      renderer!.root.findByType('button').props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+    });
+    const failure = () => renderer!.root.findByProps({ className: 'standard-undo-bar__failure' });
+    expect(failure().children).toContain('لم نتمكن من التراجع. بياناتك ما زالت هنا.');
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('NetworkError');
+
+    await act(async () => {
+      renderer!.root.findByType('button').props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+    });
+    expect(failure().children).toContain('تعذر التراجع. بياناتك ما زالت هنا.');
+  });
+
   it('stays visible and busy during undo, then shows a failure and allows retry', async () => {
     const focus = vi.fn();
     const onUndo = vi.fn()
-      .mockRejectedValueOnce(new Error('لم نتمكن من التراجع'))
+      .mockRejectedValueOnce(new UserFacingError('لم نتمكن من التراجع'))
       .mockResolvedValueOnce(undefined);
     const onExpire = vi.fn();
     act(() => {

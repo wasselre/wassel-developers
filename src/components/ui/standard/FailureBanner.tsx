@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { CircleAlert, X } from 'lucide-react';
 import { Button, IconButton } from './Button';
+import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './FailureBanner.css';
 
@@ -16,7 +17,7 @@ export interface FailureBannerProps {
 }
 
 function failureText(reason: unknown, fallback: string) {
-  return reason instanceof Error && reason.message ? reason.message : fallback;
+  return userFacingMessage(reason, fallback);
 }
 
 export function FailureBanner({

@@ -35,19 +35,25 @@ const captureJson = (entrypoint, parameters) => {
 const api = (path) => captureJson(args['--vercel-cli'], ['api', path, '--raw', '--non-interactive']);
 const metadata = api(`/v10/projects/${args['--source-project']}/env?teamId=${args['--team']}`);
 const selected = profile.credentials.sharedProviderKeys.map((name) => {
-  const matches = metadata.envs.filter((entry) => entry.key === name
-    && entry.target?.includes('production') && !entry.gitBranch && !entry.customEnvironmentIds?.length);
-  assert.equal(matches.length, 1, `Expected one default production ${name}`);
-  return matches[0];
+  const candidates = name === 'ANTHROPIC_API_KEY' ? ['APP_ANTHROPIC_API_KEY', name] : [name];
+  for (const candidate of candidates) {
+    const matches = metadata.envs.filter((entry) => entry.key === candidate
+      && entry.target?.includes('production') && !entry.gitBranch && !entry.customEnvironmentIds?.length);
+    if (matches.length) {
+      assert.equal(matches.length, 1, `Expected one default production ${candidate}`);
+      return { name, entry: matches[0] };
+    }
+  }
+  assert.fail(`Expected one default production ${candidates.join(' or legacy ')}`);
 });
 const providers = {};
-for (const entry of selected) {
+for (const { name, entry } of selected) {
   assert.match(entry.id, /^[A-Za-z0-9_-]+$/);
   const secret = api(`/v1/projects/${args['--source-project']}/env/${entry.id}?teamId=${args['--team']}`);
   assert.equal(secret.key, entry.key);
   assert.equal(typeof secret.value, 'string');
   assert.ok(secret.value.length > 20 && !/[\r\n]/.test(secret.value), 'Provider value invalid or unavailable');
-  providers[entry.key] = secret.value;
+  providers[name] = secret.value;
 }
 
 const keys = captureJson(resolve(root, 'node_modules/supabase/dist/supabase.js'), [

@@ -13,13 +13,13 @@ const cleanPosition = () => ({
   open_months: [], open_invoices: [], missing_tax_invoices: [], void_without_credit_note: [], last_call_at: null,
 });
 
-async function report(args, position) {
+async function report(args, position, orgCapUsd = 1000) {
   const output = [];
   const exitCode = await runAiReport({
     args,
     companies: [{ slug: 'synthetic', ref: 'fake-project-1' }],
     readPosition: async () => position,
-    secretsFor: () => ({}),
+    orgCapUsd,
     now: () => NOW,
     log: (line) => output.push(line),
   });
@@ -57,5 +57,26 @@ describe('the AI fleet report exit status', () => {
     expect(result.exitCode).toBe(1);
     expect(result.output).toContain('node scripts/fleet/ai-billing.mjs credit-note --slug synthetic --invoice WD-SYNTHETIC-202610 --ref <credit-note-reference> [--url <https-link>]');
     expect(result.output).toContain('node scripts/fleet/ai-billing.mjs reissue --slug synthetic --month 2026-10');
+  });
+
+  it('warns at 80% of the fleet organization cap without failing', async () => {
+    const result = await report([], { ...cleanPosition(), anthropic_cost_usd: 800 });
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain('$800.00 of $1000.00 organization cap (80.0%): warning');
+  });
+
+  it('fails at 95% of the fleet organization cap', async () => {
+    const result = await report([], { ...cleanPosition(), anthropic_cost_usd: 950 });
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain('ACTION REQUIRED, at or above 95%');
+  });
+
+  it('has no per-company workspace or spend-limit warning', async () => {
+    const result = await report([], {
+      ...cleanPosition(), provider_workspace_id: null, provider_limit_usd: null,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.output).not.toContain('workspace not recorded');
+    expect(result.output).not.toContain('spend limit');
   });
 });

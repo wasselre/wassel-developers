@@ -24,6 +24,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { trackedAnthropic } from '../lib/aiUsage.js';
+import { anthropicApiKey } from '../lib/providerKeys.js';
 import { applyResult, patchRecord, PROJECTS_MODEL_ID, UNIT_UPDATES_MODEL_ID, UNITS_MODEL_ID } from './apply.js';
 import { createProjectFromSource } from './newProject.js';
 import { brakeReason, mapFloor, normUnitKey, num, reconcile, toAsciiDigits } from './reconcile.js';
@@ -424,8 +425,8 @@ export async function runWhatsAppGroup(a: WhatsAppRunArgs): Promise<WhatsAppRunR
   const projectList = candidates.map((c) => `- ${c.id} | ${c.name} | ${c.units} units${c.sample ? ` | e.g. ${c.sample}` : ''}`).join('\n');
   content.unshift({ type: 'text', text: `PROJECTS of this group:\n${projectList || '(none)'}\n\nMESSAGES (oldest first):` });
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not set on the worker');
+  const apiKey = anthropicApiKey();
+  if (!apiKey) throw new Error('APP_ANTHROPIC_API_KEY or legacy ANTHROPIC_API_KEY is not set on the worker');
   const client = trackedAnthropic(new Anthropic({ apiKey }), {
     area: 'sales', callSite: 'worker/projectUpdates/whatsapp', operation: 'extract_updates',
   });

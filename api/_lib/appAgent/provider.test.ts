@@ -2,7 +2,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const create = vi.hoisted(() => vi.fn());
-vi.mock('@anthropic-ai/sdk', () => ({ default: class { messages = { create }; } }));
+const anthropicOptions = vi.hoisted(() => vi.fn());
+vi.mock('@anthropic-ai/sdk', () => ({ default: class {
+  messages = { create };
+  constructor(options: unknown) { anthropicOptions(options); }
+} }));
 vi.mock('../../../config/whatsapp-agent.json', () => ({ default: { enabled: true, providerEnabled: true, model: 'locked-model', effort: 'low', providerOrigin: 'https://api.anthropic.com', deadlineMs: 1000, maxOutputTokens: 100, maxRounds: 2, maxHistory: 10 } }));
 import { createAgentGenerator, modelActive } from './provider.js';
 
@@ -11,7 +15,9 @@ const rows = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).end
 
 beforeEach(() => {
   create.mockReset();
-  vi.stubEnv('APP_WHATSAPP_ANTHROPIC_KEY', 'test-key');
+  anthropicOptions.mockReset();
+  vi.stubEnv('APP_ANTHROPIC_API_KEY', 'shared-key');
+  vi.stubEnv('APP_WHATSAPP_ANTHROPIC_KEY', 'legacy-key');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service-key');
   // The company's database: the budget hold is granted, ledger rows are accepted.
   vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).endsWith('/rpc/app_ai_reserve')
@@ -53,7 +59,16 @@ describe('the assistant\'s model call', () => {
     await createAgentGenerator()(request);
     expect(rows()[0]!.meta).toMatchObject({ ai_hold_id: '22222222-2222-4222-8222-222222222222', feature: 'whatsapp_assistant' });
   });
+  it('prefers the shared key and retains the legacy fallback', async () => {
+    create.mockResolvedValue({ stop_reason: 'end_turn', content: [], usage: { input_tokens: 1, output_tokens: 1 } });
+    await createAgentGenerator()(request);
+    expect(anthropicOptions.mock.calls[0]![0]).toMatchObject({ apiKey: 'shared-key' });
+    vi.stubEnv('APP_ANTHROPIC_API_KEY', '');
+    await createAgentGenerator()(request);
+    expect(anthropicOptions.mock.calls[1]![0]).toMatchObject({ apiKey: 'legacy-key' });
+  });
   it('stays off without its key', () => {
+    vi.stubEnv('APP_ANTHROPIC_API_KEY', '');
     vi.stubEnv('APP_WHATSAPP_ANTHROPIC_KEY', '');
     expect(modelActive()).toBe(false);
     expect(() => createAgentGenerator()).toThrow(/not been activated/);

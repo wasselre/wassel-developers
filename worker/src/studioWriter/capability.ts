@@ -17,9 +17,8 @@ export function validateWriterEnvironment(env: NodeJS.ProcessEnv, profile: Write
   }
   const origin = `https://${ref}.supabase.co`;
   if (env.SUPABASE_URL !== origin) throw new Error('The writer database URL must match this deployment\'s project exactly');
-  for (const key of ['SUPABASE_SERVICE_ROLE_KEY', profile.credentials.providerKey]) {
-    if (!env[key]?.trim()) throw new Error(`The writer requires ${key}`);
-  }
+  if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw new Error('The writer requires SUPABASE_SERVICE_ROLE_KEY');
+  if (!(env.APP_ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim())) throw new Error(`The writer requires APP_ANTHROPIC_API_KEY or legacy ${profile.credentials.providerKey}`);
   const claims = JSON.parse(Buffer.from(env.SUPABASE_SERVICE_ROLE_KEY!.split('.')[1] ?? '', 'base64url').toString()) as { ref?: string; role?: string };
   if (claims.ref !== ref || claims.role !== 'service_role') throw new Error('Wrong writer database credential');
   return { SUPABASE_URL: origin, SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY!,

@@ -23,9 +23,10 @@ assert.equal(env.APP_PROJECT_REF,config.supabaseProjectRef);
 assert.equal(env.SUPABASE_URL,`https://${config.supabaseProjectRef}.supabase.co`);
 const claims=JSON.parse(Buffer.from(env.SUPABASE_SERVICE_ROLE_KEY.split('.')[1],'base64url'));
 assert.equal(claims.ref,config.supabaseProjectRef);assert.equal(claims.role,'service_role');
+const values={...env,ANTHROPIC_API_KEY:env.APP_ANTHROPIC_API_KEY||env.ANTHROPIC_API_KEY};
 const names=['APP_PROJECT_REF','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','ANTHROPIC_API_KEY','FAL_KEY'];
-for(const name of names) assert.ok(env[name]);
-const safe=s=>names.reduce((text,n)=>text.replaceAll(env[n],'[redacted]'),String(s));
+for(const name of names) assert.ok(values[name]);
+const safe=s=>names.reduce((text,n)=>text.replaceAll(values[n],'[redacted]'),String(s));
 const run=(args,input)=>{
  const result=spawnSync('fly',args,{cwd:root,encoding:'utf8',input,maxBuffer:10*1024*1024});
  if(result.stdout) process.stdout.write(safe(result.stdout));
@@ -34,7 +35,7 @@ const run=(args,input)=>{
 };
 if(process.argv.includes('--create')) run(['apps','create','app-file-ai','--org','personal','--yes','--json']);
 else {
- run(['secrets','import','--app','app-file-ai','--config',flyConfig,'--stage'],names.map(n=>`${n}=${env[n]}`).join('\n')+'\n');
+ run(['secrets','import','--app','app-file-ai','--config',flyConfig,'--stage'],names.map(n=>`${n}=${values[n]}`).join('\n')+'\n');
  run(['deploy',root,'--app','app-file-ai','--config',flyConfig,
   '--dockerfile',resolve(root,'infra/file-ai/Dockerfile'),'--ignorefile',resolve(root,'infra/file-ai/.dockerignore'),
   '--remote-only','--ha=false','--strategy','rolling','--build-arg',`RELEASE_SHA=${sha}`,'--wait-timeout','10m']);

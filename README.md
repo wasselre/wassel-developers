@@ -20,7 +20,7 @@ Fleet commands need `SUPABASE_ACCESS_TOKEN` and a signed-in Vercel CLI. A new co
 
 **Releases.** The test company follows `main`. Every other company follows `release`, which only `rollout.mjs` moves. It checks every company read-only first: a migration file changed after a company applied it, a record the code does not explain or a database without its record stops it before anything changes. It migrates the test company, reads it back and pauses for a person; `--continue` then migrates each other company, stops at the first one whose database does not match the test company's or whose role checks fail, and finally moves `release` and reads back each company's version. An interrupted run resumes without applying any file twice, and every release is recorded with its decisions. Details: [docs/fleet/releases.md](docs/fleet/releases.md).
 
-**What a company connects itself.** WhatsApp lines (cloud phone and WAHA gateway), Meta assets, bundle.social and its AI keys are per-company values, listed in `.env.example`. Until they are set, each feature says so on screen and stays off.
+**What a company connects itself.** WhatsApp lines (cloud phone and WAHA gateway), Meta assets and bundle.social are per-company values, listed in `.env.example`. Wassel's AI provider keys are shared by owner decision D14 and linked by the fleet onboarding tooling. Until the required connections are set, each feature says so on screen and stays off.
 
 ## Product checks
 

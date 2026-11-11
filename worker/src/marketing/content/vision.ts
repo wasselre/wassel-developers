@@ -11,6 +11,7 @@
 // ============================================================================
 import Anthropic from '@anthropic-ai/sdk';
 import { trackedAnthropic } from '../../lib/aiUsage.js';
+import { anthropicApiKey } from '../../lib/providerKeys.js';
 
 const MODEL = process.env.MKT_VISION_MODEL ?? 'claude-sonnet-4-6';
 const MAX_IMAGES = 8;
@@ -137,7 +138,7 @@ function mediaType(mime: string | null): 'image/jpeg' | 'image/png' | 'image/web
 /** Extract visual text + fields for up to MAX_IMAGES images in one call. Returns per-index results + cost. */
 export async function extractVisualText(images: Array<{ buffer: Buffer; mime: string | null }>): Promise<{ results: VisualResult[]; costUsd: number }> {
   if (images.length === 0) return { results: [], costUsd: 0 };
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = anthropicApiKey();
   if (!apiKey || apiKey === 'stub') {
     return { results: images.slice(0, MAX_IMAGES).map((_, i) => ({ index: i, fields: { ...EMPTY, visible_text: 'وصل ريفييرا' } })), costUsd: 0 };
   }

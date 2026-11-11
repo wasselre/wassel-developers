@@ -22,6 +22,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { computeCostUsd } from '../pricing.js';
+import { anthropicApiKey } from '../../lib/providerKeys.js';
 import {
   providerError,
   type CallRequest,
@@ -32,7 +33,7 @@ import {
 } from '../types.js';
 
 export interface AnthropicProviderOptions {
-  /** Defaults to process.env.ANTHROPIC_API_KEY (read lazily on first call). */
+  /** Defaults to APP_ANTHROPIC_API_KEY, then legacy ANTHROPIC_API_KEY (read lazily on first call). */
   apiKey?: string;
   /** Inject a pre-built client (tests pass a fake with `messages.create`). */
   client?: AnthropicLike;
@@ -101,8 +102,8 @@ export function createAnthropicProvider(opts: AnthropicProviderOptions = {}): Ll
 
   function getClient(): AnthropicLike {
     if (client) return client;
-    const apiKey = opts.apiKey ?? process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) throw providerError('anthropic', 'ANTHROPIC_API_KEY is not set');
+    const apiKey = opts.apiKey ?? anthropicApiKey();
+    if (!apiKey) throw providerError('anthropic', 'APP_ANTHROPIC_API_KEY or legacy ANTHROPIC_API_KEY is not set');
     // maxRetries:0 — this module owns the retry loop (otherwise 3 × SDK's 2 = 9 attempts).
     client = new Anthropic({ apiKey, maxRetries: 0 });
     return client;

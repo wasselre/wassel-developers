@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { anthropicCostByWorkspace, compareBill, companiesFrom, configureScopeProblems, contactProblems, exportInvoiceFile, keyMatchesHint, monthBounds, optionValue, partyProblems, safeInvoiceFilePart, spendLimitUsd, workspaceName } from './lib/aiBilling.mjs';
+import { anthropicCostByWorkspace, compareBill, compareFleetBill, companiesFrom, configureScopeProblems, contactProblems, exportInvoiceFile, fleetOrganizationCap, keyMatchesHint, monthBounds, optionValue, partyProblems, safeInvoiceFilePart } from './lib/aiBilling.mjs';
 
 const cli = vi.hoisted(() => ({
   runSql: vi.fn(), mkdirSync: vi.fn(), writeFileSync: vi.fn(),
@@ -91,10 +91,19 @@ describe('the fleet\'s AI billing pieces', () => {
     expect(() => monthBounds('2026-13')).toThrow(/YYYY-MM/);
   });
 
-  it('set a workspace\'s spend limit a little above the ceiling at cost', () => {
-    // SAR 300 at 3.75 and a 30% margin is $61.54 at cost; with a fifth on top, $74.
-    expect(spendLimitUsd({ ceilingSar: 300, usdToSar: 3.75, marginPct: 30 })).toBe(74);
-    expect(spendLimitUsd({ ceilingSar: 0, usdToSar: 3.75, marginPct: 30 })).toBeNull();
+  it('checks the fleet bill against the sum of synthetic company ledgers', () => {
+    const ledgers = [
+      { by_supplier: [{ provider: 'anthropic', cost_usd: 40 }, { provider: 'fal', cost_usd: 5 }] },
+      { by_supplier: [{ provider: 'anthropic', cost_usd: 60 }] },
+    ];
+    expect(compareFleetBill(ledgers, 101.5)).toMatchObject({ checked: true, ledgerUsd: 100, matches: true });
+    expect(compareFleetBill(ledgers, 110)).toMatchObject({ checked: true, ledgerUsd: 100, matches: false });
+  });
+
+  it('warns at 80% of the organization cap and exits at 95%', () => {
+    expect(fleetOrganizationCap(799.99, 1000)).toMatchObject({ warn: false, trouble: false });
+    expect(fleetOrganizationCap(800, 1000)).toMatchObject({ warn: true, trouble: false });
+    expect(fleetOrganizationCap(950, 1000)).toMatchObject({ warn: true, trouble: true });
   });
 
   it('call a bill a match within 2% or half a dollar, and say when it could not check', () => {
@@ -104,17 +113,34 @@ describe('the fleet\'s AI billing pieces', () => {
     expect(compareBill(10, null)).toEqual({ checked: false });
   });
 
-  it('add up the cost report by workspace, in dollars, across pages', async () => {
+  it('adds up the documented cost-report shape in dollars, including the default workspace', async () => {
     const pages = [
-      { data: [{ results: [{ workspace_id: 'wrkspc_a', amount: '1250.5' }, { workspace_id: null, amount: '100' }] }], has_more: true, next_page: 'p2' },
-      { data: [{ results: [{ workspace_id: 'wrkspc_a', amount: '49.5' }] }], has_more: false },
+      {
+        data: [{
+          ending_at: '2025-08-02T00:00:00Z',
+          results: [{
+            amount: '123.78912', context_window: '0-200k', cost_type: 'tokens', currency: 'USD',
+            description: 'Claude Opus 5.5 Usage - Input Tokens', inference_geo: 'global', model: 'claude-opus-5-5',
+            service_tier: 'standard', speed: 'standard', token_type: 'cache_creation.ephemeral_1h_input_tokens',
+            workspace_id: 'wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ',
+          }],
+          starting_at: '2025-08-01T00:00:00Z',
+        }],
+        has_more: true,
+        next_page: 'page_MjAyNS0wNS0xNFQwMDowMDowMFo=',
+      },
+      { data: [{ results: [
+        { workspace_id: 'wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ', amount: '49.5' },
+        { workspace_id: null, amount: '100' },
+      ] }], has_more: false },
     ];
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify(pages.shift())));
     const totals = await anthropicCostByWorkspace('admin-key', '2026-10-31T21:00:00.000Z', '2026-11-30T21:00:00.000Z', fetchImpl);
-    expect(totals.get('wrkspc_a')).toBeCloseTo(13);
+    expect(totals.get('wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ')).toBeCloseTo(1.7328912);
     expect(totals.get('default')).toBeCloseTo(1);
     expect(String(fetchImpl.mock.calls[0][0])).toContain('group_by%5B%5D=workspace_id');
-    expect(String(fetchImpl.mock.calls[1][0])).toContain('page=p2');
+    expect(String(fetchImpl.mock.calls[1][0])).toContain('page=page_MjAyNS0wNS0xNFQwMDowMDowMFo%3D');
+    expect(fetchImpl.mock.calls[0][1].headers['anthropic-version']).toBe('2026-10-21');
   });
 
   it('match a stored key to the console\'s hint without seeing the key', () => {
@@ -397,7 +423,4 @@ describe('the fleet\'s AI billing pieces', () => {
     expect(cli.runSql.mock.calls[0][1]).toContain(patch);
   });
 
-  it('name each company\'s workspace after the company', () => {
-    expect(workspaceName({ slug: 'mena', nameEn: 'Mena' })).toBe('Wassel developers · Mena');
-  });
 });

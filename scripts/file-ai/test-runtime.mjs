@@ -7,9 +7,10 @@ import { deploymentBinding } from '../validate-project-env.mjs';
 const profile=JSON.parse(readFileSync(new URL('../../config/file-ai.json',import.meta.url)));
 const isolation = deploymentBinding({ APP_PROJECT_REF: 'faketestproject00000' });
 const claims={ref:isolation.supabaseProjectRef,role:'service_role'};
-const env={APP_PROJECT_REF:claims.ref,SUPABASE_URL:`https://${claims.ref}.supabase.co`,SUPABASE_SERVICE_ROLE_KEY:`test.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.test`,ANTHROPIC_API_KEY:'test',FAL_KEY:'test'};
+const env={APP_PROJECT_REF:claims.ref,SUPABASE_URL:`https://${claims.ref}.supabase.co`,SUPABASE_SERVICE_ROLE_KEY:`test.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.test`,APP_ANTHROPIC_API_KEY:'test',FAL_KEY:'test'};
 assert.equal(validateFileAiEnvironment(env,profile,isolation).SUPABASE_URL,env.SUPABASE_URL);
-for(const change of [{SUPABASE_URL:'https://different.supabase.co'},{SUPABASE_URL:env.SUPABASE_URL+'/'},{FAL_BASE_URL:'https://different.example'},{ANTHROPIC_API_KEY:''}])
+assert.equal(validateFileAiEnvironment({...env,APP_ANTHROPIC_API_KEY:'',ANTHROPIC_API_KEY:'legacy'},profile,isolation).SUPABASE_URL,env.SUPABASE_URL);
+for(const change of [{SUPABASE_URL:'https://different.supabase.co'},{SUPABASE_URL:env.SUPABASE_URL+'/'},{FAL_BASE_URL:'https://different.example'},{APP_ANTHROPIC_API_KEY:''}])
   assert.throws(()=>validateFileAiEnvironment({...env,...change},profile,isolation));
 assert.throws(()=>validateFileAiEnvironment(env,{...profile,activation:{...profile.activation,enabled:false}},isolation));
 const guarded=fileAiFetch(async (_input,init)=>{assert.equal(init.redirect,'error');return new Response('ok');},env.SUPABASE_URL);

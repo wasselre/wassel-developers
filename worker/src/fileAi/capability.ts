@@ -9,9 +9,10 @@ export function validateFileAiEnvironment(env: NodeJS.ProcessEnv, profile: Recor
   }
   const origin = `https://${ref}.supabase.co`;
   if (env.SUPABASE_URL !== origin) throw new Error('File AI database URL must match the independent project exactly');
-  for (const key of ['SUPABASE_SERVICE_ROLE_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY']) {
+  for (const key of ['SUPABASE_SERVICE_ROLE_KEY', 'FAL_KEY']) {
     if (!env[key]?.trim()) throw new Error(`File AI requires ${key}`);
   }
+  if (!(env.APP_ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_API_KEY?.trim())) throw new Error('File AI requires APP_ANTHROPIC_API_KEY or legacy ANTHROPIC_API_KEY');
   const claims = JSON.parse(Buffer.from(env.SUPABASE_SERVICE_ROLE_KEY!.split('.')[1] ?? '', 'base64url').toString());
   if (claims.ref !== ref || claims.role !== 'service_role') throw new Error('Wrong file AI database credential');
   if (env.FAL_BASE_URL && env.FAL_BASE_URL !== 'https://queue.fal.run') throw new Error('File AI fal endpoint is not approved');

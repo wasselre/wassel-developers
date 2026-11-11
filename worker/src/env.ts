@@ -1,4 +1,5 @@
 import { requireAppUrl } from './lib/isolationPolicy.js';
+import { anthropicApiKey } from './lib/providerKeys.js';
 /**
  * Strict env loader for the deck worker.
  *
@@ -10,7 +11,6 @@ import { requireAppUrl } from './lib/isolationPolicy.js';
 const REQUIRED = [
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
-  'ANTHROPIC_API_KEY',
   'ANTHROPIC_WASSEL_SKILL_ID',
   // Image Chats v2 — the worker now also drains the generation_jobs (image)
   // queue and calls fal.ai. imageGen.ts reads FAL_KEY (+ optional FAL_BASE_URL
@@ -150,7 +150,9 @@ export interface WorkerEnv {
 }
 
 export function loadEnv(): WorkerEnv {
-  const missing = REQUIRED.filter((k) => !process.env[k]);
+  const sharedAnthropicKey = anthropicApiKey();
+  const missing: string[] = REQUIRED.filter((k) => !process.env[k]);
+  if (!sharedAnthropicKey) missing.push('APP_ANTHROPIC_API_KEY (or legacy ANTHROPIC_API_KEY)');
   if (missing.length > 0) {
     console.error(`[worker] FATAL: missing required env vars: ${missing.join(', ')}`);
     console.error('[worker] Set them via `fly secrets set KEY=value` (prod) or `.env` (local).');
@@ -159,7 +161,7 @@ export function loadEnv(): WorkerEnv {
   return {
     SUPABASE_URL: process.env.SUPABASE_URL!,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY!,
+    ANTHROPIC_API_KEY: sharedAnthropicKey!,
     ANTHROPIC_WASSEL_SKILL_ID: process.env.ANTHROPIC_WASSEL_SKILL_ID!,
     ANTHROPIC_WASSEL_REVIEW_SKILL_ID: process.env.ANTHROPIC_WASSEL_REVIEW_SKILL_ID ?? null,
     PORT: parseInt(process.env.PORT ?? '8080', 10),

@@ -1,14 +1,14 @@
 /**
  * Shared pieces of the fleet's AI billing scripts (docs/ai-billing.md): the company list, the
- * Anthropic workspace and cost-report calls, the bill check and the spend limit a workspace
- * should carry. Nothing here prints a secret.
+ * shared Anthropic workspace and cost-report calls, the fleet bill check and organization cap.
+ * Nothing here prints a secret.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const REGISTRY = 'fleet/companies.json';
 const ANTHROPIC = 'https://api.anthropic.com';
-const ANTHROPIC_VERSION = '2023-06-01';
+const ANTHROPIC_VERSION = '2026-10-21';
 
 /** An option's value is present and is not the next flag; an explicitly empty string stays empty. */
 export function optionValue(args, name) {
@@ -112,13 +112,22 @@ export function monthBounds(text) {
   return { month: `${text}-01`, start: start.toISOString(), end: end.toISOString() };
 }
 
-/**
- * The monthly spend limit to set on a company's Anthropic workspace: a little above its
- * ceiling at cost, so the provider stops the spend only if our own check failed.
- */
-export function spendLimitUsd({ ceilingSar, usdToSar, marginPct, headroom = 1.2 }) {
-  if (!(ceilingSar > 0) || !(usdToSar > 0)) return null;
-  return Math.ceil((ceilingSar / usdToSar / (1 + (marginPct ?? 0) / 100)) * headroom);
+export function fleetOrganizationCap(spendUsd, capUsd = 1000) {
+  const spend = Number(spendUsd);
+  const cap = Number(capUsd);
+  if (!Number.isFinite(spend) || spend < 0 || !Number.isFinite(cap) || cap <= 0) throw new Error('The fleet spend and organization cap must be valid dollar amounts.');
+  const percent = spend / cap * 100;
+  return { spendUsd: spend, capUsd: cap, percent, warn: percent >= 80, trouble: percent >= 95 };
+}
+
+export function anthropicCostFromSummary(summary) {
+  return (summary?.by_supplier ?? []).filter((row) => row.provider === 'anthropic')
+    .reduce((sum, row) => sum + Number(row.cost_usd ?? 0), 0);
+}
+
+export function compareFleetBill(summaries, providerUsd) {
+  const ledgerUsd = summaries.reduce((sum, summary) => sum + anthropicCostFromSummary(summary), 0);
+  return { ledgerUsd, ...compareBill(ledgerUsd, providerUsd) };
 }
 
 /** The first day of the month before `month` (YYYY-MM-DD). */
@@ -132,7 +141,7 @@ const previousMonth = (month) => {
  * Classify one fleet position independently of the report's output format. `trouble` is what makes
  * the command exit 1; reached ceilings, manual pauses and repair windows are listed but not counted.
  */
-export function aiPositionProblems({ slug, position: p, secrets = {}, now = new Date() }) {
+export function aiPositionProblems({ slug, position: p, now = new Date() }) {
   const problems = [];
   let needsWassel = 0;
   if (Number(p.blocked_runner_calls ?? 0) > 0) {
@@ -182,22 +191,11 @@ export function aiPositionProblems({ slug, position: p, secrets = {}, now = new 
     problems.push(`invoice details missing (${[!d.issuer && "Wassel's", !d.buyer && "the buyer's", !d.prefix && 'the number prefix'].filter(Boolean).join(', ')}): ai-billing.mjs configure`);
     needsWassel += 1;
   }
-  // The provider refuses calls past the workspace's spend limit, before the ceiling would. The
-  // company's database holds the workspace and limit; this computer's .fleet copy is the fallback.
-  if (!p.provider_workspace_id && !secrets.anthropicWorkspaceId) {
-    problems.push(`no Anthropic workspace recorded: the spend limit and the bill check cannot be checked (ai-keys.mjs --slug ${slug})`);
-    needsWassel += 1;
-  } else {
-    const needed = spendLimitUsd({ ceilingSar: Number(p.ceiling_sar), usdToSar: Number(p.usd_to_sar), marginPct: Number(p.margin_pct) });
-    const recorded = Number(p.provider_limit_usd ?? secrets.anthropicSpendLimitUsd ?? 0);
-    if (!recorded) { problems.push(`Anthropic spend limit not recorded (set it in the Console, then ai-keys.mjs --slug ${slug} --limit-set ${needed ?? '<usd>'})`); needsWassel += 1; }
-    else if (needed !== null && recorded < needed) { problems.push(`Anthropic spend limit $${recorded} is below the $${needed} the ceiling needs: raise it in the Console, then ai-keys.mjs --limit-set ${needed}`); needsWassel += 1; }
-  }
   return { problems, trouble: p.unknown_prices.length + (p.unclassified ? 1 : 0) + needsWassel };
 }
 
 /** Run the report with injected reads, so human and JSON output always share the same exit status. */
-export async function runAiReport({ args, companies, readPosition, secretsFor = () => ({}), now = () => new Date(), log = console.log }) {
+export async function runAiReport({ args, companies, readPosition, orgCapUsd = 1000, now = () => new Date(), log = console.log }) {
   const rows = [];
   for (const company of companies) {
     try {
@@ -218,13 +216,20 @@ export async function runAiReport({ args, companies, readPosition, secretsFor = 
       if (!args.includes('--json')) log(`${slug}: AI billing is not installed yet`);
       continue;
     }
-    const classified = aiPositionProblems({ slug, position: p, secrets: secretsFor(slug), now: now() });
+    const classified = aiPositionProblems({ slug, position: p, now: now() });
     trouble += classified.trouble;
     if (args.includes('--json')) continue;
     const share = p.ceiling_sar > 0 ? Math.round((p.used_sar / p.ceiling_sar) * 100) : 0;
     log(`${slug} ${p.month.slice(0, 7)}: SAR ${p.used_sar} of ${p.ceiling_sar} (${share}%), allowance ${p.allowance_sar}, cost $${p.cost_usd}, `
       + `${p.calls.billable} charged / ${p.calls.failed} failed / ${p.calls.unknown} unknown / ${p.calls.priced_late ?? 0} priced late / ${p.calls.free} Wassel / ${p.calls.refused} refused`);
     for (const line of classified.problems) log(`  - ${line}`);
+  }
+  const spendUsd = rows.reduce((sum, row) => sum + Number(row.position?.anthropic_cost_usd ?? row.position?.cost_usd ?? 0), 0);
+  const cap = fleetOrganizationCap(spendUsd, orgCapUsd);
+  if (cap.trouble) trouble += 1;
+  if (!args.includes('--json')) {
+    log(`Fleet Anthropic month spend: $${cap.spendUsd.toFixed(2)} of $${cap.capUsd.toFixed(2)} organization cap (${cap.percent.toFixed(1)}%)`
+      + `${cap.trouble ? ': ACTION REQUIRED, at or above 95%' : cap.warn ? ': warning, at or above 80%' : ''}`);
   }
   if (args.includes('--json')) log(JSON.stringify(rows, null, 2));
   return trouble ? 1 : 0;
@@ -270,7 +275,7 @@ export async function anthropicCostByWorkspace(adminKey, start, end, fetchImpl =
   return totals;
 }
 
-export async function findOrCreateWorkspace(adminKey, name, fetchImpl = fetch) {
+export async function findOrCreateWorkspace(adminKey, name, fetchImpl = fetch, { create = true } = {}) {
   let after = null;
   for (let i = 0; i < 20; i += 1) {
     const qs = new URLSearchParams({ limit: '100', include_archived: 'false' });
@@ -281,6 +286,7 @@ export async function findOrCreateWorkspace(adminKey, name, fetchImpl = fetch) {
     if (!json.has_more) break;
     after = json.last_id;
   }
+  if (!create) return { workspace: null, created: false };
   const workspace = await anthropic(adminKey, '/v1/organizations/workspaces', { method: 'POST', body: { name }, fetchImpl });
   return { workspace, created: true };
 }
@@ -292,14 +298,19 @@ export async function workspaceKeys(adminKey, workspaceId, fetchImpl = fetch) {
   return (json.data ?? []).filter((k) => (k.workspace_id ?? k.scope?.workspace_id) === workspaceId);
 }
 
+export async function deactivateWorkspaceKey(adminKey, keyId, fetchImpl = fetch) {
+  if (!keyId) throw new Error('An Anthropic workspace key id is required.');
+  return anthropic(adminKey, `/v1/organizations/api_keys/${encodeURIComponent(keyId)}`, {
+    method: 'POST', body: { status: 'inactive' }, fetchImpl,
+  });
+}
+
 /** Does a stored key look like one of the workspace's keys? Compares only the hint's visible ends. */
 export function keyMatchesHint(key, hint) {
   if (!key || !hint) return false;
   const [head, tail] = String(hint).split('...');
   return !!head && !!tail && key.startsWith(head) && key.endsWith(tail);
 }
-
-export const workspaceName = (company) => `Wassel developers · ${company.nameEn ?? company.slug}`;
 
 /** The fields an AI invoice prints for Wassel (the issuer) and the buyer, each also as `<field>_ar` or `<field>_en`. */
 export const PARTY_FIELDS = ['name', 'vat_number', 'cr_number', 'address', 'bank_name', 'iban', 'account_name', 'phone', 'email'];

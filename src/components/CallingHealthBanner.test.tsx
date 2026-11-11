@@ -51,6 +51,15 @@ describe('Calling health banner', () => {
     expect(text).toContain('Automatic retries continue');
     expect(JSON.stringify((await render()).toJSON())).toContain(text);
   });
+  it('says when call processing has parked after ten failed attempts', async () => {
+    const { callingHealthText } = await import('@/pages/Settings/Calling/health');
+    state.rows = [{ ...problem, needs_credentials: false, last_error: 'Call processing retries stopped after 10 attempts', call_processing_failures: 1, call_processing_parked: 1 }];
+    const text = callingHealthText(state.rows[0]!, false);
+    expect(text).toContain('Automatic retries stopped after 10 attempts');
+    expect(text).not.toContain('Automatic retries continue');
+    expect(callingHealthText(state.rows[0]!, true)).toContain('توقفت إعادة المحاولة تلقائياً بعد 10 محاولات');
+    expect(JSON.stringify((await render()).toJSON())).toContain(text);
+  });
   it('stays hidden for healthy connections and explains working-hours silence', async () => {
     state.rows = [{ ...problem, health_status: 'ok', needs_credentials: false }];
     expect((await render()).toJSON()).toBeNull();

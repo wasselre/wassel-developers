@@ -41,11 +41,10 @@ function ChannelRepair({ connection, channel, isAr, onConnection }: { connection
   };
   return <div className="mt-3">
     <Button variant="secondary" className="min-h-11" onClick={() => { setOpen(value => !value); setSaved(false); }}>
-      {open ? (isAr ? 'إخفاء إعداد القناة' : 'Hide channel setup') : channel.signing_key_saved ? (isAr ? 'مراجعة العنوان والتوقيع' : 'Review address and signing') : (isAr ? 'إضافة مفتاح التوقيع' : 'Add signing key')}
+      {open ? (isAr ? 'إخفاء إعداد القناة' : 'Hide channel setup') : channel.signing_key_saved ? (isAr ? 'مراجعة توقيع القناة' : 'Review channel signing') : (isAr ? 'إضافة مفتاح التوقيع' : 'Add signing key')}
     </Button>
     {open && <div className="mt-3 space-y-3 rounded-xl bg-cream p-4">
-      <WebhookAddress value={hatifWebhookUrl(connection.id)} isAr={isAr} id={`webhook-${channel.id}`} />
-      <p className="text-sm text-chocolate">{isAr ? 'الصق العنوان في هذه القناة، وانسخ مفتاحها من «الإعدادات» ثم «API Connect» في هاتف.' : 'Paste this address into the channel, and copy its key from Hatif Settings → API Connect.'}</p>
+      <p className="text-sm text-chocolate">{isAr ? 'الصق عنوان Webhook أعلاه في هذه القناة، وانسخ مفتاحها من «الإعدادات» ثم «API Connect» في هاتف.' : 'Paste the webhook address above into this channel, and copy its key from Hatif Settings → API Connect.'}</p>
       <Input type="password" dir="ltr" autoComplete="new-password" label={isAr ? 'مفتاح توقيع القناة' : 'Channel signing key'} value={key} error={error} onChange={event => setKey(event.target.value)} className="min-h-14 text-base" />
       <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void save()}>{busy ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ المفتاح' : 'Save key')}</Button>
       {saved && <p role="status" className="text-sm" style={{ color: '#2F5634' }}>{isAr ? 'حُفظ المفتاح وبقي الربط متصلاً.' : 'The key was saved and the connection stayed live.'}</p>}
@@ -57,13 +56,13 @@ export default function ConnectionOverview({ connection, isAr, busy, onAction, o
   const [confirm, setConfirm] = useState(false);
   const state = statusWords[connection.status];
   const unhealthy = connection.status === 'failed';
+  const providerReady = connection.credentials_saved && connection.status !== 'draft';
   const lastCall = connection.last_call;
   return (
     <section className="rounded-2xl border border-sand/30 bg-white p-5 md:p-6" aria-labelledby="calling-connection-state">
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div>
-          <p className="text-sm text-chocolate">{connection.provider === 'hatif' ? (isAr ? 'هاتف' : 'Hatif') : (isAr ? 'مقسم' : 'Maqsam')}</p>
-          <h2 id="calling-connection-state" className="text-xl font-bold text-chocolate mt-1">{isAr ? state[0] : state[1]}</h2>
+          <h2 id="calling-connection-state" className="text-xl font-bold text-chocolate">{connection.provider === 'hatif' ? (isAr ? 'هاتف' : 'Hatif') : (isAr ? 'مقسم' : 'Maqsam')}</h2>
           <p className="text-sm text-chocolate mt-2">
             {connection.credentials_saved ? (isAr ? 'المفاتيح محفوظة بأمان' : 'Keys saved securely') : (isAr ? 'المفاتيح غير مكتملة' : 'Keys are incomplete')}
             {connection.client_id_last4 ? ` · ····${connection.client_id_last4}` : ''}
@@ -74,7 +73,7 @@ export default function ConnectionOverview({ connection, isAr, busy, onAction, o
         </span>
       </div>
 
-      {connection.provider === 'hatif' && <div className="mt-6"><WebhookAddress value={hatifWebhookUrl(connection.id)} isAr={isAr} id="overview-webhook" /></div>}
+      {providerReady && connection.provider === 'hatif' && <div className="mt-6"><WebhookAddress value={hatifWebhookUrl(connection.id)} isAr={isAr} id="overview-webhook" /></div>}
       <div className="mt-6 space-y-3">
         <h3 className="text-base font-bold text-charcoal">{isAr ? 'القنوات والأرقام' : 'Channels and numbers'}</h3>
         {connection.channels.length === 0 && <p className="text-sm text-chocolate">{isAr ? 'ستظهر القنوات بعد فحص المفاتيح.' : 'Channels appear after the key check.'}</p>}
@@ -102,7 +101,7 @@ export default function ConnectionOverview({ connection, isAr, busy, onAction, o
 
       <div className="flex flex-wrap gap-2 mt-6">
         {connection.status === 'paused' && <Button className="min-h-12 w-full sm:w-auto" disabled={busy} onClick={() => void onAction('resume')}><Play size={20} aria-hidden="true" />{isAr ? 'استئناف الربط' : 'Resume connection'}</Button>}
-        <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void onRefresh()}><RefreshCw size={20} aria-hidden="true" />{isAr ? 'تحديث الموظفين والقنوات' : 'Refresh staff and channels'}</Button>
+        {providerReady && <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void onRefresh()}><RefreshCw size={20} aria-hidden="true" />{isAr ? 'تحديث الموظفين والقنوات' : 'Refresh staff and channels'}</Button>}
         {['live', 'waiting_for_test_call', 'failed'].includes(connection.status) && <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void onAction('pause')}><Pause size={20} aria-hidden="true" />{isAr ? 'إيقاف مؤقت' : 'Pause'}</Button>}
         <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => setConfirm(true)}><Trash2 size={20} aria-hidden="true" />{isAr ? 'حذف الربط' : 'Remove connection'}</Button>
       </div>

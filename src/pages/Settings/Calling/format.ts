@@ -16,7 +16,7 @@ export function formatCallingPhone(value: string | null, isAr: boolean): string 
 export function formatCallDuration(seconds: number, isAr: boolean): string {
   const minutes = Math.floor(seconds / 60), remaining = seconds % 60;
   if (isAr) {
-    const minuteText = minutes === 1 ? 'دقيقة' : minutes === 2 ? 'دقيقتان' : `${minutes} دقائق`;
+    const minuteText = minutes === 1 ? 'دقيقة' : minutes === 2 ? 'دقيقتان' : minutes >= 3 && minutes <= 10 ? `${minutes} دقائق` : `${minutes} دقيقة`;
     const secondText = remaining === 1 ? 'ثانية' : remaining === 2 ? 'ثانيتان' : `${remaining} ثانية`;
     return minutes && remaining ? `${minuteText} و${secondText}` : minutes ? minuteText : secondText;
   }

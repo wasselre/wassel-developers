@@ -5,9 +5,6 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
 
 ALTER TABLE public.app_telephony_connections ADD COLUMN calling_live_period_id uuid;
-UPDATE public.app_telephony_connections
-SET calling_live_period_id=gen_random_uuid()
-WHERE status='live' AND calling_live_period_id IS NULL;
 
 CREATE FUNCTION app_private.calling_live_period() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,app_private,pg_temp AS $$

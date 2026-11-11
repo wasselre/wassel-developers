@@ -82,6 +82,7 @@ export interface CallingHealthRow {
   last_error: string | null;
   provider_auth_failures: number;
   call_processing_failures: number;
+  call_processing_parked?: number;
   silent_hours_alert: number;
 }
 

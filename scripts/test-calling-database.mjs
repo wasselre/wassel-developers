@@ -8,7 +8,7 @@ const migration = suffix => {
   assert.ok(name, `migration ${suffix}`);
   return readFileSync('supabase/migrations/' + name, 'utf8');
 };
-const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql','_calling_fix_round_1.sql','_calling_live_periods.sql'];
+const CALLING = ['_telephony_connections.sql','_maqsam_per_company.sql','_hatif_calls.sql','_calling_settings_health.sql','_calling_wallet.sql','_calling_fix_round_1.sql','_calling_live_periods.sql','_calling_retry_parking.sql'];
 async function load(db, suffix) {
   const sql = migration(suffix);
   try { await db.exec(sql); }
@@ -457,6 +457,7 @@ try {
   await root();
   const retryHealth=(await rpc(PEOPLE.other,'app_telephony_health',[]))[0];
   assert.equal(retryHealth.health_status,'error');assert.equal(Number(retryHealth.call_processing_failures),1);
+  assert.equal(Number(retryHealth.call_processing_parked),0);
   await service();
   assert.ok(!(await one('SELECT payload::text text FROM app_private.app_hatif_call_retries WHERE id=$1',[retryId])).text.includes('recordings.voxa.sa'));
   await db.query('SELECT app_private.telephony_ingest_call($1,$2)',[hatif.connection_id,JSON.stringify(retryPayload)]);
@@ -466,6 +467,63 @@ try {
   assert.equal((await one('SELECT public.app_maqsam_auto_import_tick() v')).v,false);
   await root();
   pass('URL-stripped service-only call retries raise health after three failures and clear after ingest');
+
+  await root();
+  await db.exec(`
+    CREATE TABLE public.calling_tick_requests(url text,headers jsonb,body jsonb);
+    CREATE OR REPLACE FUNCTION net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds integer) RETURNS bigint
+      LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.calling_tick_requests VALUES(url,headers,body); RETURN 1; END $$;
+    INSERT INTO vault.secrets(name,secret) VALUES
+      ('app_origin','https://fake1.supabase.co'),('hatif_scheduler_secret','12345678901234567890123456789012');
+    GRANT ALL ON public.calling_tick_requests TO service_role;
+  `);
+  await service();
+  const recordingTick=async()=>{
+    await db.query('DELETE FROM public.calling_tick_requests');
+    const woke=(await one(`SELECT public.app_calling_tick('recordings') v`)).v;
+    return {woke,requests:await all('SELECT url,body FROM public.calling_tick_requests')};
+  };
+  await db.query(`UPDATE app_private.app_hatif_recording_queue SET state='retry',next_attempt_at=now(),lease_until=now()+interval '5 minutes' WHERE id=$1`,[queued.id]);
+  assert.deepEqual(await recordingTick(),{woke:false,requests:[]});
+  await db.query('UPDATE app_private.app_hatif_recording_queue SET lease_until=now()-interval \'1 second\' WHERE id=$1',[queued.id]);
+  const freeRecording=await recordingTick();
+  assert.equal(freeRecording.woke,true);assert.equal(freeRecording.requests.length,1);
+  assert.equal(freeRecording.requests[0].url,'https://fake1.supabase.co/functions/v1/hatif-contact-sync');
+  assert.deepEqual(freeRecording.requests[0].body,{job:'recordings'});
+  await db.query(`UPDATE app_private.app_hatif_recording_queue SET state='ready',next_attempt_at=now(),lease_until=null WHERE id=$1`,[queued.id]);
+
+  const parkedPayload={...common,provider_call_id:'parked-retry-call',agent_name:'Parked Retry Person',raw_event:{callId:'parked-retry-call'}};
+  const parkedRetryId=(await one('SELECT public.app_hatif_call_retry_store($1,$2,$3,$4) v',[hatif.connection_id,'shared-test',JSON.stringify(parkedPayload),null])).v;
+  assert.equal((await recordingTick()).woke,true);
+  for(let attempt=1;attempt<=10;attempt++){
+    await db.query('UPDATE app_private.app_hatif_call_retries SET next_attempt_at=now() WHERE id=$1',[parkedRetryId]);
+    const jobs=(await one('SELECT public.app_hatif_call_retry_claim(2) v')).v;
+    assert.equal(jobs.length,1);assert.equal(jobs[0].id,parkedRetryId);
+    assert.deepEqual(await recordingTick(),{woke:false,requests:[]});
+    await db.query('SELECT public.app_hatif_call_retry_finish($1,false,$2)',[parkedRetryId,'Synthetic parked ingest failure']);
+    const retry=await one('SELECT attempts,state,lease_until FROM app_private.app_hatif_call_retries WHERE id=$1',[parkedRetryId]);
+    assert.equal(retry.attempts,attempt);assert.equal(retry.state,attempt===10?'parked':'pending');assert.equal(retry.lease_until,null);
+  }
+  assert.deepEqual((await one('SELECT public.app_hatif_call_retry_claim(2) v')).v,[]);
+  await db.query('SELECT public.app_hatif_call_retry_store($1,$2,$3,$4)',[hatif.connection_id,'shared-test',JSON.stringify(parkedPayload),null]);
+  await db.query('UPDATE app_private.app_hatif_call_retries SET next_attempt_at=now(),lease_until=null WHERE id=$1',[parkedRetryId]);
+  assert.equal((await one('SELECT state FROM app_private.app_hatif_call_retries WHERE id=$1',[parkedRetryId])).state,'parked');
+  assert.deepEqual(await recordingTick(),{woke:false,requests:[]});
+  await root();
+  const parkedHealth=(await rpc(PEOPLE.other,'app_telephony_health',[]))[0];
+  assert.equal(parkedHealth.health_status,'error');assert.equal(Number(parkedHealth.call_processing_failures),1);
+  assert.equal(Number(parkedHealth.call_processing_parked),1);
+  assert.equal(parkedHealth.last_error,'Call processing retries stopped after 10 attempts');
+  const parkedChannel=await one('SELECT status,error,detail FROM public.app_channel_health WHERE channel_key=$1',[`calling:${hatif.connection_id}`]);
+  assert.equal(parkedChannel.status,'error');assert.equal(parkedChannel.error,'Call processing retries stopped after 10 attempts');
+  assert.equal(Number(parkedChannel.detail.call_processing_parked),1);
+  await service();
+  await db.query('SELECT app_private.telephony_ingest_call($1,$2)',[hatif.connection_id,JSON.stringify(parkedPayload)]);
+  await db.query('SELECT public.app_hatif_call_retry_finish($1,true)',[parkedRetryId]);
+  assert.equal((await one('SELECT count(*)::int n FROM app_private.app_hatif_call_retries WHERE id=$1',[parkedRetryId])).n,0);
+  await db.query(`SELECT public.app_telephony_service_action('provider_event',$1,'{}')`,[hatif.connection_id]);
+  await root();
+  pass('ticks ignore held leases, ten failures park call retries, and health reports parking until successful ingest');
 
   await db.query(`UPDATE app_private.module_flags SET enabled=false WHERE key='calling'`);
   await service();
@@ -481,7 +539,7 @@ try {
   assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_telephony_connections`)).rows[0].n,0);
   assert.equal((await replay.query(`SELECT count(*)::int n FROM public.app_calling_settings WHERE id AND NOT contact_sync AND NOT own_transcription AND recording_retention_days IS NULL`)).rows[0].n,1);
   await replay.close();
-  pass('all seven calling migrations replay on a second blank disposable database with defaults off');
+  pass('all eight calling migrations replay on a second blank disposable database with defaults off');
   console.log(`${passed} calling database checks passed; synthetic data only.`);
 } catch (error) {
   console.error(error);

@@ -36,7 +36,7 @@ export default function StaffMapping({ connection, users, canMap, isAr, onMap }:
     <section className="rounded-2xl border border-sand/30 bg-white p-5 md:p-6" aria-labelledby="calling-staff">
       <h2 id="calling-staff" className="text-xl font-bold text-chocolate">{isAr ? 'موظفو الهاتف ومستخدمو التطبيق' : 'Phone staff and app users'}</h2>
       <p className="text-sm text-chocolate mt-2">{isAr ? 'يطابق البريد الإلكتروني تلقائياً. تطابق الأسماء يحتاج تأكيدك، أو اختر المستخدم بنفسك. يمكن ربط المستخدمين غير النشطين.' : 'Email matches automatically. Name matches need your confirmation, or choose a user yourself. Inactive users can be linked.'}</p>
-      <p className="text-sm text-chocolate mt-2">{canMap ? (isAr ? 'يمكن لحامل صلاحية «ربط موظفي الاتصال بالمستخدمين» في مساحة العمل التقنية تأكيد هذه الروابط.' : 'A Technical workspace role with “Link phone staff to users” can confirm these links.') : (isAr ? 'لتعديل الروابط، اطلب من مالك مساحة العمل منح الدور صلاحية «ربط موظفي الاتصال بالمستخدمين».' : 'To change links, ask the workspace owner to grant the role “Link phone staff to users”.')}</p>
+      {!canMap && <p className="text-sm text-chocolate mt-2">{isAr ? 'لتعديل الروابط، اطلب من مالك مساحة العمل منح الدور صلاحية «ربط موظفي الاتصال بالمستخدمين».' : 'To change links, ask the workspace owner to grant the role “Link phone staff to users”.'}</p>}
       {feedback && <p role="status" className="mt-4 rounded-xl p-3 text-sm" style={{ color: '#2F5634', backgroundColor: '#E2ECDF' }}>{feedback}</p>}
       <div className="mt-5 space-y-3">
         {connection.agents.length === 0 && <p className="text-sm text-chocolate">{isAr ? 'سيظهر الموظفون بعد قراءتهم من المزود أو وصول أول مكالمة.' : 'Staff appear after a provider read or the first call.'}</p>}

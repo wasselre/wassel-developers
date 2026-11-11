@@ -77,13 +77,15 @@ const STATE_DEFINITIONS = [
   ['webhook', '4 · Webhook', '4 · Webhook'], ['waiting', '5 · Waiting', '5 · الانتظار'], ['timeout', 'Test timed out', 'انتهت مهلة الاختبار'],
   ['staff', '6 · Staff (auto test)', '6 · الموظفون (اختبار تلقائي)'], ['live', '7 · Live Hatif', '7 · هاتف متصل'],
   ['maqsam-waiting', 'Maqsam waiting / import', 'مقسم بانتظار الاستيراد'], ['maqsam', 'Live Maqsam', 'مقسم متصل'], ['paused', 'Paused', 'متوقف'], ['failed', 'Failed', 'فشل'], ['unhealthy', 'Health warning', 'تنبيه الصحة'], ['retry-health', 'Call retry warning', 'تنبيه معالجة المكالمات'],
+  ['retry-parked', 'Parked call retries', 'توقف إعادة معالجة المكالمات'], ['duration', '15-minute call', 'مكالمة 15 دقيقة'],
 ] as const;
 type PreviewState = typeof STATE_DEFINITIONS[number][0];
-type PreviewRole = 'owner' | 'viewer' | 'mapper';
+type PreviewRole = 'owner' | 'manager' | 'viewer' | 'mapper';
 
 function scenario(name: PreviewState): CallingConnection | null {
   if (name === 'none') return null;
-  if (name === 'live') return liveHatif();
+  if (name === 'live' || name === 'retry-parked') return liveHatif();
+  if (name === 'duration') return { ...liveHatif(), last_call: { ...liveHatif().last_call!, duration_seconds: 900 } };
   if (name === 'paused') return { ...liveHatif(), status: 'paused' };
   if (name === 'failed') return { ...liveHatif(), status: 'failed', last_error: 'provider_unavailable', last_provider_status: 503 };
   if (name === 'unhealthy') return { ...liveHatif(), last_event_at: ago(3 * 24 * 60 * 60_000), last_call: { ...liveHatif().last_call!, received_at: ago(3 * 24 * 60 * 60_000) } };
@@ -177,8 +179,9 @@ function previewBackend(initial: PreviewState) {
     async readHealth(): Promise<CallingHealthRow[]> {
       if (!connection) return [];
       const unhealthy = state === 'unhealthy';
-      const failed = connection.status === 'failed' || connection.call_processing_failures > 0;
-      return [{ connection_id: connection.id, provider: connection.provider, status: connection.status, health_status: unhealthy ? 'stale' : failed ? 'error' : connection.status === 'live' ? 'ok' : 'off', silent: unhealthy, needs_credentials: connection.provider_auth_failures >= 3, last_error: connection.last_error, provider_auth_failures: connection.provider_auth_failures, silent_hours_alert: settings.silent_hours_alert, call_processing_failures: connection.call_processing_failures }];
+      const parked = state === 'retry-parked';
+      const failed = connection.status === 'failed' || connection.call_processing_failures > 0 || parked;
+      return [{ connection_id: connection.id, provider: connection.provider, status: connection.status, health_status: unhealthy ? 'stale' : failed ? 'error' : connection.status === 'live' ? 'ok' : 'off', silent: unhealthy, needs_credentials: connection.provider_auth_failures >= 3, last_error: connection.last_error, provider_auth_failures: connection.provider_auth_failures, silent_hours_alert: settings.silent_hours_alert, call_processing_failures: parked ? 1 : connection.call_processing_failures, call_processing_parked: parked ? 1 : 0 }];
     },
     webhookUrl(connectionId) { return `${window.location.origin}/functions/v1/hatif-call/${connectionId}`; },
   };
@@ -268,11 +271,16 @@ window.fetch = async (input, init) => {
   return originalFetch(input, init);
 };
 
+function previewRole(): PreviewRole {
+  const role = params.get('role');
+  return role === 'manager' || role === 'viewer' || role === 'mapper' ? role : 'owner';
+}
+
 function configure(role: PreviewRole, language: 'ar' | 'en') {
   const allowed = role !== 'viewer';
   const profiles = users.map((_user, index) => ({ id: id(100 + index), label_ar: 'معاينة', label_en: 'Preview', is_admin: false, is_system: false, model_permissions: [], page_access: { settings_calling: allowed }, created_at: ago(60_000), updated_at: ago(60_000) } as Profile));
   const fullUsers = users.map((user, index) => ({ ...user, profile_id: id(100 + index), role_assignments: [], created_at: ago(60_000), updated_at: ago(60_000) } as User));
-  const permissions: Record<string, GrantScope> = role === 'owner' ? { 'calls.connection_manage': 'all', 'calls.agents_map': 'all', 'calls.contact_sync_manage': 'all', 'calls.transcription_manage': 'all' } : role === 'mapper' ? { 'calls.agents_map': 'all' } : {};
+  const permissions: Record<string, GrantScope> = role === 'owner' ? { 'calls.connection_manage': 'all', 'calls.agents_map': 'all', 'calls.contact_sync_manage': 'all', 'calls.transcription_manage': 'all' } : role === 'manager' ? { 'calls.connection_manage': 'all', 'calls.contact_sync_manage': 'all', 'calls.transcription_manage': 'all' } : role === 'mapper' ? { 'calls.agents_map': 'all' } : {};
   const me: MyAccess = { user_id: allowed ? users[0]!.id : users[3]!.id, is_owner: false, kinds: [], model_grants: [], workspaces: [{ id: id(20), kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false, permissions }] };
   useAccessStore.setState({ me, status: 'ready', error: '' });
   useAppStore.setState({ initialized: true, configFromDevice: false, currentUserId: me.user_id, language, users: fullUsers, profiles });
@@ -280,7 +288,7 @@ function configure(role: PreviewRole, language: 'ar' | 'en') {
 }
 
 function PreviewShell() {
-  const initialRole: PreviewRole = params.get('role') === 'viewer' || params.get('role') === 'mapper' ? params.get('role') as PreviewRole : 'owner';
+  const initialRole: PreviewRole = previewRole();
   const [state, setState] = useState<PreviewState>(initialState);
   const [role, setRole] = useState<PreviewRole>(initialRole);
   const [language, setLanguage] = useState<'ar' | 'en'>(params.get('lang') === 'en' ? 'en' : 'ar');
@@ -334,8 +342,8 @@ function PreviewShell() {
         </div>
         <div className="flex flex-wrap items-center gap-2" aria-label={ar ? 'الدور' : 'Preview role'}>
           <span className="text-xs">{ar ? 'الدور' : 'Role'}</span>
-          {(['owner', 'viewer', 'mapper'] as const).map(value => <button type="button" key={value} aria-pressed={role === value} className={`${chip} ${role === value ? activeChip : ''}`} onClick={() => chooseRole(value)}>{value === 'owner' ? (ar ? 'مدير الربط' : 'Connection manager') : value === 'viewer' ? (ar ? 'مشاهد · مرفوض' : 'Viewer · refused') : (ar ? 'ربط الموظفين فقط' : 'Mapper only')}</button>)}
-          {switches && role === 'owner' && <button type="button" className={chip} onClick={() => navigate('/settings/calling')}>{ar ? 'إعدادات الاتصال' : 'Calling settings'}</button>}
+          {(['owner', 'manager', 'viewer', 'mapper'] as const).map(value => <button type="button" key={value} aria-pressed={role === value} className={`${chip} ${role === value ? activeChip : ''}`} onClick={() => chooseRole(value)}>{value === 'owner' ? (ar ? 'كل صلاحيات الاتصال' : 'All Calling permissions') : value === 'manager' ? (ar ? 'إدارة الربط فقط' : 'Connection only') : value === 'viewer' ? (ar ? 'مشاهد · مرفوض' : 'Viewer · refused') : (ar ? 'ربط الموظفين فقط' : 'Mapper only')}</button>)}
+          {switches && (role === 'owner' || role === 'manager') && <button type="button" className={chip} onClick={() => navigate('/settings/calling')}>{ar ? 'إعدادات الاتصال' : 'Calling settings'}</button>}
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1" aria-label={ar ? 'حالة المعاينة' : 'Preview state'}>
           {STATE_DEFINITIONS.map(([value, en, arabic]) => <button type="button" key={value} aria-pressed={state === value} className={`${chip} ${state === value ? activeChip : ''}`} onClick={() => chooseState(value)}>{ar ? arabic : en}</button>)}
@@ -347,7 +355,7 @@ function PreviewShell() {
       <div className="mb-5 rounded-2xl border border-sand/30 bg-cream p-4">
         <p className="text-sm leading-relaxed">{ar ? 'هذه الشاشة الفعلية مع ذاكرة محلية فقط. يوقّع زر هاتف الحمولة الكاملة ويمررها عبر المعالج الفعلي؛ ويحاكي زر مقسم استيراد مكالمة جديدة، بلا شبكة.' : 'This is the real page backed only by memory. Hatif signs and delivers the full payload through its real handler; Maqsam simulates importing a new call, without network traffic. Preview polling is accelerated.'}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy || !switches || role !== 'owner' || !waiting} onClick={() => void simulate()} className="min-h-11 rounded-xl bg-copper px-4 text-sm font-bold text-white disabled:opacity-50">{busy ? (ar ? 'جارٍ تسليم الحمولة…' : 'Delivering payload…') : store.getConnection()?.provider === 'maqsam' ? (ar ? 'محاكاة استيراد مكالمة جديدة' : 'Simulate a new call import') : (ar ? 'محاكاة أول مكالمة تجريبية' : 'Simulate the first test call')}</button>
+          <button type="button" disabled={busy || !switches || (role !== 'owner' && role !== 'manager') || !waiting} onClick={() => void simulate()} className="min-h-11 rounded-xl bg-copper px-4 text-sm font-bold text-white disabled:opacity-50">{busy ? (ar ? 'جارٍ تسليم الحمولة…' : 'Delivering payload…') : store.getConnection()?.provider === 'maqsam' ? (ar ? 'محاكاة استيراد مكالمة جديدة' : 'Simulate a new call import') : (ar ? 'محاكاة أول مكالمة تجريبية' : 'Simulate the first test call')}</button>
           <span className="text-xs">{ar ? 'المعرف والسر ومفاتيح القنوات: أي قيم تجريبية صالحة شكلياً.' : 'Use any syntactically valid sample ID, secret and channel keys.'}</span>
         </div>
         {notice && <p className="mt-3 text-sm" style={{ color: '#2F5634' }} role="status">{notice}</p>}
@@ -361,5 +369,5 @@ function PreviewShell() {
   </div>;
 }
 
-configure(params.get('role') === 'viewer' || params.get('role') === 'mapper' ? params.get('role') as PreviewRole : 'owner', params.get('lang') === 'en' ? 'en' : 'ar');
+configure(previewRole(), params.get('lang') === 'en' ? 'en' : 'ar');
 createRoot(document.getElementById('root')!).render(<React.StrictMode><MemoryRouter initialEntries={['/settings/calling']}><PreviewShell /></MemoryRouter></React.StrictMode>);

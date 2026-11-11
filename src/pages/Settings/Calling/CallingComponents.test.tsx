@@ -33,10 +33,18 @@ describe('Calling staff, settings and live-channel repair', () => {
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(<StaffMapping connection={staff} users={[user]} canMap isAr={false} onMap={onMap} />); });
     expect(text(renderer!)).not.toContain(agent.provider_user_id); expect(text(renderer!)).toContain('No provider email');
+    expect(text(renderer!)).not.toContain('A Technical workspace role with'); expect(text(renderer!)).not.toContain('ask the workspace owner');
     const confirm = renderer!.root.findAllByType('button').find(button => button.children.join(' ').includes('Confirm name match'))!;
     await act(async () => { confirm.props.onClick(); });
     expect(onMap).toHaveBeenCalledWith(agent, user.id, 'name_confirmed');
     expect(text(renderer!)).toContain('Sample Advisor was linked to Sample Advisor');
+  });
+
+  it('explains the owner grant only to viewers without mapping permission', async () => {
+    let renderer: ReactTestRenderer;
+    await act(async () => { renderer = create(<StaffMapping connection={staff} users={[user]} canMap={false} isAr={false} onMap={vi.fn()} />); });
+    expect(text(renderer!)).toContain('ask the workspace owner to grant the role “Link phone staff to users”');
+    expect(text(renderer!)).not.toContain('Choose user'); expect(text(renderer!)).not.toContain('Confirm name match');
   });
 
   it('saves each switch as it changes with feedback and no general save button', async () => {
@@ -57,13 +65,30 @@ describe('Calling staff, settings and live-channel repair', () => {
     expect(text(renderer!)).toContain('available with Hatif only'); expect(renderer!.root.findAllByProps({ role: 'switch' })).toHaveLength(1);
   });
 
-  it('repairs a live channel without changing its live status', async () => {
+  it('hides the overview webhook and provider refresh throughout draft setup', async () => {
+    const webhook = 'https://fake1.supabase.co/functions/v1/hatif-call/id';
+    for (const credentialsSaved of [false, true]) {
+      const draft = { ...connection, status: 'draft' as const, credentials_saved: credentialsSaved, channels: [] };
+      let renderer: ReactTestRenderer;
+      await act(async () => { renderer = create(<ConnectionOverview connection={draft} isAr={false} busy={false} onAction={vi.fn()} onRefresh={vi.fn()} onConnection={vi.fn()} />); });
+      expect(text(renderer!)).not.toContain(webhook); expect(text(renderer!)).not.toContain('Refresh staff and channels');
+      expect(text(renderer!)).toContain('Remove connection');
+    }
+    let live: ReactTestRenderer;
+    await act(async () => { live = create(<ConnectionOverview connection={connection} isAr={false} busy={false} onAction={vi.fn()} onRefresh={vi.fn()} onConnection={vi.fn()} />); });
+    expect(text(live!)).toContain('Refresh staff and channels');
+  });
+
+  it('repairs a live channel without changing its live status or repeating its webhook', async () => {
     const onConnection = vi.fn(); const repaired = { ...connection, channels: [{ ...connection.channels[0]!, signing_key_saved: true }] };
     mocks.request.mockResolvedValue([repaired]);
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(<ConnectionOverview connection={connection} isAr={false} busy={false} onAction={vi.fn()} onRefresh={vi.fn()} onConnection={onConnection} />); });
     const open = renderer!.root.findAllByType('button').find(button => button.children.join(' ').includes('Add signing key'))!;
     await act(async () => { open.props.onClick(); });
+    const webhook = 'https://fake1.supabase.co/functions/v1/hatif-call/id';
+    expect(text(renderer!).split(webhook)).toHaveLength(2);
+    expect(text(renderer!)).toContain('Paste the webhook address above into this channel');
     const input = renderer!.root.findByProps({ type: 'password' });
     await act(async () => { input.props.onChange({ target: { value: 'synthetic-signing-key' } }); });
     const save = renderer!.root.findAllByType('button').find(button => button.children.join(' ').includes('Save key'))!;
@@ -73,15 +98,21 @@ describe('Calling staff, settings and live-channel repair', () => {
     expect(text(renderer!)).toContain('connection stayed live'); expect(text(renderer!)).not.toContain('Rotate webhook secret');
   });
 
-  it('localizes the status chip, phone, duration and unknown call state', async () => {
+  it('localizes the provider heading, status chip, phone, duration and unknown call state', async () => {
     const current = { ...connection, last_call: { id: 'call-1', received_at: '2026-11-11T08:00:00Z', status: 'provider-specific-state', direction: 'outbound' as const, duration_seconds: 102 } };
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(<ConnectionOverview connection={current} isAr={false} busy={false} onAction={vi.fn()} onRefresh={vi.fn()} onConnection={vi.fn()} />); });
+    expect(renderer!.root.findByProps({ id: 'calling-connection-state' }).children.join('')).toBe('Hatif');
     const chip = renderer!.root.findAllByType('span').find(span => span.props.className?.includes('rounded-full'))!;
     expect(chip.children.join('')).toBe('Connected and live');
     expect(text(renderer!)).toContain('050 000 0000'); expect(text(renderer!)).toContain('1 min 42 sec'); expect(text(renderer!)).toContain('Unknown');
     const { formatCallDuration } = await import('./format');
     expect(formatCallDuration(102, true)).toBe('دقيقة و42 ثانية');
+    expect(formatCallDuration(120, true)).toBe('دقيقتان');
+    expect(formatCallDuration(180, true)).toBe('3 دقائق');
+    expect(formatCallDuration(600, true)).toBe('10 دقائق');
+    expect(formatCallDuration(660, true)).toBe('11 دقيقة');
+    expect(formatCallDuration(900, true)).toBe('15 دقيقة');
   });
 
   it('isolates only the inactive user email as LTR text', async () => {

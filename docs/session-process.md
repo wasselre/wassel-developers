@@ -4,13 +4,13 @@ Claude and Codex follow the same process. Changes progress through **reserved â†
 
 ## Project boundaries
 
-| Resource | Alkhoyool target |
+| Resource | This project |
 | --- | --- |
-| Main checkout | `C:/Users/rayan/Claude/wassel-developers` |
-| Feature worktrees | `C:/Users/rayan/Claude/app-worktrees/<topic>-<id>` |
+| Main checkout | `/Users/rayyanabanumay/Coding/Projects/Wassel/wassel-developers` |
+| Feature worktrees | `/Users/rayyanabanumay/Coding/Projects/Wassel/app-worktrees/<topic>-<id>` |
 | Git remote | `https://github.com/wasselre/wassel-developers.git` |
-| Session state and board | `C:/Users/rayan/Claude/app-sessions/sessions.json`, `SESSIONS.md` |
-| Release lock | `C:/Users/rayan/Claude/app-sessions/.release.lock/owner.json` |
+| Session state and board | `app-sessions/` beside the main checkout; currently `/Users/rayyanabanumay/Coding/Projects/Wassel/app-sessions/sessions.json` and `/Users/rayyanabanumay/Coding/Projects/Wassel/app-sessions/SESSIONS.md` on the Mac |
+| Release lock | `app-sessions/.release.lock/owner.json` beside the main checkout; currently `/Users/rayyanabanumay/Coding/Projects/Wassel/app-sessions/.release.lock/owner.json` on the Mac |
 | Supabase project | `bcarvwvdwybriatohjoz` (verify against `config/isolation.json`) |
 | Vercel project | `prj_3JCxT3zGMQ1nKh955sobce5A2HAx` (verify against `config/isolation.json`) |
 | Production app | `https://wassel-developers.vercel.app` (repository-recorded URL; reverify during release) |
@@ -19,9 +19,9 @@ These remote bindings are recorded locally, not asserted as a live deployment ch
 
 ## Start a session
 
-From the main checkout or an existing Alkhoyool worktree:
+From the main checkout or an existing worktree of this project:
 
-```powershell
+```bash
 node scripts/session.mjs list
 node scripts/session.mjs start --agent codex --topic records-filter --claim src/pages/Records/FilterPanel.tsx --port 5184
 ```
@@ -30,7 +30,7 @@ Use `--agent claude` for Claude. Replace the sample claim with actual files/dire
 
 In the returned worktree:
 
-```powershell
+```bash
 npm ci
 node scripts/check-isolation.mjs
 npm run dev -- --port 5184 --strictPort
@@ -42,7 +42,7 @@ Use the Node versions in `package.json` (Node 22.12+ within version 22, or Node 
 
 For a pre-existing feature worktree, register it from that worktree:
 
-```powershell
+```bash
 node scripts/session.mjs register --claim src/pages/Records/FilterPanel.tsx --port 5184 --note "Existing session; no migrations applied."
 ```
 
@@ -50,7 +50,7 @@ node scripts/session.mjs register --claim src/pages/Records/FilterPanel.tsx --po
 
 Read the generated board before editing, and add every new area before touching it:
 
-```powershell
+```bash
 node scripts/session.mjs claim --claim src/lib/records/filter.ts --claim database/public/records
 node scripts/session.mjs status --note "Filter implemented; build pending; no migrations applied."
 ```
@@ -63,7 +63,7 @@ The imported marketing reservations came from the workspace instructions and cur
 
 To narrow a broad reservation after coordination, first claim the exact area you still own, then release only the original claim:
 
-```powershell
+```bash
 node scripts/session.mjs claim --claim database/public/files/triggers/instagram_guard
 node scripts/session.mjs unclaim --claim database/public/files --note "Upload-trigger owner may reserve its separate trigger."
 ```
@@ -74,7 +74,7 @@ node scripts/session.mjs unclaim --claim database/public/files --note "Upload-tr
 
 Review before staging and stage exact paths:
 
-```powershell
+```bash
 git status --short
 git diff --check
 git diff
@@ -87,7 +87,7 @@ git log origin/main --oneline -20
 
 With a clean worktree, run the rebase as its own command:
 
-```powershell
+```bash
 git rebase origin/main
 ```
 
@@ -95,17 +95,17 @@ Then inspect `git status` and the diff against `origin/main`. Resolve mechanical
 
 Run the project checks:
 
-```powershell
+```bash
 node scripts/verify.mjs
 ```
 
-Fast mode runs its checks in parallel and only what the diff against `origin/main` can break: whitespace, the isolation/service-client guards, one incremental typecheck of `src`, `api` and `middleware.ts` (reruns recheck only changed files), and the tests related to changed files. Session-tool tests, the worker typecheck and dependency audits run only when their files changed. It does not run `vite build`: Vercel builds every push to `main` (other branches are skipped by `ignoreCommand`), and a failed build leaves the previous production deployment live. `node scripts/verify.mjs --full` (or `scripts/verify-session.ps1 -Full`) runs everything CI runs, including the Vite build; use it for migration releases, dependency upgrades and build-config changes. CI runs the full suite on every push to main. Relevant UI changes also need browser verification at the reserved port; schema changes need local migration/permission verification. A passing build does not prove production deployment or database state.
+Fast mode runs its checks in parallel and only what the diff against `origin/main` can break: whitespace, the isolation/service-client guards, one incremental typecheck of `src`, `api` and `middleware.ts` (reruns recheck only changed files), and the tests related to changed files. Session-tool tests, the worker typecheck and dependency audits run only when their files changed. It does not run `vite build`: Vercel builds every push to `main` (other branches are skipped by `ignoreCommand`), and a failed build leaves the previous production deployment live. `node scripts/verify.mjs --full` (or, optionally on Windows, `scripts/verify-session.ps1 -Full`) runs everything CI runs, including the Vite build; use it for migration releases, dependency upgrades and build-config changes. CI runs the full suite on every push to main. Relevant UI changes also need browser verification at the reserved port; schema changes need local migration/permission verification. A passing build does not prove production deployment or database state.
 
 ## Published branch rebases without force-push
 
 Rebase can change commit identities ([Git documentation](https://git-scm.com/docs/git-rebase)). If the branch was already published and a normal push would no longer fast-forward, preserve that remote branch and create a successor:
 
-```powershell
+```bash
 git switch -c codex/records-filter-sync-20261006a
 node scripts/session.mjs register --note "Successor to previous published branch after rebase; old remote ref retained."
 ```
@@ -116,7 +116,7 @@ Choose a new unique name and your own agent prefix. Registration transfers reser
 
 A change that does not add or edit `supabase/migrations` ships with one command from the session worktree:
 
-```powershell
+```bash
 node scripts/ship.mjs
 ```
 
@@ -137,7 +137,7 @@ Use this for any change under `supabase/migrations` or any other live database c
 
 1. Commit only your intended changes, ensure `git status --short` is empty, then acquire the lock:
 
-   ```powershell
+   ```bash
    node scripts/session.mjs lock --note "Release records filter; no migrations."
    ```
 
@@ -149,7 +149,7 @@ Use this for any change under `supabase/migrations` or any other live database c
 
 4. Confirm `git merge-base --is-ancestor origin/main HEAD` succeeds and inspect `git status` again, then:
 
-   ```powershell
+   ```bash
    git push origin HEAD:main
    ```
 
@@ -165,7 +165,7 @@ Use this for any change under `supabase/migrations` or any other live database c
 
 6. Record full SHA, deployment identifier/URL, production result, checks, migrations and application time, and any follow-up in the board. After verification, release:
 
-   ```powershell
+   ```bash
    node scripts/session.mjs unlock --token <returned-owner-token>
    ```
 
@@ -175,7 +175,7 @@ The lock is cooperative and local to this computer. It does not block Git, Verce
 
 Use the existing reviewed baseline; never recreate the source project's history. Reserve the database objects before designing the change. Create a timestamped migration using the installed CLI, then claim its generated filename before editing it. Discover supported options through `--help` ([Supabase migration workflow](https://supabase.com/docs/guides/deployment/database-migrations)):
 
-```powershell
+```bash
 npx supabase migration new add_record_filter_index
 node scripts/session.mjs claim --claim supabase/migrations/<generated-filename>.sql --claim database/public/records
 ```
@@ -198,7 +198,7 @@ Rollback normally means a new committed revert of the identified release commits
 
 Commit WIP locally first. On explicit permission to publish the handoff, fetch/check recent main and push the feature branch:
 
-```powershell
+```bash
 git push -u origin HEAD
 node scripts/session.mjs status --status handoff --note "WIP committed/published; next: filter UI QA. Checks: build passed. Migrations: none. Release lock: none. Port: 5184."
 ```
@@ -207,10 +207,10 @@ Without publication authorization, retain the local committed worktree and write
 
 After release verification, stop your own server and mark complete. From the main checkout, ensure the worktree is clean and its commits are preserved, then remove only that worktree:
 
-```powershell
+```bash
 node scripts/session.mjs status --status complete --note "Released and verified; evidence recorded above; server stopped."
 # Run the following from the main checkout, replacing paths/branch with this completed session.
-git worktree remove C:/Users/rayan/Claude/app-worktrees/<topic>-<id>
+git worktree remove /Users/rayyanabanumay/Coding/Projects/Wassel/app-worktrees/<topic>-<id>
 git branch -d codex/<topic>-<id>
 ```
 

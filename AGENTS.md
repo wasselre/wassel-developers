@@ -17,6 +17,12 @@ This is the product Wassel sells to real-estate developers. One codebase runs ev
 
 External actions are switched per capability, not globally: see "Capabilities as configured in code" below. Do not enable further integrations, crons, workers, webhooks or arbitrary HTTP actions without a reviewed capability change.
 
+## Editions and modules (2026-11-11)
+
+Every edition uses one schema and one migration chain. A company may use a feature only when its module entitlement **and** its switch allow it: the entitlement records what Wassel sold, and the switch records what the company chooses. `core` and `technical` are always on.
+
+Every new feature belongs to exactly one module in `config/modules.json`, checked by `scripts/product/check-modules.mjs`. The module map is in `docs/product/modules.md`. An edition contradiction goes to `docs/product/contradictions.md`; a custom customer request goes to `docs/product/custom-requests.md`.
+
 ## A deployment is one company (2026-11-01)
 
 Every company has its own Supabase project (Mumbai, `ap-south-1`) and its own Vercel project (`bom1`) built from this one repository, at its own address. `.env.example` lists every variable.
@@ -92,6 +98,8 @@ The Marketing workspace's three sections, the writer and the designer are descri
 
 ## Read replica (2026-10-16)
 
+This section describes the source project's set-up. Fleet companies run in Mumbai and use no replica unless `VITE_SUPABASE_READ_URL` is set.
+
 With Vercel Production `VITE_SUPABASE_READ_URL` set to the API load balancer, the browser reads from a Frankfurt read replica (`src/lib/supabaseReadRouting.ts`):
 - table GET/HEAD requests;
 - calls to the database functions listed in `READ_ONLY_RPCS`, which are re-sent as GET.
@@ -123,7 +131,7 @@ Read `README.md`, `config/isolation.json`, and `docs/session-process.md` before 
 - One session per feature worktree and `claude/<topic>-<id>` or `codex/<topic>-<id>` branch. Never edit the main checkout, another session's files, or nested worktrees. The main checkout is for Git administration only.
 - Start with `node scripts/session.mjs start --agent codex --topic <topic> --claim <path> --port <port>` (or `--agent claude`). It fetches and shows recent `origin/main`, reserves claims and a port, and creates a sibling worktree.
 - Run `npm ci` inside your worktree, and `npm ci --prefix worker` only when you change `worker/`. Copy `.env.example` to `.env.local` for its fake project; never copy environment files from a real company. Dependencies and build outputs belong to each worktree.
-- Read `C:/Users/rayan/Claude/app-sessions/SESSIONS.md`. Use `scripts/session.mjs claim/status` to update it; do not hand-edit the generated board. Claim files, directories, database areas (`database/<schema>/<object>`), and exact migration filenames before editing. Overlapping reservations must be resolved with the owning session. The board is cooperative: it cannot prevent an editor or Git command from bypassing it.
+- Read `app-sessions/SESSIONS.md` beside the main checkout (currently `/Users/rayyanabanumay/Coding/Projects/Wassel/app-sessions/SESSIONS.md` on the Mac). Use `scripts/session.mjs claim/status` to update it; do not hand-edit the generated board. Claim files, directories, database areas (`database/<schema>/<object>`), and exact migration filenames before editing. Overlapping reservations must be resolved with the owning session. The board is cooperative: it cannot prevent an editor or Git command from bypassing it.
 - Marketing already owns port 5183 and its listed files/migrations. Reserve another port and use `npm run dev -- --port <port> --strictPort`.
 
 ### Git and verification
@@ -138,7 +146,7 @@ Read `README.md`, `config/isolation.json`, and `docs/session-process.md` before 
 
 - A main push can trigger production, so a request to publish a feature branch for handoff does not authorize a main push.
 - **Code-only release (no `supabase/migrations` changes): `node scripts/ship.mjs`.** No release lock. It requires committed work, refuses migrations and a held release lock, fetches and rebases onto `origin/main` (on conflicts it aborts the rebase — resolve with the rebase rule above and rerun), runs the fast checks unless they already passed on that exact HEAD, pushes `HEAD:main`, retries a rejected push after rebasing and rechecking, waits for production `/api/version` to serve your commit or a later one containing it, and records the result on the board. Then open the changed feature in production once and mark the session complete. If production does not update within 15 minutes, inspect the Vercel deployment for that SHA; a failed build leaves the previous version live.
-- **Migration release:** take the Alkhoyool release lock with `node scripts/session.mjs lock --note <release-description>` and preserve the owner token; `ship.mjs` refuses to run while it is held. Never take the source project's deployment lock. While holding it: fetch, rebase, inspect, pass `node scripts/verify.mjs --full`, reconcile migration history, apply reviewed backward-compatible migrations to the bound project, and push `git push origin HEAD:main`. Rejected push means fetch/rebase/recheck; never force it. Verify production serves the intended SHA (or a later one containing it) and smoke-test the changed feature, record migration versions/results and deployment evidence on the board, then release with `node scripts/session.mjs unlock --token <owner-token>`. Keep a failed/uncertain release visible and coordinate recovery before allowing another shipment.
+- **Migration release:** take the project release lock with `node scripts/session.mjs lock --note <release-description>` and preserve the owner token; `ship.mjs` refuses to run while it is held. Never take the source project's deployment lock. While holding it: fetch, rebase, inspect, pass `node scripts/verify.mjs --full`, reconcile migration history, apply reviewed backward-compatible migrations to the bound project, and push `git push origin HEAD:main`. Rejected push means fetch/rebase/recheck; never force it. Verify production serves the intended SHA (or a later one containing it) and smoke-test the changed feature, record migration versions/results and deployment evidence on the board, then release with `node scripts/session.mjs unlock --token <owner-token>`. Keep a failed/uncertain release visible and coordinate recovery before allowing another shipment.
 - Shipping never changes a capability: workers, Fly deployments, integrations, crons, and external actions stay as the capabilities table above records. Activating anything more requires a separate reviewed capability change and independent resources.
 
 ### Handoff and cleanup

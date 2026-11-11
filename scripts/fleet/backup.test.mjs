@@ -55,10 +55,25 @@ describe('export and restore one company', () => {
       'app_private.state:1', 'fleet.applied:1', 'public.no_key:3', 'public.records:1234', 'public.role_permissions:700',
     ]);
     expect(manifest).toMatchObject({ files: { rows: 621, live: { 'company-files': 620, 'company-public': 1 } }, logins: 2 });
-    const report = await restoreAndCompare({ dir });
-    expect(report).toMatchObject({ ok: true, failed: [], rows: { exported: 1939, restored: 1939 }, files: { ok: true, exported: 621, restored: 621 } });
+    expect(manifest.counts).toMatchObject({ auth: { users: 2 }, public: { records: 1234 }, storage: { objects: 621 } });
+    const report = await restoreAndCompare({ dir, expectedCounts: manifest.counts });
+    expect(report).toMatchObject({
+      ok: true, failed: [], rows: { exported: 1939, restored: 1939 },
+      files: { ok: true, exported: 621, restored: 621 }, counts: { ok: true },
+    });
     expect(report.kept_as_text).toEqual(['origin']);
     expect(JSON.parse(readFileSync(join(dir, 'restore-report.json'), 'utf8')).ok).toBe(true);
+  });
+
+  it('fails a restore when a recorded schema is missing, including auth', async () => {
+    const dir = fresh();
+    const manifest = await exportCompany({ read, out: dir, ref: 'faketest00000000000a' });
+    const expectedCounts = structuredClone(manifest.counts);
+    delete manifest.counts.auth;
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest));
+    const report = await restoreAndCompare({ dir, expectedCounts });
+    expect(report.ok).toBe(false);
+    expect(report.counts.failed).toContainEqual({ schema: 'auth', error: 'missing_schema', ok: false });
   });
 
   it('keeps values, not only counts: a restored row reads as the exported one', async () => {

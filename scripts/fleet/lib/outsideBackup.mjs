@@ -231,17 +231,86 @@ async function s3Send(target, { method = 'GET', key = '', query = {}, body = Buf
 }
 
 export const backupObjectKey = (slug, date, name) => `${slug}/${date}/${name}`;
+export const MULTIPART_PART_BYTES = 64 * 1024 * 1024;
 
-/** One signed PutObject. The returned SHA-256 is of the encrypted bytes actually sent. */
+const etagOf = (response) => response.headers?.get?.('ETag') ?? response.headers?.get?.('etag') ?? null;
+const xmlEscape = (value) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+/**
+ * Stream an object through S3 multipart upload in 64 MiB parts. Only one part is buffered.
+ * Built to the published spec, not observed live.
+ */
+export async function uploadMultipart(target, object, partSize = MULTIPART_PART_BYTES) {
+  if (!Number.isSafeInteger(partSize) || partSize < 1) throw new Error('The multipart part size is invalid.');
+  const input = object.body ?? object.stream;
+  const created = await s3Send(target, {
+    method: 'POST', key: object.key, query: { uploads: '' },
+    contentType: object.contentType ?? 'application/octet-stream',
+  });
+  const uploadId = xmlDecode(xmlText(await created.text(), 'UploadId'));
+  if (!uploadId) throw new Error('S3 CreateMultipartUpload returned no UploadId.');
+
+  const parts = [];
+  const hash = createHash('sha256');
+  let pending = Buffer.alloc(0);
+  let sizeBytes = 0;
+
+  async function uploadPart() {
+    const partNumber = parts.length + 1;
+    const response = await s3Send(target, {
+      method: 'PUT', key: object.key, query: { partNumber, uploadId }, body: pending,
+    });
+    const etag = etagOf(response);
+    if (!etag) throw new Error(`S3 UploadPart ${partNumber} returned no ETag.`);
+    parts.push({ partNumber, etag });
+    pending = Buffer.alloc(0);
+  }
+
+  try {
+    for await (const chunk of input ?? []) {
+      const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (!data.length) continue;
+      hash.update(data);
+      sizeBytes += data.length;
+      let offset = 0;
+      while (offset < data.length) {
+        const take = Math.min(partSize - pending.length, data.length - offset);
+        const next = data.subarray(offset, offset + take);
+        pending = pending.length ? Buffer.concat([pending, next]) : next;
+        offset += take;
+        if (pending.length === partSize) await uploadPart();
+      }
+    }
+    if (pending.length || !parts.length) await uploadPart();
+    const checksum = hash.digest('hex');
+    if (object.checksum && object.checksum !== checksum) throw new Error('The encrypted backup checksum changed before upload.');
+
+    const body = Buffer.from(`<CompleteMultipartUpload>${parts.map((part) => `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${xmlEscape(part.etag)}</ETag></Part>`).join('')}</CompleteMultipartUpload>`);
+    const completed = await s3Send(target, {
+      method: 'POST', key: object.key, query: { uploadId }, body, contentType: 'application/xml',
+    });
+    return {
+      key: object.key, location: `s3://${s3Config(target).bucket}/${object.key}`,
+      sizeBytes, checksum, etag: etagOf(completed), parts: parts.length,
+    };
+  } catch (error) {
+    try { await s3Send(target, { method: 'DELETE', key: object.key, query: { uploadId } }); } catch { /* Keep the original upload failure. */ }
+    throw error;
+  }
+}
+
+/** Buffers only an already in-memory small object; async streams always use multipart upload. */
 export async function uploadTo(target, object) {
-  const body = await bytesOf(object.body ?? object.stream);
+  const input = object.body ?? object.stream;
+  if (input && typeof input[Symbol.asyncIterator] === 'function') return uploadMultipart(target, object);
+  const body = await bytesOf(input);
   const checksum = sha256(body);
   if (object.checksum && object.checksum !== checksum) throw new Error('The encrypted backup checksum changed before upload.');
   const response = await s3Send(target, { method: 'PUT', key: object.key, body, contentType: object.contentType ?? 'application/octet-stream' });
   const config = s3Config(target);
   return {
     key: object.key, location: `s3://${config.bucket}/${object.key}`, sizeBytes: body.length, checksum,
-    etag: response.headers?.get?.('ETag') ?? null,
+    etag: etagOf(response),
   };
 }
 
@@ -430,6 +499,8 @@ export async function runNightly(deps) {
       const buckets = deps.listBuckets ? await deps.listBuckets(company) : company.buckets;
       const plans = storageCopyPlan(buckets);
       stage = 'database';
+      const counts = await deps.countDatabase?.(company);
+      if (!counts || typeof counts !== 'object' || Array.isArray(counts)) throw new Error('Database table counts are unavailable.');
       const dumped = await deps.dump({ company, argv, env: dumpEnvironment(password) });
       const database = await (deps.upload ?? uploadTo)(deps.target, {
         key: company.databaseKey, stream: encrypt(dumped.stream ?? dumped.body ?? dumped, deps.publicKey ?? deps.target?.env?.FLEET_BACKUP_PUBLIC_KEY),
@@ -443,14 +514,16 @@ export async function runNightly(deps) {
       stage = 'retention';
       let deleted = 0;
       if (deps.listObjects && deps.deleteObject) {
-        const objects = await deps.listObjects(deps.target, `${company.slug}/`);
+        const prefix = `${company.slug}/`;
+        const listed = await deps.listObjects(deps.target, { prefix });
+        const objects = listed.filter((object) => (object.key ?? object.Key)?.startsWith(prefix));
         const keys = retention(objects, { days: deps.retentionDays, now: now() });
         for (const key of keys) { await deps.deleteObject(deps.target, key); deleted += 1; }
       }
       result = {
         slug: company.slug, kind: 'nightly', ok: true,
         sizeBytes: database.sizeBytes + files.sizeBytes, checksum: combinedChecksum(database, files),
-        location: backupLocation(database), detail: { database, files, retentionDeleted: deleted },
+        location: backupLocation(database), detail: { database, files, counts, retentionDeleted: deleted },
       };
     } catch {
       result = {

@@ -13,7 +13,7 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { readOnly } from './lib/apply.mjs';
-import { exportCompany, monthlyRestorePick, restoreOutsideAndCompare } from './lib/backup.mjs';
+import { countDumpTables, exportCompany, monthlyRestorePick, restoreOutsideAndCompare } from './lib/backup.mjs';
 import { command } from './lib/deploy.mjs';
 import {
   copyStorageToTar, DEFAULT_RETENTION_DAYS, downloadS3Object, fetchStorageServiceKey, listS3Objects,
@@ -101,6 +101,10 @@ async function recordControl(run, record) {
 async function listBuckets(company) {
   const rows = await readOnly((sql) => runSql(company.ref, sql))('SELECT id AS bucket FROM storage.buckets ORDER BY id');
   return rows.map((row) => row.bucket);
+}
+
+function readCompanyCounts(company) {
+  return countDumpTables(readOnly((sql) => runSql(company.ref, sql)));
 }
 
 /**
@@ -199,6 +203,7 @@ export async function main(args = process.argv.slice(2), deps = {}) {
     readSecrets: deps.readSecrets ?? ((slug) => readCompanySecretsAsync(slug, { source: 'control', run: runControl })),
     fetchServiceKey: deps.fetchServiceKey ?? ((company) => fetchStorageServiceKey(company, { apiImpl: deps.apiImpl ?? api })),
     listBuckets: deps.listBuckets ?? listBuckets,
+    countDatabase: deps.countDatabase ?? readCompanyCounts,
     dump: deps.dump ?? runDump,
     copyStorage: deps.copyStorage ?? ((input) => copyCompanyStorage(input, deps.createClient ?? createClient)),
     upload: deps.upload ?? uploadTo,
@@ -209,7 +214,7 @@ export async function main(args = process.argv.slice(2), deps = {}) {
 
   let restoreFailed = false;
   if (restoreTest) {
-    const history = deps.history ?? await runControl("SELECT slug, kind, started_at, finished_at, ok FROM public.fleet_backups WHERE kind = 'restore_test'");
+    const history = deps.history ?? await runControl("SELECT slug, kind, started_at, finished_at, ok, location, detail FROM public.fleet_backups WHERE kind IN ('nightly', 'restore_test')");
     const restored = await restoreOutsideAndCompare({
       registry, history, now, record, privateKey: env.FLEET_BACKUP_PRIVATE_KEY,
       download: deps.download ?? (async ({ company }) => downloadS3Object(target, await latestDatabaseObject(target, company))),

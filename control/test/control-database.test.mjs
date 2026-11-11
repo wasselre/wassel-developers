@@ -135,26 +135,75 @@ describe('control database', () => {
     expect(companies.rows[0]).toMatchObject({ slug: COMPANY.slug, result: 'ok', detail: RELEASE.companies[COMPANY.slug] });
   });
 
-  it('throttles an open alert for four hours and opens a new alert after resolution', async () => {
-    const raise = 'SELECT control_private.alert_raise($1, $2, $3, $4::jsonb) AS send';
+  it('returns alert id and due state, marks only explicit sends, and retries after fifteen minutes', async () => {
+    const raise = 'SELECT control_private.alert_raise($1, $2, $3, $4::jsonb) AS value';
     const args = [COMPANY.slug, 'company_down', 'today', JSON.stringify({ synthetic: true })];
-    expect((await queryAs('service_role', null, raise, args))[0].send).toBe(true);
-    expect((await queryAs('service_role', null, raise, args))[0].send).toBe(false);
+    const first = (await queryAs('service_role', null, raise, args))[0].value;
+    expect(first.sendDue).toBe(true);
+    expect(first.id).toEqual(expect.any(Number));
+    const unsent = await db.query('SELECT last_sent_at FROM fleet_alerts WHERE id = $1', [first.id]);
+    expect(unsent.rows[0].last_sent_at).toBeNull();
 
-    await db.query(`UPDATE fleet_alerts SET last_sent_at = now() - interval '4 hours 1 second'
-      WHERE slug = $1 AND rule = 'company_down' AND state = 'open'`, [COMPANY.slug]);
-    expect((await queryAs('service_role', null, raise, args))[0].send).toBe(true);
-    const first = await db.query(`SELECT id FROM fleet_alerts WHERE slug = $1 AND rule = 'company_down'`, [COMPANY.slug]);
+    const retry = (await queryAs('service_role', null, raise, args))[0].value;
+    expect(retry).toEqual({ id: first.id, sendDue: true });
+    await queryAs('service_role', null, 'SELECT control_private.alert_mark_sent($1)', [first.id]);
+    expect((await queryAs('service_role', null, raise, args))[0].value).toEqual({ id: first.id, sendDue: false });
 
+    await db.query(`UPDATE fleet_alerts SET last_sent_at = now() - interval '4 hours 1 second' WHERE id = $1`, [first.id]);
+    expect((await queryAs('service_role', null, raise, args))[0].value.sendDue).toBe(true);
     await queryAs('service_role', null, `SELECT control_private.alert_resolve($1, 'company_down')`, [COMPANY.slug]);
-    const closed = await db.query(`SELECT state, closed_at FROM fleet_alerts WHERE id = $1`, [first.rows[0].id]);
-    expect(closed.rows[0].state).toBe('closed');
-    expect(closed.rows[0].closed_at).not.toBeNull();
+    const reopened = (await queryAs('service_role', null, raise, args))[0].value;
+    expect(reopened.sendDue).toBe(true);
+    expect(reopened.id).not.toBe(first.id);
+  });
 
-    expect((await queryAs('service_role', null, raise, args))[0].send).toBe(true);
-    const reopened = await db.query(`SELECT id FROM fleet_alerts WHERE slug = $1 AND rule = 'company_down' AND state = 'open'`, [COMPANY.slug]);
-    expect(reopened.rows).toHaveLength(1);
-    expect(reopened.rows[0].id).not.toBe(first.rows[0].id);
+  it('upserts public fleet_costs through the service-role costs_record function', async () => {
+    const month = `${new Date().toISOString().slice(0, 7)}-01`;
+    const rows = [{ month, slug: COMPANY.slug, provider: 'synthetic-rpc', item: 'hosting', amount_usd: 20, source: 'first' }];
+    await queryAs('service_role', null, 'SELECT control_private.costs_record($1::jsonb)', [JSON.stringify(rows)]);
+    rows[0].amount_usd = 25;
+    rows[0].source = 'updated';
+    await queryAs('service_role', null, 'SELECT control_private.costs_record($1::jsonb)', [JSON.stringify(rows)]);
+    const saved = await db.query(`SELECT amount_usd, source FROM public.fleet_costs
+      WHERE slug = $1 AND provider = 'synthetic-rpc' AND item = 'hosting'`, [COMPANY.slug]);
+    expect(saved.rows).toHaveLength(1);
+    expect(Number(saved.rows[0].amount_usd)).toBe(25);
+    expect(saved.rows[0].source).toBe('updated');
+    expect(await refusal(queryAs('anon', null, 'SELECT control_private.costs_record($1::jsonb)', ['[]']))).toBe('42501');
+  });
+
+  it('reads latest release and nightly backup state in monitor_context', async () => {
+    await db.query(`INSERT INTO fleet_releases(id, stage, record) VALUES ('zz-synthetic-stopped', 'stopped', '{}')`);
+    await db.query(`UPDATE fleet_backups SET started_at = now() - interval '27 hours', finished_at = NULL
+      WHERE slug = $1 AND kind = 'nightly'`, [COMPANY.slug]);
+    let context = (await queryAs('service_role', null, 'SELECT control_private.monitor_context() AS value'))[0].value;
+    expect(context[COMPANY.slug]).toMatchObject({ releaseStopped: true, backupLastOk: true });
+
+    await db.query(`INSERT INTO public.control_settings(key, value) VALUES ('backups_enabled', 'on')`);
+    context = (await queryAs('service_role', null, 'SELECT control_private.monitor_context() AS value'))[0].value;
+    expect(context[COMPANY.slug].backupLastOk).toBe(false);
+
+    await db.query(`INSERT INTO fleet_backups(slug, kind, started_at, finished_at, ok)
+      VALUES ($1, 'nightly', now(), now(), false)`, [COMPANY.slug]);
+    await db.query(`UPDATE public.control_settings SET value = 'off' WHERE key = 'backups_enabled'`);
+    await db.query(`INSERT INTO fleet_releases(id, stage, record) VALUES ('zzz-synthetic-released', 'released', '{}')`);
+    context = (await queryAs('service_role', null, 'SELECT control_private.monitor_context() AS value'))[0].value;
+    expect(context[COMPANY.slug]).toMatchObject({ releaseStopped: false, backupLastOk: false });
+  });
+
+  it('weekly_context collects open weekly alerts, month costs, unknown inventory and old restores', async () => {
+    await db.query(`INSERT INTO fleet_inventory(provider, kind, name, registry_slug)
+      VALUES ('synthetic', 'account', 'unknown-one', NULL)`);
+    await db.query(`INSERT INTO fleet_backups(slug, kind, started_at, finished_at, ok)
+      VALUES ($1, 'restore_test', now() - interval '36 days', now() - interval '36 days', true)`, [COMPANY.slug]);
+    await queryAs('service_role', null, 'SELECT control_private.alert_raise($1, $2, $3, $4::jsonb)', [
+      COMPANY.slug, 'disk_high', 'weekly', JSON.stringify({ usedPct: 90 }),
+    ]);
+    const context = (await queryAs('service_role', null, 'SELECT control_private.weekly_context() AS value'))[0].value;
+    expect(context.alerts).toContainEqual(expect.objectContaining({ slug: COMPANY.slug, rule: 'disk_high' }));
+    expect(context.costs).toContainEqual(expect.objectContaining({ slug: COMPANY.slug }));
+    expect(context.unknownInventory).toContainEqual(expect.objectContaining({ name: 'unknown-one' }));
+    expect(context.staleRestores).toContainEqual(expect.objectContaining({ slug: COMPANY.slug, ok: true }));
   });
 
   it('enables RLS and denies anon and authenticated direct selects on every core table', async () => {

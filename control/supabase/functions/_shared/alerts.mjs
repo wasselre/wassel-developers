@@ -1,25 +1,12 @@
 /**
- * Evaluate fleet alert rules without I/O. A monitor reading has this shape; missing parts
- * mean "unknown" and never raise an alert by themselves:
- * { ok: boolean, error?: string, status?: string, version?: string,
- *   pendingMigrations?: number, blocked?: number,
- *   jobs?: [{ name, lastRunAt, lastOk }],
- *   whatsapp?: { byState: { WORKING: number, ... }, downSince: [iso] },
- *   ai?: { spentToday, capToday, trippedBreakers },
- *   wallet?: { balance, daysLeft }, disk?: { usedPct }, roles?: { failed },
- *   backup?: { lastOk, lastAt } }.
- *
- * evaluate(reading, { slug, now, releaseStopped }) returns every company rule as
- * { rule, level, ok, detail }, where ok=true means resolved. releaseStopped is supplied
- * separately by the release recorder because a monitor reading does not describe a release.
- * fleetWide(readings) accepts the active companies' readings; an entry with active=false is
- * ignored. It returns only { rule: 'all_down', level: 'urgent', ok }.
+ * Evaluate fleet alert rules without I/O. Missing readings mean unknown and never raise by themselves.
+ * Public HTTP checks alone decide company_down/all_down; monitor_unreachable is a separate rule.
+ * Release and nightly-backup state comes from control_private.monitor_context().
  */
 
 const THIRTY_MINUTES_MS = 30 * 60 * 1000;
 
-const companyDown = (reading) => reading?.ok === false
-  || (typeof reading?.status === 'string' && reading.status !== 'ACTIVE_HEALTHY');
+const companyDown = (reading) => reading?.public?.down === true || reading?.publicOk === false;
 
 const numberAtLeast = (value, minimum) => typeof value === 'number'
   && Number.isFinite(value) && value >= minimum;
@@ -36,8 +23,16 @@ export function evaluate(reading, { slug, now, releaseStopped = false }) {
 
   return [
     {
+      rule: 'monitor_unreachable', level: 'today', ok: reading?.monitorOk !== false,
+      detail: { slug, error: reading?.monitorError ?? null },
+    },
+    {
       rule: 'company_down', level: 'today', ok: !down,
-      detail: { slug, error: reading?.error ?? null, status: reading?.status ?? null },
+      detail: {
+        slug,
+        version: reading?.public?.version ?? null,
+        signIn: reading?.public?.signIn ?? null,
+      },
     },
     {
       rule: 'line_down', level: 'today', ok: downSince.length === 0,
@@ -45,7 +40,7 @@ export function evaluate(reading, { slug, now, releaseStopped = false }) {
     },
     {
       rule: 'release_stopped', level: 'today', ok: releaseStopped !== true,
-      detail: { slug, source: 'release_record' },
+      detail: { slug, source: 'latest_release_record' },
     },
     {
       rule: 'backup_failed', level: 'today', ok: reading?.backup?.lastOk !== false,

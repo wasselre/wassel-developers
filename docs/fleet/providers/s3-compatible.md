@@ -82,6 +82,8 @@ Temporary credentials: add `X-Amz-Security-Token` and, for S3, sign it (include 
 
 Addressing: virtual-hosted style `https://<bucket>.<endpoint>/<key>` as in the AWS syntax blocks (`Host: Bucket.s3.amazonaws.com`). Many S3-compatible providers use path style `https://<endpoint>/<bucket>/<key>`; then the bucket is part of `CanonicalURI`. Which style a provider needs is configuration, not documented here.
 
+The fleet's streaming backup uploader uses 64 MiB parts and does not buffer a whole dump in memory. It is **built to the published spec, not observed live**. The captured official pages above do not state a multipart contract to quote, so this document does not present those request details as independently verified here.
+
 ### PutObject (single PUT)
 
 ```

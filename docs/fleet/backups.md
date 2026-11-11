@@ -12,26 +12,30 @@ The outside copy therefore puts an encrypted database dump and the company's sto
 
 One object set per active or suspended company per day:
 
-- `<slug>/<YYYY-MM-DD>/db.dump.enc`: a `pg_dump -Fc` custom-format dump through the project's pooler. It includes the company's schemas, `storage` metadata and `auth`, so login identities and their existing password hashes travel. The database password is read from the fleet secret store at run time and passed only as `PGPASSWORD`, never in the command arguments.
+- `<slug>/<YYYY-MM-DD>/db.dump.enc`: a `pg_dump -Fc` custom-format dump through the project's pooler. It includes the company's schemas, `storage` metadata and `auth`, so login identities and their existing password hashes travel. The database password is read from the fleet secret store at run time and passed only as `PGPASSWORD`, never in command arguments.
 - `<slug>/<YYYY-MM-DD>/files.tar.enc`: every object in every storage bucket, listed and downloaded through the Storage API with the company's `service_role` key fetched from the Management API at run time, then packed as a tar stream.
 
 `offboarding` and `removed` companies are skipped. No bucket is created by the code.
 
+At dump time a read-only catalog query records every included table's row count in the nightly result's `detail.counts`, grouped by schema and table. This includes `auth.users`; auth rows themselves are not added to the JSON rehearsal export. A backup cannot be recorded successful without these counts.
+
 Platform-owned schemas that a plain restore cannot recreate are excluded: `_realtime`, `cron`, `extensions`, `graphql`, `graphql_public`, `net`, `pgbouncer`, `pgsodium`, `pgsodium_masks`, `realtime`, `supabase_functions`, `supabase_migrations` and `vault`. PostgreSQL's own system catalogs are already omitted by `pg_dump`.
 
-**Vault secrets are not in the outside dump.** Vault values are encrypted with a project key that does not travel with the dump. After a recovery, recreate the Vault entries from the fleet secret store; do not copy them through logs, command arguments or GitHub. Supabase platform settings and server environment values likewise still need the normal company configuration process.
+**Vault secrets are not in the outside dump.** Vault values are encrypted with a project key that does not travel with the dump. After a recovery, recreate Vault entries from the fleet secret store; do not copy them through logs, command arguments or GitHub. Supabase platform settings and server environment values likewise still need the normal company configuration process.
 
-## Encryption and integrity
+## Encryption, integrity and streaming upload
 
 Each stream uses AES-256-GCM with a fresh random 256-bit data key and nonce. The data key is wrapped with RSA-OAEP-SHA256 using `FLEET_BACKUP_PUBLIC_KEY`. The small header identifies the format and carries the wrapped key and nonce; the GCM tag detects altered or truncated content.
 
 The nightly job needs **only the public key**. The owner generates and holds the private key separately; it is not a GitHub Actions secret and is never needed to make a nightly backup. It is supplied only to an owner-run restore test. Each uploaded object gets a SHA-256 checksum of the encrypted bytes, and the control project's `fleet_backups` row records sizes, locations and checksums. Error details that could contain provider data are redacted.
 
+Streamed database and file objects use S3 multipart upload with **64 MiB parts**. Only one part is buffered, and the whole-object SHA-256 is computed incrementally; the dump is never buffered whole in memory. This is **built to the published spec, not observed live**. Small objects already held in memory keep the single-PUT path.
+
 Client data must never become a GitHub artifact, step summary, workflow log or committed file. The workflow has no artifact upload and does not print dump contents.
 
 ## Thirty-day retention
 
-The default retention is **30 days**. After a successful company run, old objects are selected by their S3 `LastModified` time (the date in the key is a fallback) and deleted with signed S3 requests. Every object in that company's newest daily set is retained even if the clock or timestamps are unusual. A company's only old backup is therefore never deleted. Retention does not touch another company's prefix.
+The default retention is **30 days**. After a successful company run, the job calls its list adapter with `{ prefix: "<slug>/" }`, also filters returned keys to that prefix, and deletes only old objects from that company's sets. Every object in that company's newest daily set is retained even if clocks or timestamps are unusual. A company's only old backup is therefore never deleted, and another company's objects are never selected.
 
 ## Dry-run and switching on
 
@@ -40,35 +44,23 @@ node scripts/fleet/backup-nightly.mjs
 node scripts/fleet/backup-nightly.mjs --restore-test
 ```
 
-These print the plan without reading company secrets or calling a provider. `--apply` refuses and prints missing **variable names only** unless all of these are set:
+These print the plan without reading company secrets or calling a provider. `--apply` refuses and prints missing **variable names only** unless all required backup, S3, control and registry settings are present. `FLEET_BACKUP_S3_PATH_STYLE` selects path-style addressing unless it is `0` or `false`. Endpoints must use HTTPS. Management API key retrieval follows `providers/supabase-management.md`.
 
-- `FLEET_BACKUPS_ENABLED=1`;
-- `FLEET_BACKUP_PUBLIC_KEY`;
-- `FLEET_BACKUP_S3_ENDPOINT`, `FLEET_BACKUP_S3_BUCKET`, `FLEET_BACKUP_S3_REGION`;
-- `FLEET_BACKUP_S3_ACCESS_KEY_ID`, `FLEET_BACKUP_S3_SECRET_ACCESS_KEY` (and optionally `FLEET_BACKUP_S3_SESSION_TOKEN`);
-- the durable control setup: `FLEET_CONTROL_REF`, `SUPABASE_ACCESS_TOKEN`, `FLEET_REGISTRY=control`, `FLEET_SECRETS=control`.
-
-`FLEET_BACKUP_S3_PATH_STYLE` selects path-style addressing unless it is `0` or `false`, which selects virtual-hosted addressing. Endpoints must use HTTPS. Signed PUT, ListObjectsV2 and DeleteObject follow `providers/s3-compatible.md`; Management API key retrieval follows `providers/supabase-management.md`.
-
-Before switching on, the owner must decide:
-
-1. **Bucket provider and region:** choose a Gulf or Mumbai region after reviewing provider terms, data-residency needs and restore latency. Create and restrict the bucket outside Supabase; this code deliberately does not create it.
-2. **Key pair:** generate the RSA key pair, keep the private key with the owner, and configure only the public key for nightly jobs. Decide who can use the private key for restore tests and how it is backed up.
-3. Configure the S3 and control values, the allowed GitHub actor, and least-privilege credentials. Keep `FLEET_BACKUPS_ENABLED` off until a dry-run and an owner-approved manual apply have been reviewed.
-
-The GitHub workflow is `workflow_dispatch` only. Its commented schedule says **“switch on after the owner chooses the bucket and region”**. The job itself also requires `vars.FLEET_BACKUPS_ENABLED == 'true'`, checks both the current and triggering actor, installs the Postgres client, and runs `backup-nightly.mjs --apply`.
+Before switching on, the owner must decide the bucket provider and region, generate and protect the RSA key pair, configure least-privilege credentials, and review a dry-run and owner-approved manual apply. The GitHub workflow remains `workflow_dispatch` only and gated by its existing switches.
 
 ## Monthly restore test
 
-`monthlyRestorePick` chooses the active company whose last `restore_test` is oldest; never-tested companies come first, ties rotate by month, and suspended/offboarding/removed companies are excluded. The applied test downloads the company's newest encrypted database object, decrypts it with the owner-held key, restores it into a throwaway local Postgres bound only to a temporary Unix socket, exports that restored database, and reuses `restoreAndCompare`. The clear dump, restored data, export and local logs are deleted afterwards.
+`monthlyRestorePick` chooses the active company whose last `restore_test` is oldest; never-tested companies come first, ties rotate by month, and suspended/offboarding/removed companies are excluded. The applied test downloads the company's newest encrypted database object, decrypts it with the owner-held key, restores it into a throwaway local Postgres bound only to a temporary Unix socket, exports that restored database, and reuses `restoreAndCompare`.
 
-A mismatch or execution failure is recorded as `kind: 'restore_test'` and returned as an alert candidate. The monthly test requires local Postgres server tools compatible with the company's extensions in addition to the client tools. The private key is supplied through `FLEET_BACKUP_PRIVATE_KEY` only on the owner's restore machine; it is not present in the nightly workflow.
+The restore comparison receives the selected nightly row's recorded `detail.counts` and compares them with the restored database's counts for every dumped table, including `auth.users`. A count mismatch, a missing table, or a missing schema such as `auth` fails the test; a restore without recorded nightly counts also fails. The clear dump, restored data, export and local logs are deleted afterwards.
+
+A mismatch or execution failure is recorded as `kind: 'restore_test'` and returned as an alert candidate. The weekly control summary flags a latest restore test older than **35 days**. The monthly test requires local Postgres server tools compatible with the company's extensions in addition to client tools. The private key is supplied through `FLEET_BACKUP_PRIVATE_KEY` only on the owner's restore machine.
 
 ```sh
 node scripts/fleet/backup-nightly.mjs --restore-test --apply
 ```
 
-The nightly records and restore-test records share `fleet_backups`, allowing the monitor to distinguish a missing/failed nightly copy from a restore that does not match.
+The nightly and restore-test records share `fleet_backups`, allowing the monitor to distinguish a missing/failed nightly copy from a restore that does not match.
 
 ## Point-in-time recovery (add-on)
 

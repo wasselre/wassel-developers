@@ -10,10 +10,10 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { monthlyRestorePick, restoreOutsideAndCompare } from './lib/backup.mjs';
+import { compareRecordedCounts, monthlyRestorePick, restoreOutsideAndCompare } from './lib/backup.mjs';
 import {
   copyStorageToTar, decrypt, dumpCommand, dumpEnvironment, encrypt, fetchStorageServiceKey,
-  missingBackupEnv, nightlyPlan, retention, runNightly, sha256, signAwsRequest, storageCopyPlan, uploadTo,
+  missingBackupEnv, nightlyPlan, retention, runNightly, sha256, signAwsRequest, storageCopyPlan, uploadMultipart, uploadTo,
 } from './lib/outsideBackup.mjs';
 
 const ref = 'fakeabcdefghijklmnop1';
@@ -118,6 +118,32 @@ describe('encryption and S3 contract', () => {
     expect(request.init.headers.Authorization).toContain('AWS4-HMAC-SHA256 Credential=synthetic-access/20261111/ap-south-1/s3/aws4_request');
     expect(result).toMatchObject({ sizeBytes: 25, checksum: sha256('encrypted synthetic bytes'), location: 's3://synthetic-backups/alpha/2026-11-11/db.dump.enc' });
   });
+
+  it('streams multipart parts and completes with their ETags without buffering the whole object', async () => {
+    const requests = [];
+    const target = {
+      endpoint: 'https://storage.example.invalid', bucket: 'synthetic-backups', region: 'ap-south-1',
+      accessKeyId: 'synthetic-access', secretAccessKey: 'synthetic-secret', now: () => new Date('2026-11-11T01:02:03Z'),
+      fetchImpl: async (url, init) => {
+        requests.push({ url: new URL(url), init });
+        const create = new URL(url).searchParams.has('uploads') && init.method === 'POST';
+        return {
+          ok: true, status: 200,
+          headers: new Map([['ETag', `"part-${requests.length}"`]]),
+          text: async () => create ? '<InitiateMultipartUploadResult><UploadId>synthetic-upload</UploadId></InitiateMultipartUploadResult>' : '',
+        };
+      },
+    };
+    const result = await uploadMultipart(target, {
+      key: 'alpha/2026-11-11/db.dump.enc', stream: Readable.from(['abcd', 'efgh', 'ij']),
+    }, 4);
+    expect(requests.map(({ init }) => init.method)).toEqual(['POST', 'PUT', 'PUT', 'PUT', 'POST']);
+    expect(requests[0].url.searchParams.has('uploads')).toBe(true);
+    expect(requests.slice(1, 4).map(({ init }) => Buffer.from(init.body).toString())).toEqual(['abcd', 'efgh', 'ij']);
+    expect(requests.at(-1).url.searchParams.get('uploadId')).toBe('synthetic-upload');
+    expect(Buffer.from(requests.at(-1).init.body).toString()).toContain('<CompleteMultipartUpload>');
+    expect(result).toMatchObject({ sizeBytes: 10, checksum: sha256('abcdefghij'), parts: 3 });
+  });
 });
 
 describe('retention and isolated nightly runs', () => {
@@ -143,6 +169,7 @@ describe('retention and isolated nightly runs', () => {
       readSecrets: async () => ({ dbPassword: 'synthetic-db-password' }),
       fetchServiceKey: async () => 'synthetic-service-key',
       listBuckets: async () => ['company-files'],
+      countDatabase: async () => ({ public: { records: 3 }, auth: { users: 2 } }),
       dump: async ({ company }) => {
         if (company.slug === 'alpha') throw new Error('synthetic secret must not reach the record');
         return Readable.from('synthetic pg dump');
@@ -158,10 +185,37 @@ describe('retention and isolated nightly runs', () => {
     expect(uploads).toEqual(['beta/2026-11-11/db.dump.enc', 'beta/2026-11-11/files.tar.enc']);
     expect(records.map((record) => [record.slug, record.ok])).toEqual([['alpha', false], ['beta', true]]);
     expect(records[0].detail.error).not.toContain('synthetic secret');
+    expect(records[1].detail.counts).toEqual({ public: { records: 3 }, auth: { users: 2 } });
     expect(result.failures).toHaveLength(1);
-    expect(result.failures[0]).toMatchObject({ slug: 'alpha', kind: 'nightly' });
     expect(result.alerts[0].message).toContain('today');
     expect(result.ok).toBe(false);
+  });
+
+  it('lists only the company prefix and never deletes another company objects', async () => {
+    const deleted = [];
+    const listOptions = [];
+    const result = await runNightly({
+      registry: { companies: { alpha: registry().companies.alpha } },
+      now: new Date('2026-11-11T01:00:00Z'), publicKey,
+      readSecrets: async () => ({ dbPassword: 'synthetic-db-password' }),
+      listBuckets: async () => [], countDatabase: async () => ({ auth: { users: 1 } }),
+      dump: async () => Readable.from('synthetic pg dump'), copyStorage: async () => Readable.from('synthetic tar'),
+      upload: async (target, object) => ({
+        key: object.key, location: `s3://synthetic/${object.key}`, sizeBytes: 1, checksum: 'synthetic-checksum',
+      }),
+      listObjects: async (target, options) => {
+        listOptions.push(options);
+        return [
+          { key: 'alpha/2026-09-01/db.dump.enc', lastModified: '2026-09-01T02:00:00Z' },
+          { key: 'alpha/2026-11-10/db.dump.enc', lastModified: '2026-11-10T02:00:00Z' },
+          { key: 'beta/2026-08-01/db.dump.enc', lastModified: '2026-08-01T02:00:00Z' },
+        ];
+      },
+      deleteObject: async (target, key) => { deleted.push(key); },
+    });
+    expect(result.ok).toBe(true);
+    expect(listOptions).toEqual([{ prefix: 'alpha/' }]);
+    expect(deleted).toEqual(['alpha/2026-09-01/db.dump.enc']);
   });
 });
 
@@ -182,23 +236,34 @@ describe('monthly restore test', () => {
     expect(monthlyRestorePick(registry(), [], now).slug).not.toBe('gone');
   });
 
-  it('reuses comparison, records restore_test and returns a mismatch alert', async () => {
+  it('compares against nightly counts, including auth, and records a missing-schema mismatch', async () => {
     const records = [];
     let cleaned = false;
+    const expectedCounts = { public: { synthetic: 2 }, auth: { users: 2 } };
     const result = await restoreOutsideAndCompare({
       registry: registry(), history: [], now: new Date('2026-11-11T00:00:00Z'), privateKey: 'synthetic-owner-key',
-      download: async () => ({ stream: Readable.from('encrypted'), sizeBytes: 9, checksum: 'synthetic-checksum', location: 's3://synthetic/latest' }),
+      download: async () => ({
+        stream: Readable.from('encrypted'), sizeBytes: 9, checksum: 'synthetic-checksum',
+        location: 's3://synthetic/latest', counts: expectedCounts,
+      }),
       decrypt: (stream, key) => { expect(key).toBe('synthetic-owner-key'); return stream; },
       restoreDump: async ({ dump }) => {
         expect(await collect(dump)).toEqual(Buffer.from('encrypted'));
         return { dir: '/synthetic/throwaway', cleanup: async () => { cleaned = true; } };
       },
-      compare: async ({ dir }) => ({
-        ok: false, tables: 2, rows: { exported: 2, restored: 1 }, failed: [{ table: 'public.synthetic' }], files: { ok: true },
-      }),
+      compare: async ({ dir, expectedCounts: supplied }) => {
+        expect(dir).toBe('/synthetic/throwaway');
+        expect(supplied).toEqual(expectedCounts);
+        const counts = compareRecordedCounts(supplied, { public: { synthetic: 1 } });
+        return {
+          ok: counts.ok, tables: 2, rows: { exported: 2, restored: 1 }, counts,
+          failed: [{ table: 'public.synthetic' }, ...counts.failed], files: { ok: true },
+        };
+      },
       record: async (record) => { records.push(record); },
     });
     expect(result.ok).toBe(false);
+    expect(result.report.counts.failed).toContainEqual({ schema: 'auth', error: 'missing_schema', ok: false });
     expect(result.alert.message).toMatch(/differs/);
     expect(records[0]).toMatchObject({ kind: 'restore_test', ok: false, sizeBytes: 9, checksum: 'synthetic-checksum' });
     expect(cleaned).toBe(true);

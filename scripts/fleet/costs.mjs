@@ -3,8 +3,9 @@
  * Print monthly cost per company and provider, including the even split of shared rows. The default
  * is a dry run with provider reads off. --manual adds a local JSON file; --apply writes control rows
  * only when FLEET_CONTROL_REF is set. Real provider reads also need FLEET_ALLOW_PROVIDER_READS=1.
+ * Active and suspended companies share costs; --slug filters only what is printed.
  *
- *   node scripts/fleet/costs.mjs --month 2026-11 [--manual <file>] [--apply]
+ *   node scripts/fleet/costs.mjs --month 2026-11 [--manual <file>] [--apply] [--slug <slug>]
  *
  * A local JSON export for GCP can be named by FLEET_GCP_EXPORT. The Supabase organisation row needs
  * FLEET_SUPABASE_ORG_FEE_USD. Vercel reads use VERCEL_TOKEN and exactly one of VERCEL_TEAM_ID,
@@ -14,13 +15,15 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { readOnly } from './lib/apply.mjs';
-import { companiesFrom, monthBounds, optionValue } from './lib/aiBilling.mjs';
+import { monthBounds, optionValue } from './lib/aiBilling.mjs';
+import { readRegistry, releasable } from './lib/registry.mjs';
 import { api, runSql } from './lib/supabase.mjs';
 import {
   aiCosts,
   flyCosts,
   gcpCosts,
   manualCosts,
+  margin,
   splitShared,
   supabaseCosts,
   toControlRows,
@@ -29,7 +32,6 @@ import {
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 const money = (value) => Number(value).toFixed(4);
-const activeCompanies = (companies) => companies.filter((company) => company.active !== false && company.status !== 'inactive');
 
 function readExport(path) {
   return path ? JSON.parse(readFileSync(path, 'utf8')) : [];
@@ -82,14 +84,14 @@ function realProviderReaders(companies, env) {
 }
 
 async function writeControl({ ref, rows }) {
-  if (!rows.length) return;
-  await runSql(ref, `
-    INSERT INTO control_private.fleet_costs (month, slug, provider, item, amount_usd, source)
-    SELECT month::date, slug, provider, item, amount_usd, source
-    FROM jsonb_to_recordset(${quote(JSON.stringify(rows))}::jsonb)
-      AS input(month text, slug text, provider text, item text, amount_usd numeric, source text)
-    ON CONFLICT (month, (COALESCE(slug, '*')), provider, item) DO UPDATE
-    SET amount_usd = EXCLUDED.amount_usd, source = EXCLUDED.source`);
+  await runSql(ref, `SELECT control_private.costs_record(${quote(JSON.stringify(rows))}::jsonb)`);
+}
+
+async function raiseMarginAlert({ ref, alert }) {
+  await runSql(ref, `SELECT control_private.alert_raise(
+    ${quote(alert.slug)}, 'margin_negative', 'today',
+    ${quote(JSON.stringify({ paid: alert.paid, collected: alert.collected, margin: alert.margin }))}::jsonb
+  )`);
 }
 
 function printRows(title, rows, log) {
@@ -112,14 +114,21 @@ function companyProviderTotals(rows) {
   return [...totals.values()].sort((a, b) => a.slug.localeCompare(b.slug) || a.provider.localeCompare(b.provider));
 }
 
-/** Run the CLI with injectable providers, manual-file reader, writer and output for offline tests. */
+function sharingCompanies(companies) {
+  return releasable({ companies: Object.fromEntries(companies.map((company) => [company.slug, company])) });
+}
+
+/** Run the CLI with injectable providers, collection reader, control writers and output for offline tests. */
 export async function runCosts({
   args,
   companies,
   env = process.env,
   providers = {},
   readManual = manualCosts,
+  readCollected,
+  collectedBySlug = {},
   write = writeControl,
+  raiseAlert = raiseMarginAlert,
   log = console.log,
 }) {
   const { month: controlMonth } = monthBounds(optionValue(args, 'month'));
@@ -127,6 +136,10 @@ export async function runCosts({
   const apply = args.includes('--apply');
   const controlRef = env.FLEET_CONTROL_REF?.trim();
   if (apply && !controlRef) throw new Error('control project not configured');
+  const selectedSlug = optionValue(args, 'slug');
+  if (selectedSlug && !companies.some((company) => company.slug === selectedSlug)) {
+    throw new Error(`No company ${selectedSlug} in the registry.`);
+  }
 
   const sourceRows = [];
   if (env.FLEET_ALLOW_PROVIDER_READS === '1') {
@@ -141,32 +154,58 @@ export async function runCosts({
 
   const manualFile = optionValue(args, 'manual');
   if (manualFile) sourceRows.push(...await readManual({ file: manualFile, month, companies }));
-  const rows = splitShared(sourceRows, activeCompanies(companies).map((company) => company.slug));
+  const sharedWith = sharingCompanies(companies);
+  const rows = splitShared(sourceRows, sharedWith.map((company) => company.slug));
   const controlRows = toControlRows(month, rows);
+  const collected = readCollected
+    ? await readCollected({ month, companies: sharedWith })
+    : collectedBySlug;
+  const costsBySlug = Object.fromEntries(sharedWith.map((company) => [
+    company.slug,
+    rows.filter((row) => row.slug === company.slug),
+  ]));
+  const marginReport = margin({ costsBySlug, collectedBySlug: collected ?? {} });
+  const shown = (row) => !selectedSlug || row.slug === selectedSlug;
 
   log(`Fleet running cost for ${month}`);
-  printRows('Provider rows (originals kept for display)', sourceRows, log);
-  printRows('Shared split', rows.filter((row) => row.allocated), log);
+  printRows('Provider rows (originals kept for display)', sourceRows.filter(shown), log);
+  printRows('Shared split', rows.filter((row) => row.allocated && shown(row)), log);
   log('\nPer company and provider');
   log('slug | provider | allocated USD');
   log('--- | --- | ---:');
-  const totals = companyProviderTotals(rows);
+  const totals = companyProviderTotals(rows).filter(shown);
   if (!totals.length) log('(none)');
   for (const total of totals) log(`${total.slug} | ${total.provider} | ${money(total.amountUsd)}`);
 
+  log('\nMargin per company (collected is unknown until the wallet provides it)');
+  log('slug | allocated USD | collected USD | margin USD');
+  log('--- | ---: | ---: | ---:');
+  for (const [slug, entry] of Object.entries(marginReport.bySlug)) {
+    if (!shown({ slug })) continue;
+    log(`${slug} | ${money(entry.paid)} | ${entry.collected === null ? 'unknown' : money(entry.collected)} | ${entry.margin === null ? 'unknown' : money(entry.margin)}`);
+  }
+
   if (apply) {
     await write({ ref: controlRef, month, rows: controlRows });
-    log(`\nWrote ${controlRows.length} rows through control_private.`);
+    for (const alert of marginReport.alerts) {
+      const values = marginReport.bySlug[alert.slug];
+      await raiseAlert({ ref: controlRef, alert: { ...alert, ...values } });
+    }
+    log(`\nWrote ${controlRows.length} rows through control_private.costs_record; raised ${marginReport.alerts.length} negative-margin alerts.`);
   } else {
     log(`\nDRY RUN: nothing written (${controlRows.length} control rows prepared).`);
   }
-  return { month, rows, controlRows };
+  return { month, rows, controlRows, margins: marginReport };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const args = process.argv.slice(2);
-    const companies = companiesFrom(args);
+    const registry = await readRegistry({
+      source: process.env.FLEET_REGISTRY === 'control' ? 'control' : 'file',
+      allowFileFallback: !args.includes('--apply'),
+    });
+    const companies = Object.values(registry.companies ?? {});
     await runCosts({ args, companies, providers: realProviderReaders(companies, process.env) });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

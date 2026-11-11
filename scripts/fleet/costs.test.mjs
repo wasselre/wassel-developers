@@ -272,4 +272,48 @@ describe('costs CLI', () => {
     expect(provider).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
   });
+
+  it('prints 10 USD for mena from 20 shared over two companies even with --slug mena', async () => {
+    const file = temporaryManual([{ slug: null, provider: 'duoplus', item: 'subscription', amountUsd: 20, source: 'manual-test' }]);
+    const output = [];
+    const result = await runCosts({
+      args: ['--month', '2026-11', '--manual', file, '--slug', 'mena'],
+      companies: [
+        { slug: 'mena', ref: 'fakeabcdefghijklmnop1', status: 'active' },
+        { slug: 'suspended', ref: 'fakebcdefghijklmnop2', status: 'suspended' },
+        { slug: 'leaving', ref: 'fakecdefghijklmnop3', status: 'offboarding' },
+        { slug: 'removed', ref: 'fakeddefghijklmnop4', status: 'removed' },
+      ],
+      env: {}, log: (line) => output.push(line),
+    });
+    const printed = output.join('\n');
+    expect(printed).toContain('mena | duoplus | 10.0000');
+    expect(printed).not.toContain('suspended | duoplus');
+    expect(result.rows.filter((row) => row.allocated)).toEqual([
+      expect.objectContaining({ slug: 'mena', amountUsd: 10 }),
+      expect.objectContaining({ slug: 'suspended', amountUsd: 10 }),
+    ]);
+    expect(result.controlRows).toHaveLength(3);
+  });
+
+  it('apply records the full set and raises margin_negative only when collected is known', async () => {
+    const file = temporaryManual([{ slug: null, provider: 'duoplus', item: 'subscription', amountUsd: 20, source: 'manual-test' }]);
+    const write = vi.fn();
+    const raiseAlert = vi.fn();
+    const result = await runCosts({
+      args: ['--month', '2026-11', '--manual', file, '--apply'],
+      companies: companies.map((company) => ({ ...company, status: 'active' })),
+      env: { FLEET_CONTROL_REF: 'fakecontrolabcdefgh1' },
+      collectedBySlug: { 'fake-one': 5, 'fake-two': null },
+      write, raiseAlert, log: () => {},
+    });
+    expect(write).toHaveBeenCalledOnce();
+    expect(write.mock.calls[0][0].rows).toHaveLength(3);
+    expect(result.margins.bySlug['fake-one']).toEqual({ paid: 10, collected: 5, margin: -5 });
+    expect(result.margins.bySlug['fake-two']).toEqual({ paid: 10, collected: null, margin: null });
+    expect(raiseAlert).toHaveBeenCalledWith({
+      ref: 'fakecontrolabcdefgh1',
+      alert: { rule: 'margin_negative', level: 'today', slug: 'fake-one', paid: 10, collected: 5, margin: -5 },
+    });
+  });
 });

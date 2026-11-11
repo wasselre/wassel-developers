@@ -242,6 +242,26 @@ describe('wallet card top-up routes', () => {
     expect(state.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('still credits once a payment expired just after the cutoff when Moyasar says it was paid (RV-14)', async () => {
+    state.payment.status = 'expired';
+    state.fetch.mockResolvedValue(providerResponse(paidInvoice()));
+    const confirmed = await getConfirm();
+    expect(confirmed.status).toBe(200);
+    expect(await confirmed.json()).toMatchObject({ status: 'paid' });
+    expect(state.creditCount).toBe(1);
+    expect((await postWebhook()).status).toBe(200);
+    expect(state.creditCount).toBe(1);
+  });
+
+  it('does not read back an expired payment that never got an invoice', async () => {
+    state.payment.status = 'expired';
+    state.payment.provider_ref = null as unknown as string;
+    const confirmed = await getConfirm();
+    expect(await confirmed.json()).toMatchObject({ status: 'expired' });
+    expect(state.fetch).not.toHaveBeenCalled();
+    expect(state.creditCount).toBe(0);
+  });
+
   it('rejects a bad webhook token and treats every body money field as untrusted', async () => {
     const response = await postWebhook('wrong-token');
     expect(response.status).toBe(401);

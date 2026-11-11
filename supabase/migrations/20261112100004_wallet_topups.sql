@@ -29,7 +29,7 @@ AS $$
 DECLARE expired integer;
 BEGIN
   UPDATE public.app_wallet_payments SET status = 'expired', failed_reason = coalesce(failed_reason, 'abandoned')
-   WHERE status = 'started' AND (created_at < now() - interval '24 hours'
+   WHERE status = 'started' AND (created_at < now() - interval '26 hours'
      OR (nullif(btrim(provider_ref), '') IS NULL AND created_at < now() - interval '30 minutes'));
   GET DIAGNOSTICS expired = ROW_COUNT;
   RETURN expired;

@@ -1110,13 +1110,25 @@ await check('RV-13 abandoned payments expire before switching and in the daily j
   const oneClean = async (sql, args = []) => (await clean.query(sql, args)).rows[0];
   try {
     await clean.query(`insert into app_wallet_payments(net_sar,vat_sar,gross_sar,provider_ref,created_at,shadow) values
-      (100,15,115,'stale-provider',now()-interval '25 hours',false),
+      (100,15,115,'stale-provider',now()-interval '27 hours',false),
+      (100,15,115,'late-paid-provider',now()-interval '25 hours',false),
       (100,15,115,null,now()-interval '31 minutes',false),
       (100,15,115,null,now(),false)`);
     const blocked = (await oneClean(`select public.app_wallet_switch_mode('wallet','synthetic abandoned cleanup',true) as v`)).v;
     assert.equal(blocked.reason, 'open_topup');
     assert.equal(Number((await oneClean(`select count(*)::int as n from app_wallet_payments where status='expired'`)).n), 2);
-    assert.equal(Number((await oneClean(`select count(*)::int as n from app_wallet_payments where status='started'`)).n), 1);
+    assert.equal(Number((await oneClean(`select count(*)::int as n from app_wallet_payments where status='started'`)).n), 2);
+    // RV-14: an invoiced payment stays open for two hours past the invoice's own 24 h, and an expired one still credits once.
+    await clean.query(`update app_wallet_payments set status='expired' where provider_ref='late-paid-provider'`);
+    await clean.query(`update app_wallet set billing_mode='wallet' where id`);
+    const lateId = (await oneClean(`select id from app_wallet_payments where provider_ref='late-paid-provider'`)).id;
+    const before = Number((await oneClean(`select balance_sar from app_wallet where id`)).balance_sar);
+    const late = (await oneClean(`select public.app_wallet_payment_paid($1, 11500, 'late-paid-moyasar') as v`, [lateId])).v;
+    assert.equal(late.ok, true);
+    const again = (await oneClean(`select public.app_wallet_payment_paid($1, 11500, 'late-paid-moyasar') as v`, [lateId])).v;
+    assert.equal(again.already, true);
+    assert.equal(Number((await oneClean(`select balance_sar from app_wallet where id`)).balance_sar), before + 100);
+    await clean.query(`update app_wallet set billing_mode='ai_postpaid' where id`);
     await clean.query(`update app_wallet_payments set status='failed' where status='started'`);
     const switched = (await oneClean(`select public.app_wallet_switch_mode('wallet','synthetic abandoned cleanup',true) as v`)).v;
     assert.equal(switched.ok, true);

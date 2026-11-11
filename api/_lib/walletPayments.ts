@@ -35,7 +35,8 @@ export async function linkWalletInvoice(paymentId: string, invoiceId: string, db
 }
 
 export async function settleWalletPayment(row: WalletPaymentRow, db: WalletDb = getServiceSupabase()): Promise<WalletPaymentRow['status']> {
-  if (row.status !== 'started' || !row.provider_ref) return row.status;
+  // An expired row with an invoice is still read back: the customer may have paid just before the cutoff (RV-14).
+  if (!row.provider_ref || !['started', 'expired'].includes(row.status)) return row.status;
   const expectedHalalas = Math.round(Number(row.gross_sar) * 100);
   if (!Number.isSafeInteger(expectedHalalas) || expectedHalalas < 0) throw new Error('The wallet payment has an invalid gross amount.');
   const invoice = await fetchMoyasarInvoice(row.provider_ref, billingCapability);

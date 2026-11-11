@@ -41,6 +41,11 @@ jobs:
       - run: node scripts/product/check-neutral.mjs
       # No feature without a permission (AGENTS.md, Product rule 1).
       - run: node scripts/product/check-access.mjs
+      - run: node scripts/product/check-modules.mjs
+      - name: Module tests for both editions
+        run: |
+          APP_TEST_EDITION=developers npx vitest run src/lib/modules/manifest.test.ts src/lib/modules/editionMatrix.test.ts scripts/product/check-modules.test.mjs --maxWorkers=2
+          APP_TEST_EDITION=marketers npx vitest run src/lib/modules/manifest.test.ts src/lib/modules/editionMatrix.test.ts scripts/product/check-modules.test.mjs --maxWorkers=2
       # No screen calls a service this product does not have (AGENTS.md, Product rule 10).
       - run: node scripts/product/check-services.mjs
       # The full typecheck needs about 2.5 GB; Node's default heap ran out (exit 134).

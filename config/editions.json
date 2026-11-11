@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "grandfathered": "all",
+  "editions": {
+    "developers": {
+      "name_en": "Developers",
+      "name_ar": "المطوّرون",
+      "modules": [
+        "core",
+        "technical",
+        "sales",
+        "sales_developer",
+        "marketing",
+        "inventory",
+        "ai_agent",
+        "ai_summary",
+        "ai_file",
+        "ai_transcription",
+        "social_publishing",
+        "paid_ads"
+      ],
+      "defaults": {}
+    },
+    "marketers": {
+      "name_en": "Marketers",
+      "name_ar": "المسوّقون",
+      "modules": [
+        "core",
+        "technical",
+        "sales",
+        "sales_marketer",
+        "marketing",
+        "inventory",
+        "ai_agent",
+        "ai_summary",
+        "ai_file",
+        "ai_transcription",
+        "ai_writer",
+        "ai_designer",
+        "ai_brochures",
+        "social_publishing",
+        "paid_ads"
+      ],
+      "defaults": {}
+    }
+  }
+}

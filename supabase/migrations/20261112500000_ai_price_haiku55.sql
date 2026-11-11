@@ -1,6 +1,5 @@
 -- Haiku 5.5 has two prompt-size price bands. Existing price rows stay bandless; a null band is
--- treated as zero. Cache reads are 10% of input and 5-minute cache writes are 125% of input,
--- matching the other Claude token prices in this book.
+-- treated as zero. Haiku cache reads are 10% of input and 5-minute cache writes are 125% of input.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL check_function_bodies = off;
@@ -17,32 +16,6 @@ END $band_check$;
 ALTER TABLE public.ai_price_book DROP CONSTRAINT IF EXISTS ai_price_book_provider_model_effective_from_key;
 CREATE UNIQUE INDEX IF NOT EXISTS ai_price_book_provider_model_from_band_key
   ON public.ai_price_book(provider, model, effective_from, (COALESCE(prompt_tokens_above, 0)));
-
-CREATE OR REPLACE FUNCTION public.ai_price_for(p_provider text, p_model text, p_at timestamp with time zone, p_prompt_tokens integer)
- RETURNS ai_price_book
- LANGUAGE sql
- STABLE
- SET search_path TO 'public', 'pg_catalog'
-AS $function$
-  SELECT *
-  FROM public.ai_price_book b
-  WHERE b.provider = p_provider
-    AND b.effective_from <= p_at
-    AND (b.model = p_model OR p_model LIKE b.model || '%')
-    AND COALESCE(b.prompt_tokens_above, 0) <= GREATEST(COALESCE(p_prompt_tokens, 0), 0)
-  ORDER BY (b.model = p_model) DESC, length(b.model) DESC, b.effective_from DESC,
-    COALESCE(b.prompt_tokens_above, 0) DESC
-  LIMIT 1;
-$function$;
-
-CREATE OR REPLACE FUNCTION public.ai_price_for(p_provider text, p_model text, p_at timestamp with time zone DEFAULT now())
- RETURNS ai_price_book
- LANGUAGE sql
- STABLE
- SET search_path TO 'public', 'pg_catalog'
-AS $function$
-  SELECT * FROM public.ai_price_for(p_provider, p_model, p_at, NULL);
-$function$;
 
 CREATE OR REPLACE FUNCTION public.ai_price_set(p_provider text, p_model text, p_input_per_m numeric DEFAULT NULL::numeric, p_output_per_m numeric DEFAULT NULL::numeric, p_cache_read_per_m numeric DEFAULT NULL::numeric, p_cache_write_per_m numeric DEFAULT NULL::numeric, p_unit_price numeric DEFAULT NULL::numeric, p_unit_kind text DEFAULT NULL::text, p_source text DEFAULT NULL::text)
  RETURNS integer
@@ -96,8 +69,15 @@ DECLARE
   total numeric := 0;
   saw_price boolean := false;
 BEGIN
-  p := public.ai_price_for(u.provider, u.model, u.created_at,
-    u.input_tokens + u.cache_read_tokens + u.cache_write_tokens);
+  SELECT * INTO p
+  FROM public.ai_price_book b
+  WHERE b.provider = u.provider
+    AND b.effective_from <= u.created_at
+    AND (b.model = u.model OR u.model LIKE b.model || '%')
+    AND COALESCE(b.prompt_tokens_above, 0) <= u.input_tokens + u.cache_read_tokens + u.cache_write_tokens
+  ORDER BY (b.model = u.model) DESC, length(b.model) DESC, b.effective_from DESC,
+    COALESCE(b.prompt_tokens_above, 0) DESC
+  LIMIT 1;
   IF p.id IS NULL THEN
     RETURN NULL;
   END IF;
@@ -151,10 +131,10 @@ WHERE provider = 'anthropic' AND model = 'claude-sonnet-5-5' AND cache_read_per_
 INSERT INTO public.ai_price_book(provider, model, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m,
   prompt_tokens_above, source, notes) VALUES
  ('anthropic', 'claude-haiku-5-5', 0.10, 0.50, 0.01, 0.125, 0,
-  'Anthropic first-party API price (claude-api reference, AI-02, 2026-11-12): prompts through 100K tokens',
+  'Anthropic pricing (docs/ai/providers/anthropic.md, AI-02, 2026-11-11): prompts through 100K tokens',
   'Cache read is 10% of input; 5-minute cache write is 125% of input. Covers dated snapshots by prefix.'),
  ('anthropic', 'claude-haiku-5-5', 0.50, 2.50, 0.05, 0.625, 100000,
-  'Anthropic first-party API price (claude-api reference, AI-02, 2026-11-12): prompts above 100K tokens',
+  'Anthropic pricing (docs/ai/providers/anthropic.md, AI-02, 2026-11-11): prompts above 100K tokens',
   'Cache read is 10% of input; 5-minute cache write is 125% of input. Covers dated snapshots by prefix.')
 ON CONFLICT (provider, model, effective_from, (COALESCE(prompt_tokens_above, 0))) DO UPDATE SET
   input_per_m = EXCLUDED.input_per_m,
@@ -167,8 +147,6 @@ ON CONFLICT (provider, model, effective_from, (COALESCE(prompt_tokens_above, 0))
 
 REVOKE ALL ON FUNCTION public.ai_price_for(text, text, timestamp with time zone) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.ai_price_for(text, text, timestamp with time zone) TO postgres, service_role;
-REVOKE ALL ON FUNCTION public.ai_price_for(text, text, timestamp with time zone, integer) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.ai_price_for(text, text, timestamp with time zone, integer) TO postgres, service_role;
 REVOKE ALL ON FUNCTION public.ai_price_set(text, text, numeric, numeric, numeric, numeric, numeric, text, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.ai_price_set(text, text, numeric, numeric, numeric, numeric, numeric, text, text) TO postgres, service_role;
 REVOKE ALL ON FUNCTION public.ai_usage_cost(public.ai_usage) FROM PUBLIC, anon, authenticated;

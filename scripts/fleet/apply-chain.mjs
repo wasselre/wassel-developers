@@ -8,6 +8,8 @@
  *
  * The --emit-checks, --emit-sql, --emit-finish and --emit-failed modes print the same statements
  * for a test-company SQL connector. They read local files or connector answers and never need a token.
+ * Emitted writes are bound to that ref and the exact ledger position, so a changed database or a
+ * skipped, reordered or repeated migration is refused before its migration body runs.
  *
  * Before anything is applied it compares the company's record with the code (lib/chain.mjs). A
  * recorded file whose hash differs from today's file, a recorded file the code does not have, a

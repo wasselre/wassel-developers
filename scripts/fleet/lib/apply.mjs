@@ -3,10 +3,10 @@
  * (`run(sql)` returns the last statement's rows). apply-chain.mjs binds it to the Management
  * API or prints the same statements for a connector; the tests bind it to a throwaway PGlite database.
  *
- * Nothing is applied before the checks pass, and the checks only read. Each file then runs in
- * one transaction with its own record, behind a lock and a guard that it is not recorded yet:
- * a file is applied and recorded together or not at all, and sending a file again (a retry
- * after a lost answer, or a rerun after an interruption) never applies it twice.
+ * Nothing is applied before the checks pass, and the checks only read. Each write is bound to the
+ * planned project and exact ledger position. Each file runs in one transaction with its own record,
+ * behind a lock and a guard that it is not recorded yet: a file is applied and recorded together or
+ * not at all, and a retry after a lost answer never applies it twice.
  */
 import { createHash } from 'node:crypto';
 import { checkFiles, compareLedger, stripOuterTransaction } from './chain.mjs';
@@ -39,6 +39,11 @@ export const LEDGER_SQL = `
     files text[] NOT NULL DEFAULT '{}',
     schema_digest text,
     detail jsonb NOT NULL DEFAULT '{}'
+  );
+  -- Ledger equality is the main protection; identity makes later plans for this database refuse other refs.
+  CREATE TABLE IF NOT EXISTS fleet.identity (
+    ref text PRIMARY KEY,
+    bound_at timestamptz DEFAULT now()
   );`;
 
 export const STATE_SQL = `SELECT to_regclass('fleet.applied') IS NOT NULL AS ledger,
@@ -53,6 +58,16 @@ export function checkStatements() {
     { id: 'state', purpose: 'Check for the migration ledger and existing public tables', readOnly: true, sql: readOnlySql(STATE_SQL) },
     { id: 'applied', purpose: 'Read the recorded migration files and hashes when the ledger exists', readOnly: true, sql: readOnlySql(APPLIED_SQL) },
   ];
+}
+
+/** The same name-ordered "file sha256" lines hashed by the SQL plan guard. */
+export function ledgerSnapshot(rows) {
+  const ordered = [...rows].sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0);
+  return {
+    count: ordered.length,
+    last: ordered.at(-1)?.file ?? null,
+    digest: createHash('sha256').update(ordered.map((row) => `${row.file} ${row.sha256}`).join('\n'), 'utf8').digest('hex'),
+  };
 }
 
 /** Compares connector or database rows with the code, without needing a SQL runner. */
@@ -70,22 +85,91 @@ export function checkCompanyRows({ stateRows, appliedRows, chain, accepted = [],
   return { ...ledger, stops: [...stops, ...ledger.stops], newDatabase: !state.ledger && state.tables === 0 };
 }
 
-/** What the company's record says, and every reason it must not be released to. Read-only. */
-export async function checkCompany({ run, chain, accepted = [], ref }) {
+async function inspectCompany({ run, chain, accepted = [], ref }) {
   const read = readOnly(run);
   const stateRows = await read(STATE_SQL);
   const appliedRows = stateRows[0]?.ledger ? await read(APPLIED_SQL) : [];
-  return checkCompanyRows({ stateRows, appliedRows, chain, accepted, ref });
+  return { appliedRows, check: checkCompanyRows({ stateRows, appliedRows, chain, accepted, ref }) };
 }
 
-/** One request: the lock, the guard, the file and its record. Bigger files are staged first (see stage()). */
-export function guardedApply({ file, sha256, body, release }) {
-  return `SELECT pg_advisory_xact_lock(7302, 1);
-DO $fleetguard$ BEGIN
-  IF EXISTS (SELECT 1 FROM fleet.applied WHERE file = ${quote(file)}) THEN
-    RAISE EXCEPTION 'fleet-already-recorded %', ${quote(file)};
+/** What the company's record says, and every reason it must not be released to. Read-only. */
+export async function checkCompany({ run, chain, accepted = [], ref }) {
+  return (await inspectCompany({ run, chain, accepted, ref })).check;
+}
+
+const EMPTY_LEDGER_DIGEST = ledgerSnapshot([]).digest;
+const matchesLedger = (expected) => `(actual_count = ${expected.count}
+    AND actual_last = ${quote(expected.last ?? '')}
+    AND actual_digest = ${quote(expected.digest)})`;
+
+/** One transaction guard for the planned ledger position and project, sent before every write. */
+function planGuard({ expected, ref, alternateExpected = null, recordedFile = null, allowUnbound = false }) {
+  const matches = alternateExpected
+    ? `(${matchesLedger(expected)} OR ${matchesLedger(alternateExpected)})`
+    : matchesLedger(expected);
+  return `DO $fleetplan$
+DECLARE
+  actual_count integer := 0;
+  actual_last text := '';
+  actual_digest text := ${quote(EMPTY_LEDGER_DIGEST)};
+  identity_count integer := 0;
+  matching_identity integer := 0;
+  already_recorded boolean := false;
+BEGIN
+  PERFORM pg_advisory_xact_lock(7302, 1);
+${recordedFile ? `  IF to_regclass('fleet.applied') IS NOT NULL THEN
+    EXECUTE $fleetrecorded$SELECT EXISTS (SELECT 1 FROM fleet.applied WHERE file = ${quote(recordedFile)})$fleetrecorded$
+      INTO already_recorded;
+    IF already_recorded THEN
+      RAISE EXCEPTION 'fleet-already-recorded %', ${quote(recordedFile)};
+    END IF;
   END IF;
-END $fleetguard$;
+` : ''}  IF to_regclass('fleet.applied') IS NOT NULL THEN
+    EXECUTE $fleetledger$SELECT count(*)::int,
+      COALESCE((SELECT file FROM fleet.applied ORDER BY file DESC LIMIT 1), ''),
+      encode(sha256(convert_to(COALESCE(string_agg(file || ' ' || sha256, E'\\n' ORDER BY file), ''), 'UTF8')), 'hex')
+      FROM fleet.applied$fleetledger$
+      INTO actual_count, actual_last, actual_digest;
+  END IF;
+  IF NOT ${matches} THEN
+    RAISE EXCEPTION 'fleet-plan-stale: expected % files ending %, found % ending %',
+      ${expected.count}, COALESCE(${quote(expected.last ?? '')}, '-'),
+      actual_count, COALESCE(NULLIF(actual_last, ''), '-');
+  END IF;
+  IF to_regclass('fleet.identity') IS NOT NULL THEN
+    EXECUTE $fleetidentity$SELECT count(*)::int,
+      count(*) FILTER (WHERE ref = ${quote(ref)})::int FROM fleet.identity$fleetidentity$
+      INTO identity_count, matching_identity;
+    IF identity_count <> matching_identity THEN
+      RAISE EXCEPTION 'fleet-plan-wrong-project';
+    END IF;
+  END IF;
+${allowUnbound ? '' : `  IF identity_count = 0 THEN
+    RAISE EXCEPTION 'fleet-plan-wrong-project';
+  END IF;
+`}END $fleetplan$;`;
+}
+
+function planWrite({ sql, ...guard }) {
+  return `${planGuard(guard)}\n${sql}`;
+}
+
+/** Ledger setup runs after the first guard, then binds an unbound database to the planned ref. */
+function ledgerWrite({ expected, ref }) {
+  return `${planGuard({ expected, ref, allowUnbound: true })}
+${LEDGER_SQL}
+DO $fleetbind$
+BEGIN
+  IF EXISTS (SELECT 1 FROM fleet.identity WHERE ref <> ${quote(ref)}) THEN
+    RAISE EXCEPTION 'fleet-plan-wrong-project';
+  END IF;
+  INSERT INTO fleet.identity(ref) VALUES (${quote(ref)}) ON CONFLICT (ref) DO NOTHING;
+END $fleetbind$;`;
+}
+
+/** One request: the plan guard, the file and its record. Bigger files are staged first (see stage()). */
+export function guardedApply({ file, sha256, body, release, expected, ref }) {
+  return `${planGuard({ expected, ref, recordedFile: file })}
 ${body}
 ;
 INSERT INTO fleet.applied(file, sha256, release_id) VALUES (${quote(file)}, ${quote(sha256)}, ${quote(release)});
@@ -136,31 +220,42 @@ const randomPayloadTable = () => `fleet.payload_${Math.random().toString(36).sli
 export const emittedPayloadTable = ({ release, file }) =>
   `fleet.payload_${createHash('sha256').update(`${release}\0${file}`).digest('hex').slice(0, 16)}`;
 
-async function stage(run, sql, { partChars = PART_CHARS } = {}) {
+async function stage(run, sql, { partChars = PART_CHARS, expected, ref }) {
   const staged = stagedSql({ sql, table: randomPayloadTable(), partChars });
-  for (const statement of staged.statements) await run(statement);
+  for (const statement of staged.statements) await run(planWrite({ sql: statement, expected, ref }));
   return {
     body: staged.body,
-    cleanup: () => run(staged.cleanup),
+    cleanup: (cleanupExpected, alternateExpected = null) => run(planWrite({
+      sql: staged.cleanup, expected: cleanupExpected, alternateExpected, ref,
+    })),
   };
 }
 
 const alreadyRecorded = (error) => /fleet-already-recorded/.test(String(error?.message ?? error));
 
-async function applyFile({ run, entry, release, maxRequestBytes, partChars }) {
+async function applyFile({ run, entry, release, maxRequestBytes, partChars, appliedRows, ref }) {
+  const expected = ledgerSnapshot(appliedRows);
   const sql = stripOuterTransaction(entry.sql);
-  const staged = Buffer.byteLength(sql) > maxRequestBytes ? await stage(run, sql, { partChars }) : null;
+  const staged = Buffer.byteLength(sql) > maxRequestBytes
+    ? await stage(run, sql, { partChars, expected, ref })
+    : null;
+  let committed = false;
   try {
-    await run(guardedApply({ file: entry.file, sha256: entry.sha256, body: staged ? staged.body : sql, release }));
+    await run(guardedApply({ file: entry.file, sha256: entry.sha256, body: staged ? staged.body : sql, release, expected, ref }));
+    committed = true;
     return 'applied';
   } catch (error) {
     if (!alreadyRecorded(error)) throw error;
     // An earlier attempt committed (its answer was lost) or another run applied it meanwhile.
     const [row] = await readOnly(run)(`SELECT sha256 FROM fleet.applied WHERE file = ${quote(entry.file)}`);
     if (row?.sha256 !== entry.sha256) throw new Error(`${entry.file} was recorded meanwhile with a different hash`);
+    committed = true;
     return 'recorded earlier';
   } finally {
-    await staged?.cleanup().catch(() => { /* the guarded request already dropped it */ });
+    if (staged) {
+      const cleanupExpected = committed ? ledgerSnapshot([...appliedRows, entry]) : expected;
+      await staged.cleanup(cleanupExpected, committed ? expected : null).catch(() => { /* the guarded request already dropped it */ });
+    }
   }
 }
 
@@ -194,15 +289,18 @@ export function emittedSql({
 }) {
   const stateRows = answers.state;
   const appliedRows = stateRows[0]?.ledger ? answers.applied : [];
+  const expectedLedger = ledgerSnapshot(appliedRows);
   const check = checkCompanyRows({ stateRows, appliedRows, chain, accepted, ref });
-  if (check.stops.length) return { ref, release, sha, ...check, result: 'stopped', steps: [] };
+  if (check.stops.length) return { ref, expectedLedger, release, sha, ...check, result: 'stopped', steps: [] };
   const steps = [
-    { id: 'ledger', purpose: 'Create or update the fleet release tables', sql: LEDGER_SQL },
-    { id: 'release', purpose: 'Start the release record', sql: releaseInsert({ release, sha }) },
+    { id: 'ledger', purpose: 'Create or update the fleet release tables and project identity', sql: ledgerWrite({ expected: expectedLedger, ref }) },
+    { id: 'release', purpose: 'Start the release record', sql: planWrite({ sql: releaseInsert({ release, sha }), expected: expectedLedger, ref }) },
   ];
   const byFile = new Map(chain.map((entry) => [entry.file, entry]));
+  const plannedRows = [...appliedRows];
   for (const file of check.pending) {
     const entry = byFile.get(file);
+    const expected = ledgerSnapshot(plannedRows);
     const sql = stripOuterTransaction(entry.sql);
     const staged = Buffer.byteLength(sql) > maxRequestBytes
       ? stagedSql({ sql, table: emittedPayloadTable({ release, file }), partChars })
@@ -212,19 +310,27 @@ export function emittedSql({
         id: index === 0 ? `stage:${file}:create` : `stage:${file}:part:${index}`,
         purpose: index === 0 ? 'Create the staging table for a large migration' : 'Stage one part of a large migration',
         file,
-        sql: statement,
+        sql: planWrite({ sql: statement, expected, ref }),
       }));
     }
     steps.push({
       id: `apply:${file}`,
       purpose: 'Apply and record one migration in a transaction',
       file,
-      sql: guardedApply({ file, sha256: entry.sha256, body: staged ? staged.body : sql, release }),
+      sql: guardedApply({ file, sha256: entry.sha256, body: staged ? staged.body : sql, release, expected, ref }),
     });
-    if (staged) steps.push({ id: `cleanup:${file}`, purpose: 'Remove the staging table after the guarded request', file, sql: staged.cleanup });
+    plannedRows.push(entry);
+    if (staged) steps.push({
+      id: `cleanup:${file}`,
+      purpose: 'Remove the staging table after the guarded request',
+      file,
+      sql: planWrite({
+        sql: staged.cleanup, expected: ledgerSnapshot(plannedRows), alternateExpected: expected, ref,
+      }),
+    });
   }
   steps.push(fingerprintStatement());
-  return { ref, release, sha, ...check, steps };
+  return { ref, expectedLedger, release, sha, ...check, steps };
 }
 
 /**
@@ -236,16 +342,22 @@ export async function applyChain({
   run, chain, accepted = [], ref, release, sha = null, log = () => {},
   maxRequestBytes = MAX_REQUEST_BYTES, partChars = PART_CHARS,
 }) {
-  const check = await checkCompany({ run, chain, accepted, ref });
+  const { check, appliedRows } = await inspectCompany({ run, chain, accepted, ref });
   if (check.stops.length) return { ...check, result: 'stopped', appliedNow: [] };
-  await run(LEDGER_SQL);
-  await run(releaseInsert({ release, sha }));
+  const expected = ledgerSnapshot(appliedRows);
+  await run(ledgerWrite({ expected, ref }));
+  await run(planWrite({ sql: releaseInsert({ release, sha }), expected, ref }));
   const byFile = new Map(chain.map((entry) => [entry.file, entry]));
+  const plannedRows = [...appliedRows];
   const appliedNow = [];
   for (const [index, file] of check.pending.entries()) {
     const started = Date.now();
     try {
-      const outcome = await applyFile({ run, entry: byFile.get(file), release, maxRequestBytes, partChars });
+      const entry = byFile.get(file);
+      const outcome = await applyFile({
+        run, entry, release, maxRequestBytes, partChars, appliedRows: plannedRows, ref,
+      });
+      plannedRows.push(entry);
       appliedNow.push(file);
       log(`ok ${file} ${((Date.now() - started) / 1000).toFixed(1)}s${outcome === 'applied' ? '' : ` (${outcome})`}`);
     } catch (error) {

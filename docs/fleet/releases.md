@@ -219,6 +219,10 @@ Run these commands from the release worktree, in this order. Replace `<test-ref>
 
    A stop prints the same reasons as `--check`, has an empty `steps` array and exits 1. Send no SQL in that case. Otherwise send each step's `sql` to `execute_sql` in array order, stopping at the `fingerprint` step. This includes the ledger, the release insert and each pending file in name order. For a large file, the plan includes its payload-table create, every part insert, the guarded apply and the cleanup. Do not combine or edit the SQL texts.
 
+   The top-level `ref` is the only planned project. `expectedLedger` records the ledger the plan was made from: its file `count`, alphabetically `last` file and SHA-256 `digest` of the name-ordered `file sha256` lines. Every write step checks the database's current ledger against the exact position it has in this plan, so a changed ledger or a skipped, reordered or repeated migration fails with `fleet-plan-stale` and applies nothing. The ledger step also creates `fleet.identity` additively and binds an unbound database to `ref` after the ledger check; a later plan for another ref fails with `fleet-plan-wrong-project`.
+
+   **check the project id before every call; a plan refuses a different or changed database**. Confirm that the connector is still on `plan.ref` before every `execute_sql` call, and never paste a step into another project's session.
+
    Printed staging tables get a deterministic name from the release id and migration file. That makes the same release and answers produce a reproducible plan; live `applyChain` runs keep their random staging names.
 
 3. Answer the fingerprint queries. In `plan.json`, the last step has `id: "fingerprint"` and a `queries` array. Send `probe.sql` and `catalogue.sql`. Send `buckets.sql` only when `probe[0].buckets` is true and `cron.sql` only when `probe[0].cron` is true; use empty arrays for queries not sent. Save `fingerprint.json`:

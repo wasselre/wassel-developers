@@ -169,6 +169,95 @@ describe('the SQL connector emitter', () => {
     expect(second.json.steps.some((step) => step.id.startsWith('apply:'))).toBe(false);
   });
 
+  async function planFor(db, chain, release) {
+    const checks = await cli(['--ref', TEST_REF, '--emit-checks'], { chain });
+    const state = await checkAnswers(db, checks.json.steps);
+    const plan = await cli([
+      '--ref', TEST_REF, '--emit-sql', '--state', answersFile(state), '--release', release,
+    ], { chain });
+    expect(plan.code).toBe(0);
+    expect(plan.json.ref).toBe(TEST_REF);
+    for (const step of plan.json.steps.filter((item) => item.id !== 'fingerprint')) {
+      expect(step.sql.startsWith('DO $fleetplan$'), step.id).toBe(true);
+    }
+    return plan.json;
+  }
+
+  it('refuses a different ledger digest at the first write and applies nothing', async () => {
+    const source = await company();
+    const other = await company();
+    const first = { '20260101000000_tables.sql': 'CREATE TABLE public.t(x int);\n' };
+    const chain = chainOf({
+      ...first,
+      '20260101000100_more.sql': 'CREATE TABLE public.u(y int);\n',
+    });
+    await applyChain({ run: source.run, chain: chainOf(first), ref: TEST_REF, release: 'connector-stale-setup' });
+    const plan = await planFor(source, chain, 'connector-stale');
+    expect(plan.expectedLedger).toMatchObject({ count: 1, last: '20260101000000_tables.sql' });
+
+    await other.run(`CREATE SCHEMA fleet;
+      CREATE TABLE fleet.applied(file text PRIMARY KEY, sha256 text NOT NULL, applied_at timestamptz DEFAULT now());
+      INSERT INTO fleet.applied(file, sha256) VALUES ('20260101000000_tables.sql', '${'0'.repeat(64)}')`);
+    await expect(other.run(plan.steps[0].sql)).rejects.toThrow(
+      'fleet-plan-stale: expected 1 files ending 20260101000000_tables.sql, found 1 ending 20260101000000_tables.sql',
+    );
+    expect(await other.rows(`SELECT
+      to_regclass('fleet.identity') IS NULL AS identity_missing,
+      to_regclass('fleet.releases') IS NULL AS releases_missing,
+      to_regclass('public.u') IS NULL AS migration_missing,
+      (SELECT count(*)::int FROM fleet.applied) AS recorded`)).toEqual([
+      { identity_missing: true, releases_missing: true, migration_missing: true, recorded: 1 },
+    ]);
+  });
+
+  it('refuses a skipped, reordered or repeated apply without changing the ledger', async () => {
+    const db = await company();
+    const chain = chainOf({
+      '20260101000000_first.sql': 'CREATE TABLE public.first_table(x int);\n',
+      '20260101000100_second.sql': 'CREATE TABLE public.second_table(y int);\n',
+    });
+    const plan = await planFor(db, chain, 'connector-order');
+    const apply = plan.steps.filter((step) => step.id.startsWith('apply:'));
+    await db.run(plan.steps.find((step) => step.id === 'ledger').sql);
+    await db.run(plan.steps.find((step) => step.id === 'release').sql);
+
+    await expect(db.run(apply[1].sql)).rejects.toThrow(/fleet-plan-stale/);
+    expect(await db.rows('SELECT count(*)::int AS n FROM fleet.applied')).toEqual([{ n: 0 }]);
+    expect(await db.rows("SELECT to_regclass('public.second_table') IS NULL AS missing")).toEqual([{ missing: true }]);
+
+    await db.run(apply[0].sql);
+    await expect(db.run(apply[0].sql)).rejects.toThrow(/fleet-already-recorded/);
+    expect(await db.rows('SELECT file FROM fleet.applied ORDER BY file')).toEqual([
+      { file: '20260101000000_first.sql' },
+    ]);
+    expect(await db.rows('SELECT files FROM fleet.releases WHERE id = \'connector-order\'')).toEqual([
+      { files: ['20260101000000_first.sql'] },
+    ]);
+  });
+
+  it('refuses a database already bound to another project even when its ledger matches', async () => {
+    const source = await company();
+    const other = await company();
+    const first = { '20260101000000_tables.sql': 'CREATE TABLE public.t(x int);\n' };
+    const chain = chainOf({
+      ...first,
+      '20260101000100_more.sql': 'CREATE TABLE public.u(y int);\n',
+    });
+    await applyChain({ run: source.run, chain: chainOf(first), ref: TEST_REF, release: 'connector-identity-setup' });
+    await applyChain({ run: other.run, chain: chainOf(first), ref: CUSTOMER_REF, release: 'connector-identity-setup' });
+    const plan = await planFor(source, chain, 'connector-wrong-project');
+
+    await expect(other.run(plan.steps[0].sql)).rejects.toThrow(/fleet-plan-wrong-project/);
+    expect(await other.rows('SELECT ref FROM fleet.identity')).toEqual([{ ref: CUSTOMER_REF }]);
+    expect(await source.rows('SELECT ref FROM fleet.identity')).toEqual([{ ref: TEST_REF }]);
+    expect(await other.rows(`SELECT
+      to_regclass('public.u') IS NULL AS migration_missing,
+      (SELECT count(*)::int FROM fleet.applied) AS recorded,
+      (SELECT count(*)::int FROM fleet.releases WHERE id = 'connector-wrong-project') AS releases`)).toEqual([
+      { migration_missing: true, recorded: 1, releases: 0 },
+    ]);
+  });
+
   it('stops on drift with the check message and no SQL', async () => {
     const db = await company();
     const chain = chainOf(FILES);

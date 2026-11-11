@@ -1,0 +1,12 @@
+{
+  "_comment": "The product still uses wassell_ and mos_ names directly. No Marketers rename rule is verified, so textRules is intentionally empty; wassell_ is the vendor's internal prefix and is not a violation.",
+  "textRules": [],
+  "facts": [
+    {"label": "Wassel brokerage phone", "source": "(?:\\+?966\\s?556546238|0556546238)", "flags": "g"},
+    {"label": "Wassel brokerage project", "source": "(?:مينا\\s+(?:52|٥٢)|\\bMena\\s+52\\b)", "flags": "gi"},
+    {"label": "Wassel brokerage project", "source": "(?:الماجدية\\s+(?:155|163|174|١٥٥|١٦٣|١٧٤)|\\bAlmajdiah\\s+(?:155|163|174)\\b)", "flags": "gi"},
+    {"label": "Wassel brokerage project", "source": "(?:أكنان\\s+(?:23|٢٣)|\\bAknan\\s+23\\b)", "flags": "gi"},
+    {"label": "Wassel brokerage project", "source": "ريا\\s+النخيل", "flags": "g"},
+    {"label": "Wassel brokerage project", "source": "أدوار\\s+جديل\\s+الرمال", "flags": "g"}
+  ]
+}

@@ -10,6 +10,8 @@
  * Not scanned, and why:
  *   docs/ and *.md       read by people working on the product; never served or shipped
  *   scripts/product/     these rules have to name what they look for
+ *   fleet/companies.json the registry supplies the fleet-name patterns themselves
+ *   .env*               environment files are never opened by this check
  *   binary files         fonts and images hold no searchable text
  *
  * Everything else is scanned, migrations included. scripts/product/neutral-exceptions.json
@@ -19,6 +21,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { listSources } from './neutralize.mjs';
 
 /** The IBAN check: the first four characters go last, letters become numbers, and the remainder modulo 97 is 1. */
 export function isIban(text) {
@@ -27,27 +30,46 @@ export function isIban(text) {
   return [...digits].reduce((rest, digit) => (rest * 10 + Number(digit)) % 97, 0) === 1;
 }
 
-// A pattern's third item, when present, must also accept the match.
-export const PATTERNS = [
-  ['source company name', /alkhoyool/gi],
-  ['source company name', /الخيول/g],
-  ['source company phone', /966539488231|920006015|920018322/g],
-  ['IBAN', /\bSA\d{2}(?: ?\d{4}){5}\b/g],
-  // Other countries' lengths and letters look like ordinary codes, so these must pass the check.
-  ['IBAN', /\b(?!SA)[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g, isIban],
-  ['source project name', /samma/gi],
-  ['source brand colour', /#4c3c70/gi],
-];
+const ACCEPTS = { iban: isIban };
+const escapePattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const IGNORED = [/^docs\//, /\.md$/i, /^scripts\/product\//];
+function sourcePatterns() {
+  return listSources().flatMap((source) => source.facts.map((fact) => {
+    if (!fact.flags.includes('g')) throw new Error(`Fact pattern ${fact.label} must be global`);
+    if (fact.accept && !ACCEPTS[fact.accept]) throw new Error(`Unknown fact acceptance check: ${fact.accept}`);
+    return [fact.label, new RegExp(fact.source, fact.flags), ACCEPTS[fact.accept]];
+  }));
+}
+
+/** Slugs and display names are public fleet facts; secrets and project refs are never read into patterns. */
+export function fleetCompanyPatterns(registry = JSON.parse(readFileSync(new URL('../../fleet/companies.json', import.meta.url), 'utf8'))) {
+  const names = new Map();
+  for (const company of Object.values(registry.companies ?? {})) {
+    for (const value of [company.slug, company.nameEn, company.nameAr]) {
+      if (typeof value !== 'string') continue;
+      const name = value.trim();
+      if (!name || name.toLowerCase() === 'test') continue;
+      names.set(name.toLowerCase(), name);
+    }
+  }
+  return [...names.values()].map((name) => [
+    'fleet company name',
+    new RegExp(`(?<![\\p{L}\\p{N}_])${escapePattern(name)}(?![\\p{L}\\p{N}_])`, 'giu'),
+  ]);
+}
+
+// A pattern's third item, when present, must also accept the match.
+export const PATTERNS = [...sourcePatterns(), ...fleetCompanyPatterns()];
+
+const IGNORED = [/^docs\//, /\.md$/i, /^scripts\/product\//, /^fleet\/companies\.json$/, /(?:^|\/)\.(?:env|fleet|kimi)/, /(?:^|\/)secrets(?:\/|$)/];
 const BINARY = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|mp4|zip)$/i;
 
 export const isScanned = (file) => !IGNORED.some((rule) => rule.test(file)) && !BINARY.test(file);
 
 /** Every finding in a text, with its line, in file order. */
-export function findFacts(text) {
+export function findFacts(text, patterns = PATTERNS) {
   const findings = [];
-  for (const [label, pattern, accepts] of PATTERNS) {
+  for (const [label, pattern, accepts] of patterns) {
     for (const match of text.matchAll(pattern)) {
       if (accepts && !accepts(match[0])) continue;
       findings.push({ label, line: text.slice(0, match.index).split('\n').length, found: match[0] });

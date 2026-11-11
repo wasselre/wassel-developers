@@ -1,0 +1,5 @@
+{
+  "exceptions": [
+    {"table": "app_entitlement_log", "reason": "seed log of grandfathered entitlements"}
+  ]
+}

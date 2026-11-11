@@ -1,69 +1,81 @@
 #!/usr/bin/env node
 /**
- * Renames the source company's names to the product's neutral names.
+ * Renames the selected source company's names to the product's neutral names.
  *
- *   node scripts/product/neutralize.mjs --tree            rewrite every tracked text file and path
- *   node scripts/product/neutralize.mjs --patch in out    rewrite a patch taken from the source repository
- *   node scripts/product/neutralize.mjs --check           report name collisions, change nothing
+ *   node scripts/product/neutralize.mjs [--source alkhoyool|marketers] --tree
+ *   node scripts/product/neutralize.mjs [--source alkhoyool|marketers] --patch in out
+ *   node scripts/product/neutralize.mjs [--source alkhoyool|marketers] --check
  *
- * The rules are the product's only record of the mapping, so changes from the source
- * repository pass through the same rules before they are applied here. Words the rules
- * cannot place (legal text, brand copy, company facts) are handled by hand, and
- * scripts/product/check-neutral.mjs fails while any of them remain.
+ * --tree rewrites tracked text files and paths, --patch rewrites a patch, and --check
+ * reports name collisions without changing anything. The default source is alkhoyool.
+ * Ordered text rules and company-fact patterns live in scripts/product/sources/<name>.json.
+ * Words the rules cannot place (legal text, brand copy, company facts) are handled by hand,
+ * and scripts/product/check-neutral.mjs fails while any of them remain.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const BINARY = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|mp4|zip)$/i;
-// The contract names the source repository on purpose, so the rules leave it alone.
-const SELF = ['scripts/product/neutralize.mjs', 'scripts/product/check-neutral.mjs', 'AGENTS.md'];
+// The contract and the source rules name source repositories on purpose, so leave them alone.
+const SELF = ['scripts/product/neutralize.mjs', 'scripts/product/check-neutral.mjs', 'scripts/product/check-neutral.test.mjs', 'AGENTS.md'];
+const SOURCES_DIR = new URL('./sources/', import.meta.url);
+const sourceCache = new Map();
+const ruleCache = new Map();
 
-/** Order matters: hosts and whole phrases first, then prefixes, then bare words. */
-export const TEXT_RULES = [
-  [/alkhoyool-os-wassel1\.vercel\.app/g, 'wassel-developers.vercel.app'],
-  [/alkhoyool-os\.vercel\.app/g, 'wassel-developers.vercel.app'],
-  [/alkhoyool\.wassel\.re/g, 'demo.app.wassel.re'],
-  [/Alkhoyool OS/g, 'Wassel for Developers'],
-  [/alkhoyool-os/g, 'wassel-developers'],
-  [/(\d{14})_alkhoyool_/g, '$1_'],
-  [/\bALKHOYOOL_/g, 'APP_'],
-  [/\bALKHOYOOL\b/g, 'APP'],
-  [/\bALK_/g, 'APP_'],
-  [/\balkhoyool_/g, 'app_'],
-  [/_alkhoyool_/g, '_app_'],
-  // Custom settings such as alkhoyool.inventory_action; never file names or domains.
-  [/\balkhoyool\.(?!com\b|ts\b|test\b|tsx\b|md\b|sa\b)([a-z_]+)/g, 'app.$1'],
-  [/\balkhoyool-/g, 'app-'],
-  [/\balkhoyool([A-Z])/g, 'app$1'],
-  [/\bAlkhoyool([A-Z])/g, 'App$1'],
-  [/\balk_/g, 'app_'],
-  [/\balk-/g, 'app-'],
-  [/\balk([A-Z])/g, 'app$1'],
-  [/\bAlk([A-Z])/g, 'App$1'],
-  [/\balkhoyool\b/g, 'app'],
-];
+export function readSource(name) {
+  if (!/^[a-z][a-z0-9_-]*$/.test(name ?? '')) throw new Error(`Unknown neutralization source: ${name ?? ''}`);
+  if (sourceCache.has(name)) return sourceCache.get(name);
+  const document = JSON.parse(readFileSync(new URL(`${name}.json`, SOURCES_DIR), 'utf8'));
+  if (!Array.isArray(document.textRules) || !Array.isArray(document.facts)) {
+    throw new Error(`Source ${name} must have textRules and facts arrays`);
+  }
+  sourceCache.set(name, document);
+  return document;
+}
 
-export const neutralizeText = (text) => TEXT_RULES.reduce((out, [from, to]) => out.replace(from, to), text);
+export function listSources() {
+  return readdirSync(SOURCES_DIR).filter((file) => file.endsWith('.json')).sort()
+    .map((file) => readSource(file.slice(0, -5)));
+}
 
-export const neutralizePath = (path) => path
-  .replace(/(\d{14})_alkhoyool_/g, '$1_')
-  .replace(/alkhoyool-/g, 'app-')
-  .replace(/alkhoyool([A-Z])/g, 'app$1')
-  .replace(/Alkhoyool([A-Z])/g, 'App$1')
-  .replace(/alkhoyool/g, 'app');
+export function textRulesFor(source = 'alkhoyool') {
+  if (ruleCache.has(source)) return ruleCache.get(source);
+  const rules = readSource(source).textRules.map((rule) => [new RegExp(rule.source, rule.flags), rule.replacement]);
+  ruleCache.set(source, rules);
+  return rules;
+}
+
+/** The default export retains the original Alkhoyool rule order and replacements. */
+export const TEXT_RULES = textRulesFor();
+
+export const neutralizeText = (text, source = 'alkhoyool') => textRulesFor(source)
+  .reduce((out, [from, to]) => out.replace(from, to), text);
+
+export function neutralizePath(path, source = 'alkhoyool') {
+  readSource(source);
+  if (source !== 'alkhoyool') return path;
+  return path
+    .replace(/(\d{14})_alkhoyool_/g, '$1_')
+    .replace(/alkhoyool-/g, 'app-')
+    .replace(/alkhoyool([A-Z])/g, 'app$1')
+    .replace(/Alkhoyool([A-Z])/g, 'App$1')
+    .replace(/alkhoyool/g, 'app');
+}
 
 const tracked = () => execFileSync('git', ['ls-files'], { maxBuffer: 1 << 28 }).toString().trim().split('\n');
 
 function readable(file) {
-  if (BINARY.test(file) || SELF.includes(file) || !existsSync(file)) return null;
+  if (BINARY.test(file) || SELF.includes(file) || file.startsWith('scripts/product/sources/') || !existsSync(file)) return null;
   const buffer = readFileSync(file);
   return buffer.includes(0) ? null : buffer.toString('utf8');
 }
 
-function check() {
-  const words = /\b(?:alkhoyool_|alk_|alkhoyool[A-Z]|Alkhoyool[A-Z]|alk[A-Z]|Alk[A-Z])[A-Za-z0-9_]*/g;
+function check(source) {
+  const words = source === 'alkhoyool'
+    ? /\b(?:alkhoyool_|alk_|alkhoyool[A-Z]|Alkhoyool[A-Z]|alk[A-Z]|Alk[A-Z])[A-Za-z0-9_]*/g
+    : /$^/g;
   const existing = /\b(?:app_|app[A-Z]|App[A-Z])[A-Za-z0-9_]*/g;
   const sources = new Map();
   const present = new Set();
@@ -71,7 +83,7 @@ function check() {
     const text = readable(file);
     if (text === null) continue;
     for (const [word] of text.matchAll(words)) {
-      const mapped = neutralizeText(word);
+      const mapped = neutralizeText(word, source);
       if (mapped === 'app_') continue; // a bare prefix in a pattern, not a name
       if (!sources.has(mapped)) sources.set(mapped, new Set());
       sources.get(mapped).add(word);
@@ -87,7 +99,7 @@ function check() {
   }
   const paths = new Map();
   for (const file of tracked()) {
-    const mapped = neutralizePath(file);
+    const mapped = neutralizePath(file, source);
     if (paths.has(mapped)) { problems += 1; console.log(`path ${mapped} <- ${paths.get(mapped)}, ${file}`); }
     paths.set(mapped, file);
   }
@@ -95,17 +107,17 @@ function check() {
   return problems;
 }
 
-function rewriteTree() {
+function rewriteTree(source) {
   let changed = 0;
   for (const file of tracked()) {
     const text = readable(file);
     if (text === null) continue;
-    const next = neutralizeText(text);
+    const next = neutralizeText(text, source);
     if (next !== text) { writeFileSync(file, next); changed += 1; }
   }
   let moved = 0;
   for (const file of tracked()) {
-    const next = neutralizePath(file);
+    const next = neutralizePath(file, source);
     if (next === file || !existsSync(file)) continue;
     mkdirSync(dirname(next), { recursive: true });
     execFileSync('git', ['mv', file, next]);
@@ -114,15 +126,27 @@ function rewriteTree() {
   console.log(`rewrote ${changed} files, moved ${moved}`);
 }
 
-function rewritePatch(input, output) {
-  writeFileSync(output, neutralizeText(readFileSync(input, 'utf8')));
+function rewritePatch(input, output, source) {
+  writeFileSync(output, neutralizeText(readFileSync(input, 'utf8'), source));
   console.log(`wrote ${output}`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [mode, ...rest] = process.argv.slice(2);
-  if (mode === '--check') process.exit(check() ? 1 : 0);
-  else if (mode === '--tree') { if (check()) process.exit(1); rewriteTree(); }
-  else if (mode === '--patch' && rest.length === 2) rewritePatch(rest[0], rest[1]);
-  else { console.error('Use --check, --tree or --patch <in> <out>'); process.exit(2); }
+function main(argv) {
+  let source = 'alkhoyool';
+  const args = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--source') {
+      source = argv[i + 1];
+      if (!source) { console.error('Use --source alkhoyool|marketers'); process.exit(2); }
+      readSource(source);
+      i += 1;
+    } else args.push(argv[i]);
+  }
+  const [mode, ...rest] = args;
+  if (mode === '--check') process.exit(check(source) ? 1 : 0);
+  else if (mode === '--tree') { if (check(source)) process.exit(1); rewriteTree(source); }
+  else if (mode === '--patch' && rest.length === 2) rewritePatch(rest[0], rest[1], source);
+  else { console.error('Use [--source alkhoyool|marketers] --check, --tree or --patch <in> <out>'); process.exit(2); }
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));

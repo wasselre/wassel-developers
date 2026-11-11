@@ -1,0 +1,445 @@
+# Google Ads API specification (Search campaigns, reporting, account creation)
+
+Compiled from official Google documentation (developers.google.com/google-ads/api and support.google.com/adspolicy),
+read with WebFetch on 2026-11-11. Nothing here comes from a live API call, an account or memory.
+Where the docs do not say something, this file says **NOT IN DOCS**. Where a page could not be loaded,
+it says **PAGE NOT READABLE**.
+
+Note on method: WebFetch's summariser would not quote long code blocks verbatim. Several Google examples
+below are **reconstructed field-for-field from the docs' key/value tree**. Field names and values are the
+documented ones. The docs' own `#${RANDOM}` name suffixes are kept as `#RANDOM`. Google's published REST
+samples use single-quoted pseudo-JSON with trailing commas; here they are normalised to valid JSON.
+
+---
+
+## 1. API version
+
+Source: https://developers.google.com/google-ads/api/docs/release-notes (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/sunset-dates (read 2026-11-11)
+
+- **Latest: v26.1, released 2026-10-28** (a minor release with no breaking changes). The REST path segment is `/v26/`.
+- v26 was released 2026-10-14 (a major release with breaking changes). Both v26 and v26.1 have a planned sunset of **November 2027**.
+
+| Version | Released | Planned sunset |
+|---|---|---|
+| v23 / v23.1 / v23.2 / v23.3 | 2026-01-28 to 2026-06-24 | February 2027 |
+| v24 / v24.1 | 2026-04-22 / 2026-05-13 | May 2027 |
+| v24.2 | 2026-06-24 | June 2027 |
+| v25 / v25.1 / v25.2 | 2026-07-22 to 2026-09-23 | August 2027 |
+| v26 / v26.1 | 2026-10-14 / 2026-10-28 | November 2027 |
+
+"the sunset could occur at any point in that month."
+
+---
+
+## 2. Authentication and headers
+
+Source: https://developers.google.com/google-ads/api/rest/auth (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/get-started/make-first-call (read 2026-11-11)
+
+- **OAuth 2.0 scope: `https://www.googleapis.com/auth/adwords`.** It is the same for the user flow and service accounts.
+- Refresh an access token (verbatim from the docs):
+
+```
+curl \
+  --data "grant_type=refresh_token" \
+  --data "client_id=CLIENT_ID" \
+  --data "client_secret=CLIENT_SECRET" \
+  --data "refresh_token=REFRESH_TOKEN" \
+  https://www.googleapis.com/oauth2/v3/token
+```
+
+- Headers:
+  - `Authorization: Bearer ACCESS_TOKEN`: required on every call.
+  - `login-customer-id: MANAGER_CUSTOMER_ID`: required when a manager account calls a client account. Use digits only, without hyphens. Omit it when authenticating directly as the client.
+  - `linked-customer-id: ADVERTISER_CUSTOMER_ID`: for partners acting on a linked account.
+  - `Content-Type: application/json`
+
+Example call headers (from the docs):
+
+```
+GET /v26/customers:listAccessibleCustomers HTTP/1.1
+Host: googleads.googleapis.com
+Authorization: Bearer ACCESS_TOKEN
+login-customer-id: MANAGER_CUSTOMER_ID
+```
+
+### Developer token: RETIRED (sunset 2026-09-09)
+
+Source: https://developers.google.com/google-ads/api/docs/api-policy/developer-token (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/api-policy/access-levels (read 2026-11-11)
+
+- Developer tokens "were sunset on **September 9, 2026**."
+- **Access now belongs to the Google Cloud project** that owns your OAuth client ID and secret (or your service account).
+- The `developer-token` header: "You can continue sending developer tokens in your API call headers, but this is optional and ignored by the API servers." Rejection of the header "will come later, in a future major version", so **do not send it**.
+- New sign-up happens "directly in the Google Cloud Console without requiring a Google Ads manager account." Do not apply through the old API Center (those requests are not processed). The App Conversion Tracking API is the only exception: it still uses a developer token.
+- Old tokens' access was auto-transferred based on activity in the 90 days before the sunset. A token approved but never used is dead and returns `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`.
+- Known issues on the page today:
+  1. Brand-verified projects are rejected for Basic or Explorer access when the Cloud project is on the **Free Trial** or has a suspended or disabled billing account. The workaround is a paid tier.
+  2. Some upgrades made after 2026-09-09 still return `AUTHORIZATION_ERROR` on production calls. A fix is rolling out. The workaround is to apply for Explorer with a new Cloud project.
+- Consent screen gotcha (from common-errors): if the OAuth consent screen is in `Testing`, **refresh tokens expire after 7 days**.
+
+### Access levels (per Google Cloud project)
+
+| Level | Accounts | Daily limit | Notes |
+|---|---|---|---|
+| Test | test accounts only | 15,000 operations/day | granted automatically when you enable the Google Ads API |
+| Explorer | test and production | 2,880/day production; 15,000/day test | **excludes account creation**, user management, planning services and billing. Apply on the API Overview page; it is "usually reviewed automatically" |
+| Basic | test and production | 15,000/day | requires Explorer plus **brand verification** |
+| Standard | test and production | unlimited | manual audit, "typical review time is 10 business days" |
+
+Daily limits use a sliding 24-hour window. System rate limits apply at every level.
+
+---
+
+## 3. REST endpoints (v26)
+
+Source: https://developers.google.com/google-ads/api/rest/examples (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/rest/common/mutate (read 2026-11-11)
+
+Base: `https://googleads.googleapis.com/v26/`
+
+| Operation | Method and path |
+|---|---|
+| List accessible customers | `GET /v26/customers:listAccessibleCustomers` |
+| Create client account | `POST /v26/customers/{MANAGER_CUSTOMER_ID}:createCustomerClient` |
+| Campaign budgets | `POST /v26/customers/{CUSTOMER_ID}/campaignBudgets:mutate` |
+| Campaigns | `POST /v26/customers/{CUSTOMER_ID}/campaigns:mutate` |
+| Grouped (atomic, multi-resource) | `POST /v26/customers/{CUSTOMER_ID}/googleAds:mutate` |
+| GAQL search (paged) | `POST /v26/customers/{CUSTOMER_ID}/googleAds:search` |
+| GAQL search stream | `POST /v26/customers/{CUSTOMER_ID}/googleAds:searchStream` |
+| Ad group criteria (keywords) | `POST /v26/customers/{CUSTOMER_ID}/adGroupCriteria:mutate`. This follows the documented `{resource-collection}:mutate` pattern; **the exact path is NOT IN DOCS on the pages read** (the REST reference URL returned 404: PAGE NOT READABLE) |
+
+Mutate body: `operations[]`, each holding one of `create` (no resourceName), `update` (with resourceName) plus `updateMask` (a comma-separated list of fields), or `remove` (a resourceName, which sets the status to REMOVED). `partialFailure` is supported by some services.
+`validateOnly` and `responseContentType`: **NOT IN DOCS** on the mutate page.
+Response: "a successful create response includes the resourceName". **No response JSON example is in the docs.**
+
+JSON field names are lowerCamelCase. GAQL query text stays snake_case, but results come back in lowerCamelCase
+(source: https://developers.google.com/google-ads/api/rest/design/json-mappings, read 2026-11-11).
+Whether int64 micros are encoded as JSON strings: **NOT IN DOCS** on that page. The getting-started sample
+shows `"amountMicros": "50000000"` (a string), while the REST examples page shows `500000` (a number).
+
+---
+
+## 4. CustomerService.CreateCustomerClient
+
+Source: https://developers.google.com/google-ads/api/docs/account-management/create-account (read 2026-11-11)
+
+- `POST https://googleads.googleapis.com/v26/customers/{MANAGER_CUSTOMER_ID}:createCustomerClient`. The path uses the **parent manager's** ID.
+- Body `customerClient` fields:
+  - `descriptiveName` (mutable)
+  - `currencyCode` (ISO 4217, **immutable**)
+  - `timeZone` (e.g. `America/New_York`, **immutable**)
+- The docs' curl example sends `"descriptiveName": "Account created with CustomerService #RANDOM"`, `"currencyCode": "USD"` and `"timeZone": "America/New_York"`.
+- Response: `CreateCustomerClientResponse` with "the `resource_name` (`customers/{new_customer_id}`)". **No JSON response sample is in the docs.**
+- `login-customer-id` is needed only when the parent manager is reached through an ancestor manager.
+- **Eligibility:** "available only to advertisers who have spent more than $1,000 USD and are in good standing with Google Ads policies."
+- **Access level:** the access-levels page says **Explorer excludes account creation**, so Basic or higher is needed for production.
+- Errors: `TOO_MANY_ACCOUNTS`, `TOO_MANY_ACCOUNTS_AT_MANAGER`, `MAX_DEPTH_EXCEEDED`, `CREATION_DENIED_INELIGIBLE_MCC`. `email_address` and `access_role` in the request work only for allowlisted accounts; other accounts must invite users through `CustomerUserAccessInvitationService`.
+- A new account may return `CUSTOMER_NOT_FOUND` for a few minutes. Wait about 5 minutes, then retry every 30 seconds (from common-errors).
+
+---
+
+## 5. CampaignBudgetService
+
+Source: https://developers.google.com/google-ads/api/docs/campaigns/budgets/create-budgets (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/campaigns/search-campaigns/getting-started (read 2026-11-11)
+
+- `amount_micros`: "an average daily budget". `period` defaults to `DAILY`.
+- **Campaign total (lifetime-like) budget:** "set the budget period to CUSTOM_PERIOD and set total_amount_micros."
+  - **Search is allowed.** The listed types are Demand Gen, Performance Max, **Search**, Standard Shopping and YouTube.
+  - "you can only set a campaign total budget for campaigns with a set start and end date". Use `Campaign.start_date_time` and `Campaign.end_date_time` in the format `yyyy-MM-dd HH:mm:ss`.
+  - Omitting the end causes `CampaignError.END_DATE_TIME_REQUIRED_FOR_TOTAL_BUDGET`.
+  - `explicitly_shared` must be `false` with `total_amount_micros`.
+- `explicitly_shared` "defaults to `true` if omitted in a `create` operation". Set it to `false` for a one-campaign budget.
+- `delivery_method`: the samples use `STANDARD`. A definition is NOT IN DOCS on this page.
+- A REST sample for total budgets is **NOT IN DOCS** ("a direct REST code sample for this step isn't provided here").
+- Micros: 1,000,000 micros equal 1 unit of the account currency. Google's sample uses `50000000` for 50 units. The metrics reference page was too large to reach the `cost_micros` entry today, so the unit definition is **NOT IN DOCS (on the portion read)**.
+
+Budget create (reconstructed field-for-field from the REST examples' key tree):
+
+```json
+{
+  "operations": [
+    {
+      "create": {
+        "name": "My Campaign Budget #RANDOM",
+        "amountMicros": 500000
+      }
+    }
+  ]
+}
+```
+
+---
+
+## 6. Search campaign, ad group, keywords, responsive search ad
+
+Source: https://developers.google.com/google-ads/api/rest/examples (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/campaigns/search-campaigns/getting-started (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/responsive-search-ads/create-responsive-search-ads (read 2026-11-11)
+
+Required or notable fields (from the getting-started mutate-order table):
+- **Campaign:**
+  - `name`
+  - `status` (`PAUSED` or `ENABLED`)
+  - `advertising_channel_type: SEARCH`
+  - **`contains_eu_political_advertising`** (`DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING` or `CONTAINS_EU_POLITICAL_ADVERTISING`)
+  - `network_settings` (`target_partner_search_network` only for Google partner accounts; otherwise false or omitted)
+  - a bidding strategy (e.g. `manual_cpc`, `maximize_conversions`, `target_cpa`; the samples use `targetSpend: {}`)
+  - `campaign_budget`
+- **AdGroup:** `name`, `type: SEARCH_STANDARD`, `status`, and optionally `cpc_bid_micros` (Manual CPC).
+- **AdGroupCriterion (keyword):** `status`, `keyword.text`, and `keyword.match_type` (`EXACT`, `PHRASE` or `BROAD`). `negative` is immutable (remove and re-add to flip it). The resource name is `customers/{customer_id}/adGroupCriteria/{ad_group_id}~{criterion_id}`. A keyword text length limit is NOT IN DOCS on the pages read. Policy violations can fail the create; see the policy-exemption docs.
+- **Responsive search ad:**
+  - 3 to 15 headlines of at most 30 characters each, and 2 to 4 descriptions of at most 90 characters each. Duplicates fail with `AssetError.DUPLICATE_ASSET`.
+  - Optional pins: `HEADLINE_1` to `HEADLINE_3`, `DESCRIPTION_1` and `DESCRIPTION_2`.
+  - At least one `final_urls` entry is required.
+  - `path1` and `path2` take at most 15 characters each, and `path2` requires `path1`.
+  - Updating headlines with a field mask replaces the whole list.
+- Guidance from the sample: "Set the campaign to PAUSED when creating it to prevent the ads from immediately serving." Then "Set to ENABLED once you've added targeting and the ads are ready to serve."
+
+Grouped atomic create (reconstructed field-for-field from the REST examples' key tree) is `POST /v26/customers/{CUSTOMER_ID}/googleAds:mutate`
+with headers `Content-Type: application/json`, `login-customer-id: {MANAGER_CUSTOMER_ID}` and `Authorization: Bearer {OAUTH2_ACCESS_TOKEN}`.
+**The published example sends no developer-token header.**
+
+```json
+{
+  "mutateOperations": [
+    {
+      "campaignBudgetOperation": {
+        "create": {
+          "resourceName": "customers/CUSTOMER_ID/campaignBudgets/-1",
+          "name": "My Campaign Budget #RANDOM",
+          "deliveryMethod": "STANDARD",
+          "amountMicros": 500000,
+          "explicitlyShared": false
+        }
+      }
+    },
+    {
+      "campaignOperation": {
+        "create": {
+          "resourceName": "customers/CUSTOMER_ID/campaigns/-2",
+          "status": "PAUSED",
+          "advertisingChannelType": "SEARCH",
+          "geoTargetTypeSetting": {
+            "positiveGeoTargetType": "PRESENCE_OR_INTEREST",
+            "negativeGeoTargetType": "PRESENCE_OR_INTEREST"
+          },
+          "name": "My Search campaign #RANDOM",
+          "campaignBudget": "customers/CUSTOMER_ID/campaignBudgets/-1",
+          "targetSpend": {}
+        }
+      }
+    },
+    {
+      "adGroupOperation": {
+        "create": {
+          "resourceName": "customers/CUSTOMER_ID/adGroups/-3",
+          "campaign": "customers/CUSTOMER_ID/campaigns/-2",
+          "name": "My ad group #RANDOM",
+          "status": "PAUSED",
+          "type": "SEARCH_STANDARD"
+        }
+      }
+    },
+    {
+      "adGroupAdOperation": {
+        "create": {
+          "adGroup": "customers/CUSTOMER_ID/adGroups/-3",
+          "status": "PAUSED",
+          "ad": {
+            "responsiveSearchAd": {
+              "headlines": [
+                { "pinned_field": "HEADLINE_1", "text": "An example headline" },
+                { "text": "Another example headline" },
+                { "text": "Yet another headline" }
+              ],
+              "descriptions": [
+                { "text": "An example description" },
+                { "text": "Another example description" }
+              ],
+              "path1": "all-inclusive",
+              "path2": "deals"
+            },
+            "finalUrls": ["https://www.example.com"]
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+- The published example uses `pinned_field` in snake_case inside otherwise camelCase JSON. It is kept as published. The JSON-mapping rule says the field would be `pinnedField`, so test both.
+- **The published example omits `containsEuPoliticalAdvertising`**, which the getting-started table lists as required. Include it: `"containsEuPoliticalAdvertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"`.
+- Temporary negative IDs (`-1`, `-2`, `-3`) link new resources within one request.
+- A keyword criterion example is **NOT IN DOCS** on the REST examples page. Following the documented fields and the mutate pattern, add an `adGroupCriterionOperation.create` with `adGroup`, `status`, and `keyword: {text, matchType}`.
+
+### Enable (mutate status to ENABLED)
+The REST examples document update with `updateMask`. Reconstructed from the key tree (that example renames; set `status` the same way):
+
+```json
+{
+  "operations": [
+    {
+      "update": {
+        "resourceName": "customers/CUSTOMER_ID/campaigns/CAMPAIGN_ID",
+        "name": "A changed campaign name #RANDOM"
+      },
+      "updateMask": "name"
+    }
+  ]
+}
+```
+
+For activation, the documented pattern gives `"update": {"resourceName": "...", "status": "ENABLED"}, "updateMask": "status"`.
+A dedicated status example is **NOT IN DOCS**.
+
+---
+
+## 7. Reporting: GoogleAdsService search with GAQL
+
+Source: https://developers.google.com/google-ads/api/rest/examples (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/query/date-ranges (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/reporting/overview (read 2026-11-11)
+
+- `POST /v26/customers/{CUSTOMER_ID}/googleAds:search` with body `{"query": "...", "page_token": "PAGE_TOKEN"}`. This call is paged.
+- `searchStream` streams the "entire dataset over a single connection".
+- The make-first-call sample POSTs `{"query": "SELECT campaign.id, campaign.name, campaign.network_settings.target_content_network FROM campaign ORDER BY campaign.id"}` to `googleAds:searchStream`.
+- REST examples query fields: `campaign.name`, `campaign_budget.amount_micros`, `campaign.status`, `campaign.optimization_score`, `campaign.advertising_channel_type`, `metrics.clicks`, `metrics.impressions`, `metrics.ctr`, `metrics.average_cpc`, `metrics.cost_micros`, `campaign.bidding_strategy_type`, with `FROM campaign WHERE segments.date DURING LAST_7_DAYS AND campaign.status != 'REMOVED'`.
+- Date filters:
+  - `segments.date BETWEEN 'YYYY-MM-DD' AND 'YYYY-MM-DD'`, or comparison operators (`YYYYMMDD` also works).
+  - `DURING` accepts only literals: `TODAY`, `YESTERDAY`, `LAST_7_DAYS`, `LAST_14_DAYS`, `LAST_30_DAYS`, `LAST_BUSINESS_WEEK`, `THIS_MONTH`, `LAST_MONTH`, `THIS_WEEK_SUN_TODAY`, `THIS_WEEK_MON_TODAY`, `LAST_WEEK_SUN_SAT`, `LAST_WEEK_MON_SUN`.
+  - **Ranges are evaluated in the account's `customer.time_zone`**, not UTC.
+  - Daily segmentation reaches back about 37 months.
+- Whether selecting `segments.date` requires a date filter: **NOT IN DOCS** on the date-ranges page.
+- A response JSON example: **NOT IN DOCS** (the reporting overview and REST examples include none). Per the JSON-mapping rule, results come back in lowerCamelCase, e.g. `results[].metrics.costMicros`.
+
+Wassel's daily query, built only from documented fields and syntax:
+
+```sql
+SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks
+FROM campaign
+WHERE segments.date BETWEEN '2026-11-01' AND '2026-11-10'
+```
+
+---
+
+## 8. Error format
+
+Source: https://developers.google.com/google-ads/api/docs/get-started/handle-errors (read 2026-11-11)
+Source: https://developers.google.com/google-ads/api/docs/get-started/common-errors (read 2026-11-11)
+
+REST error (reconstructed field-for-field from the docs' key tree):
+
+```json
+{
+  "code": 3,
+  "message": "Request contains an invalid argument.",
+  "details": [
+    {
+      "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+      "errors": [
+        {
+          "errorCode": { "requestError": "REQUIRED_FIELD_MISSING" },
+          "message": "Required field is missing",
+          "location": {
+            "fieldPathElements": [
+              { "fieldName": "ad_group", "index": 0 },
+              { "fieldName": "name" }
+            ]
+          }
+        }
+      ],
+      "requestId": "unique_request_id_12345"
+    }
+  ]
+}
+```
+
+As shown in the docs, the numeric `code` sits at the top level and there is no `status` string. Log `requestId` for support.
+
+Common errors:
+- `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`: a Test-access project called a production account (v24 and earlier returned `ACTION_NOT_PERMITTED`).
+- `USER_PERMISSION_DENIED`: `login-customer-id` is missing.
+- `CLIENT_CUSTOMER_ID_INVALID`: the ID still has hyphens.
+- `CUSTOMER_NOT_ENABLED`, `CUSTOMER_NOT_FOUND` (a new account), `NOT_ADS_USER`, `ACCESS_TOKEN_SCOPE_INSUFFICIENT`, `OAUTH_TOKEN_INVALID`, `GOOGLE_ACCOUNT_COOKIE_INVALID`.
+- `invalid_grant`: the refresh token expired or was revoked (7 days in Testing consent mode).
+- Retry guidance is NOT IN DOCS on these pages; it is in the separate "Understand API errors" guide, not read today.
+
+---
+
+## 9. Test manager accounts
+
+Source: https://developers.google.com/google-ads/api/docs/best-practices/test-accounts (read 2026-11-11)
+
+- Sign in with a Google Account **not linked** to a production manager. Use **Create a test manager account**, choose **New Google Ads Account** and confirm the red **Test account** label.
+- Client accounts created inside the test manager are automatically test accounts. Check with `customer.test_account = true`.
+- Use the test client ID as `customer_id` and the test manager ID as `login-customer-id`.
+- They work with **Test access**, so no production approval is needed. Explorer is needed for `validate_only` against production.
+- Limits:
+  - "serving metrics---like impressions, conversions, or cost data---are empty."
+  - There is no billing, so ads never serve or charge.
+  - Bid simulations, conversion uploads and billing cannot be tested.
+  - Up to 50 test accounts per test manager.
+  - Accounts inactive for a year are deleted.
+  - Test and production hierarchies cannot interact.
+
+---
+
+## 10. Third-party policy (Wassel manages ads for customers)
+
+Source: https://support.google.com/adspolicy/answer/6086450 (read 2026-11-11)
+Source: https://support.google.com/adspolicy/answer/16489093 (read 2026-11-11), the transparency requirements linked from 6086450
+
+From 6086450:
+- Be "honest and transparent about your company, services, associated costs, and expected results."
+- "use a separate account for each end-advertiser that you manage."
+- Prohibited: "harassing, abusive, or untrustworthy tactics"; false, misleading or unrealistic claims; and a sustained pattern of violations, e.g. verifying a customer's account as your own or enabling circumvention.
+
+From 16489093 (transparency):
+- If your terms include a monthly report, it must contain "data on costs, clicks, and impressions at the Google advertising account level". **Costs must be the exact amount Google charged, excluding your fees.**
+- Any other cost or performance reports must cover Google products specifically.
+- Deliver reports in an easily accessible way (email, website), or let customers sign in to their accounts.
+- **Management fee:** if you charge one separately, disclose it clearly, notify new customers in writing before their first purchase, and list it on all invoices.
+- If 80% or more of customers spend under $1,000 USD per month, share "Advertiser guide: Working with third parties", link it visibly on your website, and notify customers at sale and renewal.
+- On request, give customers their Google Ads customer IDs.
+
+What this means for Wassel: one Google Ads client account per developer company. The customer-facing report must
+show Google cost (from `metrics.cost_micros`), clicks and impressions per account, kept separate from any Wassel fee,
+and the customer ID must be shown or available on request.
+
+---
+
+## 11. Gotchas for Wassel
+
+1. **There is no developer token any more.** Access is tied to the Google Cloud project that owns the OAuth client. Do not build developer-token storage. If sent, the header is ignored.
+2. **Explorer access cannot create accounts.** `createCustomerClient` needs Basic or higher (Basic needs brand verification) **and** an advertiser with more than $1,000 USD spend in good standing.
+3. The Cloud project must not be on the Free Trial, or Basic and Explorer approval is rejected (a known issue).
+4. With the consent screen in Testing, refresh tokens die after 7 days. Publish the consent screen to production.
+5. Search **can** use a campaign total budget (`CUSTOM_PERIOD` plus `total_amount_micros`), but only with start and end date-times and `explicitly_shared: false`.
+6. `contains_eu_political_advertising` is required on Search campaigns, yet missing from Google's own REST example.
+7. Create everything `PAUSED`, then update `status: ENABLED` with `updateMask: status`.
+8. `login-customer-id` uses digits only. Forgetting it returns `USER_PERMISSION_DENIED`.
+9. GAQL dates are in the account time zone. Cost comes in micros of the account currency.
+10. Test accounts return **empty metrics**, so reporting cannot be verified there.
+11. Micro values appear as JSON strings in one Google sample and as numbers in another. Accept both.
+
+---
+
+## What Wassel must create and submit to test live
+
+1. **A Google Cloud project** on a paid billing tier (not the Free Trial), with the **Google Ads API enabled**. That gives Test access automatically.
+2. An **OAuth client** (web) in that project, with the consent screen requesting `https://www.googleapis.com/auth/adwords` and **published to production**, so refresh tokens last beyond 7 days.
+3. An **Explorer access application** from the project's Google Ads API Overview page ("usually reviewed automatically") to touch any production account.
+4. **Brand verification and a Basic access application**, needed for account creation. Standard access (10-business-day audit) is needed only beyond 15,000 operations per day.
+5. A **Google Ads manager (MCC) account** with more than $1,000 USD lifetime spend in good standing, to use `createCustomerClient`. Otherwise, customers link their existing accounts.
+6. **Third-party policy compliance:** a separate account per customer, management-fee disclosure, and monthly cost, click and impression reports.
+
+**Is there a sandbox that works without a new account or app?** Partly. **Test manager accounts**
+work at **Test access**, which is granted the moment the Google Ads API is enabled in a Cloud project, with no
+review and no production approval. Wassel can create campaigns, budgets, ad groups, keywords and RSAs there. But
+this still needs a Google Cloud project with an OAuth client and a separate Google Account to own the test manager.
+And test accounts **never serve and return empty impressions, clicks and cost**, so reporting and spend cannot be
+exercised. There is no mode that works without creating any account or project.

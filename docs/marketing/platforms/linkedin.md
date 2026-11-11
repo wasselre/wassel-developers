@@ -1,0 +1,729 @@
+# LinkedIn: Community Management (organic) and Advertising API specification
+
+Compiled from official LinkedIn documentation on learn.microsoft.com, read with WebFetch on 2026-11-11.
+Nothing here comes from a live API call, an account or memory. Where the docs do not say something,
+this file says **NOT IN DOCS**. Where a page could not be loaded, it says **PAGE NOT READABLE**.
+
+Examples are copied field-for-field from the docs, including LinkedIn's own sample IDs. Where a
+documentation sample has a syntax slip (such as a missing quote in a curl line), the JSON body is
+reproduced as published and the slip is noted.
+
+---
+
+## 1. Versions and base URL
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/versioning (read 2026-11-11; page `updated_at` 2026-10-14)
+
+- Base path for versioned Marketing APIs: `https://api.linkedin.com/rest/`
+- **Latest version listed: October 2026, header value `202610`.** The docs version picker lists
+  monikers `li-lms-2025-11` and `li-lms-2026-01` through `li-lms-2026-10`, with `li-lms-2026-10` as the default.
+- Deprecation banner on every Marketing page: Marketing Version 202511 "will be sunset on November 16, 2026."
+- Versions are released monthly and "supported for a minimum of one (1) year."
+- "No unversioned calls": "the latest version is not applied by default."
+- Header format: `Linkedin-Version: YYYYMM`. The docs spell it `Linkedin-Version` (HTTP headers are case-insensitive).
+
+### Required headers on every versioned call
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api (read 2026-11-11)
+
+> All APIs require the request header Linkedin-Version: {Version in YYYYMM format}. All APIs require the request header `X-Restli-Protocol-Version: 2.0.0`
+
+```
+Authorization: Bearer {INSERT_TOKEN}
+X-Restli-Protocol-Version: 2.0.0
+Linkedin-Version: 202610
+Content-Type: application/json        (on requests with a body)
+X-RestLi-Method: PARTIAL_UPDATE | BATCH_CREATE | BATCH_GET | BATCH_PARTIAL_UPDATE | FINDER | DELETE   (where a section says so)
+```
+
+Versioning page example, copied as published (the docs sample has a trailing comma and `...`):
+
+```curl
+curl -X POST 'https://api.linkedin.com/rest/adCampaigns' \
+-H 'X-Restli-Protocol-Version: 2.0.0' \
+-H 'Authorization: Bearer {INSERT_TOKEN}' \
+-H 'Content-Type: application/json' \
+-H 'Linkedin-Version: 202601' \
+--data '{
+    "account": "urn:li:sponsoredAccount:123212321",
+    "audienceExpansionEnabled": false,
+    }'
+...
+```
+
+### Version errors
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/error-responses (read 2026-11-11)
+
+Missing header:
+
+```json
+{
+  "status": 400,
+  "code": "VERSION_MISSING",
+  "message": "A version must be present. Please specify a version by adding the Linkedin-Version header."
+}
+```
+
+Deprecated or sunset header (e.g. 202401):
+
+```json
+{
+  "status": 426,
+  "code": "NONEXISTENT_VERSION",
+  "message": "Requested version yyyymmdd is not active"
+}
+```
+
+---
+
+## 2. OAuth 2.0, 3-legged (Authorization Code Flow)
+
+Source: https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow (read 2026-11-11; page `updated_at` 2026-05-15)
+
+### Step 1: app configuration
+- Create an app in the LinkedIn Developer Portal and get the **Client ID** and **Client Secret**.
+- Register HTTPS redirect URLs. They must be absolute. Query parameters are ignored, and the URL cannot contain `#`.
+- Prerequisite: "Prior authorization access granted for at least one 3-legged OAuth permission."
+
+### Step 2: authorization request
+
+```
+GET https://www.linkedin.com/oauth/v2/authorization
+```
+
+| Parameter | Required | Notes |
+|---|---|---|
+| response_type | Yes | always `code` |
+| client_id | Yes | API key |
+| redirect_uri | Yes | must match a registered Redirect URL |
+| state | No | CSRF token, e.g. `state=DCEeFWf45A53sdfKef424` |
+| scope | Yes | URL-encoded, space-delimited |
+
+Sample from the docs:
+
+```
+GET https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id={your_client_id}&redirect_uri={your_callback_url}&state=foobar&scope=liteprofile%20emailaddress%20w_member_social
+```
+
+- Callback: `https://dev.example.com/auth/linkedin/callback?state=foobar&code=AQTQmah11lalyH65DAIivsjsAQV5P-...` (code shortened here).
+- "the authorization code has a 30-minute lifespan and must be used immediately."
+- On failure, `error` is one of `user_cancelled_login` or `user_cancelled_authorize`, and the callback also carries `error_description` and `state`.
+- The member must consent to all requested scopes together and cannot pick individual ones.
+- Native apps can add `enable_extended_login=true` to allow Google, Apple and passkey login.
+
+### Step 3: token exchange
+
+```
+POST https://www.linkedin.com/oauth/v2/accessToken
+Content-Type: application/x-www-form-urlencoded
+grant_type=authorization_code
+code={authorization_code_from_step2_response}
+client_id={your_client_id}
+client_secret={your_client_secret}
+redirect_uri={your_callback_url}
+```
+
+Response fields: `access_token` (about 500 characters; plan for at least 1000), `expires_in` ("all access tokens are issued with a 60-day lifespan"), `refresh_token`, `refresh_token_expires_in`, `scope`.
+
+Sample response from the docs:
+
+```json
+{
+"access_token":"AQUvlL_DYEzvT2wz1QJiEPeLioeA",
+"expires_in":5184000,
+"scope":"r_basicprofile"
+}
+```
+
+- "If you request a different scope than the previously granted scope, all the previous access tokens are invalidated."
+- **Refresh:** the standard refresh repeats the browser authorization flow. The consent screen is skipped while the member is logged in and their token is unexpired. "Programmatic refresh tokens are available for a limited set of partners." The lifetime of `refresh_token_expires_in`: **NOT IN DOCS** on this page (the page only says refresh tokens "usually have a longer lifespan").
+
+### Token errors (from the docs table)
+- `/oauth/v2/authorization` returns 401 for: Redirect_uri doesn't match, Client_id doesn't match, Invalid scope.
+- `/oauth/v2/accessToken` returns:
+  - 401 `invalid_request` "authorization code not found"
+  - 400 `invalid_request` when a parameter is missing: `redirect_uri`, `code`, `grant_type`, `client_id` or `client_secret`
+  - 400 `invalid_redirect_uri` "appid/redirect uri/code verifier does not match authorization code. Or authorization code expired. Or external member binding exists"
+
+---
+
+## 3. Scopes and access tiers
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/increasing-access (read 2026-11-11; page `updated_at` 2026-10-19)
+
+All of these are member (3-legged) permissions.
+
+| Scope | Description (from docs) | Product(s) |
+|---|---|---|
+| `w_organization_social` | Post, comment, and like posts on your organization's behalf | Advertising API, Community Management API |
+| `r_organization_social` | Retrieve your organization posts, including comments, likes, and other engagement data | Advertising API, Community Management API |
+| `rw_ads` | Manage and read an authenticated member's ad accounts. Restricted to roles `ACCOUNT_BILLING_ADMIN`, `ACCOUNT_MANAGER`, `CAMPAIGN_MANAGER`, `CREATIVE_MANAGER` | Advertising API |
+| `r_ads` | Retrieve your advertising accounts | Advertising API, Lead Sync, Conversions |
+| `r_ads_reporting` | Retrieve reporting for your advertising accounts | Advertising API |
+| `rw_organization_admin` | Manage organization pages and retrieve reporting data (role `ADMINISTRATOR`) | Community Management API, Advertising API |
+| `r_organization_admin` | Retrieve organization pages and reporting data | Advertising API, Lead Sync |
+
+Posts API restriction on the organization scopes (source: posts-api page): the member must hold one of
+`ADMINISTRATOR`, `DIRECT_SPONSORED_CONTENT_POSTER` or `CONTENT_ADMIN` on the company page.
+
+The **Advertising API product** grants: `r_1st_connections_size`, `r_ads_reporting`, `r_basicprofile`,
+`r_organization_admin`, `r_organization_social`, `r_ads`, `rw_ads`, `rw_organization_admin`,
+`w_member_social`, `w_organization_social`, plus the boost scopes (`r_member_boost`, `rw_member_boost`,
+`r_organization_boost`, `rw_organization_boost`, available from version 202610).
+
+The **Community Management API product** grants: `r_1st_connections_size`, `r_basicprofile`,
+`r_organization_followers`, `r_organization_social`, `r_organization_social_feed`,
+`rw_organization_admin`, `w_member_social`, `w_member_social_feed`, `w_organization_social`,
+`w_organization_social_feed`, `r_member_profileAnalytics`, `r_member_postAnalytics`.
+
+### Tiers (table copied from docs)
+
+| API | Tier | API access granted | How to request |
+|---|---|---|---|
+| Advertising | Development | Read: no limits on ad accounts you administer. Create: **1 test Ad Account** through the API ("All real Ad Accounts must be created through the Campaign Manager tool in this tier"). Edit: **up to 5 ad accounts** you administer. | Apply for Advertising API |
+| Advertising | Standard | Read: no limits. Create: unlimited Ad Accounts. Edit: unlimited. | "must be requested via a support ticket" on the Developer Support Portal |
+| Community Management | Development | Default tier. **500 API calls per app per 24 hours; 100 calls per member per app per 24 hours; no BATCH_GET calls; social-action webhooks disabled.** The integration must be built within 12 months. | Apply for the Development tier |
+| Community Management | Standard | "No restrictions" | Apply for the Standard tier (screencast review) |
+
+"LinkedIn reserves the right to review applications ... and a partner might not be upgraded even if they meet these minimum requirements."
+
+### Community Management app review
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/community-management-app-review (read 2026-11-11; page `updated_at` 2026-02-11)
+
+- "only available to registered legal organizations for commercial use cases only."
+- You need a business email (it is verified, and personal email addresses fail), plus the organization's legal name, registered address, website and privacy policy.
+- A **super admin of the organization's LinkedIn Page must verify the app.**
+- The app name and logo must not use LinkedIn or Microsoft names or logos.
+- The Development tier review checks: approved use case, verified business email, verified organization, verified website and domain, and the app verified by the Page.
+- The Standard tier needs Development access, a full integration, a company and product overview, **test credentials for reviewers**, and a high-resolution downloadable **screencast**. For Page Management, the screencast must show the full OAuth flow, posting to the Page, how a member's comment is displayed, which commenter profile fields are shown, and any other use of member data.
+- A rejected app cannot re-apply. You must "create a new app, and submit a new Development tier access request form."
+- Review timeline: **NOT IN DOCS**.
+- Whether the Community Management API must be the only product on the app: **NOT IN DOCS** on the pages read today.
+
+---
+
+## 4. Organization posts (Posts API)
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api (read 2026-11-11; page `updated_at` 2026-05-13)
+
+- Endpoint: `POST https://api.linkedin.com/rest/posts`
+- Scope: `w_organization_social`. Reading posts needs `r_organization_social`.
+- The Posts API replaces ugcPosts.
+- Organic posts support text, images, videos, documents, articles, MultiImage, polls and celebrations. Carousels are sponsored only.
+
+### Text-only post (docs sample)
+
+```curl
+curl -X POST 'https://api.linkedin.com/rest/posts' \
+-H 'Authorization: Bearer {INSERT_TOKEN}' \
+-H 'X-Restli-Protocol-Version: 2.0.0' \
+-H 'Linkedin-Version: {version number in the format YYYYMM}' \
+-H 'Content-Type: application/json' \
+--data '{
+  "author": "urn:li:organization:5515715",
+  "commentary": "Sample text Post",
+  "visibility": "PUBLIC",
+  "distribution": {
+    "feedDistribution": "MAIN_FEED",
+    "targetEntities": [],
+    "thirdPartyDistributionChannels": []
+  },
+  "lifecycleState": "PUBLISHED",
+  "isReshareDisabledByAuthor": false
+}'
+```
+
+**Response:** "You should get a 201 response and the response header x-restli-id contains the Post ID such as `urn:li:share:6844785523593134080` or `urn:li:ugcPost:68447855235931240`." There is no response body.
+
+### Image post (docs sample from the Images API page)
+
+```json
+{
+    "author": "urn:li:organization:5515715",
+    "commentary": "test strings!",
+    "visibility": "PUBLIC",
+    "distribution": {
+        "feedDistribution": "MAIN_FEED",
+        "targetEntities": [],
+        "thirdPartyDistributionChannels": []
+    },
+    "content": {
+        "media": {
+            "altText": "testing for alt tags",
+            "id": "urn:li:image:C5610AQFj6TdYowm17w"
+        }
+    },
+    "lifecycleState": "PUBLISHED",
+    "isReshareDisabledByAuthor": false
+}
+```
+
+Response: `201 Created` with the ID in the `x-restli-id` header.
+
+### Other Posts API facts
+- `lifecycleState`: "PUBLISHED is the only accepted field during creation." Responses may also return `DRAFT`, `PUBLISH_REQUESTED` or `PUBLISH_FAILED`.
+- Article posts: "The Posts API does not support URL scraping." You must set `content.article.source`, `thumbnail` (an image URN), `title` and `description` yourself.
+- Targeted organic posts need an audience of more than 300 members.
+- To read posts: `GET /rest/posts/{encoded urn}?viewContext=AUTHOR`. To list an author's posts: `GET /rest/posts?author={encoded urn}&q=author&count=10&sortBy=LAST_MODIFIED` (count up to 100).
+- To update: `POST /rest/posts/{encoded urn}` with `X-RestLi-Method: PARTIAL_UPDATE` and body `{"patch":{"$set":{...}}}`. Updatable fields are `commentary`, `contentCallToActionLabel`, `contentLandingPage`, `lifecycleState` and `adContext`. Success returns 204.
+- To delete: `DELETE /rest/posts/{encoded urn}` with `X-RestLi-Method: DELETE`. Success returns 204. Deletes are idempotent, and batch delete is not supported.
+- URNs in URL paths must be URL-encoded (`urn%3Ali%3AugcPost%3A12345`).
+- Posts API errors: 400 `INVALID_URN_TYPE`, `INVALID_URN_ID`, `MISSING_FIELD`, `INVALID_VALUE_FOR_FIELD`, `FIELD_LENGTH_TOO_LONG`, `INVALID_VALUE_BLANK_FIELD`; 401 `EMPTY_ACCESS_TOKEN`; 403 `ACCESS_DENIED`; 404 `NOT_FOUND`; 409 `CONFLICT`; 422 `UNPROCESSABLE_ENTITY`; 429 `TOO_MANY_REQUESTS`; 500; 503.
+- Maximum `commentary` length: **NOT IN DOCS** on the Posts API page (only the `FIELD_LENGTH_TOO_LONG` error is listed).
+
+---
+
+## 5. Images API: initializeUpload
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api (read 2026-11-11; page `updated_at` 2026-06-24)
+
+- Permissions: `rw_ads`, `w_member_social`, `w_organization_social` or `w_power_creators`. For an organization owner, the caller needs ADMIN or DSC rights on the Page.
+- Limits: fewer than 36,152,320 pixels. JPG, GIF and PNG are accepted. A GIF can have up to 250 frames.
+- `SYNCHRONOUS_UPLOAD` is not supported.
+
+Request (docs sample):
+
+```curl
+curl -X POST 'https://api.linkedin.com/rest/images?action=initializeUpload'  
+-H 'Authorization: Bearer {INSERT_TOKEN}' \
+-H 'Linkedin-Version: {version number in the format YYYYMM}' \
+-H 'X-Restli-Protocol-Version: 2.0.0' \
+--data '{
+    "initializeUploadRequest": {
+        "owner": "urn:li:organization:5583111"
+    }
+}'
+```
+
+Response (docs sample):
+
+```json
+{
+   "value": {
+       "uploadUrlExpiresAt": 1650567510704,
+       "uploadUrl": "https://www.linkedin.com/dms-uploads/C4E10AQFoyyAjHPMQuQ/uploaded-image/0?ca=vector_ads&cn=uploads&sync=0&v=beta&ut=08zHQjMjAOLqc1",
+       "image": "urn:li:image:C4E10AQFoyyAjHPMQuQ"
+   }
+}
+```
+
+- Upload step: "Using the uploadUrl returned from the previous step, upload the image." The page sends you to the Vector Asset API's "Upload the Image" section for the exact HTTP method and headers. That section was not read today, so the exact upload request is **NOT IN DOCS (on the pages read)**.
+- After upload, poll `GET https://api.linkedin.com/rest/images/{urn}` until `status` is `AVAILABLE`. Possible values are `PROCESSING`, `PROCESSING_FAILED`, `AVAILABLE` and `WAITING_UPLOAD`.
+- 403 body: `{"message": "Accessing this image resource is forbidden. Please check your permissions for this resource", "status": 403}`.
+
+---
+
+## 6. Advertising API
+
+### 6.1 Ad accounts
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-accounts (read 2026-11-11; page `updated_at` 2026-09-16)
+
+- Scopes: `rw_ads` (read/write) or `r_ads` (read). Roles: `ACCOUNT_BILLING_ADMIN`, `ACCOUNT_MANAGER`, `CAMPAIGN_MANAGER`, `CREATIVE_MANAGER`, or `VIEWER` (read-only).
+- Limits: up to 5,000 campaigns and 15,000 creatives per ad account.
+- `type` must be `BUSINESS` when creating through the API. `ENTERPRISE` is reserved.
+- `status` values: `ACTIVE` (default), `CANCELED`, `DRAFT`, `PENDING_DELETION`, `REMOVED`.
+
+Create (docs sample) is `POST https://api.linkedin.com/rest/adAccounts`:
+
+```json
+{
+    "currency": "USD", 
+    "name": "Company A", 
+    "notifiedOnCampaignOptimization": true, 
+    "notifiedOnCreativeApproval": true, 
+    "notifiedOnCreativeRejection": true, 
+    "notifiedOnEndOfCampaign": true, 
+    "reference": "urn:li:organization:2414183", 
+    "type": "BUSINESS"
+}
+```
+
+Response: "The Ad Account ID is returned back in the `x-restli-id` response header."
+
+Search: `GET https://api.linkedin.com/rest/adAccounts?q=search&search=(type:(values:List(BUSINESS)),status:(values:List(ACTIVE,CANCELED)))&sortOrder=DESCENDING`. Pagination is cursor-based (`pageSize` up to 1000, with `pageToken` taken from `metadata.nextPageToken`).
+
+#### Test ad account (docs sample)
+
+```json
+{
+        "currency": "USD",
+        "name": "NAME_OF_T_ACCOUNT",
+        "notifiedOnCampaignOptimization": true,
+        "notifiedOnCreativeApproval": true,
+        "notifiedOnCreativeRejection": true,
+        "notifiedOnEndOfCampaign": true,
+        "reference": "urn:li:organization:2414183",
+        "type": "BUSINESS",
+        "test": true
+}
+```
+
+How test accounts behave, per the docs:
+- "you can only create one test Ad Account per developer application." A second attempt returns `TEST_ACCOUNT_LIMIT_REACHED`.
+- Test accounts can only be created through the API, not in Campaign Manager. An existing account cannot be converted to a test account.
+- Creatives are never served and are "auto-rejected in the review process." Test accounts need no billing details and incur no costs.
+- "No reporting data is available from `/adAnalytics` for test campaigns."
+- Audience segment upload is not supported, and only BUSINESS accounts can be test accounts.
+
+### 6.2 Campaign groups
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaign-groups (read 2026-11-11; page `updated_at` 2026-09-16)
+
+- "Campaign groups can be created in `ACTIVE` or `DRAFT` state. Can be changed from `ACTIVE` to `ARCHIVED` or `PAUSED`."
+- `status` values: `ACTIVE`, `ARCHIVED`, `CANCELLED` (not settable), `DRAFT`, `PAUSED`, `PENDING_DELETION`, `REMOVED`.
+- `totalBudget.amount` is a BigDecimal string, and `totalBudget.currencyCode` must match the account currency. `runSchedule.end` is required if `totalBudget` is set. `runSchedule` values are epoch milliseconds.
+- Limits: 5,000 campaigns per account and 2,000 campaigns per non-default campaign group. A default group is auto-created with each account.
+- Only DRAFT campaign groups can be DELETEd. Any other group must be set to `PENDING_DELETION`.
+
+Create (docs sample) is `POST https://api.linkedin.com/rest/adAccounts/512352200/adCampaignGroups`:
+
+```json
+{
+    "account": "urn:li:sponsoredAccount:512352200",
+    "name": "CampaignGroup1",
+    "runSchedule": {
+        "end": 9876543210123,
+        "start": 1234567890987
+    },
+    "status": "ACTIVE",
+    "totalBudget": {
+        "amount": "60000.00",
+        "currencyCode": "USD"
+    }
+}
+```
+
+Create response: **NOT IN DOCS** for the single create on this page. The batch create response elsewhere uses `{status:201, id, location}`.
+
+Update status (docs sample) is `POST .../adAccounts/{adAccountId}/adCampaignGroups/{adCampaignGroupId}`:
+
+```json
+{
+    "patch": {
+        "$set": {
+            "status": "DRAFT"
+        }
+    }
+}
+```
+
+### 6.3 Campaigns
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-campaigns (read 2026-11-11; page `updated_at` 2026-10-14)
+
+Limitations: 5,000 campaigns per account, at most 1,000 concurrently `ACTIVE`. Each campaign can have at most 15 active and 85 inactive creatives. "Paused campaigns are considered active until their designated end times."
+
+Key fields (from the schema table):
+- `account` (required)
+- `campaignGroup` (required)
+- `type`: `TEXT_AD`, `SPONSORED_UPDATES`, `SPONSORED_INMAILS` or `DYNAMIC`
+- `costType`: `CPM`, `CPC` or `CPV`
+- `dailyBudget.amount` / `.currencyCode`: "True, unless totalBudget is provided"
+- `totalBudget.amount` / `.currencyCode`: "Maximum amount to spend over the life of the campaign ... Deprecated for campaigns not using lifetime pacing." Use it with `pacingStrategy: LIFETIME` and a `runSchedule.end`.
+- `unitCost.amount` (required): the bid, target cost or cost cap
+- `locale.country` / `.language` (required)
+- `offsiteDeliveryEnabled` (required, no default)
+- `politicalIntent` (required): `POLITICAL`, `NOT_POLITICAL` or `NOT_DECLARED`
+- `objectiveType`: `BRAND_AWARENESS`, `ENGAGEMENT`, `JOB_APPLICANTS`, `LEAD_GENERATION`, `WEBSITE_CONVERSIONS`, `WEBSITE_VISITS` or `VIDEO_VIEWS`
+- `runSchedule.start` / `.end`: epoch ms
+- `status`: `ACTIVE`, `PAUSED`, `ARCHIVED`, `COMPLETED`, `CANCELED`, `DRAFT` ("still being edited and not eligible for serving. Some validation will be postponed until the campaign is activated"), `PENDING_DELETION` or `REMOVED`
+
+Create (docs sample) is `POST https://api.linkedin.com/rest/adAccounts/518121035/adCampaigns`. Note that the sample uses `"status": "ACTIVE"`; Wassel should send `"DRAFT"` or `"PAUSED"` instead.
+
+```json
+{
+    "account": "urn:li:sponsoredAccount:518121035",
+    "campaignGroup": "urn:li:sponsoredCampaignGroup:635137195",
+    "audienceExpansionEnabled": false,
+    "costType": "CPC",
+    "connectedTelevisionOnly": false,
+    "creativeSelection": "OPTIMIZED",
+    "dailyBudget": {
+        "amount": "18",
+        "currencyCode": "USD"
+    },
+    "locale": {
+        "country": "US",
+        "language": "en"
+    },
+    "name": "Campaign Sponsored update B",
+    "offsiteDeliveryEnabled": false,
+    "optimizationPreference": {
+        "frequencyOptimizationPreference": {
+            "timeSpan": {
+                "duration": 7,
+                "unit": "DAY"
+            },
+            "optimizationType": "MAX_FREQUENCY",
+            "frequency": 10
+        }
+    },
+    "runSchedule": {
+        "end": 9876543210123,
+        "start": 1234567890987
+    },
+    "targetingCriteria": {
+        "include": {
+            "and": [
+                {
+                    "or": {
+                        "urn:li:adTargetingFacet:locations": [
+                            "urn:li:geo:103644278"
+                        ]
+                    }
+                }
+            ]
+        }
+    },
+    "type": "SPONSORED_UPDATES",
+    "unitCost": {
+        "amount": "15",
+        "currencyCode": "USD"
+    },
+    "status": "ACTIVE"
+}
+```
+
+- Response: other create samples on the same page say "A successful response returns a `201 Created` HTTP status code with the ID in the `x-restli-id` response header."
+- Whether a campaign can be *created* directly in `PAUSED`: **NOT IN DOCS** (the page does not say so explicitly). The error catalogue does say "ONLY_DRAFT_CAMPAIGNS_ALLOWED_IN_DRAFT_CAMPAIGN_GROUPS."
+- To update (activate or pause): `POST .../adAccounts/{adAccountId}/adCampaigns/{campaignID}` with `X-RestLi-Method: PARTIAL_UPDATE` and a `{"patch":{"$set":{...}}}` body.
+- Budget behaviour: daily budgets reset at midnight UTC. With daily budget and lifetime pacing, "LinkedIn can charge you up to 150% of your daily budget" on a single day.
+- **UI requirement:** apps that use targeting must show this notice: "LinkedIn tools may not be used to discriminate based on personal characteristics such as gender, age, race, or ethnicity." with a link to https://www.linkedin.com/help/lms/answer/86856.
+- A minimum budget is not stated on the campaign page. The error-response examples show "/Campaign/totalBudget/amount value 31.0 cannot be lower than 100.00", but the actual minimum per currency is **NOT IN DOCS** on the pages read.
+
+### 6.4 Creatives
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-creatives (read 2026-11-11; page `updated_at` 2026-10-14)
+
+- Endpoint: `/rest/adAccounts/{adAccountId}/creatives`. This replaces adCreativesV2.
+- `content.reference` must be an `adInMailContent`, `share` or `ugcPost` URN. Inline content is also possible with `?action=createInline`.
+- `intendedStatus` values: `ACTIVE`, `PAUSED`, `DRAFT`, `ARCHIVED`, `CANCELED`, `PENDING_DELETION`, `REMOVED`. Parent status overrides it.
+- `review` (read-only) starts "when the creative is activated (i.e., moves from draft state to active state)."
+- `isServing` is a read-only boolean.
+- "You can't pause an ad creative in review." Trying returns 400.
+
+Batch create referencing an existing post (docs sample) is `POST .../adAccounts/{adAccountId}/creatives` with `X-RestLi-Method: BATCH_CREATE`:
+
+```json
+{
+  "elements": [
+    {
+      "content": {
+        "reference": "urn:li:share:6778045555198214144"
+      },
+      "campaign": "urn:li:sponsoredCampaign:360035215",
+      "intendedStatus": "DRAFT"
+    },
+    {
+      "content": {
+        "reference": "urn:li:share:6778045555198214144"
+      },
+      "campaign": "urn:li:sponsoredCampaign:360035215",
+      "intendedStatus": "DRAFT"
+    }
+  ]
+}
+```
+
+Inline create (docs sample) is `POST https://api.linkedin.com/rest/adAccounts/521124266/creatives?action=createInline`:
+
+```json
+{
+  "creative": {
+    "inlineContent": {
+      "post": {
+        "adContext": {
+          "dscAdAccount": "urn:li:sponsoredAccount:521124266",
+          "dscStatus": "ACTIVE"
+        },
+        "author": "urn:li:organization:5803528",
+        "commentary": "commentary about the post",
+        "visibility": "PUBLIC",
+        "lifecycleState": "PUBLISHED",
+        "isReshareDisabledByAuthor": false,
+        "content": {
+          "media": {
+            "title": "Title of the video",
+            "id": "urn:li:video:C5510AQEdAeAosOmbOw"
+          }
+        }
+      }
+    },
+    "campaign": "urn:li:sponsoredCampaign:362490515",
+    "intendedStatus": "ACTIVE"
+  }
+}
+```
+
+The response echoes the creative and adds `"dscName"` and `"name"`. Status is "`201 Created`" and the ID is in `x-restli-id` (e.g. `urn:li:sponsoredCreative:120491345`).
+
+Activate a creative (docs sample) is `POST .../adAccounts/{adAccountId}/creatives/{encoded creative URN}` with `X-RestLi-Method: PARTIAL_UPDATE`:
+
+```json
+{
+  "patch": {
+    "$set": {
+      "intendedStatus": "ACTIVE"
+    }
+  }
+}
+```
+
+Success returns `204`.
+
+### 6.5 Ad analytics (reporting)
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads-reporting/ads-reporting (read 2026-11-11; page `updated_at` 2026-06-24)
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads-reporting/ads-reporting-schema (read 2026-11-11; page `updated_at` 2026-11-04)
+
+- Scope: `r_ads_reporting`.
+- Finders: `q=analytics` (one pivot), `q=statistics` (up to 3 pivots) and `q=attributedRevenueMetrics`.
+- `fields` request up to 20 metrics. "Otherwise, only `impressions` and `clicks` are returned by default."
+- `timeGranularity` values: `ALL`, `DAILY`, `MONTHLY`, `YEARLY`.
+- `dateRange` is in UTC, with inclusive start and end, e.g. `dateRange=(start:(year:2024,month:5,day:28),end:(year:2024,month:9,day:30))`.
+
+Metric definitions (from the schema page):
+- `costInLocalCurrency` (BigDecimal): "Cost in the account's local currency based on the pivot and timeGranularity." It is returned as a **string** (e.g. `"19.91833"`).
+- `costInUsd` (BigDecimal): cost in USD.
+- `impressions` (long): "The number of times members were shown the ads."
+- `clicks` (long): "The count of chargeable clicks."
+
+Sample request (docs):
+
+```
+GET https://api.linkedin.com/rest/adAnalytics?q=analytics&dateRange=(start:(year:2024,month:5,day:28),end:(year:2024,month:9,day:30))&timeGranularity=DAILY&accounts=List(urn%3Ali%3AsponsoredAccount%3A502840441)&pivot=MEMBER_COMPANY&fields=externalWebsiteConversions,dateRange,impressions,landingPageClicks,reactions,shares,costInLocalCurrency,pivotValues
+```
+
+Sample response (docs, partial: the second element is omitted here):
+
+```json
+{ "elements": [
+        {
+            "pivotValues": [
+                   "urn:li:organization:1111"
+             ] ,
+            "dateRange": {
+                "start": {
+                    "month": 5,
+                    "year": 2024,
+                    "day": 28
+                },
+                "end": {
+                    "month": 5,
+                    "year": 2024,
+                    "day": 28
+                }
+            },
+            "landingPageClicks": 0,
+            "costInLocalCurrency": "0.0",
+            "impressions": 6,
+            "shares": 0,
+            "externalWebsiteConversions": 0,
+            "reactions": 0
+        }]}
+```
+
+Wassel's per-campaign daily query uses the same documented syntax with `pivot=CAMPAIGN`:
+`GET https://api.linkedin.com/rest/adAnalytics?q=analytics&pivot=CAMPAIGN&timeGranularity=DAILY&dateRange=(start:(year:2026,month:11,day:1))&campaigns=List(urn%3Ali%3AsponsoredCampaign%3A{id})&fields=dateRange,pivotValues,impressions,clicks,costInLocalCurrency`
+
+Restrictions from the docs:
+- No pagination, and the response is limited to 15,000 elements.
+- An empty response means either no activity or no read access.
+- Performance metrics are "near real-time". Demographic metrics lag 12 to 24 hours.
+- Throttling: "45 million metric values" per 5-minute window, returned as 429 `TOO_MANY_REQUESTS`.
+- A 414 response means the URL is too long, so use query tunneling.
+- Retention: performance data is kept 10 years and demographic data 2 years. `timeGranularity=ALL` outside the 6-month daily window is rounded to month boundaries.
+- Errors: 400 `MISSING_FIELD`, `INVALID_VALUE_FOR_FIELD`, `START_DATE_AFTER_END_DATE`, `DATE_TOO_EARLY`; 401 `EMPTY_ACCESS_TOKEN`; 403 `USER_NOT_AUTHORIZED`; 404; 414; 429; 500; 503.
+
+---
+
+## 7. Rate limits
+
+Source: https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/rate-limits (read 2026-11-11; page `updated_at` 2025-08-20)
+
+- Limits are per 24 hours and reset at **midnight UTC**. There are two kinds: an **Application** limit and a **Member** (per member per app) limit.
+- Rate-limited calls return **429**.
+- "Standard rate limits are not published in documentation." You can see them in Developer Portal, then the app, then the Analytics tab, only for endpoints you called at least once today (UTC).
+- An email alert is sent at 75% of the app-level quota, with a delay of 1 to 2 hours.
+- The Community Management Development tier has published hard caps (500 per app per day, 100 per member per day): see section 3.
+
+## 8. Error format (adAccounts, adCampaignGroups, adCampaigns)
+
+Source: https://learn.microsoft.com/en-us/linkedin/marketing/error-responses (read 2026-11-11)
+
+New schema fields: `message`, `serviceErrorCode`, `status`, `code`, `errorDetailType` (`com.linkedin.common.error.BadRequest`) and `errorDetails.{inputErrors[], conditionalInputErrors[]}`. Each error carries `input.inputPath.fieldPath`, `input.value`, `code`, `description` and optional min and max values. The docs sample:
+
+```json
+{
+    "message": "/Campaign/totalBudget/amount cannot be set to 10; it cannot be lower than /Campaign/dailyBudget/amount 50",
+    "serviceErrorCode": 10007,
+    "status": 400,
+    "code": "CONDITIONAL_VALUE_TOO_LOW",
+    "errorDetailType": "com.linkedin.common.error.BadRequest",
+    "errorDetails": {
+        "conditionalInputErrors": [
+            {
+                "input": {
+                    "value": {
+                        "decimalValue": "10"
+                    },
+                    "inputPath": {
+                        "fieldPath": "/Campaign/totalBudget/amount"
+                    }
+                },
+                "minValue": "50",
+                "code": "CONDITIONAL_VALUE_TOO_LOW",
+                "description": "/Campaign/totalBudget/amount cannot be set to 10; it cannot be lower than /Campaign/dailyBudget/amount 50",
+                "relatedInputs": [
+                    {
+                        "value": {
+                            "decimalValue": "50"
+                        },
+                        "inputPath": {
+                            "fieldPath": "/Campaign/dailyBudget/amount"
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+}
+```
+
+Other endpoints use the older `{message, serviceErrorCode, status}` shape.
+
+---
+
+## 9. Gotchas for Wassel
+
+1. **Money is a decimal string in account currency, not micros.** `"amount": "60000.00"`, and `costInLocalCurrency` comes back as a string. The currency must match the ad account currency (`CURRENCY_MISMATCH`).
+2. **The 202511 version sunsets 2026-11-16.** Pin `Linkedin-Version: 202610` and plan to bump it at least yearly. A missing header returns 400 `VERSION_MISSING`, and an inactive version returns 426.
+3. **The Development tier is tightly capped.** Community Management allows 500 calls per app per day, 100 per member per day, and no BATCH_GET. Advertising allows edits on 5 ad accounts and only 1 API-created test account.
+4. **A rejected app cannot re-apply.** You need a new app, and Page super-admin verification of the app is mandatory.
+5. Campaigns require `politicalIntent`, `offsiteDeliveryEnabled`, `locale`, `unitCost` and `campaignGroup`. `totalBudget` on a campaign is deprecated unless `pacingStrategy: LIFETIME` is used. For a lifetime cap, use the campaign-group `totalBudget` plus `runSchedule.end`.
+6. Creating as `DRAFT` is the documented safe state for both groups and campaigns. Creative review starts only when the creative moves from DRAFT to ACTIVE.
+7. A test ad account produces **no analytics data**, so reporting code cannot be verified against a test account.
+8. Rate limits are not published. You can only read them in the Developer Portal after making calls.
+9. The discrimination notice text must be shown in the UI wherever targeting is offered.
+10. Posts return the ID only in the `x-restli-id` header, with no body.
+
+---
+
+## What Wassel must create and submit to test live
+
+1. **A LinkedIn Developer app** owned by Wassel's registered legal entity. It needs a business email (verified), legal name, registered address, website and privacy policy. The app name and logo must not use LinkedIn or Microsoft branding.
+2. **App verification** by a super admin of Wassel's LinkedIn Page.
+3. **Community Management API, Development tier** access request (for organic posts with `w_organization_social` and `r_organization_social`). Later, the **Standard tier** request needs a screencast, reviewer test credentials and the privacy policy.
+4. **Advertising API** access request (for `rw_ads` and `r_ads_reporting`). Standard tier, if Wassel needs more than 5 editable ad accounts or wants to create real accounts through the API, is requested by support ticket.
+5. Registered HTTPS redirect URL(s) for the OAuth callback.
+6. For real delivery and reporting: a real BUSINESS ad account in Campaign Manager (the Development tier cannot create real accounts through the API), with billing set up, and the authenticated member holding a role on it.
+
+**Is there a sandbox that works without a new account or app?** No. Every documented path needs a LinkedIn
+Developer app with at least one approved product. Once the Advertising API is approved, **one test ad
+account per app** can be created through the API. It accepts campaign groups, campaigns and creatives
+with no billing and no charge. But creatives are auto-rejected, nothing serves, and `/adAnalytics`
+returns no data. For organic posts there is **no documented test or sandbox mode**: posts go to the real
+Page (NOT IN DOCS: any organic sandbox).

@@ -21,12 +21,14 @@ CREATE OR REPLACE FUNCTION app_private.ai_spend_cap_pause(p_error text) RETURNS 
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE f public.app_ai_features; retry timestamptz; local_at timestamp; already boolean; was_spend_cap boolean; contact text;
-  when_en text; when_ar text; month_ar text; day_ar text;
+  paused_keys text[] := '{}'; when_en text; when_ar text; month_ar text; day_ar text;
   email_ws CONSTANT text := chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(160) || chr(5760)
     || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199)
     || chr(8200) || chr(8201) || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || chr(65279);
   email_pattern CONSTANT text := '^[^@' || email_ws || ']+@[^@' || email_ws || ']+$';
 BEGIN
+  -- Lock the current month before feature rows, matching app_ai_reserve's month -> hold -> feature order.
+  PERFORM app_private.ai_month_open(app_private.ai_month_of(now()));
   retry := (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC';
   local_at := retry AT TIME ZONE 'Asia/Riyadh';
   when_en := to_char(local_at, 'FMDay FMDD FMMonth')
@@ -46,12 +48,13 @@ BEGIN
   already := EXISTS (SELECT 1 FROM public.app_ai_features x
     WHERE x.state = 'paused' AND x.paused_reason = 'quota' AND app_private.ai_is_spend_cap(x.paused_detail));
   -- Reviewed call sites: api/_lib/appAgent; Anthropic role lanes; file enrichment;
-  -- call/chat/media/clean-text jobs; translateProvider's Haiku fallback; migrateAgent;
-  -- edge/project-details-ai-v2; marketing content/research; other Anthropic wrappers.
-  -- client_summary is Kimi-only; image_design generation is fal, so neither pauses here.
+  -- call/chat/media/clean-text jobs; studioDesigner/context.ts ask() read/build steps;
+  -- migrateAgent; edge/project-details-ai-v2; marketing content/research; other Anthropic wrappers.
+  -- client_summary is Kimi-only. Translation is DeepSeek-first: only its Haiku fallback fails
+  -- while capped, so the DeepSeek feature stays on. fal picture generation also stays on.
   FOR f IN SELECT * FROM public.app_ai_features
     WHERE key IN ('whatsapp_assistant', 'studio_writer', 'file_tagging', 'conversation_reading',
-      'translation', 'document_reader', 'project_details', 'marketing_research', 'other')
+      'document_reader', 'project_details', 'marketing_research', 'image_design', 'other')
     ORDER BY key FOR UPDATE LOOP
     IF f.paused_reason = 'manual' THEN CONTINUE; END IF;
     was_spend_cap := f.state = 'paused' AND app_private.ai_is_spend_cap(f.paused_detail);
@@ -59,10 +62,13 @@ BEGIN
       paused_at = CASE WHEN was_spend_cap THEN paused_at ELSE now() END,
       paused_detail = CASE WHEN was_spend_cap THEN paused_detail ELSE left(p_error, 2000) END,
       retry_at = retry, probe_until = NULL, failures = failures + 1, updated_at = now() WHERE key = f.key;
+    paused_keys := paused_keys || f.key;
   END LOOP;
+  UPDATE public.notifications AS n SET read_at = now()
+   WHERE n.kind = 'ai_billing' AND n.read_at IS NULL
+     AND EXISTS (SELECT 1 FROM unnest(paused_keys) AS paused_feature(key)
+       WHERE n.dedupe_key LIKE 'ai_paused:' || paused_feature.key || ':%');
   IF NOT already THEN
-    UPDATE public.notifications SET read_at = now()
-     WHERE kind = 'ai_billing' AND read_at IS NULL AND dedupe_key LIKE 'ai_paused:%';
     PERFORM app_private.ai_tell('ai_spend_cap:' || to_char(retry AT TIME ZONE 'UTC', 'YYYYMM'),
       'AI paused: Wassel''s provider spending limit', 'توقف الذكاء الاصطناعي: حدّ الإنفاق لدى مزوّد وصل',
       'AI is paused for a reason on Wassel''s side: Wassel''s AI provider account reached its monthly spending limit. Contact Wassel'
@@ -151,7 +157,7 @@ BEGIN
   detail_ar := CASE reason
     WHEN 'rejected_key' THEN 'مشكلة من جهة وصل: رفض مزوّد الذكاء الاصطناعي مفتاحها. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' || coalesce(' على ' || chr(8296) || contact || chr(8297), '') || '.'
     WHEN 'quota' THEN 'مشكلة من جهة وصل: بلغ حسابها لدى مزوّد الذكاء الاصطناعي حدّه. تُعاد المحاولة كل ساعة، وإن بقيت متوقفة فتواصل مع وصل' || coalesce(' على ' || chr(8296) || contact || chr(8297), '') || '.'
-    ELSE 'فشلت عدة طلبات متتالية للذكاء الاصطناعي (' || (f.failures + 1) || '). تُعاد المحاولة بعد ٣٠ دقيقة، ويمكنك استئنافها من الإعدادات > استخدام الذكاء الاصطناعي.' END;
+    ELSE 'فشلت عدة طلبات متتالية للذكاء الاصطناعي (' || (f.failures + 1) || '). تُعاد المحاولة بعد 30 دقيقة، ويمكنك استئنافها من الإعدادات > استخدام الذكاء الاصطناعي.' END;
   PERFORM app_private.ai_tell('ai_paused:' || f.key || ':' || floor(extract(epoch FROM now()))::bigint,
     'AI paused: ' || f.label_en, 'توقف الذكاء الاصطناعي: ' || f.label_ar, detail_en, detail_ar);
 END $$;

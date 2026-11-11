@@ -143,6 +143,7 @@ SET cache_read_per_m = 0.10,
     updated_at = now()
 WHERE provider = 'anthropic' AND model = 'claude-sonnet-5-5' AND cache_read_per_m IS DISTINCT FROM 0.10;
 
+-- Re-pricing Haiku 5.5 must always write both bands; ai_price_set writes band 0 only.
 INSERT INTO public.ai_price_book(provider, model, input_per_m, output_per_m, cache_read_per_m, cache_write_per_m,
   prompt_tokens_above, source, notes) VALUES
  ('anthropic', 'claude-haiku-5-5', 0.10, 0.50, 0.01, 0.125, 0,

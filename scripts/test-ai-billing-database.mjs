@@ -521,6 +521,8 @@ await check('repeated failures pause after the limit; quota and per-day limits p
   await record({ callSite: 'worker/runEnrichmentJob', model: 'claude-haiku-4-5', status: 'error', error: '529 overloaded' });
   const f = await one(`select * from app_ai_features where key = 'file_tagging'`);
   assert.equal(f.state, 'paused'); assert.equal(f.paused_reason, 'failures');
+  const failureNotice = (await notices('ai_paused:file_tagging'))[0];
+  assert.match(failureNotice.body_ar, /30 دقيقة/); assert.doesNotMatch(failureNotice.body_ar, /٣٠/);
   await record({ callSite: 'worker/runChatOutcomeJob', provider: 'deepseek', model: 'deepseek-v4-pro', status: 'error', error: 'HTTP 402 Insufficient Balance' });
   assert.equal((await one(`select paused_reason from app_ai_features where key = 'conversation_reading'`)).paused_reason, 'quota');
   assert.deepEqual(
@@ -558,16 +560,28 @@ await check('one Anthropic spend-cap error pauses its feature set once; other pr
   await resetMonth();
 
   const anthropicFeatures = ['whatsapp_assistant', 'studio_writer', 'file_tagging', 'conversation_reading',
-    'translation', 'document_reader', 'project_details', 'marketing_research', 'other'];
+    'document_reader', 'project_details', 'marketing_research', 'image_design', 'other'];
+  for (const feature of ['image_design', 'translation', 'client_summary']) {
+    await q(`select app_private.ai_tell($1, 'Paused', 'متوقفة', 'Paused', 'متوقفة')`, [`ai_paused:${feature}:cap-regression`]);
+  }
   await record({ callSite: 'role:script_writer', area: 'marketing', status: 'error', error: roleLaneText });
   const paused = await q(`select * from app_ai_features where state = 'paused'`);
   assert.equal(paused.length, anthropicFeatures.length);
   assert.ok(paused.every((f) => anthropicFeatures.includes(f.key) && f.paused_reason === 'quota'));
-  assert.ok(paused.every((f) => !['client_summary', 'image_design'].includes(f.key)));
+  assert.ok(paused.every((f) => !['client_summary', 'translation'].includes(f.key)));
   assert.equal(await scalar(`select count(*)::int from app_ai_features
     where retry_at = ((date_trunc('month', now() at time zone 'UTC') + interval '1 month') at time zone 'UTC')`), anthropicFeatures.length);
   assert.equal((await notices('ai_spend_cap:')).length, 1, 'one company notice per cap event');
-  assert.equal((await notices('ai_paused:')).length, 0);
+  assert.equal(await scalar(`select count(*)::int from notifications where kind = 'ai_billing'
+    and dedupe_key like 'ai_paused:image_design:%' and read_at is null`), 0, 'a paused feature’s old notice closes');
+  assert.ok(await scalar(`select count(*)::int from notifications where kind = 'ai_billing'
+    and dedupe_key like 'ai_paused:image_design:%' and read_at is not null`) > 0);
+  for (const feature of ['translation', 'client_summary']) {
+    assert.equal(await scalar(`select count(*)::int from notifications where kind = 'ai_billing'
+      and dedupe_key like 'ai_paused:' || $1 || ':%' and read_at is null`, [feature]),
+    await scalar(`select count(*)::int from notifications where kind = 'ai_billing'
+      and dedupe_key like 'ai_paused:' || $1 || ':%'`, [feature]), `${feature} keeps its unrelated pause notice unread`);
+  }
   assert.match((await notices('ai_spend_cap:'))[0].body_en, /Contact Wassel.*Riyadh time/i);
   assert.doesNotMatch((await notices('ai_spend_cap:'))[0].body_en, /00:00 UTC/);
   assert.match((await notices('ai_spend_cap:'))[0].body_ar, /تواصل مع وصل.*بتوقيت الرياض/);
@@ -590,14 +604,17 @@ await check('one Anthropic spend-cap error pauses its feature set once; other pr
 
 await check('manual pauses survive the cap and its probe; Wassel can resume only capped features', async () => {
   const spendCap = 'HTTP 429 {"type":"error","error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}';
-  await call(PEOPLE.owner, 'app_ai_feature_set', 'translation', false);
+  await call(PEOPLE.owner, 'app_ai_feature_set', 'image_design', false);
+  await q(`select app_private.ai_tell('ai_paused:image_design:manual-cap', 'Paused', 'متوقفة', 'Paused', 'متوقفة')`);
   await record({ status: 'error', error: spendCap });
-  await record({ callSite: 'worker/translateProvider', input: 1000 });
-  let manual = await one(`select * from app_ai_features where key = 'translation'`);
+  await record({ callSite: 'role:designer_read', area: 'marketing', input: 1000, meta: { feature: 'image_design' } });
+  let manual = await one(`select * from app_ai_features where key = 'image_design'`);
   assert.equal(manual.state, 'paused'); assert.equal(manual.paused_reason, 'manual'); assert.equal(manual.retry_at, null);
+  assert.equal(await scalar(`select count(*)::int from notifications where kind = 'ai_billing'
+    and dedupe_key like 'ai_paused:image_design:%' and read_at is not null`), 0, 'a skipped manual feature keeps its notice');
   assert.match(await refusal(PEOPLE.owner, 'app_ai_spend_cap_resume') ?? '', /permission denied|Only Wassel/);
   assert.equal(await server('app_ai_spend_cap_resume'), 8, 'the manual pause is not scheduled for a probe');
-  manual = await one(`select * from app_ai_features where key = 'translation'`);
+  manual = await one(`select * from app_ai_features where key = 'image_design'`);
   assert.equal(manual.paused_reason, 'manual'); assert.equal(manual.retry_at, null);
   const capped = await one(`select retry_at from app_ai_features where key = 'studio_writer'`);
   assert.ok(Math.abs(new Date(capped.retry_at).getTime() - Date.now()) < 10_000);

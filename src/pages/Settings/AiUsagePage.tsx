@@ -363,7 +363,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           {data.can_manage ? '.' : null}
         </p>
         <p className="mt-1">{spendCapStarting
-          ? t('Starting again', 'تعود للعمل الآن')
+          ? t('Starting again.', 'يعود للعمل الآن.')
           : spendCapRetryText
             ? <>{t('It starts again by itself on ', 'يعود تلقائيًا يوم ')}<bdi>{spendCapRetryText}</bdi>{t(' (Riyadh time).', ' بتوقيت الرياض.')}</>
             : t('Wassel will restart it after raising the spending limit.', 'تعيده وصل للعمل بعد رفع حدّ الإنفاق.')}</p>

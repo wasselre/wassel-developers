@@ -32,7 +32,8 @@ export const modulesConfig = {
         "/api/ai-billing/",
         "/api/billing/",
         "/api/files/",
-        "/api/version"
+        "/api/version",
+        "/api/fleet/monitor"
       ],
       "permissionPrefixes": [
         {
@@ -1174,9 +1175,16 @@ export const modulesConfig = {
       "sale": "not_built",
       "requires": [],
       "alwaysOn": false,
-      "pages": [],
+      "pages": [
+        "settings_backups"
+      ],
       "apiPrefixes": [],
-      "permissionPrefixes": [],
+      "permissionPrefixes": [
+        {
+          "kind": "technical",
+          "prefix": "backups."
+        }
+      ],
       "configs": [],
       "workerLanes": [],
       "cronJobs": []

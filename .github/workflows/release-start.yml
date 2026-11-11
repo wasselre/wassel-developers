@@ -12,21 +12,21 @@ concurrency:
   group: fleet-release
   cancel-in-progress: false
 env:
-  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
   FLEET_CONTROL_REF: ${{ secrets.FLEET_CONTROL_REF }}
   FLEET_REGISTRY: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
   FLEET_RELEASES: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
+  FLEET_SECRETS: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
 jobs:
   start:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check release operator
         env:
           EXPECTED_ACTOR: ${{ vars.FLEET_ALLOWED_ACTOR }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         run: |
-          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ]; then
+          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ] || [ "$TRIGGERING_ACTOR" != "$EXPECTED_ACTOR" ]; then
             echo "only the allowed person may run releases"
             exit 1
           fi
@@ -43,11 +43,14 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - id: release
         name: Start release
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           if [ "$DRY_RUN" = "true" ]; then
             node scripts/fleet/rollout.mjs --dry-run
@@ -60,16 +63,5 @@ jobs:
           {
             echo "## Fleet release start"
             echo "Job status: ${{ job.status }}"
-            echo '```text'
-            node scripts/fleet/rollout.mjs --status || true
-            echo '```'
+            echo "The release step output and durable release record contain the company results."
           } >> "$GITHUB_STEP_SUMMARY"
-          node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
-          import { appendFileSync } from 'node:fs';
-          import { readRegistry, testSlugs } from './scripts/fleet/lib/registry.mjs';
-          const registry = await readRegistry({ source: process.env.FLEET_REGISTRY });
-          const slugs = testSlugs(registry);
-          const slug = slugs.includes('test') ? 'test' : slugs[0];
-          const company = registry.companies[slug];
-          appendFileSync(process.env.GITHUB_STEP_SUMMARY, company ? `Test company: [${slug}](${company.origin})\n` : 'No test company is registered.\n');
-          NODE

@@ -262,7 +262,7 @@ describe.each(RECORD_STORES)('the staged rollout with %s records', (_store, make
     expect(await test.rows("SELECT to_regclass('fleet.applied') IS NULL AS untouched")).toEqual([{ untouched: true }]);
     expect(pushed).toEqual([]);
     await expect(startRelease(deps)).rejects.toThrow(/no decision is recorded/);
-    await decide(deps, 'forward fix: restore the record from the reviewed file');
+    await decide(deps, 'restore the record from the reviewed file', 'forward-fix');
     await mena.run(`UPDATE fleet.applied SET sha256 = '${deps.chain[0].sha256}' WHERE file = '20260101000000_tables.sql'`);
     deps.now = () => new Date('2026-11-03T09:00:00Z');
     expect((await startRelease(deps)).stage).toBe('paused');
@@ -303,11 +303,15 @@ describe.each(RECORD_STORES)('the staged rollout with %s records', (_store, make
     expect(await mena.rows("SELECT to_regclass('fleet.applied') IS NULL AS untouched")).toEqual([{ untouched: true }]);
   });
 
-  it('a paused release can be abandoned with a recorded decision', async () => {
+  it('a paused release closes with a typed abandon decision and a kind is mandatory', async () => {
     const { records, deps } = await fleet();
     await startRelease(deps);
-    await decide(deps, 'rollback: the test company showed a wrong total');
-    expect(await records.latest()).toMatchObject({ stage: 'stopped', decisions: [{ by: 'tester', text: 'rollback: the test company showed a wrong total' }] });
+    await expect(decide(deps, 'the test company showed a wrong total')).rejects.toThrow(/--decide-kind is required/);
+    await decide(deps, 'the test company showed a wrong total', 'abandon');
+    expect(await records.latest()).toMatchObject({
+      stage: 'closed',
+      decisions: [{ by: 'tester', kind: 'abandon', text: 'the test company showed a wrong total' }],
+    });
   });
 });
 

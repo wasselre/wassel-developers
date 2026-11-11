@@ -8,15 +8,16 @@
  * continue: a person has looked at the test companies. Each other company is checked, migrated and
  *           compared with the first test company. Branch mode then pushes release once; waves mode
  *           deploys functions, workers and code company by company before pushing release.
- * decide:   records what a person decided about a stopped or unfinished release (a forward fix,
- *           a rollback, a retry). A stopped release blocks the next one until a decision is recorded.
+ * decide:   records a typed retry, forward-fix, rollback or abandon decision. Retry permits a
+ *           stopped wave to continue; the other kinds close it so a new release can start.
  */
 import { applyChain, checkCompany, readOnly } from './apply.mjs';
 import { deserialize, readFingerprint, schemaMismatches, serialize } from './fingerprint.mjs';
-import { chainDigest, releaseId, UNFINISHED } from './release.mjs';
-import { testSlugs as registryTestSlugs } from './registry.mjs';
+import { chainDigest, releaseId } from './release.mjs';
+import { testCompanySelection } from './registry.mjs';
 import { runWaves, waitForVersion } from './waves.mjs';
 
+export const DECISION_KINDS = new Set(['retry', 'forward-fix', 'rollback', 'abandon']);
 const HEALTH_PROBE = `SELECT to_regprocedure('app_private.health_report()') IS NOT NULL AS present`;
 
 /** The company's own health report (capability switches, lines, jobs, blocked work), once the chain has it. */
@@ -28,16 +29,7 @@ export async function readHealth(read) {
 }
 
 function ordered(registry, testSlug, suppliedTestSlugs) {
-  const companies = Object.values(registry.companies);
-  const names = suppliedTestSlugs ?? (registryTestSlugs(registry).length ? registryTestSlugs(registry) : testSlug ? [testSlug] : []);
-  const tests = names.map((slug) => {
-    const company = companies.find((entry) => entry.slug === slug);
-    if (!company) throw new Error(`the test company ${slug} is not in the registry`);
-    return company;
-  }).sort((a, b) => (a.slug === 'test' ? -1 : b.slug === 'test' ? 1 : 0));
-  if (!tests.length) throw new Error('the test company is not in the registry');
-  const selected = new Set(tests.map((company) => company.slug));
-  return { test: tests[0], tests, others: companies.filter((company) => !selected.has(company.slug)) };
+  return testCompanySelection(registry, { testSlug, testSlugs: suppliedTestSlugs });
 }
 
 const summary = (check) => ({
@@ -68,11 +60,11 @@ async function stop(deps, record, reason, details = {}) {
 
 export async function startRelease(deps, { dryRun = false } = {}) {
   const latest = await deps.records.latest();
-  if (latest && (UNFINISHED.has(latest.stage) || latest.stage === 'waves')) {
-    throw new Error(`release ${latest.id} is ${latest.stage}: continue it with --continue, or record a decision with --decide "<what and why>"`);
-  }
-  if (latest?.stage === 'stopped' && !latest.decisions?.length) {
-    throw new Error(`release ${latest.id} stopped (${latest.stopped?.reason}) and no decision is recorded: record one with --decide "<what and why>"`);
+  if (latest && !['released', 'closed'].includes(latest.stage)) {
+    if (latest.stage === 'stopped' && !latest.decisions?.length) {
+      throw new Error(`release ${latest.id} stopped (${latest.stopped?.reason}) and no decision is recorded: use --decide "<what and why>" --decide-kind retry|forward-fix|rollback|abandon`);
+    }
+    throw new Error(`release ${latest.id} is ${latest.stage}; a new release requires the latest to be released or closed`);
   }
   const { test, tests, others } = ordered(deps.registry, deps.testSlug, deps.testSlugs);
   for (const company of tests) {
@@ -138,8 +130,17 @@ export async function continueRelease(deps) {
   const record = await deps.records.latest();
   const waveRetry = record?.stage === 'waves' || (record?.stage === 'stopped' && record.stopped?.stage === 'waves');
   if (!record || (!['paused', 'others'].includes(record.stage) && !waveRetry)) throw new Error(`nothing waits to continue (latest release: ${record ? `${record.id}, ${record.stage}` : 'none'})`);
-  if (record.stage === 'stopped' && !record.decisions?.length) throw new Error('record a retry decision with --decide before continuing a stopped wave release');
-  if (record.sha !== deps.sha) throw new Error(`release ${record.id} is of ${record.sha.slice(0, 12)}; check out that commit to continue it`);
+  if (record.stage === 'stopped') {
+    const stoppedAt = Date.parse(record.stopped?.at ?? '');
+    const freshRetry = record.decisions?.some((decision) => decision.kind === 'retry'
+      && Number.isFinite(Date.parse(decision.at)) && Number.isFinite(stoppedAt) && Date.parse(decision.at) > stoppedAt);
+    if (!freshRetry) {
+      throw new Error(`record a retry decision dated after ${record.stopped?.at ?? 'the stop'} with --decide-kind retry before continuing`);
+    }
+  }
+  if (record.sha !== deps.sha) {
+    throw new Error(`release ${record.id} is of ${record.sha.slice(0, 12)}; check out that commit to continue it. If main moved and you want the new main, record a decision, then Start again.`);
+  }
   if (record.code.chainDigest !== chainDigest(deps.chain)) throw new Error('the migration files differ from the ones this release started with');
   if (![undefined, 'branch', 'waves'].includes(deps.codeDeploy)) throw new Error(`Unknown code deployment mode: ${deps.codeDeploy}`);
   const { test, tests, others } = ordered(deps.registry, deps.testSlug, deps.testSlugs);
@@ -217,16 +218,21 @@ export async function continueRelease(deps) {
   return record;
 }
 
-export async function decide(deps, text) {
+export async function decide(deps, text, kind) {
   const record = await deps.records.latest();
   if (!record) throw new Error('there is no release to record a decision for');
   if (!text?.trim()) throw new Error('say what was decided and why');
+  if (!DECISION_KINDS.has(kind)) throw new Error('--decide-kind is required: retry, forward-fix, rollback, or abandon.');
   const at = deps.now().toISOString();
-  record.decisions.push({ at, by: deps.who, text: text.trim() });
-  if (UNFINISHED.has(record.stage) || record.stage === 'waves') {
-    record.events.push({ at, what: `abandoned at stage ${record.stage}` });
-    record.stopped = record.stopped ?? { at, reason: `abandoned at stage ${record.stage}` };
-    record.stage = 'stopped';
+  const previousStage = record.stage;
+  record.decisions ??= [];
+  record.events ??= [];
+  record.decisions.push({ at, by: deps.who, kind, text: text.trim() });
+  if (kind !== 'retry') {
+    // A forward fix also ends this record: its reviewed replacement is a new release.
+    record.stage = 'closed';
+    record.closedAt = at;
+    record.events.push({ at, what: `closed (${kind}) at stage ${previousStage}` });
   }
   await deps.records.save(record);
   return record;

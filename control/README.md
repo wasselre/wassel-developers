@@ -8,7 +8,7 @@ The project is **not created yet**. Nothing in this folder connects to Supabase 
 
 - `supabase/migrations/`: the control project's own migration chain.
 - `supabase/functions/`: Edge Functions and their shared, pure helpers.
-- `app/`: the future operator application.
+- `app/`: the operator application being added.
 - `test/`: local PGlite and unit tests.
 
 The control chain is separate from the company chain. Control migrations live only under `control/supabase/migrations/`; they must never be added to or applied from the repository's top-level `supabase/migrations/` folder.

@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { importCompanies, rebuildReleases } from './import-registry.mjs';
 import { controlRecords } from './lib/release.mjs';
-import { activeCompanies, literal, readRegistry, registrySource, releasable, setCompanyStatus, testSlugs, upsertCompany } from './lib/registry.mjs';
-import { readCompanySecrets, writeCompanySecrets } from './lib/secrets.mjs';
+import { activeCompanies, controlRunner, literal, readRegistry, registrySource, releasable, setCompanyStatus, testSlugs, upsertCompany } from './lib/registry.mjs';
+import { readCompanySecrets, readCompanySecretsAsync, writeCompanySecrets, writeCompanySecretsAsync } from './lib/secrets.mjs';
 
 const dirs = [];
 const originalCwd = process.cwd();
@@ -46,11 +46,20 @@ function sqlArguments(sql) {
 }
 
 describe('registry sources', () => {
-  it('selects control explicitly or from its ref, unless file is explicit', () => {
+  it('selects control only explicitly, never merely from its ref', () => {
     expect(registrySource({})).toBe('file');
     expect(registrySource({ FLEET_REGISTRY: 'control' })).toBe('control');
-    expect(registrySource({ FLEET_CONTROL_REF: ref })).toBe('control');
+    expect(registrySource({ FLEET_CONTROL_REF: ref })).toBe('file');
     expect(registrySource({ FLEET_CONTROL_REF: ref, FLEET_REGISTRY: 'file' })).toBe('file');
+    expect(registrySource({ FLEET_CONTROL_REF: ref, FLEET_REGISTRY: 'control' })).toBe('control');
+  });
+
+  it('refuses to use any file-registry company ref as the control project', () => {
+    const file = registryFile();
+    expect(() => controlRunner({ env: { FLEET_CONTROL_REF: ref }, file }))
+      .toThrow(/must not be a company ref/);
+    const runner = controlRunner({ env: { FLEET_CONTROL_REF: 'fakeqrstuvwxyzabcdef2' }, file });
+    expect(typeof runner).toBe('function');
   });
 
   it('returns the same order and defaults from file and control, including every test ring slug', async () => {
@@ -75,7 +84,7 @@ describe('registry sources', () => {
     const run = async () => { throw new Error('synthetic offline'); };
     const registry = await readRegistry({ source: 'control', run, file, log: (line) => log.push(line) });
     expect(Object.keys(registry.companies)).toEqual(Object.keys(companies));
-    expect(log.join('\n')).toMatch(/Warning:.*synthetic offline.*registry\.json/);
+    expect(log.join('\n')).toMatch(/WARNING:.*synthetic offline.*registry\.json.*only for status or dry-run/);
     await expect(readRegistry({ source: 'control', run, file, allowFileFallback: false })).rejects.toThrow('synthetic offline');
   });
 
@@ -113,10 +122,26 @@ describe('safe control values', () => {
     await records.save({ id: '20261102-two', stage: 'released' });
     expect(await records.latest()).toEqual({ id: '20261102-two', stage: 'released' });
   });
+
+  it('adds closed to the control release stage check with a forward migration', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec("CREATE TABLE public.fleet_releases(stage text NOT NULL CHECK (stage IN ('released', 'stopped')));");
+      await db.exec(readFileSync('control/supabase/migrations/20261112000310_control_release_closed.sql', 'utf8'));
+      await db.query('INSERT INTO public.fleet_releases(stage) VALUES ($1)', ['closed']);
+      expect((await db.query('SELECT stage FROM public.fleet_releases')).rows).toEqual([{ stage: 'closed' }]);
+      await expect(db.query('INSERT INTO public.fleet_releases(stage) VALUES ($1)', ['unknown'])).rejects.toThrow();
+    } finally { await db.close(); }
+  });
 });
 
 describe('control Vault secrets', () => {
-  it('writes no file, merges existing JSON and drops every Supabase-fetchable key', async () => {
+  it('keeps the sync API file-only and names the async replacements in control mode', () => {
+    expect(() => readCompanySecrets('acme', { source: 'control' })).toThrow(/use readCompanySecretsAsync \/ writeCompanySecretsAsync/);
+    expect(() => writeCompanySecrets('acme', {}, { source: 'control' })).toThrow(/use readCompanySecretsAsync \/ writeCompanySecretsAsync/);
+  });
+
+  it('writes no file, awaits the merge and drops every Supabase-fetchable key', async () => {
     const cwd = temporary();
     process.chdir(cwd);
     const values = new Map([['company/acme', JSON.stringify({ existing: 'kept', anonKey: 'synthetic-old' })]]);
@@ -126,14 +151,26 @@ describe('control Vault secrets', () => {
       if (sql.includes('control_private.secret_set')) { values.set(args[0], args[1]); return []; }
       throw new Error('unexpected SQL');
     };
-    await writeCompanySecrets('acme', {
+    await writeCompanySecretsAsync('acme', {
       anonKey: 'synthetic-anon', serviceRoleKey: 'synthetic-service', publishableKey: 'synthetic-publishable', secretKey: 'synthetic-secret',
       dbPassword: 'synthetic-password', customValue: 'synthetic-custom',
     }, { source: 'control', run });
     const stored = JSON.parse(values.get('company/acme'));
     expect(stored).toEqual({ existing: 'kept', dbPassword: 'synthetic-password', customValue: 'synthetic-custom' });
-    expect(await readCompanySecrets('acme', { source: 'control', run })).toEqual(stored);
+    expect(await readCompanySecretsAsync('acme', { source: 'control', run })).toEqual(stored);
     expect(existsSync(join(cwd, '.fleet'))).toBe(false);
+  });
+
+  it('redacts every value fragment from a secret_set failure', async () => {
+    const fragment = 'synthetic-value-that-must-not-leak';
+    const run = async (sql) => {
+      if (sql.includes('control_private.secret_get')) return [{ value: null }];
+      if (sql.includes('control_private.secret_set')) throw new Error(`synthetic provider failed near ${fragment}`);
+      throw new Error('unexpected SQL');
+    };
+    const failure = await writeCompanySecretsAsync('acme', { customValue: fragment }, { source: 'control', run }).catch((error) => error);
+    expect(failure.message).toMatch(/provider detail redacted/);
+    expect(failure.message).not.toContain(fragment);
   });
 });
 

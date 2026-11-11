@@ -8,6 +8,7 @@ import { controlRunner, literal } from './registry.mjs';
 
 const FLEET_DIR = '.fleet';
 const FETCHABLE_KEYS = new Set(['anonKey', 'serviceRoleKey', 'publishableKey', 'secretKey']);
+const CONTROL_ASYNC_ERROR = 'Control secrets are asynchronous; use readCompanySecretsAsync / writeCompanySecretsAsync.';
 const secretsPath = (slug) => join(FLEET_DIR, `${slug}.json`);
 const secretName = (slug) => `company/${slug}`;
 const sourceOf = (source) => {
@@ -34,21 +35,36 @@ export function onlyStoreWhatCannotBeFetched(values) {
   return Object.fromEntries(Object.entries(values).filter(([key]) => !FETCHABLE_KEYS.has(key)));
 }
 
-export function readCompanySecrets(slug, { source, run } = {}) {
+/** Synchronous file-mode API retained for existing company setup and reporting scripts. */
+export function readCompanySecrets(slug, { source } = {}) {
+  if (sourceOf(source) === 'control') throw new Error(CONTROL_ASYNC_ERROR);
+  return readFileSecrets(slug);
+}
+
+/** Synchronous file-mode API retained for existing company setup and reporting scripts. */
+export function writeCompanySecrets(slug, values, { source } = {}) {
+  if (sourceOf(source) === 'control') throw new Error(CONTROL_ASYNC_ERROR);
+  mkdirSync(FLEET_DIR, { recursive: true });
+  writeFileSync(secretsPath(slug), JSON.stringify({ ...readFileSecrets(slug), ...values }, null, 2));
+  return undefined;
+}
+
+/** Reads either storage mode without making file callers handle control promises. */
+export async function readCompanySecretsAsync(slug, { source, run } = {}) {
   if (sourceOf(source) === 'file') return readFileSecrets(slug);
   return readControlSecrets(slug, run ?? controlRunner());
 }
 
-export function writeCompanySecrets(slug, values, { source, run } = {}) {
-  if (sourceOf(source) === 'file') {
-    mkdirSync(FLEET_DIR, { recursive: true });
-    writeFileSync(secretsPath(slug), JSON.stringify({ ...readFileSecrets(slug), ...values }, null, 2));
-    return undefined;
-  }
-  return (async () => {
-    const runner = run ?? controlRunner();
-    const existing = await readControlSecrets(slug, runner);
-    const stored = onlyStoreWhatCannotBeFetched({ ...existing, ...values });
+/** Awaits control writes and keeps the exact file-mode merge and format of the synchronous API. */
+export async function writeCompanySecretsAsync(slug, values, { source, run } = {}) {
+  if (sourceOf(source) === 'file') return writeCompanySecrets(slug, values, { source: 'file' });
+  const runner = run ?? controlRunner();
+  const existing = await readControlSecrets(slug, runner);
+  const stored = onlyStoreWhatCannotBeFetched({ ...existing, ...values });
+  try {
     await runner(`SELECT control_private.secret_set(${literal(secretName(slug))}, ${literal(JSON.stringify(stored))})`);
-  })();
+  } catch {
+    throw new Error(`Could not confirm the control secret write for ${secretName(slug)}; provider detail redacted.`);
+  }
+  return undefined;
 }

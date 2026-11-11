@@ -1,14 +1,19 @@
 /**
  * Real provider adapters for an owner-run wave release. Every write requires
  * FLEET_ALLOW_PROVIDER_WRITES=1; callers and tests inject fetch, API and command functions.
+ * Built to the published spec, not observed live.
  */
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api } from './supabase.mjs';
-import { readCompanySecrets } from './secrets.mjs';
+import { readCompanySecretsAsync } from './secrets.mjs';
 import { DEFAULT_WORKER_TEMPLATE, planDeploy, renderFlyToml, runPlan, workerSecrets } from './workers.mjs';
+
+export const SUPABASE_REMOTE_FLAG = '--remote';
+const DEFAULT_COMMAND_TIMEOUT_MS = 15 * 60_000;
+const MAX_COMMAND_OUTPUT = 1 << 26;
 
 function allowWrites(env) {
   if (env.FLEET_ALLOW_PROVIDER_WRITES !== '1') {
@@ -16,20 +21,54 @@ function allowWrites(env) {
   }
 }
 
-function command(file, args, { input, env = process.env } = {}) {
+/** Runs without a shell, always closes stdin, bounds output and terminates a stuck child. */
+export function command(file, args, { input, env = process.env, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { input, env, encoding: 'utf8', shell: false, maxBuffer: 1 << 26 }, (error, stdout, stderr) => {
-      if (error) reject(new Error(`${file} ${args[0] ?? ''} failed: ${String(stderr || error.message).slice(-1500)}`));
+    const child = spawn(file, args, { env, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timedOut = false;
+    let tooLarge = false;
+    let timer;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
       else resolve({ stdout, stderr });
+    };
+    const failure = () => new Error(`${file} ${args[0] ?? ''} failed: ${String(stderr || 'command failed').slice(-1500)}`);
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+      if (stdout.length + stderr.length > MAX_COMMAND_OUTPUT) { tooLarge = true; child.kill('SIGTERM'); }
     });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+      if (stdout.length + stderr.length > MAX_COMMAND_OUTPUT) { tooLarge = true; child.kill('SIGTERM'); }
+    });
+    child.once('error', (error) => finish(new Error(`${file} ${args[0] ?? ''} failed: ${error.message}`)));
+    child.once('close', (code) => {
+      if (timedOut) finish(new Error(`${file} ${args[0] ?? ''} timed out after ${timeoutMs} ms.`));
+      else if (tooLarge) finish(new Error(`${file} ${args[0] ?? ''} produced too much output.`));
+      else if (code === 0) finish();
+      else finish(failure());
+    });
+    timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeoutMs);
+    child.stdin.on('error', (error) => {
+      if (error.code !== 'EPIPE') finish(new Error(`${file} ${args[0] ?? ''} stdin failed: ${error.message}`));
+    });
+    child.stdin.end(input);
   });
 }
 
 async function responseJson(response, action) {
   const text = await response.text();
   let body = text;
-  try { body = JSON.parse(text); } catch { /* Deploy hooks can answer plain text. */ }
-  if (!response.ok) throw new Error(`${action} answered ${response.status}: ${typeof body === 'string' ? body.slice(0, 500) : body?.error?.message ?? body?.message ?? 'provider error'}`);
+  try { body = JSON.parse(text); } catch { /* Some provider errors are plain text. */ }
+  if (!response.ok) throw new Error(`${action} answered ${response.status}: ${typeof body === 'string' ? body.slice(0, 500) : body?.error?.message ?? 'provider error'}`);
   return body;
 }
 
@@ -38,77 +77,76 @@ function scopeQuery(env) {
   return scope ? `?teamId=${encodeURIComponent(scope)}` : '';
 }
 
-/** Recent production deployments, used only by an applied rollback that needs provider history. */
-export async function productionDeployments(company, { fetchImpl = fetch, env = process.env } = {}) {
+/** Recent ready production deployments, newest first, through the documented list endpoint. */
+export async function productionDeployments(company, { fetchImpl = fetch, env = process.env, limit = 2 } = {}) {
   allowWrites(env);
   if (!env.VERCEL_TOKEN) throw new Error('VERCEL_TOKEN is not set.');
   const separator = scopeQuery(env) ? '&' : '?';
-  const url = `https://api.vercel.com/v6/deployments${scopeQuery(env)}${separator}projectId=${encodeURIComponent(company.hosting)}&target=production&limit=2`;
+  const url = `https://api.vercel.com/v7/deployments${scopeQuery(env)}${separator}projectId=${encodeURIComponent(company.hosting)}&target=production&state=READY&limit=${limit}`;
   const response = await fetchImpl(url, { headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}` } });
   const body = await responseJson(response, 'list Vercel deployments');
-  return body?.deployments ?? body ?? [];
+  return body?.deployments ?? [];
 }
 
 /**
- * Creates an exact-SHA production deployment through Vercel's REST API, preferring a per-project
- * deploy hook when its URL is already in the secret store. Before waves can be meaningful, the
- * owner must separately disable automatic production builds of release in Vercel's ignoreCommand;
- * that provider change is deliberately not made here.
+ * Creates an exact-SHA production deployment from main through Vercel's REST API. The current
+ * production id is reported and saved by the callback before the create request begins.
  */
-export async function deployCode(company, sha, { fetchImpl = fetch, env = process.env, readSecrets = readCompanySecrets } = {}) {
+export async function deployCode(company, sha, {
+  fetchImpl = fetch, env = process.env, onPreviousDeployment,
+} = {}) {
   allowWrites(env);
   if (!/^[0-9a-f]{40}$/i.test(sha ?? '')) throw new Error('deployCode needs a full commit SHA.');
-  const secrets = await readSecrets(company.slug);
-  const hook = secrets.vercelDeployHookUrl ?? secrets.vercelDeployHook ?? secrets.deployHookUrl;
-  let response;
-  if (hook) {
-    response = await fetchImpl(hook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sha }) });
-  } else {
-    if (!env.VERCEL_TOKEN) throw new Error('VERCEL_TOKEN is not set.');
-    response = await fetchImpl(`https://api.vercel.com/v13/deployments${scopeQuery(env)}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: company.hosting,
-        project: company.hosting,
-        target: 'production',
-        gitSource: {
-          type: 'github',
-          org: env.FLEET_GITHUB_OWNER ?? 'wasselre',
-          repo: env.FLEET_GITHUB_REPO ?? 'wassel-developers',
-          ref: sha,
-        },
-      }),
-    });
-  }
+  const current = await productionDeployments(company, { fetchImpl, env, limit: 1 });
+  const previousDeploymentId = current[0]?.uid ?? null;
+  await onPreviousDeployment?.(previousDeploymentId);
+  const response = await fetchImpl(`https://api.vercel.com/v13/deployments${scopeQuery(env)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: company.hosting,
+      project: company.hosting,
+      target: 'production',
+      gitSource: {
+        type: 'github',
+        org: env.FLEET_GITHUB_OWNER ?? 'wasselre',
+        repo: env.FLEET_GITHUB_REPO ?? 'wassel-developers',
+        ref: 'main',
+        sha,
+      },
+    }),
+  });
   const body = await responseJson(response, `deploy ${company.slug}`);
-  const id = body?.id ?? body?.uid ?? body?.deployment?.id ?? body?.deploymentId ?? body?.job?.id;
-  if (!id) throw new Error(`Vercel returned no deployment id for ${company.slug}.`);
-  return { id, url: body?.url ?? body?.deployment?.url ?? null };
+  if (!body?.id) throw new Error(`Vercel returned no deployment id for ${company.slug}.`);
+  return { id: body.id, url: body.url ?? null, previousDeploymentId };
 }
 
-/** Deploys each named Edge Function without a shell; the Supabase CLI reads its token from env. */
+/** Deploys each named Edge Function without a shell; CLI v3 uses the documented remote flag. */
 export async function deployFunctions(company, names, { exec = command, env = process.env } = {}) {
   allowWrites(env);
-  for (const name of names) await exec('supabase', ['functions', 'deploy', name, '--project-ref', company.ref], { env });
+  for (const name of names) await exec('supabase', ['functions', 'deploy', name, `${SUPABASE_REMOTE_FLAG}=${company.ref}`], { env });
   return names;
 }
 
-/** Returns function name to deployed version, never the Management API token or function bodies. */
+/** Returns function name to updated_at and optional ezbr_sha256; version is never a change check. */
 export async function functionVersions(company, { apiImpl = api, env = process.env } = {}) {
   allowWrites(env);
   const body = await apiImpl(`/projects/${company.ref}/functions`);
-  const functions = Array.isArray(body) ? body : body?.functions ?? [];
-  return Object.fromEntries(functions.map((fn) => {
-    const name = fn.name ?? fn.slug;
-    const version = fn.version ?? fn.id;
-    if (!name || version === undefined) throw new Error(`Function version response for ${company.slug} has no name or version.`);
-    return [name, version];
+  if (!Array.isArray(body)) throw new Error(`Function response for ${company.slug} is not the documented array.`);
+  return Object.fromEntries(body.map((fn) => {
+    const name = fn.slug ?? fn.name;
+    if (!name) throw new Error(`Function response for ${company.slug} has no slug or name.`);
+    return [name, {
+      name: fn.name ?? name,
+      slug: name,
+      updatedAt: fn.updated_at ?? null,
+      hash: fn.ezbr_sha256 ?? null,
+    }];
   }));
 }
 
 /** Deploys the existing combined worker plan, including its sleeping-at-zero checks. */
-export async function deployWorker(company, image, { exec = command, env = process.env, readSecrets = readCompanySecrets, templatePath = DEFAULT_WORKER_TEMPLATE } = {}) {
+export async function deployWorker(company, image, { exec = command, env = process.env, readSecrets = readCompanySecretsAsync, templatePath = DEFAULT_WORKER_TEMPLATE } = {}) {
   allowWrites(env);
   const plan = planDeploy({ company, lanesOn: ['release'], image });
   const secrets = await readSecrets(company.slug);
@@ -142,12 +180,17 @@ export async function deployWorker(company, image, { exec = command, env = proce
   }
 }
 
-/** Uses Vercel's supported CLI promote operation so rollback does not depend on a REST endpoint. */
-export async function rollbackCode(company, deploymentId, { exec = command, env = process.env } = {}) {
+/** Uses Vercel's documented rollback endpoint; promote is not a rollback substitute. */
+export async function rollbackCode(company, deploymentId, { fetchImpl = fetch, env = process.env } = {}) {
   allowWrites(env);
   if (!deploymentId) throw new Error('A deployment id is required.');
-  const scope = company.vercelScope ?? env.FLEET_VERCEL_SCOPE ?? env.FLEET_VERCEL_TEAM;
-  if (!scope) throw new Error('FLEET_VERCEL_SCOPE is required for vercel promote.');
-  await exec('vercel', ['promote', deploymentId, '--scope', scope, '--yes'], { env });
+  if (!env.VERCEL_TOKEN) throw new Error('VERCEL_TOKEN is not set.');
+  const projectId = company.hosting;
+  if (!projectId) throw new Error(`Company ${company.slug} has no Vercel project id or name.`);
+  const response = await fetchImpl(
+    `https://api.vercel.com/v1/projects/${encodeURIComponent(projectId)}/rollback/${encodeURIComponent(deploymentId)}${scopeQuery(env)}`,
+    { method: 'POST', headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}` } },
+  );
+  await responseJson(response, `roll back ${company.slug}`);
   return { deploymentId };
 }

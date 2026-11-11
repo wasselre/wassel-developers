@@ -10,7 +10,7 @@ import { controlRunner, literal } from './registry.mjs';
 
 export const RECORDS_DIR = '.fleet/releases';
 
-/** Stages: paused waits for a person; stopped waits for a recorded decision; released is done. */
+/** Paused waits for a person; stopped waits for a retry; released and closed are terminal. */
 export const UNFINISHED = new Set(['test', 'paused', 'others']);
 
 export function fileRecords(dir = RECORDS_DIR) {

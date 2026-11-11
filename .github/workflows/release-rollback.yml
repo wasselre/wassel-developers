@@ -10,42 +10,59 @@ on:
         description: Earlier Vercel deployment id (optional)
         required: false
         type: string
+      dry_run:
+        description: Show the selected rollback; change nothing
+        required: true
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
   group: fleet-release
   cancel-in-progress: false
 env:
-  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
   FLEET_CONTROL_REF: ${{ secrets.FLEET_CONTROL_REF }}
   FLEET_REGISTRY: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
   FLEET_RELEASES: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
+  FLEET_SECRETS: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
   FLEET_ALLOW_PROVIDER_WRITES: '1'
 jobs:
   rollback:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check release operator
         env:
           EXPECTED_ACTOR: ${{ vars.FLEET_ALLOWED_ACTOR }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         run: |
-          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ]; then
+          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ] || [ "$TRIGGERING_ACTOR" != "$EXPECTED_ACTOR" ]; then
             echo "only the allowed person may run releases"
             exit 1
           fi
+      - name: Require durable records for an applied rollback
+        if: ${{ inputs.dry_run == false && vars.FLEET_CONTROL_ENABLED != 'true' }}
+        run: |
+          echo "An applied rollback needs FLEET_CONTROL_ENABLED=true: its decision would vanish with the runner in file mode."
+          exit 1
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - name: Promote earlier code deployment
+      - run: npm ci --ignore-scripts
+      - name: Roll back earlier code deployment
         env:
           SLUG: ${{ inputs.slug }}
           TO: ${{ inputs.to }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          args=(--slug "$SLUG" --apply)
+          args=(--slug "$SLUG")
+          if [ "$DRY_RUN" = "false" ]; then args+=(--apply); fi
           if [ -n "$TO" ]; then args+=(--to "$TO"); fi
           node scripts/fleet/rollback.mjs "${args[@]}"

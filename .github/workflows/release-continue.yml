@@ -7,23 +7,23 @@ concurrency:
   group: fleet-release
   cancel-in-progress: false
 env:
-  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
   FLEET_CONTROL_REF: ${{ secrets.FLEET_CONTROL_REF }}
   FLEET_REGISTRY: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
   FLEET_RELEASES: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
+  FLEET_SECRETS: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
   FLEET_CODE_DEPLOY: ${{ vars.FLEET_CODE_DEPLOY || 'branch' }}
   FLEET_ALLOW_PROVIDER_WRITES: '1'
 jobs:
   continue:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check release operator
         env:
           EXPECTED_ACTOR: ${{ vars.FLEET_ALLOWED_ACTOR }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         run: |
-          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ]; then
+          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ] || [ "$TRIGGERING_ACTOR" != "$EXPECTED_ACTOR" ]; then
             echo "only the allowed person may run releases"
             exit 1
           fi
@@ -40,16 +40,22 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
       - id: release
-        run: node scripts/fleet/rollout.mjs --continue
+        name: Read recorded commit and continue release
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          RELEASE_SHA="$(node scripts/fleet/rollout.mjs --status --json | node --input-type=module -e 'let input = ""; for await (const chunk of process.stdin) input += chunk; const record = JSON.parse(input); if (!record?.sha) throw new Error("No recorded release commit."); process.stdout.write(record.sha);')"
+          git checkout --detach "$RELEASE_SHA"
+          npm ci --ignore-scripts
+          node scripts/fleet/rollout.mjs --continue
       - name: Write release summary
         if: ${{ always() && steps.release.conclusion != '' }}
         run: |
           {
             echo "## Fleet release continue"
             echo "Job status: ${{ job.status }}"
-            echo '```text'
-            node scripts/fleet/rollout.mjs --status || true
-            echo '```'
+            echo "The release step output and durable release record contain the company results."
           } >> "$GITHUB_STEP_SUMMARY"

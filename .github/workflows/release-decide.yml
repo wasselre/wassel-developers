@@ -2,6 +2,15 @@ name: Fleet release decision
 on:
   workflow_dispatch:
     inputs:
+      kind:
+        description: Recovery decision kind
+        required: true
+        type: choice
+        options:
+          - retry
+          - forward-fix
+          - rollback
+          - abandon
       text:
         description: What was decided and why
         required: true
@@ -12,34 +21,43 @@ concurrency:
   group: fleet-release
   cancel-in-progress: false
 env:
-  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-  FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
   FLEET_CONTROL_REF: ${{ secrets.FLEET_CONTROL_REF }}
   FLEET_REGISTRY: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
   FLEET_RELEASES: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
+  FLEET_SECRETS: ${{ vars.FLEET_CONTROL_ENABLED == 'true' && 'control' || 'file' }}
 jobs:
   decide:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check release operator
         env:
           EXPECTED_ACTOR: ${{ vars.FLEET_ALLOWED_ACTOR }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         run: |
-          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ]; then
+          if [ -z "$EXPECTED_ACTOR" ] || [ "$GITHUB_ACTOR" != "$EXPECTED_ACTOR" ] || [ "$TRIGGERING_ACTOR" != "$EXPECTED_ACTOR" ]; then
             echo "only the allowed person may run releases"
             exit 1
           fi
+      - name: Require durable records
+        if: ${{ vars.FLEET_CONTROL_ENABLED != 'true' }}
+        run: |
+          echo "A decision needs FLEET_CONTROL_ENABLED=true: release records would vanish with the runner in file mode."
+          exit 1
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Record decision
         env:
+          KIND: ${{ inputs.kind }}
           TEXT: ${{ inputs.text }}
-        run: node scripts/fleet/rollout.mjs --decide "$TEXT"
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/fleet/rollout.mjs --decide "$TEXT" --decide-kind "$KIND"
       - name: Write release summary
         if: always()
-        run: node scripts/fleet/rollout.mjs --status >> "$GITHUB_STEP_SUMMARY"
+        run: echo "The decision step output and durable release record contain the result." >> "$GITHUB_STEP_SUMMARY"

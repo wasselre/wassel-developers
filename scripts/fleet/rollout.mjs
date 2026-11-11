@@ -5,8 +5,8 @@
  *   node scripts/fleet/rollout.mjs             check every company, migrate every test company, pause
  *   node scripts/fleet/rollout.mjs --continue  migrate every other company, then deploy code
  *   node scripts/fleet/rollout.mjs --dry-run   check every company, read-only; nothing is recorded
- *   node scripts/fleet/rollout.mjs --decide "<what and why>"  record a release decision
- *   node scripts/fleet/rollout.mjs --status    the latest release record
+ *   node scripts/fleet/rollout.mjs --decide "<what and why>" --decide-kind retry|forward-fix|rollback|abandon
+ *   node scripts/fleet/rollout.mjs --status [--json]  the latest release record
  *
  * --registry file|control overrides the registry mode. FLEET_RELEASES selects file or control
  * records. FLEET_CODE_DEPLOY=branch keeps the single release-branch push; waves deploys company
@@ -18,7 +18,7 @@ import { readAcceptedDrift, readChain } from './lib/chain.mjs';
 import { deployCode, deployFunctions, deployWorker, functionVersions } from './lib/deploy.mjs';
 import { codeSwitches, recordsFor } from './lib/release.mjs';
 import { readRegistry, releasable, testSlugs } from './lib/registry.mjs';
-import { continueRelease, decide, readHealth, startRelease } from './lib/rollout.mjs';
+import { continueRelease, DECISION_KINDS, decide, readHealth, startRelease } from './lib/rollout.mjs';
 import { readOnly } from './lib/apply.mjs';
 import { checkRoles } from './lib/roles.mjs';
 import { runSql } from './lib/supabase.mjs';
@@ -51,8 +51,8 @@ async function smoke(company) {
   return { ok: true, signInStatus: response.status, blocked: 0 };
 }
 
-async function dependencies() {
-  const registry = await readRegistry({ source: option('registry') });
+async function dependencies({ allowFileFallback = false, records = recordsFor() } = {}) {
+  const registry = await readRegistry({ source: option('registry'), allowFileFallback });
   const companies = releasable(registry);
   return {
     registry: { companies: Object.fromEntries(companies.map((company) => [company.slug, company])) },
@@ -63,7 +63,7 @@ async function dependencies() {
     codeSwitches: codeSwitches(),
     codeDeploy: process.env.FLEET_CODE_DEPLOY ?? 'branch',
     sha: git('rev-parse', 'HEAD'),
-    who: git('config', 'user.name') || 'unknown',
+    who: process.env.GITHUB_ACTOR || git('config', 'user.name') || 'unknown',
     runFor: (company) => (sql) => runSql(company.ref, sql),
     served,
     smoke,
@@ -76,7 +76,7 @@ async function dependencies() {
     workerImage: process.env.FLEET_WORKER_IMAGE,
     capabilityOn: async (company, name) => company.capabilities?.[name] === true,
     workerLanes: async (company) => company.workerLanes ?? company.lanesOn ?? [],
-    records: recordsFor(),
+    records,
     log: (line) => console.log(line),
     now: () => new Date(),
     wait: { timeoutMs: 15 * 60_000, intervalMs: 20_000, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
@@ -86,30 +86,45 @@ async function dependencies() {
 function show(record) {
   if (!record) { console.log('No release recorded yet.'); return; }
   console.log(`${record.id}: ${record.stage}${record.stopped ? ` (${record.stopped.reason})` : ''}`);
-  for (const [slug, entry] of Object.entries(record.companies)) {
+  for (const [slug, entry] of Object.entries(record.companies ?? {})) {
     const applied = entry.migrated?.appliedNow?.length;
     console.log(`  ${slug}: ${entry.result}${applied === undefined ? '' : `, ${applied} files applied`}${entry.served ? `, serves ${entry.served.sha ?? '?'}` : ''}${entry.waves ? `, wave ${entry.waves.wave} ${entry.waves.result}` : ''}`);
   }
   for (const reason of record.stopped?.reasons ?? []) console.log(`  reason: ${reason}`);
-  for (const decision of record.decisions ?? []) console.log(`  decided ${decision.at} by ${decision.by}: ${decision.text}`);
+  for (const decision of record.decisions ?? []) console.log(`  decided ${decision.at} by ${decision.by} [${decision.kind}]: ${decision.text}`);
 }
 
 async function main() {
   const registrySource = option('registry');
   if (registrySource && !['file', 'control'].includes(registrySource)) fail('--registry is file or control.');
   const records = recordsFor();
-  if (has('status')) { show(await records.latest()); return; }
-  if (has('decide')) { show(await decide(await dependencies(), option('decide'))); return; }
+  if (has('status')) {
+    const record = await records.latest();
+    if (has('json')) console.log(JSON.stringify(record, null, 2));
+    else show(record);
+    return;
+  }
+  if (has('decide')) {
+    const kind = option('decide-kind');
+    if (!DECISION_KINDS.has(kind)) fail('--decide-kind is required: retry, forward-fix, rollback, or abandon.');
+    show(await decide(await dependencies({ records }), option('decide'), kind));
+    return;
+  }
 
   if (git('status', '--porcelain')) fail('commit your work first.');
+  const continuing = has('continue');
+  const recorded = continuing ? await records.latest() : null;
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
   const ciDetached = process.env.CI === 'true' && process.env.GITHUB_REF_NAME === 'main' && branch === 'HEAD';
   if (branch !== 'main' && !ciDetached) fail('run this from main.');
   git('fetch', 'origin', 'main');
   const originMain = git('rev-parse', 'origin/main');
-  if (ciDetached && git('rev-parse', 'HEAD') !== originMain) fail('run this from main.');
-  const deps = await dependencies();
-  if (has('continue')) {
+  const deps = await dependencies({ records });
+  if (continuing && ciDetached && deps.sha !== recorded?.sha) {
+    fail(`check out the latest release record's commit (${recorded?.sha ?? 'none'}) before --continue.`);
+  }
+  if (!continuing && ciDetached && deps.sha !== originMain) fail('run this from main.');
+  if (continuing) {
     const record = await continueRelease(deps);
     show(record);
     if (record.stage !== 'released') process.exit(1);

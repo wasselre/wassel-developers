@@ -1,6 +1,6 @@
 /**
- * Wave releases on synthetic companies: stop order, resume checkpoints, function and worker steps,
- * branch-mode compatibility, rollback dry-run, and more than one test company. No provider is called.
+ * Wave releases on synthetic companies: stop order, resume checkpoints, function deploy-time and
+ * optional-hash checks, worker steps, branch compatibility, rollback records and retry decisions.
  */
 import { PGlite } from '@electric-sql/pglite';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { rollback } from './rollback.mjs';
 import { readOnly } from './lib/apply.mjs';
 import { readFingerprint, serialize } from './lib/fingerprint.mjs';
 import { chainDigest, memoryRecords } from './lib/release.mjs';
-import { continueRelease, startRelease } from './lib/rollout.mjs';
+import { continueRelease, decide, startRelease } from './lib/rollout.mjs';
 import { functionNames, planWaves, runWaves } from './lib/waves.mjs';
 import { readChain } from './lib/chain.mjs';
 
@@ -19,6 +19,9 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const SHA = 'a'.repeat(40);
 const OLD = 'b'.repeat(12);
+const HASH = 'a'.repeat(64);
+const OTHER_HASH = 'b'.repeat(64);
+const FUNCTION_NAMES = ['invite-user', 'delete-user', 'maqsam-incoming-alerts', 'maqsam-auto-import', 'hatif-call', 'hatif-contact-sync'];
 const directories = [];
 const databases = [];
 afterEach(async () => {
@@ -32,44 +35,60 @@ const companies = {
   rest: { slug: 'rest', ref: 'fakerest00000000000c', origin: 'https://rest.example.invalid', ring: 'rest' },
 };
 
-function waveFixture({ brokenBuild = false, failFunctions = false } = {}) {
+function waveFixture({ brokenBuild = false, failFunctions = false, staleFunction = false, hashMismatch = false } = {}) {
   const records = memoryRecords();
   const record = {
     id: `release-${SHA.slice(0, 12)}`, sha: SHA, stage: 'others', decisions: [],
     companies: Object.fromEntries(Object.keys(companies).map((slug) => [slug, { result: 'ok' }])), events: [],
   };
   records.save(record);
-  const served = { test: SHA.slice(0, 12), early: OLD, rest: OLD };
-  const versions = Object.fromEntries(Object.keys(companies).map((slug) => [slug, {
-    'invite-user': 4, 'delete-user': 3, 'maqsam-incoming-alerts': 8, 'maqsam-auto-import': 8,
-    'hatif-call': 8, 'hatif-contact-sync': 8,
+  let clock = Date.parse('2026-11-11T08:00:00Z');
+  const functionState = () => Object.fromEntries(FUNCTION_NAMES.map((name) => [name, {
+    name,
+    slug: name,
+    updatedAt: clock - 10_000,
+    hash: name === 'delete-user' ? null : HASH,
   }]));
+  const versions = Object.fromEntries(Object.keys(companies).map((slug) => [slug, functionState()]));
+  const served = { test: SHA.slice(0, 12), early: OLD, rest: OLD };
   let broken = brokenBuild;
   const calls = { code: [], functions: [], workers: [], smoke: [] };
   const deps = {
-    registry: { companies }, testSlug: 'test', testSlugs: ['test'], records,
-    now: () => new Date('2026-11-11T08:00:00Z'), log: () => {},
+    registry: { companies }, testSlug: 'test', testSlugs: ['test'], records, who: 'tester',
+    now: () => new Date(clock), log: () => {},
     wait: { timeoutMs: 0, intervalMs: 0, sleep: async () => {} },
     served: vi.fn(async (company) => ({ sha: served[company.slug], deployedAt: null })),
     smoke: vi.fn(async (company) => { calls.smoke.push(company.slug); return { ok: true, blocked: 0 }; }),
-    capabilityOn: vi.fn(async (_company, name) => name === 'calling'),
+    capabilityOn: vi.fn(async (company, name) => company.slug !== 'test' && name === 'calling'),
     workerLanes: vi.fn(async (company) => company.slug === 'early' ? ['fileAi'] : []),
     workerImage: 'registry.example.invalid/worker:fake1',
     deployFunctions: vi.fn(async (company, names) => {
       calls.functions.push({ slug: company.slug, names });
       if (failFunctions && company.slug === 'early') throw new Error('synthetic function build failure');
+      if (staleFunction && company.slug === 'early') return;
+      clock += 1000;
+      for (const name of names) {
+        versions[company.slug][name] = {
+          ...versions[company.slug][name],
+          updatedAt: clock,
+          hash: hashMismatch && company.slug === 'early' && name === 'invite-user' ? OTHER_HASH : versions[company.slug][name].hash,
+        };
+      }
     }),
-    functionVersions: vi.fn(async (company) => versions[company.slug]),
+    functionVersions: vi.fn(async (company) => structuredClone(versions[company.slug])),
     deployWorker: vi.fn(async (company, image) => { calls.workers.push(company.slug); return { image }; }),
-    deployCode: vi.fn(async (company) => {
+    deployCode: vi.fn(async (company, _sha, { onPreviousDeployment } = {}) => {
       calls.code.push(company.slug);
+      const previousDeploymentId = `previous-${company.slug}`;
+      await onPreviousDeployment?.(previousDeploymentId);
       if (!(broken && company.slug === 'early')) served[company.slug] = SHA.slice(0, 12);
-      return { id: `deployment-${company.slug}` };
+      return { id: `deployment-${company.slug}`, previousDeploymentId };
     }),
   };
   return {
     deps, record, records, calls, served,
     fix: () => { broken = false; },
+    advance: () => { clock += 1000; },
   };
 }
 
@@ -89,16 +108,22 @@ describe('wave planning and execution', () => {
 
   it('selects always-on and enabled-capability functions only', async () => {
     const names = await functionNames(companies.early, async (_company, name) => name === 'calling');
-    expect(names).toEqual(['invite-user', 'delete-user', 'maqsam-incoming-alerts', 'maqsam-auto-import', 'hatif-call', 'hatif-contact-sync']);
+    expect(names).toEqual(FUNCTION_NAMES);
     expect(await functionNames(companies.early)).toEqual(['invite-user', 'delete-user']);
   });
 
-  it('stops a broken early build before rest and names company, wave and step', async () => {
+  it('stops a broken early build before rest and stores both deployment ids', async () => {
     const { deps, record, records, calls, served } = waveFixture({ brokenBuild: true });
     const result = await runWaves(deps, record);
     expect(result.stage).toBe('stopped');
     expect(result.stopped.reason).toBe('early failed version in wave 1; later waves untouched');
-    expect(result.companies.early.waves).toMatchObject({ wave: 1, step: 'version', result: 'failed', deploymentId: 'deployment-early' });
+    expect(result.companies.early.waves).toMatchObject({
+      wave: 1,
+      step: 'version',
+      result: 'failed',
+      deploymentId: 'deployment-early',
+      previousDeploymentId: 'previous-early',
+    });
     expect(result.companies.rest.waves).toBeUndefined();
     expect(calls.code).toEqual(['early']);
     expect(served.rest).toBe(OLD);
@@ -128,6 +153,33 @@ describe('wave planning and execution', () => {
     expect(result.companies.rest.waves).toBeUndefined();
   });
 
+  it('requires updated_at to advance even when the deploy command succeeds', async () => {
+    const { deps, record, calls } = waveFixture({ staleFunction: true });
+    const result = await runWaves(deps, record);
+    expect(result.companies.early.waves).toMatchObject({ step: 'functions', result: 'failed', functionVersionsMatch: false });
+    expect(result.companies.early.waves.reason).toContain("updated_at is not later than this wave's function-deploy start");
+    expect(calls.code).toEqual([]);
+  });
+
+  it('fails a reported hash mismatch but never compares version counters', async () => {
+    const { deps, record, calls } = waveFixture({ hashMismatch: true });
+    const result = await runWaves(deps, record);
+    expect(result.companies.early.waves).toMatchObject({ step: 'functions', result: 'failed', functionVersionsMatch: false });
+    expect(result.companies.early.waves.reason).toContain('invite-user ezbr_sha256 differs from the test company');
+    expect(JSON.stringify(result.companies.early.waves)).not.toContain('"version"');
+    expect(calls.code).toEqual([]);
+  });
+
+  it('records an absent hash without failing and compares company-only functions with the release build', async () => {
+    const { deps, record } = waveFixture();
+    const result = await runWaves(deps, record);
+    const checks = result.companies.early.waves.functionChecks;
+    expect(checks['invite-user']).toMatchObject({ comparedWith: 'test company', hashStatus: 'matched', updatedAfterDeploy: true });
+    expect(checks['delete-user']).toMatchObject({ comparedWith: 'test company', hashStatus: 'hash not reported' });
+    expect(checks['maqsam-incoming-alerts']).toMatchObject({ comparedWith: 'release build', updatedAfterDeploy: true });
+    expect(result.companies.early.waves.functionVersionsMatch).toBe(true);
+  });
+
   it('skips the worker when a company has no lane on', async () => {
     const { deps, record } = waveFixture();
     const result = await runWaves(deps, record);
@@ -135,6 +187,20 @@ describe('wave planning and execution', () => {
     expect(callsFor(deps.deployWorker, 'rest')).toHaveLength(0);
     expect(result.companies.rest.waves.worker).toMatchObject({ status: 'skipped' });
     expect(result.companies.rest.waves.functionVersionsMatch).toBe(true);
+  });
+
+  it('requires a retry decision dated strictly after the latest stop', async () => {
+    const { deps, record, advance } = waveFixture({ brokenBuild: true });
+    await runWaves(deps, record);
+    const continuation = { ...deps, sha: 'c'.repeat(40), chain: [], codeDeploy: 'waves' };
+    await expect(continueRelease(continuation)).rejects.toThrow(/record a retry decision dated after/);
+
+    await decide(deps, 'retry at the same instant', 'retry');
+    await expect(continueRelease(continuation)).rejects.toThrow(/record a retry decision dated after/);
+
+    advance();
+    await decide(deps, 'retry after fixing the synthetic build', 'retry');
+    await expect(continueRelease(continuation)).rejects.toThrow(/check out that commit.*record a decision, then Start again/);
   });
 });
 
@@ -184,6 +250,26 @@ describe('release modes and rollback', () => {
     expect(rollbackCode).not.toHaveBeenCalled();
     expect(listDeployments).not.toHaveBeenCalled();
     expect(JSON.stringify(await records.latest())).toBe(before);
+  });
+
+  it('an applied rollback records an event and rollback decision and closes the release', async () => {
+    const records = memoryRecords();
+    records.save({
+      id: 'wave-release', stage: 'stopped', events: [], decisions: [],
+      companies: { early: { waves: { deploymentId: 'current-deployment', previousDeploymentId: 'previous-deployment' } } },
+    });
+    const rollbackCode = vi.fn(async () => ({}));
+    const result = await rollback({
+      registry: { companies }, records, rollbackCode, log: () => {}, who: 'release-operator',
+      env: { FLEET_ALLOW_PROVIDER_WRITES: '1' }, now: () => new Date('2026-11-11T09:00:00Z'),
+    }, { slug: 'early', apply: true });
+    expect(result.changed).toBe(true);
+    expect(rollbackCode).toHaveBeenCalledWith(companies.early, 'previous-deployment');
+    const saved = await records.latest();
+    expect(saved).toMatchObject({ stage: 'closed', closedAt: '2026-11-11T09:00:00.000Z' });
+    expect(saved.decisions).toHaveLength(1);
+    expect(saved.decisions[0]).toMatchObject({ kind: 'rollback', by: 'release-operator' });
+    expect(saved.events.map((event) => event.what)).toContain('rolled back early code to previous-deployment');
   });
 });
 

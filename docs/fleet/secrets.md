@@ -25,19 +25,21 @@ Secrets needed by automated workflows are GitHub repository secrets. They are no
 | --- | --- |
 | `FLEET_REGISTRY=file` | Read `fleet/companies.json`. This remains the default without control configuration. |
 | `FLEET_REGISTRY=control` | Read and change the registry through `control_private.registry`, `company_upsert` and `company_set_status`. |
-| `FLEET_CONTROL_REF` | The control Supabase project ref used by all control SQL runners. If it is set, the registry also defaults to control unless `FLEET_REGISTRY=file` explicitly keeps file mode. |
+| `FLEET_CONTROL_REF` | The control Supabase project ref used by control SQL runners. It never selects control mode by itself. |
 | `FLEET_SECRETS=file` | Keep the existing `.fleet/<slug>.json` behavior. This is the default. |
-| `FLEET_SECRETS=control` | Read and write one Vault secret named `company/<slug>`, containing a JSON object. A control write never writes a local secrets file. |
-| `FLEET_RELEASES=file` | Keep release records in `.fleet/releases`. This is the default. |
-| `FLEET_RELEASES=control` | Read and save release records through `control_private.release_latest` and `release_save`. |
+| `FLEET_SECRETS=control` | Explicitly read and write one Vault secret named `company/<slug>`, containing a JSON object. A control write never writes a local secrets file. |
+| `FLEET_RELEASES=file` | Keep release records in `.fleet/releases`. This is the default and is not changed by `FLEET_CONTROL_REF`. |
+| `FLEET_RELEASES=control` | Explicitly read and save release records through `control_private.release_latest` and `release_save`. |
 
-For one migration release, a failed control registry read may fall back to the JSON file and prints a warning. Callers can disable that fallback when a fallback would hide the wrong source. Rollout's `--registry file|control` overrides only the registry choice. Dry runs do not save release records.
+A failed control registry read may fall back to the JSON file only for status or dry-run, with a loud warning. Real rollout and applied rollback runs set `allowFileFallback: false`. Rollout's `--registry file|control` overrides only the registry choice. Dry runs do not save release records.
 
 ## Vault functions
 
 `control/supabase/migrations/20261112000200_control_secrets.sql` adds `control_private.secret_get(p_name text)` and `secret_set(p_name text, p_value text)` over Supabase Vault's `vault.decrypted_secrets`, `vault.create_secret` and `vault.update_secret`. Both are security-definer functions with fixed search paths. Execution is revoked from `PUBLIC`, `anon` and `authenticated`, and granted only to `service_role`; the get function returns decrypted text only to that caller.
 
-The JavaScript adapter never logs a value. In control mode it merges a write with the existing JSON object and removes Supabase-fetchable keys before storing it. File mode retains the existing file format and merge behavior.
+The JavaScript adapter never logs a value. `readCompanySecrets` and `writeCompanySecrets` remain synchronous with exactly the existing file-mode behavior; in control mode they throw and direct the caller to `readCompanySecretsAsync` / `writeCompanySecretsAsync`. The async APIs work in both modes and await control writes. A `secret_set` failure reports only an unconfirmed write with provider detail redacted, so no value fragment reaches its error message. Control writes merge the existing JSON object and drop Supabase-fetchable keys.
+
+Fleet release and worker code uses the async API. `new-company.mjs` and the AI scripts switch to that API in their own streams; their synchronous file-mode callers are intentionally unchanged here. GitHub workflows set `FLEET_SECRETS=control` only when `vars.FLEET_CONTROL_ENABLED == 'true'`.
 
 ## Importing
 

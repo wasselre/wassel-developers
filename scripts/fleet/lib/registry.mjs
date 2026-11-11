@@ -17,8 +17,7 @@ export function literal(value) {
 }
 
 export function registrySource(env = process.env) {
-  return env.FLEET_REGISTRY === 'control'
-    || (env.FLEET_CONTROL_REF && env.FLEET_REGISTRY !== 'file') ? 'control' : 'file';
+  return env.FLEET_REGISTRY === 'control' ? 'control' : 'file';
 }
 
 function withDefaults(companies = {}) {
@@ -39,9 +38,13 @@ function fileRegistry(file) {
   return { companies: withDefaults(parsed.companies) };
 }
 
-export function controlRunner() {
-  const ref = process.env.FLEET_CONTROL_REF;
+export function controlRunner({ env = process.env, file = REGISTRY_FILE } = {}) {
+  const ref = env.FLEET_CONTROL_REF;
   if (!ref) throw new Error('FLEET_CONTROL_REF is required to reach the control project.');
+  const { companies } = fileRegistry(file);
+  if (Object.values(companies).some((company) => company.ref === ref)) {
+    throw new Error('FLEET_CONTROL_REF must not be a company ref from the file registry; the control project is separate.');
+  }
   return (sql) => runSql(ref, sql);
 }
 
@@ -55,7 +58,7 @@ export async function readRegistry({
     return { companies: withDefaults(row?.registry?.companies) };
   } catch (error) {
     if (!allowFileFallback) throw error;
-    log(`Warning: could not read the control registry (${error.message}); using ${file}.`);
+    log(`WARNING: could not read the control registry (${error.message}); using ${file}. This is allowed only for status or dry-run.`);
     return fileRegistry(file);
   }
 }
@@ -75,6 +78,22 @@ export function testSlugs(registry) {
   return Object.values(registry.companies ?? {})
     .filter((company) => (company.ring ?? (company.slug === 'test' ? 'test' : 'rest')) === 'test')
     .map((company) => company.slug);
+}
+
+/** The shared test-company choice for rollout ordering and wave zero. */
+export function testCompanySelection(registry, { testSlug, testSlugs: suppliedTestSlugs } = {}) {
+  const companies = Object.values(registry.companies ?? {});
+  const ringSlugs = testSlugs(registry);
+  const names = suppliedTestSlugs ?? (ringSlugs.length ? ringSlugs : testSlug ? [testSlug] : []);
+  const rank = (company) => company.slug === testSlug ? 0 : company.slug === 'test' ? 1 : 2;
+  const tests = names.map((slug) => {
+    const company = companies.find((entry) => entry.slug === slug);
+    if (!company) throw new Error(`the test company ${slug} is not in the registry`);
+    return company;
+  }).sort((a, b) => rank(a) - rank(b));
+  if (!tests.length) throw new Error('the test company is not in the registry');
+  const selected = new Set(tests.map((company) => company.slug));
+  return { test: tests[0], tests, others: companies.filter((company) => !selected.has(company.slug)) };
 }
 
 function writeFileRegistry(file, companies) {

@@ -14,4 +14,11 @@ describe('Get started item registry', () => {
     expect(setupItems('sales')[0]).toMatchObject({ key: 'unit_test_future', required: false });
     expect(() => registerSetupItems([{ key: 'unit_test_future', kind: 'sales', order: 6, required: true, labelAr: 'ع', labelEn: 'E', hintAr: 'ع', hintEn: 'E', link: '/' }])).toThrow('Duplicate');
   });
+
+  it('registers Calling with its editions module and service', async () => {
+    await import('./items/index');
+    expect(setupItems('technical').find((item) => item.key === 'calling_connected')).toMatchObject({
+      order: 60, required: false, link: '/settings/calling', module: 'calling', service: '/api/telephony/connection',
+    });
+  });
 });

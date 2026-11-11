@@ -114,7 +114,7 @@ Only `calls.agents_map` holders see mapping controls. Confirming or choosing a u
 
 ## First-run setup
 
-`app_private.setup_check_calling_connected()` checks for a live connection and `app_telephony_setup_state()` exposes only `{connected:boolean}` to signed-in users. The guarded `calling_connected` setup row has kind `technical`, `settings_key='calls.connection_manage'`, its check function, `calling` module and service. `src/lib/setup/items/calling.ts` mirrors that Technical definition. The shared `src/lib/setup/items/index.ts` registry is not on this branch, so the item is **not wired into the live checklist yet**; the onboarding stream must register it when that registry lands.
+`app_private.setup_check_calling_connected()` checks for a live connection and `app_telephony_setup_state()` exposes only `{connected:boolean}` to signed-in users. The guarded `calling_connected` setup row has kind `technical`, `settings_key='calls.connection_manage'`, its check function, `calling` module and service. `src/lib/setup/items/calling.ts` registers the same Technical definition at order 60 through the shared `src/lib/setup/items/index.ts` registry, including its Calling module and telephony service.
 
 ## Transcription handoff
 
@@ -142,7 +142,7 @@ The guarded daily job sums active recording bytes and records **bytes/GiB divide
 - C3.4 automatic Hatif workspace/key/webhook provisioning still needs Hatif's partner API and approval.
 - C2.6 Maqsam IVR/incoming-call behavior remains unbuilt and unverified.
 - C6 AI calling remains a later optional capability with its own resources, permissions and billing.
-- Wire the setup registry import when that shared stream lands; the AI-services stream supplies the transcription worker.
+- The AI-services stream supplies the transcription worker.
 - The shared `ConfirmModal` styling issue is explicitly excluded from this fix round and was not edited.
 
 ## Local preview

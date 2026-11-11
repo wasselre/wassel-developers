@@ -369,6 +369,9 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
       units: inputs,
       unitKind: input.image_urls?.length ? 'image' : null,
       meta: withHold({ vectors: res.vectors?.length ?? 0, dim: res.dim ?? null }, hold),
+      // Gemini reports tokens per modality and prices them exactly; Modal
+      // bills container time we cannot see here (null = unknown, never 0).
+      ...(typeof res.cost_usd === 'number' ? { costUsd: res.cost_usd } : {}),
     });
     return res;
   } catch (err) {
@@ -405,6 +408,7 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
       units: 1,
       unitKind: 'query',
       meta: withHold(undefined, hold),
+      ...(typeof res.cost_usd === 'number' ? { costUsd: res.cost_usd } : {}),
     });
     return res;
   } catch (err) {

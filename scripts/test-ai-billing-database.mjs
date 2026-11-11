@@ -194,6 +194,15 @@ await check('a role-lane Sonnet 5.5 call takes its cache-read price from the boo
   await resetMonth();
 });
 
+await check('a Gemini embedding row with its provider modality cost is billable', async () => {
+  const row = (await q(`INSERT INTO ai_usage(area, call_site, provider, model, units, unit_kind, cost_usd, cost_known)
+    VALUES ('competitors', 'role:embed_text', 'gemini', 'gemini-embedding-2', 1, 'query', 0.000125, true) RETURNING *`))[0];
+  assert.equal(row.cost_known, true);
+  assert.equal(row.bill_class, 'billable');
+  near(row.cost_usd, 0.000125);
+  await resetMonth();
+});
+
 await check('the carried-over price functions no longer open to ai.usage_manage', async () => {
   assert.match(await refusal(PEOPLE.owner, 'ai_price_set', 'anthropic', 'x') ?? '', /admin only|permission denied/);
   assert.equal(await server('ai_price_set', 'anthropic', 'x'), 0);

@@ -1,8 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { callRole } from './roles.js';
+import { callRole, embed, embedQuery } from './roles.js';
 import { createAnthropicProvider } from './providers/anthropic.js';
-import { providerError, type CallRequest, type LlmProvider } from './types.js';
+import { providerError, type CallRequest, type EmbeddingProvider, type LlmProvider } from './types.js';
 
 const DB = 'https://fakeproject0.supabase.co';
 const HOLD_ID = '11111111-1111-4111-8111-111111111111';
@@ -22,7 +22,7 @@ const capBody = {
   request_id: 'req_018EeWyXxfu5pfWkrYcMdjWG',
 };
 
-describe('Anthropic role-lane metering', () => {
+describe('role-lane metering', () => {
   let rows: Record<string, unknown>[];
   beforeEach(() => {
     rows = [];
@@ -88,5 +88,33 @@ describe('Anthropic role-lane metering', () => {
     const provider = createAnthropicProvider({ client: { messages: { create } }, maxAttempts: 2, baseDelayMs: 0 });
     await expect(provider.call(config, request)).rejects.toThrow('provider:anthropic');
     expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes Gemini embedding costs through for billable ledger rows', async () => {
+    const provider: EmbeddingProvider = {
+      kind: 'gemini',
+      embed: vi.fn().mockResolvedValue({
+        vectors: [[0.1]], model: 'gemini-embedding-2', version: 'g2', dim: 1024,
+        cost_usd: 0.000125, provider: 'gemini', latency_ms: 5,
+      }),
+      embedQuery: vi.fn().mockResolvedValue({
+        image_vec: [0.1], text_vec: [0.2], provider: 'gemini', latency_ms: 5, cost_usd: 0.00025,
+      }),
+    };
+    const ctx = {
+      roles: { embed_text: { provider: 'gemini' as const, model: 'gemini-embedding-2' } },
+      providers: { embedding: { gemini: provider } },
+    };
+    await embed('embed_text', { texts: ['hello'] }, ctx);
+    await embedQuery('hello', ctx);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      call_site: 'role:embed_text', provider: 'gemini', model: 'gemini-embedding-2',
+      status: 'ok', cost_usd: 0.000125, cost_known: true,
+    });
+    expect(rows[1]).toMatchObject({
+      call_site: 'role:embed_query', provider: 'gemini', model: 'gemini-embedding-2',
+      status: 'ok', cost_usd: 0.00025, cost_known: true, unit_kind: 'query',
+    });
   });
 });

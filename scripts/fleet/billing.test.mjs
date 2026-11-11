@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   nextMonthStart, parsePriceSet, parseProviderBills, priceSar, priceSetSql, readWalletPosition, reconciliationDifferences,
-  runAddons, runBillingClose, runBillingCommand, runBillingReport, walletMonthIdentity,
+  printHelpIf, runAddons, runBillingClose, runBillingCommand, runBillingReport, walletMonthIdentity,
 } from './lib/billing.mjs';
 
 const NOW = new Date('2026-11-11T12:00:00Z');
@@ -312,6 +312,34 @@ describe('PITR fleet add-ons', () => {
 });
 
 describe('fleet billing commands', () => {
+  it.each([[['--on'], true], [['--off'], false]])('subscriptions %s calls the database switch with a reason', async (flag, enabled) => {
+    const calls = [];
+    const run = vi.fn(async (_company, sql) => {
+      calls.push(sql);
+      return [{ r: { ok: true, subscriptions_enabled: enabled, mode: 'wallet', activated: 0, charged_sar: 0 } }];
+    });
+    const logs = [];
+    const exit = await runBillingCommand({ args: ['subscriptions', '--slug', 'synthetic', ...flag, '--reason', 'owner step'], companies: [company], apply: true, runSqlFor: run, log: (line) => logs.push(line) });
+    expect(exit).toBe(0);
+    expect(calls).toEqual([`SELECT public.app_wallet_subscriptions_set(${enabled}) AS r`]);
+    expect(logs.join('\n')).toContain(`subscriptions ${enabled ? 'on' : 'off'}`);
+  });
+
+  it('subscriptions needs exactly one of --on or --off and a reason', async () => {
+    const run = vi.fn();
+    await expect(runBillingCommand({ args: ['subscriptions', '--slug', 'synthetic', '--reason', 'x'], companies: [company], apply: true, runSqlFor: run, log: () => {} })).rejects.toThrow('Pass exactly one of --on or --off.');
+    await expect(runBillingCommand({ args: ['subscriptions', '--slug', 'synthetic', '--on'], companies: [company], apply: true, runSqlFor: run, log: () => {} })).rejects.toThrow('Pass --reason.');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each(['billing', 'addons', 'billing-close', 'billing-report'])('%s --help prints the usage header and touches no company', (script) => {
+    const logs = [];
+    expect(printHelpIf(['--help'], new URL(`./${script}.mjs`, import.meta.url).href, (line) => logs.push(line))).toBe(true);
+    expect(logs.join('\n').length).toBeGreaterThan(40);
+    expect(logs.join('\n')).not.toContain('/**');
+    expect(printHelpIf(['--slug', 'synthetic'], new URL(`./${script}.mjs`, import.meta.url).href, () => {})).toBe(false);
+  });
+
   it.each([
     ['mode', ['mode', '--slug', 'synthetic', '--wallet', '--reason', 'approved migration']],
     ['price set', priceArgs],
@@ -322,6 +350,7 @@ describe('fleet billing commands', () => {
     ['floor', ['floor', '--slug', 'synthetic', '--sar', '200', '--reason', 'approved setting']],
     ['credit limit', ['credit-limit', '--slug', 'synthetic', '--sar', '300', '--reason', 'approved setting']],
     ['included storage', ['storage-gb', '--slug', 'synthetic', '--gb', '12', '--reason', 'approved setting']],
+    ['subscriptions on', ['subscriptions', '--slug', 'synthetic', '--on', '--reason', 'owner switch-on step 3']],
   ])('%s dry run prints a plan and performs no SQL write', async (_label, args) => {
     const run = vi.fn();
     const logs = [];

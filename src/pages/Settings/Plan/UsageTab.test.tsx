@@ -22,7 +22,7 @@ describe('Plan usage', () => {
     expect(text(renderer)).toContain('The information could not be loaded');
     (api.usage as Mock).mockResolvedValueOnce({ ...usage, by_service: [], by_day: [] });
     await click(button(renderer, 'Retry'));
-    expect(text(renderer)).toContain('Service use for this month will appear here once it is recorded.');
+    expect(text(renderer)).toContain('Charged service use for this month will appear here once the wallet is switched on. AI use stays on the AI use page.');
   });
 
   it('retains service usage after a failed refresh and recovers', async () => {
@@ -51,7 +51,7 @@ describe('Plan usage', () => {
     expect(text(renderer)).not.toContain('138.65 SAR');
     next.resolve({ ...usage, month: '2026-10-01', by_service: [], by_day: [] });
     await flush();
-    expect(text(renderer)).toContain('Service use for this month will appear here once it is recorded.');
+    expect(text(renderer)).toContain('Charged service use for this month will appear here once the wallet is switched on. AI use stays on the AI use page.');
     expect(api.usage).toHaveBeenLastCalledWith('2026-10-01');
   });
 

@@ -19,7 +19,7 @@ export default function UsageTab({ api = planApi }: { api?: PlanApi }) {
       <MonthPicker months={months} value={selectedMonth} onChange={(value) => setMonth(value === months[0] ? null : value)} />
       <PlanButton tone="secondary" disabled={read.loading} onClick={() => void read.reload()}><RefreshCw size={20} aria-hidden="true" />{t('Refresh', 'تحديث')}</PlanButton>
     </div>
-    <ReadBoundary read={read} t={t} isAr={isAr} showRefresh={false} empty={t('Service use for this month will appear here once it is recorded.', 'سيظهر استخدام الخدمات لهذا الشهر هنا عند تسجيله.')} isEmpty={(data) => !data.by_service.length && !data.by_day.length}>
+    <ReadBoundary read={read} t={t} isAr={isAr} showRefresh={false} empty={t('Charged service use for this month will appear here once the wallet is switched on. AI use stays on the AI use page.', 'سيظهر استخدام الخدمات المدفوع لهذا الشهر هنا بعد تفعيل المحفظة. يبقى استخدام الذكاء الاصطناعي في صفحة استخدام الذكاء الاصطناعي.')} isEmpty={(data) => !data.by_service.length && !data.by_day.length}>
       {(data) => <>
         <p className="sr-only" role="status">{t('Showing', 'عرض')} {monthText(data.month, isAr)}</p>
         <Panel title={t('Usage by service', 'الاستخدام حسب الخدمة')}>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { companiesFrom, monthBounds, optionValue } from './aiBilling.mjs';
 
 export { companiesFrom, monthBounds, optionValue };
@@ -450,6 +451,18 @@ export async function runBillingCommand({ args, companies, apply = false, runSql
         }
       }
     });
+  } else if (command === 'subscriptions') {
+    requireSlug(args);
+    if (args.includes('--on') === args.includes('--off')) throw new Error('Pass exactly one of --on or --off.');
+    const enabled = args.includes('--on');
+    const reason = requireReason(args);
+    await each(async (company) => {
+      log(`${company.slug}: ${apply ? 'switch' : 'would switch'} add-on subscriptions ${enabled ? 'on' : 'off'}; reason: ${reason}${enabled ? '; shadow add-ons become paid from today, prorated' : ''}${apply ? '' : ' (dry run; no write)'}`);
+      if (!apply) return;
+      const [row] = await runSqlFor(company, `SELECT public.app_wallet_subscriptions_set(${enabled}) AS r`);
+      const result = rpcResult(row);
+      log(`${company.slug}: subscriptions ${result.subscriptions_enabled ? 'on' : 'off'} (mode ${result.mode}); activated ${result.activated}, charged SAR ${money(result.charged_sar)}`);
+    });
   } else if (['discount', 'floor', 'credit-limit', 'storage-gb'].includes(command)) {
     requireSlug(args);
     const option = command === 'discount' ? 'pct' : command === 'storage-gb' ? 'gb' : 'sar';
@@ -471,7 +484,7 @@ export async function runBillingCommand({ args, companies, apply = false, runSql
       log(`${company.slug}: discount ${result.discount_pct}%, floor SAR ${money(result.floor_sar)}, credit limit SAR ${money(result.credit_limit_sar)}, included storage ${result.included_storage_gb} GB`);
     });
   } else {
-    throw new Error('Commands: mode, price set, price list, topup, adjust, refund, discount, floor, credit-limit, storage-gb.');
+    throw new Error('Commands: mode, subscriptions, price set, price list, topup, adjust, refund, discount, floor, credit-limit, storage-gb. Run with --help for usage.');
   }
   return trouble ? 1 : 0;
 }
@@ -525,4 +538,13 @@ export async function readWalletPosition(company, month, runSqlFor) {
     tax_exports_pending: pending.map((row) => row.payment_id),
     margin,
   };
+}
+
+/** Prints a fleet script's header comment and reports whether --help was asked; makes no network call. */
+export function printHelpIf(args, scriptUrl, log = console.log) {
+  if (!args.includes('--help') && !args.includes('-h')) return false;
+  const text = readFileSync(new URL(scriptUrl), 'utf8');
+  const header = /\/\*\*([\s\S]*?)\*\//.exec(text)?.[1] ?? '';
+  log(header.split('\n').map((line) => line.replace(/^\s*\* ?/, '')).join('\n').trim());
+  return true;
 }

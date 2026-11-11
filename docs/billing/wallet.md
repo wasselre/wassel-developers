@@ -208,6 +208,58 @@ The final migration adds six non-scoped Technical permissions and preserves exis
 
 Arabic and English owner-facing labels are in `20261112100007_wallet_permissions.sql`. Every people RPC checks its key and raises 42501 when absent; system owners follow the existing access helper.
 
+## Switching a company on (owner runbook)
+
+Every step is Wassel's (the owner's), done for one company at a time, on the test company first. Each fleet command is
+a dry run until `--apply`. Do the steps in this order; each one says how to check it and how to undo it.
+
+0. **Before you start.**
+   - Fill Wassel's and the company's buyer details: `node scripts/fleet/ai-billing.mjs configure …`. Top-ups refuse
+     without them.
+   - Close the previous AI month (`node scripts/fleet/ai-statements.mjs --month YYYY-MM --slug s --close`); the switch refuses while an earlier month is open.
+   - Decide who pays: grant `billing.pay` to the client's paying role in Roles. No role has it by default, because
+     it follows `ai.billing_pay`.
+   - Check: `node scripts/fleet/billing.mjs price list --slug s` shows every price you expect.
+1. **Prices.** `node scripts/fleet/billing.mjs price set --service k … --from <first of next month> --slug s --apply`
+   for every row that is still empty (base plans, WhatsApp lines).
+   - Check: `price list`.
+   - Undo: set the row again with `--unset` from the same month.
+2. **Wallet mode, on day 1 of a Riyadh month.** Days 2–3 are allowed but grant no included AI credit that month.
+   Later days need `--force` and a reason.
+   - Command: `node scripts/fleet/billing.mjs mode --slug s --wallet --reason "…" --apply`.
+   - Check: Settings → Plan and usage → Overview shows figures, no longer the "not switched on yet" line.
+   - Undo: `mode --postpaid --reason "…" --apply`. This needs a zero balance and no open holds.
+3. **Fund the wallet the same day** (BW-D2). AI is not a protected service, so it can use only the included credit
+   plus the balance above the protected floor (SAR 200 by default). Right after a day-1 switch with the standard plan
+   that is SAR 100 of AI; without a top-up, AI stops (`budget_reached`) once that is used. Until card top-ups are on,
+   do one of these:
+   - record the client's opening bank transfer: `node scripts/fleet/billing.mjs topup --slug s --amount N --ref <bank ref> --apply`;
+   - or lower the floor for now: `billing.mjs floor --slug s --sar 0 --reason "…" --apply`.
+
+   Check: the Overview's "Available" figure.
+4. **Add-on billing.** Run `node scripts/fleet/billing.mjs subscriptions --slug s --on --reason "…" --apply`. Add-ons
+   recorded while the wallet was off become paid from today, prorated.
+   - Then the reviewed capability change sets `walletEnabled` and `subscriptionsEnabled` in
+     `src/lib/isolation/billing.ts`, and the deploy opens `/api/billing/subscriptions`.
+   - Always do the database switch first. The Plan page offers storage packs only while the summary reports wallet mode.
+   - Check: `/api/billing/subscriptions` no longer answers 503, and the Storage tab shows "Add pack".
+   - Undo: `subscriptions --off`.
+5. **Card top-ups.**
+   1. Set the Vercel environment for that company: `APP_BILLING_ENABLED=true`, `APP_MOYASAR_SECRET_KEY` (an
+      `sk_test_` key first) and `APP_MOYASAR_WEBHOOK_TOKEN`, and register the webhook URL
+      `/api/billing/moyasar-webhook?token=…` in Moyasar.
+   2. The reviewed capability change sets `cardTopupsEnabled`; then deploy.
+   3. Make one test top-up and check it is credited once and that its tax export is listed.
+   4. Only then swap in the `sk_live_` key and set `APP_MOYASAR_LIVE_OK=true`.
+   - Undo: remove `APP_BILLING_ENABLED` (the routes answer 503 again).
+6. **PITR (optional).** Set `SUPABASE_ACCESS_TOKEN` and run `node scripts/fleet/addons.mjs --slug s` (dry run), then
+   `--apply`. It refuses unless the company is in wallet mode with subscriptions on and the wallet can pay.
+
+Known gaps (follow-ups):
+- `mode`'s dry run does not yet preview the switch window, open payments or the resulting AI budget (BW-D7).
+- `app_addon_request` can be called by a signed-in key holder while `/api/billing/subscriptions` answers 503; in shadow
+  mode it only records a shadow add-on (BW-D4).
+
 ## Local verification
 
 ```sh

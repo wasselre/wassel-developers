@@ -12,9 +12,10 @@
  */
 import { runSql } from './lib/supabase.mjs';
 import { readOnly } from './lib/apply.mjs';
-import { companiesFrom, errorText, riyadhDate, runAddons } from './lib/billing.mjs';
+import { companiesFrom, errorText, riyadhDate, runAddons, printHelpIf } from './lib/billing.mjs';
 
 const args = process.argv.slice(2);
+if (printHelpIf(args, import.meta.url)) process.exit(0);
 try {
   const apply = args.includes('--apply');
   const exitCode = await runAddons({

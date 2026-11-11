@@ -14,9 +14,11 @@ import { readOnly } from './lib/apply.mjs';
 import {
   companiesFrom, errorText, monthBounds, optionValue, parseProviderBills,
   readWalletPosition, riyadhDate, runBillingReport,
+  printHelpIf,
 } from './lib/billing.mjs';
 
 const args = process.argv.slice(2);
+if (printHelpIf(args, import.meta.url)) process.exit(0);
 try {
   const { month } = monthBounds(optionValue(args, 'month') ?? riyadhDate().slice(0, 7));
   const billsPath = optionValue(args, 'bills');

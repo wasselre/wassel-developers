@@ -73,6 +73,16 @@ describe('Plan storage', () => {
     expect(hasButton(renderer, 'Add pack')).toBe(true);
   });
 
+  it('does not offer a storage pack while the wallet is not switched on (BW-D3)', async () => {
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    const api = makeApi({ storage: vi.fn().mockResolvedValue(storage), storageHistory: vi.fn().mockResolvedValue([]), subscriptions: vi.fn().mockResolvedValue(subscriptions),
+      summary: vi.fn().mockResolvedValue({ ...summary, mode: 'ai_postpaid', shadow: true }) });
+    const renderer = await renderPlan(<StorageTab api={api} />);
+    expect(hasButton(renderer, 'Add pack')).toBe(false);
+    expect(api.requestSubscription).not.toHaveBeenCalled();
+  });
+
   it('shows plain file-type names and expands seven history rows to 30 days', async () => {
     const history = Array.from({ length: 30 }, (_, index) => ({ ...storageHistory[0]!, day: `2026-10-${String(index + 1).padStart(2, '0')}` }));
     const api = makeApi({

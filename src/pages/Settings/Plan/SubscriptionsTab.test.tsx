@@ -59,7 +59,18 @@ describe('Plan subscriptions', () => {
     expect(hasButton(renderer, 'Cancel')).toBe(true);
   });
 
+  it('keeps team requests but hides the storage pack while the wallet is not switched on (BW-D3)', async () => {
+    testEnvironment.permissions['billing.view'] = true;
+    testEnvironment.permissions['billing.subscriptions_manage'] = true;
+    testEnvironment.services['/api/billing/subscriptions'] = true;
+    const api = makeApi({ subscriptions: vi.fn().mockResolvedValue(subscriptions), summary: vi.fn().mockResolvedValue({ ...summary, mode: 'ai_postpaid', shadow: true }) });
+    const renderer = await renderPlan(<SubscriptionsTab api={api} />);
+    expect(hasButton(renderer, 'Add pack')).toBe(false);
+    expect(hasButton(renderer, 'Request')).toBe(true);
+  });
+
   it('confirms a storage charge before adding it and keeps team requests separate', async () => {
+    testEnvironment.permissions['billing.view'] = true;
     testEnvironment.permissions['billing.subscriptions_manage'] = true;
     testEnvironment.services['/api/billing/subscriptions'] = true;
     const priced = { ...subscriptions, catalogue: [{ ...subscriptions.catalogue[0]!, price_sar: 100 }, subscriptions.catalogue[1]!] };

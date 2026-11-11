@@ -104,11 +104,13 @@ export default function SubscriptionsTab({ api = planApi }: { api?: PlanApi }) {
             {!selfServe.length ? <PlanEmpty>{t('Add-ons available for your company will appear here.', 'ستظهر الإضافات المتاحة لشركتك هنا.')}</PlanEmpty> : <ul className="grid gap-3 sm:grid-cols-2">{selfServe.map((item, index) => {
               const storagePack = isStoragePack(item.item);
               const requestBusy = busy === `request-${item.item}`;
+              // BW-D3: a storage pack is added and charged at once, so it is offered only while the wallet is on.
+              const offerable = !storagePack || read.data?.summary?.shadow === false;
               return <li key={item.item} className="rounded-xl border border-brand-earth/20 p-4">
                 <h3 className="text-base font-bold text-brand-earth">{labelOf(isAr, item, item.item)}</h3>
                 <p className="my-2 text-base leading-7 text-brand-shade"><bdi>{item.price_sar === null ? storagePack ? t('Price to be set; nothing is charged now.', 'السعر يحدد لاحقاً، لن يُخصم شيء الآن.') : t('Price to be set', 'يحدد لاحقاً') : money(item.price_sar, isAr)}</bdi></p>
                 {!storagePack && <p className="mb-3 text-sm leading-6 text-brand-earth">{t('The team will confirm this add-on with you.', 'سيؤكد الفريق هذه الإضافة معك.')}</p>}
-                {canManage && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={requestBusy} disabled={busy !== '' || (storagePack && readOnly)} onClick={() => {
+                {canManage && offerable && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={requestBusy} disabled={busy !== '' || (storagePack && readOnly)} onClick={() => {
                   setNotice('');
                   setFailed(null);
                   setPackIssue(null);

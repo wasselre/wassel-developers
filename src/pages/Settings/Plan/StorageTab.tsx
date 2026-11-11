@@ -126,12 +126,14 @@ export default function StorageTab({ api = planApi }: { api?: PlanApi }) {
                 const hasOpenRequest = openRequests.some((request) => request.item === pack.item);
                 const outcome = packOutcomes[pack.item];
                 const readOnly = data.summary?.state === 'read_only';
+                // BW-D3: packs are charged only once the wallet is switched on; never offer a charge that would not happen.
+                const walletOn = data.summary?.shadow === false;
                 return <li key={pack.item} className="rounded-xl border border-brand-earth/20 p-4">
                   <div className="flex flex-wrap items-center gap-2"><h3 className="text-base font-bold text-brand-earth">{labelOf(isAr, pack, pack.item)}</h3>{outcome === 'added' && <StatusChip tone="success">{t('Added', 'أُضيفت')}</StatusChip>}</div>
                   <p className="my-2 text-base"><bdi>{pack.price_sar === null ? t('Price to be set; nothing is charged now.', 'السعر يحدد لاحقاً، لن يُخصم شيء الآن.') : money(pack.price_sar, isAr)}</bdi></p>
                   {hasOpenRequest && <p role="status" className="mb-2 text-sm leading-6 text-brand-earth">{t('A request for this pack is already open.', 'يوجد طلب مفتوح لهذه الحزمة بالفعل.')}</p>}
-                  {canManage && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={busy === pack.item} disabled={busy !== '' || hasOpenRequest || readOnly} onClick={() => { setNotice(null); setFailedPack(null); setPackIssue(null); setSelectedPack(pack); }}>{busy === pack.item ? t('Adding…', 'جارٍ الإضافة…') : t('Add pack', 'إضافة الحزمة')}</PlanButton>}
-                  {canManage && readOnly && <p className="mt-2 text-sm leading-6 text-brand-earth">{t('New paid services are paused until the amount due is paid.', 'تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق.')}</p>}
+                  {canManage && walletOn && <PlanButton tone={index === 0 ? 'primary' : 'secondary'} busy={busy === pack.item} disabled={busy !== '' || hasOpenRequest || readOnly} onClick={() => { setNotice(null); setFailedPack(null); setPackIssue(null); setSelectedPack(pack); }}>{busy === pack.item ? t('Adding…', 'جارٍ الإضافة…') : t('Add pack', 'إضافة الحزمة')}</PlanButton>}
+                  {canManage && walletOn && readOnly && <p className="mt-2 text-sm leading-6 text-brand-earth">{t('New paid services are paused until the amount due is paid.', 'تم إيقاف الخدمات المدفوعة الجديدة حتى سداد المبلغ المستحق.')}</p>}
                 </li>;
               })}</ul>
               {openRequests.length > 0 && <div className="mt-5 border-t border-brand-earth/10 pt-4"><h3 className="mb-3 text-base font-bold text-brand-earth">{t('Open storage requests', 'طلبات التخزين المفتوحة')}</h3><ul className="space-y-3">{openRequests.map((request) => {

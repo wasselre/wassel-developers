@@ -97,20 +97,29 @@ export function testCompanySelection(registry, { testSlug, testSlugs: suppliedTe
 }
 
 function writeFileRegistry(file, companies) {
+  let current = {};
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) current = parsed;
+  } catch (error) {
+    if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
   const sorted = Object.fromEntries(Object.entries(companies).sort(([a], [b]) => a.localeCompare(b)));
-  writeFileSync(file, `${JSON.stringify({ companies: sorted }, null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify({ ...current, companies: sorted }, null, 2)}\n`);
 }
 
 export async function upsertCompany(company, { source = registrySource(), run, file = REGISTRY_FILE } = {}) {
   if (!company?.slug) throw new Error('A company needs a slug.');
-  const normalized = withDefaults({ [company.slug]: company })[company.slug];
   if (source === 'control') {
+    const normalized = withDefaults({ [company.slug]: company })[company.slug];
     await (run ?? controlRunner())(`SELECT control_private.company_upsert(${literal(JSON.stringify(normalized))}::jsonb)`);
     return;
   }
   if (source !== 'file') throw new Error(`Unknown registry source: ${source}`);
   const { companies } = fileRegistry(file);
-  companies[company.slug] = normalized;
+  companies[company.slug] = withDefaults({
+    [company.slug]: { ...companies[company.slug], ...company },
+  })[company.slug];
   writeFileRegistry(file, companies);
 }
 

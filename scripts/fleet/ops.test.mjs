@@ -98,6 +98,39 @@ describe('registry sources', () => {
     expect(text).toMatch(/\n {2}"companies"/);
     expect(text.endsWith('\n')).toBe(true);
   });
+
+  it('keeps other top-level keys byte-for-byte through upserts and status changes', async () => {
+    const file = join(temporary(), 'registry.json');
+    const expected = {
+      companies: { test: { slug: 'test', ref, origin: 'https://test.example.invalid' } },
+      onboarding: { test: { steps: [{ id: 'workspace', done: true }, { id: 'connect', done: false }] } },
+      other: 1,
+    };
+    writeFileSync(file, `${JSON.stringify(expected, null, 2)}\n`);
+
+    await upsertCompany({ slug: 'alpha', ref, origin: 'https://alpha.example.invalid' }, { source: 'file', file });
+    expected.companies = {
+      alpha: { slug: 'alpha', ref, origin: 'https://alpha.example.invalid', ring: 'rest', status: 'active', edition: 'developers' },
+      test: { slug: 'test', ref, origin: 'https://test.example.invalid', ring: 'test', status: 'active', edition: 'developers' },
+    };
+    expect(readFileSync(file, 'utf8')).toBe(`${JSON.stringify(expected, null, 2)}\n`);
+
+    await setCompanyStatus('test', 'suspended', { source: 'file', file });
+    expected.companies.test.status = 'suspended';
+    expect(readFileSync(file, 'utf8')).toBe(`${JSON.stringify(expected, null, 2)}\n`);
+  });
+
+  it('keeps unknown company fields when other fields are upserted', async () => {
+    const file = registryFile({
+      test: { slug: 'test', ref, origin: 'https://test.example.invalid', unknown: { keep: ['this'] } },
+    });
+    await upsertCompany({ slug: 'test', origin: 'https://changed.example.invalid' }, { source: 'file', file });
+    expect(JSON.parse(readFileSync(file, 'utf8')).companies.test).toMatchObject({
+      ref,
+      origin: 'https://changed.example.invalid',
+      unknown: { keep: ['this'] },
+    });
+  });
 });
 
 describe('safe control values', () => {

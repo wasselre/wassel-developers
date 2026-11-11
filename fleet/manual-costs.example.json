@@ -1,0 +1,25 @@
+{
+  "rows": [
+    {
+      "slug": "fake-company-one",
+      "provider": "duoplus",
+      "item": "subscription",
+      "amountUsd": 0,
+      "source": "manual"
+    },
+    {
+      "slug": "fake-company-two",
+      "provider": "dataimpulse",
+      "item": "bandwidth",
+      "amountUsd": 0,
+      "source": "manual"
+    },
+    {
+      "slug": null,
+      "provider": "dataimpulse",
+      "item": "shared subscription",
+      "amountUsd": 0,
+      "source": "manual"
+    }
+  ]
+}

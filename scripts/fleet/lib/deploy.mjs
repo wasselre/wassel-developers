@@ -5,6 +5,8 @@
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api } from './supabase.mjs';
@@ -12,7 +14,9 @@ import { readCompanySecretsAsync, writeCompanySecretsAsync } from './secrets.mjs
 import { fetchStorageServiceKey } from './outsideBackup.mjs';
 import { runSql } from './supabase.mjs';
 import {
-  DEFAULT_WORKER_TEMPLATE, assertWorkerTemplate, newWorkerSecret, planDeploy, renderFlyToml, runPlan, workerSecrets, workerVaultSql,
+  DEFAULT_WORKER_TEMPLATE, WORKER_DOCKERFILE, assertWorkerTemplate, checkWorkerHealth, clearWorkerVaultSql, enableFileTaggingSql,
+  expectedLanes, featuresInPlanSql, lanesSwitchedOn, newWorkerSecret, parseFeaturesInPlan, planDeploy, planDestroy, renderFlyToml,
+  runPlan, workerAppName, workerSecrets, workerUrl, workerVaultSql, workerWakeStatusSql,
 } from './workers.mjs';
 
 export const SUPABASE_REMOTE_FLAG = '--remote';
@@ -26,9 +30,9 @@ function allowWrites(env) {
 }
 
 /** Runs without a shell, always closes stdin, bounds output and terminates a stuck child. */
-export function command(file, args, { input, env = process.env, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS } = {}) {
+export function command(file, args, { input, env = process.env, cwd, timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(file, args, { env, cwd, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -149,65 +153,191 @@ export async function functionVersions(company, { apiImpl = api, env = process.e
   }));
 }
 
-/** Deploys the existing combined worker plan, including its sleeping-at-zero checks. */
+export const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const WORKER_CHECK_TIMEOUT_MS = 60_000;
+const defaultCompanySql = (target, sql) => runSql(target.ref, sql);
+const defaultServiceKey = (target) => fetchStorageServiceKey(target, { apiImpl: api });
+
 /**
- * The company's own worker secret: reused when stored, otherwise made once, stored in the fleet secret
- * store and written with the worker address into that company's Vault, so its wake trigger and its
- * worker agree. Never taken from the operator's environment, so no two companies share one (BW6-2).
+ * Reads the company's plan and the lanes' own configs: which lanes the worker should start, which it
+ * should refuse as not in the plan, and whether file tagging is switched on.
  */
-export async function ensureWorkerSecret(company, {
-  readSecrets = readCompanySecretsAsync, writeSecrets = writeCompanySecretsAsync,
-  runCompanySql = (target, sql) => runSql(target.ref, sql), random,
-} = {}) {
-  const stored = await readSecrets(company.slug);
-  const existing = stored.AI_WORKER_SECRET ?? stored.AI_WORKER_WAKE_SECRET;
-  const secret = existing ?? newWorkerSecret(random);
-  if (!existing || !stored.AI_WORKER_SECRET) await writeSecrets(company.slug, { AI_WORKER_SECRET: secret });
-  // The vault pair is written on every deploy (the statement creates or updates), so a write that failed
-  // once, or a secret stored under the old name, is repaired by the next deploy (BW6-5).
-  try { await runCompanySql(company, workerVaultSql({ slug: company.slug, secret })); }
-  catch { throw new Error(`Could not store the worker secret in ${company.slug}'s vault; provider detail redacted.`); }
-  return { secret, created: !existing };
+export async function workerLanesForCompany(company, { runCompanySql = defaultCompanySql, readConfig } = {}) {
+  let inPlan;
+  try { inPlan = parseFeaturesInPlan(await runCompanySql(company, featuresInPlanSql())); }
+  catch { throw new Error(`Could not read ${company.slug}'s plan for the AI worker; provider detail redacted.`); }
+  return expectedLanes({ switchedOn: lanesSwitchedOn(readConfig), inPlan });
 }
 
+/**
+ * The company's own worker secret: the stored one, or a new one when none is stored or --rotate-secret
+ * asks for it. Never taken from the operator's environment, so no two companies share one (BW6-2). The
+ * fleet store is written first: a value stored there but not yet live is used for both sides next time.
+ */
+export async function chooseWorkerSecret(company, {
+  readSecrets = readCompanySecretsAsync, writeSecrets = writeCompanySecretsAsync, rotate = false, random,
+} = {}) {
+  const stored = await readSecrets(company.slug);
+  const previous = stored.AI_WORKER_SECRET ?? stored.AI_WORKER_WAKE_SECRET ?? null;
+  const secret = rotate || !previous ? newWorkerSecret(random) : previous;
+  if (secret !== stored.AI_WORKER_SECRET) await writeSecrets(company.slug, { AI_WORKER_SECRET: secret });
+  return { secret, previous, changed: secret !== previous };
+}
+
+async function timedFetch(fetchImpl, url, init, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try { return await fetchImpl(url, { ...init, signal: controller.signal }); }
+  finally { clearTimeout(timer); }
+}
+
+const reasonOf = (error) => (error?.name === 'AbortError' ? 'timed out' : 'no answer');
+
+/**
+ * After a deploy: an authenticated POST /wake must answer 202, then GET /health must list exactly the
+ * expected lanes, refuse only lanes outside the plan, and report this release. No secret in any message.
+ */
+export async function checkWorkerAfterDeploy(company, {
+  secret, expected, sha, fetchImpl = fetch, timeoutMs = WORKER_CHECK_TIMEOUT_MS,
+}) {
+  const base = workerUrl(company.slug);
+  let wake;
+  try { wake = await timedFetch(fetchImpl, `${base}/wake`, { method: 'POST', headers: { authorization: `Bearer ${secret}` } }, timeoutMs); }
+  catch (error) { throw new Error(`${company.slug}'s AI worker did not answer the wake (${reasonOf(error)}).`); }
+  if (wake.status !== 202) throw new Error(`${company.slug}'s AI worker answered the wake with ${wake.status}, not 202.`);
+  let health;
+  try {
+    const response = await timedFetch(fetchImpl, `${base}/health`, { method: 'GET' }, timeoutMs);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    health = await response.json();
+  } catch (error) {
+    const detail = /^HTTP \d+$/.test(error?.message ?? '') ? error.message : reasonOf(error);
+    throw new Error(`${company.slug}'s AI worker /health failed (${detail}).`);
+  }
+  const problems = checkWorkerHealth(health, { ...expected, sha });
+  if (problems.length) throw new Error(`${company.slug}'s AI worker /health does not match its plan: ${problems.join('; ')}.`);
+  return health;
+}
+
+/**
+ * Deploys one company's combined AI worker to the contract in infra/ai-worker/README.md: only when a
+ * switched-on lane is in its plan; app secret and vault pair written together and put back if the vault
+ * write or the deploy fails; one machine; file tagging switched on only when its lane starts; then the
+ * wake and health checks. `image` is optional: without one, infra/ai-worker/Dockerfile is built.
+ */
 export async function deployWorker(company, image, {
   exec = command, env = process.env, readSecrets = readCompanySecretsAsync, writeSecrets = writeCompanySecretsAsync,
-  runCompanySql, templatePath = DEFAULT_WORKER_TEMPLATE, templateExists,
-  fetchServiceKey = (target) => fetchStorageServiceKey(target, { apiImpl: api }),
+  runCompanySql = defaultCompanySql, templatePath = DEFAULT_WORKER_TEMPLATE, templateExists, readConfig,
+  fetchServiceKey = defaultServiceKey, fetchImpl = fetch, sha, rotateSecret = false, random,
+  root = REPOSITORY_ROOT, log = () => {}, checkTimeoutMs,
 } = {}) {
   allowWrites(env);
   assertWorkerTemplate(templatePath, templateExists);
-  const plan = planDeploy({ company, lanesOn: ['release'], image });
-  const { secret: workerSecret } = await ensureWorkerSecret(company, { readSecrets, writeSecrets, runCompanySql });
+  const expected = await workerLanesForCompany(company, { runCompanySql, readConfig });
+  if (!expected.start.length) {
+    return { skipped: 'no switched-on AI lane is in this company\'s plan: no worker', lanes: [] };
+  }
+  const slug = company.slug;
+  const name = workerAppName(slug);
+  const { secret, previous, changed } = await chooseWorkerSecret(company, { readSecrets, writeSecrets, rotate: rotateSecret, random });
   // The service key can be read again from the Management API, so it is fetched here and never stored.
   const serviceRoleKey = await fetchServiceKey(company);
-  const deployStep = plan.find((step) => step.kind === 'deploy_image');
-  plan.find((step) => step.kind === 'set_secrets').detail.secrets = workerSecrets({
-    slug: company.slug, ref: company.ref, origin: company.origin, workerSecret, serviceRoleKey, env,
-  }, company);
-  let temporaryDirectory;
+  const plan = planDeploy({
+    company, lanesOn: expected.start, image, sha, dockerfile: join(root, WORKER_DOCKERFILE),
+  });
+  const [createStep, secretsStep, deployStep, scaleStep] = plan;
+  secretsStep.detail.secrets = workerSecrets({ slug, ref: company.ref, origin: company.origin, workerSecret: secret, serviceRoleKey, env }, company);
+  const run = (steps) => runPlan(steps, {
+    exec: async (file, args, options = {}) => {
+      try {
+        return await exec(file, args, { ...options, env, cwd: root });
+      } catch (error) {
+        if (args[0] === 'apps' && args[1] === 'create' && /already exists|already taken/i.test(error?.message ?? '')) return null;
+        throw error;
+      }
+    },
+    dryRun: false,
+    log,
+  });
+  // Puts the staged app secret, the vault pair and the fleet store back as they were before this deploy.
+  const undo = async () => {
+    if (!changed) return [];
+    const left = [];
+    try {
+      await run([previous
+        ? { kind: 'set_secrets', detail: { name, secrets: { AI_WORKER_SECRET: previous } } }
+        : { kind: 'unset_secret', detail: { name, secret: 'AI_WORKER_SECRET' } }]);
+    } catch { left.push('the app secret'); }
+    try { await runCompanySql(company, previous ? workerVaultSql({ slug, secret: previous }) : clearWorkerVaultSql()); }
+    catch { left.push('the vault pair'); }
+    if (previous) {
+      try { await writeSecrets(slug, { AI_WORKER_SECRET: previous }); } catch { left.push('the fleet secret store'); }
+    }
+    return left;
+  };
+  const undoNote = (left) => {
+    if (!changed) return 'The worker secret was not changed.';
+    return left.length
+      ? `Could not put back ${left.join(', ')}; deploy again to make them agree.`
+      : 'The worker secret was put back as it was.';
+  };
+
+  // The rendered config sits beside the template, so its relative build paths keep their meaning.
+  const config = join(root, 'infra', 'ai-worker', `.fleet-${slug}-${randomBytes(4).toString('hex')}.toml`);
   try {
-    const rendered = renderFlyToml(readFileSync(templatePath, 'utf8'), { slug: company.slug, region: company.flyRegion ?? 'bom' });
-    temporaryDirectory = mkdtempSync(join(tmpdir(), 'fleet-wave-worker-'));
-    const config = join(temporaryDirectory, 'fly.toml');
-    writeFileSync(config, rendered);
+    writeFileSync(config, renderFlyToml(readFileSync(templatePath, 'utf8'), { slug, region: company.flyRegion ?? 'bom' }));
     deployStep.detail.config = config;
-    await runPlan(plan, {
-      exec: async (file, args, options = {}) => {
-        try {
-          return await exec(file, args, { ...options, env });
-        } catch (error) {
-          if (args[0] === 'apps' && args[1] === 'create' && /already exists|already taken/i.test(error?.message ?? '')) return null;
-          throw error;
-        }
-      },
-      dryRun: false,
-      log: () => {},
-    });
-    return { image: deployStep.detail.image };
+    await run([createStep, secretsStep]); // --stage: nothing goes live before the deploy
+    try { await runCompanySql(company, workerVaultSql({ slug, secret })); }
+    catch {
+      throw new Error(`Could not store the worker secret in ${slug}'s vault. ${undoNote(await undo())} Provider detail redacted.`);
+    }
+    try { await run([deployStep, scaleStep]); }
+    catch (error) {
+      throw new Error(`${slug}'s AI worker deploy failed: ${error?.message ?? 'provider error'}. ${undoNote(await undo())}`);
+    }
   } finally {
-    if (temporaryDirectory) rmSync(temporaryDirectory, { recursive: true, force: true });
+    rmSync(config, { force: true });
   }
+  if (expected.fileTagging) {
+    try { await runCompanySql(company, enableFileTaggingSql()); }
+    catch { throw new Error(`${slug}'s AI worker is deployed but file tagging could not be switched on; provider detail redacted.`); }
+  }
+  await checkWorkerAfterDeploy(company, { secret, expected, sha, fetchImpl, ...(checkTimeoutMs ? { timeoutMs: checkTimeoutMs } : {}) });
+  return { image: image ?? null, sha: sha ?? null, lanes: expected.start, secret: changed ? (previous ? 'rotated' : 'created') : 'kept' };
+}
+
+/**
+ * Removes one company's AI worker: the vault pair first so the database stops posting, then the Fly app,
+ * then public.ai_worker_wake_status() must report configured: false.
+ */
+export async function destroyWorker(company, {
+  exec = command, env = process.env, runCompanySql = defaultCompanySql, log = () => {},
+} = {}) {
+  allowWrites(env);
+  try { await runCompanySql(company, clearWorkerVaultSql()); }
+  catch { throw new Error(`Could not clear ${company.slug}'s worker vault pair; the Fly app was not touched. Provider detail redacted.`); }
+  await runPlan(planDestroy({ company }), {
+    exec: async (file, args, options = {}) => {
+      try {
+        return await exec(file, args, { ...options, env });
+      } catch (error) {
+        // An app that is already gone is the state this command wants.
+        if (/not found|could not find|does not exist/i.test(error?.message ?? '')) return null;
+        throw error;
+      }
+    },
+    dryRun: false,
+    log,
+  });
+  let status;
+  try {
+    const result = await runCompanySql(company, workerWakeStatusSql());
+    status = (Array.isArray(result) ? result[0] : result)?.status;
+    if (typeof status === 'string') status = JSON.parse(status);
+  } catch { throw new Error(`${company.slug}'s worker is destroyed but its wake status could not be read; provider detail redacted.`); }
+  if (status?.configured !== false) throw new Error(`${company.slug}'s wake status still reports configured after the vault pair was cleared.`);
+  return { destroyed: workerAppName(company.slug), configured: false };
 }
 
 /**

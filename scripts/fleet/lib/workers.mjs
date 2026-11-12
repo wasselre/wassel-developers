@@ -3,12 +3,85 @@
  * by default; secrets travel to `fly secrets import` on stdin and are never written to the log.
  */
 // Shared provider keys (owner decision D14); the worker reads either Anthropic name.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { literal } from './registry.mjs';
 
 export const SHARED_KEY_NAMES = ['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY'];
 export const DEFAULT_WORKER_TEMPLATE = 'infra/ai-worker/fly.toml';
+export const WORKER_DOCKERFILE = 'infra/ai-worker/Dockerfile';
+
+/**
+ * The combined worker's lanes as worker/src/aiWorker/lanes.ts declares them (key, the plan feature
+ * it needs, its own config file). A test keeps this list equal to lanes.ts.
+ */
+export const WORKER_LANES = Object.freeze([
+  { key: 'fileAi', feature: 'file_tagging', config: 'file-ai.json' },
+  { key: 'transcription', feature: 'transcription', config: 'transcription.json' },
+  { key: 'studioDesigner', feature: 'image_design', config: 'studio-designer.json' },
+  { key: 'brochures', feature: 'brochure_design', config: 'studio-brochures.json' },
+  { key: 'writerBackup', feature: 'studio_writer', config: 'studio-writer.json' },
+]);
+
+const readShippedConfig = (name) => JSON.parse(readFileSync(new URL(`../../../config/${name}`, import.meta.url), 'utf8'));
+
+/** The lanes whose own config file says activation.enabled: true, as the worker decides at start. */
+export function lanesSwitchedOn(readConfig = readShippedConfig) {
+  return WORKER_LANES.filter((lane) => readConfig(lane.config)?.activation?.enabled === true);
+}
+
+/** Asks the company's plan which lane features it offers (public.ai_worker_features_in_plan). */
+export function featuresInPlanSql() {
+  return `SELECT public.ai_worker_features_in_plan(ARRAY[${WORKER_LANES.map((lane) => literal(lane.feature)).join(', ')}]::text[]) AS features;`;
+}
+
+export function parseFeaturesInPlan(result) {
+  const row = Array.isArray(result) ? result[0] : result;
+  let value = row?.features;
+  if (typeof value === 'string') value = JSON.parse(value);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The plan read returned no feature list.');
+  return value;
+}
+
+/**
+ * Which lanes the worker should start for this plan and these configs, and which switched-on lanes it
+ * should refuse as "not in the plan". File tagging is switched on only when its lane starts.
+ */
+export function expectedLanes({ switchedOn, inPlan }) {
+  const start = switchedOn.filter((lane) => inPlan?.[lane.feature] === true).map((lane) => lane.key);
+  const notInPlan = switchedOn.filter((lane) => inPlan?.[lane.feature] !== true).map((lane) => lane.key);
+  return { start, notInPlan, fileTagging: start.includes('fileAi') };
+}
+
+/** Problems in the worker's GET /health answer against the expected lanes and release; none is a pass. */
+export function checkWorkerHealth(body, { start, notInPlan = [], sha } = {}) {
+  if (!body || !Array.isArray(body.lanes)) return ['/health did not list its lanes'];
+  const problems = [];
+  const missing = start.filter((key) => !body.lanes.includes(key));
+  const extra = body.lanes.filter((key) => !start.includes(key));
+  if (missing.length) problems.push(`lanes not started: ${missing.join(', ')}`);
+  if (extra.length) problems.push(`lanes started that the plan or configs do not expect: ${extra.join(', ')}`);
+  for (const refused of Array.isArray(body.refused) ? body.refused : []) {
+    const expected = notInPlan.includes(refused?.lane) && /^not in the plan\b/.test(String(refused?.reason ?? ''));
+    // The worker reports names and reasons only, never values (infra/ai-worker/README.md).
+    if (!expected) problems.push(`lane ${String(refused?.lane).slice(0, 40)} refused: ${String(refused?.reason).slice(0, 200)}`);
+  }
+  if (sha && body.sha !== sha) problems.push(`/health reports release ${String(body.sha).slice(0, 40)}, not ${sha}`);
+  return problems;
+}
+
+export function clearWorkerVaultSql() {
+  return "DELETE FROM vault.secrets WHERE name IN ('ai_worker_secret', 'ai_worker_url');";
+}
+
+export function workerWakeStatusSql() {
+  return 'SELECT public.ai_worker_wake_status() AS status;';
+}
+
+/** Switches file tagging on (never off), the same singleton row the enqueue reads. */
+export function enableFileTaggingSql() {
+  return 'UPDATE public.file_enrichment_settings SET is_enabled = true WHERE id AND is_enabled IS NOT TRUE;';
+}
 
 const REF_PATTERN = /^[a-z0-9]{20}$/;
 
@@ -100,13 +173,16 @@ function anyLaneOn(lanesOn) {
 }
 
 /** One app at most: every enabled lane shares the same deployment steps. */
-export function planDeploy({ company, lanesOn, image, org = 'wassel', config = DEFAULT_WORKER_TEMPLATE }) {
+export function planDeploy({
+  company, lanesOn, image, org = 'wassel', config = DEFAULT_WORKER_TEMPLATE, dockerfile = WORKER_DOCKERFILE, sha,
+}) {
   if (!anyLaneOn(lanesOn)) return [{ kind: 'skip', detail: 'no lane switched on: no worker' }];
   const name = workerAppName(company?.slug);
   return [
     { kind: 'create_app', detail: { name, org: company?.flyOrg ?? org } },
     { kind: 'set_secrets', detail: { name } },
-    { kind: 'deploy_image', detail: { name, image: image ?? `registry.fly.io/${name}:latest`, config } },
+    // Without an image the deploy builds infra/ai-worker/Dockerfile from the repository root.
+    { kind: 'deploy_image', detail: { name, image: image ?? null, dockerfile: image ? null : dockerfile, config, sha: sha ?? null } },
     { kind: 'scale_zero_check', detail: { name } },
   ];
 }
@@ -129,8 +205,15 @@ function commandFor(step) {
       // --stage sets the secrets without a release, so a redeploy starts only the new image (fly.md).
       return { args: ['secrets', 'import', '-a', detail.name, '--stage'], input, secretCount: Object.keys(secrets).length };
     }
-    case 'deploy_image':
-      return { args: ['deploy', '-a', detail.name, '--image', detail.image, '--config', detail.config, '--strategy', 'immediate'] };
+    case 'deploy_image': {
+      if (detail.sha !== null && detail.sha !== undefined && !/^[0-9a-f]{7,40}$/.test(detail.sha)) throw new Error('RELEASE_SHA must be a commit sha.');
+      const source = detail.image ? ['--image', detail.image] : ['--dockerfile', detail.dockerfile];
+      // --ha=false: one machine only (infra/ai-worker/README.md); RELEASE_SHA is what /health reports.
+      return { args: ['deploy', '-a', detail.name, '--config', detail.config, ...source, '--ha=false', '--strategy', 'immediate',
+        ...(detail.sha ? ['--env', `RELEASE_SHA=${detail.sha}`] : [])] };
+    }
+    case 'unset_secret':
+      return { args: ['secrets', 'unset', '-a', detail.name, '--stage', detail.secret] };
     case 'scale_zero_check':
       return { args: ['scale', 'show', '-a', detail.name] };
     case 'destroy_app':
@@ -140,7 +223,7 @@ function commandFor(step) {
   }
 }
 
-const displayArg = (value) => /^[A-Za-z0-9_./:@-]+$/.test(String(value)) ? String(value) : JSON.stringify(String(value));
+const displayArg = (value) => /^[A-Za-z0-9_./:@=-]+$/.test(String(value)) ? String(value) : JSON.stringify(String(value));
 
 export async function runPlan(steps, { exec, dryRun = true, log = console.log } = {}) {
   for (const step of steps) {

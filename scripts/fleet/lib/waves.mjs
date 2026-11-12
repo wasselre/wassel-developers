@@ -221,8 +221,11 @@ export async function runWaves(deps, record) {
             entry.waves.worker = { status: 'skipped', reason: plan[0].detail };
           } else {
             const image = plan.find((step) => step.kind === 'deploy_image').detail.image;
-            const deployed = await deps.deployWorker(company, image);
-            entry.waves.worker = { status: 'ok', image: deployed?.image ?? deployed ?? image };
+            // deployWorker reads the company's plan itself and skips a company with no lane in it.
+            const deployed = await deps.deployWorker(company, image, { sha: record.sha });
+            entry.waves.worker = deployed?.skipped
+              ? { status: 'skipped', reason: deployed.skipped }
+              : { status: 'ok', image: deployed?.image ?? (typeof deployed === 'string' ? deployed : image) ?? null, lanes: deployed?.lanes };
           }
         } catch (error) {
           return failed(deps, record, company, number, 'worker', error);

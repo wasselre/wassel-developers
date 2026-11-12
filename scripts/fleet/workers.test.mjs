@@ -3,7 +3,7 @@
  * runners and spawned CLI dry-runs. No test contacts a provider or uses a real credential.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -172,7 +172,7 @@ describe('running a plan without exposing secrets', () => {
     expect(output).toContain('DRY-RUN fly apps create wd-acme-ai --org wassel');
     expect(output).toContain('DRY-RUN fly secrets import -a wd-acme-ai');
     expect(output).toContain('7 secrets');
-    expect(output).toContain('DRY-RUN fly deploy -a wd-acme-ai --image registry.example.invalid/worker:fake1 --config /tmp/rendered-fly.toml --strategy immediate');
+    expect(output).toContain('DRY-RUN fly deploy -a wd-acme-ai --config /tmp/rendered-fly.toml --image registry.example.invalid/worker:fake1 --ha=false --strategy immediate');
     expect(output).toContain('DRY-RUN fly scale show -a wd-acme-ai');
     expect(output).not.toContain('scale count');
     for (const secret of [WAKE, 'synthetic-anthropic-value', 'synthetic-fal-value', 'synthetic-service-key']) expect(output).not.toContain(secret);
@@ -236,64 +236,6 @@ describe('per-company worker secret and the template check (BW6-1, BW6-2, BW6-4)
     expect(assertWorkerTemplate('x.toml', () => true)).toBe('x.toml');
   });
 
-  it('makes one secret per company, stores it and writes the vault pair to that company only', async () => {
-    const { ensureWorkerSecret } = await import('./lib/deploy.mjs');
-    const stored = {};
-    const sent = [];
-    const deps = {
-      readSecrets: async (slug) => stored[slug] ?? {},
-      writeSecrets: async (slug, values) => { stored[slug] = { ...(stored[slug] ?? {}), ...values }; },
-      runCompanySql: async (company, sql) => { sent.push({ ref: company.ref, sql }); },
-    };
-    const first = await ensureWorkerSecret(COMPANY, deps);
-    const other = await ensureWorkerSecret({ slug: 'other', ref: OTHER_REF, origin: 'https://other.example.invalid' }, deps);
-    expect(first.created).toBe(true);
-    expect(first.secret).not.toBe(other.secret);
-    expect(first.secret.length).toBeGreaterThanOrEqual(43);
-    expect(stored.acme.AI_WORKER_SECRET).toBe(first.secret);
-    expect(sent.map((entry) => entry.ref)).toEqual([REF, OTHER_REF]);
-    expect(sent[0].sql).toContain('ai_worker_secret');
-    expect(sent[0].sql).toContain('https://wd-acme-ai.fly.dev');
-    expect(sent[0].sql).not.toContain(other.secret);
-    const again = await ensureWorkerSecret(COMPANY, deps);
-    expect(again).toEqual({ secret: first.secret, created: false });
-    // The vault pair is rewritten on every deploy, with the same stored secret (BW6-5).
-    expect(sent).toHaveLength(3);
-    expect(sent[2].ref).toBe(REF);
-    expect(sent[2].sql).toContain('ai_worker_secret');
-  });
-
-  it('repairs the vault on the next deploy when the first vault write failed (BW6-5)', async () => {
-    const { ensureWorkerSecret } = await import('./lib/deploy.mjs');
-    const stored = {};
-    let fail = true;
-    const sent = [];
-    const deps = {
-      readSecrets: async (slug) => stored[slug] ?? {},
-      writeSecrets: async (slug, values) => { stored[slug] = { ...(stored[slug] ?? {}), ...values }; },
-      runCompanySql: async (company, sql) => { if (fail) throw new Error('down'); sent.push(sql); },
-    };
-    await expect(ensureWorkerSecret(COMPANY, deps)).rejects.toThrow(/vault/);
-    fail = false;
-    const retry = await ensureWorkerSecret(COMPANY, deps);
-    expect(retry.secret).toBe(stored.acme.AI_WORKER_SECRET);
-    expect(sent).toHaveLength(1);
-  });
-
-  it('moves a secret stored under the old name to AI_WORKER_SECRET and writes it to the vault', async () => {
-    const { ensureWorkerSecret } = await import('./lib/deploy.mjs');
-    const stored = { acme: { AI_WORKER_WAKE_SECRET: 'w'.repeat(43) } };
-    const sent = [];
-    const result = await ensureWorkerSecret(COMPANY, {
-      readSecrets: async (slug) => stored[slug] ?? {},
-      writeSecrets: async (slug, values) => { stored[slug] = { ...stored[slug], ...values }; },
-      runCompanySql: async (_company, sql) => { sent.push(sql); },
-    });
-    expect(result).toEqual({ secret: 'w'.repeat(43), created: false });
-    expect(stored.acme.AI_WORKER_SECRET).toBe('w'.repeat(43));
-    expect(sent).toHaveLength(1);
-  });
-
   it('looks for AI_WORKER_IDLE_MS only under [env]', async () => {
     const off = TEMPLATE.replace("auto_stop_machines = 'stop'", 'auto_stop_machines = "off"');
     expect(() => renderFlyToml(`${off}\n[build]\n  AI_WORKER_IDLE_MS = '300000'\n`, { slug: 'acme' })).toThrow(/AI_WORKER_IDLE_MS/);
@@ -301,13 +243,213 @@ describe('per-company worker secret and the template check (BW6-1, BW6-2, BW6-4)
   });
 
   it('never uses a worker secret from the operator environment', async () => {
-    const { ensureWorkerSecret } = await import('./lib/deploy.mjs');
+    const { chooseWorkerSecret } = await import('./lib/deploy.mjs');
     process.env.AI_WORKER_SECRET = 'shared-environment-secret';
     try {
-      const result = await ensureWorkerSecret(COMPANY, {
-        readSecrets: async () => ({}), writeSecrets: async () => {}, runCompanySql: async () => {},
-      });
+      const result = await chooseWorkerSecret(COMPANY, { readSecrets: async () => ({}), writeSecrets: async () => {} });
       expect(result.secret).not.toBe('shared-environment-secret');
     } finally { delete process.env.AI_WORKER_SECRET; }
+  });
+
+  it('moves a secret stored under the old name to AI_WORKER_SECRET and keeps its value', async () => {
+    const { chooseWorkerSecret } = await import('./lib/deploy.mjs');
+    const stored = { acme: { AI_WORKER_WAKE_SECRET: 'w'.repeat(43) } };
+    const result = await chooseWorkerSecret(COMPANY, {
+      readSecrets: async (slug) => stored[slug] ?? {},
+      writeSecrets: async (slug, values) => { stored[slug] = { ...stored[slug], ...values }; },
+    });
+    expect(result).toEqual({ secret: 'w'.repeat(43), previous: 'w'.repeat(43), changed: false });
+    expect(stored.acme.AI_WORKER_SECRET).toBe('w'.repeat(43));
+  });
+});
+
+const SHA = 'a'.repeat(40);
+const SELF_EXITING = `app = "wd-SLUG-ai"
+primary_region = 'bom'
+
+[env]
+  AI_WORKER_IDLE_MS = '300000'
+
+[http_service]
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 0
+`;
+
+/** A fake company database, Fly and worker for deployWorker and destroyWorker; nothing leaves the test. */
+function deployHarness({
+  inPlan = { file_tagging: true }, configs = ['file-ai.json'], stored = {}, failSql = () => false, failFly = () => false,
+  wakeStatus = 202, health, wakeConfigured = false,
+} = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'fleet-worker-root-'));
+  dirs.push(root);
+  mkdirSync(join(root, 'infra', 'ai-worker'), { recursive: true });
+  const templatePath = join(root, 'infra', 'ai-worker', 'fly.toml');
+  writeFileSync(templatePath, SELF_EXITING);
+  const record = { fly: [], sql: [], fetches: [], events: [], stored };
+  const deps = {
+    env: { FLEET_ALLOW_PROVIDER_WRITES: '1', APP_ANTHROPIC_API_KEY: 'synthetic-anthropic-value', FAL_KEY: 'synthetic-fal-value' },
+    root,
+    templatePath,
+    templateExists: () => true,
+    readConfig: (name) => ({ activation: { enabled: configs.includes(name) } }),
+    readSecrets: async (slug) => record.stored[slug] ?? {},
+    writeSecrets: async (slug, values) => { record.stored[slug] = { ...(record.stored[slug] ?? {}), ...values }; record.events.push('store'); },
+    fetchServiceKey: async () => 'synthetic-service-key',
+    runCompanySql: async (company, sql) => {
+      record.sql.push({ ref: company.ref, sql });
+      const label = [['ai_worker_features_in_plan', 'plan'], ['$fleet_worker$', 'vault'], ['file_enrichment_settings', 'tagging'],
+        ['DELETE FROM vault.secrets', 'clear'], ['ai_worker_wake_status', 'status']].find(([needle]) => sql.includes(needle))?.[1] ?? 'other';
+      record.events.push(`sql:${label}`);
+      if (failSql(sql)) throw new Error(`database down near ${sql}`);
+      if (sql.includes('ai_worker_features_in_plan')) return [{ features: inPlan }];
+      if (sql.includes('ai_worker_wake_status')) return [{ status: { configured: wakeConfigured, due: false } }];
+      return [];
+    },
+    exec: async (file, args, options = {}) => {
+      record.fly.push({ file, args, input: options.input, cwd: options.cwd });
+      record.events.push(`fly:${args.slice(0, 2).join(' ')}`);
+      if (args[0] === 'deploy') record.configSeen = readFileSync(args[args.indexOf('--config') + 1], 'utf8');
+      if (failFly(args)) throw new Error(`fly ${args[0]} failed`);
+    },
+    fetchImpl: async (url, init = {}) => {
+      record.fetches.push({ url, init });
+      if (url.endsWith('/wake')) return { status: wakeStatus, ok: wakeStatus < 300 };
+      return { ok: true, status: 200, json: async () => health ?? { lanes: ['fileAi'], refused: [], busy: false, sha: SHA } };
+    },
+    sha: SHA,
+  };
+  return { deps, record, root };
+}
+
+describe('the infra/ai-worker deploy contract', () => {
+  it('keeps the lane list equal to worker/src/aiWorker/lanes.ts', async () => {
+    const { WORKER_LANES } = await import('./lib/workers.mjs');
+    const source = readFileSync(fileURLToPath(new URL('../../worker/src/aiWorker/lanes.ts', import.meta.url)), 'utf8');
+    const declared = [...source.matchAll(/key: '(\w+)', feature: '(\w+)', config: '([\w.-]+)'/g)]
+      .map(([, key, feature, config]) => ({ key, feature, config }));
+    expect(declared.length).toBeGreaterThan(0);
+    expect([...WORKER_LANES]).toEqual(declared);
+  });
+
+  it('makes no app, secret or vault entry for a company whose plan has no switched-on lane', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const { deps, record } = deployHarness({ inPlan: { file_tagging: false, image_design: true } });
+    const result = await deployWorker(COMPANY, undefined, deps);
+    expect(result.skipped).toMatch(/no switched-on AI lane/);
+    expect(record.fly).toHaveLength(0);
+    expect(record.events).toEqual(['sql:plan']);
+    expect(record.stored).toEqual({});
+  });
+
+  it('deploys one machine from the Dockerfile, writes one secret to the app and the vault, and checks wake and health', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const { deps, record, root } = deployHarness();
+    const result = await deployWorker(COMPANY, undefined, deps);
+    expect(result).toEqual({ image: null, sha: SHA, lanes: ['fileAi'], secret: 'created' });
+    const secret = record.stored.acme.AI_WORKER_SECRET;
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // Order: plan, store, app create, staged app secrets, vault pair, deploy, scale check, file tagging.
+    expect(record.events).toEqual([
+      'sql:plan', 'store', 'fly:apps create', 'fly:secrets import', 'sql:vault', 'fly:deploy -a', 'fly:scale show', 'sql:tagging',
+    ]);
+    expect(record.sql.every((entry) => entry.ref === REF)).toBe(true);
+    const imported = record.fly.find((call) => call.args[0] === 'secrets');
+    expect(imported.args).toEqual(['secrets', 'import', '-a', 'wd-acme-ai', '--stage']);
+    expect(imported.input).toContain(`AI_WORKER_SECRET=${secret}\n`);
+    const vault = record.sql.find((entry) => entry.sql.includes('ai_worker_url')).sql;
+    expect(vault).toContain(secret);
+    expect(vault).toContain('https://wd-acme-ai.fly.dev');
+    const deploy = record.fly.find((call) => call.args[0] === 'deploy');
+    expect(deploy.cwd).toBe(root);
+    expect(deploy.args).toContain('--ha=false');
+    expect(deploy.args.slice(deploy.args.indexOf('--dockerfile'), deploy.args.indexOf('--dockerfile') + 2))
+      .toEqual(['--dockerfile', join(root, 'infra', 'ai-worker', 'Dockerfile')]);
+    expect(deploy.args.slice(-2)).toEqual(['--env', `RELEASE_SHA=${SHA}`]);
+    expect(deploy.args).not.toContain('--image');
+    const config = deploy.args[deploy.args.indexOf('--config') + 1];
+    expect(config.startsWith(join(root, 'infra', 'ai-worker', '.fleet-acme-'))).toBe(true);
+    expect(record.configSeen).toContain('app = "wd-acme-ai"');
+    expect(readdirSync(join(root, 'infra', 'ai-worker'))).toEqual(['fly.toml']);
+    for (const call of record.fly) expect(call.args.join(' ')).not.toContain(secret);
+    expect(record.fetches.map((entry) => [entry.url, entry.init.method])).toEqual([
+      ['https://wd-acme-ai.fly.dev/wake', 'POST'], ['https://wd-acme-ai.fly.dev/health', 'GET'],
+    ]);
+    expect(record.fetches[0].init.headers.authorization).toBe(`Bearer ${secret}`);
+  });
+
+  it('keeps the stored secret on a redeploy and replaces it on both sides with --rotate-secret', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const old = 'k'.repeat(43);
+    const { deps, record } = deployHarness({ stored: { acme: { AI_WORKER_SECRET: old } } });
+    expect((await deployWorker(COMPANY, undefined, deps)).secret).toBe('kept');
+    expect(record.fly.find((call) => call.args[0] === 'secrets').input).toContain(`AI_WORKER_SECRET=${old}\n`);
+    record.fly.length = 0;
+    record.sql.length = 0;
+    expect((await deployWorker(COMPANY, undefined, { ...deps, rotateSecret: true })).secret).toBe('rotated');
+    const rotated = record.stored.acme.AI_WORKER_SECRET;
+    expect(rotated).not.toBe(old);
+    expect(record.fly.find((call) => call.args[0] === 'secrets').input).toContain(`AI_WORKER_SECRET=${rotated}\n`);
+    expect(record.sql.find((entry) => entry.sql.includes('ai_worker_url')).sql).toContain(rotated);
+  });
+
+  it('switches file tagging on only when the plan offers it, and never for another lane', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const { deps, record } = deployHarness({
+      inPlan: { file_tagging: false, image_design: true }, configs: ['file-ai.json', 'studio-designer.json'],
+      health: { lanes: ['studioDesigner'], refused: [{ lane: 'fileAi', reason: 'not in the plan (file_tagging)' }], sha: SHA },
+    });
+    expect((await deployWorker(COMPANY, undefined, deps)).lanes).toEqual(['studioDesigner']);
+    expect(record.sql.some((entry) => entry.sql.includes('file_enrichment_settings'))).toBe(false);
+  });
+
+  it('takes the staged secret and the vault pair back when the vault write fails on a first deploy', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const { deps, record } = deployHarness({ failSql: (sql) => sql.startsWith('DO $fleet_worker$') });
+    const error = await deployWorker(COMPANY, undefined, deps).catch((caught) => caught);
+    const secret = record.stored.acme.AI_WORKER_SECRET;
+    expect(error.message).toMatch(/Could not store the worker secret in acme's vault\. The worker secret was put back/);
+    expect(error.message).not.toContain(secret);
+    expect(record.fly.map((call) => call.args.slice(0, 2).join(' '))).toEqual(['apps create', 'secrets import', 'secrets unset']);
+    expect(record.fly[2].args).toEqual(['secrets', 'unset', '-a', 'wd-acme-ai', '--stage', 'AI_WORKER_SECRET']);
+    expect(record.sql.at(-1).sql).toBe("DELETE FROM vault.secrets WHERE name IN ('ai_worker_secret', 'ai_worker_url');");
+  });
+
+  it('puts the previous secret back on the app, the vault and the store when a rotated deploy fails', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const old = 'k'.repeat(43);
+    const { deps, record } = deployHarness({ stored: { acme: { AI_WORKER_SECRET: old } }, failFly: (args) => args[0] === 'deploy' });
+    const error = await deployWorker(COMPANY, undefined, { ...deps, rotateSecret: true }).catch((caught) => caught);
+    expect(error.message).toMatch(/acme's AI worker deploy failed: fly deploy failed\. The worker secret was put back/);
+    expect(record.stored.acme.AI_WORKER_SECRET).toBe(old);
+    expect(record.fly.at(-1).input).toBe(`AI_WORKER_SECRET=${old}\n`);
+    expect(record.sql.at(-1).sql).toContain(old);
+    expect(record.fetches).toHaveLength(0);
+  });
+
+  it('fails loudly when the wake is not 202 or /health does not match the plan, without the secret', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const wake = deployHarness({ wakeStatus: 401 });
+    await expect(deployWorker(COMPANY, undefined, wake.deps)).rejects.toThrow(/answered the wake with 401, not 202/);
+    const refused = deployHarness({ health: { lanes: [], refused: [{ lane: 'fileAi', reason: 'missing provider key: FAL_KEY' }], sha: SHA } });
+    const error = await deployWorker(COMPANY, undefined, refused.deps).catch((caught) => caught);
+    expect(error.message).toMatch(/lanes not started: fileAi; lane fileAi refused: missing provider key: FAL_KEY/);
+    expect(error.message).not.toContain(refused.record.stored.acme.AI_WORKER_SECRET);
+    const stale = deployHarness({ health: { lanes: ['fileAi'], refused: [], sha: 'b'.repeat(40) } });
+    await expect(deployWorker(COMPANY, undefined, stale.deps)).rejects.toThrow(/reports release b+, not a+/);
+  });
+
+  it('destroys by clearing the vault pair first, then the app, then confirming the wake is off', async () => {
+    const { destroyWorker } = await import('./lib/deploy.mjs');
+    const { deps, record } = deployHarness();
+    await expect(destroyWorker(COMPANY, deps)).resolves.toEqual({ destroyed: 'wd-acme-ai', configured: false });
+    expect(record.events).toEqual([
+      'sql:clear', 'fly:apps destroy', 'sql:status',
+    ]);
+    const still = deployHarness({ wakeConfigured: true });
+    await expect(destroyWorker(COMPANY, still.deps)).rejects.toThrow(/still reports configured/);
+    const down = deployHarness({ failSql: (sql) => sql.startsWith('DELETE') });
+    await expect(destroyWorker(COMPANY, down.deps)).rejects.toThrow(/the Fly app was not touched/);
+    expect(down.record.fly).toHaveLength(0);
   });
 });

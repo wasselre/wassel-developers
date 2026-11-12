@@ -1,39 +1,60 @@
 # One sleeping AI worker per company
 
-Each company has at most one combined AI worker on Fly, named `wd-<slug>-ai`. File AI, transcription, designer and brochure work are lanes in that worker, not separate Fly apps. The worker is bound to its own company's `APP_PROJECT_REF` and `APP_ORIGIN`; it cannot use another company's project ref.
+Each company has at most one combined AI worker on Fly, named `wd-<slug>-ai`. File AI, transcription, designer, brochure and writer-backup work are lanes in that worker, not separate Fly apps. The worker itself, its template and its wake migration are the AI services work (`infra/ai-worker/README.md`). This page covers the fleet side: `scripts/fleet/ai-worker.mjs`, which is the only way a company's worker is created or removed.
 
-The worker keeps no machine running when it has no work. Its Fly template must set `min_machines_running = 0`, and `auto_stop_machines` to `'stop'` or `'suspend'` (the proxy stops it) or `'off'` (the process exits by itself). `infra/ai-worker` uses `'off'`: the worker exits after `AI_WORKER_IDLE_MS` (5 minutes), so the proxy cannot stop it mid-drain. An `'off'` template is accepted only when it sets `AI_WORKER_IDLE_MS` in `[env]` and does not restart a clean exit (Fly's default `on-failure` does not). Until `infra/ai-worker/` is on `main`, deploying a worker stops with a clear message. `scripts/fleet/lib/workers.mjs` refuses an always-on template. There is no `fly scale count 0` deployment step: sleep behavior comes from the template, while `fly scale show` is the post-deployment check.
+## Sleeping
 
-## Waking for a job
+The worker keeps no machine running when it has no work:
 
-A new job in the company's own database wakes `https://wd-<slug>-ai.fly.dev/wake` with that company's wake secret. The database migration and wake function belong to the AI services work, alongside the worker implementation in `worker/src/aiWorker.ts` and the template in `infra/ai-worker/`; they are not part of this fleet-side change.
+- Its Fly template must set `min_machines_running = 0`, and set `auto_stop_machines` to one of:
+  - `'stop'` or `'suspend'`: the proxy stops the machine;
+  - `'off'`: the process exits by itself.
+- `infra/ai-worker` uses `'off'`. The worker exits after `AI_WORKER_IDLE_MS` (5 minutes), so the proxy cannot stop it mid-drain.
+- An `'off'` template is accepted only when it sets `AI_WORKER_IDLE_MS` in `[env]` and does not restart a clean exit. Fly's default restart policy, `on-failure`, does not restart one.
+- `scripts/fleet/lib/workers.mjs` refuses an always-on template. `fly scale show` is the check after the deploy.
 
-A later sweep finds queued work whose wake was missed or whose worker went away before finishing and sends the wake again. The sweep is a safety net, not a second worker and not a continuously running fleet process. Its database schedule arrives with the reviewed wake migration.
+## Deploy (`--deploy --company <slug>`)
 
-## Deployment and releases
+1. **Plan.** The command reads the company's plan through `public.ai_worker_features_in_plan`. The worker starts only lanes that are switched on in their own `config/*.json` and are in the plan. When none is, the command stops and makes nothing.
+2. **App.** It creates `wd-<slug>-ai` if it does not exist. The template is rendered for the company in `bom`.
+3. **Worker secret.** `AI_WORKER_SECRET` is one random secret per company, stored in the fleet secret store. It is never printed and never taken from the operator's environment, so no two companies share one.
+   - A redeploy keeps the stored secret. `--rotate-secret` makes a new one.
+   - The secret is staged on the app (`fly secrets import --stage`), then written to the company's vault as `ai_worker_secret`, with `ai_worker_url`.
+   - If the vault write or the deploy fails after a new or rotated secret, the app's staged secret, the vault pair and the store are put back as they were before. On a first deploy, that means removed.
+4. **Other app secrets:**
+   - the company's own `APP_PROJECT_REF`, `APP_ORIGIN` and `SUPABASE_URL`;
+   - `SUPABASE_SERVICE_ROLE_KEY`, fetched from the Management API at deploy time and never stored;
+   - the shared `APP_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` and `FAL_KEY` from the operator's environment.
+5. **Deploy.** One machine, from the repository root:
+   - `fly deploy --config <rendered> --dockerfile infra/ai-worker/Dockerfile --ha=false --strategy immediate --env RELEASE_SHA=<sha>`;
+   - `--image <ref>` deploys a built image instead;
+   - the CLI refuses a checkout with local changes, because `RELEASE_SHA` must name exactly what is built.
+6. **File tagging.** `file_enrichment_settings.is_enabled` is switched on only when the file AI lane starts (plan offers `file_tagging` and `config/file-ai.json` is on). Nothing is ever switched off.
+7. **Checks.** These must pass, or the deploy fails with the reason and no secret:
+   - an authenticated `POST /wake` must answer 202;
+   - `GET /health` must list exactly the expected lanes;
+   - `GET /health` must refuse only lanes outside the plan;
+   - `GET /health` must report this `RELEASE_SHA`.
 
-`scripts/fleet/ai-worker.mjs` plans one app creation, one secret import, one image deployment and one scale check for a company. An explicit lane list is temporary: `--lanes fileAi,transcription` names the enabled lanes, while no lanes produces `no lane switched on: no worker`. The edition and entitlement source will replace this operator-supplied list in a later change; the CLI does not infer entitlements itself yet.
+The release waves use the same deploy for each company, with the release's sha. A company with no lane in its plan is recorded as skipped.
 
-The release integration will build one reviewed worker image and deploy that same image to each company as it reaches its release wave. It renders the sleeping template for the company, imports the secrets through standard input, deploys with `--strategy immediate`, and checks the app's scale and `/version` response. A later wave receives no image before the earlier wave's checks pass. This integration is not wired into `rollout.mjs` yet.
+## Destroy (`--destroy --company <slug>`)
 
-Secrets are never command-line arguments or log output. The worker receives only:
+1. Delete the vault pair, so the company's database stops posting wakes. If that fails, the Fly app is not touched.
+2. Destroy the Fly app. An app that is already gone counts as done.
+3. Check that `public.ai_worker_wake_status()` reports `configured: false`.
 
-- its own company's `APP_PROJECT_REF`, `APP_ORIGIN` and `SUPABASE_URL`;
-- `SUPABASE_SERVICE_ROLE_KEY`, fetched from the Management API at deploy time and never stored;
-- `AI_WORKER_SECRET`;
-- the explicitly shared `APP_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` and `FAL_KEY` values from the operator's environment.
-
-`AI_WORKER_SECRET` is one random secret per company. It is made once and stored in the fleet secret store. Every deploy also writes it to that company's vault as `ai_worker_secret`, together with `ai_worker_url`. It never comes from the operator's environment, so no two companies share one. The dry run logs only the number of secrets.
-
-Preview a deployment or later offboarding removal:
+## Running it
 
 ```sh
-node scripts/fleet/ai-worker.mjs --slug <slug> --deploy --lanes fileAi,transcription
-node scripts/fleet/ai-worker.mjs --slug <slug> --destroy
+node scripts/fleet/ai-worker.mjs --company <slug> --deploy [--lanes fileAi,studioDesigner] [--rotate-secret]
+node scripts/fleet/ai-worker.mjs --company <slug> --destroy
 ```
 
-Both commands are dry-run by default. `--apply` is required to execute the plan, and even then the command refuses unless `FLEET_ALLOW_PROVIDER_WRITES=1` is set after a reviewed capability change. Provider execution and version reads use injected functions in the library and fakes in tests.
+- **Dry run is the default.** It calls no provider and prints only the steps and secret names.
+  - It does not read the plan: it assumes every switched-on lane is in it, unless `--lanes` names lane keys.
+- **`--apply` executes the steps.** It refuses unless `FLEET_ALLOW_PROVIDER_WRITES=1` is set after a reviewed capability change.
+  - An apply always reads the plan, and refuses `--lanes`.
+- `--slug` is accepted as another name for `--company`.
 
-**Nothing is created tonight:** this change creates no Fly app, pushes no image, sets no provider secret, installs no wake migration or sweep, and enables no lane. The current always-on workers and all existing capability switches stay unchanged.
-
-Secrets are set with `fly secrets import --stage`, so a redeploy starts only the new image.
+**Nothing is created tonight.** No Fly app, image, provider secret or vault entry exists, and no lane is switched on. The always-on `app-file-ai` stays until the combined worker passes on the test company (see `infra/ai-worker/README.md`).

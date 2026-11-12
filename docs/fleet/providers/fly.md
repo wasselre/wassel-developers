@@ -5,6 +5,7 @@
 - Sources (official; fly.io/docs/* now redirects to docs.fly.io/*):
   - https://docs.fly.io/flyctl/apps-create
   - https://docs.fly.io/flyctl/secrets-import
+  - https://docs.fly.io/flyctl/secrets-unset (read 2026-11-12)
   - https://docs.fly.io/flyctl/deploy
   - https://docs.fly.io/flyctl/apps-list
   - https://docs.fly.io/flyctl/apps-destroy
@@ -74,7 +75,16 @@ fly deploy -a <app> --image <ref> --config <file> --strategy immediate [--detach
 - `--yes` (also `--auto-confirm`): accept all confirmations. `--now`: deploy without confirmation.
 - `--wait-timeout`: per-machine wait for state/health (default `5m0s`).
 - `--env NAME=VALUE`: repeatable (not for secrets).
+- `--dockerfile <path>`: "Path to a Dockerfile. Defaults to the Dockerfile in the working directory." (read 2026-11-12). How a relative path resolves is not documented, so fleet code passes an absolute path and runs from the repository root, which is the build context.
 - `--image-label`: registry tag (default `deployment-{timestamp}`); `--build-only`; `--remote-only` (default) / `--local-only`; `--update-only` (do not create machines for new process groups).
+
+### `fly secrets unset` (read 2026-11-12)
+
+```bash
+fly secrets unset -a <app> [--stage] NAME [NAME ...]
+```
+
+- `-a, --app`: app name. `--stage`: change the secrets but skip deployment (Machine apps), as for `import`.
 
 ### `fly apps list --json`
 

@@ -7,10 +7,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-# A newer push to the same branch or pull request supersedes a running check.
+# On main a running check is never cancelled, so each pushed revision that starts gets a complete result; pull requests still cancel superseded runs.
+# GitHub documents that only one run per group waits at a time, so a newer pending run replaces an older pending one on main and the latest revision is always the one that gets checked.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   checks:
     runs-on: ubuntu-latest

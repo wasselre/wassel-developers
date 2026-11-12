@@ -1,9 +1,17 @@
-/** Text checks for manual-only release workflows; no YAML dependency or GitHub call is needed. */
+/** Text checks for CI and manual-only release workflows; no YAML dependency or GitHub call is needed. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const files = ['release-start.yml', 'release-continue.yml', 'release-decide.yml', 'release-rollback.yml'];
 const workflows = Object.fromEntries(files.map((file) => [file, readFileSync(`.github/workflows/${file}`, 'utf8')]));
+const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+
+describe('CI workflow', () => {
+  it('never cancels in-progress runs unconditionally', () => {
+    expect(ci).not.toMatch(/^\s*cancel-in-progress:\s*true\s*$/m);
+    expect(ci).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+  });
+});
 
 describe('release workflows', () => {
   it.each(files)('%s is manual only, main-only and serializes without cancellation', (file) => {

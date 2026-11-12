@@ -130,6 +130,10 @@ A failed control registry read falls back to the JSON file with a loud warning o
 
 `testSlugs(registry)` returns every company in the test ring. The shared `testCompanySelection` helper drives both rollout ordering and `planWaves`: start checks, migrates and reads back **every** test company, and continue uses the first selected test company as the schema and Edge Function reference (the company named `test` when present).
 
+## CI on main
+
+On main a running check is never cancelled, so each pushed revision that starts gets a complete result; pull requests still cancel superseded runs. GitHub documents that only one run per group waits at a time, so a newer pending run replaces an older pending one on main and the latest revision is always the one that gets checked.
+
 ## Releases from GitHub
 
 The four manual buttons under GitHub Actions are **Fleet release start**, **Fleet release continue**, **Fleet release decision** and **Fleet code rollback**. None runs on a push or a schedule, and all four share the non-cancelling `fleet-release` concurrency group. Every job runs only on `refs/heads/main`.

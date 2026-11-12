@@ -16,7 +16,14 @@ A later sweep finds queued work whose wake was missed or whose worker went away 
 
 The release integration will build one reviewed worker image and deploy that same image to each company as it reaches its release wave. It renders the sleeping template for the company, imports the secrets through standard input, deploys with `--strategy immediate`, and checks the app's scale and `/version` response. A later wave receives no image before the earlier wave's checks pass. This integration is not wired into `rollout.mjs` yet.
 
-Secrets are never command-line arguments or log output. The worker receives only its own company's `APP_PROJECT_REF`, `APP_ORIGIN`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (fetched from the Management API at deploy time, never stored), `AI_WORKER_SECRET`, one random secret per company. It is made once, stored in the fleet secret store and written in the same step to that company's vault as `ai_worker_secret`, with `ai_worker_url`. It never comes from the operator's environment, so no two companies share one., and the explicitly shared `APP_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` and `FAL_KEY` values from the operator's environment. The dry-run logs only the number of secrets.
+Secrets are never command-line arguments or log output. The worker receives only:
+
+- its own company's `APP_PROJECT_REF`, `APP_ORIGIN` and `SUPABASE_URL`;
+- `SUPABASE_SERVICE_ROLE_KEY`, fetched from the Management API at deploy time and never stored;
+- `AI_WORKER_SECRET`;
+- the explicitly shared `APP_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` and `FAL_KEY` values from the operator's environment.
+
+`AI_WORKER_SECRET` is one random secret per company. It is made once and stored in the fleet secret store. Every deploy also writes it to that company's vault as `ai_worker_secret`, together with `ai_worker_url`. It never comes from the operator's environment, so no two companies share one. The dry run logs only the number of secrets.
 
 Preview a deployment or later offboarding removal:
 

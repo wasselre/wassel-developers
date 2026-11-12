@@ -15,6 +15,8 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 import { useAppStore } from '@/stores/appStore';
 import '@/components/ui/standard/tokens.css';
 import { Batch3Sections, FormPagePreview, ListPagePreview } from './designStandardBatch3';
+import { Batch4Sections, HomePagePreview, RecordPagePreview } from './designStandardBatch4';
+import type { ScreenStatus } from '@/components/ui/standard/States';
 import './designStandardPreview.css';
 
 if (!import.meta.env.DEV) throw new Error('Design standard preview is development-only.');
@@ -79,8 +81,23 @@ const copy = {
 } as const;
 const arabicProjects = new Map(initialProjects.map((option) => [option.value, option]));
 
+const screenStatuses: ScreenStatus[] = ['loading', 'empty', 'failed', 'no-access', 'ready'];
+
+/** The preview moves between states with history entries, so back (F5) can be seen working. */
+function usePreviewLocation() {
+  const [search, setSearch] = useState(window.location.search);
+  useEffect(() => {
+    const update = () => setSearch(window.location.search);
+    window.addEventListener('popstate', update);
+    return () => window.removeEventListener('popstate', update);
+  }, []);
+  return search;
+}
+
 function Preview() {
-  const requestedState = new URLSearchParams(window.location.search).get('state') ?? 'phone';
+  const search = usePreviewLocation();
+  const requestedState = new URLSearchParams(search).get('state') ?? 'phone';
+  const requestedStatus = new URLSearchParams(search).get('status') as ScreenStatus | null;
   const english = new URLSearchParams(window.location.search).get('lang') === 'en';
   const setLanguage = useAppStore((state) => state.setLanguage);
   const language = useAppStore((state) => state.language);
@@ -149,6 +166,13 @@ function Preview() {
   }
   if (requestedState === 'phone-form' || requestedState === 'computer-form') {
     return <FormPagePreview phone={requestedState === 'phone-form'} />;
+  }
+  if (requestedState === 'phone-home' || requestedState === 'computer-home') {
+    const status = requestedStatus && screenStatuses.includes(requestedStatus) ? requestedStatus : 'ready';
+    return <HomePagePreview key={`${requestedState}-${status}`} phone={requestedState === 'phone-home'} status={status} />;
+  }
+  if (requestedState === 'phone-record' || requestedState === 'computer-record') {
+    return <RecordPagePreview phone={requestedState === 'phone-record'} />;
   }
 
   return (
@@ -223,6 +247,7 @@ function Preview() {
           <h2 id="search-picker-example">SearchPicker</h2><SearchPicker label={t.project} options={translatedProjects} value={project} onChange={setProject} recentKey="design-preview-projects" searchPlaceholder={t.search} onCreate={addProject} /><p className="design-preview__meta">{t.searchNote}</p>
         </section>
         <Batch3Sections />
+        <Batch4Sections />
       </div>
       <Overlay open={overlayOpen} onClose={() => setOverlayOpen(false)} title={t.visitDetails} primary={{ label: t.saveVisit, onClick: async () => { await wait(150); setOverlayOpen(false); } }} secondary={{ label: t.cancel, onClick: () => setOverlayOpen(false) }}>
         <div className="design-preview__overlay-copy">

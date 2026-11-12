@@ -159,7 +159,7 @@ async function checkAutomaticSave(page) {
 }
 
 async function checkFailureAndFocus(page) {
-  const retry = page.getByRole('button', { name: 'إعادة المحاولة', exact: true });
+  const retry = page.locator('.standard-failure-banner').getByRole('button', { name: 'إعادة المحاولة', exact: true });
   await retry.click();
   await page.waitForSelector('.standard-failure-banner__retry-failure');
   if (!await retry.evaluate((element) => document.activeElement === element)) {
@@ -530,16 +530,198 @@ async function checkFormPage(page, state) {
   console.log(`ok ${state}: blur errors, phone/money input, choices, switch, draft restore and one save action`);
 }
 
+async function checkFilesSection(page, state) {
+  const section = page.locator('section[aria-labelledby="standard-files"]');
+  const checklist = section.locator('.standard-files-checklist');
+  if (!(await checklist.textContent()).includes('ناقص 2 من 4')) throw new Error(`${state}: files checklist summary is missing`);
+  if (await checklist.locator('[data-state="missing"]').count() !== 2) throw new Error(`${state}: checklist does not show two missing papers`);
+  await section.getByLabel('إضافة كشف حساب 3 أشهر', { exact: true }).setInputFiles({ name: 'statement.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  await checklist.locator('[role="progressbar"]').first().waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('.standard-files-checklist')?.textContent?.includes('ناقص 1 من 4'));
+
+  const adder = section.locator('.standard-file-adder');
+  if (state === 'phone') {
+    const choices = adder.locator('.standard-file-adder__choice');
+    if (await choices.count() !== 3) throw new Error('phone FileAdder does not offer three choices');
+    if (await adder.locator('input[capture="environment"][accept="image/*"]').count() !== 1) throw new Error('phone FileAdder camera input is wrong');
+    for (const box of await choices.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height))) {
+      if (box < 44) throw new Error(`phone FileAdder choice is ${box}px tall`);
+    }
+  } else {
+    if (await adder.locator('.standard-file-adder__drop').count() !== 1) throw new Error('computer FileAdder has no drop area');
+    await adder.locator('input[type="file"]').setInputFiles({ name: 'letter.png', mimeType: 'image/png', buffer: Buffer.from('png') });
+    await section.getByRole('button', { name: 'عرض letter.png', exact: true }).waitFor({ state: 'visible', timeout: 4000 });
+  }
+
+  const failed = section.locator('.standard-file-row--failed');
+  if (await failed.count() !== 1) throw new Error(`${state}: the failed file is not kept in the list`);
+  await failed.getByRole('button', { name: 'إعادة المحاولة', exact: true }).click();
+  await section.locator('[role="progressbar"]').first().waitFor({ state: 'visible' });
+  await section.getByRole('button', { name: 'عرض إيصال العربون.jpg', exact: true }).waitFor({ state: 'visible', timeout: 4000 });
+
+  const url = page.url();
+  await section.getByRole('button', { name: 'عرض مخطط B-204.svg', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'مخطط B-204.svg', exact: true });
+  await preview.waitFor({ state: 'visible' });
+  if (!await preview.locator('img').isVisible()) throw new Error(`${state}: image preview is not shown`);
+  if (!await preview.getByRole('button', { name: 'تنزيل', exact: true }).isVisible()) throw new Error(`${state}: preview has no download`);
+  if (page.url() !== url) throw new Error(`${state}: opening a file left the page`);
+  await preview.getByRole('button', { name: 'إغلاق', exact: true }).click();
+  await preview.waitFor({ state: 'detached' });
+  console.log(`ok ${state} files: checklist summary and per-paper add, ${state === 'phone' ? 'three phone choices' : 'drop area and button'}, progress, retry and preview over the page`);
+}
+
+const FRAME_STATES = ['phone-home', 'computer-home', 'phone-record', 'computer-record'];
+
+function frameState(state) {
+  const [base, query = ''] = state.split('&');
+  const status = new URLSearchParams(query).get('status') || 'ready';
+  return FRAME_STATES.includes(base) ? { base, status, phone: base.startsWith('phone') } : null;
+}
+
+function expectedMainButtons(state) {
+  const frame = frameState(state);
+  if (!frame) return 1;
+  return ['loading', 'failed'].includes(frame.status) ? 0 : 1;
+}
+
+async function checkFrame(page, state) {
+  const { base, phone } = frameState(state);
+  const root = page.locator('.standard-frame');
+  if (await root.getAttribute('dir') !== 'rtl') throw new Error(`${state}: frame is not right to left`);
+  if (await page.locator('h1').count() !== 1) throw new Error(`${state}: expected one h1`);
+  if (phone) {
+    const top = await page.locator('.standard-phone-top').evaluate((element) => element.getBoundingClientRect().height);
+    if (top !== 56) throw new Error(`${state}: phone top bar is ${top}px`);
+    const padding = await page.locator('.standard-frame__main').evaluate((element) => getComputedStyle(element).paddingInlineStart);
+    if (padding !== '16px') throw new Error(`${state}: phone side padding is ${padding}`);
+    if (await page.locator('.standard-side-menu').count()) throw new Error(`${state}: phone shows the side menu`);
+    const bar = base === 'phone-record' ? page.locator('.standard-contact-bar--bar') : page.locator('.standard-phone-menu');
+    if (!await bar.isVisible()) throw new Error(`${state}: phone bottom bar is missing`);
+    if (base === 'phone-record') {
+      if (await page.locator('.standard-phone-menu').count()) throw new Error('phone-record shows the menu as well as the contact bar');
+      const labels = await bar.locator('.standard-contact-bar__label').allTextContents();
+      if (labels.join('،') !== 'اتصال،واتساب،موعد،النشاط،الملف') throw new Error(`phone-record contact bar is ${labels.join('،')}`);
+    } else {
+      const items = await bar.locator('a').count();
+      if (items > 5 || await bar.locator('[aria-current="page"]').count() !== 1) throw new Error(`${state}: phone menu has ${items} items or no current item`);
+    }
+    const main = page.locator('button[data-tone="main"]:visible').first();
+    if (await main.count()) {
+      await main.scrollIntoViewIfNeeded();
+      const covered = await main.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return !hit || !element.contains(hit);
+      });
+      if (covered) throw new Error(`${state}: the main button is covered`);
+    }
+  } else {
+    const menu = await page.locator('.standard-side-menu').evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return { width: rect.width, right: rect.right, background: getComputedStyle(element).backgroundColor, viewport: document.documentElement.clientWidth };
+    });
+    if (menu.width !== 240 || Math.abs(menu.right - menu.viewport) > 1 || menu.background !== 'rgb(255, 255, 255)') {
+      throw new Error(`${state}: side menu ${JSON.stringify(menu)}`);
+    }
+    const current = page.locator('.standard-side-menu [aria-current="page"]');
+    if (await current.count() !== 1 || await current.evaluate((element) => getComputedStyle(element).backgroundColor) !== 'rgb(232, 217, 192)') {
+      throw new Error(`${state}: current workspace is not marked in sand`);
+    }
+    const sizes = await page.evaluate(() => ({
+      crumb: getComputedStyle(document.querySelector('.standard-page-top__breadcrumb ol')).fontSize,
+      title: getComputedStyle(document.querySelector('h1')).fontSize,
+      padding: getComputedStyle(document.querySelector('.standard-frame__main')).padding,
+    }));
+    if (sizes.crumb !== '14px' || sizes.title !== '28px' || !sizes.padding.startsWith('24px 32px')) throw new Error(`${state}: page top ${JSON.stringify(sizes)}`);
+    if (await page.locator('.standard-phone-top, .standard-phone-menu').count()) throw new Error(`${state}: computer shows phone bars`);
+  }
+}
+
+async function checkScreenStatus(page, state) {
+  const { status } = frameState(state);
+  if (status === 'loading') {
+    const region = page.locator('.standard-loading');
+    if (await region.getAttribute('aria-busy') !== 'true') throw new Error(`${state}: loading region is not busy`);
+    await page.locator('.standard-loading__list').waitFor({ state: 'visible' });
+    if (await page.locator('.standard-button__spinner, [class*="spinner"]').count()) throw new Error(`${state}: loading shows a spinner`);
+  } else if (status === 'empty') {
+    const main = page.locator('button[data-tone="main"]:visible');
+    if (!(await main.textContent()).includes('إضافة عميل')) throw new Error(`${state}: empty state's first action is not the main button`);
+    if (!await page.locator('.standard-state--empty svg[aria-hidden="true"]').count()) throw new Error(`${state}: empty state has no icon`);
+  } else if (status === 'failed') {
+    await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).click();
+    await page.locator('.design-standard-today__counters').waitFor({ state: 'visible' });
+  } else if (status === 'no-access') {
+    if (!(await page.locator('.standard-state--no-access').textContent()).includes('يمنحك الوصول: ماجد (المدير)')) throw new Error(`${state}: no-access does not say who gives access`);
+    await page.getByRole('button', { name: 'اطلب الوصول', exact: true }).click();
+    await page.getByText('أرسلنا طلبك إلى ماجد (المدير).', { exact: true }).waitFor({ state: 'visible' });
+  }
+  console.log(`ok ${state}: ${status} state`);
+}
+
+async function checkHome(page, state) {
+  const phone = state.startsWith('phone');
+  const counters = page.locator('.design-standard-counter');
+  if (await counters.count() > 4) throw new Error(`${state}: more than four counters`);
+  if (!(await page.locator('.design-standard-today__item').first().getAttribute('class')).includes('--late')) throw new Error(`${state}: late items are not first`);
+  if (!phone) {
+    console.log(`ok ${state}: L6 counters and late first`);
+    return;
+  }
+  await page.getByRole('button', { name: /متأخر$/ }).click();
+  await page.evaluate(() => window.scrollTo(0, 240));
+  await page.waitForFunction(() => window.history.state?.standardScrollY === 240);
+  await page.getByRole('link', { name: 'سارة القحطاني', exact: true }).click();
+  await page.locator('.standard-contact-bar--bar').waitFor({ state: 'visible' });
+  if (!page.url().includes('state=phone-record')) throw new Error('phone-home: the record did not open');
+  await page.getByRole('button', { name: 'رجوع إلى اليوم', exact: true }).click();
+  await page.locator('.standard-phone-menu').waitFor({ state: 'visible' });
+  if (await page.getByRole('button', { name: /متأخر$/ }).getAttribute('aria-pressed') !== 'true') throw new Error('phone-home: back lost the chosen counter');
+  await page.waitForFunction(() => Math.abs(window.scrollY - 240) <= 1);
+  console.log(`ok ${state}: L6 counters, late first, and back keeps the filter and scroll (F5)`);
+}
+
+async function checkRecord(page, state) {
+  const phone = state.startsWith('phone');
+  const order = await page.evaluate(() => [...document.querySelectorAll('.design-standard-record__main h2, .design-standard-record > section h2, .design-standard-record > section h1')]
+    .map((element) => element.textContent.trim()));
+  const next = order.findIndex((text) => text === 'اتصل بها لحجز موعد زيارة');
+  const wants = order.findIndex((text) => text === 'تبحث عن');
+  const sent = order.findIndex((text) => text.startsWith('خيارات أرسلناها'));
+  if (next < 0 || wants !== next + 1 || sent !== wants + 1) throw new Error(`${state}: record sections are out of L2 order: ${order.join(' | ')}`);
+  if (!await page.getByRole('link', { name: 'الملف الكامل', exact: true }).isVisible()) throw new Error(`${state}: full record link is missing`);
+  if (!phone) {
+    if (!await page.locator('.standard-contact-bar--column').isVisible()) throw new Error('computer-record: contact actions are not in the side column');
+    console.log(`ok ${state}: L2 order, contact actions and activity in the side column`);
+    return;
+  }
+  await page.getByRole('button', { name: 'لم ترد', exact: true }).click();
+  const undo = page.locator('.standard-undo-bar');
+  await undo.waitFor({ state: 'visible' });
+  const gap = await page.evaluate(() => {
+    const bar = document.querySelector('.standard-undo-bar').getBoundingClientRect();
+    const contact = document.querySelector('.standard-contact-bar--bar').getBoundingClientRect();
+    return contact.top - bar.bottom;
+  });
+  if (gap < 0) throw new Error(`phone-record: the undo bar covers the contact bar by ${-gap}px`);
+  await undo.getByRole('button', { name: 'تراجع', exact: true }).click();
+  await undo.waitFor({ state: 'detached' });
+  console.log(`ok ${state}: L2 order, contact bar in place of the menu, undo bar above it`);
+}
+
 async function checkState(page, state, width, height, url) {
   await page.setViewportSize({ width, height });
   await page.goto(`${url}?state=${state}`, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
 
+  if (frameState(state)?.status === 'loading') await page.locator('.standard-loading[data-shown]').waitFor({ state: 'attached' });
   const mainButtons = page.locator('button[data-tone="main"]:visible');
   const mainCount = await mainButtons.count();
-  if (mainCount !== 1) throw new Error(`${state}: one-main-button found ${mainCount}, expected 1`);
+  const expectedMain = expectedMainButtons(state);
+  if (mainCount !== expectedMain) throw new Error(`${state}: one-main-button found ${mainCount}, expected ${expectedMain}`);
 
-  const controls = await page.locator('button, a[href]').evaluateAll((elements) => elements.flatMap((element) => {
+  const controls = await page.locator('button, a[href], label:has(> input[type="file"])').evaluateAll((elements) => elements.flatMap((element) => {
     const style = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
     if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
@@ -644,7 +826,15 @@ async function checkState(page, state, width, height, url) {
   if (state === 'phone-overlay' || state === 'computer-overlay') await checkOverlay(page, state);
   if (state === 'phone-list' || state === 'computer-list') await checkListPage(page, state);
   if (state === 'phone-form' || state === 'computer-form') await checkFormPage(page, state);
-  console.log(`ok ${state}: one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
+  if (state === 'phone' || state === 'computer') await checkFilesSection(page, state);
+  const frame = frameState(state);
+  if (frame) {
+    await checkFrame(page, state);
+    if (frame.status !== 'ready') await checkScreenStatus(page, state);
+    else if (frame.base.endsWith('-home')) await checkHome(page, state);
+    else await checkRecord(page, state);
+  }
+  console.log(`ok ${state}: one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
 }
 
 async function checkEnglish(page, url) {
@@ -668,7 +858,15 @@ async function checkEnglish(page, url) {
   if (!(await page.locator('.standard-field__support').first().textContent()).includes('Saudi riyals')) throw new Error('English amount words are missing');
   if (await page.locator('.standard-list-controls').first().getAttribute('dir') !== 'ltr') throw new Error('English list controls did not follow direction');
   if (await page.locator('button[data-tone="main"]:visible').count() !== 1) throw new Error('English preview must have one main button');
-  console.log('ok English preview: LTR, English controls, batch 3 fields/lists, en-GB Gregorian dates and saved/failure feedback');
+  if (!(await page.locator('.standard-files-checklist').textContent()).includes('2 of 4 missing')) throw new Error('English files checklist is missing');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${url}?state=phone-record&lang=en`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.standard-frame[dir="ltr"][lang="en"]');
+  const back = page.getByRole('button', { name: 'Back to Today', exact: true });
+  if (!await back.locator('.lucide-arrow-left').count()) throw new Error('English back does not point left');
+  const contact = await page.locator('.standard-contact-bar__label').allTextContents();
+  if (contact.join(',') !== 'Call,WhatsApp,Appointment,Activity,File') throw new Error(`English contact bar is ${contact.join(',')}`);
+  console.log('ok English preview: LTR, English controls, batch 3 fields/lists, en-GB Gregorian dates and saved/failure feedback, files and the record frame');
 }
 
 async function main() {
@@ -697,6 +895,10 @@ async function main() {
     await checkState(page, 'computer-list', 1366, 900, server.url);
     await checkState(page, 'phone-form', 390, 844, server.url);
     await checkState(page, 'computer-form', 1366, 900, server.url);
+    for (const state of ['home', 'home&status=loading', 'home&status=empty', 'home&status=failed', 'home&status=no-access', 'record']) {
+      await checkState(page, `phone-${state}`, 390, 844, server.url);
+      await checkState(page, `computer-${state}`, 1366, 900, server.url);
+    }
     await checkEnglish(page, server.url);
     console.log('Design rendered checks passed.');
   } finally {

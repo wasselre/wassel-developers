@@ -116,7 +116,7 @@ export function FilesChecklist({
   const open = items.flatMap((item) => item.files ?? []).find((file) => file.id === openId && canOpenFile(file, resolveUrl)) ?? null;
   const undo = useOptionalUndo();
   warnOnce(Boolean(onRemove) && !undo, 'FilesChecklist: removing a file needs the UndoProvider; no remove buttons are shown.');
-  const removable = Boolean(onRemove && onRestore && undo);
+  const removable = Boolean(onRemove && undo);
 
   const remove = async (itemKey: string, file: StandardFile) => {
     if (!onRemove || !onRestore || !undo) return;

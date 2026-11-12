@@ -246,6 +246,7 @@
         "competitor_watch",
         "marketing_ads",
         "marketing_campaign",
+        "marketing_connections",
         "marketing_designer",
         "marketing_home",
         "marketing_intelligence",
@@ -263,7 +264,7 @@
         "settings_marketing",
         "settings_marketing_ops"
       ],
-      "apiPrefixes": ["/api/marketing-studio"],
+      "apiPrefixes": ["/api/connect/", "/api/marketing-studio"],
       "permissionPrefixes": [
         { "kind": "marketing", "prefix": "assets." },
         { "kind": "marketing", "prefix": "attribution." },
@@ -272,12 +273,13 @@
         { "kind": "marketing", "prefix": "content." },
         { "kind": "marketing", "prefix": "content_intelligence." },
         { "kind": "marketing", "prefix": "facts." },
+        { "kind": "marketing", "prefix": "marketing.connections_manage" },
         { "kind": "marketing", "prefix": "operations." },
         { "kind": "marketing", "prefix": "overview." },
         { "kind": "marketing", "prefix": "performance." },
         { "kind": "marketing", "prefix": "rules." }
       ],
-      "configs": [],
+      "configs": ["config/social-connect.json"],
       "workerLanes": [
         "cvAnalyzePollLoop",
         "cvProcessPollLoop",
@@ -727,14 +729,9 @@
       "pages": [],
       "apiPrefixes": ["/api/cron/instagram", "/api/instagram"],
       "permissionPrefixes": [{ "kind": "marketing", "prefix": "publishing." }],
-      "configs": ["config/bundle-social.json", "config/instagram-capability.json"],
+      "configs": ["config/bundle-social.json", "config/instagram-capability.json", "config/social-adapters.json"],
       "workerLanes": [],
-      "cronJobs": [],
-      "planned": {
-        "pages": ["/marketing/connections"],
-        "apiPrefixes": ["/api/connect/"],
-        "configs": ["config/social-connect.json", "config/social-adapters.json"]
-      }
+      "cronJobs": []
     },
     {
       "key": "paid_ads",
@@ -745,16 +742,20 @@
       "sale": "base",
       "requires": [],
       "alwaysOn": false,
-      "pages": [],
+      "pages": ["marketing_ad_reviews", "marketing_spend"],
       "apiPrefixes": ["/api/meta"],
-      "permissionPrefixes": [{ "kind": "any", "prefix": "ad_links." }],
-      "configs": ["config/meta-ads.json"],
+      "permissionPrefixes": [
+        { "kind": "any", "prefix": "ad_links." },
+        { "kind": "marketing", "prefix": "ads." }
+      ],
+      "configs": [
+        "config/ad-platforms.json",
+        "config/ads-billing.json",
+        "config/marketing-compliance.json",
+        "config/meta-ads.json"
+      ],
       "workerLanes": ["metaAdLoop", "refreshCycleLoop"],
-      "cronJobs": [],
-      "planned": {
-        "pages": ["/marketing/spend", "/marketing/ad-reviews"],
-        "configs": ["config/ads-billing.json", "config/marketing-compliance.json"]
-      }
+      "cronJobs": []
     },
     {
       "key": "recovery",

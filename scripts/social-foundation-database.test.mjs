@@ -196,20 +196,24 @@ describe('ad spend ledger database', () => {
     expect(Number(await scalar('select amount_settled from app_ad_holds where id=$1', [holdId]))).toBe(130);
   });
 
-  it('closes a spent campaign with the cumulative settlement and final flag, never release', async () => {
+  it('closes a spent campaign at its cumulative total and returns the rest of the hold', async () => {
     const holdId = await scalar(`select id from app_ad_holds where campaign_ref='campaign-1'`);
-    const settleCount = await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`);
+    const count = (action) => scalar(`select count(*)::int from app_private.test_wallet_calls where action=$1`, [action]);
+    const settleCount = await count('settle');
+    const releaseCount = await count('release');
     const closed = await service(() => call('app_ad_hold_close', holdId));
     expect(closed).toMatchObject({ ok: true, total_settled: 130, mode: 'shadow' });
 
-    const [lastCall] = await q(`select action,ref,amount,final from app_private.test_wallet_calls order by id desc limit 1`);
-    expect(lastCall).toMatchObject({ action: 'settle', ref: `ads:${holdId}`, final: true });
-    expect(Number(lastCall.amount)).toBe(130);
-    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(0);
+    // Everything owed (130) was already settled day by day, so the close releases the rest instead of
+    // repeating a final settle at an unchanged total (which the real wallet treats as already done).
+    const [lastCall] = await q(`select action,ref from app_private.test_wallet_calls order by id desc limit 1`);
+    expect(lastCall).toMatchObject({ action: 'release', ref: `ads:${holdId}` });
+    expect(await count('settle')).toBe(settleCount);
+    expect(await count('release')).toBe(releaseCount + 1);
     expect(await scalar('select status from app_ad_holds where id=$1', [holdId])).toBe('closed');
 
     expect(await service(() => call('app_ad_hold_close', holdId))).toMatchObject({ ok: true });
-    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`)).toBe(settleCount + 1);
+    expect(await count('release')).toBe(releaseCount + 1);
   });
 
   it('enforces the close waiting period and permits an early close only at zero spend', async () => {
@@ -224,27 +228,29 @@ describe('ad spend ledger database', () => {
     expect(await service(() => call('app_ad_hold_close', noEnd.hold_id))).toMatchObject({ ok: false, reason: 'campaign_end_required' });
 
     const zero = await service(() => call('app_ad_hold_open', 'meta', 'campaign-zero-close', 100, '2099-01-01T00:00:00Z'));
+    const releases = await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`);
     expect(await service(() => call('app_ad_hold_close', zero.hold_id))).toMatchObject({ ok: true, total_settled: 0 });
     const [lastCall] = await q(`select action,amount,final from app_private.test_wallet_calls order by id desc limit 1`);
     expect(lastCall).toMatchObject({ action: 'settle', final: true });
     expect(Number(lastCall.amount)).toBe(0);
-    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(0);
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(releases);
   });
 
   it('releases a zero-spend cancellation and refuses cancellation after spend', async () => {
     const opened = await service(() => call('app_ad_hold_open', 'meta', 'campaign-cancel', 100, '2099-01-01T00:00:00Z'));
     const settleCount = await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`);
+    const releases = await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`);
     expect(await service(() => call('app_ad_hold_cancel', opened.hold_id))).toMatchObject({ ok: true });
     const [lastCall] = await q(`select action,ref from app_private.test_wallet_calls order by id desc limit 1`);
     expect(lastCall).toEqual({ action: 'release', ref: `ads:${opened.hold_id}` });
     expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`)).toBe(settleCount);
-    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(1);
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(releases + 1);
 
     expect(await service(() => call('app_ad_hold_cancel', opened.hold_id))).toMatchObject({ ok: true });
-    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(1);
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(releases + 1);
     const spentHoldId = await scalar(`select id from app_ad_holds where campaign_ref='campaign-1'`);
     expect(await service(() => call('app_ad_hold_cancel', spentHoldId))).toMatchObject({ ok: false, reason: 'spend_already_recorded' });
-    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(1);
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(releases + 1);
   });
 
   it('holds only a budget increase difference and settles the linked wallet holds cumulatively', async () => {
@@ -264,39 +270,77 @@ describe('ad spend ledger database', () => {
     expect(Number(await scalar('select amount_settled from app_ad_holds where id=$1', [opened.hold_id]))).toBe(182);
 
     expect(await service(() => call('app_ad_hold_close', opened.hold_id))).toMatchObject({ ok: true, total_settled: 182 });
-    const finalCalls = await q(`select ref,amount from app_private.test_wallet_calls where action='settle' and final=true and (ref=$1 or ref=$2) order by id`, [`ads:${opened.hold_id}`, topup.wallet_hold_ref]);
-    expect(finalCalls.map(row => Number(row.amount))).toEqual([130, 52]);
+    // Both parts were fully settled day by day, so each is closed by releasing what is left of it.
+    const finalCalls = await q(`select action,ref from app_private.test_wallet_calls where (ref=$1 or ref=$2) order by id desc limit 2`, [`ads:${opened.hold_id}`, topup.wallet_hold_ref]);
+    expect(finalCalls.map(row => row.action)).toEqual(['release', 'release']);
   });
 });
 
 describe('compliance and publishing requirements database', () => {
-  it('requires ads.review to decide and records the reviewer', async () => {
+  it('keeps settling after a downward revision and never charges the wallet below what it already settled', async () => {
+    const opened = await service(() => call('app_ad_hold_open', 'meta', 'campaign-revise', 1000, '2099-01-01T00:00:00Z'));
+    const first = await service(() => call('app_ad_spend_record', opened.hold_id, '2026-11-10', 100, 10, 1));
+    expect(first).toMatchObject({ ok: true, total_settled: 130 });
+    const lower = await service(() => call('app_ad_spend_record', opened.hold_id, '2026-11-10', 80, 10, 1));
+    expect(lower).toMatchObject({ ok: true, amount_settled: 0, total_settled: 130 });
+    expect(Number(lower.revised_down_sar)).toBe(26);
+    const next = await service(() => call('app_ad_spend_record', opened.hold_id, '2026-11-11', 50, 10, 1));
+    expect(next).toMatchObject({ ok: true, total_settled: 169 });
+    const settles = await q(`select amount from app_private.test_wallet_calls where action='settle' and ref=$1 order by id`, ['ads:' + opened.hold_id]);
+    expect(settles.map((row) => Number(row.amount))).toEqual([130, 169]);
+  });
+
+  it('takes the ads margin from the price list when a hold opens and keeps it for that campaign', async () => {
+    await db.exec(`CREATE TABLE public.app_price_list(service_key text, margin_pct numeric, effective_from date, is_active boolean);
+      INSERT INTO public.app_price_list VALUES ('ads_spend', 40, '2026-01-01', true);`);
+    const opened = await service(() => call('app_ad_hold_open', 'meta', 'campaign-margin', 100, '2099-01-01T00:00:00Z'));
+    expect(opened).toMatchObject({ ok: true, amount_held: 140 });
+    await db.exec(`UPDATE public.app_price_list SET margin_pct = 30`);
+    const raised = await service(() => call('app_ad_hold_increase', opened.hold_id, 200, null));
+    expect(raised).toMatchObject({ ok: true, amount_held: 280 });
+    await db.exec('DROP TABLE public.app_price_list');
+  });
+
+  it('explains a closed hold instead of raising an error', async () => {
+    const closedId = await scalar(`select id from app_ad_holds where status='closed' limit 1`);
+    const ref = await scalar(`select campaign_ref from app_ad_holds where id=$1`, [closedId]);
+    expect(await service(() => call('app_ad_hold_open', 'meta', ref, 100, '2099-01-01T00:00:00Z'))).toMatchObject({ ok: false, reason: 'hold_closed' });
+    expect(await service(() => call('app_ad_hold_increase', closedId, 500, null))).toMatchObject({ ok: false, reason: 'hold_closed' });
+  });
+
+  it('lets only Wassel decide a review, never the requester, and records the reviewer', async () => {
     const reviewId = await as(U.manager, () => call('app_ad_review_request', 'campaign', 'campaign-review', 'meta', 5000));
     expect(reviewId).toBeTruthy();
     expect(await as(U.manager, () => call('app_ad_review_request', 'campaign', 'campaign-review', 'meta', 5000))).toBe(reviewId);
     await as(U.manager, async () => {
-      await expect(call('app_ad_review_decide', reviewId, true, null)).rejects.toThrow(/ads.review/);
+      await expect(call('app_ad_review_decide', reviewId, true, null)).rejects.toThrow(/Wassel ad review/);
     });
     await grant('ads.review');
-    const decided = await as(U.manager, () => call('app_ad_review_decide', reviewId, true, null));
-    expect(decided).toMatchObject({ status: 'approved', reviewed_by: U.manager });
+    await as(U.manager, async () => {
+      // A company role holding ads.review still cannot decide its own ads.
+      await expect(call('app_ad_review_decide', reviewId, true, null)).rejects.toThrow(/Wassel ad review/);
+    });
+    const decided = await as(U.owner, () => call('app_ad_review_decide', reviewId, true, null));
+    expect(decided).toMatchObject({ status: 'approved', reviewed_by: U.owner });
     const status = await as(U.manager, () => call('app_ad_review_status', 'campaign', 'campaign-review'));
     expect(status).toMatchObject({ id: reviewId, status: 'approved' });
+    const own = await as(U.owner, () => call('app_ad_review_request', 'campaign', 'campaign-own', 'meta', 5000));
+    await as(U.owner, async () => {
+      await expect(call('app_ad_review_decide', own, true, null)).rejects.toThrow(/cannot decide/);
+    });
   });
 
-  it('lets campaign managers edit one settings row and exposes licence columns', async () => {
+  it('lets no company role loosen the review rules, and keeps the licence in record data', async () => {
     await as(U.manager, async () => {
-      await q(`update app_marketing_compliance_settings set review_threshold_sar=4500,banned_phrases=array['guaranteed return'] where id=true`);
+      await expect(q(`update app_marketing_compliance_settings set first_campaign_review=false, review_threshold_sar=1e9 where id=true`)).rejects.toThrow(/permission denied/);
       const [settings] = await q('select * from app_marketing_compliance_settings');
-      expect(Number(settings.review_threshold_sar)).toBe(4500);
+      expect(Number(settings.review_threshold_sar)).toBe(5000);
+      expect(settings.first_campaign_review).toBe(true);
     });
     await as(U.outsider, async () => {
       expect(await q('select * from app_marketing_compliance_settings')).toEqual([]);
-      expect(await q('update app_marketing_compliance_settings set review_threshold_sar=1 where id=true')).toEqual([]);
     });
-    expect(Number(await scalar('select review_threshold_sar from app_marketing_compliance_settings'))).toBe(4500);
-    await db.query(`update records set data=data||'{"rega_ad_licence":"REGA-TEST"}'::jsonb where id=$1`, [await scalar('select id from records limit 1')]);
-    expect(await scalar('select rega_ad_licence from records limit 1')).toBe('REGA-TEST');
+    expect(await scalar(`select count(*)::int from information_schema.columns where table_name='records' and column_name='rega_ad_licence'`)).toBe(0);
     expect(await scalar(`select count(*)::int from information_schema.columns where table_name='mos_content' and column_name='rega_ad_licence'`)).toBe(1);
   });
 

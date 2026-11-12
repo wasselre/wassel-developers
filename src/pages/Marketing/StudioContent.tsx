@@ -40,6 +40,13 @@ import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { FORMAT_LABEL, needsCaption } from "@/lib/marketingOS/formats";
 import { ContentCompliancePanel } from "./compliance/ContentCompliancePanel";
 
+/** The platforms the compliance check knows (app_marketing_compliance_context). */
+const COMPLIANCE_PLATFORMS = ["meta", "instagram", "facebook", "tiktok", "snapchat", "google_ads", "linkedin", "x"];
+/** The content's own first platform; paid-only content runs at Meta. */
+export function compliancePlatform(c: { organic_platforms?: string[] | null }): string {
+  return (c.organic_platforms ?? []).find(p => COMPLIANCE_PLATFORMS.includes(p)) ?? "meta";
+}
+
 function CreativePreview({ asset }: { asset: Asset }) {
   const s = useStudio();
   const [url, setUrl] = useState("");
@@ -315,7 +322,7 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
       {(finalApproval || isApproved) && (
         <ContentCompliancePanel
           content={c}
-          platform={c.organic_platforms.find(p => ["instagram", "tiktok", "snapchat"].includes(p)) ?? "instagram"}
+          platform={compliancePlatform(c)}
         />
       )}
       <ErrorNotice error={error} />

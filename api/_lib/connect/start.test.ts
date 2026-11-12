@@ -1,6 +1,8 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect';
 import { connectCodeChallenge, deriveConnectCodeVerifier, verifyConnectState } from './state';
+import { __setModuleReaderForTests } from '../modules.js';
+import type { ModuleRow } from '../../../src/lib/modules/state.js';
 
 const mocks = vi.hoisted(() => ({ requirePermission: vi.fn() }));
 vi.mock('../workspaceAccess.js', () => ({ requirePermission: mocks.requirePermission }));
@@ -42,6 +44,7 @@ describe('POST /api/connect/start', () => {
   });
 
   afterEach(() => {
+    __setModuleReaderForTests(null);
     vi.unstubAllEnvs();
     socialConnectCapability.connectEnabled = false;
     for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = false;
@@ -99,5 +102,31 @@ describe('POST /api/connect/start', () => {
     vi.stubEnv('APP_CONNECT_ENABLED', 'true');
     socialConnectCapability.platforms.meta.enabled = false;
     expect((await connectStartHandler(request())).status).toBe(503);
+  });
+
+  it('refuses a platform whose module is off: ads scopes need paid_ads, organic scopes social_publishing', async () => {
+    const row = (key: string, entitled: boolean): ModuleRow => ({ key, kind: 'service', workspace_kind: null, name_en: key, name_ar: key, always_on: false, entitled, source: 'edition', paid_until: null, on: entitled });
+    socialConnectCapability.connectEnabled = true;
+    for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = true;
+    mocks.requirePermission.mockResolvedValue(undefined);
+
+    __setModuleReaderForTests(async () => [row('social_publishing', true), row('paid_ads', false)]);
+    const googleAds = await connectStartHandler(request('google_ads'));
+    expect(googleAds.status).toBe(403);
+    expect(await googleAds.json()).toMatchObject({ code: 'MODULE_NOT_IN_PLAN' });
+    expect((await connectStartHandler(request('meta'))).status).toBe(403);
+    expect((await connectStartHandler(request('tiktok'))).status).toBe(200);
+
+    __setModuleReaderForTests(async () => [row('social_publishing', false), row('paid_ads', true)]);
+    expect((await connectStartHandler(request('tiktok'))).status).toBe(403);
+    expect((await connectStartHandler(request('x'))).status).toBe(403);
+    expect((await connectStartHandler(request('meta'))).status).toBe(403);
+    // Google Ads stays on the spec gap once its module passes.
+    expect((await connectStartHandler(request('google_ads'))).status).toBe(503);
+
+    __setModuleReaderForTests(async () => { throw new Error('module state down'); });
+    const unavailable = await connectStartHandler(request('tiktok'));
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toMatchObject({ code: 'MODULE_STATE_UNAVAILABLE' });
   });
 });

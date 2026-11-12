@@ -6,6 +6,7 @@
     {"table": "app_wallet", "reason": "create the single empty wallet settings row with zero balance and postpaid mode"},
     {"table": "app_subscription_items", "reason": "seed the company-neutral add-on catalogue without prices"},
     {"table": "public.ai_price_book", "reason": "product price catalogue: provider prices and prompt bands, no company data"},
-    {"table": "public.app_ai_features", "reason": "product catalogue of AI features: adds the transcription and brochure_design rows and their shown flag, no company data"}
+    {"table": "public.app_ai_features", "reason": "product catalogue of AI features: adds the transcription and brochure_design rows and their shown flag, no company data"},
+    {"table": "app_publish_requirements", "reason": "product defaults: per-platform placement limits (aspect ratios, lengths, sizes, REGA licence rule) shared by every company, no company data"}
   ]
 }

@@ -13,6 +13,7 @@ import { Field, Modal, NewCampaign } from "../StudioForms";
 import { formats } from "../StudioMetaNumbers";
 import { CostPerReservation } from "./CostPerReservation";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
+import { useCampaignSpendCheck } from "../compliance/CampaignSpendCheck";
 
 type Tab = "campaigns" | "adsets" | "ads" | "leads" | "results";
 const PERIODS = [7, 30, 90];
@@ -119,7 +120,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
           <p>{s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}</p>
         </div>
         <div className="app-actions">
-          {canSpend && <Link className="app-btn" to="/marketing/spend">{s.text("الإنفاق ورسوم وصل", "Spend and Wassel fees")}</Link>}
+          {canSpend && <Link className="app-btn" to="/m/spend">{s.text("الإنفاق ورسوم وصل", "Spend and Wassel fees")}</Link>}
           <button className="app-btn" disabled={refreshing} onClick={() => void refreshNumbers()}>
             <RefreshCw size={15} className={refreshing ? "app-spin" : ""} />
             {s.text("تحديث الأرقام", "Update numbers")}
@@ -304,6 +305,9 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
   const parents = [ads?.campaigns.find((c) => c.meta_id === o.campaign_meta_id), ads?.adsets.find((c) => c.meta_id === o.adset_meta_id)].filter((p) => p && !isRunning(p));
   const next = Number(budget);
   const raising = action === "budget" && o.lifetime_budget != null && next > o.lifetime_budget;
+  // Turning on and raising a budget pass the same pre-flight as the server, on the amount being asked for.
+  const spendCheck = useCampaignSpendCheck({ campaignId: o.app_campaign_id, spends: action === "resume" || raising, raisedTo: raising ? next : undefined, dailyBudget: o.daily_budget != null, turningOn: action === "resume" });
+  const blocked = spendCheck.blocked;
   async function submit() {
     setBusy(true); setError(null);
     try {
@@ -318,7 +322,7 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
     <Modal title={s.text(...titles[action])} onClose={onClose}
       footer={<>
         <button className="app-btn" onClick={onClose}>{s.text("إلغاء", "Cancel")}</button>
-        <button className={`app-btn ${action === "resume" || raising ? "danger" : "primary"}`} disabled={busy || (action === "rename" && !name.trim()) || (action === "budget" && !(next > 0))} onClick={() => void submit()}>
+        <button className={`app-btn ${action === "resume" || raising ? "danger" : "primary"}`} disabled={busy || blocked || (action === "rename" && !name.trim()) || (action === "budget" && !(next > 0))} onClick={() => void submit()}>
           {action === "resume" ? s.text("تشغيل وبدء الإنفاق", "Turn on and start spending") : action === "budget" ? s.text("تغيير الميزانية", "Change the budget") : s.text("تأكيد", "Confirm")}
         </button>
       </>}>
@@ -331,6 +335,7 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
             {o.lifetime_budget != null ? ` ${s.text("الميزانية الكاملة", "Lifetime budget")}: ${f.money(o.lifetime_budget)}.` : ` ${s.text("الميزانيات اليومية غير مدعومة؛ يلزم تحديد ميزانية كاملة وتاريخ انتهاء.", "Daily budgets are not supported; set a lifetime budget and an end date.")}`}</span>
         </div>
       )}
+      {spendCheck.view}
       {action === "resume" && parents.length > 0 && (
         <p className="app-muted">{s.text(`ما زال ما فوقه متوقفاً (${parents.map((p) => p!.name).join("، ")})، فلن يبدأ الإنفاق حتى يعمل هو أيضاً.`, `What sits above it is still paused (${parents.map((p) => p!.name).join(", ")}), so nothing spends until that runs too.`)}</p>
       )}

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { PreflightPanel } from './PreflightPanel';
 import type { PreflightResult } from '@/lib/marketingCompliance/preflight';
 
@@ -45,5 +46,35 @@ describe('PreflightPanel', () => {
     const html = renderToStaticMarkup(<PreflightPanel result={{ blocked: [], warnings: [], needsWasselReview: false }} loading={false} />);
     expect(html).toContain('اجتاز المحتوى فحص الترخيص والنص');
     expect(html).toContain('يعاد الفحص على الخادم');
+  });
+
+  it('shows each issue in English on English screens, and Arabic when no English text exists', () => {
+    const html = renderToStaticMarkup(<PreflightPanel ar={false} loading={false} result={{
+      blocked: [{ code: 'rega_not_displayed', message: 'اكتب رقم الترخيص في نص المنشور', en: 'Write the licence number in the post caption' }],
+      warnings: [{ code: 'legacy', message: 'تنبيه قديم' }],
+      needsWasselReview: false,
+    }} />);
+    expect(html).toContain('Write the licence number in the post caption');
+    expect(html).not.toContain('اكتب رقم الترخيص في نص المنشور');
+    expect(html).toContain('تنبيه قديم');
+  });
+
+  it('says it is waiting for Wassel, not that it needs action, while only the review is pending', () => {
+    const html = renderToStaticMarkup(<MemoryRouter><PreflightPanel loading={false} reviewPending reviewQueueHref="/m/ad-reviews"
+      result={{ blocked: [], warnings: [], needsWasselReview: true }} /></MemoryRouter>);
+    expect(html).toContain('app-status neutral');
+    expect(html).not.toContain('يحتاج إجراء');
+    expect(html).toContain('href="/m/ad-reviews"');
+    expect(html).toContain('فتح قائمة مراجعة الإعلانات');
+    const noQueue = renderToStaticMarkup(<PreflightPanel loading={false} reviewPending result={{ blocked: [], warnings: [], needsWasselReview: true }} />);
+    expect(noQueue).not.toContain('فتح قائمة مراجعة الإعلانات');
+  });
+
+  it('draws a skeleton while loading and shows licence help only under a missing licence', () => {
+    expect(renderToStaticMarkup(<PreflightPanel result={null} loading />)).toContain('animate-pulse');
+    const help = <p>where-to-add</p>;
+    expect(renderToStaticMarkup(<PreflightPanel loading={false} licenceHelp={help} result={blocked} />)).toContain('where-to-add');
+    expect(renderToStaticMarkup(<PreflightPanel loading={false} licenceHelp={help}
+      result={{ blocked: [{ code: 'banned_phrase', message: 'احذف' }], warnings: [], needsWasselReview: false }} />)).not.toContain('where-to-add');
   });
 });

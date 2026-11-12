@@ -286,7 +286,7 @@ Source: https://learn.microsoft.com/en-us/linkedin/marketing/community-managemen
 Request (docs sample):
 
 ```curl
-curl -X POST 'https://api.linkedin.com/rest/images?action=initializeUpload'  
+curl -X POST 'https://api.linkedin.com/rest/images?action=initializeUpload'
 -H 'Authorization: Bearer {INSERT_TOKEN}' \
 -H 'Linkedin-Version: {version number in the format YYYYMM}' \
 -H 'X-Restli-Protocol-Version: 2.0.0' \
@@ -330,13 +330,13 @@ Create (docs sample) is `POST https://api.linkedin.com/rest/adAccounts`:
 
 ```json
 {
-    "currency": "USD", 
-    "name": "Company A", 
-    "notifiedOnCampaignOptimization": true, 
-    "notifiedOnCreativeApproval": true, 
-    "notifiedOnCreativeRejection": true, 
-    "notifiedOnEndOfCampaign": true, 
-    "reference": "urn:li:organization:2414183", 
+    "currency": "USD",
+    "name": "Company A",
+    "notifiedOnCampaignOptimization": true,
+    "notifiedOnCreativeApproval": true,
+    "notifiedOnCreativeRejection": true,
+    "notifiedOnEndOfCampaign": true,
+    "reference": "urn:li:organization:2414183",
     "type": "BUSINESS"
 }
 ```

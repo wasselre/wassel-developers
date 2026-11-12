@@ -26,6 +26,7 @@ beforeAll(async () => {
   harness = await marketingDatabase();
   ({ db, q, scalar, U, PROJECT, uuid, create, role, access } = harness);
   await db.exec(harness.read('_marketing_sections_access.sql'));
+  await db.exec(harness.read('_ad_spend_ledger.sql'));
   await db.exec(harness.read('_marketing_compliance.sql'));
   await db.exec(harness.read('_marketing_compliance_actions.sql'));
   const managerRole = await role('manager');
@@ -86,7 +87,7 @@ describe('marketing compliance browser functions', () => {
     expect(pending).toMatchObject({ reviewStatus: 'pending', hasApprovedReview: false });
     const otherPlatform = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'instagram'));
     expect(otherPlatform.reviewStatus).toBeNull();
-    await as(U.manager, () => call('app_ad_review_decide', reviewId, true, 'مطابق للمتطلبات'));
+    await as(U.owner, () => call('app_ad_review_decide', reviewId, true, 'مطابق للمتطلبات'));
     const after = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'meta'));
     expect(after).toMatchObject({ hasApprovedReview: true, reviewStatus: 'approved', reviewReason: 'مطابق للمتطلبات' });
     const approved = (await as(U.manager, () => q('select public.app_ad_reviews_list($1) as review', ['approved']))).map(item => item.review);

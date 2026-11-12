@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Connection } from '@/lib/socialConnections';
-import { cardAccounts, cardStatus, CONNECTION_CARDS } from './model';
+import { accountCount, cardAccounts, cardStatus, CONNECTION_CARDS, platformLabel, splitRevoked } from './model';
 
 function row(platform: Connection['platform'], account_kind: Connection['account_kind'], health: Connection['health'] = 'connected'): Connection {
   return {
@@ -22,5 +22,26 @@ describe('Connections screen model', () => {
     expect(cardStatus(meta, rows)).toBe('connected');
     expect(cardStatus(meta, [row('facebook', 'page', 'needs_reconnect')])).toBe('needs_reconnect');
     expect(cardStatus(meta, [])).toBe('not_connected');
+  });
+
+  it('keeps revoked accounts out of the live list and its count', () => {
+    const rows = [row('tiktok', 'profile'), { ...row('tiktok', 'business', 'revoked'), id: 'old' }];
+    const { live, revoked } = splitRevoked(rows);
+    expect(live.map(item => item.health)).toEqual(['connected']);
+    expect(revoked.map(item => item.id)).toEqual(['old']);
+    expect(cardStatus(CONNECTION_CARDS[1]!, [{ ...row('tiktok', 'profile', 'revoked') }])).toBe('not_connected');
+  });
+
+  it('counts accounts the way Arabic says them', () => {
+    expect([0, 1, 2, 3, 10, 11, 103].map(count => accountCount(count, true)))
+      .toEqual(['لا حسابات', 'حساب واحد', 'حسابان', '3 حسابات', '10 حسابات', '11 حساباً', '103 حسابات']);
+    expect(accountCount(1, false)).toBe('1 account');
+    expect(accountCount(4, false)).toBe('4 accounts');
+  });
+
+  it('names every platform key and never shows a raw key', () => {
+    expect(platformLabel('google_ads', true)).toBe('إعلانات جوجل');
+    expect(platformLabel('tiktok', false)).toBe('TikTok');
+    expect(platformLabel('something_new', false)).toBe('Other platform');
   });
 });

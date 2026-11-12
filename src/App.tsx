@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import MaqsamDock from '@/components/MaqsamDock';
 import LabelPrompt from '@/components/LabelPrompt';
 import { useEffect, lazy, Suspense, type ReactNode } from 'react';
@@ -192,6 +192,16 @@ function RecordBootLoading() {
  * upload, "unused assets" and per-asset detail screens under /m/library/* are
  * KEPT and still match their own, more specific routes.
  */
+/**
+ * The old /marketing/* addresses of spend, ad reviews and connections now live in the Marketing
+ * shell. The query is kept: the platform's connect callback still lands on /marketing/connections
+ * with ?connected= or ?error=.
+ */
+function MovedToShell({ to }: { to: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: to, search, hash }} replace />;
+}
+
 function MarketingAssetLibrary() {
   // The Marketing shelf (docs/library.md): every Marketing asset, under its own name.
   return <FilesLibraryPage basePath="/m/library" defaultView="marketing" shelf={{
@@ -564,9 +574,10 @@ export default function App() {
           <Route path="/settings/project-details" element={<Navigate to="/settings/website" replace />} />
           <Route path="/settings/project-details/:projectId" element={<RequireConfigAccess pageId="settings_website"><ProjectPageRedirect /></RequireConfigAccess>} />
           <Route path="/logs" element={<RequireConfigAccess pageId="logs"><LogsPage /></RequireConfigAccess>} />
-          <Route path="/marketing/ad-reviews" element={<RequirePageAccess pageId="marketing_ad_reviews"><AdReviewQueuePage /></RequirePageAccess>} />
-          <Route path="/marketing/spend" element={<RequirePageAccess pageId="marketing_spend"><MarketingSpendPage /></RequirePageAccess>} />
-          <Route path="/marketing/connections" element={<RequirePageAccess pageId="marketing_connections"><MarketingConnectionsPage /></RequirePageAccess>} />
+          {/* Moved into the Marketing shell (ads section); old bookmarks and the connect callback follow. */}
+          <Route path="/marketing/ad-reviews" element={<RequirePageAccess pageId="marketing_ad_reviews"><MovedToShell to="/m/ad-reviews" /></RequirePageAccess>} />
+          <Route path="/marketing/spend" element={<RequirePageAccess pageId="marketing_spend"><MovedToShell to="/m/spend" /></RequirePageAccess>} />
+          <Route path="/marketing/connections" element={<RequirePageAccess pageId="marketing_connections"><MovedToShell to="/m/connections" /></RequirePageAccess>} />
           {/* ── The Marketing workspace ─────────────────────────────────────
               Home, Projects, Studio, Social, Ads and Results (docs/marketing-workspace.md).
               Each tab and page asks for the permission that opens it; a person's own
@@ -584,6 +595,9 @@ export default function App() {
             <Route path="/m/campaigns" element={<RequirePageAccess pageId="marketing_ads"><PaidAdsPage /></RequirePageAccess>} />
             <Route path="/m/campaigns/:campaignId" element={<RequirePageAccess pageId="marketing_campaign"><CampaignDetail /></RequirePageAccess>} />
             <Route path="/m/campaigns/:campaignId/*" element={<Navigate to="/m/campaigns" replace />} />
+            <Route path="/m/spend" element={<RequirePageAccess pageId="marketing_spend"><MarketingSpendPage /></RequirePageAccess>} />
+            <Route path="/m/ad-reviews" element={<RequirePageAccess pageId="marketing_ad_reviews"><AdReviewQueuePage /></RequirePageAccess>} />
+            <Route path="/m/connections" element={<RequirePageAccess pageId="marketing_connections"><MarketingConnectionsPage /></RequirePageAccess>} />
             <Route element={<RequirePageAccess pageId="marketing_social"><Outlet /></RequirePageAccess>}>
               <Route path="/m/social" element={<SocialAccounts />} />
               <Route path="/m/publishing" element={<OrganicPublishing />} />

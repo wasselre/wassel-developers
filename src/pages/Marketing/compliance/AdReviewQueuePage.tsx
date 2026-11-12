@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CheckCircle2, ClipboardCheck, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import ConfirmModal from '@/components/ui/ConfirmModal';
 import {
   complianceErrorText,
   decideAdReview,
@@ -10,27 +12,47 @@ import {
 } from '@/lib/marketingCompliance/client';
 import { normalizeRegaLicence, publicHttpsLandingUrl } from '@/lib/marketingCompliance/preflight';
 import { useAppStore } from '@/stores/appStore';
+import { platformLabel } from '../connections/model';
 
-const PLATFORM: Record<string, [string, string]> = {
-  meta: ['ميتا', 'Meta'], instagram: ['إنستغرام', 'Instagram'], facebook: ['فيسبوك', 'Facebook'],
-  tiktok: ['تيك توك', 'TikTok'], snapchat: ['سناب شات', 'Snapchat'], google_ads: ['إعلانات جوجل', 'Google Ads'],
-  linkedin: ['لينكدإن', 'LinkedIn'], x: ['إكس', 'X'],
-};
+/** A creative preview the request may carry; only a public HTTPS picture is shown. */
+export function reviewPreview(review: AdReview): { image: string | null; text: string | null } {
+  const row = review as unknown as Record<string, unknown>;
+  const pick = (...keys: string[]) => keys.map(key => row[key]).find((value): value is string => typeof value === 'string' && Boolean(value.trim())) ?? null;
+  const image = publicHttpsLandingUrl(pick('thumbnailUrl', 'thumbnail_url', 'previewUrl', 'preview_url', 'imageUrl', 'image_url'));
+  return { image: image ? image.href : null, text: pick('creativeText', 'creative_text', 'headline') };
+}
+
+/** Where the reviewed post or campaign opens in the Marketing workspace. */
+export function reviewSubjectHref(review: AdReview): string {
+  return review.subject_kind === 'campaign'
+    ? `/m/campaigns/${encodeURIComponent(review.campaignId ?? review.subject_ref)}`
+    : `/m/content/${encodeURIComponent(review.contentId ?? review.subject_ref)}`;
+}
 
 function ReviewCard({ review, ar, onDecided }: { review: AdReview; ar: boolean; onDecided: (message: string) => Promise<void> }) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
   const id = useId();
   const [reason, setReason] = useState('');
-  const [touched, setTouched] = useState(false);
+  // The reason error waits until someone presses Reject.
+  const [rejectTried, setRejectTried] = useState(false);
+  const [confirming, setConfirming] = useState<'approve' | 'reject' | null>(null);
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
   const [error, setError] = useState('');
   const landing = publicHttpsLandingUrl(review.landingUrl);
-  const platform = PLATFORM[review.platform] ?? [review.platform, review.platform];
+  const preview = reviewPreview(review);
   const amount = Number(review.amount ?? review.amountSar);
-  const needsReason = touched && !reason.trim();
+  const needsReason = rejectTried && !reason.trim();
+
+  function ask(approve: boolean) {
+    if (!approve) {
+      setRejectTried(true);
+      if (!reason.trim()) return;
+    }
+    setError('');
+    setConfirming(approve ? 'approve' : 'reject');
+  }
 
   async function decide(approve: boolean) {
-    setTouched(true);
     if (!approve && !reason.trim()) return;
     setBusy(approve ? 'approve' : 'reject');
     setError('');
@@ -39,7 +61,9 @@ function ReviewCard({ review, ar, onDecided }: { review: AdReview; ar: boolean; 
       await onDecided(approve
         ? text('اعتُمد الإعلان. يمكن الآن إكمال الجدولة أو التفعيل بعد استيفاء بقية المتطلبات.', 'The ad was approved. Scheduling or activation can continue once its other requirements are met.')
         : text('رُفض الإعلان وسُجل سبب الرفض لصاحبه.', 'The ad was rejected and its reason was recorded for the advertiser.'));
+      setConfirming(null);
     } catch (cause) {
+      setConfirming(null);
       setError(complianceErrorText(cause, ar));
     } finally {
       setBusy(null);
@@ -53,8 +77,12 @@ function ReviewCard({ review, ar, onDecided }: { review: AdReview; ar: boolean; 
           <h2 className="text-xl font-bold text-chocolate">{review.subjectName || text('موضوع المراجعة غير متاح', 'Review subject unavailable')}</h2>
           <p className="text-base text-charcoal mt-1">
             {review.subject_kind === 'campaign' ? text('حملة إعلانية', 'Ad campaign') : text('منشور', 'Post')}
-            {' · '}{ar ? platform[0] : platform[1]}
+            {' · '}{platformLabel(review.platform, ar)}
           </p>
+          <Link to={reviewSubjectHref(review)} className="mt-1 inline-flex min-h-11 items-center gap-2 text-base text-chocolate underline">
+            <ExternalLink size={16} aria-hidden="true" />
+            {review.subject_kind === 'campaign' ? text('فتح الحملة', 'Open the campaign') : text('فتح المنشور', 'Open the post')}
+          </Link>
         </div>
         <span className={`rounded-full px-3 py-1 text-sm font-bold ${review.status === 'approved' ? 'bg-[#E2ECDF] text-[#2F5634]' : review.status === 'rejected' ? 'bg-[#F6DED8] text-[#8E2F22]' : 'bg-sand text-charcoal'}`}>
           {review.status === 'approved' ? text('معتمد', 'Approved') : review.status === 'rejected' ? text('مرفوض', 'Rejected') : text('بانتظار المراجعة', 'Pending review')}
@@ -68,10 +96,16 @@ function ReviewCard({ review, ar, onDecided }: { review: AdReview; ar: boolean; 
         <div>
           <dt className="font-bold text-charcoal">{text('ميزانية الحملة الكاملة', 'Lifetime campaign budget')}</dt>
           <dd>{Number.isFinite(amount) && (review.amount != null || review.amountSar != null)
-            ? <bdi dir="ltr">{new Intl.NumberFormat('en-SA', { maximumFractionDigits: 2 }).format(amount)}{ar ? ' ريال' : ' SAR'}</bdi>
+            ? <span><bdi>{new Intl.NumberFormat('en-SA', { maximumFractionDigits: 2 }).format(amount)}</bdi>{ar ? ' ريال' : ' SAR'}</span>
             : text('غير محددة', 'Not specified')}</dd>
         </div>
       </dl>
+      {(preview.image || preview.text) && (
+        <div className="flex flex-wrap items-start gap-4">
+          {preview.image && <img src={preview.image} alt={text('معاينة تصميم الإعلان', 'Ad creative preview')} className="h-32 w-32 rounded-xl border border-[rgba(107,66,38,0.14)] object-cover" loading="lazy" referrerPolicy="no-referrer" />}
+          {preview.text && <p className="min-w-0 flex-1 whitespace-pre-wrap text-base leading-7 text-charcoal"><bdi>{preview.text}</bdi></p>}
+        </div>
+      )}
       <div>
         <h3 className="font-bold text-charcoal">{text('نص الإعلان', 'Ad caption')}</h3>
         <p className="whitespace-pre-wrap text-base leading-7 text-charcoal mt-2">{review.captionText || text('لا يوجد نص مسجل.', 'No caption recorded.')}</p>
@@ -101,18 +135,17 @@ function ReviewCard({ review, ar, onDecided }: { review: AdReview; ar: boolean; 
             value={reason}
             aria-invalid={needsReason}
             aria-describedby={needsReason ? `${id}-reason-error` : undefined}
-            onBlur={() => setTouched(true)}
             onChange={event => { setReason(event.target.value); setError(''); }}
           />
           <p className="text-sm text-charcoal">{text('ملاحظة الاعتماد اختيارية. سبب الرفض إلزامي.', 'An approval note is optional. A rejection reason is required.')}</p>
           {needsReason && <p id={`${id}-reason-error`} className="rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]" role="alert">{text('اكتب سبب الرفض ليصل إلى صاحب الإعلان.', 'Write a rejection reason for the advertiser.')}</p>}
           {error && <div className="rounded-xl bg-[#F6DED8] p-3 text-base text-[#8E2F22]" role="alert">{error}</div>}
           <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="secondary" disabled={Boolean(busy)} onClick={() => void decide(true)}>
+            <Button type="button" variant="secondary" disabled={Boolean(busy)} onClick={() => ask(true)}>
               <CheckCircle2 size={18} aria-hidden="true" />
               {busy === 'approve' ? text('جارٍ اعتماد الإعلان…', 'Approving ad…') : text('اعتماد الإعلان', 'Approve ad')}
             </Button>
-            <Button type="button" variant="ghost" disabled={Boolean(busy) || (touched && !reason.trim())} onClick={() => void decide(false)}>
+            <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => ask(false)}>
               <XCircle size={18} aria-hidden="true" />
               {busy === 'reject' ? text('جارٍ رفض الإعلان…', 'Rejecting ad…') : text('رفض الإعلان مع السبب', 'Reject ad with reason')}
             </Button>
@@ -125,6 +158,19 @@ function ReviewCard({ review, ar, onDecided }: { review: AdReview; ar: boolean; 
           <p className="whitespace-pre-wrap text-base text-charcoal mt-2">{review.reason}</p>
         </div>
       )}
+      <ConfirmModal
+        open={confirming !== null}
+        danger={confirming === 'reject'}
+        busy={Boolean(busy)}
+        title={confirming === 'reject' ? text('رفض هذا الإعلان؟', 'Reject this ad?') : text('اعتماد هذا الإعلان؟', 'Approve this ad?')}
+        message={confirming === 'reject'
+          ? text('سيصل سبب الرفض إلى صاحب الإعلان، ولن يُجدول الإعلان أو يُفعّل حتى يُرسل للمراجعة من جديد.', 'The reason goes to the advertiser, and the ad cannot be scheduled or activated until it is sent for review again.')
+          : text('يُسجل اعتمادك باسمك، ويستطيع الفريق بعدها إكمال الجدولة أو التفعيل. الاعتماد لا يتجاوز فحص الترخيص أو العبارات المحظورة.', 'Your approval is recorded under your name, and the team can then complete scheduling or activation. Approval does not bypass the licence or banned-phrase checks.')}
+        confirmLabel={confirming === 'reject' ? text('رفض الإعلان', 'Reject ad') : text('اعتماد الإعلان', 'Approve ad')}
+        cancelLabel={text('رجوع', 'Go back')}
+        onClose={() => { if (!busy) setConfirming(null); }}
+        onConfirm={() => void decide(confirming === 'approve')}
+      />
     </article>
   );
 }
@@ -157,9 +203,14 @@ export default function AdReviewQueuePage() {
     { key: 'rejected', label: text('المرفوضة', 'Rejected') },
   ];
   return (
-    <main className="p-4 md:p-8 space-y-6" dir={ar ? 'rtl' : 'ltr'}>
+    <div className="space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
       <header>
-        <h1 className="text-2xl md:text-3xl font-bold text-chocolate">{text('مراجعة الإعلانات قبل نشرها', 'Review ads before publication')}</h1>
+        <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-chocolate">
+          <Link to="/m/campaigns" className="underline">{text('الإعلانات', 'Ads')}</Link>
+          {' / '}
+          <span aria-current="page">{text('مراجعة الإعلانات', 'Ad reviews')}</span>
+        </nav>
+        <h1 className="mt-2 text-2xl md:text-3xl font-bold text-chocolate">{text('مراجعة الإعلانات قبل نشرها', 'Review ads before publication')}</h1>
         <p className="text-base leading-7 text-charcoal mt-2">
           {text('راجع الترخيص والنص والرابط والميزانية. الاعتماد لا يتجاوز فحوص الترخيص أو المحتوى المحظور.', 'Review the licence, caption, link and budget. Approval does not bypass licence or banned-content checks.')}
         </p>
@@ -174,6 +225,7 @@ export default function AdReviewQueuePage() {
             onClick={() => { setStatus(filter.key); setMessage(''); }}
           >
             {filter.label}
+            {status === filter.key && reviews && <bdi className="ms-1">({reviews.length})</bdi>}
           </button>
         ))}
       </div>
@@ -213,6 +265,6 @@ export default function AdReviewQueuePage() {
           ))}
         </div>
       )}
-    </main>
+    </div>
   );
 }

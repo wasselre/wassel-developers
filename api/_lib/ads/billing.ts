@@ -89,6 +89,9 @@ async function call<T>(client: BillingClient, name: string, args: Record<string,
 function holdResult(value: Record<string, unknown>, required = true): BillingHold {
   if (value.ok !== true || typeof value.hold_id !== 'string') {
     const needed = amount(value.needed);
+    if (value.reason === 'hold_closed') {
+      throw new AdsBillingError(409, 'hold_closed', 'انتهت هذه الحملة وسُوّي إنفاقها. أنشئ حملة جديدة بدلاً من إعادة تشغيلها.');
+    }
     if (value.reason === 'wallet_insufficient') {
       throw new AdsBillingError(402, 'wallet_insufficient', `الرصيد لا يكفي: تحتاج ${money(needed)} ر.س في المحفظة لتفعيل هذه الحملة`, needed);
     }
@@ -120,17 +123,31 @@ async function existingHold(client: BillingClient, platform: AdsAdapterPlatform,
   return data as Record<string, unknown> | null;
 }
 
+/** Platforms whose daily spend Wassel imports and settles. A hold is never opened where it could not be settled. */
+const SETTLED_PLATFORMS: ReadonlySet<AdsAdapterPlatform> = new Set(['meta']);
+
+/**
+ * Decides whether Wassel holds money for this campaign. A client-owned account pays the platform itself,
+ * so Wassel holds nothing (no double charge). A Wassel-managed account needs holds switched on and a
+ * platform whose spend Wassel settles.
+ */
+async function holdNeeded(client: BillingClient, input: ActivationBillingInput): Promise<boolean> {
+  const mode = input.connectionMode ?? await metaConnectionMode(client);
+  if (mode === 'client_owned') return false;
+  if (!adsHoldsEnabled()) throw new AdsBillingError(503, 'managed_holds_disabled', 'تفعيل الإعلانات المدفوعة من وصل غير مفعّل بعد');
+  if (!SETTLED_PLATFORMS.has(input.platform)) {
+    throw new AdsBillingError(503, 'platform_billing_unavailable', 'الإعلانات المدفوعة من وصل على هذه المنصة غير متاحة بعد. لم تُفعّل الحملة.');
+  }
+  return true;
+}
+
 export async function beforeActivate(client: BillingClient, input: ActivationBillingInput): Promise<BillingHold | null> {
   await assertPreflight(client, { ...input.subject, amountSar: input.lifetimeBudgetSar });
   checkedBudget(input.lifetimeBudgetSar);
   if (input.platform === 'meta' && (!input.endsAt || !Number.isFinite(Date.parse(input.endsAt)))) {
     throw new AdsBillingError(409, 'campaign_end_required', 'حدد تاريخ انتهاء للمجموعة الإعلانية قبل التفعيل. الميزانيات الكاملة تحتاج تاريخ انتهاء.');
   }
-  const mode = input.connectionMode ?? await metaConnectionMode(client);
-  if (!adsHoldsEnabled()) {
-    if (mode === 'wassel_managed') throw new AdsBillingError(503, 'managed_holds_disabled', 'تفعيل الإعلانات المدفوعة من وصل غير مفعّل بعد');
-    return null;
-  }
+  if (!await holdNeeded(client, input)) return null;
   const opened = await call<Record<string, unknown>>(client, 'app_ad_hold_open', {
     p_platform: input.platform, p_campaign_ref: input.campaignRef,
     p_lifetime_budget: input.lifetimeBudgetSar, p_ends_at: input.endsAt ?? null,
@@ -143,15 +160,13 @@ export async function beforeActivate(client: BillingClient, input: ActivationBil
 export async function beforeBudgetIncrease(client: BillingClient, input: BudgetIncreaseInput): Promise<BillingHold | null> {
   checkedBudget(input.lifetimeBudgetSar);
   checkedBudget(input.previousLifetimeBudgetSar);
-  const mode = input.connectionMode ?? await metaConnectionMode(client);
+  // A larger budget passes the same checks as turning on: crossing the review threshold needs Wassel's approval for the new amount.
+  await assertPreflight(client, { ...input.subject, amountSar: input.lifetimeBudgetSar });
   const hold = await existingHold(client, input.platform, input.campaignRef);
-  if (hold?.status === 'closed') throw new AdsBillingError(409, 'hold_closed', 'حجز هذه الحملة مغلق ولا يمكن زيادة ميزانيتها.');
+  if (hold?.status === 'closed') throw new AdsBillingError(409, 'hold_closed', 'انتهت هذه الحملة وسُوّي إنفاقها. أنشئ حملة جديدة بدلاً من زيادة ميزانيتها.');
+  if (!await holdNeeded(client, input)) return null;
   if (hold?.status === 'open' && input.lifetimeBudgetSar <= amount(hold.lifetime_budget)) {
-    return { ok: true, holdId: String(hold.id), amountHeld: amount(hold.amount_held), required: adsHoldsEnabled(), mode: String(hold.wallet_mode ?? 'wallet') };
-  }
-  if (!adsHoldsEnabled()) {
-    if (mode === 'wassel_managed') throw new AdsBillingError(503, 'managed_holds_disabled', 'تفعيل الإعلانات المدفوعة من وصل غير مفعّل بعد');
-    return null;
+    return { ok: true, holdId: String(hold.id), amountHeld: amount(hold.amount_held), required: true, mode: String(hold.wallet_mode ?? 'wallet') };
   }
   const increased = hold?.status === 'open';
   const result = await call<Record<string, unknown>>(client, increased ? 'app_ad_hold_increase' : 'app_ad_hold_open', increased ? {
@@ -212,6 +227,37 @@ export async function closeHold(client: BillingClient, holdId: string): Promise<
   return call<Record<string, unknown>>(client, 'app_ad_hold_close', { p_hold: holdId });
 }
 
+/** Releases a hold with no recorded spend (the platform refused the turn-on). Refused by the database once any spend exists. */
+export async function cancelHold(client: BillingClient, platform: AdsAdapterPlatform, campaignRef: string): Promise<Record<string, unknown> | null> {
+  const hold = await existingHold(client, platform, campaignRef);
+  if (!hold || hold.status !== 'open') return null;
+  return call<Record<string, unknown>>(client, 'app_ad_hold_cancel', { p_hold: hold.id });
+}
+
+const CLOSE_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * Final settlement: every open hold whose campaign ended at least 3 days ago is settled on its cumulative
+ * spend and the rest of the hold returns to the wallet. One failure never stops the others.
+ */
+export async function closeDueHolds(client: BillingClient, now = Date.now(), enabled = adsSettlementEnabled()): Promise<Array<{ holdId: string; ok: boolean; reason?: string }>> {
+  if (!enabled) return [];
+  const cutoff = new Date(now - CLOSE_AFTER_MS).toISOString();
+  const { data, error } = await client.from('app_ad_holds').select('id').eq('status', 'open').lte('ends_at', cutoff).limit(200);
+  if (error) throw new AdsBillingError(503, 'hold_unavailable', 'تعذر قراءة الحملات المنتهية لتسويتها. ستُعاد المحاولة.');
+  const results: Array<{ holdId: string; ok: boolean; reason?: string }> = [];
+  for (const row of data ?? []) {
+    const holdId = String((row as { id: unknown }).id);
+    try {
+      const closed = await closeHold(client, holdId);
+      results.push({ holdId, ok: closed.ok === true, ...(closed.reason ? { reason: String(closed.reason) } : {}) });
+    } catch (e) {
+      results.push({ holdId, ok: false, reason: e instanceof AdsBillingError ? e.code : 'close_failed' });
+    }
+  }
+  return results;
+}
+
 export async function settleMetaDailyRows(client: BillingClient, rows: Record<string, unknown>[], dependencies: SettlementDependencies = {}): Promise<DailySettlement[]> {
   if (!(dependencies.enabled ?? adsSettlementEnabled()) || !rows.length) return [];
   const ids = [...new Set(rows.map(row => row.meta_id).filter((id): id is string => typeof id === 'string'))];
@@ -225,7 +271,14 @@ export async function settleMetaDailyRows(client: BillingClient, rows: Record<st
       day: String(row.day), spend: Number(row.spend), impressions: Number(row.impressions), clicks: Number(row.clicks),
       externalCampaignId: String(hold.external_campaign_id),
     }));
-    results.push(...await recordDailySpend(client, String(hold.id), daily, dependencies));
+    // One hold's settlement problem never stops the import of the others; it is retried on the next sync.
+    try {
+      results.push(...await recordDailySpend(client, String(hold.id), daily, dependencies));
+    } catch (e) {
+      results.push({ holdId: String(hold.id), day: daily[0]?.day ?? '', ok: false, amountSettled: 0, totalSettled: 0, overBudget: false,
+        reason: e instanceof AdsBillingError ? e.code : 'settlement_failed' });
+    }
   }
+  await closeDueHolds(client, Date.now(), dependencies.enabled ?? adsSettlementEnabled());
   return results;
 }

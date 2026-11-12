@@ -19,6 +19,7 @@ import {
   missingMetaScopes,
   type DiscoveredAccount,
 } from '../_lib/connect/platforms.js';
+import { requireConnectModules } from '../_lib/connect/modules.js';
 
 export const config = {
   runtime: 'edge',
@@ -34,6 +35,13 @@ function callbackRedirect(origin: string, result: { connected?: string; error?: 
     headers: { Location: url.toString(), 'Cache-Control': 'no-store' },
   });
 }
+
+/**
+ * Everything stored here comes from the client's own platform login, so it is the company's own account.
+ * Only accounts provisioned under Wassel's business manager (scripts/fleet/ads-accounts.mjs through
+ * api/_lib/ads/provisionCore.mjs) are `wassel_managed`.
+ */
+const CLIENT_LOGIN_MODE = 'client_owned' as const;
 
 function stateErrorCode(error: unknown): string {
   return error instanceof ConnectStateError ? error.code : 'invalid_state';
@@ -55,6 +63,11 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
   }
   const platform = platformValue;
   if (!socialConnectPlatformEnabled(platform)) return jsonError(503, 'This platform connection is disabled.');
+  // Checked before the nonce, the token exchange or any write: a login whose module is off stores nothing.
+  const gate = await requireConnectModules(platform);
+  if (!gate.ok) {
+    return callbackRedirect(origin, { error: gate.status === 403 ? 'module_not_in_plan' : 'module_state_unavailable' });
+  }
   const serializedState = requestUrl.searchParams.get('state') ?? '';
   if (!serializedState || requestUrl.searchParams.getAll('state').length !== 1) {
     return callbackRedirect(origin, { error: 'invalid_state' });
@@ -104,7 +117,7 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
       token: exchanged.token,
       expiresAt: exchanged.expiresAt,
       parent: null,
-      mode: 'wassel_managed',
+      mode: CLIENT_LOGIN_MODE,
       connectedBy: state.uid,
     });
     const grantedScopes = platform === 'meta' && requestUrl.searchParams.has('granted_scopes')
@@ -135,7 +148,7 @@ export async function connectCallbackHandler(req: Request): Promise<Response> {
         token: account.token,
         expiresAt: account.expiresAt,
         parent: account.parent,
-        mode: 'wassel_managed',
+        mode: CLIENT_LOGIN_MODE,
         connectedBy: state.uid,
       });
       if (account.health || account.healthDetail !== undefined) {

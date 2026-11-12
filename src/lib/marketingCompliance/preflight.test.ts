@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BUILT_IN_BANNED_PHRASES,
   DEFAULT_COMPLIANCE_SETTINGS,
+  issueText,
   normalizeDigits,
   normalizeRegaLicence,
   noopPolicyReader,
@@ -32,8 +33,9 @@ describe('REGA preflight', () => {
     expect(codes({ regaLicence: '' })).toEqual(['rega_missing']);
     expect(codes({ isProperty: undefined, regaLicence: '', isSystemOwner: true })).toEqual(['rega_missing']);
     expect(codes({ isProperty: false, regaLicence: '', captionText: '' })).toEqual([]);
-    expect(runMarketingPreflight(input({ regaLicence: '' })).blocked[0].message)
-      .toBe('أضف رقم ترخيص الإعلان العقاري من هيئة العقار في بطاقة المشروع قبل الجدولة أو التفعيل');
+    const missing = runMarketingPreflight(input({ regaLicence: '' })).blocked[0];
+    expect(missing.message).toBe('أضف رقم ترخيص الإعلان العقاري من هيئة العقار في حقل الترخيص أعلاه، أو في بطاقة المشروع، قبل الجدولة أو التفعيل');
+    expect(issueText(missing, false)).toContain('or on the project card');
   });
 
   it('requires the normalized licence in the caption unless the designer confirmed it on the picture', () => {
@@ -42,7 +44,10 @@ describe('REGA preflight', () => {
     expect(codes({ captionText: 'تصميم المشروع', pictureHasRega: false })).toEqual(['rega_not_displayed']);
     expect(codes({ captionText: '12345678' })).toEqual(['rega_not_displayed']);
     expect(codes({ regaLicence: '۱۲۳۴۵۶۷', captionText: 'الرقم ١٢٣٤٥٦٧' })).toEqual([]);
-    expect(runMarketingPreflight(input({ captionText: '' })).blocked[0].message).toBe('اكتب رقم الترخيص في النص أو على التصميم');
+    const shown = runMarketingPreflight(input({ captionText: '' })).blocked[0];
+    expect(shown.message).toBe('اكتب رقم الترخيص في نص المنشور');
+    expect(issueText(shown, false)).toBe('Write the licence number in the post caption');
+    expect(issueText(shown, true)).toBe('اكتب رقم الترخيص في نص المنشور');
   });
 });
 

@@ -20,7 +20,15 @@ export interface PreflightInput {
 
 export interface Issue {
   code: string;
+  /** Arabic text. The server joins these into its refusal, so it stays the primary field. */
   message: string;
+  /** The same text in English, for English screens. */
+  en?: string;
+}
+
+/** The issue's text in the reader's language; Arabic when no English text exists. */
+export function issueText(issue: Issue, ar: boolean): string {
+  return ar || !issue.en ? issue.message : issue.en;
 }
 
 export interface PreflightResult {
@@ -111,23 +119,27 @@ export function runMarketingPreflight(input: PreflightInput): PreflightResult {
   const isProperty = input.isProperty !== false;
   const licence = normalizeRegaLicence(input.regaLicence);
   if (isProperty && !licence) {
-    blocked.push({ code: 'rega_missing', message: 'أضف رقم ترخيص الإعلان العقاري من هيئة العقار في بطاقة المشروع قبل الجدولة أو التفعيل' });
+    blocked.push({
+      code: 'rega_missing',
+      message: 'أضف رقم ترخيص الإعلان العقاري من هيئة العقار في حقل الترخيص أعلاه، أو في بطاقة المشروع، قبل الجدولة أو التفعيل',
+      en: 'Add the REGA real-estate advertising licence number in the licence field above, or on the project card, before scheduling or activation',
+    });
   } else if (isProperty && !validRegaLicence(licence)) {
-    blocked.push({ code: 'rega_malformed', message: 'رقم ترخيص الإعلان العقاري يجب أن يتكون من 7 إلى 12 رقماً فقط' });
+    blocked.push({ code: 'rega_malformed', message: 'رقم ترخيص الإعلان العقاري يجب أن يتكون من 7 إلى 12 رقماً فقط', en: 'The REGA advertising licence must contain 7 to 12 digits only' });
   } else if (isProperty && input.pictureHasRega !== true && !captionHasLicence(input.captionText ?? '', licence)) {
-    blocked.push({ code: 'rega_not_displayed', message: 'اكتب رقم الترخيص في النص أو على التصميم' });
+    blocked.push({ code: 'rega_not_displayed', message: 'اكتب رقم الترخيص في نص المنشور', en: 'Write the licence number in the post caption' });
   }
   if (input.landingUrl?.trim()) {
     if (!publicHttpsLandingUrl(input.landingUrl)) {
-      blocked.push({ code: 'landing_url_invalid', message: 'استخدم رابط صفحة هبوط عاماً يبدأ بـ https، وليس عنواناً محلياً أو خاصاً' });
+      blocked.push({ code: 'landing_url_invalid', message: 'استخدم رابط صفحة هبوط عاماً يبدأ بـ https، وليس عنواناً محلياً أو خاصاً', en: 'Use a public landing-page link that starts with https, not a local or private address' });
     } else {
-      warnings.push({ code: 'landing_not_checked', message: 'لم يُفحص عمل رابط صفحة الهبوط بعد؛ سيتأكد الخادم منه فقط عند تفعيل فحص الروابط' });
+      warnings.push({ code: 'landing_not_checked', message: 'لم يُفحص عمل رابط صفحة الهبوط بعد؛ سيتأكد الخادم منه فقط عند تفعيل فحص الروابط', en: 'The landing-page link has not been checked yet; the server checks it only once link checks are switched on' });
     }
   }
   const caption = normalizedPhrase(normalizeDigits(input.captionText ?? ''));
   const banned = [...BUILT_IN_BANNED_PHRASES, ...(input.settings?.banned_phrases ?? [])];
   for (const phrase of new Set(banned.map(normalizedPhrase).filter(Boolean))) {
-    if (caption.includes(phrase)) blocked.push({ code: 'banned_phrase', message: `احذف العبارة الدعائية المحظورة: ${phrase}` });
+    if (caption.includes(phrase)) blocked.push({ code: 'banned_phrase', message: `احذف العبارة الدعائية المحظورة: ${phrase}`, en: `Remove the banned promotional phrase: ${phrase}` });
   }
   const amount = Number(input.amountSar ?? 0);
   const threshold = Number(input.settings?.review_threshold_sar ?? DEFAULT_COMPLIANCE_SETTINGS.review_threshold_sar);
@@ -147,9 +159,10 @@ export async function withPolicyAdvice(
     const warnings = advisories.filter(item => item.message?.trim()).map(item => ({
       code: `policy_${item.code ?? 'advice'}`,
       message: `ملاحظة استرشادية، راجعها قبل النشر: ${item.message.trim()}`,
+      en: `Advisory note, review it before publishing: ${item.message.trim()}`,
     }));
     return { ...result, warnings: [...result.warnings, ...warnings] };
   } catch {
-    return { ...result, warnings: [...result.warnings, { code: 'policy_unavailable', message: 'تعذرت القراءة الاسترشادية للسياسة؛ راجع النص والمتطلبات يدوياً' }] };
+    return { ...result, warnings: [...result.warnings, { code: 'policy_unavailable', message: 'تعذرت القراءة الاسترشادية للسياسة؛ راجع النص والمتطلبات يدوياً', en: 'The advisory policy reading was unavailable; review the copy and requirements by hand' }] };
   }
 }

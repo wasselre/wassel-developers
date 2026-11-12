@@ -1,4 +1,4 @@
-import adapterMap from '../../../../config/social-adapters.json';
+import { socialAdapters as adapterMap } from '../../../../config/runtimeBindings.js';
 import { isSocialPlatform } from '../../instagram/provider.js';
 import { createBundleAdapter, type BundleProvider } from './bundle.js';
 import { facebookMetaAdapter, metaAdapter } from './meta.js';
@@ -7,6 +7,7 @@ import { snapchatAdapter } from './snapchat.js';
 import { linkedinAdapter } from './linkedin.js';
 import { xAdapter } from './x.js';
 import { disabledSocialAdapter, SOCIAL_ADAPTER_PLATFORMS, type SocialAdapter, type SocialAdapterPlatform } from './types.js';
+import { requireModule, type ModuleGateResult } from '../../modules.js';
 
 export type SocialAdapterName = 'bundle' | 'meta' | 'tiktok' | 'snapchat' | 'linkedin' | 'x' | 'none';
 export const SOCIAL_ADAPTERS = adapterMap as Record<SocialAdapterPlatform, SocialAdapterName>;
@@ -15,10 +16,51 @@ export function isSocialAdapterPlatform(value: unknown): value is SocialAdapterP
   return typeof value === 'string' && (SOCIAL_ADAPTER_PLATFORMS as readonly string[]).includes(value);
 }
 
-export function getSocialAdapter(
-  platform: SocialAdapterPlatform,
-  options: { bundleProvider?: BundleProvider } = {},
-): SocialAdapter {
+/** Organic publishing belongs to the `social_publishing` module (config/modules.json). */
+export const SOCIAL_PUBLISHING_MODULE = 'social_publishing';
+
+export class SocialModuleNotInPlan extends Error {
+  readonly code: 'MODULE_NOT_IN_PLAN' | 'MODULE_STATE_UNAVAILABLE';
+
+  constructor(readonly gate: Exclude<ModuleGateResult, { ok: true }>) {
+    super(gate.code === 'MODULE_NOT_IN_PLAN'
+      ? `${gate.code}: organic social publishing is not in this company's plan.`
+      : `${gate.code}: the company's plan could not be read, so nothing was published.`);
+    this.name = 'SocialModuleNotInPlan';
+    this.code = gate.code;
+  }
+}
+
+type ModuleGate = (key: string) => Promise<ModuleGateResult>;
+
+/**
+ * Every new outbound step (prepare, publish, metrics) asks the module first, before any provider
+ * call. The runner prepares before it records an attempt, so a refusal leaves no uncertain post.
+ * status and cancel stay open so a post sent before the module went off can still be settled or stopped.
+ */
+function moduleGated(adapter: SocialAdapter, gate: ModuleGate): SocialAdapter {
+  const ensure = async () => {
+    const result = await gate(SOCIAL_PUBLISHING_MODULE);
+    if (!result.ok) throw new SocialModuleNotInPlan(result);
+  };
+  return {
+    ...adapter,
+    prepare: async (post, ctx) => {
+      await ensure();
+      return adapter.prepare ? adapter.prepare(post, ctx) : post;
+    },
+    publish: async (post, ctx) => {
+      await ensure();
+      return adapter.publish(post, ctx);
+    },
+    metrics: async (externalId, ctx) => {
+      await ensure();
+      return adapter.metrics(externalId, ctx);
+    },
+  };
+}
+
+function selectedAdapter(platform: SocialAdapterPlatform, options: { bundleProvider?: BundleProvider }): SocialAdapter {
   const selected = SOCIAL_ADAPTERS[platform];
   if (selected === 'bundle' && isSocialPlatform(platform)) return createBundleAdapter(platform, options.bundleProvider);
   if (selected === 'meta') {
@@ -30,4 +72,11 @@ export function getSocialAdapter(
   if (selected === 'linkedin' && platform === 'linkedin') return linkedinAdapter;
   if (selected === 'x' && platform === 'x') return xAdapter;
   return disabledSocialAdapter(platform);
+}
+
+export function getSocialAdapter(
+  platform: SocialAdapterPlatform,
+  options: { bundleProvider?: BundleProvider; moduleGate?: ModuleGate } = {},
+): SocialAdapter {
+  return moduleGated(selectedAdapter(platform, options), options.moduleGate ?? requireModule);
 }

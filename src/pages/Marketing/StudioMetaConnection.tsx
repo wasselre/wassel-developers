@@ -4,12 +4,14 @@ import { loadMetaConnection } from '@/lib/metaConnection/client';
 import type { MetaConnectionStatus } from '@/lib/metaConnection/types';
 import { serviceOn } from '@/lib/services';
 import { connectionStatus, type Connection } from '@/lib/socialConnections';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { listConnections } from './connections/client';
-import { ACCOUNT_KIND_LABELS } from './connections/model';
+import { ACCOUNT_KIND_LABELS, splitRevoked } from './connections/model';
 import { useStudio, Status } from './StudioWorkspace';
 
 export function StudioMetaConnection() {
   const s = useStudio();
+  const canOpenConnections = useCanAccessPage('marketing_connections');
   const [accounts, setAccounts] = useState<Connection[] | null>(null);
   const [connection, setConnection] = useState<MetaConnectionStatus | null>(null);
   const [busy, setBusy] = useState(true);
@@ -25,7 +27,7 @@ export function StudioMetaConnection() {
         listConnections(),
         serviceOn('/api/meta') ? loadMetaConnection().catch(() => { setLegacyError(true); return null; }) : Promise.resolve(null),
       ]);
-      setAccounts(rows.filter(row => ['meta', 'facebook', 'instagram'].includes(row.platform)));
+      setAccounts(splitRevoked(rows).live.filter(row => ['meta', 'facebook', 'instagram'].includes(row.platform)));
       setConnection(legacy);
     } catch {
       setAccounts(null);
@@ -49,13 +51,15 @@ export function StudioMetaConnection() {
   };
   const reason = connection?.reason ? reasons[connection.reason] : null;
   return <section className="app-card" aria-label={s.text('حالة حسابات Meta', 'Meta account status')}>
-    <div className="app-card-top"><strong>Meta</strong><Status tone={busy ? 'neutral' : status === 'connected' || legacyUsed ? 'success' : 'attention'}>
-      {busy ? s.text('جارٍ التحقق', 'Checking') : statusText}
+    <div className="app-card-top"><strong>Meta</strong><Status tone={busy || error ? 'neutral' : status === 'connected' || legacyUsed ? 'success' : 'attention'}>
+      {busy ? s.text('جارٍ التحقق', 'Checking') : error ? s.text('تعذر التحقق', 'Could not check') : statusText}
     </Status></div>
     <p>{s.text('حالة صفحات فيسبوك وحسابات إنستغرام والحسابات الإعلانية المسجلة لدى الشركة.', 'Status of the company’s registered Facebook Pages, Instagram accounts, and ad accounts.')}</p>
     {busy && <p role="status">{s.text('جارٍ تحميل الحسابات المسجلة…', 'Loading registered accounts…')}</p>}
     {error && <p role="alert">{s.text('تعذر تحميل حالة الحسابات المسجلة. أعد المحاولة.', 'Registered account status could not be loaded. Try again.')}</p>}
-    {accounts && !busy && !accounts.length && <p className="app-sidebar-note">{s.text('لا توجد حسابات Meta مسجلة بعد. افتح شاشة الحسابات المتصلة لبدء الربط.', 'No Meta accounts are registered yet. Open Connections to start linking an account.')}</p>}
+    {accounts && !busy && !accounts.length && <p className="app-sidebar-note">{canOpenConnections
+      ? s.text('لا توجد حسابات Meta مسجلة بعد. افتح شاشة الحسابات المتصلة لبدء الربط.', 'No Meta accounts are registered yet. Open Connections to start linking an account.')
+      : s.text('لا توجد حسابات Meta مسجلة بعد. يربطها من يملك صلاحية إدارة الحسابات المتصلة.', 'No Meta accounts are registered yet. Someone with permission to manage connected accounts can link one.')}</p>}
     {accounts && accounts.length > 0 && <ul className="app-stack" aria-label={s.text('حسابات Meta المسجلة', 'Registered Meta accounts')}>
       {accounts.map(account => <li key={account.id}>
         <strong><bdi>{account.display_name}</bdi></strong>
@@ -69,7 +73,7 @@ export function StudioMetaConnection() {
     <div className="app-notice">{connection?.spending ? s.text('يمكن تشغيل الإعلانات وتغيير الميزانيات من شاشة الإعلانات المدفوعة لمن يملك الصلاحية. فحص الربط لا ينشئ حملة.', 'Ads can be turned on and budgets changed from the Paid ads screen by people who hold those permissions. This connection check does not create a campaign.') : s.text('يمكن إنشاء حملة متوقفة من صفحة الحملة. تشغيل الإعلانات والإنفاق غير مفعّلين. فحص الربط لا ينشئ حملة.', 'Create a paused campaign from its campaign page. Ad activation and spending remain disabled. This connection check does not create a campaign.')}</div>
     {connection?.checkedAt && <p className="app-sidebar-note">{s.text('آخر تحقق', 'Last checked')}: {new Date(connection.checkedAt).toLocaleString(s.ar ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-US')}</p>}
     <div className="flex flex-wrap gap-3">
-      <Link className="app-btn" to="/marketing/connections">{s.text('إدارة الحسابات المتصلة', 'Manage connected accounts')}</Link>
+      {canOpenConnections && <Link className="app-btn" to={s.href('/m/connections')}>{s.text('إدارة الحسابات المتصلة', 'Manage connected accounts')}</Link>}
       <button className="app-btn" disabled={busy} onClick={() => void refresh()}>{s.text('تحديث حالة الحسابات', 'Refresh account status')}</button>
     </div>
   </section>;

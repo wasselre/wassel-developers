@@ -14,6 +14,7 @@ import {
   newConnectNonce,
 } from '../_lib/connect/state.js';
 import { buildPlatformAuthorizeUrl, ConnectPlatformError } from '../_lib/connect/platforms.js';
+import { moduleRefusalMessage, requireConnectModules } from '../_lib/connect/modules.js';
 
 export const config = {
   runtime: 'edge',
@@ -31,6 +32,10 @@ export async function connectStartHandler(req: Request): Promise<Response> {
     if (!isConnectPlatform(body?.platform)) return jsonError(400, 'A supported platform is required.');
     const platform = body.platform;
     if (!socialConnectPlatformEnabled(platform)) return jsonError(503, 'This platform connection is disabled.');
+    const gate = await requireConnectModules(platform);
+    if (!gate.ok) {
+      return Response.json({ error: moduleRefusalMessage(gate), code: gate.code }, { status: gate.status, headers: { 'Cache-Control': 'no-store' } });
+    }
     const origin = deploymentOrigin();
     const secret = process.env.APP_CONNECT_STATE_SECRET;
     if (!origin || !secret) return jsonError(503, 'Social account Connect is not configured.');

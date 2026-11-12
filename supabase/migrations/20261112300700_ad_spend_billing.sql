@@ -48,12 +48,14 @@ DECLARE
 BEGIN
   IF p_lifetime_budget IS NULL OR p_lifetime_budget <= 0 THEN RAISE EXCEPTION 'A positive lifetime budget is required' USING ERRCODE = '22023'; END IF;
   SELECT * INTO h FROM public.app_ad_holds WHERE id = p_hold FOR UPDATE;
-  IF h.id IS NULL OR h.status <> 'open' OR h.wallet_hold_ref IS NULL THEN RAISE EXCEPTION 'Ad hold not open' USING ERRCODE = '22023'; END IF;
+  IF h.id IS NULL THEN RAISE EXCEPTION 'Ad hold not found' USING ERRCODE = '22023'; END IF;
+  IF h.status = 'closed' THEN RETURN jsonb_build_object('ok', false, 'reason', 'hold_closed', 'hold_id', h.id); END IF;
+  IF h.status <> 'open' OR h.wallet_hold_ref IS NULL THEN RAISE EXCEPTION 'Ad hold not open' USING ERRCODE = '22023'; END IF;
   IF p_lifetime_budget <= h.lifetime_budget THEN
     IF p_ends_at IS NOT NULL THEN UPDATE public.app_ad_holds SET ends_at = p_ends_at WHERE id = h.id; END IF;
     RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'amount_held', h.amount_held, 'mode', h.wallet_mode);
   END IF;
-  v_needed := round((p_lifetime_budget - h.lifetime_budget) * 1.30, 2);
+  v_needed := round((p_lifetime_budget - h.lifetime_budget) * h.margin_factor, 2);
   INSERT INTO public.app_ad_hold_topups(hold_id, lifetime_budget) VALUES(h.id, p_lifetime_budget)
     ON CONFLICT(hold_id, lifetime_budget) DO NOTHING RETURNING * INTO t;
   IF t.id IS NULL THEN
@@ -98,19 +100,24 @@ DECLARE
   v_reason text;
 BEGIN
   IF p_lifetime_budget IS NULL OR p_lifetime_budget <= 0 THEN RAISE EXCEPTION 'A positive lifetime budget is required' USING ERRCODE = '22023'; END IF;
-  v_needed := round(p_lifetime_budget * 1.30, 2);
-  INSERT INTO public.app_ad_holds(platform, campaign_ref, lifetime_budget, ends_at, amount_held, status, opened_by)
-  VALUES(p_platform, p_campaign_ref, p_lifetime_budget, p_ends_at, 0, 'refused', app_private.app_user_id())
+  INSERT INTO public.app_ad_holds(platform, campaign_ref, lifetime_budget, ends_at, amount_held, status, opened_by, margin_factor)
+  VALUES(p_platform, p_campaign_ref, p_lifetime_budget, p_ends_at, 0, 'refused', app_private.app_user_id(), app_private.ads_margin_factor())
   ON CONFLICT(platform, campaign_ref) DO NOTHING RETURNING * INTO h;
   IF h.id IS NULL THEN
     SELECT * INTO h FROM public.app_ad_holds WHERE platform = p_platform AND campaign_ref = p_campaign_ref FOR UPDATE;
   END IF;
+  IF h.status = 'closed' THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'hold_closed', 'hold_id', h.id);
+  END IF;
+  -- A hold that is not open yet takes today's margin; an open one keeps the margin it was opened with.
+  IF h.status <> 'open' THEN
+    UPDATE public.app_ad_holds SET margin_factor = app_private.ads_margin_factor() WHERE id = h.id RETURNING * INTO h;
+  END IF;
+  v_needed := round(p_lifetime_budget * h.margin_factor, 2);
   IF h.status = 'open' AND h.wallet_hold_ref IS NOT NULL THEN
     IF p_lifetime_budget > h.lifetime_budget THEN RETURN public.app_ad_hold_increase(h.id, p_lifetime_budget, p_ends_at); END IF;
     IF p_ends_at IS NOT NULL THEN UPDATE public.app_ad_holds SET ends_at = p_ends_at WHERE id = h.id; END IF;
     RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'amount_held', h.amount_held, 'mode', h.wallet_mode);
-  ELSIF h.status = 'closed' THEN
-    RAISE EXCEPTION 'The ad hold is closed' USING ERRCODE = '22023';
   END IF;
   IF to_regprocedure('public.app_wallet_hold_open(text,numeric,text,timestamptz,jsonb)') IS NULL THEN
     UPDATE public.app_ad_holds SET status = 'refused', lifetime_budget = p_lifetime_budget,
@@ -154,6 +161,7 @@ DECLARE
   v_over boolean;
   v_wallet jsonb;
   v_reason text;
+  v_revised_down numeric := 0;
 BEGIN
   IF p_day IS NULL OR p_platform_spend IS NULL OR p_platform_spend < 0
     OR COALESCE(p_impressions, -1) < 0 OR COALESCE(p_clicks, -1) < 0 THEN
@@ -166,15 +174,20 @@ BEGIN
   v_previous_total := h.amount_settled;
   SELECT * INTO d FROM public.app_ad_spend_daily WHERE hold_id = h.id AND day = p_day FOR UPDATE;
   IF d.hold_id IS NOT NULL AND d.settled_at IS NOT NULL AND d.platform_spend = v_spend AND d.impressions = p_impressions AND d.clicks = p_clicks THEN
-    SELECT COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0) INTO v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
+    SELECT COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0) INTO v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
     RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'day', p_day, 'amount_settled', 0,
       'total_settled', h.amount_settled, 'over_budget', v_cumulative >= h.amount_held, 'mode', h.wallet_mode);
   END IF;
   INSERT INTO public.app_ad_spend_daily(hold_id, day, platform_spend, fee, amount_settled, impressions, clicks, settled_at)
-  VALUES(h.id, p_day, v_spend, round(v_spend * 0.30, 2), 0, p_impressions, p_clicks, NULL)
+  VALUES(h.id, p_day, v_spend, round(v_spend * (h.margin_factor - 1), 2), 0, p_impressions, p_clicks, NULL)
   ON CONFLICT(hold_id, day) DO UPDATE SET platform_spend = EXCLUDED.platform_spend,
     fee = EXCLUDED.fee, amount_settled = 0, impressions = EXCLUDED.impressions, clicks = EXCLUDED.clicks, settled_at = NULL;
-  SELECT COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0) INTO v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
+  SELECT COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0) INTO v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
+  -- A platform may revise a day downward. The statement keeps the revised figure, but the wallet is
+  -- never settled below what it already charged (contract v1 cannot reduce a settled total): the
+  -- difference is reported as revised_down_sar for Wassel to credit, and settlement carries on.
+  v_revised_down := GREATEST(h.amount_settled - v_cumulative, 0);
+  v_cumulative := GREATEST(v_cumulative, h.amount_settled);
   v_over := v_cumulative >= h.amount_held;
   v_base_cap := h.amount_held - COALESCE((SELECT sum(t.amount_held) FROM public.app_ad_hold_topups t WHERE t.hold_id = h.id), 0);
   FOR part IN
@@ -187,10 +200,7 @@ BEGIN
     v_target := LEAST(GREATEST(v_cumulative - v_before_caps, 0), part.cap);
     v_before_caps := v_before_caps + part.cap;
     v_delta := v_target - part.settled;
-    IF v_delta < 0 THEN
-      RETURN jsonb_build_object('ok', false, 'reason', 'downward_revision_requires_review', 'needed', 0,
-        'total_settled', h.amount_settled, 'over_budget', v_over);
-    END IF;
+    v_delta := GREATEST(v_delta, 0);
     IF v_delta > 0 THEN
       IF to_regprocedure('public.app_wallet_hold_settle(text,numeric,boolean,jsonb)') IS NULL THEN
         UPDATE public.app_ad_holds SET amount_settled = v_previous_total WHERE id = h.id;
@@ -218,7 +228,7 @@ BEGIN
   UPDATE public.app_ad_spend_daily SET amount_settled = v_applied, settled_at = now() WHERE hold_id = h.id AND day = p_day;
   RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'day', p_day, 'amount_settled', v_applied,
     'total_settled', h.amount_settled, 'over_budget', v_over, 'mode', COALESCE(v_wallet ->> 'mode', h.wallet_mode),
-    'over_hold_sar', v_wallet ->> 'over_hold_sar');
+    'over_hold_sar', v_wallet ->> 'over_hold_sar', 'revised_down_sar', v_revised_down);
 EXCEPTION WHEN undefined_function THEN
   RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable', 'needed', COALESCE(v_delta, 0), 'over_budget', COALESCE(v_over, false));
 END $fn$;
@@ -240,7 +250,7 @@ BEGIN
   SELECT * INTO h FROM public.app_ad_holds WHERE id = p_hold FOR UPDATE;
   IF h.id IS NULL THEN RAISE EXCEPTION 'Ad hold not found' USING ERRCODE = '22023'; END IF;
   IF h.status = 'closed' THEN RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', h.amount_settled, 'released_sar', 0); END IF;
-  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0)
+  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0)
     INTO v_platform_spend, v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
   v_cumulative := GREATEST(v_cumulative, h.amount_settled);
   IF (v_platform_spend > 0 OR h.amount_settled > 0) AND (h.ends_at IS NULL OR now() < h.ends_at + interval '3 days') THEN
@@ -252,7 +262,8 @@ BEGIN
     UPDATE public.app_ad_holds SET status = 'closed', closed_at = now() WHERE id = h.id;
     RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', 0, 'released_sar', 0);
   END IF;
-  IF to_regprocedure('public.app_wallet_hold_settle(text,numeric,boolean,jsonb)') IS NULL THEN RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable'); END IF;
+  IF to_regprocedure('public.app_wallet_hold_settle(text,numeric,boolean,jsonb)') IS NULL
+    OR to_regprocedure('public.app_wallet_hold_release(text,text)') IS NULL THEN RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable'); END IF;
   v_total := h.amount_settled;
   v_base_cap := h.amount_held - COALESCE((SELECT sum(t.amount_held) FROM public.app_ad_hold_topups t WHERE t.hold_id = h.id), 0);
   FOR part IN
@@ -264,9 +275,15 @@ BEGIN
   LOOP
     v_target := LEAST(GREATEST(v_cumulative - v_before_caps, 0), part.cap);
     v_before_caps := v_before_caps + part.cap;
-    IF v_target < part.settled THEN RETURN jsonb_build_object('ok', false, 'reason', 'downward_revision_requires_review'); END IF;
-    v_wallet := public.app_wallet_hold_settle(part.ref, v_target, true,
-      jsonb_build_object('hold_id', h.id, 'part_id', part.id, 'part_kind', part.kind, 'platform_spend', v_platform_spend, 'ends_at', h.ends_at));
+    v_target := GREATEST(v_target, part.settled);
+    IF v_target = part.settled AND part.settled > 0 THEN
+      -- Nothing more is owed on this part. The wallet treats a final settle at an unchanged total as
+      -- already done and keeps the hold open, so the rest is released instead (the charged part stays charged).
+      v_wallet := public.app_wallet_hold_release(part.ref, 'campaign_final');
+    ELSE
+      v_wallet := public.app_wallet_hold_settle(part.ref, v_target, true,
+        jsonb_build_object('hold_id', h.id, 'part_id', part.id, 'part_kind', part.kind, 'platform_spend', v_platform_spend, 'ends_at', h.ends_at));
+    END IF;
     IF NOT COALESCE((v_wallet ->> 'ok')::boolean, false) THEN
       RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable', 'wallet_reason', v_wallet ->> 'reason');
     END IF;
@@ -292,7 +309,7 @@ DECLARE
 BEGIN
   SELECT * INTO h FROM public.app_ad_holds WHERE id = p_hold FOR UPDATE;
   IF h.id IS NULL THEN RAISE EXCEPTION 'Ad hold not found' USING ERRCODE = '22023'; END IF;
-  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0)
+  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0)
     INTO v_platform_spend, v_cumulative FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
   IF v_platform_spend > 0 OR v_cumulative > 0 OR h.amount_settled > 0 THEN RETURN jsonb_build_object('ok', false, 'reason', 'spend_already_recorded'); END IF;
   IF h.status = 'closed' THEN RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'released_sar', 0); END IF;

@@ -32,7 +32,7 @@ DECLARE
   approved_review boolean;
   review public.app_ad_reviews;
   first_campaign boolean;
-  amount numeric;
+  v_amount numeric;
   picture boolean;
 BEGIN
   IF p_kind NOT IN ('post','campaign') OR NULLIF(btrim(p_ref),'') IS NULL
@@ -52,7 +52,7 @@ BEGIN
       project_id := COALESCE(project_id, c.project_id);
     END IF;
     IF project_id IS NOT NULL THEN
-      SELECT r.rega_ad_licence INTO project_licence FROM public.records r
+      SELECT NULLIF(btrim(r.data->>'rega_ad_licence'),'') INTO project_licence FROM public.records r
         JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects' WHERE r.id = project_id;
     END IF;
     landing := COALESCE(NULLIF(c.data->>'landing_url',''), NULLIF(c.data->>'destination_url',''), NULLIF(landing,''));
@@ -72,8 +72,8 @@ BEGIN
       'pictureHasRega',CASE WHEN picture THEN true ELSE NULL END,
       'landingUrl',landing,'hasApprovedReview',approved_review,'reviewStatus',review.status,'reviewReason',review.reason,
       'subjectName',c.title,
-      'settings',jsonb_build_object('first_campaign_review',COALESCE(settings.first_campaign_review,true),
-        'review_threshold_sar',COALESCE(settings.review_threshold_sar,5000),
+      'settings',jsonb_build_object('first_campaign_review',true,
+        'review_threshold_sar',LEAST(COALESCE(settings.review_threshold_sar,5000),5000),
         'banned_phrases',COALESCE(settings.banned_phrases,'{}'::text[]))
     );
   END IF;
@@ -84,17 +84,22 @@ BEGIN
   END IF;
   project_id := COALESCE(campaign.project_id,NULLIF(campaign.project_ids->>0,'')::uuid);
   IF project_id IS NOT NULL THEN
-    SELECT r.rega_ad_licence INTO project_licence FROM public.records r
+    SELECT NULLIF(btrim(r.data->>'rega_ad_licence'),'') INTO project_licence FROM public.records r
       JOIN public.models m ON m.id = r.model_id AND m.name = 'all_projects' WHERE r.id = project_id;
   END IF;
-  SELECT NOT EXISTS(SELECT 1 FROM public.mos_campaigns cm WHERE cm.id <> campaign.id AND cm.archived_at IS NULL) INTO first_campaign;
-  SELECT EXISTS(SELECT 1 FROM public.app_ad_reviews r WHERE r.subject_kind = p_kind AND r.subject_ref = p_ref AND r.platform = p_platform AND r.status = 'approved') INTO approved_review;
+  -- First campaign: no other campaign has ever held budget or been approved by Wassel.
+  SELECT NOT EXISTS(SELECT 1 FROM public.app_ad_holds h WHERE h.campaign_ref <> p_ref AND h.status IN ('open','closed'))
+     AND NOT EXISTS(SELECT 1 FROM public.app_ad_reviews ar WHERE ar.subject_kind = 'campaign' AND ar.subject_ref <> p_ref AND ar.status = 'approved')
+    INTO first_campaign;
   SELECT * INTO review FROM public.app_ad_reviews r
     WHERE r.subject_kind = p_kind AND r.subject_ref = p_ref AND r.platform = p_platform
     ORDER BY r.created_at DESC, r.id DESC LIMIT 1;
-  amount := COALESCE(campaign.budget_total,NULLIF(campaign.requirements->>'lifetime_budget','')::numeric,
+  v_amount := COALESCE(campaign.budget_total,NULLIF(campaign.requirements->>'lifetime_budget','')::numeric,
     NULLIF(campaign.requirements->'execution_settings'->>'lifetime_budget','')::numeric);
   landing := COALESCE(NULLIF(campaign.destination_url,''),NULLIF(campaign.requirements->'execution_settings'->>'destination_url',''));
+  -- An approval covers the amount it was given for; a larger budget needs a new one.
+  SELECT EXISTS(SELECT 1 FROM public.app_ad_reviews r WHERE r.subject_kind = p_kind AND r.subject_ref = p_ref AND r.platform = p_platform
+    AND r.status = 'approved' AND (r.amount IS NULL OR v_amount IS NULL OR r.amount >= v_amount)) INTO approved_review;
   picture := COALESCE(campaign.requirements->'picture_has_rega' = 'true'::jsonb,false)
     OR COALESCE(campaign.requirements->'rega_in_picture' = 'true'::jsonb,false);
   RETURN jsonb_build_object(
@@ -102,10 +107,10 @@ BEGIN
     'regaLicence',project_licence,'projectRegaLicence',project_licence,
     'captionText',COALESCE(campaign.requirements->>'caption',campaign.requirements->'execution_settings'->>'caption',''),
     'pictureHasRega',CASE WHEN picture THEN true ELSE NULL END,
-    'landingUrl',landing,'amountSar',amount,'isFirstCampaign',first_campaign,
+    'landingUrl',landing,'amountSar',v_amount,'isFirstCampaign',first_campaign,
     'hasApprovedReview',approved_review,'reviewStatus',review.status,'reviewReason',review.reason,'subjectName',campaign.name,
-    'settings',jsonb_build_object('first_campaign_review',COALESCE(settings.first_campaign_review,true),
-      'review_threshold_sar',COALESCE(settings.review_threshold_sar,5000),
+    'settings',jsonb_build_object('first_campaign_review',true,
+      'review_threshold_sar',LEAST(COALESCE(settings.review_threshold_sar,5000),5000),
       'banned_phrases',COALESCE(settings.banned_phrases,'{}'::text[]))
   );
 END $fn$;

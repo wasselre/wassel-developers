@@ -26,7 +26,7 @@ export interface MarketingSection {
 export const MARKETING_SECTIONS: MarketingSection[] = [
   {
     key: 'ads', to: '/m/campaigns', ar: 'الإعلانات المدفوعة', en: 'Paid ads', sub_ar: 'الحملات والميزانيات والنتائج', sub_en: 'Campaigns, budgets and results',
-    Icon: Megaphone, page: 'marketing_ads', owns: ['/m/campaigns'],
+    Icon: Megaphone, page: 'marketing_ads', owns: ['/m/campaigns', '/m/spend', '/m/ad-reviews', '/m/connections'],
   },
   {
     key: 'social', to: '/m/social', ar: 'السوشال', en: 'Social', sub_ar: 'الحسابات والتقويم والمنشورات', sub_en: 'Accounts, calendar and posts',

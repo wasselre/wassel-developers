@@ -24,8 +24,6 @@ async function render(auditPassed: boolean, options: TikTokCreatorOptions = crea
     renderer = create(<TikTokPostingScreen profile={profile} loadCreator={loadCreator} auditPassed={auditPassed} onChange={onChange} />);
   });
   const button = (label: string) => renderer.root.findAllByType('button').find(node => text(node.props.children).includes(label));
-  const read = button('قراءة خيارات النشر')!;
-  await act(async () => { read.props.onClick(); });
   return {
     renderer, onChange, loadCreator, button,
     last: () => onChange.mock.lastCall?.[0],
@@ -48,19 +46,20 @@ describe('TikTok required posting screen', () => {
     await act(async () => { f.renderer.unmount(); });
   });
 
-  it('loads actual creator options on demand and chooses no privacy default after audit', async () => {
+  it('reads the actual creator options when it opens and chooses no privacy default after audit', async () => {
     const loadCreator = vi.fn(async () => creator);
     const onChange = vi.fn();
     let renderer!: ReactTestRenderer;
     await act(async () => {
       renderer = create(<TikTokPostingScreen profile={profile} loadCreator={loadCreator} auditPassed onChange={onChange} />);
     });
-    expect(loadCreator).not.toHaveBeenCalled();
+    expect(loadCreator).toHaveBeenCalledOnce();
+    expect(loadCreator).toHaveBeenCalledWith(profile.connectionId);
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ privacyLevel: null }));
     expect(JSON.stringify(renderer.toJSON())).not.toContain('المنشورات خاصة حتى توافق TikTok على التدقيق');
-    const read = renderer.root.findAllByType('button').find(node => text(node.props.children).includes('قراءة خيارات النشر'))!;
+    const read = renderer.root.findAllByType('button').find(node => text(node.props.children).includes('إعادة قراءة خيارات النشر'))!;
     await act(async () => { read.props.onClick(); });
-    expect(loadCreator).toHaveBeenCalledWith(profile.connectionId);
+    expect(loadCreator).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(renderer.toJSON())).toContain('اختر الجمهور؛ لا يوجد اختيار افتراضي.');
     const privacy = renderer.root.findByType('fieldset');
     const choices = privacy.findAllByType('button').map(node => text(node.props.children));
@@ -79,6 +78,20 @@ describe('TikTok required posting screen', () => {
     await act(async () => { branded.props.onClick(); });
     expect(f.last()).toMatchObject({ brandContent: true, brandedPolicyConfirmed: false });
     expect(f.button('أنا فقط')!.props.disabled).toBe(true);
+    await act(async () => { f.renderer.unmount(); });
+  });
+
+  it('shows the switch state in words and privacy as chips, not main buttons', async () => {
+    const f = await render(true);
+    const toggle = f.button('الإفصاح عن محتوى تجاري')!;
+    expect(toggle.findByType('span').props.children).toBe('غير مفعّل');
+    await act(async () => { toggle.props.onClick(); });
+    expect(f.button('الإفصاح عن محتوى تجاري')!.findByType('span').props.children).toBe('مفعّل');
+    expect(f.button('الإفصاح عن محتوى تجاري')!.props['aria-checked']).toBe(true);
+    for (const node of f.renderer.root.findByType('fieldset').findAllByType('button')) {
+      expect(node.props.className).toContain('rounded-full');
+      expect(node.props.className).not.toContain('primary');
+    }
     await act(async () => { f.renderer.unmount(); });
   });
 });

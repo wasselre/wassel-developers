@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect';
 import { createConnectState } from './state';
+import { __setModuleReaderForTests } from '../modules.js';
+import type { ModuleRow } from '../../../src/lib/modules/state.js';
 
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), upsert: vi.fn(), exchange: vi.fn(), discover: vi.fn(), setHealth: vi.fn() }));
 vi.mock('../supabaseServer.js', () => ({ getServiceSupabase: () => ({ rpc: mocks.rpc }) }));
@@ -39,6 +41,7 @@ describe('GET /api/connect/callback', () => {
   });
 
   afterEach(() => {
+    __setModuleReaderForTests(null);
     vi.unstubAllEnvs();
     socialConnectCapability.connectEnabled = false;
     for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = false;
@@ -74,10 +77,10 @@ describe('GET /api/connect/callback', () => {
     expect(location.searchParams.get('connected')).toBe('meta');
     expect(mocks.rpc).toHaveBeenCalledWith('app_connect_nonce_use', expect.objectContaining({ p_nonce: nonce }));
     expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      platform: 'meta', kind: 'business', externalId: uid, token: 'access-token', connectedBy: uid, mode: 'wassel_managed',
+      platform: 'meta', kind: 'business', externalId: uid, token: 'access-token', connectedBy: uid, mode: 'client_owned',
     }));
-    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'facebook', kind: 'page', externalId: '134895793791914', token: 'page_access_token' }));
-    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'instagram', kind: 'ig_account', externalId: '17841405822304914', parent: '134895793791914', token: 'page_access_token' }));
+    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'facebook', kind: 'page', externalId: '134895793791914', token: 'page_access_token', mode: 'client_owned' }));
+    expect(mocks.upsert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ platform: 'instagram', kind: 'ig_account', externalId: '17841405822304914', parent: '134895793791914', token: 'page_access_token', mode: 'client_owned' }));
     expect(mocks.setHealth).toHaveBeenCalledWith(expect.anything(), 'connection-id', 'connected', 'Instagram not linked.');
   });
 
@@ -113,5 +116,35 @@ describe('GET /api/connect/callback', () => {
     socialConnectCapability.platforms.meta.enabled = false;
     expect((await connectCallbackHandler(await request())).status).toBe(503);
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('stores every account found through the client\'s own login as client_owned, never wassel_managed', async () => {
+    mocks.discover.mockResolvedValueOnce([
+      { kind: 'page', externalId: '134895793791914', displayName: 'Documented Page', scopes: ['pages_show_list'], token: 'page_access_token', expiresAt: null, parent: null },
+    ]);
+    await connectCallbackHandler(await request());
+    mocks.exchange.mockResolvedValue({ token: 'access-token', expiresAt: null, scopes: ['video.publish'], externalId: 'documented-open-id' });
+    await connectCallbackHandler(await request('tiktok'));
+    expect(mocks.upsert).toHaveBeenCalledTimes(3);
+    for (const [, input] of mocks.upsert.mock.calls) expect(input).toMatchObject({ mode: 'client_owned' });
+  });
+
+  it('refuses a login whose module is off before the nonce, the exchange or any write', async () => {
+    const row = (key: string, entitled: boolean): ModuleRow => ({ key, kind: 'service', workspace_kind: null, name_en: key, name_ar: key, always_on: false, entitled, source: 'edition', paid_until: null, on: entitled });
+    // Meta asks for ad scopes, so paid_ads off refuses it even with social publishing on.
+    __setModuleReaderForTests(async () => [row('social_publishing', true), row('paid_ads', false)]);
+    const meta = await connectCallbackHandler(await request());
+    expect(meta.status).toBe(302);
+    expect(new URL(meta.headers.get('Location')!).searchParams.get('error')).toBe('module_not_in_plan');
+    // TikTok asks only for organic scopes, so social_publishing off refuses it.
+    __setModuleReaderForTests(async () => [row('social_publishing', false), row('paid_ads', true)]);
+    const tiktok = await connectCallbackHandler(await request('tiktok'));
+    expect(new URL(tiktok.headers.get('Location')!).searchParams.get('error')).toBe('module_not_in_plan');
+    __setModuleReaderForTests(async () => { throw new Error('module state down'); });
+    const unavailable = await connectCallbackHandler(await request('tiktok'));
+    expect(new URL(unavailable.headers.get('Location')!).searchParams.get('error')).toBe('module_state_unavailable');
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.exchange).not.toHaveBeenCalled();
+    expect(mocks.upsert).not.toHaveBeenCalled();
   });
 });

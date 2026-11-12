@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Link2, RefreshCw } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -11,14 +11,16 @@ import { serviceOn } from '@/lib/services';
 import { connectionStatus, type Connection } from '@/lib/socialConnections';
 import { useAppStore } from '@/stores/appStore';
 import { disconnectConnection, listConnections, startConnection } from './client';
-import { ACCOUNT_KIND_LABELS, CONNECTION_CARDS, cardAccounts, cardStatus, type ConnectionCardDefinition } from './model';
+import { ACCOUNT_KIND_LABELS, CONNECTION_CARDS, accountCount, cardAccounts, cardStatus, platformLabel, splitRevoked, type ConnectionCardDefinition } from './model';
 
 const REDIRECT_MESSAGES: Record<string, [string, string]> = {
   access_denied: ['لم يكتمل الربط لأن الوصول رُفض. يمكنك المحاولة مرة أخرى.', 'The connection was not completed because access was declined. You can try again.'],
   invalid_state: ['انتهت صلاحية طلب الربط. ابدأ طلباً جديداً.', 'The connection request expired. Start a new request.'],
   replayed_nonce: ['طلب الربط استُخدم من قبل. ابدأ طلباً جديداً.', 'The connection request was already used. Start a new request.'],
   token_exchange_failed: ['تعذر تأكيد الربط مع المنصة. أعد المحاولة.', 'The platform could not confirm the connection. Try again.'],
-  spec_gap: ['هذا الربط غير متاح بعد في العقد المعتمد للمنصة.', 'This connection is not available in the reviewed platform contract yet.'],
+  spec_gap: ['ربط هذه المنصة غير متاح بعد. سنفعّله عندما يكتمل.', 'Connecting this platform is not available yet. It will be switched on once it is ready.'],
+  module_not_in_plan: ['هذا النوع من الحسابات ليس ضمن باقة شركتك. تواصل مع وصل لإضافته.', 'This account type is not part of your company’s plan. Contact Wassel to add it.'],
+  module_state_unavailable: ['تعذر التحقق من باقة شركتك الآن. أعد المحاولة بعد قليل.', 'We could not check your company’s plan right now. Try again shortly.'],
   connection_store_failed: ['تعذر حفظ الحسابات المكتشفة. أعد الربط وتحقق من الصلاحيات.', 'The discovered accounts could not be saved. Reconnect and review permissions.'],
 };
 
@@ -33,6 +35,7 @@ function ConnectionCard({
   rows,
   ar,
   canManage,
+  primary,
   busy,
   onConnect,
   onDisconnect,
@@ -41,21 +44,23 @@ function ConnectionCard({
   rows: Connection[];
   ar: boolean;
   canManage: boolean;
+  /** Only one Connect button on the page is the main one. */
+  primary: boolean;
   busy: string | null;
   onConnect: (card: ConnectionCardDefinition) => void;
   onDisconnect: (connection: Connection) => void;
 }) {
   const text = (arabic: string, english: string) => ar ? arabic : english;
-  const accounts = cardAccounts(card, rows);
+  const { live: accounts, revoked } = splitRevoked(cardAccounts(card, rows));
   const enabled = socialConnectPlatformEnabled(card.key);
   const status = cardStatus(card, rows);
   const controls = canManage && serviceOn('/api/connect/start') && enabled;
   const label = enabled ? statusLabel(status, ar) : text('بانتظار موافقة المنصة', 'Waiting for platform approval');
-  return <article className="rounded-2xl border border-sand/30 bg-white p-5" aria-labelledby={`connection-${card.key}`}>
+  return <article className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-5" aria-labelledby={`connection-${card.key}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 id={`connection-${card.key}`} className="text-xl font-bold text-chocolate">{text(card.labelAr, card.labelEn)}</h2>
-        <p className="mt-1 text-sm text-charcoal">{text(`${accounts.length} حسابات`, `${accounts.length} accounts`)}</p>
+        <p className="mt-1 text-sm text-charcoal"><bdi>{accountCount(accounts.length, ar)}</bdi></p>
       </div>
       <span className={`rounded-full px-3 py-1 text-sm font-bold ${enabled && status === 'connected' ? 'bg-[#E2ECDF] text-[#2F5634]' : enabled && status === 'needs_reconnect' ? 'bg-[#F6DED8] text-[#8E2F22]' : 'bg-sand text-charcoal'}`}>{label}</span>
     </div>
@@ -77,7 +82,16 @@ function ConnectionCard({
     </ul> : <p className="mt-5 rounded-xl bg-cream p-4 text-base text-charcoal">{enabled
       ? text('لا توجد حسابات مرتبطة بعد.', 'No accounts connected yet.')
       : text('يظهر الربط هنا بعد موافقة المنصة وتفعيلها.', 'Connection becomes available after platform approval and activation.')}</p>}
-    {controls && status !== 'connected' && <Button type="button" className="mt-5 min-h-11" disabled={Boolean(busy)} onClick={() => onConnect(card)}>
+    {revoked.length > 0 && <details className="mt-4 text-sm text-charcoal">
+      <summary className="min-h-11 cursor-pointer py-2 font-bold text-chocolate">{text('فُصلت سابقاً', 'Disconnected earlier')} <bdi>({revoked.length})</bdi></summary>
+      <ul className="mt-2 space-y-2" aria-label={text('حسابات فُصلت سابقاً', 'Accounts disconnected earlier')}>
+        {revoked.map(account => <li key={account.id} className="rounded-xl border border-[rgba(107,66,38,0.14)] p-3">
+          <p><bdi>{account.display_name}</bdi></p>
+          <p className="mt-1">{text(ACCOUNT_KIND_LABELS[account.account_kind][0], ACCOUNT_KIND_LABELS[account.account_kind][1])}</p>
+        </li>)}
+      </ul>
+    </details>}
+    {controls && status !== 'connected' && <Button type="button" variant={primary ? 'primary' : 'secondary'} className="mt-5 min-h-11" disabled={Boolean(busy)} onClick={() => onConnect(card)}>
       <Link2 size={18} aria-hidden="true" />
       {busy === `connect:${card.key}` ? text('جارٍ تجهيز الربط…', 'Preparing connection…') : status === 'needs_reconnect' ? text('إعادة الربط', 'Reconnect') : text('ربط الحساب', 'Connect')}
     </Button>}
@@ -98,7 +112,16 @@ export default function ConnectionsPage() {
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // The platform's answer is read once, then taken off the address so a reload does not repeat it.
+  const [redirect] = useState(() => ({ connected: searchParams.get('connected'), error: searchParams.get('error') }));
+  useEffect(() => {
+    if (!searchParams.has('connected') && !searchParams.has('error')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('connected');
+    next.delete('error');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -150,15 +173,19 @@ export default function ConnectionsPage() {
     }
   }
 
-  const connected = searchParams.get('connected');
-  const redirectError = searchParams.get('error');
-  const metaAccounts = rows ? cardAccounts(CONNECTION_CARDS[0]!, rows) : [];
+  const connected = redirect.connected;
+  const redirectError = redirect.error;
+  const metaAccounts = rows ? splitRevoked(cardAccounts(CONNECTION_CARDS[0]!, rows)).live : [];
+  const connectable = canManage && serviceOn('/api/connect/start');
+  const primaryKey = useMemo(() => rows && connectable
+    ? CONNECTION_CARDS.find(card => socialConnectPlatformEnabled(card.key) && cardStatus(card, rows) !== 'connected')?.key ?? null
+    : null, [rows, connectable]);
   const legacyUsed = Boolean(legacy?.connected && !metaAccounts.some(account => account.account_kind === 'ad_account'));
 
-  return <main className="mx-auto max-w-7xl space-y-6 bg-cream p-4 md:p-8" dir={ar ? 'rtl' : 'ltr'}>
+  return <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-6" dir={ar ? 'rtl' : 'ltr'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <p className="text-sm text-chocolate"><Link to="/m/campaigns">{text('التسويق', 'Marketing')}</Link> / {text('الحسابات المتصلة', 'Connections')}</p>
+        <nav aria-label={text('مسار الصفحة', 'Breadcrumb')} className="text-sm text-chocolate"><Link to="/m/campaigns" className="underline">{text('الإعلانات', 'Ads')}</Link> / <span aria-current="page">{text('الحسابات المتصلة', 'Connections')}</span></nav>
         <h1 className="mt-2 text-2xl md:text-3xl font-extrabold text-charcoal">{text('حسابات التواصل والإعلانات', 'Social and advertising accounts')}</h1>
         <p className="mt-2 max-w-3xl text-base leading-7 text-chocolate">{text('اربط حسابات شركتك وتحقق من حالتها. لا يظهر رمز الوصول هنا، ولا يبدأ الربط نشراً أو إنفاقاً.', 'Connect your company accounts and review their status. Access tokens never appear here, and connecting does not publish or spend.')}</p>
       </div>
@@ -166,22 +193,25 @@ export default function ConnectionsPage() {
         <RefreshCw size={18} aria-hidden="true" />{text('تحديث الحالة', 'Refresh status')}
       </Button>
     </div>
-    {connected && <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text('اكتمل الربط ورُصدت الحسابات المتاحة. راجع حالة كل حساب أدناه.', 'Connection completed and available accounts were discovered. Review each account below.')}</p>}
+    {connected && <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{text(`اكتمل ربط ${platformLabel(connected, true)} ورُصدت الحسابات المتاحة. راجع حالة كل حساب أدناه.`, `${platformLabel(connected, false)} is connected and its available accounts were discovered. Review each account below.`)}</p>}
+    {!canManage && <p className="rounded-xl border border-[rgba(107,66,38,0.14)] bg-white p-4 text-base text-charcoal">{text('ربط الحسابات وفصلها متاح لمن يملك صلاحية «إدارة الحسابات المتصلة» في التسويق. اطلبها من مسؤول مساحة العمل.', 'Connecting and disconnecting accounts is open to people with the Marketing “manage connected accounts” permission. Ask your workspace administrator.')}</p>}
     {redirectError && <p className="rounded-xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">{text(...(REDIRECT_MESSAGES[redirectError] ?? ['لم يكتمل الربط. ابدأ طلباً جديداً وراجع صلاحيات المنصة.', 'The connection was not completed. Start a new request and review platform permissions.']))}</p>}
     {notice && <p className="rounded-xl bg-[#E2ECDF] p-4 text-base text-[#2F5634]" role="status">{notice}</p>}
     {actionError && <p className="rounded-xl bg-[#F6DED8] p-4 text-base text-[#8E2F22]" role="alert">{actionError}</p>}
-    {legacyUsed && <section className="rounded-2xl border border-sand/30 bg-white p-4" aria-label={text('حساب الشركة الخاص', 'Company-owned account')}>
+    {legacyUsed && <section className="rounded-2xl border border-[rgba(107,66,38,0.14)] bg-white p-4" aria-label={text('حساب الشركة الخاص', 'Company-owned account')}>
       <h2 className="font-bold text-chocolate">{text('حساب الشركة الخاص', 'Company-owned account')}</h2>
       <p className="mt-2 text-base text-charcoal">{text('يستخدم هذا الإصدار حساب Meta المرتبط بإعدادات الشركة للإعلانات. يبقى هذا الوضع مدعوماً إلى جانب الحسابات المسجلة.', 'This deployment uses the company-configured Meta account for advertising. This fallback remains supported alongside registered accounts.')}</p>
     </section>}
     {legacyError && <p className="text-sm text-chocolate" role="status">{text('تعذر فحص وضع حساب الشركة الخاص؛ حالة الحسابات المسجلة ظاهرة أدناه.', 'The company-owned account fallback could not be checked; registered account status is shown below.')}</p>}
-    {loading && <section className="rounded-2xl border border-sand/30 bg-white p-6 text-base text-charcoal" role="status">{text('جارٍ تحميل الحسابات المتصلة…', 'Loading connected accounts…')}</section>}
+    {loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label={text('جارٍ تحميل الحسابات المتصلة', 'Loading connected accounts')}>
+      {CONNECTION_CARDS.map(card => <div key={card.key} className="h-48 animate-pulse rounded-2xl bg-[#E8D9C0]" aria-hidden="true" />)}
+    </div>}
     {error && !loading && <section className="rounded-2xl bg-[#F6DED8] p-5 text-[#8E2F22]" role="alert">
       <p>{text('تعذر تحميل الحسابات. لم تتغير بياناتك؛ أعد المحاولة.', 'Accounts could not be loaded. Your data is unchanged; try again.')}</p>
       <Button type="button" variant="secondary" className="mt-3 min-h-11" onClick={() => void load()}>{text('إعادة المحاولة', 'Try again')}</Button>
     </section>}
     {rows && !loading && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-      {CONNECTION_CARDS.map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting} />)}
+      {CONNECTION_CARDS.map(card => <ConnectionCard key={card.key} card={card} rows={rows} ar={ar} canManage={canManage} primary={card.key === primaryKey} busy={busy} onConnect={card => void connect(card)} onDisconnect={setDisconnecting} />)}
     </div>}
     <ConfirmModal
       open={Boolean(disconnecting)}
@@ -193,5 +223,5 @@ export default function ConnectionsPage() {
       onClose={() => setDisconnecting(null)}
       onConfirm={() => void confirmDisconnect()}
     />
-  </main>;
+  </div>;
 }

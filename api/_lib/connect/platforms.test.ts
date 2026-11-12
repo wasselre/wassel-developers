@@ -127,3 +127,22 @@ describe('Connect platform contracts', () => {
     expect(fetchFake).not.toHaveBeenCalled();
   });
 });
+
+describe('Connect platform modules', () => {
+  it('classifies every requested scope, so no login falls back to needing both by accident', async () => {
+    const { CONNECT_PLATFORM_DEFINITIONS, CONNECT_SCOPE_MODULES } = await import('./platforms');
+    for (const definition of Object.values(CONNECT_PLATFORM_DEFINITIONS)) {
+      for (const scope of definition.scopes) expect(CONNECT_SCOPE_MODULES[scope], scope).toBeDefined();
+    }
+  });
+
+  it('needs paid_ads for ad scopes and social_publishing for organic scopes', async () => {
+    const { connectModulesFor } = await import('./platforms');
+    expect(connectModulesFor('google_ads')).toEqual(['paid_ads']);
+    expect(connectModulesFor('tiktok')).toEqual(['social_publishing']);
+    expect(connectModulesFor('x')).toEqual(['social_publishing']);
+    expect(connectModulesFor('meta')).toEqual(['social_publishing', 'paid_ads']);
+    expect(connectModulesFor('linkedin')).toEqual(['social_publishing', 'paid_ads']);
+    expect(connectModulesFor('snapchat')).toEqual(['social_publishing', 'paid_ads']);
+  });
+});

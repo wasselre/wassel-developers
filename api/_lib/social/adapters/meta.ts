@@ -1,6 +1,6 @@
 // Platform contract: docs/marketing/platforms/meta.md §§4–5. Built to the published spec, not observed live.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import adapterConfig from '../../../../config/social-adapters.json';
+import { socialAdapters as adapterConfig } from '../../../../config/runtimeBindings.js';
 import { metaAds } from '../../../../config/runtimeBindings.js';
 import {
   connectionToken,

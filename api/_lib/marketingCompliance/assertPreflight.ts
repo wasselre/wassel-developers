@@ -119,23 +119,30 @@ export async function loadPreflightInput(client: ReadClient, subject: PreflightS
     landingUrl ??= text(campaign.destination_url) ?? text(execution.destination_url);
     captionText ??= text(requirements.caption) ?? text(execution.caption) ?? '';
     if (isFirstCampaign === undefined) {
-      const { data, error } = await client.from('mos_campaigns').select('id').neq('id', campaignId).is('archived_at', null).limit(1);
-      if (error) throw new Error(`تعذر تحديد ما إذا كانت هذه أول حملة: ${error.message}`);
-      isFirstCampaign = !(data ?? []).length;
+      // First campaign: no other campaign has ever held budget or been approved by Wassel.
+      const holds = await client.from('app_ad_holds').select('id').neq('campaign_ref', campaignId).in('status', ['open', 'closed']).limit(1);
+      if (holds.error) throw new Error(`تعذر تحديد ما إذا كانت هذه أول حملة: ${holds.error.message}`);
+      const reviews = await client.from('app_ad_reviews').select('id').eq('subject_kind', 'campaign').neq('subject_ref', campaignId).eq('status', 'approved').limit(1);
+      if (reviews.error) throw new Error(`تعذر تحديد ما إذا كانت هذه أول حملة: ${reviews.error.message}`);
+      isFirstCampaign = !(holds.data ?? []).length && !(reviews.data ?? []).length;
     }
   }
 
   if (projectId && licence === undefined) {
-    const project = await optionalOne(client.from('records').select('rega_ad_licence').eq('id', projectId).maybeSingle(), 'ترخيص المشروع');
-    licence = text(project?.rega_ad_licence);
+    const project = await optionalOne(client.from('records').select('data').eq('id', projectId).maybeSingle(), 'ترخيص المشروع');
+    licence = text(object(project?.data).rega_ad_licence);
   }
   const settingsRow = await optionalOne(client.from('app_marketing_compliance_settings').select('first_campaign_review,review_threshold_sar,banned_phrases').eq('id', true).maybeSingle(), 'إعدادات الامتثال');
   const settings: ComplianceSettings = {
-    first_campaign_review: typeof settingsRow?.first_campaign_review === 'boolean' ? settingsRow.first_campaign_review : DEFAULT_COMPLIANCE_SETTINGS.first_campaign_review,
-    review_threshold_sar: finite(settingsRow?.review_threshold_sar) ?? DEFAULT_COMPLIANCE_SETTINGS.review_threshold_sar,
+    // Owner rule: these two have no company override. The stored row may only make review stricter.
+    first_campaign_review: true,
+    review_threshold_sar: Math.min(finite(settingsRow?.review_threshold_sar) ?? DEFAULT_COMPLIANCE_SETTINGS.review_threshold_sar, DEFAULT_COMPLIANCE_SETTINGS.review_threshold_sar),
     banned_phrases: Array.isArray(settingsRow?.banned_phrases) ? settingsRow.banned_phrases.filter((item): item is string => typeof item === 'string') : [],
   };
-  const approvedReview = await optionalOne(client.from('app_ad_reviews').select('id').eq('subject_kind', subject.kind).eq('subject_ref', subject.subjectRef).eq('platform', subject.platform).eq('status', 'approved').order('created_at', { ascending: false }).limit(1).maybeSingle(), 'حالة المراجعة');
+  const approvedRow = await optionalOne(client.from('app_ad_reviews').select('id,amount').eq('subject_kind', subject.kind).eq('subject_ref', subject.subjectRef).eq('platform', subject.platform).eq('status', 'approved').order('created_at', { ascending: false }).limit(1).maybeSingle(), 'حالة المراجعة');
+  // An approval covers the amount it was given for; a larger budget needs a new one.
+  const approvedAmount = finite(approvedRow?.amount);
+  const approvedReview = approvedRow && (approvedAmount === undefined || amountSar === undefined || approvedAmount >= amountSar) ? approvedRow : null;
 
   return {
     kind: subject.kind,

@@ -48,7 +48,8 @@ describe('the workspace follows the developer’s path', () => {
     const social = WORKSPACE_TABS.find((t) => t.key === 'social')!;
     expect(tabDestination(social, analyst)).toBe('/m/social/results');
     expect(visibleLinks(social, analyst).map((l) => l.to)).toEqual(['/m/social/results']);
-    expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'ads'), role(['campaigns.view'])).map((l) => l.to)).toEqual(['/m/campaigns']);
+    // campaigns.view also reads the connections list (marketing_connections); spend and reviews have their own keys.
+    expect(visibleLinks(WORKSPACE_TABS.find((t) => t.key === 'ads'), role(['campaigns.view'])).map((l) => l.to)).toEqual(['/m/campaigns', '/m/connections']);
     expect(visibleTabs(role([]))).toEqual([]);
   });
   it('opens a section at a permitted child when its parent page is denied', () => {
@@ -57,6 +58,13 @@ describe('the workspace follows the developer’s path', () => {
     expect(visibleTabs(rulesOnly).map((t) => t.key)).toEqual(['ads']);
     expect(tabDestination(ads, rulesOnly)).toBe('/m/rules');
     expect(visibleLinks(ads, rulesOnly).map((l) => l.to)).toEqual(['/m/rules']);
+
+    const reviewer = role(['ads.review']);
+    expect(visibleTabs(reviewer).map((t) => t.key)).toEqual(['ads']);
+    expect(tabDestination(ads, reviewer)).toBe('/m/ad-reviews');
+    expect(visibleLinks(ads, role(['ads.spend_view', 'ads.review'])).map((l) => l.to)).toEqual(['/m/spend', '/m/ad-reviews']);
+    expect(tabOfPath('/m/spend')?.key).toBe('ads');
+    expect(linkOfPath(ads, '/m/connections')?.to).toBe('/m/connections');
 
     const studio = WORKSPACE_TABS.find((t) => t.key === 'studio')!;
     const studioOnly = role(['studio.view']);

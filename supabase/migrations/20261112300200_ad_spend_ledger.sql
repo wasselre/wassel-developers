@@ -22,6 +22,8 @@ CREATE TABLE public.app_ad_holds (
   ends_at timestamptz,
   amount_held numeric NOT NULL DEFAULT 0 CHECK (amount_held >= 0),
   amount_settled numeric NOT NULL DEFAULT 0 CHECK (amount_settled >= 0),
+  -- 1 + the ads_spend margin from the price list, frozen when the hold opens (BUILD-DECISIONS: 30%, editable there).
+  margin_factor numeric NOT NULL DEFAULT 1.30 CHECK (margin_factor >= 1),
   wallet_hold_ref text,
   wallet_mode text,
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed','refused')),
@@ -33,6 +35,19 @@ CREATE TABLE public.app_ad_holds (
 ALTER TABLE public.app_ad_holds ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_ad_holds FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.app_ad_holds TO service_role;
+
+-- The ads margin comes from the price list's active ads_spend row; 30% when the wallet is not installed yet.
+CREATE FUNCTION app_private.ads_margin_factor() RETURNS numeric
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
+DECLARE v numeric;
+BEGIN
+  IF to_regclass('public.app_price_list') IS NULL THEN RETURN 1.30; END IF;
+  EXECUTE $q$SELECT 1 + margin_pct / 100 FROM public.app_price_list
+     WHERE service_key = 'ads_spend' AND is_active AND effective_from <= (now() AT TIME ZONE 'Asia/Riyadh')::date
+     ORDER BY effective_from DESC LIMIT 1$q$ INTO v;
+  RETURN COALESCE(v, 1.30);
+END $fn$;
+REVOKE ALL ON FUNCTION app_private.ads_margin_factor() FROM PUBLIC, anon, authenticated;
 CREATE INDEX app_ad_holds_open ON public.app_ad_holds(status, platform) WHERE status = 'open';
 
 CREATE TABLE public.app_ad_spend_daily (
@@ -67,16 +82,15 @@ BEGIN
   IF p_lifetime_budget IS NULL OR p_lifetime_budget <= 0 THEN
     RAISE EXCEPTION 'A positive lifetime budget is required' USING ERRCODE = '22023';
   END IF;
-  v_needed := round(p_lifetime_budget * 1.30, 2);
-
-  INSERT INTO public.app_ad_holds(platform, campaign_ref, lifetime_budget, ends_at, amount_held, status, opened_by)
-  VALUES(p_platform, p_campaign_ref, p_lifetime_budget, p_ends_at, 0, 'refused', app_private.app_user_id())
+  INSERT INTO public.app_ad_holds(platform, campaign_ref, lifetime_budget, ends_at, amount_held, status, opened_by, margin_factor)
+  VALUES(p_platform, p_campaign_ref, p_lifetime_budget, p_ends_at, 0, 'refused', app_private.app_user_id(), app_private.ads_margin_factor())
   ON CONFLICT(platform, campaign_ref) DO NOTHING
   RETURNING * INTO h;
   IF h.id IS NULL THEN
     SELECT * INTO h FROM public.app_ad_holds
      WHERE platform = p_platform AND campaign_ref = p_campaign_ref FOR UPDATE;
   END IF;
+  v_needed := round(p_lifetime_budget * h.margin_factor, 2);
 
   IF h.status = 'open' AND h.wallet_hold_ref IS NOT NULL THEN
     IF h.lifetime_budget <> p_lifetime_budget THEN
@@ -158,7 +172,7 @@ BEGIN
   SELECT * INTO d FROM public.app_ad_spend_daily WHERE hold_id = h.id AND day = p_day FOR UPDATE;
   IF d.hold_id IS NOT NULL AND d.settled_at IS NOT NULL THEN
     IF d.platform_spend = v_spend AND d.impressions = p_impressions AND d.clicks = p_clicks THEN
-      SELECT COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0) INTO v_cumulative
+      SELECT COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0) INTO v_cumulative
         FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
       RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'day', p_day, 'amount_settled', 0,
         'total_settled', h.amount_settled, 'over_budget', v_cumulative >= h.amount_held, 'mode', h.wallet_mode);
@@ -167,12 +181,12 @@ BEGIN
   END IF;
 
   INSERT INTO public.app_ad_spend_daily(hold_id, day, platform_spend, fee, amount_settled, impressions, clicks, settled_at)
-  VALUES(h.id, p_day, v_spend, round(v_spend * 0.30, 2), 0, p_impressions, p_clicks, NULL)
+  VALUES(h.id, p_day, v_spend, round(v_spend * (h.margin_factor - 1), 2), 0, p_impressions, p_clicks, NULL)
   ON CONFLICT(hold_id, day) DO UPDATE SET platform_spend = EXCLUDED.platform_spend,
     fee = EXCLUDED.fee, amount_settled = 0, impressions = EXCLUDED.impressions,
     clicks = EXCLUDED.clicks, settled_at = NULL;
 
-  SELECT COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0) INTO v_cumulative
+  SELECT COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0) INTO v_cumulative
     FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
   v_over := v_cumulative >= h.amount_held;
   v_target := LEAST(v_cumulative, h.amount_held);
@@ -227,7 +241,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', h.amount_settled, 'released_sar', 0);
   END IF;
 
-  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0)
+  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0)
     INTO v_platform_spend, v_cumulative
     FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
   v_cumulative := GREATEST(v_cumulative, h.amount_settled);
@@ -281,7 +295,7 @@ BEGIN
   SELECT * INTO h FROM public.app_ad_holds WHERE id = p_hold FOR UPDATE;
   IF h.id IS NULL THEN RAISE EXCEPTION 'Ad hold not found' USING ERRCODE = '22023'; END IF;
 
-  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0)
+  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0)
     INTO v_platform_spend, v_cumulative
     FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
   IF v_platform_spend > 0 OR v_cumulative > 0 OR h.amount_settled > 0 THEN

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
-import { beforeActivate, beforeBudgetIncrease, closeHold, recordDailySpend, type ActivationBillingInput, type BillingClient } from './billing';
+import { beforeActivate, beforeBudgetIncrease, cancelHold, closeDueHolds, closeHold, recordDailySpend, settleMetaDailyRows, type ActivationBillingInput, type BillingClient } from './billing';
 import { adsHoldsEnabled, adsSettlementEnabled } from '../../../src/lib/isolation/adsBilling.js';
 
 vi.mock('../marketingCompliance/assertPreflight.js', () => ({ assertPreflight: vi.fn() }));
@@ -13,9 +13,10 @@ const input: ActivationBillingInput = {
   platform: 'meta', campaignRef: 'campaign-1', lifetimeBudgetSar: 100, endsAt: '2099-01-01T00:00:00Z',
   subject: { kind: 'campaign', subjectRef: 'campaign-1', platform: 'meta' }, connectionMode: 'client_owned',
 };
+const managed: ActivationBillingInput = { ...input, connectionMode: 'wassel_managed' };
 const subjectRow = { id: 'hold-1', platform: 'meta', external_campaign_id: '1234567' };
 
-function fake({ hold = null, responses = {} as Record<string, Record<string, unknown> | Record<string, unknown>[]> } = {}) {
+function fake({ hold = null as Record<string, unknown> | null, list = [] as Record<string, unknown>[], responses = {} as Record<string, Record<string, unknown> | Record<string, unknown>[]> } = {}) {
   const rpc = vi.fn(async (name: string) => {
     const value = responses[name];
     return { data: Array.isArray(value) ? value.shift() : value, error: null };
@@ -23,8 +24,10 @@ function fake({ hold = null, responses = {} as Record<string, Record<string, unk
   const from = vi.fn((table: string) => {
     if (table !== 'app_ad_holds') throw new Error(`Unexpected table ${table}`);
     const builder = {
-      select: vi.fn(() => builder), eq: vi.fn(() => builder), in: vi.fn(() => builder),
+      select: vi.fn(() => builder), eq: vi.fn(() => builder), in: vi.fn(() => builder), lte: vi.fn(() => builder),
+      limit: vi.fn(async () => ({ data: list, error: null })),
       maybeSingle: vi.fn(async () => ({ data: hold, error: null })),
+      then: (resolve: (value: unknown) => unknown) => resolve({ data: list, error: null }),
     };
     return builder;
   });
@@ -64,7 +67,7 @@ describe('activation billing', () => {
   it('refuses activation when the wallet cannot hold the required amount', async () => {
     vi.mocked(adsHoldsEnabled).mockReturnValue(true);
     const f = fake({ responses: { app_ad_hold_open: { ok: false, reason: 'wallet_insufficient', needed: 130 } } });
-    await expect(beforeActivate(f.client, input)).rejects.toMatchObject({
+    await expect(beforeActivate(f.client, managed)).rejects.toMatchObject({
       status: 402, code: 'wallet_insufficient', neededSar: 130, message: 'الرصيد لا يكفي: تحتاج 130 ر.س في المحفظة لتفعيل هذه الحملة',
     });
     expect(f.rpc).toHaveBeenCalledWith('app_ad_hold_open', {
@@ -75,7 +78,7 @@ describe('activation billing', () => {
   it('holds lifetime budget ×1.30, treats shadow as success, and adds no VAT', async () => {
     vi.mocked(adsHoldsEnabled).mockReturnValue(true);
     const f = fake({ responses: { app_ad_hold_open: { ok: true, hold_id: 'hold-1', amount_held: 130, mode: 'shadow' } } });
-    await expect(beforeActivate(f.client, { ...input, externalCampaignId: '1234567' })).resolves.toMatchObject({ holdId: 'hold-1', amountHeld: 130, mode: 'shadow' });
+    await expect(beforeActivate(f.client, { ...managed, externalCampaignId: '1234567' })).resolves.toMatchObject({ holdId: 'hold-1', amountHeld: 130, mode: 'shadow' });
     expect(f.rpc).toHaveBeenCalledWith('app_ad_hold_bind', { p_hold: 'hold-1', p_external_campaign_id: '1234567' });
     expect(JSON.stringify(f.rpc.mock.calls)).not.toMatch(/vat|VAT/);
   });
@@ -92,10 +95,49 @@ describe('activation billing', () => {
       hold: { id: 'hold-1', status: 'open', lifetime_budget: 100, amount_held: 130, wallet_mode: 'shadow' },
       responses: { app_ad_hold_increase: { ok: true, hold_id: 'hold-1', amount_held: 195, additional_held: 65, mode: 'shadow' } },
     });
-    await expect(beforeBudgetIncrease(f.client, { ...input, lifetimeBudgetSar: 150, previousLifetimeBudgetSar: 100 })).resolves.toMatchObject({ amountHeld: 195 });
+    await expect(beforeBudgetIncrease(f.client, { ...managed, lifetimeBudgetSar: 150, previousLifetimeBudgetSar: 100 })).resolves.toMatchObject({ amountHeld: 195 });
+    expect(assertPreflight).toHaveBeenCalledWith(f.client, expect.objectContaining({ subjectRef: 'campaign-1', amountSar: 150 }));
     expect(f.rpc).toHaveBeenCalledWith('app_ad_hold_increase', { p_hold: 'hold-1', p_lifetime_budget: 150, p_ends_at: input.endsAt });
   });
+
+  it('holds nothing for a client-owned account even with holds on (no double charge)', async () => {
+    vi.mocked(adsHoldsEnabled).mockReturnValue(true);
+    const f = fake();
+    await expect(beforeActivate(f.client, input)).resolves.toBeNull();
+    await expect(beforeBudgetIncrease(f.client, { ...input, lifetimeBudgetSar: 150, previousLifetimeBudgetSar: 100 })).resolves.toBeNull();
+    expect(f.rpc).not.toHaveBeenCalled();
+  });
+
+  it('re-runs the compliance check for the new amount when a budget is raised', async () => {
+    const f = fake();
+    vi.mocked(assertPreflight).mockRejectedValue(new Error('needs Wassel review'));
+    await expect(beforeBudgetIncrease(f.client, { ...input, lifetimeBudgetSar: 40000, previousLifetimeBudgetSar: 4000 })).rejects.toThrow('needs Wassel review');
+    expect(assertPreflight).toHaveBeenCalledWith(f.client, expect.objectContaining({ amountSar: 40000 }));
+    expect(f.rpc).not.toHaveBeenCalled();
+  });
+
+  it('opens no Wassel hold on a platform whose spend is not settled', async () => {
+    vi.mocked(adsHoldsEnabled).mockReturnValue(true);
+    const f = fake();
+    await expect(beforeActivate(f.client, { ...managed, platform: 'tiktok' })).rejects.toMatchObject({ code: 'platform_billing_unavailable' });
+    expect(f.rpc).not.toHaveBeenCalled();
+  });
+
+  it('explains a closed hold instead of a wallet failure', async () => {
+    vi.mocked(adsHoldsEnabled).mockReturnValue(true);
+    const f = fake({ responses: { app_ad_hold_open: { ok: false, reason: 'hold_closed', hold_id: 'hold-1' } } });
+    await expect(beforeActivate(f.client, managed)).rejects.toMatchObject({ status: 409, code: 'hold_closed' });
+  });
+
+  it('cancels an open hold when the platform refuses the turn-on', async () => {
+    const f = fake({ hold: { id: 'hold-1', status: 'open' }, responses: { app_ad_hold_cancel: { ok: true, released_sar: 130 } } });
+    await expect(cancelHold(f.client, 'meta', 'campaign-1')).resolves.toMatchObject({ ok: true });
+    expect(f.rpc).toHaveBeenCalledWith('app_ad_hold_cancel', { p_hold: 'hold-1' });
+    const none = fake();
+    await expect(cancelHold(none.client, 'meta', 'campaign-1')).resolves.toBeNull();
+  });
 });
+
 
 describe('daily settlement', () => {
   beforeEach(() => vi.mocked(adsSettlementEnabled).mockReturnValue(true));
@@ -149,5 +191,24 @@ describe('daily settlement', () => {
     const f = fake({ responses: { app_ad_hold_close: { ok: true, total_settled: 52, released_sar: 78, mode: 'shadow' } } });
     await expect(closeHold(f.client, 'hold-1')).resolves.toMatchObject({ ok: true, total_settled: 52 });
     expect(f.rpc).toHaveBeenCalledWith('app_ad_hold_close', { p_hold: 'hold-1' });
+  });
+
+  it('closes every hold that ended 3 days ago and keeps going after a failure', async () => {
+    const f = fake({ list: [{ id: 'hold-1' }, { id: 'hold-2' }], responses: { app_ad_hold_close: [
+      { ok: false, reason: 'wallet_unavailable' }, { ok: true, total_settled: 52 },
+    ] } });
+    const now = Date.parse('2026-11-20T00:00:00Z');
+    await expect(closeDueHolds(f.client, now, true)).resolves.toEqual([
+      { holdId: 'hold-1', ok: false, reason: 'wallet_unavailable' }, { holdId: 'hold-2', ok: true },
+    ]);
+    await expect(closeDueHolds(f.client, now, false)).resolves.toEqual([]);
+  });
+
+  it('keeps importing other campaigns when one hold cannot settle', async () => {
+    const f = fake({ list: [{ id: 'hold-1', external_campaign_id: '111' }, { id: 'hold-2', external_campaign_id: '222' }], hold: subjectRow,
+      responses: { app_ad_spend_record: [{ ok: false, reason: 'wallet_unavailable' }, { ok: true, amount_settled: 52, total_settled: 52, over_budget: false }] } });
+    const rows = [{ meta_id: '111', day: '2026-11-10', spend: 40, impressions: 1, clicks: 1 }, { meta_id: '222', day: '2026-11-10', spend: 40, impressions: 1, clicks: 1 }];
+    const results = await settleMetaDailyRows(f.client, rows, { enabled: true });
+    expect(results.map(r => r.ok)).toEqual([false, true]);
   });
 });

@@ -7,7 +7,7 @@ import {
   changePayload, DAILY_BUDGET_REFUSAL, managementOn, spendingOn, spendsMoney, validMetaId,
   type ManagedChange, type ManagedLevel,
 } from '../../../src/lib/metaConnection/management.js';
-import { beforeActivate, beforeBudgetIncrease } from '../ads/billing.js';
+import { beforeActivate, beforeBudgetIncrease, cancelHold } from '../ads/billing.js';
 
 /**
  * One change at Meta, with a receipt. Unknown outcomes are rechecked, never sent
@@ -43,6 +43,7 @@ export interface CampaignFacts {
 export interface SpendingGuard {
   activate(facts: CampaignFacts): Promise<unknown>;
   increase(facts: CampaignFacts, previousLifetimeBudgetSar: number): Promise<unknown>;
+  cancel?(facts: CampaignFacts): Promise<void>;
 }
 
 const applied = (node: MetaNode, requested: Record<string, unknown>) =>
@@ -138,6 +139,7 @@ export function metaSpendingGuard(db: SupabaseClient): SpendingGuard {
   return {
     activate: async facts => beforeActivate(db, await input(facts)),
     increase: async (facts, previousLifetimeBudgetSar) => beforeBudgetIncrease(db, { ...await input(facts), previousLifetimeBudgetSar }),
+    cancel: async facts => { await cancelHold(db, 'meta', await localCampaignRef(db, facts.campaign.id)); },
   };
 }
 
@@ -151,6 +153,7 @@ export async function applyChange(metaId: string, change: ManagedChange, actor: 
   if (!level) throw new AuthError(404, 'This object is not in the company\'s synced ads.');
   if (await store.unresolved(metaId)) throw new AuthError(409, 'MARKETING:CHANGE_UNRESOLVED');
   const before = await ownedNode(metaId, level, client);
+  let activationFacts: CampaignFacts | undefined;
   const raises = change.action === 'budget' && Number(requested.lifetime_budget) > Number(before.lifetime_budget ?? 0);
   if (change.action === 'resume' || raises) {
     const stale = await store.stale(metaId);
@@ -161,6 +164,7 @@ export async function applyChange(metaId: string, change: ManagedChange, actor: 
       throw new AuthError(409, 'A lifetime budget is required before it can be changed. Daily budgets are not supported.');
     }
     const facts = await readCampaignFacts(metaId, level, before, client);
+    activationFacts = facts;
     if (change.action === 'resume') {
       if (!billing) throw new AuthError(503, 'Advertising billing checks are not configured.');
       await billing.activate(facts);
@@ -178,6 +182,10 @@ export async function applyChange(metaId: string, change: ManagedChange, actor: 
     const rejected = e instanceof MetaApiError && e.httpStatus < 500 && [10, 100, 190, 200].includes(e.code ?? -1);
     const reason = rejected ? `meta_error_${(e as MetaApiError).code}` : 'change_unconfirmed';
     await store.finish(id, rejected ? 'rejected' : 'uncertain', reason);
+    // Meta refused the turn-on, so nothing will be spent: give the held money back (the database refuses once spend exists).
+    if (rejected && change.action === 'resume' && billing?.cancel && activationFacts) {
+      try { await billing.cancel(activationFacts); } catch { /* the hold stays open and is retried or closed at the end */ }
+    }
     return { id, status: rejected ? 'rejected' : 'uncertain', reason };
   }
   return readBack(id, metaId, level, requested, store, client);

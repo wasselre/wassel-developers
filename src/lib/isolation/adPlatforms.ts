@@ -1,4 +1,4 @@
-import manifest from '../../../config/ad-platforms.json';
+import { adPlatforms as manifest } from '../../../config/runtimeBindings.js';
 
 export const AD_PLATFORMS = ['tiktok', 'snapchat', 'google_ads', 'linkedin', 'x'] as const;
 export type AdPlatform = (typeof AD_PLATFORMS)[number];

@@ -103,6 +103,7 @@ export function ContentRegaLicenceField({
               <CheckCircle2 size={15} aria-hidden="true" /> {text('حُفظ رقم الترخيص', 'Licence saved')}
             </span>
           )}
+          {!saved && !dirty && !saving && <span className="app-sidebar-note">{text('لا تغييرات للحفظ.', 'No changes to save.')}</span>}
         </div>
       )}
       {!canEdit && <p className="app-sidebar-note">{text('يمكن لمن يملك صلاحية اعتماد المحتوى تعديل الرقم.', 'Someone with content approval permission can edit this number.')}</p>}

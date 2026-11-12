@@ -210,3 +210,43 @@ export const marketingCompliance = {
   "aiPolicyReadingEnabled": false,
   "landingPageChecksEnabled": false
 };
+
+export const socialAdapters = {
+  "metaOrganicEnabled": false,
+  "instagram": "bundle",
+  "facebook": "none",
+  "tiktok": "bundle",
+  "snapchat": "bundle",
+  "linkedin": "none",
+  "x": "none"
+};
+
+export const adPlatforms = {
+  "application": "wassel-developers",
+  "platforms": {
+    "tiktok": {
+      "organicEnabled": false,
+      "adsEnabled": false,
+      "tiktokAuditPassed": false,
+      "tiktokSandboxEnabled": false
+    },
+    "snapchat": {
+      "organicEnabled": false,
+      "adsEnabled": false,
+      "snapchatAllowlisted": false
+    },
+    "google_ads": {
+      "organicEnabled": false,
+      "adsEnabled": false
+    },
+    "linkedin": {
+      "organicEnabled": false,
+      "adsEnabled": false
+    },
+    "x": {
+      "organicEnabled": false,
+      "adsEnabled": false,
+      "xAdsApproved": false
+    }
+  }
+};

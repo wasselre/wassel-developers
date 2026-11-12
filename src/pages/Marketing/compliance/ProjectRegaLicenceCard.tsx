@@ -21,6 +21,7 @@ export function ProjectRegaLicenceCard({ record }: { record: AppRecord }) {
   const [saving, setSaving] = useState(false);
   const [state, setState] = useState<'idle' | 'saved' | 'queued' | 'conflict'>('idle');
   const [error, setError] = useState('');
+  const [reloading, setReloading] = useState(false);
   useEffect(() => {
     expectedVersion.current = record.version ?? null;
     setValue(normalizeRegaLicence(typeof record.data.rega_ad_licence === 'string' || typeof record.data.rega_ad_licence === 'number'
@@ -42,6 +43,25 @@ export function ProjectRegaLicenceCard({ record }: { record: AppRecord }) {
     expectedVersion.current = record.version ?? null;
     setValue(stored);
   }, [record.id, record.version, stored, state, dirty]);
+
+  /** After a conflict: take the stored value and version, dropping the entry that lost. */
+  async function loadLatest() {
+    setReloading(true);
+    try {
+      await useAppStore.getState().refreshRecordById(record.id);
+      const fresh = (useAppStore.getState().records[record.model_id] ?? []).find(item => item.id === record.id) ?? record;
+      const raw = fresh.data.rega_ad_licence;
+      expectedVersion.current = fresh.version ?? null;
+      setValue(normalizeRegaLicence(typeof raw === 'string' || typeof raw === 'number' ? String(raw) : ''));
+      setTouched(false);
+      setState('idle');
+      setError('');
+    } catch {
+      setError(text('تعذر تحميل أحدث نسخة. تحقق من الاتصال ثم أعد المحاولة.', 'The latest version could not be loaded. Check your connection and try again.'));
+    } finally {
+      setReloading(false);
+    }
+  }
 
   async function save() {
     setTouched(true);
@@ -122,6 +142,11 @@ export function ProjectRegaLicenceCard({ record }: { record: AppRecord }) {
                 : text('حفظ رقم الترخيص', 'Save licence number')}
           </Button>
           {!dirty && state === 'idle' && <span className="text-sm text-charcoal">{text('لا تغييرات للحفظ.', 'No changes to save.')}</span>}
+          {state === 'conflict' && (
+            <Button type="button" variant="secondary" disabled={reloading || saving} onClick={() => void loadLatest()}>
+              {reloading ? text('جارٍ تحميل أحدث نسخة…', 'Loading the latest version…') : text('تحميل أحدث نسخة', 'Load the latest version')}
+            </Button>
+          )}
         </div>
       ) : (
         <p className="text-sm text-charcoal">{text('يمكن لمن يملك صلاحية تعديل المشاريع تغيير الرقم.', 'Someone with project edit permission can change this number.')}</p>

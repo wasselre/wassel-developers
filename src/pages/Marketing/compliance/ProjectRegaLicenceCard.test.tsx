@@ -71,3 +71,22 @@ describe('project REGA licence saves', () => {
     expect(result.renderer.root.findByType('input').props.value).toBe('١٢٣٤٥٦٧');
   });
 });
+
+describe('after a version conflict', () => {
+  it('offers to load the latest stored value and version', async () => {
+    const stored: AppRecord = { ...original, data: { rega_ad_licence: '9998887' }, version: 7 };
+    const refresh = vi.fn(async () => { state.records.projects = [stored]; });
+    (state as unknown as { refreshRecordById: typeof refresh }).refreshRecordById = refresh;
+    const result = await save({ status: 'conflict', kind: 'version_mismatch', message: 'version_mismatch' });
+    const latest = result.renderer.root.findAllByType('button').find(node => JSON.stringify(node.props.children).includes('Load the latest version'))!;
+    expect(latest).toBeDefined();
+    await act(async () => { await latest.props.onClick(); });
+    expect(refresh).toHaveBeenCalledWith('project-1');
+    expect(result.renderer.root.findByType('input').props.value).toBe('9998887');
+    state.saveRecord = vi.fn(async (): Promise<SaveResult> => ({ status: 'saved' }));
+    await act(async () => { result.renderer.root.findByType('input').props.onChange({ target: { value: '5556667' } }); });
+    const saveButton = result.renderer.root.findAllByType('button').find(node => JSON.stringify(node.props.children).includes('Save licence number'))!;
+    await act(async () => { saveButton.props.onClick(); });
+    expect(state.saveRecord).toHaveBeenLastCalledWith(expect.anything(), { expectedVersion: 7 });
+  });
+});

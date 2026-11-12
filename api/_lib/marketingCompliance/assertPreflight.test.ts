@@ -15,6 +15,7 @@ function fake(rows: Record<string, unknown[]>) {
       const values = () => (rows[table] ?? []).filter(row => Object.entries(filters).every(([key, value]) => {
         if (key === '$neq') return true;
         if (key === '$is') return true;
+        if (key === '$in') return ((value as unknown[])[1] as unknown[]).includes((row as Record<string, unknown>)[(value as unknown[])[0] as string]);
         return (row as Record<string, unknown>)[key] === value;
       }));
       const chain = {
@@ -22,11 +23,12 @@ function fake(rows: Record<string, unknown[]>) {
         eq: (key: string, value: unknown) => { filters[key] = value; return chain; },
         neq: (key: string, value: unknown) => { filters.$neq = [key, value]; return chain; },
         is: (key: string, value: unknown) => { filters.$is = [key, value]; return chain; },
+        in: (key: string, value: unknown) => { filters.$in = [key, value]; return chain; },
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => ({ data: values()[0] ?? null, error: null }),
         then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-          Promise.resolve({ data: values().filter(row => (row as Record<string, unknown>).id !== (filters.$neq as unknown[])?.[1]), error: null }).then(resolve, reject),
+          Promise.resolve({ data: values().filter(row => !filters.$neq || (row as Record<string, unknown>)[(filters.$neq as string[])[0]] !== (filters.$neq as unknown[])[1]), error: null }).then(resolve, reject),
       };
       return chain;
     },
@@ -40,7 +42,7 @@ const content = (patch: Record<string, unknown> = {}) => ({
 });
 const rows = () => ({
   mos_content: [content()],
-  records: [{ id: projectId, rega_ad_licence: '1234567' }],
+  records: [{ id: projectId, data: { rega_ad_licence: '1234567' } }],
   app_marketing_compliance_settings: [{ id: true, first_campaign_review: true, review_threshold_sar: 5000, banned_phrases: ['عرض خيالي'] }],
   app_ad_reviews: [],
 });
@@ -71,11 +73,34 @@ describe('loadPreflightInput', () => {
     const input = await loadPreflightInput(db.client, { kind: 'campaign', subjectRef: campaignId, platform: 'meta' });
     expect(input).toMatchObject({ kind: 'campaign', amountSar: 5000, isFirstCampaign: true, hasApprovedReview: true, landingUrl: 'https://example.com/offer' });
   });
+
+  it('never lets a company loosen the first-campaign or SAR 5,000 review rules', async () => {
+    const db = fake({
+      ...rows(),
+      app_marketing_compliance_settings: [{ id: true, first_campaign_review: false, review_threshold_sar: 1e9, banned_phrases: [] }],
+      mos_campaigns: [{ id: campaignId, project_id: projectId, budget_total: '6000' }],
+    });
+    const input = await loadPreflightInput(db.client, { kind: 'campaign', subjectRef: campaignId, platform: 'meta' });
+    expect(input.settings).toMatchObject({ first_campaign_review: true, review_threshold_sar: 5000 });
+  });
+
+  it('counts an earlier campaign only once it held budget, and an approval only up to its amount', async () => {
+    const db = fake({
+      ...rows(),
+      mos_campaigns: [{ id: campaignId, project_id: projectId, budget_total: '40000' }, { id: 'draft-2', project_id: projectId }],
+      app_ad_holds: [{ id: 'old', campaign_ref: 'older-campaign', status: 'closed' }],
+      app_ad_reviews: [{ id: 'review', subject_kind: 'campaign', subject_ref: campaignId, platform: 'meta', status: 'approved', amount: 4000 }],
+    });
+    const input = await loadPreflightInput(db.client, { kind: 'campaign', subjectRef: campaignId, platform: 'meta' });
+    expect(input).toMatchObject({ isFirstCampaign: false, amountSar: 40000, hasApprovedReview: false });
+    const drafts = fake({ ...rows(), mos_campaigns: [{ id: campaignId, project_id: projectId, budget_total: '100' }, { id: 'draft-2' }] });
+    await expect(loadPreflightInput(drafts.client, { kind: 'campaign', subjectRef: campaignId, platform: 'meta' })).resolves.toMatchObject({ isFirstCampaign: true });
+  });
 });
 
 describe('assertPreflight', () => {
   it('throws a typed refusal with the actionable issue', async () => {
-    const db = fake({ ...rows(), records: [{ id: projectId, rega_ad_licence: null }] });
+    const db = fake({ ...rows(), records: [{ id: projectId, data: {} }] });
     const error = await assertPreflight(db.client, subject).catch(value => value);
     expect(error).toBeInstanceOf(PreflightBlocked);
     expect(error.status).toBe(422);

@@ -34,3 +34,38 @@ export const ACCOUNT_KIND_LABELS = {
   customer: ['حساب العميل الإعلاني', 'Ad customer'],
   organization: ['المؤسسة', 'Organization'],
 } as const;
+
+/** One name per platform key, for every Marketing screen that shows a stored platform. */
+export const PLATFORM_LABELS: Record<string, readonly [string, string]> = {
+  meta: ['ميتا', 'Meta'],
+  facebook: ['فيسبوك', 'Facebook'],
+  instagram: ['إنستغرام', 'Instagram'],
+  tiktok: ['تيك توك', 'TikTok'],
+  snapchat: ['سناب شات', 'Snapchat'],
+  google_ads: ['إعلانات جوجل', 'Google Ads'],
+  linkedin: ['لينكدإن', 'LinkedIn'],
+  x: ['إكس', 'X'],
+};
+
+/** A platform's name; an unknown key reads as a generic label, never the raw key. */
+export function platformLabel(key: string | null | undefined, ar: boolean): string {
+  const known = key ? PLATFORM_LABELS[key] : undefined;
+  if (known) return ar ? known[0] : known[1];
+  return ar ? 'منصة أخرى' : 'Other platform';
+}
+
+/** Arabic count wording: «حساب واحد», «حسابان», «3 حسابات», «11 حساباً». */
+export function accountCount(count: number, ar: boolean): string {
+  if (!ar) return count === 1 ? '1 account' : `${count} accounts`;
+  if (count === 0) return 'لا حسابات';
+  if (count === 1) return 'حساب واحد';
+  if (count === 2) return 'حسابان';
+  const tail = count % 100;
+  if (tail >= 3 && tail <= 10) return `${count} حسابات`;
+  return `${count} حساباً`;
+}
+
+/** Revoked rows are history: kept apart from the live list and its count. */
+export function splitRevoked(rows: Connection[]): { live: Connection[]; revoked: Connection[] } {
+  return { live: rows.filter(row => row.health !== 'revoked'), revoked: rows.filter(row => row.health === 'revoked') };
+}

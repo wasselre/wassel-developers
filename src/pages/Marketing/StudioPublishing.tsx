@@ -34,6 +34,8 @@ import { useOptionalWorkspace } from "./workspace/context";
 import { blocksRelease, FRESHNESS } from "./workspace/facts";
 import { PreflightPanel } from "./compliance/PreflightPanel";
 import { usePreflight } from "./compliance/usePreflight";
+import { LicenceHelp } from "./compliance/ContentCompliancePanel";
+import { useCanAccessPage } from "@/hooks/usePermission";
 
 /** The platforms that publish through the app, each with its one account in the company's team. */
 const PUBLISHED_PLATFORMS = ["instagram", "tiktok", "snapchat"];
@@ -147,6 +149,9 @@ export function SchedulePublication({
   const freshness = id ? workspace?.freshness[id] : undefined;
   const stale = blocksRelease(freshness);
   const canRequestReview = useHas("marketing", "publishing.schedule");
+  const canEditContentLicence = useHas("marketing", "studio.approve");
+  const canEditProjectLicence = useHas("inventory", "projects.edit");
+  const canOpenReviews = useCanAccessPage("marketing_ad_reviews");
   const preflight = usePreflight({
     kind: "post",
     ref: id || null,
@@ -277,6 +282,8 @@ export function SchedulePublication({
             onRequestReview={preflight.requestReview ? () => { void preflight.requestReview?.(); } : undefined}
             reviewPending={preflight.reviewPending}
             reviewBusy={preflight.reviewBusy}
+            reviewQueueHref={canOpenReviews ? "/m/ad-reviews" : undefined}
+            licenceHelp={<LicenceHelp ar={s.ar} projectId={preflight.context?.projectId ?? content?.project_id} contentId={id || null} canEditContent={canEditContentLicence} canEditProject={canEditProjectLicence} />}
             ar={s.ar}
           />
           <div className="app-divider" />

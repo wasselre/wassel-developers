@@ -280,3 +280,61 @@ export async function discoverAccounts(
 export function isExchangedConnectPlatform(value: unknown): value is ConnectPlatform {
   return isConnectPlatform(value);
 }
+
+/**
+ * Which module each requested scope serves (config/modules.json): ad scopes are `paid_ads`, posting and
+ * profile-content scopes are `social_publishing`, and identity or business-listing scopes are `shared`
+ * (they decide nothing). A login needs every module its scopes serve, so a platform that asks for ad
+ * scopes needs paid ads. A scope missing from this list needs both modules until it is classified.
+ */
+export type ConnectModule = 'social_publishing' | 'paid_ads';
+
+export const CONNECT_SCOPE_MODULES: Readonly<Record<string, ConnectModule | 'shared'>> = {
+  // Meta (meta.md)
+  pages_show_list: 'social_publishing',
+  pages_read_engagement: 'social_publishing',
+  pages_manage_posts: 'social_publishing',
+  instagram_basic: 'social_publishing',
+  instagram_content_publish: 'social_publishing',
+  instagram_manage_insights: 'social_publishing',
+  business_management: 'shared',
+  pages_manage_ads: 'paid_ads',
+  ads_management: 'paid_ads',
+  ads_read: 'paid_ads',
+  leads_retrieval: 'paid_ads',
+  // TikTok (tiktok.md)
+  'video.publish': 'social_publishing',
+  'user.info.basic': 'shared',
+  // Snapchat (snapchat.md)
+  'snapchat-marketing-api': 'paid_ads',
+  'snapchat-profile-api': 'social_publishing',
+  // Google Ads (google-ads.md)
+  'https://www.googleapis.com/auth/adwords': 'paid_ads',
+  // LinkedIn (linkedin.md)
+  r_basicprofile: 'shared',
+  r_organization_admin: 'shared',
+  r_organization_social: 'social_publishing',
+  w_organization_social: 'social_publishing',
+  rw_ads: 'paid_ads',
+  r_ads_reporting: 'paid_ads',
+  // X (x.md)
+  'tweet.read': 'social_publishing',
+  'tweet.write': 'social_publishing',
+  'users.read': 'shared',
+  'media.write': 'social_publishing',
+  'offline.access': 'shared',
+};
+
+/** The modules a platform's Connect login needs, from the scopes it requests. */
+export function connectModulesFor(platform: ConnectPlatform): ConnectModule[] {
+  const needed = new Set<ConnectModule>();
+  for (const scope of CONNECT_PLATFORM_DEFINITIONS[platform].scopes) {
+    const module = CONNECT_SCOPE_MODULES[scope];
+    if (module === 'shared') continue;
+    if (module) needed.add(module);
+    else { needed.add('social_publishing'); needed.add('paid_ads'); }
+  }
+  // A login of shared scopes alone would serve no module, so it needs both rather than none.
+  if (needed.size === 0) return ['social_publishing', 'paid_ads'];
+  return (['social_publishing', 'paid_ads'] as const).filter(module => needed.has(module));
+}

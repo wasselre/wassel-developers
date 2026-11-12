@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { expectedCopies } from '../../../scripts/sync-writer-core.mjs';
@@ -65,7 +65,17 @@ describe('the writer names no company', () => {
   it.each(['worker/src/studioWriter', 'src/lib/studioWriter', 'api/_lib/studio', 'src/pages/Marketing/studio', 'src/pages/Marketing/paidAds', 'src/pages/Marketing/social'])('in %s', (dir) => {
     // The product's own name is the application id. scripts/product/check-neutral.mjs covers every other company.
     const banned = /wassel(?!-developers)|وصل العقارية/i;
-    for (const file of sources(join(root, dir))) expect(readFileSync(file, 'utf8'), file).not.toMatch(banned);
+    // Reviewed exceptions, exact text per file. Product rule 4: app screens carry the Wassel identity, and
+    // the paid-ads page links to the statement of Wassel's own service fees (not a company's name). There
+    // is no app-identity constant; other app screens write «وصل» / "Wassel" by hand. Nothing else passes.
+    const allowed: Record<string, readonly string[]> = {
+      'src/pages/Marketing/paidAds/PaidAdsPage.tsx': ['"Spend and Wassel fees"'],
+    };
+    for (const file of sources(join(root, dir))) {
+      let text = readFileSync(file, 'utf8');
+      for (const phrase of allowed[relative(root, file).replaceAll('\\', '/')] ?? []) text = text.replaceAll(phrase, '');
+      expect(text, file).not.toMatch(banned);
+    }
   });
   it('and frames every prompt with this company', () => {
     const frame = writerFrame(resolveBrand({ name_ar: 'شركة تجريبية', name_en: 'Test Developer', house_rules: [{ ar: '', en: 'Say homes.' }] }, null));

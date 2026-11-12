@@ -5,9 +5,7 @@ INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external,
   ('ads.review', 'marketing', false, true, 'Review an ad before it goes out', 'مراجعة الإعلان قبل نشره', 42)
 ON CONFLICT (key) DO NOTHING;
 
-ALTER TABLE public.records
-  ADD COLUMN rega_ad_licence text GENERATED ALWAYS AS (NULLIF(btrim(data ->> 'rega_ad_licence'), '')) STORED;
-COMMENT ON COLUMN public.records.rega_ad_licence IS 'Project advertising licence from the canonical all_projects record data.';
+-- The project's licence stays in records.data->>'rega_ad_licence' (no stored column: that would rewrite records).
 
 ALTER TABLE public.mos_content ADD COLUMN rega_ad_licence text;
 ALTER TABLE public.mos_content
@@ -44,18 +42,15 @@ CREATE TABLE public.app_marketing_compliance_settings (
 INSERT INTO public.app_marketing_compliance_settings(id) VALUES (true);
 ALTER TABLE public.app_marketing_compliance_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.app_marketing_compliance_settings FROM PUBLIC, anon, authenticated;
-GRANT SELECT, UPDATE ON public.app_marketing_compliance_settings TO authenticated;
+-- Owner rule: Wassel review of the first campaign and of campaigns at or above SAR 5,000 has no company override.
+-- Companies read this row; only Wassel (service role) changes it, and the code never lets it loosen those two rules.
+GRANT SELECT ON public.app_marketing_compliance_settings TO authenticated;
 GRANT ALL ON public.app_marketing_compliance_settings TO service_role;
 CREATE POLICY app_marketing_compliance_settings_read ON public.app_marketing_compliance_settings
   FOR SELECT TO authenticated USING (
     app_private.has('marketing', 'campaigns.view') OR
     app_private.has('marketing', 'campaigns.manage') OR
     app_private.has('marketing', 'ads.review'));
-CREATE POLICY app_marketing_compliance_settings_edit ON public.app_marketing_compliance_settings
-  FOR UPDATE TO authenticated
-  USING (app_private.has('marketing', 'campaigns.manage'))
-  WITH CHECK (app_private.has('marketing', 'campaigns.manage'));
-
 CREATE FUNCTION public.app_ad_review_request(p_kind text, p_ref text, p_platform text, p_amount numeric DEFAULT NULL) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
 DECLARE
@@ -91,8 +86,10 @@ CREATE FUNCTION public.app_ad_review_decide(p_id uuid, p_approve boolean, p_reas
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
 DECLARE r public.app_ad_reviews;
 BEGIN
-  IF NOT app_private.has('marketing', 'ads.review') THEN
-    RAISE EXCEPTION 'Permission required: ads.review' USING ERRCODE = '42501';
+  -- Wassel's own operators decide (system owners on the company project); a company role holding ads.review
+  -- may open the queue but cannot decide its own ads.
+  IF NOT (app_private.is_system_owner() AND app_private.has('marketing', 'ads.review')) THEN
+    RAISE EXCEPTION 'Permission required: Wassel ad review' USING ERRCODE = '42501';
   END IF;
   IF NOT p_approve AND NULLIF(btrim(p_reason), '') IS NULL THEN
     RAISE EXCEPTION 'A rejection reason is required' USING ERRCODE = '22023';
@@ -100,6 +97,9 @@ BEGIN
   SELECT * INTO r FROM public.app_ad_reviews WHERE id = p_id FOR UPDATE;
   IF r.id IS NULL THEN RAISE EXCEPTION 'Ad review not found' USING ERRCODE = '22023'; END IF;
   IF r.status <> 'pending' THEN RETURN to_jsonb(r); END IF;
+  IF r.requested_by IS NOT NULL AND r.requested_by = app_private.app_user_id() THEN
+    RAISE EXCEPTION 'The person who asked for a review cannot decide it' USING ERRCODE = '42501';
+  END IF;
   UPDATE public.app_ad_reviews SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
     reason = NULLIF(btrim(p_reason), ''), reviewed_by = app_private.app_user_id(), reviewed_at = now()
    WHERE id = p_id RETURNING * INTO r;

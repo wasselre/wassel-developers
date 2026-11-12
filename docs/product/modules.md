@@ -42,6 +42,29 @@ Existing companies are grandfathered: every module is entitled for them, so noth
 `requires` in `config/modules.json` records module dependencies. For example, `ai_agent` needs a WhatsApp line:
 `whatsapp_line` or `whatsapp_official`.
 
+## Social publishing, paid ads and connections (2026-11-12)
+
+- **`paid_ads`** owns the ad pages (`marketing_ad_reviews`, `marketing_spend`), the `ads.*` Marketing
+  permissions (`ads.review`, `ads.spend_view`) and the ad configs (`config/ad-platforms.json`,
+  `config/ads-billing.json`, `config/marketing-compliance.json`, `config/meta-ads.json`).
+  `config/ad-platforms.json` also carries the TikTok and Snapchat `organicEnabled` switches, but a config has
+  one owner and most of the file is about ads.
+- **`social_publishing`** owns organic publishing (`/api/instagram`, `publishing.*`, `config/social-adapters.json`).
+  Every adapter from `getSocialAdapter` (`api/_lib/social/adapters/registry.ts`) asks the module before
+  `prepare`, `publish` and `metrics`; `status` and `cancel` stay open so a post sent before the module went
+  off can still be settled or stopped.
+- **Connections belong to `marketing`.** The connections page (`marketing_connections`),
+  `marketing.connections_manage`, `/api/connect/` and `config/social-connect.json` serve organic and ad
+  accounts alike, and `check-modules` allows one owner per item; under `social_publishing` a company with
+  paid ads only could not connect Google Ads. Each login is then gated by the service modules its requested
+  scopes serve (`connectModulesFor`, `api/_lib/connect/platforms.ts`): ad scopes need `paid_ads`, organic
+  scopes `social_publishing`, and an unclassified scope needs both. Today TikTok and X need
+  `social_publishing`, Google Ads needs `paid_ads`, and Meta, LinkedIn and Snapchat need both, because each
+  of their logins asks for organic and ad scopes together. `/api/connect/start` answers 403
+  `MODULE_NOT_IN_PLAN` and the callback redirects with `error=module_not_in_plan` before the nonce, the
+  token exchange or any write. Disconnect needs only the Marketing module, so an account can always be removed.
+- Migration `20261112301000_social_ads_modules.sql` sets the catalogue's `module` column for these three keys.
+
 ## Entitlements and switches
 
 There are two layers:

@@ -1,0 +1,294 @@
+/* The clients board (L3): columns of client cards on the B1 palette, B2 sizes and B3 tap sizes. */
+.client-board {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  line-height: var(--standard-line-interface);
+}
+
+/* The columns scroll sideways inside their own box; the page itself never does (P10.3, A4). */
+.client-board__scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: var(--standard-space-8);
+  overscroll-behavior-x: contain;
+}
+
+.client-board__columns {
+  display: flex;
+  width: max-content;
+  align-items: flex-start;
+  gap: var(--standard-space-12);
+}
+
+.client-board__column {
+  box-sizing: border-box;
+  display: flex;
+  width: 296px;
+  flex-shrink: 0;
+  flex-direction: column;
+  border: 1px solid var(--standard-border-14);
+  border-top: 4px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-cream);
+}
+
+/* Column accents: red only for late and green only for done (B1.6); sand for "needs a look". */
+.client-board__column--danger { border-top-color: var(--standard-danger); }
+.client-board__column--success { border-top-color: var(--standard-success); }
+.client-board__column--warning { border-top-color: var(--standard-sand); }
+
+.client-board__column--folded {
+  border-style: dashed;
+  border-top-style: solid;
+}
+
+.client-board__column-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-12);
+  border-bottom: 1px solid var(--standard-divider-10);
+}
+
+.client-board__column-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.client-board__column-title h2 {
+  min-width: 0;
+  margin: 0;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: var(--standard-line-interface);
+  overflow-wrap: anywhere;
+}
+
+.client-board__counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-4);
+}
+
+.client-board__cards {
+  display: flex;
+  min-height: 96px;
+  max-height: calc(100vh - 20rem);
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  overflow-y: auto;
+  padding: var(--standard-space-8);
+}
+
+.client-board__empty {
+  margin: 0;
+  padding: var(--standard-space-24) 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  text-align: center;
+}
+
+.client-board__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.client-board__card:hover {
+  border-color: var(--standard-border-30);
+}
+
+.client-board__card--late {
+  border-inline-start: 4px solid var(--standard-danger);
+}
+
+.client-board__card-title {
+  margin: 0;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: var(--standard-line-interface);
+}
+
+/* The name is the card's open button; its ::after covers the card so the whole card opens the client (A2). */
+.client-board__open {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-height: var(--standard-tap-computer);
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--standard-shade);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.client-board__open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--standard-radius-16);
+}
+
+.client-board__open:focus-visible {
+  outline: none;
+}
+
+.client-board__open:focus-visible::after {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.client-board__fact {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.client-board__next {
+  display: flex;
+  flex-direction: column;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.client-board__next--none {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+}
+
+.client-board__next--none svg {
+  flex-shrink: 0;
+  width: var(--standard-text-18);
+  height: var(--standard-text-18);
+  color: var(--standard-copper);
+}
+
+.client-board__late {
+  color: var(--standard-danger);
+  font-weight: var(--standard-weight-bold);
+}
+
+.client-board__meta {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding-top: var(--standard-space-4);
+  border-top: 1px solid var(--standard-divider-10);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+/* The list's row actions, above the card's open area. */
+.client-board__actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-4);
+}
+
+.client-board__action {
+  box-sizing: border-box;
+  display: inline-flex;
+  min-width: var(--standard-tap-computer);
+  min-height: var(--standard-tap-computer);
+  align-items: center;
+  justify-content: center;
+  gap: var(--standard-space-4);
+  padding: var(--standard-space-4) var(--standard-space-8);
+  border: 1px solid transparent;
+  border-radius: var(--standard-radius-12);
+  background: transparent;
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.client-board__action--icon {
+  width: var(--standard-tap-computer);
+  height: var(--standard-tap-computer);
+  padding: 0;
+}
+
+.client-board__action--next {
+  border-color: var(--standard-border-30);
+  background: var(--standard-white);
+}
+
+.client-board__action:hover {
+  background: var(--standard-cream);
+}
+
+.client-board__action:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.client-board__action-icon {
+  display: inline-flex;
+}
+
+.client-board__action-icon svg {
+  width: var(--standard-text-18);
+  height: var(--standard-text-18);
+}
+
+.client-board__folded-toggle {
+  display: flex;
+}
+
+.client-board__chevron--open {
+  transform: rotate(180deg);
+}
+
+/* The page shows the list on a phone (L3.2); if the board is ever drawn that narrow, columns stack, 44 px taps. */
+.client-board--phone .client-board__columns {
+  width: 100%;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.client-board--phone .client-board__column {
+  width: 100%;
+}
+
+.client-board--phone .client-board__cards {
+  max-height: none;
+}
+
+.client-board--phone .client-board__open,
+.client-board--phone .client-board__action,
+.client-board--phone .client-board__action--icon {
+  min-width: var(--standard-tap-phone);
+  min-height: var(--standard-tap-phone);
+}
+
+.client-board--phone .client-board__action--icon {
+  width: var(--standard-tap-phone);
+  height: var(--standard-tap-phone);
+}

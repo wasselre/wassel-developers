@@ -1,0 +1,403 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for the clients board (ClientBoard, the «لوحة» layout of Sales → My Clients) on its sample-data
+ * preview, design-standard-clientboard-preview.html. Starts its own Vite on a free 127.0.0.1 port, opens the preview
+ * at 390×844 and 1366×900 in Arabic and English, and checks: one main button, tap sizes (44 phone / 40 computer),
+ * no sideways scroll, contrast, no cut-off text, B1 colours and 13 px text on the board, no request leaving the
+ * preview, and the board's flows (open, call, record the result keeping the list's query, WhatsApp, financing,
+ * folded columns, show more). Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { freePort } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const previewPath = '/design-standard-clientboard-preview.html';
+const previewSource = '/src/dev/screens/clientboard/clientBoardScreenPreview.tsx';
+
+/** B1: the only colours the board may paint (plus fully transparent). */
+const PALETTE = new Set([
+  '248,245,233', '255,255,255', '48,40,32', '107,66,38', '232,217,192',
+  '184,115,79', '142,47,34', '246,222,216', '47,86,52', '226,236,223', '138,122,108',
+]);
+
+const WORDS = {
+  ar: { late: 'متأخرة', next: 'التالي:', owner: 'المستشار:', nothing: 'لا توجد خطوة تالية مجدولة', record: 'تسجيل النتيجة', whatsapp: 'واتساب', financing: 'التمويل', back: 'رجوع إلى عملائي', lateView: /^المتأخرون/, search: 'بحث بالاسم أو رقم الجوال', show: /^عرض .*\(\d+\)$/, hide: 'إخفاء الأعمدة المطوية', more: /^عرض المزيد \(\d+\)$/, add: 'إضافة عميل', call: /^اتصال /, actions: /^إجراءات / },
+  en: { late: 'late', next: 'Next:', owner: 'Sales rep:', nothing: 'No next step scheduled', record: 'Record the result', whatsapp: 'WhatsApp', financing: 'Financing', back: 'Back to My Clients', lateView: /^Late/, search: 'Search by name or phone number', show: /^Show .*\(\d+\)$/, hide: 'Hide the folded columns', more: /^Show more \(\d+\)$/, add: 'Add client', call: /^Call /, actions: /^Actions for / },
+};
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(previewSource);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' },
+  });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) throw spawnError;
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${previewPath}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the clients board preview within 30 seconds');
+}
+
+async function open(page, origin, width, height, query) {
+  await page.setViewportSize({ width, height });
+  await page.goto(`${origin}${previewPath}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast and no cut-off text, over the whole page. */
+async function checkBasics(page, label, width, expectedMain) {
+  const main = await page.locator('button[data-tone="main"]:visible').count();
+  if (main !== expectedMain) throw new Error(`${label}: one-main-button found ${main}, expected ${expectedMain}`);
+
+  const minimum = width === 390 ? 44 : 40;
+  const controls = await page.locator('button, a[href]').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((control) => control.height < minimum || (width === 390 && control.width < minimum));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const numbers = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: numbers[0] || 0, g: numbers[1] || 0, b: numbers[2] || 0, a: numbers.length > 3 ? numbers[3] : 1 };
+    };
+    const over = (top, bottom) => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
+    const luminance = ({ r, g, b }) => {
+      const channel = (value) => { const n = value / 255; return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || element.closest('script, style, noscript')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      if (style.visibility === 'hidden') continue;
+      let opacity = 1;
+      const layers = [];
+      for (let current = element; current; current = current.parentElement) {
+        opacity *= Number(getComputedStyle(current).opacity);
+        layers.push(parse(getComputedStyle(current).backgroundColor));
+      }
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = luminance(over(fg, background));
+      const b = luminance(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const required = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), color: style.color });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+
+  const cut = await page.evaluate(() => [...document.querySelectorAll('h1, h2, h3, p, button, a[href], .standard-status-chip')]
+    .filter((element) => {
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || element.getBoundingClientRect().width === 0) return false;
+      return style.overflow !== 'visible' && element.scrollWidth > element.clientWidth + 1 && !element.matches('.client-board__scroll');
+    })
+    .map((element) => (element.getAttribute('aria-label') || element.textContent || '').trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: text is cut off: ${cut.slice(0, 5).join('; ')}`);
+  return { controls: controls.length, overflow, contrast: contrast.checked };
+}
+
+/** The board itself: text at least 13 px, B1 colours only, every card with its next step and owner, late in words. */
+async function checkBoardLook(page, label, lang) {
+  const look = await page.evaluate(({ words, palette }) => {
+    const board = document.querySelector('.client-board');
+    const problems = [];
+    let texts = 0;
+    const walker = document.createTreeWalker(board, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const element = node.parentElement;
+      if (!node.nodeValue.trim() || !element || element.getBoundingClientRect().width === 0) continue;
+      texts += 1;
+      const size = parseFloat(getComputedStyle(element).fontSize);
+      if (size < 13) problems.push(`«${node.nodeValue.trim().slice(0, 30)}» is ${size} px`);
+    }
+    const rgb = (value) => {
+      const numbers = value.match(/[\d.]+/g)?.map(Number) || [];
+      if (numbers.length > 3 && numbers[3] === 0) return null;
+      return numbers.slice(0, 3).join(',');
+    };
+    for (const element of [board, ...board.querySelectorAll('*')]) {
+      if (element.closest('svg') && element.tagName.toLowerCase() !== 'svg') continue;
+      const style = getComputedStyle(element);
+      const painted = [['color', style.color], ['background', style.backgroundColor]];
+      for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+        if (parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== 'none') painted.push([`border-${side}`, style[`border${side}Color`]]);
+      }
+      for (const [what, value] of painted) {
+        const colour = rgb(value);
+        if (colour && !palette.includes(colour)) problems.push(`${element.className || element.tagName} ${what} ${value}`);
+      }
+    }
+    const cards = [...board.querySelectorAll('.client-board__card')];
+    for (const card of cards) {
+      const text = card.textContent;
+      const name = card.querySelector('.client-board__open')?.textContent;
+      if (!text.includes(words.owner)) problems.push(`${name}: no owner`);
+      const hasNext = text.includes(words.next) || text.includes(words.nothing);
+      const quietColumn = card.closest('[data-column="upcoming"], [data-column="__closed__"], [data-column="searching"]');
+      if (!hasNext && !quietColumn && card.closest('[data-column="late"], [data-column="today"], [data-column="nothing"]')) problems.push(`${name}: no next step`);
+      if (card.classList.contains('client-board__card--late') && !card.querySelector('.client-board__late')?.textContent.toLowerCase().includes(words.late)) problems.push(`${name}: late without words`);
+      if (/كان قبل|قبل \d+ يوم|خلال \d+ يوم/.test(text)) problems.push(`${name}: old relative wording «${text.match(/كان قبل[^·]*|قبل \d+ يوم|خلال \d+ يوم/)[0]}»`);
+      const open = card.querySelector('.client-board__open');
+      if (!open || open.tagName !== 'BUTTON' || !card.querySelector('h3 > .client-board__open')) problems.push(`${name}: the open control is not a button in the card title`);
+      if (card.querySelector('.client-board__open .client-board__action, .client-board__open button, .client-board__open a')) problems.push(`${name}: an action sits inside the open button`);
+    }
+    if (board.querySelector('[role="button"]:not(button)')) problems.push('a clickable non-button is on the board');
+    return { problems: [...new Set(problems)], texts, cards: cards.length, columns: board.querySelectorAll('.client-board__column').length };
+  }, { words: WORDS[lang], palette: [...PALETTE] });
+  if (look.problems.length) throw new Error(`${label}: ${look.problems.slice(0, 8).join('; ')}`);
+  if (!look.cards || !look.columns) throw new Error(`${label}: the board has no columns or cards`);
+  return look;
+}
+
+async function checkReady(page, origin, width, height, role, lang) {
+  const phone = width === 390;
+  const label = `clientboard-${width}-${role}-${lang}`;
+  const words = WORDS[lang];
+  await open(page, origin, width, height, `?role=${role}${lang === 'en' ? '&lang=en' : ''}`);
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  if (phone) {
+    // L3.2: a phone gets the one list, late first, even with «لوحة» remembered.
+    await page.locator('.standard-data-list__card').first().waitFor({ state: 'visible' });
+    if (await page.locator('.client-board').count()) throw new Error(`${label}: the board is drawn on a phone`);
+    const basics = await checkBasics(page, label, width, 1);
+    console.log(`ok ${label}: the phone shows the list, not the board (L3.2), one-main-button (1), tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.contrast} text nodes)`);
+    return;
+  }
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  if (!(await page.locator('.standard-page-top__action').textContent()).includes(words.add)) throw new Error(`${label}: the page's main button is not in the title row`);
+  const look = await checkBoardLook(page, label, lang);
+  const basics = await checkBasics(page, label, width, 1);
+  // L1.3 inside the «ما يحتاج عمل» board: the late column comes first and every card in it is late.
+  const late = page.locator('.client-board__column[data-column="late"]');
+  if (await late.count() !== 1) throw new Error(`${label}: no late column`);
+  const firstColumn = await page.locator('.client-board__column').first().getAttribute('data-column');
+  if (firstColumn !== 'late') throw new Error(`${label}: the first column is ${firstColumn}, not late`);
+  const lateCards = await late.locator('.client-board__card').evaluateAll((cards) => cards.map((card) => card.classList.contains('client-board__card--late')));
+  if (!lateCards.length || lateCards.includes(false)) throw new Error(`${label}: the late column holds cards that are not late`);
+  if (!(await late.locator('.standard-status-chip--danger').first().textContent()).match(/\d/)) throw new Error(`${label}: the late counter has no number`);
+  // Every card's actions are a named group outside the open button; no action is a main button (P1.2).
+  const groups = await page.locator('.client-board__actions').evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')));
+  if (!groups.length || groups.some((name) => !name)) throw new Error(`${label}: card actions are not a named group`);
+  console.log(`ok ${label}: ${look.columns} columns, ${look.cards} cards each with next step and owner, late column first with words, text ≥ 13 px (${look.texts} text nodes) and B1 colours on the board, one-main-button (1), tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.contrast} text nodes)`);
+}
+
+const cardNamed = (page, name) => page.locator('.client-board__card').filter({ has: page.locator('.client-board__open', { hasText: new RegExp(`^${name}$`) }) });
+
+/** The row actions on a card do what the list's do, with the same destinations (K1, BW-7). */
+async function checkFlows(page, origin, lang) {
+  const label = `clientboard-1366-flows-${lang}`;
+  const words = WORDS[lang];
+  await open(page, origin, 1366, 900, `?role=agent${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+
+  // The local number typed in Arabic-Indic digits dials +966 and reads 050 123 4567 (RV-3).
+  const local = cardNamed(page, 'عميل تجريبي 8');
+  const localCall = local.locator('a[href^="tel:"]');
+  if (await localCall.getAttribute('href') !== 'tel:+966501234567') throw new Error(`${label}: the Arabic-Indic local number dials ${await localCall.getAttribute('href')}`);
+  if (!words.call.test(await localCall.getAttribute('aria-label')) || !(await localCall.getAttribute('aria-label')).includes('050 123 4567')) throw new Error(`${label}: the call is named ${await localCall.getAttribute('aria-label')}`);
+
+  // The late view and a search, then record the result: the follow-up gets the board's query to come back to.
+  await page.getByRole('button', { name: words.lateView }).click();
+  await page.getByRole('searchbox', { name: words.search, exact: true }).fill('عميل');
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('clients-view') === 'late', null, { timeout: 5000 });
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('clients-q') === 'عميل', null, { timeout: 5000 });
+  const query = new URL(page.url()).search;
+  const lateCard = page.locator('.client-board__card').first();
+  const lateName = await lateCard.locator('.client-board__open').textContent();
+  await lateCard.getByRole('button', { name: words.record, exact: true }).click();
+  await page.locator('#destination-title').waitFor({ state: 'visible' });
+  const returnTo = new URL(page.url()).searchParams.get('returnTo') ?? '';
+  if (!/\/model\/followups\/[\w-]+$/.test(new URL(page.url()).pathname)) throw new Error(`${label}: record the result opened ${page.url()}`);
+  const kept = new URLSearchParams(returnTo.split('?')[1] ?? '');
+  if (kept.get('clients-view') !== 'late' || kept.get('clients-q') !== 'عميل') throw new Error(`${label}: returnTo «${returnTo}» lost the board's query ${query}`);
+  await page.getByRole('button', { name: words.back, exact: true }).click();
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  if (new URL(page.url()).searchParams.get('clients-view') !== 'late') throw new Error(`${label}: back lost the view`);
+
+  // Open the client from its card: the name button, and back keeps the view (F5).
+  await page.locator('.client-board__card').first().locator('.client-board__open').click();
+  await page.locator('#destination-title').waitFor({ state: 'visible' });
+  if (await page.locator('#destination-title').textContent() !== lateName) throw new Error(`${label}: opened ${await page.locator('#destination-title').textContent()} instead of ${lateName}`);
+  await page.getByRole('button', { name: words.back, exact: true }).click();
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  if (await page.getByRole('searchbox', { name: words.search, exact: true }).inputValue() !== 'عميل') throw new Error(`${label}: back lost the search`);
+
+  // WhatsApp opens the in-app chat for that client and number.
+  const card = page.locator('.client-board__card').first();
+  const clientId = await card.getAttribute('data-client');
+  await card.getByRole('button', { name: words.whatsapp, exact: true }).click();
+  await page.waitForFunction((id) => document.body.dataset.whatsappClient === id, clientId, { timeout: 5000 })
+    .catch(() => { throw new Error(`${label}: WhatsApp did not open the chat for ${clientId}`); });
+  if (!(await page.evaluate(() => document.body.dataset.whatsappPhone ?? '')).length) throw new Error(`${label}: WhatsApp lost the number`);
+
+  // Financing opens the calculator for that client.
+  await card.getByRole('button', { name: words.financing, exact: true }).click();
+  await page.locator('[data-financing-client]').waitFor({ state: 'attached' });
+  if (await page.locator('[data-financing-client]').getAttribute('data-financing-client') !== clientId) throw new Error(`${label}: financing opened for another client`);
+  await page.getByRole('button', { name: words.back, exact: true }).click();
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  console.log(`ok ${label}: call dials the normalised number (tel:+966501234567), record the result keeps the board's query in returnTo, open and back keep view and search, WhatsApp and financing reach the same places as the list`);
+}
+
+/** Folded columns open and close; a long column shows more on demand. */
+async function checkColumns(page, origin, lang) {
+  const label = `clientboard-1366-columns-${lang}`;
+  const words = WORDS[lang];
+  await open(page, origin, 1366, 900, `?role=manager${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  // No number, no call and no WhatsApp (the sample client without one is in the manager's book).
+  const bare = cardNamed(page, 'عميل تجريبي 15');
+  if (await bare.count() !== 1) throw new Error(`${label}: the sample client without a number is not on the board`);
+  if (await bare.locator('a[href^="tel:"]').count() || await bare.getByRole('button', { name: words.whatsapp, exact: true }).count()) throw new Error(`${label}: a client without a number still offers call or WhatsApp`);
+  const before = await page.locator('.client-board__column').count();
+  const toggle = page.getByRole('button', { name: words.show });
+  if (await toggle.count() !== 1) throw new Error(`${label}: no folded-columns button`);
+  if (await toggle.getAttribute('aria-expanded') !== 'false') throw new Error(`${label}: the folded-columns button does not say it is closed`);
+  await toggle.click();
+  const hide = page.getByRole('button', { name: words.hide, exact: true });
+  await hide.waitFor({ state: 'visible' });
+  const after = await page.locator('.client-board__column').count();
+  if (after <= before || await hide.getAttribute('aria-expanded') !== 'true') throw new Error(`${label}: showing the folded columns went ${before} → ${after}`);
+  if (!await page.locator('.client-board__column--folded').count()) throw new Error(`${label}: folded columns are not drawn as folded`);
+  await checkBasics(page, `${label}-open`, 1366, 1);
+  await hide.click();
+  await page.getByRole('button', { name: words.show }).waitFor({ state: 'visible' });
+
+  // Grouped by age, most sample clients are older than a month: that column pages 30 at a time.
+  await open(page, origin, 1366, 900, `?role=manager&group=age${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  const more = page.getByRole('button', { name: words.more }).first();
+  if (!await more.count()) throw new Error(`${label}: no column offers «show more»`);
+  let paged = '';
+  {
+    const column = page.locator('.client-board__column').filter({ has: more });
+    const shown = await column.locator('.client-board__card').count();
+    if (shown !== 30) throw new Error(`${label}: a long column shows ${shown} cards before «show more»`);
+    await more.click();
+    const next = await column.locator('.client-board__card').count();
+    if (next <= 30) throw new Error(`${label}: show more did not add cards (${next})`);
+    paged = `show more ${shown} → ${next}`;
+  }
+
+  // The stage grouping leaves the stage off the cards (the column says it); another grouping keeps it.
+  await open(page, origin, 1366, 900, `?role=manager&group=stage${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  await checkBoardLook(page, `${label}-stage`, lang);
+  console.log(`ok ${label}: no number means no call or WhatsApp, folded columns ${before} → ${after} and back, ${paged}, stage grouping draws on the standard`);
+}
+
+const STATUSES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
+
+async function checkStatus(page, origin, width, height, status, lang) {
+  const label = `clientboard-${width}-${status}-${lang}`;
+  await open(page, origin, width, height, `?status=${status}${lang === 'en' ? '&lang=en' : ''}`);
+  if (status === 'loading') await page.locator('.standard-loading[data-shown]').waitFor({ state: 'attached' });
+  else if (status === 'empty') await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+  else if (status === 'failed') await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  else await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+  if (await page.locator('.client-board').count()) throw new Error(`${label}: the board shows in the ${status} state`);
+  const basics = await checkBasics(page, label, width, STATUSES[status]);
+  console.log(`ok ${label}: ${status} state, one-main-button (${STATUSES[status]}), tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.contrast} text nodes)`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED clients board rendered check: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  const outside = [];
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    const page = await browser.newPage();
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    for (const [width, height] of [[390, 844], [1366, 900]]) {
+      for (const lang of ['ar', 'en']) {
+        for (const role of ['agent', 'manager']) await checkReady(page, server.origin, width, height, role, lang);
+        for (const status of Object.keys(STATUSES)) await checkStatus(page, server.origin, width, height, status, lang);
+      }
+    }
+    for (const lang of ['ar', 'en']) {
+      await checkFlows(page, server.origin, lang);
+      await checkColumns(page, server.origin, lang);
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok clients board preview: no request to another origin, /api or /rest');
+    console.log('Clients board rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL clients board rendered check: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

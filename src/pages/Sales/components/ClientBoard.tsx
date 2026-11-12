@@ -1,20 +1,78 @@
-import { useState } from 'react';
-import { AlertTriangle, ChevronDown, CircleDashed, Clock } from 'lucide-react';
-import type { SalesClient } from '../lib/salesClients';
-import { hasNoNextStep, type BoardColumn, type ColumnTone } from '../lib/clientBoard';
+import { useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Calculator, ChevronDown } from 'lucide-react';
+import { useCanAccessPage } from '@/hooks/usePermission';
+import { withReturnTo } from '@/lib/navigation/returnOrigin';
+import { normalizePhone, telUrl } from '@/lib/phone';
 import { getFollowUpTypeConfig } from '@/lib/salesProcess';
-import { formatRelative } from '@/pages/Clients/lib/lifecycleDisplay';
-import ClientQuickActions from '@/pages/Clients/components/ClientQuickActions';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { addDays, formatFull, lateWords, toDateValue } from '@/components/ui/standard/dates';
+import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
+import { icons } from '@/components/ui/standard/icons';
+import type { StandardLanguage } from '@/components/ui/standard/language';
+import { Num } from '@/components/ui/standard/Num';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import type { SalesClient } from '../lib/salesClients';
+import { followupChannel } from '../lib/myWork';
+import { hasNoNextStep, type BoardColumn } from '../lib/clientBoard';
+import '@/components/ui/standard/tokens.css';
+import './ClientBoard.css';
 
 const PAGE = 30;
 
-const TONE_BAR: Record<ColumnTone, string> = {
-  danger: 'border-t-terracotta',
-  warning: 'border-t-gold',
-  info: 'border-t-sky-500',
-  success: 'border-t-emerald-600',
-  neutral: 'border-t-sand',
-};
+const TEXT = {
+  ar: {
+    showFolded: (labels: string[], count: number) => `عرض ${labels.join('، ')} (${count})`,
+    hideFolded: 'إخفاء الأعمدة المطوية',
+    late: 'متأخر',
+    noNextStep: 'بلا خطوة تالية',
+    noClients: 'لا يوجد عملاء',
+    more: (count: number) => `عرض المزيد (${count})`,
+    unnamed: 'عميل بدون اسم',
+    next: 'التالي:',
+    followup: 'متابعة',
+    today: 'اليوم',
+    lateFollowup: 'متابعة متأخرة',
+    nothingNext: 'لا توجد خطوة تالية مجدولة',
+    lastActivity: 'آخر نشاط',
+    noActivity: 'لا يوجد نشاط بعد',
+    owner: 'المستشار',
+    noRep: 'بدون مسؤول',
+    actions: (name: string) => `إجراءات ${name}`,
+    call: 'اتصال',
+    callNumber: (shown: string) => `اتصال ${shown}`,
+    whatsapp: 'واتساب',
+    record: 'تسجيل النتيجة',
+    financing: 'التمويل',
+  },
+  en: {
+    showFolded: (labels: string[], count: number) => `Show ${labels.join(', ')} (${count})`,
+    hideFolded: 'Hide the folded columns',
+    late: 'Late',
+    noNextStep: 'No next step',
+    noClients: 'No clients',
+    more: (count: number) => `Show more (${count})`,
+    unnamed: 'Unnamed client',
+    next: 'Next:',
+    followup: 'Follow-up',
+    today: 'Today',
+    lateFollowup: 'Late follow-up',
+    nothingNext: 'No next step scheduled',
+    lastActivity: 'Last activity',
+    noActivity: 'No activity yet',
+    owner: 'Sales rep',
+    noRep: 'No rep',
+    actions: (name: string) => `Actions for ${name}`,
+    call: 'Call',
+    callNumber: (shown: string) => `Call ${shown}`,
+    whatsapp: 'WhatsApp',
+    record: 'Record the result',
+    financing: 'Financing',
+  },
+} as const;
+
+type Words = (typeof TEXT)[StandardLanguage];
 
 /** Shared card props — everything a card needs besides the client itself. */
 interface CardCtx {
@@ -22,6 +80,7 @@ interface CardCtx {
   projectName: (clientId: string) => string | null;
   isAr: boolean;
   now: number;
+  /** Kept for the page's call; the owner now shows on every card (L3.4). */
   showOwner: boolean;
   /** Show the stage on the card (off in the stage grouping — the column says it). */
   showStage: boolean;
@@ -30,176 +89,279 @@ interface CardCtx {
   onWhatsApp: (clientId: string, phone: string | null) => void;
 }
 
+interface CardEnv extends CardCtx {
+  language: StandardLanguage;
+  t: Words;
+  narrow: boolean;
+  canFinance: boolean;
+  navigate: (to: string) => void;
+}
+
+/**
+ * The same call link the list uses (MyClientsPage callTarget): one normalised value, Arabic-Indic digits read as
+ * Latin first, so the number shown and the number dialled agree. No working number, no call action.
+ */
+function callTarget(raw: string | null): { href: string; shown: string } | null {
+  if (!raw) return null;
+  const normalised = normalizePhone(latinDigits(raw));
+  const href = telUrl(normalised);
+  return normalised && href ? { href, shown: formatPhone(normalised) } : null;
+}
+
+function validDate(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  const at = new Date(iso);
+  return Number.isFinite(at.getTime()) ? at : null;
+}
+
+/** The time after the middle dot of B6.3 ("4:30 م"). */
+function timeOf(at: Date, now: number, language: StandardLanguage): string {
+  const full = formatFull(at, new Date(now), language);
+  const dot = full.indexOf(' · ');
+  return dot >= 0 ? full.slice(dot + 3) : full;
+}
+
+/** B6.8: relative words for the last two days («قبل ساعتين»، «أمس 9:12 م»), the full date after that. */
+export function recentWords(iso: string | null | undefined, now: number, language: StandardLanguage): string | null {
+  const at = validDate(iso);
+  if (!at) return null;
+  const ago = now - at.getTime();
+  const ar = language === 'ar';
+  if (ago < 0) return formatFull(at, new Date(now), language);
+  if (ago < 60_000) return ar ? 'الآن' : 'just now';
+  if (ago < 3_600_000) {
+    const m = Math.floor(ago / 60_000);
+    if (!ar) return `${m} ${m === 1 ? 'minute' : 'minutes'} ago`;
+    return m === 1 ? 'قبل دقيقة' : m === 2 ? 'قبل دقيقتين' : `قبل ${m} ${m <= 10 ? 'دقائق' : 'دقيقة'}`;
+  }
+  if (ago < 86_400_000) {
+    const h = Math.floor(ago / 3_600_000);
+    if (!ar) return `${h} ${h === 1 ? 'hour' : 'hours'} ago`;
+    return h === 1 ? 'قبل ساعة' : h === 2 ? 'قبل ساعتين' : `قبل ${h} ${h <= 10 ? 'ساعات' : 'ساعة'}`;
+  }
+  if (toDateValue(at) === addDays(toDateValue(new Date(now)), -1)) return `${ar ? 'أمس' : 'Yesterday'} ${timeOf(at, now, language)}`;
+  return formatFull(at, new Date(now), language);
+}
+
+/** One action under a card, as the list's row actions (MyClientsPage rowActions). */
+interface CardAction {
+  key: string;
+  label: string;
+  text: ReactNode;
+  icon: ReactNode;
+  href?: string;
+  onClick?: () => void;
+  opensDialog?: boolean;
+  /** The client's next step: worded and outlined; the rest are named icons. Never a main button (P1.2). */
+  next?: boolean;
+}
+
+function cardActions(sc: SalesClient, env: CardEnv): CardAction[] {
+  const { t, narrow } = env;
+  const v = sc.view;
+  const nextType = sc.followup.next?.typeKey ?? v.nextActionType ?? null;
+  const hasNext = Boolean(sc.followup.next || v.nextFollowupId);
+  const channel = hasNext ? followupChannel(nextType) : null;
+  const target = callTarget(v.phone);
+  const call: CardAction | null = target ? {
+    key: 'call',
+    label: t.callNumber(target.shown),
+    text: narrow ? <bdi dir="ltr">{target.shown}</bdi> : t.call,
+    icon: <icons.phone />,
+    href: target.href,
+    next: channel === 'call',
+  } : null;
+  const whatsapp: CardAction | null = v.phone ? {
+    key: 'whatsapp',
+    label: t.whatsapp,
+    text: t.whatsapp,
+    icon: <icons.whatsapp />,
+    opensDialog: true,
+    onClick: () => env.onWhatsApp(v.id, v.phone),
+    next: channel === 'whatsapp',
+  } : null;
+  const record: CardAction | null = v.nextFollowupId ? {
+    key: 'record',
+    label: t.record,
+    text: t.record,
+    icon: <icons.tasks />,
+    onClick: () => env.navigate(withReturnTo(`/model/followups/${v.nextFollowupId}`, env.returnTo)),
+  } : null;
+  // The same check as the list and the old quick actions: the calculator reads salary and debt data.
+  const financing: CardAction | null = env.canFinance ? {
+    key: 'financing',
+    label: t.financing,
+    text: t.financing,
+    icon: <Calculator aria-hidden="true" />,
+    onClick: () => env.navigate(`/financing?client=${v.id}`),
+  } : null;
+  const first = channel === 'whatsapp' ? [whatsapp, record, call] : [call, record, whatsapp];
+  return [...first, financing].filter((action): action is CardAction => action !== null);
+}
+
 /**
  * The Clients board: columns of client cards, grouped however the page chose
  * (what needs doing, stage, project, …; grouping lives in lib/clientBoard.ts).
- * Each card says what the client is in, and what the next step is (and whether
- * it is late). Column headers count the late and nothing-scheduled clients so
- * a stuck column is visible at a glance. Folded columns (out of the sale, off
- * the sales path) open on demand.
+ * Each card says what the client is in, the next step (and how late, in words),
+ * and who owns it (L3.4), with the list's own row actions under it. Column
+ * headers count the late and nothing-scheduled clients so a stuck column is
+ * visible at a glance. Folded columns (out of the sale, off the sales path)
+ * open on demand.
  *
  * Read-only on purpose: a client's stage moves when a follow-up's result is
  * recorded (the sales process decides the next stage and books the next
  * follow-up). Dragging a card would change the stage without either, so the
- * board has no drag — open the client to act.
+ * board has no drag — open the client or record the result to act.
  */
 export default function ClientBoard({ columns, ...ctx }: CardCtx & { columns: BoardColumn[] }) {
-  const L = (ar: string, en: string) => (ctx.isAr ? ar : en);
+  const language: StandardLanguage = ctx.isAr ? 'ar' : 'en';
+  const t = TEXT[language];
+  const narrow = useNarrowScreen();
+  const navigate = useNavigate();
+  const canFinance = useCanAccessPage('financing_calculator');
   const [showFolded, setShowFolded] = useState(false);
   const open = columns.filter((c) => !c.folded);
   const folded = columns.filter((c) => c.folded);
   const foldedCount = folded.reduce((n, c) => n + c.rows.length, 0);
+  const env: CardEnv = { ...ctx, language, t, narrow, canFinance, navigate };
 
   return (
-    <div className="space-y-3">
-      <div className="overflow-x-auto pb-2">
-        <div className="flex min-w-max items-start gap-3">
-          {open.map((c) => <Column key={c.key} col={c} ctx={ctx} />)}
-          {showFolded && folded.map((c) => <Column key={c.key} col={c} ctx={ctx} />)}
+    <div className={`client-board${narrow ? ' client-board--phone' : ''}`}>
+      <div className="client-board__scroll">
+        <div className="client-board__columns">
+          {open.map((c) => <Column key={c.key} col={c} env={env} />)}
+          {showFolded && folded.map((c) => <Column key={c.key} col={c} env={env} />)}
         </div>
       </div>
       {folded.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setShowFolded((x) => !x)}
-          className="inline-flex items-center gap-1 rounded-full border border-sand bg-white px-3 py-1 text-xs font-bold text-charcoal/65 transition hover:border-copper/60"
-        >
-          <ChevronDown size={13} className={`transition ${showFolded ? 'rotate-180' : ''}`} />
-          {showFolded
-            ? L('إخفاء الأعمدة المطوية', 'Hide the folded columns')
-            : L(`عرض ${folded.map((c) => c.label).join('، ')} (${foldedCount})`,
-              `Show ${folded.map((c) => c.label).join(', ')} (${foldedCount})`)}
-        </button>
+        <div className="client-board__folded-toggle">
+          <Button
+            tone="secondary"
+            aria-expanded={showFolded}
+            icon={<ChevronDown aria-hidden="true" className={showFolded ? 'client-board__chevron--open' : undefined} />}
+            onClick={() => setShowFolded((x) => !x)}
+          >
+            {showFolded ? t.hideFolded : t.showFolded(folded.map((c) => c.label), foldedCount)}
+          </Button>
+        </div>
       )}
     </div>
   );
 }
 
-function Column({ col, ctx }: { col: BoardColumn; ctx: CardCtx }) {
-  const { isAr } = ctx;
-  const L = (ar: string, en: string) => (isAr ? ar : en);
+function Column({ col, env }: { col: BoardColumn; env: CardEnv }) {
+  const { t } = env;
   const [limit, setLimit] = useState(PAGE);
   const shown = col.rows.slice(0, limit);
 
   return (
     <section
-      className={`flex w-[17.5rem] shrink-0 flex-col rounded-2xl border border-t-4 ${TONE_BAR[col.tone]} ${
-        col.folded ? 'border-sand/40 bg-charcoal/[0.03]' : 'border-sand/50 bg-cream/50'
-      }`}
+      className={`client-board__column client-board__column--${col.tone}${col.folded ? ' client-board__column--folded' : ''}`}
       aria-label={col.label}
+      data-column={col.key}
     >
-      <header className="space-y-1.5 border-b border-sand/50 px-3 py-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="truncate text-sm font-extrabold text-chocolate" title={col.label}>{col.label}</h2>
-          <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-charcoal/70">{col.rows.length}</span>
+      <header className="client-board__column-head">
+        <div className="client-board__column-title">
+          <h2>{col.label}</h2>
+          <StatusChip tone="sand"><Num>{col.rows.length}</Num></StatusChip>
         </div>
         {(col.late > 0 || col.noNextStep > 0) && (
-          <div className="flex flex-wrap gap-1 text-[10px] font-bold">
-            {col.late > 0 && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-terracotta/15 px-1.5 py-0.5 text-terracotta">
-                <AlertTriangle size={10} /> {col.late} {L('متأخر', 'late')}
-              </span>
-            )}
-            {col.noNextStep > 0 && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-gold/20 px-1.5 py-0.5 text-chocolate">
-                <CircleDashed size={10} /> {col.noNextStep} {L('بلا خطوة تالية', 'no next step')}
-              </span>
-            )}
+          <div className="client-board__counters">
+            {col.late > 0 && <StatusChip tone="danger">{t.late}: <Num>{col.late}</Num></StatusChip>}
+            {col.noNextStep > 0 && <StatusChip tone="quiet">{t.noNextStep}: <Num>{col.noNextStep}</Num></StatusChip>}
           </div>
         )}
       </header>
 
-      <div className="flex max-h-[calc(100vh-20rem)] min-h-[6rem] flex-col gap-2 overflow-y-auto p-2">
-        {shown.length === 0 && (
-          <p className="py-6 text-center text-xs text-charcoal/35">{L('لا يوجد عملاء', 'No clients')}</p>
-        )}
-        {shown.map((sc) => (
-          <Card key={sc.view.id} sc={sc} ctx={ctx} />
-        ))}
+      <div className="client-board__cards">
+        {shown.length === 0 && <p className="client-board__empty">{t.noClients}</p>}
+        {shown.map((sc) => <Card key={sc.view.id} sc={sc} env={env} />)}
         {col.rows.length > limit && (
-          <button
-            type="button"
-            onClick={() => setLimit((n) => n + PAGE)}
-            className="rounded-lg py-1.5 text-xs font-bold text-copper hover:bg-copper/10"
-          >
-            {L(`عرض المزيد (${col.rows.length - limit})`, `Show more (${col.rows.length - limit})`)}
-          </button>
+          <Button tone="quiet" fullWidth onClick={() => setLimit((n) => n + PAGE)}>
+            {t.more(col.rows.length - limit)}
+          </Button>
         )}
       </div>
     </section>
   );
 }
 
-function Card({ sc, ctx }: { sc: SalesClient; ctx: CardCtx }) {
-  const { isAr, now, showOwner, showStage, returnTo, onOpen, onWhatsApp } = ctx;
-  const L = (ar: string, en: string) => (isAr ? ar : en);
+function Card({ sc, env }: { sc: SalesClient; env: CardEnv }) {
+  const { t, language, now, showStage, onOpen } = env;
   const v = sc.view;
-  const project = ctx.projectName(v.id);
+  const name = v.name ?? t.unnamed;
+  const project = env.projectName(v.id);
   const next = sc.followup.next;
   const nextType = next ? getFollowUpTypeConfig(next.typeKey) : undefined;
-  const nextLabel = nextType ? (isAr ? nextType.label_ar : nextType.label_en) : (next?.typeKey ?? null);
-  const nextLine = !next
-    ? null
-    : `${L('التالي: ', 'Next: ')}${nextLabel ?? L('متابعة', 'Follow-up')}${
-      next.bucket === 'today'
-        ? ` · ${L('اليوم', 'today')}`
-        : next.bucket === 'late'
-          ? ` · ${L(`متأخر — كان ${formatRelative(next.scheduledISO, true, now) ?? ''}`, `late — was due ${formatRelative(next.scheduledISO, false, now) ?? ''}`)}`
-          : next.scheduledISO ? ` · ${formatRelative(next.scheduledISO, isAr, now) ?? ''}` : ''}`;
+  const nextLabel = nextType ? (language === 'ar' ? nextType.label_ar : nextType.label_en) : t.followup;
+  const nextAt = validDate(next?.scheduledISO);
   const late = sc.followup.late;
   const noNext = hasNoNextStep(sc);
+  const lateness = nextAt ? lateWords(now - nextAt.getTime(), language) : '';
+  const activity = recentWords(v.lastActivityAt, now, language);
+  const actions = cardActions(sc, env);
+
+  let when: ReactNode = null;
+  if (late || next?.bucket === 'late') {
+    when = <span className="client-board__late">{lateness ? <Num>{lateness}</Num> : t.lateFollowup}</span>;
+  } else if (next && nextAt && next.bucket === 'today') {
+    when = <Num>{`${t.today} · ${timeOf(nextAt, now, language)}`}</Num>;
+  } else if (next && nextAt) {
+    when = <Num>{formatFull(nextAt, new Date(now), language)}</Num>;
+  }
 
   return (
-    <article
-      role="button"
-      tabIndex={0}
-      onClick={() => onOpen(v.id)}
-      onKeyDown={(e) => { if (e.key === 'Enter') onOpen(v.id); }}
-      className={`cursor-pointer space-y-1.5 rounded-xl border bg-white p-2.5 text-xs shadow-sm transition hover:border-copper/60 hover:shadow ${
-        late ? 'border-terracotta/50' : 'border-sand/60'
-      }`}
-    >
-      <div className="min-w-0">
-        <div className="truncate font-bold text-chocolate">{v.name ?? L('عميل بدون اسم', 'Unnamed client')}</div>
-        {project && <div className="truncate text-[11px] font-semibold text-copper">{project}</div>}
-        {showStage && v.stage && (
-          <div className="truncate text-[10px] text-charcoal/55">{v.stageLabel ?? v.stage}{v.status ? ` · ${v.statusLabel ?? v.status}` : ''}</div>
-        )}
-      </div>
+    <article className={`client-board__card${late ? ' client-board__card--late' : ''}`} data-client={v.id}>
+      <h3 className="client-board__card-title">
+        <button type="button" className="client-board__open" onClick={() => onOpen(v.id)}>{name}</button>
+      </h3>
+      {project && <p className="client-board__fact">{project}</p>}
+      {showStage && v.stage && (
+        <p className="client-board__fact">{v.stageLabel ?? v.stage}{v.status ? ` · ${v.statusLabel ?? v.status}` : ''}</p>
+      )}
 
-      {/* The next step */}
-      {next ? (
-        <div className={`flex items-start gap-1 ${next.bucket === 'late' ? 'font-semibold text-terracotta' : 'text-charcoal/80'}`}>
-          <Clock size={11} className="mt-0.5 shrink-0" />
-          <span>{nextLine}</span>
+      {/* The next step (L3.4), late in words (P11.2). */}
+      {next || late ? (
+        <div className={`client-board__next${late ? ' client-board__next--late' : ''}`}>
+          <span className="client-board__next-what">{t.next} {nextLabel}</span>
+          {when}
         </div>
       ) : noNext ? (
-        <div className="flex items-start gap-1 font-semibold text-chocolate">
-          <CircleDashed size={11} className="mt-0.5 shrink-0 text-gold" />
-          <span>{L('لا توجد خطوة تالية مجدولة', 'No next step scheduled')}</span>
+        <div className="client-board__next client-board__next--none">
+          <icons.alert aria-hidden="true" />
+          <span>{t.nothingNext}</span>
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between gap-2 border-t border-sand/40 pt-1.5">
-        <div className="min-w-0 truncate text-[10px] text-charcoal/50">
-          {v.lastActivityAt
-            ? L(`آخر نشاط ${formatRelative(v.lastActivityAt, true, now) ?? ''}`, `Last activity ${formatRelative(v.lastActivityAt, false, now) ?? ''}`)
-            : L('لا يوجد نشاط بعد', 'No activity yet')}
-          {showOwner && v.ownerName && <span> · {v.ownerName}</span>}
+      <p className="client-board__meta">
+        <span>{activity ? <>{t.lastActivity} <Num>{activity}</Num></> : t.noActivity}</span>
+        {/* Who owns it, on every card (L3.4). */}
+        <span>{t.owner}: {v.ownerName ?? t.noRep}</span>
+      </p>
+
+      {actions.length > 0 && (
+        <div className="client-board__actions" role="group" aria-label={t.actions(name)}>
+          {actions.map((action) => {
+            const iconOnly = !action.next;
+            const classes = `client-board__action${action.next ? ' client-board__action--next' : ''}${iconOnly ? ' client-board__action--icon' : ''}`;
+            const content = (
+              <>
+                <span className="client-board__action-icon" aria-hidden="true">{action.icon}</span>
+                {!iconOnly && <span>{action.text}</span>}
+              </>
+            );
+            const named = iconOnly || action.text !== action.label ? action.label : undefined;
+            const title = iconOnly ? action.label : undefined;
+            return action.href !== undefined
+              ? <a key={action.key} className={classes} href={action.href} aria-label={named} title={title}>{content}</a>
+              : (
+                <button key={action.key} type="button" className={classes} aria-label={named} title={title} aria-haspopup={action.opensDialog ? 'dialog' : undefined} onClick={action.onClick}>
+                  {content}
+                </button>
+              );
+          })}
         </div>
-        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
-          <ClientQuickActions
-            clientId={v.id}
-            phone={v.phone}
-            nextFollowupId={v.nextFollowupId}
-            isAr={isAr}
-            variant="row"
-            returnTo={returnTo}
-            onWhatsApp={() => onWhatsApp(v.id, v.phone)}
-            hideOpenClient
-          />
-        </div>
-      </div>
+      )}
     </article>
   );
 }

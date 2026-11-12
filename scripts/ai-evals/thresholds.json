@@ -1,6 +1,7 @@
 {
   "agent": {
     "minScore": 0.95,
+    "minModelOnlyScore": 0.95,
     "minExecutionPassRate": 1,
     "minGuardPassRate": 0.98,
     "minFactRecall": 0.95,

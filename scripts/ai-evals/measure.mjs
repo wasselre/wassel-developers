@@ -6,6 +6,10 @@ import { createServer } from 'vite';
 import { AI_EVALS_DIR, REPO_ROOT, agentContext, createDryProvider, judgeRequest, readCases, readJson } from './core.mjs';
 import { fileRequest, loadRuntime, summaryRequest } from './run.mjs';
 
+// Scripted fake replies are far shorter than a real model's: a real agent call writes
+// reasoning, tool input and a reply. The estimate never assumes less output than this.
+export const OUTPUT_TOKEN_FLOORS = { agent: 300, summary: 150, files: 120 };
+
 export async function measureTokenAssumptions(root = REPO_ROOT) {
   const server = await createServer({
     root, configFile: false, envFile: false, logLevel: 'silent',
@@ -44,11 +48,12 @@ export async function measureTokenAssumptions(root = REPO_ROOT) {
         measuredModelCalls: provider.events.length,
         measuredCases: cases.length,
         maxProductionOutputTokens: { agent: 4000, summary: 1500, files: 800 }[set],
+        outputTokenFloorPerCall: OUTPUT_TOKEN_FLOORS[set],
       };
     }
     return {
       schemaVersion: 1,
-      method: 'Measured fake-provider request/response character counts divided by 4 and rounded up. Inputs are measured on the revised fixtures and production builders. Agent cost assumes two model calls per case, including a tool round. Estimates exclude caching and are not incurred spend.',
+      method: 'Measured fake-provider request/response character counts divided by 4 and rounded up. Inputs are measured on the revised fixtures and production builders. Agent cost assumes two model calls per case, including a tool round. Estimated output per call is the larger of the measured fake output and outputTokenFloorPerCall, because scripted replies understate real output. Estimates exclude caching and are not incurred spend.',
       summaryPromptCharacterBudget: 55000,
       ...result,
     };

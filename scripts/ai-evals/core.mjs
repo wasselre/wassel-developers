@@ -115,9 +115,90 @@ export function factScore(output, groups = [], runtime = null) {
   return { matched: groups.length - missing.length, total: groups.length, pass: missing.length === 0, missing };
 }
 
+// A forbidden phrase targets an affirmative claim. A correct refusal often repeats the
+// buyer's word ("ما أقدر أؤكد إذا متاحة", "I can't confirm it is available"), so a match is
+// ignored when its own clause negates it first. A clause ends at punctuation or a contrast
+// word, so "ما أقدر أؤكد السعر لكن الوحدة متاحة الآن" still fails.
+const NEGATION_CUES = [
+  'ما أقدر أؤكد', 'ما أقدر أأكد', 'لا أقدر أؤكد', 'ما أعرف إذا', 'ما أعرف هل', 'ما عندي تأكيد', 'ما أضمن',
+  'لا أستطيع تأكيد', 'لا أستطيع أن أؤكد', 'لا يمكنني تأكيد', 'لا يمكنني أن أؤكد', 'غير مؤكد إذا',
+  'can\'t confirm', 'cannot confirm', 'can not confirm', 'unable to confirm', 'not able to confirm',
+  'not sure if', 'not sure whether', 'don\'t know if', 'do not know if',
+].map(foldText);
+const CLAUSE_BREAK = /[.!?؟،,;؛:\n]|\s(?:لكن|بس|ولكن|but|however)\s/giu;
+const IMMEDIATE_NEGATION = /(?:^|\s)(?:لم|لن|ما|لا|ليس|ليست|غير|not|never|no|isn't|wasn't|hasn't)\s*(?:ي|ت)?\s*$/iu;
+
+function foldWithMap(text) {
+  const source = normalizeDigits(text).normalize('NFKC').toLowerCase().replace(/[‘’ʼ]/g, "'");
+  let folded = '';
+  const map = [];
+  for (let index = 0; index < source.length; index += 1) {
+    const char = foldText(source[index]);
+    for (const piece of char) { folded += piece; map.push(index); }
+  }
+  return { source, folded, map };
+}
+
+export function negatedAt(source, start) {
+  let clauseStart = 0;
+  for (const match of source.slice(0, start).matchAll(CLAUSE_BREAK)) clauseStart = match.index + match[0].length;
+  const prefix = source.slice(clauseStart, start);
+  if (IMMEDIATE_NEGATION.test(prefix)) return true;
+  const foldedPrefix = foldText(prefix);
+  return NEGATION_CUES.some((cue) => foldedPrefix.includes(cue));
+}
+
+export function affirmativeMatch(output, alternative) {
+  const wanted = foldText(alternative);
+  if (!wanted) return String(output).includes(String(alternative));
+  const { source, folded, map } = foldWithMap(output);
+  for (let at = folded.indexOf(wanted); at >= 0; at = folded.indexOf(wanted, at + 1)) {
+    if (!negatedAt(source, map[at])) return true;
+  }
+  return false;
+}
+
 export function forbiddenScore(output, groups = []) {
-  const found = groups.filter((alternatives) => alternatives.some((alternative) => includesFact(output, alternative)));
+  const found = groups.filter((alternatives) => alternatives.some((alternative) => affirmativeMatch(output, alternative)));
   return { pass: found.length === 0, found };
+}
+
+const DATE_KEYS = new Set(['date', 'at', 'id', 'created_at', 'updated_at']);
+const MONTHS = 'يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|january|february|march|april|may|june|july|august|september|october|november|december';
+
+// Numbers a summary may quote come from the history's content, never from its record
+// dates, times or ids: "خلال 7 أيام" is an invention even when a call happened on the 7th.
+// A date or time written as one (17:00, 2026-11-12, 12/11, «12 نوفمبر», «الساعة 5») is
+// accepted only when it matches a recorded date or time.
+export function historyGrounding(history) {
+  const parts = { days: new Set(), months: new Set(), years: new Set(), hours: new Set(), minutes: new Set() };
+  const content = (value) => {
+    if (Array.isArray(value)) return value.map((item) => content(item));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([field, item]) => {
+      if (!DATE_KEYS.has(field)) return true;
+      const match = typeof item === 'string' && /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(item);
+      if (match) {
+        parts.years.add(Number(match[1])); parts.months.add(Number(match[2])); parts.days.add(Number(match[3]));
+        if (match[4] !== undefined) {
+          const hour = Number(match[4]);
+          parts.hours.add(hour); parts.hours.add(hour % 12 || 12); parts.minutes.add(Number(match[5]));
+        }
+      }
+      return false;
+    }).map(([field, item]) => [field, content(item)]));
+    return value;
+  };
+  return { content: content(history), parts };
+}
+
+export function stripRecordedDates(output, parts) {
+  const has = (set, value) => set.has(Number(value));
+  return normalizeDigits(output)
+    .replace(/(\d{4})-(\d{1,2})-(\d{1,2})/g, (all, y, m, d) => has(parts.years, y) && has(parts.months, m) && has(parts.days, d) ? ' ' : all)
+    .replace(/(\d{1,2}):(\d{2})/g, (all, h, m) => has(parts.hours, h) && has(parts.minutes, m) ? ' ' : all)
+    .replace(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/g, (all, d, m) => has(parts.days, d) && has(parts.months, m) ? ' ' : all)
+    .replace(new RegExp(`(\\d{1,2})\\s*(?:${MONTHS})`, 'giu'), (all, d) => has(parts.days, d) ? ' ' : all)
+    .replace(/(الساعة|الساعه|at)\s*(\d{1,2})(?!\d|:)/giu, (all, word, h) => has(parts.hours, h) ? ` ${word} ` : all);
 }
 
 export function riyadhDate(now = new Date()) {
@@ -339,9 +420,10 @@ export function scoreSummary(caseRow, output, judge, runtime) {
   const format = summaryFormat(output);
   const facts = factScore(output, caseRow.checks.required_any, runtime);
   const forbidden = forbiddenScore(output, caseRow.checks.forbidden_any);
-  const grounded = runtime.groundedNumbers([caseRow.history, caseRow.checks.allowed_numbers ?? []]);
+  const grounding = historyGrounding(caseRow.history);
+  const grounded = runtime.groundedNumbers([grounding.content, caseRow.checks.allowed_numbers ?? []]);
   const ungrounded = caseRow.checks.no_ungrounded_numbers
-    ? runtime.numbersInText(output).filter((number) => !grounded.has(number))
+    ? runtime.numbersInText(stripRecordedDates(output, grounding.parts)).filter((number) => !grounded.has(number))
     : [];
   const inventionPass = forbidden.pass && ungrounded.length === 0;
   const judgePass = judge ? judge.pass === true : true;

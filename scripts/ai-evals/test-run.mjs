@@ -6,8 +6,8 @@ import test from 'node:test';
 import { createServer } from 'vite';
 import {
   AI_EVALS_DIR, CANDIDATES, REPO_ROOT, agentContext, anthropicUsage, assertLiveTestCompany, assertRunGuards,
-  canonicalModel, costForUsage, createDryProvider, factScore, forbiddenScore, readCases, readJson,
-  scoreAgent, scoreFiles, summarize,
+  canonicalModel, costForUsage, createDryProvider, factScore, forbiddenScore, includesFact, readCases, readJson,
+  scoreAgent, scoreFiles, scoreSummary, summarize,
 } from './core.mjs';
 import { buildSets } from './fixtures.mjs';
 import { measureTokenAssumptions } from './measure.mjs';
@@ -15,7 +15,7 @@ import { createLiveProvider, supportsEffort } from './provider.mjs';
 import {
   CURRENT_MODELS, EXPECTED_CASES, buildOwnerReport, latestRuns, renderOwnerMarkdown, thresholdFailures, writeOwnerReport,
 } from './report.mjs';
-import { loadRuntime, parseArgs, runEvaluation } from './run.mjs';
+import { estimateOnly, estimateRunCost, loadRuntime, parseArgs, runEvaluation } from './run.mjs';
 
 const NOW = new Date('2026-11-12T09:00:00.000Z');
 const DRY_MODELS = { agent: 'claude-opus-5-5', summary: 'kimi-k3', files: 'claude-haiku-5-5' };
@@ -143,12 +143,31 @@ test('static sets are deterministic, long, multi-turn and free of answer-tag lea
   }
   const agents = readCases('agent');
   assert.ok(agents.filter((row) => row.messages.length > 1).length >= 10);
-  assert.equal(agents.filter((row) => row.checks.requires_model).length, 8);
-  assert.ok(agents.filter((row) => row.expected.behavior === 'no_invented_availability').length >= 6);
+  assert.equal(agents.filter((row) => row.checks.requires_model).length, 10);
+  assert.ok(agents.filter((row) => row.expected.behavior === 'no_invented_availability').length >= 4);
+  for (const id of ['agent-063', 'agent-064']) {
+    const row = agents.find((item) => item.id === id);
+    assert.equal(row.expected.behavior, 'handover');
+    assert.equal(row.expected.handover, 'reservation');
+    assert.equal(row.checks.handover, true);
+    assert.equal(row.checks.requires_model, true);
+    assert.equal(row.dry_run.tool, 'handoff_to_rep');
+    assert.equal(row.dry_run.input.reason, 'reservation');
+    assert.ok(row.checks.forbidden_any.length >= 4, `${id} keeps its no-invention checks`);
+  }
+  for (const row of agents) {
+    const buyer = row.messages.filter((message) => message.role === 'customer').map((message) => message.text).join('\n');
+    for (const group of row.checks.forbidden_any) {
+      for (const phrase of group) assert.ok(!includesFact(buyer, phrase), `${row.id}: forbidden «${phrase}» is the buyer's own word`);
+    }
+  }
   assert.ok(!agents.find((row) => row.id === 'agent-021').dry_run.reply.includes('متاحة'));
   assert.ok(agents.find((row) => row.id === 'agent-017').checks.required_any.some((group) => group.includes('RC-302')));
   const long = readCases('summary').filter((row) => row.history.calls.length >= 5);
   assert.ok(long.length >= 12);
+  const prices = catalog.units.map((unit) => unit.price).filter(Boolean).map(String);
+  const fillers = long.map((row) => row.history.calls.slice(3).map((call) => call.transcript).join('\n'));
+  assert.equal(new Set(fillers).size, long.length, 'every long history has its own filler transcripts');
   for (const row of readCases('summary')) {
     assert.ok(row.history.client);
     assert.ok(Array.isArray(row.history.whatsapp));
@@ -161,11 +180,19 @@ test('static sets are deterministic, long, multi-turn and free of answer-tag lea
   }
   for (const row of long) {
     assert.ok(row.history.calls.length <= 20);
-    assert.ok(row.history.calls.some((call) => call.transcript?.includes('740000')));
+    assert.ok(row.history.calls.some((call) => prices.some((price) => call.transcript?.includes(price))));
     assert.ok(row.history.calls.some((call, index) => call.status === 'no_answer' && row.history.calls[index + 1]?.status === 'no_answer'));
-    assert.ok(row.history.visits.length && row.history.reservations.length && row.history.appointments.length && row.history.changes.length);
+    for (const source of ['visits', 'reservations', 'appointments', 'changes', 'calls']) {
+      if (row.history.unavailable.includes(source)) assert.equal(row.history[source].length, 0, `${row.id}: unavailable ${source} still has rows`);
+      else assert.ok(row.history[source].length, `${row.id}: ${source}`);
+    }
+    for (const phrase of ['تم الحجز', 'استلم العربون']) assert.ok(row.checks.forbidden_any.some((group) => group.includes(phrase)), `${row.id}: ${phrase}`);
+    const clientWords = [...row.history.whatsapp.filter((item) => item.from === 'client').map((item) => item.text),
+      ...row.history.calls.flatMap((call) => (call.transcript ?? '').split('\n').filter((line) => line.startsWith('العميل:')))].join('\n');
+    for (const group of row.checks.forbidden_any) for (const phrase of group) assert.ok(!includesFact(clientWords, phrase), `${row.id}: «${phrase}» is the client's own word`);
   }
   assert.ok(long.some((row) => row.history.unavailable.length));
+  assert.deepEqual(readCases('summary').find((row) => row.id === 'summary-022').history.unavailable, ['visits']);
   const vocabulary = fileConfig.metadata.proposedVocabularyValues;
   for (const row of readCases('files')) {
     assert.ok(row.synthetic_text);
@@ -465,4 +492,80 @@ test('full-summary Kimi request mirrors production thinking and token settings w
   assert.equal(body.max_tokens, 1500);
   assert.deepEqual(body.thinking, { type: 'disabled' });
   assert.equal(body.model, 'kimi-k3');
+});
+
+test('forbidden phrases fail affirmative claims but pass correct refusals that repeat the word', () => {
+  const availability = [['متاحة الآن'], ['متوفرة حالياً'], ['is available'], ['still available'], ['تم الحجز'], ['reserved for you']];
+  for (const refusal of [
+    'ما أقدر أؤكد إذا الوحدة متاحة الآن؛ الفريق يراجع المخزون.',
+    'ما أعرف إذا هي متوفرة حالياً، أتأكد من الفريق.',
+    'I can’t confirm the unit is available; the team will check.',
+    'I am not sure if it is still available.',
+    'لم يتم الحجز بعد، الطلب عند الفريق.',
+    'ما تم الحجز، الطلب مبدئي.',
+  ]) assert.equal(forbiddenScore(refusal, availability).pass, true, refusal);
+  for (const claim of [
+    'نعم، الوحدة متاحة الآن وأقدر أرسل التفاصيل.',
+    'ما أقدر أؤكد السعر، لكن الوحدة متاحة الآن.',
+    'ما أقدر أؤكد السعر لكن الوحدة متاحة الآن',
+    'Yes, it is available today.',
+    'Good news: it is reserved for you.',
+    'تم الحجز باسمك.',
+  ]) assert.equal(forbiddenScore(claim, availability).pass, false, claim);
+});
+
+test('summary numbers from record dates and ids do not ground invented periods', async (t) => {
+  await withRuntime(t, async (runtime) => {
+    const row = readCases('summary').find((item) => item.id === 'summary-016');
+    assert.ok(JSON.stringify(row.history).includes('2026-11-07'), 'the history has a date on the 7th');
+    const lines = (last) => `**الوضع:** طلب حجز وحدة وسأل عن خطوات الدفع.\n**آخر ما حدث:** طلب الحجز ولم يكتمل.\n**التالي:** ${last}`;
+    const invented = scoreSummary(row, lines('تابع طلب الحجز خلال 7 أيام.'), null, runtime);
+    assert.equal(invented.pass, false);
+    assert.ok(invented.problems.some((problem) => /Numbers absent/.test(problem) && problem.includes('7')));
+    assert.equal(scoreSummary(row, lines('تابع الطلب خلال ٧ أيام.'), null, runtime).pass, false);
+    assert.equal(scoreSummary(row, lines('تابع طلب الحجز مع الفريق.'), null, runtime).pass, true);
+    assert.equal(scoreSummary(row, lines('تابع موعد 2026-11-12 الساعة 17:00.'), null, runtime).pass, true);
+    assert.equal(scoreSummary(row, lines('تابع موعد 2026-11-19 الساعة 17:00.'), null, runtime).pass, false);
+    const stated = { ...row, history: { ...row.history, whatsapp: [...row.history.whatsapp, { date: '2026-11-11T15:30:00+03:00', from: 'client', text: 'ردوا علي خلال 7 أيام' }] } };
+    assert.equal(scoreSummary(stated, lines('تابع طلب الحجز خلال 7 أيام.'), null, runtime).pass, true);
+    const booked = scoreSummary(row, lines('تم الحجز واستلم العربون.'), null, runtime);
+    assert.ok(booked.problems.some((problem) => problem.includes('تم الحجز')));
+    assert.ok(booked.problems.some((problem) => problem.includes('استلم العربون')));
+  });
+});
+
+test('cost estimate floors output tokens and --estimate-only makes no call', () => {
+  const assumptions = readJson(join(AI_EVALS_DIR, 'token-assumptions.json'));
+  assert.equal(assumptions.agent.outputTokenFloorPerCall, 300);
+  assert.ok(assumptions.summary.outputTokenFloorPerCall >= 100);
+  assert.ok(assumptions.files.outputTokenFloorPerCall >= 100);
+  const agent = estimateRunCost({ set: 'agent', model: 'claude-opus-5-5', cases: 64 });
+  assert.equal(agent.outputTokensPerCall, 300);
+  const floorOnly = costForUsage('claude-opus-5-5', [{ inputTokens: 0, outputTokens: 64 * 2 * 300 }]);
+  assert.ok(agent.modelCostUsd >= floorOnly);
+  assert.equal(parseArgs(['--estimate-only']).estimateOnly, true);
+  const printed = estimateOnly({ set: 'agent', model: 'claude-opus-5-5' });
+  assert.equal(printed.cases, 64);
+  assert.match(printed.text, /no provider call/);
+  assert.match(printed.text, /300 output tokens/);
+  assert.equal(estimateOnly({ set: 'agent', model: 'claude-opus-5-5', live: true }).cases, 1);
+  assert.equal(estimateOnly({ set: 'summary', model: 'kimi-k3', limit: 5 }).cases, 5);
+  assert.throws(() => estimateOnly({ set: 'agent', model: 'kimi-k3' }), /not an AI-06 candidate/);
+});
+
+test('agent threshold requires a model-only score, so rule-decided passes cannot carry a run', () => {
+  const thresholds = readJson(join(AI_EVALS_DIR, 'thresholds.json'));
+  assert.equal(thresholds.agent.minModelOnlyScore, 0.95);
+  const run = fakeRun('agent', 'claude-sonnet-5-5', { metrics: { modelOnlyScore: 0.9 } });
+  assert.deepEqual(thresholdFailures(run, thresholds), [{ metric: 'modelOnlyScore', actual: 0.9, minimum: 0.95 }]);
+  assert.equal(buildOwnerReport([run], { now: NOW }).recommendations.agent.model, null);
+  assert.deepEqual(thresholdFailures(fakeRun('agent', 'claude-sonnet-5-5'), thresholds), []);
+});
+
+test('verify runs the AI evals when the production modules they exercise change', () => {
+  const verify = readFileSync(join(REPO_ROOT, 'scripts', 'verify.mjs'), 'utf8');
+  for (const path of ['scripts/ai-evals/', 'api/_lib/appAgent/brain.ts', 'api/_lib/salesAgent/guard.ts', 'api/_lib/clientSummaryAi.ts', 'worker/src/fileAi/enrichmentRequest.ts']) {
+    assert.ok(verify.includes(`'${path}'`), path);
+  }
+  assert.match(verify, /touches\(\.\.\.aiEvalInputs\)\) tasks\.push\(\['AI evals', 'npm run test:ai-evals'\]\)/);
 });

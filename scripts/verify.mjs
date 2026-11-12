@@ -41,7 +41,9 @@ const tasks = [
 if (touches('src/components/ui/standard/', 'design-standard-preview.html', 'src/dev/designStandardPreview', 'scripts/product/check-design-rendered.mjs')) {
   tasks.push(['design rendered', 'node scripts/product/check-design-rendered.mjs']);
 }
-if (touches('scripts/ai-evals/')) tasks.push(['AI evals', 'npm run test:ai-evals']);
+// The evaluation harness runs these production modules, so a change to them reruns it.
+const aiEvalInputs = ['scripts/ai-evals/', 'api/_lib/appAgent/brain.ts', 'api/_lib/salesAgent/guard.ts', 'api/_lib/clientSummaryAi.ts', 'worker/src/fileAi/enrichmentRequest.ts'];
+if (touches(...aiEvalInputs)) tasks.push(['AI evals', 'npm run test:ai-evals']);
 if (touches('scripts/session', 'scripts/ship.mjs', 'scripts/verify.mjs')) tasks.push(['session tools', 'node --test scripts/session-tool-checks.mjs']);
 if (touches('worker/')) {
   const install = existsSync('worker/node_modules') ? '' : 'npm ci --prefix worker --no-audit --no-fund && ';

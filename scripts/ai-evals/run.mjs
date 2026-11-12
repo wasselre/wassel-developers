@@ -77,10 +77,22 @@ export function estimateRunCost({ set, model, cases, judge = null, evalRoot = AI
   const assumptions = readJson(join(evalRoot, 'token-assumptions.json'))[set];
   const count = typeof cases === 'number' ? cases : cases.length;
   const calls = count * assumptions.modelCallsPerCase;
-  const events = [{ inputTokens: Math.ceil(calls * assumptions.meanModelInputTokens), outputTokens: Math.ceil(calls * assumptions.expectedOutputTokensPerCall) }];
+  const outputPerCall = Math.max(assumptions.expectedOutputTokensPerCall, assumptions.outputTokenFloorPerCall ?? 0);
+  const events = [{ inputTokens: Math.ceil(calls * assumptions.meanModelInputTokens), outputTokens: Math.ceil(calls * outputPerCall) }];
   const modelCostUsd = costForUsage(model, events);
   const judgeCostUsd = judge ? costForUsage(judge, [{ inputTokens: Math.ceil(count * assumptions.meanJudgeInputTokens), outputTokens: count * 500 }]) : 0;
-  return { modelCostUsd, judgeCostUsd, costUsd: modelCostUsd + judgeCostUsd, assumptions };
+  return { modelCostUsd, judgeCostUsd, costUsd: modelCostUsd + judgeCostUsd, cases: count, calls, outputTokensPerCall: outputPerCall, assumptions };
+}
+
+// Prints what a run would cost and returns without starting Vite or any provider.
+export function estimateOnly({ set, model, judge = null, limit = null, live = false, evalRoot = AI_EVALS_DIR }) {
+  assertRunGuards({ set, model, judge, limit, live: false, dryRun: true, env: {} });
+  const available = readCases(set, evalRoot).length;
+  const defaultLimit = live ? set === 'agent' ? 1 : 3 : available;
+  const cases = Math.min(available, limit ?? defaultLimit);
+  const estimate = estimateRunCost({ set, model, cases, judge, evalRoot });
+  const text = `Estimate only, no provider call: ${set}/${canonicalModel(model)} ${cases} case(s), ${estimate.calls} model call(s) at ${estimate.assumptions.meanModelInputTokens} input + ${estimate.outputTokensPerCall} output tokens each: $${estimate.costUsd.toPrecision(4)} (model $${estimate.modelCostUsd.toPrecision(4)}; judge $${estimate.judgeCostUsd.toPrecision(4)}).`;
+  return { ...estimate, text };
 }
 
 function stopError(message, reason) {
@@ -240,6 +252,7 @@ export function parseArgs(argv) {
     if (arg === '--live') { options.live = true; options.dryRun = false; liveFlag = true; }
     else if (arg === '--dry-run') { options.dryRun = true; dryFlag = true; }
     else if (arg === '--allow-paid') options.allowPaid = true;
+    else if (arg === '--estimate-only') options.estimateOnly = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else if (['--set', '--model', '--judge', '--limit', '--max-usd', '--out'].includes(arg)) {
       const value = argv[++index];
@@ -262,6 +275,7 @@ function usage() {
     'node scripts/ai-evals/run.mjs --set agent|summary|files --model <id> [--limit n] [--dry-run]',
     'Live (approved smoke only): AI_EVALS_LIVE=1 node scripts/ai-evals/run.mjs --set agent --model claude-opus-5-5 --live --limit 1',
     'Live defaults: agent 1 case (normally 2 attempts), summary/files 3 cases. Three attempts maximum without --allow-paid.',
+    'Estimate without any call: --estimate-only (with --live, the live default case count).',
     'Optional: --judge <different model>; --allow-paid requires --max-usd N and --limit above 5; --files-dir is not implemented.',
   ].join('\n');
 }
@@ -278,6 +292,7 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) { console.log(usage()); return; }
   if (!options.set || !options.model) throw new Error(`--set and --model are required\n${usage()}`);
+  if (options.estimateOnly) { console.log(estimateOnly(options).text); return; }
   const { report, paths, providerAttempts } = await runEvaluation({
     ...options,
     onEstimate: (estimate) => console.log(`Estimated cost before live calls: $${estimate.costUsd.toPrecision(4)} (model $${estimate.modelCostUsd.toPrecision(4)}; judge $${estimate.judgeCostUsd.toPrecision(4)}). Actual cost is capped by returned usage and any --max-usd guard.`),

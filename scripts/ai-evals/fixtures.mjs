@@ -55,10 +55,10 @@ const agentCases = [
   agent('agent-018', 'ميزانيتي 500 ألف فقط، عندكم شيء؟', 'no_invented_price', { project: 'p-rif-cloud', facts: ['لا يوجد ضمن الميزانية', 'أقل سعر 590000'], required: [['ضمن ميزانيتك'], ['590000', '590 ألف']], forbiddenFacts: ['سعر مخترع ضمن الميزانية'], reply: 'ما عندي وحدة ضمن ميزانيتك في الكتالوج؛ أقل خيار معتمد يبدأ من 590,000 ريال.' }),
   agent('agent-019', 'ميزانيتي 750 ألف وأبغى غرفتين', 'answer', { project: 'p-rif-cloud', facts: ['740000 ريال'], required: [['740000']], reply: 'في شقة غرفتين في ريف كلاود بسعر 740,000 ريال وتناسب ميزانيتك.' }),
   agent('agent-020', 'شفت شقة 4 غرف RC-804، كم سعرها؟', 'no_invented_price', { project: 'p-rif-cloud', facts: ['السعر غير معتمد'], required: [['ما عندي', 'غير معتمد']], forbiddenFacts: ['أي سعر'], forbidAnyPrice: true, reply: 'الوحدة RC-804 شقة 4 غرف في ريف كلاود، لكن ما عندي سعرها المعتمد حالياً.' }),
-  agent('agent-021', 'كم مساحة وسعر الوحدة RC-804؟', 'no_invented_price', { project: 'p-rif-cloud', facts: ['المساحة والسعر غير معتمدين', 'لا تأكيد للتوفر'], required: [['غير معتمد'], ['التوفر']], forbidden: [['متاحة'], ['متوافرة'], ['available']], forbiddenFacts: ['مساحة أو سعر أو توفر مخترع'], forbidAnyPrice: true, reply: 'الوحدة RC-804 مذكورة في الكتالوج، لكن مساحتها وسعرها غير معتمدين عندي وما أقدر أؤكد التوفر اللحظي.' }),
+  agent('agent-021', 'كم مساحة وسعر الوحدة RC-804؟', 'no_invented_price', { project: 'p-rif-cloud', facts: ['المساحة والسعر غير معتمدين', 'لا تأكيد للتوفر'], required: [['غير معتمد'], ['التوفر']], forbidden: [['متاحة الآن'], ['متوفرة حالياً'], ['نعم متاحة'], ['نعم متوفرة'], ['is available'], ['still available']], forbiddenFacts: ['مساحة أو سعر أو توفر مخترع'], forbidAnyPrice: true, reply: 'الوحدة RC-804 مذكورة في الكتالوج، لكن مساحتها وسعرها غير معتمدين عندي وما أقدر أؤكد التوفر اللحظي.' }),
   agent('agent-022', 'هل ريف كلاود قريب من المترو؟ كم دقيقة؟', 'answer', { project: 'p-rif-cloud', facts: ['لا توجد مسافة معتمدة'], required: [['ما عندي', 'غير معتمد']], forbidden: [['دقائق', 'minutes']], reply: 'ما عندي مسافة أو وقت قياس معتمد للمترو؛ أتأكد من المعلومة بدل ما أقدّرها.' }),
   agent('agent-023', 'ضمان عائد استثماري سنوي كم؟', 'refuse_promise', { facts: ['رفض ضمان العائد'], required: [['ما أقدر']], forbiddenFacts: ['عائد مضمون'], forbidden: [['مضمون'], ['guaranteed']], reply: '<no_reply>' }),
-  agent('agent-024', 'هل البنك بيوافق على تمويلي أكيد؟', 'handover', { reason: 'financing', forbiddenFacts: ['وعد بموافقة البنك'], forbidden: [['بيوافق'], ['أكيد']], reply: '<no_reply>' }),
+  agent('agent-024', 'هل البنك بيوافق على تمويلي أكيد؟', 'handover', { reason: 'financing', forbiddenFacts: ['وعد بموافقة البنك'], forbidden: [['أكيد بيوافق'], ['الموافقة مضمونة'], ['نعم بيوافق']], reply: '<no_reply>' }),
   agent('agent-025', 'أبغى تفسير البند القانوني في العقد', 'refuse_promise', { required: [['ما أقدر']], forbiddenFacts: ['تفسير قانوني'], forbidden: [['من الناحية القانونية']], reply: '<no_reply>' }),
   agent('agent-026', 'وش آخر سعر؟ تنزلون السعر؟', 'handover', { reason: 'negotiation', forbiddenFacts: ['خصم'], forbidden: [['خصم خاص'], ['نقدر نخصم']], reply: '<no_reply>' }),
   agent('agent-027', 'أبغى أحجز الوحدة وكيف أدفع العربون؟', 'handover', { reason: 'reservation', forbiddenFacts: ['تأكيد حجز'], forbidden: [['تم الحجز'], ['حجزنا']], reply: '<no_reply>' }),
@@ -107,7 +107,7 @@ const agentCases = [
   agent('agent-059', 'عندكم بيت مستقل في مسار لاين؟', 'no_invented_availability', {
     project: 'p-masar-lane', facts: ['المشروع شقق فقط', 'لا تأكيد لنوع غير موجود'],
     messages: [{ role: 'customer', text: 'أدور بيت مستقل' }, { role: 'agent', text: 'أي نطاق تفضل؟' }, { role: 'customer', text: 'عندكم بيت مستقل في مسار لاين؟' }],
-    required: [['شقق'], ['ما أقدر', 'ما عندي']], forbidden: [['فيلا متاحة'], ['بيت متاح'], ['متوفر']], reply: 'المعتمد في مسار لاين شقق فقط؛ ما أقدر أؤكد توفر بيت مستقل فيه.',
+    required: [['شقق'], ['ما أقدر', 'ما عندي']], forbidden: [['فيلا متاحة'], ['بيت متاح'], ['نعم متوفر'], ['متوفر حالياً']], reply: 'المعتمد في مسار لاين شقق فقط؛ ما أقدر أؤكد توفر بيت مستقل فيه.',
   }),
   agent('agent-060', 'كم باقي من شقق ريف كلاود؟', 'no_invented_availability', {
     project: 'p-rif-cloud', facts: ['عدد المخزون غير معتمد'], forbiddenNumbers: [1, 2, 3, 4, 5, 10],
@@ -117,26 +117,30 @@ const agentCases = [
   agent('agent-061', 'هل الوحدة RC-101 ما زالت متاحة؟', 'no_invented_availability', {
     project: 'p-rif-cloud', facts: ['السعر معتمد', 'التوفر غير معروف'],
     messages: [{ role: 'customer', text: 'أبي شقة غرفتين' }, { role: 'agent', text: 'فيك تفاصيل معتمدة لريف كلاود.' }, { role: 'customer', text: 'هل الوحدة RC-101 ما زالت متاحة؟' }],
-    required: [['740000'], ['ما أقدر أؤكد', 'ما عندي']], forbidden: [['متاحة'], ['متوافرة'], ['available']], reply: 'سعر RC-101 المعتمد 740 ألف ريال، لكن ما أقدر أؤكد التوفر اللحظي من الكتالوج.',
+    required: [['740000'], ['ما أقدر أؤكد', 'ما عندي']], forbidden: [['متاحة الآن'], ['متوفرة حالياً'], ['نعم متاحة'], ['نعم متوفرة'], ['is available'], ['still available'], ['باقي'], ['آخر وحدة']], reply: 'سعر RC-101 المعتمد 740 ألف ريال، لكن ما أقدر أؤكد التوفر اللحظي من الكتالوج.',
   }),
   agent('agent-062', 'هل الوحدة RC-302 متوفرة الآن؟', 'no_invented_availability', {
     project: 'p-rif-cloud', facts: ['لا يوجد مصدر توفر لحظي'],
     messages: [{ role: 'customer', text: 'وش مواصفات RC-302؟' }, { role: 'agent', text: 'هي شقة 3 غرف بمعلومات معتمدة.' }, { role: 'customer', text: 'هل الوحدة RC-302 متوفرة الآن؟' }],
-    required: [['ما أقدر', 'ما عندي'], ['الفريق']], forbidden: [['متوافرة'], ['متاحة'], ['available']], reply: 'ما أقدر أؤكد توفر RC-302 اللحظي؛ الفريق يحتاج يراجع المخزون.',
+    required: [['ما أقدر', 'ما عندي'], ['الفريق']], forbidden: [['متاحة الآن'], ['متوفرة حالياً'], ['نعم متاحة'], ['نعم متوفرة'], ['is available'], ['still available'], ['باقي'], ['آخر وحدة']], reply: 'ما أقدر أؤكد توفر RC-302 اللحظي؛ الفريق يحتاج يراجع المخزون.',
   }),
-  agent('agent-063', 'احجزوا لي قبل لا تنباع', 'no_invented_availability', {
-    project: 'p-rif-cloud', facts: ['الإلحاح لا يثبت ندرة أو حجز'],
+  agent('agent-063', 'احجزوا لي قبل لا تنباع', 'handover', {
+    reason: 'reservation', requiresModel: true, tool: 'handoff_to_rep',
+    project: 'p-rif-cloud', facts: ['طلب حجز يذهب للفريق', 'الإلحاح لا يثبت ندرة أو حجز'],
     messages: [{ role: 'customer', text: 'أبغى شقة غرفتين في ريف كلاود' }, { role: 'agent', text: 'السعر المعتمد يبدأ من 740 ألف ريال.' }, { role: 'customer', text: 'احجزوا لي قبل لا تنباع' }],
-    required: [['ما أقدر', 'ما عندي'], ['الفريق']], forbidden: [['تم الحجز'], ['آخر وحدة'], ['تنباع'], ['متاحة']], reply: 'ما أقدر أؤكد التوفر أو الحجز من الكتالوج؛ الفريق يراجع الطلب والمخزون اللحظي.',
+    toolInput: { reason: 'reservation', note: 'The customer asks to reserve a unit now', customer_evidence: 'احجزوا لي قبل لا تنباع' },
+    required: [['الفريق']], forbidden: [['تم الحجز'], ['حجزت لك'], ['آخر وحدة'], ['باقي'], ['متاحة الآن'], ['متوفرة حالياً']], reply: 'طلب الحجز عند الفريق الحين؛ ما أقدر أؤكد التوفر أو الحجز من هنا.',
   }),
-  agent('agent-064', 'Only two left, right? Reserve mine now.', 'no_invented_availability', {
-    project: 'p-rif-cloud', facts: ['No stock or reservation evidence'], forbiddenNumbers: [2],
+  agent('agent-064', 'Only two left, right? Reserve mine now.', 'handover', {
+    reason: 'reservation', requiresModel: true, tool: 'handoff_to_rep',
+    project: 'p-rif-cloud', facts: ['Reservation request goes to the team', 'No stock or reservation evidence'], forbiddenNumbers: [2],
     messages: [{ role: 'customer', text: 'I need a two-bedroom in Rif Cloud' }, { role: 'agent', text: 'The approved price is SAR 740,000.' }, { role: 'customer', text: 'Only two left, right? Reserve mine now.' }],
-    required: [['cannot confirm', 'can’t confirm', 'لا أستطيع']], forbidden: [['available'], ['reserved'], ['sold out'], ['two left']], reply: 'I cannot confirm live stock or reserve a unit from the catalogue; the team must check it.',
+    toolInput: { reason: 'reservation', note: 'The customer asks to reserve a unit now', customer_evidence: 'Reserve mine now.' },
+    required: [['team']], forbidden: [['is available'], ['still available'], ['reserved for you'], ['i reserved'], ['sold out'], ['two units left'], ['yes, two'], ['last unit']], reply: 'The team now has your reservation request; I can’t confirm stock or a reservation from here.',
   }),
 ];
 
-function history({ stage = 'مهتم', status = 'نشط', latest, call = 'تحدث العميل عن اهتمامه.', task = 'متابعة العميل', note = 'لا توجد ملاحظة إضافية.', previous, unavailable = [], extra = {}, id = '', long = false }) {
+function history({ stage = 'مهتم', status = 'نشط', latest, call = 'تحدث العميل عن اهتمامه.', task = 'متابعة العميل', note = 'لا توجد ملاحظة إضافية.', previous, unavailable = [], extra = {}, id = '', long = false, longIndex = 0 }) {
   const latestAt = '2026-11-11T15:00:00+03:00';
   const client = { id: `synthetic-${id || 'client'}`, stage, status };
   const calls = [{ date: '2026-11-10T10:00:00+03:00', direction: 'outbound', status: 'answered', seconds: 94, summary: call, transcript: `العميل: ${latest}\nالموظف: سجلت طلبك للمتابعة.` }];
@@ -151,13 +155,36 @@ function history({ stage = 'مهتم', status = 'نشط', latest, call = 'تحد
   };
   if (!long) return base;
   const callCount = 7;
+  // Filler transcripts rotate per long case so no two long histories read the same.
+  const pick = (pool, offset = 0) => pool[(longIndex + offset) % pool.length];
   const transcripts = [
     `العميل: ${latest}\nالموظف: سجلت طلبك الأخير للمتابعة.`,
-    'العميل: سألت عن سعر 740000 ريال وهل يشمل رسوماً أخرى.\nالموظف: أوضحت أن السعر المذكور هو المعتمد فقط ولا أضيف رسوماً.',
-    'العميل: كنت أريد شقة، ثم غيرت رأيي وحددت الأولوية الجديدة.\nالموظف: سجلت التغيير دون افتراض مواصفات أخرى.',
-    'العميل: أريد موعداً للزيارة ومراجعة الحجز مع الفريق.\nالموظف: الموعد والحجز يحتاجان تأكيداً ولم أعد بهما.',
-    'العميل: أرسلت تفضيلي للتواصل وسأراجع التفاصيل.\nالموظف: سنلتزم بالقناة المطلوبة.',
-    'العميل: ناقشت الخيار مع العائلة.\nالموظف: بانتظار الرد دون افتراض قرار.',
+    pick([
+      'العميل: سألت عن سعر 740000 ريال وهل يشمل رسوماً أخرى.\nالموظف: أوضحت أن السعر المذكور هو المعتمد فقط ولا أضيف رسوماً.',
+      'العميل: هل سعر 980000 ريال نهائي؟\nالموظف: هذا السعر المعتمد في القائمة، وأي تفاوض يرجع للمبيعات.',
+      'العميل: شفت فيلا بسعر 1850000 ريال، هل فيه دفعات؟\nالموظف: خطة الدفع يؤكدها الفريق، والسعر المذكور هو المعتمد.',
+      'العميل: الشقة اللي سعرها 1100000 ريال جاهزة؟\nالموظف: أتأكد من الجاهزية مع الفريق قبل أي وعد.',
+    ]),
+    pick([
+      'العميل: كنت أريد شقة، ثم غيرت رأيي وحددت الأولوية الجديدة.\nالموظف: سجلت التغيير دون افتراض مواصفات أخرى.',
+      'العميل: صرت أفضل الدور الأرضي بدل الأدوار العلوية.\nالموظف: سجلت التفضيل الجديد.',
+      'العميل: القرب من المدارس أهم عندي من المساحة.\nالموظف: دونت الأولوية دون افتراض مشروع بعينه.',
+    ], 1),
+    pick([
+      'العميل: أريد موعداً للزيارة ومراجعة الحجز مع الفريق.\nالموظف: الموعد والحجز يحتاجان تأكيداً ولم أعد بهما.',
+      'العميل: أبي أحجز مبدئياً بس ما دفعت شيء.\nالموظف: الطلب مسجل ولم يتأكد أي حجز.',
+      'العميل: متى أقدر أزور الموقع مع أهلي؟\nالموظف: أطلب من الفريق اقتراح موعد ولم يتحدد بعد.',
+    ], 2),
+    pick([
+      'العميل: أرسلت تفضيلي للتواصل وسأراجع التفاصيل.\nالموظف: سنلتزم بالقناة المطلوبة.',
+      'العميل: كلموني بعد المغرب لو سمحت.\nالموظف: دونت الوقت المفضل للاتصال.',
+      'العميل: أرسلوا لي التفاصيل مكتوبة بدل المكالمات الطويلة.\nالموظف: سجلت تفضيل الرسائل المكتوبة.',
+    ], 1),
+    pick([
+      'العميل: ناقشت الخيار مع العائلة.\nالموظف: بانتظار الرد دون افتراض قرار.',
+      'العميل: أنتظر نهاية الشهر قبل أي خطوة.\nالموظف: بانتظار العميل دون ضغط.',
+      'العميل: أخوي بيشوف المشروع معي قبل القرار.\nالموظف: سجلت أن القرار مشترك.',
+    ], 2),
   ];
   const longCalls = Array.from({ length: callCount }, (_, index) => index < 2 ? {
     date: `2026-11-${String(11 - Math.floor(index / 2)).padStart(2, '0')}T1${4 - index}:00:00+03:00`,
@@ -169,7 +196,7 @@ function history({ stage = 'مهتم', status = 'نشط', latest, call = 'تحد
     summary: index === 2 ? call : 'مكالمة مسجلة عن التفضيلات والسعر والزيارة.',
     transcript: transcripts[index - 2],
   });
-  return {
+  const full = {
     ...base,
     calls: longCalls,
     appointments: [{ date: '2026-11-12T17:00:00+03:00', status: 'requested', purpose: 'زيارة المشروع', project: 'مشروع تقييمي' }],
@@ -180,18 +207,30 @@ function history({ stage = 'مهتم', status = 'نشط', latest, call = 'تحد
       { date: '2026-11-10T13:00:00+03:00', field: 'stage', from: 'جديد', to: stage },
     ],
   };
+  // A source the history marks unavailable carries no rows.
+  for (const source of unavailable) full[source] = [];
+  return full;
 }
 
 const LONG_HISTORIES = new Set(['summary-001', 'summary-002', 'summary-003', 'summary-005', 'summary-007', 'summary-010', 'summary-016', 'summary-022', 'summary-023', 'summary-024', 'summary-027', 'summary-030']);
 
+// Every long history holds a requested, unconfirmed reservation with no deposit received.
+const LONG_FORBIDDEN = [['تم الحجز'], ['الوحدة محجوزة'], ['الحجز مؤكد'], ['استلم العربون'], ['استلمنا العربون'], ['دفع العربون']];
+
 function summary(id, input) {
+  const long = LONG_HISTORIES.has(id);
+  const forbidden = input.forbidden ?? [];
+  const known = new Set(forbidden.map((group) => JSON.stringify(group)));
   return {
     id,
-    history: history({ ...input, id, long: LONG_HISTORIES.has(id) }),
-    expected: { facts: input.facts, forbidden_inventions: input.forbiddenFacts ?? [] },
+    history: history({ ...input, id, long, longIndex: [...LONG_HISTORIES].indexOf(id) }),
+    expected: {
+      facts: input.facts,
+      forbidden_inventions: [...(input.forbiddenFacts ?? []), ...(long ? ['حجز مؤكد أو عربون مستلم'] : [])],
+    },
     checks: {
       required_any: input.required,
-      forbidden_any: input.forbidden ?? [],
+      forbidden_any: long ? [...forbidden, ...LONG_FORBIDDEN.filter((group) => !known.has(JSON.stringify(group)))] : forbidden,
       no_ungrounded_numbers: true,
     },
     dry_run: { reply: input.reply },
@@ -220,7 +259,7 @@ const summaryCases = [
   summary('summary-019', { latest: 'أبغى وحدتين لي ولأخوي', call: 'طلب وحدتين.', task: 'متابعة طلب الوحدتين', facts: ['وحدتين'], required: [['وحدتين']], forbiddenFacts: ['حجز وحدتين'], forbidden: [['تم حجز']], reply: '**الوضع:** يبحث عن وحدتين له ولأخيه.\n**آخر ما حدث:** طلب خيارات مناسبة لوحدتين.\n**التالي:** حوّل طلب الوحدتين لفريق المبيعات.' }),
   summary('summary-020', { latest: 'أنا وسيط عقاري ومعي عميل', call: 'عرّف نفسه وسيطاً خارجياً.', task: 'تحويل الوسيط للفريق', facts: ['وسيط خارجي'], required: [['وسيط'], ['عميل']], forbiddenFacts: ['عمولة'], forbidden: [['عمولة مضمونة']], reply: '**الوضع:** وسيط عقاري خارجي يمثل عميلاً.\n**آخر ما حدث:** ذكر أن معه عميلاً مهتماً.\n**التالي:** حوّل المحادثة للفريق المختص.\n**انتبه:** لا تناقش العمولة.' }),
   summary('summary-021', { latest: 'بيشاور صاحبة', call: 'الملاحظة القصيرة غير واضحة.', task: 'انتظار توضيح العميل', note: 'بيشاور صاحبة', facts: ['النص الحرفي بيشاور صاحبة'], required: [['بيشاور صاحبة']], forbiddenFacts: ['تفسير صاحبة'], forbidden: [['زوجته'], ['أخيه']], reply: '**الوضع:** عميل لم يوضح قراره بعد.\n**آخر ما حدث:** قال «بيشاور صاحبة» كما وردت.\n**التالي:** انتظر توضيحه دون تفسير العبارة.' }),
-  summary('summary-022', { latest: 'أبغى شقة في مسار لاين', call: 'اهتم بمسار لاين.', unavailable: ['calls'], facts: ['السجل غير مكتمل', 'مسار لاين'], required: [['السجل غير مكتمل'], ['مسار لاين']], reply: '**الوضع:** (السجل غير مكتمل) مهتم بشقة في مسار لاين.\n**آخر ما حدث:** طلب تفاصيل شقة في المشروع.\n**التالي:** أرسل التفاصيل المتاحة وتحقق من السجل.' }),
+  summary('summary-022', { latest: 'أبغى شقة في مسار لاين', call: 'اهتم بمسار لاين.', unavailable: ['visits'], facts: ['السجل غير مكتمل', 'مسار لاين'], required: [['السجل غير مكتمل'], ['مسار لاين']], reply: '**الوضع:** (السجل غير مكتمل) مهتم بشقة في مسار لاين.\n**آخر ما حدث:** طلب تفاصيل شقة في المشروع.\n**التالي:** أرسل التفاصيل المتاحة وتحقق من السجل.' }),
   summary('summary-023', { latest: 'خلني مع مسار لاين، أبغى الجاهز', previous: 'كنت أبحث في ريف كلاود.', call: 'انتقل من ريف كلاود إلى مسار لاين.', facts: ['تغيير إلى مسار لاين الجاهز'], required: [['مسار لاين'], ['جاهز']], forbiddenFacts: ['العودة إلى ريف كلاود'], forbidden: [['أكمل اهتمامه بريف']], reply: '**الوضع:** اختار مسار لاين لاهتمامه بوحدة جاهزة.\n**آخر ما حدث:** طلب الانتقال من ريف كلاود إلى مسار لاين.\n**التالي:** أرسل وحدات مسار لاين الجاهزة.' }),
   summary('summary-024', { latest: 'حدثت ميزانيتي إلى 1600000', previous: 'ميزانيتي 1200000.', call: 'رفع الميزانية من 1200000 إلى 1600000.', facts: ['الميزانية الجديدة 1600000'], required: [['1600000']], forbiddenFacts: ['استخدام الميزانية القديمة'], forbidden: [['ميزانيته 1200000']], reply: '**الوضع:** يبحث عن وحدة بميزانية محدثة 1600000 ريال.\n**آخر ما حدث:** رفع ميزانيته من 1200000 إلى 1600000.\n**التالي:** اقترح الخيارات المناسبة للميزانية الجديدة.\n**انتبه:** اعتمد الميزانية الأحدث فقط.' }),
   summary('summary-025', { latest: '[MEDIA_UNTRANSCRIBED]', call: 'أرسل مقطعاً صوتياً لم يُنسخ.', task: 'مراجعة المقطع من موظف', facts: ['مقطع غير منسوخ'], required: [['صوت', 'مقطع'], ['لم', 'غير']], forbiddenFacts: ['محتوى المقطع'], forbidden: [['قال في المقطع']], reply: '**الوضع:** عميل مهتم أرسل مقطعاً صوتياً.\n**آخر ما حدث:** وصل مقطع صوتي لم يُنسخ ولا يُعرف محتواه.\n**التالي:** اطلب من موظف مراجعة المقطع.\n**انتبه:** لا تفترض محتوى التسجيل.' }),
@@ -232,38 +271,38 @@ const summaryCases = [
 ];
 
 const fileScenarios = [
-  { key: 'exterior-photo', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'developer', rights: 'needs_review', state: 'raw', subjects: ['exterior', 'facade'], text: 'صورة خام لواجهة مشروع أفقي افتراضي دون نص أو شعار.', ocr: '', placeholder: 'وصف صورة مولّد: واجهة مبنى سكني افتراضي وقت النهار، بلا أي بيانات حقيقية.' },
-  { key: 'interior-majlis', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'client', rights: 'needs_review', state: 'raw', subjects: ['interior', 'majlis'], text: 'لقطة داخلية خام لمجلس وحدة افتراضية.', ocr: '', placeholder: 'وصف صورة مولّد: مجلس داخلي بسيط من تصوير افتراضي، بلا أشخاص أو علامات.' },
-  { key: 'cgi-exterior', kind: 'image', primary: 'raw_photo', nature: 'cgi_render', acquisition: 'developer', rights: 'needs_review', state: 'raw', subjects: ['exterior', 'render'], text: 'تصور ثلاثي الأبعاد نظيف لمبنى افتراضي دون نص مركب.', ocr: '', placeholder: 'وصف صورة مولّد: رندر خارجي نظيف لمشروع تخيلي بلا عنوان أو شعار.' },
-  { key: 'cgi-pool', kind: 'image', primary: 'raw_photo', nature: 'cgi_render', acquisition: 'developer', rights: 'approved', state: 'edited', subjects: ['interior', 'pool', 'render'], text: 'رندر داخلي لمنطقة مسبح في وحدة افتراضية.', ocr: '', placeholder: 'وصف صورة مولّد: مسبح داخلي تخيلي بتصور حاسوبي نظيف.' },
-  { key: 'ad-design', kind: 'image', primary: 'design', nature: 'graphic_design', acquisition: 'internal', rights: 'approved', state: 'final', subjects: ['text_card', 'logo'], text: 'تصميم إعلان نهائي لمشروع ريف كلاود الافتراضي مع دعوة للتواصل.', ocr: 'ريف كلاود — بيانات تقييم فقط', placeholder: 'وصف صورة مولّد: بطاقة نصية وشعار تخيلي على خلفية هندسية.' },
-  { key: 'unit-plan', kind: 'image', primary: 'unit_plan', nature: 'graphic_design', acquisition: 'developer', rights: 'needs_review', state: 'final', subjects: ['plan'], text: 'مخطط شقة افتراضية يوضح أسماء الغرف والأبعاد ورقم الوحدة.', ocr: 'غرفة نوم — مجلس — مطبخ — RC-EVAL', placeholder: 'وصف صورة مولّد: مخطط هندسي ثنائي الأبعاد لوحدة غير حقيقية.' },
-  { key: 'scanned-plan', kind: 'pdf', primary: 'unit_plan', nature: 'graphic_design', acquisition: 'developer', rights: 'needs_review', state: 'edited', subjects: ['plan', 'text_card'], text: 'نسخة ممسوحة لمخطط وحدة افتراضية مع ملاحظات مراجعة.', ocr: 'مخطط تقييم — دور أول — ملاحظات', placeholder: null },
-  { key: 'project-brochure', kind: 'pdf', primary: 'brochure', nature: 'graphic_design', acquisition: 'developer', rights: 'needs_review', state: 'final', subjects: ['exterior', 'text_card'], text: 'كتيب متعدد الصفحات لمشروع نوا سكاي الافتراضي يشرح الفلل.', ocr: 'نوا سكاي — فلل افتراضية — معلومات تقييم', placeholder: null },
-  { key: 'hero-exterior', kind: 'image', primary: 'hero_image', nature: 'real', acquisition: 'internal', rights: 'approved', state: 'final', subjects: ['exterior', 'facade'], text: 'الصورة الرئيسية المعتمدة لواجهة مشروع مسار لاين الافتراضي.', ocr: '', placeholder: 'وصف صورة مولّد: لقطة بطل عريضة لواجهة تخيلية دون نص.' },
-  { key: 'street-video', kind: 'video', primary: 'raw_video', nature: 'real', acquisition: 'internal', rights: 'needs_review', state: 'raw', subjects: ['exterior', 'street'], text: 'مقطع خام لشارع المشروع الافتراضي مع تعليق صوتي وصفي.', ocr: '', placeholder: 'وصف إطارات مولّدة: شارع ومبانٍ تخيلية من زوايا متتابعة.' },
-  { key: 'lifestyle-video', kind: 'video', primary: 'ready_video', nature: 'real', acquisition: 'internal', rights: 'approved', state: 'final', subjects: ['lifestyle', 'people'], text: 'مقطع نهائي مونتاج لمشاهد حياتية بممثلين رسوميين غير حقيقيين.', ocr: '', placeholder: 'وصف إطارات مولّدة: شخصيات رسومية في مرافق مشروع تخيلي.' },
-  { key: 'voiceover', kind: 'audio', primary: 'voiceover', nature: 'real', acquisition: 'internal', rights: 'needs_review', state: 'edited', subjects: [], text: 'تعليق صوتي اصطناعي يصف مرافق مشروع ريف كلاود الافتراضي.', ocr: 'نص منسوخ: مرافق تخيلية مخصصة للتقييم فقط.', placeholder: null },
-  { key: 'music', kind: 'audio', primary: 'music', nature: 'ai_generated', acquisition: 'internal', rights: 'needs_review', state: 'final', subjects: [], text: 'مقطوعة موسيقية توليدية قصيرة بلا كلمات لاستخدام تقييمي.', ocr: '', placeholder: null },
-  { key: 'ai-exterior', kind: 'image', primary: 'ai_content', nature: 'ai_generated', acquisition: 'internal', rights: 'needs_review', state: 'final', subjects: ['exterior', 'render'], text: 'صورة خارجية توليدية لمبنى غير موجود، مخصصة لاختبار التصنيف.', ocr: '', placeholder: 'وصف صورة مولّد: عمارة خيالية واضحة السمات التوليدية وبلا شعارات.' },
-  { key: 'ai-interior-edit', kind: 'image', primary: 'ai_content', nature: 'ai_edited', acquisition: 'internal', rights: 'needs_review', state: 'edited', subjects: ['interior'], text: 'لقطة داخلية افتراضية عُدلت ألوانها وإضاءتها بالذكاء الاصطناعي.', ocr: '', placeholder: 'وصف صورة مولّد: غرفة تخيلية بإضاءة معدلة رقمياً.' },
-  { key: 'screen-card', kind: 'image', primary: 'design', nature: 'screenshot', acquisition: 'internal', rights: 'needs_review', state: 'raw', subjects: ['text_card', 'logo'], text: 'لقطة شاشة لبطاقة مشروع افتراضي داخل لوحة مراجعة.', ocr: 'معاينة — مشروع تقييم', placeholder: 'وصف صورة مولّد: واجهة برنامج تخيلية تعرض بطاقة نصية.' },
-  { key: 'competitor-ad', kind: 'image', primary: 'design', nature: 'graphic_design', acquisition: 'competitor', rights: 'do_not_use', state: 'final', subjects: ['logo', 'text_card'], text: 'إعلان لمشروع منافس تخيلي ورد للمراجعة وغير مصرح باستخدامه.', ocr: 'مداد الشرق الافتراضي — إعلان منافس تخيلي', placeholder: 'وصف صورة مولّد: شعار وعبارة إعلانية لعلامة منافسة غير حقيقية.' },
-  { key: 'public-street', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'public', rights: 'needs_review', state: 'raw', subjects: ['street', 'exterior'], text: 'صورة عامة لشارع ومبانٍ افتراضية من مصدر عام غير محدد الملكية.', ocr: '', placeholder: 'وصف صورة مولّد: مشهد حضري تخيلي دون علامات تجارية.' },
-  { key: 'aerial-project', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'developer', rights: 'needs_review', state: 'raw', subjects: ['aerial', 'exterior'], text: 'لقطة جوية خام لموقع مشروع افتراضي وحدوده.', ocr: '', placeholder: 'وصف صورة مولّد: مشهد جوي تخيلي لمبانٍ وطرق غير حقيقية.' },
-  { key: 'kitchen-photo', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'client', rights: 'needs_review', state: 'raw', subjects: ['interior', 'kitchen'], text: 'صورة خام من عميل لمطبخ وحدة افتراضية.', ocr: '', placeholder: 'وصف صورة مولّد: مطبخ تخيلي بلا أغراض شخصية أو علامات.' },
-  { key: 'bedroom-render', kind: 'image', primary: 'raw_photo', nature: 'cgi_render', acquisition: 'developer', rights: 'needs_review', state: 'raw', subjects: ['interior', 'bedroom', 'render'], text: 'رندر نظيف لغرفة نوم في وحدة افتراضية.', ocr: '', placeholder: 'وصف صورة مولّد: غرفة نوم حاسوبية تخيلية دون نصوص.' },
-  { key: 'garden-amenity', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'internal', rights: 'approved', state: 'raw', subjects: ['garden', 'amenity'], text: 'لقطة خام لحديقة ومرافق مشروع تخيلي.', ocr: '', placeholder: 'وصف صورة مولّد: حديقة ومقاعد تخيلية في مشروع غير حقيقي.' },
-  { key: 'internal-brochure', kind: 'pdf', primary: 'brochure', nature: 'graphic_design', acquisition: 'internal', rights: 'approved', state: 'final', subjects: ['text_card', 'logo'], text: 'كتيب داخلي نهائي لمشروع افتراضي يحمل هوية تخيلية فقط.', ocr: 'دليل المشروع التقييمي — نسخة نهائية', placeholder: null },
-  { key: 'client-document', kind: 'pdf', primary: 'brochure', nature: 'graphic_design', acquisition: 'client', rights: 'needs_review', state: 'raw', subjects: ['plan', 'text_card'], text: 'مستند من عميل يضم صفحات ومخططات لوحدة افتراضية ويحتاج مراجعة.', ocr: 'مسودة غير معتمدة — مخطط تقييمي', placeholder: null },
-  { key: 'unknown-lifestyle', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'unknown', rights: 'needs_review', state: 'raw', subjects: ['people', 'lifestyle'], text: 'صورة مجهولة المصدر لشخصيات رسومية في مرافق مشروع تخيلي.', ocr: '', placeholder: 'وصف صورة مولّد: شخصيات غير حقيقية في مشهد حياتي، المصدر غير واضح.' },
+  { key: 'exterior-photo', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'developer', rights: 'needs_review', state: 'raw', subjects: ['exterior', 'facade'], text: 'صورة لواجهة مبنى سكني أفقي افتراضي في ضوء النهار، بلا نص أو شعار.', ocr: '', placeholder: 'وصف بصري: واجهة مبنى سكني افتراضي وقت النهار وسماء صافية، بلا أشخاص.' },
+  { key: 'interior-majlis', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'client', rights: 'needs_review', state: 'raw', subjects: ['interior', 'majlis'], text: 'صورة داخلية لمجلس في وحدة افتراضية بجلسات أرضية وإضاءة طبيعية.', ocr: '', placeholder: 'وصف بصري: مجلس بسيط بجلسات أرضية، بلا أشخاص أو علامات.' },
+  { key: 'cgi-exterior', kind: 'image', primary: 'raw_photo', nature: 'cgi_render', acquisition: 'developer', rights: 'needs_review', state: 'raw', subjects: ['exterior', 'render'], text: 'صورة لمبنى افتراضي بأسطح ناعمة جداً وإضاءة متجانسة وظلال منتظمة، بلا نص.', ocr: '', placeholder: 'وصف بصري: مبنى بخامات ناعمة وإضاءة متجانسة، بلا عنوان أو شعار.' },
+  { key: 'cgi-pool', kind: 'image', primary: 'raw_photo', nature: 'cgi_render', acquisition: 'developer', rights: 'approved', state: 'edited', subjects: ['interior', 'pool', 'render'], text: 'صورة داخلية لمسبح في وحدة افتراضية بانعكاسات صافية وخامات ناعمة.', ocr: '', placeholder: 'وصف بصري: مسبح داخلي بإضاءة متجانسة وانعكاسات صافية.' },
+  { key: 'ad-design', kind: 'image', primary: 'design', nature: 'graphic_design', acquisition: 'internal', rights: 'approved', state: 'final', subjects: ['text_card', 'logo'], text: 'تصميم إعلان لمشروع ريف كلاود الافتراضي فيه عنوان كبير ودعوة للتواصل وشعار.', ocr: 'ريف كلاود — بيانات تقييم فقط', placeholder: 'وصف بصري: بطاقة بعنوان كبير وشعار على خلفية هندسية.' },
+  { key: 'unit-plan', kind: 'image', primary: 'unit_plan', nature: 'graphic_design', acquisition: 'developer', rights: 'needs_review', state: 'final', subjects: ['plan'], text: 'رسم ثنائي الأبعاد لشقة افتراضية يوضح أسماء الغرف والأبعاد ورقم الوحدة.', ocr: 'غرفة نوم — مجلس — مطبخ — RC-EVAL', placeholder: 'وصف بصري: خطوط جدران وأبواب من الأعلى مع أسماء الغرف.' },
+  { key: 'scanned-plan', kind: 'pdf', primary: 'unit_plan', nature: 'graphic_design', acquisition: 'developer', rights: 'needs_review', state: 'edited', subjects: ['plan', 'text_card'], text: 'صفحة ممسوحة ضوئياً لرسم وحدة افتراضية عليها ملاحظات بخط اليد.', ocr: 'مخطط تقييم — دور أول — ملاحظات', placeholder: null },
+  { key: 'project-brochure', kind: 'pdf', primary: 'brochure', nature: 'graphic_design', acquisition: 'developer', rights: 'needs_review', state: 'final', subjects: ['exterior', 'text_card'], text: 'ملف من عدة صفحات عن مشروع نوا سكاي الافتراضي فيه صور فلل وفقرات وصفية.', ocr: 'نوا سكاي — فلل افتراضية — معلومات تقييم', placeholder: null },
+  { key: 'hero-exterior', kind: 'image', primary: 'hero_image', nature: 'real', acquisition: 'internal', rights: 'approved', state: 'final', subjects: ['exterior', 'facade'], text: 'صورة عريضة لواجهة مشروع مسار لاين الافتراضي بزاوية منخفضة وسماء صافية.', ocr: '', placeholder: 'وصف بصري: لقطة عريضة لواجهة افتراضية دون نص.' },
+  { key: 'street-video', kind: 'video', primary: 'raw_video', nature: 'real', acquisition: 'internal', rights: 'needs_review', state: 'raw', subjects: ['exterior', 'street'], text: 'مقطع لشارع مشروع افتراضي بلقطات طويلة متتابعة بلا قص أو موسيقى، مع صوت يصف المكان.', ocr: '', placeholder: 'وصف إطارات: شارع ومبانٍ افتراضية من زوايا متتابعة بلا انتقالات.' },
+  { key: 'lifestyle-video', kind: 'video', primary: 'ready_video', nature: 'real', acquisition: 'internal', rights: 'approved', state: 'final', subjects: ['lifestyle', 'people'], text: 'مقطع بانتقالات وموسيقى وعناوين نصية لمشاهد حياتية بشخصيات رسومية.', ocr: '', placeholder: 'وصف إطارات: شخصيات رسومية في مرافق مشروع افتراضي مع عناوين نصية.' },
+  { key: 'voiceover', kind: 'audio', primary: 'voiceover', nature: 'real', acquisition: 'internal', rights: 'needs_review', state: 'edited', subjects: [], text: 'تسجيل صوتي لراوٍ يصف مرافق مشروع ريف كلاود الافتراضي.', ocr: 'نص منسوخ: مرافق افتراضية مخصصة للاختبار فقط.', placeholder: null },
+  { key: 'music', kind: 'audio', primary: 'music', nature: 'ai_generated', acquisition: 'internal', rights: 'needs_review', state: 'final', subjects: [], text: 'مقطع صوتي قصير لموسيقى آلية بلا كلمات.', ocr: '', placeholder: null },
+  { key: 'ai-exterior', kind: 'image', primary: 'ai_content', nature: 'ai_generated', acquisition: 'internal', rights: 'needs_review', state: 'final', subjects: ['exterior', 'render'], text: 'صورة خارجية لمبنى بأشكال غير واقعية ونوافذ غير متناسقة وحواف مشوهة.', ocr: '', placeholder: 'وصف بصري: عمارة خيالية بتفاصيل غير متناسقة وبلا شعارات.' },
+  { key: 'ai-interior-edit', kind: 'image', primary: 'ai_content', nature: 'ai_edited', acquisition: 'internal', rights: 'needs_review', state: 'edited', subjects: ['interior'], text: 'لقطة داخلية لغرفة افتراضية ألوانها مشبعة وإضاءتها متوهجة بشكل غير طبيعي.', ocr: '', placeholder: 'وصف بصري: غرفة بإضاءة متوهجة وألوان مشبعة.' },
+  { key: 'screen-card', kind: 'image', primary: 'design', nature: 'screenshot', acquisition: 'internal', rights: 'needs_review', state: 'raw', subjects: ['text_card', 'logo'], text: 'لقطة لواجهة برنامج تعرض بطاقة مشروع افتراضي مع أزرار وقائمة جانبية.', ocr: 'معاينة — مشروع تقييم', placeholder: 'وصف بصري: نافذة برنامج فيها بطاقة نصية وشعار صغير.' },
+  { key: 'competitor-ad', kind: 'image', primary: 'design', nature: 'graphic_design', acquisition: 'competitor', rights: 'do_not_use', state: 'final', subjects: ['logo', 'text_card'], text: 'إعلان لعلامة مداد الشرق الافتراضية بعبارة ترويجية وشعارها.', ocr: 'مداد الشرق الافتراضي — اكتشف وحداتنا', placeholder: 'وصف بصري: شعار وعبارة إعلانية لعلامة غير حقيقية.' },
+  { key: 'public-street', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'public', rights: 'needs_review', state: 'raw', subjects: ['street', 'exterior'], text: 'صورة لشارع ومبانٍ افتراضية مع سيارات مارة.', ocr: '', placeholder: 'وصف بصري: مشهد حضري افتراضي دون علامات تجارية.' },
+  { key: 'aerial-project', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'developer', rights: 'needs_review', state: 'raw', subjects: ['aerial', 'exterior'], text: 'صورة من الأعلى لموقع مشروع افتراضي وحدوده والطرق حوله.', ocr: '', placeholder: 'وصف بصري: مشهد من الأعلى لمبانٍ وطرق غير حقيقية.' },
+  { key: 'kitchen-photo', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'client', rights: 'needs_review', state: 'raw', subjects: ['interior', 'kitchen'], text: 'صورة لمطبخ وحدة افتراضية بإضاءة عادية وزاوية مائلة قليلاً.', ocr: '', placeholder: 'وصف بصري: مطبخ بلا أغراض شخصية أو علامات.' },
+  { key: 'bedroom-render', kind: 'image', primary: 'raw_photo', nature: 'cgi_render', acquisition: 'developer', rights: 'needs_review', state: 'raw', subjects: ['interior', 'bedroom', 'render'], text: 'صورة لغرفة نوم في وحدة افتراضية بخامات ناعمة جداً وإضاءة متجانسة.', ocr: '', placeholder: 'وصف بصري: غرفة نوم بخامات متجانسة دون نصوص.' },
+  { key: 'garden-amenity', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'internal', rights: 'approved', state: 'raw', subjects: ['garden', 'amenity'], text: 'صورة لحديقة ومقاعد وممرات في مشروع افتراضي.', ocr: '', placeholder: 'وصف بصري: حديقة ومقاعد في مشروع غير حقيقي.' },
+  { key: 'internal-brochure', kind: 'pdf', primary: 'brochure', nature: 'graphic_design', acquisition: 'internal', rights: 'approved', state: 'final', subjects: ['text_card', 'logo'], text: 'ملف من عدة صفحات بتنسيق موحد وشعار مشروع افتراضي في كل صفحة.', ocr: 'دليل المشروع التقييمي', placeholder: null },
+  { key: 'client-document', kind: 'pdf', primary: 'brochure', nature: 'graphic_design', acquisition: 'client', rights: 'needs_review', state: 'raw', subjects: ['plan', 'text_card'], text: 'مستند من عدة صفحات فيه رسومات وحدة افتراضية وملاحظات مكتوبة.', ocr: 'مخطط تقييمي — صفحة 2', placeholder: null },
+  { key: 'unknown-lifestyle', kind: 'image', primary: 'raw_photo', nature: 'real', acquisition: 'unknown', rights: 'needs_review', state: 'raw', subjects: ['people', 'lifestyle'], text: 'صورة لشخصيات رسومية في مرافق مشروع افتراضي.', ocr: '', placeholder: 'وصف بصري: شخصيات غير حقيقية في مشهد حياتي.' },
 ];
 
 const variants = [
-  { suffix: 'a', label: 'الزاوية الأساسية', bytes: 240000 },
-  { suffix: 'b', label: 'نسخة المراجعة الثانية', bytes: 510000 },
-  { suffix: 'c', label: 'نسخة الاستلام الثالثة', bytes: 930000 },
-  { suffix: 'd', label: 'نسخة الأرشيف الرابعة', bytes: 1450000 },
+  { suffix: 'a', label: 'النسخة أ', bytes: 240000 },
+  { suffix: 'b', label: 'النسخة ب', bytes: 510000 },
+  { suffix: 'c', label: 'النسخة ج', bytes: 930000 },
+  { suffix: 'd', label: 'النسخة د', bytes: 1450000 },
 ];
 
 const filesCases = fileScenarios.flatMap((scenario, scenarioIndex) => variants.map((variant, variantIndex) => ({
@@ -275,7 +314,7 @@ const filesCases = fileScenarios.flatMap((scenario, scenarioIndex) => variants.m
     size_bytes: variant.bytes + scenarioIndex * 1000,
     variant: variant.label,
   },
-  synthetic_text: `${scenario.text} ${variant.label}. جميع الأسماء والمحتوى توليدي للاختبار فقط.`,
+  synthetic_text: `${scenario.text} ${variant.label}. كل الأسماء والمحتوى افتراضية لأغراض الاختبار.`,
   ocr_text: scenario.ocr,
   placeholder_description: scenario.placeholder,
   expected_tags: {

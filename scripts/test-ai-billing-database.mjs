@@ -245,13 +245,17 @@ await check('an off-plan client summary queues nothing and exposes support only 
   await q(`update app_ai_billing_settings set support_contact = '{}'`);
 });
 
-await check('client_summary.view is its own key, seeded to every role with clients.view, and checked by the summary read and rewrite', async () => {
-  const row = await one(`select workspace_kind, scoped, label_en, label_ar from app_permission_catalog where key = 'client_summary.view'`);
-  assert.deepEqual(row, { workspace_kind: 'sales', scoped: false, label_en: 'Client summary', label_ar: 'ملخص العميل' });
+await check('client_summary.view is its own key, seeded to every role with clients.view or followups.view, and checked by the summary read and rewrite', async () => {
+  const row = await one(`select workspace_kind, scoped, label_en, label_ar, sort from app_permission_catalog where key = 'client_summary.view'`);
+  assert.deepEqual(row, { workspace_kind: 'sales', scoped: false, label_en: 'See the client summary and ask for a fresh one', label_ar: 'عرض ملخص العميل وطلب تحديثه', sort: 42 });
+  assert.equal(await scalar(`select max(sort)::int from app_permission_catalog where key like 'clients.%'`), 42, 'it sits with the client rows');
+  assert.ok(await scalar(`select sort from app_permission_catalog where key = 'followups.view'`) > 42);
   const missing = await scalar(`select count(*)::int from app_workspace_role_permissions rp
-    where rp.permission_key = 'clients.view' and not exists (select 1 from app_workspace_role_permissions x
+    where rp.permission_key in ('clients.view', 'followups.view') and not exists (select 1 from app_workspace_role_permissions x
       where x.role_id = rp.role_id and x.permission_key = 'client_summary.view')`);
-  assert.equal(missing, 0, 'every role that sees clients keeps its summary');
+  assert.equal(missing, 0, 'every role that sees clients or follow-up tasks keeps its summary');
+  assert.equal(await scalar(`select count(*)::int from app_workspace_role_permissions rp join app_workspace_roles r on r.id = rp.role_id
+    join app_workspaces w on w.id = r.workspace_id where rp.permission_key = 'client_summary.view' and w.kind <> 'sales'`), 0, 'Sales roles only');
   assert.ok(await scalar(`select count(*)::int from app_workspace_role_permissions where permission_key = 'client_summary.view'`) >= 2);
   const client = uuid(704);
   assert.equal((await call(PEOPLE.agent, 'app_client_summary', client, false)).summary, null);
@@ -265,6 +269,52 @@ await check('client_summary.view is its own key, seeded to every role with clien
     assert.equal(await scalar(`select count(*)::int from app_client_summary_queue where client_id = $1`, [client]), 0, 'a refused read queues nothing');
   } finally {
     await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'client_summary.view', 'all')`, [role]);
+  }
+});
+
+await check('the seed reaches a Sales role holding followups.view without clients.view', async () => {
+  // Replays the migration's seed on a role made for it (the fixture's roles all hold clients.view).
+  const ws = await scalar(`select id from app_workspaces where kind = 'sales'`);
+  const role = await scalar(`insert into app_workspace_roles(workspace_id, key, name_en, name_ar) values ($1, 'tasks_only', 'Tasks only', 'المهام فقط') returning id`, [ws]);
+  try {
+    await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'followups.view', 'own')`, [role]);
+    await load('_client_summary_permission.sql');
+    assert.equal(await scalar(`select scope from app_workspace_role_permissions where role_id = $1 and permission_key = 'client_summary.view'`, [role]), 'all');
+  } finally {
+    await q(`delete from app_workspace_role_permissions where role_id = $1`, [role]);
+    await q(`delete from app_workspace_roles where id = $1`, [role]);
+  }
+});
+
+await check('a new task queues no background summary while no active person holds client_summary.view through a role', async () => {
+  await db.exec(`DROP TRIGGER IF EXISTS zz_alk_client_summary_task ON public.records;
+    CREATE TRIGGER zz_alk_client_summary_task AFTER INSERT ON public.records FOR EACH ROW EXECUTE FUNCTION app_private.client_summary_task_trigger();`);
+  const followups = await scalar(`select id from models where name = 'followups'`);
+  assert.ok(followups, 'the fixture has the follow-up task model');
+  const clientModel = await scalar(`select id from models where name = 'clients'`);
+  const newTask = async (n) => {
+    const client = uuid(n);
+    await q(`insert into records(id, model_id, data) values ($1, $2, '{"client_name":"Summary client"}')`, [client, clientModel]);
+    await q(`insert into records(model_id, data) values ($1, $2)`, [followups, JSON.stringify({ client_id: client, followup_status: 'open' })]);
+    return scalar(`select count(*)::int from app_client_summary_queue where client_id = $1`, [client]);
+  };
+  assert.equal(await scalar(`select app_private.client_summary_has_readers()`), true);
+  assert.equal(await newTask(731), 1, 'a role holder exists: the task queues its client');
+  const held = await q(`select rp.* from app_workspace_role_permissions rp where rp.permission_key = 'client_summary.view'`);
+  await q(`delete from app_workspace_role_permissions where permission_key = 'client_summary.view'`);
+  try {
+    assert.equal(await scalar(`select app_private.client_summary_has_readers()`), false, 'a system owner alone is not counted');
+    assert.equal(await newTask(732), 0, 'nobody\'s role shows the summary: nothing is queued, nothing is spent');
+    for (const r of held) await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'client_summary.view', $2)`, [r.role_id, r.scope]);
+    // The roles hold it again, but their only member (the agent) is inactive: still nobody.
+    await q(`update users set is_active = false where id = $1`, [PEOPLE.agent]);
+    try { assert.equal(await scalar(`select app_private.client_summary_has_readers()`), false, 'an inactive member is not counted'); }
+    finally { await q(`update users set is_active = true where id = $1`, [PEOPLE.agent]); }
+    assert.equal(await scalar(`select app_private.client_summary_has_readers()`), true);
+  } finally {
+    await q(`delete from app_workspace_role_permissions where permission_key = 'client_summary.view'`);
+    for (const r of held) await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'client_summary.view', $2)`, [r.role_id, r.scope]);
+    await db.exec(`DROP TRIGGER zz_alk_client_summary_task ON public.records; DELETE FROM app_client_summary_queue;`);
   }
 });
 

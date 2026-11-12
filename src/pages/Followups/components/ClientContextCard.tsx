@@ -10,7 +10,9 @@
 //
 // The summary is its own feature: Sales `client_summary.view` (AI-10). Without it
 // nothing is read or queued and no summary part is drawn; the history buttons stay,
-// because they follow their own access, not the summary's.
+// because they follow their own access, not the summary's. A refusal from the database
+// (42501: the key was taken away since the page loaded, or not this client) hides the
+// summary part the same way, quietly, with no error and no retry.
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { History, PhoneCall, MessageCircle, Sparkles, RefreshCw, Loader2 } from 'lucide-react';
@@ -19,7 +21,7 @@ import { useAppStore } from '@/stores/appStore';
 import TimelinePanel from './TimelinePanel';
 import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
-import { loadSavedSummary, requestSummaryRewrite, type SavedClientSummary } from '@/lib/clientSummary/client';
+import { loadSavedSummary, requestSummaryRewrite, summaryRefused, type SavedClientSummary } from '@/lib/clientSummary/client';
 import { startClientSummaryPolling } from '@/lib/clientSummary/poll';
 import { aiSupportContact, featurePlanText } from '@/lib/aiUsage/client';
 import WalletBudgetNotice from '@/lib/aiUsage/WalletBudgetNotice';
@@ -46,7 +48,9 @@ interface ClientContextCardProps {
 export default function ClientContextCard({ clientId, client, currentFollowupId, phones, summaryApi = defaultSummaryApi }: ClientContextCardProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
-  const canSummary = useCan('sales', 'client_summary.view') !== 'none';
+  const allowed = useCan('sales', 'client_summary.view') !== 'none';
+  const [refused, setRefused] = useState(false);
+  const canSummary = allowed && !refused;
   const [modal, setModal] = useState<'followups' | 'calls' | 'whatsapp' | null>(null);
   // A past record picked from the timeline — opened in a read/edit modal on top
   // of the popup so the rep sees its full details without leaving the workspace.
@@ -86,11 +90,15 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       },
       onError: (error) => {
         if (generationRef.current !== generation) return;
+        if (summaryRefused(error)) { stopPolling(); setRefused(true); return; }
         console.error('Client summary polling failed; a slow retry is scheduled:', error);
         setLoadError(error instanceof Error ? error.message : String(error));
       },
     });
   }, [summaryApi, stopPolling]);
+
+  // A refusal belongs to one client; the next client asks again.
+  useEffect(() => { setRefused(false); }, [clientId]);
 
   useEffect(() => {
     const generation = ++generationRef.current;
@@ -108,6 +116,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         if (checked.pending && !checked.not_in_plan) follow(clientId, generation);
       } catch (error) {
         if (generationRef.current !== generation) return;
+        if (summaryRefused(error)) { setRefused(true); return; }
         console.error('Client summary loading failed:', error);
         setLoadError(error instanceof Error ? error.message : String(error));
         follow(clientId, generation, 60_000);
@@ -132,6 +141,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       })
       .catch((error: unknown) => {
         if (generationRef.current !== generation) return;
+        if (summaryRefused(error)) { setRefused(true); return; }
         console.error('Client summary rewrite could not be queued:', error);
         setLoadError(error instanceof Error ? error.message : String(error));
         follow(clientId, generation, 60_000);

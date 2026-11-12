@@ -84,6 +84,45 @@ describe('client summary permission', () => {
     await act(async () => renderer.unmount());
   });
 
+  it.each(['en', 'ar'] as const)('hides the summary part quietly when the database refuses (42501), keeping the history buttons (%s)', async (language) => {
+    state.language = language;
+    const api: ClientSummaryApi = {
+      load: vi.fn(async () => { throw Object.assign(new Error('Permission required'), { code: '42501' }); }),
+      refresh: vi.fn(async () => undefined),
+    };
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<MemoryRouter><ClientContextCard
+        clientId="client-1" client={{ client_stage: 'Interested' }} currentFollowupId="followup-1" phones={[]} summaryApi={api}
+      /></MemoryRouter>);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    expect(api.load).toHaveBeenCalledTimes(1);
+    expect(state.poll).not.toHaveBeenCalled();
+    const shown = text(renderer);
+    expect(shown).not.toContain(language === 'en' ? 'Client summary' : 'ملخص العميل');
+    expect(shown).not.toContain(language === 'en' ? 'Try again' : 'إعادة المحاولة');
+    expect(shown).not.toContain(language === 'en' ? 'Could not load' : 'تعذّر تحميل');
+    expect(shown).toContain(language === 'en' ? 'Previous follow-ups' : 'المتابعات السابقة');
+    expect(shown).toContain(language === 'en' ? 'Previous calls' : 'المكالمات السابقة');
+    expect(shown).toContain(language === 'en' ? 'WhatsApp chat' : 'محادثة الواتساب');
+    await act(async () => renderer.unmount());
+  });
+
+  it('still shows a retry for an ordinary failure', async () => {
+    const api: ClientSummaryApi = { load: vi.fn(async () => { throw new Error('network'); }), refresh: vi.fn(async () => undefined) };
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<MemoryRouter><ClientContextCard
+        clientId="client-1" client={{}} currentFollowupId="followup-1" phones={[]} summaryApi={api}
+      /></MemoryRouter>);
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    expect(text(renderer)).toContain('Try again');
+    expect(state.poll).toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
   it('reads and shows the summary with client_summary.view', async () => {
     const { renderer, api } = await mount({ ...baseSummary, summary: 'A saved summary.', stale: false });
     expect(api.load).toHaveBeenCalledWith('client-1', false);

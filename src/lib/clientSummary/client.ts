@@ -255,11 +255,16 @@ export interface SavedClientSummary {
   support?: { email?: unknown; phone?: unknown };
 }
 
+/** A database error with its code kept, so the card can tell a refusal (42501) from a failure. */
+const dbError = (error: { message: string; code?: string }): Error & { code?: string } => Object.assign(new Error(error.message), { code: error.code });
+/** The database refused: no client_summary.view, or not this client's (AI-10). */
+export const summaryRefused = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === '42501';
+
 /** The saved summary; with `check`, also look for newer activity and queue an update. */
 export async function loadSavedSummary(clientId: string, check: boolean): Promise<SavedClientSummary> {
   if (!supabase) throw new Error('Sales backend is not configured.');
   const { data, error } = await supabase.rpc('app_client_summary', { p_client: clientId, p_check: check });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error);
   const saved = data as SavedClientSummary;
   return {
     ...saved,
@@ -275,5 +280,5 @@ export async function loadSavedSummary(clientId: string, check: boolean): Promis
 export async function requestSummaryRewrite(clientId: string): Promise<void> {
   if (!supabase) throw new Error('Sales backend is not configured.');
   const { error } = await supabase.rpc('app_client_summary_refresh', { p_client: clientId });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error);
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission } from '@/hooks/usePermission';
@@ -118,7 +118,15 @@ export default function ManualClientPage() {
     () => models.filter((m) => m.name === 'all_projects').flatMap((m) => records[m.id] ?? []),
     [models, records],
   );
-  const [draft, setDraft, clearDraft] = useDraft<ManualClientDraft>('sales-manual-client', EMPTY);
+  // A link that names the client (Brokers' «إضافة العميل»: ?name=&phone=) fills those boxes, only when the form has
+  // no draft of its own: a draft the person typed always wins (L4.4).
+  const [searchParams] = useSearchParams();
+  const linked = useMemo<ManualClientDraft>(() => ({
+    ...EMPTY,
+    name: (searchParams.get('name') ?? '').trim().slice(0, 200),
+    phone: (searchParams.get('phone') ?? '').trim().slice(0, 40),
+  }), [searchParams]);
+  const [draft, setDraft, clearDraft] = useDraft<ManualClientDraft>('sales-manual-client', linked);
   const form = useStandardForm();
   const [saving, setSaving] = useState(false);
   // After a save: where to go once «تم الحفظ» has shown, and the values to keep on screen meanwhile.

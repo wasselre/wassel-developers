@@ -378,6 +378,34 @@ async function checkClientReady(browser, width, height, lang) {
   await close(opened, label);
 }
 
+/**
+ * Brokers' «إضافة العميل» opens the form as /model/clients/new?name=&phone=: those boxes start filled, a draft the
+ * person already typed wins over the link, and the filled client saves with the same fields.
+ */
+async function checkClientLinked(browser) {
+  const t = TEXT.ar;
+  const label = 'client-linked';
+  const link = `?screen=client&name=${encodeURIComponent('عميل الوسيط (تجريبي)')}&phone=${encodeURIComponent('+966501234567')}`;
+  const opened = await openPage(browser, 1366, 900, link);
+  const { page } = opened;
+  await expectVisible(page.getByRole('heading', { level: 1, name: t.clientTitle }), `${label}: no page title`);
+  if (await textbox(page, t.name).inputValue() !== 'عميل الوسيط (تجريبي)') throw new Error(`${label}: the name from the link is not in its box`);
+  if (await textbox(page, t.phone).inputValue() !== '050 123 4567') throw new Error(`${label}: the phone from the link is not in its box (${await textbox(page, t.phone).inputValue()})`);
+  await checkBasics(page, label, 1366, 1);
+  // The person's own typing becomes the draft; the same link opened again keeps it.
+  await textbox(page, t.name).fill('اسم كتبه المستخدم');
+  await page.reload({ waitUntil: 'networkidle' });
+  if (await textbox(page, t.name).inputValue() !== 'اسم كتبه المستخدم') throw new Error(`${label}: the link replaced the person's own draft`);
+  await textbox(page, t.name).fill('عميل الوسيط (تجريبي)');
+  await page.getByRole('radio', { name: 'مشروع تجريبي ب', exact: true }).click();
+  await page.getByRole('button', { name: t.save, exact: true }).click();
+  await page.waitForSelector('[data-destination="client"]', { timeout: 6000 });
+  const [record] = await saves(page);
+  if (record?.data?.client_name !== 'عميل الوسيط (تجريبي)' || record?.data?.phone_number !== '+966501234567') throw new Error(`${label}: saved ${JSON.stringify(record?.data)}`);
+  await close(opened, label);
+  console.log(`ok ${label}: ?name=&phone= fill the boxes, a typed draft wins over the link, and the client saves with them`);
+}
+
 async function checkClientMore(browser) {
   // Back returns where the person came from.
   let opened = await openPage(browser, PHONE_WIDTH, 844, '?screen=client');
@@ -688,6 +716,7 @@ async function main() {
       }
     }
     await checkClientMore(browser);
+    await checkClientLinked(browser);
     await checkVisitChat(browser);
     if (outside.length) throw new Error(`forms preview: requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok forms preview: no request to another origin, /api or /rest');

@@ -176,8 +176,13 @@ async function checkStatus(page, origin, width, status) {
     await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
     if (!(await page.locator('button[data-tone="main"]:visible').textContent()).includes('عميل جديد')) throw new Error(`${label}: the first action is not «عميل جديد»`);
   } else if (status === 'failed') {
-    await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
-    if (!await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).isVisible()) throw new Error(`${label}: no retry`);
+    // UI-MW-2: no follow-ups data is an account condition: the no-access state with the old sentence and who gives
+    // access, never a retry that cannot work.
+    const box = page.locator('.standard-state--no-access');
+    await box.waitFor({ state: 'visible' });
+    const text = await box.textContent();
+    if (!text.includes('بيانات المتابعات غير متاحة لهذا الحساب.') || !text.includes('يمنحك الوصول')) throw new Error(`${label}: «${text}»`);
+    if (await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).count()) throw new Error(`${label}: promises a retry`);
   } else {
     await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
   }
@@ -210,6 +215,12 @@ async function checkReady(page, origin, width, lang) {
   // The main button is the first card's action.
   const first = await page.locator('button[data-tone="main"]').first().evaluate((e) => e.closest('section')?.id || e.closest('section')?.getAttribute('aria-labelledby'));
   if (first !== 'my-work-calls') throw new Error(`${label}: the main button is in ${first}, not on the first call`);
+  // BW-1: the first call already happened (the client called), so its one action records the result.
+  if (!/(سجّل النتيجة|Record the result)/.test(await page.locator('button[data-tone="main"]').first().textContent())) throw new Error(`${label}: the first call's main action is not «سجّل النتيجة»`);
+  // BW-2: the «متأخرة» header counts the whole group, as the counter's late line does.
+  const lateHeader = (await page.locator('#my-work-group-late').textContent()).match(/\d+/)?.[0];
+  const lateLine = (await page.locator('.my-work-counter__late').first().textContent()).match(/\d+/)?.[0];
+  if (lateHeader !== lateLine) throw new Error(`${label}: the late header says ${lateHeader}, the counter ${lateLine}`);
   const number = await page.locator('.my-work-card__phone').first().textContent();
   if (!/^05\d \d{3} \d{4}$/.test(number)) throw new Error(`${label}: a phone reads ${number}`);
   if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
@@ -280,6 +291,27 @@ async function checkReady(page, origin, width, lang) {
   console.log(`ok ${label}: L6 order (calls, messages, quality, counters, lane: now, late, today), counters match their list with red late lines, red late edge and words, main on the first call, 050 000 1234 phones, ${basics}; counters open lanes, kind and search in the URL and kept by back (F5), no-reply sheet with its error then saved, quality acknowledged, all follow-ups ${phone ? 'cards' : 'table'} with a removable filter chip`);
 }
 
+/** BW-3 / RV-MW-1 and RV-MW-2: a refused save says why and the closed message leaves; a board failure is not "empty". */
+async function checkFailures(page, origin, width) {
+  const label = `mywork-${width}-failures`;
+  await open(page, origin, width, '?fail=save');
+  const messages = page.locator('section[aria-labelledby="my-work-messages"] .my-work-card');
+  await messages.first().waitFor({ state: 'visible' });
+  const before = await messages.count();
+  await messages.first().getByRole('button', { name: 'لا يحتاج رداً', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('radio').first().click();
+  await sheet.getByRole('button', { name: 'حفظ', exact: true }).click();
+  await sheet.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  if (!(await sheet.getByTestId('save-failure-detail').textContent()).includes('already answered')) throw new Error(`${label}: the server's reason is not shown`);
+  await page.waitForFunction((n) => document.querySelectorAll('section[aria-labelledby="my-work-messages"] .my-work-card').length === n - 1, before);
+  await sheet.getByRole('button', { name: 'إغلاق', exact: true }).first().click();
+  await open(page, origin, width, '?status=empty&fail=board');
+  await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  if (await page.locator('.standard-screen-state').getAttribute('data-status') !== 'ready') throw new Error(`${label}: a board failure shows as empty`);
+  console.log(`ok ${label}: a refused save shows the reason and the closed message leaves; a board failure shows its banner, not the empty state`);
+}
+
 async function checkRoles(page, origin, width) {
   const label = `mywork-${width}-roles`;
   await open(page, origin, width, '?role=manager');
@@ -323,6 +355,7 @@ async function main() {
     for (const width of [390, 1366]) {
       for (const lang of ['ar', 'en']) await checkReady(page, server.origin, width, lang);
       await checkRoles(page, server.origin, width);
+      await checkFailures(page, server.origin, width);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

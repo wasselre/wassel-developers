@@ -16,7 +16,7 @@ import { useListState } from '@/components/ui/standard/useListState';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { loadSalesPolicy } from '@/lib/appSales/client';
 import { useAccessStore } from '@/lib/access/useAccess';
-import { whatsappUrl } from '@/lib/phone';
+import { telUrl, whatsappUrl } from '@/lib/phone';
 import { rowsById } from '@/lib/records/largeCollections';
 import { fieldBySlug } from '@/pages/Clients/lib/clientView';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
@@ -29,7 +29,7 @@ import { ALL_FOLLOWUP_FILTERS, AllFollowups } from './components/work/AllFollowu
 import { matchingObligations, showsWaitingMessages, useResponseBoard, WaitingMessages } from './components/work/WaitingMessages';
 import { DutyLine, QualityCorrections } from './components/work/WorkNotices';
 import { AppointmentsList, TaskLaneList, WORK_PAGE } from './components/work/WorkLists';
-import { WorkTaskCard } from './components/work/WorkTaskCard';
+import { recordsFirst, WorkTaskCard } from './components/work/WorkTaskCard';
 import { lateCount, WORK_LANES, type WorkLane } from './components/work/workRules';
 import { workText } from './components/work/workText';
 import '@/components/ui/standard/tokens.css';
@@ -42,8 +42,12 @@ const idOf = (v: unknown): string => String(Array.isArray(v) ? v[0] ?? '' : v ??
 const EXTRAS = ['kind', ...ALL_FOLLOWUP_FILTERS];
 const TEAM = 'team';
 
-/** A card has an action to press: a call button (disabled without a number) or a WhatsApp way in. */
-const hasAction = (task: FollowupTask) => task.channel !== 'whatsapp' || Boolean(task.clientId) || Boolean(whatsappUrl(task.phone));
+/**
+ * A card has an action the person can press (BW-4): «سجّل النتيجة», a call with a number to dial, or a WhatsApp way in.
+ * A call card without a number has only a disabled button, so the main button moves on.
+ */
+const hasAction = (task: FollowupTask, contactSatisfied: boolean) => recordsFirst(task, contactSatisfied)
+  || (task.channel === 'whatsapp' ? Boolean(task.clientId) || Boolean(whatsappUrl(task.phone)) : Boolean(telUrl(task.phone)));
 
 /**
  * My Work («عملي»), the Sales workspace home (L6, "what do I do now"). From the top: the title with today's date, the
@@ -160,7 +164,7 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
   const messagesShown = showsWaitingMessages(responses.board, messages.length, responses.failures);
 
   // P1.2: one main button — the first card on the screen that has an action; «عميل جديد» when there is none.
-  const firstActionable = (items: FollowupTask[]) => items.find(hasAction)?.followupId ?? null;
+  const firstActionable = (items: FollowupTask[]) => items.find((task) => hasAction(task, rawTasks.get(task.followupId)?.data.initial_contact_satisfied === true))?.followupId ?? null;
   const callsMain = firstActionable(callsShown);
   const messagesMain = !callsMain && messagesShown && messages.some((o) => o.chat_record_id || o.client_id);
   const laneMain = !callsMain && !messagesMain && (lane === 'calls' || lane === 'whatsapp')
@@ -174,10 +178,13 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
     return option ? (isAr ? option.label_ar : option.label_en) || value : value;
   };
 
-  const nothing = !followups.length && !allAppointments.length && !(responses.board?.obligations.length);
+  // RV-MW-2: a waiting-messages load failure is not "nothing to do": the screen stays to show its banner.
+  const nothing = !followups.length && !allAppointments.length && !(responses.board?.obligations.length) && !responses.failures;
+  // UI-MW-2: no follow-ups data is an account condition, not a failure a retry can fix: the no-access state says who
+  // gives access (S4), with the old sentence.
+  const unavailable = !models.some((m) => m.name === 'followups');
   const status: ScreenStatus = !initialized ? 'loading'
-    : !models.some((m) => m.name === 'followups') ? 'failed'
-      : accessReady && !canOpen ? 'no-access'
+    : unavailable || (accessReady && !canOpen) ? 'no-access'
         : nothing ? (responses.settled ? 'empty' : 'loading')
           : 'ready';
   const openNewClient = () => navigate('/model/clients/new');
@@ -218,6 +225,7 @@ export default function AppMyWork({ simple = false }: { simple?: boolean } = {})
           action: simple ? undefined : { label: t.newClient, icon: <icons.plus />, onClick: openNewClient },
         }}
         failed={{ message: t.failed, onRetry: () => { window.location.reload(); } }}
+        noAccess={unavailable ? { message: t.unavailable } : undefined}
       >
         <div className="my-work">
           <div className="my-work-toolbar">

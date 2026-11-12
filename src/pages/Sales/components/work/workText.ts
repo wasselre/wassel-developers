@@ -8,7 +8,8 @@ export const WORK_TEXT = {
   ar: {
     title: 'عملي',
     loading: 'جارٍ تحميل العمل…',
-    failed: 'بيانات المتابعات غير متاحة لهذا الحساب. لم يتغير شيء في بياناتك. اضغط «إعادة المحاولة».',
+    failed: 'تعذر تحميل عملك. لم يتغير شيء في بياناتك. اضغط «إعادة المحاولة».',
+    unavailable: 'بيانات المتابعات غير متاحة لهذا الحساب.',
     empty: 'لا يوجد عمل لك الآن. ستظهر هنا مكالماتك ورسائلك ومتابعاتك عند وصولها.',
     emptyAdd: 'يمكنك إضافة عميل جديد الآن.',
     policyFailed: 'تعذر تحميل هدف سرعة الاستجابة. الأوقات المعروضة مؤقتة حتى استعادة الإعدادات.',
@@ -31,6 +32,7 @@ export const WORK_TEXT = {
     callsEmpty: 'لا توجد مكالمات تنتظر نتيجة أو معاودة اتصال.',
     // Task card
     call: 'اتصال',
+    record: 'سجّل النتيجة',
     noNumber: 'لا يوجد رقم للاتصال.',
     whatsapp: 'واتساب',
     task: 'المهمة',
@@ -135,7 +137,8 @@ export const WORK_TEXT = {
   en: {
     title: 'My Work',
     loading: 'Loading your work…',
-    failed: 'Follow-up data is unavailable for this account. None of your data changed. Press “Try again”.',
+    failed: 'Your work could not be loaded. None of your data changed. Press “Try again”.',
+    unavailable: 'Follow-up data is unavailable for this account.',
     empty: 'You have no work right now. Your calls, messages and follow-ups will appear here as they arrive.',
     emptyAdd: 'You can add a new client now.',
     policyFailed: 'The response target could not be loaded. Displayed timings are provisional until settings recover.',
@@ -156,6 +159,7 @@ export const WORK_TEXT = {
     calls: 'Calls',
     callsEmpty: 'No calls are waiting for a result or a callback.',
     call: 'Call',
+    record: 'Record the result',
     noNumber: 'There is no number to call.',
     whatsapp: 'WhatsApp',
     task: 'Task',

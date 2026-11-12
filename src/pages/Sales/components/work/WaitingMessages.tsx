@@ -119,7 +119,7 @@ export function WaitingMessages({ language, board, failures, reload, all, search
   const [note, setNote] = useState('');
   const [due, setDue] = useState('');
   const [error, setError] = useState('');
-  const [failure, setFailure] = useState<{ attempt: number } | null>(null);
+  const [failure, setFailure] = useState<{ attempt: number; detail: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [closedFailure, setClosedFailure] = useState(0);
   const timeZone = board?.timezone || RIYADH_TIME_ZONE;
@@ -133,6 +133,8 @@ export function WaitingMessages({ language, board, failures, reload, all, search
     );
   }
   const lateCount = list.filter((o) => isLate(o, now)).length;
+  // BW-4: the main button goes to the first message that has a conversation to open.
+  const mainId = list.find((o) => o.chat_record_id || o.client_id)?.id ?? null;
   const person = (id: string | null) => {
     const user = users.find((u) => u.id === id);
     return user ? (isAr ? user.name_ar || user.name_en : user.name_en || user.name_ar) : t.unassigned;
@@ -147,11 +149,12 @@ export function WaitingMessages({ language, board, failures, reload, all, search
     setFailure(null);
   };
   const close = () => { if (!busy) setSheet(null); };
-  const submit = async () => {
-    if (!sheet) return;
+  /** Saves; true when saved. A failure keeps the sheet with the reason and reloads the board (BW-3, RV-MW-1). */
+  const submit = async (): Promise<boolean> => {
+    if (!sheet) return false;
     const dueIso = zonedToIso(due, timeZone);
     const problem = sheet.mode === 'no_reply' ? noReplyError(reason, note, isAr) : promiseError(dueIso, note, Date.now(), isAr);
-    if (problem) { setError(problem); return; }
+    if (problem) { setError(problem); return false; }
     setError('');
     setBusy(true);
     try {
@@ -160,10 +163,14 @@ export function WaitingMessages({ language, board, failures, reload, all, search
       setFailure(null);
       setSheet(null);
       await reload().catch(() => undefined);
+      return true;
     } catch (reasonForFailure) {
       console.error('[response board] could not save', reasonForFailure);
-      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1 }));
-      throw reasonForFailure;
+      const detail = reasonForFailure instanceof Error ? reasonForFailure.message : String(reasonForFailure);
+      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, detail }));
+      // A message a colleague already closed leaves the list behind the sheet.
+      await reload().catch(() => undefined);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -180,7 +187,7 @@ export function WaitingMessages({ language, board, failures, reload, all, search
       )}
       {!list.length ? <p className="my-work-section__empty">{t.messagesEmpty}</p> : (
         <ul className="my-work-list">
-          {list.map((o, index) => {
+          {list.map((o) => {
             const late = isLate(o, now);
             const left = countdown(o.due_at, now);
             const conversation = o.chat_record_id
@@ -217,7 +224,7 @@ export function WaitingMessages({ language, board, failures, reload, all, search
                 </div>
                 <div className="my-work-card__actions">
                   {conversation && (
-                    <Button tone={mainFirst && index === 0 ? 'main' : 'secondary'} icon={<icons.whatsapp />} onClick={conversation}>{t.openConversation}</Button>
+                    <Button tone={mainFirst && o.id === mainId ? 'main' : 'secondary'} icon={<icons.whatsapp />} onClick={conversation}>{t.openConversation}</Button>
                   )}
                   <Button tone="quiet" icon={<MessageSquareOff aria-hidden="true" />} aria-haspopup="dialog" onClick={() => open('no_reply', o)}>{t.noReply}</Button>
                   <Button
@@ -239,14 +246,22 @@ export function WaitingMessages({ language, board, failures, reload, all, search
         open={sheet !== null}
         onClose={close}
         title={sheet ? `${sheet.mode === 'no_reply' ? t.noReply : t.promiseTitle} · ${sheet.obligation.client_name || t.newContact}` : t.noReply}
-        primary={{ label: t.save, onClick: submit, busy }}
+        primary={{ label: t.save, onClick: async () => { await submit(); }, busy }}
         secondary={{ label: t.cancel, onClick: close }}
         closeBlocked={busy}
       >
         {sheet && (
           <div className="my-work-sheet">
             {failure && (
-              <FailureBanner message={t.saveFailed} attempt={failure.attempt} onRetry={submit} onClose={() => setFailure(null)} />
+              <div className="my-work-sheet__part">
+                <FailureBanner
+                  message={t.saveFailed}
+                  attempt={failure.attempt}
+                  onRetry={async () => { if (!(await submit())) throw new Error(t.saveFailed); }}
+                  onClose={() => setFailure(null)}
+                />
+                {failure.detail && <p className="my-work-sheet__error" data-testid="save-failure-detail">{failure.detail}</p>}
+              </div>
             )}
             {sheet.mode === 'no_reply' ? (
               <div className="my-work-sheet__part">

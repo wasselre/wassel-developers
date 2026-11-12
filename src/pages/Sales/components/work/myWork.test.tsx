@@ -131,6 +131,14 @@ describe('My Work screen', () => {
     }
   });
 
+  it('records the result first on a call that already happened (BW-1), and counts whole groups (BW-2)', () => {
+    const html = render();
+    const first = html.slice(html.indexOf('id="my-work-calls"'), html.indexOf('id="my-work-messages"') > 0 ? html.indexOf('id="my-work-messages"') : undefined);
+    expect(first).toContain('سجّل النتيجة');
+    expect(html.indexOf('سجّل النتيجة')).toBeLessThan(html.indexOf('data-tone="main"') + 400);
+    expect(html).toMatch(/id="my-work-group-today">اليوم <bdi dir="auto">44<\/bdi>/);
+  });
+
   it('shows the hot lead countdown and the incoming call badge', () => {
     const html = render();
     expect(html).toContain(`data-task="${WORK_HOT_TASK_ID}"`);

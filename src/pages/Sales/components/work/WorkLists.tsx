@@ -56,13 +56,17 @@ export function TaskLaneList({ tasks, now, limit, onLimitChange, language, rende
   const t = workText(language);
   if (!tasks.length) return <EmptyState message={emptyText} />;
   const shown = Math.min(Math.max(limit, WORK_PAGE), tasks.length);
-  const groups = groupWork(tasks.slice(0, shown), now);
+  // BW-2: each header counts its whole group, as the counters do; only the loaded cards are drawn.
+  const loaded = new Set(tasks.slice(0, shown).map((task) => task.followupId));
+  const groups = groupWork(tasks, now)
+    .map((entry) => ({ ...entry, size: entry.tasks.length, tasks: entry.tasks.filter((task) => loaded.has(task.followupId)) }))
+    .filter((entry) => entry.tasks.length > 0);
   const firstId = tasks[0]!.followupId;
   return (
     <>
-      {groups.map(({ group, tasks: inGroup }) => (
+      {groups.map(({ group, size, tasks: inGroup }) => (
         <section key={group} className={`my-work-group my-work-group--${group}`} aria-labelledby={`my-work-group-${group}`}>
-          <h3 id={`my-work-group-${group}`}>{t.groups[group]} <Num>{inGroup.length}</Num></h3>
+          <h3 id={`my-work-group-${group}`}>{t.groups[group]} <Num>{size}</Num></h3>
           <ul className="my-work-list">{inGroup.map((task) => renderCard(task, task.followupId === firstId))}</ul>
         </section>
       ))}

@@ -66,6 +66,11 @@ function HotCountdown({ createdAtISO, minutes, language }: { createdAtISO: strin
   );
 }
 
+/** BW-1: the card's one action is «سجّل النتيجة» instead of the call. */
+export function recordsFirst(task: Pick<FollowupTask, 'callSlot'>, contactSatisfied: boolean): boolean {
+  return task.callSlot === 'register' || task.callSlot === 'client_called' || contactSatisfied;
+}
+
 export function WorkTaskCard({
   task, tier, now, language, returnTo, navigate, onWhatsApp, onOpenChat,
   hotLeadMinutes = HOT_LEAD_SLA_MS / 60_000, callback = false, contactSatisfied = false, main = false,
@@ -105,8 +110,11 @@ export function WorkTaskCard({
   const when = fullWhen(task.scheduledISO, now, language);
   const shownPhone = task.phone ? (normalizePhone(latinDigits(task.phone)) ? formatPhone(task.phone) : latinDigits(task.phone)) : '';
 
-  // The one action (L6.1).
-  const tone = main ? 'main' : 'secondary';
+  // The one action (L6.1). BW-1: when the call already happened (an incoming call to record, a client who called about
+  // this task, an answered inbound call), the action records the result; calling back stays as a quiet second button,
+  // so no outbound call tap is logged by mistake.
+  const recordFirst = recordsFirst(task, contactSatisfied);
+  const tone = recordFirst ? 'quiet' : main ? 'main' : 'secondary';
   let action;
   if (isWhatsApp) {
     const wa = whatsappUrl(task.phone);
@@ -130,6 +138,9 @@ export function WorkTaskCard({
       </Button>
     );
   }
+  const record = recordFirst
+    ? <Button tone={main ? 'main' : 'secondary'} icon={<icons.tasks />} onClick={openTask}>{t.record}</Button>
+    : null;
 
   const chips: Array<{ key: string; tone: 'danger' | 'sand' | 'quiet'; icon?: ReactNode; text: ReactNode; title?: string }> = [];
   // P11.2: late is said in words with how late («متأخرة ساعتين»), on hot leads too.
@@ -188,8 +199,9 @@ export function WorkTaskCard({
         )}
       </div>
       <div className="my-work-card__actions">
+        {record}
         {action}
-        {chat && (
+        {chat && !recordFirst && (
           <Button tone="quiet" title={t.taskTitle} aria-label={t.taskTitle} icon={<ArrowUpRight aria-hidden="true" />} onClick={openTask}>{t.task}</Button>
         )}
       </div>

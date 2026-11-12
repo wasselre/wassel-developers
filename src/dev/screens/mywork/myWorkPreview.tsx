@@ -28,6 +28,7 @@ if (!import.meta.env.DEV) throw new Error('My Work design preview is development
  *   ?mode=simple                             the field rep's simple view (no team switch, no «عميل جديد»)
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4), set up through the store the screen reads
  *   ?lang=en                                 English
+ *   ?fail=save|board                         a refused save in the message sheets, or a waiting-messages load failure
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused, and every
  * backend call the screen makes is answered by the sample data below.
  */
@@ -38,6 +39,7 @@ const simple = params.get('mode') === 'simple';
 const statuses: WorkFixtureStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: WorkFixtureStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
+const fail = params.get('fail');
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
@@ -78,7 +80,15 @@ installLevelZeroPreviewRpc(async (name, args) => {
 });
 let board = fixture.board;
 installResponsePreviewRpc(async (name, args) => {
-  if (name === 'app_response_board') return board;
+  if (name === 'app_response_board') {
+    if (fail === 'board') throw new Error('The sample board is switched off.');
+    return board;
+  }
+  if ((name === 'app_obligation_no_reply_needed' || name === 'app_obligation_promise') && fail === 'save') {
+    // As when a colleague closed the message meanwhile: the save is refused and the message leaves the board.
+    board = { ...board, obligations: board.obligations.filter((o) => o.id !== args.p_id) };
+    throw new Error('This message was already answered.');
+  }
   if (name === 'app_obligation_no_reply_needed' || name === 'app_obligation_promise') {
     board = { ...board, obligations: board.obligations.filter((o) => o.id !== args.p_id) };
     return null;

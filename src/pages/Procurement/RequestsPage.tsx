@@ -48,7 +48,9 @@ export default function RequestsPage() {
   const data = loaded.data;
   const open = list.extras.open ?? '';
   const form = list.extras.form ?? '';
-  const showingList = !open && form !== 'new';
+  // The form opens only for those who may raise a request, as the old button did, even from a typed address.
+  const creating = form === 'new' && Boolean(data?.can.create);
+  const showingList = !open && !creating;
   const rememberScroll = useKeepScroll(showingList);
   const toList = () => { list.setExtra('open', ''); list.setExtra('form', ''); };
   const openRequest = (id: string) => { rememberScroll(); list.setExtra('form', ''); list.setExtra('open', id); };
@@ -85,8 +87,8 @@ export default function RequestsPage() {
     ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={newRequest}>{t('طلب جديد', 'New request')}</Button> : undefined;
 
   return <div className="proc-std" dir={dir} aria-label={t('الطلبات', 'Requests')}>
-    {form === 'new' && <RequestFormPage onClose={toList} onSaved={async () => { toList(); await loaded.reload(); }} />}
-    {open && form !== 'new' && <RequestRecord id={open} editing={form === 'edit'} onBack={toList}
+    {creating && <RequestFormPage onClose={toList} onSaved={async () => { toList(); await loaded.reload(); }} />}
+    {open && !creating && <RequestRecord id={open} editing={form === 'edit'} onBack={toList}
       onEdit={(editing) => list.setExtra('form', editing ? 'edit' : '')} onChanged={() => void loaded.reload()} />}
     <div className="proc-std" hidden={!showingList}>
       <PageTop title={t('طلبات الشراء', 'Purchase requests')} count={status === 'ready' ? data?.requests.length : undefined}

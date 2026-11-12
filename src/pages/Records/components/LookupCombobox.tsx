@@ -233,7 +233,7 @@ export default function LookupCombobox({
               return (
                 <span
                   key={rec.id}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[13px] font-bold bg-copper/10 text-copper"
+                  className="records-lookup-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-copper/10 text-copper"
                 >
                   {renderLabel(rec)}
                   <button type="button" onClick={() => removeRecord(rec.id)} className="records-chip-x" aria-label={isAr ? 'إزالة' : 'Remove'}>

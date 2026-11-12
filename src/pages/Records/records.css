@@ -1049,3 +1049,8 @@
   white-space: nowrap;
   flex-wrap: nowrap;
 }
+
+/* The lookup's selected chips read at the standard's smallest size (13 px). */
+span.records-lookup-chip {
+  font-size: var(--standard-text-13);
+}

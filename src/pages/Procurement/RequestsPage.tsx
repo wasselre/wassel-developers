@@ -82,10 +82,9 @@ export default function RequestsPage() {
       render: ({ r }) => <span className="flex flex-col items-start gap-1">
         <Num className="text-sm font-bold text-brand-earth">{r.number}</Num>
         <span className="break-words">{r.title}</span>
-        {(r.origin === 'repair' || r.repair?.pending_update) && <span className="flex flex-wrap gap-1">
-          {r.origin === 'repair' && <Chip tone="sand">{word(ORIGIN, r.origin, isAr)}</Chip>}
-          {r.repair?.pending_update && <Chip tone="sand">{t('تحديث لإدارة الأملاك ينتظر', 'Update to Property management waiting')}</Chip>}
-        </span>}
+        {r.origin === 'repair' && <Chip tone="sand">{word(ORIGIN, r.origin, isAr)}</Chip>}
+        {/* A line, not a chip: the words are long and a chip keeps one line, so a narrow card would cut it. */}
+        {r.repair?.pending_update && <span className="text-sm font-bold text-brand-earth break-words">{t('تحديث لإدارة الأملاك ينتظر', 'Update to Property management waiting')}</span>}
       </span>,
     },
     { key: 'stage', label: t('المرحلة', 'Stage'), kind: 'status', phone: 'chip', value: (row) => row.r.stage,

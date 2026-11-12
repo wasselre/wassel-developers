@@ -1,6 +1,13 @@
-import { AlertTriangle, MapPin, CalendarPlus } from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
+import { MapPin, CalendarPlus } from 'lucide-react';
 import type { FollowUpTypeConfig } from '@/lib/salesProcess';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { phone as formatPhone } from '@/components/ui/standard/format';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import { Num } from '@/components/ui/standard/Num';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { fuLate, fuWhen } from '../standard';
 
 interface MissionHeaderProps {
   typeConfig: FollowUpTypeConfig | undefined;
@@ -16,100 +23,68 @@ interface MissionHeaderProps {
   showActions?: boolean;
 }
 
-function fmt(iso: unknown, isAr: boolean): string | null {
-  if (typeof iso !== 'string' || !iso.trim()) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-/** Top banner: the mission, the client, when it's due, and where they stand. */
+/**
+ * The top of the task (SPEC L2.1): who it is about (the h1), the task and its goal on one line, then where the
+ * client stands and when the task is due, with how late it is in words (P11.2).
+ */
 export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, attemptNumber, onRecordVisit, onBookAppointment, readOnly = false, showActions = true }: MissionHeaderProps) {
-  const isAr = useAppStore((s) => s.language === 'ar');
+  const lang = useStandardLanguage();
+  const isAr = lang === 'ar';
+  const narrow = useNarrowScreen();
 
   const title = typeConfig ? (isAr ? typeConfig.label_ar : typeConfig.label_en) : (typeKeyRaw ?? (isAr ? 'متابعة' : 'Follow-up'));
   const objective = typeConfig ? (isAr ? typeConfig.objective_ar : typeConfig.objective_en) : '';
-  const clientName = (client?.client_name as string) ?? (draft.client_name as string) ?? (isAr ? 'عميل' : 'Client');
+  // A number that is not a client yet is named by its number (a missed or incoming call).
+  const callerPhone = typeof draft.caller_phone === 'string' && draft.caller_phone ? formatPhone(draft.caller_phone) : '';
+  const clientName = (client?.client_name as string) ?? (draft.client_name as string) ?? (callerPhone || (isAr ? 'عميل' : 'Client'));
   const clientPhone = (client?.phone_number as string) ?? (draft.client_phone as string) ?? '';
   const stage = (client?.client_stage as string) ?? '';
   const status = (client?.client_status as string) ?? '';
   const priority = (draft.priority as string) ?? '';
-  const due = fmt(draft.scheduled_datetime, isAr);
-  const overdue =
-    typeof draft.scheduled_datetime === 'string' &&
-    draft.followup_status !== 'completed' &&
-    new Date(draft.scheduled_datetime).getTime() < Date.now();
+  const due = fuWhen(draft.scheduled_datetime, lang);
+  const late = draft.followup_status !== 'completed' ? fuLate(draft.scheduled_datetime, lang) : '';
+  const callPhone = typeof draft.call_phone === 'string' && draft.call_phone && draft.call_phone !== clientPhone ? draft.call_phone : '';
+
+  const subtitle = <>{title}{objective && <> · {isAr ? 'الهدف: ' : 'Goal: '}{objective}</>}</>;
 
   return (
-    <section className="card p-5" style={{ borderInlineStart: '5px solid #B8734F' }}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-copper">
-            {title}
-            {objective && <span className="font-normal text-charcoal/70"> · {isAr ? 'الهدف: ' : 'Goal: '}{objective}</span>}
-          </p>
-          <h1 className="mt-1.5 text-2xl font-bold text-chocolate">{clientName}</h1>
-          {typeof draft.call_list_badge === 'string' && draft.call_list_badge && (
-            <span className="mt-2 inline-block rounded-full bg-copper px-3 py-1 text-sm font-bold text-white">{draft.call_list_badge}</span>
-          )}
-          {clientPhone && <p dir="ltr" className="mt-0.5 text-start text-sm text-charcoal/70">{clientPhone}</p>}
-          {typeof draft.call_phone === 'string' && draft.call_phone && draft.call_phone !== clientPhone && (
-            <p className="mt-1 text-sm font-semibold text-copper">
-              {isAr ? 'اتصل على الرقم المسجّل: ' : 'Call the registered number: '}<span dir="ltr">{draft.call_phone.replace(/^966/, '0')}</span>
+    <div className="fu-stack" data-mission>
+      <PageTop title={clientName} subtitle={subtitle} phone={narrow} />
+      {(clientPhone || callPhone || (typeof draft.call_list_badge === 'string' && draft.call_list_badge)) && (
+        <div className="fu-stack">
+          {clientPhone && <p className="fu-text"><Num>{formatPhone(clientPhone)}</Num></p>}
+          {callPhone && (
+            <p className="fu-text fu-strong">
+              {isAr ? 'اتصل على الرقم المسجّل: ' : 'Call the registered number: '}<Num>{formatPhone(callPhone.replace(/^966/, '0'))}</Num>
             </p>
           )}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {stage && <Chip label={isAr ? 'المرحلة' : 'Stage'} value={stage} color="#B8734F" />}
-            {status && <Chip label={isAr ? 'الحالة' : 'Status'} value={status} color="#6B4226" />}
-            {priority && <Chip label={isAr ? 'الأولوية' : 'Priority'} value={priority} color="#B8734F" />}
-          </div>
-          {/* Rep actions — available on every step (record a client-reported visit,
-              or book a visit appointment). */}
-          {showActions && <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={onRecordVisit}
-              disabled={readOnly}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-copper/40 bg-copper/5 px-3 py-1.5 text-sm font-semibold text-copper transition hover:bg-copper/10 disabled:opacity-40"
-            >
-              <MapPin size={15} /> {isAr ? 'تسجيل زيارة' : 'Record a visit'}
-            </button>
-            <button
-              type="button"
-              onClick={onBookAppointment}
-              disabled={readOnly}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-copper/40 bg-copper/5 px-3 py-1.5 text-sm font-semibold text-copper transition hover:bg-copper/10 disabled:opacity-40"
-            >
-              <CalendarPlus size={15} /> {isAr ? 'حجز موعد' : 'Book an appointment'}
-            </button>
-          </div>}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-2 text-sm">
-          {due && (
-            <div className="text-end">
-              <span className="block text-xs text-charcoal/60">{isAr ? 'تاريخ الاستحقاق' : 'Due'}</span>
-              <span className={overdue ? 'inline-flex items-center gap-1 font-bold text-terracotta' : 'font-semibold text-charcoal'}>
-                {overdue && <AlertTriangle size={15} />}
-                {due}
-              </span>
-            </div>
-          )}
-          {attemptNumber != null && (
-            <span className="badge" style={{ backgroundColor: '#B8734F1A', color: '#6B4226' }}>
-              {isAr ? `المحاولة ${attemptNumber}` : `Attempt ${attemptNumber}`}
-            </span>
-          )}
-        </div>
+      )}
+      <div className="fu-chips">
+        {typeof draft.call_list_badge === 'string' && draft.call_list_badge && <StatusChip tone="sand">{draft.call_list_badge}</StatusChip>}
+        {stage && <StatusChip tone="sand">{isAr ? 'المرحلة: ' : 'Stage: '}{stage}</StatusChip>}
+        {status && <StatusChip tone="quiet">{isAr ? 'الحالة: ' : 'Status: '}{status}</StatusChip>}
+        {priority && <StatusChip tone="quiet">{isAr ? 'الأولوية: ' : 'Priority: '}{priority}</StatusChip>}
+        {attemptNumber != null && <StatusChip tone="quiet">{isAr ? 'المحاولة ' : 'Attempt '}<Num>{attemptNumber}</Num></StatusChip>}
       </div>
-    </section>
-  );
-}
-
-function Chip({ label, value, color }: { label: string; value: string; color: string }) {
-  return (
-    <span className="badge gap-1" style={{ backgroundColor: `${color}1A`, color }}>
-      <span className="font-normal opacity-70">{label}:</span>
-      <span className="font-bold">{value}</span>
-    </span>
+      {due && (
+        <p className="fu-text" data-due>
+          <span className="fu-meta">{isAr ? 'تاريخ الاستحقاق: ' : 'Due: '}</span>
+          <Num>{due}</Num>
+          {late && <> <StatusChip tone="danger">{late}</StatusChip></>}
+        </p>
+      )}
+      {/* Rep actions on every step (record a client-reported visit, or book a visit appointment). */}
+      {showActions && (
+        <div className="fu-row">
+          <Button tone="secondary" icon={<MapPin aria-hidden="true" />} disabledReason={readOnly ? (isAr ? 'هذه المتابعة للعرض فقط.' : 'This follow-up is read-only.') : undefined} onClick={onRecordVisit}>
+            {isAr ? 'تسجيل زيارة' : 'Record a visit'}
+          </Button>
+          <Button tone="secondary" icon={<CalendarPlus aria-hidden="true" />} disabledReason={readOnly ? (isAr ? 'هذه المتابعة للعرض فقط.' : 'This follow-up is read-only.') : undefined} onClick={onBookAppointment}>
+            {isAr ? 'حجز موعد' : 'Book an appointment'}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

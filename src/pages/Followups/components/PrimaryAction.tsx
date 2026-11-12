@@ -3,9 +3,13 @@ import { Copy, Check, MessageCircle, User, Calendar, Phone } from 'lucide-react'
 import MaqsamCallButton from '@/components/MaqsamCallButton';
 import { maqsamEnabled } from '@/lib/maqsam/client';
 import { useNavigate } from 'react-router-dom';
-import { useAppStore } from '@/stores/appStore';
 import type { PrimaryChannel } from '@/lib/salesProcess';
 import { telUrl } from '@/lib/phone';
+import { Button } from '@/components/ui/standard/Button';
+import { phone as formatPhone } from '@/components/ui/standard/format';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import { Num } from '@/components/ui/standard/Num';
+import { FuCard } from '../standard';
 
 interface PrimaryActionProps {
   channel: PrimaryChannel;
@@ -22,13 +26,18 @@ interface PrimaryActionProps {
   taskId?: string | null;
 }
 
+/** The phone call link drawn as the standard's secondary button (P1.1); it stays a real tel: link. */
+const CALL_CLASS = 'standard-button standard-button--secondary fu-call-link';
+
 /** Outreach uses the task's dialer mode; WhatsApp opens the client's conversation in the app. */
 export default function PrimaryAction({ channel, phones, clientId, appointmentId, onWhatsApp, onViewClient, nativeCall = false, taskId = null }: PrimaryActionProps) {
-  const isAr = useAppStore((s) => s.language === 'ar');
+  const lang = useStandardLanguage();
+  const isAr = lang === 'ar';
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const phone = phones[0] ?? '';
   const callHref = telUrl(phone);
+  const noContact = isAr ? 'لا يوجد رقم جوال لهذا العميل.' : 'This client has no mobile number.';
 
   const copyNumber = async () => {
     if (!phone) return;
@@ -39,74 +48,63 @@ export default function PrimaryAction({ channel, phones, clientId, appointmentId
     } catch { /* clipboard blocked — the number stays visible to copy manually */ }
   };
 
-  const copyBtn = 'flex flex-1 items-center justify-center gap-2 rounded-xl bg-copper px-4 py-3 text-base font-bold text-white transition hover:bg-terracotta disabled:opacity-40';
-  const waBtn = 'flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 text-base font-bold text-white transition hover:opacity-90 disabled:opacity-40';
-  const ghost = 'inline-flex items-center gap-2 rounded-xl border border-sand px-4 py-2.5 text-sm font-semibold text-charcoal transition hover:bg-cream';
-
   const whatsappButton = (label: string) => (
-    <button type="button" onClick={onWhatsApp} disabled={!clientId && !phone} className={waBtn}>
-      <MessageCircle size={18} /> {label}
-    </button>
+    <Button tone="secondary" icon={<MessageCircle aria-hidden="true" />} onClick={onWhatsApp} disabledReason={!clientId && !phone ? noContact : undefined}>
+      {label}
+    </Button>
   );
   const copyButton = () => (
-    <button type="button" onClick={() => void copyNumber()} disabled={!phone} className={copyBtn}>
-      {copied ? <Check size={18} /> : <Copy size={18} />}
+    <Button tone="secondary" icon={copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />} onClick={() => void copyNumber()} disabledReason={phone ? undefined : noContact}>
       {copied ? (isAr ? 'تم نسخ الرقم' : 'Number copied') : (isAr ? 'نسخ رقم العميل' : 'Copy number')}
-    </button>
+    </Button>
   );
+  const callButton = () => (callHref
+    ? <MaqsamCallButton phone={phone} isAr={isAr} className={CALL_CLASS} taskId={taskId} />
+    : <Button tone="secondary" icon={<Phone aria-hidden="true" />} disabledReason={noContact}>{isAr ? 'اتصال' : 'Call'}</Button>);
 
   return (
-    <section className="card p-5">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-bold text-chocolate">{isAr ? 'ابدأ بالتواصل' : 'Start outreach'}</h2>
-        {phone ? <span dir="ltr" className="text-sm font-semibold text-charcoal/70">{phone}</span> : null}
-      </div>
-      <div className="flex flex-wrap gap-2">
+    <FuCard title={isAr ? 'ابدأ بالتواصل' : 'Start outreach'} actions={phone ? <span className="fu-text fu-strong"><Num>{formatPhone(phone)}</Num></span> : undefined}>
+      <div className="fu-row" data-outreach>
         {nativeCall ? (
           <>
-            {callHref ? <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn} taskId={taskId} />
-              : <button type="button" disabled className={copyBtn}><Phone size={18} />{isAr ? 'اتصال' : 'Call'}</button>}
+            {callButton()}
             {whatsappButton(isAr ? 'واتساب' : 'WhatsApp')}
           </>
         ) : channel === 'whatsapp' ? (
           <>
             {whatsappButton(isAr ? 'فتح محادثة واتساب' : 'Open WhatsApp')}
-            <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn} taskId={taskId}/>
+            {callButton()}
             {copyButton()}
           </>
         ) : (
           <>
-            <MaqsamCallButton phone={phone} isAr={isAr} className={copyBtn} taskId={taskId}/>
+            {callButton()}
             {copyButton()}
             {whatsappButton(isAr ? 'واتساب' : 'WhatsApp')}
           </>
         )}
       </div>
-      {nativeCall ? (
-        <p className="mt-2 text-xs text-charcoal/50">{isAr ? 'يفتح زر الاتصال تطبيق الهاتف على جهازك، ويفتح زر واتساب محادثة العميل هنا.' : 'Call opens the phone app on your device; WhatsApp opens the client’s conversation here.'}</p>
-      ) : !maqsamEnabled() ? (
-        <p className="mt-2 text-xs text-charcoal/50">
-          {isAr ? 'يفتح زر الاتصال مقسم في نافذة جديدة برقم العميل. ابقَ هنا لتعبئة التفضيلات وتسجيل النتيجة.' : 'The call button opens Maqsam in a new tab with the client number. Use this page for preferences and the call result.'}
-        </p>
-      ) : isAr ? (
-        <p className="mt-2 text-xs text-charcoal/50">تفتح لوحة مقسم داخل التطبيق. تقدر تصغّرها وتكمل تسجيل نتيجة المتابعة أثناء المكالمة.</p>
-      ) : (
-        <p className="mt-2 text-xs text-charcoal/50">Maqsam opens inside the app. Minimize the dialer and record the follow-up outcome while calling.</p>
-      )}
+      <p className="fu-hint">
+        {nativeCall
+          ? (isAr ? 'يفتح زر الاتصال تطبيق الهاتف على جهازك، ويفتح زر واتساب محادثة العميل هنا.' : 'Call opens the phone app on your device; WhatsApp opens the client’s conversation here.')
+          : !maqsamEnabled()
+            ? (isAr ? 'يفتح زر الاتصال مقسم في نافذة جديدة برقم العميل. ابقَ هنا لتعبئة التفضيلات وتسجيل النتيجة.' : 'The call button opens Maqsam in a new tab with the client number. Use this page for preferences and the call result.')
+            : (isAr ? 'تفتح لوحة مقسم داخل التطبيق. تقدر تصغّرها وتكمل تسجيل نتيجة المتابعة أثناء المكالمة.' : 'Maqsam opens inside the app. Minimize the dialer and record the follow-up outcome while calling.')}
+      </p>
       {!nativeCall && (appointmentId || clientId) && (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="fu-row">
           {appointmentId && (
-            <button type="button" className={ghost} onClick={() => navigate(`/model/appointments/${appointmentId}`)}>
-              <Calendar size={18} /> {isAr ? 'فتح الموعد' : 'Open Appointment'}
-            </button>
+            <Button tone="quiet" icon={<Calendar aria-hidden="true" />} onClick={() => navigate(`/model/appointments/${appointmentId}`)}>
+              {isAr ? 'فتح الموعد' : 'Open Appointment'}
+            </Button>
           )}
           {clientId && (
-            <button type="button" className={ghost} onClick={onViewClient}>
-              <User size={18} /> {isAr ? 'عرض العميل' : 'View Client'}
-            </button>
+            <Button tone="quiet" icon={<User aria-hidden="true" />} onClick={onViewClient}>
+              {isAr ? 'عرض العميل' : 'View Client'}
+            </Button>
           )}
         </div>
       )}
-    </section>
+    </FuCard>
   );
 }

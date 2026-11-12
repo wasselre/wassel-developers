@@ -9,6 +9,10 @@
  */
 import { CalendarClock, CalendarPlus, MapPin } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { Num } from '@/components/ui/standard/Num';
+import { FuCard, fuWhen } from '../standard';
 
 export type AppointmentStepMode = 'recovery' | 'confirmation' | 'after_visit';
 
@@ -45,46 +49,45 @@ export default function AppointmentStepCard({ mode, appointmentId, isAr, onResch
     return null;
   });
   const d = appt?.data as Record<string, unknown> | undefined;
-  const when = typeof d?.appointment_date === 'string' ? new Date(d.appointment_date) : null;
-  const whenLabel = when && !Number.isNaN(when.getTime())
-    ? when.toLocaleString(isAr ? 'ar-SA' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Riyadh' })
-    : null;
+  const whenLabel = fuWhen(d?.appointment_date, isAr ? 'ar' : 'en');
   const status = STATUS[String(d?.appointment_status ?? '')];
   const canMove = mode !== 'after_visit' && !!appointmentId;
 
   return (
-    <section className="card border border-copper/25 p-5" aria-label={isAr ? 'الموعد' : 'Appointment'}>
-      <h2 className="mb-2 flex items-center gap-2 text-base font-bold text-chocolate"><CalendarClock size={18} className="text-copper" />
-        {mode === 'after_visit' ? (isAr ? 'زيارة أخرى؟' : 'Another visit?') : (isAr ? 'الموعد' : 'The appointment')}</h2>
+    <FuCard
+      label={isAr ? 'الموعد' : 'Appointment'}
+      icon={<CalendarClock />}
+      title={mode === 'after_visit' ? (isAr ? 'زيارة أخرى؟' : 'Another visit?') : (isAr ? 'الموعد' : 'The appointment')}
+    >
       {mode !== 'after_visit' && (whenLabel ? (
-        <p className="text-sm text-charcoal">
-          <span className="font-semibold">{whenLabel}</span>
-          {status && <span className="ms-2 rounded-full bg-sand/50 px-2 py-0.5 text-xs font-bold">{isAr ? status[0] : status[1]}</span>}
-          {projectName && <span className="ms-2 inline-flex items-center gap-1 text-xs text-charcoal/60"><MapPin size={12} />{projectName}</span>}
-        </p>
-      ) : <p className="text-sm text-charcoal/60">{isAr ? 'لا يوجد موعد مرتبط بهذه المهمة.' : 'No appointment is linked to this task.'}</p>)}
-      <p className="mt-2 text-xs text-charcoal/60">
+        <div className="fu-chips">
+          <span className="fu-text fu-strong"><Num>{whenLabel}</Num></span>
+          {status && <StatusChip tone="sand">{isAr ? status[0] : status[1]}</StatusChip>}
+          {projectName && <span className="fu-project__place"><MapPin aria-hidden="true" />{projectName}</span>}
+        </div>
+      ) : <p className="fu-text">{isAr ? 'لا يوجد موعد مرتبط بهذه المهمة.' : 'No appointment is linked to this task.'}</p>)}
+      <p className="fu-hint">
         {mode === 'recovery' && (isAr ? 'إن حدّد العميل يوماً جديداً، اختر «موعد جديد» واكتب الوقت: ينتقل هذا الموعد إليه مع تذكيراته. وإن كان قد زار المشروع فعلاً، سجّل الزيارة.' : 'If the client gave a new day, choose «New time» and enter it: this appointment moves there with its reminders. If they did visit, record the visit.')}
         {mode === 'confirmation' && (isAr ? 'إن طلب العميل وقتاً آخر، اختر «تغيير الموعد» واكتب الوقت الجديد بدلاً من حجز موعد ثانٍ.' : 'If the client wants another time, choose «Change the time» and enter it, instead of booking a second appointment.')}
         {mode === 'after_visit' && (isAr ? 'إن طلب العميل زيارة أخرى، احجزها من هنا: تُسجَّل نتيجة هذه المكالمة «تم حجز موعد».' : 'If the client wants another visit, book it here: this call is recorded as «Appointment booked».')}
       </p>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="fu-row">
         {canMove && (
-          <button type="button" onClick={onReschedule} className="inline-flex items-center gap-2 rounded-xl bg-copper px-4 py-2.5 text-sm font-bold text-white hover:bg-terracotta">
-            <CalendarClock size={16} />{mode === 'recovery' ? (isAr ? 'موعد جديد' : 'New time') : (isAr ? 'تغيير الموعد' : 'Change the time')}
-          </button>
+          <Button tone="secondary" icon={<CalendarClock aria-hidden="true" />} onClick={onReschedule}>
+            {mode === 'recovery' ? (isAr ? 'موعد جديد' : 'New time') : (isAr ? 'تغيير الموعد' : 'Change the time')}
+          </Button>
         )}
         {(mode === 'after_visit' || !appointmentId) && (
-          <button type="button" onClick={onBookAnother} className="inline-flex items-center gap-2 rounded-xl bg-copper px-4 py-2.5 text-sm font-bold text-white hover:bg-terracotta">
-            <CalendarPlus size={16} />{mode === 'after_visit' ? (isAr ? 'حجز زيارة أخرى' : 'Book another visit') : (isAr ? 'حجز موعد' : 'Book an appointment')}
-          </button>
+          <Button tone="secondary" icon={<CalendarPlus aria-hidden="true" />} onClick={onBookAnother}>
+            {mode === 'after_visit' ? (isAr ? 'حجز زيارة أخرى' : 'Book another visit') : (isAr ? 'حجز موعد' : 'Book an appointment')}
+          </Button>
         )}
         {mode === 'recovery' && (
-          <button type="button" onClick={onRecordVisit} className="inline-flex items-center gap-2 rounded-xl border border-copper/50 px-4 py-2.5 text-sm font-bold text-copper hover:bg-copper/10">
-            <MapPin size={16} />{isAr ? 'زار المشروع — سجّل الزيارة' : 'They visited — record the visit'}
-          </button>
+          <Button tone="secondary" icon={<MapPin aria-hidden="true" />} onClick={onRecordVisit}>
+            {isAr ? 'زار المشروع — سجّل الزيارة' : 'They visited — record the visit'}
+          </Button>
         )}
       </div>
-    </section>
+    </FuCard>
   );
 }

@@ -1,7 +1,20 @@
 import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
 import { buildGeoNameMap } from '@/lib/geo/geoNameMap';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Check, Loader2, AlertTriangle, Info, Bookmark, XCircle, SlidersHorizontal, Search, Save, ChevronDown, ChevronUp, TimerOff, RefreshCw, CheckSquare, List, Map as MapIcon, Maximize2, Columns2 } from 'lucide-react';
+import { Check, AlertTriangle, Bookmark, XCircle, SlidersHorizontal, Search, Save, ChevronDown, ChevronUp, RefreshCw, CheckSquare, Maximize2, Columns2 } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { TextField } from '@/components/ui/standard/Field';
+import { number as formatNumber } from '@/components/ui/standard/format';
+import { backIcon, icons } from '@/components/ui/standard/icons';
+import { standardDirection } from '@/components/ui/standard/language';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
+import { FuNotice } from '../standard';
+import '../followups.css';
 import type { AppModel, AppRecord, ModelField } from '@/types';
 import { useAppStore } from '@/stores/appStore';
 import { useModelsPending } from '@/lib/bootReadiness';
@@ -31,6 +44,7 @@ import { setFormUnsaved } from '@/lib/staleBuild';
 import { startFreezeDetector, markActivity } from '@/lib/perf/freezeDetector';
 import { chatPdfFromClient } from '@/lib/projects/sendPdfToChat';
 import FinderCard from './FinderCard';
+import { followupPreviewApis } from '../lib/previewApis';
 import FinderRefinementBar, { type FinderViewMode } from './FinderRefinementBar';
 import FinderMapView from './FinderMapView';
 import { collectClientAreaItems } from '@/lib/geo/clientArea';
@@ -38,43 +52,17 @@ import ProjectWhatsAppFlow from './ProjectWhatsAppFlow';
 import ListingWhatsAppFlow from '@/components/matching/ListingWhatsAppFlow';
 import LeaveWithoutSavingModal from '@/components/matching/LeaveWithoutSavingModal';
 
-/** List / map results-view toggle. Lives in the ALWAYS-VISIBLE strip at the TOP
- *  of the results (beside Collapse/Expand), so the rep can switch views no matter
- *  how the refine controls are folded. History: moved out of FinderRefinementBar
- *  to an always-visible BOTTOM bar (2026-08-24, "should be below so they are
- *  always shown"), then to the top strip (operator, 2026-10-05: "they should be
- *  at the top") — still never hidden by the collapse. */
+/** List / map results-view toggle (P4.1 choice buttons). Lives in the ALWAYS-VISIBLE strip at the TOP of the
+ *  results (operator, 2026-10-05: "they should be at the top"), never hidden by the collapse. */
 function ViewToggle({ viewMode, onViewMode, isAr }: { viewMode: FinderViewMode; onViewMode: (m: FinderViewMode) => void; isAr: boolean }) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   return (
-    <div className="flex items-center rounded-lg border border-sand/60 bg-white p-0.5">
-      <button
-        type="button"
-        onClick={() => onViewMode('list')}
-        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold transition ${viewMode === 'list' ? 'bg-copper text-white' : 'text-charcoal/60 hover:bg-cream/60'}`}
-        aria-pressed={viewMode === 'list'}
-      >
-        <List size={13} /> {L('قائمة', 'List')}
-      </button>
-      <button
-        type="button"
-        onClick={() => onViewMode('map')}
-        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold transition ${viewMode === 'map' ? 'bg-copper text-white' : 'text-charcoal/60 hover:bg-cream/60'}`}
-        aria-pressed={viewMode === 'map'}
-      >
-        <MapIcon size={13} /> {L('خريطة', 'Map')}
-      </button>
-    </div>
-  );
-}
-
-/** Small labelled divider heading a card section (our projects / other options). */
-function SectionLabel({ text, tone }: { text: string; tone: 'ours' | 'other' }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${tone === 'ours' ? 'bg-green-600 text-white' : 'bg-sand/40 text-charcoal/60'}`}>{text}</span>
-      <span className="h-px flex-1 bg-sand/40" />
-    </div>
+    <ChoiceButtons
+      label={L('طريقة عرض النتائج', 'How to show the results')}
+      options={[{ value: 'list', label: L('قائمة', 'List') }, { value: 'map', label: L('خريطة', 'Map') }]}
+      value={viewMode}
+      onChange={(value) => onViewMode(value as FinderViewMode)}
+    />
   );
 }
 
@@ -219,7 +207,19 @@ export default function SuggestedProjectsView({
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
-  const addToast = useAppStore((s) => s.addToast);
+  // Results are said in a message pinned at the top of the results, where the person works (wave 2 rule 6), not a
+  // toast: same calls as before, the tone decides how it looks.
+  const [notice, setNotice] = useState<{ text: string; tone: 'plain' | 'success' | 'danger'; id: number } | null>(null);
+  const noticeId = useRef(0);
+  const addToast = (text: string, tone: string = 'info') => {
+    noticeId.current += 1;
+    setNotice({ text, tone: tone === 'error' ? 'danger' : tone === 'success' ? 'success' : 'plain', id: noticeId.current });
+  };
+  useEffect(() => {
+    if (!notice || notice.tone === 'danger') return;
+    const timer = window.setTimeout(() => setNotice((current) => (current?.id === notice.id ? null : current)), 8000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const saveRecord = useAppStore((s) => s.saveRecord);
 
   // A persisted session left by a previous mount in the SAME shell-switch (e.g.
@@ -407,7 +407,7 @@ export default function SuggestedProjectsView({
     setError(null);
     setScoreThreshold(FETCH_FLOOR);
     setRefine(REFINE_DEFAULT);
-    fetchProjectFinder(
+    (followupPreviewApis.finder ?? fetchProjectFinder)(
       {
         requirements: buildReqs(d),
         clientId: clientRec?.id ?? null,
@@ -867,558 +867,324 @@ export default function SuggestedProjectsView({
   }, [tierItems.length, activeTab, visibleCount]);
 
   const headerSubtitle = [clientName, projectName].filter(Boolean).join(' · ');
+  const lang = isAr ? 'ar' : 'en';
+  const direction = standardDirection(lang);
+  const Back = backIcon(direction);
+  const editLabel = L('تعديل التفضيلات', 'Edit preferences');
+  const cardProps = (item: FinderMatch, extra: Partial<Parameters<typeof FinderCard>[0]> = {}) => ({
+    item,
+    quick: true,
+    isAr,
+    onOpenDetails,
+    selected: selected.has(item.project_id),
+    onToggleSelect: followupMode ? togglePresented : toggleSelect,
+    presentedMode: followupMode,
+    onSaveOption,
+    onEliminate: (it: FinderMatch) => { setEliminateNotes(''); setEliminateTarget(it); },
+    onReactivate,
+    onSetStatus,
+    onSendToClient,
+    saveState: optionsPending ? 'saving' as const : saveStates[item.project_id] ?? 'idle',
+    existingStatus: existingStatusFor(item),
+    chatPdf,
+    clientId: clientRec?.id ?? null,
+    requirements: searchedRequirements,
+    ...extra,
+  });
+  // P1.2: one main button per state — «تم» in the follow-up's finder, «حفظ الخيارات» elsewhere.
+  const saveOptionsReason = optionsPending ? L('جارٍ تحميل خيارات العميل…', 'Loading the client’s options…')
+    : selectedVisible === 0 ? L('حدّد خياراً واحداً على الأقل.', 'Select at least one option.') : undefined;
 
   return (
-    <div className="flex h-full flex-col bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Header with Edit-preferences toggle + Done button. flex-wrap so the
-          action buttons drop to a second line on a phone instead of crowding. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-sand/40 bg-white px-4 py-3 sm:px-6">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-copper/10">
-          <Compass size={20} className="text-copper" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-bold text-chocolate sm:text-lg">{L('الباحث عن المشاريع', 'Project Finder')}</h1>
-          <p className="truncate text-[11px] text-charcoal/60">
-            {headerSubtitle
-              ? L(`لـ ${headerSubtitle} — ترتيب موثّق بالإحداثيات`, `For ${headerSubtitle} — coordinate-verified ranking`)
-              : L('ترتيب دقيق موثّق بالإحداثيات — مبني على تفضيلات هذه المتابعة.', 'Coordinate-verified ranking — based on this follow-up’s preferences.')}
-          </p>
-        </div>
-        {editFields.length > 0 && !followupMode && (
-          <button
-            type="button"
-            onClick={() => setShowEdit((v) => !v)}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-bold transition ${
-              showEdit ? 'border-copper/40 bg-copper/10 text-copper' : 'border-sand/60 bg-white text-charcoal/75 hover:bg-cream/60'
-            }`}
-          >
-            <SlidersHorizontal size={15} />
-            <span className="hidden sm:inline">{L('تعديل التفضيلات', 'Edit preferences')}</span>
-          </button>
-        )}
-        {clientRec && !followupMode && (
-          <>
-            <button
-              type="button"
-              onClick={toggleSelectAllFiltered}
-              disabled={refinedTotal === 0}
-              title={allFilteredSelected
-                ? L('إلغاء تحديد جميع النتائج المصفّاة', 'Clear all filtered results')
-                : L('تحديد جميع النتائج المصفّاة الحالية', 'Select all currently-filtered results')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-bold transition disabled:opacity-50 ${
-                allFilteredSelected ? 'border-copper/40 bg-copper/10 text-copper' : 'border-sand/60 bg-white text-charcoal/75 hover:bg-cream/60'
-              }`}
-            >
-              <CheckSquare size={15} />
-              <span className="hidden sm:inline">{allFilteredSelected ? L('إلغاء التحديد', 'Clear selection') : L('تحديد الكل', 'Select all')}</span>
-              <span className={`rounded-full px-1.5 text-[11px] ${allFilteredSelected ? 'bg-copper/15' : 'bg-sand/40'}`}>{refinedTotal}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onBulkSave}
-              disabled={bulkSaving || optionsPending || selectedVisible === 0}
-              title={L('حفظ المحدّد كخيارات للعميل', 'Save selected to client options')}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
-            >
-              {bulkSaving ? <Loader2 size={16} className="animate-spin" /> : <Bookmark size={16} />}
-              <span className="hidden sm:inline">{L('حفظ الخيارات', 'Save options')}</span>
-              <span className="rounded-full bg-white/25 px-1.5 text-[11px]">{selectedVisible}</span>
-            </button>
-          </>
-        )}
-        {/* Split ↔ Full-screen — available here too (in the finder, and while
-            editing preferences), not only on the options list. */}
-        {onToggleLayout && (
-          <button
-            type="button"
-            onClick={onToggleLayout}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-copper/30 bg-copper/5 px-3 py-2 text-sm font-bold text-copper transition hover:bg-copper/10"
-            title={layoutDocked ? L('عرض بملء الشاشة', 'Show full screen') : L('تقسيم الشاشة بجانب المحادثة', 'Split beside the chat')}
-          >
-            {layoutDocked ? <Maximize2 size={15} /> : <Columns2 size={15} />}
-            <span className="hidden sm:inline">{layoutDocked ? L('ملء الشاشة', 'Full screen') : L('تقسيم', 'Split')}</span>
-          </button>
-        )}
-        {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sand/60 bg-white px-3.5 py-2 text-sm font-bold text-charcoal/75 transition hover:bg-cream/60"
-            title={L('العودة إلى خطوة التأهيل', 'Back to the Qualify step')}
-          >
-            {L('رجوع', 'Back')}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={requestDone}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-bold transition ${followupMode ? 'bg-copper text-white hover:bg-terracotta' : 'border border-sand/60 bg-white text-charcoal/75 hover:bg-cream/60'}`}
-          title={followupMode ? L('الانتقال إلى خطوة النتيجة', 'Go to the Outcome step') : undefined}
-        >
-          <Check size={16} />
-          {L('تم', 'Done')}
-        </button>
-      </div>
-
-      {/* Recovered selection from a previous session (forced update / refresh /
-          crash). One click saves it — no re-search, nothing lost. */}
-      {stash && stash.items.length > 0 && clientRec && (
-        <div className="border-b border-amber-300/70 bg-amber-50">
-          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-4 py-2 sm:px-6">
-            <AlertTriangle size={15} className="shrink-0 text-amber-600" />
-            <span className="text-xs font-bold text-amber-800">
-              {L(
-                `${stash.items.length} خيار كنت قد حدّدتها ولم تُحفظ قبل إعادة تحميل الصفحة.`,
-                `${stash.items.length} option(s) you had selected were not saved before the page reloaded.`,
+    <div className="fu-finder" dir={direction}>
+      {/* Header: the page title, who it is for, and the actions. Wraps on a phone. */}
+      <div className="fu-finder__bar">
+        <div className="fu-finder__inner">
+          <div className="fu-finder__head">
+            <div className="fu-finder__title">
+              <h1 tabIndex={-1} data-finder-title>{L('الباحث عن المشاريع', 'Project Finder')}</h1>
+              <p>
+                {headerSubtitle
+                  ? L(`لـ ${headerSubtitle} — ترتيب موثّق بالإحداثيات`, `For ${headerSubtitle} — coordinate-verified ranking`)
+                  : L('ترتيب دقيق موثّق بالإحداثيات — مبني على تفضيلات هذه المتابعة.', 'Coordinate-verified ranking — based on this follow-up’s preferences.')}
+              </p>
+            </div>
+            <div className="fu-finder__actions">
+              {onBack && (
+                <Button tone="secondary" icon={<Back />} title={L('العودة إلى المتابعة', 'Back to the follow-up')} onClick={onBack}>{L('رجوع', 'Back')}</Button>
               )}
-            </span>
-            <div className="flex-1" />
-            <button
-              type="button"
-              onClick={restoreStash}
-              disabled={restoring}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-3 py-1.5 text-xs font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
-            >
-              {restoring ? <Loader2 size={13} className="animate-spin" /> : <Bookmark size={13} />}
-              {L('حفظها الآن', 'Save them now')}
-            </button>
-            <button
-              type="button"
-              onClick={discardStash}
-              disabled={restoring}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
-            >
-              <XCircle size={13} /> {L('تجاهل', 'Discard')}
-            </button>
+              {editFields.length > 0 && !followupMode && (
+                <Button tone="secondary" icon={<SlidersHorizontal aria-hidden="true" />} aria-expanded={showEdit} onClick={() => setShowEdit((v) => !v)}>{editLabel}</Button>
+              )}
+              {clientRec && !followupMode && (
+                <>
+                  <Button tone="secondary" icon={<CheckSquare aria-hidden="true" />} aria-pressed={allFilteredSelected}
+                    disabledReason={refinedTotal === 0 ? L('لا نتائج لتحديدها.', 'There are no results to select.') : undefined}
+                    title={allFilteredSelected ? L('إلغاء تحديد جميع النتائج المصفّاة', 'Clear all filtered results') : L('تحديد جميع النتائج المصفّاة الحالية', 'Select all currently-filtered results')}
+                    onClick={toggleSelectAllFiltered}>
+                    {allFilteredSelected ? L('إلغاء التحديد', 'Clear selection') : L('تحديد الكل', 'Select all')} (<Num>{refinedTotal}</Num>)
+                  </Button>
+                  <Button icon={<Bookmark aria-hidden="true" />} busy={bulkSaving} disabledReason={bulkSaving ? undefined : saveOptionsReason}
+                    title={L('حفظ المحدّد كخيارات للعميل', 'Save selected to client options')} onClick={() => void onBulkSave()}>
+                    {L('حفظ الخيارات', 'Save options')} (<Num>{selectedVisible}</Num>)
+                  </Button>
+                </>
+              )}
+              {/* Split ↔ Full-screen — available here too, not only on the options list. */}
+              {onToggleLayout && (
+                <Button tone="secondary" icon={layoutDocked ? <Maximize2 aria-hidden="true" /> : <Columns2 aria-hidden="true" />}
+                  title={layoutDocked ? L('عرض بملء الشاشة', 'Show full screen') : L('تقسيم الشاشة بجانب المحادثة', 'Split beside the chat')} onClick={onToggleLayout}>
+                  {layoutDocked ? L('ملء الشاشة', 'Full screen') : L('تقسيم', 'Split')}
+                </Button>
+              )}
+              <Button tone={followupMode ? 'main' : 'secondary'} icon={<Check aria-hidden="true" />}
+                title={followupMode ? L('الانتقال إلى خطوة النتيجة', 'Go to the Outcome step') : undefined} onClick={requestDone}>
+                {L('تم', 'Done')}
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* Editable preferences panel — refine the SERVER-SIDE search. Height is
-          CAPPED with its own scrollbar so it can never swallow the results area
-          (critical when the finder is embedded in a popup / short viewport). */}
-      {showEdit && !followupMode && editFields.length > 0 && (
-        <div className="max-h-[42vh] overflow-y-auto overscroll-contain border-b border-sand/40 bg-white/70">
-          <div className="mx-auto w-full max-w-6xl px-4 py-3 sm:px-6">
-            {/* Sticky panel header: the COLLAPSE control lives here so the
-                results are always one click away — previously the only way to
-                close the panel was the header toggle or running a search
-                (live report 2026-07-19: "no button to collapse the
-                preferences, the listings window stays tiny"). */}
-            <div className="sticky top-0 z-10 -mx-4 mb-2 flex items-center gap-2 bg-white/95 px-4 py-1.5 backdrop-blur-sm sm:-mx-6 sm:px-6">
-              <SlidersHorizontal size={14} className="shrink-0 text-copper" />
-              <span className="text-xs font-bold text-charcoal/75">
-                {hasSearched
-                  ? L('تعديل تفضيلات العميل وإعادة البحث', 'Edit client preferences & search again')
-                  : L('راجع التفضيلات ثم ابدأ البحث', 'Review the preferences, then search')}
-              </span>
-              <div className="flex-1" />
-              <button
-                type="button"
-                onClick={() => setShowEdit(false)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-[11px] font-bold text-charcoal/70 transition hover:bg-cream/60"
-                title={L('إخفاء التفضيلات وإظهار النتائج', 'Collapse preferences and show the results')}
-              >
-                <ChevronUp size={13} /> {L('طيّ التفضيلات', 'Collapse')}
-              </button>
+          {/* Recovered selection from a previous session (forced update / refresh / crash). One click saves it. */}
+          {stash && stash.items.length > 0 && clientRec && (
+            <div className="fu-notice-row fu-notice-row--sand" role="status">
+              <p>{isAr ? <><Num>{stash.items.length}</Num> خيار كنت قد حدّدتها ولم تُحفظ قبل إعادة تحميل الصفحة.</> : <><Num>{stash.items.length}</Num> option(s) you had selected were not saved before the page reloaded.</>}</p>
+              <div className="fu-row">
+                <Button tone="secondary" icon={<Bookmark aria-hidden="true" />} busy={restoring} onClick={() => void restoreStash()}>{L('حفظها الآن', 'Save them now')}</Button>
+                <Button tone="quiet" icon={<XCircle aria-hidden="true" />} disabled={restoring} onClick={discardStash}>{L('تجاهل', 'Discard')}</Button>
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {editFields.map((field) => (
-                <div key={field.id} className={field.name === 'location' ? 'sm:col-span-2 lg:col-span-3' : ''}>
-                  <label className="mb-1 block text-[11px] font-bold text-charcoal/70">
-                    {isAr ? field.label_ar : field.label_en}
-                  </label>
-                  <DynamicField
-                    field={field}
-                    value={editDraft[field.name]}
-                    onChange={(v) => setEditDraft((d) => ({ ...d, [field.name]: v }))}
-                    recordData={editDraft}
-                    compact
-                    modelId={clientsModel?.id}
-                    recordId={clientRec?.id ?? undefined}
-                    onPatch={(patch) => setEditDraft((d) => ({ ...d, ...patch }))}
-                  />
-                  {/* The band control renders inside DynamicField for eligible
-                      clients preference fields (writing preference_constraints). */}
-                </div>
-              ))}
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {/* Enabled DURING a search on purpose: editing mid-flight and
-                  pressing search supersedes the running request (runSearch
-                  aborts it) instead of forcing the rep to wait it out. */}
-              <button
-                type="button"
-                onClick={onSearchWithPrefs}
-                disabled={savingPrefs}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
-              >
-                {savingPrefs ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />}
-                {!hasSearched
-                  ? L('ابدأ البحث', 'Start search')
-                  : loading
-                    ? L('إعادة البحث بالتفضيلات الجديدة', 'Restart with new preferences')
-                    : L('بحث بالتفضيلات الجديدة', 'Search with new preferences')}
-              </button>
-              {/* SAVE — a first-class action of its own: persists the
-                  preferences onto the client and STAYS PUT (no search). The rep
-                  editing prefs from the WhatsApp popup shouldn't have to run a
-                  full projects + market search just to record what the client
-                  told them (user request 2026-08-18). */}
-              {clientRec && (
-                <button
-                  type="button"
-                  onClick={() => void onSavePrefsOnly()}
-                  disabled={savingPrefs || !clientPrefsDirty}
-                  title={clientPrefsDirty
-                    ? L('حفظ التفضيلات على بطاقة العميل بدون بحث', 'Save preferences to the client without searching')
-                    : L('لا توجد تغييرات لحفظها', 'No changes to save')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold transition disabled:opacity-50 ${
-                    clientPrefsDirty
-                      ? 'bg-chocolate text-white hover:bg-chocolate/90'
-                      : 'border border-sand/60 bg-white text-charcoal/70'
-                  }`}
-                >
-                  {savingPrefs ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-                  {savingPrefs
-                    ? L('جارٍ الحفظ…', 'Saving…')
-                    : L('حفظ التفضيلات فقط', 'Save preferences only')}
-                </button>
-              )}
-              <span className="inline-flex items-center gap-1 text-[11px] text-charcoal/50">
-                <Save size={12} /> {clientPrefsDirty
+          )}
+
+          {/* Editable preferences panel — refine the SERVER-SIDE search (other hosts; height capped). */}
+          {showEdit && !followupMode && editFields.length > 0 && (
+            <div className="fu-finder__edit fu-stack">
+              <div className="fu-row fu-row--between">
+                <h2 className="fu-card__title">
+                  <span className="fu-icon" aria-hidden="true"><SlidersHorizontal /></span>
+                  {hasSearched ? L('تعديل تفضيلات العميل وإعادة البحث', 'Edit client preferences & search again') : L('راجع التفضيلات ثم ابدأ البحث', 'Review the preferences, then search')}
+                </h2>
+                <Button tone="quiet" icon={<ChevronUp aria-hidden="true" />} title={L('إخفاء التفضيلات وإظهار النتائج', 'Collapse preferences and show the results')} onClick={() => setShowEdit(false)}>
+                  {L('طيّ التفضيلات', 'Collapse')}
+                </Button>
+              </div>
+              <div className="fu-fields">
+                {editFields.map((field) => (
+                  <div key={field.id} className={field.name === 'location' ? 'fu-fields__wide' : undefined}>
+                    <div className="fu-field-label"><span>{isAr ? field.label_ar : field.label_en}</span></div>
+                    <div data-shared-field>
+                    <DynamicField
+                      field={field}
+                      value={editDraft[field.name]}
+                      onChange={(v) => setEditDraft((d) => ({ ...d, [field.name]: v }))}
+                      recordData={editDraft}
+                      compact
+                      modelId={clientsModel?.id}
+                      recordId={clientRec?.id ?? undefined}
+                      onPatch={(patch) => setEditDraft((d) => ({ ...d, ...patch }))}
+                    /></div>
+                  </div>
+                ))}
+              </div>
+              <div className="fu-row">
+                {/* Enabled DURING a search on purpose: pressing search supersedes the running request. */}
+                <Button tone="secondary" icon={<Search aria-hidden="true" />} busy={savingPrefs} onClick={() => void onSearchWithPrefs()}>
+                  {!hasSearched ? L('ابدأ البحث', 'Start search') : loading ? L('إعادة البحث بالتفضيلات الجديدة', 'Restart with new preferences') : L('بحث بالتفضيلات الجديدة', 'Search with new preferences')}
+                </Button>
+                {/* SAVE — persists the preferences onto the client and STAYS PUT (no search). */}
+                {clientRec && (
+                  <Button tone="secondary" icon={<Save aria-hidden="true" />} busy={savingPrefs}
+                    disabledReason={!clientPrefsDirty && !savingPrefs ? L('لا توجد تغييرات لحفظها', 'No changes to save') : undefined}
+                    title={L('حفظ التفضيلات على بطاقة العميل بدون بحث', 'Save preferences to the client without searching')}
+                    onClick={() => void onSavePrefsOnly()}>
+                    {L('حفظ التفضيلات فقط', 'Save preferences only')}
+                  </Button>
+                )}
+              </div>
+              <p className="fu-hint">
+                {clientPrefsDirty
                   ? L('«حفظ» يحفظ بدون بحث · «بحث» يحفظ ثم يبحث.', '“Save” saves without searching · “Search” saves then searches.')
                   : L('التفضيلات محفوظة على بطاقة العميل.', 'Preferences are saved on the client.')}
-              </span>
-              {clientPrefsDirty && (
-                <span className="text-[11px] font-semibold text-amber-700">
-                  {L('تعديلات غير محفوظة على تفضيلات العميل.', 'Unsaved changes to this client’s preferences.')}
-                </span>
-              )}
-              {/* Only when the prefs ARE saved but the results predate them —
-                  otherwise the "unsaved" line above already says it. */}
-              {editDirty && !clientPrefsDirty && (
-                <span className="text-[11px] font-semibold text-amber-700">
-                  {L('لديك تعديلات غير مطبّقة على النتائج — اضغط «بحث».', 'Edits not applied to the results — press “Search”.')}
-                </span>
-              )}
+              </p>
+              {clientPrefsDirty && <p className="fu-warning"><AlertTriangle aria-hidden="true" />{L('تعديلات غير محفوظة على تفضيلات العميل.', 'Unsaved changes to this client’s preferences.')}</p>}
+              {editDirty && !clientPrefsDirty && <p className="fu-warning"><AlertTriangle aria-hidden="true" />{L('لديك تعديلات غير مطبّقة على النتائج — اضغط «بحث».', 'Edits not applied to the results — press “Search”.')}</p>}
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* Preferences chips + missing warnings (reflect the last searched draft).
-          COLLAPSIBLE — in a popup every pixel belongs to the results, so hosts
-          can default this collapsed; the toggle row stays one thin line with a
-          truncated summary so the context is never fully gone. */}
-      <div className="border-b border-sand/30 bg-white/60">
-        <div className="mx-auto w-full max-w-6xl px-4 py-2 sm:px-6">
-          <button
-            type="button"
-            onClick={() => setShowPrefs((v) => !v)}
-            aria-expanded={showPrefs}
-            className="flex w-full items-center gap-1.5 text-start"
-            title={showPrefs ? L('إخفاء التفضيلات', 'Hide preferences') : L('عرض التفضيلات', 'Show preferences')}
-          >
-            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-charcoal/45">{L('التفضيلات', 'Preferences')}</span>
-            <span className="shrink-0 rounded-full bg-sand/30 px-1.5 text-[10px] font-semibold text-charcoal/60">{ctx.used.length}</span>
-            {!showPrefs && missing.length > 0 && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-amber-700">
-                <AlertTriangle size={11} /> {missing.length}
-              </span>
-            )}
-            {!showPrefs && (
-              <span className="min-w-0 flex-1 truncate text-[11px] text-charcoal/55">
-                {ctx.used.length > 0 ? ctx.used.map((p) => p.value).join(' · ') : L('لا توجد تفضيلات محددة', 'None set')}
-              </span>
-            )}
-            {showPrefs && <span className="flex-1" />}
-            <ChevronDown size={14} className={`shrink-0 text-charcoal/50 transition ${showPrefs ? 'rotate-180' : ''}`} />
-          </button>
-          {showPrefs && (
-            <>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {ctx.used.length === 0 && <span className="text-xs text-charcoal/55">{L('لا توجد تفضيلات محددة', 'None set')}</span>}
-                {ctx.used.map((p) => (
-                  <span key={p.slug} className="inline-flex items-center gap-1 rounded-full border border-sand/50 bg-cream/50 px-2 py-0.5 text-[11px] text-charcoal/80">
-                    <span className="text-charcoal/50">{isAr ? p.label_ar : p.label_en}:</span>
-                    <span className="font-semibold">{p.value}</span>
-                  </span>
-                ))}
-              </div>
-              {missing.length > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <AlertTriangle size={13} className="text-amber-600" />
-                  <span className="text-[11px] font-semibold text-amber-700">{L('اسأل العميل عن:', 'Ask the client about:')}</span>
-                  {missing.map((m) => (
-                    <span key={m} className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-700">
-                      {MISSING_LABELS[m] ? (isAr ? MISSING_LABELS[m].ar : MISSING_LABELS[m].en) : m}
-                    </span>
+          {/* Preferences the results were searched with + what to ask the client. Collapsible. */}
+          <div className="fu-stack">
+            <div>
+              <Button tone="quiet" aria-expanded={showPrefs} onClick={() => setShowPrefs((v) => !v)}
+                title={showPrefs ? L('إخفاء التفضيلات', 'Hide preferences') : L('عرض التفضيلات', 'Show preferences')}>
+                {L('التفضيلات', 'Preferences')} (<Num>{ctx.used.length}</Num>)
+                {!showPrefs && missing.length > 0 && <> · {L('ناقص', 'Missing')} <Num>{missing.length}</Num></>}
+                {' '}<ChevronDown aria-hidden="true" className={`fu-small-icon${showPrefs ? ' fu-rotate' : ''}`} />
+              </Button>
+            </div>
+            {!showPrefs && ctx.used.length > 0 && <p className="fu-hint fu-clamp">{ctx.used.map((p) => p.value).join(' · ')}</p>}
+            {showPrefs && (
+              <>
+                <div className="fu-chips" data-searched-prefs>
+                  {ctx.used.length === 0 && <span className="fu-text">{L('لا توجد تفضيلات محددة', 'None set')}</span>}
+                  {ctx.used.map((p) => (
+                    <StatusChip key={p.slug} tone="quiet">{isAr ? p.label_ar : p.label_en}: {p.value}</StatusChip>
                   ))}
                 </div>
+                {missing.length > 0 && (
+                  <div className="fu-chips">
+                    <span className="fu-text fu-strong">{L('اسأل العميل عن:', 'Ask the client about:')}</span>
+                    {missing.map((m) => <StatusChip key={m} tone="sand">{suggestLabel(m)}</StatusChip>)}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Required-field exclusions — name the field(s) doing the cutting. */}
+          {constraintDropSummary && showTopNotices && (
+            <FuNotice tone="sand"><AlertTriangle aria-hidden="true" /><span>{L('حقول إلزامية استبعدت خيارات — ', 'Required fields excluded options — ')}<span className="fu-strong">{constraintDropSummary}</span>{L('. حوّل الحقل إلى «مفضّل» أو وسّع نطاقه لعرضها.', '. Switch the field to "Preferred" or widen its band to see them.')}</span></FuNotice>
+          )}
+
+          {/* Market-source honesty notices */}
+          {hasMarketNotice && showTopNotices && (
+            <FuNotice tone="sand">
+              <AlertTriangle aria-hidden="true" />
+              {market?.status === 'too_many' && (
+                <span>
+                  {market.count != null
+                    ? L(`إعلانات السوق غير معروضة: يوجد ${formatNumber(market.count, 0)} إعلان في هذا الحي.`, `Market listings hidden: ${formatNumber(market.count, 0)} ads in this district.`)
+                    : L('إعلانات السوق غير معروضة: عددها كبير جداً في هذا الحي.', 'Market listings hidden: too many ads in this district.')}
+                  {' '}{L('أضف', 'Add')} {(market.suggest ?? []).map(suggestLabel).join(isAr ? '، ' : ', ')} {L('لعرضها (لا يتم حذف أي إعلان).', 'to show them (nothing is dropped).')}
+                </span>
               )}
-            </>
+              {market?.status === 'needs_district' && <span>{L('حدّد الحي لعرض إعلانات السوق.', 'Set a district to include market listings.')}</span>}
+              {market?.status === 'unavailable' && <span>{L('تعذّر تحميل إعلانات السوق — أعد المحاولة.', 'Couldn’t load market listings — please retry.')}</span>}
+            </FuNotice>
+          )}
+
+          {pendingLive && (
+            <div className="fu-notice-row fu-notice-row--sand" role="status">
+              <p>{L('تحدّثت تفضيلات العميل — النتائج المعروضة مبنية على التفضيلات السابقة.', "The client's preferences changed — these results use the previous ones.")}</p>
+              <Button tone="secondary" icon={<Search aria-hidden="true" />} onClick={() => { const d = pendingLive; setPendingLive(null); runSearch(d); }}>
+                {L('ابحث بالتفضيلات الجديدة', 'Search with the new preferences')}
+              </Button>
+            </div>
+          )}
+
+          {/* Refinement toolbar + group tabs (other hosts) and the list/map choice. */}
+          {!loading && !error && !needsPreferences && fetchedTotal > 0 && (
+            <div className="fu-stack">
+              <div className="fu-finder__strip">
+                <p className="fu-text fu-strong">
+                  {followupMode
+                    ? (isAr ? <><Num>{ourProjects.length}</Num> من مشاريعنا</> : <><Num>{ourProjects.length}</Num> of our projects</>)
+                    : showControls
+                      ? L('أدوات التصفية والتبويبات', 'Refine & tabs')
+                      : <>{L('التطابق ≥', 'Match ≥')} <Num>{`${scoreThreshold}%`}</Num> · {isAr ? DISPLAY_TAB_LABELS[activeTab].ar : DISPLAY_TAB_LABELS[activeTab].en} (<Num>{ourProjects.length + tabView.tabs[activeTab].length}</Num>)</>}
+                  {!showControls && topNoticeCount > 0 && <> · {L('تنبيهات مخفية', 'Hidden notices')} <Num>{topNoticeCount}</Num></>}
+                </p>
+                <div className="fu-row">
+                  <ViewToggle viewMode={viewMode} onViewMode={setViewMode} isAr={isAr} />
+                  {!followupMode && (
+                    <Button tone="quiet" icon={showControls ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />} aria-expanded={showControls}
+                      title={showControls ? L('طيّ أدوات التصفية', 'Collapse controls') : L('توسيع أدوات التصفية', 'Expand controls')} onClick={() => setShowControls((v) => !v)}>
+                      {showControls ? L('طيّ', 'Collapse') : L('توسيع', 'Expand')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {showControls && !followupMode && (<>
+                <FinderRefinementBar
+                  isAr={isAr}
+                  floor={FETCH_FLOOR}
+                  scoreThreshold={scoreThreshold}
+                  onScore={setScoreThreshold}
+                  sortKey={sortKey}
+                  onSort={setSortKey}
+                  refine={refine}
+                  onRefine={setRefine}
+                  showRefine={showRefine}
+                  onToggleRefine={() => setShowRefine((v) => !v)}
+                  refinedTotal={refinedTotal}
+                  fetchedTotal={fetchedTotal}
+                />
+                <ChoiceButtons
+                  label={L('مجموعة النتائج', 'Result group')}
+                  options={DISPLAY_TAB_KEYS.map((k) => ({ value: k, label: `${isAr ? DISPLAY_TAB_LABELS[k].ar : DISPLAY_TAB_LABELS[k].en} (${ourProjects.length + tabView.tabs[k].length})` }))}
+                  value={activeTab}
+                  onChange={(value) => setActiveTab(value as DisplayTabKey)}
+                />
+              </>)}
+            </div>
           )}
         </div>
       </div>
 
-      {/* Required-field exclusions — name the field(s) doing the cutting so a
-          short list isn't mistaken for "nothing available". */}
-      {constraintDropSummary && showTopNotices && (
-        <div className="border-b border-amber-200 bg-amber-50">
-          <div className="mx-auto w-full max-w-6xl px-4 py-2 sm:px-6">
-            <div className="flex items-start gap-1.5 text-[11px] text-amber-800">
-              <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-              <span>
-                {L('حقول إلزامية استبعدت خيارات — ', 'Required fields excluded options — ')}
-                <span className="font-semibold">{constraintDropSummary}</span>
-                {L('. حوّل الحقل إلى «مفضّل» أو وسّع نطاقه لعرضها.', '. Switch the field to "Preferred" or widen its band to see them.')}
-              </span>
+      {/* Results */}
+      <div ref={scrollRef} className="fu-finder__results">
+        <div className="fu-finder__results-inner">
+          {notice && (
+            <div className="fu-finder__notice" key={notice.id}>
+              <FuNotice tone={notice.tone} role={notice.tone === 'danger' ? 'alert' : 'status'}>{notice.text}</FuNotice>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Market-source honesty notices */}
-      {hasMarketNotice && showTopNotices && (
-        <div className="border-b border-amber-200 bg-amber-50">
-          <div className="mx-auto w-full max-w-6xl px-4 py-2 sm:px-6">
-            {market?.status === 'too_many' && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-800">
-                <AlertTriangle size={13} className="shrink-0" />
-                <span className="font-semibold">
-                  {market.count != null
-                    ? L(`إعلانات السوق غير معروضة: يوجد ${market.count.toLocaleString('en-US')} إعلان في هذا الحي.`,
-                        `Market listings hidden: ${market.count.toLocaleString('en-US')} ads in this district.`)
-                    : L('إعلانات السوق غير معروضة: عددها كبير جداً في هذا الحي.', 'Market listings hidden: too many ads in this district.')}
-                </span>
-                <span>{L('أضف', 'Add')}</span>
-                {(market.suggest ?? []).map((s) => (
-                  <span key={s} className="inline-flex items-center rounded-full border border-amber-300 bg-white px-2 py-0.5 font-semibold">{suggestLabel(s)}</span>
-                ))}
-                <span>{L('لعرضها (لا يتم حذف أي إعلان).', 'to show them (nothing is dropped).')}</span>
-              </div>
-            )}
-            {market?.status === 'needs_district' && (
-              <div className="flex items-center gap-1.5 text-[11px] text-amber-800">
-                <AlertTriangle size={13} className="shrink-0" />
-                <span>{L('حدّد الحي لعرض إعلانات السوق.', 'Set a district to include market listings.')}</span>
-              </div>
-            )}
-            {market?.status === 'unavailable' && (
-              <div className="flex items-center gap-1.5 text-[11px] text-amber-800">
-                <AlertTriangle size={13} className="shrink-0" />
-                <span>{L('تعذّر تحميل إعلانات السوق — أعد المحاولة.', 'Couldn’t load market listings — please retry.')}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {pendingLive && (
-        <div className="border-b border-amber-200 bg-amber-50">
-          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
-            <span className="text-xs font-semibold text-amber-800">
-              {L('تحدّثت تفضيلات العميل — النتائج المعروضة مبنية على التفضيلات السابقة.', "The client's preferences changed — these results use the previous ones.")}
-            </span>
-            <button type="button" onClick={() => { const d = pendingLive; setPendingLive(null); runSearch(d); }}
-              className="inline-flex items-center gap-1 rounded-lg bg-copper px-3 py-1 text-xs font-bold text-white hover:bg-terracotta">
-              <Search size={12} /> {L('ابحث بالتفضيلات الجديدة', 'Search with the new preferences')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Refinement toolbar + group tabs — collapsible so results/map get the height */}
-      {!loading && !error && !needsPreferences && fetchedTotal > 0 && (
-        <div className="border-b border-sand/30 bg-white/40">
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-            {/* Collapse/expand strip — collapsed, it shows the current match floor +
-                active tab so the rep still knows the state at a glance. */}
-            <div className="flex items-center justify-between gap-2 py-1.5">
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                {!showControls && topNoticeCount > 0 && (
-                  <span
-                    className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-amber-700"
-                    title={L('تنبيهات مخفية — وسّع لعرضها', 'Hidden notices — expand to view')}
-                  >
-                    <AlertTriangle size={11} /> {topNoticeCount}
-                  </span>
-                )}
-                <span className="truncate text-[11px] font-semibold text-charcoal/50">
-                  {followupMode
-                    ? L(`${ourProjects.length} من مشاريعنا`, `${ourProjects.length} of our projects`)
-                    : showControls
-                    ? L('أدوات التصفية والتبويبات', 'Refine & tabs')
-                    : `${L('التطابق ≥', 'Match ≥')} ${scoreThreshold}% · ${isAr ? DISPLAY_TAB_LABELS[activeTab].ar : DISPLAY_TAB_LABELS[activeTab].en} (${ourProjects.length + tabView.tabs[activeTab].length})`}
-                </span>
-              </div>
-              <ViewToggle viewMode={viewMode} onViewMode={setViewMode} isAr={isAr} />
-              {!followupMode && <button
-                type="button"
-                onClick={() => setShowControls((v) => !v)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold text-copper transition hover:bg-cream"
-                title={showControls ? L('طيّ أدوات التصفية', 'Collapse controls') : L('توسيع أدوات التصفية', 'Expand controls')}
-              >
-                {showControls ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                {showControls ? L('طيّ', 'Collapse') : L('توسيع', 'Expand')}
-              </button>}
-            </div>
-            {showControls && !followupMode && (<>
-            <FinderRefinementBar
-              isAr={isAr}
-              floor={FETCH_FLOOR}
-              scoreThreshold={scoreThreshold}
-              onScore={setScoreThreshold}
-              sortKey={sortKey}
-              onSort={setSortKey}
-              refine={refine}
-              onRefine={setRefine}
-              showRefine={showRefine}
-              onToggleRefine={() => setShowRefine((v) => !v)}
-              refinedTotal={refinedTotal}
-              fetchedTotal={fetchedTotal}
-            />
-            <div className="flex flex-wrap gap-1 pb-2">
-              {DISPLAY_TAB_KEYS.map((k) => {
-                const count = ourProjects.length + tabView.tabs[k].length;
-                const on = activeTab === k;
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setActiveTab(k)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${on ? 'bg-copper text-white' : 'text-charcoal/70 hover:bg-cream/70'} ${count === 0 ? 'opacity-50' : ''}`}
-                  >
-                    {isAr ? DISPLAY_TAB_LABELS[k].ar : DISPLAY_TAB_LABELS[k].en}
-                    <span className={`rounded-full px-1.5 text-[10px] ${on ? 'bg-white/25' : 'bg-sand/40'}`}>{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-            </>)}
-          </div>
-        </div>
-      )}
-
-      {/* Cards */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-6xl px-4 py-4 sm:px-6">
-          {/* Start screen — editPrefsFirst hosts land here: nothing has been
-              searched yet, so prompt instead of showing an empty result set. */}
+          )}
+          {/* Start screen — editPrefsFirst hosts land here: nothing has been searched yet. */}
           {!hasSearched && !loading && (
-            <div className="flex h-[50vh] flex-col items-center justify-center gap-3 px-6 text-center">
-              <Compass size={26} className="text-copper" />
-              <p className="text-sm font-bold text-chocolate">{L('راجع تفضيلات العميل قبل البحث', 'Review the client’s preferences before searching')}</p>
-              <p className="max-w-lg text-sm text-charcoal/60">
-                {L('عدّل الموقع أو الميزانية أو النوع من لوحة التفضيلات بالأعلى، ثم اضغط «ابدأ البحث». يمكنك التعديل وإعادة البحث في أي وقت.',
-                   'Adjust location, budget or type in the preferences panel above, then press “Start search”. You can edit and search again at any time.')}
-              </p>
-              <button
-                type="button"
-                onClick={onSearchWithPrefs}
-                disabled={savingPrefs}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
-              >
-                {savingPrefs ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />} {L('ابدأ البحث', 'Start search')}
-              </button>
-              {!showEdit && !followupMode && editFields.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowEdit(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-sand/60 bg-white px-3.5 py-2 text-sm font-bold text-charcoal/75 transition hover:bg-cream/60"
-                >
-                  <SlidersHorizontal size={15} /> {L('تعديل التفضيلات', 'Edit preferences')}
-                </button>
-              )}
+            <div className="fu-stack" data-finder-state="start">
+              <EmptyState icon={icons.projects} message={L('راجع تفضيلات العميل قبل البحث: عدّل الموقع أو الميزانية أو النوع ثم اضغط «ابدأ البحث».', 'Review the client’s preferences before searching: adjust location, budget or type, then press “Start search”.')} />
+              <div className="fu-row fu-row--center">
+                <Button tone="secondary" icon={<Search aria-hidden="true" />} busy={savingPrefs} onClick={() => void onSearchWithPrefs()}>{L('ابدأ البحث', 'Start search')}</Button>
+                {!showEdit && !followupMode && editFields.length > 0 && (
+                  <Button tone="secondary" icon={<SlidersHorizontal aria-hidden="true" />} onClick={() => setShowEdit(true)}>{editLabel}</Button>
+                )}
+              </div>
             </div>
           )}
-          {loading && (
-            <div className="flex h-[50vh] flex-col items-center justify-center gap-2 text-charcoal/55">
-              <Loader2 size={24} className="animate-spin text-copper" />
-              <span className="text-sm">{L('جارٍ ترشيح المشاريع…', 'Finding the best-fit projects…')}</span>
-            </div>
-          )}
+          {loading && <LoadingShapes variant="cards" label={L('جارٍ ترشيح المشاريع…', 'Finding the best-fit projects…')} />}
           {!loading && error && error.timeout && (
-            <div className="flex h-[50vh] flex-col items-center justify-center gap-3 px-6 text-center">
-              <TimerOff size={26} className="text-copper" />
-              <p className="text-sm font-bold text-chocolate">
-                {L('البحث استغرق وقتاً أطول من المسموح فتوقّف قبل اكتماله.', 'The search took longer than allowed and was stopped before finishing.')}
+            <div className="fu-stack" data-finder-state="timeout">
+              <EmptyState icon={icons.time} message={L('البحث استغرق وقتاً أطول من المسموح فتوقّف قبل اكتماله.', 'The search took longer than allowed and was stopped before finishing.')} />
+              <p className="fu-text fu-center">
+                {L('يحدث هذا عادةً عندما يكون نطاق الموقع واسعاً جداً — مثل قاعدة اتجاه على طريق طويل («جنوب طريق الملك سلمان») تغطي معظم المدينة. ضيّق الموقع: اختر أحياء محددة، أو اجعل قاعدة الاتجاه استثناءً على الأحياء المختارة بدل شمولها للمدينة كلها، ثم أعد المحاولة.',
+                  'This usually happens when the location scope is too wide — e.g. a direction rule on a long road ("south of King Salman Rd") covering most of the city. Narrow the location: pick specific districts, or make the direction rule an exclude on top of the chosen districts instead of city-wide, then try again.')}
               </p>
-              <p className="max-w-lg text-sm text-charcoal/60">
-                {L(
-                  'يحدث هذا عادةً عندما يكون نطاق الموقع واسعاً جداً — مثل قاعدة اتجاه على طريق طويل («جنوب طريق الملك سلمان») تغطي معظم المدينة. ضيّق الموقع: اختر أحياء محددة، أو اجعل قاعدة الاتجاه استثناءً على الأحياء المختارة بدل شمولها للمدينة كلها، ثم أعد المحاولة.',
-                  'This usually happens when the location scope is too wide — e.g. a direction rule on a long road ("south of King Salman Rd") covering most of the city. Narrow the location: pick specific districts, or make the direction rule an exclude on top of the chosen districts instead of city-wide, then try again.',
-                )}
-              </p>
-              <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+              <div className="fu-row fu-row--center">
                 {editFields.length > 0 && !followupMode && (
-                  <button
-                    type="button"
-                    onClick={() => setShowEdit(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-3.5 py-2 text-sm font-bold text-white transition hover:bg-terracotta"
-                  >
-                    <SlidersHorizontal size={15} /> {L('تضييق التفضيلات', 'Narrow preferences')}
-                  </button>
+                  <Button tone="secondary" icon={<SlidersHorizontal aria-hidden="true" />} onClick={() => setShowEdit(true)}>{L('تضييق التفضيلات', 'Narrow preferences')}</Button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => runSearch(lastDraftRef.current)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-sand/60 bg-white px-3.5 py-2 text-sm font-bold text-charcoal/75 transition hover:bg-cream/60"
-                >
-                  <RefreshCw size={15} /> {L('إعادة المحاولة', 'Try again')}
-                </button>
+                <Button tone="secondary" icon={<RefreshCw aria-hidden="true" />} onClick={() => runSearch(lastDraftRef.current)}>{L('إعادة المحاولة', 'Try again')}</Button>
               </div>
             </div>
           )}
           {!loading && error && !error.timeout && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-              <p>{error.message}</p>
-              <button
-                type="button"
-                onClick={() => runSearch(lastDraftRef.current)}
-                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100"
-              >
-                <RefreshCw size={13} /> {L('إعادة المحاولة', 'Try again')}
-              </button>
-            </div>
+            <FailureBanner
+              placement="in-place"
+              message={L(`لم تكتمل عملية البحث: ${error.message} لم يتغير شيء من خيارات العميل.`, `The search did not finish: ${error.message} Nothing in the client's options changed.`)}
+              attempt={1}
+              onRetry={() => { runSearch(lastDraftRef.current); }}
+            />
           )}
           {!loading && !error && needsPreferences && (
-            <div className="flex h-[50vh] flex-col items-center justify-center gap-2 px-6 text-center text-charcoal/55">
-              <Info size={24} className="text-copper" />
-              <p className="text-sm">{L('لم تُحدَّد أي تفضيلات لهذا العميل. حدِّد الحي أو الميزانية أو نوع العقار (أو اسأل العميل) للحصول على ترشيح دقيق.', 'No preferences are set for this client. Set a district, budget, or unit type (or ask the client) for a precise match.')}</p>
+            <div className="fu-stack" data-finder-state="needs-preferences">
+              <EmptyState icon={icons.empty} message={L('لم تُحدَّد أي تفضيلات لهذا العميل. حدِّد الحي أو الميزانية أو نوع العقار (أو اسأل العميل) للحصول على ترشيح دقيق.', 'No preferences are set for this client. Set a district, budget, or unit type (or ask the client) for a precise match.')} />
               {editFields.length > 0 && !followupMode && (
-                <button type="button" onClick={() => setShowEdit(true)} className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-copper px-3.5 py-2 text-sm font-bold text-white transition hover:bg-terracotta">
-                  <SlidersHorizontal size={15} /> {L('تعديل التفضيلات', 'Edit preferences')}
-                </button>
+                <div className="fu-row fu-row--center"><Button tone="secondary" icon={<SlidersHorizontal aria-hidden="true" />} onClick={() => setShowEdit(true)}>{editLabel}</Button></div>
               )}
             </div>
           )}
           {hasSearched && !loading && !error && !needsPreferences && fetchedTotal === 0 && (
-            <div className="flex h-[50vh] flex-col items-center justify-center gap-2 px-6 text-center text-charcoal/55">
-              <Info size={24} className="text-copper" />
-              <p className="text-sm">{L('لا توجد مشاريع مطابقة بالتفضيلات الحالية. جرّب توسيع الميزانية أو الموقع، أو اسأل العميل عن تفاصيل أكثر.', 'No matching projects for the current preferences. Try widening the budget or location, or gather more details from the client.')}</p>
-            </div>
+            <EmptyState icon={icons.empty} message={L('لا توجد مشاريع مطابقة بالتفضيلات الحالية. جرّب توسيع الميزانية أو الموقع، أو اسأل العميل عن تفاصيل أكثر.', 'No matching projects for the current preferences. Try widening the budget or location, or gather more details from the client.')} />
           )}
           {followupMode && hasSearched && !loading && !error && !needsPreferences && fetchedTotal > 0 && ourProjects.length === 0 && (
-            <div className="flex h-[50vh] flex-col items-center justify-center gap-2 px-6 text-center text-charcoal/55">
-              <Info size={24} className="text-copper" />
-              <p className="text-sm">{L('لا يوجد من مشاريعنا ما يناسب هذه التفضيلات. عدّلها من زر التفضيلات أسفل الصفحة.', 'None of our projects match these preferences. Adjust them with the preferences button at the bottom.')}</p>
-            </div>
+            <EmptyState icon={icons.empty} message={L('لا يوجد من مشاريعنا ما يناسب هذه التفضيلات. عدّلها من زر التفضيلات أسفل الصفحة.', 'None of our projects match these preferences. Adjust them with the preferences button at the bottom.')} />
           )}
           {!followupMode && !loading && !error && !needsPreferences && fetchedTotal > 0 && refinedTotal === 0 && (
-            <div className="flex h-[50vh] flex-col items-center justify-center gap-2 px-6 text-center text-charcoal/55">
-              <Info size={24} className="text-copper" />
-              <p className="text-sm">{L('لا نتائج بهذه التصفية. اخفض نسبة التطابق أو وسّع التصفية الدقيقة.', 'Nothing matches this refinement. Lower the score or relax the refine filters.')}</p>
-            </div>
+            <EmptyState icon={icons.empty} message={L('لا نتائج بهذه التصفية. اخفض نسبة التطابق أو وسّع التصفية الدقيقة.', 'Nothing matches this refinement. Lower the score or relax the refine filters.')} />
           )}
           {!followupMode && !loading && !error && refinedTotal > 0 && activeCount === 0 && (
-            <div className="px-4 py-8 text-center text-sm text-charcoal/55">{L('لا نتائج في هذه المجموعة — جرّب تبويباً آخر.', 'Nothing in this group — try another tab.')}</div>
+            <p className="fu-text fu-center">{L('لا نتائج في هذه المجموعة — جرّب تبويباً آخر.', 'Nothing in this group — try another tab.')}</p>
           )}
 
-          {/* MAP view — plots the active tab's pinned our-projects + other matches.
-              Click a pin → Details (same as a card). Client-option actions stay on
-              the list; the map is a presentation surface. */}
+          {/* MAP view — plots the active tab's pinned our-projects + other matches (own layout, spec section 8). */}
           {viewMode === 'map' && !loading && !error && (followupMode ? ourProjects.length > 0 : activeCount > 0) && (
             <FinderMapView
               matches={followupMode ? ourProjects : [...ourProjects, ...tierItems]}
@@ -1426,127 +1192,50 @@ export default function SuggestedProjectsView({
               focus={mapFocus}
               areaItems={searchedAreaItems}
               onOpenDetails={onOpenDetails}
-              renderSelectedCard={(item) => (
-                <FinderCard
-                  item={item}
-                  quick
-                  isAr={isAr}
-                  onOpenDetails={onOpenDetails}
-                  selected={selected.has(item.project_id)}
-                  onToggleSelect={followupMode ? togglePresented : toggleSelect}
-                  presentedMode={followupMode}
-                  onSaveOption={onSaveOption}
-                  onEliminate={(it) => { setEliminateNotes(''); setEliminateTarget(it); }}
-                  onReactivate={onReactivate}
-                  onSetStatus={onSetStatus}
-                  onSendToClient={onSendToClient}
-                  saveState={optionsPending ? 'saving' : saveStates[item.project_id] ?? 'idle'}
-                  existingStatus={existingStatusFor(item)}
-                  chatPdf={chatPdf}
-                  clientId={clientRec?.id ?? null}
-                  requirements={searchedRequirements}
-                />
-              )}
+              renderSelectedCard={(item) => <FinderCard {...cardProps(item)} />}
             />
           )}
 
           {/* Pinned OUR PROJECTS — best-first, shown at the top of every tab. */}
           {viewMode === 'list' && !loading && !error && ourProjects.length > 0 && (
-            <div className="mb-3">
-              <SectionLabel text={L('مشاريعنا', 'Our Projects')} tone="ours" />
-              <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {ourProjects.map((item) => (
-                  <FinderCard
-                    key={`our-${item.project_id}`}
-                    item={item}
-                    quick
-                    isAr={isAr}
-                    onOpenDetails={onOpenDetails}
-                    selected={selected.has(item.project_id)}
-                    onToggleSelect={followupMode ? togglePresented : toggleSelect}
-                    presentedMode={followupMode}
-                    onSaveOption={onSaveOption}
-                    onEliminate={(it) => { setEliminateNotes(''); setEliminateTarget(it); }}
-                    onReactivate={onReactivate}
-                    onSetStatus={onSetStatus}
-                    onSendToClient={onSendToClient}
-                    onShowOnMap={onShowOnMap}
-                    saveState={optionsPending ? 'saving' : saveStates[item.project_id] ?? 'idle'}
-                    existingStatus={existingStatusFor(item)}
-                    chatPdf={chatPdf}
-                    clientId={clientRec?.id ?? null}
-                    requirements={searchedRequirements}
-                  />
-                ))}
+            <section className="fu-stack" aria-labelledby="finder-ours-title">
+              <h2 id="finder-ours-title" className="fu-finder__section-title">{L('مشاريعنا', 'Our Projects')} <Num>{ourProjects.length}</Num></h2>
+              <div className="fu-finder__grid">
+                {ourProjects.map((item) => <FinderCard key={`our-${item.project_id}`} {...cardProps(item, { onShowOnMap })} />)}
               </div>
-            </div>
+            </section>
           )}
 
           {/* This tab's other matches (all_projects + market_listings). */}
           {!followupMode && viewMode === 'list' && !loading && !error && shownTier.length > 0 && (
-            <>
-              {ourProjects.length > 0 && <SectionLabel text={L('خيارات أخرى', 'Other options')} tone="other" />}
-              <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {shownTier.map((item) => (
-                  <FinderCard
-                    key={item.project_id}
-                    item={item}
-                    quick
-                    isAr={isAr}
-                    onOpenDetails={onOpenDetails}
-                    selected={selected.has(item.project_id)}
-                    onToggleSelect={toggleSelect}
-                    onSaveOption={onSaveOption}
-                    onEliminate={(it) => { setEliminateNotes(''); setEliminateTarget(it); }}
-                    onReactivate={onReactivate}
-                    onSetStatus={onSetStatus}
-                    onSendToClient={onSendToClient}
-                    onShowOnMap={onShowOnMap}
-                    saveState={optionsPending ? 'saving' : saveStates[item.project_id] ?? 'idle'}
-                    existingStatus={existingStatusFor(item)}
-                    chatPdf={chatPdf}
-                    clientId={clientRec?.id ?? null}
-                    requirements={searchedRequirements}
-                  />
-                ))}
+            <section className="fu-stack" aria-labelledby="finder-other-title">
+              {ourProjects.length > 0 && <h2 id="finder-other-title" className="fu-finder__section-title">{L('خيارات أخرى', 'Other options')}</h2>}
+              <div className="fu-finder__grid">
+                {shownTier.map((item) => <FinderCard key={item.project_id} {...cardProps(item, { onToggleSelect: toggleSelect, presentedMode: false, onShowOnMap })} />)}
               </div>
-            </>
+            </section>
           )}
           {!followupMode && viewMode === 'list' && !loading && !error && tierItems.length > 0 && (
             <>
-              {visibleCount < tierItems.length && <div ref={sentinelRef} className="h-1" aria-hidden />}
-              <div className="py-3 text-center text-[11px] text-charcoal/45">
-                {L(`عرض ${ourProjects.length + shownTier.length} من ${activeCount}`, `Showing ${ourProjects.length + shownTier.length} of ${activeCount}`)}
-              </div>
+              {visibleCount < tierItems.length && <div ref={sentinelRef} className="fu-sentinel" aria-hidden />}
+              <p className="fu-finder__count">
+                {isAr ? <>عرض <Num>{ourProjects.length + shownTier.length}</Num> من <Num>{activeCount}</Num></> : <>Showing <Num>{ourProjects.length + shownTier.length}</Num> of <Num>{activeCount}</Num></>}
+              </p>
             </>
+          )}
+
+          {/* The selection summary (other hosts; the Save-options action lives in the header). */}
+          {!followupMode && !loading && !error && fetchedTotal > 0 && clientRec && (
+            <p className="fu-text fu-center">
+              {isAr ? <><Num>{selectedVisible}</Num> محدّد</> : <><Num>{selectedVisible}</Num> selected</>}
+              {!savedAny && <> · {L('لم يُحفظ أي خيار لهذا العميل بعد.', 'No option saved for this client yet.')}</>}
+            </p>
           )}
         </div>
       </div>
 
-      {/* Footer — the selection summary (the Save-options action lives in the
-          header; the list/map toggle lives in the top strip). */}
-      {!followupMode && !loading && !error && fetchedTotal > 0 && clientRec && (
-        <div className="border-t border-sand/40 bg-white">
-          <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
-            {clientRec && (
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="shrink-0 text-xs text-charcoal/60">
-                  {L(`${selectedVisible} محدّد`, `${selectedVisible} selected`)}
-                </span>
-                {!savedAny && (
-                  <span className="truncate text-[11px] font-semibold text-amber-700">
-                    {L('لم يُحفظ أي خيار لهذا العميل بعد.', 'No option saved for this client yet.')}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* "Send to client" WhatsApp flow — the stored message opens the client's
-          chat composer directly; a missing message runs the creation flow first
-          (project: deterministic compose; listing: AI text + cleaned photos). */}
+      {/* "Send to client" WhatsApp flow — the stored message opens the client's chat composer directly; a missing
+          message runs the creation flow first. */}
       {sendTarget && clientRec && (
         sendTarget.source === 'market_listings' ? (
           <ListingWhatsAppFlow
@@ -1577,36 +1266,27 @@ export default function SuggestedProjectsView({
         />
       )}
 
-      {/* Eliminate-with-notes prompt */}
-      {eliminateTarget && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => !eliminating && setEliminateTarget(null)}>
-          <div className="w-full max-w-md rounded-2xl bg-cream p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()} dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="mb-2 flex items-center gap-2 text-chocolate">
-              <XCircle size={18} className="text-red-600" />
-              <h3 className="text-base font-bold">{L('استبعاد الخيار', 'Eliminate option')}</h3>
-            </div>
-            <p className="mb-3 text-sm text-charcoal/70">{eliminateTarget.project_name}</p>
-            <label className="mb-1 block text-xs font-semibold text-charcoal/60">{L('سبب الاستبعاد', 'Elimination reason')}</label>
-            <textarea
-              value={eliminateNotes}
-              onChange={(e) => setEliminateNotes(e.target.value)}
-              rows={3}
-              autoFocus
-              placeholder={L('مثال: خارج الميزانية، الموقع بعيد…', 'e.g. over budget, location too far…')}
-              className="form-input w-full resize-none"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => !eliminating && setEliminateTarget(null)} className="rounded-lg border border-sand/60 bg-white px-3 py-2 text-sm font-bold text-charcoal/75 transition hover:bg-cream/60">
-                {L('إلغاء', 'Cancel')}
-              </button>
-              <button type="button" onClick={confirmEliminate} disabled={eliminating} className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-50">
-                {eliminating ? <Loader2 size={15} className="animate-spin" /> : <XCircle size={15} />}
-                {L('استبعاد', 'Eliminate')}
-              </button>
-            </div>
-          </div>
+      {/* Eliminate with a reason. Reactivating brings it back, so it is not a red, final action (P1.3). */}
+      <Overlay
+        open={!!eliminateTarget}
+        onClose={() => { if (!eliminating) setEliminateTarget(null); }}
+        title={L('استبعاد الخيار', 'Eliminate option')}
+        primary={{ label: L('استبعاد', 'Eliminate'), busy: eliminating, onClick: () => confirmEliminate() }}
+        secondary={{ label: L('إلغاء', 'Cancel'), onClick: () => { if (!eliminating) setEliminateTarget(null); } }}
+        closeBlocked={eliminating}
+      >
+        <div className="fu-stack">
+          <p className="fu-text fu-strong">{eliminateTarget?.project_name}</p>
+          <TextField
+            label={L('سبب الاستبعاد', 'Elimination reason')}
+            textarea
+            rows={3}
+            value={eliminateNotes}
+            onChange={setEliminateNotes}
+            hint={L('مثال: خارج الميزانية، الموقع بعيد…', 'e.g. over budget, location too far…')}
+          />
         </div>
-      )}
+      </Overlay>
     </div>
   );
 }

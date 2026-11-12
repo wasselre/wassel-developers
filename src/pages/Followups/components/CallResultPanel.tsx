@@ -7,18 +7,25 @@
  * is called back first; "no answer" tries again later or closes it.
  */
 import { useMemo, useState } from 'react';
-import { PhoneIncoming, PhoneMissed, Wrench, ShoppingBag, CheckCircle2 } from 'lucide-react';
+import { Building2, PhoneIncoming, PhoneMissed, CheckCircle2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import PhoneCallButton from '@/components/PhoneCallButton';
 import { getOutcome } from '@/lib/salesProcess';
 import { modelByName } from '@/lib/projects/projectView';
-import { useProjectUnitsPicker, ProjectUnitsSummaryButton } from '@/pages/Records/components/ProjectUnitsPicker';
+import { useProjectUnitsPicker } from '@/pages/Records/components/ProjectUnitsPicker';
 import {
   CALLER_KINDS, callResultMessage, refreshRecords, saveCallResult,
   type CallResultAction, type CallResultPayload, type CallResultSaved, type CallerKind, type ClientNeed,
 } from '@/lib/callResult';
 import { fromRiyadhInput } from '@/lib/time/riyadhInput';
+import { Button } from '@/components/ui/standard/Button';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { TextField } from '@/components/ui/standard/Field';
+import { phone as formatPhone } from '@/components/ui/standard/format';
+import { Num } from '@/components/ui/standard/Num';
+import { PickerTrigger } from '@/components/ui/standard/PickerPanel';
+import { FuCard, FuChoice, FuFailure, FuNotice, fuWhen } from '../standard';
 
 interface Props {
   record: AppRecord;
@@ -29,12 +36,6 @@ interface Props {
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
 const firstId = (v: unknown) => str(Array.isArray(v) ? v[0] : v);
-
-function fmt(iso: string | null, isAr: boolean) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' });
-}
 
 /** Retry times for an unanswered callback, from now. */
 function retryAt(choice: string, custom: string): string | null {
@@ -50,13 +51,9 @@ function retryAt(choice: string, custom: string): string | null {
   return null;
 }
 
-const choiceClass = (on: boolean) =>
-  `flex min-h-12 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper ${on ? 'border-copper bg-copper text-white' : 'border-sand bg-white text-chocolate hover:border-copper hover:bg-copper/5'}`;
-
 export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
-  const addToast = useAppStore((s) => s.addToast);
   const d = record.data as Record<string, unknown>;
   const clientId = firstId(d.client_id);
   const phone = str(d.caller_phone) ?? str(d.client_phone);
@@ -73,6 +70,8 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
   const [retry, setRetry] = useState('1h');
   const [customRetry, setCustomRetry] = useState('');
   const [saving, setSaving] = useState(false);
+  // P5.3 / C3: a refused or failed save stays in a banner above the buttons, in view, until it is fixed or closed.
+  const [failure, setFailure] = useState<{ message: string; attempt: number; retry: () => void } | null>(null);
 
   const allProjects = useMemo(() => modelByName(models, 'all_projects'), [models]);
   const picker = useProjectUnitsPicker({
@@ -89,9 +88,11 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
     try {
       const saved = await saveCallResult(record.id, action, payload);
       await refreshRecords([record.id, saved.client_id]);
+      setFailure(null);
       onSaved(saved);
     } catch (e) {
-      addToast(callResultMessage(e instanceof Error ? e.message : String(e), isAr), 'error');
+      const message = callResultMessage(e instanceof Error ? e.message : String(e), isAr);
+      setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1, retry: () => void save(action, payload) }));
     } finally {
       setSaving(false);
     }
@@ -103,10 +104,7 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
     if (!kind) return;
     if (kind !== 'client') return void save('not_client', { caller_kind: kind, ...named() });
     if (need === 'maintenance') {
-      if (!projectId || unitIds.length !== 1) {
-        addToast(isAr ? 'اختر المشروع ووحدة واحدة.' : 'Choose the project and one unit.', 'error');
-        return;
-      }
+      if (!projectId || unitIds.length !== 1) return;
       return void save('maintenance', { project_id: projectId, unit_id: unitIds[0], ...named() });
     }
     if (need === 'interested') return void save('interested', { ...(projectId ? { project_id: projectId } : {}), ...named() });
@@ -115,7 +113,7 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
   const submitNoAnswer = (close: boolean) => {
     if (close) return void save('unreached', note.trim() ? { note: note.trim() } : {});
     const at = retryAt(retry, customRetry);
-    if (!at) { addToast(isAr ? 'اختر وقت المحاولة التالية.' : 'Choose when to try again.', 'error'); return; }
+    if (!at) return;
     void save('unreached', { retry_at: at });
   };
 
@@ -124,146 +122,137 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
   const calls = Number(d.call_count ?? 1) || 1;
   const canSave = !!kind && (kind !== 'client' || need === 'interested' || (need === 'maintenance' && !!projectId && unitIds.length === 1));
 
+  const lang = isAr ? 'ar' : 'en';
+  const saveReason = !kind ? (isAr ? 'اختر من المتصل أولاً.' : 'Choose who called first.')
+    : kind === 'client' && !need ? (isAr ? 'اختر ماذا يريد العميل.' : 'Choose what the client wants.')
+      : kind === 'client' && need === 'maintenance' && (!projectId || unitIds.length !== 1) ? (isAr ? 'اختر المشروع ووحدة واحدة.' : 'Choose the project and one unit.')
+        : undefined;
+  const retryReason = retry === 'custom' && !retryAt(retry, customRetry) ? (isAr ? 'اختر وقت المحاولة التالية.' : 'Choose when to try again.') : undefined;
+  const projectValue = picker.projectName
+    ? `${picker.projectName}${picker.withUnits ? ` · ${picker.unitLabels.length > 0 ? picker.unitLabels.join('، ') : (isAr ? 'لم تُحدَّد وحدات' : 'No units chosen')}` : ''}`
+    : '';
+  const title = missed ? (isAr ? 'مكالمة فائتة' : 'Missed call') : (isAr ? 'مكالمة واردة' : 'Incoming call');
+
   return (
-    <section className="card space-y-5 p-5" aria-label={isAr ? 'تسجيل نتيجة المكالمة' : 'Register the call result'}>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-chocolate">
-            {missed ? <PhoneMissed size={18} className="text-[#DC2626]" /> : <PhoneIncoming size={18} className="text-copper" />}
-            {missed ? (isAr ? 'مكالمة فائتة' : 'Missed call') : (isAr ? 'مكالمة واردة' : 'Incoming call')}
+    <FuCard label={isAr ? 'تسجيل نتيجة المكالمة' : 'Register the call result'} className="fu-call-result">
+      <header className="fu-card__head">
+        <div className="fu-stack">
+          <h2 className="fu-card__title">
+            <span className={`fu-icon${missed ? ' fu-icon--danger' : ''}`} aria-hidden="true">{missed ? <PhoneMissed /> : <PhoneIncoming />}</span>
+            {title}
           </h2>
-          <p className="mt-1 text-sm text-charcoal/70">
-            <span dir="ltr" className="font-semibold text-terracotta">{phone ?? '—'}</span>
-            {' · '}{fmt(str(d.last_call_at) ?? str(d.call_at), isAr)}
-            {calls > 1 && <> · {isAr ? `اتصل ${calls} مرات` : `${calls} calls`}</>}
+          <p className="fu-text">
+            <span className="fu-strong"><Num>{phone ? formatPhone(phone) : '—'}</Num></span>
+            {' · '}<Num>{fuWhen(str(d.last_call_at) ?? str(d.call_at), lang)}</Num>
+            {calls > 1 && <> · {isAr ? <>اتصل <Num>{calls}</Num> مرات</> : <><Num>{calls}</Num> calls</>}</>}
           </p>
         </div>
-        {!done && <PhoneCallButton phone={phone} isAr={isAr} taskId={record.id}
-          className="inline-flex items-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta disabled:opacity-40" />}
+        {!done && <PhoneCallButton phone={phone} isAr={isAr} taskId={record.id} className="standard-button standard-button--secondary fu-call-link" />}
       </header>
 
       {done ? (
-        <p className="flex items-center gap-2 rounded-xl bg-[#10B981]/10 p-3 text-sm font-semibold text-[#0f7a52]">
-          <CheckCircle2 size={16} />
-          {isAr ? 'سُجّلت النتيجة: ' : 'Recorded: '}{outcome ? (isAr ? outcome.label_ar : outcome.label_en) : String(d.call_result ?? d.followup_status)}
-          {str(d.caller_name) && <> — {String(d.caller_name)}</>}
-        </p>
+        <FuNotice tone="success">
+          <CheckCircle2 aria-hidden="true" />
+          <span>{isAr ? 'سُجّلت النتيجة: ' : 'Recorded: '}{outcome ? (isAr ? outcome.label_ar : outcome.label_en) : String(d.call_result ?? d.followup_status)}
+            {str(d.caller_name) && <> — {String(d.caller_name)}</>}</span>
+        </FuNotice>
       ) : readOnly ? (
-        <p className="text-sm text-charcoal/60">{isAr ? 'هذه المهمة لشخص آخر.' : 'This task belongs to someone else.'}</p>
+        <p className="fu-text">{isAr ? 'هذه المهمة لشخص آخر.' : 'This task belongs to someone else.'}</p>
       ) : (
         <>
           {missed && (
-            <p className="app-notice">{isAr ? 'اتصل بالرقم أولاً، ثم سجّل من المتصل. إن لم يرد، اختر «لم يرد».' : 'Call the number back first, then record who called. If nobody answers, choose “No answer”.'}</p>
+            <FuNotice tone="sand">{isAr ? 'اتصل بالرقم أولاً، ثم سجّل من المتصل. إن لم يرد، اختر «لم يرد».' : 'Call the number back first, then record who called. If nobody answers, choose “No answer”.'}</FuNotice>
           )}
 
           {!clientId && (
-            <fieldset>
-              <legend className="mb-2 text-sm font-bold text-chocolate">{isAr ? 'من المتصل؟' : 'Who called?'}</legend>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {CALLER_KINDS.map((k) => (
-                  <button key={k.value} type="button" aria-pressed={kind === k.value} className={choiceClass(kind === k.value)}
-                    onClick={() => { setKind(k.value); setNoAnswer(false); }}>
-                    {isAr ? k.ar : k.en}
-                  </button>
-                ))}
-              </div>
-              {known && known !== 'client' && (
-                <p className="mt-2 text-xs text-charcoal/60">{isAr ? 'هذا الرقم محفوظ من قبل بهذا التصنيف.' : 'This number was classified before.'}</p>
-              )}
-            </fieldset>
+            <FuChoice
+              label={isAr ? 'من المتصل؟' : 'Who called?'}
+              options={CALLER_KINDS.map((k) => ({ value: k.value, label: isAr ? k.ar : k.en }))}
+              value={kind ?? ''}
+              onChange={(value) => { setKind(value as CallerKind); setNoAnswer(false); }}
+              hint={known && known !== 'client' ? (isAr ? 'هذا الرقم محفوظ من قبل بهذا التصنيف.' : 'This number was classified before.') : undefined}
+            />
           )}
 
           {kind === 'client' && (
-            <fieldset>
-              <legend className="mb-2 text-sm font-bold text-chocolate">{isAr ? 'ماذا يريد العميل؟' : 'What does the client want?'}</legend>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" aria-pressed={need === 'maintenance'} className={choiceClass(need === 'maintenance')} onClick={() => { setNeed('maintenance'); setUnitIds([]); }}>
-                  <Wrench size={16} /> {isAr ? 'صيانة' : 'Maintenance'}
-                </button>
-                <button type="button" aria-pressed={need === 'interested'} className={choiceClass(need === 'interested')} onClick={() => { setNeed('interested'); setUnitIds([]); }}>
-                  <ShoppingBag size={16} /> {isAr ? 'مهتم بالشراء' : 'Interested in buying'}
-                </button>
-              </div>
+            <div className="fu-stack">
+              <FuChoice
+                label={isAr ? 'ماذا يريد العميل؟' : 'What does the client want?'}
+                options={[{ value: 'maintenance', label: isAr ? 'صيانة' : 'Maintenance' }, { value: 'interested', label: isAr ? 'مهتم بالشراء' : 'Interested in buying' }]}
+                value={need ?? ''}
+                onChange={(value) => { setNeed(value as ClientNeed); setUnitIds([]); }}
+              />
               {need === 'maintenance' && (
-                <p className="mt-2 text-xs text-charcoal/60">{isAr ? 'العميل مالك: يُنشأ ملفه إن لم يوجد ويُغلق «مغلق ناجح» دون متابعات. اختر مشروعه ووحدته.' : 'An owner: the profile is created if needed and closed as «مغلق ناجح», with no follow-ups. Choose the project and unit.'}</p>
+                <p className="fu-hint">{isAr ? 'العميل مالك: يُنشأ ملفه إن لم يوجد ويُغلق «مغلق ناجح» دون متابعات. اختر مشروعه ووحدته.' : 'An owner: the profile is created if needed and closed as «مغلق ناجح», with no follow-ups. Choose the project and unit.'}</p>
               )}
               {need === 'interested' && (
-                <p className="mt-2 text-xs text-charcoal/60">{isAr ? 'يُنشأ ملف العميل، ثم تسجل نتيجة المكالمة والإجراء التالي.' : 'The client profile is created; then record the call result and the next action.'}</p>
+                <p className="fu-hint">{isAr ? 'يُنشأ ملف العميل، ثم تسجل نتيجة المكالمة والإجراء التالي.' : 'The client profile is created; then record the call result and the next action.'}</p>
               )}
-            </fieldset>
-          )}
-
-          {kind === 'client' && need && (
-            <div>
-              <p className="mb-1.5 text-sm font-semibold text-chocolate">
-                {need === 'maintenance' ? (isAr ? 'المشروع والوحدة' : 'Project and unit') : (isAr ? 'المشروع المهتم به (اختياري)' : 'Project of interest (optional)')}
-              </p>
-              <ProjectUnitsSummaryButton picker={picker} />
             </div>
           )}
 
-          {kind && (kind !== 'client' || !clientId) && (
-            <label className="block text-sm">
-              <span className="mb-1 block font-semibold text-chocolate">{isAr ? 'الاسم (اختياري)' : 'Name (optional)'}</span>
-              <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg border border-sand bg-white px-3 py-2.5 text-sm focus:border-copper focus:outline-none" />
-            </label>
-          )}
-          {kind && (
-            <label className="block text-sm">
-              <span className="mb-1 block font-semibold text-chocolate">{isAr ? 'ملاحظة (اختياري)' : 'Note (optional)'}</span>
-              <textarea value={note} maxLength={1000} rows={2} onChange={(e) => setNote(e.target.value)}
-                className="w-full rounded-lg border border-sand bg-white px-3 py-2.5 text-sm focus:border-copper focus:outline-none" />
-            </label>
+          {kind === 'client' && need && (
+            <PickerTrigger
+              label={need === 'maintenance' ? (isAr ? 'المشروع والوحدة' : 'Project and unit') : (isAr ? 'المشروع المهتم به (اختياري)' : 'Project of interest (optional)')}
+              value={projectValue}
+              placeholder={need === 'maintenance' ? (isAr ? 'اختيار المشروع والوحدات' : 'Choose project & units') : (isAr ? 'اختيار المشروع' : 'Choose project')}
+              open={picker.open}
+              onClick={picker.openBrowser}
+              icon={<Building2 />}
+            />
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={!canSave || saving} onClick={submit}
-              className="rounded-xl bg-copper px-5 py-3 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-40">
-              {saving ? (isAr ? 'جارٍ الحفظ…' : 'Saving…')
-                : kind === 'client' && need === 'interested' ? (isAr ? 'متابعة: نتيجة المكالمة' : 'Continue: the call result')
+          {kind && (kind !== 'client' || !clientId) && (
+            <TextField label={isAr ? 'الاسم (اختياري)' : 'Name (optional)'} value={name} maxLength={120} onChange={setName} />
+          )}
+          {kind && (
+            <TextField label={isAr ? 'ملاحظة (اختياري)' : 'Note (optional)'} value={note} maxLength={1000} textarea rows={2} onChange={setNote} />
+          )}
+
+          {failure && <FuFailure failure={failure} onRetry={async () => { failure.retry(); }} onClose={() => setFailure(null)} />}
+
+          <div className="fu-row">
+            <Button busy={saving} disabledReason={canSave ? undefined : saveReason} onClick={submit}>
+              {kind === 'client' && need === 'interested' ? (isAr ? 'متابعة: نتيجة المكالمة' : 'Continue: the call result')
                 : kind === 'client' && need === 'maintenance' ? (isAr ? 'حفظ وإغلاق العميل' : 'Save and close the client')
                 : (isAr ? 'حفظ' : 'Save')}
-            </button>
+            </Button>
             {missed && (
-              <button type="button" disabled={saving} onClick={() => setNoAnswer((v) => !v)}
-                className="rounded-xl border border-sand px-4 py-3 text-sm font-semibold text-terracotta transition hover:bg-cream">
+              <Button tone="secondary" disabled={saving} aria-expanded={noAnswer} onClick={() => setNoAnswer((v) => !v)}>
                 {isAr ? 'لم يرد' : 'No answer'}
-              </button>
+              </Button>
             )}
           </div>
 
           {missed && noAnswer && (
-            <div className="space-y-3 rounded-xl border border-sand/70 bg-cream/40 p-4">
-              <label className="block text-sm">
-                <span className="mb-1 block font-semibold text-chocolate">{isAr ? 'المحاولة التالية' : 'Try again'}</span>
-                <select value={retry} onChange={(e) => setRetry(e.target.value)}
-                  className="w-full rounded-lg border border-sand bg-white px-3 py-2.5 text-sm focus:border-copper focus:outline-none">
-                  <option value="1h">{isAr ? 'بعد ساعة' : 'In an hour'}</option>
-                  <option value="3h">{isAr ? 'بعد 3 ساعات' : 'In 3 hours'}</option>
-                  <option value="tomorrow">{isAr ? 'غداً 10:00 صباحاً' : 'Tomorrow at 10:00'}</option>
-                  <option value="custom">{isAr ? 'وقت آخر…' : 'Another time…'}</option>
-                </select>
-              </label>
+            <div className="fu-quote fu-stack">
+              <FuChoice
+                label={isAr ? 'المحاولة التالية' : 'Try again'}
+                options={[
+                  { value: '1h', label: isAr ? 'بعد ساعة' : 'In an hour' },
+                  { value: '3h', label: isAr ? 'بعد 3 ساعات' : 'In 3 hours' },
+                  { value: 'tomorrow', label: isAr ? 'غداً 10:00 صباحاً' : 'Tomorrow at 10:00' },
+                  { value: 'custom', label: isAr ? 'وقت آخر…' : 'Another time…' },
+                ]}
+                value={retry}
+                onChange={setRetry}
+              />
               {retry === 'custom' && (
-                <input type="datetime-local" value={customRetry} onChange={(e) => setCustomRetry(e.target.value)} aria-label={isAr ? 'وقت المحاولة' : 'Retry time'}
-                  className="w-full rounded-lg border border-sand bg-white px-3 py-2.5 text-sm focus:border-copper focus:outline-none" />
+                <DateTimePicker label={isAr ? 'وقت المحاولة' : 'Retry time'} value={customRetry} onChange={setCustomRetry} from="07:00" to="23:30" step={15} />
               )}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={saving} onClick={() => submitNoAnswer(false)}
-                  className="rounded-xl bg-copper px-4 py-2.5 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-40">
+              <div className="fu-row">
+                <Button tone="secondary" disabled={saving} disabledReason={retryReason} onClick={() => submitNoAnswer(false)}>
                   {isAr ? 'جدولة المحاولة' : 'Schedule the retry'}
-                </button>
-                <button type="button" disabled={saving} onClick={() => submitNoAnswer(true)}
-                  className="rounded-xl border border-[#6B4226] px-4 py-2.5 text-sm font-semibold text-[#6B4226] transition hover:bg-[#6B4226]/5 disabled:opacity-40">
+                </Button>
+                <Button tone="secondary" disabled={saving} onClick={() => submitNoAnswer(true)}>
                   {isAr ? 'إغلاق — تعذّر الوصول' : 'Close — not reached'}
-                </button>
+                </Button>
               </div>
             </div>
           )}
         </>
       )}
       {picker.browser}
-    </section>
+    </FuCard>
   );
 }

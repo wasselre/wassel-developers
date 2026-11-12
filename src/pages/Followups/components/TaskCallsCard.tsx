@@ -6,7 +6,12 @@
  * file (docs/call-result.md).
  */
 import { useEffect, useState } from 'react';
-import { FileText, Pause, Play, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Sparkles } from 'lucide-react';
+import { ChevronDown, FileText, Pause, Play, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Num } from '@/components/ui/standard/Num';
+import { FuCard, FuNotice, fuWhen } from '../standard';
 import { salesRpc } from '@/lib/appSales/client';
 import { signViewUrl } from '@/lib/files/client';
 
@@ -30,10 +35,6 @@ export function taskCallIds(d: Record<string, unknown>): string[] {
     .filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)))];
 }
 
-function fmtTime(iso: string, isAr: boolean) {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' });
-}
 function fmtDuration(s: number | null) {
   if (s == null) return null;
   const m = Math.floor(s / 60);
@@ -63,53 +64,61 @@ export default function TaskCallsCard({ taskId, callIds, isAr }: { taskId: strin
     return () => { live = false; };
   }, [taskId, key]);
 
-  if (error) return <p className="app-notice">{isAr ? 'تعذّر تحميل تفاصيل المكالمة.' : 'The call details could not be loaded.'}</p>;
-  if (!calls) return <p className="text-sm text-charcoal/50" role="status">{isAr ? 'جارٍ تحميل المكالمة…' : 'Loading the call…'}</p>;
+  if (error) return <FuNotice tone="danger" role="alert">{isAr ? 'تعذّر تحميل تفاصيل المكالمة. أعد تحميل الصفحة لاحقاً؛ المهمة نفسها لم تتغير.' : 'The call details could not be loaded. Reload the page later; the task itself is unchanged.'}</FuNotice>;
+  if (!calls) return <LoadingShapes variant="cards" rows={1} label={isAr ? 'جارٍ تحميل المكالمة…' : 'Loading the call…'} />;
   if (!calls.length) return null;
   return (
-    <section className="card space-y-4 p-5" aria-label={isAr ? 'المكالمة' : 'The call'}>
+    <FuCard label={isAr ? 'المكالمة' : 'The call'}>
       {calls.map((c) => <CallItem key={c.id} call={c} isAr={isAr} />)}
-    </section>
+    </FuCard>
   );
 }
 
 function CallItem({ call, isAr }: { call: TaskCall; isAr: boolean }) {
   const Icon = !answered(call) ? PhoneMissed : call.direction === 'inbound' ? PhoneIncoming : PhoneOutgoing;
   const duration = fmtDuration(call.duration_seconds);
+  const [showTranscript, setShowTranscript] = useState(false);
   return (
-    <article className="space-y-3 border-b border-sand/50 pb-4 last:border-0 last:pb-0">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <span className={`inline-flex items-center gap-1.5 font-bold ${answered(call) ? 'text-chocolate' : 'text-[#DC2626]'}`}>
-            <Icon size={16} />
+    <article className="fu-stack fu-call">
+      <header className="fu-row fu-row--between">
+        <div className="fu-chips">
+          <h3 className="fu-row">
+            <span className={`fu-icon${answered(call) ? '' : ' fu-icon--danger'}`} aria-hidden="true"><Icon /></span>
             {answered(call)
               ? (call.direction === 'inbound' ? (isAr ? 'مكالمة واردة' : 'Incoming call') : (isAr ? 'مكالمة صادرة' : 'Outgoing call'))
               : (isAr ? 'مكالمة فائتة' : 'Missed call')}
-          </span>
-          <span className="text-charcoal/70">{fmtTime(call.at, isAr)}</span>
-          {duration && answered(call) && <span dir="ltr" className="text-charcoal/70">{duration}</span>}
-          {call.agent_name && answered(call) && <span className="text-charcoal/60">{isAr ? 'رد: ' : 'Answered by '}{call.agent_name}</span>}
+          </h3>
+          {!answered(call) && <StatusChip tone="danger">{isAr ? 'فائتة' : 'Missed'}</StatusChip>}
+          <span className="fu-text"><Num>{fuWhen(call.at, isAr ? 'ar' : 'en')}</Num></span>
+          {duration && answered(call) && <span className="fu-meta"><Num>{duration}</Num></span>}
+          {call.agent_name && answered(call) && <span className="fu-meta">{isAr ? 'رد: ' : 'Answered by '}{call.agent_name}</span>}
         </div>
         {answered(call) && <RecordingButton call={call} isAr={isAr} />}
       </header>
       {call.summary && (
-        <div>
-          <h4 className="mb-1 inline-flex items-center gap-1 text-xs font-semibold text-charcoal/70"><Sparkles size={12} className="text-gold" />{isAr ? 'ملخص المكالمة' : 'Call summary'}</h4>
-          <p dir="auto" className="whitespace-pre-wrap text-sm leading-relaxed text-charcoal">{call.summary}</p>
+        <div className="fu-stack">
+          <p className="fu-row fu-strong"><span className="fu-icon" aria-hidden="true"><Sparkles /></span>{isAr ? 'ملخص المكالمة' : 'Call summary'}</p>
+          <p dir="auto" className="fu-paragraph">{call.summary}</p>
         </div>
       )}
       {call.transcript && (
-        <details>
-          <summary className="inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-copper"><FileText size={14} />{isAr ? 'نص المكالمة' : 'Transcript'}</summary>
-          <div dir={isAr ? 'rtl' : 'ltr'} className="mt-2 max-h-72 space-y-1 overflow-auto rounded-lg bg-cream/50 p-3 text-sm leading-relaxed text-charcoal/80">
-            {transcriptLines(call.transcript).map((l, i) => (
-              <p key={i} dir="auto">{l.who && <b className="text-chocolate">{SPEAKERS[l.who] ? (isAr ? SPEAKERS[l.who]!.ar : SPEAKERS[l.who]!.en) : l.who}: </b>}{l.text}</p>
-            ))}
+        <div className="fu-stack">
+          <div>
+            <Button tone="quiet" icon={<FileText aria-hidden="true" />} aria-expanded={showTranscript} onClick={() => setShowTranscript((v) => !v)}>
+              {isAr ? 'نص المكالمة' : 'Transcript'} <ChevronDown aria-hidden="true" className={showTranscript ? 'fu-rotate' : undefined} />
+            </Button>
           </div>
-        </details>
+          {showTranscript && (
+            <div dir={isAr ? 'rtl' : 'ltr'} className="fu-transcript">
+              {transcriptLines(call.transcript).map((l, i) => (
+                <p key={i} dir="auto">{l.who && <b>{SPEAKERS[l.who] ? (isAr ? SPEAKERS[l.who]!.ar : SPEAKERS[l.who]!.en) : l.who}: </b>}{l.text}</p>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       {answered(call) && !call.summary && !call.transcript && (
-        <p className="text-xs text-charcoal/50">{isAr ? 'لم يصل ملخص المكالمة ونصها من مقسم بعد.' : 'Maqsam has not sent the summary and transcript yet.'}</p>
+        <p className="fu-hint">{isAr ? 'لم يصل ملخص المكالمة ونصها من مقسم بعد.' : 'Maqsam has not sent the summary and transcript yet.'}</p>
       )}
     </article>
   );
@@ -120,12 +129,12 @@ function RecordingButton({ call, isAr }: { call: TaskCall; isAr: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
   if (!call.recording_file_id) {
-    return <span className="text-xs text-charcoal/50">{call.recording_status === 'unavailable'
+    return <span className="fu-meta">{call.recording_status === 'unavailable'
       ? (isAr ? 'لا يوجد تسجيل لهذه المكالمة' : 'No recording for this call')
       : (isAr ? 'التسجيل لم يصل من مقسم بعد' : 'The recording has not arrived yet')}</span>;
   }
   if (url) {
-    return <audio controls autoPlay preload="auto" src={url} className="w-full max-w-md" aria-label={isAr ? 'تسجيل المكالمة' : 'Call recording'}
+    return <audio controls autoPlay preload="auto" src={url} className="fu-audio" aria-label={isAr ? 'تسجيل المكالمة' : 'Call recording'}
       onError={() => { setUrl(null); setState('error'); }} />;
   }
   const play = async () => {
@@ -134,12 +143,11 @@ function RecordingButton({ call, isAr }: { call: TaskCall; isAr: boolean }) {
     catch { setState('error'); }
   };
   return (
-    <button type="button" onClick={() => void play()} disabled={state === 'loading'}
-      className="inline-flex items-center gap-2 rounded-lg bg-chocolate px-4 py-2.5 text-sm font-bold text-white transition hover:opacity-90 disabled:opacity-50">
-      {state === 'loading' ? <Pause size={16} /> : state === 'error' ? <RefreshCw size={16} /> : <Play size={16} />}
+    <Button tone="secondary" busy={state === 'loading'} onClick={() => void play()}
+      icon={state === 'loading' ? <Pause aria-hidden="true" /> : state === 'error' ? <RefreshCw aria-hidden="true" /> : <Play aria-hidden="true" />}>
       {state === 'loading' ? (isAr ? 'جارٍ التجهيز…' : 'Preparing…')
         : state === 'error' ? (isAr ? 'تعذّر التشغيل — أعد المحاولة' : 'Could not play — retry')
         : (isAr ? 'تشغيل التسجيل' : 'Play the recording')}
-    </button>
+    </Button>
   );
 }

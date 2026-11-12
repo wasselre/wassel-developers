@@ -14,8 +14,12 @@ import { unitsForProject, resolveUnitView } from '@/lib/projects/unitView';
 import { matchingUnits } from '@/lib/matching/unitScore';
 import type { MatchRequirementsInput } from '@/lib/matching/requirements';
 import type { FinderMatch } from '@/lib/matching/projectFinder';
+import { Button } from '@/components/ui/standard/Button';
+import { money, number as formatNumber } from '@/components/ui/standard/format';
+import { Num } from '@/components/ui/standard/Num';
+import '../followups.css';
 
-const fmtNum = (n: number) => n.toLocaleString('en-US');
+const fmtNum = (n: number) => formatNumber(n, 0);
 const FIRST = 3;
 
 export default function SuggestedUnits({
@@ -55,51 +59,45 @@ export default function SuggestedUnits({
   if (total === 0) return null;
   const shown = showAll ? matching : matching.slice(0, FIRST);
 
+  const lang = isAr ? 'ar' : 'en';
   return (
-    <div className="space-y-1.5 rounded-lg border border-sand/40 bg-cream/20 p-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold text-charcoal/70">
-          {L(`الوحدات المطابقة لطلب العميل (${matching.length}) — المتاحة فقط`, `Units matching the request (${matching.length}) — available only`)}
-        </span>
+    <div className="fu-project__units" data-suggested-units>
+      <div className="fu-row fu-row--between">
+        <p className="fu-text fu-strong">
+          {isAr ? <>الوحدات المطابقة لطلب العميل (<Num>{matching.length}</Num>) — المتاحة فقط</> : <>Units matching the request (<Num>{matching.length}</Num>) — available only</>}
+        </p>
         {onSeeAll && (
-          <button type="button" onClick={onSeeAll} className="shrink-0 text-[11px] font-semibold text-copper hover:underline">
-            {L(`كل وحدات المشروع (${total})`, `All project units (${total})`)}
-          </button>
+          <Button tone="quiet" aria-haspopup="dialog" onClick={onSeeAll}>
+            {isAr ? <>كل وحدات المشروع (<Num>{total}</Num>)</> : <>All project units (<Num>{total}</Num>)</>}
+          </Button>
         )}
       </div>
       {matching.length === 0 && (
-        <p className="text-[11px] text-charcoal/55">{L('لا توجد وحدة متاحة تطابق كل طلبات العميل في هذا المشروع.', 'No available unit in this project meets every part of the request.')}</p>
+        <p className="fu-text">{L('لا توجد وحدة متاحة تطابق كل طلبات العميل في هذا المشروع.', 'No available unit in this project meets every part of the request.')}</p>
       )}
       {shown.map((unit) => {
-        const cur = L('ر.س', 'SAR');
-        const price = unit.totalPrice != null ? `${fmtNum(unit.totalPrice)} ${cur}` : null;
+        const price = unit.totalPrice != null ? money(unit.totalPrice, lang) : null;
         const area = unit.area != null ? `${fmtNum(unit.area)} ${L('م²', 'm²')}` : null;
         const label = unit.code || unit.unitNumber || L('وحدة', 'Unit');
         const type = unit.type ? (isAr ? unit.type.label_ar : unit.type.label_en) : null;
         return (
-          <div key={unit.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-sand/40 bg-white px-2 py-1.5 text-[11px] text-charcoal/80">
-            <span className="font-bold text-charcoal">{label}</span>
-            {type && <span className="text-charcoal/60">{type}</span>}
-            {unit.bedrooms != null && (
-              <span className="inline-flex items-center gap-0.5"><BedDouble size={11} className="text-copper" />{unit.bedrooms}</span>
-            )}
-            {unit.bathrooms != null && (
-              <span className="inline-flex items-center gap-0.5"><Bath size={11} className="text-copper" />{unit.bathrooms}</span>
-            )}
-            {area && (
-              <span className="inline-flex items-center gap-0.5"><Ruler size={11} className="text-copper" />{area}</span>
-            )}
-            {unit.floor && (
-              <span className="inline-flex items-center gap-0.5"><Layers size={11} className="text-copper" />{isAr ? unit.floor.label_ar : unit.floor.label_en}</span>
-            )}
-            {price && <span className="ms-auto font-semibold text-charcoal">{price}</span>}
+          <div key={unit.id} className="fu-unit">
+            <span className="fu-unit__code"><Num>{label}</Num></span>
+            {type && <span className="fu-unit__fact">{type}</span>}
+            {unit.bedrooms != null && <span className="fu-unit__fact"><BedDouble aria-hidden="true" /><Num>{unit.bedrooms}</Num><span className="standard-visually-hidden">{L(' غرف', ' bedrooms')}</span></span>}
+            {unit.bathrooms != null && <span className="fu-unit__fact"><Bath aria-hidden="true" /><Num>{unit.bathrooms}</Num><span className="standard-visually-hidden">{L(' دورات مياه', ' bathrooms')}</span></span>}
+            {area && <span className="fu-unit__fact"><Ruler aria-hidden="true" /><Num>{area}</Num></span>}
+            {unit.floor && <span className="fu-unit__fact"><Layers aria-hidden="true" />{isAr ? unit.floor.label_ar : unit.floor.label_en}</span>}
+            {price && <span className="fu-unit__price"><Num>{price}</Num></span>}
           </div>
         );
       })}
       {matching.length > FIRST && (
-        <button type="button" onClick={() => setShowAll((v) => !v)} className="text-[11px] font-semibold text-copper hover:underline">
-          {showAll ? L('أظهر أول ٣', 'Show the first 3') : L(`أظهر كل الوحدات المطابقة (${matching.length})`, `Show all matching units (${matching.length})`)}
-        </button>
+        <div>
+          <Button tone="quiet" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? (isAr ? <>أظهر أول <Num>{FIRST}</Num></> : <>Show the first <Num>{FIRST}</Num></>) : (isAr ? <>أظهر كل الوحدات المطابقة (<Num>{matching.length}</Num>)</> : <>Show all matching units (<Num>{matching.length}</Num>)</>)}
+          </Button>
+        </div>
       )}
     </div>
   );

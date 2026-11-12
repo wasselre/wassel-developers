@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import './followups.css';
 import { useAppStore } from '@/stores/appStore';
 import { resolveFollowupContext } from './lib/followupContext';
 import { getFinderHandoff } from '@/lib/matching/finderHandoff';
@@ -24,8 +26,9 @@ import type { AppRecord } from '@/types';
 export default function SuggestedProjectsPage() {
   const { recordId } = useParams();
   const navigate = useNavigate();
-  const { models, records, language } = useAppStore();
-  const isAr = language === 'ar';
+  const { models, records } = useAppStore();
+  const lang = useStandardLanguage();
+  const isAr = lang === 'ar';
 
   const followupsModel = models.find((m) => m.name === 'followups');
   const followupRec = useMemo<AppRecord | null>(
@@ -76,23 +79,36 @@ export default function SuggestedProjectsPage() {
     setLivePrefs({ draft: qual.draft, key: Date.now(), autoSearch: false });
   }, [qual.draft]);
 
-  // Done → the follow-up's Outcome step; Back → its Qualify step.
-  const onDone = () => {
-    if (recordId) navigate(`/model/followups/${recordId}`, { state: { stage: 'confirm' } });
-    else navigate(-1);
+  // Done → the follow-up's Outcome step; Back → its Qualify step. Both name the follow-up, so both open exactly that
+  // page (wave 2 lesson 2), in place of this one: nothing in the app links here except the follow-up's own address,
+  // and the page trail counts the finder as part of the follow-up, so history cannot tell what is behind it.
+  const followupPath = recordId ? `/model/followups/${recordId}` : null;
+  const toFollowup = (stage: 'confirm' | 'qualify') => {
+    if (!followupPath) { navigate(-1); return; }
+    navigate(followupPath, { replace: true, state: { stage } });
   };
-  const onBack = () => {
-    if (recordId) navigate(`/model/followups/${recordId}`, { state: { stage: 'qualify' } });
-    else navigate(-1);
-  };
+  const onDone = () => toFollowup('confirm');
+  const onBack = () => toFollowup('qualify');
+
+  // C2: the page title takes focus once the finder shows — only while nothing else has focus (wave 2 lesson 1).
+  const ready = !!followupRec;
+  useEffect(() => {
+    if (!ready) return;
+    const frame = window.requestAnimationFrame(() => {
+      const title = document.querySelector<HTMLElement>('[data-finder-title]');
+      if (!title || (document.activeElement && document.activeElement !== document.body)) return;
+      title.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [ready, recordId]);
 
   // The records slow-tail can resolve AFTER first paint on a cold URL load — wait
   // for the follow-up record so the finder snapshots the correct preferences
   // (mirrors the workspace's direct-load handling).
   if (!followupRec) {
     return (
-      <div className="flex h-full items-center justify-center text-charcoal/55">
-        <Loader2 size={22} className="animate-spin text-copper" />
+      <div className="fu-page" dir={standardDirection(lang)} data-status="loading">
+        <LoadingShapes variant="cards" label={isAr ? 'جارٍ تحميل المتابعة' : 'Loading the follow-up'} />
       </div>
     );
   }

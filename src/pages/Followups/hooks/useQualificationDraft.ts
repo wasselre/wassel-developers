@@ -73,7 +73,7 @@ export function useQualificationDraft(input: {
     return idx;
   }, [models, records]);
 
-  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
 
   // Ensure the singleton is for THIS follow-up. Seeds once the saved client is loaded;
   // a mission change resets (see ensureSession). District scope reads the LIVE draft

@@ -1,3 +1,6 @@
+// Drawn with the design standard (L5, P3, P2): a bottom sheet on a phone, a centred card on a computer, one main
+// button «حفظ الموعد», the date and time from the standard picker, refusals in a banner inside the pop-up.
+//
 // Minimal "Book an appointment" form — only the project and the date/time. The
 // client, phone, sales rep and source follow-up are prefilled (hidden). Creates an
 // `appointments` record via saveRecord (firing the appointment workflows the same
@@ -6,17 +9,25 @@
 
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import { CalendarPlus, Loader2 } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { Building2 } from 'lucide-react';
 import DynamicField from '@/pages/Records/components/DynamicField';
-import ClientSearch, { type PickedToolClient } from '@/pages/Sales/components/ClientSearch';
-import { useProjectUnitsPicker, ProjectUnitsSummaryButton } from '@/pages/Records/components/ProjectUnitsPicker';
+import type { PickedToolClient } from '@/pages/Sales/components/ClientSearch';
+import { useProjectUnitsPicker } from '@/pages/Records/components/ProjectUnitsPicker';
+import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { phone as formatPhone } from '@/components/ui/standard/format';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { PickerTrigger } from '@/components/ui/standard/PickerPanel';
+import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
 import { useAppStore } from '@/stores/appStore';
 import { bookingProjectLookupValue } from '@/lib/matching/bookingProjects';
 import { withDefaultVisitTime } from '@/lib/appointments/defaultVisitTime';
 import { appointmentTimeWithOffset } from '@/lib/appointments/appointmentTime';
 import type { AppRecord, ModelField } from '@/types';
 import { saveRefusalReason } from '@/lib/parties/errors';
+import '../followups.css';
 
 // Project + units are one control (ProjectUnitsSummaryButton → the chat's
 // Projects & Units browser); only the date is a plain field.
@@ -45,7 +56,8 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
   // Level Zero phase 4: every appointment needs its project (the database
   // refuses one without it), so the project is always required here.
   const requireProject = true;
-  const { models, records, saveRecord, addToast, language } = useAppStore();
+  const { models, records, saveRecord } = useAppStore();
+  const language = useStandardLanguage();
   const isAr = language === 'ar';
   const apptModel = models.find((m) => m.name === 'appointments');
   const recordId = useMemo(() => uuid(), []);
@@ -71,6 +83,24 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
   });
   const [saving, setSaving] = useState(false);
   const [picked, setPicked] = useState<PickedToolClient | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
+  // Tools flow: the clients the person can see (the store is RLS-scoped), found by name or any phone number.
+  const clientsModel = models.find((m) => m.name === 'clients');
+  const { clientChoices, clientOptions } = useMemo(() => {
+    const choices = new Map<string, PickedToolClient>();
+    const options: SearchOption[] = [];
+    if (!pickClient || !clientsModel) return { clientChoices: choices, clientOptions: options };
+    const slugs = phoneFieldSlugs(clientsModel);
+    for (const r of records[clientsModel.id] ?? []) {
+      const d = r.data as Record<string, unknown>;
+      const numbers = slugs.map((slug) => d[slug]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
+      const choice = { id: r.id, name: typeof d.client_name === 'string' ? d.client_name : '', phone: numbers[0] ?? null } as PickedToolClient;
+      choices.set(r.id, choice);
+      options.push({ value: r.id, label: choice.name || (isAr ? 'عميل بلا اسم' : 'Unnamed client'), description: choice.phone ? `\u2066${formatPhone(choice.phone)}\u2069` : undefined, keywords: numbers.join(' ') });
+    }
+    return { clientChoices: choices, clientOptions: options };
+  }, [pickClient, clientsModel, records, isAr]);
   // Tools flow: the chosen client fills the same hidden fields the chat flow
   // prefills (client link, name, phone).
   const pickClientRecord = (c: PickedToolClient) => {
@@ -100,105 +130,118 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
     ...d, [slug]: slug === 'appointment_date' ? withDefaultVisitTime(d.appointment_date, value) : value,
   }));
 
-  const save = async () => {
-    if (requireProject && !data.project_id) {
-      addToast(isAr ? 'اختر مشروع الموعد' : 'Choose the appointment project', 'error');
-      return;
-    }
-    if (pickClient && !picked) {
-      addToast(isAr ? 'اختر العميل أولاً' : 'Pick the client first', 'error');
-      return;
-    }
-    if (!data.appointment_date) {
-      addToast(isAr ? 'اختر تاريخ ووقت الموعد' : 'Pick the appointment date and time', 'error');
-      return;
-    }
+  /** True when the appointment was saved; false when the pop-up stays with the reason. */
+  const save = async (): Promise<boolean> => {
+    if (saving) return false;
+    if (requireProject && !data.project_id) return false;
+    if (pickClient && !picked) return false;
+    if (!data.appointment_date) return false;
     // Saved with the Riyadh offset: without one the database read the picked
     // time as UTC, three hours late (2026-10-18).
     const appointmentDate = appointmentTimeWithOffset(data.appointment_date);
     if (Date.parse(String(appointmentDate)) < Date.now() - 5 * 60_000) {
-      addToast(isAr ? 'وقت الموعد في الماضي — اختر وقت الزيارة' : 'The appointment time is in the past — pick the visit time', 'error');
-      return;
+      fail(isAr ? 'وقت الموعد في الماضي — اختر وقت الزيارة' : 'The appointment time is in the past — pick the visit time');
+      return false;
     }
     setSaving(true);
-    const now = new Date().toISOString();
-    const rec: AppRecord = { id: recordId, model_id: apptModel.id, data: { ...data, appointment_date: appointmentDate }, created_at: now, updated_at: now };
-    const res = await saveRecord(rec, { expectedVersion: null });
-    setSaving(false);
-    // Only a saved appointment exists: a queued or refused save must not be
-    // reported as created (a result recorded against it would be refused).
-    if (res.status !== 'saved') {
-      // A refusal says why (trying again would be refused again); an offline save may be retried.
-      addToast(res.status === 'conflict'
-        ? (isAr ? `لم يُحفظ الموعد: ${saveRefusalReason(res, true)}` : `The appointment was not saved: ${saveRefusalReason(res, false)}`)
-        : (isAr ? 'لم يُحفظ الموعد — أعد المحاولة' : 'The appointment was not saved — try again'), 'error');
-      return;
+    try {
+      const now = new Date().toISOString();
+      const rec: AppRecord = { id: recordId, model_id: apptModel.id, data: { ...data, appointment_date: appointmentDate }, created_at: now, updated_at: now };
+      const res = await saveRecord(rec, { expectedVersion: null });
+      // Only a saved appointment exists: a queued or refused save must not be
+      // reported as created (a result recorded against it would be refused).
+      if (res.status !== 'saved') {
+        // A refusal says why (trying again would be refused again); an offline save may be retried.
+        fail(res.status === 'conflict'
+          ? (isAr ? `لم يُحفظ الموعد: ${saveRefusalReason(res, true)}` : `The appointment was not saved: ${saveRefusalReason(res, false)}`)
+          : (isAr ? 'لم يُحفظ الموعد: لا يوجد اتصال. بياناتك ما زالت هنا — أعد المحاولة.' : 'The appointment was not saved: no connection. Your entries are still here — try again.'));
+        return false;
+      }
+      setFailure(null);
+      onSaved(recordId);
+      return true;
+    } finally {
+      setSaving(false);
     }
-    onSaved(recordId);
   };
+
+  const saveReason = requireProject && !data.project_id ? (isAr ? 'اختر مشروع الموعد' : 'Choose the appointment project')
+    : pickClient && !picked ? (isAr ? 'اختر العميل أولاً' : 'Pick the client first')
+      : !data.appointment_date ? (isAr ? 'اختر تاريخ ووقت الموعد' : 'Pick the appointment date and time')
+        : undefined;
+  const projectValue = picker.projectName
+    ? `${picker.projectName} · ${picker.unitLabels.length > 0 ? picker.unitLabels.join('، ') : (isAr ? 'لم تُحدَّد وحدات' : 'No units chosen')}`
+    : '';
 
   return (
     <>
-    {!picker.open && (
-    <Modal open onClose={onClose} title={isAr ? 'حجز موعد' : 'Book an appointment'} maxWidth="max-w-lg">
-      <div className="space-y-4">
-        {pickClient && (
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-charcoal/60">{isAr ? 'العميل' : 'Client'}</label>
-            {picked ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-sand bg-cream-light px-3 py-2 text-sm">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-semibold text-charcoal">{picked.name || (isAr ? 'عميل بلا اسم' : 'Unnamed client')}</span>
-                  {picked.phone && <span className="shrink-0 text-xs text-charcoal/50" dir="ltr">{picked.phone}</span>}
-                </span>
-                <button type="button" onClick={() => setPicked(null)} className="shrink-0 text-xs font-semibold text-copper hover:underline">
-                  {isAr ? 'تغيير' : 'Change'}
-                </button>
-              </div>
-            ) : (
-              <ClientSearch onPick={pickClientRecord} />
-            )}
-          </div>
-        )}
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-charcoal/60">{isAr ? 'المشروع والوحدات' : 'Project & units'}</label>
-          <ProjectUnitsSummaryButton picker={picker} />
-        </div>
-        {fields.map((field) => (
-          <div key={field.id}>
-            <label className="mb-1 block text-xs font-semibold text-charcoal/60">
-              {isAr ? field.label_ar : field.label_en}
-            </label>
-            <DynamicField
-              field={field}
-              value={data[field.name]}
-              onChange={(v) => setField(field.name, v)}
-              recordData={data}
-              compact
-              modelId={apptModel.id}
-              recordId={recordId}
-              onPatch={(patch) => Object.entries(patch).forEach(([k, v]) => setField(k, v))}
+      {/* The Projects & Units browser takes the screen while open; the pop-up comes back as it was (P3.6). */}
+      <Overlay
+        open={!picker.open}
+        onClose={onClose}
+        title={isAr ? 'حجز موعد' : 'Book an appointment'}
+        primary={{ label: isAr ? 'حفظ الموعد' : 'Save appointment', busy: saving, disabledReason: saveReason, onClick: async () => { await save(); } }}
+        secondary={{ label: isAr ? 'إلغاء' : 'Cancel', onClick: () => { if (!saving) onClose(); } }}
+        closeBlocked={saving}
+      >
+        <div className="fu-stack" dir={standardDirection(language)}>
+          {failure && (
+            <FailureBanner
+              message={failure.message}
+              attempt={failure.attempt}
+              onRetry={async () => { if (!await save()) throw new Error(failure.message); }}
+              onClose={() => setFailure(null)}
             />
-          </div>
-        ))}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-sm font-semibold text-charcoal/70 hover:bg-cream">
-            {isAr ? 'إلغاء' : 'Cancel'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={saving || (requireProject && !data.project_id)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
-          >
-            {saving ? <Loader2 size={15} className="animate-spin" /> : <CalendarPlus size={15} />}
-            {isAr ? 'حفظ الموعد' : 'Save appointment'}
-          </button>
+          )}
+          {pickClient && (
+            <SearchPicker
+              label={isAr ? 'العميل' : 'Client'}
+              options={clientOptions}
+              value={picked?.id ?? ''}
+              onChange={(value) => { const c = clientChoices.get(value); if (c) pickClientRecord(c); }}
+              recentKey="quick-appointment-client"
+              placeholder={isAr ? 'اكتب اسم العميل أو رقم جواله' : 'Type a client name or phone number'}
+              searchPlaceholder={isAr ? 'اكتب اسم العميل أو رقم جواله' : 'Type a client name or phone number'}
+            />
+          )}
+          <PickerTrigger
+            label={isAr ? 'المشروع والوحدات' : 'Project & units'}
+            value={projectValue}
+            placeholder={isAr ? 'اختيار المشروع والوحدات' : 'Choose project & units'}
+            open={picker.open}
+            onClick={picker.openBrowser}
+            icon={<Building2 />}
+          />
+          {fields.map((field) => field.type === 'datetime' ? (
+            <DateTimePicker
+              key={field.id}
+              label={isAr ? field.label_ar : field.label_en}
+              value={typeof data[field.name] === 'string' ? (data[field.name] as string) : ''}
+              onChange={(value) => setField(field.name, value)}
+              from="08:00"
+              to="23:30"
+              step={15}
+              confirmLabel={isAr ? 'تأكيد وقت الموعد' : 'Confirm the appointment time'}
+            />
+          ) : (
+            <div key={field.id} className="fu-stack">
+              <span className="fu-choice__label">{isAr ? field.label_ar : field.label_en}</span>
+              <div data-shared-field>
+              <DynamicField
+                field={field}
+                value={data[field.name]}
+                onChange={(v) => setField(field.name, v)}
+                recordData={data}
+                compact
+                modelId={apptModel.id}
+                recordId={recordId}
+                onPatch={(patch) => Object.entries(patch).forEach(([k, v]) => setField(k, v))}
+              /></div>
+            </div>
+          ))}
         </div>
-      </div>
-    </Modal>
-    )}
-    {picker.browser}
+      </Overlay>
+      {picker.browser}
     </>
   );
 }

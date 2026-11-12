@@ -4,6 +4,8 @@ import { useAppStore } from '@/stores/appStore';
 import { CALL_MATCH_WINDOW_MINUTES, resolveCallForFollowup } from '@/lib/salesProcess/callMatch';
 import type { AppRecord } from '@/types';
 import MaqsamRecording from '@/components/MaqsamRecording';
+import { Num } from '@/components/ui/standard/Num';
+import { FuNotice, fuWhen } from '../standard';
 
 interface CallEvidenceProps {
   clientId: string | null;
@@ -72,26 +74,23 @@ export default function CallEvidence({ clientId, phones, value, anchor, onAttach
 
   if (value) {
     const attached = calls.find((r) => r.id === value) ?? null;
-    const raw = attached?.data.call_time;
-    const d = typeof raw === 'string' ? new Date(raw) : null;
-    const when = d && !Number.isNaN(d.getTime())
-      ? d.toLocaleString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'short', timeStyle: 'short' })
-      : '';
+    const when = fuWhen(attached?.data.call_time, isAr ? 'ar' : 'en');
     return (
-      <div className="space-y-2"><div className="flex items-center gap-1.5 rounded-xl border border-[#10B981] bg-[#10B981]/10 px-3 py-2.5 text-sm font-semibold text-[#10B981]">
-        <Check size={15} />
-        {isAr ? 'تم إرفاق المكالمة تلقائيًا' : 'Call linked automatically'}
-        {when ? <span className="font-normal text-charcoal" dir="ltr">· {when}</span> : null}
+      <div className="fu-stack">
+        <FuNotice tone="success">
+          <Check aria-hidden="true" />
+          <span>{isAr ? 'تم إرفاق المكالمة تلقائيًا' : 'Call linked automatically'}{when ? <> · <Num>{when}</Num></> : null}</span>
+        </FuNotice>
+        {attached?.data.provider === 'maqsam' && <MaqsamRecording id={attached.id} isAr={isAr}/>}
       </div>
-      {attached?.data.provider === 'maqsam' && <MaqsamRecording id={attached.id} isAr={isAr}/>}</div>
     );
   }
 
   // Nothing linked yet: say what will happen, so an empty field doesn't read as
   // a bug — and so nobody goes looking for the attach button that used to be here.
   return (
-    <p className="flex items-start gap-1.5 text-xs text-charcoal/60">
-      <Phone size={13} className="mt-0.5 shrink-0" />
+    <p className="fu-hint fu-row">
+      <Phone aria-hidden="true" className="fu-small-icon" />
       {isAr
         ? `تُرفق المكالمة تلقائيًا — أي مكالمة صادرة لهذا العميل خلال ${CALL_MATCH_WINDOW_MINUTES} دقيقة من وقت الإكمال، حتى لو وصل تسجيلها بعد الحفظ.`
         : `The call is linked automatically — any outbound call to this client within ${CALL_MATCH_WINDOW_MINUTES} minutes of the completion time, even if its recording arrives after you save.`}

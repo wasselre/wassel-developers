@@ -1,0 +1,197 @@
+import { SEED_MODELS } from '@/data/seedModels';
+import type { GrantScope, MyAccess } from '@/lib/access/types';
+import type { FinderMatch, FinderResponse } from '@/lib/matching/projectFinder';
+import type { SendContext } from '@/lib/projectSend/client';
+import type { AppModel, AppRecord, Profile, User } from '@/types';
+
+/**
+ * Synthetic data for the follow-up workspace and the follow-up project finder preview and its rendered check.
+ * Labelled sample people, clients and projects only: no real contacts, no credentials. Modelled on
+ * src/dev/screens/clientpage/fixture.ts and the older src/dev/bookingCallPreview.tsx.
+ */
+export type FollowupsStatus = 'ready' | 'loading' | 'empty' | 'failed' | 'no-access';
+export type FollowupsAccess = 'edit' | 'view';
+
+export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+export const FOLLOWUPS_REP_ID = id(1);
+/** A booking call two hours late, with preferences and saved options. */
+export const TASK_BOOKING = id(301);
+/** A WhatsApp follow-up in a sequence, with the catalogue's suggested message, before any message was sent. */
+export const TASK_WHATSAPP = id(302);
+/** A missed call from a number that is not a client yet: who called comes first. */
+export const TASK_INCOMING = id(303);
+/** A no-show recovery call on a booked appointment. */
+export const TASK_RECOVERY = id(304);
+/** A completed booking call (read-only). */
+export const TASK_DONE = id(305);
+/** A follow-up nobody has (the empty state: not found). */
+export const TASK_MISSING = id(399);
+export const CLIENT_SARA = id(201);
+export const CALL_MISSED = id(701);
+
+/** The models the follow-up screens read or write, each with its own view / edit / create keys. */
+const GRANTED_MODELS = ['followups', 'clients', 'appointments', 'visits', 'client_property_options', 'all_projects', 'our_projects', 'units'];
+
+function access(status: FollowupsStatus, level: FollowupsAccess): MyAccess {
+  const permissions: Record<string, GrantScope> = {};
+  if (status !== 'no-access') {
+    permissions['client_summary.view'] = 'own';
+    for (const name of GRANTED_MODELS) {
+      permissions[`${name}.view`] = 'own';
+      if (level === 'edit' || name !== 'followups') { permissions[`${name}.edit`] = 'own'; permissions[`${name}.create`] = 'own'; }
+    }
+  }
+  return {
+    user_id: FOLLOWUPS_REP_ID,
+    is_owner: false,
+    kinds: [],
+    model_grants: GRANTED_MODELS.map((model) => ({ model, kind: 'sales', view: `${model}.view`, edit: `${model}.edit`, delete: `${model}.delete`, hidden: false, guarded: {} })),
+    workspaces: [{ id: id(30), kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions }],
+  };
+}
+
+export function buildFollowupsFixture({ status = 'ready', access: level = 'edit', now = Date.now() }: {
+  status?: FollowupsStatus;
+  access?: FollowupsAccess;
+  now?: number;
+} = {}) {
+  const models: AppModel[] = structuredClone(SEED_MODELS);
+  for (const [name, n] of [['cities', 720], ['districts', 721]] as const) {
+    if (!models.some((m) => m.name === name)) models.push({ ...SEED_MODELS[0]!, id: id(n), name, schema: { sections: [], section_selector_field_id: null } });
+  }
+  const model = (name: string) => models.find((m) => m.name === name)!;
+  const records: Record<string, AppRecord[]> = Object.fromEntries(models.map((m) => [m.id, []]));
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const row = (name: string, n: number, data: Record<string, unknown>) => {
+    const record = { id: id(n), model_id: model(name).id, data, created_at: at(-24 * 40), updated_at: at(-1), version: 1 } as AppRecord;
+    records[record.model_id]!.push(record);
+    return record;
+  };
+
+  row('cities', 601, { name_ar: 'الرياض', name_en: 'Riyadh', display_name: 'الرياض' });
+  row('districts', 602, { name_ar: 'حي الشمال · نموذج', name_en: 'North district · Sample', city_lookup: id(601), centroid_lat: 24.8, centroid_lng: 46.6 });
+  row('all_projects', 101, { project_name: 'مشروع الشمال · نموذج', location: { city: id(601), district: id(602) }, unit_types: ['شقة'], construction_status: 'ready' });
+  row('all_projects', 102, { project_name: 'مشروع الشرق · نموذج', location: { city: id(601) }, unit_types: ['شقة'] });
+  row('our_projects', 111, { project: id(101) });
+  row('our_projects', 112, { project: id(102) });
+  row('units', 501, { project_id: id(101), unit_code: 'N-101', unit_type: 'شقة', unit_status: 'available', bedrooms: 3, bathrooms: 3, unit_area: 160, total_price: 1_200_000 });
+  row('units', 502, { project_id: id(101), unit_code: 'N-102', unit_type: 'شقة', unit_status: 'available', bedrooms: 4, bathrooms: 4, unit_area: 190, total_price: 1_400_000 });
+  row('units', 503, { project_id: id(102), unit_code: 'E-201', unit_type: 'شقة', unit_status: 'available', bedrooms: 3, bathrooms: 2, unit_area: 150, total_price: 1_100_000 });
+
+  row('clients', 201, {
+    client_name: 'سارة · عميلة تجريبية', client_id: 'TEST-201', phone_number: '+966500000201', client_owner: FOLLOWUPS_REP_ID,
+    client_stage: 'الاتصال لحجز موعد', client_status: 'مهتم', preferred_unit_type: ['شقة'], preferred_bedrooms: { min: 3 }, budget: { max: 1_500_000 },
+    location: { zone: 'north' }, purchase_objective: 'سكن',
+  });
+  row('clients', 202, {
+    client_name: 'هند · عميلة تجريبية', client_id: 'TEST-202', phone_number: '+966500000202', client_owner: FOLLOWUPS_REP_ID,
+    client_stage: 'موعد زيارة', client_status: 'متابعة',
+  });
+
+  row('followups', 301, {
+    client_id: id(201), client_phone: '+966500000201', sales_rep: FOLLOWUPS_REP_ID, followup_type: ['appointment_booking_call'],
+    followup_status: 'open', scheduled_datetime: at(-2), followup_number: 2, priority: 'عالية',
+  });
+  row('followups', 302, {
+    client_id: id(201), client_phone: '+966500000201', sales_rep: FOLLOWUPS_REP_ID, followup_type: ['whatsapp_follow_up'],
+    followup_status: 'open', scheduled_datetime: at(3), followup_number: 1, sequence_step: 2, sequence_steps: 4, sequence_day: 3,
+    suggested_message_ar: 'مرحباً {{client}}، هذا {{salesperson}} من {{company}}. هل اطلعت على تفاصيل المشروع؟',
+    suggested_message_en: 'Hello {{client}}, this is {{salesperson}} from {{company}}. Did you see the project details?',
+  });
+  row('followups', 303, {
+    caller_phone: '+966500000303', sales_rep: FOLLOWUPS_REP_ID, followup_type: ['register_call_result'], followup_status: 'open',
+    scheduled_datetime: at(-1), call_missed: true, call_count: 2, last_call_at: at(-1), missed_call_id: id(701),
+  });
+  row('followups', 304, {
+    client_id: id(202), client_phone: '+966500000202', sales_rep: FOLLOWUPS_REP_ID, followup_type: ['no_show_recovery_call'],
+    followup_status: 'open', scheduled_datetime: at(1), followup_number: 1, appointment_id: id(401),
+  });
+  row('followups', 305, {
+    client_id: id(201), client_phone: '+966500000201', sales_rep: FOLLOWUPS_REP_ID, followup_type: ['appointment_booking_call'],
+    followup_status: 'completed', call_result: 'no_answer', actual_datetime: at(-26), scheduled_datetime: at(-27), followup_number: 1,
+  });
+  row('appointments', 401, { client_id: id(202), appointment_date: at(-20), appointment_status: 'no_show', project_id: id(111), sales_rep: FOLLOWUPS_REP_ID });
+  row('client_property_options', 551, { client_id: id(201), source_type: 'project', source_id: id(101), source_name: 'مشروع الشمال · نموذج', status: 'suitable', added_from: 'manual' });
+
+  // Loading: the login read has not landed yet, so no follow-up is in the store.
+  if (status === 'loading') records[model('followups').id] = [];
+  const finalModels = status === 'failed' ? models.filter((m) => m.name !== 'followups') : models;
+  const stamp = at(-24 * 120);
+  const users = [{ id: FOLLOWUPS_REP_ID, name_ar: 'مستشار تجريبي', name_en: 'Sample rep' }]
+    .map((user) => ({ ...user, email: 'rep@example.invalid', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp, updated_at: stamp })) as User[];
+  const permissions = status === 'no-access' ? [] : level === 'view' ? ['view'] : ['view', 'edit', 'create'];
+  const profile = {
+    id: id(10), label_ar: 'عضو فريق', label_en: 'Team member', is_admin: false, is_system: false,
+    model_permissions: models.map((m) => ({ model_id: m.id, permissions })), created_at: stamp, updated_at: stamp,
+  } as Profile;
+
+  return {
+    models: finalModels,
+    records,
+    users,
+    profiles: [profile],
+    currentUserId: FOLLOWUPS_REP_ID,
+    initialized: status !== 'loading',
+    access: access(status, level),
+  };
+}
+
+/** The saved client summary the context card shows (synthetic). */
+export const SAMPLE_SUMMARY = {
+  ar: '**نموذج توضيحي**\n- تبحث عن شقة من 3 غرف شمال الرياض بميزانية حتى 1.5 مليون.\n- سألت عن دفعة أولى أقل من 10%.',
+  en: '**Synthetic briefing**\n- Wants a 3-bedroom apartment in north Riyadh, budget up to SAR 1.5m.\n- Asked about a down payment under 10%.',
+};
+
+/** The send-a-project context: the rep's line is linked, two projects have messages, one has a price list. */
+export function sendContext(clientId: string | null, now = Date.now()): SendContext {
+  return {
+    line: { session: 'preview', phone: '+966500000999', label_ar: 'خط المبيعات التجريبي', label_en: 'Sample sales line', ready: true },
+    client: { id: clientId, name: 'سارة · عميلة تجريبية', phone: '+966500000201', main_project_id: id(101), interest_project_id: null },
+    projects: [
+      { project_id: id(101), name: 'مشروع الشمال · نموذج', body_ar: 'تفاصيل مشروع الشمال (نموذج).', body_en: 'North project details (sample).', file_ids: [id(901)], source: 'manual', updated_at: null,
+        files: [{ id: id(901), name: 'قائمة الأسعار.pdf', mime: 'application/pdf', category: 'price_list', size_bytes: 1000 }] },
+      { project_id: id(102), name: 'مشروع الشرق · نموذج', body_ar: 'تفاصيل مشروع الشرق (نموذج).', body_en: '', file_ids: [], source: 'manual', updated_at: null, files: [] },
+    ],
+    sends: [
+      { id: id(951), project_id: id(102), project_name: 'مشروع الشرق · نموذج', lang: 'ar', status: 'sent', files: 0, created_at: new Date(now - 26 * 3_600_000).toISOString(), sent_by: FOLLOWUPS_REP_ID, error: null },
+    ],
+  };
+}
+
+function match(n: number, name: string, score: number, extra: Partial<FinderMatch> = {}): FinderMatch {
+  return {
+    project_id: id(n), project_name: name, source: 'our_projects', score, match_band: score >= 90 ? 'strong' : 'good', match_type: 'exact',
+    group: 'exact_district_matches', distance_km: null, geo_confidence: 'high', geo_status: 'verified_match', data_gaps: [], mismatch_warnings: [],
+    facts: { city: 'الرياض', district: 'حي الشمال · نموذج', unit_types: ['apartment'], price_range: { min: 1_100_000, max: 1_400_000 }, area_range: { min: 150, max: 190 },
+      bedroom_range: { min: 3, max: 4 }, bathroom_range: { min: 2, max: 4 }, available_units: 2, construction_status: 'ready', latitude: 24.8, longitude: 46.6 },
+    score_breakdown: { location: 1, budget: 0.9 }, explanation: '', our_fit: { location: 'in_area', budget: 'within', distance_km: null },
+    ...extra,
+  };
+}
+
+/** The finder's answer for the sample client: two of our projects (one inside the area, one outside). */
+export function finderResponse(kind: 'ready' | 'empty' | 'needs' = 'ready'): FinderResponse {
+  const ours = kind === 'ready' ? [
+    match(111, 'مشروع الشمال · نموذج', 96),
+    match(112, 'مشروع الشرق · نموذج', 78, {
+      match_type: 'nearby', group: 'nearby_district_matches', distance_km: 6,
+      facts: { city: 'الرياض', unit_types: ['apartment'], price_range: { min: 1_100_000, max: 1_100_000 }, available_units: 1, construction_status: 'off_plan', handover_date: '2027-06-01' },
+      our_fit: { location: 'nearby', budget: 'within', distance_km: 6 },
+    }),
+  ] : [];
+  return {
+    requirements: {} as FinderResponse['requirements'],
+    groups: {
+      exact_district_matches: ours.filter((m) => m.group === 'exact_district_matches'),
+      nearby_district_matches: ours.filter((m) => m.group === 'nearby_district_matches'),
+      same_city_matches: [],
+      broader_fallback: [],
+    } as FinderResponse['groups'],
+    metadata: {
+      total_candidates: ours.length,
+      missing_required_preferences: kind === 'ready' ? ['budget'] : [],
+      needs_preferences: kind === 'needs',
+      generated_at: new Date().toISOString(),
+    },
+  };
+}

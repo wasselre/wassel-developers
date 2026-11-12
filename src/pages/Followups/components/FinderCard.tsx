@@ -1,29 +1,31 @@
 import {
-  Building2, MapPin, Wallet, Ruler, BedDouble, Bath, PackageCheck, AlertTriangle,
-  ExternalLink, ShieldCheck, ShieldAlert, ShieldX, HelpCircle, ChevronDown,
-  CheckSquare, Square, Send, LayoutGrid,
+  MapPin, Wallet, Ruler, BedDouble, Bath, PackageCheck, AlertTriangle, Building2,
+  ExternalLink, ShieldAlert, HelpCircle, ChevronDown, CheckSquare, Square, Send, LayoutGrid,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import ProjectUnitsModal from './ProjectUnitsModal';
 import SuggestedUnits from './SuggestedUnits';
-import DeliveryPill from '@/components/matching/DeliveryPill';
 import type { FinderMatch, FinderBand, FinderMatchType, FinderSource, GeoStatus, OurFit } from '@/lib/matching/projectFinder';
 import type { MatchRequirementsInput } from '@/lib/matching/requirements';
 import { dealBadgeLabel, dealBadgeTone, type DealBadge } from '@/lib/market/dealBadge';
 import { CLIENT_OPTION_STATUS_META, CLIENT_OPTION_STATUS_ORDER, type ClientOptionStatus } from '@/lib/matching/clientOptions';
+import { resolveDeliveryStatus, deliveryLabel, formatHandoverMonth } from '@/lib/matching/deliveryStatus';
 import type { ChatPdfContext } from '@/lib/projects/sendPdfToChat';
 import { useSignedImage } from '@/lib/projects/useSignedImage';
 import ContactAdvertiserButton from '@/components/market/ContactAdvertiserButton';
 import QualityBadge from '@/components/market/QualityBadge';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { number as formatNumber } from '@/components/ui/standard/format';
+import { Num } from '@/components/ui/standard/Num';
+import { FuChoice, FuNotice } from '../standard';
+import '../followups.css';
 
 /**
- * One project in the deterministic Project Finder modal (Phase 2). Renders ONLY
- * what /api/project-finder decided — score, band, match type, geography
- * verification (geo_status + geo_confidence), distance, key facts, data gaps,
- * mismatch warnings, and the deterministic explanation. The card NEVER scores.
- * Actions: bulk-select checkbox + Details + Save-to-options + Eliminate (or, if
- * the option is already saved, a status chip; if eliminated, Reactivate). The
- * card writes nothing itself — the parent modal owns all persistence.
+ * One project in the deterministic Project Finder (Phase 2), drawn on the design standard (P10.1 card, P11 chips).
+ * Renders ONLY what /api/project-finder decided — score, band, match type, geography verification, distance, key
+ * facts, data gaps, mismatch warnings. The card NEVER scores and writes nothing itself: the parent owns persistence.
+ * Actions: the select (or «presented») toggle, Details, Show on map, Units, Send to client, and the option status.
  */
 
 interface Props {
@@ -90,7 +92,7 @@ const PRESENTED_STATUSES: ClientOptionStatus[] = ['presented', 'main_focus', 'in
 /** The outcomes a rep picks after presenting (presentedMode). */
 const PRESENTATION_RESULTS: ClientOptionStatus[] = ['main_focus', 'interested', 'not_interested'];
 
-const fmtNum = (n: number) => n.toLocaleString('en-US');
+const fmtNum = (n: number) => formatNumber(n, 0);
 
 function fmtRange(v: unknown, unit: string): string | null {
   if (v == null) return null;
@@ -116,29 +118,28 @@ const UNIT_TYPE_AR: Record<string, string> = {
 };
 const localizeUnitType = (v: string, isAr: boolean) => (isAr ? UNIT_TYPE_AR[v.trim().toLowerCase()] ?? v : v);
 
-/** Deal-quality badge (Market Intelligence). Decision-support only — never ranking.
- *  'no_benchmark' is rendered silently (no segment) to avoid clutter; data gaps are
- *  already surfaced elsewhere on the card. */
+/** Deal-quality badge (Market Intelligence). Decision-support only — never ranking. */
 function DealPill({ deal, isAr }: { deal: DealBadge; isAr: boolean }) {
   if (deal.kind === 'no_benchmark') return null;
-  const tone = dealBadgeTone(deal.kind);
-  const cls: Record<string, string> = {
-    good: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-    high: 'border-rose-200 bg-rose-50 text-rose-700',
-    warn: 'border-amber-200 bg-amber-50 text-amber-700',
-    neutral: 'border-sand/60 bg-cream/60 text-charcoal/70',
-    unknown: 'border-sand/50 bg-white text-charcoal/50',
-  };
+  const tones: Record<string, StatusTone> = { good: 'success', high: 'danger', warn: 'sand', neutral: 'quiet', unknown: 'quiet' };
   const pct = deal.vs_median_pct != null ? ` (${deal.vs_median_pct > 0 ? '+' : ''}${deal.vs_median_pct}%)` : '';
   const showPct = deal.kind === 'strong_value' || deal.kind === 'premium_price' || deal.kind === 'fair_market' || deal.kind === 'potential_value';
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${cls[tone]}`}
-      title={isAr ? (deal.asking_only ? 'مبني على الأسعار المعروضة' : '') : (deal.asking_only ? 'Based on asking prices' : '')}>
-      {dealBadgeLabel(deal.kind, isAr)}{showPct ? pct : ''}
-    </span>
-  );
+  return <StatusChip tone={tones[dealBadgeTone(deal.kind)] ?? 'quiet'}>{dealBadgeLabel(deal.kind, isAr)}{showPct ? <Num>{pct}</Num> : ''}{deal.asking_only ? (isAr ? ' · أسعار معروضة' : ' · asking prices') : ''}</StatusChip>;
 }
 
+/** Ready vs off-plan with the expected handover month (the words of the shared DeliveryPill, on the standard chip). */
+function DeliveryChip({ facts, isMarketListing, isAr }: { facts: Record<string, unknown>; isMarketListing: boolean; isAr: boolean }) {
+  const { kind, handoverDate } = resolveDeliveryStatus(facts);
+  if (kind === 'unknown' && isMarketListing) return null;
+  const L = (ar: string, en: string) => (isAr ? ar : en);
+  const handover = kind === 'off_plan' ? formatHandoverMonth(handoverDate, isAr) : null;
+  return (
+    <StatusChip tone={kind === 'ready' ? 'success' : kind === 'off_plan' ? 'sand' : 'quiet'}>
+      {kind === 'unknown' ? L('حالة التسليم غير محددة', 'Delivery status unknown') : deliveryLabel(kind, isAr)}
+      {kind === 'off_plan' && (handover ? L(` · التسليم ${handover}`, ` · handover ${handover}`) : L(' · موعد التسليم يُحدَّد لاحقًا', ' · handover date TBD'))}
+    </StatusChip>
+  );
+}
 
 const asCoord = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : Number(v);
@@ -155,13 +156,11 @@ export default function FinderCard({
   const [showUnits, setShowUnits] = useState(false);
   const [imgError, setImgError] = useState(false);
   const f = item.facts;
-  // Units belong to catalog projects (our_projects / all_projects); a single
-  // market listing has none, so the "view units" affordance is projects-only.
+  // Units belong to catalog projects (our_projects / all_projects); a market listing has none.
   const hasUnits = item.source !== 'market_listings';
   // "Show on map" only makes sense when the pin can actually be placed.
   const hasCoords = asCoord(f.latitude) != null && asCoord(f.longitude) != null;
-  // Main image: raw URL (market listings) or files.id (projects) → resolved to a
-  // renderable URL by useSignedImage (passthrough / short-lived signed view URL).
+  // Main image: raw URL (market listings) or files.id (projects) → a renderable URL.
   const imgUrl = useSignedImage(typeof f.image === 'string' && f.image ? f.image : null);
 
   const city = typeof f.city === 'string' ? f.city : '';
@@ -169,442 +168,233 @@ export default function FinderCard({
   const unitTypes = Array.isArray(f.unit_types)
     ? (f.unit_types as unknown[]).filter((x): x is string => typeof x === 'string').map((t) => localizeUnitType(t, isAr)).join('، ')
     : '';
-  const cur = L('ر.س', 'SAR');
+  const cur = L('ريال', 'SAR');
   const price = fmtRange(f.price_range, cur);
   const area = fmtRange(f.area_range, L('م²', 'm²'));
   const beds = fmtRange(f.bedroom_range, '');
   const baths = fmtRange(f.bathroom_range, '');
   const avail = typeof f.available_units === 'number' ? f.available_units : null;
-  // عمر العقار (years; 0 = new). Market listings carry the parsed Aqar age;
-  // catalog projects are stamped 0 (new-development stock).
+  // عمر العقار (years; 0 = new). Market listings carry the parsed Aqar age.
   const unitAge = typeof f.unit_age === 'number' && Number.isFinite(f.unit_age) ? f.unit_age : null;
   const unitAgeText = unitAge == null ? null
     : unitAge <= 0 ? L('جديد', 'New')
     : unitAge === 1 ? L('سنة', '1 yr')
     : unitAge === 2 ? L('سنتين', '2 yrs')
     : L(`${unitAge} سنوات`, `${unitAge} yrs`);
-  // Aqar ad id — only market listings carry it; shown as a small "@id" chip.
+  // Aqar ad id — only market listings carry it.
   const adId = item.source === 'market_listings' && typeof f.external_id === 'string' && f.external_id ? f.external_id : null;
-
   const requiresVerify = item.source !== 'our_projects';
+  const presented = !!existingStatus && PRESENTED_STATUSES.includes(existingStatus);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-sand/50 bg-white shadow-xs">
+    <article className={`fu-project${presentedMode && presented ? ' fu-project--presented' : ''}`} data-project={item.project_id} aria-label={item.project_name}>
       {/* Main image (listing photo / project hero). Hidden if none or load fails. */}
       {imgUrl && !imgError && (
-        <div className="h-40 w-full overflow-hidden bg-cream">
-          <img
-            src={imgUrl}
-            alt={item.project_name}
-            loading="lazy"
-            onError={() => setImgError(true)}
-            className="h-full w-full object-cover"
-          />
-        </div>
+        <img src={imgUrl} alt={item.project_name} loading="lazy" onError={() => setImgError(true)} className="fu-project__image" />
       )}
-      {requiresVerify && (
-        <div className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <span>
+      <div className="fu-project__body">
+        <div className="fu-project__head">
+          <div className="fu-stack fu-grow">
+            <h3 className="fu-project__name">{item.project_name}</h3>
+            <p className="fu-project__place"><MapPin aria-hidden="true" />{[district, city].filter(Boolean).join(isAr ? '، ' : ', ') || L('الموقع غير محدد', 'Location not set')}</p>
+          </div>
+          <BandBadge band={item.match_band} score={item.score} isAr={isAr} />
+        </div>
+
+        {requiresVerify && (
+          <FuNotice tone="sand"><AlertTriangle aria-hidden="true" /><span>
             {item.source === 'market_listings'
               ? L('من إعلانات السوق الخارجية (غير موثّقة) — تحقّق قبل العرض.', 'From external market listings (unverified) — verify before offering.')
               : L('من قاعدة «كل المشاريع» (غير موثّقة) — تحقّق قبل العرض.', 'From the All Projects database (unverified) — verify before offering.')}
-          </span>
-        </div>
-      )}
-
-      {/* Title row */}
-      <div className="flex items-center gap-2 border-b border-sand/30 px-3 py-2">
-        {!hideClientActions && (presentedMode ? (() => {
-          const presented = !!existingStatus && PRESENTED_STATUSES.includes(existingStatus);
-          return (
-            <button
-              type="button"
-              onClick={() => onToggleSelect(item)}
-              disabled={saveState === 'saving'}
-              className={`shrink-0 transition disabled:opacity-50 ${presented ? 'text-copper' : 'text-charcoal/35 hover:text-charcoal/60'}`}
-              aria-label={L('عرضته على العميل', 'Presented to the client')}
-              aria-pressed={presented}
-              title={presented ? L('عُرض على العميل — اضغط للإلغاء', 'Presented to the client — click to undo') : L('اضغط إذا عرضت هذا المشروع على العميل', 'Click once you have presented this project to the client')}
-            >
-              {presented ? <CheckSquare size={17} /> : <Square size={17} />}
-            </button>
-          );
-        })() : (
-          <button
-            type="button"
-            onClick={() => onToggleSelect(item)}
-            className={`shrink-0 transition ${selected ? 'text-copper' : 'text-charcoal/35 hover:text-charcoal/60'}`}
-            aria-label={L('تحديد للحفظ', 'Select to save')}
-            aria-pressed={selected}
-            title={L('تحديد للحفظ ضمن خيارات العميل', 'Select to save into client options')}
-          >
-            {selected ? <CheckSquare size={17} /> : <Square size={17} />}
-          </button>
-        ))}
-        <Building2 size={15} className="shrink-0 text-charcoal/50" />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-bold text-charcoal">{item.project_name}</div>
-          <div className="flex items-center gap-1 truncate text-[11px] text-charcoal/55">
-            <MapPin size={11} className="shrink-0 text-copper" />
-            {[district, city].filter(Boolean).join(isAr ? '، ' : ', ') || L('الموقع غير محدد', 'Location not set')}
-          </div>
-        </div>
-        <BandBadge band={item.match_band} score={item.score} isAr={isAr} />
-      </div>
-      {/* presentedMode: once presented, the result of the presentation — right at the top. */}
-      {presentedMode && !hideClientActions && onSetStatus && existingStatus && PRESENTED_STATUSES.includes(existingStatus) && (
-        <div className="flex items-center gap-2 border-b border-sand/30 bg-copper/5 px-3 py-1.5">
-          <span className="text-[11px] font-bold text-chocolate">{L('نتيجة العرض:', 'Result:')}</span>
-          <ResultSelect value={existingStatus} saving={saveState === 'saving'} isAr={isAr} onChange={(s) => onSetStatus(item, s)} />
-        </div>
-      )}
-
-      <div className="space-y-2.5 p-3">
-        {/* Match type + geography verification + distance */}
-        {quick ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <QuickLocationPill fit={item.our_fit ?? null} matchType={item.match_type} distanceKm={item.distance_km} isAr={isAr} />
-            <DeliveryPill facts={f} isMarketListing={item.source === 'market_listings'} isAr={isAr} />
-          </div>
-        ) : (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Our portfolio is matched LOOSELY, so it shows an honest fit summary
-              (location/budget/size) instead of the generic match-type pill. */}
-          {item.source === 'our_projects' && item.our_fit
-            ? <OurFitBadges fit={item.our_fit} isAr={isAr} />
-            : <MatchTypePill type={item.match_type} isAr={isAr} />}
-          {/* Ready (جاهز) vs off-plan (على الخارطة) + the expected handover date.
-              Every result carries it; unknown reads as "غير محدد", never "ready". */}
-          <DeliveryPill facts={f} isMarketListing={item.source === 'market_listings'} isAr={isAr} />
-          <SourcePill source={item.source} isAr={isAr} />
-          {adId && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-chocolate/25 bg-chocolate/5 px-2 py-0.5 text-[11px] font-bold text-chocolate"
-              title={L('رقم الإعلان', 'Ad ID')}
-            >
-              @{adId}
-            </span>
-          )}
-          {/* Listing quality (market listings only) — display + tiebreak, never
-              part of the match score. Renders nothing when facts carry no grade. */}
-          {item.source === 'market_listings' && (
-            <QualityBadge grade={f.quality_grade} score={f.quality_score} isAr={isAr} />
-          )}
-          {/* عمر العقار — shown for market listings (parsed Aqar age). The catalog's
-              implicit "new" stamp is skipped to avoid a redundant chip on every card. */}
-          {item.source === 'market_listings' && unitAgeText && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-sand/60 bg-cream/50 px-2 py-0.5 text-[11px] font-bold text-charcoal/75"
-              title={L('عمر العقار', 'Unit age')}
-            >
-              {L(`العمر: ${unitAgeText}`, `Age: ${unitAgeText}`)}
-            </span>
-          )}
-          {item.geo_status && <GeoStatusPill status={item.geo_status} isAr={isAr} />}
-          {item.geo_confidence && <GeoConfidencePill confidence={item.geo_confidence} isAr={isAr} />}
-          {/* The generic distance pill is redundant for our projects (OurFitBadges
-              already carries the distance in its location badge). */}
-          {item.distance_km != null && !(item.source === 'our_projects' && item.our_fit) && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-sand/60 bg-cream/50 px-2 py-0.5 text-[11px] text-charcoal/70"
-              title={L('المسافة من أقرب منطقة مختارة', 'Distance from the nearest selected area')}
-            >
-              <MapPin size={11} className="text-copper" />
-              {item.nearest_ref_name
-                ? L(`~${item.distance_km} كم من ${item.nearest_ref_name}`, `~${item.distance_km} km from ${item.nearest_ref_name}`)
-                : L(`~${item.distance_km} كم`, `~${item.distance_km} km`)}
-            </span>
-          )}
-          {item.deal && <DealPill deal={item.deal} isAr={isAr} />}
-        </div>
+          </span></FuNotice>
         )}
 
-        {/* Deterministic explanation — HIDDEN for now (2026-08-23): the sentence
-            just restates the badges + specs grid below (location/distance, price,
-            availability), so it was noise, not value. The server still computes
-            item.explanation; re-render this line to bring it back. */}
+        {/* The select / presented toggle: in the follow-up finder ticking means «I presented this option». */}
+        {!hideClientActions && (presentedMode ? (
+          <Button tone="secondary" fullWidth aria-pressed={presented} busy={saveState === 'saving'}
+            icon={presented ? <CheckSquare aria-hidden="true" /> : <Square aria-hidden="true" />}
+            title={presented ? L('عُرض على العميل — اضغط للإلغاء', 'Presented to the client — click to undo') : L('اضغط إذا عرضت هذا المشروع على العميل', 'Click once you have presented this project to the client')}
+            onClick={() => onToggleSelect(item)}>
+            {presented ? L('عُرض على العميل', 'Presented to the client') : L('عرضته على العميل', 'I presented it')}
+          </Button>
+        ) : (
+          <Button tone="secondary" fullWidth aria-pressed={selected}
+            icon={selected ? <CheckSquare aria-hidden="true" /> : <Square aria-hidden="true" />}
+            title={L('تحديد للحفظ ضمن خيارات العميل', 'Select to save into client options')}
+            onClick={() => onToggleSelect(item)}>
+            {selected ? L('محدّد للحفظ', 'Selected to save') : L('تحديد للحفظ', 'Select to save')}
+          </Button>
+        ))}
+        {/* presentedMode: once presented, the result of the presentation — right at the top. */}
+        {presentedMode && !hideClientActions && onSetStatus && presented && existingStatus && (
+          <FuChoice
+            label={L('نتيجة العرض', 'Presentation result')}
+            options={PRESENTATION_RESULTS.map((st) => ({ value: st, label: isAr ? CLIENT_OPTION_STATUS_META[st].ar : CLIENT_OPTION_STATUS_META[st].en }))}
+            value={PRESENTATION_RESULTS.includes(existingStatus) ? existingStatus : ''}
+            disabled={saveState === 'saving'}
+            onChange={(value) => onSetStatus(item, value as ClientOptionStatus)}
+          />
+        )}
+
+        {/* Match type + geography verification + distance */}
+        {quick ? (
+          <div className="fu-chips">
+            <QuickLocationPill fit={item.our_fit ?? null} matchType={item.match_type} distanceKm={item.distance_km} isAr={isAr} />
+            <DeliveryChip facts={f} isMarketListing={item.source === 'market_listings'} isAr={isAr} />
+          </div>
+        ) : (
+          <div className="fu-chips">
+            {/* Our portfolio is matched LOOSELY, so it shows an honest fit summary instead of the match-type pill. */}
+            {item.source === 'our_projects' && item.our_fit
+              ? <OurFitBadges fit={item.our_fit} isAr={isAr} />
+              : <MatchTypePill type={item.match_type} isAr={isAr} />}
+            <DeliveryChip facts={f} isMarketListing={item.source === 'market_listings'} isAr={isAr} />
+            <SourcePill source={item.source} isAr={isAr} />
+            {adId && <StatusChip tone="quiet">{L('رقم الإعلان ', 'Ad ')}<Num>{`@${adId}`}</Num></StatusChip>}
+            {/* Listing quality (market listings only) — display + tiebreak, never part of the match score. */}
+            {item.source === 'market_listings' && <QualityBadge grade={f.quality_grade} score={f.quality_score} isAr={isAr} />}
+            {item.source === 'market_listings' && unitAgeText && <StatusChip tone="quiet">{L(`العمر: ${unitAgeText}`, `Age: ${unitAgeText}`)}</StatusChip>}
+            {item.geo_status && <GeoStatusPill status={item.geo_status} isAr={isAr} />}
+            {item.geo_confidence && <GeoConfidencePill confidence={item.geo_confidence} isAr={isAr} />}
+            {item.distance_km != null && !(item.source === 'our_projects' && item.our_fit) && (
+              <StatusChip tone="quiet">
+                {item.nearest_ref_name
+                  ? L(`~${item.distance_km} كم من ${item.nearest_ref_name}`, `~${item.distance_km} km from ${item.nearest_ref_name}`)
+                  : L(`~${item.distance_km} كم`, `~${item.distance_km} km`)}
+              </StatusChip>
+            )}
+            {item.deal && <DealPill deal={item.deal} isAr={isAr} />}
+          </div>
+        )}
 
         {/* Mismatch warnings */}
         {!quick && item.mismatch_warnings.length > 0 && (
-          <div className="space-y-1">
-            {item.mismatch_warnings.map((w, i) => (
-              <div key={i} className="flex items-start gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] text-red-700">
-                <ShieldAlert size={12} className="mt-0.5 shrink-0" />
-                <span>{w}</span>
-              </div>
-            ))}
+          <div className="fu-stack">
+            {item.mismatch_warnings.map((w, i) => <p key={i} className="fu-error"><ShieldAlert aria-hidden="true" />{w}</p>)}
           </div>
         )}
 
-        {/* Specs grid */}
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-lg bg-cream/30 p-2.5 text-xs">
-          <Spec icon={<Wallet size={12} />} label={L('السعر', 'Price')} value={price} />
-          <Spec icon={<PackageCheck size={12} />} label={L('وحدات متاحة', 'Available')} value={avail != null ? String(avail) : null} />
-          <Spec icon={<Building2 size={12} />} label={L('النوع', 'Type')} value={unitTypes || null} />
-          <Spec icon={<Ruler size={12} />} label={L('المساحة', 'Area')} value={area} />
-          <Spec icon={<BedDouble size={12} />} label={L('الغرف', 'Bedrooms')} value={beds} />
-          <Spec icon={<Bath size={12} />} label={L('دورات المياه', 'Bathrooms')} value={baths} />
-        </div>
+        {/* Specs */}
+        <dl className="fu-facts">
+          <Spec icon={<Wallet />} label={L('السعر', 'Price')} value={price} />
+          <Spec icon={<PackageCheck />} label={L('وحدات متاحة', 'Available')} value={avail != null ? fmtNum(avail) : null} />
+          <Spec icon={<Building2 />} label={L('النوع', 'Type')} value={unitTypes || null} />
+          <Spec icon={<Ruler />} label={L('المساحة', 'Area')} value={area} />
+          <Spec icon={<BedDouble />} label={L('الغرف', 'Bedrooms')} value={beds} />
+          <Spec icon={<Bath />} label={L('دورات المياه', 'Bathrooms')} value={baths} />
+        </dl>
 
-        {/* Suggested units — the project's best-fitting units for this search,
-            ranked against the client requirements (catalog projects only; a market
-            listing is itself a single unit). */}
+        {/* Suggested units — the project's units fully matching this search (catalog projects only). */}
         {unitsSlot}
         {!unitsSlot && hasUnits && requirements && (
-          <SuggestedUnits
-            item={item}
-            requirements={requirements}
-            isAr={isAr}
-            onSeeAll={() => setShowUnits(true)}
-          />
+          <SuggestedUnits item={item} requirements={requirements} isAr={isAr} onSeeAll={() => setShowUnits(true)} />
         )}
 
         {/* Data gaps */}
         {!quick && item.data_gaps.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {item.data_gaps.map((g) => (
-              <span key={g} className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] text-amber-700">
-                <AlertTriangle size={10} />{gapLabel(g, isAr)}
-              </span>
-            ))}
-          </div>
+          <div className="fu-chips">{item.data_gaps.map((g) => <StatusChip key={g} tone="sand">{gapLabel(g, isAr)}</StatusChip>)}</div>
         )}
 
         {/* Why (deterministic score breakdown) */}
         {!quick && (
-        <button type="button" onClick={() => setShowWhy((v) => !v)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-copper hover:underline">
-          <HelpCircle size={12} /> {L('لماذا هذا المشروع؟', 'Why this project?')}
-          <ChevronDown size={12} className={`transition ${showWhy ? 'rotate-180' : ''}`} />
-        </button>
-        )}
-        {!quick && showWhy && (
-          <div className="space-y-1 rounded-lg border border-sand/40 bg-cream/30 p-2.5">
-            {Object.entries(item.score_breakdown).filter(([, v]) => v != null).map(([k, v]) => (
-              <div key={k} className="flex items-center justify-between text-[11px]">
-                <span className="text-charcoal/60">{dimLabel(k, isAr)}</span>
-                <span className="font-semibold text-charcoal/85">{Math.round((v as number) * 100)}%</span>
-              </div>
-            ))}
+          <div>
+            <Button tone="quiet" icon={<HelpCircle aria-hidden="true" />} aria-expanded={showWhy} onClick={() => setShowWhy((v) => !v)}>
+              {L('لماذا هذا المشروع؟', 'Why this project?')} <ChevronDown aria-hidden="true" className={`fu-small-icon${showWhy ? ' fu-rotate' : ''}`} />
+            </Button>
           </div>
         )}
+        {!quick && showWhy && (
+          <dl className="fu-facts fu-quote">
+            {Object.entries(item.score_breakdown).filter(([, v]) => v != null).map(([k, v]) => (
+              <div key={k}><dt>{dimLabel(k, isAr)}</dt><dd><Num>{`${Math.round((v as number) * 100)}%`}</Num></dd></div>
+            ))}
+          </dl>
+        )}
 
-        {/* Actions — Details + an inline STATUS selector that saves the option into
-            the client's unified list AND sets its status (main / presented / not
-            interested / …) in one step. Picking "Eliminated" routes to the
-            reason-notes prompt. Hidden on the standalone finder (no client). */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <ActionBtn icon={<ExternalLink size={12} />} label={L('التفاصيل', 'Details')} onClick={() => onOpenDetails(item)} />
-
-          {/* Jump to the map view and center this project's pin. */}
+        {/* Actions — Details, Show on map, Units, Send to client, contact advertiser, and the option status. */}
+        <div className="fu-project__actions">
+          <Button tone="secondary" icon={<ExternalLink aria-hidden="true" />} onClick={() => onOpenDetails(item)}>{L('التفاصيل', 'Details')}</Button>
           {onShowOnMap && hasCoords && (
-            <ActionBtn icon={<MapPin size={12} />} label={L('عرض على الخريطة', 'Show on map')} onClick={() => onShowOnMap(item)} />
+            <Button tone="secondary" icon={<MapPin aria-hidden="true" />} onClick={() => onShowOnMap(item)}>{L('عرض على الخريطة', 'Show on map')}</Button>
           )}
-
-          {/* All units of this project in a popup (catalog projects only). */}
           {hasUnits && (
-            <ActionBtn icon={<LayoutGrid size={12} />} label={L('الوحدات', 'Units')} onClick={() => setShowUnits(true)} />
+            <Button tone="secondary" icon={<LayoutGrid aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setShowUnits(true)}>{L('الوحدات', 'Units')}</Button>
           )}
-
-          {/* Send THIS project/listing to the connected client — the prepared
-              WhatsApp message if one exists, else the creation flow, right from
-              the card. Hidden on the standalone finder (no client). */}
           {!hideClientActions && onSendToClient && (
-            <ActionBtn
-              icon={<Send size={12} />}
-              label={L('إرسال للعميل', 'Send to client')}
-              onClick={() => onSendToClient(item)}
-              primary
-            />
+            <Button tone="secondary" icon={<Send aria-hidden="true" />} onClick={() => onSendToClient(item)}>{L('إرسال للعميل', 'Send to client')}</Button>
           )}
-
-          {/* Market listings only: contact the advertiser — opens the WhatsApp
-              chat if the phone is already on the listing, else runs the REGA
-              lookup and opens it when the number lands. Needs no client, so it
-              also shows on the standalone finder. */}
-          {item.source === 'market_listings' && (
-            <ContactAdvertiserButton listingId={item.project_id} isAr={isAr} />
-          )}
-
-          {!hideClientActions && onSetStatus && !presentedMode && (
-            <StatusSelect
-              value={existingStatus}
-              saving={saveState === 'saving'}
-              isAr={isAr}
-              onChange={(s) => onSetStatus(item, s)}
-            />
-          )}
+          {/* Market listings only: contact the advertiser (needs no client). */}
+          {item.source === 'market_listings' && <ContactAdvertiserButton listingId={item.project_id} isAr={isAr} />}
         </div>
+        {!hideClientActions && onSetStatus && !presentedMode && (
+          <FuChoice
+            label={L('حالة الخيار لدى العميل', 'Client option status')}
+            options={CLIENT_OPTION_STATUS_ORDER.map((st) => ({ value: st, label: isAr ? CLIENT_OPTION_STATUS_META[st].ar : CLIENT_OPTION_STATUS_META[st].en }))}
+            value={existingStatus ?? ''}
+            disabled={saveState === 'saving'}
+            recentKey="finder-option-status"
+            placeholder={L('أضِف كخيار…', 'Add as option…')}
+            onChange={(value) => { if (value) onSetStatus(item, value as ClientOptionStatus); }}
+          />
+        )}
       </div>
 
       {showUnits && <ProjectUnitsModal item={item} isAr={isAr} chatPdf={chatPdf} clientId={clientId} onClose={() => setShowUnits(false)} />}
-    </div>
+    </article>
   );
 }
 
-function ActionBtn({ icon, label, onClick, active, disabled, primary }: { icon: React.ReactNode; label: string; onClick: () => void; active?: boolean; disabled?: boolean; primary?: boolean }) {
-  const base = 'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-60';
-  const cls = primary
-    ? (active ? 'bg-green-100 text-green-700 border border-green-200' : 'bg-copper text-white hover:bg-terracotta')
-    : 'border border-sand/60 bg-white text-charcoal/75 hover:bg-cream/60';
-  return <button type="button" onClick={onClick} disabled={disabled} className={`${base} ${cls}`}>{icon}{label}</button>;
-}
-
-/**
- * Inline client-option STATUS selector. Picking a status ensures the option
- * exists (creating it if needed) AND sets the chosen status in one step — so a
- * rep can mark a card as the Main Focus, Presented, Not Interested, etc. right
- * from the results. When nothing is saved yet it shows an "Add as option…"
- * placeholder; once saved it shows the current status colored to match its badge.
- * A native <select> keeps this RTL-safe (no custom-positioned chevron).
- */
-function StatusSelect({
-  value, saving, isAr, onChange,
-}: {
-  value: ClientOptionStatus | null;
-  saving: boolean;
-  isAr: boolean;
-  onChange: (status: ClientOptionStatus) => void;
-}) {
-  const L = (ar: string, en: string) => (isAr ? ar : en);
-  const meta = value ? CLIENT_OPTION_STATUS_META[value] : null;
+function Spec({ icon, label, value }: { icon: ReactNode; label: string; value: string | null }) {
+  // Missing value → a quiet em-dash: with the label beside it the rep reads "no price" at once.
   return (
-    <select
-      value={value ?? ''}
-      disabled={saving}
-      onChange={(e) => { const v = e.target.value; if (v) onChange(v as ClientOptionStatus); }}
-      className="rounded-lg border px-2 py-1 text-[11px] font-bold transition disabled:opacity-60 focus:outline-hidden focus:ring-1 focus:ring-copper/40"
-      style={meta
-        ? { color: meta.color, borderColor: `${meta.color}66`, backgroundColor: `${meta.color}12` }
-        : { color: '#8E6E52', borderColor: 'rgba(212,184,150,0.6)', backgroundColor: '#fff' }}
-      title={L('حالة الخيار لدى العميل', 'Client option status')}
-      aria-label={L('حالة الخيار', 'Option status')}
-    >
-      <option value="" disabled>
-        {saving ? L('…', '…') : L('أضِف كخيار…', 'Add as option…')}
-      </option>
-      {CLIENT_OPTION_STATUS_ORDER.map((s) => (
-        <option key={s} value={s}>
-          {isAr ? CLIENT_OPTION_STATUS_META[s].ar : CLIENT_OPTION_STATUS_META[s].en}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-/** presentedMode: the outcome of presenting an option — three choices only. */
-function ResultSelect({ value, saving, isAr, onChange }: {
-  value: ClientOptionStatus; saving: boolean; isAr: boolean; onChange: (status: ClientOptionStatus) => void;
-}) {
-  const L = (ar: string, en: string) => (isAr ? ar : en);
-  const current = PRESENTATION_RESULTS.includes(value) ? value : '';
-  const meta = current ? CLIENT_OPTION_STATUS_META[current] : null;
-  return (
-    <select
-      value={current}
-      disabled={saving}
-      onChange={(e) => { const v = e.target.value; if (v) onChange(v as ClientOptionStatus); }}
-      className="flex-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition disabled:opacity-60 focus:outline-hidden focus:ring-1 focus:ring-copper/40"
-      style={meta
-        ? { color: meta.color, borderColor: `${meta.color}66`, backgroundColor: `${meta.color}12` }
-        : { color: '#8E6E52', borderColor: 'rgba(212,184,150,0.6)', backgroundColor: '#fff' }}
-      aria-label={L('نتيجة العرض', 'Presentation result')}
-    >
-      <option value="" disabled>{saving ? '…' : L('اختر النتيجة…', 'Pick the result…')}</option>
-      {PRESENTATION_RESULTS.map((s) => (
-        <option key={s} value={s}>{isAr ? CLIENT_OPTION_STATUS_META[s].ar : CLIENT_OPTION_STATUS_META[s].en}</option>
-      ))}
-    </select>
-  );
-}
-
-function Spec({ icon, label, value }: { icon: React.ReactNode; label: string; value: string | null }) {
-  // Missing value → a quiet em-dash, NOT the words "not available". With the label
-  // right above it ("السعر —") the rep instantly reads "no price" — no confusing
-  // "undetermined what?" moment.
-  return (
-    <div className="flex items-start gap-1.5">
-      <span className={`mt-0.5 shrink-0 ${value ? 'text-copper' : 'text-charcoal/25'}`}>{icon}</span>
-      <div className="min-w-0">
-        <div className="text-charcoal/50">{label}</div>
-        {value
-          ? <div className="wrap-break-word font-medium text-charcoal/90">{value}</div>
-          : <div className="text-charcoal/30" aria-label="—">—</div>}
-      </div>
+    <div>
+      <dt className="fu-row"><span className="fu-icon" aria-hidden="true">{icon}</span>{label}</dt>
+      <dd>{value ? <Num>{value}</Num> : <span aria-label={label}>—</span>}</dd>
     </div>
   );
 }
 
 function BandBadge({ band, score, isAr }: { band: FinderBand; score: number; isAr: boolean }) {
-  const map: Record<FinderBand, { cls: string; ar: string; en: string }> = {
-    strong: { cls: 'bg-green-100 text-green-700 border-green-200', ar: 'قوية', en: 'Strong' },
-    good: { cls: 'bg-copper/15 text-copper border-copper/30', ar: 'جيدة', en: 'Good' },
-    partial: { cls: 'bg-gray-100 text-gray-600 border-gray-200', ar: 'جزئية', en: 'Partial' },
-    weak: { cls: 'bg-gray-50 text-gray-500 border-gray-200', ar: 'ضعيفة', en: 'Weak' },
+  const map: Record<FinderBand, { tone: StatusTone; ar: string; en: string }> = {
+    strong: { tone: 'success', ar: 'قوية', en: 'Strong' },
+    good: { tone: 'sand', ar: 'جيدة', en: 'Good' },
+    partial: { tone: 'quiet', ar: 'جزئية', en: 'Partial' },
+    weak: { tone: 'quiet', ar: 'ضعيفة', en: 'Weak' },
   };
   const e = map[band];
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${e.cls}`}>
-      {isAr ? e.ar : e.en}<span className="opacity-70">· {score}</span>
-    </span>
-  );
+  return <StatusChip tone={e.tone} className="fu-band">{isAr ? e.ar : e.en} · <Num>{score}</Num></StatusChip>;
 }
 
-/**
- * PREFERENTIAL-FIT badges for an our_projects card. Our portfolio is matched
- * loosely (location/budget/size no longer EXCLUDE — they become these honest
- * badges), so the rep sees every real matching project of ours and judges the
- * stretch. Green = on-target, amber = a stretch worth showing, gray = neutral.
- */
-/** Slim card: inside or outside the requested area — nothing else. Our projects
- *  carry the honest fit summary; other catalog projects use the Finder's own
- *  match type (exact = inside the requested district / area). */
+/** Slim card: inside or outside the requested area — nothing else. */
 function QuickLocationPill({ fit, matchType, distanceKm, isAr }: { fit: OurFit | null; matchType: FinderMatchType; distanceKm: number | null; isAr: boolean }) {
   const inside = fit ? fit.location === 'in_area' : matchType === 'exact';
   const dist = fit ? fit.distance_km : distanceKm;
   const km = !inside && dist != null ? (isAr ? ` · ~${dist} كم` : ` · ~${dist} km`) : '';
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${inside ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
-      <MapPin size={11} className="opacity-60" />
-      {inside ? (isAr ? 'داخل المنطقة المطلوبة' : 'Inside the requested area') : (isAr ? 'خارج المنطقة المطلوبة' : 'Outside the requested area')}{km}
-    </span>
+    <StatusChip tone={inside ? 'success' : 'sand'}>
+      {inside ? (isAr ? 'داخل المنطقة المطلوبة' : 'Inside the requested area') : (isAr ? 'خارج المنطقة المطلوبة' : 'Outside the requested area')}{km && <Num>{km}</Num>}
+    </StatusChip>
   );
 }
 
+/** PREFERENTIAL-FIT chips for an our_projects card: on target, a stretch worth showing, or neutral. */
 function OurFitBadges({ fit, isAr }: { fit: OurFit; isAr: boolean }) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
-  const green = 'border-emerald-200 bg-emerald-50 text-emerald-700';
-  const amber = 'border-amber-200 bg-amber-50 text-amber-700';
-  const rose = 'border-rose-200 bg-rose-50 text-rose-700';
-  const gray = 'border-sand/60 bg-cream/50 text-charcoal/60';
-  const pill = (cls: string, text: string, key: string, icon?: React.ReactNode) => (
-    <span key={key} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${cls}`}>
-      {icon}{text}
-    </span>
-  );
-  const geoIcon = <MapPin size={11} className="opacity-60" />;
   const km = fit.distance_km != null ? L(`~${fit.distance_km} كم`, `~${fit.distance_km} km`) : '';
-  const out: React.ReactNode[] = [];
-
-  // Location
-  if (fit.location === 'in_area') out.push(pill(green, L('ضمن المنطقة المطلوبة', 'In requested area'), 'loc', geoIcon));
-  else if (fit.location === 'nearby') out.push(pill(amber, [L('قريب', 'Nearby'), km].filter(Boolean).join(' · '), 'loc', geoIcon));
-  else if (fit.location === 'same_city') out.push(pill(amber, [L('نفس المدينة · خارج المنطقة', 'Same city · outside area'), km].filter(Boolean).join(' · '), 'loc', geoIcon));
-  else out.push(pill(gray, [L('خارج المنطقة', 'Outside area'), km].filter(Boolean).join(' · '), 'loc', geoIcon));
-
-  // Budget (only when the client stated a budget)
-  if (fit.budget === 'within') out.push(pill(green, L('ضمن الميزانية', 'Within budget'), 'bud'));
+  const out: ReactNode[] = [];
+  const chip = (tone: StatusTone, text: string, key: string) => <StatusChip key={key} tone={tone}>{text}</StatusChip>;
+  if (fit.location === 'in_area') out.push(chip('success', L('ضمن المنطقة المطلوبة', 'In requested area'), 'loc'));
+  else if (fit.location === 'nearby') out.push(chip('sand', [L('قريب', 'Nearby'), km].filter(Boolean).join(' · '), 'loc'));
+  else if (fit.location === 'same_city') out.push(chip('sand', [L('نفس المدينة · خارج المنطقة', 'Same city · outside area'), km].filter(Boolean).join(' · '), 'loc'));
+  else out.push(chip('quiet', [L('خارج المنطقة', 'Outside area'), km].filter(Boolean).join(' · '), 'loc'));
+  if (fit.budget === 'within') out.push(chip('success', L('ضمن الميزانية', 'Within budget'), 'bud'));
   else if (fit.budget === 'over') {
     const p = fit.budget_over_pct;
-    const heavy = p != null && p > 15;
-    out.push(pill(heavy ? rose : amber, p != null ? L(`أعلى من الميزانية +${p}%`, `Over budget +${p}%`) : L('أعلى من الميزانية', 'Over budget'), 'bud'));
-  } else if (fit.budget === 'under') out.push(pill(gray, L('أقل من الميزانية', 'Under budget'), 'bud'));
-
-  // Size (only when the client stated an area)
-  if (fit.area === 'match') out.push(pill(green, L('المساحة مطابقة', 'Size matches'), 'area'));
-  else if (fit.area === 'smaller') out.push(pill(amber, fit.area_gap_pct != null ? L(`المساحة أصغر −${fit.area_gap_pct}%`, `Smaller −${fit.area_gap_pct}%`) : L('المساحة أصغر', 'Smaller'), 'area'));
-  else if (fit.area === 'larger') out.push(pill(amber, fit.area_gap_pct != null ? L(`المساحة أكبر +${fit.area_gap_pct}%`, `Larger +${fit.area_gap_pct}%`) : L('المساحة أكبر', 'Larger'), 'area'));
-
+    out.push(chip(p != null && p > 15 ? 'danger' : 'sand', p != null ? L(`أعلى من الميزانية +${p}%`, `Over budget +${p}%`) : L('أعلى من الميزانية', 'Over budget'), 'bud'));
+  } else if (fit.budget === 'under') out.push(chip('quiet', L('أقل من الميزانية', 'Under budget'), 'bud'));
+  if (fit.area === 'match') out.push(chip('success', L('المساحة مطابقة', 'Size matches'), 'area'));
+  else if (fit.area === 'smaller') out.push(chip('sand', fit.area_gap_pct != null ? L(`المساحة أصغر −${fit.area_gap_pct}%`, `Smaller −${fit.area_gap_pct}%`) : L('المساحة أصغر', 'Smaller'), 'area'));
+  else if (fit.area === 'larger') out.push(chip('sand', fit.area_gap_pct != null ? L(`المساحة أكبر +${fit.area_gap_pct}%`, `Larger +${fit.area_gap_pct}%`) : L('المساحة أكبر', 'Larger'), 'area'));
   return <>{out}</>;
 }
 
@@ -615,42 +405,39 @@ function MatchTypePill({ type, isAr }: { type: FinderMatchType; isAr: boolean })
     same_city: { ar: 'نفس المدينة', en: 'Same city' },
     fallback: { ar: 'بديل', en: 'Fallback' },
   };
-  const e = map[type];
-  return <span className="inline-flex items-center rounded-full border border-copper/30 bg-copper/10 px-2 py-0.5 text-[11px] font-bold text-copper">{isAr ? e.ar : e.en}</span>;
+  return <StatusChip tone="sand">{isAr ? map[type].ar : map[type].en}</StatusChip>;
 }
 
 function SourcePill({ source, isAr }: { source: FinderSource; isAr: boolean }) {
-  const map: Record<FinderSource, { cls: string; ar: string; en: string }> = {
-    our_projects: { cls: 'bg-green-600 text-white border-green-600', ar: 'مشاريعنا', en: 'Our Projects' },
-    all_projects: { cls: 'bg-charcoal/70 text-white border-charcoal/70', ar: 'كل المشاريع', en: 'Listings DB' },
-    market_listings: { cls: 'bg-chocolate text-white border-chocolate', ar: 'إعلانات السوق', en: 'Market' },
+  const map: Record<FinderSource, { tone: StatusTone; ar: string; en: string }> = {
+    our_projects: { tone: 'success', ar: 'مشاريعنا', en: 'Our Projects' },
+    all_projects: { tone: 'quiet', ar: 'كل المشاريع', en: 'Listings DB' },
+    market_listings: { tone: 'quiet', ar: 'إعلانات السوق', en: 'Market' },
   };
-  const e = map[source];
-  return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold ${e.cls}`}>{isAr ? e.ar : e.en}</span>;
+  return <StatusChip tone={map[source].tone}>{isAr ? map[source].ar : map[source].en}</StatusChip>;
 }
 
 /** Geography boundary-verification status (the Phase-1 correctness signal). */
 function GeoStatusPill({ status, isAr }: { status: GeoStatus; isAr: boolean }) {
-  const map: Record<GeoStatus, { cls: string; icon: React.ReactNode; ar: string; en: string }> = {
-    verified_match: { cls: 'bg-green-50 text-green-700 border-green-200', icon: <ShieldCheck size={11} />, ar: 'موقع موثّق بالإحداثيات', en: 'Coordinate-verified' },
-    verified_derived: { cls: 'bg-green-50 text-green-700 border-green-200', icon: <ShieldCheck size={11} />, ar: 'حي مشتق من الإحداثيات', en: 'District from coords' },
-    mismatch: { cls: 'bg-red-50 text-red-700 border-red-200', icon: <ShieldAlert size={11} />, ar: 'تعارض حي مخزّن', en: 'District mismatch' },
-    outside_known_districts: { cls: 'bg-amber-50 text-amber-700 border-amber-200', icon: <ShieldAlert size={11} />, ar: 'خارج الحدود المعروفة', en: 'Outside boundaries' },
-    unverified_no_coords: { cls: 'bg-amber-50 text-amber-700 border-amber-200', icon: <ShieldX size={11} />, ar: 'بدون إحداثيات', en: 'No coordinates' },
-    no_geography: { cls: 'bg-gray-50 text-gray-500 border-gray-200', icon: <ShieldX size={11} />, ar: 'لا بيانات جغرافية', en: 'No geography' },
+  const map: Record<GeoStatus, { tone: StatusTone; ar: string; en: string }> = {
+    verified_match: { tone: 'success', ar: 'موقع موثّق بالإحداثيات', en: 'Coordinate-verified' },
+    verified_derived: { tone: 'success', ar: 'حي مشتق من الإحداثيات', en: 'District from coords' },
+    mismatch: { tone: 'danger', ar: 'تعارض حي مخزّن', en: 'District mismatch' },
+    outside_known_districts: { tone: 'sand', ar: 'خارج الحدود المعروفة', en: 'Outside boundaries' },
+    unverified_no_coords: { tone: 'sand', ar: 'بدون إحداثيات', en: 'No coordinates' },
+    no_geography: { tone: 'quiet', ar: 'لا بيانات جغرافية', en: 'No geography' },
   };
-  const e = map[status];
-  return <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${e.cls}`}>{e.icon}{isAr ? e.ar : e.en}</span>;
+  return <StatusChip tone={map[status].tone}>{isAr ? map[status].ar : map[status].en}</StatusChip>;
 }
 
 function GeoConfidencePill({ confidence, isAr }: { confidence: string; isAr: boolean }) {
-  const map: Record<string, { cls: string; ar: string; en: string }> = {
-    high: { cls: 'bg-green-50 text-green-700 border-green-200', ar: 'ثقة عالية', en: 'High geo' },
-    medium: { cls: 'bg-amber-50 text-amber-700 border-amber-200', ar: 'ثقة متوسطة', en: 'Med geo' },
-    low: { cls: 'bg-gray-50 text-gray-500 border-gray-200', ar: 'ثقة منخفضة', en: 'Low geo' },
+  const map: Record<string, { tone: StatusTone; ar: string; en: string }> = {
+    high: { tone: 'success', ar: 'ثقة عالية', en: 'High geo' },
+    medium: { tone: 'sand', ar: 'ثقة متوسطة', en: 'Med geo' },
+    low: { tone: 'quiet', ar: 'ثقة منخفضة', en: 'Low geo' },
   };
   const e = map[confidence] ?? map.low!;
-  return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${e.cls}`}>{isAr ? e.ar : e.en}</span>;
+  return <StatusChip tone={e.tone}>{isAr ? e.ar : e.en}</StatusChip>;
 }
 
 function gapLabel(code: string, isAr: boolean): string {

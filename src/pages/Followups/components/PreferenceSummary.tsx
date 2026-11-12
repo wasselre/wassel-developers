@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SlidersHorizontal, Loader2, Sparkles, Lock, Check, ChevronDown, ChevronUp, Wand2, AlertTriangle, MapPin, ListChecks, Settings2 } from 'lucide-react';
+import { SlidersHorizontal, Sparkles, Lock, Check, ChevronDown, ChevronUp, Wand2, AlertTriangle, MapPin, ListChecks, Settings2 } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { TextField } from '@/components/ui/standard/Field';
+import { Num } from '@/components/ui/standard/Num';
+import { FuChoice, fuNumber } from '../standard';
 import { useAppStore } from '@/stores/appStore';
 import DynamicField from '@/pages/Records/components/DynamicField';
 import PreferenceProfileBar from '@/components/PreferenceProfileBar';
@@ -56,33 +60,23 @@ const isAiMeta = (m: FieldMeta | undefined) => m?.provenance === 'ai_filled' || 
 function ProvenanceBadge({ meta, isAr, onAccept }: { meta: FieldMeta | undefined; isAr: boolean; onAccept: () => void }) {
   if (!meta || meta.provenance === 'saved') return null;
   if (meta.provenance === 'rep_edited') {
-    return <span className="inline-flex items-center gap-0.5 text-[10px] text-charcoal/50" title={isAr ? 'عدّلته يدويًا' : 'You edited this'}><Lock size={10} /></span>;
+    return <span className="fu-meta fu-row" title={isAr ? 'عدّلته يدويًا' : 'You edited this'}><Lock aria-hidden="true" className="fu-small-icon" />{isAr ? 'عدّلته يدويًا' : 'You edited this'}</span>;
   }
-  const amber = meta.provenance === 'ai_changed';
-  const color = amber ? '#B7791F' : '#047857';
-  const label = amber
+  const label = meta.provenance === 'ai_changed'
     ? (isAr ? 'غيّره الذكاء الاصطناعي — راجعه' : 'Changed by AI — review')
     : (isAr ? 'عبّأه الذكاء الاصطناعي — راجعه' : 'Filled by AI — review');
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold" style={{ color }} title={meta.aiQuote ?? undefined}>
-        <Sparkles size={10} /> {label}
-      </span>
-      <button type="button" onClick={onAccept}
-        className="inline-flex items-center gap-0.5 rounded-md border border-current px-1.5 py-px text-[10px] font-bold transition hover:bg-white"
-        style={{ color }} title={isAr ? 'القيمة صحيحة' : 'The value is right'}>
-        <Check size={10} /> {isAr ? 'صحيح' : 'OK'}
-      </button>
+    <span className="fu-row">
+      <span className="fu-meta fu-row" title={meta.aiQuote ?? undefined}><Sparkles aria-hidden="true" className="fu-small-icon" /> {label}</span>
+      <Button tone="secondary" icon={<Check aria-hidden="true" />} title={isAr ? 'القيمة صحيحة' : 'The value is right'} onClick={onAccept}>
+        {isAr ? 'صحيح' : 'OK'}
+      </Button>
     </span>
   );
 }
 
 function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="mb-2 flex items-center gap-1.5 border-b border-sand/40 pb-1.5 text-xs font-bold text-chocolate">
-      <span className="text-copper">{icon}</span>{children}
-    </div>
-  );
+  return <h3 className="fu-row"><span className="fu-icon" aria-hidden="true">{icon}</span>{children}</h3>;
 }
 
 /** Inline-editable client preferences, saved automatically as the rep types. */
@@ -191,34 +185,36 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
 
   if (!clientsModel || !clientId || !clientRec) return null;
 
+  const notSet = L('غير محدد', 'Not set');
   const renderField = (field: ModelField) => {
     if (simpleRiyadh && (field.name === 'preferred_bedrooms' || field.name === 'budget')) {
       const slug = field.name;
       const current = bookingSingleValue(slug, draft[slug]);
       const title = slug === 'budget' ? L('الحد الأقصى للميزانية', 'Maximum budget') : L('عدد غرف النوم المطلوب', 'Desired bedrooms');
-      return <label key={field.id} className="block text-xs font-semibold text-charcoal/60">
-        <span className="mb-1.5 block">{title}</span>
-        <select className="form-input" value={current ?? ''} onChange={e => setField(slug, bookingSinglePreference(slug, e.target.value))}>
-          <option value="">{L('— اختر —', '— Select —')}</option>
-          {bookingSingleOptions(field, current).map(n => <option key={n} value={n}>{n.toLocaleString(isAr ? 'ar-SA' : 'en-US')}{slug === 'budget' ? ` ${L('ر.س', 'SAR')}` : ''}</option>)}
-        </select>
-      </label>;
+      const options = [{ value: '', label: notSet }, ...bookingSingleOptions(field, current).map((n) => ({
+        value: String(n),
+        label: slug === 'budget' ? `${fuNumber(n)} ${L('ريال', 'SAR')}` : fuNumber(n),
+      }))];
+      return <div key={field.id}>
+        <FuChoice label={title} options={options} value={current === undefined ? '' : String(current)} disabled={readOnly}
+          recentKey={`followup-pref-${slug}`} onChange={(value) => setField(slug, bookingSinglePreference(slug, value))} />
+      </div>;
     }
     const fullWidth = field.type === 'location' || field.type === 'textarea' || field.name === 'preference_notes';
     const m = meta?.[metaKeyOf(field.name)];
     const ai = isAiMeta(m);
-    const ring = ai ? (m!.provenance === 'ai_changed' ? 'ring-2 ring-amber-300 bg-amber-50/50' : 'ring-2 ring-emerald-300 bg-emerald-50/50') : '';
     // «OK» = the rep accepts the AI value: re-set it as their own (rep_edited).
     const accept = () => {
       const key = metaKeyOf(field.name);
       setField(key, draftRef.current[key]);
     };
     return (
-      <div key={field.id} className={`${fullWidth ? 'sm:col-span-2' : ''} rounded-lg ${ai ? `p-1.5 ${ring}` : ''}`}>
-        <label className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-charcoal/60">
+      <div key={field.id} className={`${fullWidth ? 'fu-fields__wide ' : ''}${ai ? 'fu-field--review' : ''}`.trim() || undefined} data-ai-review={ai || undefined}>
+        <div className="fu-field-label">
           <span>{isAr ? field.label_ar : field.label_en}</span>
           <ProvenanceBadge meta={m} isAr={isAr} onAccept={accept} />
-        </label>
+        </div>
+        <div data-shared-field>
         <DynamicField
           hideMatchingConstraints
           field={field}
@@ -229,7 +225,7 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
           modelId={clientsModel.id}
           recordId={clientId}
           onPatch={(patch) => Object.entries(patch).forEach(([k, v]) => setField(k, v))}
-        />
+        /></div>
       </div>
     );
   };
@@ -238,21 +234,25 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
   const basicFields = fieldsOf(BASIC_SLUGS);
   const advancedFields = fieldsOf(simpleRiyadh ? [...GEO_SLUGS, ...ADVANCED_SLUGS] : ADVANCED_SLUGS);
   const advancedAi = ADVANCED_SLUGS.some((s) => isAiMeta(meta?.[s]));
+  const saveLine = saveState === 'saving' ? L('جارٍ الحفظ…', 'Saving…')
+    : saveState === 'saved' && !dirty ? L('حُفظ تلقائياً', 'Saved automatically')
+      : saveState === 'queued' ? L('محفوظ محلياً — ينتظر المزامنة', 'Saved locally — awaiting sync')
+        : saveState === 'error' ? L('لم يُحفظ: راجع الرسالة وعدّل الحقل ليُعاد الحفظ.', 'Not saved: check the message and edit a field to save again.')
+          : '';
 
   return (
-    <fieldset disabled={readOnly} className="card p-5">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-bold text-chocolate">{L('تفضيلات العميل', 'Preferences')}</h2>
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] font-semibold" aria-live="polite">
-            {saveState === 'saving' && <span className="inline-flex items-center gap-1 text-charcoal/50"><Loader2 size={11} className="animate-spin" />{L('جارٍ الحفظ…', 'Saving…')}</span>}
-            {saveState === 'saved' && !dirty && <span className="inline-flex items-center gap-1 text-emerald-700"><Check size={11} />{L('حُفظ تلقائياً', 'Saved automatically')}</span>}
-            {saveState === 'queued' && <span className="text-charcoal/60">{L('محفوظ محلياً — ينتظر المزامنة', 'Saved locally — awaiting sync')}</span>}
-            {saveState === 'error' && <span className="inline-flex items-center gap-1 text-red-600"><AlertTriangle size={11} />{L('لم يُحفظ', 'Not saved')}</span>}
+    <fieldset disabled={readOnly} className="fu-card fu-fieldset" aria-labelledby="followup-prefs-title">
+      <div className="fu-card__head">
+        <h2 id="followup-prefs-title" className="fu-card__title">{L('تفضيلات العميل', 'Preferences')}</h2>
+        <div className="fu-card__actions">
+          <span className={`fu-meta fu-row${saveState === 'error' ? ' fu-save--error' : ''}`} aria-live="polite" data-pref-save={saveState}>
+            {saveState === 'saved' && !dirty && <Check aria-hidden="true" className="fu-small-icon" />}
+            {saveState === 'error' && <AlertTriangle aria-hidden="true" className="fu-small-icon" />}
+            {saveLine}
           </span>
-          <button type="button" onClick={onEditFull} className="inline-flex items-center gap-1 text-xs font-semibold text-copper hover:underline">
-            <SlidersHorizontal size={13} /> {L('تعديل التفضيلات الكاملة', 'Edit Full Preferences')}
-          </button>
+          <Button tone="quiet" icon={<SlidersHorizontal aria-hidden="true" />} onClick={onEditFull}>
+            {L('تعديل التفضيلات الكاملة', 'Edit Full Preferences')}
+          </Button>
         </div>
       </div>
       {!simpleRiyadh && <PreferenceProfileBar
@@ -271,95 +271,85 @@ export default function PreferenceSummary({ clientId, onEditFull, draft: draftPr
 
       {/* Free text → fields. The rep can type what the client said OR fill the
           fields below; whatever the AI fills is outlined for review. */}
-      {!simpleRiyadh && <div className="mb-4 rounded-xl border border-copper/30 bg-copper/5 p-3">
-        <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-chocolate">
-          <Wand2 size={13} className="text-copper" />
-          {L('اكتب طلب العميل بكلماتك — نعبّئ الحقول لك', "Type the client's request in your words — we fill the fields")}
-        </label>
-        <div className="flex items-start gap-2">
-          <textarea
-            value={freeText}
-            onChange={(e) => setFreeText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void fillFromText(); } }}
-            rows={2}
-            maxLength={2000}
-            placeholder={L('مثال: يبي فيلا ٥ غرف شمال الرياض قريب من مترو، الميزانية بحدود ٣ مليون، للسكن، جاهزة', 'e.g. wants a 5-bedroom villa in north Riyadh near a metro, budget around 3M, to live in, ready')}
-            className="min-w-0 flex-1 resize-none rounded-lg border border-sand bg-white px-3 py-2 text-sm text-charcoal placeholder:text-charcoal/40 focus:border-copper focus:outline-hidden focus:ring-1 focus:ring-copper"
-          />
-          <button type="button" onClick={() => void fillFromText()} disabled={reading || !freeText.trim()}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-copper px-3 py-2 text-xs font-bold text-white transition hover:bg-terracotta disabled:opacity-50">
-            {reading ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />}
+      {!simpleRiyadh && <div className="fu-quote fu-stack" onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.shiftKey && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); void fillFromText(); }
+      }}>
+        <p className="fu-row fu-strong"><span className="fu-icon" aria-hidden="true"><Wand2 /></span>{L('اكتب طلب العميل بكلماتك — نعبّئ الحقول لك', "Type the client's request in your words — we fill the fields")}</p>
+        <TextField
+          label={L('طلب العميل', "The client's request")}
+          textarea
+          rows={2}
+          maxLength={2000}
+          value={freeText}
+          onChange={setFreeText}
+          hint={L('مثال: يبي فيلا 5 غرف شمال الرياض قريب من مترو، الميزانية بحدود 3 مليون، للسكن، جاهزة', 'e.g. wants a 5-bedroom villa in north Riyadh near a metro, budget around 3M, to live in, ready')}
+        />
+        <div>
+          <Button tone="secondary" icon={<Wand2 aria-hidden="true" />} busy={reading}
+            disabledReason={!freeText.trim() && !reading ? L('اكتب طلب العميل أولاً.', "Type the client's request first.") : undefined}
+            onClick={() => void fillFromText()}>
             {L('عبّئ الحقول', 'Fill the fields')}
-          </button>
+          </Button>
         </div>
-        {reading && <p className="mt-1.5 text-[11px] text-charcoal/55">{L('نقرأ النص ونحدد الأماكن على الخريطة — قد يستغرق حتى ٢٠ ثانية…', 'Reading the text and placing it on the map — this can take up to 20 seconds…')}</p>}
-        {readError && <p className="mt-1.5 flex items-center gap-1 text-[11px] text-red-600"><AlertTriangle size={11} />{L('تعذّرت قراءة النص: ', 'Could not read the text: ')}{readError}</p>}
+        {reading && <p className="fu-hint" role="status">{L('نقرأ النص ونحدد الأماكن على الخريطة — قد يستغرق حتى 20 ثانية…', 'Reading the text and placing it on the map — this can take up to 20 seconds…')}</p>}
+        {readError && <p className="fu-error" role="alert"><AlertTriangle aria-hidden="true" />{L('تعذّرت قراءة النص: ', 'Could not read the text: ')}{readError} {L('النص ما زال في المربع؛ أعد المحاولة أو عبّئ الحقول بنفسك.', 'The text is still in the box; try again or fill the fields yourself.')}</p>}
         {lastRead && !reading && !readError && (
-          <p className="mt-1.5 text-[11px] text-charcoal/60">
+          <p className="fu-hint" role="status">
             {lastRead.fields === 0
               ? L('لم نجد في النص تفضيلات نعبّئها.', 'Nothing in the text maps to a field.')
-              : L(`عُبّئ ${lastRead.fields} حقل — الحقول المحددة بالأخضر للمراجعة.`, `${lastRead.fields} field(s) filled — the outlined fields are for you to review.`)}
+              : isAr ? <>عُبّئ <Num>{lastRead.fields}</Num> حقل — الحقول المحددة بإطار للمراجعة.</> : <><Num>{lastRead.fields}</Num> field(s) filled — the outlined fields are for you to review.</>}
             {lastRead.places.length > 0 && ` ${L('الأماكن:', 'Places:')} ${lastRead.places.join('، ')}`}
           </p>
         )}
         {lastRead && !reading && !readError && lastRead.notPlaced.length > 0 && (
-          <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-700">
-            <AlertTriangle size={11} />
+          <p className="fu-warning">
+            <AlertTriangle aria-hidden="true" />
             {L(`لم نستطع تحديده على الخريطة: ${lastRead.notPlaced.join('، ')} — أضفه من «إضافة عنصر» أو الخريطة.`, `Couldn't place on the map: ${lastRead.notPlaced.join(', ')} — add it with «Add element» or the map.`)}
           </p>
         )}
         {aiCount > 0 && (
-          <p className="mt-1 text-[11px] font-semibold text-emerald-700">
-            <Sparkles size={10} className="inline" /> {L(`${aiCount} حقول عبّأها الذكاء الاصطناعي بانتظار مراجعتك`, `${aiCount} AI-filled field(s) waiting for your review`)}
+          <p className="fu-text fu-strong fu-row">
+            <Sparkles aria-hidden="true" className="fu-small-icon" /> {isAr ? <><Num>{aiCount}</Num> حقول عبّأها الذكاء الاصطناعي بانتظار مراجعتك</> : <><Num>{aiCount}</Num> AI-filled field(s) waiting for your review</>}
           </p>
         )}
       </div>}
 
       {/* 1. Geographic preferences */}
       {simpleRiyadh ? (
-        <div className="mb-4">
-          <SectionTitle icon={<MapPin size={13} />}>{L('التفضيلات الجغرافية', 'Geographic preferences')}</SectionTitle>
-          <label className="block text-xs font-semibold text-charcoal/60">
-            <span className="mb-1.5 block">{L('المنطقة في الرياض', 'Area in Riyadh')}</span>
-            <select
-              value={readRiyadhZone(draft.location)}
-              onChange={e => setField('location', setRiyadhZone(draft.location, e.target.value as RiyadhZone | ''))}
-              className="form-input"
-            >
-              <option value="">{L('— اختر —', '— Select —')}</option>
-              {RIYADH_ZONES.map(zone => <option key={zone} value={zone}>{zoneLabel(zone, isAr)} {L('الرياض', 'Riyadh')}</option>)}
-            </select>
-          </label>
+        <div className="fu-stack">
+          <SectionTitle icon={<MapPin />}>{L('التفضيلات الجغرافية', 'Geographic preferences')}</SectionTitle>
+          <FuChoice
+            label={L('المنطقة في الرياض', 'Area in Riyadh')}
+            options={[{ value: '', label: notSet }, ...RIYADH_ZONES.map((zone) => ({ value: zone, label: `${zoneLabel(zone, isAr)} ${L('الرياض', 'Riyadh')}` }))]}
+            value={readRiyadhZone(draft.location)}
+            disabled={readOnly}
+            onChange={(value) => setField('location', setRiyadhZone(draft.location, value as RiyadhZone | ''))}
+          />
         </div>
       ) : geoFields.length > 0 && (
-        <div className="mb-4">
-          <SectionTitle icon={<MapPin size={13} />}>{L('التفضيلات الجغرافية', 'Geographic preferences')}</SectionTitle>
-          <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">{geoFields.map(renderField)}</div>
+        <div className="fu-stack">
+          <SectionTitle icon={<MapPin />}>{L('التفضيلات الجغرافية', 'Geographic preferences')}</SectionTitle>
+          <div className="fu-fields">{geoFields.map(renderField)}</div>
         </div>
       )}
 
       {/* 2. Basic preferences */}
       {basicFields.length > 0 && (
-        <div className="mb-4">
-          <SectionTitle icon={<ListChecks size={13} />}>{L('التفضيلات الأساسية', 'Basic preferences')}</SectionTitle>
-          <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">{basicFields.map(renderField)}</div>
+        <div className="fu-stack">
+          <SectionTitle icon={<ListChecks />}>{L('التفضيلات الأساسية', 'Basic preferences')}</SectionTitle>
+          <div className="fu-fields">{basicFields.map(renderField)}</div>
         </div>
       )}
 
       {/* 3. Advanced — collapsed */}
       {advancedFields.length > 0 && (
-        <div>
-          <button type="button" onClick={() => setAdvancedOpen((v) => !v)}
-            className="flex w-full items-center justify-between rounded-lg border border-sand/60 bg-cream-light px-3 py-2 text-xs font-bold text-chocolate transition hover:bg-cream">
-            <span className="inline-flex items-center gap-1.5">
-              <Settings2 size={13} className="text-copper" />{L('متقدم', 'Advanced')}
-              {advancedAi && !advancedOpen && <span className="text-[10px] font-semibold text-emerald-700"><Sparkles size={10} className="inline" /> {L('فيه حقول للمراجعة', 'has fields to review')}</span>}
-            </span>
-            {advancedOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
-          {advancedOpen && (
-            <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">{advancedFields.map(renderField)}</div>
-          )}
+        <div className="fu-stack">
+          <Button tone="secondary" fullWidth aria-expanded={advancedOpen} icon={<Settings2 aria-hidden="true" />} onClick={() => setAdvancedOpen((v) => !v)}>
+            {L('متقدم', 'Advanced')}
+            {advancedAi && !advancedOpen && <> · {L('فيه حقول للمراجعة', 'has fields to review')}</>}
+            {' '}{advancedOpen ? <ChevronUp aria-hidden="true" className="fu-small-icon" /> : <ChevronDown aria-hidden="true" className="fu-small-icon" />}
+          </Button>
+          {advancedOpen && <div className="fu-fields">{advancedFields.map(renderField)}</div>}
         </div>
       )}
     </fieldset>

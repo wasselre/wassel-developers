@@ -1,5 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, ExternalLink, Search, ListFilter } from 'lucide-react';
+import { Building2, ExternalLink, Search, ListFilter, Save } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { money } from '@/components/ui/standard/format';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Num } from '@/components/ui/standard/Num';
+import { FuCard, FuNotice } from '../standard';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope, usePermission } from '@/hooks/usePermission';
 import { useModelsPending } from '@/lib/bootReadiness';
@@ -76,6 +81,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
   }, [dismissOverlays]);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
+  const [saveFailed, setSaveFailed] = useState(false);
   const [zoneData, setZoneData] = useState<{ zone: string; userId: string | null; rows: ZoneOverride[] } | null>(null);
   const providedOverrides = useContext(BookingZoneOverridesContext);
   // Qualification owns a fully seeded draft. Passing no fallback means clearing
@@ -128,7 +134,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
   const pickProject = (id: string, selectedUnitIds: string[]) => { manuallySelected.current = true; setProjectId(id); setUnitIds(selectedUnitIds); setSaveMessage(''); };
   const save = async () => {
     if (!project || saving || readOnly || !canSave || unavailable) return;
-    setSaving(true); setSaveMessage('');
+    setSaving(true); setSaveMessage(''); setSaveFailed(false);
     try {
       const results: SaveOptionResult[] = [];
       // Each unit save also upserts its parent project. Serialize units so the
@@ -142,6 +148,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
       const blocked = results.some(r => !r.ok || r.outcome === 'eliminated_exists');
       // A save that did not go through says why; only a version conflict is another user's edit.
       const conflict = results.find(r => r.conflict)?.conflict;
+      setSaveFailed(blocked);
       setSaveMessage(blocked
         ? conflict
           ? L(`لم تُحفظ كل الخيارات: ${saveRefusalReason(conflict, true)}`, `Not all choices were saved: ${saveRefusalReason(conflict, false)}`)
@@ -149,7 +156,7 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
         : results.some(r => r.outcome === 'queued')
           ? L('محفوظ محلياً — ينتظر المزامنة', 'Saved locally — awaiting sync')
           : L('حُفظ الاختيار في خيارات العميل', 'Selection saved to client options'));
-    } catch (err) { setSaveMessage(L('تعذّر حفظ الاختيار: ', 'Could not save selection: ') + String(err)); }
+    } catch (err) { setSaveFailed(true); setSaveMessage(L('تعذّر حفظ الاختيار: ', 'Could not save selection: ') + String(err)); }
     finally { setSaving(false); }
   };
   const saveInspectedUnit = async () => {
@@ -170,53 +177,63 @@ export default function BookingProjectPreferences({ client, draft, readOnly, dis
     finally { setSaving(false); }
   };
 
+  const title = L('تفضيلات المشاريع', 'Project preferences');
   if (optionsPending) {
-    return <section className="card space-y-4 p-5" aria-label={L('تفضيلات المشاريع', 'Project preferences')}>
-      <h2 className="flex items-center gap-2 text-sm font-bold text-chocolate"><Building2 size={16} className="text-copper"/>{L('تفضيلات المشاريع', 'Project preferences')}</h2>
-      <p className="text-xs text-charcoal/60" role="status">{L('جارٍ تحميل خيارات العميل…', 'Loading the client’s options…')}</p>
-    </section>;
+    return <FuCard title={title} icon={<Building2 />} label={title}>
+      <LoadingShapes variant="cards" rows={1} label={L('جارٍ تحميل خيارات العميل…', 'Loading the client’s options…')} />
+    </FuCard>;
   }
+  const lang = isAr ? 'ar' : 'en';
+  const saveReason = readOnly ? undefined
+    : !project ? L('اختر مشروعاً أولاً من «تصفح المشاريع والوحدات».', 'Choose a project first with «Browse projects & units».')
+      : !canSave ? L('تحتاج صلاحية إضافة خيارات العميل.', 'You need permission to add client options.')
+        : unavailable ? L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')
+          : undefined;
 
-  return <section className="card space-y-4 p-5" aria-label={L('تفضيلات المشاريع', 'Project preferences')}>
-    <h2 className="flex items-center gap-2 text-sm font-bold text-chocolate"><Building2 size={16} className="text-copper"/>{L('تفضيلات المشاريع', 'Project preferences')}</h2>
-    {!readOnly && showSuggestions && <div className="rounded-xl border border-sand bg-cream/50 p-3" aria-live="polite">
-      <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-chocolate"><ListFilter size={14}/>{L('أفضل الخيارات حسب تفضيلات العميل', 'Best options for the client’s preferences')}</p>
-      {!hasCriteria ? <p className="text-xs text-charcoal/60">{L('أدخل تفضيلات العميل لعرض الاقتراحات.', 'Fill in the client’s preferences to see suggestions.')}</p>
-        : suggestions.length === 0 ? <p className="text-xs text-charcoal/60">{L('لا توجد وحدة متاحة تطابق هذه التفضيلات. عدّل التفضيلات أو تصفح المخزون.', 'No available unit meets these preferences. Adjust the preferences or browse inventory.')}</p>
-          : <div className="grid gap-2 sm:grid-cols-3">{suggestions.slice(0, 3).map(({ project: p, bestUnit, matchingUnitCount, locationFit, amenitiesToConfirm }) => <button type="button" key={p.id} disabled={saving} onClick={() => setBrowserSeed({ projectId: p.id, unitIds: [bestUnit.id] })} className="rounded-lg border border-sand bg-white p-3 text-start transition hover:border-copper">
-            <span className="block text-xs font-bold text-chocolate">{name(p)}</span>
-            <span className="mt-1 block text-[11px] text-charcoal/65">{L('الوحدة المقترحة', 'Suggested unit')}: {bestUnit.code ?? bestUnit.unitNumber ?? bestUnit.id}</span>
-            <span className="mt-1 block text-[11px] text-charcoal/65">{bestUnit.bedrooms ?? '—'} {L('غرف', 'bedrooms')} · {bestUnit.area ?? '—'} {L('م²', 'm²')} · {matchingUnitCount} {L('وحدة مناسبة', 'suitable units')}</span>
-            {bestUnit.totalPrice != null && <span className="mt-1 block text-[11px] text-copper">{bestUnit.totalPrice.toLocaleString(isAr ? 'ar-SA' : 'en-US')} {L('ر.س', 'SAR')}</span>}
-            {locationFit === 'unverified' && <span className="mt-1 block text-[11px] text-charcoal/65">{L('الموقع يحتاج تأكيداً قبل عرضه على العميل', 'Confirm location before offering to the client')}</span>}
-            {amenitiesToConfirm.length > 0 && <span className="mt-1 block text-[11px] text-charcoal/65">{L('مميزات تحتاج تأكيداً: ', 'Amenities to confirm: ')}{amenitiesToConfirm.join(isAr ? '، ' : ', ')}</span>}
-            <span className="mt-2 block text-[11px] font-semibold text-copper">{L('تصفح المشروع والوحدات', 'Browse project & units')}</span>
+  return <FuCard title={title} icon={<Building2 />} label={title} className="fu-booking">
+    {!readOnly && showSuggestions && <div className="fu-quote fu-stack" aria-live="polite">
+      <h3 className="fu-row"><span className="fu-icon" aria-hidden="true"><ListFilter /></span>{L('أفضل الخيارات حسب تفضيلات العميل', 'Best options for the client’s preferences')}</h3>
+      {!hasCriteria ? <p className="fu-text">{L('أدخل تفضيلات العميل لعرض الاقتراحات.', 'Fill in the client’s preferences to see suggestions.')}</p>
+        : suggestions.length === 0 ? <p className="fu-text">{L('لا توجد وحدة متاحة تطابق هذه التفضيلات. عدّل التفضيلات أو تصفح المخزون.', 'No available unit meets these preferences. Adjust the preferences or browse inventory.')}</p>
+          : <div className="fu-suggestion__grid">{suggestions.slice(0, 3).map(({ project: p, bestUnit, matchingUnitCount, locationFit, amenitiesToConfirm }) => <button type="button" key={p.id} disabled={saving} onClick={() => setBrowserSeed({ projectId: p.id, unitIds: [bestUnit.id] })} className="fu-suggestion">
+            <strong>{name(p)}</strong>
+            <span>{L('الوحدة المقترحة', 'Suggested unit')}: <Num>{bestUnit.code ?? bestUnit.unitNumber ?? bestUnit.id}</Num></span>
+            <span><Num>{bestUnit.bedrooms ?? '—'}</Num> {L('غرف', 'bedrooms')} · <Num>{bestUnit.area ?? '—'}</Num> {L('م²', 'm²')} · <Num>{matchingUnitCount}</Num> {L('وحدة مناسبة', 'suitable units')}</span>
+            {bestUnit.totalPrice != null && <span className="fu-strong"><Num>{money(bestUnit.totalPrice, lang)}</Num></span>}
+            {locationFit === 'unverified' && <span>{L('الموقع يحتاج تأكيداً قبل عرضه على العميل', 'Confirm location before offering to the client')}</span>}
+            {amenitiesToConfirm.length > 0 && <span>{L('مميزات تحتاج تأكيداً: ', 'Amenities to confirm: ')}{amenitiesToConfirm.join(isAr ? '، ' : ', ')}</span>}
+            <span className="fu-strong">{L('تصفح المشروع والوحدات', 'Browse project & units')}</span>
           </button>)}</div>}
     </div>}
-    <button type="button" disabled={saving} onClick={() => setBrowserSeed({ projectId: null, unitIds: [] })} className="inline-flex items-center gap-2 rounded-xl border border-copper/30 bg-copper/5 px-4 py-3 text-sm font-semibold text-copper transition hover:bg-copper/10 disabled:opacity-50"><Search size={16}/>{L('تصفح المشاريع والوحدات', 'Browse projects & units')}</button>
-    {project ? <div className="rounded-xl border border-sand bg-white p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><p className="text-[11px] text-charcoal/50">{L('المشروع المختار', 'Selected project')}</p><p className="text-sm font-bold text-chocolate">{name(project)}</p></div>
-        {!readOnly && <button type="button" disabled={saving} onClick={() => setBrowserSeed({ projectId, unitIds })} className="text-xs font-semibold text-copper hover:underline">{L('تعديل الاختيار', 'Edit selection')}</button>}
+    <div><Button tone="secondary" icon={<Search aria-hidden="true" />} disabled={saving} onClick={() => setBrowserSeed({ projectId: null, unitIds: [] })}>{L('تصفح المشاريع والوحدات', 'Browse projects & units')}</Button></div>
+    {project ? <div className="fu-quote fu-stack">
+      <div className="fu-row fu-row--between">
+        <div><p className="fu-meta">{L('المشروع المختار', 'Selected project')}</p><p className="fu-text fu-strong">{name(project)}</p></div>
+        {!readOnly && <Button tone="quiet" disabled={saving} onClick={() => setBrowserSeed({ projectId, unitIds })}>{L('تعديل الاختيار', 'Edit selection')}</Button>}
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">{selectedUnits.map(unit => <button type="button" key={unit.id} onClick={() => setOpenUnitId(unit.id)} className="rounded-lg border border-sand bg-cream/50 px-3 py-2 text-start text-xs transition hover:border-copper"><span className="block font-bold text-chocolate">{unit.code ?? unit.unitNumber ?? unit.id}</span><span className="mt-1 block text-charcoal/60">{unit.bedrooms ?? '—'} {L('غرف', 'bedrooms')} · {unit.area ?? '—'} {L('م²', 'm²')}</span><span className="mt-1 block text-copper">{L('التفاصيل والمخطط', 'Details & plan')}</span></button>)}</div>
-      {!selectedUnits.length && <p className="mt-2 text-xs text-charcoal/50">{L('لم تُحدد وحدة بعد. تصفح وحدات المشروع لاختيار الوحدة المناسبة.', 'No unit selected yet. Browse project units to choose a suitable unit.')}</p>}
-    </div> : <p className="text-xs text-charcoal/60">{L('ابحث وصفِّ المشاريع، ثم افتح المشروع لعرض وحداته وتفاصيلها ومخططاتها.', 'Search and filter projects, then open a project to view its units, details and plans.')}</p>}
-    <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-      {project && <button type="button" className="inline-flex items-center gap-1 text-copper hover:underline" onClick={() => setShowProject(true)}><ExternalLink size={13}/>{L('تفاصيل المشروع', 'Project details')}</button>}
-      {!readOnly && <button type="button" disabled={!project || saving || !canSave || unavailable} onClick={() => void save()} className="rounded-lg bg-copper px-4 py-2 text-white transition hover:bg-terracotta disabled:opacity-50">{saving ? L('جارٍ الحفظ…', 'Saving…') : L('حفظ الاختيار', 'Save selection')}</button>}
-      <span aria-live="polite" className="text-charcoal/60">{saveMessage}</span>
+      {selectedUnits.length > 0 && <div className="fu-suggestion__grid">{selectedUnits.map(unit => <button type="button" key={unit.id} onClick={() => setOpenUnitId(unit.id)} className="fu-suggestion">
+        <strong><Num>{unit.code ?? unit.unitNumber ?? unit.id}</Num></strong>
+        <span><Num>{unit.bedrooms ?? '—'}</Num> {L('غرف', 'bedrooms')} · <Num>{unit.area ?? '—'}</Num> {L('م²', 'm²')}</span>
+        <span className="fu-strong">{L('التفاصيل والمخطط', 'Details & plan')}</span>
+      </button>)}</div>}
+      {!selectedUnits.length && <p className="fu-hint">{L('لم تُحدد وحدة بعد. تصفح وحدات المشروع لاختيار الوحدة المناسبة.', 'No unit selected yet. Browse project units to choose a suitable unit.')}</p>}
+    </div> : <p className="fu-text">{L('ابحث وصفِّ المشاريع، ثم افتح المشروع لعرض وحداته وتفاصيلها ومخططاتها.', 'Search and filter projects, then open a project to view its units, details and plans.')}</p>}
+    <div className="fu-row">
+      {project && <Button tone="quiet" icon={<ExternalLink aria-hidden="true" />} onClick={() => setShowProject(true)}>{L('تفاصيل المشروع', 'Project details')}</Button>}
+      {!readOnly && <Button tone="secondary" icon={<Save aria-hidden="true" />} busy={saving} disabledReason={saveReason} onClick={() => void save()}>{L('حفظ الاختيار', 'Save selection')}</Button>}
     </div>
-    {unavailable && <p className="text-xs text-charcoal/60">{L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')}</p>}
+    {readOnly && unavailable && <p className="fu-hint">{L('إحدى الوحدات المختارة لم تعد متاحة. راجع الاختيار.', 'A selected unit is no longer available. Review the selection.')}</p>}
+    {saveMessage && <FuNotice tone={saveFailed ? 'danger' : 'plain'} role={saveFailed ? 'alert' : 'status'}>{saveMessage}</FuNotice>}
     {browserSeed && <ProjectsUnitsBrowser compactProjectSummary onInspectUnit={unit => setOpenUnitId(unit.id)} onClose={() => setBrowserSeed(null)} pick={readOnly ? undefined : {
       initialProjectId: browserSeed.projectId, initialUnitIds: browserSeed.unitIds, withUnits: true,
       onPick: ({ projectId: id, unitIds: ids }) => { if (!readOnly) pickProject(id, ids); setBrowserSeed(null); },
     }}/>}
+    {/* The project page needs more room than the 440 px standard Overlay (PARITY D2, an orchestrator decision). */}
     {showProject && project && <Modal open onClose={() => setShowProject(false)} title={L('تفاصيل المشروع', 'Project details')} maxWidth="max-w-6xl"><ProjectDetailPage recordId={project.id} modelName="all_projects" onClose={() => setShowProject(false)}/></Modal>}
     {openUnit && <UnitDrawer taskView unit={openUnit} isAr={isAr} project={openUnitProjectView} projectName={openUnitProjectView?.name ?? undefined}
       onSaveToClient={!readOnly && canSave && openUnit.status?.value === 'available' ? () => void saveInspectedUnit() : undefined}
       saveOptionState={saving ? 'saving' : openUnitOption?.data.status === 'eliminated' ? 'eliminated' : openUnitOption ? 'saved' : 'idle'}
       saveOptionMessage={unitSaveMessage || (!readOnly && openUnit.status?.value !== 'available' ? L('الوحدة غير متاحة؛ لا يمكن إضافتها إلى خيارات العميل.', 'Unit is unavailable; it cannot be added to client options.') : undefined)}
       onClose={() => setOpenUnitId(null)}/>}
-  </section>;
+  </FuCard>;
 }

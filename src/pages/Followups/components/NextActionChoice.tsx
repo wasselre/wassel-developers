@@ -6,7 +6,12 @@
  * the engine creates the changed next action instead of the default.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRightLeft, CalendarClock, Loader2, Undo2 } from 'lucide-react';
+import { ArrowRightLeft, CalendarClock, Undo2 } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { TextField } from '@/components/ui/standard/Field';
+import { Num } from '@/components/ui/standard/Num';
+import { FuChoice } from '../standard';
 import {
   OVERRIDE_REASONS, formatDue, fromZonedInput, loadSalesCatalog, previewNextAction, zonedInput,
   type NextActionResult, type SalesCatalogState,
@@ -63,7 +68,7 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
   };
 
   if (failed && !result) return null; // the database still applies its default
-  if (loading && !result) return <p className="flex items-center gap-2 text-xs text-charcoal/50"><Loader2 size={13} className="animate-spin" />{isAr ? 'جارٍ حساب الإجراء التالي…' : 'Working out the next action…'}</p>;
+  if (loading && !result) return <p className="fu-hint" role="status">{isAr ? 'جارٍ حساب الإجراء التالي…' : 'Working out the next action…'}</p>;
   if (!result) return null;
 
   const person = (isAr ? result.person_name_ar : result.person_name_en) || (isAr ? 'يُوزَّع تلقائياً' : 'assigned automatically');
@@ -75,7 +80,7 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
   const setOverride = (patch: Partial<Override>) => patchDraft({ override_next_action: { ...(override ?? { type: result.type ?? '', due_at: result.due_at ?? '' }), ...patch } });
 
   if (result.terminal) {
-    return <p className="rounded-xl bg-cream px-3 py-2 text-xs text-charcoal">{isAr ? 'نتيجة إغلاق: تُغلق مهام العميل المفتوحة، ولا إجراء تالٍ.' : 'Closing outcome: the client’s open tasks are closed; there is no next action.'}</p>;
+    return <p className="fu-quote fu-text">{isAr ? 'نتيجة إغلاق: تُغلق مهام العميل المفتوحة، ولا إجراء تالٍ.' : 'Closing outcome: the client’s open tasks are closed; there is no next action.'}</p>;
   }
   const waitingText: Record<string, [string, string]> = {
     appointment: ['No new task: the appointment is the next step.', 'لا مهمة جديدة: الموعد هو الخطوة التالية.'],
@@ -83,68 +88,73 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
     customer_reply: ['No new task: waiting for the customer’s reply.', 'لا مهمة جديدة: بانتظار رد العميل.'],
   };
   return (
-    <div className="rounded-xl border border-copper/30 bg-cream p-3 text-sm text-charcoal" data-testid="next-action">
-      <div className="flex flex-wrap items-center gap-2">
-        <CalendarClock size={16} className="text-copper shrink-0" />
+    <div className="fu-quote fu-stack" data-testid="next-action">
+      <div className="fu-row">
+        <span className="fu-icon" aria-hidden="true"><CalendarClock /></span>
         {(result.kind === 'sequence' || result.kind === 'sequence_step' || result.kind === 'sequence_end') && !override ? (
-          <span className="flex-1 min-w-0" data-testid="next-action-sequence">
+          <span className="fu-text fu-next" data-testid="next-action-sequence">
             <strong>{isAr ? 'التالي: ' : 'Next: '}</strong>
             {result.kind === 'sequence' && (isAr
               ? `سلسلة «${result.sequence_label_ar ?? result.sequence}» — واتساب في الأيام ${(result.step_days ?? []).join('، ')}، ثم «${result.end_status ?? ''}» إن لم يرد`
               : `the “${result.sequence_label_en ?? result.sequence}” sequence — WhatsApp on days ${(result.step_days ?? []).join(', ')}, then “${result.end_status ?? ''}” without a reply`)}
             {result.kind === 'sequence_step' && (isAr
-              ? `خطوة السلسلة ${result.step} من ${result.steps}`
-              : `sequence step ${result.step} of ${result.steps}`)}
+              ? <>خطوة السلسلة <Num>{result.step}</Num> من <Num>{result.steps}</Num></>
+              : <>sequence step <Num>{result.step}</Num> of <Num>{result.steps}</Num></>)}
             {result.kind === 'sequence_end' && (isAr
               ? `تنتهي السلسلة ويصبح العميل «${result.end_status ?? ''}»؛ تتوقف المتابعة`
               : `the sequence ends and the client becomes “${result.end_status ?? ''}”; outreach stops`)}
-            {result.due_at && result.kind !== 'sequence_end' && <> · {typeName(result.type)} · {formatDue(result.due_at, tz, isAr)}{isAr ? `، مسندة إلى ${person}` : `, assigned to ${person}`}</>}
+            {result.due_at && result.kind !== 'sequence_end' && <> · {typeName(result.type)} · <Num>{formatDue(result.due_at, tz, isAr)}</Num>{isAr ? `، مسندة إلى ${person}` : `, assigned to ${person}`}</>}
           </span>
         ) : result.kind === 'followup' && !override ? (
-          <span className="flex-1 min-w-0">
-            <strong>{isAr ? 'التالي: ' : 'Next: '}</strong>{typeName(result.type)} · {formatDue(result.due_at, tz, isAr)}
+          <span className="fu-text fu-next">
+            <strong>{isAr ? 'التالي: ' : 'Next: '}</strong>{typeName(result.type)} · <Num>{formatDue(result.due_at, tz, isAr)}</Num>
             {isAr ? `، مسندة إلى ${person}` : `, assigned to ${person}`}
-            {result.covering_for && <span className="text-xs text-charcoal/60">{isAr ? ' (بديلاً عن المالك الغائب)' : ' (covering the absent owner)'}</span>}
+            {result.covering_for && <span className="fu-meta">{isAr ? ' (بديلاً عن المالك الغائب)' : ' (covering the absent owner)'}</span>}
           </span>
         ) : override ? (
-          <span className="flex-1 min-w-0">
-            <strong>{isAr ? 'التالي (معدّل): ' : 'Next (changed): '}</strong>{typeName(override.type)} · {formatDue(override.due_at, tz, isAr)}
-            <span className="block text-xs text-charcoal/55">{isAr ? 'الافتراضي: ' : 'Default: '}{result.kind === 'followup' ? `${typeName(result.type)} · ${formatDue(result.due_at, tz, isAr)}` : result.kind === 'none' ? (isAr ? 'لا مهمة' : 'no task') : (isAr ? 'سلسلة متابعة' : 'a follow-up sequence')}</span>
+          <span className="fu-text fu-next">
+            <strong>{isAr ? 'التالي (معدّل): ' : 'Next (changed): '}</strong>{typeName(override.type)} · <Num>{formatDue(override.due_at, tz, isAr)}</Num>
+            <span className="fu-meta fu-block">{isAr ? 'الافتراضي: ' : 'Default: '}{result.kind === 'followup' ? <>{typeName(result.type)} · <Num>{formatDue(result.due_at, tz, isAr)}</Num></> : result.kind === 'none' ? (isAr ? 'لا مهمة' : 'no task') : (isAr ? 'سلسلة متابعة' : 'a follow-up sequence')}</span>
           </span>
         ) : (
-          <span className="flex-1 min-w-0">{(result.waiting && waitingText[result.waiting]?.[isAr ? 1 : 0]) ?? (isAr ? 'لا مهمة تالية.' : 'No next task.')}</span>
+          <span className="fu-text fu-next">{(result.waiting && waitingText[result.waiting]?.[isAr ? 1 : 0]) ?? (isAr ? 'لا مهمة تالية.' : 'No next task.')}</span>
         )}
         {!readOnly && (override || editing ? (
-          <button type="button" onClick={useDefault} className="inline-flex items-center gap-1 text-xs font-semibold text-copper hover:underline"><Undo2 size={13} />{isAr ? 'استخدم الافتراضي' : 'Use the default'}</button>
+          <Button tone="quiet" icon={<Undo2 aria-hidden="true" />} onClick={useDefault}>{isAr ? 'استخدم الافتراضي' : 'Use the default'}</Button>
         ) : (
-          <button type="button" onClick={startEdit} className="inline-flex items-center gap-1 text-xs font-semibold text-copper hover:underline"><ArrowRightLeft size={13} />{isAr ? 'تغيير' : 'Change'}</button>
+          <Button tone="quiet" icon={<ArrowRightLeft aria-hidden="true" />} onClick={startEdit}>{isAr ? 'تغيير' : 'Change'}</Button>
         ))}
       </div>
-      {result.capped && !override && <p className="mt-1 text-xs text-charcoal/60">{isAr ? `بلغت المحاولات الحد (${result.max_attempts}).` : `Attempts reached the limit (${result.max_attempts}).`} {(isAr ? result.note_ar : result.note_en) ?? ''}</p>}
+      {result.capped && !override && <p className="fu-hint">{isAr ? <>بلغت المحاولات الحد (<Num>{result.max_attempts}</Num>).</> : <>Attempts reached the limit (<Num>{result.max_attempts}</Num>).</>} {(isAr ? result.note_ar : result.note_en) ?? ''}</p>}
       {override && !readOnly && (
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <label className="block text-xs">
-            <span className="mb-1 block font-semibold text-[#6B4226]">{isAr ? 'المهمة التالية' : 'Next task'}</span>
-            <select className="form-input" value={override.type} onChange={(e) => setOverride({ type: e.target.value })}>
-              {types.map((t) => <option key={t.type} value={t.type}>{isAr ? t.label_ar : t.label_en}</option>)}
-            </select>
-          </label>
-          <label className="block text-xs">
-            <span className="mb-1 block font-semibold text-[#6B4226]">{isAr ? 'الموعد' : 'When'} <span className="font-normal text-charcoal/50">({tz})</span></span>
-            <input type="datetime-local" className="form-input" value={override.due_at ? zonedInput(override.due_at, tz) : ''}
-              onChange={(e) => { const iso = fromZonedInput(e.target.value, tz); if (iso) setOverride({ due_at: iso }); }} />
-          </label>
-          <label className="block text-xs">
-            <span className="mb-1 block font-semibold text-[#6B4226]">{isAr ? 'سبب التغيير' : 'Why change it'}</span>
-            <select className="form-input" value={String(draft.override_reason ?? '')} onChange={(e) => patchDraft({ override_reason: e.target.value || null })}>
-              <option value="">{isAr ? '— اختر —' : '— choose —'}</option>
-              {OVERRIDE_REASONS.map((r) => <option key={r.value} value={r.value}>{isAr ? r.ar : r.en}</option>)}
-            </select>
-          </label>
-          <label className="block text-xs">
-            <span className="mb-1 block font-semibold text-[#6B4226]">{isAr ? 'ملاحظة' : 'Note'}{draft.override_reason === 'other' ? ' *' : ''}</span>
-            <input className="form-input" maxLength={1000} value={String(draft.override_note ?? '')} onChange={(e) => patchDraft({ override_note: e.target.value || null })} />
-          </label>
+        <div className="fu-fields">
+          <FuChoice
+            label={isAr ? 'المهمة التالية' : 'Next task'}
+            options={types.map((t) => ({ value: t.type, label: isAr ? t.label_ar : t.label_en }))}
+            value={override.type}
+            onChange={(value) => setOverride({ type: value })}
+            recentKey="followup-next-task-type"
+          />
+          <DateTimePicker
+            label={`${isAr ? 'الموعد' : 'When'} (${tz})`}
+            value={override.due_at ? zonedInput(override.due_at, tz) : ''}
+            onChange={(value) => { const iso = fromZonedInput(value, tz); if (iso) setOverride({ due_at: iso }); }}
+            from="06:00"
+            to="23:45"
+            step={15}
+          />
+          <FuChoice
+            label={isAr ? 'سبب التغيير' : 'Why change it'}
+            options={OVERRIDE_REASONS.map((r) => ({ value: r.value, label: isAr ? r.ar : r.en }))}
+            value={String(draft.override_reason ?? '')}
+            onChange={(value) => patchDraft({ override_reason: value || null })}
+          />
+          <TextField
+            label={`${isAr ? 'ملاحظة' : 'Note'}${draft.override_reason === 'other' ? ' *' : ''}`}
+            maxLength={1000}
+            value={String(draft.override_note ?? '')}
+            onChange={(value) => patchDraft({ override_note: value || null })}
+          />
         </div>
       )}
     </div>

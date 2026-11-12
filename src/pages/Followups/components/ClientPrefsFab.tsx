@@ -9,7 +9,8 @@
  * the page saves it (usePreferencesAutosave) — this component owns no copy and
  * no saver. The circle sits above modal overlays (z-[55] over the overlay's 50)
  * so it stays reachable while a units window is open; the pop-up itself is a
- * normal Modal opened later, so it lands on top of that window.
+ * normal Modal opened later, so it lands on top of that window. The editor (a map, many boxes) needs more room
+ * than the standard 440 px Overlay gives, so it stays in the wide Modal (PARITY D2, an orchestrator decision).
  */
 import { useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
@@ -17,6 +18,7 @@ import Modal from '@/components/ui/Modal';
 import { EDITABLE_PREF_SLUGS } from '@/lib/clientPrefs/prefSlugs';
 import type { ExtractionInput, FieldMeta } from '@/lib/salesProcess/qualificationDraft';
 import PreferenceSummary from './PreferenceSummary';
+import '../followups.css';
 import type { PrefSaveState } from '../hooks/usePreferencesAutosave';
 
 interface Props {
@@ -57,15 +59,15 @@ export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldCha
         type="button"
         onClick={show}
         title={L('تفضيلات العميل', 'Client preferences')}
-        aria-label={L('تفضيلات العميل', 'Client preferences')}
-        className="fixed bottom-6 inset-e-6 z-55 flex h-14 w-14 items-center justify-center rounded-full bg-copper text-white shadow-xl ring-4 ring-white transition hover:scale-105 hover:bg-terracotta"
+        aria-label={pendingReview > 0
+          ? L(`تفضيلات العميل: ${pendingReview} حقول بانتظار مراجعتك`, `Client preferences: ${pendingReview} fields waiting for your review`)
+          : L('تفضيلات العميل', 'Client preferences')}
+        aria-haspopup="dialog"
+        className="fu-corner fu-corner--end"
       >
-        <SlidersHorizontal size={22} />
+        <SlidersHorizontal aria-hidden="true" />
         {pendingReview > 0 && (
-          <span className="absolute -top-1 -inset-e-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white"
-            title={L('حقول عبّأها الذكاء الاصطناعي بانتظار مراجعتك', 'AI-filled fields waiting for your review')}>
-            {pendingReview}
-          </span>
+          <span className="fu-corner__count" aria-hidden="true">{pendingReview}</span>
         )}
       </button>
       {open && (

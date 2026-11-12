@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
-import { SlidersHorizontal, ArrowLeft } from 'lucide-react';
+import { ClipboardCheck, SlidersHorizontal } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanEditRecord, useCanViewRecord } from '@/hooks/usePermission';
 import { useRecordDraft } from '@/hooks/useRecordDraft';
@@ -39,9 +39,22 @@ import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import CallResultPanel from './components/CallResultPanel';
 import TaskCallsCard, { taskCallIds } from './components/TaskCallsCard';
 import { CALL_RESULT_TYPE, needsClassification } from '@/lib/callResult';
+import { Button } from '@/components/ui/standard/Button';
+import { backIcon } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
+import { FuCard, FuNotice } from './standard';
+import './followups.css';
 
 /**
- * The guided Follow-up Workspace — replaces the generic form for `followups`.
+ * The guided Follow-up Workspace — replaces the generic form for `followups`. On the design standard (SPEC L2,
+ * one page): who the task is about first, the calls and the client's context, outreach, preferences, then the result
+ * with the one main button «إكمال وحفظ». Results of an action are said in a message on the page (never a toast over a
+ * phone's bottom bar), a failed completion in a banner brought into view (C3), and the page title takes focus when
+ * the task opens (C2).
+ *
  * The rep sees the mission + only-relevant context, acts (call/WhatsApp), records
  * an outcome, and saves. The save writes the follow-up (call_result +
  * actual_datetime + followup_status='completed' + snapshots); the checked database engine then moves the client and creates the next task. The generic
@@ -52,8 +65,12 @@ export default function FollowUpWorkspacePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const backTarget = useReturnTarget('followups');
-  const { models, records, language, saveRecord, addToast, currentUserId, openChatComposer } = useAppStore();
-  const isAr = language === 'ar';
+  const { models, records, saveRecord, addToast, currentUserId, openChatComposer, initialized } = useAppStore();
+  const lang = useStandardLanguage();
+  const isAr = lang === 'ar';
+  const direction = standardDirection(lang);
+  const Back = backIcon(direction);
+  const narrow = useNarrowScreen();
 
   const model = models.find((m) => m.name === 'followups');
   const record = useMemo(
@@ -76,6 +93,11 @@ export default function FollowUpWorkspacePage() {
     setBookingSelection({ ...selection, followupId: recordId });
   }, [recordId]);
   const [showClientModal, setShowClientModal] = useState(false);
+  // What an action did, said on the page where the person works (wave 2 rule 6), and a failed completion (C3).
+  const [notice, setNotice] = useState<{ text: string; tone: 'plain' | 'success' | 'danger' } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
+  const pageRef = useRef<HTMLDivElement>(null);
   // "Requested reservation" after a visit opens the reservation tool on this task.
   const [showReservation, setShowReservation] = useState(false);
   // A quality_review task is completed by the review form (Level Zero phase 5).
@@ -150,9 +172,46 @@ export default function FollowUpWorkspacePage() {
   // Client preferences stay behind one button; the suggested options follow it.
   const [prefsOpenFor, setPrefsOpenFor] = useState<string | null>(null);
 
-  if (!model) return <div className="p-6 text-[#6B4226]">{isAr ? 'النموذج غير موجود' : 'Model not found'}</div>;
-  if (!record) return <div className="p-6 text-[#6B4226]">{isAr ? 'المتابعة غير موجودة' : 'Follow-up not found'}</div>;
-  if (!canView) return <div className="p-6 text-[#6B4226]">{isAr ? 'لا تملك صلاحية عرض هذا السجل' : 'You do not have permission to view this record'}</div>;
+  // C2: the task's title takes focus when it opens — only while nothing else has focus, so a person who already
+  // tapped into a box keeps their typing (wave 2 lesson 1).
+  const ready = !!model && !!record && canView;
+  useEffect(() => {
+    if (!ready) return;
+    const frame = window.requestAnimationFrame(() => {
+      const title = pageRef.current?.querySelector<HTMLElement>('h1');
+      if (!title || (document.activeElement && document.activeElement !== document.body)) return;
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [ready, recordId]);
+  // A message from an earlier action goes after a while; a failure stays until it is fixed or closed (P5.3).
+  useEffect(() => {
+    if (!notice || notice.tone === 'danger') return;
+    const timer = window.setTimeout(() => setNotice(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  if (!model || !record || !canView) {
+    const status: ScreenStatus = !model ? (initialized ? 'failed' : 'loading') : !record ? (initialized ? 'empty' : 'loading') : 'no-access';
+    return (
+      <div ref={pageRef} className="fu-page" dir={direction} data-status={status}>
+        <div className="fu-page__top-row">
+          <Button tone="quiet" icon={<Back />} onClick={() => navigate(backTarget)}>{isAr ? 'رجوع' : 'Back'}</Button>
+        </div>
+        <PageTop title={isAr ? 'المتابعة' : 'Follow-up'} phone={narrow} />
+        <ScreenState
+          status={status}
+          loading={{ variant: 'record-body', label: isAr ? 'جارٍ تحميل المتابعة' : 'Loading the follow-up' }}
+          empty={{ message: isAr ? 'المتابعة غير موجودة. ربما أُغلقت أو أن الرابط غير صحيح.' : 'Follow-up not found. It may have been closed, or the link is wrong.', action: { label: isAr ? 'رجوع' : 'Back', icon: <Back />, onClick: () => navigate(backTarget) } }}
+          failed={{ message: isAr ? 'تعذّر فتح المتابعة: النموذج غير موجود. لم يتغير شيء. أعد المحاولة أو اطلب المساعدة من مدير مساحة العمل.' : 'Model not found. Nothing changed. Try again, or ask your workspace manager.', onRetry: () => { window.location.reload(); } }}
+          noAccess={{ message: isAr ? 'لا تملك صلاحية عرض هذا السجل' : 'You do not have permission to view this record' }}
+        >
+          {null}
+        </ScreenState>
+      </div>
+    );
+  }
 
   const readOnly = !canEdit || ['completed', 'cancelled', 'skipped'].includes(String(record.data.followup_status));
   // The calls this task is about (a registered call, a missed call, a client who called): shown first.
@@ -168,7 +227,12 @@ export default function FollowUpWorkspacePage() {
   const handleComplete = async (outcomeKey: string) => {
     if (saving) return;
     setSaving(true);
-    if (!(await prefSave.flush())) { setSaving(false); return; }
+    setFailure(null);
+    if (!(await prefSave.flush())) {
+      setSaving(false);
+      fail(isAr ? 'لم تُكمَل المتابعة: لم تُحفظ تفضيلات العميل. راجع رسالة التفضيلات ثم أعد المحاولة؛ اختيارك هنا ما زال كما هو.' : 'The follow-up was not completed: the client preferences were not saved. Check the preferences message, then try again; your choices here are kept.');
+      return;
+    }
     // The stamping, validation, save and reverse evidence link all live in
     // completeFollowUp() — shared with the chat modals and the AI call-result
     // confirmation popup, so every surface writes `call_result` identically and
@@ -195,9 +259,9 @@ export default function FollowUpWorkspacePage() {
         // Only another user's edit re-fetches the row: adopt that version next render so a
         // retry succeeds. A refusal changed nothing, so there is no newer version to adopt.
         if (result.conflict.kind === 'version_mismatch') conflictedRef.current = true;
-        addToast(saveConflictText(result.conflict, isAr), 'error');
+        fail(saveConflictText(result.conflict, isAr));
       } else {
-        addToast(isAr ? result.message_ar : result.message_en, 'error');
+        fail(isAr ? result.message_ar : result.message_en);
       }
       return;
     }
@@ -218,8 +282,9 @@ export default function FollowUpWorkspacePage() {
     qualificationSession.resetSession(record.id);
 
     // Return the rep to where they came from (e.g. the Sales Tasks queue, with
-    // its view/filters preserved, or the client page); else the work queue.
-    navigate(backTarget);
+    // its view/filters preserved, or the client page); else the work queue. The
+    // completed task replaces its own entry (C1), so system back does not reopen it.
+    navigate(backTarget, { replace: true });
   };
 
   // Explicit human attestation, checked by the same engine as actual send events.
@@ -232,8 +297,11 @@ export default function FollowUpWorkspacePage() {
       if (error) throw new Error(error.message);
       patchDraft(fresh.data as Record<string, unknown>);
       useAppStore.setState(st => ({ records: { ...st.records, [record.model_id]: (st.records[record.model_id] ?? []).map(r => r.id === record.id ? fresh as AppRecord : r) } }));
-      addToast(isAr ? 'بانتظار رد العميل.' : 'Waiting for the customer.', 'success');
-    } catch (e) { addToast(e instanceof Error ? e.message : String(e), 'error'); }
+      setNotice({ text: isAr ? 'بانتظار رد العميل.' : 'Waiting for the customer.', tone: 'success' });
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      setNotice({ text: isAr ? `لم تُنقل المهمة إلى الانتظار: ${reason} لم يتغير شيء؛ أعد المحاولة.` : `The task was not moved to waiting: ${reason} Nothing changed; try again.`, tone: 'danger' });
+    }
     finally { setSaving(false); }
   };
 
@@ -252,34 +320,36 @@ export default function FollowUpWorkspacePage() {
     useAppStore.setState(st => ({ records: { ...st.records, [record.model_id]: (st.records[record.model_id] ?? []).map(r => r.id === record.id ? fresh as AppRecord : r) } }));
     if ((fresh.data as Record<string, unknown>).followup_status === 'completed') {
       addToast(isAr ? 'تم تسجيل طلب الحجز وإكمال المتابعة' : 'Reservation requested; the follow-up is completed', 'success');
-      navigate(backTarget);
+      navigate(backTarget, { replace: true });
     }
   };
 
+  const backButton = <Button tone="quiet" icon={<Back />} onClick={() => navigate(backTarget)}>{isAr ? 'رجوع' : 'Back'}</Button>;
+  const noticeLine = notice && <FuNotice tone={notice.tone} role={notice.tone === 'danger' ? 'alert' : 'status'}>{notice.text}</FuNotice>;
+
   if (classifying) {
     return (
-      <div className="mx-auto max-w-[900px] space-y-5 p-4 sm:p-6">
-        <button type="button" onClick={() => navigate(backTarget)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
-          <ArrowLeft size={15} className={isAr ? 'rotate-180' : ''} /> {isAr ? 'رجوع' : 'Back'}
-        </button>
-        {callsCard}
+      <div ref={pageRef} className="fu-page" dir={direction} data-mode="classify">
+        <div className="fu-page__top-row">{backButton}</div>
         <MissionHeader typeConfig={typeConfig} typeKeyRaw={ctx.typeKey} client={ctx.client} draft={draft} attemptNumber={ctx.attemptNumber}
           onRecordVisit={() => setShowVisit(true)} onBookAppointment={() => setShowApptModal(true)} readOnly showActions={false} />
+        {callsCard}
+        {noticeLine}
         {ctx.clientId && <ClientContextCard clientId={ctx.clientId} client={ctx.client} currentFollowupId={record.id} phones={ctx.phones} />}
         <CallResultPanel record={record} readOnly={!canEdit} onSaved={(saved) => {
           if (saved.status === 'open') {
             // The task now has its client: continue on the fresh row (draft and version).
             const fresh = (useAppStore.getState().records[record.model_id] ?? []).find((r) => r.id === record.id);
             if (fresh) { setDraft({ ...fresh.data }); versionRef.current = { id: fresh.id, version: fresh.version ?? null }; }
-            addToast(saved.client_created
+            setNotice({ text: saved.client_created
               ? (isAr ? 'تم إنشاء ملف العميل — سجّل نتيجة المكالمة والإجراء التالي.' : 'Client profile created — record the call result and the next action.')
-              : (isAr ? 'سجّل نتيجة المكالمة والإجراء التالي.' : 'Record the call result and the next action.'), 'success');
+              : (isAr ? 'سجّل نتيجة المكالمة والإجراء التالي.' : 'Record the call result and the next action.'), tone: 'success' });
             return;
           }
           addToast(saved.status === 'rescheduled'
             ? (isAr ? 'ستظهر المكالمة مجدداً في وقت المحاولة.' : 'The call comes back at the retry time.')
             : (isAr ? 'تم تسجيل نتيجة المكالمة.' : 'Call result recorded.'), 'success');
-          navigate(backTarget);
+          navigate(backTarget, { replace: true });
         }} />
         {/* A missed or incoming call: send a project's message while registering it, even before the number is a client. */}
         <SendProjectPanel taskId={record.id} clientId={ctx.clientId ?? null} isAr={isAr}
@@ -299,14 +369,10 @@ export default function FollowUpWorkspacePage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1100px] p-4 pb-28 sm:p-6 sm:pb-28">
-      <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
-      <div className="min-w-0 flex-1 space-y-5">
-      <button type="button" onClick={() => navigate(backTarget)} className="inline-flex items-center gap-1 text-sm font-semibold text-terracotta hover:underline">
-        <ArrowLeft size={15} className={isAr ? 'rotate-180' : ''} /> {isAr ? 'رجوع' : 'Back'}
-      </button>
-      {callsCard}
+    <div ref={pageRef} className="fu-page" dir={direction} data-mode="task">
+      <div className="fu-page__top-row">{backButton}</div>
 
+      {/* L2.1: who the task is about, the task and its goal, where the client stands, when it is due. */}
       <MissionHeader
         typeConfig={typeConfig}
         typeKeyRaw={ctx.typeKey}
@@ -318,106 +384,112 @@ export default function FollowUpWorkspacePage() {
         readOnly={readOnly}
         showActions={false}
       />
+      {callsCard}
+      {noticeLine}
 
-      {/* Every task is one page: context, outreach, preferences and result
-          together, in the booking call's order. */}
-      <div className="space-y-5">
-        <ClientContextCard
-          clientId={ctx.clientId}
-          client={ctx.client}
-          currentFollowupId={record.id}
-          phones={ctx.phones}
-        />
+      {/* Every task is one page: context, outreach, preferences and result together, in the booking call's order. */}
+      <ClientContextCard
+        clientId={ctx.clientId}
+        client={ctx.client}
+        currentFollowupId={record.id}
+        phones={ctx.phones}
+      />
 
-        {record.data.initial_contact_satisfied === true && <p className="app-notice">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</p>}
-        <PrimaryAction
-          nativeCall
-          channel={typeConfig?.primary_channel ?? 'call'}
-          phones={ctx.phones}
-          clientId={ctx.clientId}
-          appointmentId={(draft.appointment_id as string) ?? null}
-          onWhatsApp={openConversation}
-          onViewClient={() => setShowClient360(true)}
-          taskId={record.id}
-        />
+      {record.data.initial_contact_satisfied === true && <FuNotice tone="sand">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</FuNotice>}
+      <PrimaryAction
+        nativeCall
+        channel={typeConfig?.primary_channel ?? 'call'}
+        phones={ctx.phones}
+        clientId={ctx.clientId}
+        appointmentId={(draft.appointment_id as string) ?? null}
+        onWhatsApp={openConversation}
+        onViewClient={() => setShowClient360(true)}
+        taskId={record.id}
+      />
 
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
-          <div className="min-w-0 flex-1">
-            {prefsOpenFor !== record.id ? (
-              <button
-                type="button"
-                onClick={() => setPrefsOpenFor(record.id)}
-                className="inline-flex items-center gap-2 rounded-xl border border-copper/30 bg-copper/5 px-4 py-3 text-sm font-semibold text-copper transition hover:bg-copper/10"
-              >
-                <SlidersHorizontal size={16} /> {isAr ? 'إضافة تفضيلات العميل' : 'Add client preferences'}
-              </button>
-            ) : <>
-            <button type="button" onClick={() => setPrefsOpenFor(null)} className="mb-2 text-xs font-semibold text-copper hover:underline">
-              {isAr ? 'إخفاء تفضيلات العميل' : 'Hide client preferences'}
-            </button>
-            <PreferenceSummary
-              simpleRiyadh
-              readOnly={readOnly}
-              clientId={ctx.clientId}
-              onEditFull={() => setShowClientModal(true)}
-              draft={prefDraft}
-              onFieldChange={setPrefField}
-              meta={qual.meta}
-              onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
-              saveState={prefSave.saveState}
-            />
-            </>}
-          </div>
+      {prefsOpenFor !== record.id ? (
+        <div>
+          <Button tone="secondary" icon={<SlidersHorizontal aria-hidden="true" />} aria-expanded={false} onClick={() => setPrefsOpenFor(record.id)}>
+            {isAr ? 'إضافة تفضيلات العميل' : 'Add client preferences'}
+          </Button>
         </div>
+      ) : (
+        <div className="fu-stack">
+          <div>
+            <Button tone="quiet" aria-expanded onClick={() => setPrefsOpenFor(null)}>
+              {isAr ? 'إخفاء تفضيلات العميل' : 'Hide client preferences'}
+            </Button>
+          </div>
+          <PreferenceSummary
+            simpleRiyadh
+            readOnly={readOnly}
+            clientId={ctx.clientId}
+            onEditFull={() => setShowClientModal(true)}
+            draft={prefDraft}
+            onFieldChange={setPrefField}
+            meta={qual.meta}
+            onApplyRepText={(text) => { if (canEdit && record?.data.followup_status !== 'completed') qual.applyRepText(text); }}
+            saveState={prefSave.saveState}
+          />
+        </div>
+      )}
 
-        {clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} showSuggestions={prefsOpenFor === record.id} onSelectionChange={onBookingSelectionChange}/>}
+      {clientRec && <BookingProjectPreferences key={record.id} client={clientRec} draft={prefDraft} followupId={record.id} readOnly={readOnly} dismissOverlays={showApptModal || showVisit} showSuggestions={prefsOpenFor === record.id} onSelectionChange={onBookingSelectionChange}/>}
 
-        <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />
-        {ctx.clientId && record && <SendProjectPanel taskId={record.id} clientId={ctx.clientId} isAr={isAr} readOnly={readOnly}
-          projectId={typeof record.data.call_list_project_id === 'string' ? record.data.call_list_project_id : null} />}
-        {ctx.clientId && <ClientReservationsPanel clientId={ctx.clientId} isAr={isAr} />}
+      <SuggestedMessageCard draft={draft} client={ctx.client} isAr={isAr} />
+      {ctx.clientId && record && <SendProjectPanel taskId={record.id} clientId={ctx.clientId} isAr={isAr} readOnly={readOnly}
+        projectId={typeof record.data.call_list_project_id === 'string' ? record.data.call_list_project_id : null} />}
+      {ctx.clientId && <ClientReservationsPanel clientId={ctx.clientId} isAr={isAr} />}
 
-        {ctx.typeKey === 'quality_review' && (
-          <section className="card p-5" aria-label={isAr ? 'مراجعة الجودة' : 'Quality review'}>
-            <h2 className="mb-2 text-base font-bold text-chocolate">{isAr ? 'مراجعة الجودة' : 'Quality review'}</h2>
-            <p className="mb-3 text-sm text-charcoal/70">{isAr ? 'قيّم المكالمة أو المحادثة وفق المعايير الخمسة واكتب التصحيحات. حفظ المراجعة يُكمل هذه المهمة ويُبلغ الموظف.' : 'Score the call or conversation on the five points and write the corrections. Saving the review completes this task and tells the employee.'}</p>
-            <button type="button" className="rounded-xl bg-copper px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40" disabled={draft.followup_status === 'completed'} onClick={() => setShowQualityReview(true)}>{draft.followup_status === 'completed' ? (isAr ? 'تمت المراجعة' : 'Reviewed') : (isAr ? 'فتح نموذج المراجعة' : 'Open the review form')}</button>
-          </section>
-        )}
+      {ctx.typeKey === 'quality_review' && (
+        <FuCard title={isAr ? 'مراجعة الجودة' : 'Quality review'} icon={<ClipboardCheck />} label={isAr ? 'مراجعة الجودة' : 'Quality review'}>
+          <p className="fu-text">{isAr ? 'قيّم المكالمة أو المحادثة وفق المعايير الخمسة واكتب التصحيحات. حفظ المراجعة يُكمل هذه المهمة ويُبلغ الموظف.' : 'Score the call or conversation on the five points and write the corrections. Saving the review completes this task and tells the employee.'}</p>
+          <div>
+            <Button tone="secondary" aria-haspopup="dialog"
+              disabledReason={draft.followup_status === 'completed' ? (isAr ? 'تمت مراجعة هذه المهمة.' : 'This task has been reviewed.') : undefined}
+              onClick={() => setShowQualityReview(true)}>
+              {draft.followup_status === 'completed' ? (isAr ? 'تمت المراجعة' : 'Reviewed') : (isAr ? 'فتح نموذج المراجعة' : 'Open the review form')}
+            </Button>
+          </div>
+        </FuCard>
+      )}
 
-        {stepMode && !readOnly && draft.followup_status !== 'completed' && (
-          <AppointmentStepCard mode={stepMode} appointmentId={typeof draft.appointment_id === 'string' ? draft.appointment_id : null} isAr={isAr}
-            onReschedule={pickReschedule} onRecordVisit={() => { setShowApptModal(false); setShowVisit(true); }}
-            onBookAnother={() => { setShowVisit(false); setShowApptModal(true); }} />
-        )}
+      {stepMode && !readOnly && draft.followup_status !== 'completed' && (
+        <AppointmentStepCard mode={stepMode} appointmentId={typeof draft.appointment_id === 'string' ? draft.appointment_id : null} isAr={isAr}
+          onReschedule={pickReschedule} onRecordVisit={() => { setShowApptModal(false); setShowVisit(true); }}
+          onBookAnother={() => { setShowVisit(false); setShowApptModal(true); }} />
+      )}
 
-        <OutcomePanel
-          key={pickOutcome?.n ?? 0}
-          suggestedOutcome={pickOutcome?.value ?? null}
-          uniformButtons
-          followupModel={model}
-          typeKey={ctx.typeKey}
-          draft={draft}
-          patchDraft={patchDraft}
-          readOnly={readOnly}
-          clientId={ctx.clientId}
-          phones={ctx.phones}
-          onBookAppointment={() => setShowApptModal(true)}
-          onSendWhatsApp={openConversation}
-          onMarkWaiting={handleMarkWaiting}
-          onComplete={handleComplete}
-          saving={saving}
-          taskId={record.id}
-          onRequestReservation={ctx.clientId ? () => setShowReservation(true) : undefined}
-        />
-      </div>
+      <OutcomePanel
+        key={pickOutcome?.n ?? 0}
+        suggestedOutcome={pickOutcome?.value ?? null}
+        uniformButtons
+        followupModel={model}
+        typeKey={ctx.typeKey}
+        draft={draft}
+        patchDraft={patchDraft}
+        readOnly={readOnly}
+        clientId={ctx.clientId}
+        phones={ctx.phones}
+        onBookAppointment={() => setShowApptModal(true)}
+        onSendWhatsApp={openConversation}
+        onMarkWaiting={handleMarkWaiting}
+        onComplete={handleComplete}
+        saving={saving}
+        taskId={record.id}
+        onRequestReservation={ctx.clientId ? () => setShowReservation(true) : undefined}
+        failure={failure}
+        onRetryFailure={async () => {
+          const outcome = typeof draft.call_result === 'string' ? draft.call_result : null;
+          if (outcome) await handleComplete(outcome);
+        }}
+        onCloseFailure={() => setFailure(null)}
+      />
 
-      <div className="border-t border-sand/60 pt-4">
-        <button type="button" onClick={goAdvanced} className="inline-flex items-center gap-1 text-sm font-semibold text-copper hover:underline">
-          <SlidersHorizontal size={15} /> {isAr ? 'الحقول المتقدمة' : 'Advanced Fields'}
-        </button>
-      </div>
-      </div>
+      <div className="fu-row">
+        <Button tone="quiet" icon={<SlidersHorizontal aria-hidden="true" />} onClick={goAdvanced}>
+          {isAr ? 'الحقول المتقدمة' : 'Advanced Fields'}
+        </Button>
       </div>
 
       {/* Preferences are edited inline; the corner button books or records a visit. */}
@@ -440,11 +512,10 @@ export default function FollowUpWorkspacePage() {
           onSaved={(apptId) => {
             patchDraft({ appointment_id: apptId });
             setShowApptModal(false);
-            addToast(isAr ? 'تم إنشاء الموعد' : 'Appointment created', 'success');
+            setNotice({ text: isAr ? 'تم إنشاء الموعد وربطه بهذه المتابعة.' : 'Appointment created and linked to this follow-up.', tone: 'success' });
           }}
         />
       )}
-
 
       {showQualityReview && (
         <QualityReviewForm taskId={record.id} isAr={isAr} onClose={() => setShowQualityReview(false)} />

@@ -15,8 +15,11 @@
 // summary part the same way, quietly, with no error and no retry.
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { History, PhoneCall, MessageCircle, Sparkles, RefreshCw, Loader2 } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { History, PhoneCall, MessageCircle, Sparkles, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { FuCard, fuWhen } from '../standard';
 import { useAppStore } from '@/stores/appStore';
 import TimelinePanel from './TimelinePanel';
 import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
@@ -26,6 +29,7 @@ import { startClientSummaryPolling } from '@/lib/clientSummary/poll';
 import { aiSupportContact, featurePlanText } from '@/lib/aiUsage/client';
 import WalletBudgetNotice from '@/lib/aiUsage/WalletBudgetNotice';
 import { useCan } from '@/lib/access/useAccess';
+import { followupPreviewApis } from '../lib/previewApis';
 // The chat popup's code loads when it is first opened.
 const WhatsAppHistoryPanel = lazy(() => import('@/pages/Records/components/WhatsAppHistoryPanel'));
 
@@ -45,7 +49,7 @@ interface ClientContextCardProps {
 }
 
 
-export default function ClientContextCard({ clientId, client, currentFollowupId, phones, summaryApi = defaultSummaryApi }: ClientContextCardProps) {
+export default function ClientContextCard({ clientId, client, currentFollowupId, phones, summaryApi = followupPreviewApis.summary ?? defaultSummaryApi }: ClientContextCardProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
   const allowed = useCan('sales', 'client_summary.view') !== 'none';
@@ -56,9 +60,10 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
   // of the popup so the rep sees its full details without leaving the workspace.
   const [detail, setDetail] = useState<{ modelId: string; recordId: string } | null>(null);
 
+  // P3.6: the record replaces the history pop-up instead of opening on top of it.
   const openEntry = (modelName: string, recordId: string) => {
     const m = models.find((mm) => mm.name === modelName);
-    if (m) setDetail({ modelId: m.id, recordId });
+    if (m) { setModal(null); setDetail({ modelId: m.id, recordId }); }
   };
 
   // Deterministic fallback line (stage · status), shown when there is no summary yet.
@@ -147,7 +152,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
         follow(clientId, generation, 60_000);
       });
   };
-  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }) : '');
+  const when = (iso: string | null) => fuWhen(iso, isAr ? 'ar' : 'en');
   const waiting = saved?.waiting_for ?? null;
   const notInPlan = saved?.not_in_plan === true;
   const support = aiSupportContact(saved?.support);
@@ -176,101 +181,98 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       ? `الذكاء الاصطناعي لهذه الميزة غير متاح الآن. اطلب من ${adminNames} التحقق من هذه الميزة في استخدام الذكاء الاصطناعي. تتحقق هذه البطاقة من التحديثات تلقائيًا.`
       : `AI for this feature is not available right now. Ask ${adminNames} to check this feature in AI use. This card checks for updates automatically.`);
 
-  const btn = 'inline-flex items-center gap-2 rounded-lg border border-sand px-3 py-2 text-sm font-semibold text-charcoal transition hover:bg-cream disabled:cursor-not-allowed disabled:opacity-40';
+  const upToDate = (iso: string | null) => <>{isAr ? 'محدّث حتى ' : 'Up to date as of '}<Num>{when(iso)}</Num></>;
 
   return (
-    <section className="card p-5">
+    <FuCard className="fu-context" label={isAr ? 'سياق العميل' : 'Client context'}>
       {canSummary && <>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-1.5 text-sm font-bold text-chocolate">
-          <Sparkles size={14} className="text-copper" /> {isAr ? 'ملخص العميل' : 'Client summary'}
-        </h2>
-        {!notInPlan && <button
-          type="button"
+      <div className="fu-card__head">
+        <h2 className="fu-card__title"><span className="fu-icon" aria-hidden="true"><Sparkles /></span>{isAr ? 'ملخص العميل' : 'Client summary'}</h2>
+        {!notInPlan && <Button
+          tone="quiet"
+          busy={updating}
+          icon={<RefreshCw aria-hidden="true" />}
+          disabled={!!waiting || !clientId}
           onClick={refresh}
-          disabled={updating || !!waiting || !clientId}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-charcoal/50 transition hover:bg-cream hover:text-copper disabled:opacity-50"
           title={isAr ? 'إعادة توليد الملخص' : 'Regenerate summary'}
         >
-          {updating ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
           {isAr ? 'تحديث' : 'Refresh'}
-        </button>}
+        </Button>}
       </div>
 
-      {notInPlan && <p role="status" className="mb-2 inline-flex min-h-7 items-center rounded-full px-3 py-1 text-sm font-bold" style={{ color: '#302820', backgroundColor: '#E8D9C0' }}>
+      {notInPlan && <p role="status" className="fu-plan-chip" style={{ color: '#302820', backgroundColor: '#E8D9C0' }}>
         {planMessage}
       </p>}
-      {notInPlan && !saved?.summary && fallback && <p className="mb-2 text-sm" style={{ color: '#6B4226' }}>{fallback}</p>}
+      {notInPlan && !saved?.summary && fallback && <p className="fu-text">{fallback}</p>}
 
       {notInPlan && !saved?.summary ? null : saved?.summary ? (
         <>
           <Briefing text={saved.summary} />
-          <p role="status" className={`mt-2 flex flex-wrap items-center gap-1.5 text-[11px] ${waiting ? 'text-charcoal/70' : 'text-charcoal/50'}`}>
-            {updating && <Loader2 size={11} className="animate-spin" />}
-            {waiting ? <>{waitingMessage} <span>{isAr ? `· محدّث حتى ${when(saved.covered_until ?? saved.generated_at)}` : `· Up to date as of ${when(saved.covered_until ?? saved.generated_at)}`}</span></> : updating
+          <p role="status" className="fu-hint">
+            {waiting ? <>{waitingMessage} <span>· {upToDate(saved.covered_until ?? saved.generated_at)}</span></> : updating
               ? (isAr ? 'يُحدَّث الملخص بآخر ما حدث…' : 'Updating with the latest activity…')
-              : (isAr ? `محدّث حتى ${when(saved.covered_until ?? saved.generated_at)}` : `Up to date as of ${when(saved.covered_until ?? saved.generated_at)}`)}
+              : upToDate(saved.covered_until ?? saved.generated_at)}
           </p>
-          {loadError && <p role="alert" className="mt-2 text-xs text-terracotta">
+          {loadError && <p role="alert" className="fu-error">
             {isAr ? 'تعذّر تحديث الملخص الآن. ستُعاد القراءة تلقائيًا بعد قليل.' : 'The summary could not be refreshed just now. It will retry automatically shortly.'}
           </p>}
         </>
       ) : !saved && !loadError ? (
-        <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={14} className="animate-spin" />{isAr ? 'جارٍ تحميل الملخص…' : 'Loading the summary…'}</p>
+        <p className="fu-hint" role="status">{isAr ? 'جارٍ تحميل الملخص…' : 'Loading the summary…'}</p>
       ) : waiting ? (
-        <p role="status" className="text-sm text-charcoal/70">
+        <p role="status" className="fu-text">
           {waitingMessage}
-          {fallback ? <span className="text-charcoal/50"> · {fallback}</span> : null}
+          {fallback ? <span className="fu-meta"> · {fallback}</span> : null}
         </p>
       ) : updating ? (
-        <p className="flex items-center gap-2 text-sm text-charcoal/60">
-          <Loader2 size={14} className="animate-spin" />
+        <p className="fu-text" role="status">
           {isAr ? 'يُحضَّر ملخص هذا العميل من سجله الكامل — قد يستغرق دقيقة.' : 'Preparing this client’s summary from the full history — this can take a minute.'}
-          {fallback ? <span className="text-charcoal/50"> · {fallback}</span> : null}
+          {fallback ? <span className="fu-meta"> · {fallback}</span> : null}
         </p>
       ) : loadError || saved?.last_error ? (
-        <div className="text-sm">
-          <p className="text-terracotta">{isAr ? 'تعذّر تحميل الملخص.' : 'Could not load the summary.'}{fallback ? <span className="text-charcoal/70"> — {fallback}</span> : null}</p>
-          <button type="button" onClick={refresh} className="mt-1 text-xs font-semibold text-copper hover:underline">{isAr ? 'إعادة المحاولة' : 'Try again'}</button>
+        <div className="fu-stack">
+          <p className="fu-error">{isAr ? 'تعذّر تحميل الملخص.' : 'Could not load the summary.'}{fallback ? <span className="fu-text"> — {fallback}</span> : null}</p>
+          <div><Button tone="secondary" icon={<RefreshCw aria-hidden="true" />} onClick={refresh}>{isAr ? 'إعادة المحاولة' : 'Try again'}</Button></div>
         </div>
       ) : (
-        <p className="text-sm text-charcoal/70">{isAr ? 'لا يوجد سجل كافٍ للتلخيص بعد.' : 'Not enough history to summarize yet.'} {fallback}</p>
+        <p className="fu-text">{isAr ? 'لا يوجد سجل كافٍ للتلخيص بعد.' : 'Not enough history to summarize yet.'} {fallback}</p>
       )}
       </>}
 
-      <div className={`${canSummary ? 'mt-3 ' : ''}flex flex-wrap gap-2`}>
-        <button type="button" className={btn} onClick={() => setModal('followups')}>
-          <History size={16} /> {isAr ? 'المتابعات السابقة' : 'Previous follow-ups'}
-        </button>
-        <button type="button" className={btn} onClick={() => setModal('calls')}>
-          <PhoneCall size={16} /> {isAr ? 'المكالمات السابقة' : 'Previous calls'}
-        </button>
-        <button type="button" className={btn} onClick={() => setModal('whatsapp')} disabled={!clientId}>
-          <MessageCircle size={16} /> {isAr ? 'محادثة الواتساب' : 'WhatsApp chat'}
-        </button>
+      <div className="fu-row" data-history>
+        <Button tone="secondary" icon={<History aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setModal('followups')}>
+          {isAr ? 'المتابعات السابقة' : 'Previous follow-ups'}
+        </Button>
+        <Button tone="secondary" icon={<PhoneCall aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setModal('calls')}>
+          {isAr ? 'المكالمات السابقة' : 'Previous calls'}
+        </Button>
+        <Button tone="secondary" icon={<MessageCircle aria-hidden="true" />} aria-haspopup="dialog" onClick={() => setModal('whatsapp')}
+          disabledReason={clientId ? undefined : (isAr ? 'لا يوجد عميل مرتبط بعد.' : 'No client is linked yet.')}>
+          {isAr ? 'محادثة الواتساب' : 'WhatsApp chat'}
+        </Button>
       </div>
 
-      {modal === 'followups' ? (
-        <Modal open onClose={() => setModal(null)} title={isAr ? 'المتابعات السابقة' : 'Previous follow-ups'} maxWidth="max-w-2xl">
+      {/* Mounted only while open (the history panels read on mount). */}
+      {modal === 'followups' && (
+        <Overlay open onClose={() => setModal(null)} title={isAr ? 'المتابعات السابقة' : 'Previous follow-ups'} phonePresentation="full-screen">
           <TimelinePanel clientId={clientId} currentFollowupId={currentFollowupId} phones={phones} showCalls={false} heading={null} onSelectEntry={openEntry} />
-        </Modal>
-      ) : null}
-      {modal === 'calls' ? (
-        <Modal open onClose={() => setModal(null)} title={isAr ? 'المكالمات السابقة' : 'Previous calls'} maxWidth="max-w-2xl">
+        </Overlay>
+      )}
+      {modal === 'calls' && (
+        <Overlay open onClose={() => setModal(null)} title={isAr ? 'المكالمات السابقة' : 'Previous calls'} phonePresentation="full-screen">
           <CallHistoryPanel phones={phones} chrome="naked" />
-        </Modal>
-      ) : null}
-
+        </Overlay>
+      )}
       {modal === 'whatsapp' && clientId ? (
-        <Modal open onClose={() => setModal(null)} title={isAr ? 'محادثة الواتساب' : 'WhatsApp chat'} maxWidth="max-w-2xl">
+        <Overlay open onClose={() => setModal(null)} title={isAr ? 'محادثة الواتساب' : 'WhatsApp chat'} phonePresentation="full-screen">
           <Suspense fallback={null}><WhatsAppHistoryPanel clientId={clientId} chrome="naked" /></Suspense>
-        </Modal>
+        </Overlay>
       ) : null}
 
       {detail ? (
         <RecordFormModal modelId={detail.modelId} recordId={detail.recordId} onClose={() => setDetail(null)} />
       ) : null}
-    </section>
+    </FuCard>
   );
 }
 
@@ -278,7 +280,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
 function renderInline(text: string) {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => {
     const m = /^\*\*([^*]+)\*\*$/.exec(part);
-    return m ? <strong key={i} className="font-semibold text-chocolate">{m[1] ?? ''}</strong> : <span key={i}>{part}</span>;
+    return m ? <strong key={i}>{m[1] ?? ''}</strong> : <span key={i}>{part}</span>;
   });
 }
 
@@ -293,7 +295,7 @@ function Briefing({ text }: { text: string }) {
     const items = bullets;
     bullets = [];
     blocks.push(
-      <ul key={`ul-${blocks.length}`} className="list-disc space-y-1 ps-5 marker:text-copper">
+      <ul key={`ul-${blocks.length}`}>
         {items.map((b, i) => <li key={i}>{renderInline(b)}</li>)}
       </ul>,
     );
@@ -307,12 +309,12 @@ function Briefing({ text }: { text: string }) {
     flushBullets();
     const heading = /^\*\*([^*]+)\*\*:?$/.exec(line);
     if (heading) {
-      blocks.push(<p key={`h-${blocks.length}`} className="font-bold text-chocolate">{heading[1] ?? ''}</p>);
+      blocks.push(<p key={`h-${blocks.length}`}><strong>{heading[1] ?? ''}</strong></p>);
     } else {
       blocks.push(<p key={`p-${blocks.length}`}>{renderInline(line)}</p>);
     }
   }
   flushBullets();
 
-  return <div className="space-y-2 text-sm leading-relaxed text-charcoal/90">{blocks}</div>;
+  return <div className="fu-briefing">{blocks}</div>;
 }

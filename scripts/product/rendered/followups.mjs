@@ -1,0 +1,422 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for the follow-up workspace (FollowUpWorkspacePage) and the follow-up project finder
+ * (SuggestedProjectsPage) on the design standard, on sample data only. Starts its own Vite on a free port bound to
+ * 127.0.0.1, opens design-standard-followups-preview.html at 390×844 and 1366×900 in Arabic and English, and checks:
+ * one main button per state, tap sizes (44 on a phone, 40 on a computer), no sideways scroll, contrast, no cut-off text,
+ * no browser dropdown or date box, Latin digits, one h1, no request to another origin, /api or /rest, and the key flows
+ * (the title takes focus, system back returns to the work queue, the result and «إكمال وحفظ» with its reason, a
+ * completed task replaces its own entry, a refused completion's banner in view, preferences saved on their own, the
+ * appointment sheet, who called with a refused save, the WhatsApp send phase, the recovery card, a read-only task, the
+ * finder's «presented» and result, «تم» back to the follow-up, the finder's other answers, the five states).
+ * Exits 1 on failure. FOLLOWUPS_PHONE_WIDTH tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-followups-preview.html';
+const SOURCE = '/src/dev/screens/followups/preview.tsx';
+const PHONE_WIDTH = Number(process.env.FOLLOWUPS_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
+const isPhone = (width) => width < 768;
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const BOOKING = id(301);
+const INCOMING = id(303);
+const CLIENT = id(201);
+const OUR_NORTH = id(111);
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the follow-ups preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast, no cut-off text, no browser boxes, Latin digits, one h1. */
+async function checkBasics(page, label, width, expectedMain, { scope = 'body' } = {}) {
+  await settle(page, label);
+  const mainCount = await page.locator(`${scope} button[data-tone="main"]:visible`).count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const phone = isPhone(width);
+  const controls = await page.locator(`${scope} button, ${scope} a[href]`).evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    // Shared pieces this screen does not own (the record field boxes and the map) keep their own sizes.
+    if (element.closest('.fu-preview__note, [data-shared-field], .leaflet-container')) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let e = element; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript, [data-shared-field], .leaflet-container')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  // C6: each chip and button measured against its own box.
+  const cut = await page.locator('.standard-button, .standard-status-chip, .fu-project__name, .standard-choice-buttons__choice, .fu-option')
+    .evaluateAll((elements) => elements.filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && element.scrollWidth > element.clientWidth + 1;
+    }).map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  const boxes = await page.locator('select:not([data-shared-field] select), input[type="date"], input[type="datetime-local"], input[type="time"]')
+    .evaluateAll((elements) => elements.filter((element) => !element.closest('[data-shared-field]')).length);
+  if (boxes) throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  if (await page.locator('h1:visible').count() !== 1) throw new Error(`${label}: expected one h1`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+const T = {
+  ar: { back: 'رجوع', complete: 'إكمال وحفظ', chooseFirst: 'اختر نتيجة المكالمة أولاً.', noAnswer: 'لا يوجد رد', prefs: 'إضافة تفضيلات العميل', north: 'الشمال', corner: 'المواعيد والزيارات', book: 'حجز موعد', saveAppt: 'حفظ الموعد', pickProject: 'اختر مشروع الموعد', pickDate: 'اختر تاريخ ووقت الموعد', cancel: 'إلغاء', supplier: 'مورد', save: 'حفظ', checkIn: 'إرسال رسالة تفقّد', copy: 'نسخ الرسالة', newTime: 'موعد جديد', presented: 'عرضته على العميل', interested: 'مهتم', done: 'تم', finder: 'الباحث عن المشاريع', retry: 'إعادة المحاولة', history: 'المتابعات السابقة' },
+  en: { back: 'Back', complete: 'Complete & Save', chooseFirst: 'Choose the call result first.', noAnswer: 'No Answer', prefs: 'Add client preferences', north: 'North', corner: 'Appointments & visits', book: 'Book an appointment', saveAppt: 'Save appointment', pickProject: 'Choose the appointment project', pickDate: 'Pick the appointment date and time', cancel: 'Cancel', supplier: 'Supplier', save: 'Save', checkIn: 'Send a check-in', copy: 'Copy message', newTime: 'New time', presented: 'I presented it', interested: 'Interested', done: 'Done', finder: 'Project Finder', retry: 'Try again', history: 'Previous follow-ups' },
+};
+const q = (lang, more = '') => `?${[more, lang === 'en' ? 'lang=en' : ''].filter(Boolean).join('&')}`;
+const preview = (page, fn, ...args) => page.evaluate(fn, ...args);
+const destination = (page) => page.locator('[data-destination]').getAttribute('data-destination');
+const inView = (locator) => locator.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+
+/** The booking call: focus, L2 order, the result, the main button's reason, completion, back and system back. */
+async function checkBooking(page, origin, width, lang) {
+  const t = T[lang];
+  const label = `followups-booking-${width}-${lang}`;
+  await open(page, origin, width, q(lang));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  const dir = await page.locator('.fu-page').getAttribute('dir');
+  if (dir !== (lang === 'en' ? 'ltr' : 'rtl')) throw new Error(`${label}: page direction is ${dir}`);
+  // C2: the title takes focus when the task opens.
+  await page.waitForFunction(() => document.activeElement?.tagName === 'H1');
+  const basics = await checkBasics(page, label, width, 1);
+  const main = page.locator('button[data-tone="main"]:visible');
+  if ((await main.textContent()).trim() !== t.complete || !await main.isDisabled()) throw new Error(`${label}: the main button is not a disabled «${t.complete}»`);
+  if (!(await page.locator('#followup-outcome').textContent()).includes(t.chooseFirst)) throw new Error(`${label}: the disabled main button has no reason`);
+  // L2.1 then the body: the h1 comes before the outreach and the result.
+  const order = await page.evaluate(() => ['h1', '[data-outreach]', '#followup-outcome'].map((s) => document.querySelector(s)?.getBoundingClientRect().top ?? -1));
+  if (!(order[0] < order[1] && order[1] < order[2])) throw new Error(`${label}: the page is out of order ${order.join(',')}`);
+  // P11.2: late in words.
+  if (!/متأخرة ساعتين|2 hours late/.test(await page.locator('[data-due]').textContent())) throw new Error(`${label}: the due time does not say how late`);
+  const call = page.locator('[data-outreach] a[href^="tel:"]');
+  if (await call.count() !== 1) throw new Error(`${label}: the call is not a tel: link`);
+
+  // The client's history opens in a sheet over the page and closes back.
+  await page.getByRole('button', { name: t.history }).click();
+  await page.getByRole('dialog').waitFor();
+  await checkBasics(page, `${label}-history`, width, 0, { scope: '[role="dialog"]' });
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+  // The result: one choice, then the main button works and completing replaces the task's own entry (C1).
+  await page.getByRole('group', { name: lang === 'ar' ? 'نتيجة المكالمة' : 'Call result' }).getByRole('button', { name: t.noAnswer, exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('button[data-tone="main"]')?.disabled);
+  await checkBasics(page, `${label}-chosen`, width, 1);
+  await main.click();
+  await page.locator('[data-destination]').waitFor();
+  if (!(await destination(page)).startsWith('/sales-workspace/tasks')) throw new Error(`${label}: completing went to ${await destination(page)}`);
+  const saved = await preview(page, (taskId) => window.followupsPreview.record('followups', taskId).data, BOOKING);
+  if (saved.followup_status !== 'completed' || saved.call_result !== 'no_answer') throw new Error(`${label}: the task was not completed (${saved.followup_status}/${saved.call_result})`);
+
+  // C1: the system back from the task returns to the work queue it opened from.
+  await open(page, origin, width, q(lang));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.goBack();
+  await page.locator('[data-destination]').waitFor();
+  if (!(await destination(page)).startsWith('/sales-workspace/tasks')) throw new Error(`${label}: system back went to ${await destination(page)}`);
+  await page.goForward();
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.getByRole('button', { name: t.back, exact: true }).first().click();
+  await page.locator('[data-destination]').waitFor();
+  if (!(await destination(page)).startsWith('/sales-workspace/tasks')) throw new Error(`${label}: «${t.back}» went to ${await destination(page)}`);
+  return basics;
+}
+
+/** A refused completion is said in a banner in view; preferences save on their own; the appointment sheet. */
+async function checkFailuresAndForms(page, origin, width, lang) {
+  const t = T[lang];
+  const label = `followups-forms-${width}-${lang}`;
+  await open(page, origin, width, q(lang, 'save=fail'));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.getByRole('group', { name: lang === 'ar' ? 'نتيجة المكالمة' : 'Call result' }).getByRole('button', { name: t.noAnswer, exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('button[data-tone="main"]')?.disabled);
+  await page.locator('button[data-tone="main"]').click();
+  const banner = page.locator('[data-failure-in-view] .standard-failure-banner');
+  await banner.waitFor();
+  await settle(page, label);
+  if (!await inView(banner)) throw new Error(`${label}: the refused completion's banner is not in view (C3)`);
+  if (await page.locator('[data-destination]').count()) throw new Error(`${label}: a refused completion left the page`);
+  if (!await page.evaluate(() => !!document.activeElement?.closest('[data-failure-in-view]'))) throw new Error(`${label}: the banner did not take focus`);
+
+  // Preferences open inline and a choice is saved on its own, with no save button.
+  await open(page, origin, width, q(lang));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.getByRole('button', { name: t.prefs }).click();
+  const area = page.getByRole('radiogroup', { name: lang === 'ar' ? 'المنطقة في الرياض' : 'Area in Riyadh' });
+  await area.waitFor();
+  const east = area.getByRole('radio').nth(2);
+  await east.click();
+  await page.waitForFunction((clientId) => window.followupsPreview.asked.saves.some((d) => d.client_name && JSON.stringify(d.location ?? '').includes('east')), CLIENT, { timeout: 10000 });
+  await page.locator('[data-pref-save="saved"]').waitFor();
+
+  // The corner button opens a short sheet; «حجز موعد» opens the appointment form with its main button and reason.
+  await page.getByRole('button', { name: t.corner }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor();
+  await checkBasics(page, `${label}-corner`, width, 0, { scope: '[role="dialog"]' });
+  await sheet.getByRole('button', { name: t.book }).click();
+  const form = page.getByRole('dialog', { name: t.book });
+  await form.waitFor();
+  await checkBasics(page, `${label}-appointment`, width, 1, { scope: '[role="dialog"]' });
+  const save = form.locator('button[data-tone="main"]');
+  if ((await save.textContent()).trim() !== t.saveAppt || !await save.isDisabled()) throw new Error(`${label}: the appointment form's main button is not a disabled «${t.saveAppt}»`);
+  // W7: the disabled save says what is missing (the project, or the date and time when the booking selection seeded it).
+  const reason = (await form.locator('.standard-button__reason').first().textContent())?.trim();
+  if (!reason || !(reason === t.pickProject || reason === t.pickDate)) throw new Error(`${label}: the appointment form does not say what is missing (${reason})`);
+  await form.getByRole('button', { name: t.cancel, exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
+/** Who called, the WhatsApp send phase, the recovery card and a read-only task. */
+async function checkTaskKinds(page, origin, width, lang) {
+  const t = T[lang];
+  const label = `followups-kinds-${width}-${lang}`;
+  await open(page, origin, width, q(lang, 'task=incoming'));
+  await page.locator('[data-mode="classify"] h1').waitFor();
+  await checkBasics(page, `${label}-incoming`, width, 1);
+  if (!(await page.locator('h1').textContent()).includes('050 000 0303')) throw new Error(`${label}: a new number is not named by its number`);
+  await page.getByRole('radiogroup', { name: lang === 'ar' ? 'من المتصل؟' : 'Who called?' }).getByRole('radio', { name: t.supplier }).click();
+  await page.locator('button[data-tone="main"]').click();
+  const banner = page.locator('[data-failure-in-view] .standard-failure-banner');
+  await banner.waitFor();
+  await settle(page, label);
+  if (!await inView(banner)) throw new Error(`${label}: the refused call result is not in view`);
+  if (/[a-z_]{3,}\(|supabase/i.test(await banner.textContent())) throw new Error(`${label}: the refusal shows a technical message`);
+  // The task's calls are on the page.
+  if (!(await page.locator('.fu-call').first().textContent()).includes(lang === 'ar' ? 'مكالمة فائتة' : 'Missed call')) throw new Error(`${label}: the missed call is not shown`);
+
+  await open(page, origin, width, q(lang, 'task=whatsapp'));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await checkBasics(page, `${label}-whatsapp`, width, 1);
+  if ((await page.locator('button[data-tone="main"]:visible').textContent()).trim() !== t.checkIn) throw new Error(`${label}: the WhatsApp send phase's main button is not «${t.checkIn}»`);
+  if (!await page.getByTestId('suggested-message').getByRole('button', { name: t.copy }).isVisible()) throw new Error(`${label}: the suggested message cannot be copied`);
+
+  await open(page, origin, width, q(lang, 'task=recovery'));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await checkBasics(page, `${label}-recovery`, width, 1);
+  await page.getByRole('button', { name: t.newTime, exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('[role="group"] .fu-option[aria-pressed="true"]'));
+
+  await open(page, origin, width, q(lang, 'task=done'));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await checkBasics(page, `${label}-done`, width, 0);
+  if (await page.getByRole('button', { name: t.corner }).count()) throw new Error(`${label}: a completed task offers the corner actions`);
+}
+
+/** The follow-up's project finder: presented, the result, «تم» to the follow-up, and its other answers. */
+async function checkFinder(page, origin, width, lang) {
+  const t = T[lang];
+  const label = `followups-finder-${width}-${lang}`;
+  await open(page, origin, width, q(lang, 'screen=finder'));
+  await page.locator('[data-project]').first().waitFor();
+  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-finder-title'));
+  await checkBasics(page, label, width, 1);
+  if ((await page.locator('button[data-tone="main"]:visible').textContent()).trim() !== t.done) throw new Error(`${label}: the main button is not «${t.done}»`);
+  const card = page.locator(`[data-project="${OUR_NORTH}"]`);
+  await card.getByRole('button', { name: t.presented }).click();
+  await page.waitForFunction((projectId) => window.followupsPreview.records('client_property_options').some((r) => r.data.source_id === projectId && r.data.status === 'presented'), OUR_NORTH);
+  const result = card.getByRole('radiogroup');
+  await result.waitFor();
+  await result.getByRole('radio', { name: t.interested, exact: true }).click();
+  await page.waitForFunction((projectId) => window.followupsPreview.records('client_property_options').some((r) => r.data.source_id === projectId && r.data.status === 'interested'), OUR_NORTH);
+  const notice = page.locator('.fu-finder__notice');
+  await notice.waitFor();
+  if (!await inView(notice.locator('p'))) throw new Error(`${label}: the result message is not where the person works`);
+  await checkBasics(page, `${label}-presented`, width, 1);
+  // List / map choice stays at the top.
+  if (!await page.getByRole('radiogroup', { name: lang === 'ar' ? 'طريقة عرض النتائج' : 'How to show the results' }).isVisible()) throw new Error(`${label}: no list/map choice`);
+  await page.locator('button[data-tone="main"]').click();
+  await page.locator('[data-mode="task"] h1').waitFor();
+  if (!new URL(page.url()).pathname.endsWith(`/model/followups/${BOOKING}`)) throw new Error(`${label}: «${t.done}» opened ${page.url()}`);
+
+  for (const kind of ['empty', 'needs', 'failed', 'timeout']) {
+    await open(page, origin, width, q(lang, `screen=finder&finder=${kind}`));
+    await page.locator(kind === 'failed' ? '.standard-failure-banner' : '.standard-state--empty').waitFor();
+    await checkBasics(page, `${label}-${kind}`, width, 1);
+    if (kind === 'failed' && !await page.getByRole('button', { name: t.retry, exact: true }).isVisible()) throw new Error(`${label}-failed: no retry`);
+  }
+}
+
+const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
+
+async function checkStatus(page, origin, width, lang, status) {
+  const label = `followups-${width}-${lang}-${status}`;
+  await open(page, origin, width, q(lang, `status=${status}`));
+  if (status === 'loading') await page.locator('.standard-loading[data-shown]').waitFor({ state: 'visible' });
+  else if (status === 'empty') await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+  else if (status === 'failed') {
+    await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+    if (!await page.getByRole('button', { name: T[lang].retry, exact: true }).isVisible()) throw new Error(`${label}: no retry`);
+  } else await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+  return checkBasics(page, label, width, STATES[status]);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED follow-ups rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
+    const { page } = await openSteadyPage(browser);
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      // The matcher's shared code lives in api/_lib and Vite serves it to the browser as a module (a .ts file from
+      // this dev server), not as an API call.
+      if (target.origin === server.origin && /^\/api\/_lib\/[\w/.-]+\.ts$/.test(target.pathname)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    for (const width of [PHONE_WIDTH, 1366]) {
+      for (const lang of ['ar', 'en']) {
+        console.log(`ok followups-booking-${width}-${lang}: ${await checkBooking(page, server.origin, width, lang)}; focus, order, late words, history sheet, result, completion replaces its entry, back`);
+        await checkFailuresAndForms(page, server.origin, width, lang);
+        console.log(`ok followups-forms-${width}-${lang}: refused completion in view, preferences autosave, corner sheet, appointment form`);
+        await checkTaskKinds(page, server.origin, width, lang);
+        console.log(`ok followups-kinds-${width}-${lang}: who called with a refusal, WhatsApp send phase, recovery card, read-only task`);
+        await checkFinder(page, server.origin, width, lang);
+        console.log(`ok followups-finder-${width}-${lang}: presented and result, message in place, «تم» to the follow-up, empty/needs/failed/timeout`);
+        for (const status of Object.keys(STATES)) console.log(`ok followups-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, lang, status)}`);
+      }
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok followups preview: no request to another origin, /api or /rest');
+    console.log('Follow-ups rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL follow-ups rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

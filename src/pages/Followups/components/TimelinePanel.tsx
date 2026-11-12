@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
+import { ChevronDown, ExternalLink } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { Num } from '@/components/ui/standard/Num';
+import { fuWhen } from '../standard';
 import { useAppStore } from '@/stores/appStore';
 import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
 import { sortTimeline, pickEntryDate, getOutcome, getFollowUpTypeConfig, type TimelineEntry } from '@/lib/salesProcess';
@@ -44,11 +47,7 @@ export default function TimelinePanel({ clientId, currentFollowupId, phones, sho
     // Value helpers for the inline summary rows. Language is baked in (isAr is a
     // dep), so switching language rebuilds — fine for a transient popup.
     const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
-    const fmtDate = (v: unknown): string => {
-      if (typeof v !== 'string' || !v.trim()) return '';
-      const d = new Date(v);
-      return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'short', timeStyle: 'short' });
-    };
+    const fmtDate = (v: unknown): string => fuWhen(v, isAr ? 'ar' : 'en');
     const userName = (id: unknown): string => {
       if (typeof id !== 'string' || !id) return '';
       const u = users.find((x) => x.id === id);
@@ -111,21 +110,18 @@ export default function TimelinePanel({ clientId, currentFollowupId, phones, sho
     return sortTimeline(out, 'desc');
   }, [clientId, currentFollowupId, models, records, users, isAr]);
 
-  const toneColor = (t?: string) => (t === 'positive' ? '#10B981' : t === 'negative' ? '#6B4226' : '#B8734F');
-  const fmt = (iso: string) => {
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(isAr ? 'ar-SA' : 'en-US', { dateStyle: 'short', timeStyle: 'short' });
-  };
+  const toneColor = (t?: string) => (t === 'positive' ? '#2F5634' : t === 'negative' ? '#8E2F22' : '#B8734F');
+  const fmt = (iso: string) => fuWhen(iso, isAr ? 'ar' : 'en');
 
   return (
-    <section className="card p-5">
+    <section className="fu-stack fu-timeline" aria-label={heading ?? (isAr ? 'السجل الزمني' : 'Timeline')}>
       {heading !== null ? (
-        <h2 className="mb-3 text-sm font-bold text-chocolate">{heading ?? (isAr ? 'السجل الزمني' : 'Timeline')}</h2>
+        <h2 className="fu-card__title">{heading ?? (isAr ? 'السجل الزمني' : 'Timeline')}</h2>
       ) : null}
       {entries.length === 0 ? (
-        <p className="text-sm text-terracotta">{isAr ? 'لا توجد أحداث سابقة' : 'No prior activity'}</p>
+        <p className="fu-text">{isAr ? 'لا توجد أحداث سابقة' : 'No prior activity'}</p>
       ) : (
-        <ol className="space-y-2">
+        <ol className="fu-list">
           {entries.slice(0, 12).map((e) => (
             <TimelineRow
               key={`${e.kind}-${e.id}`}
@@ -145,9 +141,10 @@ export default function TimelinePanel({ clientId, currentFollowupId, phones, sho
           ))}
         </ol>
       )}
+      {entries.length > 12 && <p className="fu-hint">{isAr ? <>آخر <Num>12</Num> من <Num>{entries.length}</Num> حدثاً.</> : <>The latest <Num>12</Num> of <Num>{entries.length}</Num> events.</>}</p>}
       {showCalls && phones.length > 0 && (
-        <div className="mt-4 border-t border-sand/60 pt-4">
-          <h3 className="mb-1 text-xs font-bold text-charcoal/70">{isAr ? 'المكالمات' : 'Calls'}</h3>
+        <div className="fu-stack">
+          <h3>{isAr ? 'المكالمات' : 'Calls'}</h3>
           <CallHistoryPanel phones={phones} chrome="naked" />
         </div>
       )}
@@ -155,9 +152,8 @@ export default function TimelinePanel({ clientId, currentFollowupId, phones, sho
   );
 }
 
-/** One timeline entry. Clicking it expands an inline read-only summary (outcome,
- *  notes, rep…) — like the call rows — instead of opening the full record form.
- *  The expanded panel keeps a subtle "open full record" link for when it's wanted. */
+/** One timeline entry. Tapping it expands an inline read-only summary (outcome, notes, rep…); the expanded panel
+ *  keeps «فتح السجل الكامل» for when it's wanted. */
 function TimelineRow({
   entry, isAr, toneColor, fmt, onOpenFull,
 }: {
@@ -170,44 +166,32 @@ function TimelineRow({
   const [expanded, setExpanded] = useState(false);
   const summary = entry.summary ?? [];
   const canExpand = summary.length > 0;
-  const Chevron = expanded ? ChevronDown : ChevronRight;
+  const subtitle = isAr ? entry.subtitle_ar : entry.subtitle_en;
 
   return (
-    <li className="overflow-hidden rounded-xl border border-sand/40">
-      <button
-        type="button"
-        onClick={() => (canExpand ? setExpanded((v) => !v) : onOpenFull?.())}
-        className="flex w-full items-start gap-2.5 p-2.5 text-start transition hover:bg-cream"
-      >
-        <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: toneColor(entry.tone) }} />
-        <span className="flex-1">
-          <span className="text-sm font-semibold text-chocolate">{isAr ? entry.title_ar : entry.title_en}</span>
-          {(isAr ? entry.subtitle_ar : entry.subtitle_en) && (
-            <span className="text-sm text-terracotta"> — {isAr ? entry.subtitle_ar : entry.subtitle_en}</span>
-          )}
-          <span className="block text-xs text-charcoal/50">{fmt(entry.at)}</span>
+    <li className="fu-stack">
+      <button type="button" className="fu-timeline__row" aria-expanded={canExpand ? expanded : undefined}
+        onClick={() => (canExpand ? setExpanded((v) => !v) : onOpenFull?.())}>
+        <span className="fu-timeline__dot" aria-hidden="true" style={{ background: toneColor(entry.tone) }} />
+        <span className="fu-grow fu-stack">
+          <span className="fu-strong">{isAr ? entry.title_ar : entry.title_en}{subtitle && <> — {subtitle}</>}</span>
+          <span className="fu-meta"><Num>{fmt(entry.at)}</Num></span>
         </span>
-        {canExpand ? <Chevron size={16} className={`mt-0.5 shrink-0 text-charcoal/50 ${!expanded && isAr ? 'rotate-180' : ''}`} /> : null}
+        {canExpand ? <ChevronDown aria-hidden="true" className={`fu-small-icon${expanded ? ' fu-rotate' : ''}`} /> : null}
       </button>
 
       {expanded && canExpand ? (
-        <div className="border-t border-sand/40 bg-cream/30 p-3">
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+        <div className="fu-quote fu-stack">
+          <dl className="fu-facts">
             {summary.map((row) => (
-              <div key={row.label_en} className="contents">
-                <dt className="text-xs font-semibold text-charcoal/60">{isAr ? row.label_ar : row.label_en}</dt>
-                <dd className="whitespace-pre-wrap text-sm text-charcoal/90">{row.value}</dd>
+              <div key={row.label_en}>
+                <dt>{isAr ? row.label_ar : row.label_en}</dt>
+                <dd className="fu-paragraph">{row.value}</dd>
               </div>
             ))}
           </dl>
           {onOpenFull ? (
-            <button
-              type="button"
-              onClick={onOpenFull}
-              className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-copper hover:underline"
-            >
-              <ExternalLink size={12} /> {isAr ? 'فتح السجل الكامل' : 'Open full record'}
-            </button>
+            <div><Button tone="quiet" icon={<ExternalLink aria-hidden="true" />} onClick={onOpenFull}>{isAr ? 'فتح السجل الكامل' : 'Open full record'}</Button></div>
           ) : null}
         </div>
       ) : null}

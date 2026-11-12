@@ -38,8 +38,26 @@ async function designerSwitch(svc: SupabaseClient): Promise<{ is_enabled: boolea
   return r.data as { is_enabled: boolean };
 }
 
+/**
+ * Whether the company's plan offers image design (app_private.ai_feature_in_plan, read through
+ * ai_worker_features_in_plan, service role only, migration 20261112500006). Before that function
+ * reaches the company every feature counts as offered, and each job's own budget hold still says no.
+ */
+export async function designerInPlan(svc: SupabaseClient): Promise<boolean> {
+  const r = await svc.rpc('ai_worker_features_in_plan', { p_features: ['image_design'] });
+  if (r.error) {
+    if (pgCode(r.error) === 'PGRST202' || pgCode(r.error) === '42883') return true;
+    throw fail('plan read', r.error);
+  }
+  return (r.data as Record<string, unknown> | null)?.image_design === true;
+}
+
+export const notInPlan = () => new Refused(409, 'not_in_plan', 'ليست ضمن باقتك. تواصل مع وصل.', 'Not in your plan. Ask Wassel.');
+
 /** Nothing is queued that nothing would run: the person is told now, not after a wait. */
 async function requireDesignerOn(svc: SupabaseClient): Promise<void> {
+  // Outside the plan no worker would take the job: refuse before it is queued (AI-23 r1, BW-1).
+  if (!(await designerInPlan(svc))) throw notInPlan();
   if (!studioDesigner.activation.enabled || !(await designerSwitch(svc)).is_enabled) {
     throw new Refused(409, 'designer_off', 'المصمم غير مفعّل لهذه الشركة بعد. يفعّله مسؤول الذكاء الاصطناعي من الإعدادات.',
       'The designer is not switched on for this company yet. An AI manager switches it on in Settings.');
@@ -223,7 +241,7 @@ async function profileSave({ svc, body, actor }: StudioCtx): Promise<StudioReply
   }
   const u = await svc.from('mos_design_profiles').update({ current_version: version, updated_at: now() }).eq('id', id).eq('current_version', p.current_version);
   if (u.error) throw fail('profile update', u.error);
-  if (studioDesigner.activation.enabled && (await designerSwitch(svc)).is_enabled) {
+  if (studioDesigner.activation.enabled && (await designerSwitch(svc)).is_enabled && await designerInPlan(svc)) {
     await insertJob(svc, 'design_samples', { profile_id: id, version, project_id: p.sample_project_id }, actor);
   } else {
     const n = await svc.from('mos_design_profile_versions').update({ samples_status: 'none' }).eq('profile_id', id).eq('version', version);
@@ -431,7 +449,14 @@ async function designUrls({ svc, body }: StudioCtx): Promise<StudioReply> {
   return ok({ urls });
 }
 
+/** The gear's plan read: whether the plan offers image design at all. */
+async function designerPlan({ svc }: StudioCtx): Promise<StudioReply> {
+  return ok({ in_plan: await designerInPlan(svc) });
+}
+
 async function designerSwitchSave({ svc, body, actor }: StudioCtx): Promise<StudioReply> {
+  // Switching off is always allowed; switching on only while the plan offers the designer.
+  if ((body.is_enabled === true || body.picture_edits_enabled === true) && !(await designerInPlan(svc))) throw notInPlan();
   const patch: Record<string, unknown> = { updated_by: actor, updated_at: now() };
   if (typeof body.is_enabled === 'boolean') patch.is_enabled = body.is_enabled;
   if (typeof body.picture_edits_enabled === 'boolean') patch.picture_edits_enabled = body.picture_edits_enabled;
@@ -460,5 +485,6 @@ export const DESIGN_ACTIONS: Record<string, { need: Need; run: (ctx: StudioCtx) 
   design_approve: { need: ['marketing', 'designer.approve'], run: designApprove },
   design_reopen: { need: ['marketing', 'designer.approve'], run: designReopen },
   design_urls: { need: ['marketing', 'designer.view'], run: designUrls },
+  designer_plan: { need: ['marketing', 'designer.view'], run: designerPlan },
   designer_switch: { need: ['technical', 'ai.manage'], run: designerSwitchSave },
 };

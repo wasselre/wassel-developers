@@ -995,7 +995,8 @@ export default function MyClientsPage() {
         <span className="flex flex-col items-start gap-1">
           {row.stage ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{!narrow && row.stage.step ? row.stage.step : row.stage.label}</StatusChip></span> : <span>—</span>}
           {!narrow && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
-          {!narrow && row.status && <span className="text-sm font-medium text-brand-earth">{row.status}</span>}
+          {/* UI-FS-02: labelled, so the status is never read as a second stage. */}
+          {!narrow && row.status && <span className="text-sm font-medium text-brand-earth" data-stage-status="">{t.columns.status}: {row.status}</span>}
         </span>
       ),
     },

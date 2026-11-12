@@ -272,8 +272,13 @@ async function checkListFits(page, origin, role, lang) {
   if (fit.width > 980) throw new Error(`${label}: the preview did not give the list the app's room (${fit.width} px)`);
   if (fit.scroll > fit.room + 1) throw new Error(`${label}: the table scrolls sideways (${fit.scroll}/${fit.room})`);
   if (!fit.actions || fit.outside.length) throw new Error(`${label}: row actions past the table's edge: ${[...new Set(fit.outside)].slice(0, 4).join(', ')}`);
+  // UI-FS-02: the status under the stage carries its label, and English shows English option labels.
+  const statuses = await page.locator('[data-stage-status]').allTextContents();
+  const word = lang === 'ar' ? 'الحالة: ' : 'Status: ';
+  if (!statuses.length || statuses.some((text) => !text.startsWith(word))) throw new Error(`${label}: a status under the stage has no label («${statuses.find((text) => !text.startsWith(word))}»)`);
+  if (lang === 'en' && !statuses.includes('Status: Interested')) throw new Error(`${label}: the status «مهتم» is not in English`);
   const basics = await checkBasics(page, label, 1366, 1);
-  console.log(`ok ${label}: the table fits ${fit.room} px beside the side menu (${fit.scroll}/${fit.room}), all ${fit.actions} row actions inside it, tap-size (${basics.controls}), contrast (${basics.contrast} text nodes)`);
+  console.log(`ok ${label}: statuses labelled «${word.trim()}», the table fits ${fit.room} px beside the side menu (${fit.scroll}/${fit.room}), all ${fit.actions} row actions inside it, tap-size (${basics.controls}), contrast (${basics.contrast} text nodes)`);
 }
 
 /** RV-SI-4: the list and the board name each client's stage in the same words (one source, stageName). */

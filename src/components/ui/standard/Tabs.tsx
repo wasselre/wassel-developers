@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { Num } from './Num';
 import { Overlay } from './Overlay';
@@ -35,13 +35,29 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
   const pendingUrlSelection = useRef<string | null>(null);
   const selected = items.find((item) => item.key === selectedKey) ?? items[0];
   const selectedValue = selected?.key ?? '';
-  const firstThree = items.slice(0, 3);
-  const visible = !narrow || items.length <= 3
+  // P6.1: three segments plus المزيد on a phone, or two when three do not fit the width (UI-B3-01).
+  const [fit, setFit] = useState(3);
+  const list = useRef<HTMLDivElement>(null);
+  const shownCount = Math.min(fit, 3);
+  const leading = items.slice(0, shownCount);
+  const visible = !narrow || items.length <= shownCount
     ? items
-    : firstThree.some((item) => item.key === selectedValue)
-      ? firstThree
-      : [...items.slice(0, 2), ...items.filter((item) => item.key === selectedValue)];
-  const remaining = narrow && items.length > 3 ? items.filter((item) => !visible.includes(item)) : [];
+    : leading.some((item) => item.key === selectedValue)
+      ? leading
+      : [...items.slice(0, shownCount - 1), ...items.filter((item) => item.key === selectedValue)];
+  const remaining = narrow ? items.filter((item) => !visible.includes(item)) : [];
+
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!narrow || !element) return;
+    if (fit > 2 && element.scrollWidth > element.clientWidth + 1) setFit(fit - 1);
+  });
+  useEffect(() => {
+    if (!narrow || typeof window === 'undefined') return;
+    const retry = () => setFit(3);
+    window.addEventListener('resize', retry);
+    return () => window.removeEventListener('resize', retry);
+  }, [narrow]);
   const tabId = (key: string) => `${id}-${key}-tab`;
   const panelId = `${id}-panel`;
 
@@ -75,8 +91,9 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
     let next = index;
     if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = shown.length - 1;
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = index + 1;
-    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = index - 1;
+    // The next item is to the left in Arabic and to the right in English (R1-06).
+    else if (event.key === (language === 'ar' ? 'ArrowLeft' : 'ArrowRight') || event.key === 'ArrowDown') next = index + 1;
+    else if (event.key === (language === 'ar' ? 'ArrowRight' : 'ArrowLeft') || event.key === 'ArrowUp') next = index - 1;
     else return;
     event.preventDefault();
     const step = next < index ? -1 : 1;
@@ -112,7 +129,7 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
         }}
       >
         <span>{item.label}</span>
-        {item.count !== undefined && <Num className="standard-tabs__count">{item.count}</Num>}
+        {item.count !== undefined && (!narrow || inSheet) && <Num className="standard-tabs__count">{item.count}</Num>}
       </button>
     );
   };
@@ -120,14 +137,20 @@ export function Tabs({ label, items, selectedKey, onChange, urlKey }: TabsProps)
   return (
     <div className={`standard-tabs${narrow ? ' standard-tabs--phone' : ' standard-tabs--computer'}`} dir={standardDirection(language)}>
       <div className="standard-tabs__control">
-        <div className="standard-tabs__list" role="tablist" aria-label={label}>
+        <div ref={list} className="standard-tabs__list" role="tablist" aria-label={label}>
           {visible.map((item) => renderTab(item, visible))}
         </div>
         {remaining.length > 0 && (
-          <button type="button" className="standard-tabs__more" aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen(true)}>
+          <button
+            type="button"
+            className="standard-tabs__more"
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+            aria-label={language === 'ar' ? `المزيد: ${remaining.length} أقسام` : `More: ${remaining.length} sections`}
+            onClick={() => setMoreOpen(true)}
+          >
             <MoreHorizontal aria-hidden="true" />
             <span>{language === 'ar' ? 'المزيد' : 'More'}</span>
-            <Num>{remaining.length}</Num>
           </button>
         )}
       </div>

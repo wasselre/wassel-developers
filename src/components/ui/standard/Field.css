@@ -230,11 +230,19 @@
 
 .standard-switch {
   display: flex;
+  min-width: 0;
+  max-width: 440px;
   min-height: 56px;
   align-items: center;
   justify-content: space-between;
   gap: var(--standard-space-16);
   font-family: var(--standard-font-family);
+}
+
+/* The text wraps instead of pushing the switch out of its box, and the switch stays beside its label (UI-B3-06, -15). */
+.standard-switch__copy {
+  flex: 1;
+  min-width: 0;
 }
 
 .standard-switch__copy label {
@@ -246,18 +254,17 @@
 
 .standard-switch__copy p {
   margin: 0;
-  overflow: hidden;
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
   line-height: var(--standard-line-interface);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .standard-switch__control {
   box-sizing: border-box;
   position: relative;
   flex: 0 0 52px;
+  flex-shrink: 0;
   width: 52px;
   min-height: var(--standard-tap-phone);
   padding: 0;
@@ -415,7 +422,7 @@
 /* PhoneField: country picker beside the number box. */
 .standard-phone-field {
   display: grid;
-  grid-template-columns: minmax(104px, 2fr) minmax(0, 5fr);
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr);
   gap: var(--standard-space-8);
   align-items: start;
   min-width: 0;
@@ -423,6 +430,17 @@
 
 .standard-phone-field__country {
   min-width: 0;
+}
+
+.standard-phone-field__country .standard-picker-trigger__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A number in a hint stays on one line and in its own order (B6.6). */
+.standard-field__hint bdi {
+  white-space: nowrap;
 }
 
 .standard-phone-field__code {

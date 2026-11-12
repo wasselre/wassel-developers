@@ -115,9 +115,15 @@
 }
 
 .standard-tabs--phone .standard-tabs__tab {
-  min-width: 0;
-  flex: 1;
-  padding-inline: var(--standard-space-8);
+  min-width: auto;
+  flex: 1 0 auto;
+  padding-inline: var(--standard-space-12);
+  white-space: nowrap;
+}
+
+.standard-tabs--phone .standard-tabs__more {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .standard-tabs--computer .standard-tabs__list {

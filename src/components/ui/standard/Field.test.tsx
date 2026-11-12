@@ -2,10 +2,11 @@ import { useState, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChoiceCards, FormRow, MoneyField, moneyDigits, PhoneField, Switch, TextField, Tick } from './Field';
+import { ChoiceCards, FormRow, MoneyField, moneyDigits, PhoneField, phoneIsComplete, StandardForm, Switch, TextField, Tick, useStandardForm, type StandardFormHandle } from './Field';
 
+const language = vi.hoisted(() => ({ value: 'ar' }));
 vi.mock('@/stores/appStore', () => ({
-  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: language.value }),
 }));
 
 let renderer: ReactTestRenderer | null = null;
@@ -21,6 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  language.value = 'ar';
   if (renderer) act(() => renderer!.unmount());
   renderer = null;
   vi.unstubAllGlobals();
@@ -176,3 +178,62 @@ describe('form choices and layout', () => {
     expect(html).toContain('standard-form-row--together');
   });
 });
+
+describe('saving a form (G8)', () => {
+  it('shows every error on save, focuses the first invalid box and reports invalid', () => {
+    const focus = { name: vi.fn(), phone: vi.fn() };
+    let form: StandardFormHandle | null = null;
+    function ClientForm({ name, phone }: { name: string; phone: string }) {
+      form = useStandardForm();
+      return (
+        <StandardForm form={form}>
+          <TextField id="name" label="اسم العميل" value={name} onChange={() => undefined} validate={(value) => value ? undefined : 'أدخل الاسم كي نحفظ العميل'} />
+          <PhoneField label="رقم الجوال" value={phone} onChange={() => undefined} validate={(value) => phoneIsComplete(value) ? undefined : 'أكمل رقم الجوال'} />
+          <TextField label="ملاحظات" value="" onChange={() => undefined} />
+        </StandardForm>
+      );
+    }
+    act(() => {
+      renderer = create(<ClientForm name="" phone="" />, {
+        createNodeMock: (node) => ({ focus: node.props.id === 'name' ? focus.name : focus.phone }),
+      });
+    });
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('role="alert"');
+    let valid = true;
+    act(() => { valid = form!.check(); });
+    expect(valid).toBe(false);
+    const alerts = renderer!.root.findAll((node) => node.props.role === 'alert').map((node) => node.props.children);
+    expect(alerts).toEqual(['أدخل الاسم كي نحفظ العميل', 'أكمل رقم الجوال']);
+    expect(focus.name).toHaveBeenCalledTimes(1);
+    expect(focus.phone).not.toHaveBeenCalled();
+    act(() => renderer!.update(<ClientForm name="سارة" phone="+966500001234" />));
+    act(() => { valid = form!.check(); });
+    expect(valid).toBe(true);
+  });
+
+  it('asks for a required box that has no validate of its own', () => {
+    let form: StandardFormHandle | null = null;
+    function Required() {
+      form = useStandardForm();
+      return <StandardForm form={form}><TextField label="الاسم" value="" onChange={() => undefined} required /></StandardForm>;
+    }
+    act(() => { renderer = create(<Required />, { createNodeMock: () => ({ focus: vi.fn() }) }); });
+    act(() => { form!.check(); });
+    expect(renderer!.root.findByProps({ role: 'alert' }).props.children).toBe('أدخل الاسم');
+  });
+});
+
+describe('ChoiceCards keyboard in English (R1-06)', () => {
+  it('moves right to the next card in left-to-right text', () => {
+    language.value = 'en';
+    const onChange = vi.fn();
+    const options = [{ value: 'cash', label: 'Cash' }, { value: 'bank', label: 'Bank' }, { value: 'installments', label: 'Installments' }];
+    act(() => { renderer = create(<ChoiceCards label="Payment" options={options} value="bank" onChange={onChange} />, { createNodeMock: () => ({ focus: vi.fn() }) }); });
+    const cards = renderer!.root.findAllByProps({ role: 'radio' });
+    act(() => cards[1]!.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} }));
+    expect(onChange).toHaveBeenLastCalledWith('installments');
+    act(() => cards[1]!.props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }));
+    expect(onChange).toHaveBeenLastCalledWith('cash');
+  });
+});
+

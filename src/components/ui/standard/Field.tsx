@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Check } from 'lucide-react';
 import { amountInWords } from './money';
 import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE, normalizePhone, splitPhone } from '@/lib/phone';
@@ -7,6 +7,72 @@ import { SearchPicker, type SearchOption } from './SearchPicker';
 import { standardDirection, useStandardLanguage } from './language';
 import './tokens.css';
 import './Field.css';
+
+interface FieldCheck {
+  check: () => string | undefined;
+  focus: () => void;
+}
+
+interface FormContextValue {
+  register: (id: string, field: FieldCheck) => () => void;
+}
+
+const FormContext = createContext<FormContextValue | null>(null);
+
+export interface StandardFormHandle {
+  /** Shows every box's error at once and focuses the first invalid box; true when the form can be saved (G8). */
+  check: () => boolean;
+  /** For StandardForm. */
+  context: FormContextValue;
+}
+
+/** A form whose save can show all errors, including boxes nobody has touched yet (P7.4, UI-B3-09). */
+export function useStandardForm(): StandardFormHandle {
+  const fields = useRef(new Map<string, FieldCheck>());
+  const order = useRef<string[]>([]);
+  const register = useCallback((id: string, field: FieldCheck) => {
+    fields.current.set(id, field);
+    if (!order.current.includes(id)) order.current.push(id);
+    return () => {
+      fields.current.delete(id);
+      order.current = order.current.filter((key) => key !== id);
+    };
+  }, []);
+  const context = useMemo(() => ({ register }), [register]);
+  const check = useCallback(() => {
+    let first: FieldCheck | null = null;
+    for (const id of order.current) {
+      const field = fields.current.get(id);
+      if (field && field.check() && !first) first = field;
+    }
+    first?.focus();
+    return !first;
+  }, []);
+  return useMemo(() => ({ check, context }), [check, context]);
+}
+
+/** Provides the form to its boxes; submitting (Enter in a box) checks first and calls onSubmit only when valid. */
+export function StandardForm({ form, onSubmit, children, className = '' }: {
+  form: StandardFormHandle;
+  onSubmit?: () => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <FormContext.Provider value={form.context}>
+      <form
+        className={className || undefined}
+        noValidate
+        onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          if (form.check()) onSubmit?.();
+        }}
+      >
+        {children}
+      </form>
+    </FormContext.Provider>
+  );
+}
 
 export interface TextFieldProps {
   id?: string;
@@ -79,6 +145,33 @@ export function TextField({
   const [blurred, setBlurred] = useState(false);
   const [typing, setTyping] = useState(false);
   const [validationError, setValidationError] = useState<string>();
+  const form = useContext(FormContext);
+  const element = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const latest = useRef({ value, validate, error, required, label, language });
+  latest.current = { value, validate, error, required, label, language };
+  const setInput = useCallback((node: HTMLInputElement | null) => {
+    element.current = node;
+    if (typeof inputRef === 'function') inputRef(node);
+    else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = node;
+  }, [inputRef]);
+
+  useEffect(() => {
+    if (!form) return;
+    return form.register(id, {
+      check: () => {
+        const current = latest.current;
+        const missing = current.required && !current.value.trim()
+          ? (current.language === 'ar' ? `أدخل ${current.label}` : `Enter ${current.label}`)
+          : undefined;
+        const next = current.validate?.(current.value) ?? missing ?? current.error;
+        setValidationError(next);
+        setBlurred(true);
+        setTyping(false);
+        return next;
+      },
+      focus: () => element.current?.focus(),
+    });
+  }, [form, id]);
   const currentError = validationError ?? error;
   const visibleError = blurred && !typing ? currentError : undefined;
   const descriptions = [describedBy, hint && hintId, visibleError && errorId, support && supportId].filter(Boolean).join(' ') || undefined;
@@ -118,8 +211,8 @@ export function TextField({
             <>
               {prefix && <span className="standard-field__affix standard-field__affix--prefix">{prefix}</span>}
               {textarea
-                ? <textarea {...shared} id={id} rows={rows} className="standard-field__input standard-field__textarea" />
-                : <input {...shared} ref={inputRef} id={id} type={type} className="standard-field__input" />}
+                ? <textarea {...shared} ref={(node) => { element.current = node; }} id={id} rows={rows} className="standard-field__input standard-field__textarea" />
+                : <input {...shared} ref={setInput} id={id} type={type} className="standard-field__input" />}
               {suffix && <span className="standard-field__affix standard-field__affix--suffix">{suffix}</span>}
             </>
           );
@@ -345,8 +438,9 @@ export function ChoiceCards({ label, options, value, onChange }: {
     let next = index;
     if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = options.length - 1;
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = index + 1;
-    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = index - 1;
+    // The next item is to the left in Arabic and to the right in English (R1-06).
+    else if (event.key === (language === 'ar' ? 'ArrowLeft' : 'ArrowRight') || event.key === 'ArrowDown') next = index + 1;
+    else if (event.key === (language === 'ar' ? 'ArrowRight' : 'ArrowLeft') || event.key === 'ArrowUp') next = index - 1;
     else return;
     event.preventDefault();
     const step = next < index ? -1 : 1;

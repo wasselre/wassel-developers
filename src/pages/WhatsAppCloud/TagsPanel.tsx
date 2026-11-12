@@ -5,6 +5,7 @@ import { Plus, Save, Trash2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { deleteTag, loadTags, saveTag, type CloudTag } from '@/lib/whatsappCloud/data';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 
 const COLORS = ['#8a6a4f', '#b8734f', '#2f6f4f', '#2f5d8a', '#7a3f8a', '#a33b3b', '#6b6b6b'];
 type Draft = Partial<CloudTag> & { label_ar: string; label_en: string; color: string; key?: string };
@@ -20,6 +21,7 @@ export default function TagsPanel() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<CloudTag | null>(null);
 
   const reload = () => loadTags().then(setTags).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   useEffect(() => { void reload(); }, []);
@@ -39,10 +41,10 @@ export default function TagsPanel() {
       setBusy(false);
     }
   };
+  // ConfirmAction shows a failure itself, so the delete throws instead of setting the page error.
   const remove = async (tag: CloudTag) => {
-    if (!window.confirm(t(`Delete "${tag.label_en}"? It comes off every conversation.`, `حذف «${tag.label_ar}»؟ سيُزال من كل المحادثات.`))) return;
-    setBusy(true); setError(null);
-    try { await deleteTag(tag.id); await reload(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
+    await deleteTag(tag.id);
+    await reload();
   };
 
   return (
@@ -82,13 +84,22 @@ export default function TagsPanel() {
                 <span dir="ltr" className="text-xs text-charcoal/50">{tag.key}</span>
                 <span className="ms-auto flex gap-2">
                   <Button tone="secondary" onClick={() => setDraft({ ...tag })}>{t('Edit', 'تعديل')}</Button>
-                  <Button tone="danger" disabled={busy} label={t('Delete', 'حذف')} onClick={() => void remove(tag)}><Trash2 size={15} /></Button>
+                  <Button tone="danger" disabled={busy} label={t('Delete', 'حذف')} onClick={() => setRemoving(tag)}><Trash2 size={15} /></Button>
                 </span>
               </li>
             ))}
           </ul>
         )}
       </Panel>
+      <ConfirmAction
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        title={removing ? t(`Delete the tag "${removing.label_en}"?`, `حذف الوسم «${removing.label_ar}»؟`) : ''}
+        consequence={t('It comes off every conversation, and flows and filters that use it stop matching. This cannot be undone.',
+          'سيُزال من كل المحادثات، وتتوقف المسارات والفلاتر التي تستخدمه عن مطابقته. لا يمكن التراجع عن ذلك.')}
+        actionLabel={t('Delete tag', 'حذف الوسم')}
+        onConfirm={() => (removing ? remove(removing) : undefined)}
+      />
     </section>
   );
 }

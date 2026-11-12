@@ -62,6 +62,39 @@ describe('Meta pricing metering', () => {
     }
   });
 
+  it('records a message priced after its broadcast hold closed as plain usage under its own ref', async () => {
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const db = { rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      if (name === 'app_whatsapp_cloud_usage_prepare') return { data: {
+        recorded: true, message_id: status.messageId, status: status.status, meter: 'whatsapp_official_marketing',
+        billable: true, send_source: 'broadcast', hold_ref: 'wa_bcast:b1', wallet_completed: false, charged_sar: null,
+      }, error: null };
+      if (name === 'app_meter_record') return { data: args.p_hold_ref
+        ? { ok: false, mode: 'wallet', charged_sar: 0, reason: 'hold_closed' }
+        : { ok: true, mode: 'wallet', charged_sar: 0.2 }, error: null };
+      if (name === 'app_whatsapp_cloud_usage_unhold' || name === 'app_whatsapp_cloud_usage_wallet_done') return { data: true, error: null };
+      throw new Error(`unexpected ${name}`);
+    }) };
+    const result = await meterCloudStatus(status, { lineSession: 'app_official', database: db, binding: { ...whatsappCloudCapability, walletMetaBillingEnabled: true } });
+    expect(calls.map((call) => call.name)).toEqual(['app_whatsapp_cloud_usage_prepare', 'app_meter_record', 'app_whatsapp_cloud_usage_unhold', 'app_meter_record', 'app_whatsapp_cloud_usage_wallet_done']);
+    expect(calls[3]?.args).toMatchObject({ p_ref: `${status.messageId}:late`, p_hold_ref: null });
+    expect(calls[4]?.args).toMatchObject({ p_charged: 0.2 });
+    expect(result).toMatchObject({ wallet_completed: true, charged_sar: 0.2 });
+  });
+
+  it('still refuses any other wallet refusal', async () => {
+    const db = { rpc: vi.fn(async (name: string) => {
+      if (name === 'app_whatsapp_cloud_usage_prepare') return { data: {
+        recorded: true, message_id: status.messageId, status: status.status, meter: 'whatsapp_official_marketing',
+        billable: true, send_source: 'broadcast', hold_ref: 'wa_bcast:b1', wallet_completed: false, charged_sar: null,
+      }, error: null };
+      return { data: { ok: false, mode: 'wallet', reason: 'insufficient_balance' }, error: null };
+    }) };
+    await expect(meterCloudStatus(status, { lineSession: 'app_official', database: db, binding: { ...whatsappCloudCapability, walletMetaBillingEnabled: true } }))
+      .rejects.toThrow(/refused/);
+  });
+
   it('does not silently meter a disabled capability', async () => {
     const db = backend();
     expect(await meterCloudStatus(status, { lineSession: 'app_official', database: db, binding: { ...whatsappCloudCapability, usageMeteringEnabled: false } })).toBeNull();

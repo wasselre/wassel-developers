@@ -53,7 +53,7 @@ The line service uses server-only `APP_WHATSAPP_LINE_SERVICE_URL` and `APP_WHATS
 
 `/v1/line-orders/<order uuid>/(create|cancel|code|pin)`
 
-No other host, path, method, query or credential-bearing URL is allowed. The request uses the line-service key as its bearer token and has a 15-second timeout. Provider response bodies are ignored. A failed configured create becomes `needs_help`; a failed configured cancel stays cancelled in the company database and reports a warning. Code or PIN submission while the service is unconfigured answers `409 NOT_CONFIGURED`.
+No other host, path, method, query or credential-bearing URL is allowed. The request uses the line-service key as its bearer token and has a 15-second timeout. Provider response bodies are ignored. A failed configured create becomes `needs_help`; a failed configured cancel stays cancelled in the company database and reports a warning. Code or PIN submission while the service is unconfigured answers `409 NOT_CONFIGURED`. Undelivered create and cancel requests wait in `app_whatsapp_line_order_outbox` and are retried with back-off; a cancel is never handed out while its order's create is undelivered, so the line service always hears of an order before its cancellation (`20261112701100_whatsapp_line_service_fixes.sql`).
 
 Codes and PINs are exactly six digits, are checked against the order's current state, and are sent once per browser submission. The browser clears the controlled input when submission starts and never writes either value to local storage or session storage. The server never logs, stores or echoes them. Callback `detail` is not stored wholesale: the migration extracts only setup failure, connection and billing fields.
 

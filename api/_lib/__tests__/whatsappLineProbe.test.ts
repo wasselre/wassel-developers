@@ -1,14 +1,13 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const f = vi.hoisted(() => ({ observe: vi.fn(), service: vi.fn() }));
+const f = vi.hoisted(() => ({ observe: vi.fn(), service: vi.fn(), seen: new Set<string>() }));
 vi.mock('../isolation', () => ({ isolatedHandler: (handler: unknown) => handler }));
 vi.mock('../auth', () => ({
   jsonOk: (body: unknown, status = 200) => Response.json(body, { status }),
   jsonError: (status: number, error: string) => Response.json({ error }, { status }),
 }));
 vi.mock('../serviceClient', () => ({ makeServiceClient: f.service }));
-vi.mock('../whatsappLine', () => ({ observeLine: f.observe }));
 
 import handler from '../../whatsapp/line-probe';
 
@@ -26,8 +25,19 @@ function request(body: Record<string, unknown>, timestamp = Math.floor(Date.now(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
-  f.service.mockReturnValue({ synthetic: 'service' });
+  f.seen.clear();
   f.observe.mockResolvedValue(true);
+  // Stands in for app_whatsapp_line_probe_observe: the id and the observation commit together.
+  f.service.mockReturnValue({
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name !== 'app_whatsapp_line_probe_observe') throw new Error(`unexpected ${name}`);
+      const id = String(args.p_event_id);
+      if (f.seen.has(id)) return { data: { recorded: true, replayed: true }, error: null };
+      if (!(await f.observe(args))) return { data: null, error: { message: 'Line state was not recorded' } };
+      f.seen.add(id);
+      return { data: { recorded: true, replayed: false }, error: null };
+    },
+  });
 });
 
 afterEach(() => {
@@ -52,7 +62,7 @@ describe('company line probe', () => {
   it('observes through the control-plane source with its time and detail', async () => {
     const response = await handler(request(event));
     expect(response.status).toBe(200);
-    expect(f.observe).toHaveBeenCalledWith({ synthetic: 'service' }, 'app_sales', 'WORKING', 'probe', event.at, event.detail);
+    expect(f.observe).toHaveBeenCalledWith({ p_event_id: event.event_id, p_session: 'app_sales', p_status: 'WORKING', p_at: event.at, p_detail: event.detail });
     expect(f.service).toHaveBeenCalledWith('api:whatsapp-line-probe');
   });
 

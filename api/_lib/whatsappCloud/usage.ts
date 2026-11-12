@@ -46,7 +46,14 @@ export async function meterCloudStatus(
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Meta usage recording returned no result.');
   const event = data as unknown as CloudUsageResult;
   if (!binding.walletMetaBillingEnabled || event.billable !== true || !event.meter || event.wallet_completed) return event;
-  const result = await waMeterRecord(database, event.meter, 1, status.messageId, event.hold_ref);
+  let result = await waMeterRecord(database, event.meter, 1, status.messageId, event.hold_ref);
+  if (!walletAccepted(result) && event.hold_ref && result.reason === 'hold_closed') {
+    // The broadcast hold closed after prepare: detach the event and record the message as plain usage.
+    // The wallet keeps the refused hold attempt under the message id, so the plain entry has its own ref.
+    const { error: unholdError } = await database.rpc('app_whatsapp_cloud_usage_unhold', { p_message_id: status.messageId, p_status: status.status });
+    if (unholdError) throw new Error(`Meta usage hold detach failed: ${unholdError.message}`);
+    result = await waMeterRecord(database, event.meter, 1, `${status.messageId}:late`, null);
+  }
   if (!walletAccepted(result)) throw new Error('Meta usage wallet metering was refused.');
   const charged = result.mode === 'shadow' ? 0 : Number(result.charged_sar);
   if (!Number.isFinite(charged) || charged < 0) throw new Error('Meta usage wallet metering returned no valid charge.');

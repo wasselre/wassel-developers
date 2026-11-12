@@ -9,6 +9,9 @@ import { cloudCapability } from '@/lib/whatsappCloud/client';
 import { createTemplate, deleteTemplate, loadOfficialLines, loadTemplates, refreshTemplates, templateBody, type CloudTemplate, type OfficialLine } from '@/lib/whatsappCloud/data';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import { rejectionLabel } from './format';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 
 const STATUS_STYLE: Record<string, string> = {
   APPROVED: 'bg-green-100 text-green-800',
@@ -63,6 +66,7 @@ export default function TemplatesPanel() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<CloudTemplate | null>(null);
 
   const reload = () => loadTemplates().then(setTemplates).catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   useEffect(() => {
@@ -109,24 +113,25 @@ export default function TemplatesPanel() {
         {draft && (
           <div className="mb-5 space-y-3 rounded-2xl border border-sand/70 p-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-              <Field label={t('Account', 'الحساب')}>
-                <select className={inputClass} value={draft.wabaId} onChange={(e) => setDraft({ ...draft, wabaId: e.target.value })}>
-                  {accounts.map((a) => <option key={a.waba_id} value={a.waba_id}>{a.verified_name ?? a.session_name}</option>)}
-                </select>
-              </Field>
+              {accounts.length > 7 ? (
+                <SearchPicker label={t('Account', 'الحساب')} recentKey="whatsapp-template-account" value={draft.wabaId}
+                  options={accounts.map((a) => ({ value: a.waba_id, label: a.verified_name ?? a.session_name, keywords: a.waba_id }))}
+                  onChange={(wabaId) => setDraft({ ...draft, wabaId })} />
+              ) : (
+                <ChoiceButtons label={t('Account', 'الحساب')} value={draft.wabaId}
+                  options={accounts.map((a) => ({ value: a.waba_id, label: a.verified_name ?? a.session_name }))}
+                  onChange={(wabaId) => setDraft({ ...draft, wabaId })} />
+              )}
               <Field label={t('Name (English, for Meta)', 'الاسم (بالإنجليزية لميتا)')}><input dir="ltr" className={inputClass} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} /></Field>
-              <Field label={t('Kind', 'النوع')}>
-                <select className={inputClass} value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value as Draft['category'] })}>
-                  <option value="UTILITY">{t('Service: about something the customer started', 'خدمة: بخصوص أمر بدأه العميل')}</option>
-                  <option value="MARKETING">{t('Marketing: offers and news', 'تسويق: عروض وأخبار')}</option>
-                </select>
-              </Field>
-              <Field label={t('Language', 'اللغة')}>
-                <select className={inputClass} value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as Draft['language'] })}>
-                  <option value="ar">العربية</option>
-                  <option value="en">English</option>
-                </select>
-              </Field>
+              <ChoiceButtons label={t('Kind', 'النوع')} value={draft.category}
+                options={[
+                  { value: 'UTILITY', label: t('Service: about something the customer started', 'خدمة: بخصوص أمر بدأه العميل') },
+                  { value: 'MARKETING', label: t('Marketing: offers and news', 'تسويق: عروض وأخبار') },
+                ]}
+                onChange={(category) => setDraft({ ...draft, category: category as Draft['category'] })} />
+              <ChoiceButtons label={t('Language', 'اللغة')} value={draft.language}
+                options={[{ value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]}
+                onChange={(language) => setDraft({ ...draft, language: language as Draft['language'] })} />
             </div>
             <Field label={t('Title (optional)', 'العنوان (اختياري)')}><input className={inputClass} maxLength={60} value={draft.header} onChange={(e) => setDraft({ ...draft, header: e.target.value })} /></Field>
             <Field label={t('Message — use {{1}}, {{2}} for values that change', 'الرسالة — استخدم {{1}} و{{2}} للقيم المتغيرة')}>
@@ -165,9 +170,7 @@ export default function TemplatesPanel() {
                   <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[tpl.status] ?? 'bg-stone-100 text-charcoal'}`}>{statusLabel(tpl.status, ar)}</span>
                   {canManage && capability.templateManagementEnabled && (
                     <span className="ms-auto">
-                      <Button tone="danger" disabled={busy} label={t('Delete', 'حذف')} onClick={() => {
-                        if (window.confirm(t(`Delete ${tpl.name} (${tpl.language}) at Meta?`, `حذف ${tpl.name} (${tpl.language}) لدى ميتا؟`))) void act(() => deleteTemplate(tpl), t('Deleted.', 'حُذف.'));
-                      }}><Trash2 size={15} /></Button>
+                      <Button tone="danger" disabled={busy} label={t('Delete', 'حذف')} onClick={() => setRemoving(tpl)}><Trash2 size={15} /></Button>
                     </span>
                   )}
                 </div>
@@ -178,6 +181,20 @@ export default function TemplatesPanel() {
           </ul>
         )}
       </Panel>
+      <ConfirmAction
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        title={removing ? t(`Delete the template ${removing.name} (${removing.language}) at Meta?`, `حذف القالب ${removing.name} (${removing.language}) لدى ميتا؟`) : ''}
+        consequence={t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send. The name of an approved template cannot be used again for 30 days.',
+          'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه، ولا يمكن استخدام اسم قالب معتمد مرة أخرى قبل 30 يوماً.')}
+        actionLabel={t('Delete template', 'حذف القالب')}
+        onConfirm={async () => {
+          if (!removing) return;
+          await deleteTemplate(removing);
+          setNotice(t('Deleted.', 'حُذف.'));
+          await reload();
+        }}
+      />
     </section>
   );
 }

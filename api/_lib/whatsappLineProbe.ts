@@ -1,19 +1,9 @@
 import { jsonError, jsonOk } from './auth.js';
 import { makeServiceClient } from './serviceClient.js';
-import { observeLine } from './whatsappLine.js';
 import { validLineServiceSignature } from './whatsappLineOrderCallback.js';
 
 const MAX_PROBE_BODY = 16_384;
 const SESSION = /^app_[a-z0-9_]{1,48}$/;
-const remembered = new Map<string, number>();
-
-function replay(eventId: string, now: number): boolean {
-  for (const [id, at] of remembered) {
-    if (now - at > 86_400_000 || remembered.size > 5_000) remembered.delete(id);
-  }
-  if (remembered.has(eventId)) return true;
-  return false;
-}
 
 export async function handleWhatsAppLineProbe(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, 'POST required.');
@@ -39,13 +29,22 @@ export async function handleWhatsAppLineProbe(req: Request): Promise<Response> {
     return jsonError(400, 'Invalid line probe.');
   }
   if (detail !== null && (typeof detail !== 'object' || Array.isArray(detail))) return jsonError(400, 'detail must be an object.');
-  if (replay(eventId, Date.now())) return jsonOk({ ok: true, replayed: true });
-
   const service = makeServiceClient('api:whatsapp-line-probe');
   if (!service) return jsonError(500, 'Server database settings are missing.');
-  if (!(await observeLine(service, session, status, 'probe', at, detail as Record<string, unknown> | null))) {
+  // The database records the event id and the observation together, so a replay is recognised by every
+  // server instance, and a failed observation leaves the id free for the control plane's retry.
+  try {
+    const { data, error } = await service.rpc('app_whatsapp_line_probe_observe', {
+      p_event_id: eventId, p_session: session, p_status: status, p_at: at, p_detail: detail,
+    });
+    if (error) {
+      console.error(`[whatsapp-line] probe for ${session} was not recorded: ${error.message}`);
+      return jsonError(503, 'Line state was not recorded.');
+    }
+    const replayed = Boolean(data && typeof data === 'object' && (data as { replayed?: unknown }).replayed === true);
+    return jsonOk({ ok: true, replayed });
+  } catch (err) {
+    console.error(`[whatsapp-line] probe for ${session} was not recorded:`, err instanceof Error ? err.message : String(err));
     return jsonError(503, 'Line state was not recorded.');
   }
-  remembered.set(eventId, Date.now());
-  return jsonOk({ ok: true, replayed: false });
 }

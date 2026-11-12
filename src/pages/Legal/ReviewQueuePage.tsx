@@ -239,7 +239,8 @@ export default function ReviewQueuePage() {
     ...(lane === 'incoming' ? [
       { key: 'from', label: t('الإحالة من', 'Sent from'), kind: 'text' as const, phone: 'fact' as const, value: (row: QueueRow) => row.from },
       { key: 'sender', label: t('أرسلها', 'Sent by'), kind: 'text' as const, phone: 'fact' as const, value: (row: QueueRow) => row.sender },
-      { key: 'when', label: t('وصلت', 'Arrived'), kind: 'text' as const, phone: 'fact' as const, value: (row: QueueRow) => row.when },
+      { key: 'when', label: t('وصلت', 'Arrived'), kind: 'text' as const, phone: 'fact' as const, value: (row: QueueRow) => row.when,
+        render: (row: QueueRow) => <Num className={narrow ? undefined : 'legal-row-when'}>{row.when}</Num> },
     ] : [{
       key: 'detail', label: lane ? detailLabel[lane] : '', kind: 'text' as const, phone: 'fact' as const,
       value: (row: QueueRow) => row.detail,

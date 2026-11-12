@@ -143,19 +143,13 @@
   flex: 0 0 auto;
 }
 
-.legal-screen--phone .legal-next__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--standard-space-8);
+.legal-screen--phone .legal-next .standard-button-wrap {
+  flex: 1 1 100%;
 }
 
-.legal-screen--phone .legal-next__actions {
-  flex: 1 1 100%;
-  flex-direction: column;
-}
-
-.legal-next .standard-button-wrap {
-  flex: 1 1 100%;
+/* The arrival time stays on one line in the computer table. */
+.legal-row-when {
+  white-space: nowrap;
 }
 
 /* Cards: a border, no shadow (B4.1). */

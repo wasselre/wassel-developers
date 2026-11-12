@@ -89,7 +89,7 @@ END $fn$;
 REVOKE ALL ON FUNCTION public.app_ad_review_request(text,text,text,numeric) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_ad_review_request(text,text,text,numeric) TO authenticated, service_role;
 
-CREATE FUNCTION public.app_ad_review_decide(p_id uuid, p_approve boolean, p_reason text) RETURNS jsonb
+CREATE FUNCTION public.app_ad_review_decide(p_id uuid, p_approve boolean, p_reason text, p_expected_amount numeric DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
 DECLARE r public.app_ad_reviews;
 BEGIN
@@ -107,13 +107,17 @@ BEGIN
   IF r.requested_by IS NOT NULL AND r.requested_by = app_private.app_user_id() THEN
     RAISE EXCEPTION 'The person who asked for a review cannot decide it' USING ERRCODE = '42501';
   END IF;
+  -- The requester can raise a pending request's amount; an approval covers only the amount the reviewer saw.
+  IF p_approve AND r.subject_kind = 'campaign' AND p_expected_amount IS DISTINCT FROM r.amount THEN
+    RAISE EXCEPTION 'review_amount_changed' USING ERRCODE = '22023', HINT = 'The amount changed since this review was opened';
+  END IF;
   UPDATE public.app_ad_reviews SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
     reason = NULLIF(btrim(p_reason), ''), reviewed_by = app_private.app_user_id(), reviewed_at = now()
    WHERE id = p_id RETURNING * INTO r;
   RETURN to_jsonb(r);
 END $fn$;
-REVOKE ALL ON FUNCTION public.app_ad_review_decide(uuid,boolean,text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.app_ad_review_decide(uuid,boolean,text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.app_ad_review_decide(uuid,boolean,text,numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_ad_review_decide(uuid,boolean,text,numeric) TO authenticated, service_role;
 
 CREATE FUNCTION public.app_ad_review_status(p_kind text, p_ref text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$

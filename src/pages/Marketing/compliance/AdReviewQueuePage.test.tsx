@@ -62,7 +62,7 @@ describe('ad review queue', () => {
     expect(api.decideAdReview).not.toHaveBeenCalled();
     expect(f.renderer.root.find(node => node.props['data-confirm'] !== undefined).props['data-confirm']).toBe('رفض هذا الإعلان؟');
     await act(async () => { f.renderer.root.find(node => node.props['data-confirm-button']).props.onClick(); });
-    expect(api.decideAdReview).toHaveBeenCalledWith('r-1', false, 'الترخيص غير ظاهر');
+    expect(api.decideAdReview).toHaveBeenCalledWith('r-1', false, 'الترخيص غير ظاهر', expect.anything());
     await act(async () => { f.renderer.unmount(); });
   });
 
@@ -72,7 +72,7 @@ describe('ad review queue', () => {
     expect(api.decideAdReview).not.toHaveBeenCalledWith('r-1', true, expect.anything());
     expect(f.renderer.root.find(node => node.props['data-confirm'] !== undefined).props['data-confirm']).toBe('اعتماد هذا الإعلان؟');
     await act(async () => { f.renderer.root.find(node => node.props['data-confirm-button']).props.onClick(); });
-    expect(api.decideAdReview).toHaveBeenLastCalledWith('r-1', true, '');
+    expect(api.decideAdReview).toHaveBeenLastCalledWith('r-1', true, '', 6000);
     await act(async () => { f.renderer.unmount(); });
   });
 });

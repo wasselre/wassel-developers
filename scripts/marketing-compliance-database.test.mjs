@@ -87,7 +87,7 @@ describe('marketing compliance browser functions', () => {
     expect(pending).toMatchObject({ reviewStatus: 'pending', hasApprovedReview: false });
     const otherPlatform = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'instagram'));
     expect(otherPlatform.reviewStatus).toBeNull();
-    await as(U.owner, () => call('app_ad_review_decide', reviewId, true, 'مطابق للمتطلبات'));
+    await as(U.owner, () => call('app_ad_review_decide', reviewId, true, 'مطابق للمتطلبات', 5000));
     const after = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'meta'));
     expect(after).toMatchObject({ hasApprovedReview: true, reviewStatus: 'approved', reviewReason: 'مطابق للمتطلبات' });
     const approved = (await as(U.manager, () => q('select public.app_ad_reviews_list($1) as review', ['approved']))).map(item => item.review);
@@ -110,7 +110,8 @@ describe('marketing compliance browser functions', () => {
     await as(U.manager, () => expect(call('app_ad_review_request', 'campaign', id, 'meta', null)).rejects.toThrow(/needs its amount/));
     const reviewId = await as(U.manager, () => call('app_ad_review_request', 'campaign', id, 'meta', 3000));
     expect(await as(U.manager, () => call('app_ad_review_request', 'campaign', id, 'meta', 50000))).toBe(reviewId);
-    await as(U.owner, () => call('app_ad_review_decide', reviewId, true, null));
+    await as(U.owner, () => expect(call('app_ad_review_decide', reviewId, true, null, 3000)).rejects.toThrow(/review_amount_changed/));
+    await as(U.owner, () => call('app_ad_review_decide', reviewId, true, null, 50000));
     const approved = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'meta'));
     expect(Number(approved.approvedAmountSar)).toBe(50000);
     expect(approved.hasApprovedReview).toBe(true);

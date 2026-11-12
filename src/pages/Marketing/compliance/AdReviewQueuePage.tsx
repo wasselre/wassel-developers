@@ -57,7 +57,7 @@ function ReviewCard({ review, ar, onDecided }: { review: AdReview; ar: boolean; 
     setBusy(approve ? 'approve' : 'reject');
     setError('');
     try {
-      await decideAdReview(review.id, approve, reason);
+      await decideAdReview(review.id, approve, reason, review.amount == null || review.amount === '' ? null : Number(review.amount));
       await onDecided(approve
         ? text('اعتُمد الإعلان. يمكن الآن إكمال الجدولة أو التفعيل بعد استيفاء بقية المتطلبات.', 'The ad was approved. Scheduling or activation can continue once its other requirements are met.')
         : text('رُفض الإعلان وسُجل سبب الرفض لصاحبه.', 'The ad was rejected and its reason was recorded for the advertiser.'));

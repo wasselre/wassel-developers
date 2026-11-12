@@ -320,7 +320,7 @@ describe('compliance and publishing requirements database', () => {
       // A company role holding ads.review still cannot decide its own ads.
       await expect(call('app_ad_review_decide', reviewId, true, null)).rejects.toThrow(/Wassel ad review/);
     });
-    const decided = await as(U.owner, () => call('app_ad_review_decide', reviewId, true, null));
+    const decided = await as(U.owner, () => call('app_ad_review_decide', reviewId, true, null, 5000));
     expect(decided).toMatchObject({ status: 'approved', reviewed_by: U.owner });
     const status = await as(U.manager, () => call('app_ad_review_status', 'campaign', 'campaign-review'));
     expect(status).toMatchObject({ id: reviewId, status: 'approved' });

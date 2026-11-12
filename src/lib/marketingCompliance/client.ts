@@ -121,11 +121,13 @@ export async function listAdReviews(status: ReviewStatus): Promise<AdReview[]> {
   }) as unknown as AdReview[];
 }
 
-export async function decideAdReview(id: string, approve: boolean, reason: string): Promise<void> {
+/** `expectedAmount` is the amount the reviewer saw; the database refuses an approval if the request changed since. */
+export async function decideAdReview(id: string, approve: boolean, reason: string, expectedAmount?: number | null): Promise<void> {
   const { error } = await client().rpc('app_ad_review_decide', {
     p_id: id,
     p_approve: approve,
     p_reason: reason.trim() || null,
+    p_expected_amount: expectedAmount ?? null,
   });
   if (error) throw error;
 }
@@ -140,6 +142,12 @@ export function complianceErrorText(error: unknown, ar = true): string {
   }
   if (/REGA licence|7 to 12/i.test(raw)) {
     return ar ? 'رقم ترخيص الإعلان العقاري يجب أن يتكون من 7 إلى 12 رقماً فقط.' : 'The REGA advertising licence must contain 7 to 12 digits only.';
+  }
+  if (/review_amount_changed/i.test(raw)) {
+    return ar ? 'تغيّر مبلغ هذه المراجعة منذ فتحها. حدّث القائمة وراجع المبلغ الجديد قبل الاعتماد.' : 'The amount of this review changed since you opened it. Refresh the list and check the new amount before approving.';
+  }
+  if (/needs its amount/i.test(raw)) {
+    return ar ? 'حدد ميزانية الحملة قبل طلب المراجعة.' : 'Set the campaign budget before asking for a review.';
   }
   if (/rejection reason/i.test(raw)) {
     return ar ? 'اكتب سبب الرفض ليصل إلى صاحب الإعلان.' : 'Write a rejection reason for the advertiser.';

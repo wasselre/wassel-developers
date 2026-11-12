@@ -77,7 +77,7 @@ export function useCampaignSpendCheck({ campaignId, spends, amountSar, dailyBudg
           reviewPending={review.sent || (pendingCovers && needsReview)}
           reviewBusy={review.busy}
           reviewQueueHref={canOpenReviews ? "/m/ad-reviews" : undefined}
-          licenceHelp={<LicenceHelp ar={s.ar} projectId={context?.projectId} canEditContent={false} canEditProject={canEditProject} />} />
+          licenceHelp={<LicenceHelp kind="campaign" ar={s.ar} projectId={context?.projectId} canEditContent={canManage} canEditProject={canEditProject} />} />
       )}
       {spends && campaignId && context && regaIssue && canManage && (
         <CampaignRegaForm campaignId={campaignId} context={context} onSaved={() => preflight.reload()} />
@@ -94,6 +94,7 @@ function CampaignRegaForm({ campaignId, context, onSaved }: { campaignId: string
   const [licence, setLicence] = useState(initial);
   const [shown, setShown] = useState(Boolean(context.regaShownInAds));
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const [touched, setTouched] = useState(false);
   useEffect(() => { setLicence(initial); setShown(Boolean(context.regaShownInAds)); }, [initial, context.regaShownInAds]);
   const normalized = normalizeRegaLicence(licence);
   const valid = validRegaLicence(normalized);
@@ -110,12 +111,12 @@ function CampaignRegaForm({ campaignId, context, onSaved }: { campaignId: string
   return (
     <div className="app-fields">
       <label htmlFor={`${id}-licence`} className="app-label">{s.text("رقم ترخيص الإعلان في إعلانات الحملة", "Advertising licence number in the campaign's ads")}</label>
-      <input id={`${id}-licence`} inputMode="numeric" value={licence} onChange={(e) => setLicence(e.target.value)} aria-invalid={Boolean(licence) && !valid} />
+      <input id={`${id}-licence`} dir="ltr" inputMode="numeric" value={licence} onChange={(e) => setLicence(e.target.value)} onBlur={() => setTouched(true)} aria-invalid={touched && Boolean(licence) && !valid} />
       <label htmlFor={`${id}-shown`} className="inline-flex min-h-11 items-center gap-2">
         <input id={`${id}-shown`} type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
         <span>{s.text("أؤكد أن رقم الترخيص ظاهر في إعلانات هذه الحملة", "I confirm the licence number is shown in this campaign's ads")}</span>
       </label>
-      {Boolean(licence) && !valid && <p className="app-notice danger" role="alert">{s.text("رقم الترخيص يتكون من 7 إلى 12 رقماً.", "The licence number has 7 to 12 digits.")}</p>}
+      {touched && Boolean(licence) && !valid && <p className="app-notice danger" role="alert">{s.text("رقم الترخيص يتكون من 7 إلى 12 رقماً.", "The licence number has 7 to 12 digits.")}</p>}
       {state.error && <p className="app-notice danger" role="alert">{state.error}</p>}
       <button type="button" className="app-btn" disabled={state.busy || !valid || !shown} onClick={() => void save()}>
         {state.busy ? s.text("جارٍ الحفظ…", "Saving…") : s.text("حفظ الترخيص", "Save the licence")}

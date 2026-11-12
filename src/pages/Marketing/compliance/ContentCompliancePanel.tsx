@@ -17,7 +17,9 @@ export function LicenceHelp({
   contentId,
   canEditContent,
   canEditProject,
+  kind = 'post',
 }: {
+  kind?: 'post' | 'campaign';
   ar: boolean;
   projectId?: string | null;
   /** Shown where the content's own licence field is not on screen. */
@@ -39,7 +41,10 @@ export function LicenceHelp({
         </Link>
       )}
       {!canEditContent && !canEditProject && (
-        <p>{text(
+        <p>{kind === 'campaign' ? text(
+          'لا تملك صلاحية إضافة الرقم. يضيفه من يملك صلاحية «إدارة الحملات» في التسويق، أو صلاحية «تعديل المشاريع» في المشاريع والوحدات.',
+          'You cannot add this number. Someone with Marketing “manage campaigns” permission, or Projects “edit projects” permission, can add it.',
+        ) : text(
           'لا تملك صلاحية إضافة الرقم. يضيفه من يملك صلاحية «اعتماد المحتوى» في التسويق، أو صلاحية «تعديل المشاريع» في المشاريع والوحدات.',
           'You cannot add this number. Someone with Marketing “approve content” permission, or Projects “edit projects” permission, can add it.',
         )}</p>

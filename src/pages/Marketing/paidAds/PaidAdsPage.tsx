@@ -292,6 +292,22 @@ function LeadsByAd({ ads, rows, f }: { ads: PaidAds; rows: PaidObject[]; f: Fmt 
   );
 }
 
+/**
+ * The campaign's lifetime budget as the server judges it (readCampaignFacts): the campaign's own budget, or
+ * the sum of its ad sets' budgets; for a raise, that total with the clicked object's budget replaced by the
+ * new one. Null when no lifetime budget is known.
+ */
+export function campaignSpendAmount(ads: PaidAds | null, o: PaidObject, raisedTo: number | null): number | null {
+  const campaignId = o.level === "campaign" ? o.meta_id : o.campaign_meta_id;
+  const campaign = ads?.campaigns.find((c) => c.meta_id === campaignId);
+  const children = (ads?.adsets ?? []).filter((a) => a.campaign_meta_id === campaignId);
+  const campaignBudget = Number(campaign?.lifetime_budget ?? 0);
+  const childBudget = children.reduce((total, a) => total + Number(a.lifetime_budget ?? 0), 0);
+  const total = campaignBudget || childBudget || Number(o.lifetime_budget ?? 0);
+  if (raisedTo !== null) return total - Number(o.lifetime_budget ?? 0) + raisedTo;
+  return total > 0 ? total : null;
+}
+
 function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pending; ads: PaidAds | null; api: PaidAdsApi; f: Fmt; onClose: () => void; onDone: (out: ChangeOutcome) => Promise<void> }) {
   const s = useStudio();
   const { object: o, action } = pending;
@@ -306,7 +322,7 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
   const next = Number(budget);
   const raising = action === "budget" && o.lifetime_budget != null && next > o.lifetime_budget;
   // Turning on and raising a budget pass the same pre-flight as the server, on the amount being asked for.
-  const spendCheck = useCampaignSpendCheck({ campaignId: o.app_campaign_id, spends: action === "resume" || raising, amountSar: raising ? next : o.lifetime_budget, dailyBudget: o.daily_budget != null, turningOn: action === "resume" });
+  const spendCheck = useCampaignSpendCheck({ campaignId: o.app_campaign_id, spends: action === "resume" || raising, amountSar: campaignSpendAmount(ads, o, raising ? next : null), dailyBudget: o.daily_budget != null, turningOn: action === "resume" });
   const blocked = spendCheck.blocked;
   async function submit() {
     setBusy(true); setError(null);

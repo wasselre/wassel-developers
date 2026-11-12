@@ -1,7 +1,7 @@
 // AI-21 r1 (BW-2 / UI-1, decision D-r6-1): the post-upload dialog never spins forever, and says
 // "review tab" only to people who can open it.
 import { describe, expect, it } from 'vitest';
-import { bannerKind, enrichmentProgress, pollingFinished, POLLS_WITHOUT_ROW } from './enrichmentProgress';
+import { bannerKind, enrichmentProgress, notInPlanLine, pollingFinished, POLLS_WITHOUT_ROW } from './enrichmentProgress';
 import type { EnrichmentPeek } from './library';
 
 const row = (file_id: string, status: EnrichmentPeek['status']) => ({ file_id, status } as EnrichmentPeek);
@@ -36,5 +36,16 @@ describe('the post-upload AI progress', () => {
     const outside = { a: row('a', 'not_in_plan'), b: row('b', 'not_in_plan') };
     expect(bannerKind(enrichmentProgress(ids, outside, 1), 2, true)).toBe('not_in_plan');
     expect(enrichmentProgress(ids, outside, 1).analyzing('a')).toBe(false);
+  });
+});
+
+describe('the post-upload not-in-plan line (AI-21 r2, UI-3)', () => {
+  it('names file AI and sends people without ai.manage to an admin', () => {
+    expect(notInPlanLine(false, false)).toBe('File AI suggestions: Not in your plan. Ask an admin.');
+    expect(notInPlanLine(true, false)).toBe('اقتراحات الذكاء الاصطناعي للملفات: ليست ضمن باقتك. اطلب من أحد المشرفين.');
+  });
+  it('sends ai.manage holders to Wassel', () => {
+    expect(notInPlanLine(false, true)).toBe('File AI suggestions: Not in your plan. Ask Wassel.');
+    expect(notInPlanLine(true, true)).toBe('اقتراحات الذكاء الاصطناعي للملفات: ليست ضمن باقتك. تواصل مع وصل.');
   });
 });

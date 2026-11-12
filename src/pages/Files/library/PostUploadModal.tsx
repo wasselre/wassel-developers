@@ -37,7 +37,8 @@ import type { AppModel, AppRecord, FileDocumentTypeRow, FileRow, FileVocabDimens
 import ClassificationSelect from './ClassificationSelect';
 import FilePreviewModal from '../components/FilePreviewModal';
 import { useCanAccessPage } from '@/hooks/usePermission';
-import { bannerKind, enrichmentProgress, pollingFinished } from '@/lib/files/enrichmentProgress';
+import { bannerKind, enrichmentProgress, notInPlanLine, pollingFinished } from '@/lib/files/enrichmentProgress';
+import { useHas } from '@/lib/access/useAccess';
 
 interface Props {
   files: FileRow[];
@@ -56,6 +57,7 @@ interface Override { subjects: string[]; tags: string }
 export default function PostUploadModal({ files, types, onDismiss, onApplied }: Props) {
   const { t } = useTranslation();
   const isAr = useAppStore((s) => s.language === 'ar');
+  const canManageAi = useHas('technical', 'ai.manage');
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
 
@@ -382,7 +384,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
               <>
                 <Sparkles size={13} className="text-copper shrink-0" aria-hidden />
                 <span className="text-charcoal/70">
-                  {banner === 'not_in_plan' ? t('files.post_upload.ai_not_in_plan')
+                  {banner === 'not_in_plan' ? notInPlanLine(isAr, canManageAi)
                     : banner === 'quiet' ? t('files.post_upload.ai_quiet')
                     : banner === 'done_review' ? t('files.post_upload.ai_done', { count: enrichable.length })
                     : t('files.post_upload.ai_done_plain', { count: enrichable.length })}

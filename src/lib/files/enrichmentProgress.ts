@@ -4,6 +4,7 @@
  * with no row at all: after a few polls that file counts as finished, and the dialog shows a
  * quiet line instead of a spinner that never ends.
  */
+import { featurePlanText } from '@/lib/aiUsage/client';
 import type { EnrichmentPeek } from './library';
 
 /** Polls without a row before a file counts as finished. */
@@ -54,4 +55,13 @@ export function bannerKind(p: EnrichmentProgress, total: number, canOpenReview: 
   if (p.notInPlan === total) return 'not_in_plan';
   if (p.unseen > 0) return 'quiet';
   return canOpenReview ? 'done_review' : 'done';
+}
+
+/**
+ * The post-upload line when the plan has no file AI (AI-21 r2, UI-3): it names what is missing,
+ * then who can help, with the designer card's wording. Only ai.manage holders are sent to Wassel.
+ */
+export function notInPlanLine(isAr: boolean, canManageAi: boolean): string {
+  const subject = isAr ? 'اقتراحات الذكاء الاصطناعي للملفات:' : 'File AI suggestions:';
+  return `${subject} ${featurePlanText(false, isAr, canManageAi)}`;
 }

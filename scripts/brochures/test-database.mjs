@@ -62,7 +62,9 @@ try {
   const held = (await db.query(`SELECT r.key, p.permission_key FROM app_workspace_role_permissions p JOIN app_workspace_roles r ON r.id = p.role_id
                                  WHERE p.permission_key LIKE 'studio.brochure_%' ORDER BY 1, 2`)).rows.map((x) => `${x.key}:${x.permission_key}`);
   assert.deepEqual(held, ['manager:studio.brochure_make', 'manager:studio.brochure_release', 'writer:studio.brochure_make']);
-  assert.equal(await scalar(db, `SELECT label_ar FROM app_permission_catalog WHERE key = 'studio.brochure_release'`), 'اعتماد البروشورات للإرسال');
+  assert.deepEqual((await db.query(`SELECT key, label_en, label_ar FROM app_permission_catalog WHERE key LIKE 'studio.brochure_%' ORDER BY key`)).rows.map((r) => ({ ...r })), [
+    { key: 'studio.brochure_make', label_en: 'Make brochures', label_ar: 'إنشاء البروشورات' },
+    { key: 'studio.brochure_release', label_en: 'Release brochures for sending', label_ar: 'اعتماد البروشورات للإرسال' }]);
   assert.equal(await scalar(db, `SELECT shown FROM app_ai_features WHERE key = 'brochure_design'`), true, 'the built feature shows on AI use');
 
   // Outside the plan nothing can be queued.
@@ -88,12 +90,19 @@ try {
   // A passing error: the brochure stays waiting (it can be cancelled and still counts as being made).
   await db.exec(`UPDATE mos_brochures SET status = 'running' WHERE id = '${b}'`);
   assert.equal(await scalar(db, `SELECT mos_brochure_job_fail($1, 'w', 'provider: 529 overloaded', 'transient', true)`, [job.id]), 'retry');
-  assert.deepEqual({ ...(await db.query(`SELECT status, stage FROM mos_brochures WHERE id = $1`, [b])).rows[0] }, { status: 'queued', stage: 'retrying' });
+  assert.deepEqual({ ...(await db.query(`SELECT status, stage, error, error_kind FROM mos_brochures WHERE id = $1`, [b])).rows[0] },
+    { status: 'queued', stage: 'retrying', error: null, error_kind: null }, 'no error is shown while it is retried');
   // No tries left: the brochure fails with the reason.
   await db.exec(`UPDATE mos_brochure_jobs SET run_after = now(), attempts = 3 WHERE id = '${job.id}'`);
   const again = (await db.query(`SELECT * FROM mos_brochure_job_claim('w', ARRAY['brochure_make'])`)).rows[0];
   assert.equal(await scalar(db, `SELECT mos_brochure_job_fail($1, 'w', 'no_pictures', 'error', false)`, [again.id]), 'failed');
-  assert.deepEqual({ ...(await db.query(`SELECT status, error FROM mos_brochures WHERE id = $1`, [b])).rows[0] }, { status: 'failed', error: 'no_pictures' });
+  assert.deepEqual({ ...(await db.query(`SELECT status, error, error_kind FROM mos_brochures WHERE id = $1`, [b])).rows[0] }, { status: 'failed', error: 'no_pictures', error_kind: 'no_pictures' });
+  // The reason kinds the page translates.
+  for (const [kind, error, want] of [['feature_not_offered', 'x', 'not_in_plan'], ['swept', 'x', 'stopped'], ['error', "set the company name in the Studio's Brand page first", 'no_brand'],
+    ['error', 'budget: about $2.00 is needed', 'budget'], ['error', 'only 2 pages could be filled; the project needs more facts or pictures', 'too_little'],
+    ['error', 'the library file is not a PDF', 'bad_pdf'], ['transient', 'provider: 529 overloaded', 'provider'], ['error', 'files insert failed: boom', 'other']]) {
+    assert.equal(await scalar(db, 'SELECT app_private.brochure_reason($1, $2)', [kind, error]), want, error);
+  }
 
   // A profile with a version goes back to draft; a reading fails; the watchdog sweeps.
   const prof = await scalar(db, `INSERT INTO mos_brochure_profiles(name_ar, name_en, current_version) VALUES ('ملف', 'Profile', 1) RETURNING id`);
@@ -101,7 +110,7 @@ try {
   const pj = (await db.query(`SELECT * FROM mos_brochure_job_claim('w', ARRAY['brochure_profile'])`)).rows[0];
   await db.query(`UPDATE mos_brochure_jobs SET heartbeat_at = now() - interval '20 minutes', attempts = 3 WHERE id = $1`, [pj.id]);
   assert.equal(await scalar(db, 'SELECT mos_brochure_jobs_watchdog()'), 1);
-  assert.equal(await scalar(db, `SELECT status FROM mos_brochure_profiles WHERE id = $1`, [prof]), 'draft');
+  assert.deepEqual({ ...(await db.query(`SELECT status, error_kind FROM mos_brochure_profiles WHERE id = $1`, [prof])).rows[0] }, { status: 'draft', error_kind: 'stopped' });
 
   // The release: only a ready brochure with contact lines; its PDF's rights change only through it.
   const pdf = '00000000-0000-4000-8000-0000000000e1';
@@ -111,6 +120,23 @@ try {
   await refuses(db, `UPDATE files SET usage_rights = 'approved' WHERE id = $1`, /brochure_rights/, [pdf]);
   await refuses(db, `UPDATE files SET confidentiality = 'public' WHERE id = $1`, /brochure_rights/, [pdf]);
   await refuses(db, `INSERT INTO file_links(file_id, record_id, role) VALUES ($1, $2, 'brochure')`, /brochure_not_released/, [pdf, project]);
+  // RV-2: a signed-in person without the brochure permissions cannot see mos_brochures, yet the guards
+  // still see the brochure (they run as their owner): its rights and links stay shut to them too.
+  await db.exec(`GRANT USAGE ON SCHEMA public TO authenticated; GRANT SELECT, UPDATE ON public.files TO authenticated; GRANT SELECT, INSERT ON public.file_links TO authenticated`);
+  for (const fn of ['tg_files_brochure_rights_guard()', 'tg_file_links_brochure_released()']) {
+    assert.equal(await scalar(db, `SELECT prosecdef FROM pg_proc WHERE oid = 'app_private.${fn}'::regprocedure`), true, fn);
+    assert.match(String(await scalar(db, `SELECT array_to_string(proconfig, ',') FROM pg_proc WHERE oid = 'app_private.${fn}'::regprocedure`)), /search_path=pg_catalog, public, pg_temp/, fn);
+  }
+  await db.exec('SET ROLE authenticated');
+  try {
+    assert.equal(Number(await scalar(db, 'SELECT count(*) FROM public.mos_brochures')), 0, 'without the permissions no brochure is visible');
+    await refuses(db, `UPDATE files SET usage_rights = 'approved' WHERE id = $1`, /brochure_rights/, [pdf]);
+    await refuses(db, `UPDATE files SET confidentiality = 'public', origin = 'upload' WHERE id = $1`, /brochure_rights/, [pdf]);
+    await refuses(db, `INSERT INTO file_links(file_id, record_id, role) VALUES ($1, $2, 'brochure')`, /brochure_not_released/, [pdf, project]);
+    await db.query(`UPDATE files SET title = 'renamed' WHERE id = $1`, [pdf]);
+  } finally { await db.exec('RESET ROLE'); }
+  assert.equal(await scalar(db, 'SELECT usage_rights FROM files WHERE id = $1', [pdf]), 'internal_only');
+  await db.query(`UPDATE files SET title = 'بروشور مشروع · رقم 2 · نموذج ملف' WHERE id = $1`, [pdf]);
   assert.equal(await scalar(db, `SELECT mos_brochure_release($1, $2)`, [b, user]), 'not_ready');
   await db.query(`UPDATE mos_brochures SET issues = '[{"kind":"no_contact"}]' WHERE id = $1`, [ready]);
   assert.equal(await scalar(db, `SELECT mos_brochure_release($1, $2)`, [ready, user]), 'blocked', 'a back cover without contact lines is never sent');
@@ -133,7 +159,7 @@ try {
   await db.exec(`UPDATE test_plan SET in_plan = false`);
   assert.equal(await scalar(db, 'SELECT app_private.ai_worker_due()'), false);
   assert.equal(await scalar(db, 'SELECT app_private.ai_worker_close_not_offered()'), 1);
-  assert.equal(await scalar(db, `SELECT status FROM mos_brochure_learn_runs WHERE id = $1`, [run]), 'failed');
+  assert.deepEqual({ ...(await db.query(`SELECT status, error_kind FROM mos_brochure_learn_runs WHERE id = $1`, [run])).rows[0] }, { status: 'failed', error_kind: 'not_in_plan' });
 
   // Only the service role runs the queue and the release.
   for (const fn of ['mos_brochure_job_claim(text,text[])', 'mos_brochure_release(uuid,uuid)', 'mos_brochure_unrelease(uuid)']) {

@@ -18,6 +18,8 @@
 -- The AI feature brochure_design (20261112500002) is shown on AI use now that it is built. Work is refused
 -- at enqueue while the plan does not offer it (a trigger on the queue), and work queued before the plan
 -- changed is closed by the AI worker's timer (app_private.ai_worker_extra_lanes, 20261112500008).
+-- A failure keeps the worker's words in `error` (for support) and a reason kind in `error_kind`
+-- (app_private.brochure_reason), which the page turns into a translated message with what to do next.
 -- Tables of other migrations are looked up first (to_regclass); the chain replays on a blank database.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -28,8 +30,8 @@ DO $perm$
 BEGIN
   IF to_regclass('public.app_permission_catalog') IS NULL THEN RETURN; END IF;
   INSERT INTO public.app_permission_catalog(key, workspace_kind, scoped, external, label_en, label_ar, sort) VALUES
-    ('studio.brochure_make', 'marketing', false, false, 'Make brochures with the AI: the library, readings, profiles and brochures', 'إنشاء البروشورات', 41),
-    ('studio.brochure_release', 'marketing', false, false, 'Release brochures to be sent', 'اعتماد البروشورات للإرسال', 42)
+    ('studio.brochure_make', 'marketing', false, false, 'Make brochures', 'إنشاء البروشورات', 41),
+    ('studio.brochure_release', 'marketing', false, false, 'Release brochures for sending', 'اعتماد البروشورات للإرسال', 42)
   ON CONFLICT (key) DO NOTHING;
   IF to_regclass('public.app_workspace_role_permissions') IS NULL THEN RETURN; END IF;
   WITH follows(held, added) AS (VALUES ('studio.make', 'studio.brochure_make'), ('studio.approve', 'studio.brochure_release'))
@@ -69,6 +71,7 @@ CREATE TABLE IF NOT EXISTS public.mos_brochure_sources (
   project_name text CHECK (project_name IS NULL OR char_length(project_name) <= 160),
   status text NOT NULL DEFAULT 'ingesting' CHECK (status IN ('ingesting', 'ready', 'failed', 'archived')),
   error text,
+  error_kind text,
   pages integer NOT NULL DEFAULT 0,
   orientation text CHECK (orientation IS NULL OR orientation IN ('portrait', 'landscape', 'square')),
   digest jsonb,
@@ -107,6 +110,7 @@ CREATE TABLE IF NOT EXISTS public.mos_brochure_learn_runs (
   progress jsonb NOT NULL DEFAULT '{}'::jsonb,
   cost_usd numeric NOT NULL DEFAULT 0,
   error text,
+  error_kind text,
   requested_by_user_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -143,6 +147,7 @@ CREATE TABLE IF NOT EXISTS public.mos_brochure_profiles (
   summary_en text,
   status text NOT NULL DEFAULT 'building' CHECK (status IN ('building', 'draft', 'approved', 'archived', 'failed')),
   error text,
+  error_kind text,
   current_version integer,
   approved_version integer,
   sample_project_id uuid,
@@ -184,6 +189,7 @@ CREATE TABLE IF NOT EXISTS public.mos_brochures (
   pdf_file_id uuid,
   cost_usd numeric,
   error text,
+  error_kind text,
   released_at timestamptz,
   released_by_user_id uuid,
   requested_by_user_id uuid,
@@ -346,27 +352,46 @@ BEGIN
   RETURN FOUND;
 END $$;
 
+-- The reason kind a person is shown (src/pages/Marketing/studio/brochures/reasons.ts turns it into words):
+-- not_in_plan, stopped, no_brand, budget, no_pictures, too_little, bad_pdf, too_few_read, provider, other.
+CREATE OR REPLACE FUNCTION app_private.brochure_reason(p_kind text, p_error text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN p_kind = 'feature_not_offered' THEN 'not_in_plan'
+    WHEN p_kind = 'swept' THEN 'stopped'
+    WHEN coalesce(p_error, '') ~* 'Brand page' THEN 'no_brand'
+    WHEN coalesce(p_error, '') ~* '^budget' THEN 'budget'
+    WHEN coalesce(p_error, '') ~* '^no_pictures' THEN 'no_pictures'
+    WHEN coalesce(p_error, '') ~* 'pages could be filled' THEN 'too_little'
+    WHEN coalesce(p_error, '') ~* 'not a PDF|no pages that could be drawn' THEN 'bad_pdf'
+    WHEN coalesce(p_error, '') ~* 'brochures could be digested' THEN 'too_few_read'
+    WHEN p_kind = 'transient' OR coalesce(p_error, '') ~* 'provider:|overloaded|credit balance|quota|api.?key|\m40[12]\M|\m5[0-9][0-9]\M' THEN 'provider'
+    ELSE 'other' END
+$$;
+
 -- What a person sees when a job gave up for good (the source system's brochureJobFailed, now in SQL).
-CREATE OR REPLACE FUNCTION app_private.brochure_job_gave_up(j public.mos_brochure_jobs, p_error text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+CREATE OR REPLACE FUNCTION app_private.brochure_job_gave_up(j public.mos_brochure_jobs, p_error text, p_kind text DEFAULT NULL) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE msg text := left(coalesce(nullif(btrim(p_error), ''), 'The work stopped before it finished.'), 1000);
+  why text := app_private.brochure_reason(p_kind, p_error);
 BEGIN
   IF j.kind = 'brochure_make' AND j.input ? 'brochure_id' THEN
-    UPDATE public.mos_brochures SET status = 'failed', error = msg, updated_at = now()
+    UPDATE public.mos_brochures SET status = 'failed', stage = NULL, error = msg, error_kind = why, updated_at = now()
      WHERE id = (j.input->>'brochure_id')::uuid AND status IN ('queued', 'running');
   ELSIF j.kind = 'brochure_profile' AND j.input ? 'profile_id' THEN
-    UPDATE public.mos_brochure_profiles SET status = CASE WHEN current_version IS NOT NULL THEN 'draft' ELSE 'failed' END, error = msg, updated_at = now()
+    UPDATE public.mos_brochure_profiles SET status = CASE WHEN current_version IS NOT NULL THEN 'draft' ELSE 'failed' END, error = msg, error_kind = why, updated_at = now()
      WHERE id = (j.input->>'profile_id')::uuid AND status = 'building';
   ELSIF j.kind = 'brochure_read' AND j.input ? 'run_id' THEN
-    UPDATE public.mos_brochure_learn_runs SET status = 'failed', error = msg, finished_at = now(), updated_at = now()
+    UPDATE public.mos_brochure_learn_runs SET status = 'failed', error = msg, error_kind = why, finished_at = now(), updated_at = now()
      WHERE id = (j.input->>'run_id')::uuid AND status IN ('queued', 'reading');
   ELSIF j.kind = 'brochure_ingest' AND j.input ? 'source_id' THEN
-    UPDATE public.mos_brochure_sources SET status = 'failed', error = msg, updated_at = now()
+    UPDATE public.mos_brochure_sources SET status = 'failed', error = msg, error_kind = why, updated_at = now()
      WHERE id = (j.input->>'source_id')::uuid AND status = 'ingesting';
   END IF;
 END $$;
 
 -- A brochure retried after a passing error stays waiting, so it still counts as being made and can be cancelled.
+-- While it is retried it shows no error: only a give-up writes one.
 CREATE OR REPLACE FUNCTION public.mos_brochure_job_fail(p_job_id uuid, p_worker_id text, p_error text, p_error_kind text, p_retry boolean) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE j public.mos_brochure_jobs;
@@ -379,7 +404,7 @@ BEGIN
            error = left(p_error, 2000), error_kind = p_error_kind, updated_at = now()
      WHERE id = j.id;
     IF j.kind = 'brochure_make' AND j.input ? 'brochure_id' THEN
-      UPDATE public.mos_brochures SET status = 'queued', stage = 'retrying', error = left(p_error, 1000), updated_at = now()
+      UPDATE public.mos_brochures SET status = 'queued', stage = 'retrying', error = NULL, error_kind = NULL, updated_at = now()
        WHERE id = (j.input->>'brochure_id')::uuid AND status IN ('queued', 'running');
     END IF;
     RETURN 'retry';
@@ -387,7 +412,7 @@ BEGIN
   UPDATE public.mos_brochure_jobs
      SET status = 'failed', stage = NULL, error = left(p_error, 2000), error_kind = p_error_kind, finished_at = now(), updated_at = now()
    WHERE id = j.id;
-  PERFORM app_private.brochure_job_gave_up(j, p_error);
+  PERFORM app_private.brochure_job_gave_up(j, p_error, p_error_kind);
   RETURN 'failed';
 END $$;
 
@@ -403,7 +428,7 @@ BEGIN
     ELSE
       UPDATE public.mos_brochure_jobs SET status = 'failed', stage = NULL, error = msg, error_kind = 'swept', finished_at = now(), updated_at = now()
        WHERE id = j.id;
-      PERFORM app_private.brochure_job_gave_up(j, msg);
+      PERFORM app_private.brochure_job_gave_up(j, msg, 'swept');
     END IF;
   END LOOP;
   RETURN n;
@@ -412,9 +437,11 @@ END $$;
 -- ---------------------------------------------------------------- only a released brochure leaves
 -- A made brochure's PDF is internal_only. Its rights, kind and origin change only inside
 -- mos_brochure_release / mos_brochure_unrelease (app.brochure_rights = 'on'); nothing links it to a
--- record (project material) before it is released.
+-- record (project material) before it is released. Both guards run as their owner (SECURITY DEFINER,
+-- fixed search_path): a signed-in person without the brochure permissions cannot read mos_brochures,
+-- and a guard reading it as that person would see no brochure and let the change through.
 CREATE OR REPLACE FUNCTION app_private.tg_files_brochure_rights_guard() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF coalesce(current_setting('app.brochure_rights', true), '') = 'on' THEN RETURN NEW; END IF;
   IF EXISTS (SELECT 1 FROM public.mos_brochures b WHERE b.pdf_file_id = OLD.id)
@@ -426,7 +453,7 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION app_private.tg_file_links_brochure_released() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.mos_brochures b WHERE b.pdf_file_id = NEW.file_id AND b.released_at IS NULL) THEN
     RAISE EXCEPTION 'brochure_not_released: release the brochure before it becomes project material' USING ERRCODE = 'P0001';
@@ -516,7 +543,7 @@ BEGIN
   FOR j IN UPDATE public.mos_brochure_jobs SET status = 'failed', error = msg, error_kind = 'feature_not_offered', finished_at = now(), updated_at = now()
             WHERE status = 'queued' RETURNING * LOOP
     n := n + 1;
-    PERFORM app_private.brochure_job_gave_up(j, msg);
+    PERFORM app_private.brochure_job_gave_up(j, msg, 'feature_not_offered');
   END LOOP;
   RETURN n;
 END $$;
@@ -540,7 +567,7 @@ REVOKE ALL ON FUNCTION public.mos_brochure_job_claim(text, text[]), public.mos_b
   public.mos_brochure_job_stage(uuid, text, text), public.mos_brochure_job_complete(uuid, text, jsonb, numeric),
   public.mos_brochure_job_fail(uuid, text, text, text, boolean), public.mos_brochure_jobs_watchdog(interval),
   public.mos_brochure_release(uuid, uuid), public.mos_brochure_unrelease(uuid),
-  app_private.brochure_job_gave_up(public.mos_brochure_jobs, text), app_private.brochure_in_plan(), app_private.tg_brochure_job_in_plan(),
+  app_private.brochure_job_gave_up(public.mos_brochure_jobs, text, text), app_private.brochure_reason(text, text), app_private.brochure_in_plan(), app_private.tg_brochure_job_in_plan(),
   app_private.tg_files_brochure_rights_guard(), app_private.tg_file_links_brochure_released(),
   app_private.brochures_due(), app_private.brochures_due_since(), app_private.brochures_close_not_offered() FROM PUBLIC;
 DO $fgrants$

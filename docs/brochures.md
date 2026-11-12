@@ -16,14 +16,19 @@ projects, in the company's own brand. Ported from the source system's brochure d
 
 | Permission | Arabic | Seeded to | Opens |
 | --- | --- | --- | --- |
-| `studio.brochure_make` | إنشاء البروشورات | roles holding `studio.make` | the Brochures tab, the library, readings, profiles, making and cancelling brochures |
-| `studio.brochure_release` | اعتماد البروشورات للإرسال | roles holding `studio.approve` | releasing a made brochure to be sent (and stopping it), approving a profile, the review list |
+| `studio.brochure_make` («Make brochures») | إنشاء البروشورات | roles holding `studio.make` | the Brochures tab, the library, readings, profiles, making and cancelling brochures |
+| `studio.brochure_release` («Release brochures for sending») | اعتماد البروشورات للإرسال | roles holding `studio.approve` | releasing a made brochure to be sent (and stopping it), approving a profile, the review list |
 
 Only a released brochure can be sent or put into project material. A made PDF is saved in the project's
 Files as `internal_only`, which every send path skips. Its rights, kind, origin and confidentiality change
 only inside `public.mos_brochure_release` / `mos_brochure_unrelease` (trigger `files_brochure_rights_guard`),
-and it cannot be linked to a record before release (trigger `file_links_brochure_released`). A brochure whose
-back cover has no contact lines is never released.
+and it cannot be linked to a record before release (trigger `file_links_brochure_released`). Both guards
+are `SECURITY DEFINER` with a fixed `search_path`, so they see the brochure even for a signed-in person who
+cannot read `mos_brochures`. A brochure whose back cover has no contact lines is never released, and a
+brochure (or a profile with a sample project) is refused at request time while the company profile has no
+phone, email or Arabic address; the page says so, naming the company profile, before the cost prompt.
+Everyone who opens the page (release-only people through `brochure_status`) sees whether the designer is on
+and in the plan.
 
 ## The company's identity (product rule 4)
 
@@ -50,6 +55,15 @@ Every call goes through `callRole` with feature `brochure_design`, which holds t
 
 Not ported: the source system's street map (a map provider this product has no reviewed capability for)
 and its editable-document path (that editor is not in this product).
+
+## Failures
+
+The worker's own words stay in each row's `error` for support. The page reads only `error_kind`
+(`app_private.brochure_reason`: not_in_plan, stopped, no_brand, budget, no_pictures, too_little, bad_pdf,
+too_few_read, provider, other) and shows a translated message with what to do
+(`src/pages/Marketing/studio/brochures/reasons.ts`). A brochure being retried shows no error.
+A reading's budget is typed in riyals; the endpoint turns it into the provider dollars the worker counts
+(`app_ai_billing_settings.usd_to_sar` and `margin_pct`).
 
 ## Checks
 

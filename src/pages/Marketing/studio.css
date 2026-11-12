@@ -891,3 +891,42 @@
     padding: 7px 10px;
   }
 }
+
+/* Choices drawn as chips (SPEC P4.1): sand when chosen, never the main button's fill. */
+.app-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(107, 66, 38, 0.22);
+  background: #ffffff;
+  color: var(--app-ink);
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+.app-chip[aria-checked="true"],
+.app-chip[aria-selected="true"] {
+  background: var(--app-sand);
+  border-color: var(--app-copper);
+}
+.app-chip:disabled { opacity: 0.5; cursor: not-allowed; }
+/* A disabled control's reason, written under it (SPEC W7, P1.5). */
+.app-reason {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--app-earth);
+}
+/* Loading: shapes in the layout of the content, shown after 300 ms (SPEC S2). */
+.app-skeleton {
+  border-radius: 16px;
+  background: rgba(107, 66, 38, 0.08);
+  opacity: 0;
+  animation: app-skeleton-in 0s linear 300ms forwards;
+}
+.app-skeleton.line { height: 16px; border-radius: 8px; margin: 8px 0; }
+.app-skeleton.card { height: 120px; margin: 12px 0; }
+@keyframes app-skeleton-in { to { opacity: 1; } }

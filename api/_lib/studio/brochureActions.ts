@@ -9,7 +9,9 @@
  * - studio.brochure_release: approving a profile, releasing a made brochure to be sent and stopping it.
  * Nothing is queued while config/studio-brochures.json activation.enabled is false, while the company's switch
  * (mos_brochure_settings.is_enabled) is off, or while the plan does not offer brochure_design: the person is
- * told now, not after a wait. Only brochure_overview answers while it is off, to say so.
+ * told now, not after a wait. Only brochure_overview and brochure_status answer while it is off, to say so.
+ * A brochure (or a profile's sample) is refused at request time while the company profile has no contact
+ * line, because its back cover would have none and it could never be sent.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Need } from '../workspaceAccess.js';
@@ -40,10 +42,11 @@ type JobKind = 'brochure_ingest' | 'brochure_read' | 'brochure_profile' | 'broch
 const MAKE: Need = ['marketing', 'studio.brochure_make'];
 const RELEASE: Need = ['marketing', 'studio.brochure_release'];
 
-const SOURCE_COLS = 'id, file_id, company_label, project_name, status, error, pages, orientation, digested_at, created_at';
-const RUN_COLS = 'id, label, source_ids, budget_usd, max_pages_per_brochure, status, stage, progress, cost_usd, error, created_at, updated_at, finished_at';
-const PROFILE_COLS = 'id, profile_no, run_id, writing_type_id, name_ar, name_en, summary_ar, summary_en, status, error, current_version, approved_version, sample_project_id, approved_at, created_at, updated_at';
-const BROCHURE_COLS = 'id, brochure_no, project_id, profile_id, profile_version, orientation, language, is_sample, note, status, stage, progress, pages, issues, pdf_file_id, error, released_at, released_by_user_id, plan, created_at, updated_at, finished_at';
+// The worker's own words (`error`) stay in the database for support; the page gets the reason kind only.
+const SOURCE_COLS = 'id, file_id, company_label, project_name, status, error_kind, pages, orientation, digested_at, created_at';
+const RUN_COLS = 'id, label, source_ids, budget_usd, max_pages_per_brochure, status, stage, progress, cost_usd, error_kind, created_at, updated_at, finished_at';
+const PROFILE_COLS = 'id, profile_no, run_id, writing_type_id, name_ar, name_en, summary_ar, summary_en, status, error_kind, current_version, approved_version, sample_project_id, approved_at, created_at, updated_at';
+const BROCHURE_COLS = 'id, brochure_no, project_id, profile_id, profile_version, orientation, language, is_sample, note, status, stage, progress, pages, issues, pdf_file_id, error_kind, released_at, released_by_user_id, plan, created_at, updated_at, finished_at';
 
 /** The company's switch. */
 async function brochureSwitch(svc: SupabaseClient): Promise<boolean> {
@@ -60,6 +63,32 @@ export async function brochuresInPlan(svc: SupabaseClient): Promise<boolean> {
     throw fail('plan read', r.error);
   }
   return (r.data as Record<string, unknown> | null)?.brochure_design === true;
+}
+
+/** The company profile's contact lines the back cover prints (worker/src/brochures/make.ts backCover). */
+export async function hasContactLines(svc: SupabaseClient): Promise<boolean> {
+  const r = await svc.rpc('app_company_profile_public');
+  if (r.error) {
+    if (pgCode(r.error) === 'PGRST202' || pgCode(r.error) === '42883') return false;
+    throw fail('company profile read', r.error);
+  }
+  const p = (r.data ?? {}) as Record<string, unknown>;
+  return ['support_phone', 'support_email', 'address_ar'].some((k) => typeof p[k] === 'string' && (p[k] as string).trim() !== '');
+}
+
+export const noContact = () => new Refused(409, 'no_contact',
+  'أضف هاتف الشركة أو بريدها أو عنوانها في «ملف الشركة» (الإعدادات) أولًا؛ فالغلاف الأخير للبروشور يطبعها، ولا يُرسل بروشور بدونها.',
+  'Add the company\'s phone, email or address in the Company profile (Settings) first: a brochure\'s back cover prints them, and none is sent without them.');
+
+/** The reading's budget arrives in riyals, what the company pays; the worker's guard counts the provider's dollars. */
+export async function budgetUsdOf(svc: SupabaseClient, sar: number): Promise<{ usd: number; maxSar: number }> {
+  const r = await svc.from('app_ai_billing_settings').select('usd_to_sar, margin_pct').eq('id', true).maybeSingle();
+  if (r.error && !['42P01', 'PGRST205'].includes(pgCode(r.error) ?? '')) throw fail('AI billing read', r.error);
+  const row = (r.data ?? null) as { usd_to_sar?: number | string; margin_pct?: number | string } | null;
+  const rate = Number(row?.usd_to_sar ?? 3.75) > 0 ? Number(row?.usd_to_sar ?? 3.75) : 3.75;
+  const margin = Number(row?.margin_pct ?? 0) >= 0 ? Number(row?.margin_pct ?? 0) : 0;
+  const perUsd = rate * (1 + margin / 100);
+  return { usd: Math.round((sar / perUsd) * 100) / 100, maxSar: Math.floor(200 * perUsd) };
 }
 
 export const brochuresOff = () => new Refused(409, 'brochures_off', 'مصمم البروشورات غير مفعّل لهذه الشركة بعد.', 'The brochure designer is not switched on for this company yet.');
@@ -106,10 +135,17 @@ const view = <T extends BrochureRow>(b: T) => ({ ...b, blocked: b.status === 're
 
 /* ── overview ─────────────────────────────────────────────────────────── */
 
+/** Whether the designer can work now: shown to everyone who opens the page, release-only people included. */
+async function status({ svc }: StudioCtx): Promise<StudioReply> {
+  if (!studioBrochures.activation.enabled) return ok({ enabled: false, in_plan: null, switched_on: false });
+  const [inPlan, on] = await Promise.all([brochuresInPlan(svc), brochureSwitch(svc)]);
+  return ok({ enabled: true, in_plan: inPlan, switched_on: on });
+}
+
 async function overview({ svc }: StudioCtx): Promise<StudioReply> {
-  if (!studioBrochures.activation.enabled) return ok({ enabled: false, in_plan: null, switched_on: false, sources: [], runs: [], profiles: [], brochures: [], covers: {} });
-  const [inPlan, on, sources, runs, profiles, brochures] = await Promise.all([
-    brochuresInPlan(svc), brochureSwitch(svc),
+  if (!studioBrochures.activation.enabled) return ok({ enabled: false, in_plan: null, switched_on: false, has_contact: false, budget_max_sar: null, sources: [], runs: [], profiles: [], brochures: [], covers: {} });
+  const [inPlan, on, contact, budget, sources, runs, profiles, brochures] = await Promise.all([
+    brochuresInPlan(svc), brochureSwitch(svc), hasContactLines(svc), budgetUsdOf(svc, 0),
     svc.from('mos_brochure_sources').select(SOURCE_COLS).neq('status', 'archived').order('created_at', { ascending: false }).limit(200),
     svc.from('mos_brochure_learn_runs').select(RUN_COLS).order('created_at', { ascending: false }).limit(10),
     svc.from('mos_brochure_profiles').select(PROFILE_COLS).neq('status', 'archived').order('profile_no'),
@@ -118,7 +154,7 @@ async function overview({ svc }: StudioCtx): Promise<StudioReply> {
   for (const [what, r] of [['library', sources], ['runs', runs], ['profiles', profiles], ['brochures', brochures]] as const) if (r.error) throw fail(`brochure ${what} read`, r.error);
   const rows = (brochures.data ?? []) as unknown as BrochureRow[];
   const covers = await signPaths(svc, FILES_BUCKET, rows.map((b) => (Array.isArray(b.pages) && b.pages[0]?.path) || ''));
-  return ok({ enabled: true, in_plan: inPlan, switched_on: on, sources: sources.data, runs: runs.data, profiles: profiles.data, brochures: rows.map(view), covers });
+  return ok({ enabled: true, in_plan: inPlan, switched_on: on, has_contact: contact, budget_max_sar: budget.maxSar, sources: sources.data, runs: runs.data, profiles: profiles.data, brochures: rows.map(view), covers });
 }
 
 /* ── the library ──────────────────────────────────────────────────────── */
@@ -164,8 +200,11 @@ async function runStart({ svc, body, actor }: StudioCtx): Promise<StudioReply> {
   const ready = await svc.from('mos_brochure_sources').select('id').in('id', ids).eq('status', 'ready');
   if (ready.error) throw fail('library read', ready.error);
   if ((ready.data ?? []).length !== ids.length) throw new Refused(409, 'not_ready', 'بعض البروشورات لم تُجهَّز صفحاتها بعد.', 'Some brochures have not had their pages prepared yet.');
-  const budget = Number(body.budget_usd);
-  if (!Number.isFinite(budget) || budget <= 0 || budget > 200) throw new Refused(400, 'budget', 'حدد ميزانية القراءة (حتى 200 دولار).', 'Set the reading\'s budget (up to 200 USD).');
+  const sar = Number(body.budget_sar);
+  const { usd: budget, maxSar } = await budgetUsdOf(svc, Number.isFinite(sar) ? sar : 0);
+  if (!Number.isFinite(sar) || sar <= 0 || budget <= 0 || budget > 200) {
+    throw new Refused(400, 'budget', `حدد ميزانية القراءة بالريال (حتى ${maxSar.toLocaleString('en-US')} ريال).`, `Set the reading's budget in riyals (up to ${maxSar.toLocaleString('en-US')} SAR).`);
+  }
   const ins = await svc.from('mos_brochure_learn_runs').insert({ label: text(body.label, 120), source_ids: ids, budget_usd: budget, requested_by_user_id: actor }).select('id').single();
   if (ins.error) throw fail('reading create', ins.error);
   const id = (ins.data as { id: string }).id;
@@ -203,6 +242,8 @@ async function profileBuild({ svc, body, actor }: StudioCtx): Promise<StudioRepl
   const runId = need(body.run_id, 'run_id');
   const typeId = need(body.writing_type_id, 'writing_type_id');
   const projectId = uuid(body.project_id);
+  // The profile's sample is a brochure: it needs the company's contact lines too.
+  if (projectId && !(await hasContactLines(svc))) throw noContact();
   const t = await svc.from('mos_brochure_types').select('id, kind, name_ar, name_en').eq('id', typeId).eq('run_id', runId).maybeSingle();
   if (t.error) throw fail('type read', t.error);
   const type = t.data as { kind: string; name_ar: string; name_en: string } | null;
@@ -274,7 +315,7 @@ async function profileApprove({ svc, body, actor }: StudioCtx): Promise<StudioRe
   const made = await svc.from('mos_brochures').select('id').eq('profile_id', id).eq('profile_version', prof.current_version).eq('status', 'ready').limit(1);
   if (made.error) throw fail('brochures read', made.error);
   if (!(made.data ?? []).length) throw new Refused(409, 'no_sample', 'اعتمد بعد أن يُصنع بروشور من هذه النسخة.', 'Approve once a brochure of this version is made.');
-  const u = await svc.from('mos_brochure_profiles').update({ status: 'approved', approved_version: prof.current_version, approved_by_user_id: actor, approved_at: now(), error: null, updated_at: now() })
+  const u = await svc.from('mos_brochure_profiles').update({ status: 'approved', approved_version: prof.current_version, approved_by_user_id: actor, approved_at: now(), error: null, error_kind: null, updated_at: now() })
     .eq('id', id).eq('current_version', prof.current_version).select('id');
   if (u.error) throw fail('profile approve', u.error);
   if (!(u.data ?? []).length) throw new Refused(409, 'version_mismatch', 'حُفظت نسخة أخرى للتو؛ أعد التحميل.', 'Another version was just saved; reload.');
@@ -312,6 +353,7 @@ async function brochureMake({ svc, body, actor }: StudioCtx): Promise<StudioRepl
     const prof = p.data as { status: string; current_version: number | null } | null;
     if (!prof || !prof.current_version || !['draft', 'approved'].includes(prof.status)) throw new Refused(409, 'profile_not_ready', 'هذا الملف غير جاهز.', 'This profile is not ready.');
   }
+  if (!(await hasContactLines(svc))) throw noContact();
   const busy = () => new Refused(409, 'busy', 'يُصنع بروشور لهذا المشروع الآن؛ انتظر حتى يكتمل.', 'A brochure for this project is being made; wait for it to finish.');
   const ins = await svc.from('mos_brochures').insert({
     project_id: project, profile_id: profileId, orientation: body.orientation === 'landscape' ? 'landscape' : 'portrait',
@@ -326,7 +368,8 @@ async function brochureMake({ svc, body, actor }: StudioCtx): Promise<StudioRepl
     await insertJob(svc, 'brochure_make', { brochure_id: id }, actor);
   } catch (e) {
     // Nothing would make it: the row says why instead of waiting forever.
-    const u = await svc.from('mos_brochures').update({ status: 'failed', error: e instanceof Error ? e.message.slice(0, 500) : 'not queued', updated_at: now() }).eq('id', id);
+    const kind = e instanceof Refused && e.code === 'not_in_plan' ? 'not_in_plan' : 'other';
+    const u = await svc.from('mos_brochures').update({ status: 'failed', error: e instanceof Error ? e.message.slice(0, 500) : 'not queued', error_kind: kind, updated_at: now() }).eq('id', id);
     if (u.error) console.error(`[brochures] could not mark brochure ${id} failed: ${u.error.message}`);
     throw e;
   }
@@ -369,7 +412,7 @@ async function brochureRelease({ svc, body, actor }: StudioCtx): Promise<StudioR
   if (b.error) throw fail('brochure read', b.error);
   if (!b.data) throw RELEASE_REFUSALS.not_found!;
   if (blockedOf(b.data as Pick<BrochureRow, 'plan' | 'issues'>) === 'old_maker') {
-    throw new Refused(409, 'old_maker', 'صُنع هذا البروشور بنسخة قديمة من المصمم، فلا يُرسل. اصنعه من جديد.', 'This brochure was made by an old version of the designer and cannot be sent. Make it again.');
+    throw new Refused(409, 'old_maker', 'صُنع بنسخة قديمة من المصمم، اصنعه من جديد', 'Made by an older designer; make it again');
   }
   const r = await svc.rpc('mos_brochure_release', { p_id: id, p_actor: actor });
   if (r.error) throw fail('brochure release', r.error);
@@ -388,6 +431,7 @@ async function brochureUnrelease({ svc, body }: StudioCtx): Promise<StudioReply>
 
 export const BROCHURE_ACTIONS: Record<string, { need: Need; run: (ctx: StudioCtx) => Promise<StudioReply> }> = {
   brochure_overview: { need: MAKE, run: overview },
+  brochure_status: { need: RELEASE, run: status },
   brochure_library_add: { need: MAKE, run: libraryAdd },
   brochure_library_archive: { need: MAKE, run: libraryArchive },
   brochure_run_start: { need: MAKE, run: runStart },

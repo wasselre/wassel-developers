@@ -357,3 +357,8 @@
 .client-page__main .client-page__notice--pinned {
   margin: 0;
 }
+
+/* With the page's own back gone on a phone (the top bar carries it), «الأدوات» stays at the row's end. */
+.client-page__top-row > :last-child {
+  margin-inline-start: auto;
+}

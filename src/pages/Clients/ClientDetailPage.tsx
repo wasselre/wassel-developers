@@ -443,7 +443,9 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   return (
     <div className={`client-page${embedded ? ' client-page--embedded' : ''}${narrow ? ' client-page--phone' : ' client-page--computer'}`} dir={direction}>
       <div className="client-page__top-row">
-        <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>
+        {/* On a phone the app's top bar carries back, named for where it goes (the shell's record-page bar, F3), so the
+            page drops its own; an embedded page (opened over a chat) keeps it, as it closes the overlay. */}
+        {(!narrow || embedded) && <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>}
         {ready && <Button tone="secondary" icon={<icons.more />} aria-haspopup="dialog" onClick={() => setToolsOpen(true)}>{t.tools}</Button>}
       </div>
 

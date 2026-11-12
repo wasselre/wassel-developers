@@ -172,8 +172,8 @@ async function checkBasics(page, label, width, expectedMain) {
 }
 
 const T = {
-  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعة واحدة مفتوحة', cancels: 'تُلغى', retiredToast: 'أخفينا', cancel: 'إلغاء', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ', visit: 'تسجيل زيارة', pickClient: 'اختر العميل أولاً' },
-  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'one open follow-up will be cancelled', cancels: 'cancelled', retiredToast: 'Client retired', cancel: 'Cancel', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ', visit: 'Record a visit', pickClient: 'Pick the client first' },
+  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعة واحدة مفتوحة', cancels: 'تُلغى', retiredToast: 'أخفينا', cancel: 'إلغاء', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ', visit: 'تسجيل زيارة', pickClient: 'اختر العميل أولاً', back: 'رجوع' },
+  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'one open follow-up will be cancelled', cancels: 'cancelled', retiredToast: 'Client retired', cancel: 'Cancel', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ', visit: 'Record a visit', pickClient: 'Pick the client first', back: 'Back' },
 };
 
 /** The ready page: L2 order, the next step card, the contact actions in their place, tabs, tools and retire with undo. */
@@ -352,6 +352,10 @@ async function checkVisitTool(page, origin, width, height, lang) {
   };
   await open(page, origin, width, height, `?client=whatsapp${q}`);
   await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  // One back on a phone: the app's top bar carries it (the shell's record-page bar), so the page has none of its own;
+  // a computer keeps the page's back beside the shell's breadcrumb.
+  const ownBack = await page.locator('.client-page__top-row').getByRole('button', { name: t.back, exact: true }).count();
+  if (isPhone(width) ? ownBack !== 0 : ownBack !== 1) throw new Error(`${label}: the page's own back is ${ownBack ? 'shown' : 'missing'} on a ${isPhone(width) ? 'phone' : 'computer'}`);
   const due = await toolNames();
   if (due[0] !== t.visit) throw new Error(`${label}: «${t.visit}» is not first for a client whose visit is booked (${due.join(', ')})`);
   await page.getByRole('dialog').getByRole('button', { name: t.visit, exact: true }).click();
@@ -380,7 +384,7 @@ async function checkVisitTool(page, origin, width, height, lang) {
   if ((await toolNames()).includes(t.visit)) throw new Error(`${label}: a view-only person is offered «${t.visit}»`);
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
-  return 'first in the tools when the visit is booked, opens with the client filled in and saves on this client, later in the list otherwise, not offered to a view-only person';
+  return `${isPhone(width) ? 'no own back on the phone (the top bar has it)' : 'own back kept on the computer'}, first in the tools when the visit is booked, opens with the client filled in and saves on this client, later in the list otherwise, not offered to a view-only person`;
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };

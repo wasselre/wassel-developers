@@ -22,7 +22,9 @@ function same(left: unknown, right: unknown) {
  * change; drafts expire after seven days or when the record changed since; clearDraft() is for a successful save.
  */
 export function useDraft<T>(key: string, initialValue: T, options: DraftOptions = {}): [T, Dispatch<SetStateAction<T>>, () => void] {
-  const userId = useAppStore((state) => state.currentUserId);
+  // Keyed on the signed-in auth user, never the currentUserId restored from the device at start (O-8): until the
+  // session is known, drafts sit under 'signed-out' and the person's own draft loads once their id arrives.
+  const userId = useAppStore((state) => state.authUid);
   const storageKey = useMemo(() => draftStorageKey(userId, key), [key, userId]);
   const baseVersion = options.baseVersion ?? null;
   const initialRef = useRef(initialValue);

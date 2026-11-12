@@ -5957,11 +5957,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!email) {
         // Signed out here or in another tab, or the session ended: stop
         // syncing and delete every device copy of this account (records and
-        // config) — a shared device must not keep them.
+        // config) — a shared device must not keep them. Standard form drafts
+        // (client names, phones) go too, as on an explicit sign-out (BW-14).
         initializeGeneration += 1;
         setDeviceConfigState('server');
         void recordCacheSignOut();
         void configCacheSignOut();
+        clearAllStandardDrafts();
         // Activity log — capture who was signed out before we clear state.
         const prevUserId = get().currentUserId;
         activityLogger.signOut(prev, prevUserId);

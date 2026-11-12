@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllStandardDrafts, draftStorageKey, DRAFT_MAX_AGE_MS } from './drafts';
 import { useDraft } from './useDraft';
 
-const user = vi.hoisted(() => ({ id: 'user-1' as string | null }));
+const user = vi.hoisted(() => ({ id: 'user-1' as string | null, restored: 'previous-person' as string | null }));
 vi.mock('@/stores/appStore', () => ({
-  useAppStore: (selector: (state: { currentUserId: string | null }) => unknown) => selector({ currentUserId: user.id }),
+  useAppStore: (selector: (state: { authUid: string | null; currentUserId: string | null }) => unknown) => selector({ authUid: user.id, currentUserId: user.restored }),
 }));
 
 let renderer: ReactTestRenderer | null = null;
@@ -79,6 +79,16 @@ describe('useDraft', () => {
     mount(<Draft />);
     act(() => api!.change());
     user.id = 'user-2';
+    remount(<Draft />);
+    expect(api!.draft.name).toBe('جديد');
+  });
+
+  it('keys on the auth user, not the person restored from the device before the session is known (O-8)', () => {
+    values[key('client', 'previous-person')] = JSON.stringify({ savedAt: Date.now(), baseVersion: null, value: { name: 'مسودة سابقة' } });
+    user.id = null;
+    mount(<Draft />);
+    expect(api!.draft.name).toBe('جديد');
+    user.id = 'user-1';
     remount(<Draft />);
     expect(api!.draft.name).toBe('جديد');
   });

@@ -66,6 +66,57 @@
   padding-inline-end: 40px;
 }
 
+/* The browser's own (blue) clear button is replaced by an earth IconButton (UI-B3-17). */
+.standard-list-controls__search input[type='search']::-webkit-search-cancel-button,
+.standard-list-controls__search input[type='search']::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.standard-list-controls__search--filled > svg {
+  display: none;
+}
+
+.standard-list-controls__search--filled .standard-field__input {
+  padding-inline-end: var(--standard-space-4);
+}
+
+.standard-list-controls__search .standard-field__affix--suffix {
+  align-items: center;
+  padding-block: 0;
+  padding-inline-end: var(--standard-space-4);
+}
+
+.standard-list-controls__more {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 0 0 auto;
+  min-height: var(--standard-tap-phone);
+  align-items: center;
+  gap: var(--standard-space-8);
+  padding: 0 var(--standard-space-16);
+  border: 1px dashed var(--standard-border-30);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-white);
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.standard-list-controls__more svg {
+  width: var(--standard-text-16);
+  height: var(--standard-text-16);
+  color: var(--standard-copper);
+}
+
+.standard-list-controls__more:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
 .standard-list-controls__quick-heading {
   display: flex;
   align-items: center;
@@ -144,6 +195,14 @@
   .standard-list-controls__quick-mask {
     margin-inline-end: calc(-1 * var(--standard-space-16));
     padding-inline-end: var(--standard-space-16);
+  }
+
+  /* The fade sits at the row's end, which is the left in Arabic and the right in English, and only on overflow. */
+  [dir='rtl'] > .standard-list-controls__quick-mask--overflow {
+    mask-image: linear-gradient(to right, transparent, var(--standard-shade) 24px, var(--standard-shade) 100%);
+  }
+
+  [dir='ltr'] > .standard-list-controls__quick-mask--overflow {
     mask-image: linear-gradient(to left, transparent, var(--standard-shade) 24px, var(--standard-shade) 100%);
   }
 
@@ -166,7 +225,8 @@
   }
 
   .standard-list-controls__active-chip,
-  .standard-list-controls__active-chip .standard-button {
+  .standard-list-controls__active-chip .standard-button,
+  .standard-list-controls__more {
     min-height: var(--standard-tap-computer);
   }
 

@@ -1,0 +1,42 @@
+# Template: scripts/fleet/ai-worker.mjs substitutes SLUG with the company's slug (the line below
+# must stay exactly as it is). One app per company that has an AI lane switched on (plan C6).
+app = "wd-SLUG-ai"
+# Next to the company's database (Mumbai): from another region every database call takes hundreds of ms.
+primary_region = 'bom'
+kill_signal = 'SIGTERM'
+kill_timeout = 300
+
+[build]
+  dockerfile = 'Dockerfile'
+  ignorefile = '.dockerignore'
+
+[env]
+  NODE_ENV = 'production'
+  PORT = '8080'
+  FAL_BASE_URL = 'https://queue.fal.run'
+  FAL_TRANSCRIBE_MODEL_ID = 'fal-ai/wizper'
+  # Five idle minutes, then the process exits 0 and the machine stops (docs/ai/providers/fly.md §1).
+  AI_WORKER_IDLE_MS = '300000'
+
+# The database's wake (POST /wake, migration 20261112500006) starts a stopped machine through
+# Fly Proxy. The worker stops itself: Fly's docs say an app that exits on its own when idle sets
+# auto_start_machines = true and auto_stop_machines = "off" (docs/ai/providers/fly.md §1). With
+# "stop" the proxy could stop the machine in the middle of a drain, because /wake answers at once
+# and no request stays open while jobs run. min_machines_running = 0: nothing runs overnight.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 0
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '30s'
+    method = 'GET'
+    path = '/health'
+
+# Chromium draws designs and file AI buffers media up to 400 MB in memory: 2 GB.
+[[vm]]
+  size = 'shared-cpu-2x'
+  memory = '2gb'

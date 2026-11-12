@@ -1365,5 +1365,28 @@ await check('the writer timer posts only for due vercel work, with the vault sec
   assert.match(await refusal(PEOPLE.owner, 'mos_writing_vercel_due') ?? '', /permission denied/);
 });
 
+// AI-20: the AI worker's wake on the real writer, budget and plan functions. Inert without the
+// vault's ai_worker_url and ai_worker_secret; with them, a job moved to lane worker wakes it once.
+await load('_ai_worker_wake.sql');
+await check('the AI worker wakes for the writer\'s worker lane only, and only with its vault values', async () => {
+  await resetMonth();
+  await db.exec(`DELETE FROM mos_writing_jobs; DELETE FROM writer_posts; DELETE FROM vault.decrypted_secrets; UPDATE mos_writing_settings SET is_enabled = true;`);
+  const id = await scalar(`insert into mos_writing_jobs(kind) values ('write') returning id`);
+  await q(`update mos_writing_jobs set lane = 'worker' where id = $1`, [id]);
+  assert.equal(await scalar(`select app_private.ai_worker_due()`), true, 'a worker-lane job is due');
+  assert.equal(await scalar(`select count(*)::int from writer_posts`), 0, 'no vault values: no wake');
+  await db.exec(`INSERT INTO vault.decrypted_secrets VALUES ('ai_worker_url', 'https://wd-company-ai.example.test'), ('ai_worker_secret', '${'a'.repeat(40)}')`);
+  await q(`update mos_writing_jobs set lane = 'vercel' where id = $1`, [id]);
+  await q(`update mos_writing_jobs set lane = 'worker' where id = $1`, [id]);
+  const posts = await q(`select url, headers from writer_posts`);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, 'https://wd-company-ai.example.test/wake');
+  await fillToCeiling();
+  assert.equal(await scalar(`select app_private.ai_worker_due()`), false, 'a closed budget keeps the machine asleep');
+  await resetMonth();
+  await db.exec(`DELETE FROM mos_writing_jobs; DELETE FROM writer_posts; DELETE FROM vault.decrypted_secrets;`);
+  assert.equal(await scalar(`select app_private.ai_worker_wake()`), false);
+});
+
 console.log(`${passed} AI billing checks passed, ${failed} failed`);
 await db.close();

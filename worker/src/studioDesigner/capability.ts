@@ -39,11 +39,14 @@ const FAL_MEDIA = /^https:\/\/(?:[a-z0-9-]+\.)?fal\.media$/;
  * This project, the AI provider and fal's picture edit, and nothing else. Data URIs the
  * renderer loads never reach this: the browser draws without the network.
  */
+export function designerAllows(url: URL, projectOrigin: string): boolean {
+  return ([projectOrigin, 'https://api.anthropic.com', 'https://queue.fal.run'].includes(url.origin) || FAL_MEDIA.test(url.origin)) && !url.username && !url.password;
+}
+
 export function designerFetch(base: typeof fetch, projectOrigin = `https://${process.env.APP_PROJECT_REF?.trim()}.supabase.co`): typeof fetch {
-  const allowed = new Set([projectOrigin, 'https://api.anthropic.com', 'https://queue.fal.run']);
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if ((!allowed.has(url.origin) && !FAL_MEDIA.test(url.origin)) || url.username || url.password) throw new Error('The designer\'s network destination is not approved');
+    if (!designerAllows(url, projectOrigin)) throw new Error('The designer\'s network destination is not approved');
     return base(input, { ...init, redirect: 'error' });
   };
 }

@@ -28,11 +28,15 @@ export function loadFileAiEnvironment() {
     JSON.parse(readFileSync(new URL('config/isolation.json', root), 'utf8')));
 }
 
+/** File AI's destinations: this project, the AI provider and fal's queue. The combined AI worker reuses it. */
+export function fileAiAllows(url: URL, projectOrigin: string): boolean {
+  return [projectOrigin, 'https://api.anthropic.com', 'https://queue.fal.run'].includes(url.origin) && !url.username && !url.password;
+}
+
 export function fileAiFetch(base: typeof fetch, projectOrigin = `https://${process.env.APP_PROJECT_REF?.trim()}.supabase.co`): typeof fetch {
-  const allowed = new Set([projectOrigin, 'https://api.anthropic.com', 'https://queue.fal.run']);
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (!allowed.has(url.origin) || url.username || url.password) throw new Error('File AI network destination is not approved');
+    if (!fileAiAllows(url, projectOrigin)) throw new Error('File AI network destination is not approved');
     return base(input, { ...init, redirect: 'error' });
   };
 }

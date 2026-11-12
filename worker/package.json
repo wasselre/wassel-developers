@@ -14,6 +14,8 @@
     "start:studio-writer": "node dist/studioWriter.js",
     "dev:studio-writer": "tsx src/studioWriter.ts",
     "start:studio-designer": "node dist/studioDesigner.js",
+    "start:ai": "node ../scripts/check-isolation.mjs --worker --entry=ai-worker && node dist/aiWorker.js",
+    "dev:ai": "node ../scripts/check-isolation.mjs --worker --entry=ai-worker && tsx src/aiWorker.ts",
     "dev:studio-designer": "tsx src/studioDesigner.ts",
     "typecheck": "tsc --noEmit"
   },

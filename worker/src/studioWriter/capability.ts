@@ -33,11 +33,14 @@ export function loadWriterEnvironment() {
 }
 
 /** This project and the AI provider, and nothing else. */
+export function writerAllows(url: URL, projectOrigin: string): boolean {
+  return [projectOrigin, 'https://api.anthropic.com'].includes(url.origin) && !url.username && !url.password;
+}
+
 export function writerFetch(base: typeof fetch, projectOrigin = `https://${process.env.APP_PROJECT_REF?.trim()}.supabase.co`): typeof fetch {
-  const allowed = new Set([projectOrigin, 'https://api.anthropic.com']);
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (!allowed.has(url.origin) || url.username || url.password) throw new Error('The writer\'s network destination is not approved');
+    if (!writerAllows(url, projectOrigin)) throw new Error('The writer\'s network destination is not approved');
     return base(input, { ...init, redirect: 'error' });
   };
 }

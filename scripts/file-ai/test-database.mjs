@@ -9,7 +9,13 @@ await db.exec(`
  CREATE SCHEMA auth; CREATE SCHEMA app_private;
  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.user',true),'')::uuid $$;
  CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.admin',true),'false')='true' $$;
- CREATE FUNCTION public.wassell_can_access_file(uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT app_private.is_foundation_administrator() $$;
+ CREATE FUNCTION public.wassell_can_access_file(uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+ -- has(kind, key): the keys the test's person holds, from test.keys (AGENTS.md: system owners pass in the real one).
+ CREATE FUNCTION app_private.has(p_kind text, p_key text) RETURNS boolean LANGUAGE sql AS $$ SELECT p_kind || ':' || p_key = ANY(string_to_array(coalesce(current_setting('test.keys',true),''),',')) $$;
+ CREATE TABLE app_permission_catalog(key text PRIMARY KEY,workspace_kind text,scoped boolean,external boolean,label_en text,label_ar text,sort int);
+ CREATE TABLE app_workspaces(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text);
+ CREATE TABLE app_workspace_roles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid REFERENCES app_workspaces,key text);
+ CREATE TABLE app_workspace_role_permissions(role_id uuid REFERENCES app_workspace_roles,permission_key text,scope text,PRIMARY KEY(role_id,permission_key));
  CREATE TABLE models(id uuid PRIMARY KEY,name text);
  CREATE TABLE records(id uuid PRIMARY KEY,model_id uuid REFERENCES models,data jsonb);
  CREATE TABLE files(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uploaded_by_user_id uuid,title text,original_name text,kind text,mime_type text,document_type text,size_bytes bigint,
@@ -90,6 +96,15 @@ END $function$;
  ALTER TABLE files DISABLE TRIGGER files_enqueue_enrichment;
 `);
 await db.exec(readFileSync(new URL('../../supabase/migrations/20261006071240_file_ai_autolink.sql', import.meta.url),'utf8'));
+// AI-21: roles holding files.manage before the release; only they get files.ai_review.
+await db.exec(`INSERT INTO app_workspaces(kind) VALUES ('technical'),('sales');
+ INSERT INTO app_workspace_roles(workspace_id,key) SELECT id,'keeper' FROM app_workspaces WHERE kind='technical';
+ INSERT INTO app_workspace_roles(workspace_id,key) SELECT id,'reader' FROM app_workspaces WHERE kind='technical';
+ INSERT INTO app_workspace_roles(workspace_id,key) SELECT id,'seller' FROM app_workspaces WHERE kind='sales';
+ INSERT INTO app_workspace_role_permissions SELECT id,'files.manage','all' FROM app_workspace_roles WHERE key IN ('keeper','seller');
+ INSERT INTO app_workspace_role_permissions SELECT id,'files.search','all' FROM app_workspace_roles WHERE key='reader';`);
+await db.exec(readFileSync(new URL('../../supabase/migrations/20261112500007_files_ai_review_permission.sql', import.meta.url),'utf8'));
+await db.exec(readFileSync(new URL('../../supabase/migrations/20261112500007_files_ai_review_permission.sql', import.meta.url),'utf8'));
 const user=crypto.randomUUID(),model=crypto.randomUUID(),devModel=crypto.randomUUID(),project=crypto.randomUUID(),other=crypto.randomUUID(),developer=crypto.randomUUID();
 await db.query("INSERT INTO models VALUES($1,'all_projects'),($2,'developers')",[model,devModel]);
 await db.query("INSERT INTO records VALUES($1,$2,$3),($4,$2,$5),($6,$7,$8)",[project,model,{project_name:'Synthetic project'},other,{project_name:'Other synthetic project'},developer,devModel,{name:'Synthetic developer'}]);
@@ -129,9 +144,30 @@ assert.equal(await scalar('SELECT primary_category FROM files WHERE id=$1',[f]),
 assert.equal(await scalar("SELECT has_function_privilege('anon','public.file_enrichment_complete(uuid,jsonb)','execute')"),false);
 assert.equal(await scalar("SELECT has_function_privilege('authenticated','public.file_enrichment_claim_next(text)','execute')"),false);
 assert.equal(await scalar("SELECT has_function_privilege('authenticated','public.file_enrichment_peek(uuid[])','execute')"),true);
-assert.equal(Number(await scalar('SELECT file_ai_review_count()')),0,'unapproved users cannot inspect review count');
-await assert.rejects(db.query('SELECT file_suggestions_approve($1)',[f]),/Administrator required/);
+// AI-21: files.ai_review, not the administrator check or files.manage, opens the five review functions.
+const cat=(await db.query("SELECT workspace_kind,label_ar,label_en FROM app_permission_catalog WHERE key='files.ai_review'")).rows[0];
+assert.deepEqual(cat,{workspace_kind:'technical',label_ar:'مراجعة اقتراحات الذكاء الاصطناعي للملفات',label_en:'Review file AI suggestions'});
+const seeded=(await db.query("SELECT r.key FROM app_workspace_role_permissions p JOIN app_workspace_roles r ON r.id=p.role_id WHERE p.permission_key='files.ai_review' ORDER BY 1")).rows.map(r=>r.key);
+assert.deepEqual(seeded,['keeper'],'seeded once, to the Technical roles that held files.manage only');
+const as=(keys)=>db.query("SELECT set_config('test.keys',$1,false)",[keys]);
+const denied=async(why)=>{
+ assert.equal(Number(await scalar('SELECT file_ai_review_count()')),0,why+': no count');
+ assert.equal((await db.query('SELECT * FROM file_ai_review_queue()')).rows.length,0,why+': no list');
+ assert.deepEqual(await scalar('SELECT file_enrichment_peek($1)',[[f]]),[],why+': no peek');
+ await assert.rejects(db.query('SELECT file_suggestions_approve($1)',[f]),/Permission required/,why+': cannot approve');
+ await assert.rejects(db.query('SELECT file_suggestions_dismiss($1)',[f]),/Permission required/,why+': cannot dismiss');
+};
+await denied('nobody');
 await db.query("SELECT set_config('test.admin','true',false)");
+await denied('the inherited administrator check alone');
+await db.query("SELECT set_config('test.admin','false',false)");
+await as('technical:files.manage,technical:files.search');await denied('files.manage without files.ai_review');
+await as('technical:files.ai_review');
 assert.ok(Number(await scalar('SELECT file_ai_review_count()'))>0);
-console.log('PASS PostgreSQL: upload/claim kill switches, unique auto-link, ambiguous staging, developer-only, existing links, late completion, human edits and review permissions.');
+assert.ok((await db.query('SELECT * FROM file_ai_review_queue()')).rows.length>0);
+assert.equal((await scalar('SELECT file_enrichment_peek($1)',[[f]])).length,1);
+assert.ok(Number(await scalar('SELECT file_suggestions_approve($1)',[f]))>0,'a role with files.ai_review approves');
+const g=await upload();await finish(g,[]);
+assert.ok(Number(await scalar('SELECT file_suggestions_dismiss($1)',[g]))>0,'and dismisses');
+console.log('PASS PostgreSQL: upload/claim kill switches, unique auto-link, ambiguous staging, developer-only, existing links, late completion, human edits and files.ai_review on all five review functions.');
 } catch(e) { console.error(e.message, e.where ?? ''); process.exitCode=1; } finally { await db.close(); }

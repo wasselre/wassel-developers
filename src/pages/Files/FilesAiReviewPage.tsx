@@ -18,6 +18,7 @@ import {
   AlertTriangle, Check, ExternalLink, FileText, Film, Image as ImageIcon, Link2, Loader2, Music, Pencil, Sparkles, Unlink, X,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { useHas } from '@/lib/access/useAccess';
 import Button from '@/components/ui/Button';
 import type {
   AiReviewRow, AppRecord, BusinessFileRow, FileDocumentTypeRow, FileVocabRow, FileRow, FileLinkedRecord,
@@ -56,6 +57,8 @@ export default function FilesAiReviewPage() {
   const { t } = useTranslation();
   const isAr = useAppStore((s) => s.language === 'ar');
   const addToast = useAppStore((s) => s.addToast);
+  // The page opens with files.ai_review (PAGE_GRANTS); approving and dismissing need it too.
+  const canReview = useHas('technical', 'files.ai_review');
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
 
@@ -223,6 +226,7 @@ export default function FilesAiReviewPage() {
   }, []);
 
   const decide = useCallback(async (row: AiReviewRow, accept: boolean) => {
+    if (!canReview) return;
     setBusyIds((cur) => new Set(cur).add(row.id));
     try {
       if (accept) await approveAiSuggestions(row.id);
@@ -233,7 +237,7 @@ export default function FilesAiReviewPage() {
     } finally {
       setBusyIds((cur) => { const n = new Set(cur); n.delete(row.id); return n; });
     }
-  }, [removeRow]);
+  }, [canReview, removeRow]);
 
   const attachLink = useCallback(async (row: AiReviewRow, s: LinkSuggestion) => {
     const key = `${row.id}:${s.record_id}`;
@@ -264,6 +268,7 @@ export default function FilesAiReviewPage() {
   }, [models, addToast, t]);
 
   const approveAll = useCallback(async () => {
+    if (!canReview) return;
     setBulkBusy(true);
     try {
       // Sequential: the RPC is one row-locked UPDATE; a burst would just contend.
@@ -273,7 +278,7 @@ export default function FilesAiReviewPage() {
       }
       addToast(t('files.ai_review.approved_all'), 'success');
     } finally { setBulkBusy(false); }
-  }, [rows, removeRow, addToast, t]);
+  }, [canReview, rows, removeRow, addToast, t]);
 
   const openPreview = useCallback(async (fileId: string) => {
     try {

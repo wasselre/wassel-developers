@@ -89,7 +89,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   workflows: { kind: 'technical', key: 'workflows.manage' },
   workflow_runs: { kind: 'technical', key: 'workflows.view', or: [['technical', 'workflows.manage']] },
   logs: { kind: 'technical', key: 'logs.view' },
-  files_ai_review: { kind: 'technical', key: 'files.manage' },
+  files_ai_review: { kind: 'technical', key: 'files.ai_review' },
   // The library around workspaces (docs/library.md): all files for the people who look after
   // material, then one shelf per workspace. Row security still decides every file each one shows.
   files_library: { kind: 'technical', key: 'files.search', or: [['technical', 'files.manage']] },

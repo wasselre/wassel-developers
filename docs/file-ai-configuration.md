@@ -1,71 +1,88 @@
-# Alkhoyool automatic file AI
+# File AI
 
-This is the owner-authorized port of Wassel's file enrichment and automatic project linking. The dedicated runtime is `worker/src/fileAi.ts`; the application-wide worker and unrelated external integrations remain disabled. Deployment and live upload evidence are recorded on the shared session board. The older `config/file-ai-verification.json` is the timestamped provider-only check from before activation.
+File AI reads what a company uploads (photos, PDFs, audio and video), writes Arabic tags, a description and
+the library's classifications as suggestions, and links a file to its project when exactly one project's
+name is visible in it. People review the suggestions in Files → «مراجعة الذكاء الاصطناعي». It is one of the
+product's AI features (`file_tagging` in `app_ai_features`), metered and capped like the others
+(`docs/ai-billing.md`).
 
-## Source implementation
+## How a file is read
 
-Inspected Wassel Git objects at `165f74499656685df81ebf6118fbb958380ac860`. Its original analyzer blob was `ac33cde90fac39c823d3333fe8f7c16fdc5ed5fb`, identical to the audited Alkhoyool import. No Wassel database, uploaded files or business records were accessed. Current source-database model overrides were not inspected.
+Upload → the `files` insert trigger queues one job in `file_enrichment_jobs` (only while the company's
+`file_enrichment_settings.is_enabled` is on, and never for social intake) → the worker claims it → reads it →
+`file_enrichment_complete` saves the result.
 
-The flow is: private upload -> files insert trigger -> file_enrichment_jobs -> worker analysis -> file_enrichment_complete. The analyzer returns `link_suggestions` from the existing deterministic `file_link_suggest` RPC. Wassel's August 31 auto-link migration filters those suggestions to all_projects and automatically links exactly one distinct matching project. Multiple project candidates remain staged for review. Developer-only matches remain suggestions. Existing file links are preserved. Names must be visible in the uploaded content; the AI is instructed not to guess them.
+- **Model:** Anthropic `claude-haiku-4-5-20251001`, at most 800 output tokens, the forced `propose_metadata`
+  tool, Arabic output (`config/file-ai.json` `analysis`). The candidate replacement is Haiku 5.5 with effort
+  `low`, so its thinking does not use up the 800-token answer; it is not switched until the comparison of
+  AI-06 reports (owner decision, 2026-11-12).
+- **Images:** normalized with ffmpeg to a JPEG of at most 1600 px. **PDFs:** sent as document blocks,
+  scanned PDFs included, up to 20 MiB. **Audio and video:** speech through fal's `fal-ai/wizper` with the
+  language detected, segment timestamps; up to six video frames; media up to 400 MiB. An existing
+  transcript is never overwritten. **Word and PowerPoint:** classified by kind only, their content is not read.
+- **Links:** the analyzer returns `link_suggestions` from `file_link_suggest`. Exactly one matching project
+  is linked automatically (`auto_link_enabled`); several candidates, or a developer match, stay as
+  suggestions. An existing link always wins. The model is told never to guess a name that is not visible.
+- **Human decisions win:** a field a person approved or changed is never overwritten, on a first read or a
+  re-read (`file_metadata_provenance`).
+- **Every call is metered first:** each provider call takes a hold on the company's AI budget for
+  `file_tagging`. A closed budget makes the job wait with its attempt given back; a company whose plan does
+  not offer file AI gets the job closed as `feature_not_offered` (`worker/src/fileAi/refusal.ts`).
+- No existing files are read in bulk: there is no automatic backfill.
 
-Alkhoyool's imported completion function incorrectly expected `detected_names`, which the analyzer does not return, and treated the JSON matcher as a table. The forward migration restores the source `link_suggestions` contract. It uses array_agg to select the unique UUID instead of the source min(uuid), which is not a standard PostgreSQL aggregate. It preserves the inherited re-read semantics and protects both human-approved and human-modified descriptions and axes. Newly added subjects receive provenance. No existing files are automatically backfilled.
+## Where it runs
 
-## Same providers and models
+File AI is one lane of the company's combined AI worker (`infra/ai-worker`, `worker/src/aiWorker.ts`, task
+AI-20). The database wakes the worker when a job is queued, and the worker stops itself after five idle
+minutes. The lane's own entry (`worker/src/fileAi.ts`) and its retired always-on app (`infra/file-ai`)
+remain for reference until the combined worker is live.
 
-- Anthropic `claude-haiku-4-5-20251001`, max_tokens 800, forced `propose_metadata` tool, Arabic metadata, closed live allowlists.
-- Images: ffmpeg normalization to bounded 1600px JPEG. PDFs: Anthropic document blocks, including scanned PDFs, up to 20 MiB.
-- Audio/video: same ffmpeg and `fal-ai/wizper` helpers, explicit language null for auto-detection, segment timestamps. Video samples up to six frames; media cap is 400 MiB. Transcripts are retained without overwriting an existing transcript.
-- DOCX/PPTX: source behavior is a kind-based classification fallback, without content reading. Oversized or unreadable files may receive fallback metadata; a meaningful visible project name is needed for automatic linking.
-- Optional image-v2 routing remains off in this dedicated worker. The live Wassel role configuration was not accessed.
+- **Capability:** `config/file-ai.json` `activation.enabled` with scope `file-enrichment-only`. The worker
+  checks the application, that `SUPABASE_URL` is exactly this company's project, that the service-role
+  credential belongs to that project, and that `APP_ANTHROPIC_API_KEY` (or the legacy `ANTHROPIC_API_KEY`) and
+  `FAL_KEY` are set (`worker/src/fileAi/capability.ts`).
+- **Network:** this company's project, `api.anthropic.com` and `queue.fal.run`, redirects refused.
+- **Storage:** buckets stay private. Extracted audio goes to `marketing-assets/file-ai/tmp` with a
+  ten-minute signed URL and is removed after success or failure; a sweep removes anything older than an hour
+  in that folder only.
+- **Queue:** one job at a time; the enqueue and the claim both honour `is_enabled`; a job running for 30
+  minutes is failed by the watchdog. Media are buffered in memory, so the machine has 2 GB.
 
-The owner explicitly authorized reuse of ANTHROPIC_API_KEY and FAL_KEY. Only these two provider credentials were reused. Database, Auth, storage and service-role credentials belong to independent Alkhoyool project `bcarvwvdwybriatohjoz`. Private values remain outside Git, browser builds and command arguments.
+## Who may review
 
-## Narrow runtime and storage adapters
+The review list, its count, the progress shown after an upload, «قبول» and «تجاهل» check the Technical
+permission `files.ai_review` («مراجعة اقتراحات الذكاء الاصطناعي للملفات», "Review file AI suggestions"),
+in the database (`file_ai_review_queue`, `file_ai_review_count`, `file_enrichment_peek`,
+`file_suggestions_approve`, `file_suggestions_dismiss`; migration
+`20261112500007_files_ai_review_permission.sql`), in the Files tab (`PAGE_GRANTS` `files_ai_review`) and on
+the buttons. It was seeded to every role that held `files.manage`, so nobody's access changed; the company
+switches it per role in Technical → Roles. System owners pass. The worker's functions are for the service
+role only, and file-specific reads and writes still pass `wassell_can_access_file`. Usage rights stay
+suggestions that a person must review before a file is published.
 
-`config/file-ai.json` enables only the file-enrichment capability. Startup validates the application, exact database origin, service-role JWT project claims, required provider keys and fal endpoint/model. Network requests permit only the independent project, Anthropic and fal queue, with redirects rejected. The runtime never imports the all-purpose index or starts other queues.
+## Switching it on for a company
 
-Alkhoyool's storage buckets remain private. Temporary extracted audio lives under `marketing-assets/file-ai/tmp`, uses a ten-minute signed URL and is removed after success or failure. A sweep recovers objects older than one hour in that namespace only. No public-bucket switch is needed.
+1. The company's plan offers file AI (`ai_file`) and its AI budget is set (`docs/ai-billing.md`).
+2. The company's AI worker exists (`scripts/fleet/ai-worker.mjs`) and its vault holds `ai_worker_url` and
+   `ai_worker_secret` (`infra/ai-worker/README.md`).
+3. Turn on `file_enrichment_settings.is_enabled`, and `auto_link_enabled` if single-project links should be
+   made automatically.
 
-The database enqueue and claim both honor is_enabled. The auto-link setting is separately controlled. Disabling analysis stops new enqueues and claims; a previously claimed job may finish. One worker drains the file queue every three seconds, with the inherited five-minute watchdog. There is no automatic backfill or job-retry campaign. The VM has 2 GiB to accommodate the inherited buffered media path.
+To stop it, turn `is_enabled` off: nothing new is queued or claimed, and a job already running may finish.
+Metadata already written and links already made stay for a person to correct.
 
-The reviewed migration initially leaves settings disabled. Deploy the worker and verify its health before turning on is_enabled and auto_link_enabled. AI Review RPCs are restored for the approved Alkhoyool administrator; worker RPCs remain service-only. Classification rights remain suggestions requiring human review for publishing eligibility.
+## Checks
 
-Supabase's advisor flags the five authenticated SECURITY DEFINER review RPCs. Their authenticated grants are intentional for the existing UI; each checks the approved administrator identity, and file-specific reads/writes also preserve the inherited access check. The live rollback test verifies an unapproved signed-in caller receives no review data and cannot approve or dismiss. Anonymous callers have no execute grant. Existing Sales RPC-only table notices are unchanged.
-
-## Verification
-
-```powershell
-node scripts/check-file-ai-config.mjs
+```sh
 node scripts/file-ai/test-database.mjs
-node --import ./worker/node_modules/tsx/dist/loader.mjs scripts/file-ai/test-runtime.mjs
-powershell -NoProfile -File scripts/verify-session.ps1
+node --experimental-strip-types scripts/file-ai/test-runtime.mjs
+npx vitest run worker/src/aiWorker
+node scripts/ai-worker/test-database.mjs
 ```
 
-Database tests use actual PostgreSQL in PGlite with a minimal inherited schema contract. They cover disabled uploads/claims, single-project linking, ambiguous staging, developer-only results, existing relationships, late completion, human edits and review permissions. Runtime tests cover resource binding, network restrictions and private-audio cleanup after success/failure. These are local tests, separate from production evidence.
-
-The paid provider-access check uses synthetic menus and suppresses metering writes; it proves provider access, not end-to-end activation:
-
-```powershell
-node --env-file=.env.file-ai.local --import ./worker/node_modules/tsx/dist/loader.mjs scripts/file-ai/verify-provider-access.mjs
-```
-
-The release-only live check signs in with the independently provisioned administrator, uploads a synthetic image through the same storage/insert contract as the browser, verifies queue completion and its expected automatic project link, then verifies an ambiguous duplicate-name case. It does not manually enqueue or link the files. Disposable records and storage are removed and the verification session is signed out:
-
-```powershell
-node scripts/file-ai/verify-live-upload.mjs
-```
-
-## Deployment and rollback
-
-Marketing released its broad files reservation and retained only its approved-media BEFORE UPDATE/DELETE guard. This session owns the inherited AFTER INSERT enrichment trigger and preserves social_intake exclusion. Coordinate all shared migrations/releases through `docs/session-process.md`; never edit another session's worktree or apply its pending migration.
-
-The independent Fly app is `app-file-ai`, using `infra/file-ai/fly.toml`. The Docker context is allowlisted and excludes all environment files. Its image contains source/configuration only; runtime keys are imported through stdin. Deploy commands require this branch's release lock, a clean reviewed commit and the bound independent project:
-
-```powershell
-node scripts/file-ai/deploy-worker.mjs --create
-node scripts/file-ai/deploy-worker.mjs
-```
-
-Apply only the CLI-created forward migration after reconciling live history under the release lock. Verify the worker's /healthz SHA/project, activate settings, run the real upload test, push the reviewed Alkhoyool main revision, verify Vercel READY/production alias and /api/version, and verify CI before releasing the lock. Never report deployment based on key presence or a local build.
-
-Rollback first disables is_enabled and auto_link_enabled in the independent settings row, then stops or replaces only this file worker. Keep the additive schema compatible with the app. Existing metadata and ordinary document links are retained for deliberate human correction.
+The database test runs real PostgreSQL (PGlite) with the inherited functions: switched-off uploads and
+claims, single-project links, ambiguous and developer-only suggestions, existing links, late completion,
+human edits, and `files.ai_review` on all five review functions. The runtime test covers the project binding,
+the network allowlist and the private-audio cleanup. `scripts/file-ai/verify-provider-access.mjs` (a paid
+provider check with synthetic input) and `scripts/file-ai/verify-live-upload.mjs` (a synthetic upload on a
+company's own project) are release checks, run only on an explicit release.

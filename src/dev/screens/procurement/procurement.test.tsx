@@ -79,8 +79,11 @@ describe('Procurement requests and orders on the design standard', () => {
     // A moment from the database keeps its offset and is shown in Riyadh time.
     expect(whenWords('2026-11-12T13:30:00+00:00', 'ar', now)).toContain('4:30');
     expect(lateAfter('2026-11-12', now.getTime())).toBe(0);
-    expect(lateAfter('2026-11-10', now.getTime())).toBeGreaterThan(86_400_000);
-    expect(lateLine('مطلوب قبل', '2026-11-10', 'ar', now.getTime())).toBe('مطلوب قبل الثلاثاء 10 نوفمبر · متأخرة يوماً');
+    // C4: date-only deadlines count whole Riyadh calendar days, at least one: yesterday is a day late, never hours.
+    expect(lateAfter('2026-11-10', now.getTime())).toBe(2 * 86_400_000);
+    expect(lateLine('مطلوب قبل', '2026-11-11', 'ar', now.getTime())).toBe('مطلوب قبل الأربعاء 11 نوفمبر · متأخرة يوماً');
+    expect(lateLine('مطلوب قبل', '2026-11-09', 'ar', now.getTime())).toBe('مطلوب قبل الاثنين 9 نوفمبر · متأخرة 3 أيام');
+    expect(lateLine('Need by', '2026-11-11', 'en', new Date('2026-11-12T00:30:00+03:00').getTime())).toBe('Need by Wednesday 11 November · 1 day late');
     expect(lateLine('Need by', '2026-11-20', 'en', now.getTime())).toBeUndefined();
   });
 

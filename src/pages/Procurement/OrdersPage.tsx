@@ -9,7 +9,7 @@
  * forms are form pages (L4); reasons, terms, evidence and every step that cannot be undone open as a sheet or the
  * standard confirmation (L5, P3.2). What is open is kept in the URL with each list's search and chips (F5).
  */
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useMemo, useRef, useState } from 'react';
 import { companyLogoUrl, companyProfileNow } from '@/lib/companyProfile/client';
 import { useHas } from '@/lib/access/useAccess';
 import { EVIDENCE_HINT_WORDS, RECEIVER_OFF_WORDS } from '@/lib/handoffs/api';
@@ -29,10 +29,11 @@ import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States'
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { icons } from '@/components/ui/standard/icons';
 import { searchMatches } from '@/components/ui/standard/search';
+import { useDraft } from '@/components/ui/standard/useDraft';
 import { useListState } from '@/components/ui/standard/useListState';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import {
-  type Loaded, ActionFailure, AmountParts, AmountShort, Card, Chip, Day, HistoryButton, LineTable, LoadFailure, Money, Note, OffNote, OneFile,
+  type Loaded, ActionFailure, AmountParts, CapNote, Code, countText, openedHere, useFocusTitle, writeParams, AmountShort, Card, Chip, Day, HistoryButton, LineTable, LoadFailure, Money, Note, OffNote, OneFile,
   PhoneBack, PhoneBottom, ProcFiles, QtyUnit, ReasonSheet, When, asciiNumber, lateLine, procMoney, riyadhToday, useConfirmed, useKeepScroll,
   useProcAction, useProcData, useProcWords,
 } from './standardParts';
@@ -65,17 +66,41 @@ export default function OrdersPage() {
   const form = rec.extras.form ?? '';
   const showingList = !order && !delivery;
   const rememberScroll = useKeepScroll(showingList);
-  const open = (patch: Partial<Record<'order' | 'delivery' | 'receipt' | 'form', string>>) => {
-    if (showingList) rememberScroll();
-    for (const name of ['order', 'delivery', 'receipt', 'form'] as const) rec.setExtra(name, patch[name] ?? '');
+  // C1: each step into a record or form is a history entry, so system back returns to where the person was.
+  const go = (next: Opened, mode: 'push' | 'replace' | 'set') => {
+    if (mode !== 'set') writeParams(Object.fromEntries(OPENED_NAMES.map((name) => [`proc-open-x-${name}`, next[name] ?? ''])), mode);
+    for (const name of OPENED_NAMES) rec.setExtra(name, next[name] ?? '');
   };
-  const toList = () => open({});
-  const deliveryOrder = deliveries.data?.orders.find((o) => o.id === delivery) ?? null;
+  /** Back one step: the browser's own back when this screen opened the step, else straight to `fallback`. */
+  const back = (fallback: Opened) => {
+    if (openedHere()) window.history.back();
+    else go(fallback, 'set');
+  };
+  const open = (next: Opened) => {
+    if (showingList) rememberScroll();
+    go(next, 'push');
+  };
+  const toList = () => back({});
+  // BW-1 / RV-1: a delivery that left the open list (its last receipt completed it) is looked up among the complete
+  // ones, and the last one seen stays on screen meanwhile, so a successful finalise never ends on a failure.
+  const found = deliveries.data?.orders.find((o) => o.id === delivery) ?? null;
+  const missing = Boolean(delivery && deliveries.data && !found);
+  const completed = useProcData((api) => (missing ? api.deliveries({ complete: true }) : Promise.resolve(null)), [missing, deliveries.data]);
+  const lastSeen = useRef<DeliveryOrder | null>(null);
+  const deliveryOrder = found ?? completed.data?.orders.find((o) => o.id === delivery) ?? (lastSeen.current?.id === delivery ? lastSeen.current : null);
+  if (deliveryOrder) lastSeen.current = deliveryOrder;
+  const deliveryLoad: Loaded<DeliveriesData> = missing && !completed.data ? { ...completed, data: deliveries.data, error: completed.error } : deliveries;
+  const nav: DeliveryNav = {
+    push: (p) => go({ delivery, ...p }, 'push'),
+    replace: (p) => go({ delivery, ...p }, 'replace'),
+    back: (p) => back({ delivery, ...p }),
+    list: () => go({}, 'replace'),
+  };
 
   return <div className="proc-std" dir={dir} aria-label={t('الأوامر والاستلام', 'Orders & deliveries')}>
-    {order && <OrderRecord id={order} form={form} onBack={toList} setForm={(f) => rec.setExtra('form', f)} onChanged={() => void orders.reload()} />}
-    {delivery && <DeliveryArea loaded={deliveries} order={deliveryOrder} receiptId={receipt} form={form} canReceive={receives}
-      onBack={toList} open={(patch) => open({ delivery, ...patch })} />}
+    {order && <OrderRecord id={order} form={form} onBack={toList} setForm={(f) => (f ? go({ order, form: f }, 'push') : back({ order }))} onChanged={() => void orders.reload()} />}
+    {delivery && <DeliveryArea loaded={deliveryLoad} settling={missing && completed.loading} order={deliveryOrder} receiptId={receipt} form={form} canReceive={receives}
+      onBack={toList} nav={nav} />}
     <div className="proc-std" hidden={!showingList}>
       <PageTop title={t('الأوامر والاستلام', 'Orders & deliveries')} phone={narrow} />
       {seesOrders
@@ -89,6 +114,12 @@ export default function OrdersPage() {
   </div>;
 }
 
+const OPENED_NAMES = ['order', 'delivery', 'receipt', 'form'] as const;
+type Opened = Partial<Record<(typeof OPENED_NAMES)[number], string>>;
+type DeliveryStep = { receipt?: string; form?: string };
+/** Steps inside an open delivery: into a receipt or form (push), a saved form into its receipt (replace), back. */
+interface DeliveryNav { push: (p: DeliveryStep) => void; replace: (p: DeliveryStep) => void; back: (p: DeliveryStep) => void; list: () => void }
+
 function listStatus(loaded: { data: unknown; error: string }): ScreenStatus {
   return loaded.data ? 'ready' : loaded.error ? 'failed' : 'loading';
 }
@@ -99,15 +130,17 @@ interface OrderRow extends DataRow { o: ProcOrder }
 
 function OrdersList({ loaded, list, onOpen }: { loaded: Loaded<{ orders: ProcOrder[]; can: { issue: boolean; on: boolean } } | null>; list: ListState; onOpen: (id: string) => void }) {
   const { t, isAr, language } = useProcWords();
+  const narrow = useNarrowScreen();
   const data = loaded.data;
   const now = Date.now();
+  const blockerChips = (o: ProcOrder) => o.gates.blockers.map((b) => <Chip key={b} tone={BLOCKING.has(b) ? 'danger' : 'sand'}>{word(BLOCKERS, b, isAr)}</Chip>);
   const rows: OrderRow[] = (data?.orders ?? [])
     .filter((o) => searchMatches(list.search, o.number, supplierName(o.supplier, true), supplierName(o.supplier, false), o.project?.name ?? '', o.cost_code ?? ''))
     .map((o) => ({ id: o.id, o }));
   const columns: DataColumn<OrderRow>[] = [
     { key: 'order', label: t('الأمر', 'Order'), kind: 'text', primary: true, phone: 'title', value: (row) => row.o.number,
       render: ({ o }) => <span className="flex flex-col items-start gap-1">
-        <span><Num>{o.number}</Num> <Num className="text-sm font-medium text-brand-earth">{`v${o.version}`}</Num></span>
+        <span><Code>{o.number}</Code> <Code className="text-sm font-medium text-brand-earth">{`v${o.version}`}</Code></span>
         <span className="text-sm font-medium text-brand-earth break-words">{supplierName(o.supplier, isAr)}</span>
       </span> },
     { key: 'total', label: t('الإجمالي شامل الضريبة', 'Total with VAT'), kind: 'money', phone: 'number', value: (row) => Number(row.o.amount.total),
@@ -117,10 +150,12 @@ function OrdersList({ loaded, list, onOpen }: { loaded: Loaded<{ orders: ProcOrd
         <Chip tone={o.status === 'issued' ? 'success' : o.status === 'draft' ? 'sand' : 'quiet'}>{word(ORDER_STATUS, o.status, isAr)}</Chip>
         {o.reissue_needed && <Chip tone="sand">{t('تغيير ينتظر الإصدار', 'Change waiting to be issued')}</Chip>}
         {o.receiving && <Chip tone={o.receiving === 'received' ? 'success' : 'sand'}>{word(RECEIVING, o.receiving, isAr)}</Chip>}
+        {/* UIR-2: on a phone card what the order waits for joins the chip row, which has the card's full width. */}
+        {narrow && blockerChips(o)}
       </span> },
-    { key: 'waiting', label: t('ما ينتظره', 'Waiting for'), kind: 'text', phone: 'fact',
+    { key: 'waiting', label: t('ما ينتظره', 'Waiting for'), kind: 'text', phone: false,
       value: (row) => row.o.gates.blockers.map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ') || '—',
-      render: ({ o }) => (o.gates.blockers.length ? <span className="flex flex-wrap gap-1">{o.gates.blockers.map((b) => <Chip key={b} tone={BLOCKING.has(b) ? 'danger' : 'sand'}>{word(BLOCKERS, b, isAr)}</Chip>)}</span> : <span>—</span>) },
+      render: ({ o }) => (o.gates.blockers.length ? <span className="flex flex-wrap gap-1">{blockerChips(o)}</span> : <span>—</span>) },
     { key: 'deliver', label: t('التسليم قبل', 'Deliver by'), kind: 'date', phone: 'fact', value: (row) => row.o.deliver_by ?? '' },
   ];
   const late = ({ o }: OrderRow) => {
@@ -132,11 +167,12 @@ function OrdersList({ loaded, list, onOpen }: { loaded: Loaded<{ orders: ProcOrd
   return <ScreenState status={listStatus(loaded)} loading={{ variant: 'list', label: t('جارٍ تحميل الأوامر', 'Loading the orders') }}
     failed={{ message: loaded.error, onRetry: loaded.retry, attempt: loaded.attempt }}>
     <div className="proc-std-stack">
-      <ListHead title={t('أوامر الشراء', 'Purchase orders')} count={data?.orders.length}
+      <ListHead title={t('أوامر الشراء', 'Purchase orders')} count={countText(data?.orders.length)}
         text={t('يصدر الأمر بعد الترسية والتمويل والمراجعة القانونية وحفظ ملفه.', 'An order goes out after its award, funding, legal review and its saved file.')}
         loading={loaded.loading} onReload={() => void loaded.reload()} />
       <LoadFailure loaded={loaded} />
       <OffNote on={data?.can.on} />
+      <CapNote count={data?.orders.length} />
       <ListControls views={[]} activeView="" onViewChange={() => undefined} search={list.search} onSearchChange={list.setSearch}
         searchLabel={t('بحث برقم الأمر أو المورد', 'Search by order number or supplier')} searchPlaceholder={t('بحث برقم الأمر أو المورد', 'Search by order number or supplier')}
         quickFilters={[{ key: 'closed', label: t('عرض الملغى', 'Show cancelled') }]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters}
@@ -149,7 +185,7 @@ function OrdersList({ loaded, list, onOpen }: { loaded: Loaded<{ orders: ProcOrd
 }
 
 /** A list's own heading under the tabs (h2), with its count, rule line and «تحديث». */
-function ListHead({ title, count, text, loading, onReload }: { title: string; count?: number; text: string; loading: boolean; onReload: () => void }) {
+function ListHead({ title, count, text, loading, onReload }: { title: string; count?: string | number; text: string; loading: boolean; onReload: () => void }) {
   const { t } = useProcWords();
   return <div className="proc-std-card__head">
     <div className="proc-std-stack" style={{ gap: 4 }}>
@@ -293,6 +329,7 @@ function OrderRecord({ id, form, onBack, setForm, onChanged }: { id: string; for
   const api = useContext(ProcApiContext);
   const confirmed = useConfirmed();
   const loaded = useProcData((a) => a.order(id), [id]);
+  const focusRef = useFocusTitle<HTMLDivElement>(`order-${id}-${form}`);
   const [sheet, setSheet] = useState<OrderSheet>(null);
   const action = useProcAction();
   const o = loaded.data;
@@ -305,15 +342,18 @@ function OrderRecord({ id, form, onBack, setForm, onChanged }: { id: string; for
   const can = o?.can ?? { edit: false, send: false, issue: false, revise: false, cancel: false, propose_variation: false, decide_variation: false, history: false };
   const g = o?.gates;
   const pending = o ? o.status === 'draft' || o.reissue_needed : false;
-  // L2.2 / P1.2: one main button: issue when every gate is met, else send for funding and legal review.
-  const sendMain = can.send && !(pending && can.issue);
+  // BW-3: Finance holding the money or Legal asking for changes is fixed by asking again with a new version.
+  const blocker = pending ? g?.blockers.find((b) => BLOCKING.has(b)) : undefined;
+  // L2.2 / P1.2: one main button: issue when every gate is met, else ask again when blocked, else send.
+  const reviseMain = Boolean(blocker) && can.revise && !(pending && can.issue);
+  const sendMain = can.send && !(pending && can.issue) && !reviseMain;
   const send = o && <Button tone={sendMain ? 'main' : 'secondary'} busy={action.busy === 'send'} disabled={action.busy !== null}
     onClick={() => void action.run('send', () => api.orderAction('send', { order_id: o.id, version: o.version }), done)}>{t('إرسال للتمويل والمراجعة القانونية', 'Send for funding and legal review')}</Button>;
   const approving = o && sheet && typeof sheet === 'object' && 'approve' in sheet ? (o.variations ?? []).find((v) => v.id === sheet.approve) : undefined;
-  return <div className="proc-std" dir={dir}>
+  return <div className="proc-std" dir={dir} ref={focusRef}>
     <PhoneBack label={listName} onBack={onBack} />
     <PageTop title={o ? <><Num>{o.number}</Num> <Num className="text-brand-earth">{`v${o.version}`}</Num></> : t('الأمر', 'Order')} phone={narrow}
-      subtitle={o ? <>{supplierName(o.supplier, isAr)} · {o.project?.name ?? '—'} · {t('رمز التكلفة', 'Cost code')} <bdi dir="ltr">{o.cost_code ?? '—'}</bdi> · {t('الشروط', 'Terms')}: {word(TERMS_MODE, o.terms_mode, isAr)}{o.standard_terms ? ` v${o.standard_terms.version}` : ''}</> : undefined}
+      subtitle={o ? <>{supplierName(o.supplier, isAr)} · {o.project?.name ?? '—'} · {t('رمز التكلفة', 'Cost code')} <Code>{o.cost_code ?? '—'}</Code> · {t('الشروط', 'Terms')}: {word(TERMS_MODE, o.terms_mode, isAr)}{o.standard_terms ? <> <Code>{`v${o.standard_terms.version}`}</Code></> : ''}</> : undefined}
       breadcrumb={[{ label: listName, href: window.location.pathname, onClick: onBack }, { label: o?.number ?? t('الأمر', 'Order') }]} />
     <ScreenState status={status} loading={{ variant: 'record-body', label: t('جارٍ تحميل الأمر', 'Loading the order') }}
       failed={{ message: loaded.error, onRetry: loaded.retry, attempt: loaded.attempt }}>
@@ -335,6 +375,10 @@ function OrderRecord({ id, form, onBack, setForm, onChanged }: { id: string; for
           {g.funding_handoff && <EvidenceBox h={g.funding_handoff} title={t('التمويل', 'Funding')} onDone={done} />}
           {g.legal_handoff && g.legal !== 'exempt' && <EvidenceBox h={g.legal_handoff} title={t('الشؤون القانونية', 'Legal')} onDone={done} />}
           {can.issue && <IssueBox o={o} onDone={done} />}
+          {reviseMain && blocker && <div className="proc-std-stack">
+            <p className="proc-std-consequence">{word(BLOCKERS, blocker, isAr)}: {t('عدّل ما طُلب ثم اطلب من جديد بنسخة جديدة.', 'Change what was asked, then ask again with a new version.')}</p>
+            <div className="proc-std-actions"><Button onClick={() => setSheet('revise')}>{t('طلب جديد بنسخة جديدة', 'Ask again with a new version')}</Button></div>
+          </div>}
           {sendMain && <div className="proc-std-actions">{send}</div>}
         </Card>}
         {o.status === 'issued' && <Note>{t('صدر', 'Issued')} <Num>{`v${o.issued_version}`}</Num> · {personName(o.issued_by, isAr)} · <When value={o.issued_at} /> · {t('التمويل', 'funding')}: {word(FUNDING_STATE, o.funding_mode, isAr)} · {t('القانونية', 'legal')}: {word(LEGAL_STATE, o.legal_mode, isAr)}
@@ -352,10 +396,10 @@ function OrderRecord({ id, form, onBack, setForm, onChanged }: { id: string; for
               { key: 'rejected', label: t('المرفوض', 'Rejected'), render: (l) => <QtyUnit qty={l.rejected} /> },
             ]} />
         </Card>
-        {(can.edit || (can.send && !sendMain) || can.revise || can.propose_variation || can.cancel || can.history) && <div className="proc-std-actions">
+        {(can.edit || (can.send && !sendMain) || (can.revise && !reviseMain) || can.propose_variation || can.cancel || can.history) && <div className="proc-std-actions">
           {can.edit && <Button tone="secondary" onClick={() => setSheet('terms')}>{t('الشروط والتسليم', 'Terms and delivery')}</Button>}
           {can.send && !sendMain && send}
-          {can.revise && <Button tone="secondary" onClick={() => setSheet('revise')}>{t('طلب جديد بنسخة جديدة', 'Ask again with a new version')}</Button>}
+          {can.revise && !reviseMain && <Button tone="secondary" onClick={() => setSheet('revise')}>{t('طلب جديد بنسخة جديدة', 'Ask again with a new version')}</Button>}
           {can.propose_variation && <Button tone="secondary" onClick={() => setForm('variation')}>{t('اقتراح تغيير مسعّر', 'Propose a priced change')}</Button>}
           {can.cancel && <Button tone="quiet" onClick={() => setSheet('cancel')}>{t('إلغاء المسودة', 'Cancel the draft')}</Button>}
           {can.history && <HistoryButton entity="order" id={o.id} />}
@@ -417,13 +461,18 @@ function decimalCheck(t: (ar: string, en: string) => string, optional: boolean) 
 
 function VariationForm({ o, onDone, onClose }: { o: ProcOrder; onDone: () => Promise<void>; onClose: () => void }) {
   const { t, dir } = useProcWords();
+  const focusRef = useFocusTitle<HTMLDivElement>(`variation-${o.id}`);
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
   const form = useStandardForm();
   const key = useMemo(() => procRequestKey(), []);
-  const [edits, setEdits] = useState<Record<string, { qty: string; unit_price: string }>>({});
-  const [added, setAdded] = useState<NewLine[]>([]);
-  const [reason, setReason] = useState('');
+  // UIR-7 / L4.4: what is typed stays as a draft for this order version.
+  const [draft, setDraft, clearDraft] = useDraft<{ edits: Record<string, { qty: string; unit_price: string }>; added: NewLine[]; reason: string }>(
+    `procurement-variation-${o.id}`, { edits: {}, added: [], reason: '' }, { baseVersion: String(o.version) });
+  const { edits, added, reason } = draft;
+  const setEdits = (next: typeof edits) => setDraft((d) => ({ ...d, edits: next }));
+  const setAdded = (next: NewLine[]) => setDraft((d) => ({ ...d, added: next }));
+  const setReason = (next: string) => setDraft((d) => ({ ...d, reason: next }));
   const [saved, setSaved] = useState(false);
   const action = useProcAction();
   const send = async () => {
@@ -433,20 +482,20 @@ function VariationForm({ o, onDone, onClose }: { o: ProcOrder; onDone: () => Pro
       changes: [...Object.entries(edits).map(([id, v]) => ({ order_line_id: id, ...(v.qty ? { qty: asciiNumber(v.qty) } : {}), ...(v.unit_price ? { unit_price: asciiNumber(v.unit_price) } : {}) })),
         ...added.map((n) => ({ new: { ...n, qty: asciiNumber(n.qty), unit_price: asciiNumber(n.unit_price) } }))],
     }));
-    if (ok) setSaved(true);
+    if (ok) { clearDraft(); setSaved(true); }
   };
   const title = t('اقتراح تغيير مسعّر', 'Propose a priced change');
   const sendButton = <Button fullWidth={narrow} busy={action.busy === 'variation'} disabled={saved} result={saved ? 'saved' : undefined} savable onResultEnd={() => void onDone()}
     onClick={() => void send()}>{t('إرسال للاعتماد', 'Send for approval')}</Button>;
   const setAddedAt = (i: number, patch: Partial<NewLine>) => setAdded(added.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  return <div className="proc-std" dir={dir}>
+  return <div className="proc-std" dir={dir} ref={focusRef}>
     <PhoneBack label={o.number} onBack={onClose} />
     <PageTop title={title} phone={narrow} breadcrumb={[{ label: t('أوامر الشراء', 'Purchase orders'), href: window.location.pathname, onClick: onClose }, { label: o.number, href: window.location.pathname, onClick: onClose }, { label: title }]} />
     <Note>{t('اقتراح تغيير مسعّر (يعتمده شخص آخر، ثم يُرسل للتمويل والمراجعة ويصدر من جديد)', 'Propose a priced change (someone else approves it; it then goes to funding, review and issue again)')}</Note>
     <ActionFailure action={action} />
     <StandardForm form={form} className="proc-std-stack" onSubmit={() => { void send(); }}>
       {(o.lines ?? []).map((l) => <div key={l.id} className="proc-std-line-form">
-        <div className="proc-std-line-form__head"><span>{l.description} <bdi dir="ltr">({l.qty} × {l.unit_price})</bdi></span></div>
+        <div className="proc-std-line-form__head"><span>{l.description}</span><span><QtyUnit qty={l.qty} unit={l.unit} /> × <Money value={l.unit_price} /></span></div>
         <FormRow keepTogether>
           <TextField label={t('الكمية الجديدة', 'New qty')} value={edits[l.id]?.qty ?? ''} inputMode="decimal" dir="ltr" validate={decimalCheck(t, true)}
             onChange={(v) => setEdits({ ...edits, [l.id]: { qty: v, unit_price: edits[l.id]?.unit_price ?? '' } })} />
@@ -517,6 +566,11 @@ function Deliveries({ loaded, list, canReceive, onOpen }: { loaded: Loaded<Deliv
         searchLabel={t('بحث برقم الأمر أو المورد', 'Search by order number or supplier')} searchPlaceholder={t('بحث برقم الأمر أو المورد', 'Search by order number or supplier')}
         quickFilters={[{ key: 'complete', label: t('عرض المكتمل', 'Show complete') }]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters}
         resultCount={rows.length} onClearFilters={list.clear} />
+      {/* BW-4: a search covers the open orders only; a fully received one is found with «عرض المكتمل». */}
+      {rows.length === 0 && list.search.trim() !== '' && !list.filters.includes('complete') && <div className="proc-std-row">
+        <p className="proc-std-quiet">{t('البحث يشمل الأوامر التي لم تُستلم كاملاً فقط.', 'The search covers orders not yet fully received.')}</p>
+        <Button tone="secondary" onClick={() => list.setFilters([...list.filters, 'complete'])}>{t('عرض المكتمل', 'Show complete')}</Button>
+      </div>}
       <DataList rows={rows} columns={columns} onOpen={(row) => onOpen({ delivery: row.id })} rowActions={actions} rowActionsLabel={t('إجراءات', 'Actions')}
         lateReason={({ o }) => (!o.complete && o.deliver_by ? lateLine(t('التسليم قبل', 'Deliver by'), o.deliver_by, language, now) : undefined)}
         quietRow={({ o }) => o.complete}
@@ -527,20 +581,20 @@ function Deliveries({ loaded, list, canReceive, onOpen }: { loaded: Loaded<Deliv
 }
 
 /** A delivery's order, one of its receipts, or a receipt form, by what is open. */
-function DeliveryArea({ loaded, order, receiptId, form, canReceive, onBack, open }: {
-  loaded: Loaded<DeliveriesData>; order: DeliveryOrder | null; receiptId: string; form: string; canReceive: boolean;
-  onBack: () => void; open: (patch: { receipt?: string; form?: string }) => void;
+function DeliveryArea({ loaded, settling, order, receiptId, form, canReceive, onBack, nav }: {
+  loaded: Loaded<DeliveriesData>; settling: boolean; order: DeliveryOrder | null; receiptId: string; form: string; canReceive: boolean;
+  onBack: () => void; nav: DeliveryNav;
 }) {
   const { t, dir } = useProcWords();
   const narrow = useNarrowScreen();
   const listName = t('الاستلام', 'Deliveries');
   const reload = () => void loaded.reload();
   if (order && form === 'receipt-new' && canReceive) {
-    return <ReceiptForm order={order} onClose={() => open({})} onDone={async (id) => { open({ receipt: id }); await loaded.reload(); }} />;
+    return <ReceiptForm order={order} onClose={() => nav.back({})} onDone={async (id) => { nav.replace({ receipt: id }); await loaded.reload(); }} />;
   }
-  if (order && receiptId) return <ReceiptRecord id={receiptId} order={order} form={form} open={open} onList={onBack} onChanged={reload} />;
-  if (order) return <DeliveryRecord order={order} canReceive={canReceive} onBack={onBack} open={open} loaded={loaded} />;
-  const status: ScreenStatus = loaded.data ? 'failed' : loaded.error ? 'failed' : 'loading';
+  if (order && receiptId) return <ReceiptRecord id={receiptId} order={order} form={form} nav={nav} onChanged={reload} />;
+  if (order) return <DeliveryRecord order={order} canReceive={canReceive} onBack={onBack} open={nav.push} loaded={loaded} />;
+  const status: ScreenStatus = loaded.data && !settling ? 'failed' : loaded.error ? 'failed' : 'loading';
   return <div className="proc-std" dir={dir}>
     <PhoneBack label={listName} onBack={onBack} />
     <PageTop title={listName} phone={narrow} breadcrumb={[{ label: listName, href: window.location.pathname, onClick: onBack }]} />
@@ -553,17 +607,18 @@ function DeliveryArea({ loaded, order, receiptId, form, canReceive, onBack, open
 
 function DeliveryRecord({ order: o, canReceive, onBack, open, loaded }: { order: DeliveryOrder; canReceive: boolean; onBack: () => void; open: (patch: { receipt?: string; form?: string }) => void; loaded: Loaded<DeliveriesData> }) {
   const { t, isAr, dir } = useProcWords();
+  const focusRef = useFocusTitle<HTMLDivElement>(`delivery-${o.id}`);
   const narrow = useNarrowScreen();
   const listName = t('الاستلام', 'Deliveries');
   const receive = canReceive && <Button icon={<icons.plus />} fullWidth={narrow} onClick={() => open({ form: 'receipt-new' })}>{t('تسجيل تسليم', 'Record a delivery')}</Button>;
-  return <div className="proc-std" dir={dir}>
+  return <div className="proc-std" dir={dir} ref={focusRef}>
     <PhoneBack label={listName} onBack={onBack} />
     <PageTop title={<Num>{o.number}</Num>} phone={narrow} action={receive || undefined}
       subtitle={<>{supplierName(o.supplier, isAr)} · {o.project?.name ?? '—'}{o.deliver_by && <> · {t('التسليم قبل', 'Deliver by')} <Day value={o.deliver_by} /></>}</>}
       breadcrumb={[{ label: listName, href: window.location.pathname, onClick: onBack }, { label: o.number }]} />
     <LoadFailure loaded={loaded} />
     <div className="proc-std-row"><Chip tone={o.complete ? 'success' : 'sand'}>{deliveryState(o, isAr)}</Chip></div>
-    {o.delivery_note && <Note>{o.delivery_note}</Note>}
+    {o.delivery_note && <Note>{t('ملاحظة التسليم:', 'Delivery note:')} {o.delivery_note}</Note>}
     <Card id="proc-delivery-lines" title={t('البنود', 'Lines')}>
       <LineTable<OrderLine> label={t('البنود', 'Lines')} rows={o.lines} rowKey={(l) => l.id} title={(l) => l.description}
         columns={[
@@ -590,15 +645,25 @@ interface LineQty { delivered: string; held: string; rejected: string; reason: s
 
 function ReceiptForm({ order, existing, onDone, onClose }: { order: DeliveryOrder; existing?: Receipt; onDone: (id: string) => Promise<void>; onClose: () => void }) {
   const { t, dir } = useProcWords();
+  const focusRef = useFocusTitle<HTMLDivElement>(`receipt-form-${order.id}-${existing?.id ?? 'new'}`);
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
   const form = useStandardForm();
   const key = useMemo(() => procRequestKey(), []);
-  const [f, setF] = useState({ delivered_on: existing?.delivered_on ?? riyadhToday(), delivery_ref: existing?.delivery_ref ?? '', note: existing?.note ?? '' });
-  const [q, setQ] = useState<Record<string, LineQty>>(() => Object.fromEntries(order.lines.map((l) => {
-    const r = existing?.lines.find((x) => x.order_line_id === l.id);
-    return [l.id, { delivered: r?.delivered ?? '', held: r?.held ?? '', rejected: r?.rejected ?? '', reason: r?.reason ?? '' }];
-  })));
+  // UIR-7 / L4.4: what is typed on site stays as a draft, by receipt and version (or by order for a new one).
+  const [draft, setDraft, clearDraft] = useDraft<{ f: { delivered_on: string; delivery_ref: string; note: string }; q: Record<string, LineQty> }>(
+    existing ? `procurement-receipt-${existing.id}` : `procurement-receipt-new-${order.id}`,
+    {
+      f: { delivered_on: existing?.delivered_on ?? riyadhToday(), delivery_ref: existing?.delivery_ref ?? '', note: existing?.note ?? '' },
+      q: Object.fromEntries(order.lines.map((l) => {
+        const r = existing?.lines.find((x) => x.order_line_id === l.id);
+        return [l.id, { delivered: r?.delivered ?? '', held: r?.held ?? '', rejected: r?.rejected ?? '', reason: r?.reason ?? '' }];
+      })),
+    },
+    { baseVersion: existing ? String(existing.version) : String(order.issued_version) });
+  const { f, q } = draft;
+  const setF = (next: typeof f) => setDraft((d) => ({ ...d, f: next }));
+  const setQ = (next: (cur: typeof q) => typeof q) => setDraft((d) => ({ ...d, q: next(d.q) }));
   const [savedId, setSavedId] = useState('');
   const action = useProcAction();
   const save = async () => {
@@ -610,16 +675,16 @@ function ReceiptForm({ order, existing, onDone, onClose }: { order: DeliveryOrde
       const r = await api.receiptAction('save', { ...(existing ? { id: existing.id, version: existing.version } : { order_id: order.id, request_key: key }), ...f, lines });
       id = r.id;
     });
-    if (ok) setSavedId(id || existing?.id || '');
+    if (ok) { clearDraft(); setSavedId(id || existing?.id || ''); }
   };
   const title = existing ? t('تعديل المسودة', 'Edit the draft') : t('تسجيل تسليم', 'Record a delivery');
   const back = existing ? existing.number : order.number;
   const saveButton = <Button fullWidth={narrow} busy={action.busy === 'receipt'} disabled={Boolean(savedId)} result={savedId ? 'saved' : undefined} savable
     onResultEnd={() => void onDone(savedId)} onClick={() => void save()}>{t('حفظ المسودة', 'Save the draft')}</Button>;
   const setLine = (id: string, patch: Partial<LineQty>) => setQ((cur) => ({ ...cur, [id]: { ...cur[id]!, ...patch } }));
-  return <div className="proc-std" dir={dir}>
+  return <div className="proc-std" dir={dir} ref={focusRef}>
     <PhoneBack label={back} onBack={onClose} />
-    <PageTop title={title} phone={narrow} subtitle={<Num>{order.number}</Num>}
+    <PageTop title={title} phone={narrow} subtitle={<Code>{order.number}</Code>}
       breadcrumb={[{ label: t('الاستلام', 'Deliveries'), href: window.location.pathname, onClick: onClose }, { label: back, href: window.location.pathname, onClick: onClose }, { label: title }]} />
     <Note>{t('تسليم (مسودة لا تحتسب حتى الاعتماد)', 'A delivery (a draft counts for nothing until finalised)')}</Note>
     <ActionFailure action={action} />
@@ -648,23 +713,30 @@ function ReceiptForm({ order, existing, onDone, onClose }: { order: DeliveryOrde
 
 function CorrectForm({ r, onDone, onClose }: { r: Receipt; onDone: () => Promise<void>; onClose: () => void }) {
   const { t, dir } = useProcWords();
+  const focusRef = useFocusTitle<HTMLDivElement>(`correct-${r.id}`);
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
   const form = useStandardForm();
-  const [q, setQ] = useState(Object.fromEntries(r.lines.map((l) => [l.order_line_id, { accepted: l.accepted, held: l.held, rejected: l.rejected }])));
-  const [reason, setReason] = useState('');
+  // UIR-7 / L4.4: the correction stays as a draft for this receipt version.
+  const [draft, setDraft, clearDraft] = useDraft<{ q: Record<string, { accepted: string; held: string; rejected: string }>; reason: string }>(
+    `procurement-correct-${r.id}`,
+    { q: Object.fromEntries(r.lines.map((l) => [l.order_line_id, { accepted: l.accepted, held: l.held, rejected: l.rejected }])), reason: '' },
+    { baseVersion: String(r.version) });
+  const { q, reason } = draft;
+  const setQ = (next: typeof q) => setDraft((d) => ({ ...d, q: next }));
+  const setReason = (next: string) => setDraft((d) => ({ ...d, reason: next }));
   const [saved, setSaved] = useState(false);
   const action = useProcAction();
   const save = async () => {
     if (!form.check()) return;
     const ok = await action.run('correct', () => api.receiptAction('correct', { id: r.id, version: r.version, reason,
       lines: Object.entries(q).map(([id, v]) => ({ order_line_id: id, accepted: asciiNumber(v.accepted), held: asciiNumber(v.held), rejected: asciiNumber(v.rejected) })) }));
-    if (ok) setSaved(true);
+    if (ok) { clearDraft(); setSaved(true); }
   };
   const title = t('تصحيح الاستلام', 'Correct the receipt');
   const saveButton = <Button fullWidth={narrow} busy={action.busy === 'correct'} disabled={saved} result={saved ? 'saved' : undefined} savable onResultEnd={() => void onDone()}
     onClick={() => void save()}>{t('حفظ التصحيح', 'Save the correction')}</Button>;
-  return <div className="proc-std" dir={dir}>
+  return <div className="proc-std" dir={dir} ref={focusRef}>
     <PhoneBack label={r.number} onBack={onClose} />
     <PageTop title={title} phone={narrow} breadcrumb={[{ label: t('الاستلام', 'Deliveries'), href: window.location.pathname, onClick: onClose }, { label: r.number, href: window.location.pathname, onClick: onClose }, { label: title }]} />
     <Note>{t('تصحيح الاستلام (نسخة جديدة تصل للمالية)', 'Correct the receipt (a new version goes to Finance)')}</Note>
@@ -689,8 +761,9 @@ function CorrectForm({ r, onDone, onClose }: { r: Receipt; onDone: () => Promise
 
 // ---------------------------------------------------------------- the receipt (L2)
 
-function ReceiptRecord({ id, order, form, open, onList, onChanged }: { id: string; order: DeliveryOrder; form: string; open: (patch: { receipt?: string; form?: string }) => void; onList: () => void; onChanged: () => void }) {
+function ReceiptRecord({ id, order, form, nav, onChanged }: { id: string; order: DeliveryOrder; form: string; nav: DeliveryNav; onChanged: () => void }) {
   const { t, isAr, dir } = useProcWords();
+  const focusRef = useFocusTitle<HTMLDivElement>(`receipt-${id}-${form}`);
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
   const confirmed = useConfirmed();
@@ -698,25 +771,29 @@ function ReceiptRecord({ id, order, form, open, onList, onChanged }: { id: strin
   const [asking, setAsking] = useState<'finalise' | 'discard' | null>(null);
   const r = loaded.data;
   const done = async () => { await loaded.reload(); onChanged(); };
-  const back = () => open({});
+  const back = () => nav.back({});
   if (r && form === 'receipt-edit' && r.can?.edit) {
-    return <ReceiptForm order={order} existing={r} onClose={() => open({ receipt: id })} onDone={async () => { open({ receipt: id }); await done(); }} />;
+    return <ReceiptForm order={order} existing={r} onClose={() => nav.back({ receipt: id })} onDone={async () => { nav.back({ receipt: id }); await done(); }} />;
   }
   if (r && form === 'correct' && r.can?.correct) {
-    return <CorrectForm r={r} onClose={() => open({ receipt: id })} onDone={async () => { open({ receipt: id }); await done(); }} />;
+    return <CorrectForm r={r} onClose={() => nav.back({ receipt: id })} onDone={async () => { nav.back({ receipt: id }); await done(); }} />;
   }
   const status: ScreenStatus = r ? 'ready' : loaded.error ? 'failed' : 'loading';
   const can = r?.can ?? { edit: false, finalise: false, correct: false, history: false };
-  return <div className="proc-std" dir={dir}>
+  return <div className="proc-std" dir={dir} ref={focusRef}>
     <PhoneBack label={order.number} onBack={back} />
     <PageTop title={r ? <><Num>{r.number}</Num> <Num className="text-brand-earth">{`v${r.version}`}</Num></> : t('الاستلام', 'Receipt')} phone={narrow}
-      subtitle={r ? <><Day value={r.delivered_on} />{r.delivery_ref ? <> · <bdi>{r.delivery_ref}</bdi></> : ''}
+      subtitle={r ? <><Day value={r.delivered_on} />{r.delivery_ref ? <> · <Code>{r.delivery_ref}</Code></> : ''}
         {r.finance && <> · {t('المالية', 'Finance')}: {r.finance.outcome ? word(OUTCOME, r.finance.outcome, isAr) : r.finance.receiver_on ? t('لم ترد بعد', 'not answered yet') : t('متوقفة', 'off')}</>}</> : undefined}
-      breadcrumb={[{ label: t('الاستلام', 'Deliveries'), href: window.location.pathname, onClick: onList }, { label: order.number, href: window.location.pathname, onClick: back }, { label: r?.number ?? t('الاستلام', 'Receipt') }]} />
+      breadcrumb={[{ label: t('الاستلام', 'Deliveries'), href: window.location.pathname, onClick: nav.list }, { label: order.number, href: window.location.pathname, onClick: back }, { label: r?.number ?? t('الاستلام', 'Receipt') }]} />
     <ScreenState status={status} loading={{ variant: 'record-body', label: t('جارٍ تحميل الاستلام', 'Loading the receipt') }}
       failed={{ message: loaded.error, onRetry: loaded.retry, attempt: loaded.attempt }}>
       {r && <div className="proc-std-stack">
-        <div className="proc-std-row"><Chip tone={r.status === 'final' ? 'success' : r.status === 'void' ? 'quiet' : 'sand'}>{word(RECEIPT_STATUS, r.status, isAr)}</Chip></div>
+        <div className="proc-std-row">
+          <Chip tone={r.status === 'final' ? 'success' : r.status === 'void' ? 'quiet' : 'sand'}>{word(RECEIPT_STATUS, r.status, isAr)}</Chip>
+          {/* BW-1: the delivery that completed the order says so here; the order has left the open list. */}
+          {order.complete && <Chip tone="success">{t('استُلم كاملاً', 'Fully received')}</Chip>}
+        </div>
         {can.finalise && <Card id="proc-receipt-next" title={t('الخطوة التالية', 'Next step')} tone="next">
           <p className="proc-std-quiet">{t('المسودة لا تحتسب حتى تُعتمد، وبعد الاعتماد تصل الكميات المقبولة للمالية.', 'A draft counts for nothing until it is finalised; then the accepted quantities reach Finance.')}</p>
           <div className="proc-std-actions"><Button onClick={() => setAsking('finalise')}>{t('اعتماد الاستلام وإرساله للمالية', 'Finalise and send to Finance')}</Button></div>
@@ -736,8 +813,8 @@ function ReceiptRecord({ id, order, form, open, onList, onChanged }: { id: strin
             onAttach={can.edit ? async (file) => { await api.fileAction('attach', { entity: 'receipt', entity_id: r.id, file_id: await api.upload(file), kind: 'delivery' }); await loaded.reload(); } : undefined} />
         </Card>
         {(can.edit || can.correct || can.history) && <div className="proc-std-actions">
-          {can.edit && <Button tone="secondary" onClick={() => open({ receipt: id, form: 'receipt-edit' })}>{t('تعديل المسودة', 'Edit the draft')}</Button>}
-          {can.correct && <Button tone="secondary" onClick={() => open({ receipt: id, form: 'correct' })}>{t('تصحيح', 'Correct')}</Button>}
+          {can.edit && <Button tone="secondary" onClick={() => nav.push({ receipt: id, form: 'receipt-edit' })}>{t('تعديل المسودة', 'Edit the draft')}</Button>}
+          {can.correct && <Button tone="secondary" onClick={() => nav.push({ receipt: id, form: 'correct' })}>{t('تصحيح', 'Correct')}</Button>}
           {can.edit && <Button tone="quiet" onClick={() => setAsking('discard')}>{t('حذف المسودة', 'Discard the draft')}</Button>}
           {can.history && <HistoryButton entity="receipt" id={r.id} />}
         </div>}
@@ -751,7 +828,7 @@ function ReceiptRecord({ id, order, form, open, onList, onChanged }: { id: strin
         <ConfirmAction open={asking === 'discard'} onClose={() => setAsking(null)} title={t('حذف المسودة', 'Discard the draft')}
           consequence={t(`حذف مسودة ${r.number}؟ تُلغى المسودة وما سُجّل فيها من كميات، ولا يمكن استرجاعها.`, `Discard the draft ${r.number}? The draft and the quantities typed in it are dropped and cannot be brought back.`)}
           actionLabel={t('حذف المسودة', 'Discard the draft')}
-          onConfirm={confirmed(async () => { await api.receiptAction('discard', { id: r.id }); await done(); })} />
+          onConfirm={confirmed(async () => { await api.receiptAction('discard', { id: r.id }); onChanged(); back(); })} />
       </div>}
     </ScreenState>
   </div>;

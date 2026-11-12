@@ -25,7 +25,7 @@ import { useDraft } from '@/components/ui/standard/useDraft';
 import { useListState } from '@/components/ui/standard/useListState';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import {
-  ActionFailure, Card, Chip, Day, Facts, HistoryButton, LineTable, LoadFailure, Note, OffNote, PhoneBack, PhoneBottom, ProcFiles,
+  ActionFailure, CapNote, Card, Chip, Code, LIST_CAP, countText, openedHere, useFocusTitle, writeParams, Day, Facts, HistoryButton, LineTable, LoadFailure, Note, OffNote, PhoneBack, PhoneBottom, ProcFiles,
   ProjectChoice, QtyUnit, ReasonSheet, asciiNumber, lateLine, procTone, riyadhToday, text, useKeepScroll, useProcAction, useProcData, useProcWords,
 } from './standardParts';
 
@@ -52,11 +52,25 @@ export default function RequestsPage() {
   const creating = form === 'new' && Boolean(data?.can.create);
   const showingList = !open && !creating;
   const rememberScroll = useKeepScroll(showingList);
-  const toList = () => { list.setExtra('open', ''); list.setExtra('form', ''); };
-  const openRequest = (id: string) => { rememberScroll(); list.setExtra('form', ''); list.setExtra('open', id); };
-  const newRequest = () => { rememberScroll(); list.setExtra('open', ''); list.setExtra('form', 'new'); };
+  // C1: each step into a record or form is a history entry, so system back returns to where the person was.
+  const go = (next: { open?: string; form?: string }, mode: 'push' | 'replace' | 'set') => {
+    const open = next.open ?? '';
+    const form = next.form ?? '';
+    if (mode !== 'set') writeParams({ 'proc-requests-x-open': open, 'proc-requests-x-form': form }, mode);
+    list.setExtra('open', open);
+    list.setExtra('form', form);
+  };
+  /** Back one step: the browser's own back when this screen opened the step, else straight to `fallback`. */
+  const back = (fallback: { open?: string; form?: string }) => {
+    if (openedHere()) window.history.back();
+    else go(fallback, 'set');
+  };
+  const toList = () => back({});
+  const openRequest = (id: string) => { rememberScroll(); go({ open: id }, 'push'); };
+  const newRequest = () => { rememberScroll(); go({ form: 'new' }, 'push'); };
 
   const filtered = Boolean(search.trim()) || mine || closed;
+  const capped = (data?.requests.length ?? 0) >= LIST_CAP;
   const status: ScreenStatus = !data ? (loaded.error ? 'failed' : 'loading')
     : data.requests.length === 0 && data.incoming.length === 0 && !filtered ? 'empty' : 'ready';
   const now = Date.now();
@@ -87,11 +101,16 @@ export default function RequestsPage() {
     ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={newRequest}>{t('طلب جديد', 'New request')}</Button> : undefined;
 
   return <div className="proc-std" dir={dir} aria-label={t('الطلبات', 'Requests')}>
-    {creating && <RequestFormPage onClose={toList} onSaved={async () => { toList(); await loaded.reload(); }} />}
-    {open && !creating && <RequestRecord id={open} editing={form === 'edit'} onBack={toList}
-      onEdit={(editing) => list.setExtra('form', editing ? 'edit' : '')} onChanged={() => void loaded.reload()} />}
+    {/* BW-2: a saved draft opens straight away, in place of the form, with «إرسال للاعتماد» as its next step. */}
+    {creating && <RequestFormPage onClose={toList} onSaved={async (saved) => {
+      if (saved?.id) go({ open: String(saved.id) }, 'replace'); else toList();
+      await loaded.reload();
+    }} />}
+    {open && !creating && <RequestRecord id={open} editing={form === 'edit'} onBack={() => back({})}
+      onEdit={(editing) => (editing ? go({ open, form: 'edit' }, 'push') : back({ open }))} onChanged={() => void loaded.reload()} />}
     <div className="proc-std" hidden={!showingList}>
-      <PageTop title={t('طلبات الشراء', 'Purchase requests')} count={status === 'ready' ? data?.requests.length : undefined}
+      <PageTop title={<>{t('طلبات الشراء', 'Purchase requests')}{capped && <> <Num className="standard-page-top__count">{countText(data?.requests.length)}</Num></>}</>}
+        count={status === 'ready' && !capped ? data?.requests.length : undefined}
         subtitle={t('يعتمد الاحتياجَ شخصٌ غير من رفعه.', 'Someone other than its requester approves the need.')} action={addButton} phone={narrow} />
       <ScreenState status={status}
         loading={{ variant: 'list', label: t('جارٍ تحميل الطلبات', 'Loading requests') }}
@@ -107,7 +126,8 @@ export default function RequestsPage() {
           </div>
           <LoadFailure loaded={loaded} />
           <OffNote on={data?.can.on} />
-          {data && data.incoming.length > 0 && <Incoming items={data.incoming} canTake={data.can.take_repairs} onChanged={() => void loaded.reload()} />}
+          <CapNote count={data?.requests.length} />
+          {data && data.incoming.length > 0 && <Incoming items={data.incoming} canTake={data.can.take_repairs} onChanged={() => void loaded.reload()} onOpen={openRequest} />}
           <ListControls
             views={[]}
             activeView=""
@@ -146,17 +166,20 @@ export default function RequestsPage() {
 
 // ---------------------------------------------------------------- company-paid repairs
 
-function Incoming({ items, canTake, onChanged }: { items: Row[]; canTake: boolean; onChanged: () => void }) {
+function Incoming({ items, canTake, onChanged, onOpen }: { items: Row[]; canTake: boolean; onChanged: () => void; onOpen: (id: string) => void }) {
   const { t, isAr } = useProcWords();
   const api = useContext(ProcApiContext);
   const [refusing, setRefusing] = useState<string | null>(null);
-  const [result, setResult] = useState('');
+  const [result, setResult] = useState<{ text: string; request?: string } | null>(null);
   const action = useProcAction();
   return <Card id="proc-incoming" title={t('صيانة على حساب الشركة من إدارة الأملاك', 'Company-paid repairs from Property management')}>
     <Note>{t('تشتري المشتريات أعمال الصيانة التي تتحملها الشركة فقط؛ ما يتحمله المالك أو المستأجر يُرفض تلقائياً.', 'Procurement buys only repairs the company pays for; one paid by the owner or tenant is refused automatically.')}</Note>
     <ActionFailure action={action} />
     {/* W3 / rule 6: the result shows here in the page, never as a toast over the phone's bottom bar. */}
-    {result && <p className="proc-std-consequence" role="status">{result}</p>}
+    {result && <div className="proc-std-row" role="status">
+      <p className="proc-std-consequence">{result.text}</p>
+      {result.request && <Button tone="quiet" onClick={() => onOpen(result.request!)}>{t('فتح الطلب', 'Open the request')}</Button>}
+    </div>}
     <ul className="proc-std-lines">{items.map((h) => {
       const p = (h.payload ?? {}) as Row;
       const id = String(h.id);
@@ -167,7 +190,9 @@ function Incoming({ items, canTake, onChanged }: { items: Row[]; canTake: boolea
         {canTake && canAnswer && <div className="proc-std-actions">
           <Button tone="secondary" busy={action.busy === `take-${id}`} disabled={action.busy !== null} onClick={() => void action.run(`take-${id}`, async () => {
             const res = await api.requestAction('take_repair', { handoff_id: h.id });
-            setResult(res.refused ? t('رُفضت: الصيانة ليست على حساب الشركة أو قيد الشراء.', 'Refused: the repair is not company-paid, or is already being bought.') : t('أُنشئ طلب شراء.', 'A request was created.'));
+            const made = (res.request as { id?: string } | undefined)?.id;
+            setResult(res.refused ? { text: t('رُفضت: الصيانة ليست على حساب الشركة أو قيد الشراء.', 'Refused: the repair is not company-paid, or is already being bought.') }
+              : { text: t('أُنشئ طلب شراء.', 'A request was created.'), request: made });
           }, onChanged)}>{t('استلام وإنشاء طلب', 'Take on as a request')}</Button>
           <Button tone="quiet" onClick={() => setRefusing(id)}>{t('رفض', 'Refuse')}</Button>
         </div>}
@@ -188,7 +213,7 @@ interface LineDraft { description: string; qty: string; unit: string; notes: str
 interface RequestDraft { title: string; project_id: string; building: string; cost_code: string; need_by: string; notes: string; lines: LineDraft[] }
 const EMPTY_LINE: LineDraft = { description: '', qty: '', unit: '', notes: '' };
 
-function RequestFormPage({ existing, onClose, onSaved }: { existing?: ProcRequest; onClose: () => void; onSaved: () => Promise<void> }) {
+function RequestFormPage({ existing, onClose, onSaved }: { existing?: ProcRequest; onClose: () => void; onSaved: (saved?: Row) => Promise<void> }) {
   const { t, dir } = useProcWords();
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
@@ -203,8 +228,9 @@ function RequestFormPage({ existing, onClose, onSaved }: { existing?: ProcReques
   // L4.4: what is typed stays as a draft; an edit's draft is dropped once the request changed since.
   const [f, setF, clearDraft] = useDraft<RequestDraft>(existing ? `procurement-request-${existing.id}` : 'procurement-request-new', start,
     { baseVersion: existing ? String(existing.version) : null });
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<Row | null>(null);
   const action = useProcAction();
+  const focusRef = useFocusTitle<HTMLDivElement>(existing ? `edit-${existing.id}` : 'new');
   const setLine = (i: number, patch: Partial<LineDraft>) => setF((cur) => ({ ...cur, lines: cur.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
   const required = (ar: string, en: string) => (v: string) => (v.trim() ? undefined : t(ar, en));
   const qtyCheck = (v: string) => {
@@ -213,18 +239,19 @@ function RequestFormPage({ existing, onClose, onSaved }: { existing?: ProcReques
   };
   const save = async () => {
     if (!form.check()) return;
-    const ok = await action.run('save', () => api.requestAction('save', {
+    let result: Row = {};
+    const ok = await action.run('save', async () => { result = await api.requestAction('save', {
       ...(existing ? { id: existing.id, version: existing.version } : { request_key: key }),
       title: f.title, project_id: f.project_id, building: f.building, cost_code: f.cost_code, need_by: f.need_by, notes: f.notes,
       lines: f.lines.map((l) => ({ ...l, qty: asciiNumber(l.qty) })),
-    }));
-    if (ok) { clearDraft(); setSaved(true); }
+    }); });
+    if (ok) { clearDraft(); setSaved(result ?? {}); }
   };
   const title = existing ? t('تعديل الطلب', 'Edit the request') : t('طلب جديد', 'New request');
   const back = existing ? existing.number : t('طلبات الشراء', 'Purchase requests');
-  const saveButton = <Button type="button" fullWidth={narrow} busy={action.busy === 'save'} disabled={saved} result={saved ? 'saved' : undefined} savable
-    onResultEnd={() => void onSaved()} onClick={() => void save()}>{existing ? t('حفظ التعديل', 'Save changes') : t('حفظ كمسودة', 'Save as draft')}</Button>;
-  return <div className="proc-std" dir={dir}>
+  const saveButton = <Button type="button" fullWidth={narrow} busy={action.busy === 'save'} disabled={Boolean(saved)} result={saved ? 'saved' : undefined} savable
+    onResultEnd={() => void onSaved(saved ?? undefined)} onClick={() => void save()}>{existing ? t('حفظ التعديل', 'Save changes') : t('حفظ كمسودة', 'Save as draft')}</Button>;
+  return <div className="proc-std" dir={dir} ref={focusRef}>
     <PhoneBack label={back} onBack={onClose} />
     <PageTop title={title} phone={narrow} breadcrumb={[{ label: back, href: window.location.pathname, onClick: onClose }, { label: title }]} />
     <ActionFailure action={action} />
@@ -290,6 +317,7 @@ function RequestRecord({ id, editing, onBack, onEdit, onChanged }: { id: string;
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
   const loaded = useProcData((a) => a.request(id), [id]);
+  const focusRef = useFocusTitle<HTMLDivElement>(`request-${id}-${editing}`);
   const [sheet, setSheet] = useState<'cost' | 'reject' | 'cancel' | null>(null);
   const action = useProcAction();
   const r = loaded.data;
@@ -310,10 +338,10 @@ function RequestRecord({ id, editing, onBack, onEdit, onChanged }: { id: string;
   const sync = r && <Button tone={main === 'sync' ? 'main' : 'secondary'} busy={action.busy === 'sync'} disabled={action.busy !== null}
     onClick={() => void action.run('sync', () => api.requestAction('sync_repair', { id: r.id }), done)}>{t('إبلاغ إدارة الأملاك', 'Update Property management')}</Button>;
   const title = r ? r.title : t('الطلب', 'Request');
-  return <div className="proc-std" dir={dir}>
+  return <div className="proc-std" dir={dir} ref={focusRef}>
     <PhoneBack label={listName} onBack={onBack} />
     <PageTop title={title} phone={narrow}
-      subtitle={r ? <><Num>{r.number}</Num> · {r.project?.name ?? '—'} · {r.cost_code ? <bdi dir="ltr">{r.cost_code}</bdi> : t('بلا رمز تكلفة', 'no cost code')}</> : undefined}
+      subtitle={r ? <><Code>{r.number}</Code> · {r.project?.name ?? '—'} · {r.cost_code ? <Code>{r.cost_code}</Code> : t('بلا رمز تكلفة', 'no cost code')}</> : undefined}
       breadcrumb={[{ label: listName, href: window.location.pathname, onClick: onBack }, { label: r?.number ?? t('الطلب', 'Request') }]} />
     <ScreenState status={status} loading={{ variant: 'record-body', label: t('جارٍ تحميل الطلب', 'Loading the request') }}
       failed={{ message: loaded.error, onRetry: loaded.retry, attempt: loaded.attempt }}>

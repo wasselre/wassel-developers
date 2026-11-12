@@ -149,7 +149,18 @@ export function buildProcFixture({ status = 'ready', role = 'manager', fail = fa
       if (action === 'take_repair') {
         const at = incoming.findIndex((h) => h.id === payload.handoff_id);
         if (at >= 0) incoming.splice(at, 1);
+        // As proc_repair_take: the new request comes back, waiting for its project and cost code.
+        const made = request('r6', 'PR-2026-0006', 'استبدال خزان الماء المتشقق على سطح المبنى B4', 'approved', { origin: 'repair', cost_code: null, need_by: day(5, now) });
+        requests.unshift(made);
+        return { taken: true, repeated: false, request: made };
       }
+      if (action === 'save' && !payload.id) {
+        // As proc_request_json: the saved draft comes back with its id.
+        const made = request('r5', 'PR-2026-0005', String(payload.title ?? ''), 'draft', { requested_by: me, created_by: me, need_by: null });
+        requests.unshift(made);
+        return made as unknown as Row;
+      }
+      if (action === 'save' && r) return r as unknown as Row;
       return { refused: false };
     }),
     packages: () => load(() => { throw new Error('not in this preview'); }),
@@ -179,7 +190,11 @@ export function buildProcFixture({ status = 'ready', role = 'manager', fail = fa
         return made;
       }
       const r = receipts[String(payload.id)] ?? receipts.rc1!;
-      if (action === 'finalise') Object.assign(r, { status: 'final', can: { edit: false, finalise: false, correct: role === 'manager', history: true } });
+      if (action === 'finalise') {
+        Object.assign(r, { status: 'final', can: { edit: false, finalise: false, correct: role === 'manager', history: true } });
+        // The new delivery of PO-2026-0001 brings every line to what was ordered: the order leaves the open list.
+        if (r.id === 'rc3') Object.assign(deliveries[0]!, { complete: true, lines: lines(false, '0') });
+      }
       if (action === 'discard') Object.assign(r, { status: 'void', can: { edit: false, finalise: false, correct: false, history: true } });
       return r;
     }),

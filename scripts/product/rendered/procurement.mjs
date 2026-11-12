@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-procurement-preview.html';
@@ -86,28 +87,9 @@ async function open(page, origin, width, query = '') {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/**
- * Waits until nothing on the page is moving: every CSS animation and transition has finished and every open sheet or
- * dialog is fully shown (opacity 1, transform none). A sheet fades and slides in over 200 ms (F6); measuring during
- * that blends its text into the backdrop and reads as low contrast on a slow machine.
- */
-async function settle(page) {
-  // An endless animation (a busy spinner) never finishes, so only animations with an end are waited for.
-  await page.evaluate(async () => {
-    const finite = document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity));
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-  });
-  await page.waitForFunction(() => document.getAnimations()
-    .every((animation) => animation.playState !== 'running' || !Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
-    && [...document.querySelectorAll('.standard-overlay, .standard-overlay__surface')].every((element) => {
-      const style = getComputedStyle(element);
-      return style.opacity === '1' && (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)');
-    }), null, { timeout: 10000 });
-}
-
 /** One main button, tap sizes, no sideways scroll, contrast, no cut-off text and no browser boxes. */
 async function checkBasics(page, label, width, expectedMain) {
-  await settle(page);
+  await settle(page, label);
   const mainCount = await page.locator('button[data-tone="main"]:visible').count();
   if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
   const controls = await page.locator('button, a[href]').evaluateAll((elements) => elements.flatMap((element) => {
@@ -175,6 +157,8 @@ async function checkBasics(page, label, width, expectedMain) {
     return { checked, failures };
   });
   if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  // C6: chips, buttons and titles are measured against their own cell (a card fact, the chip row, a table cell),
+  // so one cut off inside a half-width phone fact is caught (UIR-2), not only one leaving the card.
   const cut = await page.locator('.proc-std-card, .standard-data-list__card, .standard-data-list__table tr, .standard-overlay__surface').evaluateAll((boxes) => boxes.flatMap((box) => {
     const outer = box.getBoundingClientRect();
     if (outer.width === 0) return [];
@@ -182,7 +166,9 @@ async function checkBasics(page, label, width, expectedMain) {
       .filter((element) => {
         const rect = element.getBoundingClientRect();
         if (rect.width === 0 || element.closest('.proc-std-table-scroll')) return false;
-        return element.scrollWidth > element.clientWidth + 1 || rect.left < outer.left - 1 || rect.right > outer.right + 1;
+        const cell = element.parentElement?.closest('.standard-data-list__card-fact, .standard-data-list__card-chip, .standard-data-list__card-title, td, th') ?? box;
+        const own = cell.getBoundingClientRect();
+        return element.scrollWidth > element.clientWidth + 1 || rect.left < own.left - 1 || rect.right > own.right + 1;
       })
       .map((element) => element.textContent.trim().slice(0, 40));
   }));
@@ -211,6 +197,16 @@ async function waitHeading(page, text, label) {
   } catch {
     throw new Error(`${label}: expected the page «${text}», found «${await heading(page)}»`);
   }
+}
+
+/** C2: the opened record's title has focus; after back, the row's open button that opened it has it again. */
+async function focusOnTitle(page, label) {
+  await page.waitForFunction(() => document.activeElement?.tagName === 'H1', null, { timeout: 5000 })
+    .catch(async () => { throw new Error(`${label}: focus is on ${await page.evaluate(() => document.activeElement?.tagName)}, not the record's title (C2)`); });
+}
+async function focusOnOpener(page, label, name) {
+  await page.waitForFunction((n) => (document.activeElement?.getAttribute('aria-label') ?? '').startsWith(n), name, { timeout: 5000 })
+    .catch(async () => { throw new Error(`${label}: focus is on «${await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName)}», not «${name}» (C2)`); });
 }
 
 /** Back from a record: the phone's quiet back button, the computer's breadcrumb (F2/F3). */
@@ -273,9 +269,19 @@ async function checkRequests(page, origin, width) {
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('proc-requests-q') === 'PR-2026');
   await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length === 4);
 
+  // C1: opening a record adds a history entry, so the system back returns to the list with its search and chips.
+  await page.getByRole('button', { name: /^فتح PR-2026-0001/ }).click();
+  await waitHeading(page, 'حديد تسليح', label);
+  await focusOnTitle(page, label);
+  await page.goBack();
+  await waitHeading(page, 'طلبات الشراء', label);
+  if (await search.inputValue() !== 'PR-2026' || new URL(page.url()).searchParams.get('proc-requests-x-open')) throw new Error(`${label}: system back did not return to the list with its search (C1)`);
+  await focusOnOpener(page, label, 'فتح PR-2026-0001');
+
   // L2: a submitted request opens as its record with one main button, «اعتماد الاحتياج».
   await page.getByRole('button', { name: /^فتح PR-2026-0002/ }).click();
   await waitHeading(page, 'أكياس إسمنت', label);
+  await focusOnTitle(page, label);
   if (new URL(page.url()).searchParams.get('proc-requests-x-open') !== 'r2') throw new Error(`${label}: the open request is not in the URL`);
   const main = page.locator('button[data-tone="main"]:visible');
   if (await main.count() !== 1 || !(await main.textContent()).includes('اعتماد الاحتياج')) throw new Error(`${label}: the record's one main button is not «اعتماد الاحتياج»`);
@@ -302,6 +308,7 @@ async function checkRequests(page, origin, width) {
   await waitHeading(page, 'طلبات الشراء', label);
   if (await search.inputValue() !== 'PR-2026') throw new Error(`${label}: back lost the search`);
   if (new URL(page.url()).searchParams.get('proc-requests-x-open')) throw new Error(`${label}: the record is still in the URL`);
+  await focusOnOpener(page, label, 'فتح PR-2026-0002');
   await search.fill('');
 
   // L4: the new-request form; an empty save shows each box's error, then a filled one is saved.
@@ -322,13 +329,21 @@ async function checkRequests(page, origin, width) {
   await waitCall(page, 'request save', label);
   const saved = await lastCall(page, 'request save');
   if (saved.title !== 'بلاط الردهة' || saved.project_id !== 'p1' || saved.lines?.[0]?.qty !== '120' || !String(saved.request_key).startsWith('proc-')) throw new Error(`${label}: the save sent ${JSON.stringify(saved)}`);
+  // BW-2: the saved draft opens straight away, with «إرسال للاعتماد» as its one main button; back goes to the list.
+  await waitHeading(page, 'بلاط الردهة', label);
+  if (!(await page.locator('button[data-tone="main"]:visible').textContent()).includes('إرسال للاعتماد')) throw new Error(`${label}: the new draft's main button is not «إرسال للاعتماد»`);
+  await page.goBack();
   await waitHeading(page, 'طلبات الشراء', label);
 
-  // A company-paid repair taken on: the result shows in the page, never as a toast (brief rule 6).
+  // A company-paid repair taken on: the result shows in the page, never as a toast (brief rule 6), with «فتح الطلب».
   await page.getByRole('button', { name: 'استلام وإنشاء طلب', exact: true }).click();
   await waitCall(page, 'request take_repair', label);
   await page.getByText('أُنشئ طلب شراء.', { exact: true }).waitFor({ state: 'visible' });
-  console.log(`ok ${label}: L1 order with the count, ${isPhone(width) ? 'cards' : 'table'}, late first with a red edge and words, ${basics}; «طلباتي فقط» and the search in the URL and sent; the record with one main «اعتماد الاحتياج» (${recordBasics}); the reject sheet with its error then sent; approved at once; back keeps the search; the form's errors then saved with its key; a repair taken on with its result in the page`);
+  await page.getByRole('button', { name: 'فتح الطلب', exact: true }).click();
+  await waitHeading(page, 'استبدال خزان الماء', label);
+  await goBack(page, width, 'طلبات الشراء');
+  await waitHeading(page, 'طلبات الشراء', label);
+  console.log(`ok ${label}: L1 order with the count, ${isPhone(width) ? 'cards' : 'table'}, late first with a red edge and words, ${basics}; «طلباتي فقط» and the search in the URL and sent; the record with one main «اعتماد الاحتياج» (${recordBasics}); the reject sheet with its error then sent; approved at once; back keeps the search; the form's errors then saved with its key and opened; system back and focus (C1/C2); a repair taken on with its result and «فتح الطلب» in the page`);
 }
 
 async function checkRequestsEnglish(page, origin, width) {
@@ -390,6 +405,15 @@ async function checkOrders(page, origin, width) {
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('proc-orders-q') === '0003');
   await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length === 1);
 
+  // C1/C2: the order opens as a history step with its title focused; system back returns to the searched list.
+  await page.getByRole('button', { name: /^فتح PO-2026-0003/ }).click();
+  await waitHeading(page, 'PO-2026-0003', label);
+  await focusOnTitle(page, label);
+  await page.goBack();
+  await waitHeading(page, 'الأوامر والاستلام', label);
+  if (await page.getByRole('searchbox', { name: 'بحث برقم الأمر أو المورد', exact: true }).inputValue() !== '0003') throw new Error(`${label}: system back lost the search (C1)`);
+  await focusOnOpener(page, label, 'فتح PO-2026-0003');
+
   // The order ready to issue: one main button; a signed file, then the standard confirmation (P3.2).
   await page.getByRole('button', { name: /^فتح PO-2026-0003/ }).click();
   await waitHeading(page, 'PO-2026-0003', label);
@@ -428,11 +452,35 @@ async function checkOrders(page, origin, width) {
   await waitCall(page, 'recordEvidence', label);
   await goBack(page, width, 'أوامر الشراء');
 
+  // BW-3: the order Legal sent back has a next step: «طلب جديد بنسخة جديدة» is its one main button.
+  await page.getByRole('button', { name: /^فتح PO-2026-0004/ }).click();
+  await waitHeading(page, 'PO-2026-0004', label);
+  const blockedMain = page.locator('button[data-tone="main"]:visible');
+  if (await blockedMain.count() !== 1 || !(await blockedMain.textContent()).includes('طلب جديد بنسخة جديدة')) throw new Error(`${label}: the blocked order's main button is not «طلب جديد بنسخة جديدة»`);
+  await checkBasics(page, `${label}-blocked`, width, 1);
+  await page.goBack();
+  await waitHeading(page, 'الأوامر والاستلام', label);
+
   // Deliveries: «تسجيل تسليم» on the row (brief rule 2), the delivery form, then the receipt finalised.
   await openTab(page, 'الاستلام');
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   await lateFirst(page, width, `${label}-deliveries`, /التسليم قبل .* · متأخرة/);
   await checkBasics(page, `${label}-deliveries`, width, 0);
+  // BW-5: discarding a draft receipt returns to its delivery.
+  await page.getByRole('button', { name: /^فتح PO-2026-0001/ }).click();
+  await waitHeading(page, 'PO-2026-0001', label);
+  if (!(await page.locator('body').innerText()).includes('ملاحظة التسليم:')) throw new Error(`${label}: the delivery note has no label (UIR-5)`);
+  await page.getByRole('button', { name: /GRN-2026-0002/ }).click();
+  await waitHeading(page, 'GRN-2026-0002', label);
+  await page.getByRole('button', { name: 'حذف المسودة', exact: true }).click();
+  const discard = page.getByRole('dialog', { name: 'حذف المسودة', exact: true });
+  await discard.waitFor({ state: 'visible' });
+  await discard.locator('button[data-tone="danger"]').click();
+  await discard.waitFor({ state: 'detached' });
+  await waitCall(page, 'receipt discard', label);
+  await waitHeading(page, 'PO-2026-0001', label);
+  await page.goBack();
+  await waitHeading(page, 'الأوامر والاستلام', label);
   await page.getByRole('button', { name: 'تسجيل تسليم', exact: true }).first().click();
   await waitHeading(page, 'تسجيل تسليم', label);
   await checkBasics(page, `${label}-receipt-form`, width, 1);
@@ -448,8 +496,14 @@ async function checkOrders(page, origin, width) {
   await finalise.locator('button[data-tone="danger"]').click();
   await finalise.waitFor({ state: 'detached' });
   await waitCall(page, 'receipt finalise', label);
+  // BW-1 / RV-1: the delivery that completed the order stays on screen, final and «استُلم كاملاً», never a failure.
   await page.getByText('نهائي', { exact: true }).first().waitFor({ state: 'visible' });
-  console.log(`ok ${label}: tabs, late and blocked orders first, ${basics}; search in the URL and kept by back; the order's one main issue (${recordBasics}) with a signed file through the confirmation that names the amount; evidence recorded in a sheet; deliveries late first with «تسجيل تسليم» on the row; the delivery form saved, then finalised through the confirmation`);
+  await page.getByText('استُلم كاملاً', { exact: true }).first().waitFor({ state: 'visible' });
+  if (await page.locator('.standard-state--failed:visible').count()) throw new Error(`${label}: a completed delivery shows the failed state`);
+  await checkBasics(page, `${label}-completed`, width, 0);
+  await page.goBack();
+  await waitHeading(page, 'الأوامر والاستلام', label);
+  console.log(`ok ${label}: tabs, late and blocked orders first, ${basics}; search in the URL and kept by back; the order's one main issue (${recordBasics}) with a signed file through the confirmation that names the amount; evidence recorded in a sheet; blocked order's main «طلب جديد بنسخة جديدة»; deliveries late first; a draft discarded back to its delivery; «تسجيل تسليم» on the row; the delivery form saved, then finalised through the confirmation and kept on screen as fully received; system back and focus (C1/C2)`);
 }
 
 async function checkOrdersOther(page, origin, width) {
@@ -502,16 +556,8 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    // Reduced motion for the whole context, and checkBasics still waits for every animation to finish (settle).
-    const context = await browser.newContext({ reducedMotion: 'reduce' });
-    const page = await context.newPage();
-    // DESIGN_CPU_THROTTLE=6 slows the CPU as a slow CI machine would (Chromium only), to prove the waits hold.
-    const throttle = Number(process.env.DESIGN_CPU_THROTTLE);
-    if (Number.isFinite(throttle) && throttle > 1) {
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
-      console.log(`CPU throttled ${throttle}x`);
-    }
+    // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles first.
+    const { page } = await openSteadyPage(browser);
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());

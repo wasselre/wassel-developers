@@ -15,7 +15,7 @@ import { Overlay } from '@/components/ui/standard/Overlay';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { backIcon, icons } from '@/components/ui/standard/icons';
-import { formatDate, formatFull, lateWords } from '@/components/ui/standard/dates';
+import { formatDate, formatFull, lateWords, toDateValue } from '@/components/ui/standard/dates';
 import { standardDirection, useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ProcApiContext, type Amount, type HistoryEntry, type ProcApi, type ProcFile, type ProjectRef } from '@/lib/procurement/api';
@@ -81,10 +81,15 @@ export function When({ value }: { value: string | null | undefined }) {
 }
 
 /** How late a last day is (its end, Riyadh time), in milliseconds; 0 when it is not past. */
+/**
+ * How late a last day is, in whole Riyadh calendar days (C4/P11.2): yesterday is one day late, never "8 hours";
+ * 0 when the day is today or later. Returned in milliseconds for lateWords.
+ */
 export function lateAfter(day: string | null | undefined, now = Date.now()): number {
   if (!day || !/^\d{4}-\d{2}-\d{2}/.test(day)) return 0;
-  const end = Date.parse(`${day.slice(0, 10)}T23:59:59+03:00`);
-  return Number.isFinite(end) && now > end ? now - end : 0;
+  const today = toDateValue(new Date(now));
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+  return Number.isFinite(days) && days > 0 ? days * 86_400_000 : 0;
 }
 
 /** "Need by Sunday 9 November · 3 days late" — the reason a late row comes first (L1.3, P11.2). */
@@ -100,6 +105,11 @@ export function procTone(tone: 'good' | 'warn' | 'bad' | 'info' | 'quiet'): Stat
 
 export function Chip({ children, tone = 'quiet' }: { children: ReactNode; tone?: StatusTone }) {
   return <span className="whitespace-nowrap"><StatusChip tone={tone}>{children}</StatusChip></span>;
+}
+
+/** A code or number (PR-2026-0001, CC-100, v3) kept whole and in its own direction inside Arabic (B6.6, UIR-4). */
+export function Code({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <bdi dir="ltr" className={`whitespace-nowrap ${className}`.trim()}>{children}</bdi>;
 }
 
 /** A quantity and its unit: only the number is isolated, so an Arabic unit reads in its place (R17-U-5). */
@@ -271,20 +281,92 @@ export function PhoneBottom({ children }: { children: ReactNode }) {
   </>;
 }
 
-/** F5: the list's scroll is put back when its record closes. */
+/**
+ * F5 / C2: the list's scroll is put back when its record closes, and focus goes back to the control that opened it
+ * (the list stays mounted while hidden, so that control is still there).
+ */
 export function useKeepScroll(showingList: boolean) {
   const saved = useRef(0);
+  const opener = useRef<HTMLElement | null>(null);
   const wasList = useRef(showingList);
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return;
     if (wasList.current && !showingList) { window.scrollTo(0, 0); }
     if (!wasList.current && showingList) {
       const y = saved.current;
-      window.requestAnimationFrame(() => window.scrollTo(0, y));
+      const back = opener.current;
+      window.requestAnimationFrame(() => {
+        window.scrollTo(0, y);
+        if (back?.isConnected) back.focus({ preventScroll: true });
+      });
     }
     wasList.current = showingList;
   }, [showingList]);
-  return useCallback(() => { if (typeof window !== 'undefined') saved.current = window.scrollY; }, []);
+  return useCallback(() => {
+    if (typeof window === 'undefined') return;
+    saved.current = window.scrollY;
+    opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  }, []);
+}
+
+/** C2: an opened record or form page takes focus on its title (h1, tabIndex -1), so keyboard and reader users follow. */
+export function useFocusTitle<T extends HTMLElement>(key: string) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const title = ref.current?.querySelector<HTMLElement>('h1');
+      if (!title) return;
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [key]);
+  return ref;
+}
+
+// ---------------------------------------------------------------- in-page history (C1)
+
+const OPENED = 'procOpened';
+
+/**
+ * C1: opening a record or a form page inside the screen adds a history entry (or, after a save, replaces the form's
+ * own entry), so the phone's system back and the browser's Back return to the list with its filters and scroll.
+ * useListState reads the address again on popstate, which closes the record.
+ */
+export function writeParams(changes: Record<string, string>, mode: 'push' | 'replace') {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  for (const [name, value] of Object.entries(changes)) {
+    if (value) url.searchParams.set(name, value);
+    else url.searchParams.delete(name);
+  }
+  const state = { ...((window.history.state as Record<string, unknown> | null) ?? {}), [OPENED]: true };
+  const href = `${url.pathname}${url.search}${url.hash}`;
+  if (mode === 'push') window.history.pushState(state, '', href);
+  else window.history.replaceState(state, '', href);
+}
+
+/** Whether this entry was opened inside the screen, so the in-page «رجوع» can be the browser's own back. */
+export function openedHere(): boolean {
+  if (typeof window === 'undefined') return false;
+  const state = window.history.state as Record<string, unknown> | null;
+  return Boolean(state && state[OPENED]);
+}
+
+/** The most a Procurement list returns (app_proc_requests and app_proc_orders, LIMIT 300). */
+export const LIST_CAP = 300;
+
+/** C5: a list the server capped says so, and how to narrow it. */
+export function CapNote({ count }: { count: number | undefined }) {
+  const { t } = useProcWords();
+  if (count === undefined || count < LIST_CAP) return null;
+  return <Note>{t(`تُعرض أحدث ${LIST_CAP} فقط. ابحث أو استخدم التصفية للوصول إلى غيرها.`, `Only the latest ${LIST_CAP} are shown. Search or filter to reach the others.`)}</Note>;
+}
+
+/** "300+" when the server capped the list, else the count. */
+export function countText(count: number | undefined): string | undefined {
+  if (count === undefined) return undefined;
+  return count >= LIST_CAP ? `${count}+` : String(count);
 }
 
 // ---------------------------------------------------------------- lines

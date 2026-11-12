@@ -6,13 +6,24 @@
  * On the design standard (SPEC L5, P4.2): the client step is a standard pop-up with the search picker, the clients
  * the person can see (the store is row-security scoped), found by name or any phone number, recent choices first.
  */
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
 import { phone as formatPhone } from '@/components/ui/standard/format';
 import { useAppStore } from '@/stores/appStore';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import LogUnansweredRequestModal from '@/pages/Clients/components/LogUnansweredRequestModal';
+
+/**
+ * BW-5: the pop-up's only job is finding the client, so «اختر العميل» takes the pop-up's first focus (the Overlay
+ * focuses `[data-overlay-initial-focus]` when it opens; this runs before it). SearchPicker has no option to open its
+ * list on its own yet, so one Enter or tap opens the search box (shared need, reported).
+ */
+function FirstFocusOnPicker({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { box.current?.querySelector('[data-picker-trigger]')?.setAttribute('data-overlay-initial-focus', ''); }, []);
+  return <div ref={box} className="flex flex-col gap-3">{children}</div>;
+}
 
 export default function LogRequestFlow({ onClose }: { onClose: () => void }) {
   const isAr = useAppStore((s) => s.language) === 'ar';
@@ -38,12 +49,12 @@ export default function LogRequestFlow({ onClose }: { onClose: () => void }) {
     return (
       <Overlay open onClose={onClose} title={t('تسجيل طلب غير مجاب — اختر العميل', 'Log an unanswered request — pick the client')}
         secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
-        <div className="flex flex-col gap-3">
+        <FirstFocusOnPicker>
           {clientsModel
             ? <SearchPicker label={t('العميل', 'Client')} options={options} value="" onChange={(value) => setClientId(value)} recentKey="log-request-client"
                 placeholder={t('اختر العميل', 'Pick the client')} searchPlaceholder={t('اكتب اسم العميل أو رقم جواله', 'Type a client name or phone number')} />
             : <p className="text-base text-brand-earth">{t('نموذج العملاء غير متاح', 'Clients model is not available')}</p>}
-        </div>
+        </FirstFocusOnPicker>
       </Overlay>
     );
   }

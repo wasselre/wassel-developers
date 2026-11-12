@@ -42,7 +42,7 @@ export default function SalesReports() {
   const reportIds = useMemo(() => REPORT_MODELS.map(name => models.find(m => m.name === name)?.id ?? ''), [models]);
   const reportRows = useAppStore(useShallow(s => reportIds.map(id => s.records[id])));
   // «تجاهل» clients, test numbers' clients, and their tasks, appointments, visits and reservations are never counted.
-  const { ignored, failed: ignoredFailed } = useIgnoredClients();
+  const { ignored, failed: ignoredFailed, reload: reloadIgnored } = useIgnoredClients();
   const [revision, setRevision] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const derived = useMemo((): { data: SalesData | null; error: boolean } => {
@@ -71,7 +71,7 @@ export default function SalesReports() {
     </div>
     {error
       ? <FailureBanner placement="in-place" message={t('تعذر تحميل التقرير الكامل. أعد المحاولة.', 'Could not load the complete report. Please retry.')} attempt={attempt}
-          onRetry={() => { setAttempt(a => a + 1); refresh(); }} />
+          onRetry={() => { setAttempt(a => a + 1); if (ignoredFailed) reloadIgnored(); refresh(); }} />
       : loading ? <LoadingShapes variant="cards" label={t('جارٍ تحميل جميع سجلات المبيعات…', 'Loading all sales records…')} />
         : data && <SalesReportPanel data={data} isAr={isAr} names={names} projects={projects} now={loadedAt} />}
   </div>;

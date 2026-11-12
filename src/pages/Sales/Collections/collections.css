@@ -33,7 +33,7 @@
 }
 .coll-std__counter--late { border-inline-start: 4px solid var(--standard-danger); }
 .coll-std__counter-label { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
-.coll-std__counter-value { color: var(--standard-shade); font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); overflow-wrap: anywhere; }
+.coll-std__counter-value { color: var(--standard-shade); font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); white-space: nowrap; }
 .coll-std__counter--late .coll-std__counter-value { color: var(--standard-danger); }
 .coll-std__counter-note { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
 
@@ -89,7 +89,8 @@
   .coll-std__notice {
     position: fixed;
     top: auto;
-    bottom: calc(var(--standard-space-16) + env(safe-area-inset-bottom, 0px));
+    /* Above the frame's fixed bottom menu when there is one (--standard-frame-bottom). */
+    bottom: calc(var(--standard-frame-bottom, 0px) + var(--standard-space-16) + env(safe-area-inset-bottom, 0px));
     inset-inline: var(--standard-space-16);
     z-index: 40;
   }

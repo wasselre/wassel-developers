@@ -34,6 +34,7 @@ if (!import.meta.env.DEV) throw new Error('The Sales collections and reports des
  *   ?refuse=stale|unknown                        every write is refused (worded code / code with no words)
  *   ?many=1                                      230 more instalments, so the server returns 200 and «عرض المزيد» the rest
  *   ?reminders=running|tick_off|failing          the reminders line
+ *   ?methods=none                                the collection rules have no payment methods
  *   ?lang=en                                     English
  * Nothing reaches Supabase or any network: every request outside this dev server's module files is refused.
  * Each call is kept in window.__salesreportsPreviewCalls for the rendered check.
@@ -60,7 +61,7 @@ window.WebSocket = class {
 
 const calls: Array<{ name: string; args: unknown[] }> = [];
 (window as unknown as { __salesreportsPreviewCalls: typeof calls }).__salesreportsPreviewCalls = calls;
-const { api } = buildCollectionsFixture({ role, status, refuse, many: params.get('many') === '1', reminders, calls });
+const { api } = buildCollectionsFixture({ role, status, refuse, many: params.get('many') === '1', reminders, noMethods: params.get('methods') === 'none', calls });
 
 useAccessStore.setState({ me: previewAccess(role), status: 'ready', error: '' });
 // «فتح الصفقة» follows the deals page grant (sw_deals): the manager holds it, the others do not.

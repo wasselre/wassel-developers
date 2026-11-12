@@ -21,6 +21,8 @@ export interface CollectionsFixtureOptions {
   /** 230 open instalments, so the first read returns the server's 200 and «عرض المزيد» reads the rest. */
   many?: boolean;
   reminders?: ReminderCase;
+  /** The collection rules have no payment methods. */
+  noMethods?: boolean;
   calls?: Array<{ name: string; args: unknown[] }>;
   now?: Date;
 }
@@ -107,6 +109,7 @@ export function buildCollectionsFixture(options: CollectionsFixtureOptions = {})
       next_due_date: ls.filter((l) => open(l) || l.status === 'overdue').map((l) => l.due_date).sort()[0] ?? null };
   };
   const scope = role === 'agent' ? 'own' as const : 'all' as const;
+  const rules: CollectionRules = options.noMethods ? { ...RULES, payment_methods: [] } : RULES;
   const inScope = () => deals.filter((d) => scope !== 'own' || d.owner === ME);
 
   const reminder = (): ReminderStatus => {
@@ -140,7 +143,7 @@ export function buildCollectionsFixture(options: CollectionsFixtureOptions = {})
         outstanding: l.outstanding, status: l.status, days_late: l.days_late, reservation_number: d.number, client: d.client, project: projects[d.project]!,
         unit: { id: `u-${d.unit}`, number: d.unit }, owner: people[d.owner]!,
       }));
-      const out: CollectionList = { total: picked.length, rows, totals: totalsOf(filtered.map((x) => x.l)), scope, rules: RULES, projects,
+      const out: CollectionList = { total: picked.length, rows, totals: totalsOf(filtered.map((x) => x.l)), scope, rules, projects,
         owners: Object.values(people) };
       return structuredClone(out);
     },

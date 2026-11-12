@@ -33,7 +33,7 @@ import { instalmentsText } from '@/lib/commerce/format';
 import { CollectionRulesPanel } from '@/pages/Sales/Brokers/RulesPanels';
 import PaymentDialog, { type RecordedPayment } from './PaymentDialog';
 import TickStatus from './TickStatus';
-import { collectionError, Counter, dayLine, isNoAccess, lateText, Pick, riyal, useLang } from './collectionsStandard';
+import { collectionError, Counter, dayLine, isNoAccess, lateText, Pick, riyal, riyalShort, useLang } from './collectionsStandard';
 
 const WINDOWS: Array<{ key: CollectionWindow; ar: string; en: string }> = [
   { key: 'open', ar: 'كل المستحق', en: 'All due' },
@@ -48,6 +48,9 @@ export const INSTALMENT_TONE: Record<InstalmentStatus, StatusTone> = {
 };
 
 interface Row extends DataRow { r: CollectionRow }
+
+/** DataList's page size. */
+const PAGE = 50;
 
 export default function CollectionsPage() {
   const { lang, isAr, t } = useLang();
@@ -90,15 +93,18 @@ export default function CollectionsPage() {
   useEffect(() => { if (canList) void load(); }, [load, canList]);
 
   const totals = data?.totals;
+  /** SR-UI-5 / B6.2: on a phone the counters use the short form («2.23 مليون») so an amount never breaks from its unit; on a computer the full amount. */
+  const figure = (v: unknown) => (narrow ? riyalShort(v, lang) : riyal(v, lang));
   const today = toDateValue(new Date());
-  const viewCount = (key: CollectionWindow): number => {
+  /** A view's count only when it is true (SR-UI-1): the SQL totals, the server's total for that view, or the loaded
+   *  open rows when the open view is fully loaded. Otherwise no count at all. */
+  const viewCount = (key: CollectionWindow): number | undefined => {
     if (key === 'open' && totals) return totals.due_count + totals.overdue_count;
     if (key === 'overdue' && totals) return totals.overdue_count;
     const known = seen[`${key}|${filterKey}`];
     if (known !== undefined) return known;
-    // The loaded open rows due within 30 Riyadh days: exact whenever the open view is fully loaded.
-    if (window_ === 'open' && data) return rows.filter((r) => r.due_date.slice(0, 10) <= addDays(today, 30)).length;
-    return 0;
+    if (window_ === 'open' && data && rows.length === data.total) return rows.filter((r) => r.due_date.slice(0, 10) <= addDays(today, 30)).length;
+    return undefined;
   };
 
   const q = list.search;
@@ -117,9 +123,7 @@ export default function CollectionsPage() {
         {ownerName(row.r.owner) && <span className="coll-std__meta">{ownerName(row.r.owner)}</span>}</span> },
     { key: 'outstanding', label: t('المتبقي', 'Outstanding'), kind: 'money', phone: 'number', value: (row) => Number(row.r.outstanding) || 0,
       render: (row) => <span className="coll-std__cell"><span className="coll-std__nowrap"><Num>{riyal(row.r.outstanding, lang)}</Num></span>
-        <span className="coll-std__meta">{Number(row.r.paid) > 0
-          ? <>{t('سُدّد', 'Paid')} <Num>{riyal(row.r.paid, lang)}</Num> {t('من', 'of')} <Num>{riyal(row.r.amount, lang)}</Num></>
-          : <Num>{riyal(row.r.amount, lang)}</Num>}</span></span> },
+        {Number(row.r.paid) > 0 && <span className="coll-std__meta">{t('سُدّد', 'Paid')} <span className="coll-std__nowrap"><Num>{riyal(row.r.paid, lang)}</Num></span> {t('من', 'of')} <span className="coll-std__nowrap"><Num>{riyal(row.r.amount, lang)}</Num></span></span>}</span> },
     { key: 'instalment', label: t('الدفعة', 'Instalment'), kind: 'text', phone: 'fact', value: (row) => (isAr ? row.r.label_ar : row.r.label_en) },
     { key: 'due', label: t('تستحق', 'Due'), kind: 'date', phone: 'fact', value: (row) => row.r.due_date, render: (row) => <span className="coll-std__nowrap">{dayLine(row.r.due_date, lang)}</span> },
     { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip',
@@ -134,8 +138,13 @@ export default function CollectionsPage() {
     return out;
   };
 
+  /** BW-1: the row's own tap does its next job: the deal, else recording a payment, else nothing (no open button). */
+  const openRow = canDeals ? (row: Row) => navigate(`/sales-workspace/deals?deal=${row.r.reservation_id}`)
+    : canRecord ? (row: Row) => { setNotice(''); setPaying(row.r); } : undefined;
+
   const recorded = async ({ amount, row }: RecordedPayment) => {
     setPaying(null);
+    setSeen({});
     const name = row.client.name ?? t('العميل', 'the client');
     const label = isAr ? row.label_ar : row.label_en;
     setNotice(isAr ? `سجّلنا دفعة ${riyal(amount, 'ar')} من ${name} على «${label}».` : `Recorded a payment of ${riyal(amount, 'en')} from ${name} on “${label}”.`);
@@ -176,6 +185,8 @@ export default function CollectionsPage() {
       : !data ? 'loading'
         : nothingDue ? 'empty' : 'ready';
   const partial = data !== null && rows.length < data.total;
+  const shownAll = (list.limit || PAGE) >= tableRows.length;
+  const loadMore = async () => { const before = rows.length; await load(before); list.setLimit(before + PAGE); };
   const emptyText: Record<CollectionWindow, string> = {
     open: t('لا دفعات مستحقة لهذا الاختيار.', 'Nothing is due for this choice.'),
     overdue: t('لا دفعات متأخرة. ستظهر هنا أي دفعة يمضي موعدها دون سداد.', 'Nothing is overdue. Any instalment that passes its due day unpaid will appear here.'),
@@ -187,7 +198,7 @@ export default function CollectionsPage() {
       subtitle={data?.scope === 'all' || !data ? t('كل الدفعات المستحقة والمتأخرة.', 'Everything due and overdue.') : t('الدفعات المستحقة والمتأخرة لعملائك.', 'Everything due and overdue for your clients.')} />
     {(canRules || canList) && <div className="coll-std__row">
       {canRules && <Button tone="quiet" icon={<Settings2 />} aria-pressed={showRules} onClick={() => setShowRules((v) => !v)}>{t('القواعد', 'Rules')}</Button>}
-      {canList && <Button tone="quiet" icon={<RefreshCw />} busy={loading && Boolean(data)} onClick={() => void load()}>{t('تحديث', 'Refresh')}</Button>}
+      {canList && <Button tone="quiet" icon={<RefreshCw />} busy={loading && Boolean(data)} onClick={() => { setSeen({}); void load(); }}>{t('تحديث', 'Refresh')}</Button>}
     </div>}
     {showRules && <CollectionRulesPanel />}
     {notice && <div ref={noticeRef} className="coll-std__notice" role="status"><p>{notice}</p>
@@ -196,19 +207,21 @@ export default function CollectionsPage() {
     <ScreenState status={status}
       loading={{ variant: 'list', label: t('جارٍ تحميل الدفعات', 'Loading instalments') }}
       noAccess={{ message: t('ليست لديك صلاحية لرؤية الدفعات المستحقة.', 'You do not have permission to see instalments due.') }}
-      empty={{ message: t('ستظهر هنا الدفعات المستحقة والمتأخرة بعد إنشاء جداول الدفعات في الصفقات.', 'Instalments due and overdue will appear here once deals have their schedules.') }}
+      empty={{ message: t('ستظهر هنا الدفعات المستحقة والمتأخرة بعد إنشاء جداول الدفعات في الصفقات.', 'Instalments due and overdue will appear here once deals have their schedules.'),
+        action: canDeals ? { label: t('فتح الصفقات', 'Open the deals'), onClick: () => navigate('/sales-workspace/deals') } : undefined }}
       failed={{ message: error?.text ?? '', attempt: failures, onRetry: async () => { await load(); } }}>
       <div className="coll-std__stack">
         <TickStatus isAr={isAr} version={version} />
         <div className="coll-std__counters" role="group" aria-label={t('الإجماليات', 'Totals')}>
-          <Counter label={t('متأخر', 'Overdue')} late={(totals?.overdue_count ?? 0) > 0} value={<Num>{riyal(totals?.overdue_amount ?? 0, lang)}</Num>} note={instalmentsText(totals?.overdue_count ?? 0, isAr)} />
-          <Counter label={t('مستحق', 'Due')} value={<Num>{riyal(totals?.due_amount ?? 0, lang)}</Num>} note={instalmentsText(totals?.due_count ?? 0, isAr)} />
-          <Counter label={t('المتبقي', 'Outstanding')} value={<Num>{riyal(totals?.outstanding ?? 0, lang)}</Num>}
+          <Counter label={t('متأخر', 'Overdue')} late={(totals?.overdue_count ?? 0) > 0} value={<Num>{figure(totals?.overdue_amount ?? 0)}</Num>} note={instalmentsText(totals?.overdue_count ?? 0, isAr)} />
+          <Counter label={t('مستحق', 'Due')} value={<Num>{figure(totals?.due_amount ?? 0)}</Num>} note={instalmentsText(totals?.due_count ?? 0, isAr)} />
+          <Counter label={t('المتبقي', 'Outstanding')} value={<Num>{figure(totals?.outstanding ?? 0)}</Num>}
             note={totals?.next_due_date ? `${t('الأقرب', 'Next')}: ${dayLine(totals.next_due_date, lang)}` : t('لا شيء مستحق', 'Nothing due')} />
-          <Counter label={t('المحصّل', 'Collected')} value={<Num>{riyal(totals?.paid ?? 0, lang)}</Num>} note={<>{t('من', 'of')} <Num>{riyal(totals?.scheduled ?? 0, lang)}</Num></>} />
+          <Counter label={t('المحصّل', 'Collected')} value={<Num>{figure(totals?.paid ?? 0)}</Num>} note={<>{t('من', 'of')} <span className="coll-std__nowrap"><Num>{figure(totals?.scheduled ?? 0)}</Num></span></>} />
         </div>
         <ListControls
-          views={WINDOWS.map((w) => ({ key: w.key, label: isAr ? w.ar : w.en, count: viewCount(w.key) }))}
+          // An unknown count is left out: ListControls draws `count` inside <Num>, which shows nothing for undefined.
+          views={WINDOWS.map((w) => ({ key: w.key, label: isAr ? w.ar : w.en, count: viewCount(w.key) as number }))}
           activeView={window_}
           onViewChange={list.setView}
           search={list.search}
@@ -220,19 +233,22 @@ export default function CollectionsPage() {
           onActiveFiltersChange={list.setFilters}
           extraFilters={extraFilters}
           moreFilters={moreFilters}
-          moreFiltersLabel={t('المشروع والمسؤول', 'Project and owner')}
+          moreFiltersLabel={data?.scope === 'own' ? t('المشروع', 'Project') : t('المشروع والمسؤول', 'Project and owner')}
           resultCount={tableRows.length}
           onClearFilters={list.clear}
         />
         {partial && q.trim() && <p className="coll-std__meta" role="note">
           {t(`البحث يشمل الدفعات المحمّلة فقط (${rows.length} من ${data!.total}). اعرض المزيد ليشمل الباقي.`,
             `The search covers the loaded instalments only (${rows.length} of ${data!.total}). Show more to include the rest.`)}</p>}
-        <DataList rows={tableRows} columns={columns} rowActions={rowActions} rowActionsLabel={t('إجراءات', 'Actions')}
+        <DataList rows={tableRows} columns={columns} rowActions={rowActions} rowActionsLabel={t('إجراءات', 'Actions')} onOpen={openRow}
+          total={data && !q.trim() ? data.total : undefined}
           lateReason={(row) => (row.r.status === 'overdue' ? lateText(row.r.days_late, isAr) : undefined)}
           filtered={list.filtered} resetKey={`${window_}|${list.resetKey}`} limit={list.limit || undefined} onLimitChange={list.setLimit}
           sort={list.sort} onSortChange={list.setSort} empty={{ text: emptyText[window_] }} />
-        {partial && <div className="coll-std__row">
-          <Button tone="secondary" busy={loading} onClick={() => void load(rows.length)}>
+        {/* SR-UI-2: one way to see more. DataList shows the loaded rows first; once all of them show, this reads the
+            next ones from the server, labelled with the true total. */}
+        {partial && shownAll && <div className="coll-std__row">
+          <Button tone="secondary" busy={loading} onClick={() => void loadMore()}>
             {t(`عرض المزيد (${rows.length} من ${data!.total})`, `Show more (${rows.length} of ${data!.total})`)}</Button>
         </div>}
         {error && data && <p className="coll-std__meta" role="alert">{error.text}</p>}

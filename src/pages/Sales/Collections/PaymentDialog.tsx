@@ -57,6 +57,9 @@ export default function PaymentDialog({ row, rules, open, onClose, onDone }: {
   const [method, setMethod] = useState('');
   const [reference, setReference] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  // The receipt's id once uploaded, so a retry after a refusal does not upload the same file again.
+  const [uploaded, setUploaded] = useState<{ file: File; id: string } | null>(null);
+  const [dateMissing, setDateMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState({ text: '', attempt: 0 });
 
@@ -73,6 +76,8 @@ export default function PaymentDialog({ row, rules, open, onClose, onDone }: {
       setMethod(methods[0]?.value ?? '');
       setReference('');
       setFile(null);
+      setUploaded(null);
+      setDateMissing(false);
       setFailure((f) => ({ text: '', attempt: f.attempt }));
     }
   }
@@ -82,10 +87,16 @@ export default function PaymentDialog({ row, rules, open, onClose, onDone }: {
   const today = toDateValue(new Date());
 
   const submit = async () => {
-    if (busy || !form.check() || !paidOn || !method) return;
+    const boxesOk = form.check();
+    setDateMissing(!paidOn);
+    if (busy || !boxesOk || !paidOn || !method) return;
     setBusy(true);
     try {
-      const receipt = file ? await api.uploadReceipt(file, row.reservation_id) : null;
+      let receipt: string | null = null;
+      if (file) {
+        receipt = uploaded?.file === file ? uploaded.id : await api.uploadReceipt(file, row.reservation_id);
+        setUploaded({ file, id: receipt });
+      }
       await api.action('payment_record', row.reservation_id, {
         instalment_id: row.id, amount: amount.trim(), paid_on: paidOn, method, reference: reference.trim(), receipt_file_id: receipt, request_id: requestId,
       });
@@ -100,13 +111,18 @@ export default function PaymentDialog({ row, rules, open, onClose, onDone }: {
   const client = row.client.name ?? t('عميل', 'Client');
   const label = isAr ? row.label_ar : row.label_en;
   return <Overlay open={open} onClose={onClose} title={`${t('تسجيل دفعة', 'Record a payment')} · ${client}`} closeBlocked={busy}
-    primary={{ label: t('تسجيل الدفعة', 'Record the payment'), busy, onClick: submit }} secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
+    primary={{ label: t('تسجيل الدفعة', 'Record the payment'), busy, onClick: submit,
+      // SR-UI-3 / W7: with no payment method there is nothing to record; the button says why under it.
+      disabledReason: methods.length === 0 ? t('لا توجد طرق دفع في قواعد التحصيل؛ يضيفها من يملك صلاحية القواعد.', 'The collection rules have no payment methods; someone with the rules permission adds them.') : undefined }} secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
     <StandardForm form={form} className="coll-std__dialog" onSubmit={() => { void submit(); }}>
       <p className="coll-std__body">{label} · {t('المتبقي على هذه الدفعة', 'Left on this instalment')}: <strong><Num>{riyal(row.outstanding, lang)}</Num></strong></p>
       <Refused text={failure.text} attempt={failure.attempt} onClose={() => setFailure((f) => ({ ...f, text: '' }))} />
       <TextField label={t('المبلغ (ريال)', 'Amount (SAR)')} value={amount} onChange={(v) => setAmount(amountInput(v))} dir="ltr" inputMode="decimal" required
         validate={(v) => amountProblem(v, row.outstanding, isAr)} />
-      <DatePicker label={t('تاريخ الدفع', 'Payment date')} value={paidOn} onChange={setPaidOn} allowPast max={today} />
+      <div className="coll-std__pick">
+        <DatePicker label={t('تاريخ الدفع', 'Payment date')} value={paidOn} onChange={(v) => { setPaidOn(v); setDateMissing(!v); }} allowPast max={today} />
+        {dateMissing && <p className="standard-field__error" role="alert">{t('اختر تاريخ الدفع.', 'Choose the payment date.')}</p>}
+      </div>
       {methods.length > 0
         ? <Pick label={t('طريقة الدفع', 'Method')} options={methods.map((m) => ({ value: m.value, label: isAr ? m.label_ar : m.label_en }))} value={method} onChange={setMethod}
             recentKey="collections-payment-method" />

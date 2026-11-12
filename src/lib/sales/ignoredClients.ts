@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
@@ -36,13 +36,18 @@ export function loadIgnoredClients(client: SupabaseClient | null = supabase, now
 /** For tests and sign-out: the next read asks the server again. */
 export function forgetIgnoredClients() { cached = null; }
 
-/** The set for a component: `null` until it has loaded; `failed` when it could not be read. */
-export function useIgnoredClients(): { ignored: IgnoredClients | null; failed: boolean } {
+/**
+ * The set for a component: `null` until it has loaded; `failed` when it could not be read. `reload` reads again
+ * (a failed read is never kept, so a retry asks the server).
+ */
+export function useIgnoredClients(): { ignored: IgnoredClients | null; failed: boolean; reload: () => void } {
   const [state, setState] = useState<{ ignored: IgnoredClients | null; failed: boolean }>({ ignored: null, failed: false });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     loadIgnoredClients().then(ignored => { if (live) setState({ ignored, failed: false }); }, () => { if (live) setState({ ignored: null, failed: true }); });
     return () => { live = false; };
-  }, []);
-  return state;
+  }, [attempt]);
+  const reload = useCallback(() => { setState({ ignored: null, failed: false }); setAttempt(a => a + 1); }, []);
+  return { ...state, reload };
 }

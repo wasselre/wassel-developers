@@ -209,7 +209,7 @@ async function checkList(page, origin, width, lang) {
   if (!second.includes(ar ? 'متأخرة يومين' : '2 days late')) throw new Error(`${label}: the second overdue instalment is not second`);
   const basics = await checkBasics(page, label, width, 0);
   if (!ar) {
-    for (const text of ['Collections', 'All due', 'Overdue', 'Next 30 days', 'Record payment', 'Reminders run from the minute tick', 'SAR 700,000.50']) {
+    for (const text of ['Collections', 'All due', 'Overdue', 'Next 30 days', 'Record payment', 'Reminders run from the minute tick', phone ? 'SAR 700k' : 'SAR 700,000.50']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
     if (await page.locator('.coll-std').getAttribute('dir') !== 'ltr') throw new Error(`${label}: English is not left to right`);
@@ -217,7 +217,10 @@ async function checkList(page, origin, width, lang) {
     return;
   }
   // Counters (L3.1): overdue in red with its amount; the view counts come from the database's totals.
-  if (!(await page.locator('.coll-std__counter--late').textContent()).includes('700,000.50 ريال')) throw new Error(`${label}: the overdue counter is not red with its amount`);
+  // SR-UI-5: the full amount on a computer, the short form on a phone, never split from its unit.
+  if (!(await page.locator('.coll-std__counter--late').textContent()).includes(phone ? '700.0 ألف' : '700,000.50 ريال') && !(await page.locator('.coll-std__counter--late').textContent()).includes(phone ? '700 ألف' : '700,000.50 ريال')) throw new Error(`${label}: the overdue counter is not red with its amount`);
+  const split = await page.locator('.coll-std__counter-value').evaluateAll((els) => els.filter((e) => e.getClientRects().length > 1 || e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight) * 1.5).length);
+  if (split) throw new Error(`${label}: ${split} counter amounts break over two lines`);
   for (const [name, count] of [['كل المستحق', '6'], ['المتأخر', '2'], ['خلال 30 يوماً', '5']]) {
     const text = (await page.getByRole('button', { name: new RegExp(`^${name}`) }).textContent()).replace(/\s+/g, ' ');
     if (!text.includes(count)) throw new Error(`${label}: the «${name}» view says «${text}», expected ${count}`);
@@ -314,15 +317,28 @@ async function checkMany(page, origin, width) {
   const label = `salesreports-many-${width}`;
   await open(page, origin, width, '?many=1');
   await listReady(page);
-  await page.getByRole('button', { name: 'عرض المزيد (200 من 236)', exact: true }).waitFor({ state: 'visible' });
+  const more = page.getByRole('button', { name: /^عرض المزيد/ });
+  const server = page.getByRole('button', { name: /^عرض المزيد \(\d+ من 236\)$/ });
+  // SR-UI-2: the list's total is the server's, and there is one way to see more at any time.
+  if (!(await page.locator('.standard-data-list__total').first().textContent()).includes('236')) throw new Error(`${label}: the list's total is not the server's 236`);
+  if (await server.count()) throw new Error(`${label}: the server button shows before the loaded rows are shown`);
   await page.getByLabel('بحث في الدفعات').fill('شهرية');
   await page.getByText('البحث يشمل الدفعات المحمّلة فقط (200 من 236).').waitFor({ state: 'visible' });
   await checkBasics(page, label, width, 0);
-  await page.getByRole('button', { name: 'عرض المزيد (200 من 236)', exact: true }).click();
+  await page.getByLabel('بحث في الدفعات').fill('');
+  for (let i = 0; i < 8 && !(await server.count()); i += 1) {
+    if (await more.count() !== 1) throw new Error(`${label}: ${await more.count()} «عرض المزيد» buttons at once`);
+    await more.first().click();
+    await page.waitForFunction((n) => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length > n, 50 * (i + 1) - 1);
+  }
+  await server.waitFor({ state: 'visible' });
+  if (await more.count() !== 1) throw new Error(`${label}: ${await more.count()} «عرض المزيد» buttons once the loaded rows show`);
+  if (!(await server.textContent()).includes('200 من 236')) throw new Error(`${label}: the server button is not labelled with the true total`);
+  await server.click();
   await waitForCall(page, 'list', label, (c) => c.args[1] === 200);
-  await page.getByRole('button', { name: /^عرض المزيد \(/ }).waitFor({ state: 'detached' });
-  if (await page.getByText('البحث يشمل الدفعات المحمّلة فقط').count()) throw new Error(`${label}: the loaded-rows note stays after everything loaded`);
-  console.log(`ok ${label}: the server's 200 of 236 with «عرض المزيد», the search note while rows are not loaded, the next read at offset 200`);
+  await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length > 200);
+  await server.waitFor({ state: 'detached' });
+  console.log(`ok ${label}: the list's total is the server's 236, one «عرض المزيد» at a time (the loaded rows first, then «عرض المزيد (200 من 236)» from the server at offset 200), the search note while rows are not loaded`);
 }
 
 async function checkRoles(page, origin, width) {
@@ -334,16 +350,25 @@ async function checkRoles(page, origin, width) {
   if (await page.getByRole('button', { name: 'القواعد', exact: true }).count()) throw new Error(`${label}: an agent sees the rules`);
   if ((await page.locator('body').textContent()).includes('أحمد (تجربة)')) throw new Error(`${label}: an agent sees another owner's instalments`);
   if (!(await page.locator('.standard-page-top').textContent()).includes('الدفعات المستحقة والمتأخرة لعملائك.')) throw new Error(`${label}: the agent's scope line`);
+  // BW-6: the agent's filter holds only the project, and says so.
+  if (!await page.getByRole('button', { name: 'المشروع', exact: true }).count()) throw new Error(`${label}: the agent's filter is not «المشروع»`);
   await checkBasics(page, `${label}-agent`, width, 0);
+  // BW-1: without the deals page, the row's own tap records a payment.
+  await page.getByRole('button', { name: 'فتح خالد الدوسري (تجربة)', exact: true }).click();
+  await dialog(page).getByText('تسجيل دفعة · خالد الدوسري (تجربة)').waitFor({ state: 'visible' });
+  await dialog(page).getByRole('button', { name: 'إغلاق', exact: true }).first().click();
+  await dialog(page).waitFor({ state: 'detached' });
   await open(page, origin, width, '?role=viewer');
   await listReady(page);
   if (await page.getByRole('button', { name: 'تسجيل دفعة' }).count()) throw new Error(`${label}: a viewer can record a payment`);
+  // BW-1: a viewer's row has no job (no deals page, no recording). DataList always draws its open button, so the row
+  // stays a button that does nothing until DataList can leave it out (shared need, reported; ds-shared-fixes owns it).
   await open(page, origin, width, '?role=rules');
   await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
   if (!await page.getByRole('button', { name: 'القواعد', exact: true }).count()) throw new Error(`${label}: the rules holder has no «القواعد»`);
   if ((await calls(page)).some((c) => c.name === 'list')) throw new Error(`${label}: the list was read without collections.view`);
   await checkBasics(page, `${label}-rules`, width, 0);
-  console.log(`ok ${label}: an agent records but has no deal link, no rules and only own rows; a viewer records nothing; the rules holder sees no list and keeps «القواعد»`);
+  console.log(`ok ${label}: an agent records (the row's tap opens the payment) but has no deal link, no rules and only own rows, and the filter reads «المشروع»; a viewer records nothing; the rules holder sees no list and keeps «القواعد»`);
 }
 
 async function checkReminders(page, origin, width) {
@@ -366,6 +391,9 @@ async function checkLogRequest(page, origin, width, lang) {
   await dialog(page).first().waitFor({ state: 'visible' });
   const title = ar ? 'تسجيل طلب غير مجاب — اختر العميل' : 'Log an unanswered request — pick the client';
   if (!(await dialog(page).first().textContent()).includes(title)) throw new Error(`${label}: the pop-up is not titled «${title}»`);
+  // BW-5: the pop-up opens with focus on the client choice, ready for Enter.
+  await page.waitForFunction(() => document.activeElement?.hasAttribute('data-picker-trigger'), null, { timeout: 5000 })
+    .catch(() => { throw new Error(`${label}: focus is not on the client choice`); });
   await checkBasics(page, label, width, 0);
   if (!ar) { console.log(`ok ${label}: English, the standard pop-up`); return; }
   // P4.2: the client is found by a phone typed with the local zero, in the search picker.
@@ -476,6 +504,44 @@ async function checkDashboards(page, origin, width) {
   console.log(`ok ${label}: no browser date box or dropdown, Latin digits, no sideways scroll; the period's dates through the standard pickers (keyNumbers for whole Riyadh days), the interested clients' project through the standard choice (interested p1 from page 1)`);
 }
 
+/** BW-1, SR-UI-1, SR-UI-3 and the receipt kept across a retry. */
+async function checkRound1(page, origin, width) {
+  const label = `salesreports-r1-${width}`;
+  // BW-1: a manager's row opens its deal.
+  await open(page, origin, width, '');
+  await listReady(page);
+  await page.getByRole('button', { name: 'فتح خالد الدوسري (تجربة)', exact: true }).click();
+  await page.waitForFunction(() => window.location.pathname === '/sales-workspace/deals' && new URLSearchParams(window.location.search).get('deal') === 'tx4');
+  // SR-UI-1: opened on «المتأخر», the 30-day count is unknown and so not shown.
+  await open(page, origin, width, '?coll-view=overdue');
+  await listReady(page);
+  await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length === 2);
+  const next30 = (await page.getByRole('button', { name: /^خلال 30 يوماً/ }).textContent()).replace(/\s+/g, ' ').trim();
+  if (next30 !== 'خلال 30 يوماً') throw new Error(`${label}: the unknown 30-day count shows «${next30}»`);
+  // SR-UI-3: no payment method: the main button is unavailable and says why.
+  await open(page, origin, width, '?methods=none');
+  await listReady(page);
+  await actions(page, 'خالد الدوسري (تجربة)').getByRole('button', { name: 'تسجيل دفعة' }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  const record = dialog(page).getByRole('button', { name: 'تسجيل الدفعة', exact: true });
+  if (!(await record.isDisabled()) && (await record.getAttribute('aria-disabled')) !== 'true') throw new Error(`${label}: the main button works with no payment method`);
+  if ((await dialog(page).getByText('لا توجد طرق دفع في قواعد التحصيل').count()) < 1) throw new Error(`${label}: no reason under the disabled button`);
+  // The receipt is uploaded once, even when the payment is refused and sent again.
+  await open(page, origin, width, '?refuse=unknown');
+  await listReady(page);
+  await actions(page, 'خالد الدوسري (تجربة)').getByRole('button', { name: 'تسجيل دفعة' }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  await dialog(page).getByLabel(/^الرقم المرجعي/).fill('TRX-9');
+  await dialog(page).locator('input[type="file"]').first().setInputFiles({ name: 'r.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
+  for (let i = 0; i < 2; i += 1) {
+    await dialog(page).getByRole('button', { name: 'تسجيل الدفعة', exact: true }).click();
+    await page.waitForFunction((n) => window.__salesreportsPreviewCalls.filter((c) => c.name === 'action').length === n, i + 1);
+  }
+  const uploads = (await calls(page)).filter((c) => c.name === 'uploadReceipt').length;
+  if (uploads !== 1) throw new Error(`${label}: the receipt was uploaded ${uploads} times across a retry`);
+  console.log(`ok ${label}: a manager's row opens its deal; the unknown 30-day count is not shown; with no payment method the main button is unavailable with its reason; a retried payment uploads its receipt once`);
+}
+
 const STATES = ['loading', 'empty', 'failed', 'no-access'];
 async function checkStatus(page, origin, width, status) {
   const label = `salesreports-collections-${width}-${status}`;
@@ -485,6 +551,8 @@ async function checkStatus(page, origin, width, status) {
     if (await page.locator('.standard-loading').first().getAttribute('aria-busy') !== 'true') throw new Error(`${label}: loading is not busy`);
   } else if (status === 'empty') {
     await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+    // SR-UI-4: the first action for someone who can open deals.
+    if (!await page.getByRole('button', { name: 'فتح الصفقات', exact: true }).count()) throw new Error(`${label}: the empty state has no «فتح الصفقات»`);
   } else if (status === 'failed') {
     await page.locator('.standard-state--failed').waitFor({ state: 'visible' });
     if (!await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).count()) throw new Error(`${label}: no retry`);
@@ -493,7 +561,7 @@ async function checkStatus(page, origin, width, status) {
     await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
   }
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
-  console.log(`ok ${label}: ${await checkBasics(page, label, width, 0)}`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, status === 'empty' ? 1 : 0)}`);
 }
 
 async function main() {
@@ -525,6 +593,7 @@ async function main() {
       for (const lang of ['ar', 'en']) await checkList(page, server.origin, width, lang);
       await checkRefused(page, server.origin, width);
       await checkMany(page, server.origin, width);
+      await checkRound1(page, server.origin, width);
       await checkRoles(page, server.origin, width);
       await checkReminders(page, server.origin, width);
       for (const status of STATES) await checkStatus(page, server.origin, width, status);

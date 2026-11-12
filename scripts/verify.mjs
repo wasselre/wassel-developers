@@ -41,6 +41,14 @@ const tasks = [
 if (touches('src/components/ui/standard/', 'design-standard-preview.html', 'src/dev/designStandardPreview', 'scripts/product/check-design-rendered.mjs')) {
   tasks.push(['design rendered', 'node scripts/product/check-design-rendered.mjs']);
 }
+if (touches('src/components/ui/standard/', 'src/dev/screens/', 'scripts/product/rendered/', 'scripts/product/check-design-screens.mjs',
+  'design-standard-mywork-preview.html', 'design-standard-managerboard-preview.html', 'design-standard-clientboard-preview.html',
+  'design-standard-clientpage-preview.html', 'design-standard-forms-preview.html',
+  'src/pages/Sales/AppMyWork.tsx', 'src/pages/Sales/ManualClientPage.tsx', 'src/pages/Sales/board/', 'src/pages/Sales/components/',
+  'src/pages/Sales/lib/clientBoard.ts', 'src/pages/Clients/ClientDetailPage.', 'src/pages/Clients/components/tabs/OverviewTab.tsx',
+  'src/pages/Followups/components/QuickVisitModal.tsx')) {
+  tasks.push(['design screens', 'node scripts/product/check-design-screens.mjs']);
+}
 // The evaluation harness runs these production modules, so a change to them reruns it.
 const aiEvalInputs = ['scripts/ai-evals/', 'api/_lib/appAgent/brain.ts', 'api/_lib/salesAgent/guard.ts', 'api/_lib/clientSummaryAi.ts', 'worker/src/fileAi/enrichmentRequest.ts'];
 if (touches(...aiEvalInputs)) tasks.push(['AI evals', 'npm run test:ai-evals']);

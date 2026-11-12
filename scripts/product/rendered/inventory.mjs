@@ -239,12 +239,17 @@ async function checkReady(page, origin, width, lang) {
       const main = document.querySelector('.design-inventory__main');
       main.style.maxWidth = '1084px';
       const scroll = document.querySelector('.inventory-comparison .standard-data-list__table-scroll');
-      const result = { scroll: scroll?.scrollWidth ?? -1, client: scroll?.clientWidth ?? -1 };
+      const result = { scroll: scroll?.scrollWidth ?? -1, client: scroll?.clientWidth ?? -1, narrowest: -1 };
+      // The table's own narrowest width: with no room it shrinks to it and scrolls by the rest.
+      main.style.maxWidth = '400px';
+      result.narrowest = scroll?.scrollWidth ?? -1;
       main.style.maxWidth = '';
       return result;
     });
     if (fit.scroll < 0 || fit.scroll > fit.client + 1) throw new Error(`${label}: the comparison scrolls inside its table at the app's 1366 width: ${fit.scroll} > ${fit.client}`);
-    fits = `, comparison fits ${fit.scroll}/${fit.client} at the app's 1366 width`;
+    // Room to spare, so a machine with wider fallback fonts (CI's Linux needed 23 px more) still fits.
+    if (fit.narrowest < 0 || fit.narrowest > fit.client - 40) throw new Error(`${label}: the comparison has under 40 px to spare at the app's 1366 width: needs ${fit.narrowest} of ${fit.client}`);
+    fits = `, comparison fits ${fit.scroll}/${fit.client} at the app's 1366 width (needs ${fit.narrowest})`;
   }
   if (!ar) {
     for (const text of ['Projects & Inventory', 'Reservations expiring within 3 days', 'Offers awaiting response', 'Project comparison', 'Sellable inventory value']) {

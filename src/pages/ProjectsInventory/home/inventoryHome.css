@@ -240,20 +240,23 @@
 /*
  * UI-SI-15: the comparison's nine columns fit the content beside the side menu on a 1366 computer (about 1020 px)
  * instead of scrolling inside the table (8 × 128 + 224 = 1248). Counts are short, so their columns narrow and their
- * headings wrap onto two lines.
+ * headings wrap onto two lines in both languages. The English headings' longest words ("reservation") set the
+ * narrowest table, so the padding and columns leave room for wider fallback fonts (CI's Linux needed 23 px more than
+ * a Mac); the rendered check asks for 40 px to spare at 1018.
  */
 .inventory-comparison .standard-data-list__table th,
 .inventory-comparison .standard-data-list__table td {
-  min-width: 84px;
-  padding-inline: var(--standard-space-8);
+  min-width: 76px;
+  padding-inline: 6px;
 }
 
 .inventory-comparison .standard-data-list__table .standard-data-list__identifying {
-  min-width: 176px;
+  min-width: 160px;
 }
 
 .inventory-comparison .standard-data-list__table th .standard-data-list__sort {
   white-space: normal;
+  overflow-wrap: normal;
 }
 
 /* A count in the comparison table opens its units (computer). */

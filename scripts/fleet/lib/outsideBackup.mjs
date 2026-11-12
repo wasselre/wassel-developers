@@ -33,13 +33,21 @@ function validPart(value, label) {
 }
 
 /**
- * Session mode on 5432 supports the exported snapshot and pg_dump; built to the published spec, not observed live.
- * The pooler carries the ref in its username; the password is supplied separately in PGPASSWORD.
+ * The shared pooler in session mode (port 5432), per docs/fleet/providers/supabase-management.md
+ * "Database connections for pg_dump": GitHub-hosted runners are IPv4-only, and session mode keeps the
+ * exported snapshot and pg_dump's session state (transaction mode on 6543 does not). The pooler host
+ * carries a cluster index that is copied from the project's Connect dialog, so a company's own
+ * `poolerHost` wins and `aws-0-<region>` is only the fallback. Built to the published spec, not observed
+ * live. The pooler carries the ref in its username; the password is supplied separately in PGPASSWORD.
  */
-export function poolerUrl(ref, region = 'ap-south-1') {
+const POOLER_HOST = /^aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com$/;
+
+export function poolerUrl(ref, region = 'ap-south-1', poolerHost = null) {
   validPart(ref, 'Project ref');
   validPart(region, 'Project region');
-  return `postgresql://postgres.${ref}@aws-0-${region}.pooler.supabase.com:5432/postgres`;
+  const host = poolerHost ?? `aws-0-${region}.pooler.supabase.com`;
+  if (!POOLER_HOST.test(host)) throw new Error('Pooler host must look like aws-<index>-<region>.pooler.supabase.com.');
+  return `postgresql://postgres.${ref}@${host}:5432/postgres`;
 }
 
 export function dumpEnvironment(password) {
@@ -48,13 +56,13 @@ export function dumpEnvironment(password) {
 }
 
 /** pg_dump writes its custom-format stream to stdout. No password or dump path appears in argv. */
-export function dumpCommand({ ref, includeAuth = true, region = 'ap-south-1', snapshot }) {
+export function dumpCommand({ ref, includeAuth = true, region = 'ap-south-1', poolerHost = null, snapshot }) {
   const excluded = includeAuth ? SUPABASE_INTERNAL_SCHEMAS : [...SUPABASE_INTERNAL_SCHEMAS, 'auth'];
   if (typeof snapshot !== 'string' || !snapshot) throw new Error('A pg_dump snapshot is required.');
   return [
     'pg_dump', '-Fc', '--no-owner', '--no-acl', `--snapshot=${snapshot}`,
     ...excluded.map((schema) => `--exclude-schema=${schema}`),
-    '--dbname', poolerUrl(ref, region),
+    '--dbname', poolerUrl(ref, region, poolerHost),
   ];
 }
 
@@ -537,7 +545,7 @@ export async function runNightly(deps) {
         if (typeof snapshot?.id !== 'string' || !snapshot.id) throw new Error('The database snapshot is unavailable.');
         counts = snapshot.counts;
         if (!counts || typeof counts !== 'object' || Array.isArray(counts)) throw new Error('Database table counts are unavailable.');
-        const argv = dumpCommand({ ref: company.ref, region: company.region, snapshot: snapshot.id });
+        const argv = dumpCommand({ ref: company.ref, region: company.region, poolerHost: company.poolerHost ?? null, snapshot: snapshot.id });
         const dumped = await deps.dump({ company, argv, env: dumpEnvironment(password) });
         database = await (deps.upload ?? uploadTo)(deps.target, {
           key: company.databaseKey, stream: encrypt(dumped.stream ?? dumped.body ?? dumped, deps.publicKey ?? deps.target?.env?.FLEET_BACKUP_PUBLIC_KEY),

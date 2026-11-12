@@ -53,7 +53,7 @@ export function runDump({ argv, env, spawnImpl = spawn, baseEnv = process.env })
 export async function openCompanyDumpSnapshot({ company, password, spawnImpl = spawn, baseEnv = process.env }) {
   const marker = `wassel-snapshot-${randomBytes(12).toString('hex')}:`;
   const child = spawnImpl('psql', [
-    '--dbname', poolerUrl(company.ref, company.region), '--no-psqlrc', '--tuples-only', '--no-align',
+    '--dbname', poolerUrl(company.ref, company.region, company.poolerHost ?? null), '--no-psqlrc', '--tuples-only', '--no-align',
     '--quiet', '--set=ON_ERROR_STOP=1', '--set=VERBOSITY=terse',
   ], {
     env: { ...baseEnv, ...dumpEnvironment(password) }, shell: false, stdio: ['pipe', 'pipe', 'pipe'],

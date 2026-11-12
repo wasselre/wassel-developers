@@ -534,3 +534,22 @@ describe('storage archive format', () => {
     expect(archive.subarray(512, 526).toString()).toBe('synthetic file');
   });
 });
+
+describe('pooler host (docs/fleet/providers/supabase-management.md, database connections)', () => {
+  it('uses the company pooler host in session mode and falls back to aws-0 only when none is stored', async () => {
+    const { poolerUrl } = await import('./lib/outsideBackup.mjs');
+    expect(poolerUrl('fakeabcdefghijklmnop1', 'ap-south-1', 'aws-1-ap-south-1.pooler.supabase.com'))
+      .toBe('postgresql://postgres.fakeabcdefghijklmnop1@aws-1-ap-south-1.pooler.supabase.com:5432/postgres');
+    expect(poolerUrl('fakeabcdefghijklmnop1', 'ap-south-1'))
+      .toBe('postgresql://postgres.fakeabcdefghijklmnop1@aws-0-ap-south-1.pooler.supabase.com:5432/postgres');
+  });
+
+  it('refuses a pooler host that is not a Supabase pooler, and never uses transaction mode', async () => {
+    const { poolerUrl, dumpCommand } = await import('./lib/outsideBackup.mjs');
+    expect(() => poolerUrl('fakeabcdefghijklmnop1', 'ap-south-1', 'evil.example.com')).toThrow(/Pooler host/);
+    const argv = dumpCommand({ ref: 'fakeabcdefghijklmnop1', poolerHost: 'aws-2-ap-south-1.pooler.supabase.com', snapshot: '00000003-1' });
+    const url = new URL(argv[argv.indexOf('--dbname') + 1]);
+    expect(url.hostname).toBe('aws-2-ap-south-1.pooler.supabase.com');
+    expect(url.port).toBe('5432');
+  });
+});

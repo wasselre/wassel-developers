@@ -210,3 +210,15 @@ Docs CI example (GitHub Actions): `supabase functions deploy --remote=$PROJECT_I
 - No error body format is documented for the Management API.
 - No example JSON exists for billing add-ons; the shape above comes from the schema only. Price `amount` currency is not stated.
 - The brief's `--project-ref` flag is deprecated; the current flag is `--remote`. Which CLI version is installed on the machine was not checked (no CLI was run).
+
+## Database connections for pg_dump (read 2026-11-12)
+
+Source: https://supabase.com/docs/guides/database/connecting-to-postgres (read 12 November 2026).
+
+| Connection | String | Notes |
+|---|---|---|
+| Direct | `postgresql://postgres:[PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres` | Recommended by Supabase for `pg_dump`, backup and restore ("single sessions and Postgres native commands"). IPv6, or IPv4 only with the project's IPv4 add-on. |
+| Shared pooler, session mode | `postgresql://postgres.[PROJECT-REF]:[PASSWORD]@[POOLER-HOST]:5432/postgres` | The alternative to a direct connection from an IPv4-only network (GitHub-hosted runners). Supports session state, cursors and exported snapshots. |
+| Shared pooler, transaction mode | same user and host, port `6543` | For short-lived serverless connections. No prepared statements; session state (`SET`, advisory locks, `LISTEN`, temporary tables) is lost between transactions. Not for `pg_dump`. |
+
+`[POOLER-HOST]` is `aws-[INDEX]-[REGION].pooler.supabase.com`; the index is a pooler cluster index, not part of the region, so the host is copied from the project's Connect dialog rather than composed. The fleet stores it per company (`poolerHost`) and only falls back to `aws-0-<region>`.

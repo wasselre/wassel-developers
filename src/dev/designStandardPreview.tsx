@@ -151,7 +151,7 @@ function Preview() {
       title={t.deleteTitle}
       consequence={t.consequence}
       actionLabel={t.deleteLabel}
-      typeToConfirm={t.typeName}
+      typeToConfirm={kind === 'standalone' ? t.typeName : undefined}
       onConfirm={async () => {
         await wait(slowDelete ? 1200 : 250);
         confirmAttempts.current += 1;

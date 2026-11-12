@@ -16,21 +16,22 @@ export function normalizeDigits(input: string): string {
 
 /**
  * Fold Arabic orthographic variants so a query matches regardless of how the
- * hamza / ta-marbuta / alef-maqsura was typed (bilingual W5), plus browser-side
- * diacritic stripping shared with picker search. The other folds mirror the SQL
- * `wassell_search_norm` used by the server-side search index:
+ * hamza / ta-marbuta / alef-maqsura was typed (bilingual W5). This mirrors the
+ * SQL `wassell_search_norm` used by the server-side search index EXACTLY —
+ * client-side substring search and server trigram search must fold the same
+ * way, or the two disagree on what "الأصيل" matches. SQL:
  *   translate(strip(ـ), 'أإآةى', 'اا هي') + digit unification + lower.
  */
 export function foldArabic(input: string): string {
   return input
-    .replace(/[ـ\u064B-\u065F\u0670]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي');
+    .replace(/ـ/g, '')      // strip tatweel (kashida)
+    .replace(/[أإآ]/g, 'ا')       // hamza-carrying alef → bare alef
+    .replace(/ة/g, 'ه')          // ta-marbuta → heh (matches SQL)
+    .replace(/ى/g, 'ي');         // alef-maqsura → yeh
 }
 
 /** Lowercase + digit-normalize + Arabic-fold, for case-, digit-script-, and
- *  orthography-insensitive matching. Plain inputs keep their existing results. */
+ *  orthography-insensitive matching. Kept in lockstep with SQL wassell_search_norm. */
 export function normalizeForSearch(input: string): string {
   return foldArabic(normalizeDigits(input)).toLowerCase();
 }

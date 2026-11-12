@@ -62,11 +62,16 @@ export function TimeChoices({
     failure: null,
   });
   const failureCount = useRef(0);
+  // The latest slots function, so a screen passing an inline function does not reload on every render:
+  // times load once per date, language and retry.
+  const slotsRef = useRef(slots);
+  slotsRef.current = slots;
   const currentMinutes = minutes(toTimeValue(current));
   const today = toDateValue(current);
 
   useEffect(() => {
-    if (!remote || typeof slots !== 'function') return;
+    const load = slotsRef.current;
+    if (!remote || typeof load !== 'function') return;
     if (!normalizedDate) {
       if (import.meta.env.DEV) console.error('TimeChoices: a slots function needs a valid date.');
       setRemoteState({ loading: false, slots: [], failure: null });
@@ -75,7 +80,7 @@ export function TimeChoices({
     let live = true;
     setRemoteState({ loading: true, slots: [], failure: null });
     Promise.resolve()
-      .then(() => slots(normalizedDate))
+      .then(() => load(normalizedDate))
       .then((loaded) => {
         if (!Array.isArray(loaded)) throw new Error('Time slots must be an array.');
         return loaded;
@@ -98,7 +103,7 @@ export function TimeChoices({
         });
       });
     return () => { live = false; };
-  }, [language, normalizedDate, remote, request, slots]);
+  }, [language, normalizedDate, remote, request]);
 
   const source = remote
     ? remoteState.slots

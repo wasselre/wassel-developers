@@ -316,6 +316,15 @@ async function checkPickerFlows(page) {
     throw new Error(`active search option is not visible: ${JSON.stringify(activeBounds)}`);
   }
   await input.press('Escape');
+  for (const picker of [search, timePicker]) {
+    await picker.locator('[data-picker-trigger]').click();
+    await picker.locator('.standard-picker-panel').waitFor({ state: 'visible' });
+    await page.waitForFunction((element) => element.contains(document.activeElement) && !element.querySelector('[data-picker-trigger]')?.contains(document.activeElement), await picker.elementHandle());
+    for (let step = 0; step < 40 && await picker.evaluate((element) => element.contains(document.activeElement)); step += 1) {
+      await page.keyboard.press('Shift+Tab');
+    }
+    await picker.locator('.standard-picker-panel').waitFor({ state: 'detached', timeout: 2000 });
+  }
 
   const confirmSection = page.locator('section[aria-labelledby="confirm-example"]');
   await confirmSection.getByRole('checkbox').check();
@@ -323,6 +332,7 @@ async function checkPickerFlows(page) {
   const confirmation = page.getByRole('dialog', { name: 'حذف نموذج الحجز نهائياً', exact: true });
   const danger = confirmation.getByRole('button', { name: 'حذف الملف نهائياً', exact: true });
   if (!await danger.isDisabled()) throw new Error('ConfirmAction danger button started enabled');
+  await page.waitForFunction(() => document.activeElement?.closest('.standard-confirm__field') !== null);
   await confirmation.locator('input').fill('  نموذج الحجز  ');
   if (await danger.isDisabled()) throw new Error('ConfirmAction did not accept the trimmed name');
   await danger.click();
@@ -339,7 +349,7 @@ async function checkPickerFlows(page) {
   }
   await danger.click();
   await confirmation.waitFor({ state: 'detached' });
-  console.log('ok picker flows: viewport bounds, initial focus, past/taken times, search recents, busy-close blocking and danger-only retry');
+  console.log('ok picker flows: viewport bounds, initial focus, Shift+Tab out closes, past/taken times, search recents, busy-close blocking and danger-only retry');
 }
 
 async function checkOverlay(page, state) {
@@ -376,6 +386,10 @@ async function checkOverlay(page, state) {
   await nestedOpener.click();
   const nestedConfirmation = page.getByRole('dialog', { name: 'حذف نموذج الحجز نهائياً', exact: true });
   await nestedConfirmation.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'إلغاء');
+  if (await page.evaluate(() => document.activeElement?.getAttribute('data-tone')) === 'danger') {
+    throw new Error(`${state}: nested confirmation opened on the danger button`);
+  }
   if (await page.getByRole('dialog').count() !== 1) throw new Error(`${state}: nested confirmation stacked a dialog`);
   await nestedConfirmation.getByRole('button', { name: 'إلغاء', exact: true }).click();
   await dialog.waitFor({ state: 'visible' });

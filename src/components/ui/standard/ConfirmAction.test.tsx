@@ -55,6 +55,23 @@ describe('ConfirmAction', () => {
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 
+  it('opens on the typed name, otherwise on Cancel, and never on the danger button', async () => {
+    await act(async () => {
+      renderer = create(<ConfirmAction open onClose={() => undefined} title="حذف" consequence="سيُحذف الملف نهائياً" actionLabel="حذف الملف" onConfirm={() => undefined} />);
+    });
+    const overlay = () => renderer!.root.findByType(Overlay);
+    expect(overlay().props.secondary.initialFocus).toBe(true);
+    expect(overlay().props.primary).toBeUndefined();
+    expect(renderer!.root.findByProps({ className: 'standard-confirm__action' }).props['data-overlay-initial-focus']).toBeUndefined();
+    act(() => renderer!.unmount());
+
+    await act(async () => {
+      renderer = create(<ConfirmAction open onClose={() => undefined} title="حذف" consequence="سيُحذف الملف نهائياً" actionLabel="حذف الملف" typeToConfirm="نموذج الحجز" onConfirm={() => undefined} />);
+    });
+    expect(overlay().props.secondary.initialFocus).toBe(false);
+    expect(renderer!.root.findByType('input').props['data-overlay-initial-focus']).toBe(true);
+  });
+
   it('reports empty consequences and weak labels in development', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await act(async () => {

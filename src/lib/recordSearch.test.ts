@@ -8,10 +8,4 @@ describe('shared record search normalization', () => {
     expect(foldArabic('أإآةىـ')).toBe('اااهي');
     expect(normalizeDigits('٠١٢٣٤٥٦٧٨٩ ۰۱۲۳۴۵۶۷۸۹')).toBe('0123456789 0123456789');
   });
-
-  it('also strips Arabic diacritics without changing the surrounding text', () => {
-    expect(normalizeForSearch('إِسْكَان ١٤')).toBe(normalizeForSearch('إسكان 14'));
-    expect(normalizeForSearch('مُحَمَّد')).toBe(normalizeForSearch('محمد'));
-    expect(normalizeForSearch('English 123')).toBe('english 123');
-  });
 });

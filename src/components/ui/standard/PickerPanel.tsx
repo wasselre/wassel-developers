@@ -185,12 +185,14 @@ export function PickerPanel({
     };
     document.addEventListener('pointerdown', pointerdown);
     document.addEventListener('keydown', keydown, true);
-    panel.addEventListener('focusout', focusout);
+    // The trigger and the panel together: focus leaving both, in either direction (Tab or Shift+Tab), closes it.
+    const focusArea = containerRef.current ?? panel;
+    focusArea.addEventListener('focusout', focusout);
     return () => {
       observer.disconnect();
       document.removeEventListener('pointerdown', pointerdown);
       document.removeEventListener('keydown', keydown, true);
-      panel.removeEventListener('focusout', focusout);
+      focusArea.removeEventListener('focusout', focusout);
       const opener = openerRef.current;
       window.setTimeout(() => {
         const active = document.activeElement;

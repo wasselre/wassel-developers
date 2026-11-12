@@ -1,3 +1,4 @@
+import { riyadhInputValue } from '@/lib/time/riyadhInput';
 import type { StandardLanguage } from './language';
 
 export const RIYADH_TIME_ZONE = 'Asia/Riyadh';
@@ -43,9 +44,21 @@ export function dateParts(value: string) {
   return { year, month, day };
 }
 
+const WITH_OFFSET = /T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
+/**
+ * A saved moment with Z or ±hh:mm (how the database returns timestamptz) becomes Riyadh wall time before it is
+ * split, so "2026-11-17T13:30:00+00:00" reads 4:30 م on the 17th, not 1:30 م. Values without an offset are already
+ * Riyadh wall time and pass through unchanged.
+ */
+function riyadhWallValue(value: string) {
+  return WITH_OFFSET.test(value.trim()) ? riyadhInputValue(value) : value;
+}
+
 export function normalizeDateValue(value: string | undefined, subject = 'DatePicker value') {
   if (!value) return '';
-  const leading = value.slice(0, 10);
+  const wall = riyadhWallValue(value);
+  const leading = wall.slice(0, 10);
   try {
     dateParts(leading);
     return leading;
@@ -67,8 +80,9 @@ export function normalizeTimeValue(value: string | undefined, subject = 'TimePic
 
 export function normalizeDateTimeValue(value: string | undefined, subject = 'DateTimePicker value') {
   if (!value) return { date: '', time: '' };
-  const date = normalizeDateValue(value, subject);
-  const time = value.length > 10 && value[10] === 'T' ? value.slice(11, 16) : '';
+  const wall = riyadhWallValue(value);
+  const date = normalizeDateValue(wall, subject);
+  const time = wall.length > 10 && wall[10] === 'T' ? wall.slice(11, 16) : '';
   const validTime = normalizeTimeValue(time, subject);
   if (!date || !validTime) {
     warnInvalidValue(subject, value);

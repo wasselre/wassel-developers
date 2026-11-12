@@ -1,7 +1,14 @@
 import { normalizeForSearch } from '@/lib/recordSearch';
 
+/**
+ * Picker search also ignores Arabic diacritics (harakat, shadda, superscript alef) and folds ٱ to ا. This stays here,
+ * not in the shared normalizeForSearch, which must keep matching the server's wassell_search_norm.
+ */
+const ARABIC_DIACRITICS = /[\u064B-\u065F\u0670]/g;
+
 export function normalizeArabicSearch(value: string) {
-  return normalizeForSearch(value.normalize('NFKC')).replace(/\s+/g, ' ').trim();
+  const stripped = value.normalize('NFKC').replace(ARABIC_DIACRITICS, '').replace(/ٱ/g, 'ا');
+  return normalizeForSearch(stripped).replace(/\s+/g, ' ').trim();
 }
 
 export function nationalDigits(value: string) {

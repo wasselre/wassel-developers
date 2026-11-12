@@ -44,6 +44,10 @@ describe('Riyadh date formatting', () => {
 describe('safe input values and English formatting', () => {
   it('uses a leading ISO date and fails soft on other values', () => {
     expect(normalizeDateValue('2026-11-16T00:00:00+00:00')).toBe('2026-11-16');
+    expect(normalizeDateValue('2026-11-16T22:30:00Z')).toBe('2026-11-17');
+    expect(normalizeDateValue('2026-11-16T22:30:00+00:00')).toBe('2026-11-17');
+    expect(normalizeDateValue('2026-11-17T01:30:00+03:00')).toBe('2026-11-17');
+    expect(normalizeDateValue('2026-11-16T23:30')).toBe('2026-11-16');
     expect(normalizeDateValue('16/11/2026')).toBe('');
     expect(normalizeDateValue('2026-02-30')).toBe('');
     expect(normalizeDateValue('')).toBe('');
@@ -51,6 +55,14 @@ describe('safe input values and English formatting', () => {
 
   it('reads and writes a Riyadh wall-time date and time', () => {
     expect(normalizeDateTimeValue('2026-11-16T16:30')).toEqual({ date: '2026-11-16', time: '16:30' });
+    expect(normalizeDateTimeValue('2026-11-17T13:30:00+00:00')).toEqual({ date: '2026-11-17', time: '16:30' });
+    expect(normalizeDateTimeValue('2026-11-17T13:30:00Z')).toEqual({ date: '2026-11-17', time: '16:30' });
+    expect(normalizeDateTimeValue('2026-11-17T13:30:00.000Z')).toEqual({ date: '2026-11-17', time: '16:30' });
+    expect(normalizeDateTimeValue('2026-11-17T16:30:00+03:00')).toEqual({ date: '2026-11-17', time: '16:30' });
+    expect(normalizeDateTimeValue('2026-11-17T16:30:00+0300')).toEqual({ date: '2026-11-17', time: '16:30' });
+    expect(normalizeDateTimeValue('2026-11-16T22:30:00Z')).toEqual({ date: '2026-11-17', time: '01:30' });
+    expect(normalizeDateTimeValue('2026-12-31T21:15:00+00:00')).toEqual({ date: '2027-01-01', time: '00:15' });
+    expect(normalizeDateTimeValue('2026-11-17T13:30:00-05:00')).toEqual({ date: '2026-11-17', time: '21:30' });
     expect(normalizeDateTimeValue('2026-11-16')).toEqual({ date: '', time: '' });
     expect(normalizeDateTimeValue('not-a-date')).toEqual({ date: '', time: '' });
   });

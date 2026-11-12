@@ -7,6 +7,13 @@ describe('Arabic search matching', () => {
     expect(searchMatches('اسكان', 'إِسْـكَان')).toBe(true);
   });
 
+  it('folds shadda, tanween, superscript alef and alef wasla only for picker search', () => {
+    expect(normalizeArabicSearch('مُحَمَّد')).toBe('محمد');
+    expect(normalizeArabicSearch('مَرحباً')).toBe('مرحبا');
+    expect(normalizeArabicSearch('ٱلرَّحْمَٰن')).toBe('الرحمن');
+    expect(searchMatches('حي النرجس', 'حيّ النرجس')).toBe(true);
+  });
+
   it('treats alef variants alike', () => {
     for (const variant of ['أفق', 'إفق', 'آفق', 'افق']) {
       expect(searchMatches('افق', variant)).toBe(true);

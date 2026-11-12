@@ -23,6 +23,8 @@ export interface OverlayAction {
   onClick: () => void | Promise<void>;
   busy?: boolean;
   disabledReason?: string;
+  /** This action takes focus when the overlay opens (a safe choice such as Cancel). */
+  initialFocus?: boolean;
 }
 
 export interface OverlayProps {
@@ -114,8 +116,11 @@ export function useOverlayLayer({
     if (!active || !overlay?.bodyElement) return;
     const body = overlay.bodyElement;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const actions = overlay.actionsElement;
     const initial = body.querySelector<HTMLElement>('[data-overlay-initial-focus], [data-picker-initial-focus]')
-      ?? body.querySelector<HTMLElement>('input, button, select, [contenteditable="true"]');
+      ?? actions?.querySelector<HTMLElement>('[data-overlay-initial-focus]')
+      ?? safeInitialControl(body)
+      ?? (actions ? safeInitialControl(actions) : null);
     initial?.focus({ preventScroll: true });
     return () => {
       window.setTimeout(() => {
@@ -130,6 +135,15 @@ export function useOverlayLayer({
     bodyElement: overlay.bodyElement,
     actionsElement: overlay.actionsElement,
   };
+}
+
+const DANGER = '[data-tone="danger"]';
+
+/** The first control that is safe to focus on opening: never a danger button, so Enter cannot act at once. */
+function safeInitialControl(container: HTMLElement) {
+  return [...container.querySelectorAll<HTMLElement>(
+    'input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"]',
+  )].find((element) => !element.matches(DANGER) && element.getAttribute('aria-hidden') !== 'true') ?? null;
 }
 
 function focusableElements(surface: HTMLElement) {
@@ -151,6 +165,7 @@ function ActionButtons({ primary, secondary, fullWidth }: {
       {primary && (
         <Button
           fullWidth={fullWidth}
+          data-overlay-initial-focus={primary.initialFocus || undefined}
           busy={primary.busy}
           disabledReason={primary.disabledReason}
           onClick={() => primary.onClick()}
@@ -162,6 +177,7 @@ function ActionButtons({ primary, secondary, fullWidth }: {
         <Button
           tone="quiet"
           fullWidth={fullWidth}
+          data-overlay-initial-focus={secondary.initialFocus || undefined}
           busy={secondary.busy}
           disabledReason={secondary.disabledReason}
           onClick={() => secondary.onClick()}
@@ -281,7 +297,7 @@ export function Overlay({
     document.body.style.overflow = 'hidden';
 
     const initial = surface.querySelector<HTMLElement>('[data-overlay-initial-focus]')
-      ?? focusableElements(surface)[0]
+      ?? focusableElements(surface).find((element) => !element.matches(DANGER))
       ?? surface;
     initial.focus({ preventScroll: true });
 

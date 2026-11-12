@@ -98,7 +98,13 @@ export function ConfirmAction({
       replace
       closeBlocked={busy}
       closeDisabledReason={busy ? text.running : undefined}
-      secondary={{ label: text.cancel, onClick: requestClose, disabledReason: busy ? text.running : undefined }}
+      secondary={{
+        label: text.cancel,
+        onClick: requestClose,
+        disabledReason: busy ? text.running : undefined,
+        // Focus opens on the typed name when there is one, otherwise on Cancel: never on the danger button (P3.2).
+        initialFocus: !typeToConfirm,
+      }}
     >
       <p className="standard-confirm__consequence">{consequence}</p>
       {failure && (

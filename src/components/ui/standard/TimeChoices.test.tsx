@@ -28,6 +28,20 @@ describe('TimeChoices', () => {
     expect(renderer.root.findAllByProps({ className: 'standard-time-choices__time' })).toHaveLength(1);
   });
 
+  it('loads once per date when the screen re-renders with a new inline slots function', async () => {
+    const calls: string[] = [];
+    const freeTimes = async (date: string) => { calls.push(date); return [{ time: '17:00' }]; };
+    const render = (date: string, key: number) => <TimeChoices {...props} date={date} data-render={key} slots={(day) => freeTimes(day)} />;
+    await act(async () => { renderer = create(render('2026-11-17', 0)); await Promise.resolve(); await Promise.resolve(); });
+    for (const key of [1, 2, 3]) {
+      await act(async () => { renderer!.update(render('2026-11-17', key)); await Promise.resolve(); await Promise.resolve(); });
+    }
+    expect(calls).toEqual(['2026-11-17']);
+    expect(renderer!.root.findAllByProps({ className: 'standard-time-choices__time' })).toHaveLength(1);
+    await act(async () => { renderer!.update(render('2026-11-18', 4)); await Promise.resolve(); await Promise.resolve(); });
+    expect(calls).toEqual(['2026-11-17', '2026-11-18']);
+  });
+
   it('shows a failure when loading rejects or returns a non-array', async () => {
     const rejected = vi.fn(async () => { throw new Error('network details'); });
     await act(async () => {

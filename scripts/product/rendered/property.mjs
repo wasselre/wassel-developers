@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-property-preview.html';
@@ -84,25 +85,6 @@ async function open(page, origin, width, query = '') {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/**
- * Waits until nothing on the page is moving: every CSS animation and transition has finished and every open sheet or
- * dialog is fully shown (opacity 1, transform none). A sheet fades and slides in over 200 ms (F6); measuring during
- * that blends its text into the backdrop and reads as low contrast on a slow machine. (Copied from mywork.mjs.)
- */
-async function settle(page) {
-  // An endless animation (a busy spinner) never finishes, so only animations with an end are waited for.
-  await page.evaluate(async () => {
-    const finite = document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity));
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-  });
-  await page.waitForFunction(() => document.getAnimations()
-    .every((animation) => animation.playState !== 'running' || !Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
-    && [...document.querySelectorAll('.standard-overlay, .standard-overlay__surface')].every((element) => {
-      const style = getComputedStyle(element);
-      return style.opacity === '1' && (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)');
-    }), null, { timeout: 10000 });
-}
-
 /** Waits for the sample data to answer: the screen leaves its loading shapes. */
 async function ready(page) {
   await page.waitForFunction(() => {
@@ -113,7 +95,7 @@ async function ready(page) {
 
 /** One main button, tap sizes, no sideways scroll, contrast and no cut-off text. */
 async function checkBasics(page, label, width, expectedMain) {
-  await settle(page);
+  await settle(page, label);
   const phone = isPhone(width);
   const mainCount = await page.locator('button[data-tone="main"]:visible').count();
   if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
@@ -186,15 +168,16 @@ async function checkBasics(page, label, width, expectedMain) {
     return { checked, failures };
   });
   if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
-  const cut = await page.locator('.standard-data-list__card, .pm-props__card, .standard-overlay__surface').evaluateAll((boxes) => boxes.flatMap((box) => {
-    const outer = box.getBoundingClientRect();
-    return [...box.querySelectorAll('.standard-status-chip, .standard-button, .pm-props__unit-name, .pm-props__next-why, h2')]
-      .filter((element) => {
-        const rect = element.getBoundingClientRect();
-        return rect.width > 0 && (element.scrollWidth > element.clientWidth + 1 || rect.left < outer.left - 1 || rect.right > outer.right + 1);
-      })
-      .map((element) => element.textContent.trim().slice(0, 40));
-  }));
+  // C6: each chip, button or name is measured against its own cell (a table cell, a card fact, a card), not the card.
+  const cut = await page.locator('.standard-status-chip, .standard-button, .pm-props__unit-name, .pm-props__next-why, .pm-props__card h2').evaluateAll((elements) => elements
+    .filter((element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0) return false;
+      const cell = element.parentElement?.closest('td, th, .standard-data-list__card-fact, .standard-data-list__card-chip, .standard-data-list__card, .pm-props__card, .standard-overlay__surface');
+      const outer = cell?.getBoundingClientRect();
+      return element.scrollWidth > element.clientWidth + 1 || (outer && (rect.left < outer.left - 1 || rect.right > outer.right + 1));
+    })
+    .map((element) => element.textContent.trim().slice(0, 40)));
   if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
   if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
     throw new Error(`${label}: a browser dropdown or date box is on the screen`);
@@ -231,13 +214,15 @@ async function checkList(page, origin, width, lang) {
   const edge = phone ? await firstRow.evaluate((e) => getComputedStyle(e).borderInlineStartColor)
     : await firstRow.locator('td').first().evaluate((e) => getComputedStyle(e).borderInlineStartColor);
   if (edge !== DANGER) throw new Error(`${label}: the first unit has no red edge (${edge})`);
+  // UI-PROP-4: on a phone card every state says which it is, occupancy included.
+  if (phone && !(await page.locator('.standard-data-list__card-chip').first().textContent()).startsWith(ar ? 'الإشغال: ' : 'Occupancy: ')) throw new Error(`${label}: the occupancy chip has no name`);
   const reason = await page.locator('.standard-data-list__late-reason').first().textContent();
   if (!(ar ? /خروج لم يكتمل|المالك غير مسجل/ : /Move-out open|No owner recorded/).test(reason)) throw new Error(`${label}: the first unit's reason reads «${reason}»`);
   const lastLate = await page.locator(phone ? '.standard-data-list__card--late' : '.standard-data-list__row--late').count();
   if (lastLate !== 3) throw new Error(`${label}: ${lastLate} units marked as needing attention, expected 3`);
   const basics = await checkBasics(page, label, width, 1);
   if (!ar) {
-    for (const text of ['Properties', 'All units', 'Vacant', 'Search the units', 'Add a building', 'Refresh', 'Occupancy unknown']) {
+    for (const text of ['Properties', 'All units', 'Vacant', 'Search the units', 'Add a building', 'Refresh', 'Occupancy unknown', 'Needs inspection · 2']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
     console.log(`ok ${label}: English, LTR, ${basics}`);
@@ -247,25 +232,43 @@ async function checkList(page, origin, width, lang) {
   // Saved views by occupancy, a quick chip and the search go into the URL and narrow the list.
   await page.locator('.standard-list-controls__view', { hasText: 'شاغرة' }).click();
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-view') === 'vacant');
-  await page.getByRole('button', { name: 'جاهزة', exact: true }).click();
-  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-x-readiness') === 'ready');
-  await page.getByRole('searchbox', { name: 'بحث في الوحدات', exact: true }).fill('تجريبية 5');
-  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-q') === 'تجريبية 5');
+  // UI-PROP-2: the quick chips are the states to act on, each with its count.
+  const chips = await page.locator('.standard-list-controls__quick .standard-filter-chip').allTextContents();
+  if (chips.join('|') !== 'تحتاج فحصاً · 2|تحتاج صيانة · 0|معتمدة ولم تُنشر · 1') throw new Error(`${label}: the quick chips read ${chips.join('|')}`);
+  await page.getByRole('button', { name: 'معتمدة ولم تُنشر · 1', exact: true }).click();
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-x-marketing') === 'approved');
+  await page.getByRole('searchbox', { name: 'بحث في الوحدات', exact: true }).fill('تجريبية 9');
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-q') === 'تجريبية 9');
+  // The search waits for a pause in typing before asking; wait for that ask, then for its answer.
+  await page.waitForFunction(() => window.propertyPreview.asked.portfolio.at(-1)?.q === 'تجريبية 9', null, { timeout: 10000 });
   await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__row-open, .standard-data-list__card-open').length === 1, null, { timeout: 10000 });
   const lastFilters = await page.evaluate(() => window.propertyPreview.asked.portfolio.at(-1));
-  if (lastFilters.q !== 'تجريبية 5' || lastFilters.occupancy !== 'vacant' || lastFilters.readiness !== 'ready') throw new Error(`${label}: the database was asked ${JSON.stringify(lastFilters)}`);
+  if (lastFilters.q !== 'تجريبية 9' || lastFilters.occupancy !== 'vacant' || lastFilters.marketing !== 'approved') throw new Error(`${label}: the database was asked ${JSON.stringify(lastFilters)}`);
+  // UI-PROP-3: the title keeps the whole count while filtered.
+  if (!(await page.locator('h1').textContent()).includes('5')) throw new Error(`${label}: the title count follows the filter`);
 
   // F5: open the unit, then back keeps the view, chip and search.
   await page.locator('.standard-data-list__row-open, .standard-data-list__card-open').first().click();
-  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('unit') === 'u4');
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('unit') === 'u5');
   await page.locator('#pm-unit-next').waitFor({ state: 'visible' });
-  if ((await page.locator('h1').textContent()).trim() !== 'وحدة تجريبية 5') throw new Error(`${label}: the unit page's title is «${await page.locator('h1').textContent()}»`);
+  if ((await page.locator('h1').textContent()).trim() !== 'وحدة تجريبية 9') throw new Error(`${label}: the unit page's title is «${await page.locator('h1').textContent()}»`);
+  const keptList = async (how) => {
+    await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+    if (await page.getByRole('searchbox', { name: 'بحث في الوحدات', exact: true }).inputValue() !== 'تجريبية 9') throw new Error(`${label}: ${how} lost the search`);
+    if (param(page, 'pm-units-view') !== 'vacant' || param(page, 'pm-units-x-marketing') !== 'approved' || param(page, 'unit')) throw new Error(`${label}: ${how} lost the view or the chip`);
+    // C2: the unit's open button has the focus again.
+    const focus = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    if (focus !== 'فتح وحدة تجريبية 9') throw new Error(`${label}: after ${how} the focus is on «${focus}»`);
+  };
   await page.getByRole('button', { name: 'رجوع إلى الأملاك', exact: true }).click();
-  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
-  if (await page.getByRole('searchbox', { name: 'بحث في الوحدات', exact: true }).inputValue() !== 'تجريبية 5') throw new Error(`${label}: back lost the search`);
-  if (param(page, 'pm-units-view') !== 'vacant' || param(page, 'pm-units-x-readiness') !== 'ready') throw new Error(`${label}: back lost the view or the chip`);
+  await keptList('«رجوع»');
+  // C1: the browser's or phone's own back also returns to the list as it was.
+  await page.locator('.standard-data-list__row-open, .standard-data-list__card-open').first().click();
+  await page.locator('#pm-unit-next').waitFor({ state: 'visible' });
+  await page.goBack();
+  await keptList('system back');
   await page.getByRole('button', { name: 'مسح البحث', exact: true }).click();
-  await page.getByRole('button', { name: 'جاهزة', exact: true }).click();
+  await page.getByRole('button', { name: 'معتمدة ولم تُنشر · 1', exact: true }).click();
   await page.locator('.standard-list-controls__view', { hasText: 'كل الوحدات' }).click();
 
   // The filter sheet: a building becomes a removable chip; its history opens in a sheet.
@@ -289,55 +292,100 @@ async function checkList(page, origin, width, lang) {
   console.log(`ok ${label}: L1 order, title with count, one main «إضافة وحدة» ${phone ? 'at the bottom' : 'in the title row'}, ${phone ? 'cards' : 'table'}, units needing attention first with the red edge and reason, ${basics}; views, quick chip and search in the URL and kept by back (F5), building filter chip with its history in Riyadh time`);
 }
 
+const card = (page, id) => page.locator(`section[aria-labelledby="${id}"]`);
+
 async function checkRecord(page, origin, width) {
   const phone = isPhone(width);
   const label = `property-${width}-record`;
-  // L2.2: the next step on a unit that is not ready is «تسجيلها جاهزة», with what blocks it; the reason sheet asks first.
+  // UI-PROP-1 / BW-PROP-1: u1 is occupied with its move-out open: nothing can succeed here, so the card says what
+  // blocks «جاهزة» and links to Leasing, with no main button.
   await open(page, origin, width, '?unit=u1');
-  await page.locator('#pm-unit-next').waitFor({ state: 'visible' });
+  await card(page, 'pm-unit-next').waitFor({ state: 'visible' });
   const order = await page.evaluate(() => ['h1', '#pm-unit-next', '#pm-unit-details', '#pm-unit-charge', '#pm-unit-state', '#pm-unit-owners', '#pm-unit-history']
     .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
   if (order.some((top) => top < 0) || order.some((top, i) => i > 0 && top < order[i - 1])) throw new Error(`${label}: L2 order is wrong: ${order.join(', ')}`);
-  if (!(await page.locator('section[aria-labelledby="pm-unit-next"]').textContent()).includes('ما يمنع الجاهزية')) throw new Error(`${label}: the next step does not say what blocks it`);
-  const basics = await checkBasics(page, label, width, 1);
-  await page.getByRole('button', { name: 'تسجيلها جاهزة', exact: true }).click();
-  const sheet = page.getByRole('dialog');
+  const nextText = await card(page, 'pm-unit-next').textContent();
+  if (!nextText.includes('ما يمنع الجاهزية') || !nextText.includes('خروج المستأجر لم يُسجّل')) throw new Error(`${label}: u1's next step does not say what blocks it: «${nextText}»`);
+  if (await page.getByRole('button', { name: 'تسجيلها جاهزة', exact: true }).count()) throw new Error(`${label}: u1 still offers «تسجيلها جاهزة»`);
+  // C2: the record's title has the focus when it opens.
+  if (await page.evaluate(() => document.activeElement?.tagName) !== 'H1') throw new Error(`${label}: the title does not take the focus`);
+  const basics = await checkBasics(page, `${label}-blocked`, width, 0);
+  await card(page, 'pm-unit-next').getByRole('button', { name: 'افتح «التأجير والعقود»', exact: true }).click();
+  await page.waitForURL((url) => url.pathname.endsWith('/property-management/leasing'));
+
+  // A unit from nothing to blocked-on-agreement, each next step the one that can succeed: who is in charge, an owner,
+  // its occupancy, its keys (all that stops ready), ready, and then a link to Agreements.
+  await open(page, origin, width, '?unit=u3');
+  await page.getByRole('button', { name: 'تعيين المسؤول', exact: true }).click();
+  let sheet = page.getByRole('dialog', { name: 'تغيير المسؤول أو المبنى', exact: true });
   await sheet.waitFor({ state: 'visible' });
-  await checkBasics(page, `${label}-reason`, width, 2);
-  await sheet.getByRole('button', { name: 'تسجيل «جاهزة»', exact: true }).click();
+  await checkBasics(page, `${label}-assign`, width, 2);
+  await sheet.getByRole('radio', { name: 'مدير أملاك تجريبي', exact: true }).click();
+  await sheet.getByRole('button', { name: 'حفظ المسؤول', exact: true }).click();
+  await sheet.waitFor({ state: 'detached' });
+  const assigned = (await asked(page)).find((a) => a.action === 'unit_assign');
+  if (!assigned || assigned.payload.manager_user_id !== 'sample-manager' || assigned.payload.confirm_no_manager) throw new Error(`${label}: unit_assign saved ${JSON.stringify(assigned)}`);
+
+  await page.getByRole('button', { name: 'إضافة حصة ملكية', exact: true }).click();
+  sheet = page.getByRole('dialog', { name: 'حصة ملكية', exact: true });
+  await sheet.waitFor({ state: 'visible' });
+  await sheet.locator('[data-picker-trigger]').filter({ hasText: 'المالك' }).click();
+  await page.keyboard.type('مالك');
+  await page.getByRole('option', { name: /مالكة تجريبية/ }).first().click();
+  // BW-PROP-3: the Arabic decimal mark is accepted and the cleaned share is what is sent.
+  await sheet.getByRole('textbox', { name: 'الحصة %' }).fill('٣٣٫٥');
+  await sheet.getByRole('button', { name: 'حفظ', exact: true }).click();
+  await sheet.waitFor({ state: 'detached' });
+  const owned = (await asked(page)).find((a) => a.action === 'ownership_add');
+  if (!owned || owned.payload.share !== '33.5' || owned.payload.party_id !== 'pb') throw new Error(`${label}: ownership_add saved ${JSON.stringify(owned)}`);
+
+  await page.getByRole('button', { name: 'تسجيل الإشغال', exact: true }).click();
+  sheet = page.getByRole('dialog', { name: 'تسجيل الإشغال', exact: true });
+  await sheet.waitFor({ state: 'visible' });
+  await sheet.getByRole('button', { name: 'تسجيل الإشغال', exact: true }).click();
+  await sheet.getByText('اختر هل الوحدة شاغرة أم مشغولة.').waitFor({ state: 'visible' });
+  await sheet.getByRole('radio', { name: 'شاغرة', exact: true }).click();
+  await sheet.getByRole('textbox', { name: 'السبب (يُحفظ في السجل)' }).fill('زيارة تجريبية');
+  await checkBasics(page, `${label}-occupancy`, width, 2);
+  await sheet.getByRole('button', { name: 'تسجيل «شاغرة»', exact: true }).click();
+  await sheet.waitFor({ state: 'detached' });
+
+  await page.getByRole('button', { name: 'تسجيل المفاتيح لدى المكتب', exact: true }).click();
+  sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  await sheet.getByRole('button', { name: 'تسجيل «المفاتيح لدى المكتب»', exact: true }).click();
   await sheet.getByText('اكتب السبب.').waitFor({ state: 'visible' });
+  await sheet.getByRole('textbox', { name: 'السبب (يُحفظ في السجل)' }).fill('استلام تجريبي');
+  await sheet.getByRole('button', { name: 'تسجيل «المفاتيح لدى المكتب»', exact: true }).click();
+  await sheet.waitFor({ state: 'detached' });
+
+  await page.getByRole('button', { name: 'تسجيلها جاهزة', exact: true }).click();
+  sheet = page.getByRole('dialog');
   await sheet.getByRole('textbox', { name: 'السبب (يُحفظ في السجل)' }).fill('فحص تجريبي');
   await sheet.getByRole('button', { name: 'تسجيل «جاهزة»', exact: true }).click();
   await sheet.waitFor({ state: 'detached' });
-  const stateSet = (await asked(page)).find((a) => a.action === 'state_set');
-  if (!stateSet || stateSet.payload.field !== 'readiness' || stateSet.payload.value !== 'ready' || stateSet.payload.reason !== 'فحص تجريبي') throw new Error(`${label}: the reason step saved ${JSON.stringify(stateSet)}`);
-  await page.locator('section[aria-labelledby="pm-unit-state"]').getByText('جاهزة', { exact: true }).first().waitFor({ state: 'visible' });
+  const sets = (await asked(page)).filter((a) => a.action === 'state_set').map((a) => `${a.payload.field}=${a.payload.value}`);
+  if (sets.join(',') !== 'occupancy=vacant,keys_with=office,readiness=ready') throw new Error(`${label}: the steps saved ${sets.join(',')}`);
+  await card(page, 'pm-unit-next').getByRole('button', { name: 'افتح «اتفاقيات الإدارة»', exact: true }).waitFor({ state: 'visible' });
+  if (!(await card(page, 'pm-unit-next').textContent()).includes('لا توجد اتفاقية إدارة سارية')) throw new Error(`${label}: approval's blocker is not said`);
+  await checkBasics(page, `${label}-agreement`, width, 0);
 
   // Publish happens at once, as before; the chip shows it.
   await open(page, origin, width, '?unit=u5');
   await page.getByRole('button', { name: 'نشر', exact: true }).click();
   await page.waitForFunction(() => window.propertyPreview.asked.property.some((a) => a.action === 'marketing_set' && a.payload.value === 'published' && !a.payload.reason));
-  await page.locator('section[aria-labelledby="pm-unit-state"]').getByText('منشورة', { exact: true }).first().waitFor({ state: 'visible' });
+  await card(page, 'pm-unit-state').getByText('منشورة', { exact: true }).first().waitFor({ state: 'visible' });
 
-  // Nobody in charge: the next step sets the manager in a sheet.
-  await open(page, origin, width, '?unit=u3');
-  await page.getByRole('button', { name: 'تعيين المسؤول', exact: true }).click();
-  const assign = page.getByRole('dialog', { name: 'تغيير المسؤول أو المبنى', exact: true });
-  await assign.waitFor({ state: 'visible' });
-  await checkBasics(page, `${label}-assign`, width, 2);
-  await assign.getByRole('radio', { name: 'مدير أملاك تجريبي', exact: true }).click();
-  await assign.getByRole('button', { name: 'حفظ', exact: true }).click();
-  await assign.waitFor({ state: 'detached' });
-  const assigned = (await asked(page)).find((a) => a.action === 'unit_assign');
-  if (!assigned || assigned.payload.manager_user_id !== 'sample-manager' || assigned.payload.confirm_no_manager) throw new Error(`${label}: unit_assign saved ${JSON.stringify(assigned)}`);
-
-  // A sold unit's buyer: who has the phone must be said before adding.
+  // BW-PROP-2: a sold unit's buyer is the next step, not repeated in the owners card; who has the phone is asked first.
   await open(page, origin, width, '?unit=u2');
-  await page.locator('#pm-unit-owners').waitFor({ state: 'visible' });
-  await page.locator('section[aria-labelledby="pm-unit-owners"]').getByRole('button', { name: 'إضافة المشتري مالكاً', exact: true }).click();
+  await card(page, 'pm-unit-owners').waitFor({ state: 'visible' });
+  if (await card(page, 'pm-unit-owners').getByRole('button', { name: 'إضافة المشتري مالكاً', exact: true }).count()) throw new Error(`${label}: the buyer is offered twice`);
+  await page.getByRole('button', { name: 'إضافة المشتري مالكاً', exact: true }).click();
   const buyer = page.getByRole('dialog', { name: 'إضافة المشتري مالكاً', exact: true });
   await buyer.waitFor({ state: 'visible' });
-  await buyer.getByText('055 000 0102').waitFor({ state: 'visible' });
+  const phoneLine = buyer.getByText('055 000 0102');
+  await phoneLine.waitFor({ state: 'visible' });
+  if (await phoneLine.evaluate((e) => getComputedStyle(e).whiteSpace) !== 'nowrap') throw new Error(`${label}: the buyer's phone may break across lines`);
   await buyer.getByRole('button', { name: 'إضافة المشتري مالكاً', exact: true }).click();
   await buyer.getByText('اختر من يحمل هذا الجوال قبل الإضافة.').waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-buyer`, width, 2);
@@ -347,18 +395,20 @@ async function checkRecord(page, origin, width) {
   const added = (await asked(page)).find((a) => a.action === 'buyer_owner_add');
   if (!added || added.payload.phone_match !== 'different' || !String(added.payload.request_key).startsWith('pm-')) throw new Error(`${label}: buyer_owner_add saved ${JSON.stringify(added)}`);
 
-  // A refused at-once step says why beside it, with «إعادة المحاولة».
+  // A refused at-once step says why beside it in the person's words (UI-PROP-5), with «إعادة المحاولة».
   await open(page, origin, width, '?unit=u5&save=fail');
   await page.getByRole('button', { name: 'نشر', exact: true }).click();
-  await page.locator('section[aria-labelledby="pm-unit-next"]').locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  const banner = card(page, 'pm-unit-next').locator('.standard-failure-banner');
+  await banner.waitFor({ state: 'visible' });
+  if (!(await banner.textContent()).includes('تعذّر الاتصال. بياناتك لم تتغير. حاول مرة أخرى.') || /preview/i.test(await banner.textContent())) throw new Error(`${label}: the refusal is not in the person's words`);
   await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).first().waitFor({ state: 'visible' });
 
   // View only: no step, no main button, no change buttons.
   await open(page, origin, width, '?unit=u1&access=view');
-  await page.locator('#pm-unit-next').waitFor({ state: 'visible' });
-  if (await page.locator('section[aria-labelledby="pm-unit-state"]').getByRole('button').count()) throw new Error(`${label}: view-only access shows change buttons`);
+  await card(page, 'pm-unit-next').waitFor({ state: 'visible' });
+  if (await card(page, 'pm-unit-state').getByRole('button').count()) throw new Error(`${label}: view-only access shows change buttons`);
   await checkBasics(page, `${label}-view`, width, 0);
-  console.log(`ok ${label}: L2 order (top, next step, details, in charge, state, owners, history), ${phone ? 'main at the bottom' : 'main in the next step card'}, ${basics}; a reason step asks then saves state_set, publish at once, the manager set in a sheet, the buyer asks who has the phone, a refused step shows its banner, view-only has no steps`);
+  console.log(`ok ${label}: L2 order; u1 blocked says why and links to Leasing with no main button (${basics}); u3 goes in charge → owner (share «٣٣٫٥» sent as 33.5) → occupancy → keys → ready → blocked by the agreement with its link; publish at once; the buyer is the next step (once), phone on one line, who has the phone asked; a refused step in plain words; view-only has no steps; ${phone ? 'main at the bottom' : 'main in the next step card'}`);
 }
 
 async function checkForms(page, origin, width) {
@@ -379,11 +429,17 @@ async function checkForms(page, origin, width) {
   await page.getByRole('textbox', { name: /^إن كان جديداً فعلاً/ }).fill('وحدة أخرى');
   await page.getByText('أحفظها بلا مسؤول', { exact: true }).click();
   await page.locator('button[data-tone="main"]:visible', { hasText: 'حفظها وحدةً جديدة' }).click();
+  // After saving, the new unit opens as its record with the message; saved with nobody in charge, that is its next step.
   await page.locator('.pm-props__notice', { hasText: 'حُفظت الوحدة.' }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'تعيين المسؤول', exact: true }).waitFor({ state: 'visible' });
+  if (!param(page, 'unit') || param(page, 'add')) throw new Error(`${label}: the saved unit did not open as its record`);
   const saved = (await asked(page)).find((a) => a.action === 'unit_save');
   if (!saved || saved.payload.duplicate_reason !== 'وحدة أخرى' || saved.payload.confirm_no_manager !== true || saved.payload.label !== 'شقة تجريبية 12') throw new Error(`${label}: unit_save saved ${JSON.stringify(saved)}`);
-  if (param(page, 'add')) throw new Error(`${label}: the form did not go back to the list`);
   await checkBasics(page, `${label}-saved`, width, 1);
+  // Back from the new unit goes to the list, not to the form.
+  await page.getByRole('button', { name: 'رجوع إلى الأملاك', exact: true }).click();
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (param(page, 'add') || param(page, 'unit')) throw new Error(`${label}: back from the new unit did not reach the list`);
 
   await open(page, origin, width, '?add=building');
   await ready(page);
@@ -396,13 +452,26 @@ async function checkForms(page, origin, width) {
   const building = (await asked(page)).find((a) => a.action === 'building_save');
   if (!building || building.payload.duplicate_reason !== 'مبنى آخر' || !String(building.payload.request_key).startsWith('pm-')) throw new Error(`${label}: building_save saved ${JSON.stringify(building)}`);
 
+  // C3: a refused save brings its banner into view and focuses it.
+  await open(page, origin, width, '?add=building&save=fail');
+  await ready(page);
+  await page.getByRole('textbox', { name: 'الاسم بالعربية' }).fill('مبنى جديد');
+  await page.locator('button[data-tone="main"]:visible').click();
+  await page.locator('.pm-props__failure .standard-failure-banner').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const box = document.querySelector('.pm-props__failure');
+    const rect = box?.getBoundingClientRect();
+    return box === document.activeElement && rect && rect.top >= 0 && rect.bottom <= window.innerHeight;
+  }, null, { timeout: 5000 });
+  if (!(await page.getByRole('textbox', { name: 'الاسم بالعربية' }).inputValue()).includes('مبنى جديد')) throw new Error(`${label}: a refused save lost what was typed`);
+
   await open(page, origin, width, '?add=unit&access=view');
   await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
   await open(page, origin, width, '?add=unit&buildings=many');
   await ready(page);
   await checkBasics(page, `${label}-many-buildings`, width, 1);
   if (!await page.locator('.standard-search-picker').count()) throw new Error(`${label}: ten buildings are not a search picker`);
-  console.log(`ok ${label}: add unit (${basics}) asks the name, shows duplicates and who will see it with the disabled save's reason, saves with reason and confirm, back to the list with its message; add building with its duplicate reason; no access without manage; ten buildings use the search picker`);
+  console.log(`ok ${label}: add unit (${basics}) asks the name, shows duplicates and who will see it with the disabled save's reason, saves with reason and confirm, opens the new unit with its message and back reaches the list; add building with its duplicate reason; a refused save's banner is brought into view and focused (C3); no access without manage; ten buildings use the search picker`);
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
@@ -440,16 +509,8 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    // Reduced motion for the whole context, and checkBasics still waits for every animation to finish (settle).
-    const context = await browser.newContext({ reducedMotion: 'reduce' });
-    const page = await context.newPage();
-    // DESIGN_CPU_THROTTLE=6 slows the CPU as a slow CI machine would (Chromium only), to prove the waits hold.
-    const throttle = Number(process.env.DESIGN_CPU_THROTTLE);
-    if (Number.isFinite(throttle) && throttle > 1) {
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
-      console.log(`CPU throttled ${throttle}x`);
-    }
+    // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics waits with settle.
+    const { page } = await openSteadyPage(browser);
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());

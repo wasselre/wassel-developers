@@ -172,7 +172,8 @@ function Preview() {
     return <HomePagePreview key={`${requestedState}-${status}`} phone={requestedState === 'phone-home'} status={status} />;
   }
   if (requestedState === 'phone-record' || requestedState === 'computer-record') {
-    return <RecordPagePreview phone={requestedState === 'phone-record'} />;
+    const status = requestedStatus && screenStatuses.includes(requestedStatus) ? requestedStatus : 'ready';
+    return <RecordPagePreview key={`${requestedState}-${status}`} phone={requestedState === 'phone-record'} status={status} />;
   }
 
   return (

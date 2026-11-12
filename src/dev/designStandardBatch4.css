@@ -344,3 +344,20 @@
     align-self: flex-start;
   }
 }
+
+/* The account section in the side menu's foot and the phone «المزيد» sheet. */
+.design-standard-account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-8);
+}
+
+.design-standard-account__name,
+.design-standard-account__note {
+  margin: 0;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}

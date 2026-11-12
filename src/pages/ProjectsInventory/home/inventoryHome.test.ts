@@ -12,9 +12,23 @@ describe('inventory home words', () => {
     const en = inventoryText('en');
     expect(Object.keys(en).sort()).toEqual(Object.keys(ar).sort());
     expect(en.title).toBe('Projects & Inventory');
-    expect(en.backendDown).toBe('The commercial inventory backend is unavailable. Existing records are read-only here until its migration is applied and verified.');
+    // W5 (UI-INV-01, BW-INV-3): the failure words carry no system terms.
+    for (const text of [ar.backendDown, ar.failed, en.backendDown, en.failed]) {
+      expect(text).not.toMatch(/قاعدة البيانات|الترحيل|backend|migration|database/i);
+    }
     expect(en.expiring).toBe('Reservations expiring within 3 days');
     expect(ar.expiring).not.toMatch(/[٠-٩]/);
+  });
+
+  it('makes unit counts agree with their number', () => {
+    const ar = inventoryText('ar');
+    expect(ar.unitsCount(1)).toBe('وحدة واحدة');
+    expect(ar.unitsCount(2)).toBe('وحدتان');
+    expect(ar.unitsCount(6)).toBe('6 وحدات');
+    expect(ar.unitsCount(12)).toBe('12 وحدة');
+    expect(ar.missingPrices(1)).toBe('وحدة واحدة دون سعر قائمة.');
+    expect(ar.unknownStatus(2)).toBe('وحدتان تحتاجان مراجعة الحالة.');
+    expect(inventoryText('en').missingPrices(1)).toBe('1 unit has no list price.');
   });
 
   it('says how long a reservation has left', () => {

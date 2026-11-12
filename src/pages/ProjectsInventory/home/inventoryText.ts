@@ -1,4 +1,13 @@
+import { number } from '@/components/ui/standard/format';
 import type { StandardLanguage } from '@/components/ui/standard/language';
+
+/** «وحدة واحدة»، «وحدتان»، «3 وحدات»، «11 وحدة»: the count agrees with its number. */
+export function unitsAr(n: number): string {
+  if (n === 1) return 'وحدة واحدة';
+  if (n === 2) return 'وحدتان';
+  const mod = n % 100;
+  return mod >= 3 && mod <= 10 ? `${number(n)} وحدات` : `${number(n)} وحدة`;
+}
 
 /** Every word of the Projects & Inventory home, Arabic first; the old English strings are kept (PARITY B–F). */
 const ar = {
@@ -9,8 +18,8 @@ const ar = {
   tabs: { overview: 'نظرة عامة', projects: 'المشاريع', units: 'الوحدات', partners: 'مخزون الشركاء', material: 'مواد المشاريع' },
   noAccess: 'لا توجد صلاحية لعرض هذا القسم.',
   loading: 'جارٍ تحميل المشاريع والوحدات…',
-  backendDown: 'المخزون التجاري غير جاهز في قاعدة البيانات الحالية. بيانات السجلات للعرض فقط حتى تطبيق الترحيل والتحقق منه.',
-  failed: 'لم يُحمَّل المخزون: المخزون التجاري غير جاهز في قاعدة البيانات الحالية. أعد المحاولة بعد قليل.',
+  backendDown: 'تعذّر الوصول إلى نظام المخزون الآن. السجلات المعروضة للاطلاع فقط، ولا يمكن حفظ حد الخصم أو تغيير الحجوزات والعروض حتى يعود. أعد المحاولة بعد قليل.',
+  failed: 'تعذّر الوصول إلى نظام المخزون الآن، فلم تُحمَّل المشاريع والوحدات. لم يتغيّر شيء من بياناتك. أعد المحاولة بعد قليل.',
   empty: 'ستظهر المشاريع ووحداتها هنا عند إضافتها.',
   emptyAdd: 'ابدأ بإضافة مشروع.',
   project: 'المشروع',
@@ -38,8 +47,8 @@ const ar = {
   blocked: 'موقوفة',
   sellableValue: 'قيمة المخزون المتاح',
   valueNote: 'قيمة المخزون من أسعار القائمة للوحدات المتاحة وتحت العرض؛ ليست إيرادات مبيعات.',
-  missingPrices: (n: number) => `${n} وحدة دون سعر قائمة.`,
-  unknownStatus: (n: number) => `${n} وحدة تحتاج مراجعة الحالة.`,
+  missingPrices: (n: number) => `${unitsAr(n)} دون سعر قائمة.`,
+  unknownStatus: (n: number) => `${unitsAr(n)} ${n === 2 ? 'تحتاجان' : 'تحتاج'} مراجعة الحالة.`,
   comparison: 'مقارنة المشاريع',
   total: 'الإجمالي',
   salesProgress: 'تقدم المبيعات',
@@ -50,7 +59,7 @@ const ar = {
   discountLabel: 'حد الخصم دون اعتماد (%)',
   discountHint: 'نسبة من 0 إلى 100. الخصم الأعلى منها يحتاج اعتماداً.',
   discountInvalid: 'اكتب نسبة من 0 إلى 100، مثل 5 أو 2.5.',
-  discountWaiting: 'يُتاح الحفظ بعد تحميل المخزون التجاري.',
+  discountWaiting: 'يُتاح الحفظ حين يُحمَّل نظام المخزون.',
   discountFailed: 'لم يُحفظ حد الخصم. القيمة التي كتبتها ما زالت هنا.',
   save: 'حفظ',
   // Projects list
@@ -70,7 +79,7 @@ const ar = {
   handover: 'التسليم',
   progress: 'تقدم الإنشاء',
   unitStatuses: 'حالة الوحدات',
-  unitsCount: (n: string) => `${n} وحدة`,
+  unitsCount: (n: number) => unitsAr(n),
   noProjects: 'ستظهر المشاريع هنا عند إضافتها.',
   noMatch: 'لا توجد مشاريع مطابقة.',
   // Project page
@@ -97,8 +106,8 @@ const en: InventoryText = {
   tabs: { overview: 'Overview', projects: 'Projects', units: 'Units', partners: 'Partner inventory', material: 'Project material' },
   noAccess: 'You do not have access to this section.',
   loading: 'Loading projects and units…',
-  backendDown: 'The commercial inventory backend is unavailable. Existing records are read-only here until its migration is applied and verified.',
-  failed: 'The inventory did not load: the commercial inventory backend is unavailable. Try again in a moment.',
+  backendDown: 'The inventory system cannot be reached right now. The records shown are view-only, and the discount threshold, reservations and offers cannot be changed until it is back. Try again in a moment.',
+  failed: 'The inventory system cannot be reached right now, so projects and units did not load. None of your data changed. Try again in a moment.',
   empty: 'Projects and their units will appear here once they are added.',
   emptyAdd: 'Start by adding a project.',
   project: 'Project',
@@ -125,8 +134,8 @@ const en: InventoryText = {
   blocked: 'Blocked',
   sellableValue: 'Sellable inventory value',
   valueNote: 'Inventory value uses list prices of Available and Under Offer units; it is not sales revenue.',
-  missingPrices: (n: number) => `${n} units have no list price.`,
-  unknownStatus: (n: number) => `${n} units need status review.`,
+  missingPrices: (n: number) => (n === 1 ? '1 unit has no list price.' : `${n} units have no list price.`),
+  unknownStatus: (n: number) => (n === 1 ? '1 unit needs status review.' : `${n} units need status review.`),
   comparison: 'Project comparison',
   total: 'Total',
   salesProgress: 'Sales progress',
@@ -137,7 +146,7 @@ const en: InventoryText = {
   discountLabel: 'Discount approval threshold (%)',
   discountHint: 'A percentage from 0 to 100. A larger discount needs approval.',
   discountInvalid: 'Type a percentage from 0 to 100, such as 5 or 2.5.',
-  discountWaiting: 'Saving opens once the commercial inventory has loaded.',
+  discountWaiting: 'Saving opens once the inventory system has loaded.',
   discountFailed: 'The discount threshold was not saved. What you typed is still here.',
   save: 'Save',
   projectsCount: 'Projects',
@@ -156,7 +165,7 @@ const en: InventoryText = {
   handover: 'Handover',
   progress: 'Construction progress',
   unitStatuses: 'Unit statuses',
-  unitsCount: (n: string) => `${n} units`,
+  unitsCount: (n: number) => (n === 1 ? '1 unit' : `${number(n)} units`),
   noProjects: 'Projects will appear here once they are added.',
   noMatch: 'No matching projects.',
   back: 'Back to projects',

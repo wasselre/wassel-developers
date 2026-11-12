@@ -142,9 +142,10 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
   // G1: four counters; the total heads them and the sellable value sits under them, both still opening their list.
   const counters: Array<{ key: string; label: string; value: number; status: string }> = [
     { key: 'open', label: t.openForSale, value: totals.open, status: 'open' },
-    { key: 'reserved', label: t.reserved, value: totals.reserved, status: 'reserved' },
-    { key: 'sold', label: t.sold, value: totals.sold, status: 'sold' },
-    { key: 'blocked', label: t.blocked, value: totals.blocked, status: 'blocked' },
+    // One name per status: the counters use the same words as the table and the units list.
+    { key: 'reserved', label: statusLabel('reserved', language), value: totals.reserved, status: 'reserved' },
+    { key: 'sold', label: statusLabel('sold', language), value: totals.sold, status: 'sold' },
+    { key: 'blocked', label: statusLabel('blocked', language), value: totals.blocked, status: 'blocked' },
   ];
 
   const rows: ComparisonRow[] = views
@@ -176,7 +177,7 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
       phone: 'number',
       value: (row) => row.totals.total,
       render: (row) => (narrow
-        ? <Num>{t.unitsCount(number(row.totals.total))}</Num>
+        ? <Num>{t.unitsCount(row.totals.total)}</Num>
         : countCell(row, row.totals.total, '', t.unitsOf(row.name))),
     },
     ...STATUS_OPTIONS.map((s): DataColumn<ComparisonRow> => ({

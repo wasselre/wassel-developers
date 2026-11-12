@@ -126,7 +126,7 @@ export function ProjectsList({ views, units, projectId, onProjectChange, onOpen,
   );
   const columns: DataColumn<ProjectRow>[] = [
     { key: 'name', label: t.project, kind: 'text', primary: true, phone: 'title', render: (row) => <span>{row.name}</span> },
-    { key: 'total', label: t.total, kind: 'number', phone: 'number', value: (row) => row.totals.total, render: (row) => <Num>{narrow ? t.unitsCount(number(row.totals.total)) : number(row.totals.total)}</Num> },
+    { key: 'total', label: t.total, kind: 'number', phone: 'number', value: (row) => row.totals.total, render: (row) => <Num>{narrow ? t.unitsCount(row.totals.total) : number(row.totals.total)}</Num> },
     { key: 'location', label: t.location, kind: 'text', phone: 'fact', render: (row) => <span>{row.location}</span> },
     {
       key: 'construction',

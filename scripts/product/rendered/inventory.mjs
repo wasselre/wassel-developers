@@ -353,7 +353,7 @@ async function checkRolesAndBackend(page, origin, width) {
   await open(page, origin, width, '?fail=backend');
   await page.locator('.standard-failure-banner').first().waitFor({ state: 'visible' });
   const banner = await page.locator('.standard-failure-banner').first().textContent();
-  if (!banner.includes('المخزون التجاري غير جاهز') || /does not exist|function/.test(banner)) throw new Error(`${label}: backend banner reads «${banner}»`);
+  if (!banner.includes('تعذّر الوصول إلى نظام المخزون') || /does not exist|function|قاعدة البيانات|الترحيل/.test(banner)) throw new Error(`${label}: backend banner reads «${banner}»`);
   await page.locator('#inventory-attention-title').waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-backend`, width, 1);
   console.log(`ok ${label}: the viewer has no discount, add or edit; backend down shows its plain banner over read-only records`);

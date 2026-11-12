@@ -32,6 +32,8 @@ import {
   Upload,
   Users,
   X,
+  ZoomIn,
+  ZoomOut,
   type LucideIcon,
   type LucideProps,
 } from 'lucide-react';
@@ -95,6 +97,8 @@ export const icons = {
   time: standardIcon(Clock, 'time'),
   upload: standardIcon(Upload, 'upload'),
   whatsapp: standardIcon(MessageCircle, 'whatsapp'),
+  zoomIn: standardIcon(ZoomIn, 'zoomIn'),
+  zoomOut: standardIcon(ZoomOut, 'zoomOut'),
 } as const;
 
 export type StandardIconName = keyof typeof icons;

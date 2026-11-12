@@ -8,8 +8,8 @@ import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './Files.css';
 
-/** The app's in-app pdf.js reader, loaded only when a PDF opens (phones cannot show a PDF in an iframe). */
-const PdfViewer = lazy(() => import('@/components/ui/PdfViewer'));
+/** The standard pdf.js reader, loaded only when a PDF opens (phones cannot show a PDF in an iframe). */
+const PdfView = lazy(() => import('./PdfView'));
 
 const TEXT = {
   ar: {
@@ -36,7 +36,10 @@ export function FileFacts({ file, language }: { file: Pick<StandardFile, 'name' 
   return <>{facts.map((fact, index) => <Fragment key={fact}>{index > 0 && ' · '}<bdi>{fact}</bdi></Fragment>)}</>;
 }
 
-/** Falls back to the browser's own reader in an iframe if the in-app reader cannot load. */
+/**
+ * Falls back to the browser's own reader in an iframe if the reader's code itself cannot load; a PDF that cannot be
+ * opened or drawn shows the reader's own failed state with "إعادة المحاولة".
+ */
 class PdfFallback extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
@@ -49,13 +52,13 @@ class PdfFallback extends Component<{ fallback: ReactNode; children: ReactNode }
   }
 }
 
-function PdfPreview({ url, name, language, label }: { url: string; name: string; language: StandardLanguage; label: string }) {
+function PdfPreview({ url, name, label }: { url: string; name: string; label: string }) {
   const iframe = <iframe className="standard-file-preview__pdf" src={url} title={name} />;
   return (
     <div className="standard-file-preview__pdf standard-file-preview__pdf--reader" data-pdf-reader>
       <PdfFallback fallback={iframe}>
         <Suspense fallback={<LoadingShapes variant="cards" rows={1} label={label} />}>
-          <PdfViewer url={url} isAr={language === 'ar'} />
+          <PdfView url={url} name={name} />
         </Suspense>
       </PdfFallback>
     </div>
@@ -84,7 +87,7 @@ type Resolved = View & { id: string };
 
 /**
  * P9.4: a file opens over the page with close and download; images and PDFs show in place, never leaving the page.
- * PDFs use the app's in-app reader, with the browser's iframe only as a fallback. The caller revokes any object URL
+ * PDFs use the standard PdfView, with the browser's iframe only as a fallback. The caller revokes any object URL
  * it created for a file.
  */
 export function FilePreview({ file, onClose, resolveUrl, download }: FilePreviewProps) {
@@ -155,7 +158,7 @@ export function FilePreview({ file, onClose, resolveUrl, download }: FilePreview
     } else if (url && kind === 'image') {
       body = <img className="standard-file-preview__image" src={url} alt={file.name} />;
     } else if (url && kind === 'pdf') {
-      body = <PdfPreview url={url} name={file.name} language={language} label={text.loading(file.name)} />;
+      body = <PdfPreview url={url} name={file.name} label={text.loading(file.name)} />;
     } else {
       body = (
         <div className="standard-file-preview__other">

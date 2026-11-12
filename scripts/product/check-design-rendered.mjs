@@ -646,6 +646,56 @@ async function checkFormPage(page, state) {
   console.log(`ok ${state}: save-time errors and focus, blur errors, phone/money input with caret and decimals, choices, switch beside its label (${Math.round(settings.gap)}px), draft restore, uncovered last control and one save action`);
 }
 
+/** The standard PdfView: one page drawn on canvas, no spinner, 44 px controls on a phone and a working zoom (P9.4, S2, B3.2). */
+async function checkPdfView(page, dialog, state) {
+  const reader = dialog.locator('[data-pdf-reader] .standard-pdf');
+  const sawSpinner = await page.evaluate(() => new Promise((resolve) => {
+    // Watch while it opens, since a spinner would show only until the page is drawn.
+    let seen = false;
+    const look = () => { if (document.querySelector('[data-pdf-reader] .animate-spin, [data-pdf-reader] [class*="spinner"]')) seen = true; };
+    const observer = new MutationObserver(look);
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    look();
+    const done = () => { observer.disconnect(); resolve(seen); };
+    const wait = () => (document.querySelector('[data-pdf-reader] .standard-pdf__page[data-drawn]') ? done() : setTimeout(wait, 50));
+    setTimeout(() => { observer.disconnect(); resolve(seen); }, 10000);
+    wait();
+  }));
+  if (sawSpinner) throw new Error(`${state}: the PDF shows a spinner while it opens`);
+  await reader.locator('.standard-pdf__page[data-drawn] canvas').first().waitFor({ state: 'attached', timeout: 2000 });
+  if (await dialog.locator('iframe').count()) throw new Error(`${state}: the PDF opened in an iframe instead of the standard reader`);
+  if (await reader.locator('.standard-state--failed').count()) throw new Error(`${state}: the PDF reader shows its failed state`);
+  const drawn = await reader.locator('.standard-pdf__page[data-drawn] canvas').first().evaluate((canvas) => {
+    const context = canvas.getContext('2d');
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let ink = 0;
+    for (let index = 0; index < data.length; index += 4) if (data[index + 3] > 0 && (data[index] < 200 || data[index + 1] < 200 || data[index + 2] < 200)) ink += 1;
+    const box = canvas.getBoundingClientRect();
+    const reader = canvas.closest('[data-pdf-reader]').getBoundingClientRect();
+    return { width: canvas.width, ink, cssWidth: box.width, direction: getComputedStyle(canvas).direction, readerHeight: reader.height, viewport: window.innerHeight };
+  });
+  if (!drawn.width || drawn.ink < 50) throw new Error(`${state}: the PDF page did not draw ${JSON.stringify(drawn)}`);
+  // Canvas text follows the element's direction; right to left would push the PDF's letters apart.
+  if (drawn.direction !== 'ltr') throw new Error(`${state}: the PDF page is drawn ${drawn.direction}`);
+  if (state === 'phone' && drawn.readerHeight < drawn.viewport * 0.6) throw new Error(`${state}: the PDF reader fills only ${drawn.readerHeight}px of ${drawn.viewport}px`);
+  const minimum = state === 'phone' ? 44 : 40;
+  const controls = await dialog.locator('button').evaluateAll((elements) => elements.map((element) => {
+    const box = element.getBoundingClientRect();
+    return { label: element.getAttribute('aria-label') || element.textContent.trim(), width: box.width, height: box.height };
+  }).filter((control) => control.width && control.height));
+  const small = controls.filter((control) => control.height < minimum || (state === 'phone' && control.width < 44));
+  if (small.length) throw new Error(`${state}: PDF preview tap-size ${small.map((control) => `${control.label} ${control.width}x${control.height}`).join(', ')}`);
+  const toolbar = await reader.locator('.standard-pdf__toolbar').textContent();
+  if (!toolbar.includes('صفحة 1 من 1') || !toolbar.includes('100%')) throw new Error(`${state}: the PDF toolbar reads "${toolbar}"`);
+  await reader.getByRole('button', { name: 'تكبير', exact: true }).click();
+  await reader.locator('.standard-pdf__toolbar', { hasText: '125%' }).waitFor({ state: 'visible' });
+  await reader.getByRole('button', { name: 'تصغير', exact: true }).click();
+  await reader.locator('.standard-pdf__toolbar', { hasText: '100%' }).waitFor({ state: 'visible' });
+  const sideways = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  if (sideways) throw new Error(`${state}: the PDF preview makes the page scroll sideways`);
+  console.log(`ok ${state} PDF: one page drawn on canvas (${Math.round(drawn.cssWidth)}px), no spinner, ${controls.length} controls at least ${minimum}px, page count and zoom`);
+}
+
 async function checkFilesSection(page, state) {
   const section = page.locator('section[aria-labelledby="standard-files"]');
   const checklist = section.locator('.standard-files-checklist');
@@ -701,8 +751,7 @@ async function checkFilesSection(page, state) {
   await others.getByRole('button', { name: 'عرض عرض سعر B-204.pdf', exact: true }).click();
   const pdf = page.getByRole('dialog', { name: 'عرض سعر B-204.pdf', exact: true });
   await pdf.waitFor({ state: 'visible' });
-  await pdf.locator('[data-pdf-reader] canvas').first().waitFor({ state: 'attached', timeout: 8000 });
-  if (await pdf.locator('iframe').count()) throw new Error(`${state}: the PDF opened in an iframe instead of the in-app reader`);
+  await checkPdfView(page, pdf, state);
   await pdf.getByRole('button', { name: 'إغلاق', exact: true }).click();
   await pdf.waitFor({ state: 'detached' });
 

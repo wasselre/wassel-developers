@@ -13,7 +13,7 @@ const language = vi.hoisted(() => ({ value: 'ar' }));
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: language.value }),
 }));
-vi.mock('@/components/ui/PdfViewer', () => ({
+vi.mock('./PdfView', () => ({
   default: ({ url }: { url: string }) => <div data-pdf-viewer={url} />,
 }));
 vi.mock('react-dom', async (original) => ({

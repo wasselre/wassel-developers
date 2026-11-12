@@ -1,0 +1,66 @@
+/* PdfView: the standard toolbar over the pages, which scroll inside the preview. */
+.standard-pdf {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--standard-cream);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+}
+
+.standard-pdf__toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-4) var(--standard-space-8);
+  border-bottom: 1px solid var(--standard-border-14);
+  background: var(--standard-white);
+}
+
+.standard-pdf__label {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  white-space: nowrap;
+}
+
+.standard-pdf__zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+}
+
+.standard-pdf__zoom-value {
+  min-inline-size: 48px;
+  text-align: center;
+}
+
+.standard-pdf__pages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--standard-space-16);
+}
+
+/* A zoomed page wider than the area scrolls inside it; auto margins centre it and keep its start reachable. */
+.standard-pdf__page {
+  box-sizing: content-box;
+  margin: 0 auto var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  background: var(--standard-white);
+}
+
+.standard-pdf__page:last-child {
+  margin-bottom: 0;
+}
+
+.standard-pdf__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

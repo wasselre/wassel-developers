@@ -22,7 +22,7 @@ import { metaInsightsCapability } from '../src/lib/isolation/metaInsights.js';
 import { readNodeBodyLimited, PayloadTooLargeError, sendPayloadTooLarge } from './_lib/httpBody.js';
 import { loadMetaConfig, MetaMarketingClient } from './_lib/marketing/metaMarketingApi.js';
 import { runInsightsSync, type InsightsDb, type Trigger } from './_lib/meta/insights/sync.js';
-import { settleMetaDailyRows } from './_lib/ads/billing.js';
+import { closeDueHolds, settleMetaDailyRows } from './_lib/ads/billing.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 60 };
 
@@ -55,7 +55,12 @@ function database(svc: NonNullable<ReturnType<typeof makeServiceClient>>): Insig
         p_warnings: r.warnings, p_error: r.error, p_retry_seconds: r.retrySeconds, p_backfilled_from: r.backfilledFrom });
     },
     afterCampaignDaily: async ({ rows }) => { await settleMetaDailyRows(svc, rows); },
-    afterImport: async () => { await call('app_marketing_rules_after_import', {}); },
+    afterImport: async () => {
+      await call('app_marketing_rules_after_import', {});
+      // Final settlement runs after every import, whether or not this window brought campaign rows: an ended
+      // campaign usually delivers nothing in its last days. Errors stay per hold and never fail the import.
+      try { await closeDueHolds(svc); } catch { /* retried on the next import */ }
+    },
   };
 }
 

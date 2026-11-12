@@ -34,8 +34,15 @@ describe('REGA preflight', () => {
     expect(codes({ isProperty: undefined, regaLicence: '', isSystemOwner: true })).toEqual(['rega_missing']);
     expect(codes({ isProperty: false, regaLicence: '', captionText: '' })).toEqual([]);
     const missing = runMarketingPreflight(input({ regaLicence: '' })).blocked[0];
-    expect(missing.message).toBe('أضف رقم ترخيص الإعلان العقاري من هيئة العقار في حقل الترخيص أعلاه، أو في بطاقة المشروع، قبل الجدولة أو التفعيل');
+    expect(missing.message).toBe('أضف رقم ترخيص الإعلان العقاري من هيئة العقار في حقل ترخيص المحتوى أو في بطاقة المشروع قبل الجدولة');
     expect(issueText(missing, false)).toContain('or on the project card');
+  });
+
+  it('words the licence blockers for a campaign around its ads', () => {
+    const missing = runMarketingPreflight(input({ kind: 'campaign', regaLicence: '' })).blocked[0];
+    expect(issueText(missing, false)).toContain("this campaign's ads carry");
+    const hidden = runMarketingPreflight(input({ kind: 'campaign', captionText: '' })).blocked.find(issue => issue.code === 'rega_not_displayed');
+    expect(issueText(hidden!, false)).toBe("Confirm that the licence number is shown in this campaign's ads");
   });
 
   it('requires the normalized licence in the caption unless the designer confirmed it on the picture', () => {

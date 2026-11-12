@@ -93,4 +93,26 @@ describe('marketing compliance browser functions', () => {
     const approved = (await as(U.manager, () => q('select public.app_ad_reviews_list($1) as review', ['approved']))).map(item => item.review);
     expect(approved.find(row => row.id === reviewId)).toMatchObject({ subjectName: 'Synthetic campaign', regaLicence: '7654321' });
   });
+
+  it('lets a campaign manager confirm the licence shown in the ads, and ties review requests to an amount', async () => {
+    const id = uuid(9200);
+    await db.query(`insert into records(id,model_id,data) select $1, id, '{}'::jsonb from models where name='all_projects'`, [uuid(9201)]);
+    await db.query(`insert into mos_campaigns(id,name,project_id,budget_total,requirements,created_by_user_id,workspace_id)
+      select $1,'Licence campaign',$2,3000,'{}'::jsonb,$3,id from app_workspaces where kind='marketing'`, [id, uuid(9201), U.manager]);
+    const before = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'meta'));
+    expect(before).toMatchObject({ regaLicence: null, regaShownInAds: false });
+    await as(U.outsider, () => expect(call('app_marketing_campaign_rega_confirm', id, '1234567', true)).rejects.toThrow(/campaigns.manage/));
+    await as(U.manager, () => expect(call('app_marketing_campaign_rega_confirm', id, '12', true)).rejects.toThrow(/7 to 12 digits/));
+    await as(U.manager, () => call('app_marketing_campaign_rega_confirm', id, '١٢٣٤٥٦٧', true));
+    const after = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'meta'));
+    expect(after).toMatchObject({ regaLicence: '1234567', campaignRegaLicence: '1234567', regaShownInAds: true, pictureHasRega: true });
+
+    await as(U.manager, () => expect(call('app_ad_review_request', 'campaign', id, 'meta', null)).rejects.toThrow(/needs its amount/));
+    const reviewId = await as(U.manager, () => call('app_ad_review_request', 'campaign', id, 'meta', 3000));
+    expect(await as(U.manager, () => call('app_ad_review_request', 'campaign', id, 'meta', 50000))).toBe(reviewId);
+    await as(U.owner, () => call('app_ad_review_decide', reviewId, true, null));
+    const approved = await as(U.manager, () => call('app_marketing_compliance_context', 'campaign', id, 'meta'));
+    expect(Number(approved.approvedAmountSar)).toBe(50000);
+    expect(approved.hasApprovedReview).toBe(true);
+  });
 });

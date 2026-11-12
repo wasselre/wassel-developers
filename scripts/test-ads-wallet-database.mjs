@@ -82,6 +82,7 @@ await check('charging mode: hold, cumulative daily settlement, downward revision
   near(again.amount_settled, 0); near((await wallet()).balance_sar, 1000 - 52);
   const lower = await server('app_ad_spend_record', opened.hold_id, '2026-11-10', 30, 10, 1);
   assert.equal(lower.ok, true, JSON.stringify(lower)); near(lower.revised_down_sar, 13);
+  near((await one('select revised_down_sar from app_ad_holds where id=$1', [opened.hold_id])).revised_down_sar, 13);
   near((await wallet()).balance_sar, 1000 - 52);
   // Revised day 1 (30 -> 39) plus day 2 (20 -> 26) is 65, above the 52 already charged: only 13 more.
   const day2 = await server('app_ad_spend_record', opened.hold_id, '2026-11-11', 20, 10, 1);
@@ -89,9 +90,21 @@ await check('charging mode: hold, cumulative daily settlement, downward revision
   near((await wallet()).balance_sar, 1000 - 65);
   const closed = await server('app_ad_hold_close', opened.hold_id);
   assert.equal(closed.ok, true, JSON.stringify(closed)); near(closed.total_settled, 65);
+  near(closed.revised_down_sar, 0);
   near((await wallet()).held_sar, 0);
   near((await wallet()).balance_sar, 1000 - 65);
   assert.equal((await server('app_ad_hold_open', 'meta', 'paid-campaign', 100, past)).reason, 'hold_closed');
+});
+
+await check('charging mode: a revision after the last settled day is recorded as owed back at the close', async () => {
+  await setBalance(1000);
+  const opened = await server('app_ad_hold_open', 'meta', 'owed-campaign', 100, past);
+  await server('app_ad_spend_record', opened.hold_id, '2026-11-10', 40, 10, 1);
+  await server('app_ad_spend_record', opened.hold_id, '2026-11-10', 30, 10, 1);
+  const closed = await server('app_ad_hold_close', opened.hold_id);
+  assert.equal(closed.ok, true, JSON.stringify(closed));
+  near(closed.total_settled, 52); near(closed.revised_down_sar, 13);
+  near((await one('select revised_down_sar from app_ad_holds where id=$1', [opened.hold_id])).revised_down_sar, 13);
 });
 
 await check('charging mode: a zero-spend cancellation releases the whole hold', async () => {

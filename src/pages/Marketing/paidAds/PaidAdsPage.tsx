@@ -306,7 +306,7 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
   const next = Number(budget);
   const raising = action === "budget" && o.lifetime_budget != null && next > o.lifetime_budget;
   // Turning on and raising a budget pass the same pre-flight as the server, on the amount being asked for.
-  const spendCheck = useCampaignSpendCheck({ campaignId: o.app_campaign_id, spends: action === "resume" || raising, raisedTo: raising ? next : undefined, dailyBudget: o.daily_budget != null, turningOn: action === "resume" });
+  const spendCheck = useCampaignSpendCheck({ campaignId: o.app_campaign_id, spends: action === "resume" || raising, amountSar: raising ? next : o.lifetime_budget, dailyBudget: o.daily_budget != null, turningOn: action === "resume" });
   const blocked = spendCheck.blocked;
   async function submit() {
     setBusy(true); setError(null);

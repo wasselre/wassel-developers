@@ -68,10 +68,25 @@ describe('loadPreflightInput', () => {
     const db = fake({
       ...rows(),
       mos_campaigns: [{ id: campaignId, project_id: projectId, destination_url: 'https://example.com/offer', budget_total: '5000' }],
-      app_ad_reviews: [{ id: 'review', subject_kind: 'campaign', subject_ref: campaignId, platform: 'meta', status: 'approved' }],
+      app_ad_reviews: [{ id: 'review', subject_kind: 'campaign', subject_ref: campaignId, platform: 'meta', status: 'approved', amount: 5000 }],
     });
     const input = await loadPreflightInput(db.client, { kind: 'campaign', subjectRef: campaignId, platform: 'meta' });
     expect(input).toMatchObject({ kind: 'campaign', amountSar: 5000, isFirstCampaign: true, hasApprovedReview: true, landingUrl: 'https://example.com/offer' });
+  });
+
+  it('lets an approval without an amount cover only an amount below the review threshold', async () => {
+    const reviews = [{ id: 'review', subject_kind: 'campaign', subject_ref: campaignId, platform: 'meta', status: 'approved', amount: null }];
+    const small = fake({ ...rows(), mos_campaigns: [{ id: campaignId, project_id: projectId, budget_total: '3000' }], app_ad_reviews: reviews });
+    await expect(loadPreflightInput(small.client, { kind: 'campaign', subjectRef: campaignId, platform: 'meta' })).resolves.toMatchObject({ hasApprovedReview: true });
+    const large = fake({ ...rows(), mos_campaigns: [{ id: campaignId, project_id: projectId, budget_total: '3000' }], app_ad_reviews: reviews });
+    await expect(loadPreflightInput(large.client, { kind: 'campaign', subjectRef: campaignId, platform: 'meta', amountSar: 50000 })).resolves.toMatchObject({ hasApprovedReview: false, amountSar: 50000 });
+  });
+
+  it('takes the licence and its display from the campaign manager confirmation', async () => {
+    const db = fake({ ...rows(), records: [{ id: projectId, data: {} }],
+      mos_campaigns: [{ id: campaignId, project_id: projectId, budget_total: '100' }],
+      app_campaign_rega: [{ campaign_id: campaignId, licence: '7654321', shown_in_ads: true }] });
+    await expect(loadPreflightInput(db.client, { kind: 'campaign', subjectRef: campaignId, platform: 'meta' })).resolves.toMatchObject({ regaLicence: '7654321', pictureHasRega: true });
   });
 
   it('never lets a company loosen the first-campaign or SAR 5,000 review rules', async () => {

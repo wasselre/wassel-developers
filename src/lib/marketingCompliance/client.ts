@@ -17,6 +17,13 @@ export interface MarketingComplianceContext extends PreflightInput {
   projectRegaLicence?: string | null;
   reviewStatus?: ReviewStatus | null;
   reviewReason?: string | null;
+  /** The licence a campaign manager recorded for this campaign's ads, and whether they confirmed it is shown. */
+  campaignRegaLicence?: string | null;
+  regaShownInAds?: boolean;
+  /** The largest amount Wassel approved for this subject; null when none, or approved without an amount. */
+  approvedAmountSar?: number | null;
+  /** Set on a review whose subject can no longer be read. */
+  unavailable?: boolean;
 }
 
 export interface ReviewSubject {
@@ -74,6 +81,12 @@ export async function loadComplianceContext(subject: Omit<ReviewSubject, 'amount
         : [],
     } satisfies ComplianceSettings,
   } as MarketingComplianceContext;
+}
+
+/** Records the licence a campaign's ads carry and whether it is shown in them (campaigns.manage). */
+export async function confirmCampaignRega(campaignId: string, licence: string, shownInAds: boolean): Promise<void> {
+  const { error } = await client().rpc('app_marketing_campaign_rega_confirm', { p_campaign: campaignId, p_licence: licence, p_shown: shownInAds });
+  if (error) throw error;
 }
 
 export async function saveContentRegaLicence(contentId: string, licence: string): Promise<string | null> {

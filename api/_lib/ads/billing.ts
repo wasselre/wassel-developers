@@ -60,6 +60,8 @@ export interface DailySettlement {
   overBudget: boolean;
   mode?: string;
   reason?: string;
+  /** Spend the platform revised down after Wassel had already charged it; owed back to the company. */
+  revisedDownSar?: number;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -206,6 +208,7 @@ export async function recordDailySpend(client: BillingClient, holdId: string, ro
       holdId, day: row.day, ok: raw.ok === true, amountSettled: amount(raw.amount_settled),
       totalSettled: amount(raw.total_settled), overBudget: raw.over_budget === true,
       ...(raw.mode ? { mode: String(raw.mode) } : {}), ...(raw.reason ? { reason: String(raw.reason) } : {}),
+      ...(amount(raw.revised_down_sar) > 0 ? { revisedDownSar: amount(raw.revised_down_sar) } : {}),
     };
     results.push(result);
     if (!result.ok) throw new AdsBillingError(503, result.reason ?? 'wallet_unavailable', 'لم تكتمل تسوية الإنفاق. ستعيد المزامنة المحاولة دون ازدواج الشحن.', amount(raw.needed));
@@ -279,6 +282,5 @@ export async function settleMetaDailyRows(client: BillingClient, rows: Record<st
         reason: e instanceof AdsBillingError ? e.code : 'settlement_failed' });
     }
   }
-  await closeDueHolds(client, Date.now(), dependencies.enabled ?? adsSettlementEnabled());
   return results;
 }

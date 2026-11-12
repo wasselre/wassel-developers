@@ -118,6 +118,10 @@ export async function loadPreflightInput(client: ReadClient, subject: PreflightS
     amountSar ??= finite(campaign.budget_total) ?? finite(requirements.lifetime_budget) ?? finite(execution.lifetime_budget);
     landingUrl ??= text(campaign.destination_url) ?? text(execution.destination_url);
     captionText ??= text(requirements.caption) ?? text(execution.caption) ?? '';
+    // The licence the campaign's ads carry, confirmed by a campaign manager (app_campaign_rega).
+    const confirmed = await optionalOne(client.from('app_campaign_rega').select('licence,shown_in_ads').eq('campaign_id', campaignId).maybeSingle(), 'ترخيص الحملة');
+    if (text(confirmed?.licence)) licence = text(confirmed?.licence);
+    pictureHasRega ??= confirmed?.shown_in_ads === true || requirements.picture_has_rega === true || requirements.rega_in_picture === true ? true : undefined;
     if (isFirstCampaign === undefined) {
       // First campaign: no other campaign has ever held budget or been approved by Wassel.
       const holds = await client.from('app_ad_holds').select('id').neq('campaign_ref', campaignId).in('status', ['open', 'closed']).limit(1);
@@ -139,10 +143,13 @@ export async function loadPreflightInput(client: ReadClient, subject: PreflightS
     review_threshold_sar: Math.min(finite(settingsRow?.review_threshold_sar) ?? DEFAULT_COMPLIANCE_SETTINGS.review_threshold_sar, DEFAULT_COMPLIANCE_SETTINGS.review_threshold_sar),
     banned_phrases: Array.isArray(settingsRow?.banned_phrases) ? settingsRow.banned_phrases.filter((item): item is string => typeof item === 'string') : [],
   };
-  const approvedRow = await optionalOne(client.from('app_ad_reviews').select('id,amount').eq('subject_kind', subject.kind).eq('subject_ref', subject.subjectRef).eq('platform', subject.platform).eq('status', 'approved').order('created_at', { ascending: false }).limit(1).maybeSingle(), 'حالة المراجعة');
+  const approvedRow = await optionalOne(client.from('app_ad_reviews').select('id,amount').eq('subject_kind', subject.kind).eq('subject_ref', subject.subjectRef).eq('platform', subject.platform).eq('status', 'approved').order('amount', { ascending: false, nullsFirst: false }).limit(1).maybeSingle(), 'حالة المراجعة');
   // An approval covers the amount it was given for; a larger budget needs a new one.
   const approvedAmount = finite(approvedRow?.amount);
-  const approvedReview = approvedRow && (approvedAmount === undefined || amountSar === undefined || approvedAmount >= amountSar) ? approvedRow : null;
+  // One recorded without an amount covers only an amount below the review threshold (a first campaign).
+  const approvedReview = approvedRow && (approvedAmount !== undefined
+    ? amountSar === undefined || approvedAmount >= amountSar
+    : (amountSar ?? 0) < settings.review_threshold_sar) ? approvedRow : null;
 
   return {
     kind: subject.kind,

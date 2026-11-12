@@ -20,6 +20,46 @@ END $fn$;
 REVOKE ALL ON FUNCTION public.app_marketing_rega_save(uuid,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.app_marketing_rega_save(uuid,text) TO authenticated, service_role;
 
+-- A campaign's ads are made at the platform, not always from Wassel content, so a campaign manager records
+-- the licence the ads carry and confirms it is shown in them. Kept apart from mos_campaigns so no other
+-- campaign save can overwrite it; who confirmed and when is kept.
+CREATE TABLE public.app_campaign_rega (
+  campaign_id uuid PRIMARY KEY REFERENCES public.mos_campaigns(id) ON DELETE CASCADE,
+  licence text CHECK (licence IS NULL OR licence ~ '^[0-9]{7,12}$'),
+  shown_in_ads boolean NOT NULL DEFAULT false,
+  confirmed_by uuid,
+  confirmed_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.app_campaign_rega ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_campaign_rega FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.app_campaign_rega TO service_role;
+
+CREATE FUNCTION public.app_marketing_campaign_rega_confirm(p_campaign uuid, p_licence text, p_shown boolean) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
+DECLARE
+  campaign public.mos_campaigns;
+  normalized text;
+BEGIN
+  IF NOT app_private.has('marketing', 'campaigns.manage') THEN
+    RAISE EXCEPTION 'Permission required: campaigns.manage' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO campaign FROM public.mos_campaigns WHERE id = p_campaign;
+  IF campaign.id IS NULL OR NOT app_private.sees('marketing', 'campaigns.view', campaign.created_by_user_id) THEN
+    RAISE EXCEPTION 'Permission required: campaigns.view' USING ERRCODE = '42501';
+  END IF;
+  normalized := NULLIF(btrim(translate(COALESCE(p_licence, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')), '');
+  IF normalized IS NOT NULL AND normalized !~ '^[0-9]{7,12}$' THEN
+    RAISE EXCEPTION 'REGA licence must contain 7 to 12 digits only' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.app_campaign_rega(campaign_id, licence, shown_in_ads, confirmed_by, confirmed_at)
+  VALUES (p_campaign, normalized, COALESCE(p_shown, false), app_private.app_user_id(), now())
+  ON CONFLICT (campaign_id) DO UPDATE SET licence = EXCLUDED.licence, shown_in_ads = EXCLUDED.shown_in_ads,
+    confirmed_by = EXCLUDED.confirmed_by, confirmed_at = EXCLUDED.confirmed_at;
+  RETURN jsonb_build_object('campaignId', p_campaign, 'licence', normalized, 'shownInAds', COALESCE(p_shown, false));
+END $fn$;
+REVOKE ALL ON FUNCTION public.app_marketing_campaign_rega_confirm(uuid,text,boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.app_marketing_campaign_rega_confirm(uuid,text,boolean) TO authenticated, service_role;
+
 CREATE FUNCTION public.app_marketing_compliance_context(p_kind text, p_ref text, p_platform text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
 DECLARE
@@ -34,6 +74,9 @@ DECLARE
   first_campaign boolean;
   v_amount numeric;
   picture boolean;
+  cr public.app_campaign_rega;
+  approved_amount numeric;
+  threshold numeric;
 BEGIN
   IF p_kind NOT IN ('post','campaign') OR NULLIF(btrim(p_ref),'') IS NULL
     OR p_platform NOT IN ('meta','instagram','facebook','tiktok','snapchat','google_ads','linkedin','x') THEN
@@ -97,14 +140,23 @@ BEGIN
   v_amount := COALESCE(campaign.budget_total,NULLIF(campaign.requirements->>'lifetime_budget','')::numeric,
     NULLIF(campaign.requirements->'execution_settings'->>'lifetime_budget','')::numeric);
   landing := COALESCE(NULLIF(campaign.destination_url,''),NULLIF(campaign.requirements->'execution_settings'->>'destination_url',''));
-  -- An approval covers the amount it was given for; a larger budget needs a new one.
+  threshold := LEAST(COALESCE(settings.review_threshold_sar,5000),5000);
+  -- An approval covers the amount it was given for; one recorded without an amount covers only amounts below
+  -- the review threshold (a first campaign). The client and the server judge the platform's own budget
+  -- against approvedAmountSar.
+  SELECT max(r.amount) INTO approved_amount FROM public.app_ad_reviews r
+   WHERE r.subject_kind = p_kind AND r.subject_ref = p_ref AND r.platform = p_platform AND r.status = 'approved';
   SELECT EXISTS(SELECT 1 FROM public.app_ad_reviews r WHERE r.subject_kind = p_kind AND r.subject_ref = p_ref AND r.platform = p_platform
-    AND r.status = 'approved' AND (r.amount IS NULL OR v_amount IS NULL OR r.amount >= v_amount)) INTO approved_review;
-  picture := COALESCE(campaign.requirements->'picture_has_rega' = 'true'::jsonb,false)
+    AND r.status = 'approved' AND ((r.amount IS NOT NULL AND r.amount >= COALESCE(v_amount, 0))
+      OR (r.amount IS NULL AND COALESCE(v_amount, 0) < threshold))) INTO approved_review;
+  SELECT * INTO cr FROM public.app_campaign_rega WHERE campaign_id = campaign.id;
+  picture := COALESCE(cr.shown_in_ads, false)
+    OR COALESCE(campaign.requirements->'picture_has_rega' = 'true'::jsonb,false)
     OR COALESCE(campaign.requirements->'rega_in_picture' = 'true'::jsonb,false);
   RETURN jsonb_build_object(
     'kind','campaign','isProperty',true,'campaignId',campaign.id,'projectId',project_id,
-    'regaLicence',project_licence,'projectRegaLicence',project_licence,
+    'regaLicence',COALESCE(cr.licence,project_licence),'projectRegaLicence',project_licence,'campaignRegaLicence',cr.licence,
+    'regaShownInAds',COALESCE(cr.shown_in_ads,false),'approvedAmountSar',approved_amount,
     'captionText',COALESCE(campaign.requirements->>'caption',campaign.requirements->'execution_settings'->>'caption',''),
     'pictureHasRega',CASE WHEN picture THEN true ELSE NULL END,
     'landingUrl',landing,'amountSar',v_amount,'isFirstCampaign',first_campaign,
@@ -133,7 +185,7 @@ BEGIN
     BEGIN
       context := public.app_marketing_compliance_context(review.subject_kind,review.subject_ref,review.platform);
     EXCEPTION WHEN OTHERS THEN
-      context := jsonb_build_object('subjectName','موضوع المراجعة غير متاح');
+      context := jsonb_build_object('subjectName',NULL,'unavailable',true);
     END;
     RETURN NEXT to_jsonb(review) || context;
   END LOOP;

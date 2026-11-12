@@ -24,6 +24,8 @@ CREATE TABLE public.app_ad_holds (
   amount_settled numeric NOT NULL DEFAULT 0 CHECK (amount_settled >= 0),
   -- 1 + the ads_spend margin from the price list, frozen when the hold opens (BUILD-DECISIONS: 30%, editable there).
   margin_factor numeric NOT NULL DEFAULT 1.30 CHECK (margin_factor >= 1),
+  -- What Wassel charged above the platform's revised spend (a downward revision after settlement): owed back.
+  revised_down_sar numeric NOT NULL DEFAULT 0 CHECK (revised_down_sar >= 0),
   wallet_hold_ref text,
   wallet_mode text,
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed','refused')),

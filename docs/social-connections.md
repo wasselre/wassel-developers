@@ -70,7 +70,13 @@ Marketing preflight has a separate outbound landing-page capability. `APP_MARKET
 
 `config/ads-billing.json` ships with both `holdsEnabled` and `settlementEnabled` set to `false`. Holds require `holdsEnabled: true` together with `APP_ADS_HOLDS_ENABLED=true`; daily settlement additionally requires `settlementEnabled: true`. The environment flag must be exactly `true`. Wassel-managed activation refuses while holds are off, while an existing client-owned Meta account keeps its paused/managed behavior subject to the REGA preflight and lifetime-budget checks.
 
-The hold is the lifetime budget multiplied by 1.30, and each daily settlement is actual platform spend multiplied by 1.30. No VAT is added in this ledger. `/marketing/spend` reads `app_ad_spend_statement` with `ads.spend_view`; that read-only statement does not require either wallet switch.
+The hold is the lifetime budget multiplied by 1 + the `ads_spend` margin in the price list (30% today, `app_private.ads_margin_factor()`), frozen on the hold when it opens (`app_ad_holds.margin_factor`). Each daily settlement charges the cumulative platform spend times that factor. No VAT is added in this ledger. `/m/spend` reads `app_ad_spend_statement` with `ads.spend_view`; that read-only statement does not require either wallet switch.
+
+- **Who is held:** only Wassel-managed ad accounts, and only on platforms whose spend Wassel imports (Meta today). A client-owned account pays the platform directly and nothing is held.
+- **Downward revisions:** the wallet is never settled below what it already charged (contract v1 cannot lower a settled total). The difference is kept on `app_ad_holds.revised_down_sar` and returned by the close, for Wassel to credit.
+- **Final close:** runs after every Meta insights import (`closeDueHolds`), for holds whose campaign ended at least 3 days ago. When nothing more is owed, the rest of the hold is released; otherwise it is final-settled. A hold is cancelled when Meta refuses the turn-on.
+- **Daily budgets:** Wassel turns on and raises lifetime budgets only. A campaign with a daily budget made before this change can be paused but not turned on until it is changed at Meta to a lifetime budget with an end date; the turn-on dialog says so.
+- **Review and licence:** turning on and raising a budget pass the same pre-flight as the server, on the platform's budget. Wassel reviews a company's first campaign and any campaign at or above SAR 5,000; an approval covers only the amount it was given for. A campaign manager records the licence a campaign's ads carry and confirms it is shown (`app_marketing_campaign_rega_confirm`).
 
 New server variable:
 

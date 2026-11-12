@@ -62,11 +62,18 @@ BEGIN
     RAISE EXCEPTION 'Permission required: review request' USING ERRCODE = '42501';
   END IF;
   IF p_amount IS NOT NULL AND p_amount < 0 THEN RAISE EXCEPTION 'Invalid review amount' USING ERRCODE = '22023'; END IF;
+  -- A campaign is approved for an amount: its review must say how much.
+  IF p_kind = 'campaign' AND p_amount IS NULL THEN RAISE EXCEPTION 'A campaign review needs its amount' USING ERRCODE = '22023'; END IF;
 
   SELECT * INTO r FROM public.app_ad_reviews
    WHERE subject_kind = p_kind AND subject_ref = p_ref AND platform = p_platform AND status = 'pending'
    ORDER BY created_at DESC LIMIT 1 FOR UPDATE;
-  IF r.id IS NOT NULL THEN RETURN r.id; END IF;
+  IF r.id IS NOT NULL THEN
+    IF p_amount IS NOT NULL AND (r.amount IS NULL OR p_amount > r.amount) THEN
+      UPDATE public.app_ad_reviews SET amount = p_amount WHERE id = r.id;
+    END IF;
+    RETURN r.id;
+  END IF;
 
   INSERT INTO public.app_ad_reviews(subject_kind, subject_ref, platform, amount, requested_by)
   VALUES(p_kind, p_ref, p_platform, p_amount, app_private.app_user_id())

@@ -188,6 +188,9 @@ BEGIN
   -- difference is reported as revised_down_sar for Wassel to credit, and settlement carries on.
   v_revised_down := GREATEST(h.amount_settled - v_cumulative, 0);
   v_cumulative := GREATEST(v_cumulative, h.amount_settled);
+  IF v_revised_down IS DISTINCT FROM h.revised_down_sar THEN
+    UPDATE public.app_ad_holds SET revised_down_sar = v_revised_down WHERE id = h.id;
+  END IF;
   v_over := v_cumulative >= h.amount_held;
   v_base_cap := h.amount_held - COALESCE((SELECT sum(t.amount_held) FROM public.app_ad_hold_topups t WHERE t.hold_id = h.id), 0);
   FOR part IN
@@ -291,8 +294,12 @@ BEGIN
     v_released := v_released + COALESCE((v_wallet ->> 'released_sar')::numeric, 0);
     IF part.kind = 'topup' THEN UPDATE public.app_ad_hold_topups SET amount_settled = v_target, status = 'closed' WHERE id = part.id; END IF;
   END LOOP;
-  UPDATE public.app_ad_holds SET status = 'closed', closed_at = now(), amount_settled = v_total WHERE id = h.id;
-  RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', v_total, 'released_sar', v_released, 'mode', h.wallet_mode);
+  -- At the close the amount owed back is the final gap between what was charged and the revised spend.
+  UPDATE public.app_ad_holds SET status = 'closed', closed_at = now(), amount_settled = v_total,
+    revised_down_sar = GREATEST(v_total - (SELECT COALESCE(sum(round(s.platform_spend * h.margin_factor, 2)), 0) FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id), 0)
+   WHERE id = h.id RETURNING revised_down_sar INTO h.revised_down_sar;
+  RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', v_total, 'released_sar', v_released, 'mode', h.wallet_mode,
+    'revised_down_sar', h.revised_down_sar);
 EXCEPTION WHEN undefined_function THEN
   RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable');
 END $fn$;

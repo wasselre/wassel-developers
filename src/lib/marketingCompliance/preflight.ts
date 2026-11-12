@@ -118,16 +118,23 @@ export function runMarketingPreflight(input: PreflightInput): PreflightResult {
   const warnings: Issue[] = [];
   const isProperty = input.isProperty !== false;
   const licence = normalizeRegaLicence(input.regaLicence);
+  const campaign = input.kind === 'campaign';
   if (isProperty && !licence) {
-    blocked.push({
+    blocked.push(campaign ? {
       code: 'rega_missing',
-      message: 'أضف رقم ترخيص الإعلان العقاري من هيئة العقار في حقل الترخيص أعلاه، أو في بطاقة المشروع، قبل الجدولة أو التفعيل',
-      en: 'Add the REGA real-estate advertising licence number in the licence field above, or on the project card, before scheduling or activation',
+      message: 'أضف رقم ترخيص الإعلان العقاري الذي تحمله إعلانات هذه الحملة، أو أضفه في بطاقة المشروع، قبل التفعيل',
+      en: "Add the REGA advertising licence number this campaign's ads carry, or add it on the project card, before activation",
+    } : {
+      code: 'rega_missing',
+      message: 'أضف رقم ترخيص الإعلان العقاري من هيئة العقار في حقل ترخيص المحتوى أو في بطاقة المشروع قبل الجدولة',
+      en: 'Add the REGA real-estate advertising licence number in the content licence field or on the project card before scheduling',
     });
   } else if (isProperty && !validRegaLicence(licence)) {
     blocked.push({ code: 'rega_malformed', message: 'رقم ترخيص الإعلان العقاري يجب أن يتكون من 7 إلى 12 رقماً فقط', en: 'The REGA advertising licence must contain 7 to 12 digits only' });
   } else if (isProperty && input.pictureHasRega !== true && !captionHasLicence(input.captionText ?? '', licence)) {
-    blocked.push({ code: 'rega_not_displayed', message: 'اكتب رقم الترخيص في نص المنشور', en: 'Write the licence number in the post caption' });
+    blocked.push(campaign
+      ? { code: 'rega_not_displayed', message: 'أكّد أن رقم الترخيص ظاهر في إعلانات هذه الحملة', en: "Confirm that the licence number is shown in this campaign's ads" }
+      : { code: 'rega_not_displayed', message: 'اكتب رقم الترخيص في نص المنشور', en: 'Write the licence number in the post caption' });
   }
   if (input.landingUrl?.trim()) {
     if (!publicHttpsLandingUrl(input.landingUrl)) {

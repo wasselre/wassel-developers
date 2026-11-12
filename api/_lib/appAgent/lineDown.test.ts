@@ -81,6 +81,42 @@ describe('a delivery on a dead line', () => {
     expect(db.args('app_wa_agent_delivery_finish')).toMatchObject({ p_uncertain: true });
     expect(db.names()).not.toContain('app_wa_agent_delivery_release');
   });
+  it.each(['line_down', 'line_paused_billing', 'new_contact_cap'])('waits with nothing recorded when the last check blocks for %s', async (why) => {
+    const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null, app_wa_agent_block: why });
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: why });
+    expect(db.args('app_wa_agent_block')).toEqual({ p_session: 'app_sales', p_chat: '966500000001@c.us' });
+    expect(db.names()).toContain('app_wa_agent_delivery_release');
+    expect(db.names()).not.toContain('app_wa_agent_delivery_finish');
+    expect(f.sendOnLine).not.toHaveBeenCalled();
+  });
+  it.each(['human', 'opted_out', 'restricted_new_contact'])('still fails when the last check blocks for %s', async (why) => {
+    const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null, app_wa_agent_block: why });
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'pre_send_failed' });
+    expect(db.names()).not.toContain('app_wa_agent_delivery_release');
+  });
+  it('fails as before where the public block check is not installed yet', async () => {
+    const db = database({ app_wa_agent_delivery_ready: false, app_whatsapp_line_down_state: null });
+    const rpc = db.svc.rpc as unknown as ReturnType<typeof vi.fn>;
+    const inner = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (name: string, args?: Record<string, unknown>) => (name === 'app_wa_agent_block'
+      ? { data: null, error: { message: 'Could not find the function public.app_wa_agent_block' } }
+      : inner(name, args)));
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'pre_send_failed' });
+  });
+  it.each(['line_paused_billing', 'new_contact_cap', 'line_down'])('releases a send the gateway parks as waiting (%s), never uncertain', async (why) => {
+    f.sendOnLine.mockResolvedValue({ status: 'waiting', reason: why });
+    const db = database();
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: why });
+    expect(db.names()).toContain('app_wa_agent_delivery_release');
+    expect(db.names()).not.toContain('app_wa_agent_delivery_finish');
+    expect(f.upsert).not.toHaveBeenCalled();
+  });
+  it('a receipt with no provider id is still uncertain, not a wait', async () => {
+    f.sendOnLine.mockResolvedValue({});
+    const db = database();
+    await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: false, reason: 'delivery_uncertain_or_post_send_reconcile_failed' });
+    expect(db.args('app_wa_agent_delivery_finish')).toMatchObject({ p_uncertain: true });
+  });
   it('sends as before on a line that is up', async () => {
     const db = database();
     await expect(deliverAgentOnce(db.svc)).resolves.toEqual({ sent: true });

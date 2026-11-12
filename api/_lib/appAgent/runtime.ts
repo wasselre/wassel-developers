@@ -68,6 +68,26 @@ export function renderProjectPackage(ctx: AgentContext, payload: Delivery['paylo
         throw new Error('Available units changed');
     return [p.name, p.district, ...units.slice(0, 3).map(u => [u.code, u.type, u.bedrooms === null ? null : `${u.bedrooms} ${payload.language === 'en' ? 'bedrooms' : 'غرف'}`, u.area === null ? null : `${u.area} ${payload.language === 'en' ? 'm²' : 'م²'}`, u.price === null ? (payload.language === 'en' ? 'Price requires confirmation' : 'السعر يحتاج تأكيد') : `${u.price.toLocaleString('en-US')} ${payload.language === 'en' ? 'SAR' : 'ريال'}`].filter(Boolean).join(' · '))].filter(Boolean).join('\n');
 }
+/**
+ * Reasons app_private.wa_agent_block gives that mean "not now", never "not this message": the row
+ * goes back to waiting with nothing recorded (AGENTS.md, a line down). `line_down` is this
+ * branch's; the billing pause and the new-contact cap come from the WhatsApp session's work
+ * (migration 20261112700500, not on this branch yet). Any other reason still fails the delivery.
+ */
+export const DELIVERY_WAIT_REASONS: ReadonlySet<string> = new Set(['line_down', 'line_paused_billing', 'new_contact_cap']);
+/** The public block check arrives with that migration; without it there is no reason to read. */
+async function deliveryBlockReason(svc: SupabaseClient, o: { session: string; chat_wid: string }): Promise<string | null> {
+    try {
+        const { data, error } = await svc.rpc('app_wa_agent_block', { p_session: o.session, p_chat: o.chat_wid });
+        return error || typeof data !== 'string' ? null : data;
+    }
+    catch {
+        return null;
+    }
+}
+/** A send the gateway parked (sendOnLine on main returns this for a line it will not use now). */
+type SendReceipt = { wid?: string | null } | { status: 'waiting'; reason?: string | null };
+const parked = (r: SendReceipt): r is { status: 'waiting'; reason?: string | null } => (r as { status?: unknown }).status === 'waiting';
 /** Delivery is fenced separately. A timeout after dispatch becomes uncertain, never an automatic resend. */
 export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
     sent: boolean;
@@ -83,9 +103,9 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
     let providerId: string | null = null;
     let receiptSaved = false;
     // A dead line is not a failed message: the row goes back to waiting, recorded as nothing.
-    const waitForLine = async () => {
+    const waitForLine = async (reason = 'line_down') => {
         await rpc(svc, 'app_wa_agent_delivery_release', { p_id: o.id, p_token: o.token });
-        return { sent: false, reason: 'line_down' };
+        return { sent: false, reason };
     };
     try {
         const registered = await requireRegisteredSession(o.session, true, true);
@@ -122,10 +142,16 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
         if (!approved) {
             if (await readDownLine(svc, o.session))
                 return await waitForLine();
+            const why = await deliveryBlockReason(svc, o);
+            if (why && DELIVERY_WAIT_REASONS.has(why))
+                return await waitForLine(why);
             throw new Error('Delivery paused before dispatch');
         }
         dispatched = true;
-        const receipt = await sendOnLine({ deviceId: o.session, phone: o.chat_wid, body, mediaFileId, reference: `ai:${o.id}` });
+        const receipt = await sendOnLine({ deviceId: o.session, phone: o.chat_wid, body, mediaFileId, reference: `ai:${o.id}` }) as SendReceipt;
+        // The gateway kept it: it never left, so it is neither uncertain nor failed.
+        if (parked(receipt))
+            return await waitForLine(receipt.reason || 'line_down');
         if (!receipt.wid)
             throw new Error('Provider receipt missing');
         providerId = receipt.wid;
@@ -150,6 +176,53 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
             await rpc(svc, 'app_wa_agent_reconcile_error', { p_id: o.id }).catch(() => { });
         return { sent: false, reason: dispatched ? 'delivery_uncertain_or_post_send_reconcile_failed' : 'pre_send_failed' };
     }
+}
+
+/**
+ * One round of the database timer (app-wa-agent-tick, migration 20261112500004), which replaces the
+ * retired Fly polling worker (worker/src/appWhatsAppAgent). Turns first: claim and run them until
+ * the turn budget is spent, then due follow-up rounds become deliveries, then deliveries go out
+ * one at a time until none is ready or one has to wait. Whatever is left waits for the next tick,
+ * which the timer sends only while app_wa_agent_due() says there is work.
+ */
+export async function runAgentTick(svc: SupabaseClient, options: { turnBudgetMs?: number; deliveryBudgetMs?: number; now?: () => number; runTurn?: typeof runClaimedAgent; deliver?: typeof deliverAgentOnce } = {}): Promise<{
+    turns: number;
+    failed: number;
+    delivered: number;
+    stopped?: string;
+}> {
+    assertAgentActivated();
+    const now = options.now ?? Date.now;
+    const runTurn = options.runTurn ?? runClaimedAgent;
+    const deliver = options.deliver ?? deliverAgentOnce;
+    const turnsUntil = now() + (options.turnBudgetMs ?? 45_000);
+    let turns = 0, failed = 0, delivered = 0;
+    while (now() < turnsUntil) {
+        const job = await rpc<{ id: string; token: string } | null>(svc, 'app_wa_agent_claim');
+        if (!job)
+            break;
+        try {
+            await runTurn(svc, job);
+            turns += 1;
+        }
+        catch (error) {
+            // As agent-turn does for one turn: the job becomes a visible exception, never a silent retry.
+            failed += 1;
+            console.error('[appAgent] tick turn failed:', error instanceof Error ? error.message : String(error));
+            await rpc(svc, 'app_wa_agent_fail', { p_job: job.id, p_token: job.token }).catch(() => { });
+        }
+    }
+    if (!config.sendingEnabled || !whatsapp.sendingEnabled)
+        return { turns, failed, delivered, stopped: 'sending_inactive' };
+    await rpc(svc, 'app_wa_agent_followup_tick');
+    const deliveriesUntil = now() + (options.deliveryBudgetMs ?? 45_000);
+    while (now() < deliveriesUntil) {
+        const result = await deliver(svc);
+        if (!result.sent)
+            return { turns, failed, delivered, stopped: result.reason };
+        delivered += 1;
+    }
+    return { turns, failed, delivered, stopped: 'time_budget' };
 }
 
 /** What the Try it panel shows. Nothing here is a message: no row of this reaches a chat. */

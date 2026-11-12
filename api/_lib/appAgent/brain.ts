@@ -39,6 +39,8 @@ export type Generate = (request: {
         input_tokens: number;
         output_tokens: number;
     };
+    /** Anthropic answered through its server-side refusal fallback (provider.ts). */
+    fallback?: { from: string | null; to: string | null; category: string | null };
 }>;
 
 export function languageOf(text: string): Language { return /[ء-ي]/.test(text) ? 'ar' : /[A-Za-z]{2,}/.test(text) ? 'en' : 'ar'; }
@@ -83,6 +85,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     const turn: AgentContext = { ...ctx, language, settings };
     const tools = new TurnTools(turn);
     const trace: AgentPlan['trace'] = [];
+    const modelFallbacks: NonNullable<AgentPlan['model_fallbacks']> = [];
     let usage = { input_tokens: 0, output_tokens: 0 };
     let problems: string[] = [];
     let modelUsed = false;
@@ -92,6 +95,7 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
     const make = (reply: string | null, extra: { fallback?: boolean; opening?: string | null } = {}): AgentPlan => ({
         language, opening: extra.opening ?? null, relayed_question_ids: reply && !extra.fallback ? tools.relayedAnswers : [], reply, actions: tools.actions, trace,
         guard_problems: problems, fallback: extra.fallback ?? false, model_used: modelUsed, usage,
+        ...(modelFallbacks.length ? { model_fallbacks: modelFallbacks } : {}),
     });
     // 1. Locked first: a stop request and media nobody has read are never a model's call.
     if (isOptOut(raw)) {
@@ -142,6 +146,8 @@ export async function planAgentTurn(ctx: AgentContext, generate: Generate, limit
             modelUsed = true;
             const response = await generate({ system, messages, tools: AGENT_TOOLS, signal });
             usage = { input_tokens: usage.input_tokens + (response.usage?.input_tokens ?? 0), output_tokens: usage.output_tokens + (response.usage?.output_tokens ?? 0) };
+            if (response.fallback)
+                modelFallbacks.push({ round, ...response.fallback });
             // Everything the model returned goes back unchanged, thinking included.
             messages.push({ role: 'assistant', content: response.content.map(b => (b.type === 'other' ? b.block : b)) });
             const calls = response.content.filter((b): b is Extract<ModelBlock, {

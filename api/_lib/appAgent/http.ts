@@ -8,6 +8,17 @@ export function authorized(req: IncomingMessage): boolean {
     const a = Buffer.from(secret), b = Buffer.from(supplied);
     return a.length === b.length && timingSafeEqual(a, b);
 }
+/**
+ * The database timer's bearer (app-wa-agent-tick, migration 20261112500004): the vault's
+ * wa_agent_tick_secret, the same value as APP_WA_AGENT_TICK_SECRET. It may only ask for a tick.
+ */
+export function tickAuthorized(req: IncomingMessage, secret = process.env.APP_WA_AGENT_TICK_SECRET): boolean {
+    const supplied = req.headers.authorization;
+    if (!secret || Buffer.byteLength(secret) < 32 || typeof supplied !== 'string')
+        return false;
+    const a = Buffer.from(`Bearer ${secret}`), b = Buffer.from(supplied);
+    return a.length === b.length && timingSafeEqual(a, b);
+}
 export async function bodyOf(req: IncomingMessage): Promise<Record<string, unknown>> {
     const parsed = (req as IncomingMessage & {
         body?: unknown;

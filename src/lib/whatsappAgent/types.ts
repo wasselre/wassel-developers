@@ -150,6 +150,8 @@ export interface AgentPlan {
     fallback: boolean;
     /** False when code settled the turn and no model was called. */
     model_used?: boolean;
+    /** Rounds Anthropic answered through its server-side refusal fallback: which model declined, which served. */
+    model_fallbacks?: Array<{ round: number; from: string | null; to: string | null; category: string | null }>;
     usage: {
         input_tokens: number;
         output_tokens: number;

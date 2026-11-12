@@ -7,7 +7,8 @@ export function whatsAppReadiness() {
     inboundEnabled: gateway.inboundEnabled,
     sendingEnabled: gateway.sendingEnabled,
     scheduledSendingEnabled: gateway.sendingEnabled && gateway.scheduledSendingEnabled,
-    agentEnabled: agent.enabled && agent.providerEnabled && agent.workerEnabled
+    // The database timer (app-wa-agent-tick) drives the agent; the retired worker's switch no longer counts.
+    agentEnabled: agent.enabled && agent.providerEnabled
       && agent.sendingEnabled && gateway.aiRepliesEnabled && gateway.sendingEnabled,
   };
 }

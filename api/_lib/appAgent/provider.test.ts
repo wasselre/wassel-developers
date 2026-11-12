@@ -87,3 +87,66 @@ describe('assistant feature ownership', () => {
     expect(reserves[0]).toMatchObject({ p_call_site: 'api/_lib/appAgent', p_feature: 'whatsapp_assistant' });
   });
 });
+
+// docs/ai/providers/anthropic.md §4, "Fallback response [verbatim]".
+const DOCUMENTED_FALLBACK = {
+  id: 'msg_01XFUDYJgAACzvnptvVoYEL', type: 'message', role: 'assistant', model: 'claude-opus-4-8',
+  content: [
+    { type: 'fallback', from: { model: 'claude-fable-5' }, to: { model: 'claude-opus-4-8' }, trigger: { type: 'refusal', category: 'cyber' } },
+    { type: 'text', text: 'Hi! How can I help you today?' },
+  ],
+  stop_reason: 'end_turn', stop_details: null,
+  usage: {
+    input_tokens: 412, output_tokens: 264, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+    iterations: [
+      { type: 'message', model: 'claude-fable-5', input_tokens: 535, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      { type: 'fallback_message', model: 'claude-opus-4-8', input_tokens: 412, output_tokens: 264, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    ],
+  },
+};
+// §4, "Refusal [verbatim]".
+const DOCUMENTED_REFUSAL = {
+  id: 'msg_01XFUDYJgAACzvnptvVoYEL', type: 'message', role: 'assistant', model: 'claude-fable-5', content: [], stop_reason: 'refusal',
+  stop_details: { type: 'refusal', category: 'cyber', explanation: 'This request was declined because it could enable cyber harm.' },
+  usage: { input_tokens: 412, output_tokens: 0 },
+};
+
+describe('the server-side refusal fallback', () => {
+  it('asks for the default fallback with the documented beta header', async () => {
+    create.mockResolvedValue({ stop_reason: 'end_turn', content: [], usage: { input_tokens: 1, output_tokens: 1 } });
+    await createAgentGenerator()(request);
+    const [params, options] = create.mock.calls[0]! as [Record<string, unknown>, { headers: Record<string, string>; signal: AbortSignal }];
+    expect(params.fallbacks).toBe('default');
+    expect(options.headers).toEqual({ 'anthropic-beta': 'server-side-fallback-2026-07-01' });
+    expect(options.signal).toBeDefined();
+  });
+  it('reports a recorded fallback to the brain, keeps its block, and meters the serving model as a fallback', async () => {
+    create.mockResolvedValue(DOCUMENTED_FALLBACK);
+    const result = await createAgentGenerator()(request);
+    expect(result.fallback).toEqual({ from: 'claude-fable-5', to: 'claude-opus-4-8', category: 'cyber' });
+    expect(result.content).toEqual([{ type: 'other', block: DOCUMENTED_FALLBACK.content[0] }, { type: 'text', text: 'Hi! How can I help you today?' }]);
+    expect(rows()).toEqual([expect.objectContaining({ model: 'claude-opus-4-8', is_fallback: true, fallback_from: 'anthropic', input_tokens: 412, output_tokens: 264, status: 'ok' })]);
+    expect(rows()[0]!.meta).toMatchObject({ fallback_from_model: 'claude-fable-5', fallback_category: 'cyber', feature: 'whatsapp_assistant' });
+  });
+  it('detects sticky routing from usage.iterations when there is no fallback block', async () => {
+    create.mockResolvedValue({ ...DOCUMENTED_FALLBACK, content: [{ type: 'text', text: 'Hi' }] });
+    expect((await createAgentGenerator()(request)).fallback).toEqual({ from: 'claude-fable-5', to: 'claude-opus-4-8', category: null });
+  });
+  it('drops thinking and client tool_use before the last fallback block (mid-output decline)', async () => {
+    create.mockResolvedValue({ ...DOCUMENTED_FALLBACK, content: [
+      { type: 'thinking', thinking: '', signature: 'x' }, { type: 'tool_use', id: 't0', name: 'find_project', input: {} }, { type: 'text', text: 'Partial' },
+      DOCUMENTED_FALLBACK.content[0], { type: 'text', text: 'Hi' },
+    ] });
+    const result = await createAgentGenerator()(request);
+    expect(result.content.map((b) => b.type === 'other' ? (b.block as { type: string }).type : b.type)).toEqual(['text', 'fallback', 'text']);
+  });
+  it('still hands over when the refusal stands', async () => {
+    create.mockResolvedValue(DOCUMENTED_REFUSAL);
+    await expect(createAgentGenerator()(request)).rejects.toThrow('Model stopped: refusal');
+  });
+  it('says nothing about a fallback on an ordinary answer', async () => {
+    create.mockResolvedValue({ model: 'locked-model', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Hi' }], usage: { input_tokens: 1, output_tokens: 1 } });
+    expect((await createAgentGenerator()(request)).fallback).toBeUndefined();
+    expect(rows()[0]).toMatchObject({ model: 'locked-model', is_fallback: false, fallback_from: null });
+  });
+});

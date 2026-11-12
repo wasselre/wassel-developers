@@ -79,3 +79,14 @@ describe('guarded model turn without external providers', () => {
         }
     });
 });
+describe('the refusal fallback in the plan', () => {
+    it('records which rounds Anthropic answered through its fallback, in the plan the job keeps', async () => {
+        const generate: Generate = vi.fn(async () => ({ content: [textBlock('Happy to help with three bedrooms.')], usage: { input_tokens: 2, output_tokens: 3 }, fallback: { from: 'claude-opus-5-5', to: 'claude-opus-4-8', category: 'general_harms' } }));
+        const plan = await planAgentTurn(ctx(), generate);
+        expect(plan.model_fallbacks).toEqual([{ round: 0, from: 'claude-opus-5-5', to: 'claude-opus-4-8', category: 'general_harms' }]);
+    });
+    it('leaves the plan unchanged when no fallback served', async () => {
+        const plan = await planAgentTurn(ctx(), sequence([textBlock('Happy to help with three bedrooms.')]));
+        expect(plan).not.toHaveProperty('model_fallbacks');
+    });
+});

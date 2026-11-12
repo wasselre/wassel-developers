@@ -394,6 +394,23 @@ interface AnthropicUsageShape {
   } | null;
 }
 
+/**
+ * Anthropic's server-side refusal fallback (docs/ai/providers/anthropic.md §4): the answer came from
+ * another model. A `fallback` content block names both models; under sticky routing there is no
+ * block, and `usage.iterations` has a `fallback_message` entry with the top-level `model` serving.
+ */
+export function anthropicServedFallback(res: unknown): { from: string | null; to: string | null; category: string | null } | null {
+  const r = res as { model?: unknown; content?: unknown; usage?: { iterations?: unknown } | null } | null;
+  const blocks = Array.isArray(r?.content) ? r!.content as Array<Record<string, unknown>> : [];
+  const block = [...blocks].reverse().find((b) => b?.type === 'fallback') as
+    { from?: { model?: unknown }; to?: { model?: unknown }; trigger?: { category?: unknown } } | undefined;
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
+  if (block) return { from: text(block.from?.model), to: text(block.to?.model) ?? text(r?.model), category: text(block.trigger?.category) };
+  const iterations = Array.isArray(r?.usage?.iterations) ? r!.usage!.iterations as Array<Record<string, unknown>> : [];
+  if (!iterations.some((i) => i?.type === 'fallback_message')) return null;
+  return { from: text(iterations.find((i) => i?.type === 'message')?.model), to: text(r?.model), category: null };
+}
+
 export function anthropicTokens(res: unknown): AiTokenUsage {
   const u = (res as AnthropicUsageShape | null)?.usage;
   if (!u) return {};
@@ -697,20 +714,25 @@ export function trackedAnthropic<T extends object>(client: T, ref: TrackedClient
     const started = Date.now();
     try {
       const res = await originalCreate(...args);
+      // A refusal fallback is priced as the model that served it; the ledger says it was a fallback.
+      // NOT VERIFIED against docs: whether the declined first attempt in usage.iterations is billed
+      // depends on its category (§4 "Billing"), so it is not recorded as a second row.
+      const served = provider === 'anthropic' ? anthropicServedFallback(res) : null;
       await recordAiUsage({
         area: ref.area,
         callSite: ref.callSite,
         operation: ref.operation,
         feature: ref.feature,
         provider,
-        model,
+        model: served?.to ?? model,
         status: 'ok',
-        isFallback: ref.isFallback,
-        fallbackFrom: ref.fallbackFrom,
+        isFallback: served ? true : ref.isFallback,
+        // fallback_from names a provider; the declined model and its category go in meta.
+        fallbackFrom: served ? provider : ref.fallbackFrom,
         userId: ref.userId,
         entityKind: ref.entityKind,
         entityId: ref.entityId,
-        meta,
+        meta: served ? { ...meta, fallback_from_model: served.from ?? model, fallback_category: served.category } : meta,
         latencyMs: Date.now() - started,
         ...anthropicTokens(res),
       });

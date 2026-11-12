@@ -1,4 +1,11 @@
-/** Prepared module; deliberately not imported by worker startup. No startup import or armed scheduler. */
+/**
+ * RETIRED (AI-11, 2026-11-12): the database timer app-wa-agent-tick (migration 20261112500004)
+ * drives /api/whatsapp/agent-turn instead, so the agent no longer needs this Fly polling worker,
+ * `workerEnabled` or `workersEnabled`. Kept, unused, for reference and as a fallback the owner
+ * could revive by a reviewed capability change.
+ *
+ * Prepared module; deliberately not imported by worker startup. No startup import or armed scheduler.
+ */
 import { setTimeout as delay } from 'node:timers/promises';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import agent from '../../../config/whatsapp-agent.json' with { type: 'json' };

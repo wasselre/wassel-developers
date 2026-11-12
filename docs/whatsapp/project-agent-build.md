@@ -22,6 +22,12 @@ A sales manager edits the assistant in Sales settings → WhatsApp assistant (`A
 
 Checks: `api/_lib/appAgent/assistantDatabase.test.ts` runs the real migrations in PGlite; `settings.test.ts` and `try.test.ts` use a stub model.
 
+## Database timer, refusal fallback and waiting deliveries (AI-11, 12 November 2026)
+
+- **The timer replaces the worker.** `app-wa-agent-tick` (migration `20261112500004_wa_agent_tick.sql`) runs every 5 seconds and posts `{"action":"tick"}` to `/api/whatsapp/agent-turn` with the vault's `wa_agent_tick_secret` as its bearer (`APP_WA_AGENT_TICK_SECRET` on the deployment) only while `app_wa_agent_due()` is true: a queued turn past its debounce, a pending delivery that is not held behind an uncertain or failed send, or a due follow-up round, each on a line that is not down. One tick (`runAgentTick`) claims and runs turns, then turns due follow-ups into deliveries, then sends until one has to wait. Without the secret and `app_origin` in the vault it posts nothing, and the route stays shut while the agent switches are off. The Fly polling worker (`worker/src/appWhatsAppAgent`) and its `workerEnabled` / `workersEnabled` dependency are retired; the code is kept.
+- **Refusal fallback.** Every model call asks for Anthropic's server-side fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`; `docs/ai/providers/anthropic.md` §4). When another model answered, the turn's plan (`app_wa_agent_jobs.plan`) lists it under `model_fallbacks`, and the ledger row is priced as the serving model, marked `is_fallback`, with the declined model and category in `meta` (`fallback_from_model`, `fallback_category`). A refusal that still stands hands the chat to a person, as before.
+- **Waiting is not failing.** When the last check before sending says no, a delivery waits with nothing recorded for `line_down`, `line_paused_billing` and `new_contact_cap` (read from `app_wa_agent_block` once the WhatsApp session's migration adds it), and when `sendOnLine` answers `{ status: 'waiting' }`. Any other reason fails the delivery visibly.
+
 # Original build
 
 Local implementation, 6 October 2026. This work does not activate the connection, make model/provider calls, apply a live migration, or deploy a worker/app.

@@ -11,11 +11,13 @@ import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
 import { useAppStore } from '@/stores/appStore';
+import type { AppRecord } from '@/types';
 import {
   buildClientPageFixture,
   CLIENT_LATE_CALL,
   CLIENT_MISSING,
   CLIENT_NO_NEXT,
+  CLIENT_RETIRED,
   CLIENT_WHATSAPP,
   type ClientPageStatus,
 } from './fixture';
@@ -30,7 +32,9 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  * The real client page (ClientDetailPage) on sample data, for review without signing in.
  *   ?client=late|new|whatsapp                a late call with options sent, a new client, a WhatsApp step with no phone
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4), set up through the store the page reads
+ *   ?client=retired                          a client the call result retired (un-retire, then «تراجع»)
  *   ?access=view                             may view but not edit the client
+ *   ?save=fail                               every save is refused, to show the failure messages
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
@@ -39,7 +43,9 @@ const params = new URLSearchParams(window.location.search);
 const statuses: ClientPageStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: ClientPageStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
-const clients: Record<string, string> = { late: CLIENT_LATE_CALL, new: CLIENT_NO_NEXT, whatsapp: CLIENT_WHATSAPP };
+const clients: Record<string, string> = { late: CLIENT_LATE_CALL, new: CLIENT_NO_NEXT, whatsapp: CLIENT_WHATSAPP, retired: CLIENT_RETIRED };
+const saveFails = params.get('save') === 'fail';
+const refused = { status: 'conflict', kind: 'hard_stop', message: 'The preview refused this save.' } as const;
 const startClient = status === 'empty' ? CLIENT_MISSING : clients[params.get('client') ?? ''] ?? CLIENT_LATE_CALL;
 
 const blocked = () => Promise.reject(new Error('The client page preview makes no network requests.'));
@@ -64,7 +70,7 @@ installAccessPreviewRpc(async (name) => {
 });
 useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
 /** What the page asked the store for, so the rendered check can see the action without a chat window. */
-const asked: { composer: unknown[]; popup: unknown[]; retire: string[]; unretire: string[] } = { composer: [], popup: [], retire: [], unretire: [] };
+const asked: { composer: unknown[]; popup: unknown[]; retire: string[]; unretire: string[]; saves: unknown[] } = { composer: [], popup: [], retire: [], unretire: [], saves: [] };
 useAppStore.setState({
   initialized: fixture.initialized,
   models: fixture.models,
@@ -74,16 +80,26 @@ useAppStore.setState({
   currentUserId: fixture.currentUserId,
   previewProfileId: null,
   language,
-  saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'The client page preview saves nothing.' }),
+  // Saves change the sample data in memory only (never the network), so undo can be seen putting a record back.
+  saveRecord: async (record: AppRecord) => {
+    asked.saves.push(structuredClone(record.data));
+    if (saveFails) return refused;
+    useAppStore.setState((state) => ({
+      records: { ...state.records, [record.model_id]: (state.records[record.model_id] ?? []).map((r) => (r.id === record.id ? { ...record, version: (r.version ?? 1) + 1 } : r)) },
+    }));
+    return { status: 'saved' };
+  },
   openChatComposer: (request: unknown) => { asked.composer.push(request); },
   // Retire and un-retire change the sample client in memory only, as the store would after a save.
   retireClient: async (recordId: string) => {
     asked.retire.push(recordId);
+    if (saveFails) return refused;
     setRetired(recordId, true);
     return { status: 'saved' };
   },
   unretireClient: async (recordId: string) => {
     asked.unretire.push(recordId);
+    if (saveFails) return refused;
     setRetired(recordId, false);
     return { status: 'saved' };
   },

@@ -340,3 +340,20 @@
     gap: var(--standard-space-16);
   }
 }
+
+/* The next booked appointment under the next step (BW-4). */
+.client-page__upcoming {
+  padding-top: var(--standard-space-12);
+  border-top: 1px solid var(--standard-divider-10);
+  border-radius: 0;
+}
+
+/* A contact tap that cannot go ahead says why where the person tapped (F1): above the phone bar, or atop the side column. */
+.client-page__notice--pinned {
+  margin: 0 var(--standard-space-16) var(--standard-space-8);
+}
+
+.client-page__side .client-page__notice--pinned,
+.client-page__main .client-page__notice--pinned {
+  margin: 0;
+}

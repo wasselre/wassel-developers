@@ -17,6 +17,8 @@ export const CLIENT_LATE_CALL = id(201);
 export const CLIENT_NO_NEXT = id(202);
 /** A WhatsApp follow-up due tomorrow, and no mobile number saved. */
 export const CLIENT_WHATSAPP = id(203);
+/** A client the call result retired (supplier), with its original reason and time. */
+export const CLIENT_RETIRED = id(204);
 /** A client nobody has (the empty state: not found). */
 export const CLIENT_MISSING = id(299);
 
@@ -67,6 +69,12 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
     client_stage: 'موعد زيارة', client_status: 'متابعة', preferred_unit_type: ['فيلا'], budget: { min: null, max: 3_000_000 },
     next_action_type: 'whatsapp_follow_up', next_action_due_at: at(26), next_followup_id: id(303), lifecycle_health: 'on_track',
     last_activity_at: at(-4),
+  });
+
+  row('clients', 204, {
+    client_name: 'مورد · نموذج', client_id: 'TEST-204', phone_number: '+966500000204', client_owner: CLIENT_PAGE_REP_ID,
+    client_stage: 'جديد', client_status: 'جديد', is_retired: true, retired_at: at(-72), retired_reason: 'caller_supplier',
+    retired_by: CLIENT_PAGE_REP_ID, retired_from_task: id(304),
   });
 
   row('followups', 301, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'open', scheduled_datetime: at(-2), sales_rep: CLIENT_PAGE_REP_ID, notes: 'سألت أمس عن دفعة أولى أقل من 10%' });

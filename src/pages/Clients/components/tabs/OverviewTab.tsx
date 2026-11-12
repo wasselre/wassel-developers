@@ -8,13 +8,13 @@ import { CLIENT_OPTION_STATUS_META, type ClientOptionStatus } from '@/lib/matchi
 import { followupChannel } from '@/pages/Sales/lib/myWork';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
-import { formatFull, lateWords } from '@/components/ui/standard/dates';
+import { formatFull, lateWords, toDateValue } from '@/components/ui/standard/dates';
 import { moneyShort } from '@/components/ui/standard/format';
 import { icons } from '@/components/ui/standard/icons';
 import { useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
 import { buildClientTimeline, isOverdue, nonEmptyString, type ClientView, type ClientViewCtx } from '../../lib/clientView';
-import { formatRelative, nextActionTypeLabel } from '../../lib/lifecycleDisplay';
+import { nextActionTypeLabel } from '../../lib/lifecycleDisplay';
 
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES): «loading», never «none». */
 const OPTIONS_MODELS = ['client_property_options'];
@@ -60,6 +60,11 @@ const TEXT = {
     whatsapp: 'آخر رسالة واتساب',
     noChat: 'لا توجد محادثة واتساب محمّلة.',
     sep: '، ',
+    upcoming: 'موعد قادم',
+    addOption: 'إضافة خيار',
+    allOptions: 'كل الخيارات',
+    now: 'الآن',
+    yesterday: (time: string) => `أمس ${time}`,
   },
   en: {
     nextStep: 'Next step',
@@ -101,6 +106,11 @@ const TEXT = {
     whatsapp: 'Latest WhatsApp',
     noChat: 'No WhatsApp conversation loaded.',
     sep: ', ',
+    upcoming: 'Upcoming appointment',
+    addOption: 'Add an option',
+    allOptions: 'All options',
+    now: 'Just now',
+    yesterday: (time: string) => `Yesterday ${time}`,
   },
 } as const;
 
@@ -138,6 +148,52 @@ export function latestChat(ctx: ClientViewCtx, clientId: string, phone: string |
   const preview = typeof hit.data.last_message_preview === 'string' ? hit.data.last_message_preview : null;
   const at = typeof hit.data.last_message_at === 'string' ? hit.data.last_message_at : null;
   return { preview, at };
+}
+
+function arabicCount(amount: number, one: string, two: string, few: string, many: string) {
+  if (amount === 1) return one;
+  if (amount === 2) return two;
+  return `${amount} ${amount >= 3 && amount <= 10 ? few : many}`;
+}
+
+/**
+ * B6.8: a time in the last two days is relative («قبل ساعتين»، «أمس 9:12 م»); anything older, or still to come, is the
+ * full date of B6.3 («الاثنين 16 نوفمبر · 4:30 م»).
+ */
+export function whenText(iso: string | null | undefined, language: StandardLanguage, now = Date.now()): string | null {
+  if (!iso) return null;
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return null;
+  const date = new Date(at);
+  const full = formatFull(date, new Date(now), language);
+  const ago = now - at;
+  if (ago < 0 || ago >= 2 * 86_400_000) return full;
+  const t = TEXT[language];
+  const sameDay = toDateValue(date) === toDateValue(new Date(now));
+  if (sameDay) {
+    const minutes = Math.floor(ago / 60_000);
+    const hours = Math.floor(ago / 3_600_000);
+    if (minutes < 1) return t.now;
+    if (language === 'en') return hours ? `${hours} hour${hours === 1 ? '' : 's'} ago` : `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+    return `قبل ${hours ? arabicCount(hours, 'ساعة', 'ساعتين', 'ساعات', 'ساعة') : arabicCount(minutes, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة')}`;
+  }
+  if (toDateValue(date) === toDateValue(new Date(now - 86_400_000))) return t.yesterday(full.split(' · ')[1] ?? '');
+  return full;
+}
+
+/** The client's next appointment still to come (not cancelled or completed), read from the store. */
+export function upcomingAppointment(ctx: ClientViewCtx, clientId: string, now = Date.now()): { id: string; at: number } | null {
+  const model = ctx.models.find((m) => m.name === 'appointments');
+  if (!model) return null;
+  const items = buildClientTimeline(ctx, clientId)
+    .filter((item) => item.modelName === 'appointments' && item.date && Date.parse(item.date) > now)
+    .filter((item) => {
+      const status = String((ctx.records[model.id] ?? []).find((r) => r.id === item.id)?.data.appointment_status ?? '');
+      return !['cancelled', 'completed'].includes(status);
+    })
+    .map((item) => ({ id: item.id, at: Date.parse(item.date!) }))
+    .sort((a, b) => a.at - b.at);
+  return items[0] ?? null;
 }
 
 /** The «تبحث عن» sentence (L2.3) from the saved preferences, or null when nothing is known yet. */
@@ -189,6 +245,19 @@ function openLink(navigate: ReturnType<typeof useNavigate>, href: string) {
 function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollowup, onNewFollowup }: Pick<OverviewTabProps, 'view' | 'ctx' | 'canEdit' | 'phoneHref' | 'onWhatsApp' | 'onOpenFollowup' | 'onNewFollowup'> & { now: number }) {
   const language = useStandardLanguage();
   const t = TEXT[language];
+  const navigate = useNavigate();
+  // An already-booked visit shows here, so nobody books a second one (BW-4).
+  const appointment = upcomingAppointment(ctx, view.id, now);
+  const appointmentHref = appointment ? `/model/appointments/${appointment.id}` : '';
+  const upcoming = appointment && (
+    <Link className="client-page__item client-page__upcoming" to={appointmentHref} onClick={openLink(navigate, appointmentHref)}>
+      <span className="client-page__item-text">
+        <span className="client-page__kicker">{t.upcoming}</span>
+        <span className="client-page__item-name"><Num>{formatFull(new Date(appointment.at), new Date(now), language)}</Num></span>
+      </span>
+      <icons.appointment className="client-page__icon" />
+    </Link>
+  );
   const followupsModel = ctx.models.find((m) => m.name === 'followups');
   const followup = view.nextFollowupId && followupsModel
     ? (ctx.records[followupsModel.id] ?? []).find((r) => r.id === view.nextFollowupId) ?? null
@@ -203,7 +272,10 @@ function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollow
         <p className="client-page__kicker">{t.nextStep}</p>
         <h2 id="client-next-title" className="client-page__next-title">{t.noNext}</h2>
         <p className="client-page__why">{t.noNextWhy}</p>
-        <Button icon={<icons.plus />} disabledReason={canEdit ? undefined : t.noEdit} onClick={onNewFollowup}>{t.newFollowup}</Button>
+        <div className="client-page__actions">
+          <Button icon={<icons.plus />} disabledReason={canEdit ? undefined : t.noEdit} onClick={onNewFollowup}>{t.newFollowup}</Button>
+        </div>
+        {upcoming}
       </section>
     );
   }
@@ -229,7 +301,7 @@ function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollow
           : Number.isFinite(dueAt) && <span className="client-page__meta"><Num>{t.due(formatFull(new Date(dueAt), new Date(now), language))}</Num></span>}
       </div>
       <h2 id="client-next-title" className="client-page__next-title">{title}</h2>
-      {why && <p className="client-page__why">{why}</p>}
+      {why && <p className="client-page__why" dir="auto">{why}</p>}
       <div className="client-page__actions">{main}</div>
       {view.nextFollowupId && (
         <div className="client-page__after">
@@ -237,6 +309,7 @@ function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollow
           <Button tone="secondary" icon={<icons.tasks />} onClick={onOpenFollowup}>{channel === 'call' ? t.recordResult : t.openFollowup}</Button>
         </div>
       )}
+      {upcoming}
     </section>
   );
 }
@@ -245,9 +318,8 @@ function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollow
 export function LatestActivity({ view, ctx, onWhatsApp, now = Date.now() }: { view: ClientView; ctx: ClientViewCtx; onWhatsApp: () => void; now?: number }) {
   const language = useStandardLanguage();
   const t = TEXT[language];
-  const isAr = language === 'ar';
   const chat = latestChat(ctx, view.id, view.phone);
-  const last = formatRelative(view.lastActivityAt, isAr, now);
+  const last = whenText(view.lastActivityAt, language, now);
   return (
     <section className="client-page__card" aria-labelledby="client-latest-title">
       <h2 id="client-latest-title" className="client-page__kicker">{t.latest}</h2>
@@ -260,9 +332,9 @@ export function LatestActivity({ view, ctx, onWhatsApp, now = Date.now() }: { vi
           <span className="client-page__chat-head">
             <icons.whatsapp className="client-page__icon" />
             <span>{t.whatsapp}</span>
-            {chat.at && <span className="client-page__meta"><Num>{formatRelative(chat.at, isAr, now) ?? ''}</Num></span>}
+            {chat.at && <span className="client-page__meta"><Num>{whenText(chat.at, language, now) ?? ''}</Num></span>}
           </span>
-          {chat.preview && <span className="client-page__chat-text">{chat.preview}</span>}
+          {chat.preview && <span className="client-page__chat-text" dir="auto">{chat.preview}</span>}
         </button>
       ) : <p className="client-page__empty">{t.noChat}</p>}
     </section>
@@ -319,7 +391,7 @@ export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date
                   return (
                     <li key={option.id}>
                       <Link className="client-page__item" to={href} onClick={openLink(navigate, href)}>
-                        <span className="client-page__item-name">{String(option.data.source_name || t.unnamedOption)}</span>
+                        <span className="client-page__item-name" dir="auto">{String(option.data.source_name || t.unnamedOption)}</span>
                         <StatusChip tone={OPTION_TONE[status] ?? 'quiet'}>{meta ? (isAr ? meta.ar : meta.en) : status}</StatusChip>
                       </Link>
                     </li>
@@ -328,6 +400,16 @@ export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date
               </ul>
             )
             : <p className="client-page__empty">{t.noOptions}</p>}
+        {!optionsPending && (canEdit || options.length > 0) && (
+          <div className="client-page__actions">
+            {canEdit && <Button tone="quiet" icon={<icons.plus />} onClick={() => onOpenProfile('options')}>{t.addOption}</Button>}
+            {options.length > 0 && (
+              <Button tone="quiet" onClick={() => onOpenProfile('options')}>
+                {t.allOptions}{options.length > 5 && <> · <Num>{options.length}</Num></>}
+              </Button>
+            )}
+          </div>
+        )}
 
         <h3 className="client-page__subtitle">{t.done}</h3>
         {recent.length
@@ -337,10 +419,10 @@ export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date
                 <li key={`${item.modelName}-${item.id}`}>
                   <Link className="client-page__item" to={item.href} onClick={openLink(navigate, item.href)}>
                     <span className="client-page__item-text">
-                      <span className="client-page__item-name">{item.typeLabel}{item.status ? ` · ${item.status}` : ''}</span>
-                      {item.summary && !RAW_VALUE.test(item.summary) && <span className="client-page__item-summary">{item.summary}</span>}
+                      <span className="client-page__item-name" dir="auto">{item.typeLabel}{item.status ? ` · ${item.status}` : ''}</span>
+                      {item.summary && !RAW_VALUE.test(item.summary) && <span className="client-page__item-summary" dir="auto">{item.summary}</span>}
                     </span>
-                    <span className="client-page__meta"><Num>{formatRelative(item.date, isAr, now) ?? ''}</Num></span>
+                    <span className="client-page__meta"><Num>{whenText(item.date, language, now) ?? ''}</Num></span>
                   </Link>
                 </li>
               ))}

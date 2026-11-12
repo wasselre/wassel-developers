@@ -5,7 +5,7 @@ import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
-import { wantsSentence } from '@/pages/Clients/components/tabs/OverviewTab';
+import { wantsSentence, whenText } from '@/pages/Clients/components/tabs/OverviewTab';
 import type { ClientView } from '@/pages/Clients/lib/clientView';
 import {
   buildClientPageFixture,
@@ -183,5 +183,18 @@ describe('wantsSentence', () => {
   });
   it('is null when nothing is known yet', () => {
     expect(wantsSentence(view({}), 'ar')).toBeNull();
+  });
+});
+
+describe('whenText (B6.8)', () => {
+  const now = Date.parse('2026-11-12T12:00:00+03:00');
+  it('is relative for the last two days and a full date otherwise', () => {
+    expect(whenText('2026-11-12T10:00:00+03:00', 'ar', now)).toBe('قبل ساعتين');
+    expect(whenText('2026-11-12T07:00:00+03:00', 'ar', now)).toBe('قبل 5 ساعات');
+    expect(whenText('2026-11-12T11:59:30+03:00', 'ar', now)).toBe('الآن');
+    expect(whenText('2026-11-11T21:12:00+03:00', 'ar', now)).toBe('أمس 9:12 م');
+    expect(whenText('2026-11-11T21:12:00+03:00', 'en', now)).toMatch(/^Yesterday 9:12/);
+    expect(whenText('2026-11-08T16:30:00+03:00', 'ar', now)).toBe('الأحد 8 نوفمبر · 4:30 م');
+    expect(whenText(null, 'ar', now)).toBeNull();
   });
 });

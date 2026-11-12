@@ -20,6 +20,10 @@ import { RecordContactBar, type RecordContactBarProps } from '@/components/ui/st
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { StageBar } from '@/components/ui/standard/StageBar';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import { saveConflictText } from '@/lib/parties/errors';
+import type { AppRecord, SaveResult } from '@/types';
 import { Tabs } from '@/components/ui/standard/Tabs';
 import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 // The generic form (?generic=1) is ~550 KB; the client workspace rarely opens it.
@@ -63,7 +67,11 @@ const TEXT = {
     advanced: 'العرض المتقدم',
     advancedHint: 'فتح نموذج السجل الكامل (تعديل وحذف)',
     retire: 'تقاعد',
-    retireHint: 'يُخفى العميل من القوائم والأعداد دون حذفه، ويظهر تلقائيًا إذا راسلنا.',
+    retireTitle: 'تقاعد هذا العميل؟',
+    retireConsequence: (n: number) => `سيُخفى العميل من القوائم والأعداد وتُلغى متابعاته المفتوحة (${n}). يظهر تلقائيًا إذا راسلنا.`,
+    retireAction: 'تقاعد العميل',
+    queued: 'لم يُؤكَّد الحفظ بعد: لا يوجد اتصال. سنحفظه عند عودة الاتصال.',
+    notSaved: 'لم يُحفظ: لم نجد العميل. أعد تحميل الصفحة وحاول مرة أخرى.',
     unretire: 'إعادة تنشيط',
     noEdit: 'تحتاج صلاحية تعديل هذا العميل.',
     noPhone: 'لا يوجد رقم جوال لهذا العميل.',
@@ -101,7 +109,11 @@ const TEXT = {
     advanced: 'Advanced view',
     advancedHint: 'Open the full record form (edit & delete)',
     retire: 'Retire',
-    retireHint: 'Retire this client: they will be hidden from lists and counts (not deleted), and will reappear automatically if they message us.',
+    retireTitle: 'Retire this client?',
+    retireConsequence: (n: number) => `They will be hidden from lists and counts (not deleted), and their open follow-ups (${n}) will be cancelled. They will reappear automatically if they message us.`,
+    retireAction: 'Retire the client',
+    queued: 'Not confirmed yet: no connection. It will be saved when the connection is back.',
+    notSaved: 'Not saved: the client was not found. Reload the page and try again.',
     unretire: 'Un-retire',
     noEdit: 'You need permission to edit this client.',
     noPhone: 'This client has no mobile number.',
@@ -123,6 +135,14 @@ function clientLookupSlug(modelId: string | undefined, models: ClientViewCtx['mo
   const m = models.find((x) => x.id === modelId);
   if (!m) return null;
   return allFields(m).find((f) => f.type === 'lookup' && f.lookup_model_id === clientsModelId)?.name ?? null;
+}
+
+/** Follow-up states the database cancels when a client is retired (trigger records_cancel_followups_on_retire). */
+const OPEN_FOLLOWUP = new Set(['open', 'in_progress', 'scheduled']);
+
+/** The retirement fields as they are now, to put back exactly on undo (is_retired and every retired_* key). */
+function retirementFields(data: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(data).filter(([key]) => key === 'is_retired' || key.startsWith('retired_')));
 }
 
 /** `?tab=` as today (profileDestination keeps the old eleven tabs' links), with no tab opening the overview. */
@@ -158,6 +178,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const addToast = useAppStore((s) => s.addToast);
   const retireClient = useAppStore((s) => s.retireClient);
   const unretireClient = useAppStore((s) => s.unretireClient);
+  const saveRecord = useAppStore((s) => s.saveRecord);
   const isAr = language === 'ar';
   const lang = useStandardLanguage();
   const t = TEXT[lang];
@@ -204,8 +225,14 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const [showFollowupModal, setShowFollowupModal] = useState(false);
   const [showApptModal, setShowApptModal] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [confirmRetire, setConfirmRetire] = useState(false);
   const [notice, setNotice] = useState('');
   const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const { openWhatsApp } = useClientWhatsApp();
   // The phone contact bar replaces the menu at the bottom (L2.4, F4): the undo bar is lifted above it, as StandardFrame does.
   const contactBarAtBottom = narrow && !embedded && !generic;
@@ -292,14 +319,48 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     setNotice('');
     setShowFollowupModal(true);
   };
-  const toggleRetire = async () => {
-    if (!client || !view) return;
-    // An undoable change happens at once and offers «تراجع» (P3.1, P5.2): un-retire undoes a retire, and back.
-    if (view.isRetired) {
-      await run({ action: async () => { await unretireClient(client.id); }, undo: async () => { await retireClient(client.id); }, message: t.unretiredDone(name) });
-      return;
+  const failure = (result: SaveResult | null) => result?.status === 'conflict' ? saveConflictText(result, lang === 'ar')
+    : result?.status === 'queued' ? t.queued
+      : t.notSaved;
+  // The follow-ups the database will cancel on retire, counted from what the store holds.
+  const openFollowups = client && followupsModelId
+    ? (records[followupsModelId] ?? []).filter((r) => {
+      const link = r.data[fuClientSlug ?? 'client_id'];
+      const linked = Array.isArray(link) ? link.includes(client.id) : link === client.id;
+      return linked && OPEN_FOLLOWUP.has(String(r.data.followup_status ?? 'open'));
+    }).length
+    : 0;
+  /** Retire cannot be undone (its open follow-ups are cancelled), so it asks first and says what is lost (P3.2). */
+  const retire = async () => {
+    if (!client) return;
+    const result = await retireClient(client.id);
+    if (result?.status !== 'saved') throw new UserFacingError(failure(result));
+    addToast(t.retiredDone(name), 'success');
+  };
+  /** Un-retire happens at once; «تراجع» puts back the exact retirement it replaced (P3.1, P5.2). */
+  const unretire = async () => {
+    if (!client || !clientsModel) return;
+    const before = retirementFields(client.data);
+    try {
+      await run({
+        action: async () => {
+          const result = await unretireClient(client.id);
+          if (result?.status !== 'saved') throw new UserFacingError(failure(result));
+        },
+        undo: async () => {
+          const current = (useAppStore.getState().records[clientsModel.id] ?? []).find((r) => r.id === client.id);
+          if (!current) return;
+          const data = { ...current.data };
+          for (const key of Object.keys(retirementFields(current.data))) if (!(key in before)) delete data[key];
+          const restored: AppRecord = { ...current, data: { ...data, ...before } };
+          const result = await saveRecord(restored, { expectedVersion: current.version ?? null });
+          if (result.status !== 'saved') addToast(failure(result), 'error');
+        },
+        message: t.unretiredDone(name),
+      });
+    } catch (error) {
+      addToast(error instanceof UserFacingError ? error.message : t.notSaved, 'error');
     }
-    await run({ action: async () => { await retireClient(client.id); }, undo: async () => { await unretireClient(client.id); }, message: t.retiredDone(name) });
   };
   /** Closes the tools sheet first, so a form never opens on top of it (P3.6). */
   const fromTools = (action: () => void | Promise<void>) => () => {
@@ -379,7 +440,6 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
               {view.stage && <StageBar stage={view.stage} />}
             </div>
           )}
-          {notice && <p className="client-page__notice" role="status">{notice}</p>}
 
           <ScreenState
             status={status}
@@ -390,7 +450,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           >
             {ready && (
               <>
-                {narrow && embedded && <RecordContactBar {...contact} placement="column" />}
+                {narrow && embedded && <>{notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}<RecordContactBar {...contact} placement="column" /></>}
                 <div ref={tabsRef} className="client-page__tabs">
                   <Tabs label={t.tabs} items={tabs} selectedKey={activeTab} onChange={(key) => { setActiveTab(key as ClientTabKey); setSection(undefined); }} />
                 </div>
@@ -401,6 +461,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
 
         {showSide && ready && (
           <aside className="client-page__side" aria-label={t.contact}>
+            {notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}
             <RecordContactBar {...contact} placement="column" />
             <LatestActivity view={view} ctx={ctx} onWhatsApp={whatsApp} />
           </aside>
@@ -412,6 +473,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           {/* Keeps the end of the page clear of the contact bar that replaces the phone menu (L2.4, F4). */}
           <div aria-hidden="true" className="client-page__bottom-space" />
           <div className="standard-frame__bottom">
+            {notice && <p className="client-page__notice client-page__notice--pinned" role="status">{notice}</p>}
             <RecordContactBar {...contact} placement="bar" />
           </div>
         </>
@@ -430,12 +492,22 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
               <Button tone="secondary" fullWidth icon={<Calculator aria-hidden="true" />} onClick={fromTools(() => navigate(`/financing?client=${view.id}`))}>{t.financing}</Button>
             )}
             <Button tone="secondary" fullWidth icon={<icons.fileText />} title={t.advancedHint} onClick={fromTools(openFullForm)}>{t.advanced}</Button>
-            <Button tone="secondary" fullWidth icon={view.isRetired ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(toggleRetire)}>
+            <Button tone="secondary" fullWidth icon={view.isRetired ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(() => (view.isRetired ? unretire() : setConfirmRetire(true)))}>
               {view.isRetired ? t.unretire : t.retire}
             </Button>
-            {!view.isRetired && canEdit && <p className="client-page__hint">{t.retireHint}</p>}
           </div>
         </Overlay>
+      )}
+
+      {ready && (
+        <ConfirmAction
+          open={confirmRetire}
+          onClose={() => setConfirmRetire(false)}
+          title={t.retireTitle}
+          consequence={t.retireConsequence(openFollowups)}
+          actionLabel={t.retireAction}
+          onConfirm={retire}
+        />
       )}
 
       {/* Create follow-up */}

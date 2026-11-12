@@ -15,6 +15,7 @@ const previewSource = '/src/dev/screens/clientpage/preview.tsx';
 const SIZES = [[390, 844], [1366, 900]];
 const LATE = '00000000-0000-4000-8000-000000000201';
 const NEW = '00000000-0000-4000-8000-000000000202';
+const RETIRED = '00000000-0000-4000-8000-000000000204';
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -166,8 +167,8 @@ async function checkBasics(page, label, width, expectedMain) {
 }
 
 const T = {
-  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل' },
-  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file' },
+  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعاته المفتوحة (1)', retiredToast: 'أخفينا', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ' },
+  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'their open follow-ups (1) will be cancelled', retiredToast: 'Client retired', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ' },
 };
 
 /** The ready page: L2 order, the next step card, the contact actions in their place, tabs, tools and retire with undo. */
@@ -213,24 +214,29 @@ async function checkReady(page, origin, width, height, lang) {
   if (phone && await page.locator('.standard-tabs__list [role="tab"]').count() > 3) throw new Error(`${label}: more than 3 tabs on a phone`);
   await page.getByRole('tab', { name: t.overview }).click();
 
-  // Tools: retire happens at once with the undo bar (P3.1, P5.2), and «تراجع» brings the client back.
+  // B6.8: yesterday's activity reads «أمس 9:12 م», never «قبل 1 يوم».
+  const latest = await page.locator('#client-latest-title').locator('..').textContent();
+  if (!latest.includes(t.yesterday) || /قبل 1 يوم|1 day ago/.test(await page.locator('.client-page').textContent())) throw new Error(`${label}: times are not in the B6.8 form: ${latest}`);
+  // BW-3: options are one tap from the section that lists them.
+  await page.getByRole('button', { name: t.addOption }).click();
+  if (await page.getByRole('tab', { name: t.profile }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: «${t.addOption}» did not open the client's options`);
+  await page.getByRole('tab', { name: t.overview }).click();
+
+  // Retire cannot be undone (the database cancels open follow-ups): it asks first with the count, then retires (P3.2).
   await page.getByRole('button', { name: t.tools }).click();
   const sheet = page.getByRole('dialog');
   await sheet.waitFor({ state: 'visible' });
   if (await page.locator('[role="dialog"] button[data-tone="main"]').count() > 1) throw new Error(`${label}: the tools sheet has more than one main button`);
   await sheet.getByRole('button', { name: t.retire, exact: true }).click();
-  const undo = page.locator('.standard-undo-bar');
-  await undo.waitFor({ state: 'visible' });
-  const retired = await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE);
-  if (retired !== true) throw new Error(`${label}: retire did not change the client`);
+  const confirm = page.getByRole('dialog');
+  await confirm.getByRole('button', { name: t.retireAction }).waitFor({ state: 'visible' });
+  if (!(await confirm.textContent()).includes(t.consequence)) throw new Error(`${label}: the retire question does not say the open follow-ups are cancelled`);
+  if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE)) throw new Error(`${label}: retired before confirming`);
+  await confirm.getByRole('button', { name: t.retireAction }).click();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE) !== true) throw new Error(`${label}: retire did not change the client`);
+  if (await page.locator('.standard-undo-bar').count()) throw new Error(`${label}: retire offers an undo it cannot keep`);
   if (!await page.locator('.client-page__chips').getByText(t.retired, { exact: true }).isVisible()) throw new Error(`${label}: the retired chip is missing`);
-  if (phone) {
-    const gap = await page.evaluate(() => document.querySelector('.standard-contact-bar--bar').getBoundingClientRect().top - document.querySelector('.standard-undo-bar').getBoundingClientRect().bottom);
-    if (gap < 0) throw new Error(`${label}: the undo bar covers the contact bar by ${-gap}px`);
-  }
-  await undo.getByRole('button', { name: t.undo, exact: true }).click();
-  await undo.waitFor({ state: 'detached' });
-  if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE) !== false) throw new Error(`${label}: undo did not un-retire the client`);
 
   // Recording the call result opens the client's follow-up (as «المتابعة التالية» did), and back returns here.
   await next.getByRole('button', { name: t.record }).click();
@@ -269,7 +275,49 @@ async function checkVariants(page, origin, width, height, lang) {
   if (!(await page.locator('.client-page__next').textContent()).includes(t.noPhone)) throw new Error(`${label}-no-phone: the WhatsApp step does not say why it cannot send`);
   const noPhoneBar = page.locator(width === 390 ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
   await noPhoneBar.getByRole('button', { name: t.contact[0] }).click();
-  if ((await page.locator('.client-page__notice').textContent()).trim() !== t.noPhone) throw new Error(`${label}-no-phone: call without a phone does not say why`);
+  const notice = page.locator('.client-page__notice');
+  if ((await notice.textContent()).trim() !== t.noPhone) throw new Error(`${label}-no-phone: call without a phone does not say why`);
+  if (!await notice.isVisible() || !(await notice.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }))) throw new Error(`${label}-no-phone: the reason is not on screen where the person tapped`);
+  // F1: also after scrolling to the end of the page.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await noPhoneBar.getByRole('button', { name: t.contact[1] }).click();
+  if (!(await notice.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }))) throw new Error(`${label}-no-phone: the reason is off screen after scrolling`);
+  // BW-4: the booked visit shows under the next step and opens the appointment.
+  const upcoming = page.locator('.client-page__upcoming');
+  if (!(await upcoming.textContent()).includes(t.upcoming)) throw new Error(`${label}-no-phone: the upcoming appointment is missing`);
+  await upcoming.click();
+  await page.locator('[data-destination]').waitFor();
+  if (await page.locator('[data-destination]').getAttribute('data-destination') !== '/model/appointments/00000000-0000-4000-8000-000000000401') throw new Error(`${label}: the upcoming appointment opened the wrong page`);
+
+  // Un-retire happens at once; «تراجع» puts back the exact retirement the call result made (RV-CP-2).
+  await open(page, origin, width, height, `?client=retired${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  const before = await page.evaluate((id) => window.clientPagePreview.client(id).data, RETIRED);
+  await page.getByRole('button', { name: t.tools }).click();
+  await page.getByRole('dialog').getByRole('button', { name: t.unretire, exact: true }).click();
+  const undo = page.locator('.standard-undo-bar');
+  await undo.waitFor({ state: 'visible' });
+  if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, RETIRED) !== false) throw new Error(`${label}: un-retire did not change the client`);
+  if (width === 390) {
+    const gap = await page.evaluate(() => document.querySelector('.standard-contact-bar--bar').getBoundingClientRect().top - document.querySelector('.standard-undo-bar').getBoundingClientRect().bottom);
+    if (gap < 0) throw new Error(`${label}: the undo bar covers the contact bar by ${-gap}px`);
+  }
+  await undo.getByRole('button', { name: t.undo, exact: true }).click();
+  await undo.waitFor({ state: 'detached' });
+  const after = await page.evaluate((id) => window.clientPagePreview.client(id).data, RETIRED);
+  for (const key of ['is_retired', 'retired_at', 'retired_reason', 'retired_by', 'retired_from_task']) {
+    if (after[key] !== before[key]) throw new Error(`${label}: undo did not restore ${key} (${before[key]} -> ${after[key]})`);
+  }
+
+  // A refused retire keeps the question open with the save's own failure, and the client is not retired (RV-CP-3).
+  await open(page, origin, width, height, `?client=late&save=fail${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: t.tools }).click();
+  await page.getByRole('dialog').getByRole('button', { name: t.retire, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: t.retireAction }).click();
+  await page.locator('[role="dialog"] .standard-failure-banner').waitFor({ state: 'visible' });
+  if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE)) throw new Error(`${label}: a refused retire changed the client`);
+  if ((await page.locator('.client-page').textContent()).includes(t.retiredToast)) throw new Error(`${label}: a refused retire said it was done`);
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
@@ -315,9 +363,9 @@ async function main() {
     });
     for (const [width, height] of SIZES) {
       for (const lang of ['ar', 'en']) {
-        console.log(`ok clientpage-${width}-${lang}: ${await checkReady(page, server.origin, width, height, lang)}; L2 order, next step, contact actions, tabs, retire with undo`);
+        console.log(`ok clientpage-${width}-${lang}: ${await checkReady(page, server.origin, width, height, lang)}; L2 order, next step, contact actions, tabs, B6.8 times, options shortcut, retire asks first`);
         await checkVariants(page, server.origin, width, height, lang);
-        console.log(`ok clientpage-${width}-${lang}: no next step, view-only and no-phone reasons, WhatsApp composer`);
+        console.log(`ok clientpage-${width}-${lang}: no next step, view-only and no-phone reasons on screen, WhatsApp composer, upcoming appointment, un-retire undo restores, refused retire`);
         for (const status of Object.keys(STATES)) console.log(`ok clientpage-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, height, lang, status)}`);
       }
     }

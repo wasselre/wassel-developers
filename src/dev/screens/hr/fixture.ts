@@ -16,7 +16,7 @@ export interface HrFixtureOptions {
   screen: HrScreen;
   role: HrRole;
   status: HrFixtureStatus;
-  /** 'save': every change is refused, as when the connection drops. */
+  /** 'save': every change is refused, as when the connection drops. 'link': uploads work, attaching them is refused. */
   fail?: string | null;
   now?: Date;
 }
@@ -113,6 +113,8 @@ export function buildHrApi({ screen, role, status, fail, now = new Date() }: HrF
   ];
 
   const refused = () => Promise.reject(new Error('Failed to fetch'));
+  const uploads = { count: 0 };
+  if (typeof window !== 'undefined') (window as unknown as { hrPreviewUploads: typeof uploads }).hrPreviewUploads = uploads;
   const change = async <T,>(fn: () => T): Promise<T> => {
     if (fail === 'save') return refused() as Promise<T>;
     return fn();
@@ -165,10 +167,10 @@ export function buildHrApi({ screen, role, status, fail, now = new Date() }: HrF
       return { id: created.id };
     }),
     saveSensitive: () => change(() => ({ id: 'sensitive' })),
-    addFile: (employee, kind, file) => change(() => {
+    addFile: (employee, kind, file) => (fail === 'link' ? refused() as never : change(() => {
       files[employee] = [...(files[employee] ?? []), { id: `hf-${file}`, file_id: file, kind, name: `مستند-تجريبي-${(files[employee]?.length ?? 0) + 1}.pdf` }];
       return { id: file };
-    }),
+    })),
     removeFile: (id) => change(() => {
       for (const key of Object.keys(files)) files[key] = files[key]!.filter((f) => f.id !== id);
       return { id };
@@ -180,11 +182,11 @@ export function buildHrApi({ screen, role, status, fail, now = new Date() }: HrF
     jobAction: async () => ({}),
     cases: async () => ({ cases: [] }),
     caseGet: async () => { throw new Error('not_found: checklist'); },
-    caseAction: (action, payload) => change(() => {
+    caseAction: (action, payload) => (fail === 'link' ? refused() as never : change(() => {
       if (action === 'task_done') myTasks = myTasks.filter((t) => t.id !== payload.task_id);
       if (action === 'open' && payload.kind === 'leaving') people = people.map((p) => (p.id === payload.employee_id ? { ...p, status: 'leaving' } : p));
       return { id: 'case' } as never;
-    }),
+    })),
     accessRequests: async () => [],
     accessAnswer: async () => ({}),
     recordEvidence: async () => ({}),
@@ -231,7 +233,8 @@ export function buildHrApi({ screen, role, status, fail, now = new Date() }: HrF
         tasks: role === 'employee' ? myTasks : [], can: { leave: true, time: true },
       })),
     history: async () => history,
-    upload: (file) => change(() => `f-${file.name.length}-${Date.now()}`),
+    // Counted, so the rendered check can see a retry after a refused link step uploads nothing again (O1).
+    upload: (file) => change(() => { uploads.count += 1; return `f-${file.name.length}-${Date.now()}`; }),
     openFile: async () => undefined,
   };
   void screen;

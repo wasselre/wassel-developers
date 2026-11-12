@@ -37,6 +37,8 @@ import {
 
 type Lane = 'leave' | 'time' | 'schedule';
 const LANES: Lane[] = ['leave', 'time', 'schedule'];
+/** app_hr_my sends the newest 40 leave requests (C5). */
+const LEAVE_LIMIT = 40;
 type Task = CaseTask & { case: Row };
 
 const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`);
@@ -79,8 +81,8 @@ export default function MyHrPage() {
   const main: 'task' | 'leave' | 'time' | null = tasks.length ? 'task' : can.leave ? 'leave' : can.time ? 'time' : null;
   const waitingLeave = leave.filter((r) => r.status === 'requested').length;
   const waitingTime = time.filter((x) => x.status === 'recorded').length;
-  const counters: Array<{ key: Lane; count: number; label: string; extra?: string }> = [
-    { key: 'leave', count: leave.length, label: t('طلبات الإجازة', 'Leave requests'), extra: waitingLeave ? t(`${waitingLeave} بانتظار الاعتماد`, `${waitingLeave} waiting`) : undefined },
+  const counters: Array<{ key: Lane; count: number; capped?: boolean; label: string; extra?: string }> = [
+    { key: 'leave', count: leave.length, capped: leave.length >= LEAVE_LIMIT, label: t('طلبات الإجازة', 'Leave requests'), extra: waitingLeave ? t(`${waitingLeave} بانتظار الاعتماد`, `${waitingLeave} waiting`) : undefined },
     { key: 'time', count: time.length, label: t('أيام الوقت المسجل', 'Days of time recorded'), extra: waitingTime ? t(`${waitingTime} بانتظار الاعتماد`, `${waitingTime} waiting`) : undefined },
     { key: 'schedule', count: assignments.length, label: t('تعييناتي الحالية', 'My current assignments') },
   ];
@@ -144,7 +146,7 @@ export default function MyHrPage() {
               <section className="hr-counters" aria-label={t('أرقامي', 'My numbers')}>
                 {counters.map((c) => (
                   <button key={c.key} type="button" className="hr-counter" aria-pressed={lane === c.key} aria-controls="my-hr-lane" onClick={() => list.setView(c.key)}>
-                    <Num className="hr-counter__number">{c.count}</Num>
+                    <Num className="hr-counter__number">{c.capped ? `${c.count}+` : c.count}</Num>
                     <span className="hr-counter__label">{c.label}</span>
                     {c.extra && <span className="hr-counter__extra"><Num>{c.extra}</Num></span>}
                   </button>
@@ -172,10 +174,11 @@ export default function MyHrPage() {
       </ScreenState>
 
       <Overlay open={sheet === 'leave'} onClose={() => setSheet(null)} title={t('طلب إجازة', 'Ask for leave')}>
-        {sheet === 'leave' && <LeaveForm onDone={() => { setSheet(null); void after(); }} />}
+        {/* BW-2: after sending, the list switches to leave, so the new request is seen. */}
+        {sheet === 'leave' && <LeaveForm onSent={() => list.setView('leave')} onDone={() => { setSheet(null); void after(); }} />}
       </Overlay>
       <Overlay open={sheet === 'time'} onClose={() => setSheet(null)} title={t('تسجيل وقت', 'Record time')}>
-        {sheet === 'time' && <TimeForm onDone={() => { setSheet(null); void after(); }} />}
+        {sheet === 'time' && <TimeForm onSent={() => list.setView('time')} onDone={() => { setSheet(null); void after(); }} />}
       </Overlay>
       <CorrectionSheet entry={correcting} onClose={() => setCorrecting(null)} onDone={() => { setCorrecting(null); void after(); }} />
       <ReasonConfirm
@@ -237,6 +240,7 @@ function MyLeave({ requests, balance, onCancel }: { requests: LeaveRequest[]; ba
   const { lang, isAr, t } = useWords();
   return (
     <HrSection id="my-hr-leave" title={t('إجازاتي', 'My leave')} count={requests.length} note={<OwnersLine />}>
+      {requests.length >= LEAVE_LIMIT && <p className="hr-note"><Num>{t(`تظهر أحدث ${LEAVE_LIMIT} طلباً فقط؛ تجد الأقدم لدى الموارد البشرية.`, `Only the newest ${LEAVE_LIMIT} requests show here; HR has the older ones.`)}</Num></p>}
       {Boolean(balance) && <p className="hr-lead"><Num>{t('الإجازة السنوية', 'Annual leave')}: {latin(balanceText(balance as never, isAr))}</Num></p>}
       {requests.length === 0 ? <Quiet>{t('لا طلبات.', 'No requests.')}</Quiet> : (
         <ul className="hr-list">
@@ -360,7 +364,7 @@ function CorrectionSheet({ entry, onClose, onDone }: { entry: Row | null; onClos
  * The leave form: the database works out the default end, the days and the pay before anything is sent. Also used
  * by Time & leave, where HR enters leave for `employee`; `onDone` closes it after sending or cancelling.
  */
-export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () => void }) {
+export function LeaveForm({ employee, onDone, onSent }: { employee?: string; onDone: () => void; onSent?: () => void }) {
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const api = useContext(HrApiContext);
@@ -403,6 +407,7 @@ export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () 
     try {
       await api.leaveAction('request', { employee_id: employee ?? null, type, starts_on: from || null, ends_on: to || null, event_date: event || null,
         reason: reason || null, file_id: file?.id ?? null, request_key: key });
+      onSent?.();
       onDone();
     } catch (e) { fail(e, t('لم يُرسل الطلب. ما كتبته باقٍ هنا.', 'The request was not sent. What you typed is still here.')); }
     finally { setBusy(false); }
@@ -452,7 +457,7 @@ export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () 
           <Button tone="quiet" onClick={() => setFile(null)}>{t('إزالة المرفق', 'Remove the attachment')}</Button>
         </div>
       ) : (
-        <HrFileAttach key={medical ? 'health' : 'document'} label={medical ? t('إرفاق تقرير طبي', 'Attach a medical note') : t('إرفاق مستند', 'Attach a paper')}
+        <HrFileAttach key={medical ? 'health' : 'document'} label={medical ? t('أرفق التقرير الطبي', 'Attach a medical note') : t('إرفاق مستند', 'Attach a paper')}
           type={medical ? 'health' : 'document'} onUploaded={(id, name) => setFile({ id, name })} />
       )}
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
@@ -467,7 +472,7 @@ export function LeaveForm({ employee, onDone }: { employee?: string; onDone: () 
   );
 }
 
-function TimeForm({ onDone }: { onDone: () => void }) {
+function TimeForm({ onDone, onSent }: { onDone: () => void; onSent?: () => void }) {
   const { isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const api = useContext(HrApiContext);
@@ -487,6 +492,7 @@ function TimeForm({ onDone }: { onDone: () => void }) {
     setBusy(true);
     try {
       await api.timeAction('record', { work_date: day, minutes, kind, project_id: project || null, note: note || null });
+      onSent?.();
       onDone();
     } catch (e) {
       setFailure((c) => ({ message: `${hrError(e, isAr)} ${t('لم يُسجَّل. ما كتبته باقٍ هنا.', 'Not recorded. What you typed is still here.')}`, attempt: (c?.attempt ?? 0) + 1 }));

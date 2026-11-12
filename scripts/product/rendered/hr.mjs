@@ -9,13 +9,15 @@
  * question, asking for leave, cancelling a leave with its reason, asking for a correction, a refused save keeping
  * what was typed; People: saved views with counts, search, cards or table, opening a record and back keeping the list,
  * removing a paper with its reason, recording leaving, editing and adding; the five states). Exits 1 on failure.
- * The screens have no tab rows, so no «المزيد» opener is needed. DESIGN_CPU_THROTTLE=6 slows the CPU as CI might.
+ * The screens have no tab rows, so no «المزيد» opener is needed. DESIGN_CPU_THROTTLE=6 slows the CPU as CI might
+ * (openSteadyPage); DESIGN_WIDTHS=360 runs other widths.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-hr-preview.html';
@@ -84,28 +86,9 @@ async function open(page, origin, width, query = '') {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/**
- * Waits until nothing on the page is moving: every CSS animation and transition has finished and every open sheet or
- * dialog is fully shown (opacity 1, transform none). A sheet fades and slides in over 200 ms (F6); measuring during
- * that blends its text into the backdrop and reads as low contrast on a slow machine.
- */
-async function settle(page) {
-  // An endless animation (a busy spinner) never finishes, so only animations with an end are waited for.
-  await page.evaluate(async () => {
-    const finite = document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity));
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-  });
-  await page.waitForFunction(() => document.getAnimations()
-    .every((animation) => animation.playState !== 'running' || !Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
-    && [...document.querySelectorAll('.standard-overlay, .standard-overlay__surface')].every((element) => {
-      const style = getComputedStyle(element);
-      return style.opacity === '1' && (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)');
-    }), null, { timeout: 10000 });
-}
-
 /** One main button, tap sizes, no sideways scroll, contrast and no cut-off text. */
 async function checkBasics(page, label, width, expectedMain) {
-  await settle(page);
+  await settle(page, label);
   const mainCount = await page.locator('button[data-tone="main"]:visible').count();
   if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
   const controls = await page.locator('button, a[href]').evaluateAll((elements) => elements.flatMap((element) => {
@@ -173,12 +156,13 @@ async function checkBasics(page, label, width, expectedMain) {
     return { checked, failures };
   });
   if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
-  const cut = await page.locator('.hr-card, .standard-data-list__card, .hr-panel').evaluateAll((cards) => cards.flatMap((card) => {
-    const box = card.getBoundingClientRect();
+  // C6: each chip, fact and button is measured against its own cell (its parent), not the whole card.
+  const cut = await page.locator('.hr-card, .standard-data-list__card, .standard-data-list__table, .hr-panel').evaluateAll((cards) => cards.flatMap((card) => {
     return [...card.querySelectorAll('.hr-card__title, .hr-card__meta, .standard-status-chip, .standard-button, .hr-facts dd')]
       .filter((element) => {
         const rect = element.getBoundingClientRect();
-        return rect.width > 0 && (element.scrollWidth > element.clientWidth + 1 || rect.left < box.left - 1 || rect.right > box.right + 1);
+        const cell = element.parentElement.getBoundingClientRect();
+        return rect.width > 0 && (element.scrollWidth > element.clientWidth + 1 || rect.left < cell.left - 1 || rect.right > cell.right + 1);
       })
       .map((element) => element.textContent.trim().slice(0, 40));
   }));
@@ -286,17 +270,25 @@ async function checkMyHr(page, origin, width, lang) {
   await confirm.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.querySelectorAll('#my-hr-items .hr-card').length === 1);
 
-  // Asking for leave: work out the days, send, and the leave counter grows.
-  await page.locator('.hr-counter').first().click();
+  // Asking for leave from the time list: the type picker keeps nothing on the device (BW-1), the medical paper is asked
+  // for on screen (UI-HR-2), and after sending the list switches to leave (BW-2) with the counter grown.
+  await page.locator('.hr-counter').nth(1).click();
   const leaveCount = await counter(page, 0);
   await page.getByRole('button', { name: 'طلب إجازة', exact: true }).click();
   sheet = page.getByRole('dialog');
   await sheet.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-leave`, width, 2);
+  await sheet.locator('.standard-search-picker [data-picker-trigger]').first().click();
+  await page.getByRole('option', { name: /الإجازة المرضية/ }).first().click();
+  await page.waitForTimeout(50);
+  const kept = await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.startsWith('standard-search:')));
+  if (kept.length) throw new Error(`${label}: the leave type was kept on the device: ${kept.join(', ')}`);
+  if (!(await sheet.locator('.hr-attach').textContent()).includes('أرفق التقرير الطبي')) throw new Error(`${label}: the medical paper is not asked for on screen`);
   await sheet.getByRole('button', { name: 'احسب الأيام', exact: true }).click();
   await sheet.locator('.hr-check').waitFor({ state: 'visible' });
   await sheet.getByRole('button', { name: 'إرسال الطلب', exact: true }).click();
   await sheet.waitFor({ state: 'detached' });
+  await page.locator('#my-hr-leave').waitFor({ state: 'visible' });
   await page.waitForFunction((n) => Number(document.querySelector('.hr-counter .hr-counter__number')?.textContent) === n + 1, leaveCount);
 
   // Cancelling a leave asks why and says it is for good; without a reason it says what is missing.
@@ -304,14 +296,22 @@ async function checkMyHr(page, origin, width, lang) {
   const cancel = page.getByRole('dialog');
   await cancel.waitFor({ state: 'visible' });
   if (!(await cancel.textContent()).includes('نهائياً')) throw new Error(`${label}: the cancel question does not say it is for good`);
+  // BW-3: the way out reads «تراجع», never a second «إلغاء».
+  if (!await cancel.getByRole('button', { name: 'تراجع', exact: true }).count()) throw new Error(`${label}: the cancel sheet's way out is not «تراجع»`);
   await cancel.getByRole('button', { name: 'إلغاء الإجازة', exact: true }).click();
   await cancel.locator('.standard-field__error').waitFor({ state: 'visible' });
   await cancel.getByLabel('لماذا تُلغى؟').fill('تغيّرت الخطة');
   await cancel.getByRole('button', { name: 'إلغاء الإجازة', exact: true }).click();
   await cancel.waitFor({ state: 'detached' });
   await page.locator('#my-hr-leave').getByText('ملغاة', { exact: true }).first().waitFor({ state: 'visible' });
+  // BW-2: recording time from the leave list switches to the time list.
+  await page.getByRole('button', { name: 'تسجيل وقت', exact: true }).click();
+  sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'تسجيل', exact: true }).click();
+  await sheet.waitFor({ state: 'detached' });
+  await page.locator('#my-hr-time').waitFor({ state: 'visible' });
   await noIndic(page, label);
-  console.log(`ok ${label}: L6 order (items, counters, list, record), late item first with red edge and words, main on its action, ${basics}; counter opens its list kept in the URL after reload (F5), correction sheet with its errors then sent, «تم» asks then the item leaves, leave worked out and sent, cancel asks why then shows «ملغاة»`);
+  console.log(`ok ${label}: L6 order (items, counters, list, record), late item first with red edge and words, main on its action, ${basics}; counter opens its list kept in the URL after reload (F5), correction sheet with its errors then sent, «تم» asks then the item leaves, leave worked out and sent, cancel asks why («تراجع» to keep it) then shows «ملغاة»; the leave type is not kept on the device, the medical paper is asked for on screen, sending leave or time switches to its list`);
 }
 
 async function checkMyHrFailures(page, origin, width) {
@@ -327,6 +327,46 @@ async function checkMyHrFailures(page, origin, width) {
   if (!(await banner.textContent()).includes('ما كتبته باقٍ هنا')) throw new Error(`${label}: the failure does not say what is safe`);
   if (await sheet.getByLabel('السبب (يراه أنت والموارد البشرية فقط)').inputValue() !== 'سفر عائلي') throw new Error(`${label}: the typed reason was lost`);
   console.log(`ok ${label}: a refused leave request shows what went wrong and keeps what was typed`);
+}
+
+/** O1: an upload that worked but whose item was refused is said so, and a retry links it without uploading again. */
+async function checkUploadLink(page, origin, width) {
+  const label = `hr-my-${width}-upload-link`;
+  await open(page, origin, width, '?fail=link');
+  await page.locator('#my-hr-items').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'إرفاق الإثبات وإنجاز البند', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  await sheet.locator('.hr-attach input[type="file"]').last().setInputFiles({ name: 'proof.pdf', mimeType: 'application/pdf', buffer: Buffer.from('sample') });
+  const banner = sheet.locator('.standard-failure-banner');
+  await banner.waitFor({ state: 'visible' });
+  if (!(await banner.textContent()).includes('رُفع «proof.pdf» ولم يُسجَّل بعد')) throw new Error(`${label}: the failure does not say the file was uploaded`);
+  await banner.getByRole('button', { name: 'إعادة المحاولة', exact: true }).click();
+  await page.waitForTimeout(300);
+  const uploads = await page.evaluate(() => window.hrPreviewUploads.count);
+  if (uploads !== 1) throw new Error(`${label}: the retry uploaded again (${uploads} uploads)`);
+  console.log(`ok ${label}: a refused link step says the file was uploaded, and the retry does not upload it again`);
+}
+
+/** UI-HR-1 / C3: a refused save at the end of a long form brings its failure into view and focus. */
+async function checkFormFailure(page, origin, width) {
+  const label = `hr-people-${width}-form-failure`;
+  for (const query of ['hr-person=new', 'hr-person=e2&hr-mode=edit', 'hr-person=e2&hr-mode=sensitive']) {
+    await open(page, origin, width, `?screen=people&fail=save&${query}`);
+    await page.locator('.hr-form').waitFor({ state: 'visible' });
+    if (query === 'hr-person=new') await page.getByLabel('رقم الموظف').fill('E-960');
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.locator('button[data-tone="main"]:visible').filter({ hasText: 'حفظ' }).click();
+    const box = page.locator('[data-failure-in-view]');
+    await box.waitFor({ state: 'visible' });
+    await settle(page, label);
+    const seen = await box.evaluate((e) => {
+      const rect = e.getBoundingClientRect();
+      return { inView: rect.top >= 0 && rect.bottom <= window.innerHeight, focused: e.contains(document.activeElement) };
+    });
+    if (!seen.inView || !seen.focused) throw new Error(`${label} ${query}: the failure is not in view and focused ${JSON.stringify(seen)}`);
+  }
+  console.log(`${'ok'} ${label}: add, edit and salary forms bring a refused save into view and focus`);
 }
 
 async function checkPeople(page, origin, width, lang) {
@@ -360,7 +400,17 @@ async function checkPeople(page, origin, width, lang) {
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: the record has more than one h1`);
   if (await page.locator('a[href^="tel:"]').first().getAttribute('href') !== 'tel:+966550000101') throw new Error(`${label}: the mobile is not a call link`);
   if (!/^05\d \d{3} \d{4}$/.test((await page.locator('a[href^="tel:"]').first().textContent()).trim())) throw new Error(`${label}: the mobile does not read 050 000 1234`);
+  if (!await page.evaluate(() => document.activeElement?.tagName === 'H1')) throw new Error(`${label}: the record's title does not take focus (C2)`);
+  // UI-HR-3: the history says the action, then what changed after a colon.
+  if (!(await page.locator('.hr-history__item').first().textContent()).includes('تغيّرت البيانات الحساسة: الراتب الأساسي')) throw new Error(`${label}: the history action and fields run together`);
   await checkBasics(page, `${label}-record`, width, 1);
+  // C1: the browser's back returns to the list with its view and search, focus on the row opened (C2); then forward.
+  await page.goBack();
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await page.getByRole('searchbox', { name: 'بحث في الموظفين', exact: true }).inputValue() !== 'فهد') throw new Error(`${label}: system back lost the search`);
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'فتح فهد تجريبي');
+  await page.goForward();
+  await page.getByRole('heading', { level: 1, name: 'فهد تجريبي' }).waitFor({ state: 'visible' });
 
   // Removing a paper asks why and says what happens.
   const papers = page.locator('#hr-person-papers .hr-card');
@@ -410,7 +460,7 @@ async function checkPeople(page, origin, width, lang) {
   await page.getByRole('button', { name: 'حفظ', exact: true }).click();
   await page.getByRole('heading', { level: 1, name: 'موظف جديد تجريبي' }).waitFor({ state: 'visible', timeout: 10000 });
   await noIndic(page, label);
-  console.log(`ok ${label}: L1 order, five saved views with counts, ${phone ? 'cards' : 'table'}, ${basics}; view and search in the URL and kept by back (F5), record with a 050 000 1234 call link, paper removed after its reason, leaving recorded, edit saved with «تم الحفظ», add asks for the number then opens the new record`);
+  console.log(`ok ${label}: L1 order, five saved views with counts, ${phone ? 'cards' : 'table'}, ${basics}; view and search in the URL and kept by back (F5), record with a 050 000 1234 call link, paper removed after its reason, leaving recorded, edit saved with «تم الحفظ», add asks for the number then opens the new record; system back returns to the list with its search and focus on the row (C1, C2), the record's title takes focus, history reads «action: fields»`);
 }
 
 async function checkPeopleRoles(page, origin, width) {
@@ -443,15 +493,8 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    // Reduced motion for the whole context, and checkBasics still waits for every animation to finish (settle).
-    const context = await browser.newContext({ reducedMotion: 'reduce' });
-    const page = await context.newPage();
-    const throttle = Number(process.env.DESIGN_CPU_THROTTLE);
-    if (Number.isFinite(throttle) && throttle > 1) {
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
-      console.log(`CPU throttled ${throttle}x`);
-    }
+    // Reduced motion, the optional CPU throttle (DESIGN_CPU_THROTTLE), and checkBasics waits until nothing moves.
+    const { page } = await openSteadyPage(browser);
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());
@@ -462,6 +505,8 @@ async function main() {
     for (const width of widths) {
       for (const lang of ['ar', 'en']) await checkMyHr(page, server.origin, width, lang);
       await checkMyHrFailures(page, server.origin, width);
+      await checkUploadLink(page, server.origin, width);
+      await checkFormFailure(page, server.origin, width);
       for (const lang of ['ar', 'en']) await checkPeople(page, server.origin, width, lang);
       await checkPeopleRoles(page, server.origin, width);
       for (const screen of ['my', 'people']) for (const status of Object.keys(STATES[screen])) await checkStatus(page, server.origin, width, screen, status);

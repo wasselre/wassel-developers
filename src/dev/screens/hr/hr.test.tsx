@@ -6,7 +6,7 @@ import { HrApiContext } from '@/lib/hr/api';
 import { useAppStore } from '@/stores/appStore';
 import MyHrPage, { LeaveForm } from '@/pages/HR/MyHrPage';
 import PeoplePage from '@/pages/HR/PeoplePage';
-import { failedLine, hrDay, hrMoment, hrRange, latin } from '@/pages/HR/standard';
+import { failedLine, forgetRecent, HrChoice, hrDay, hrMoment, hrRange, latin } from '@/pages/HR/standard';
 import { buildHrAccess, buildHrApi, buildHrProfiles, ME } from './fixture';
 
 // Zustand's server snapshot is the initial (empty) store: read the current state instead, keeping the real setters.
@@ -122,5 +122,30 @@ describe('the preview stand-in behaves as the database', () => {
     const { people, can } = await api.people({ q: '', status: null, include_left: true });
     expect(people.map((p) => p.id)).toEqual(['e2']);
     expect(can.manage).toBe(false);
+  });
+});
+
+describe('BW-1: HR choices are never kept on the device', () => {
+  it('removes what the picker keeps after choosing a leave type, and old keys from the first build', () => {
+    const store = new Map<string, string>();
+    const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
+    vi.stubGlobal('window', { localStorage });
+    try {
+      // What SearchPicker writes as it closes after a choice (standard-search:<recentKey>).
+      store.set('standard-search:hr-no-recent-hr-leave-type', JSON.stringify(['sick']));
+      store.set('standard-search:hr-leave-type', JSON.stringify(['maternity']));
+      forgetRecent('hr-no-recent-hr-leave-type');
+      forgetRecent('hr-leave-type');
+      expect([...store.keys()]).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('draws up to seven choices as buttons, which keep nothing', () => {
+    setup('employee');
+    const html = renderToStaticMarkup(<HrChoice label="النوع" options={[{ value: 'a', label: 'أ' }, { value: 'b', label: 'ب' }]} value="a" onChange={() => undefined} recentKey="hr-test" />);
+    expect(html).toContain('role="radio"');
+    expect(html).not.toContain('standard-search-picker');
   });
 });

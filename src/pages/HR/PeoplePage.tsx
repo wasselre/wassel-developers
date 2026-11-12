@@ -10,7 +10,7 @@
  * returns to the list with its view, search and loaded count (F5). PARITY.md (review job ds-p2-wave2/hr) lists
  * what is kept.
  */
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { HrApiContext, requestKey, type Employee, type HrFileKind, type LeaveRequest, type Row } from '@/lib/hr/api';
 import { CASE_KIND, CASE_REASON, CASE_STATUS, EMPLOYEE_STATUS, FILE_KIND, ID_TYPE, LEAVE_CATEGORY, LEAVE_STATUS, word } from '@/lib/hr/labels';
@@ -38,7 +38,7 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useListState } from '@/components/ui/standard/useListState';
 import { LEAVE_TONE } from './MyHrPage';
 import {
-  Code, Facts, HrChoice, HrFileAttach, HrFileLink, HrHistory, HrSection, OwnersLine, Quiet, ReasonConfirm,
+  Code, Facts, FailureInView, HrChoice, HrFileAttach, HrFileLink, HrHistory, HrSection, OwnersLine, Quiet, ReasonConfirm,
   failedLine, hrDay, hrRange, isNoAccess, latin, personName, text, useHrData, useWords, type Lang,
 } from './standard';
 
@@ -87,6 +87,20 @@ export default function PeoplePage() {
 
 type Nav = ReturnType<typeof usePeopleNavigation>;
 
+/** C2: the row last opened from the list, so coming back puts focus on its open button again. */
+let lastOpened: { id: string; label: string } | null = null;
+
+/** C2: a record or form view puts focus on its title when it opens, so a screen reader starts there. */
+function useFocusTitle(ready: boolean) {
+  useEffect(() => {
+    if (!ready) return;
+    const title = document.querySelector<HTMLElement>('.hr-screen .standard-page-top h1');
+    if (!title) return;
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+  }, [ready]);
+}
+
 interface PersonRow extends DataRow {
   id: string;
   name: string;
@@ -122,6 +136,12 @@ function PeopleList({ nav }: { nav: Nav }) {
     signIn: p.has_sign_in ? t('مربوط بحساب دخول', 'Linked to a sign-in') : '',
   }));
   const canManage = Boolean(data?.can.manage);
+  useEffect(() => {
+    if (!data || !lastOpened) return;
+    const target = [...document.querySelectorAll<HTMLElement>('.standard-data-list [aria-label]')].find((e) => e.getAttribute('aria-label') === lastOpened?.label);
+    lastOpened = null;
+    target?.focus({ preventScroll: true });
+  }, [data]);
   const viewLabels: Record<View, string> = {
     current: t('الحاليون', 'Current'),
     joining: word(EMPLOYEE_STATUS, 'joining', isAr),
@@ -195,7 +215,7 @@ function PeopleList({ nav }: { nav: Nav }) {
           <DataList
             rows={rows}
             columns={columns}
-            onOpen={(row) => nav.open(row.id)}
+            onOpen={(row) => { lastOpened = { id: row.id, label: `${isAr ? 'فتح' : 'Open'} ${row.name}` }; nav.open(row.id); }}
             quietRow={(row) => row.status.tone === 'quiet'}
             total={rows.length}
             filtered={list.filtered}
@@ -250,6 +270,7 @@ function PersonRecord({ id, nav }: { id: string; nav: Nav }) {
   const back = () => nav.back({ [PERSON]: null, [MODE]: null });
   const after = () => reload().catch(() => undefined);
   const status: ScreenStatus = isNoAccess(failure) ? 'no-access' : !p ? (failure ? 'failed' : 'loading') : 'ready';
+  useFocusTitle(status === 'ready');
   const name = p ? personName(p, isAr) : t('الموظف', 'Employee');
   const can = (p?.can ?? {}) as Record<string, boolean>;
   const sens = p?.sensitive as Row | undefined;
@@ -516,6 +537,7 @@ function PersonFormView({ nav, id, mode }: { nav: Nav; id?: string; mode?: 'edit
   const status: ScreenStatus = isNoAccess(loaded.failure) ? 'no-access' : id && !p ? (loaded.failure ? 'failed' : 'loading') : 'ready';
   const can = (p?.can ?? {}) as Record<string, boolean>;
   const allowed = !id || (mode === 'sensitive' ? can.sensitive : can.edit);
+  useFocusTitle(status === 'ready');
   return (
     <div className="hr-screen hr-screen--form" dir={standardDirection(lang)}>
       <ViewTop title={title} crumbs={name || t('الموظفون', 'People')} onBack={back} toList={() => nav.replace({ [PERSON]: null, [MODE]: null })} subtitle={p ? <><Code>{text(p.employee_number)}</Code></> : undefined} />
@@ -578,7 +600,7 @@ function PersonForm({ person, onDone, onCancel }: { person?: Row; onDone: (id?: 
   const save = async () => {
     setTried(true);
     const boxesValid = form.check();
-    if (!boxesValid || numberMissing || startMissing || busy || saved) return;
+    if (!boxesValid || numberMissing || startMissing || busy || saved) return false;
     setBusy(true);
     const payload: Row = { ...f, manager_id: f.manager_id || null, user_id: f.user_id || null, service_start: f.service_start || null };
     if (person) { delete payload.status; delete payload.starts_on; }
@@ -586,17 +608,20 @@ function PersonForm({ person, onDone, onCancel }: { person?: Row; onDone: (id?: 
       const result = person ? await api.savePerson(String(person.id), Number(person.version), payload) : await api.savePerson(null, null, payload, key);
       setFailure(null);
       setSaved(String(result.id));
+      return true;
     } catch (e) {
       setFailure((c) => ({ message: `${hrError(e, isAr)} ${t('لم يُحفظ. ما كتبته باقٍ هنا.', 'Not saved. What you typed is still here.')}`, attempt: (c?.attempt ?? 0) + 1 }));
+      return false;
     } finally { setBusy(false); }
   };
+  const retry = async () => { if (!(await save())) throw new Error('not saved'); };
   const box = (k: keyof typeof f, label: string, extra: Partial<Parameters<typeof TextField>[0]> = {}) => (
     <TextField label={label} value={f[k]} onChange={set(k)} disabled={Boolean(saved)} {...extra} />
   );
   const managers = (people.data?.people ?? []).filter((p) => p.id !== person?.id && p.status !== 'left');
   return (
     <StandardForm form={form} className="hr-form" onSubmit={() => { void save(); }}>
-      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={save} onClose={() => setFailure(null)} />}
+      {failure && <FailureInView failure={failure} onRetry={retry} onClose={() => setFailure(null)} />}
       <FormRow>
         {box('employee_number', t('رقم الموظف', 'Employee number'), { dir: 'ltr', required: true, validate: (v) => (v.trim() ? undefined : t('أدخل رقم الموظف.', 'Enter the employee number.')) })}
         {box('employer', t('جهة العمل', 'Employer'))}
@@ -663,21 +688,24 @@ function SensitiveForm({ employee, sensitive, onDone, onCancel }: { employee: st
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const setAllowance = (i: number, k: string) => (v: string) => setAllowances((x) => x.map((y, j) => (j === i ? { ...y, [k]: v } : y)));
   const save = async () => {
-    if (busy || saved) return;
+    if (busy || saved) return false;
     setBusy(true);
     try {
       await api.saveSensitive(employee, Number(s.version ?? 0), { ...f, basic_salary: f.basic_salary || null, id_type: f.id_type || null,
         id_number: f.id_number || null, id_expiry: f.id_expiry || null, iban: f.iban || null, allowances: allowances.filter((a) => text(a.amount)) });
       setFailure(null);
       setSaved(true);
+      return true;
     } catch (e) {
       setFailure((c) => ({ message: `${hrError(e, isAr)} ${t('لم يُحفظ. ما كتبته باقٍ هنا.', 'Not saved. What you typed is still here.')}`, attempt: (c?.attempt ?? 0) + 1 }));
+      return false;
     } finally { setBusy(false); }
   };
+  const retry = async () => { if (!(await save())) throw new Error('not saved'); };
   return (
     <div className="hr-form">
       <p className="hr-note hr-note--box">{t('تظهر هذه البيانات لحاملي صلاحية البيانات الحساسة فقط، ولا تُكتب قيمها في سجل التغييرات.', 'Only holders of the sensitive-details permission see these, and their values are never written in the change history.')}</p>
-      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={save} onClose={() => setFailure(null)} />}
+      {failure && <FailureInView failure={failure} onRetry={retry} onClose={() => setFailure(null)} />}
       <FormRow>
         {/* Brief rule 5: money stays a plain decimal box for now. */}
         <TextField label={t('الراتب الأساسي (ريال)', 'Basic salary (SAR)')} value={f.basic_salary} onChange={set('basic_salary')} inputMode="decimal" dir="ltr" />

@@ -103,17 +103,62 @@ export function failedLine(message: string, lang: Lang): string {
   return lang === 'ar' ? `لم تُحمَّل البيانات: ${message} ما حُفظ من قبل باقٍ كما هو.` : `Could not load: ${message} What was saved before is unchanged.`;
 }
 
+/** The storage name SearchPicker keeps its recent choices under (standard SearchPicker.tsx). */
+const recentName = (key: string) => `standard-search:${key}`;
+
+/**
+ * BW-1: HR choices are never kept on the device (D4): a leave type, a case reason or a manager says something about a
+ * person. The standard SearchPicker writes its recent choices to localStorage as it closes, after onChange; until it
+ * gets an option that writes nothing, HrChoice removes them in the next task and on every mount, so none stays.
+ */
+export function forgetRecent(key: string) {
+  try { window.localStorage.removeItem(recentName(key)); } catch { /* storage blocked: nothing was kept */ }
+}
+
 /** P4.1 / P4.2: up to 7 choices as buttons, more open a picker with a search box. The label stays visible. */
 export function HrChoice({ label, options, value, onChange, recentKey, disabled }: {
   label: string; options: ChoiceOption[]; value: string; onChange: (value: string) => void; recentKey: string; disabled?: boolean;
 }) {
+  const key = `hr-no-recent-${recentKey}`;
+  useEffect(() => {
+    forgetRecent(key);
+    // Keys written by the first build of these screens, before BW-1.
+    forgetRecent(recentKey);
+    return () => forgetRecent(key);
+  }, [key, recentKey]);
   if (options.length > 7) {
-    return <SearchPicker label={label} options={options} value={value} onChange={(next) => onChange(next)} recentKey={recentKey} disabled={disabled} />;
+    return (
+      <SearchPicker
+        label={label} options={options} value={value} recentKey={key} disabled={disabled}
+        onChange={(next) => { onChange(next); window.setTimeout(() => forgetRecent(key), 0); }}
+      />
+    );
   }
   return (
     <div className="hr-choice">
       <span className="hr-choice__label" aria-hidden="true">{label}</span>
       <ChoiceButtons label={label} options={options.map((o) => ({ ...o, disabled: o.disabled || disabled }))} value={value} onChange={onChange} />
+    </div>
+  );
+}
+
+/**
+ * C3 / UI-HR-1: a failure on a long page form is brought into view and takes focus, so a save pressed at the end of
+ * the form (or in the phone's fixed bar) is seen to have failed.
+ */
+export function FailureInView({ failure, onRetry, onClose }: {
+  failure: { message: string; attempt: number }; onRetry?: () => void | Promise<void>; onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    box.scrollIntoView({ block: 'center' });
+    box.focus({ preventScroll: true });
+  }, [failure.attempt]);
+  return (
+    <div ref={ref} tabIndex={-1} className="hr-failure-in-view" data-failure-in-view>
+      <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={onRetry} onClose={onClose} />
     </div>
   );
 }
@@ -192,21 +237,35 @@ export function HrFileAttach({ label, type, onUploaded, disabledReason, hint }: 
 }) {
   const api = useContext(HrApiContext);
   const { lang, isAr, t } = useWords();
-  const [state, setState] = useState<{ file: File; phase: 'uploading' | 'failed'; message?: string; attempt: number } | null>(null);
+  // O1: once the file is up, its id is kept; a retry after a refused link step only links it, never uploads it again.
+  const [state, setState] = useState<{ file: File; phase: 'uploading' | 'failed' | 'link-failed'; fileId?: string; message?: string; attempt: number } | null>(null);
+  const link = async (file: File, fileId: string, attempt: number) => {
+    setState({ file, fileId, phase: 'uploading', attempt });
+    try {
+      await onUploaded(fileId, file.name);
+      setState(null);
+    } catch (error) {
+      const message = hrError(error, isAr);
+      setState({ file, fileId, phase: 'link-failed', message, attempt });
+      throw new UserFacingError(message);
+    }
+  };
   const run = async (file: File, attempt: number) => {
     setState({ file, phase: 'uploading', attempt });
+    let fileId: string;
     try {
-      const id = await api.upload(file, type);
-      await onUploaded(id, file.name);
-      setState(null);
+      fileId = await api.upload(file, type);
     } catch (error) {
       const message = hrError(error, isAr);
       setState({ file, phase: 'failed', message, attempt });
       throw new UserFacingError(message);
     }
+    await link(file, fileId, attempt);
   };
   return (
     <div className="hr-attach">
+      {/* UI-HR-2: what to attach is said on screen, not only to a screen reader. */}
+      <span className="hr-choice__label">{label}</span>
       {!state && <FileAdder label={label} multiple={false} accept="" hint={hint ?? t('أي ملف أو صورة', 'Any file or photo')} disabledReason={disabledReason} onAdd={(files) => { if (files[0]) run(files[0], 1).catch(() => undefined); }} />}
       {state?.phase === 'uploading' && (
         <div className="hr-attach__row" aria-live="polite">
@@ -220,6 +279,15 @@ export function HrFileAttach({ label, type, onUploaded, disabledReason, hint }: 
           message={`${t('لم يُرفع', 'Not uploaded')} «${state.file.name}»: ${state.message ?? ''} ${t('لم يُحفظ شيء. أعد المحاولة أو اختر ملفاً آخر.', 'Nothing was saved. Try again or choose another file.')}`}
           attempt={state.attempt}
           onRetry={() => run(state.file, state.attempt + 1)}
+          onClose={() => setState(null)}
+          closeLabel={standardText[lang].close}
+        />
+      )}
+      {state?.phase === 'link-failed' && state.fileId && (
+        <FailureBanner
+          message={`${t('رُفع', 'Uploaded')} «${state.file.name}» ${t('ولم يُسجَّل بعد', 'but not recorded yet')}: ${state.message ?? ''} ${t('أعد المحاولة لتسجيله دون رفعه مرة أخرى.', 'Try again to record it without uploading it again.')}`}
+          attempt={state.attempt}
+          onRetry={() => link(state.file, state.fileId!, state.attempt + 1)}
           onClose={() => setState(null)}
           closeLabel={standardText[lang].close}
         />
@@ -262,7 +330,8 @@ export function ReasonConfirm({ open, onClose, title, consequence, reasonLabel, 
       title={title}
       closeBlocked={busy}
       closeDisabledReason={busy ? standardText[lang].running : undefined}
-      secondary={{ label: standardText[lang].cancel, onClick: () => { if (!busy) onClose(); }, initialFocus: true }}
+      // BW-3: the way out never reads like the action («إلغاء الإجازة» beside «إلغاء»).
+      secondary={{ label: t('تراجع', 'Keep it'), onClick: () => { if (!busy) onClose(); }, initialFocus: true }}
     >
       <StandardForm form={form} className="hr-sheet" onSubmit={() => { void confirm(); }}>
         <p className="hr-sheet__consequence">{consequence}</p>
@@ -291,8 +360,8 @@ export function HrHistory({ entity, id }: { entity: string; id: string | null })
         return (
           <li key={i} className="hr-history__item">
             <span className="hr-history__when"><Num>{hrMoment(h.at, lang)}</Num></span>
-            <strong>{word(HISTORY_ACTION, String(h.action), isAr)}</strong>
-            {fields && <span>{fields}</span>}
+            {/* UI-HR-3: the action, then what changed after a colon, so the fields never read as part of the action. */}
+            <span><strong>{word(HISTORY_ACTION, String(h.action), isAr)}</strong>{fields && <span className="hr-history__fields">: {fields}</span>}</span>
             {h.reason ? <Quoted>{String(h.reason)}</Quoted> : null}
             {by && <span className="hr-history__by">{personName(by, isAr)}</span>}
           </li>

@@ -499,3 +499,17 @@
     min-height: var(--standard-tap-computer);
   }
 }
+
+.hr-failure-in-view {
+  scroll-margin: var(--standard-space-24);
+  border-radius: var(--standard-radius-12);
+}
+
+.hr-failure-in-view:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.hr-history__fields {
+  font-weight: var(--standard-weight-medium);
+}

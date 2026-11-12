@@ -327,6 +327,7 @@ export function useFocusTitle<T extends HTMLElement>(key: string) {
 // ---------------------------------------------------------------- in-page history (C1)
 
 const OPENED = 'procOpened';
+const FROM = 'procFrom';
 
 /**
  * C1: opening a record or a form page inside the screen adds a history entry (or, after a save, replaces the form's
@@ -340,7 +341,9 @@ export function writeParams(changes: Record<string, string>, mode: 'push' | 'rep
     if (value) url.searchParams.set(name, value);
     else url.searchParams.delete(name);
   }
-  const state = { ...((window.history.state as Record<string, unknown> | null) ?? {}), [OPENED]: true };
+  const current = (window.history.state as Record<string, unknown> | null) ?? {};
+  // A pushed entry remembers the address it was opened from; a replaced one keeps where its step came from.
+  const state = { ...current, [OPENED]: true, ...(mode === 'push' ? { [FROM]: window.location.search } : {}) };
   const href = `${url.pathname}${url.search}${url.hash}`;
   if (mode === 'push') window.history.pushState(state, '', href);
   else window.history.replaceState(state, '', href);
@@ -353,13 +356,27 @@ export function openedHere(): boolean {
   return Boolean(state && state[OPENED]);
 }
 
+/**
+ * BW-6: whether the entry before this one is exactly `target` (by these address names), so the in-page «رجوع» can be
+ * the browser's own back. When it is not (a receipt saved from a row's form was opened from the list), back goes to
+ * the target explicitly instead.
+ */
+export function cameFrom(target: Record<string, string>): boolean {
+  if (!openedHere()) return false;
+  const from = (window.history.state as Record<string, unknown> | null)?.[FROM];
+  if (typeof from !== 'string') return false;
+  const params = new URLSearchParams(from);
+  return Object.entries(target).every(([name, value]) => (params.get(name) ?? '') === value);
+}
+
 /** The most a Procurement list returns (app_proc_requests and app_proc_orders, LIMIT 300). */
 export const LIST_CAP = 300;
 
 /** C5: a list the server capped says so, and how to narrow it. */
-export function CapNote({ count }: { count: number | undefined }) {
+export function CapNote({ count, text: words }: { count: number | undefined; text?: string }) {
   const { t } = useProcWords();
   if (count === undefined || count < LIST_CAP) return null;
+  if (words) return <Note>{words}</Note>;
   return <Note>{t(`تُعرض أحدث ${LIST_CAP} فقط. ابحث أو استخدم التصفية للوصول إلى غيرها.`, `Only the latest ${LIST_CAP} are shown. Search or filter to reach the others.`)}</Note>;
 }
 

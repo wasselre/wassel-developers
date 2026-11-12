@@ -278,6 +278,22 @@ async function checkRequests(page, origin, width) {
   if (await search.inputValue() !== 'PR-2026' || new URL(page.url()).searchParams.get('proc-requests-x-open')) throw new Error(`${label}: system back did not return to the list with its search (C1)`);
   await focusOnOpener(page, label, 'فتح PR-2026-0001');
 
+  // UIR-9: on a phone a form page opened from a scrolled record starts at its top; back puts the record's scroll back.
+  if (isPhone(width)) {
+    await page.getByRole('button', { name: /^فتح PR-2026-0004/ }).click();
+    await waitHeading(page, 'دهانات الواجهة', label);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const recordY = await page.evaluate(() => window.scrollY);
+    await page.getByRole('button', { name: 'تعديل', exact: true }).click();
+    await waitHeading(page, 'تعديل الطلب', label);
+    await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 5000 }).catch(() => { throw new Error(`${label}: the edit form did not open at its top (UIR-9)`); });
+    await page.goBack();
+    await waitHeading(page, 'دهانات الواجهة', label);
+    await page.waitForFunction((y) => Math.abs(window.scrollY - y) <= 2, recordY, { timeout: 5000 }).catch(() => { throw new Error(`${label}: back from the form lost the record's scroll (UIR-9)`); });
+    await page.goBack();
+    await waitHeading(page, 'طلبات الشراء', label);
+  }
+
   // L2: a submitted request opens as its record with one main button, «اعتماد الاحتياج».
   await page.getByRole('button', { name: /^فتح PR-2026-0002/ }).click();
   await waitHeading(page, 'أكياس إسمنت', label);
@@ -435,8 +451,16 @@ async function checkOrders(page, origin, width) {
   await page.getByText('صادر', { exact: true }).first().waitFor({ state: 'visible' });
   await goBack(page, width, 'أوامر الشراء');
   await waitHeading(page, 'الأوامر والاستلام', label);
+  // RV-2: the back step has landed (the order left the address, the search stayed) before the search is cleared,
+  // and the list has redrawn with every order before one is opened.
+  await page.waitForFunction(() => {
+    const params = new URLSearchParams(window.location.search);
+    return !params.get('proc-open-x-order') && params.get('proc-orders-q') === '0003';
+  });
   if (await page.getByRole('searchbox', { name: 'بحث برقم الأمر أو المورد', exact: true }).inputValue() !== '0003') throw new Error(`${label}: back lost the search`);
   await page.getByRole('searchbox', { name: 'بحث برقم الأمر أو المورد', exact: true }).fill('');
+  await page.waitForFunction(() => !new URLSearchParams(window.location.search).get('proc-orders-q')
+    && document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length > 1);
 
   // Evidence while Finance is off: a sheet with the standard date picker, then recorded.
   await page.getByRole('button', { name: /^فتح PO-2026-0002/ }).click();
@@ -501,6 +525,11 @@ async function checkOrders(page, origin, width) {
   await page.getByText('استُلم كاملاً', { exact: true }).first().waitFor({ state: 'visible' });
   if (await page.locator('.standard-state--failed:visible').count()) throw new Error(`${label}: a completed delivery shows the failed state`);
   await checkBasics(page, `${label}-completed`, width, 0);
+  // BW-6: the order-number back from a receipt saved through a row's form goes to that order's delivery record.
+  if (isPhone(width)) await page.getByRole('button', { name: 'PO-2026-0001', exact: true }).first().click();
+  else await page.locator('.standard-page-top__breadcrumb').getByRole('link', { name: 'PO-2026-0001', exact: true }).click();
+  await waitHeading(page, 'PO-2026-0001', label);
+  if (new URL(page.url()).searchParams.get('proc-open-x-delivery') !== 'o1' || new URL(page.url()).searchParams.get('proc-open-x-receipt')) throw new Error(`${label}: the order-number back did not open the delivery record (BW-6)`);
   await page.goBack();
   await waitHeading(page, 'الأوامر والاستلام', label);
   console.log(`ok ${label}: tabs, late and blocked orders first, ${basics}; search in the URL and kept by back; the order's one main issue (${recordBasics}) with a signed file through the confirmation that names the amount; evidence recorded in a sheet; blocked order's main «طلب جديد بنسخة جديدة»; deliveries late first; a draft discarded back to its delivery; «تسجيل تسليم» on the row; the delivery form saved, then finalised through the confirmation and kept on screen as fully received; system back and focus (C1/C2)`);

@@ -33,7 +33,7 @@ import { useDraft } from '@/components/ui/standard/useDraft';
 import { useListState } from '@/components/ui/standard/useListState';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import {
-  type Loaded, ActionFailure, AmountParts, CapNote, Code, countText, openedHere, useFocusTitle, writeParams, AmountShort, Card, Chip, Day, HistoryButton, LineTable, LoadFailure, Money, Note, OffNote, OneFile,
+  type Loaded, LIST_CAP, ActionFailure, AmountParts, CapNote, Code, cameFrom, countText, useFocusTitle, writeParams, AmountShort, Card, Chip, Day, HistoryButton, LineTable, LoadFailure, Money, Note, OffNote, OneFile,
   PhoneBack, PhoneBottom, ProcFiles, QtyUnit, ReasonSheet, When, asciiNumber, lateLine, procMoney, riyadhToday, useConfirmed, useKeepScroll,
   useProcAction, useProcData, useProcWords,
 } from './standardParts';
@@ -73,7 +73,7 @@ export default function OrdersPage() {
   };
   /** Back one step: the browser's own back when this screen opened the step, else straight to `fallback`. */
   const back = (fallback: Opened) => {
-    if (openedHere()) window.history.back();
+    if (cameFrom(Object.fromEntries(OPENED_NAMES.map((name) => [`proc-open-x-${name}`, fallback[name] ?? ''])))) window.history.back();
     else go(fallback, 'set');
   };
   const open = (next: Opened) => {
@@ -172,7 +172,7 @@ function OrdersList({ loaded, list, onOpen }: { loaded: Loaded<{ orders: ProcOrd
         loading={loaded.loading} onReload={() => void loaded.reload()} />
       <LoadFailure loaded={loaded} />
       <OffNote on={data?.can.on} />
-      <CapNote count={data?.orders.length} />
+      <CapNote count={data?.orders.length} text={t(`تُعرض أحدث ${LIST_CAP} أمر، والبحث يشمل هذه فقط.`, `The latest ${LIST_CAP} orders are shown, and the search covers these only.`)} />
       <ListControls views={[]} activeView="" onViewChange={() => undefined} search={list.search} onSearchChange={list.setSearch}
         searchLabel={t('بحث برقم الأمر أو المورد', 'Search by order number or supplier')} searchPlaceholder={t('بحث برقم الأمر أو المورد', 'Search by order number or supplier')}
         quickFilters={[{ key: 'closed', label: t('عرض الملغى', 'Show cancelled') }]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters}
@@ -330,6 +330,8 @@ function OrderRecord({ id, form, onBack, setForm, onChanged }: { id: string; for
   const confirmed = useConfirmed();
   const loaded = useProcData((a) => a.order(id), [id]);
   const focusRef = useFocusTitle<HTMLDivElement>(`order-${id}-${form}`);
+  // UIR-9: the priced-change page opens at its top; back from it puts the record's scroll back.
+  const rememberRecord = useKeepScroll(form !== 'variation');
   const [sheet, setSheet] = useState<OrderSheet>(null);
   const action = useProcAction();
   const o = loaded.data;
@@ -400,7 +402,7 @@ function OrderRecord({ id, form, onBack, setForm, onChanged }: { id: string; for
           {can.edit && <Button tone="secondary" onClick={() => setSheet('terms')}>{t('الشروط والتسليم', 'Terms and delivery')}</Button>}
           {can.send && !sendMain && send}
           {can.revise && !reviseMain && <Button tone="secondary" onClick={() => setSheet('revise')}>{t('طلب جديد بنسخة جديدة', 'Ask again with a new version')}</Button>}
-          {can.propose_variation && <Button tone="secondary" onClick={() => setForm('variation')}>{t('اقتراح تغيير مسعّر', 'Propose a priced change')}</Button>}
+          {can.propose_variation && <Button tone="secondary" onClick={() => { rememberRecord(); setForm('variation'); }}>{t('اقتراح تغيير مسعّر', 'Propose a priced change')}</Button>}
           {can.cancel && <Button tone="quiet" onClick={() => setSheet('cancel')}>{t('إلغاء المسودة', 'Cancel the draft')}</Button>}
           {can.history && <HistoryButton entity="order" id={o.id} />}
         </div>}
@@ -654,7 +656,8 @@ function ReceiptForm({ order, existing, onDone, onClose }: { order: DeliveryOrde
   const [draft, setDraft, clearDraft] = useDraft<{ f: { delivered_on: string; delivery_ref: string; note: string }; q: Record<string, LineQty> }>(
     existing ? `procurement-receipt-${existing.id}` : `procurement-receipt-new-${order.id}`,
     {
-      f: { delivered_on: existing?.delivered_on ?? riyadhToday(), delivery_ref: existing?.delivery_ref ?? '', note: existing?.note ?? '' },
+      // A new delivery's date is kept only once the person picks one; until then it is today, whichever day they resume.
+      f: { delivered_on: existing?.delivered_on ?? '', delivery_ref: existing?.delivery_ref ?? '', note: existing?.note ?? '' },
       q: Object.fromEntries(order.lines.map((l) => {
         const r = existing?.lines.find((x) => x.order_line_id === l.id);
         return [l.id, { delivered: r?.delivered ?? '', held: r?.held ?? '', rejected: r?.rejected ?? '', reason: r?.reason ?? '' }];
@@ -672,7 +675,7 @@ function ReceiptForm({ order, existing, onDone, onClose }: { order: DeliveryOrde
     const ok = await action.run('receipt', async () => {
       const lines = Object.entries(q).filter(([, v]) => v.delivered.trim() !== '').map(([lineId, v]) => ({ order_line_id: lineId, delivered: asciiNumber(v.delivered),
         held: asciiNumber(v.held || '0'), rejected: asciiNumber(v.rejected || '0'), reason: v.reason }));
-      const r = await api.receiptAction('save', { ...(existing ? { id: existing.id, version: existing.version } : { order_id: order.id, request_key: key }), ...f, lines });
+      const r = await api.receiptAction('save', { ...(existing ? { id: existing.id, version: existing.version } : { order_id: order.id, request_key: key }), ...f, delivered_on: f.delivered_on || riyadhToday(), lines });
       id = r.id;
     });
     if (ok) { clearDraft(); setSavedId(id || existing?.id || ''); }
@@ -689,7 +692,7 @@ function ReceiptForm({ order, existing, onDone, onClose }: { order: DeliveryOrde
     <Note>{t('تسليم (مسودة لا تحتسب حتى الاعتماد)', 'A delivery (a draft counts for nothing until finalised)')}</Note>
     <ActionFailure action={action} />
     <StandardForm form={form} className="proc-std-stack" onSubmit={() => { void save(); }}>
-      <DatePicker label={t('تاريخ التسليم', 'Delivered on')} value={f.delivered_on} allowPast max={riyadhToday()} onChange={(v) => setF({ ...f, delivered_on: v || riyadhToday() })} />
+      <DatePicker label={t('تاريخ التسليم', 'Delivered on')} value={f.delivered_on || riyadhToday()} allowPast max={riyadhToday()} onChange={(v) => setF({ ...f, delivered_on: v || riyadhToday() })} />
       <FormRow>
         <TextField label={t('رقم مذكرة التسليم', 'Delivery note number')} value={f.delivery_ref} maxLength={80} onChange={(v) => setF({ ...f, delivery_ref: v })} />
         <TextField label={t('ملاحظة', 'Note')} value={f.note} maxLength={2000} onChange={(v) => setF({ ...f, note: v })} />
@@ -764,6 +767,7 @@ function CorrectForm({ r, onDone, onClose }: { r: Receipt; onDone: () => Promise
 function ReceiptRecord({ id, order, form, nav, onChanged }: { id: string; order: DeliveryOrder; form: string; nav: DeliveryNav; onChanged: () => void }) {
   const { t, isAr, dir } = useProcWords();
   const focusRef = useFocusTitle<HTMLDivElement>(`receipt-${id}-${form}`);
+  const rememberRecord = useKeepScroll(form !== 'receipt-edit' && form !== 'correct');
   const narrow = useNarrowScreen();
   const api = useContext(ProcApiContext);
   const confirmed = useConfirmed();
@@ -813,8 +817,8 @@ function ReceiptRecord({ id, order, form, nav, onChanged }: { id: string; order:
             onAttach={can.edit ? async (file) => { await api.fileAction('attach', { entity: 'receipt', entity_id: r.id, file_id: await api.upload(file), kind: 'delivery' }); await loaded.reload(); } : undefined} />
         </Card>
         {(can.edit || can.correct || can.history) && <div className="proc-std-actions">
-          {can.edit && <Button tone="secondary" onClick={() => nav.push({ receipt: id, form: 'receipt-edit' })}>{t('تعديل المسودة', 'Edit the draft')}</Button>}
-          {can.correct && <Button tone="secondary" onClick={() => nav.push({ receipt: id, form: 'correct' })}>{t('تصحيح', 'Correct')}</Button>}
+          {can.edit && <Button tone="secondary" onClick={() => { rememberRecord(); nav.push({ receipt: id, form: 'receipt-edit' }); }}>{t('تعديل المسودة', 'Edit the draft')}</Button>}
+          {can.correct && <Button tone="secondary" onClick={() => { rememberRecord(); nav.push({ receipt: id, form: 'correct' }); }}>{t('تصحيح', 'Correct')}</Button>}
           {can.edit && <Button tone="quiet" onClick={() => setAsking('discard')}>{t('حذف المسودة', 'Discard the draft')}</Button>}
           {can.history && <HistoryButton entity="receipt" id={r.id} />}
         </div>}

@@ -25,7 +25,7 @@ import { useDraft } from '@/components/ui/standard/useDraft';
 import { useListState } from '@/components/ui/standard/useListState';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import {
-  ActionFailure, CapNote, Card, Chip, Code, LIST_CAP, countText, openedHere, useFocusTitle, writeParams, Day, Facts, HistoryButton, LineTable, LoadFailure, Note, OffNote, PhoneBack, PhoneBottom, ProcFiles,
+  ActionFailure, CapNote, Card, Chip, Code, LIST_CAP, cameFrom, countText, useFocusTitle, writeParams, Day, Facts, HistoryButton, LineTable, LoadFailure, Note, OffNote, PhoneBack, PhoneBottom, ProcFiles,
   ProjectChoice, QtyUnit, ReasonSheet, asciiNumber, lateLine, procTone, riyadhToday, text, useKeepScroll, useProcAction, useProcData, useProcWords,
 } from './standardParts';
 
@@ -62,7 +62,7 @@ export default function RequestsPage() {
   };
   /** Back one step: the browser's own back when this screen opened the step, else straight to `fallback`. */
   const back = (fallback: { open?: string; form?: string }) => {
-    if (openedHere()) window.history.back();
+    if (cameFrom({ 'proc-requests-x-open': fallback.open ?? '', 'proc-requests-x-form': fallback.form ?? '' })) window.history.back();
     else go(fallback, 'set');
   };
   const toList = () => back({});
@@ -317,6 +317,8 @@ function RequestRecord({ id, editing, onBack, onEdit, onChanged }: { id: string;
   const api = useContext(ProcApiContext);
   const loaded = useProcData((a) => a.request(id), [id]);
   const focusRef = useFocusTitle<HTMLDivElement>(`request-${id}-${editing}`);
+  // UIR-9: the form page opens at its top; back from it puts the record's scroll back.
+  const rememberRecord = useKeepScroll(!editing);
   const [sheet, setSheet] = useState<'cost' | 'reject' | 'cancel' | null>(null);
   const action = useProcAction();
   const r = loaded.data;
@@ -397,7 +399,7 @@ function RequestRecord({ id, editing, onBack, onEdit, onChanged }: { id: string;
             onAttach={can.edit || can.set_cost ? async (file) => { await api.fileAction('attach', { entity: 'request', entity_id: r.id, file_id: await api.upload(file), kind: 'specification' }); await loaded.reload(); } : undefined} />
         </Card>
         {(can.edit || can.set_cost || can.cancel || can.history || (can.submit && main !== 'submit') || (syncs && main !== 'sync')) && <div className="proc-std-actions">
-          {can.edit && <Button tone="secondary" onClick={() => onEdit(true)}>{t('تعديل', 'Edit')}</Button>}
+          {can.edit && <Button tone="secondary" onClick={() => { rememberRecord(); onEdit(true); }}>{t('تعديل', 'Edit')}</Button>}
           {can.submit && main !== 'submit' && submit}
           {syncs && main !== 'sync' && sync}
           {can.set_cost && <Button tone="secondary" onClick={() => setSheet('cost')}>{t('المشروع ورمز التكلفة', 'Project and cost code')}</Button>}

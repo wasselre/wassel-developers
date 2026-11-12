@@ -13,10 +13,15 @@ import { chromium } from 'playwright-core';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-managerboard-preview.html';
-const SIZES = [[390, 844], [1366, 900]];
+// MANAGERBOARD_PHONE_WIDTH tries a narrower phone (e.g. 360); MANAGERBOARD_FALLBACK_FONT=1 forces a wide fallback
+// font, as on CI machines without Tajawal, so a tab that moves under «المزيد» is still reached (CI fix after b4200077).
+const PHONE_WIDTH = Number(process.env.MANAGERBOARD_PHONE_WIDTH || 390);
+const SIZES = [[PHONE_WIDTH, 844], [1366, 900]];
+const FALLBACK_FONT_CSS = "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; letter-spacing: 0.5px }";
+const isPhone = (width) => width < 768;
 const WORDS = {
-  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', person: 'فهد · نموذج', other: 'هند · نموذج', all: 'كل الموظفين', rule: 'احكم', byPerson: 'حسب الموظف', pipeline: 'مسار البيع، بعملاء فريدين', everyone: 'كل من في نطاقي', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب' },
-  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', person: 'Fahad · sample', other: 'Hind · sample', all: 'All salespeople', rule: 'Rule', byPerson: 'By salesperson', pipeline: 'Pipeline, in unique clients', everyone: 'Everyone in my view', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason' },
+  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', views: 'عروض اللوحة', person: 'فهد · نموذج', other: 'هند · نموذج', all: 'كل الموظفين', rule: 'احكم', byPerson: 'حسب الموظف', pipeline: 'مسار البيع، بعملاء فريدين', everyone: 'كل من في نطاقي', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب' },
+  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', views: 'Board views', person: 'Fahad · sample', other: 'Hind · sample', all: 'All salespeople', rule: 'Rule', byPerson: 'By salesperson', pipeline: 'Pipeline, in unique clients', everyone: 'Everyone in my view', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason' },
 };
 
 function browserExecutable() {
@@ -67,7 +72,7 @@ async function checkBasics(page, label, width, expectedMain) {
     if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
     return [{ label: element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName, width: rect.width, height: rect.height }];
   }));
-  const small = controls.filter((c) => c.width < (width === 390 ? 44 : 0) || c.height < (width === 390 ? 44 : 40));
+  const small = controls.filter((c) => c.width < (isPhone(width) ? 44 : 0) || c.height < (isPhone(width) ? 44 : 40));
   if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label.slice(0, 30)} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
   const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
   if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll scrollWidth ${overflow.page} exceeds ${overflow.viewport}`);
@@ -116,6 +121,32 @@ async function checkCountsAgree(page, label, attention) {
   return items;
 }
 
+/**
+ * Opens a board view by its tab, wherever the tab is: in the tab row, or under «المزيد» when the phone has no room
+ * for it (P6.1). The tab is pressed either way, so the check still goes through the person's own path.
+ */
+async function openTab(page, lang, name) {
+  const views = WORDS[lang].views;
+  const row = page.locator(`.standard-tabs__list[aria-label="${views}"]`).getByRole('tab', { name: new RegExp(name) });
+  if (await row.count() && await row.first().isVisible()) {
+    await row.first().click();
+    return;
+  }
+  const more = page.locator('.standard-tabs__more');
+  if (!await more.count()) throw new Error(`the tab «${name}» is neither in the tab row nor under «المزيد»`);
+  await more.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  await sheet.getByRole('tab', { name: new RegExp(name) }).click();
+  await sheet.waitFor({ state: 'detached' });
+}
+
+/** The chosen view's tab; the standard tabs always keep the chosen one in the tab row (P6.1). */
+async function tabSelected(page, lang, name) {
+  const row = page.locator(`.standard-tabs__list[aria-label="${WORDS[lang].views}"]`).getByRole('tab', { name: new RegExp(name) });
+  return await row.count() > 0 && await row.first().isVisible() && await row.first().getAttribute('aria-selected') === 'true';
+}
+
 async function open(page, origin, width, height, query) {
   await page.setViewportSize({ width, height });
   await page.goto(`${origin}${previewPath}${query}`, { waitUntil: 'networkidle' });
@@ -124,7 +155,7 @@ async function open(page, origin, width, height, query) {
 
 async function checkReady(page, origin, width, height, lang) {
   const w = WORDS[lang];
-  const phone = width === 390;
+  const phone = isPhone(width);
   const label = `managerboard-${width}-${lang}-manager`;
   await open(page, origin, width, height, `?role=manager${lang === 'en' ? '&lang=en' : ''}`);
   await page.locator('.board__counter').first().waitFor({ state: 'visible' });
@@ -221,7 +252,7 @@ async function checkReady(page, origin, width, height, lang) {
   }
 
   // F5: open an item, back returns to the board with the view kept.
-  await page.getByRole('tab', { name: new RegExp(w.alarms) }).click();
+  await openTab(page, lang, w.alarms);
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('view') === 'alarms');
   await page.locator('section[aria-label="' + w.alarms + '"] .board__item').first().waitFor({ state: 'visible' });
   // The exception dialog: reasons as buttons, the standard date picker, the save's reason when it cannot save yet.
@@ -251,7 +282,7 @@ async function checkReady(page, origin, width, height, lang) {
   await page.locator('#destination-title').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: w.back, exact: true }).click();
   await page.locator('.board__counter').first().waitFor({ state: 'visible' });
-  if (await page.getByRole('tab', { name: new RegExp(w.alarms) }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: back lost the alarms view`);
+  if (!await tabSelected(page, lang, w.alarms)) throw new Error(`${label}: back lost the alarms view`);
   console.log(`ok ${label}: L3 order, ${await counters.count()} counters (red only late), late first with owners, counter filter, ${phone ? 'person chips with matching counts, figures before the people, late people then «all», and the sheet' : 'matching counts, figures before the grid, grid cell lists beside it'}, exception and ruling pop-ups, back keeps the view, one-main-button, tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.checked} text nodes)`);
 }
 
@@ -260,11 +291,11 @@ async function checkDeals(page, origin, width, height) {
   const label = `managerboard-${width}-deals`;
   await open(page, origin, width, height, '?role=manager&view=deals&deal=d1');
   await page.locator('.board__counter').first().waitFor({ state: 'visible' });
-  if (await page.getByRole('tab', { name: new RegExp(w.deals) }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: ?view=deals did not open the deals`);
+  if (!await tabSelected(page, 'ar', w.deals)) throw new Error(`${label}: ?view=deals did not open the deals`);
   if (new URL(page.url()).searchParams.get('deal') !== 'd1') throw new Error(`${label}: the deal link was dropped`);
   // MB-BW-2: the board's person choice is not offered on the Deals tab, which has its own.
   if (await page.getByText(w.everyone).count()) throw new Error(`${label}: the person control shows on the Deals tab`);
-  await page.getByRole('tab', { name: new RegExp(w.performance) }).click();
+  await openTab(page, 'ar', w.performance);
   await page.waitForFunction(() => { const p = new URLSearchParams(window.location.search); return p.get('view') === 'performance' && !p.has('deal'); });
   console.log(`ok ${label}: ?view=deals&deal= opens the deals view without the board's person control, and another view drops the deal`);
 }
@@ -318,6 +349,13 @@ async function main() {
     server = await startServer();
     browser = await chromium.launch({ executablePath, headless: true });
     const page = await browser.newPage();
+    if (process.env.MANAGERBOARD_FALLBACK_FONT === '1') {
+      // Added as soon as <head> exists, before the board first measures its tabs.
+      await page.addInitScript((css) => {
+        const add = () => { if (!document.head) return false; const style = document.createElement('style'); style.textContent = css; document.head.append(style); return true; };
+        if (!add()) new MutationObserver((_, observer) => { if (add()) observer.disconnect(); }).observe(document, { childList: true, subtree: true });
+      }, FALLBACK_FONT_CSS);
+    }
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());

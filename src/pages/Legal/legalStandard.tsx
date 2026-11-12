@@ -1,0 +1,298 @@
+/**
+ * The design-standard pieces Legal's review queue and requests share (SPEC L1/L6), built only from
+ * src/components/ui/standard. The workspace's other pages keep ./parts.tsx as it is; nothing here
+ * changes it. Words, limits and calls are the old ones (PARITY.md in the job folder lists them).
+ */
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import type { StatusTone } from '@/components/ui/standard/Chips';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { FileAdder } from '@/components/ui/standard/FileAdder';
+import { icons } from '@/components/ui/standard/icons';
+import { useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { formatDate, formatFull } from '@/components/ui/standard/dates';
+import { LegalApiContext, type LegalFile, type Person } from '@/lib/legal/api';
+import { legalError, personName, shortSha } from '@/lib/legal/labels';
+import { useLegalLoad } from './parts';
+import '@/components/ui/standard/tokens.css';
+import './legalStandard.css';
+
+export function useLegalText(): { language: StandardLanguage; isAr: boolean; t: (ar: string, en: string) => string } {
+  const language = useStandardLanguage();
+  const isAr = language === 'ar';
+  return { language, isAr, t: (ar, en) => (isAr ? ar : en) };
+}
+
+/** A calendar day (YYYY-MM-DD) in the standard form «الاثنين 16 نوفمبر» (B6.3, B6.4). */
+export function dayText(day: string | null | undefined, language: StandardLanguage, now = new Date()): string {
+  if (!day) return '';
+  try { return formatDate(day.slice(0, 10), now, language); } catch { return day.slice(0, 10); }
+}
+
+/** A database timestamp (it carries its offset) in Riyadh time, «الاثنين 16 نوفمبر · 4:30 م» (B6.3). */
+export function momentText(iso: string | null | undefined, language: StandardLanguage, now = new Date()): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  try { return formatFull(date, now, language); } catch { return ''; }
+}
+
+/** The request states still being worked: only these can be late. */
+export const OPEN_REQUEST = new Set(['new', 'needs_info', 'in_review']);
+
+/** Whole days a needed-by day is behind today (both YYYY-MM-DD in Riyadh); 0 when it is not late. */
+export function daysLate(due: string | null | undefined, today: string): number {
+  if (!due || !/^\d{4}-\d{2}-\d{2}/.test(due) || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return 0;
+  const at = (v: string) => Date.UTC(Number(v.slice(0, 4)), Number(v.slice(5, 7)) - 1, Number(v.slice(8, 10)));
+  return Math.max(0, Math.round((at(today) - at(due.slice(0, 10))) / 86_400_000));
+}
+
+/** "Late" in words with how late (P11.2), for a request (masculine in Arabic). */
+export function lateText(days: number, language: StandardLanguage): string {
+  if (days <= 0) return '';
+  if (language === 'en') return `${days} ${days === 1 ? 'day' : 'days'} late`;
+  if (days === 1) return 'متأخر يوماً';
+  if (days === 2) return 'متأخر يومين';
+  return `متأخر ${days} ${days <= 10 ? 'أيام' : 'يوماً'}`;
+}
+
+/** Status colours: only done is green and only refused is red (B1.6); the rest are sand or quiet. */
+export function requestTone(status: string): StatusTone {
+  if (status === 'answered') return 'success';
+  if (status === 'closed' || status === 'withdrawn') return 'quiet';
+  return 'sand';
+}
+export function agreementTone(status: string): StatusTone {
+  if (status === 'cleared' || status === 'signed') return 'success';
+  if (status === 'refused') return 'danger';
+  if (status === 'cancelled' || status === 'draft') return 'quiet';
+  return 'sand';
+}
+
+/** A code («LR-0012») that never reverses inside Arabic (B6.6). */
+export function Code({ children }: { children: ReactNode }) {
+  return <bdi dir="ltr" className="legal-code">{children}</bdi>;
+}
+
+/** A card with its h2 (B2.4) and optional actions beside it. */
+export function LegalCard({ title, children, actions, id }: { title: string; children: ReactNode; actions?: ReactNode; id?: string }) {
+  const own = useId();
+  const headingId = id ?? `${own}-title`;
+  return (
+    <section className="legal-card" aria-labelledby={headingId}>
+      <div className="legal-card__head">
+        <h2 id={headingId}>{title}</h2>
+        {actions}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export interface Failure { attempt: number; message: string }
+
+/** Runs one action and keeps its refusal, in the person's words, for a failure banner (P5.3). */
+export function useLegalAction() {
+  const { isAr } = useLegalText();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const run = async (fn: () => Promise<unknown>, after?: (result: unknown) => unknown): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const result = await fn();
+      setFailure(null);
+      await after?.(result);
+      return true;
+    } catch (error) {
+      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: legalError(error, isAr) }));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, failure, run, clear: () => setFailure(null) };
+}
+
+/**
+ * One text, then an action (the old inline TextForm), as a sheet on a phone and a centred card on a computer (P3.5).
+ * `consequence` is said before the button when the action cannot be undone (P3.2).
+ */
+export function TextSheet({ open, title, label, action, long = false, initial = '', consequence, onSubmit, onClose }: {
+  open: boolean;
+  title: string;
+  label: string;
+  action: string;
+  long?: boolean;
+  initial?: string;
+  consequence?: string;
+  onSubmit: (text: string) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const { isAr, t } = useLegalText();
+  const form = useStandardForm();
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
+  useEffect(() => {
+    if (!open) return;
+    setValue(initialRef.current);
+    setFailure(null);
+  }, [open]);
+  const kept = t('ما كتبته ما زال هنا.', 'What you wrote is still here.');
+  // P7.4: an empty box says what is missing under it (the box's own required check), before anything is sent.
+  const submit = async (): Promise<boolean> => {
+    if (!form.check()) return false;
+    setBusy(true);
+    try {
+      await onSubmit(value);
+      setFailure(null);
+      onClose();
+      return true;
+    } catch (reason) {
+      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: `${legalError(reason, isAr)} ${kept}` }));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Overlay
+      open={open}
+      onClose={onClose}
+      title={title}
+      primary={{ label: action, onClick: async () => { await submit(); }, busy }}
+      secondary={{ label: t('تراجع', 'Back'), onClick: onClose }}
+      closeBlocked={busy}
+    >
+      <StandardForm form={form} className="legal-sheet" onSubmit={() => { void submit(); }}>
+        {failure && (
+          <FailureBanner
+            message={failure.message}
+            attempt={failure.attempt}
+            onRetry={async () => { if (!(await submit())) throw new Error(failure.message); }}
+            onClose={() => setFailure(null)}
+          />
+        )}
+        {consequence && <p className="legal-sheet__consequence">{consequence}</p>}
+        <TextField
+          label={label}
+          value={value}
+          onChange={setValue}
+          textarea={long}
+          rows={long ? 5 : undefined}
+          maxLength={long ? 4000 : 500}
+          dir="auto"
+          required
+        />
+      </StandardForm>
+    </Overlay>
+  );
+}
+
+/** A reviewer (people holding the review permission): buttons for up to 7 (P4.1), a search picker beyond (P4.2). */
+export function ReviewerChoice({ value, onChange, label }: { value: string; onChange: (id: string) => void; label: string }) {
+  const { isAr, t } = useLegalText();
+  const { data, error, reload, loading } = useLegalLoad((api) => api.people('reviewer'), []);
+  const options = (data ?? []).map((p: Person) => ({ value: p.id, label: personName(p, isAr) || p.id }));
+  if (error) {
+    return (
+      <div className="legal-inline-failure">
+        <p role="alert">{error}</p>
+        <Button tone="quiet" icon={<icons.retry />} busy={loading} onClick={() => void reload()}>{t('إعادة المحاولة', 'Try again')}</Button>
+      </div>
+    );
+  }
+  if (!data) return <p className="legal-meta">{t('جارٍ التحميل…', 'Loading…')}</p>;
+  if (options.length <= 7) {
+    return (
+      <div className="legal-field">
+        <span className="legal-field__label">{label}</span>
+        <ChoiceButtons label={label} options={options} value={value} onChange={onChange} />
+      </div>
+    );
+  }
+  return <SearchPicker label={label} options={options} value={value} onChange={(next) => onChange(next)} recentKey="legal-reviewer" />;
+}
+
+/** One file for Legal (P9.2): uploaded at once with its fingerprint worked out on this device, then handed on. */
+export function LegalFileAdder({ label, onUploaded, disabledReason }: {
+  label: string;
+  onUploaded: (file: { id: string; sha256: string; name: string }) => Promise<unknown> | unknown;
+  disabledReason?: string;
+}) {
+  const api = useContext(LegalApiContext);
+  const { isAr, t } = useLegalText();
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [failure, setFailure] = useState<(Failure & { file: File }) | null>(null);
+  const upload = async (file: File) => {
+    setUploading(file.name);
+    try {
+      const up = await api.upload(file);
+      await onUploaded({ ...up, name: file.name });
+      setFailure(null);
+    } catch (error) {
+      setFailure((current) => ({ attempt: (current?.attempt ?? 0) + 1, message: legalError(error, isAr), file }));
+      throw error;
+    } finally {
+      setUploading(null);
+    }
+  };
+  return (
+    <div className="legal-file-adder">
+      <FileAdder
+        label={label}
+        accept=""
+        multiple={false}
+        hint={t('ملف واحد؛ تُحسب بصمته على جهازك قبل الرفع.', 'One file; its fingerprint is worked out on this device before upload.')}
+        disabledReason={uploading ? t(`يُرفع ${uploading}…`, `Uploading ${uploading}…`) : disabledReason}
+        onAdd={(files) => { const file = files[0]; if (file) void upload(file).catch(() => undefined); }}
+      />
+      {uploading && <p className="legal-meta" role="status">{t('يُرفع…', 'Uploading…')} <bdi>{uploading}</bdi></p>}
+      {failure && (
+        <FailureBanner
+          message={`${failure.file.name}: ${failure.message}`}
+          attempt={failure.attempt}
+          onRetry={() => upload(failure.file)}
+          onClose={() => setFailure(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Legal's files: open (a signed link, as before), fingerprint, who added it and when. */
+export function LegalFileRows({ files }: { files: LegalFile[] }) {
+  const api = useContext(LegalApiContext);
+  const { language, isAr, t } = useLegalText();
+  const [failure, setFailure] = useState<Failure | null>(null);
+  if (!files.length) return null;
+  return (
+    <div className="legal-files">
+      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
+      <ul className="legal-files__list">
+        {files.map((f) => (
+          <li key={f.id} className="legal-files__row">
+            <Button
+              tone="quiet"
+              icon={<icons.fileText />}
+              onClick={() => { api.openFile(f.file_id).catch((error) => setFailure((c) => ({ attempt: (c?.attempt ?? 0) + 1, message: legalError(error, isAr) }))); }}
+            >
+              <span className="legal-files__name">{f.name || t('فتح الملف', 'Open the file')}</span>
+            </Button>
+            <span className="legal-meta">
+              {f.sha256 && <><bdi dir="ltr" className="legal-files__sha" title={f.sha256}>{shortSha(f.sha256)}</bdi> · </>}
+              {personName(f.added_by, isAr)} · <Num>{momentText(f.added_at, language)}</Num>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

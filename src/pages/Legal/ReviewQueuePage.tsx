@@ -2,19 +2,119 @@
  * Legal → «قائمة المراجعة»: what comes to Legal from Procurement, Property management and HR
  * (handoffs, taken on or refused by triage), requests with no reviewer yet, what is given to
  * the signed-in person, and what waits for clearance or a check of a signed copy.
+ *
+ * On the design standard as a list that answers "what do I do now" (SPEC L1, L6): the title with its count, the
+ * saved views with their counts in the reviewer's order (given to me first, then clearance, signed copies, incoming,
+ * no reviewer), search and the late chip, the next item with its one main button, then the view's list with late
+ * requests first. The view and search live in the URL (F5). PARITY.md in the job folder lists what is kept.
  */
 import { useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HANDOFF_STATUS_WORDS, INCOMING_SCOPE_WORDS, RECEIVER_OFF_WORDS } from '@/lib/handoffs/api';
-import { useCan, useHas } from '@/lib/access/useAccess';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { DataList, type DataColumn, type DataRow, type DataRowAction } from '@/components/ui/standard/DataList';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { icons } from '@/components/ui/standard/icons';
+import { standardDirection, type StandardLanguage } from '@/components/ui/standard/language';
+import { ListControls } from '@/components/ui/standard/ListControls';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
+import { searchMatches } from '@/components/ui/standard/search';
+import { useListState } from '@/components/ui/standard/useListState';
+import { useCanAccessPage } from '@/hooks/usePermission';
+import { useAccessStore, useCan, useHas } from '@/lib/access/useAccess';
+import { HANDOFF_STATUS_WORDS, INCOMING_SCOPE_WORDS, RECEIVER_OFF_WORDS, type Handoff } from '@/lib/handoffs/api';
+import { LegalApiContext, type Agreement, type LegalRequest, type Today } from '@/lib/legal/api';
+import { AGREEMENT_STATUS, COPY_STATUS, ORIGIN, REQUEST_STATUS, personName, riyadhToday, word } from '@/lib/legal/labels';
 import { useAppStore } from '@/stores/appStore';
-import { LegalApiContext } from '@/lib/legal/api';
-import { AGREEMENT_STATUS, ORIGIN, REQUEST_STATUS, personName, riyadhDateTime, word } from '@/lib/legal/labels';
-import { Empty, Heading, Loading, Pill, Refusal, Section, TextForm, useAct, useIsAr, useLegalLoad, useT } from './parts';
+import { useLegalLoad } from './parts';
+import { Code, OPEN_REQUEST, TextSheet, agreementTone, daysLate, lateText, momentText, requestTone, useLegalAction, useLegalText } from './legalStandard';
+
+export const QUEUE_LANES = ['mine', 'clear', 'verify', 'incoming', 'unassigned'] as const;
+export type QueueLane = (typeof QUEUE_LANES)[number];
+
+export interface QueueRow extends DataRow {
+  code: string;
+  title: string;
+  detail: string;
+  /** Why an incoming handoff cannot be taken on by this person. */
+  why: string;
+  due: string | null;
+  status: { label: string; tone: StatusTone };
+  late: string;
+  /** Where the row opens. */
+  open: string;
+  handoff?: Handoff;
+}
+
+export interface QueueData {
+  incoming: Handoff[] | null;
+  unassigned: LegalRequest[] | null;
+  today: Today | null;
+}
+
+/** The rows of one view, in the server's order (DataList and the next line put late rows first). */
+export function queueRows(lane: QueueLane, data: QueueData, ctx: { language: StandardLanguage; me: string | null; today: string; now?: Date }): QueueRow[] {
+  const isAr = ctx.language === 'ar';
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const request = (r: LegalRequest, detail: string): QueueRow => {
+    const days = OPEN_REQUEST.has(r.status) ? daysLate(r.due_on, ctx.today) : 0;
+    return {
+      id: `request-${r.id}`, code: r.number, title: r.subject, detail, why: '', due: r.due_on,
+      status: { label: word(REQUEST_STATUS, r.status, isAr), tone: requestTone(r.status) },
+      late: lateText(days, ctx.language), open: `/legal/requests?open=${r.id}`,
+    };
+  };
+  const agreement = (a: Agreement, detail: string): QueueRow => ({
+    id: `agreement-${a.id}`, code: a.number, title: a.title, detail, why: '', due: null,
+    status: { label: word(AGREEMENT_STATUS, a.status, isAr), tone: agreementTone(a.status) }, late: '', open: `/legal/agreements?open=${a.id}`,
+  });
+  const requester = (r: LegalRequest) => personName(r.requester, isAr);
+  switch (lane) {
+    case 'mine':
+      return [
+        ...(data.today?.assigned ?? []).map((r) => request(r, `${t('طلب', 'Request')} · ${requester(r)}`)),
+        ...(data.today?.reviewing ?? []).map((a) => agreement(a, t('اتفاقية', 'Agreement'))),
+      ];
+    case 'clear':
+      return (data.today?.to_clear ?? []).map((a) => agreement(a, personName(a.reviewer, isAr)));
+    case 'verify':
+      return (data.today?.to_verify ?? []).map((x) => ({
+        ...agreement(x.agreement, `${personName(x.copy.uploaded_by, isAr)} · ${momentText(x.copy.uploaded_at, ctx.language, ctx.now)}`),
+        id: `copy-${x.copy.id}`,
+        status: { label: word(COPY_STATUS, x.copy.status, isAr), tone: 'sand' as const },
+      }));
+    case 'incoming':
+      return (data.incoming ?? []).map((h) => ({
+        id: `handoff-${h.id}`, code: '', title: isAr ? h.label_ar : h.label_en,
+        detail: `${word(ORIGIN, h.from_kind, isAr)} · ${t('النسخة', 'version')} ${h.source_version} · ${personName(h.opened_by, isAr)} · ${momentText(h.opened_at, ctx.language, ctx.now)}`,
+        why: h.can.answer ? '' : !h.receiver_on ? RECEIVER_OFF_WORDS[isAr ? 0 : 1]
+          : h.opened_by?.id === ctx.me ? t('أرسلتها بنفسك، فيستلمها زميل.', 'You sent it, so a colleague takes it on.')
+            : t('يحتاج استلامها صلاحية الاستلام بمستوى «الكل».', 'Taking it on needs the receiving permission at “All”.'),
+        due: null, status: { label: HANDOFF_STATUS_WORDS[h.status][isAr ? 0 : 1], tone: 'sand' as const }, late: '', open: '', handoff: h,
+      }));
+    case 'unassigned':
+      return (data.unassigned ?? []).map((r) => request(r, requester(r)));
+  }
+}
+
+/** Late rows first, then the server's order: the order DataList draws, so the next line names the list's first row. */
+export function inQueueOrder(rows: QueueRow[]): QueueRow[] {
+  return rows.map((row, index) => ({ row, index })).sort((a, b) => Number(Boolean(b.row.late)) - Number(Boolean(a.row.late)) || a.index - b.index).map((x) => x.row);
+}
+
+/** The view to open on: the one asked for (if shown), else the first in the reviewer's order that has work. */
+export function chooseLane(requested: string, shown: QueueLane[], counts: Record<QueueLane, number>): QueueLane | null {
+  if ((shown as string[]).includes(requested)) return requested as QueueLane;
+  return shown.find((lane) => counts[lane] > 0) ?? shown[0] ?? null;
+}
 
 export default function ReviewQueuePage() {
-  const t = useT();
-  const isAr = useIsAr();
+  const { language, isAr, t } = useLegalText();
+  const narrow = useNarrowScreen();
   const navigate = useNavigate();
   const api = useContext(LegalApiContext);
   const triage = useHas('legal', 'legal.triage');
@@ -23,63 +123,221 @@ export default function ReviewQueuePage() {
   const reach = useCan('legal', 'legal.agreements.view');
   const narrowReach = reach === 'own' || reach === 'team';
   const me = useAppStore((s) => s.currentUserId);
+  const canOpen = useCanAccessPage('legal_review');
+  const canRequests = useCanAccessPage('legal_requests');
+  const accessReady = useAccessStore((s) => s.status === 'ready');
   const incoming = useLegalLoad((a) => (triage ? a.incoming() : Promise.resolve([])), [triage]);
   const unassigned = useLegalLoad((a) => (triage ? a.requests({ scope: 'unassigned' }) : Promise.resolve(null)), [triage]);
   const today = useLegalLoad((a) => (todayOpen ? a.today() : Promise.resolve(null)), [todayOpen]);
-  const [refusing, setRefusing] = useState<string | null>(null);
-  const { busy, error, act } = useAct();
-  const reloadAll = () => { void incoming.reload(); void unassigned.reload(); void today.reload(); };
-  return <section className="space-y-4" aria-label={t('قائمة المراجعة', 'Review queue')}>
-    <Heading eyebrow={t('الشؤون القانونية', 'LEGAL')} title={t('قائمة المراجعة', 'Review queue')} onReload={reloadAll} loading={incoming.loading || today.loading}
-      text={t('ما يصل من مساحات العمل الأخرى، وما ينتظر مراجعاً أو قراراً.', 'What other workspaces send, and what waits for a reviewer or a decision.')} />
-    <Refusal text={error || incoming.error || unassigned.error || today.error} />
-    {triage && <Section title={t('واردة من مساحات العمل الأخرى', 'Incoming from other workspaces')}>
-      {narrowReach && <p className="text-[11px] text-amber-900">{INCOMING_SCOPE_WORDS[isAr ? 0 : 1]}</p>}
-      {!incoming.data && <Loading />}
-      {incoming.data && incoming.data.length === 0 && <Empty text={t('لا شيء وارد.', 'Nothing incoming.')} />}
-      <ul className="grid gap-2">{incoming.data?.map((h) => <li key={h.id} className="min-w-0 rounded-lg border border-[#e3ccb866] p-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2"><strong>{isAr ? h.label_ar : h.label_en}</strong>
-          <span className="text-charcoal/60">{word(ORIGIN, h.from_kind, isAr)} · {t('النسخة', 'version')} {h.source_version} · {personName(h.opened_by, isAr)} · {riyadhDateTime(h.opened_at, isAr)}</span>
-          <Pill tone="info" text={HANDOFF_STATUS_WORDS[h.status][isAr ? 0 : 1]} /></div>
-        <div className="mt-1 flex flex-wrap gap-2">
-          {h.can.answer && <button type="button" className="app-secondary" disabled={busy} onClick={() => void act(() => api.intake(h.id),
-            (r) => navigate(`/legal/requests?open=${(r as { id: string }).id}`))}>{t('استلام', 'Take on')}</button>}
-          {h.can.answer && <button type="button" className="app-secondary" onClick={() => setRefusing(refusing === h.id ? null : h.id)}>{t('ليست للشؤون القانونية', 'Not for Legal')}</button>}
-          {!h.can.answer && <span className="text-[11px] text-charcoal/60">{!h.receiver_on ? RECEIVER_OFF_WORDS[isAr ? 0 : 1]
-            : h.opened_by?.id === me ? t('أرسلتها بنفسك، فيستلمها زميل.', 'You sent it, so a colleague takes it on.')
-              : t('يحتاج استلامها صلاحية الاستلام بمستوى «الكل».', 'Taking it on needs the receiving permission at “All”.')}</span>}
+  const list = useListState('review', { view: '', pageSize: 50 });
+  const [refusing, setRefusing] = useState<Handoff | null>(null);
+  const [viewing, setViewing] = useState<QueueRow | null>(null);
+  const [loadFailures, setLoadFailures] = useState(0);
+  const [closedFailure, setClosedFailure] = useState('');
+  const action = useLegalAction();
+  const reloadAll = async () => { await Promise.all([incoming.reload(), unassigned.reload(), today.reload()]); };
+
+  const data: QueueData = { incoming: triage ? incoming.data : null, unassigned: triage ? unassigned.data?.requests ?? null : null, today: todayOpen ? today.data : null };
+  const shown = QUEUE_LANES.filter((lane) => (lane === 'mine' ? todayOpen
+    : lane === 'clear' ? Boolean(data.today?.to_clear)
+      : lane === 'verify' ? Boolean(data.today?.to_verify)
+        : triage));
+  const ctx = { language, me, today: riyadhToday() };
+  const all = Object.fromEntries(QUEUE_LANES.map((lane) => [lane, queueRows(lane, data, ctx)])) as Record<QueueLane, QueueRow[]>;
+  const counts = Object.fromEntries(QUEUE_LANES.map((lane) => [lane, all[lane].length])) as Record<QueueLane, number>;
+  const lane = chooseLane(list.view, shown, counts);
+  const lateOnly = list.filters.includes('late');
+  const rows = (lane ? all[lane] : []).filter((row) => (!lateOnly || row.late) && (!list.search.trim() || searchMatches(list.search, row.code, row.title, row.detail)));
+  const total = shown.reduce((sum, key) => sum + counts[key], 0);
+
+  const loads = [triage && incoming, triage && unassigned, todayOpen && today].filter((x): x is typeof incoming | typeof unassigned | typeof today => Boolean(x));
+  const settled = loads.every((l) => l.data !== null || l.error);
+  const errors = loads.map((l) => l.error).filter(Boolean);
+  const allFailed = loads.length > 0 && loads.every((l) => l.data === null && l.error);
+  const status: ScreenStatus = accessReady && !canOpen ? 'no-access'
+    : !accessReady || !settled ? 'loading'
+      : allFailed ? 'failed'
+        : total === 0 && errors.length === 0 ? 'empty'
+          : 'ready';
+  const loadError = errors[0] ?? '';
+
+  const takeOn = (h: Handoff) => {
+    if (action.busy) return;
+    void action.run(() => api.intake(h.id), (r) => navigate(`/legal/requests?open=${(r as { id: string }).id}`));
+  };
+  const rowActions = (row: QueueRow): DataRowAction[] => {
+    const h = row.handoff;
+    if (!h?.can.answer) return [];
+    return [
+      { key: 'take', label: t('استلام', 'Take on'), icon: <icons.check />, next: true, onClick: () => takeOn(h) },
+      { key: 'refuse', label: t('ليست للشؤون القانونية', 'Not for Legal'), icon: <icons.close />, opensDialog: true, onClick: () => setRefusing(h) },
+    ];
+  };
+  // L6.1 / P1.2: the view's first item the person can act on, with its one action as the screen's main button.
+  const next = inQueueOrder(rows).find((row) => (row.handoff ? row.handoff.can.answer : Boolean(row.open))) ?? null;
+  // An incoming handoff has no page of its own: opening it shows what came, and its two answers, in a sheet (L5).
+  const openRow = (row: QueueRow) => { if (row.handoff) setViewing(row); else if (row.open) navigate(row.open); };
+
+  // The views are short buttons (P8.1); the chosen view's full old title heads its list.
+  const viewLabel: Record<QueueLane, string> = {
+    mine: t('أُسندت إليّ', 'Given to me'),
+    clear: t('بانتظار الإجازة', 'Waiting for clearance'),
+    verify: t('نسخ موقّعة', 'Signed copies'),
+    incoming: t('واردة', 'Incoming'),
+    unassigned: t('دون مراجع', 'No reviewer'),
+  };
+  const laneTitle: Record<QueueLane, string> = {
+    mine: t('أُسندت إليّ', 'Given to me'),
+    clear: t('بانتظار الإجازة', 'Waiting for clearance'),
+    verify: t('نسخ موقّعة بانتظار التحقق', 'Signed copies waiting to be checked'),
+    incoming: t('واردة من مساحات العمل الأخرى', 'Incoming from other workspaces'),
+    unassigned: t('طلبات دون مراجع', 'Requests with no reviewer'),
+  };
+  const emptyLine: Record<QueueLane, string> = {
+    mine: t('لا شيء مسند إليك.', 'Nothing given to you.'), clear: t('لا شيء.', 'Nothing.'), verify: t('لا شيء.', 'Nothing.'),
+    incoming: t('لا شيء وارد.', 'Nothing incoming.'), unassigned: t('لا شيء.', 'Nothing.'),
+  };
+  const detailLabel: Record<QueueLane, string> = {
+    mine: t('ما هو', 'What it is'), clear: t('المراجع', 'Reviewer'), verify: t('رفعها', 'Uploaded by'),
+    incoming: t('من', 'From'), unassigned: t('مقدّم الطلب', 'Requester'),
+  };
+  const columns: DataColumn<QueueRow>[] = [
+    {
+      key: 'title', label: lane === 'incoming' ? t('الإحالة', 'Handoff') : t('الرقم والعنوان', 'Number and title'), kind: 'text', primary: true, phone: 'title',
+      value: (row) => `${row.code} ${row.title}`.trim(),
+      render: (row) => <span className="legal-row-title">{row.code && <Code>{row.code}</Code>}<span>{row.title}</span></span>,
+    },
+    {
+      key: 'detail', label: lane ? detailLabel[lane] : '', kind: 'text', phone: 'fact',
+      value: (row) => row.detail,
+      render: (row) => (
+        <span className="legal-row-detail">
+          <Num>{row.detail || '—'}</Num>
+          {row.why && <span className="legal-row-detail__why">{row.why}</span>}
+        </span>
+      ),
+    },
+    ...(lane === 'mine' || lane === 'unassigned' ? [{
+      key: 'due', label: t('مطلوب قبل', 'Needed by'), kind: 'date' as const, phone: 'fact' as const, value: (row: QueueRow) => row.due,
+    }] : []),
+    {
+      key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (row) => row.status,
+      render: (row) => <span className="whitespace-nowrap"><StatusChip tone={row.status.tone}>{row.status.label}</StatusChip></span>,
+    },
+  ];
+
+  return (
+    <div className={`legal-screen${narrow ? ' legal-screen--phone' : ''}`} dir={standardDirection(language)} role="region" aria-label={t('قائمة المراجعة', 'Review queue')}>
+      <PageTop
+        title={t('قائمة المراجعة', 'Review queue')}
+        count={status === 'ready' ? total : undefined}
+        subtitle={t('ما يصل من مساحات العمل الأخرى، وما ينتظر مراجعاً أو قراراً.', 'What other workspaces send, and what waits for a reviewer or a decision.')}
+        phone={narrow}
+      />
+      <ScreenState
+        status={status}
+        loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
+        empty={{
+          message: t('لا شيء ينتظرك الآن. هنا يظهر ما يُسند إليك وما يصل الشؤون القانونية من مساحات العمل الأخرى.',
+            'Nothing waits for you now. What is given to you and what other workspaces send Legal shows here.'),
+          action: canRequests ? { label: t('فتح الطلبات', 'Open the requests'), icon: <icons.fileText />, onClick: () => navigate('/legal/requests') } : undefined,
+        }}
+        failed={{ message: `${loadError} ${t('لم تُحمّل قائمة المراجعة.', 'The review queue did not load.')}`, attempt: loadFailures + 1, onRetry: async () => {
+          setLoadFailures((n) => n + 1);
+          await reloadAll();
+        } }}
+      >
+        <div className="legal-screen">
+          <ListControls
+            views={shown.map((key) => ({ key, label: viewLabel[key], count: counts[key] }))}
+            activeView={lane ?? ''}
+            onViewChange={list.setView}
+            search={list.search}
+            onSearchChange={list.setSearch}
+            searchLabel={t('بحث في قائمة المراجعة', 'Search the review queue')}
+            searchPlaceholder={t('الرقم أو العنوان', 'Number or title')}
+            quickFilters={[{ key: 'late', label: t('المتأخرة فقط', 'Late only') }]}
+            activeFilters={list.filters}
+            onActiveFiltersChange={list.setFilters}
+            resultCount={rows.length}
+            onClearFilters={list.clear}
+          />
+          <div className="legal-tools">
+            <span />
+            <Button tone="quiet" icon={<icons.retry />} busy={incoming.loading || unassigned.loading || today.loading} onClick={() => void reloadAll()}>{t('تحديث', 'Refresh')}</Button>
+          </div>
+          {action.failure && <FailureBanner message={action.failure.message} attempt={action.failure.attempt} onClose={action.clear} />}
+          {loadError && loadError !== closedFailure && (
+            <FailureBanner
+              message={`${loadError} ${t('ما زال الباقي كما كان.', 'The rest is still as it was.')}`}
+              attempt={loadFailures + 1}
+              onRetry={async () => { setLoadFailures((n) => n + 1); await reloadAll(); }}
+              onClose={() => setClosedFailure(loadError)}
+            />
+          )}
+          {lane && <h2 id="legal-lane-title" className="legal-lane-title">{laneTitle[lane]} <Num className="legal-lane-title__count">{rows.length}</Num></h2>}
+          {lane === 'incoming' && narrowReach && <p className="legal-note">{INCOMING_SCOPE_WORDS[isAr ? 0 : 1]}</p>}
+          {next && (
+            <section className={`legal-next${next.late ? ' legal-next--late' : ''}`} aria-labelledby="legal-next-title">
+              <div className="legal-next__text">
+                <h3 id="legal-next-title" className="legal-next__eyebrow">{t('ابدأ بهذا', 'Start with this')}</h3>
+                <p className="legal-next__title">{next.code && <><Code>{next.code}</Code> · </>}{next.title}</p>
+                <span className="legal-meta"><Num>{next.detail}</Num></span>
+                <span className="legal-next__chips">
+                  <StatusChip tone={next.status.tone}>{next.status.label}</StatusChip>
+                  {next.late && <StatusChip tone="danger"><Num>{next.late}</Num></StatusChip>}
+                </span>
+              </div>
+              {next.handoff
+                ? <Button tone="main" icon={<icons.check />} busy={action.busy} fullWidth={narrow} onClick={() => takeOn(next.handoff!)}>{t('استلام', 'Take on')}</Button>
+                : <Button tone="main" icon={<icons.fileText />} fullWidth={narrow} onClick={() => openRow(next)}>{t('فتح', 'Open')}</Button>}
+            </section>
+          )}
+          <DataList
+            rows={rows}
+            columns={columns}
+            onOpen={openRow}
+            lateReason={(row) => row.late || undefined}
+            rowActions={lane === 'incoming' ? rowActions : undefined}
+            rowActionsLabel={t('إجراءات', 'Actions')}
+            total={rows.length}
+            filtered={list.filtered}
+            resetKey={`${list.resetKey}|${lane}`}
+            limit={list.limit}
+            onLimitChange={list.setLimit}
+            empty={{ text: lane ? emptyLine[lane] : '' }}
+          />
         </div>
-        {refusing === h.id && <TextForm label={t('السبب (يقرؤه المرسل)', 'Reason (the sender reads it)')} action={t('رفض', 'Refuse')} onClose={() => setRefusing(null)}
-          onSubmit={(v) => api.intakeRefuse(h.id, v).then(() => incoming.reload())} />}
-      </li>)}</ul>
-    </Section>}
-    {triage && <Section title={t('طلبات دون مراجع', 'Requests with no reviewer')}>
-      {unassigned.data && unassigned.data.requests.length === 0 && <Empty text={t('لا شيء.', 'Nothing.')} />}
-      <ul className="grid gap-2">{unassigned.data?.requests.map((r) => <li key={r.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => navigate(`/legal/requests?open=${r.id}`)}>
-        <strong className="text-[#6B4226]">{r.number}</strong><span className="min-w-0 flex-1 break-words">{r.subject}</span><span className="text-charcoal/60">{personName(r.requester, isAr)}</span>
-        <Pill tone="info" text={word(REQUEST_STATUS, r.status, isAr)} /></button></li>)}</ul>
-    </Section>}
-    {today.data && <>
-      <Section title={t('أُسندت إليّ', 'Given to me')}>
-        {today.data.assigned.length + today.data.reviewing.length === 0 && <Empty text={t('لا شيء مسند إليك.', 'Nothing given to you.')} />}
-        <ul className="grid gap-2">
-          {today.data.assigned.map((r) => <li key={r.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => navigate(`/legal/requests?open=${r.id}`)}>
-            <strong className="text-[#6B4226]">{r.number}</strong><span className="min-w-0 flex-1 break-words">{r.subject}</span><Pill tone="info" text={word(REQUEST_STATUS, r.status, isAr)} /></button></li>)}
-          {today.data.reviewing.map((a) => <li key={a.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => navigate(`/legal/agreements?open=${a.id}`)}>
-            <strong className="text-[#6B4226]">{a.number}</strong><span className="min-w-0 flex-1 break-words">{a.title}</span><Pill tone="info" text={word(AGREEMENT_STATUS, a.status, isAr)} /></button></li>)}
-        </ul>
-      </Section>
-      {today.data.to_clear && <Section title={t('بانتظار الإجازة', 'Waiting for clearance')}>
-        {today.data.to_clear.length === 0 && <Empty text={t('لا شيء.', 'Nothing.')} />}
-        <ul className="grid gap-2">{today.data.to_clear.map((a) => <li key={a.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => navigate(`/legal/agreements?open=${a.id}`)}>
-          <strong className="text-[#6B4226]">{a.number}</strong><span className="min-w-0 flex-1 break-words">{a.title}</span><span className="text-charcoal/60">{personName(a.reviewer, isAr)}</span></button></li>)}</ul>
-      </Section>}
-      {today.data.to_verify && <Section title={t('نسخ موقّعة بانتظار التحقق', 'Signed copies waiting to be checked')}>
-        {today.data.to_verify.length === 0 && <Empty text={t('لا شيء.', 'Nothing.')} />}
-        <ul className="grid gap-2">{today.data.to_verify.map((x) => <li key={x.copy.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => navigate(`/legal/agreements?open=${x.agreement.id}`)}>
-          <strong className="text-[#6B4226]">{x.agreement.number}</strong><span className="min-w-0 flex-1 break-words">{x.agreement.title}</span>
-          <span className="text-charcoal/60">{personName(x.copy.uploaded_by, isAr)} · {riyadhDateTime(x.copy.uploaded_at, isAr)}</span></button></li>)}</ul>
-      </Section>}
-    </>}
-  </section>;
+      </ScreenState>
+      {viewing?.handoff && (
+        <Overlay
+          open
+          onClose={() => setViewing(null)}
+          title={viewing.title}
+          primary={viewing.handoff.can.answer ? { label: t('استلام', 'Take on'), busy: action.busy, onClick: () => { const h = viewing.handoff!; setViewing(null); takeOn(h); } } : undefined}
+          secondary={viewing.handoff.can.answer
+            ? { label: t('ليست للشؤون القانونية', 'Not for Legal'), onClick: () => { const h = viewing.handoff!; setViewing(null); setRefusing(h); } }
+            : { label: t('إغلاق', 'Close'), onClick: () => setViewing(null) }}
+        >
+          <div className="legal-sheet">
+            <span><StatusChip tone={viewing.status.tone}>{viewing.status.label}</StatusChip></span>
+            <p className="legal-meta"><Num>{viewing.detail}</Num></p>
+            {viewing.why && <p className="legal-note">{viewing.why}</p>}
+          </div>
+        </Overlay>
+      )}
+      {refusing && (
+        <TextSheet
+          open
+          title={`${t('ليست للشؤون القانونية', 'Not for Legal')} · ${isAr ? refusing.label_ar : refusing.label_en}`}
+          label={t('السبب (يقرؤه المرسل)', 'Reason (the sender reads it)')}
+          action={t('رفض', 'Refuse')}
+          consequence={t('تُرفض هذه الإحالة وتعود إلى المرسِل مع السبب، ولا يمكن التراجع عن الرفض.',
+            'This handoff is refused and goes back to the sender with the reason; the refusal cannot be undone.')}
+          onSubmit={(v) => api.intakeRefuse(refusing.id, v).then(() => incoming.reload())}
+          onClose={() => setRefusing(null)}
+        />
+      )}
+    </div>
+  );
 }

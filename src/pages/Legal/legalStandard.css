@@ -1,0 +1,353 @@
+/* Legal's review queue and requests on the design standard: only B1 colours, the 8 px steps and B2 sizes. */
+.legal-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  width: 100%;
+  min-width: 0;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  line-height: var(--standard-line-interface);
+}
+
+.legal-screen h2,
+.legal-screen h3,
+.legal-screen p {
+  margin: 0;
+}
+
+.legal-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.legal-meta {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.legal-code {
+  font-weight: var(--standard-weight-bold);
+  white-space: nowrap;
+}
+
+.legal-note {
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+/* A row's title: the code first, then the subject (P10.1). */
+.legal-row-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.legal-row-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.legal-row-detail__why {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+}
+
+/* The chosen view's title over its list (h2, B2.4). */
+.legal-screen .legal-lane-title {
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-20);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.legal-lane-title__count {
+  color: var(--standard-earth);
+}
+
+/* L6.1: what to do now, with its one action. */
+.legal-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-inline-start: 4px solid var(--standard-copper);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.legal-next--late {
+  border-inline-start-color: var(--standard-danger);
+}
+
+.legal-next__text {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  min-width: 0;
+}
+
+.legal-screen .legal-next .legal-next__eyebrow {
+  font-family: var(--standard-font-family);
+  line-height: var(--standard-line-interface);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.legal-next__title {
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.legal-next__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+.legal-next .standard-button-wrap {
+  flex: 0 0 auto;
+}
+
+.legal-screen--phone .legal-next .standard-button-wrap {
+  flex: 1 1 100%;
+}
+
+/* Cards: a border, no shadow (B4.1). */
+.legal-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.legal-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.legal-screen .legal-card .legal-card__head h2 {
+  /* Wins over the workspace's own heading sizes and fonts (sales.css), so the standard's 20 px Tajawal holds. */
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-20);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.legal-text {
+  font-size: var(--standard-text-18);
+  line-height: var(--standard-line-paragraph);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  unicode-bidi: plaintext;
+}
+
+.legal-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8) var(--standard-space-16);
+}
+
+.legal-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--standard-text-16);
+}
+
+.legal-fact__label {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+/* Legal asked the requester: a tonal box, sand when it is their turn (B1.3). */
+.legal-asked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+  font-size: var(--standard-text-16);
+  overflow-wrap: anywhere;
+}
+
+.legal-asked--turn {
+  background: var(--standard-sand);
+}
+
+.legal-asked strong {
+  font-weight: var(--standard-weight-bold);
+}
+
+.legal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--standard-space-8);
+}
+
+.legal-screen--phone .legal-actions > .standard-button-wrap {
+  flex: 1 1 100%;
+}
+
+.legal-assign {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+}
+
+.legal-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  min-width: 0;
+}
+
+.legal-field__label {
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.legal-inline-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+  color: var(--standard-danger);
+  font-size: var(--standard-text-14);
+}
+
+.legal-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legal-list__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  padding-block-end: var(--standard-space-12);
+  border-bottom: 1px solid var(--standard-divider-10);
+  font-size: var(--standard-text-16);
+  overflow-wrap: anywhere;
+}
+
+.legal-list__item:last-child {
+  padding-block-end: 0;
+  border-bottom: 0;
+}
+
+.legal-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+}
+
+.legal-files__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legal-files__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-4) var(--standard-space-12);
+  min-width: 0;
+}
+
+.legal-files__row .standard-button-wrap {
+  max-width: 100%;
+}
+
+.legal-files__name {
+  overflow-wrap: anywhere;
+}
+
+.legal-files__sha {
+  white-space: nowrap;
+}
+
+.legal-file-adder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+}
+
+.legal-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+}
+
+.legal-sheet__consequence {
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-danger-surface);
+  color: var(--standard-danger);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.legal-form {
+  display: grid;
+  gap: var(--standard-space-16);
+}
+
+.legal-attached {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+  font-size: var(--standard-text-16);
+  overflow-wrap: anywhere;
+}
+
+/* Keeps the end of a phone list clear of the bottom main button (L1.2, P1.7). */
+.legal-bottom-space {
+  height: 72px;
+}

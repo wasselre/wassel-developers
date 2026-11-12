@@ -17,6 +17,12 @@ describe('the Files AI review tab', () => {
     expect(workspacePageGrant(me({}), 'files_ai_review')).toBe(false);
     expect(workspacePageGrant(me({ 'files.manage': 'all', 'files.search': 'all' }), 'files_ai_review')).toBe(false);
   });
+  it('a reviewer reaches the library the tab lives in (r1, BW-8)', () => {
+    expect(workspacePageGrant(me({ 'files.ai_review': 'all' }), 'files_library')).toBe(true);
+    expect(workspacePageGrant(me({ 'files.search': 'all' }), 'files_library')).toBe(true);
+    expect(workspacePageGrant(me({ 'files.manage': 'all' }), 'files_library')).toBe(true);
+    expect(workspacePageGrant(me({}), 'files_library')).toBe(false);
+  });
   it('system owners pass', () => {
     expect(workspacePageGrant(me({}, true), 'files_ai_review')).toBe(true);
   });

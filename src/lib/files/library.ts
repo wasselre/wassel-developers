@@ -474,7 +474,8 @@ export interface EnrichmentLinkSuggestion {
 }
 export interface EnrichmentPeek {
   file_id: string;
-  status: 'none' | 'queued' | 'running' | 'completed' | 'failed';
+  /** 'not_in_plan': the company's plan does not offer file AI (migration 20261112500007). */
+  status: 'none' | 'queued' | 'running' | 'completed' | 'failed' | 'not_in_plan';
   ai_description: string | null;
   asset_nature: string | null;
   /** The required primary "Document Type" the AI proposes + auto-applies. */

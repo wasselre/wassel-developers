@@ -9,10 +9,15 @@ await db.exec(`
  CREATE SCHEMA auth; CREATE SCHEMA app_private;
  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.user',true),'')::uuid $$;
  CREATE FUNCTION app_private.is_foundation_administrator() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.admin',true),'false')='true' $$;
- CREATE FUNCTION public.wassell_can_access_file(uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+ CREATE FUNCTION public.wassell_can_access_file(uuid,text) RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('test.noview',true),'')<>'true' $$;
+ -- The signed-in person's app user id (users.id), from test.appuser.
+ CREATE FUNCTION public.wassell_app_user_id(uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.appuser',true),'')::uuid $$;
+ -- The plan (20261112500002): file AI is offered unless test.noplan says otherwise.
+ CREATE FUNCTION app_private.ai_feature_in_plan(p text) RETURNS boolean LANGUAGE sql AS $$ SELECT NOT (p = 'file_tagging' AND coalesce(current_setting('test.noplan',true),'')='true') $$;
  -- has(kind, key): the keys the test's person holds, from test.keys (AGENTS.md: system owners pass in the real one).
  CREATE FUNCTION app_private.has(p_kind text, p_key text) RETURNS boolean LANGUAGE sql AS $$ SELECT p_kind || ':' || p_key = ANY(string_to_array(coalesce(current_setting('test.keys',true),''),',')) $$;
  CREATE TABLE app_permission_catalog(key text PRIMARY KEY,workspace_kind text,scoped boolean,external boolean,label_en text,label_ar text,sort int);
+ INSERT INTO app_permission_catalog VALUES ('files.manage','technical',false,false,'File library search, saved views and AI review','بحث مكتبة الملفات والعروض المحفوظة ومراجعة الذكاء الاصطناعي',101);
  CREATE TABLE app_workspaces(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),kind text);
  CREATE TABLE app_workspace_roles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid REFERENCES app_workspaces,key text);
  CREATE TABLE app_workspace_role_permissions(role_id uuid REFERENCES app_workspace_roles,permission_key text,scope text,PRIMARY KEY(role_id,permission_key));
@@ -22,7 +27,7 @@ await db.exec(`
  storage_bucket text,storage_path text,origin text DEFAULT 'user_upload',ai_description text,ai_suggestions jsonb,tags text[] DEFAULT '{}',
  primary_category text,asset_nature text,acquisition_source text,usage_rights text,production_state text,created_at timestamptz DEFAULT now());
  CREATE TABLE file_enrichment_settings(id boolean PRIMARY KEY DEFAULT true,is_enabled boolean DEFAULT false,max_queue_depth int DEFAULT 500,auto_link_enabled boolean DEFAULT false);
- CREATE TABLE file_enrichment_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),file_id uuid REFERENCES files ON DELETE CASCADE,status text DEFAULT 'queued',reason text,worker_id text,attempts int DEFAULT 0,started_at timestamptz,finished_at timestamptz,created_at timestamptz DEFAULT now(),error text);
+ CREATE TABLE file_enrichment_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),file_id uuid REFERENCES files ON DELETE CASCADE,status text DEFAULT 'queued',reason text,worker_id text,attempts int DEFAULT 0,started_at timestamptz,finished_at timestamptz,created_at timestamptz DEFAULT now(),error text,error_kind text);
  CREATE UNIQUE INDEX one_active ON file_enrichment_jobs(file_id) WHERE status IN ('queued','running');
  CREATE TABLE file_vocabularies(dimension text,value text,label_ar text,label_en text,applies_to_kinds text[],sort int,active boolean,PRIMARY KEY(dimension,value));
  CREATE TABLE file_document_types(value text PRIMARY KEY,label_ar text,label_en text,applies_to_kinds text[],default_confidentiality text,sort int,active boolean);
@@ -169,5 +174,37 @@ assert.equal((await scalar('SELECT file_enrichment_peek($1)',[[f]])).length,1);
 assert.ok(Number(await scalar('SELECT file_suggestions_approve($1)',[f]))>0,'a role with files.ai_review approves');
 const g=await upload();await finish(g,[]);
 assert.ok(Number(await scalar('SELECT file_suggestions_dismiss($1)',[g]))>0,'and dismisses');
-console.log('PASS PostgreSQL: upload/claim kill switches, unique auto-link, ambiguous staging, developer-only, existing links, late completion, human edits and files.ai_review on all five review functions.');
+// AI-21 r1 (UI-2): files.manage says what it still controls.
+assert.deepEqual((await db.query("SELECT label_en,label_ar FROM app_permission_catalog WHERE key='files.manage'")).rows[0],
+ {label_en:'Look after files: duplicates and bulk changes',label_ar:'العناية بالملفات: المكررات والتغييرات المجمعة'});
+// AI-21 r1 (BW-2, D-r6-1): the uploader sees the AI's progress and pre-fill without files.ai_review.
+await as('');
+const mine=await upload();
+const peekOf=async(id)=>(await scalar('SELECT file_enrichment_peek($1)',[[id]]));
+assert.deepEqual(await peekOf(mine),[],'someone else, without files.ai_review: no peek');
+await db.query("SELECT set_config('test.appuser',$1,false)",[user]);
+let seen=await peekOf(mine);
+assert.equal(seen.length,1,'the uploader sees their own file');
+assert.equal(seen[0].status,'queued');
+await db.query("SELECT set_config('test.noview','true',false)");
+assert.deepEqual(await peekOf(mine),[],'not even the uploader once they may not view the file');
+await db.query("SELECT set_config('test.noview','false',false)");
+await assert.rejects(db.query('SELECT file_suggestions_approve($1)',[mine]),/Permission required/,'the uploader still cannot approve');
+await assert.rejects(db.query('SELECT file_suggestions_dismiss($1)',[mine]),/Permission required/,'or dismiss');
+assert.equal(Number(await scalar('SELECT file_ai_review_count()')),0,'or count the review list');
+assert.equal((await db.query('SELECT * FROM file_ai_review_queue()')).rows.length,0,'or read it');
+// AI-21 r1 (BW-1): outside the plan nothing is queued, and the peek says why.
+await db.query("SELECT set_config('test.noplan','true',false)");
+const before=Number(await scalar('SELECT count(*) FROM file_enrichment_jobs'));
+const outside=await upload();
+assert.equal(Number(await scalar('SELECT count(*) FROM file_enrichment_jobs')),before,'not in plan: the upload queues no job');
+assert.equal(Number(await scalar('SELECT count(*) FROM files WHERE id=$1',[outside])),1,'the upload itself is saved');
+assert.equal(await scalar('SELECT file_enrichment_enqueue($1)',[outside]),false,'a manual enqueue is refused too');
+assert.equal((await peekOf(outside))[0].status,'not_in_plan');
+await db.query("UPDATE file_enrichment_jobs SET status='failed',error_kind='feature_not_offered' WHERE file_id=$1",[mine]);
+await db.query("SELECT set_config('test.noplan','false',false)");
+assert.equal((await peekOf(mine))[0].status,'not_in_plan','a job closed as not offered reads as not in plan');
+assert.equal((await peekOf(outside))[0].status,'none','back in the plan, a file with no job is simply not read');
+await db.query("SELECT set_config('test.appuser','',false)");
+console.log('PASS PostgreSQL: upload/claim kill switches, unique auto-link, ambiguous staging, developer-only, existing links, late completion, human edits, files.ai_review on all five review functions, the uploader\'s own peek, and no queue outside the plan.');
 } catch(e) { console.error(e.message, e.where ?? ''); process.exitCode=1; } finally { await db.close(); }

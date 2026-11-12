@@ -36,6 +36,8 @@ import { linkableModels, recordTitle } from '@/lib/documents/links';
 import type { AppModel, AppRecord, FileDocumentTypeRow, FileRow, FileVocabDimension, FileVocabRow } from '@/types';
 import ClassificationSelect from './ClassificationSelect';
 import FilePreviewModal from '../components/FilePreviewModal';
+import { useCanAccessPage } from '@/hooks/usePermission';
+import { bannerKind, enrichmentProgress, pollingFinished } from '@/lib/files/enrichmentProgress';
 
 interface Props {
   files: FileRow[];
@@ -122,6 +124,9 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
   // peek RPC so the operator watches the AI fill in a description + tags here,
   // instead of the box looking empty while the AI works out of sight.
   const [ai, setAi] = useState<Record<string, EnrichmentPeek>>({});
+  /** Polls answered so far: a file still without a row after a few counts as finished. */
+  const [polls, setPolls] = useState(0);
+  const canOpenReview = useCanAccessPage('files_ai_review');
   const enrichable = useMemo(
     () => files.filter((f) => ['image', 'pdf', 'video', 'audio'].includes(f.kind)).map((f) => f.id),
     [files],
@@ -130,6 +135,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
     if (enrichable.length === 0) return;
     let stopped = false;
     let tries = 0;
+    let seen: Record<string, EnrichmentPeek> = {};
     const MAX_TRIES = 40; // ~100s at 2.5s — well past the usual few-second finish
     const tick = async () => {
       if (stopped) return;
@@ -137,16 +143,15 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
       try {
         const rows = await peekEnrichment(enrichable);
         if (stopped) return;
-        setAi((prev) => {
-          const next = { ...prev };
-          for (const r of rows) next[r.file_id] = r;
-          return next;
-        });
-        const allDone = rows.length > 0
-          && rows.every((r) => r.status === 'completed' || r.status === 'failed' || r.status === 'none');
-        if (allDone || tries >= MAX_TRIES) return; // stop scheduling
+        seen = { ...seen };
+        for (const r of rows) seen[r.file_id] = r;
+        setAi(seen);
+        setPolls(tries);
+        if (pollingFinished(enrichable, seen, tries, MAX_TRIES)) return; // stop scheduling
       } catch {
         // peekEnrichment toasted; keep trying a few more times, then give up.
+        setPolls(tries);
+        if (tries >= MAX_TRIES) return;
       }
       if (!stopped) window.setTimeout(() => void tick(), 2500);
     };
@@ -211,11 +216,9 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
     }
   }, [ai, initialTitles, recordId, modelId]);
 
-  const aiDone = enrichable.filter((id) => {
-    const s = ai[id]?.status;
-    return s === 'completed' || s === 'failed' || s === 'none';
-  }).length;
-  const aiPending = enrichable.length - aiDone;
+  const progress = enrichmentProgress(enrichable, ai, polls);
+  const aiDone = progress.done;
+  const banner = bannerKind(progress, enrichable.length, canOpenReview);
   const typeLabel = (slug: string) => {
     const row = types.find((x) => x.value === slug);
     return row ? (isAr ? row.label_ar : row.label_en) : slug;
@@ -368,7 +371,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
         {/* AI progress — the enrichment runs in the background; show it working. */}
         {enrichable.length > 0 && (
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-copper/5 border border-copper/20 text-xs">
-            {aiPending > 0 ? (
+            {banner === 'analyzing' ? (
               <>
                 <Loader2 size={13} className="animate-spin text-copper shrink-0" aria-hidden />
                 <span className="text-charcoal/70">
@@ -378,7 +381,12 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
             ) : (
               <>
                 <Sparkles size={13} className="text-copper shrink-0" aria-hidden />
-                <span className="text-charcoal/70">{t('files.post_upload.ai_done', { count: enrichable.length })}</span>
+                <span className="text-charcoal/70">
+                  {banner === 'not_in_plan' ? t('files.post_upload.ai_not_in_plan')
+                    : banner === 'quiet' ? t('files.post_upload.ai_quiet')
+                    : banner === 'done_review' ? t('files.post_upload.ai_done', { count: enrichable.length })
+                    : t('files.post_upload.ai_done_plain', { count: enrichable.length })}
+                </span>
               </>
             )}
           </div>
@@ -500,8 +508,7 @@ export default function PostUploadModal({ files, types, onDismiss, onApplied }: 
               const thumb = thumbs[f.id];
               const overridden = Boolean(overrides[f.id]);
               const peek = ai[f.id];
-              const analyzing = ['image', 'pdf', 'video', 'audio'].includes(f.kind)
-                && (!peek || peek.status === 'queued' || peek.status === 'running');
+              const analyzing = ['image', 'pdf', 'video', 'audio'].includes(f.kind) && progress.analyzing(f.id);
               return (
                 <div key={f.id} className="p-2 space-y-1.5">
                 <div className="flex items-center gap-2">

@@ -44,8 +44,9 @@ export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldCha
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const [open, setOpen] = useState(false);
   const openedWith = useRef<string>('');
-  // Hidden while any other pop-up is open (the units window, the eliminate reason…), so it never floats over one.
-  const dialogOpen = useAnyDialogOpen();
+  // Hidden while any other pop-up is open (the eliminate reason, a project's page…), so it never floats over one; the
+  // units window does not count: the circle stays reachable above it, as before (parity C5, RV-FU-4).
+  const dialogOpen = useAnyDialogOpen('[data-units-window]');
   if (!clientId) return null;
 
   const pendingReview = Object.values(meta).filter((m) => m.provenance === 'ai_filled' || m.provenance === 'ai_changed').length;
@@ -66,7 +67,7 @@ export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldCha
           ? L(`تفضيلات العميل: ${pendingReview} حقول بانتظار مراجعتك`, `Client preferences: ${pendingReview} fields waiting for your review`)
           : L('تفضيلات العميل', 'Client preferences')}
         aria-haspopup="dialog"
-        className="fu-corner fu-corner--end"
+        className="fu-corner fu-corner--end fu-corner--over-units"
       >
         <SlidersHorizontal aria-hidden="true" />
         {pendingReview > 0 && (

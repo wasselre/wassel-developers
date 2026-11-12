@@ -180,13 +180,14 @@ async function checkBasics(page, label, width, expectedMain, { scope = 'body' } 
 }
 
 const T = {
-  ar: { back: 'رجوع', complete: 'إكمال وحفظ', chooseFirst: 'اختر نتيجة المكالمة أولاً.', noAnswer: 'لا يوجد رد', prefs: 'إضافة تفضيلات العميل', north: 'الشمال', corner: 'المواعيد والزيارات', book: 'حجز موعد', saveAppt: 'حفظ الموعد', pickProject: 'اختر مشروع الموعد', pickDate: 'اختر تاريخ ووقت الموعد', cancel: 'إلغاء', supplier: 'مورد', save: 'حفظ', checkIn: 'إرسال رسالة تفقّد', copy: 'نسخ الرسالة', newTime: 'موعد جديد', presented: 'عرضته على العميل', interested: 'مهتم', done: 'تم', finder: 'الباحث عن المشاريع', retry: 'إعادة المحاولة', history: 'المتابعات السابقة', waiting: 'بانتظار رد العميل', moved: 'نقلنا المهمة إلى الانتظار', refused: 'رفض الخادم', viewClient: 'عرض العميل', editFull: 'تعديل التفضيلات الكاملة' },
-  en: { back: 'Back', complete: 'Complete & Save', chooseFirst: 'Choose the call result first.', noAnswer: 'No Answer', prefs: 'Add client preferences', north: 'North', corner: 'Appointments & visits', book: 'Book an appointment', saveAppt: 'Save appointment', pickProject: 'Choose the appointment project', pickDate: 'Pick the appointment date and time', cancel: 'Cancel', supplier: 'Supplier', save: 'Save', checkIn: 'Send a check-in', copy: 'Copy message', newTime: 'New time', presented: 'I presented it', interested: 'Interested', done: 'Done', finder: 'Project Finder', retry: 'Try again', history: 'Previous follow-ups', waiting: 'Waiting for reply', moved: 'Moved to waiting', refused: 'the server refused', viewClient: 'View Client', editFull: 'Edit Full Preferences' },
+  ar: { back: 'رجوع', complete: 'إكمال وحفظ', chooseFirst: 'اختر نتيجة المكالمة أولاً.', noAnswer: 'لا يوجد رد', prefs: 'إضافة تفضيلات العميل', north: 'الشمال', corner: 'المواعيد والزيارات', book: 'حجز موعد', saveAppt: 'حفظ الموعد', pickProject: 'اختر مشروع الموعد', pickDate: 'اختر تاريخ ووقت الموعد', cancel: 'إلغاء', supplier: 'مورد', save: 'حفظ', checkIn: 'إرسال رسالة تفقّد', copy: 'نسخ الرسالة', newTime: 'موعد جديد', presented: 'عرضته على العميل', interested: 'مهتم', done: 'تم', finder: 'الباحث عن المشاريع', retry: 'إعادة المحاولة', history: 'المتابعات السابقة', units: 'الوحدات', prefsCircle: 'تفضيلات العميل', waiting: 'بانتظار رد العميل', moved: 'نقلنا المهمة إلى الانتظار', refused: 'رفض الخادم', unchanged: 'لم يتغير شيء', refresh: 'ستُحدَّث الصفحة', viewClient: 'عرض العميل', editFull: 'تعديل التفضيلات الكاملة' },
+  en: { back: 'Back', complete: 'Complete & Save', chooseFirst: 'Choose the call result first.', noAnswer: 'No Answer', prefs: 'Add client preferences', north: 'North', corner: 'Appointments & visits', book: 'Book an appointment', saveAppt: 'Save appointment', pickProject: 'Choose the appointment project', pickDate: 'Pick the appointment date and time', cancel: 'Cancel', supplier: 'Supplier', save: 'Save', checkIn: 'Send a check-in', copy: 'Copy message', newTime: 'New time', presented: 'I presented it', interested: 'Interested', done: 'Done', finder: 'Project Finder', retry: 'Try again', history: 'Previous follow-ups', units: 'Units', prefsCircle: 'Client preferences', waiting: 'Waiting for reply', moved: 'Moved to waiting', refused: 'the server refused', unchanged: 'Nothing changed', refresh: 'The page will refresh', viewClient: 'View Client', editFull: 'Edit Full Preferences' },
 };
 const q = (lang, more = '') => `?${[more, lang === 'en' ? 'lang=en' : ''].filter(Boolean).join('&')}`;
 const preview = (page, fn, ...args) => page.evaluate(fn, ...args);
 const destination = (page) => page.locator('[data-destination]').getAttribute('data-destination');
-const inView = (locator) => locator.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+// Within a pixel: scrolling to the nearest edge can land on a fraction of a pixel.
+const inView = (locator) => locator.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= -1 && r.bottom <= window.innerHeight + 1; });
 
 /** The booking call: focus, L2 order, the result, the main button's reason, completion, back and system back. */
 async function checkBooking(page, origin, width, lang) {
@@ -256,6 +257,13 @@ async function checkFailuresAndForms(page, origin, width, lang) {
   if (!await inView(banner)) throw new Error(`${label}: the refused completion's banner is not in view (C3)`);
   if (await page.locator('[data-destination]').count()) throw new Error(`${label}: a refused completion left the page`);
   if (!await page.evaluate(() => !!document.activeElement?.closest('[data-failure-in-view]'))) throw new Error(`${label}: the banner did not take focus`);
+  // BW-1: retrying the completion while it is still refused keeps a banner in view.
+  const savesBefore = await page.evaluate(() => window.followupsPreview.asked.saves.length);
+  await banner.getByRole('button', { name: t.retry, exact: true }).click();
+  await page.waitForFunction((n) => window.followupsPreview.asked.saves.length > n, savesBefore);
+  await page.locator('[data-failure-in-view] .standard-failure-banner').waitFor();
+  await settle(page, `${label}-retry`);
+  if (!await inView(page.locator('[data-failure-in-view] .standard-failure-banner'))) throw new Error(`${label}: the banner left after a completion retry refused again`);
 
   // Preferences open inline and a choice is saved on its own, with no save button.
   await open(page, origin, width, q(lang));
@@ -332,6 +340,28 @@ async function checkTaskKinds(page, origin, width, lang) {
   const refusalText = await refusal.textContent();
   if (!refusalText.includes(t.refused) || /permission denied|app_sales/i.test(refusalText)) throw new Error(`${label}: the refusal is not in plain words: ${refusalText}`);
   if (!await refusal.getByRole('button', { name: t.retry, exact: true }).isVisible()) throw new Error(`${label}: the refused move has no retry`);
+  // BW-1: a retry refused again keeps a banner in view.
+  await refusal.getByRole('button', { name: t.retry, exact: true }).click();
+  await page.waitForFunction(() => window.followupsPreview.asked.waiting >= 2);
+  await page.locator('#followup-outcome [data-failure-in-view] .standard-failure-banner').waitFor();
+  await settle(page, `${label}-waiting-retry`);
+  if (!await inView(page.locator('#followup-outcome [data-failure-in-view] .standard-failure-banner'))) throw new Error(`${label}: the banner left after a retry refused again`);
+  // RV-FU-3: a wait already recorded changes nothing and says so; nothing is drawn as waiting.
+  await open(page, origin, width, q(lang, 'task=whatsapp&waiting=none'));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.locator('#followup-outcome').getByRole('button', { name: new RegExp(t.waiting) }).click();
+  const unchanged = page.locator('#followup-outcome [data-notice-in-view]');
+  await unchanged.waitFor();
+  if (!(await unchanged.textContent()).includes(t.unchanged) || !await inView(unchanged)) throw new Error(`${label}: «nothing changed» is not said in view`);
+  if (!await page.locator('[data-whatsapp-phase="send"]').isVisible()) throw new Error(`${label}: a wait the server did not record is drawn as waiting`);
+  // RV-FU-3: moved but not read back — nothing server-owned is made up; the page says it will refresh.
+  await open(page, origin, width, q(lang, 'task=whatsapp&waiting=readfail'));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.locator('#followup-outcome').getByRole('button', { name: new RegExp(t.waiting) }).click();
+  const saved = page.locator('#followup-outcome [data-notice-in-view]');
+  await saved.waitFor();
+  if (!(await saved.textContent()).includes(t.refresh)) throw new Error(`${label}: the unread move does not say the page will refresh`);
+  if (!await page.locator('[data-whatsapp-phase="send"]').isVisible()) throw new Error(`${label}: a made-up waiting state was drawn`);
   await open(page, origin, width, q(lang, 'task=whatsapp&waiting=ok'));
   await page.locator('[data-mode="task"] h1').waitFor();
   await page.locator('#followup-outcome').getByRole('button', { name: new RegExp(t.waiting) }).click();
@@ -363,15 +393,26 @@ async function checkFinder(page, origin, width, lang) {
   await checkBasics(page, label, width, 1);
   if ((await page.locator('button[data-tone="main"]:visible').textContent()).trim() !== t.done) throw new Error(`${label}: the main button is not «${t.done}»`);
   const card = page.locator(`[data-project="${OUR_NORTH}"]`);
+  // Parity C5 (RV-FU-4): the preferences circle stays reachable above the units window.
+  await card.getByRole('button', { name: t.units, exact: true }).click();
+  await page.locator('[data-units-window]').waitFor({ state: 'attached' });
+  const circle = page.getByRole('button', { name: new RegExp(t.prefsCircle) });
+  await circle.waitFor();
+  const onTop = await circle.evaluate((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && el.contains(hit); });
+  if (!onTop) throw new Error(`${label}: the preferences circle is under the units window`);
+  // Closed by tapping outside it (Escape here also reaches the finder's own leave guard, as it did before).
+  await page.locator('.modal-overlay').first().click({ position: { x: 2, y: 2 } });
+  await page.locator('[data-units-window]').waitFor({ state: 'detached' });
   await card.getByRole('button', { name: t.presented }).click();
   await page.waitForFunction((projectId) => window.followupsPreview.records('client_property_options').some((r) => r.data.source_id === projectId && r.data.status === 'presented'), OUR_NORTH);
   const result = card.getByRole('radiogroup');
   await result.waitFor();
   await result.getByRole('radio', { name: t.interested, exact: true }).click();
   await page.waitForFunction((projectId) => window.followupsPreview.records('client_property_options').some((r) => r.data.source_id === projectId && r.data.status === 'interested'), OUR_NORTH);
-  const notice = page.locator('.fu-finder__notice');
+  const notice = card.locator('[data-notice-in-view]');
   await notice.waitFor();
-  if (!await inView(notice.locator('p'))) throw new Error(`${label}: the result message is not where the person works`);
+  await settle(page, `${label}-notice`);
+  if (!await inView(notice)) throw new Error(`${label}: the result message is not where the person works`);
   await checkBasics(page, `${label}-presented`, width, 1);
   // List / map choice stays at the top.
   if (!await page.getByRole('radiogroup', { name: lang === 'ar' ? 'طريقة عرض النتائج' : 'How to show the results' }).isVisible()) throw new Error(`${label}: no list/map choice`);

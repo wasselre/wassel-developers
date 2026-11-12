@@ -6,11 +6,14 @@
 import type { ClientSummaryApi } from '../components/ClientContextCard';
 import type { ProjectSendApi } from '@/lib/projectSend/client';
 import type { FetchFinderArgs, FinderResponse } from '@/lib/matching/projectFinder';
+import type { AppRecord } from '@/types';
 
 export interface FollowupPreviewApis {
   summary?: ClientSummaryApi;
   send?: ProjectSendApi;
   finder?: (args: FetchFinderArgs, signal?: AbortSignal) => Promise<FinderResponse>;
+  /** Reads a follow-up back after a server action (the workspace's read-back). */
+  readRecord?: (recordId: string) => Promise<AppRecord | null>;
 }
 
 export const followupPreviewApis: FollowupPreviewApis = {};

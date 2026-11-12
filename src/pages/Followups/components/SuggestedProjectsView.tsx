@@ -209,11 +209,14 @@ export default function SuggestedProjectsView({
   const records = useAppStore((s) => s.records);
   // Results are said in a message pinned at the top of the results, where the person works (wave 2 rule 6), not a
   // toast: same calls as before, the tone decides how it looks.
-  const [notice, setNotice] = useState<{ text: string; tone: 'plain' | 'success' | 'danger'; id: number } | null>(null);
+  // A card's own action is said inside that card (in view where the person tapped); the rest at the top.
+  const [notice, setNotice] = useState<{ text: string; tone: 'plain' | 'success' | 'danger'; id: number; projectId: string | null } | null>(null);
   const noticeId = useRef(0);
+  const noticeFor = useRef<string | null>(null);
   const addToast = (text: string, tone: string = 'info') => {
     noticeId.current += 1;
-    setNotice({ text, tone: tone === 'error' ? 'danger' : tone === 'success' ? 'success' : 'plain', id: noticeId.current });
+    setNotice({ text, tone: tone === 'error' ? 'danger' : tone === 'success' ? 'success' : 'plain', id: noticeId.current, projectId: noticeFor.current });
+    noticeFor.current = null;
   };
   useEffect(() => {
     if (!notice || notice.tone === 'danger') return;
@@ -624,6 +627,7 @@ export default function SuggestedProjectsView({
     conflict ? saveConflictText(conflict, isAr) : L(ar, en);
 
   async function onSaveOption(item: FinderMatch) {
+    noticeFor.current = item.project_id;
     if (!clientRec?.id) return noClient();
     setSaveStates((s) => ({ ...s, [item.project_id]: 'saving' }));
     const res = await saveClientOption({ clientId: clientRec.id, ...matchToInput(item), addedFrom: 'project_finder' });
@@ -669,6 +673,7 @@ export default function SuggestedProjectsView({
   async function confirmEliminate() {
     if (!eliminateTarget || !clientRec?.id) { setEliminateTarget(null); return; }
     setEliminating(true);
+    noticeFor.current = eliminateTarget.project_id;
     const ensured = await saveClientOption({ clientId: clientRec.id, ...matchToInput(eliminateTarget), addedFrom: 'project_finder' });
     let ok = ensured.ok;
     let conflict = ensured.conflict;
@@ -689,6 +694,7 @@ export default function SuggestedProjectsView({
   }
 
   async function onReactivate(item: FinderMatch) {
+    noticeFor.current = item.project_id;
     if (!clientRec?.id) return noClient();
     const existing = findClientOption(clientRec.id, finderSourceToOptionType(item.source), item.project_id);
     if (!existing) return;
@@ -702,6 +708,7 @@ export default function SuggestedProjectsView({
   // it if new) then applies the status — updateOptionStatus routes 'main_focus'
   // through setMainOption (single active main) and reactivates an eliminated option.
   async function onSetStatus(item: FinderMatch, status: ClientOptionStatus) {
+    noticeFor.current = item.project_id;
     if (!clientRec?.id) return noClient();
     if (status === 'eliminated') { setEliminateNotes(''); setEliminateTarget(item); return; }
     setSaveStates((s) => ({ ...s, [item.project_id]: 'saving' }));
@@ -889,6 +896,7 @@ export default function SuggestedProjectsView({
     chatPdf,
     clientId: clientRec?.id ?? null,
     requirements: searchedRequirements,
+    notice: notice?.projectId === item.project_id ? notice : null,
     ...extra,
   });
   // P1.2: one main button per state — «تم» in the follow-up's finder, «حفظ الخيارات» elsewhere.
@@ -1122,7 +1130,7 @@ export default function SuggestedProjectsView({
       {/* Results */}
       <div ref={scrollRef} className="fu-finder__results">
         <div className="fu-finder__results-inner">
-          {notice && (
+          {notice && !notice.projectId && (
             <div className="fu-finder__notice" key={notice.id}>
               <FuNotice tone={notice.tone} role={notice.tone === 'danger' ? 'alert' : 'status'}>{notice.text}</FuNotice>
             </div>

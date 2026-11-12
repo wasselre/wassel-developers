@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { number as formatNumber } from '@/components/ui/standard/format';
 import { Num } from '@/components/ui/standard/Num';
-import { FuChoice, FuNotice } from '../standard';
+import { FuChoice, FuNotice, FuNoticeInView } from '../standard';
 import '../followups.css';
 
 /**
@@ -85,6 +85,8 @@ interface Props {
    *  result menu beside it offers ONLY main focus / interested / not interested.
    *  The bottom status menu is hidden. */
   presentedMode?: boolean;
+  /** What the last action on this card did, said inside the card and brought into view. */
+  notice?: { text: string; tone: 'plain' | 'success' | 'danger'; id: number } | null;
 }
 
 /** Statuses that mean the option was shown to the client. */
@@ -149,7 +151,7 @@ const asCoord = (v: unknown): number | null => {
 export default function FinderCard({
   item, isAr, onOpenDetails, selected, onToggleSelect, saveState, existingStatus,
   onSetStatus, onSendToClient, onShowOnMap, hideClientActions, chatPdf, clientId, requirements, quick = false, unitsSlot,
-  presentedMode = false,
+  presentedMode = false, notice = null,
 }: Props) {
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const [showWhy, setShowWhy] = useState(false);
@@ -339,6 +341,7 @@ export default function FinderCard({
         )}
       </div>
 
+      {notice && <div className="fu-project__notice"><FuNoticeInView key={notice.id} notice={notice} /></div>}
       {showUnits && <ProjectUnitsModal item={item} isAr={isAr} chatPdf={chatPdf} clientId={clientId} onClose={() => setShowUnits(false)} />}
     </article>
   );

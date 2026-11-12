@@ -45,7 +45,8 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
-import { FuCard, FuNotice, fuRefusal } from './standard';
+import { FuCard, FuNotice, fuRefusal, fuWhen } from './standard';
+import { followupPreviewApis } from './lib/previewApis';
 import './followups.css';
 
 /**
@@ -115,6 +116,8 @@ export default function FollowUpWorkspacePage() {
   // re-fetches the live row; we adopt its fresh version below so a retry in this
   // same mount sends the CURRENT version instead of re-conflicting forever.
   const conflictedRef = useRef(false);
+  // The task moved to waiting on the server but could not be read back: read it before the next save.
+  const staleRef = useRef(false);
   if (record && versionRef.current?.id !== record.id) {
     versionRef.current = { id: record.id, version: record.version ?? null };
     conflictedRef.current = false;
@@ -230,100 +233,155 @@ export default function FollowUpWorkspacePage() {
     navigate({ pathname: location.pathname, search: sp.toString() });
   };
 
-  const handleComplete = async (outcomeKey: string) => {
-    if (saving) return;
-    setSaving(true);
-    setFailure(null);
-    if (!(await prefSave.flush())) {
-      setSaving(false);
-      fail(isAr ? 'لم تُكمَل المتابعة: لم تُحفظ تفضيلات العميل. راجع رسالة التفضيلات ثم أعد المحاولة؛ اختيارك هنا ما زال كما هو.' : 'The follow-up was not completed: the client preferences were not saved. Check the preferences message, then try again; your choices here are kept.');
-      return;
+  /** Read the task back from the server (the preview supplies its own reader); null when it cannot be read. */
+  const readTask = async (): Promise<AppRecord | null> => {
+    try {
+      if (followupPreviewApis.readRecord) return await followupPreviewApis.readRecord(record.id);
+      const { data: fresh, error } = await supabase!.from('records').select('*').eq('id', record.id).single();
+      if (error) return null;
+      return fresh as AppRecord;
+    } catch {
+      return null;
     }
-    // The stamping, validation, save and reverse evidence link all live in
-    // completeFollowUp() — shared with the chat modals and the AI call-result
-    // confirmation popup, so every surface writes `call_result` identically and
-    // the outcome workflows can't see three slightly different shapes.
-    const pcModel = models.find((m) => m.name === 'phone_calls');
-    const result = await completeFollowUp({
-      record,
-      model,
-      draft,
-      outcomeKey,
-      typeKey: ctx.typeKey,
-      currentUserId,
-      clientStage: (ctx.client?.client_stage as string) ?? null,
-      clientStatus: (ctx.client?.client_status as string) ?? null,
-      clientData: ctx.client ?? null,
-      expectedVersion: versionRef.current?.version ?? null,
-      saveRecord,
-      phoneCallsRecords: pcModel ? records[pcModel.id] ?? [] : [],
-    });
-    setSaving(false);
-
-    if (!result.ok) {
-      if (result.reason === 'conflict') {
-        // Only another user's edit re-fetches the row: adopt that version next render so a
-        // retry succeeds. A refusal changed nothing, so there is no newer version to adopt.
-        if (result.conflict.kind === 'version_mismatch') conflictedRef.current = true;
-        fail(saveConflictText(result.conflict, isAr));
-      } else {
-        fail(isAr ? result.message_ar : result.message_en);
-      }
-      return;
-    }
-    addToast(
-      result.queued
-        ? (isAr ? 'تم الحفظ محلياً — سيُزامن لاحقاً.' : 'Saved locally — will sync later.')
-        : (isAr ? 'تم إكمال المتابعة' : 'Follow-up completed'),
-      result.queued ? 'info' : 'success',
-    );
-
-    // A pending AI suggestion for this task is now moot — the rep completed it
-    // by hand. Retire it so the popup doesn't ask them to confirm an outcome
-    // they already recorded themselves.
-    void cancelSuggestionsForFollowup(record.id);
-
-    // Clear the qualification session so the next follow-up can't inherit this
-    // task's working draft / provenance / exceptions.
-    qualificationSession.resetSession(record.id);
-
-    // Return the rep to where they came from (e.g. the Sales Tasks queue, with
-    // its view/filters preserved, or the client page); else the work queue. The
-    // completed task replaces its own entry (C1), so system back does not reopen it.
-    navigate(backTarget, { replace: true });
+  };
+  /** Adopt the server's copy: its data in the working copy, its version for the next save (RV-FU-3). */
+  const adoptTask = (fresh: AppRecord) => {
+    patchDraft(fresh.data as Record<string, unknown>);
+    versionRef.current = { id: fresh.id, version: fresh.version ?? null };
+    staleRef.current = false;
+    useAppStore.setState(st => ({ records: { ...st.records, [record.model_id]: (st.records[record.model_id] ?? []).map(r => r.id === record.id ? fresh : r) } }));
   };
 
-  // Explicit human attestation, checked by the same engine as actual send events.
-  const handleWhatsAppSent = async (chatId: string | null = null) => {
-    if (ctx.typeKey !== 'whatsapp_follow_up' || readOnly || saving) return;
+  type Outcome = { ok: true } | { ok: false; message: string };
+  const failWith = (message: string, action: 'complete' | 'waiting'): Outcome => { fail(message, action); return { ok: false, message }; };
+
+  const handleComplete = async (outcomeKey: string): Promise<Outcome> => {
+    if (saving) return { ok: true };
     setSaving(true);
-    setFailure(null);
     try {
-      await salesRpc('app_sales_mark_waiting', { p_task: record.id, p_chat: chatId });
-    } catch (e) {
-      // BW-1 / RV-FU-1: said in the result card, brought into view, in plain words, with a retry.
-      fail(fuRefusal(e, { ar: 'لم تُنقل المهمة إلى الانتظار', en: 'The task was not moved to waiting' }, lang), 'waiting');
-      setSaving(false);
-      return;
-    }
-    try {
-      const { data: fresh, error } = await supabase!.from('records').select('*').eq('id', record.id).single();
-      if (error) throw new Error(error.message);
-      patchDraft(fresh.data as Record<string, unknown>);
-      useAppStore.setState(st => ({ records: { ...st.records, [record.model_id]: (st.records[record.model_id] ?? []).map(r => r.id === record.id ? fresh as AppRecord : r) } }));
-    } catch {
-      // The task did move; only reading it back failed. Show the waiting step from what the server confirmed.
-      patchDraft({ whatsapp_state: 'message_sent_waiting_response', sent_at: new Date().toISOString() });
+      if (!(await prefSave.flush())) {
+        return failWith(isAr ? 'لم تُكمَل المتابعة: لم تُحفظ تفضيلات العميل. راجع رسالة التفضيلات ثم أعد المحاولة؛ اختيارك هنا ما زال كما هو.' : 'The follow-up was not completed: the client preferences were not saved. Check the preferences message, then try again; your choices here are kept.', 'complete');
+      }
+      // The task changed on the server (moved to waiting) but was not read back: read it first, so the save never
+      // sends a made-up sent_at or an old version (RV-FU-3).
+      let workingDraft = draft;
+      if (staleRef.current) {
+        const fresh = await readTask();
+        if (!fresh) {
+          return failWith(isAr ? 'لم تُكمَل المتابعة: تعذّرت قراءة المهمة بعد نقلها إلى الانتظار. أعد تحميل الصفحة ثم أكمل؛ لم يُحفظ شيء.' : 'The follow-up was not completed: the task could not be read after it moved to waiting. Reload the page, then complete it; nothing was saved.', 'complete');
+        }
+        adoptTask(fresh);
+        workingDraft = { ...draft, ...(fresh.data as Record<string, unknown>), call_result: draft.call_result, actual_datetime: draft.actual_datetime };
+      }
+      // The stamping, validation, save and reverse evidence link all live in
+      // completeFollowUp() — shared with the chat modals and the AI call-result
+      // confirmation popup, so every surface writes `call_result` identically and
+      // the outcome workflows can't see three slightly different shapes.
+      const pcModel = models.find((m) => m.name === 'phone_calls');
+      const result = await completeFollowUp({
+        record,
+        model,
+        draft: workingDraft,
+        outcomeKey,
+        typeKey: ctx.typeKey,
+        currentUserId,
+        clientStage: (ctx.client?.client_stage as string) ?? null,
+        clientStatus: (ctx.client?.client_status as string) ?? null,
+        clientData: ctx.client ?? null,
+        expectedVersion: versionRef.current?.version ?? null,
+        saveRecord,
+        phoneCallsRecords: pcModel ? records[pcModel.id] ?? [] : [],
+      });
+
+      if (!result.ok) {
+        if (result.reason === 'conflict') {
+          // Only another user's edit re-fetches the row: adopt that version next render so a
+          // retry succeeds. A refusal changed nothing, so there is no newer version to adopt.
+          if (result.conflict.kind === 'version_mismatch') conflictedRef.current = true;
+          return failWith(saveConflictText(result.conflict, isAr), 'complete');
+        }
+        return failWith(isAr ? result.message_ar : result.message_en, 'complete');
+      }
+      setFailure(null);
+      addToast(
+        result.queued
+          ? (isAr ? 'تم الحفظ محلياً — سيُزامن لاحقاً.' : 'Saved locally — will sync later.')
+          : (isAr ? 'تم إكمال المتابعة' : 'Follow-up completed'),
+        result.queued ? 'info' : 'success',
+      );
+
+      // A pending AI suggestion for this task is now moot — the rep completed it
+      // by hand. Retire it so the popup doesn't ask them to confirm an outcome
+      // they already recorded themselves.
+      void cancelSuggestionsForFollowup(record.id);
+
+      // Clear the qualification session so the next follow-up can't inherit this
+      // task's working draft / provenance / exceptions.
+      qualificationSession.resetSession(record.id);
+
+      // Return the rep to where they came from (e.g. the Sales Tasks queue, with
+      // its view/filters preserved, or the client page); else the work queue. The
+      // completed task replaces its own entry (C1), so system back does not reopen it.
+      navigate(backTarget, { replace: true });
+      return { ok: true };
     } finally {
       setSaving(false);
     }
-    setNotice({ text: isAr ? 'نقلنا المهمة إلى الانتظار: بانتظار رد العميل.' : 'Moved to waiting: waiting for the customer’s reply.', tone: 'success' });
+  };
+
+  // Explicit human attestation, checked by the same engine as actual send events.
+  // app_sales_mark_waiting answers with the task it moved: this task (confirmed), another of the client's open
+  // WhatsApp tasks (the oldest), or nothing when this wait was already recorded (RV-FU-3).
+  const handleWhatsAppSent = async (chatId: string | null = null): Promise<Outcome> => {
+    if (ctx.typeKey !== 'whatsapp_follow_up' || readOnly || saving) return { ok: true };
+    setSaving(true);
+    try {
+      let moved: unknown;
+      try {
+        moved = await salesRpc<unknown>('app_sales_mark_waiting', { p_task: record.id, p_chat: chatId });
+      } catch (e) {
+        // BW-1 / RV-FU-1: said in the result card, brought into view, in plain words, with a retry.
+        return failWith(fuRefusal(e, { ar: 'لم تُنقل المهمة إلى الانتظار', en: 'The task was not moved to waiting' }, lang), 'waiting');
+      }
+      setFailure(null);
+      const movedId = typeof moved === 'string' && moved ? moved : null;
+      if (!movedId) {
+        setNotice({ text: isAr ? 'لم يتغير شيء: سُجّل انتظار رد العميل لهذه المحاولة من قبل.' : 'Nothing changed: waiting for this attempt was already recorded.', tone: 'plain' });
+        return { ok: true };
+      }
+      if (movedId !== record.id) {
+        const other = (useAppStore.getState().records[record.model_id] ?? []).find((r) => r.id === movedId);
+        const due = other ? fuWhen(other.data.scheduled_datetime, lang) : '';
+        setNotice({
+          text: isAr
+            ? `نُقلت إلى الانتظار مهمة واتساب أخرى لهذا العميل (الأقدم المفتوحة${due ? `، المستحقة ${due}` : ''})، لا هذه المهمة.`
+            : `Another of this client's WhatsApp tasks moved to waiting (the oldest open one${due ? `, due ${due}` : ''}), not this one.`,
+          tone: 'plain',
+        });
+        return { ok: true };
+      }
+      // Confirmed: read the task back (once more if the first read fails) and adopt the server's copy.
+      const fresh = (await readTask()) ?? (await readTask());
+      if (fresh) {
+        adoptTask(fresh);
+        setNotice({ text: isAr ? 'نقلنا المهمة إلى الانتظار: بانتظار رد العميل.' : 'Moved to waiting: waiting for the customer’s reply.', tone: 'success' });
+        return { ok: true };
+      }
+      // Saved on the server but not read back: nothing server-owned is made up here. The page reads the task
+      // again shortly, and before any completion.
+      staleRef.current = true;
+      setNotice({ text: isAr ? 'حُفظ انتظار رد العميل. ستُحدَّث الصفحة بحالة المهمة بعد قليل.' : 'Waiting for the customer’s reply is saved. The page will refresh the task shortly.', tone: 'plain' });
+      window.setTimeout(() => { void readTask().then((later) => { if (later && staleRef.current) adoptTask(later); }); }, 3000);
+      return { ok: true };
+    } finally {
+      setSaving(false);
+    }
   };
 
   // "Waiting for reply" without opening the composer — for when the rep already
   // messaged from the chat. Parks the task in the same waiting state (arms the
   // 24h escalation), keeping any existing chat link as evidence.
-  const handleMarkWaiting = () => handleWhatsAppSent(null);
+  const handleMarkWaiting = () => { void handleWhatsAppSent(null); };
 
   // The reservation tool closed: the draft reservation (if one was created)
   // completed this task in the database. Reload it and go back when done.
@@ -492,9 +550,11 @@ export default function FollowUpWorkspacePage() {
         onRequestReservation={ctx.clientId ? () => setShowReservation(true) : undefined}
         failure={failure}
         onRetryFailure={async () => {
-          if (failure?.action === 'waiting') { await handleWhatsAppSent(null); return; }
+          // BW-1: a retry that fails again rejects, so the banner stays and says so.
           const outcome = typeof draft.call_result === 'string' ? draft.call_result : null;
-          if (outcome) await handleComplete(outcome);
+          const result = failure?.action === 'waiting' ? await handleWhatsAppSent(null)
+            : outcome ? await handleComplete(outcome) : { ok: true as const };
+          if (!result.ok) throw new Error(result.message);
         }}
         onCloseFailure={() => setFailure(null)}
         notice={notice}

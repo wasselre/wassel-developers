@@ -479,6 +479,11 @@
   cursor: pointer;
 }
 
+.fu-corner--over-units {
+  /* The preferences circle stays above the units window (old dialogs' tier, z 50); every other pop-up hides it. */
+  z-index: 55;
+}
+
 .fu-corner--end {
   inset-inline-end: var(--standard-space-24);
   bottom: calc(var(--standard-space-24) + var(--standard-frame-bottom, 0px));
@@ -1017,4 +1022,8 @@
   height: 10px;
   margin-top: 8px;
   border-radius: 999px;
+}
+
+.fu-project__notice {
+  padding: 0 var(--standard-space-16) var(--standard-space-16);
 }

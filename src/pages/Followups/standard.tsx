@@ -132,16 +132,18 @@ const OPEN_DIALOG = '.standard-overlay, .modal-overlay, [role="dialog"], [aria-m
  * Whether any pop-up is open on the page (P3.6). The corner buttons hide while one is, so no page action is offered
  * over a dialog and nothing opens underneath another one (UI-FU-1, BW-2).
  */
-export function useAnyDialogOpen() {
+export function useAnyDialogOpen(except?: string) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
-    const update = () => setOpen(!!document.querySelector(OPEN_DIALOG));
+    // `except` names a dialog that does not count (it holds or is the matching element).
+    const counts = (element: Element) => !except || !(element.matches(except) || element.querySelector(except));
+    const update = () => setOpen([...document.querySelectorAll(OPEN_DIALOG)].some(counts));
     update();
     const observer = new MutationObserver(update);
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, []);
+  }, [except]);
   return open;
 }
 

@@ -40,6 +40,8 @@ export default function ProjectUnitsModal({
 
   return (
     <Modal open onClose={onClose} title={isAr ? `وحدات المشروع — ${item.project_name}` : `Project units — ${item.project_name}`} maxWidth="max-w-6xl">
+      {/* Marks this pop-up as the units window: the preferences circle stays above it (ClientPrefsFab). */}
+      <span data-units-window hidden />
       <UnitsInventory projectId={allProjectId} projectName={item.project_name} isAr={isAr} chatPdf={chatPdf} clientId={clientId} />
     </Modal>
   );

@@ -53,7 +53,8 @@ if (!import.meta.env.DEV) throw new Error('The follow-ups preview is development
  *   ?status=loading|empty|failed|no-access          the five states (S1–S4)
  *   ?access=view                                    may view the task but not edit it
  *   ?save=fail                                      every save is refused, to show the failure messages
- *   ?waiting=ok                                     «بانتظار رد العميل» is accepted (it is refused otherwise)
+ *   ?waiting=ok|none|readfail                       «بانتظار رد العميل» moves this task / changes nothing / moves it but
+ *                                                   cannot be read back (it is refused otherwise)
  *   ?lang=en                                        English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
@@ -102,8 +103,21 @@ installSalesPreviewRpc(async (name, args) => {
   }
   if (name === 'app_sales_mark_waiting') {
     asked.waiting += 1;
-    // ?waiting=ok: the move is accepted; otherwise it is refused, as the database would refuse it.
-    if (params.get('waiting') === 'ok') return null;
+    // As app_sales_mark_waiting answers: ?waiting=ok moves this task and returns its id (readfail: the read-back then
+    // fails); ?waiting=none returns null (this wait was already recorded); otherwise the database refuses it.
+    const mode = params.get('waiting');
+    if (mode === 'none') return null;
+    if (mode === 'ok' || mode === 'readfail') {
+      const taskId = String(args.p_task);
+      useAppStore.setState((state) => {
+        const m = state.models.find((x) => x.name === 'followups');
+        if (!m) return {};
+        return { records: { ...state.records, [m.id]: (state.records[m.id] ?? []).map((r) => (r.id === taskId
+          ? { ...r, version: (r.version ?? 1) + 1, data: { ...r.data, whatsapp_state: 'message_sent_waiting_response', sent_at: new Date().toISOString() } }
+          : r)) } };
+      });
+      return taskId;
+    }
     throw new Error('permission denied for function app_sales_mark_waiting');
   }
   throw new Error(`The follow-ups preview has no ${name}.`);
@@ -124,6 +138,12 @@ installNextActionPreviewRpc(async (name) => {
   throw new Error(`The follow-ups preview has no ${name}.`);
 });
 installFollowupPreviewApis({
+  readRecord: async (recordId) => {
+    if (params.get('waiting') === 'readfail') throw new Error('The preview cannot read the task back.');
+    const state = useAppStore.getState();
+    const m = state.models.find((x) => x.name === 'followups');
+    return m ? state.records[m.id]?.find((r) => r.id === recordId) ?? null : null;
+  },
   summary: {
     load: async () => ({ summary: SAMPLE_SUMMARY[language], covered_until: new Date(Date.now() - 2 * 3_600_000).toISOString(), generated_at: null, mode: 'full', stale: false, pending: false, last_error: null, waiting_for: null, ask_admins: [] }),
     refresh: async () => undefined,

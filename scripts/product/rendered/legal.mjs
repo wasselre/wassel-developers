@@ -168,6 +168,15 @@ async function checkBasics(page, label, width, expectedMain) {
   return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
 }
 
+/** UI-LEGAL-5: an irreversible sheet's button is the red one inside it, and focus starts on its text box. */
+async function checkDangerSheet(page, sheet, label, width, action) {
+  await checkBasics(page, label, width, 1);
+  const button = sheet.locator('button[data-tone="danger"]');
+  if (await button.count() !== 1 || (await button.textContent()).trim() !== action) throw new Error(`${label}: the irreversible button is not the red «${action}»`);
+  if (await sheet.locator('button[data-tone="main"]').count()) throw new Error(`${label}: the sheet also has a main button`);
+  if (!await page.evaluate(() => ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName ?? ''))) throw new Error(`${label}: focus does not start on the text box`);
+}
+
 const param = (page, name) => new URL(page.url()).searchParams.get(name);
 const mainText = async (page) => (await page.locator('button[data-tone="main"]:visible').first().textContent()).trim();
 
@@ -188,14 +197,15 @@ async function checkReview(page, origin, width, lang) {
   const counts = (await page.locator('.standard-list-controls__view-count').allTextContents()).map(Number);
   const titleCount = Number(await page.locator('.standard-page-top__count').textContent());
   if (titleCount !== counts.reduce((a, b) => a + b, 0)) throw new Error(`${label}: the title says ${titleCount}, the views ${counts.join('+')}`);
-  // L1.3 / L6.1: the late request is first, with a red edge and words, and the next line names it with «فتح».
-  const firstRow = page.locator(phone ? '.standard-data-list__card' : '.standard-data-list__table tbody tr').first();
-  if (!(await firstRow.textContent()).includes('LR-0013')) throw new Error(`${label}: the late request is not first`);
-  const edge = await firstRow.evaluate((e) => getComputedStyle(e.querySelector('td') ?? e).borderInlineStartColor);
+  // L1.3 / L6.1: the late request comes first, as the «ابدأ بهذا» line, with a red edge and words; O1: the list
+  // below does not repeat it.
+  const next = page.locator('.legal-next');
+  if (!(await next.textContent()).includes('LR-0013')) throw new Error(`${label}: the late request is not first`);
+  const edge = await next.evaluate((e) => getComputedStyle(e).borderInlineStartColor);
   if (edge !== DANGER) throw new Error(`${label}: the late request has no red edge (${edge})`);
-  const reason = (await firstRow.locator('.standard-data-list__late-reason').textContent()).trim();
+  const reason = (await next.locator('.standard-status-chip--danger').textContent()).trim();
   if (!(ar ? /متأخر 3 أيام/ : /3 days late/).test(reason)) throw new Error(`${label}: the late reason reads «${reason}»`);
-  if (!(await page.locator('.legal-next').textContent()).includes('LR-0013')) throw new Error(`${label}: the next line does not name LR-0013`);
+  if ((await page.locator('.standard-data-list').textContent()).includes('LR-0013')) throw new Error(`${label}: the list repeats the «ابدأ بهذا» item`);
   if (await mainText(page) !== (ar ? 'فتح' : 'Open')) throw new Error(`${label}: the main button is «${await mainText(page)}»`);
   const basics = await checkBasics(page, label, width, 1);
   if (!ar) {
@@ -231,7 +241,7 @@ async function checkReview(page, origin, width, lang) {
   // Clearance: a row opens its agreement; back returns to the same view.
   await page.locator('.standard-list-controls__view', { hasText: 'بانتظار الإجازة' }).click();
   await page.locator('#legal-lane-title', { hasText: 'بانتظار الإجازة' }).waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: /^فتح LA-0004/ }).first().click();
+  await page.locator('.legal-next').getByRole('button', { name: 'فتح', exact: true }).click();
   await page.locator('#destination-title').waitFor({ state: 'visible' });
   if (await page.locator('[data-open]').getAttribute('data-open') !== 'a2') throw new Error(`${label}: the clearance row did not open its agreement`);
   await page.getByRole('button', { name: 'رجوع', exact: true }).click();
@@ -255,7 +265,7 @@ async function checkReview(page, origin, width, lang) {
   const sheet = page.getByRole('dialog');
   await sheet.waitFor({ state: 'visible' });
   if (!(await sheet.textContent()).includes('لا يمكن التراجع عن الرفض')) throw new Error(`${label}: refusing does not say it cannot be undone`);
-  await checkBasics(page, `${label}-refuse`, width, 2);
+  await checkDangerSheet(page, sheet, `${label}-refuse`, width, 'رفض');
   await sheet.getByRole('button', { name: 'رفض', exact: true }).click();
   await sheet.locator('.standard-field__error, [role="alert"]').first().waitFor({ state: 'visible' });
   await sheet.getByRole('textbox').fill('ليست من اختصاص الشؤون القانونية (تجريبي)');
@@ -345,8 +355,8 @@ async function checkRequests(page, origin, width, lang) {
   await page.getByRole('button', { name: 'إغلاق', exact: true }).first().click();
   const sheet = page.getByRole('dialog', { name: 'إغلاق الطلب' });
   await sheet.waitFor({ state: 'visible' });
-  if (!(await sheet.textContent()).includes('لا يمكن فتحه أو تغييره')) throw new Error(`${label}: closing does not say what is lost`);
-  await checkBasics(page, `${label}-close`, width, 2);
+  if (!(await sheet.textContent()).includes('لا يمكن فتحه أو تغيير حالته')) throw new Error(`${label}: closing does not say what is lost`);
+  await checkDangerSheet(page, sheet, `${label}-close`, width, 'إغلاق الطلب');
   await sheet.getByRole('button', { name: 'إغلاق الطلب', exact: true }).click();
   await sheet.locator('.standard-field__error, [role="alert"]').first().waitFor({ state: 'visible' });
   await sheet.getByRole('textbox').fill('أُجيب عنه في اجتماع (تجريبي)');
@@ -407,6 +417,8 @@ async function checkRequesterAndFailures(page, origin, width) {
   await checkBasics(page, label, width, 1);
   await page.locator('button[data-tone="main"]:visible').click();
   const sheet = page.getByRole('dialog', { name: 'الرد على الشؤون القانونية' });
+  await sheet.waitFor({ state: 'visible' });
+  if (!(await sheet.textContent()).includes('ما رقم العقد')) throw new Error(`${label}: the reply sheet does not show Legal's question`);
   await sheet.getByRole('textbox').fill('رقم العقد 778، وآخر إشعار في سبتمبر (تجريبي)');
   await sheet.getByRole('button', { name: 'إرسال', exact: true }).click();
   await sheet.waitFor({ state: 'detached' });
@@ -424,7 +436,18 @@ async function checkRequesterAndFailures(page, origin, width) {
   await release.locator('.standard-failure-banner').waitFor({ state: 'visible' });
   if (await release.getByRole('textbox').inputValue() !== 'ملخص للمراجعة (تجريبي)') throw new Error(`${label}: a refused release lost the text`);
   if (!(await release.locator('.standard-failure-banner').textContent()).includes('ما كتبته ما زال هنا')) throw new Error(`${label}: the refusal does not say the text is safe`);
-  console.log(`ok ${label}: the requester's next step «الرد» is the main button, no private notes, two views only; the reply moves the request on; a refused release keeps the text and says so`);
+  // UI-LEGAL-3: a stale refusal reads the request again and keeps the text, so «إعادة المحاولة» goes through.
+  await open(page, origin, width, '?screen=requests&fail=stale&open=r2');
+  await page.getByRole('button', { name: 'إغلاق', exact: true }).first().click();
+  const close = page.getByRole('dialog', { name: 'إغلاق الطلب' });
+  await close.getByRole('textbox').fill('أُجيب عنه (تجريبي)');
+  await close.getByRole('button', { name: 'إغلاق الطلب', exact: true }).click();
+  await close.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+  if (await close.getByRole('textbox').inputValue() !== 'أُجيب عنه (تجريبي)') throw new Error(`${label}: a stale refusal lost the text`);
+  await close.getByRole('button', { name: 'إعادة المحاولة', exact: true }).click();
+  await close.waitFor({ state: 'detached' });
+  await page.locator('.legal-facts .standard-status-chip', { hasText: 'مغلق' }).waitFor({ state: 'visible' });
+  console.log(`ok ${label}: the requester's next step «الرد» is the main button, no private notes, two views only; the reply moves the request on; a refused release keeps the text and says so; the reply sheet shows Legal's question; a stale close keeps the text and its retry goes through`);
 }
 
 const STATES = {

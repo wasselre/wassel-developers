@@ -9,7 +9,7 @@
  * with late requests first. `?open=<id>` opens one request in the section's place, with «الطلبات» back to the list as
  * it was (F5); `?new=1` opens the new-request form. PARITY.md in the job folder lists what is kept.
  */
-import { useContext, useMemo, useRef, useState } from 'react';
+import { useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -31,6 +31,7 @@ import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { LegalApiContext, requestKey, type LegalRequest, type LegalRequestDetail, type RequestStatus } from '@/lib/legal/api';
 import { DECISION, HISTORY_ACTION, ORIGIN, REQUEST_KIND, REQUEST_STATUS, legalError, personName, riyadhToday, word } from '@/lib/legal/labels';
+import { refusalCode } from '@/lib/parties/errors';
 import HrTermsPanel from './HrTermsPanel';
 import { useLegalLoad } from './parts';
 import {
@@ -345,6 +346,8 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
   const [reviewer, setReviewer] = useState('');
   const [loadFailures, setLoadFailures] = useState(0);
   const action = useLegalAction();
+  const latest = useRef<LegalRequestDetail | null>(null);
+  latest.current = r;
   const Back = backIcon(standardDirection(language));
   const back = (
     <div className="legal-tools">
@@ -370,15 +373,21 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
     );
   }
   const done = (x: unknown) => { setData(x as LegalRequestDetail); onChanged(); };
-  const doAct = (name: string, fields: Record<string, unknown>) => api.requestAct(r.id, r.version, name, fields).then(done);
+  // UI-LEGAL-3: each act sends the version read last; a stale refusal reads the request again (the sheet and its text
+  // stay), so «إعادة المحاولة» sends the new version.
+  const doAct = (name: string, fields: Record<string, unknown>) => api.requestAct(r.id, latest.current?.version ?? r.version, name, fields).then(done, async (error) => {
+    if (refusalCode(error) === 'stale_version') await reload();
+    throw error;
+  });
   const main = mainRequestAction(r);
   const tone = (key: 'reply' | 'release' | 'assign') => (main === key ? 'main' as const : 'secondary' as const);
   const days = OPEN_REQUEST.has(r.status) ? daysLate(r.due_on, riyadhToday()) : 0;
   const handoffOpen = Boolean(r.handoff && ['open', 'accepted'].includes(r.handoff.status));
-  const sheets: Record<RequestSheet, { title: string; label: string; action: string; long?: boolean; initial?: string; consequence?: string; submit: (v: string) => Promise<unknown> }> = {
+  const sheets: Record<RequestSheet, { title: string; label: string; action: string; long?: boolean; initial?: string; context?: ReactNode; consequence?: string; danger?: boolean; submit: (v: string) => Promise<unknown> }> = {
     ask_info: { title: t('طلب معلومات', 'Ask for information'), label: t('ما المعلومة الناقصة؟', 'What is missing?'), action: t('إرسال', 'Send'), long: true,
       submit: (v) => doAct('ask_info', { question: v }) },
     reply: { title: t('الرد على الشؤون القانونية', 'Reply to Legal'), label: t('ردك', 'Your reply'), action: t('إرسال', 'Send'), long: true,
+      context: r.info_question ? <p><strong>{t('طلبت الشؤون القانونية', 'Legal asked')}:</strong> <span className="legal-text">{r.info_question}</span></p> : undefined,
       submit: (v) => doAct('reply', { reply: v }) },
     release: { title: t('إتاحة الملخص لمقدّم الطلب', 'Release a summary to the requester'), label: t('ما يقرؤه مقدّم الطلب (دون الملاحظات الخاصة)', 'What the requester may read (no private notes)'),
       action: t('إتاحة', 'Release'), long: true, initial: r.summary ?? '', submit: (v) => doAct('release', { summary: v }) },
@@ -391,12 +400,12 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
       label: handoffOpen ? t('سبب الإغلاق (يقرؤه المرسِل)', 'Why it is closed (the sending workspace reads it)') : t('سبب الإغلاق', 'Why it is closed'),
       action: t('إغلاق الطلب', 'Close the request'),
       consequence: handoffOpen
-        ? t('يُغلق الطلب ولا يمكن فتحه أو تغييره بعد ذلك، ويقرأ المرسِل السبب.', 'The request closes and cannot be reopened or changed afterwards; the sending workspace reads the reason.')
-        : t('يُغلق الطلب ولا يمكن فتحه أو تغييره بعد ذلك.', 'The request closes and cannot be reopened or changed afterwards.'),
-      submit: (v) => doAct('close', { reason: v }) },
+        ? t('يُغلق الطلب ولا يمكن فتحه أو تغيير حالته بعد ذلك، ويقرأ المرسِل السبب.', 'The request closes; it cannot be reopened and its status cannot change afterwards. The sending workspace reads the reason.')
+        : t('يُغلق الطلب ولا يمكن فتحه أو تغيير حالته بعد ذلك.', 'The request closes; it cannot be reopened and its status cannot change afterwards.'),
+      danger: true, submit: (v) => doAct('close', { reason: v }) },
     withdraw: { title: t('سحب الطلب', 'Withdraw'), label: t('سبب السحب', 'Why it is withdrawn'), action: t('سحب', 'Withdraw'),
-      consequence: t('يُسحب الطلب ولا يمكن إرجاعه أو تغييره بعد ذلك.', 'The request is withdrawn and cannot be brought back or changed afterwards.'),
-      submit: (v) => doAct('withdraw', { reason: v }) },
+      consequence: t('يُسحب الطلب ولا يمكن إرجاعه أو تغيير حالته بعد ذلك.', 'The request is withdrawn; it cannot be brought back and its status cannot change afterwards.'),
+      danger: true, submit: (v) => doAct('withdraw', { reason: v }) },
   };
   const open = sheet ? sheets[sheet] : null;
   const statusChip = <StatusChip tone={requestTone(r.status)}>{word(REQUEST_STATUS, r.status, isAr)}</StatusChip>;
@@ -521,7 +530,9 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
           action={open.action}
           long={open.long}
           initial={open.initial}
+          context={open.context}
           consequence={open.consequence}
+          danger={open.danger}
           onSubmit={open.submit}
           onClose={() => setSheet(null)}
         />

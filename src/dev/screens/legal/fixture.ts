@@ -128,6 +128,7 @@ export function buildLegalFixture({ role = 'lead', status = 'ready', fail = '', 
   };
   const people = [ME, REVIEWER];
   let nextNumber = 20;
+  let staleDone = false;
 
   const today = (): Today => ({
     today: day(0), notice_days: 14, legal_on: true, system_owner: false,
@@ -167,6 +168,8 @@ export function buildLegalFixture({ role = 'lead', status = 'ready', fail = '', 
     },
     requestAct: async (id, version, name, fields = {}) => {
       const failed = failing('stale_version'); if (failed) return failed;
+      // ?fail=stale: a colleague changed the request just before the first act, so it is refused once as stale.
+      if (fail === 'stale' && !staleDone) { staleDone = true; touch(id, {}); throw new Error('stale_version: preview'); }
       const r = requests.find((x) => x.id === id);
       if (!r) throw new Error('not_found: request');
       if (r.version !== version) throw new Error('stale_version: preview');

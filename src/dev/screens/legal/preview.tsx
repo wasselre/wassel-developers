@@ -27,6 +27,7 @@ if (!import.meta.env.DEV) throw new Error('The Legal design preview is developme
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4)
  *   ?lang=en                                 English
  *   ?fail=act                                every action is refused by the sample server
+ *   ?fail=stale                              the first action on a request is refused as changed by someone else
  *   ?many=1                                  more requests than one read returns (counts become «+200»)
  *   ?reach=team                              the receiving permission below «الكل» (the incoming note shows)
  *   ?open=<id>, ?new=1                       open a request, or the new-request form (requests screen)

@@ -40,6 +40,10 @@ export interface QueueRow extends DataRow {
   code: string;
   title: string;
   detail: string;
+  /** An incoming handoff's own facts (UI-LEGAL-2): the workspace it came from, who sent which version, when. */
+  from: string;
+  sender: string;
+  when: string;
   /** Why an incoming handoff cannot be taken on by this person. */
   why: string;
   due: string | null;
@@ -63,13 +67,13 @@ export function queueRows(lane: QueueLane, data: QueueData, ctx: { language: Sta
   const request = (r: LegalRequest, detail: string): QueueRow => {
     const days = OPEN_REQUEST.has(r.status) ? daysLate(r.due_on, ctx.today) : 0;
     return {
-      id: `request-${r.id}`, code: r.number, title: r.subject, detail, why: '', due: r.due_on,
+      id: `request-${r.id}`, code: r.number, title: r.subject, detail, from: '', sender: '', when: '', why: '', due: r.due_on,
       status: { label: word(REQUEST_STATUS, r.status, isAr), tone: requestTone(r.status) },
       late: lateText(days, ctx.language), open: `/legal/requests?open=${r.id}`,
     };
   };
   const agreement = (a: Agreement, detail: string): QueueRow => ({
-    id: `agreement-${a.id}`, code: a.number, title: a.title, detail, why: '', due: null,
+    id: `agreement-${a.id}`, code: a.number, title: a.title, detail, from: '', sender: '', when: '', why: '', due: null,
     status: { label: word(AGREEMENT_STATUS, a.status, isAr), tone: agreementTone(a.status) }, late: '', open: `/legal/agreements?open=${a.id}`,
   });
   const requester = (r: LegalRequest) => personName(r.requester, isAr);
@@ -91,6 +95,10 @@ export function queueRows(lane: QueueLane, data: QueueData, ctx: { language: Sta
       return (data.incoming ?? []).map((h) => ({
         id: `handoff-${h.id}`, code: '', title: isAr ? h.label_ar : h.label_en,
         detail: `${word(ORIGIN, h.from_kind, isAr)} · ${t('النسخة', 'version')} ${h.source_version} · ${personName(h.opened_by, isAr)} · ${momentText(h.opened_at, ctx.language, ctx.now)}`,
+        // «من المشتريات» under the label «الإحالة من» would say «من» twice: the workspace's name alone.
+        from: word(ORIGIN, h.from_kind, isAr).replace(/^(من |From )/, ''),
+        sender: `${personName(h.opened_by, isAr)} · ${t('النسخة', 'version')} ${h.source_version}`,
+        when: momentText(h.opened_at, ctx.language, ctx.now),
         why: h.can.answer ? '' : !h.receiver_on ? RECEIVER_OFF_WORDS[isAr ? 0 : 1]
           : h.opened_by?.id === ctx.me ? t('أرسلتها بنفسك، فيستلمها زميل.', 'You sent it, so a colleague takes it on.')
             : t('يحتاج استلامها صلاحية الاستلام بمستوى «الكل».', 'Taking it on needs the receiving permission at “All”.'),
@@ -215,24 +223,28 @@ export default function ReviewQueuePage() {
   };
   const detailLabel: Record<QueueLane, string> = {
     mine: t('ما هو', 'What it is'), clear: t('المراجع', 'Reviewer'), verify: t('رفعها', 'Uploaded by'),
-    incoming: t('من', 'From'), unassigned: t('مقدّم الطلب', 'Requester'),
+    incoming: t('الإحالة من', 'Sent from'), unassigned: t('مقدّم الطلب', 'Requester'),
   };
   const columns: DataColumn<QueueRow>[] = [
     {
       key: 'title', label: lane === 'incoming' ? t('الإحالة', 'Handoff') : t('الرقم والعنوان', 'Number and title'), kind: 'text', primary: true, phone: 'title',
       value: (row) => `${row.code} ${row.title}`.trim(),
-      render: (row) => <span className="legal-row-title">{row.code && <Code>{row.code}</Code>}<span>{row.title}</span></span>,
-    },
-    {
-      key: 'detail', label: lane ? detailLabel[lane] : '', kind: 'text', phone: 'fact',
-      value: (row) => row.detail,
       render: (row) => (
-        <span className="legal-row-detail">
-          <Num>{row.detail || '—'}</Num>
+        <span className="legal-row-title">
+          {row.code && <Code>{row.code}</Code>}<span>{row.title}</span>
           {row.why && <span className="legal-row-detail__why">{row.why}</span>}
         </span>
       ),
     },
+    ...(lane === 'incoming' ? [
+      { key: 'from', label: t('الإحالة من', 'Sent from'), kind: 'text' as const, phone: 'fact' as const, value: (row: QueueRow) => row.from },
+      { key: 'sender', label: t('أرسلها', 'Sent by'), kind: 'text' as const, phone: 'fact' as const, value: (row: QueueRow) => row.sender },
+      { key: 'when', label: t('وصلت', 'Arrived'), kind: 'text' as const, phone: 'fact' as const, value: (row: QueueRow) => row.when },
+    ] : [{
+      key: 'detail', label: lane ? detailLabel[lane] : '', kind: 'text' as const, phone: 'fact' as const,
+      value: (row: QueueRow) => row.detail,
+      render: (row: QueueRow) => <Num>{row.detail || '—'}</Num>,
+    }]),
     ...(lane === 'mine' || lane === 'unassigned' ? [{
       key: 'due', label: t('مطلوب قبل', 'Needed by'), kind: 'date' as const, phone: 'fact' as const, value: (row: QueueRow) => row.due,
     }] : []),
@@ -265,6 +277,7 @@ export default function ReviewQueuePage() {
       >
         <div className="legal-screen">
           <SavedViews views={shown.map((key) => ({ key, label: viewLabel[key], count: countLabel(counts[key], capped[key]) }))} active={lane ?? ''} onChange={list.setView} />
+          {lane && <h2 id="legal-lane-title" className="legal-lane-title">{laneTitle[lane]} <Num className="legal-lane-title__count">{rows.length}</Num></h2>}
           <ListControls
             views={[]}
             activeView={lane ?? ''}
@@ -293,7 +306,6 @@ export default function ReviewQueuePage() {
               onClose={() => setClosedFailure(loadError)}
             />
           )}
-          {lane && <h2 id="legal-lane-title" className="legal-lane-title">{laneTitle[lane]} <Num className="legal-lane-title__count">{rows.length}</Num></h2>}
           {lane === 'incoming' && narrowReach && <p className="legal-note">{INCOMING_SCOPE_WORDS[isAr ? 0 : 1]}</p>}
           {next && (
             <section className={`legal-next${next.late ? ' legal-next--late' : ''}`} aria-labelledby="legal-next-title">
@@ -307,12 +319,18 @@ export default function ReviewQueuePage() {
                 </span>
               </div>
               {next.handoff
-                ? <Button tone="main" icon={<icons.check />} busy={action.busy} fullWidth={narrow} onClick={() => takeOn(next.handoff!)}>{t('استلام', 'Take on')}</Button>
+                ? (
+                  // The item is not repeated in the list below (O1), so both of its row actions are here.
+                  <span className="legal-next__actions">
+                    <Button tone="main" icon={<icons.check />} busy={action.busy} fullWidth={narrow} onClick={() => takeOn(next.handoff!)}>{t('استلام', 'Take on')}</Button>
+                    <Button tone="secondary" icon={<icons.close />} fullWidth={narrow} aria-haspopup="dialog" onClick={() => setRefusing(next.handoff!)}>{t('ليست للشؤون القانونية', 'Not for Legal')}</Button>
+                  </span>
+                )
                 : <Button tone="main" icon={<icons.fileText />} fullWidth={narrow} onClick={() => openRow(next)}>{t('فتح', 'Open')}</Button>}
             </section>
           )}
-          <DataList
-            rows={rows}
+          {(!next || rows.length > 1) && <DataList
+            rows={next ? rows.filter((row) => row.id !== next.id) : rows}
             columns={columns}
             onOpen={openRow}
             lateReason={(row) => row.late || undefined}
@@ -324,7 +342,7 @@ export default function ReviewQueuePage() {
             limit={list.limit}
             onLimitChange={list.setLimit}
             empty={{ text: lane ? emptyLine[lane] : '' }}
-          />
+          />}
         </div>
       </ScreenState>
       {viewing?.handoff && (
@@ -339,7 +357,11 @@ export default function ReviewQueuePage() {
         >
           <div className="legal-sheet">
             <span><StatusChip tone={viewing.status.tone}>{viewing.status.label}</StatusChip></span>
-            <p className="legal-meta"><Num>{viewing.detail}</Num></p>
+            <div className="legal-facts">
+              <span className="legal-fact"><span className="legal-fact__label">{t('الإحالة من', 'Sent from')}</span><span>{viewing.from}</span></span>
+              <span className="legal-fact"><span className="legal-fact__label">{t('أرسلها', 'Sent by')}</span><Num>{viewing.sender}</Num></span>
+              <span className="legal-fact"><span className="legal-fact__label">{t('وصلت', 'Arrived')}</span><Num>{viewing.when}</Num></span>
+            </div>
             {viewing.why && <p className="legal-note">{viewing.why}</p>}
           </div>
         </Overlay>
@@ -350,6 +372,7 @@ export default function ReviewQueuePage() {
           title={`${t('ليست للشؤون القانونية', 'Not for Legal')} · ${isAr ? refusing.label_ar : refusing.label_en}`}
           label={t('السبب (يقرؤه المرسل)', 'Reason (the sender reads it)')}
           action={t('رفض', 'Refuse')}
+          danger
           consequence={t('تُرفض هذه الإحالة وتعود إلى المرسِل مع السبب، ولا يمكن التراجع عن الرفض.',
             'This handoff is refused and goes back to the sender with the reason; the refusal cannot be undone.')}
           onSubmit={(v) => api.intakeRefuse(refusing.id, v).then(() => incoming.reload())}

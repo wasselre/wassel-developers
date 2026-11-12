@@ -178,16 +178,20 @@ export function useLegalAction() {
 
 /**
  * One text, then an action (the old inline TextForm), as a sheet on a phone and a centred card on a computer (P3.5).
- * `consequence` is said before the button when the action cannot be undone (P3.2).
+ * `context` shows what the text answers (Legal's question for a reply, UI-LEGAL-4). `consequence` is said before the
+ * button when the action cannot be undone (P3.2); `danger` then draws that button red inside the sheet that asks for
+ * it, as ConfirmAction does (P1.3, UI-LEGAL-5). Focus starts on the text box, never on the button.
  */
-export function TextSheet({ open, title, label, action, long = false, initial = '', consequence, onSubmit, onClose }: {
+export function TextSheet({ open, title, label, action, long = false, initial = '', context, consequence, danger = false, onSubmit, onClose }: {
   open: boolean;
   title: string;
   label: string;
   action: string;
   long?: boolean;
   initial?: string;
+  context?: ReactNode;
   consequence?: string;
+  danger?: boolean;
   onSubmit: (text: string) => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -196,6 +200,7 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
   const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const box = useRef<HTMLInputElement | null>(null);
   const initialRef = useRef(initial);
   initialRef.current = initial;
   useEffect(() => {
@@ -203,6 +208,11 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
     setValue(initialRef.current);
     setFailure(null);
   }, [open]);
+  // The sheet gives its opening focus to the control marked data-overlay-initial-focus: the text box (UI-LEGAL-5, C2).
+  const markBox = (node: HTMLInputElement | null) => {
+    box.current = node;
+    node?.setAttribute('data-overlay-initial-focus', '');
+  };
   const kept = t('ما كتبته ما زال هنا.', 'What you wrote is still here.');
   // P7.4: an empty box says what is missing under it (the box's own required check), before anything is sent.
   const submit = async (): Promise<boolean> => {
@@ -225,7 +235,7 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
       open={open}
       onClose={onClose}
       title={title}
-      primary={{ label: action, onClick: async () => { await submit(); }, busy }}
+      primary={danger ? undefined : { label: action, onClick: async () => { await submit(); }, busy }}
       secondary={{ label: t('تراجع', 'Back'), onClick: onClose }}
       closeBlocked={busy}
     >
@@ -238,6 +248,7 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
             onClose={() => setFailure(null)}
           />
         )}
+        {context && <div className="legal-asked">{context}</div>}
         {consequence && <p className="legal-sheet__consequence">{consequence}</p>}
         <TextField
           label={label}
@@ -247,8 +258,10 @@ export function TextSheet({ open, title, label, action, long = false, initial = 
           rows={long ? 5 : undefined}
           maxLength={long ? 4000 : 500}
           dir="auto"
+          inputRef={markBox}
           required
         />
+        {danger && <Button tone="danger" fullWidth busy={busy} onClick={() => void submit()}>{action}</Button>}
       </StandardForm>
     </Overlay>
   );

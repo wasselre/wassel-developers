@@ -95,6 +95,7 @@ export const modulesConfig = {
       ],
       "configs": [],
       "workerLanes": [
+        "aiWorker",
         "balanceProbeLoop",
         "compressPollLoop",
         "conflictWatchdogLoop",
@@ -1018,7 +1019,9 @@ export const modulesConfig = {
       "sale": "not_built",
       "requires": [],
       "alwaysOn": false,
-      "pages": [],
+      "pages": [
+        "marketing_brochures"
+      ],
       "apiPrefixes": [],
       "permissionPrefixes": [],
       "configs": [],

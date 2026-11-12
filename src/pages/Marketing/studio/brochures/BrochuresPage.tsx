@@ -289,7 +289,7 @@ export function BrochuresPage() {
             <div className="app-meta-row">
               <label className="app-muted" htmlFor="br-label">{s.text("اسم الشركة صاحبة البروشور (اختياري)", "The brochure's company (optional)")}</label>
               <input id="br-label" className="app-input" value={label} onChange={(e) => setLabel(e.target.value)} />
-              <input ref={fileRef} type="file" accept="application/pdf" multiple hidden tabIndex={-1} aria-hidden="true" onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
+              <input ref={fileRef} type="file" accept="application/pdf" multiple hidden tabIndex={-1} aria-hidden="true" aria-label={s.text("ارفع ملفات PDF", "Upload PDFs")} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
               <WithReason id="br-upload-why" reason={blockedText}>
                 <button type="button" className="app-btn" disabled={busy || Boolean(blockedText)} aria-describedby={blockedText ? "br-upload-why" : undefined} onClick={() => fileRef.current?.click()}>
                   <Upload size={15} aria-hidden="true" />{s.text("ارفع ملفات PDF", "Upload PDFs")}

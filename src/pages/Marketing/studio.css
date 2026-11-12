@@ -923,7 +923,7 @@
 /* Loading: shapes in the layout of the content, shown after 300 ms (SPEC S2). */
 .app-skeleton {
   border-radius: 16px;
-  background: rgba(107, 66, 38, 0.08);
+  background: color-mix(in srgb, var(--app-earth) 8%, transparent);
   opacity: 0;
   animation: app-skeleton-in 0s linear 300ms forwards;
 }

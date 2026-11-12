@@ -458,6 +458,23 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
     const { page } = await openSteadyPage(browser);
+    // Vite's live-reload socket is replaced by an inert one before any script runs. On a loaded machine the real
+    // socket can miss its pings; Vite's client then polls the server and calls location.reload(), which landed in
+    // the middle of a step (a goto that never settled, "Execution context was destroyed"). The preview never needs
+    // live reload: each step loads the page itself.
+    await page.addInitScript(() => {
+      class InertSocket {
+        static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+        CONNECTING = 0; OPEN = 1; CLOSING = 2; CLOSED = 3;
+        readyState = 0;
+        constructor(url) { this.url = String(url); }
+        addEventListener() {}
+        removeEventListener() {}
+        send() {}
+        close() {}
+      }
+      window.WebSocket = InertSocket;
+    });
     // A slowed CPU (DESIGN_CPU_THROTTLE) needs more time per condition; every wait still waits on a condition.
     page.setDefaultTimeout(60000);
     const outside = [];
@@ -469,8 +486,17 @@ async function main() {
       if (target.origin === server.origin && /^\/api\/_lib\/[\w/.-]+\.ts$/.test(target.pathname)) return;
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
-    for (const width of [PHONE_WIDTH, 1366]) {
-      for (const lang of ['ar', 'en']) {
+    // FOLLOWUPS_WIDTHS=1366 / FOLLOWUPS_LANGS=en narrow a run to one pass (to chase one case).
+    const widths = process.env.FOLLOWUPS_WIDTHS ? process.env.FOLLOWUPS_WIDTHS.split(',').map(Number) : [PHONE_WIDTH, 1366];
+    const langs = process.env.FOLLOWUPS_LANGS ? process.env.FOLLOWUPS_LANGS.split(',') : ['ar', 'en'];
+    if (process.env.FOLLOWUPS_TRACE) {
+      page.on('dialog', (d) => console.log(`TRACE dialog ${d.type()} ${d.message()}`));
+      page.on('framenavigated', (f) => { if (f === page.mainFrame()) console.log(`TRACE nav ${f.url()}`); });
+      page.on('pageerror', (e) => console.log(`TRACE pageerror ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') console.log(`TRACE console ${m.text().slice(0, 200)}`); });
+    }
+    for (const width of widths) {
+      for (const lang of langs) {
         console.log(`ok followups-booking-${width}-${lang}: ${await checkBooking(page, server.origin, width, lang)}; focus, order, late words, history sheet, result, completion replaces its entry, back`);
         await checkFailuresAndForms(page, server.origin, width, lang);
         console.log(`ok followups-forms-${width}-${lang}: refused completion in view, preferences autosave, corner sheet, appointment form`);

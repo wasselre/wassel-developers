@@ -118,6 +118,13 @@ export default function FollowUpWorkspacePage() {
   const conflictedRef = useRef(false);
   // The task moved to waiting on the server but could not be read back: read it before the next save.
   const staleRef = useRef(false);
+  // The delayed read-back after an unread move; cleared when the page closes or another task opens.
+  const rereadTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (rereadTimer.current) window.clearTimeout(rereadTimer.current);
+    rereadTimer.current = null;
+    staleRef.current = false;
+  }, [recordId]);
   if (record && versionRef.current?.id !== record.id) {
     versionRef.current = { id: record.id, version: record.version ?? null };
     conflictedRef.current = false;
@@ -371,7 +378,13 @@ export default function FollowUpWorkspacePage() {
       // again shortly, and before any completion.
       staleRef.current = true;
       setNotice({ text: isAr ? 'حُفظ انتظار رد العميل. ستُحدَّث الصفحة بحالة المهمة بعد قليل.' : 'Waiting for the customer’s reply is saved. The page will refresh the task shortly.', tone: 'plain' });
-      window.setTimeout(() => { void readTask().then((later) => { if (later && staleRef.current) adoptTask(later); }); }, 3000);
+      // Only a refetch, never a reload or a navigation; the timer goes with the page or the task (see the effect).
+      if (rereadTimer.current) window.clearTimeout(rereadTimer.current);
+      const taskId = record.id;
+      rereadTimer.current = window.setTimeout(() => {
+        rereadTimer.current = null;
+        void readTask().then((later) => { if (later && later.id === taskId && staleRef.current) adoptTask(later); });
+      }, 3000);
       return { ok: true };
     } finally {
       setSaving(false);

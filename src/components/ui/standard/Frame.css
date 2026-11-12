@@ -29,7 +29,7 @@
 }
 
 .standard-frame--phone .standard-frame__main {
-  padding: 0 var(--standard-space-16) calc(var(--standard-frame-bottom, 64px) + 88px + env(safe-area-inset-bottom, 0px));
+  padding: 0 var(--standard-space-16) calc(var(--standard-frame-bottom, 64px) + var(--standard-phone-action-extra, 0px) + 88px + env(safe-area-inset-bottom, 0px));
 }
 
 /* chrome 'none': a full-screen page, the page fills the screen and draws its own way out. */
@@ -290,10 +290,28 @@
 }
 
 .standard-frame__phone-action {
+  box-sizing: border-box;
   height: 72px;
   padding: var(--standard-space-12) var(--standard-space-16);
   border-top: 1px solid var(--standard-border-20);
   background: var(--standard-cream);
+}
+
+/* A disabled main button's reason is read above it, inside the bar; the bar grows to hold it instead of drawing the
+   line off the bottom of the screen. Button.tsx publishes the growth as --standard-phone-action-extra. */
+.standard-frame__phone-action:has(.standard-button__reason) {
+  height: auto;
+  min-height: 72px;
+}
+
+.standard-frame__phone-action .standard-button-wrap {
+  flex-direction: column-reverse;
+}
+
+/* A screen that draws its own phone bar keeps a 72 px spacer before it; the spacer grows with the bar. */
+[aria-hidden="true"]:has(+ .standard-frame__bottom > .standard-frame__phone-action) {
+  box-sizing: content-box;
+  padding-block-end: var(--standard-phone-action-extra, 0px);
 }
 
 /* The «المزيد» sheet */

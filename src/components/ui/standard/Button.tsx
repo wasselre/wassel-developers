@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type MouseEventHandler, type ReactNode } from 'react';
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type MouseEventHandler, type ReactNode, type RefObject } from 'react';
 import { Check } from 'lucide-react';
 import { standardDirection, standardText, useStandardLanguage } from './language';
 import { useOptionalUndo } from './UndoProvider';
@@ -6,6 +6,42 @@ import './tokens.css';
 import './Button.css';
 
 export type ButtonTone = 'main' | 'secondary' | 'quiet' | 'danger';
+
+/** The fixed phone bottom bar's height without a reason line (Frame.css `.standard-frame__phone-action`). */
+const PHONE_ACTION_HEIGHT = 72;
+const PHONE_ACTION_EXTRA = '--standard-phone-action-extra';
+const growingBars = new Map<Element, number>();
+
+function publishPhoneActionExtra() {
+  if (typeof document === 'undefined') return;
+  const extra = Math.max(0, ...growingBars.values());
+  if (extra > 0) document.documentElement.style.setProperty(PHONE_ACTION_EXTRA, `${extra}px`);
+  else document.documentElement.style.removeProperty(PHONE_ACTION_EXTRA);
+}
+
+/**
+ * In the fixed phone bottom bar a disabled button's reason sits above it, inside the bar, and the bar grows to hold
+ * it (Frame.css). This publishes how much it grew as --standard-phone-action-extra on the document, which the
+ * frame's bottom padding, the undo bar and a screen's own spacer before the bar add, so nothing hides under it.
+ */
+function usePhoneActionGrowth(wrap: RefObject<HTMLElement>, reason: string | undefined) {
+  useLayoutEffect(() => {
+    const bar = reason ? wrap.current?.closest('.standard-frame__phone-action') : null;
+    if (!bar) return;
+    const measure = () => {
+      growingBars.set(bar, Math.ceil(bar.getBoundingClientRect().height) - PHONE_ACTION_HEIGHT);
+      publishPhoneActionExtra();
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(bar);
+    return () => {
+      observer?.disconnect();
+      growingBars.delete(bar);
+      publishPhoneActionExtra();
+    };
+  }, [reason, wrap]);
+}
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   tone?: ButtonTone;
@@ -37,6 +73,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 }, ref) {
   const reasonId = useId();
   const reason = disabledReason?.trim();
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  usePhoneActionGrowth(wrapRef, reason);
   const language = useStandardLanguage();
   const text = standardText[language];
   const direction = standardDirection(language);
@@ -122,7 +160,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   };
 
   return (
-    <span className={`standard-button-wrap${fullWidth ? ' standard-button-wrap--full' : ''}`} dir={direction}>
+    <span ref={wrapRef} className={`standard-button-wrap${fullWidth ? ' standard-button-wrap--full' : ''}`} dir={direction}>
       <button
         {...props}
         ref={ref}

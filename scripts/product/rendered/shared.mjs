@@ -5,6 +5,10 @@
  * DESIGN_PREVIEW_URL) and checks, in Arabic and English:
  *   - every standard input, text area and list search inside .app-sales is 16 px (no iOS focus zoom), at 390×844 and
  *     1366×900, while a legacy .app-sales input and select keep their 13 px look exactly;
+ *   - at 390×844, a disabled main button's reason in the fixed phone bottom bar (StandardFrame's, and a screen's own
+ *     bar with its 72 px spacer, as ManualClientPage draws it) sits above the button, inside the bar and fully inside
+ *     the viewport, nothing is drawn over it, the bar does not overlap the menu, and the end of the form scrolls clear
+ *     of the bar; without a reason the bar stays 72 px;
  *   - no request leaves the preview.
  * Exits 1 on failure.
  */
@@ -20,6 +24,7 @@ const previewPath = '/design-standard-shared-preview.html';
 const previewSource = '/src/dev/screens/shared/sharedPreview.tsx';
 const SIZES = [[390, 844], [1366, 900]];
 const LANGS = ['ar', 'en'];
+const PHONE_ACTION_HEIGHT = 72;
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -194,6 +199,98 @@ async function checkFields(browser, width, height, lang) {
   return textInputs.length;
 }
 
+// ---- Fix 3: a disabled reason in the fixed phone bottom bar sits inside the bar and the viewport -------------------
+async function measureBar(page) {
+  return page.evaluate(() => {
+    const rect = (element) => {
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height, width: box.width };
+    };
+    const bar = document.querySelector('.standard-frame__phone-action');
+    const reason = bar?.querySelector('.standard-button__reason');
+    const button = bar?.querySelector('button[data-tone="main"]');
+    let covered = null;
+    if (reason) {
+      const box = reason.getBoundingClientRect();
+      for (const [x, y] of [[box.left + 2, box.top + box.height / 2], [box.left + box.width / 2, box.top + box.height / 2], [box.right - 2, box.top + box.height / 2]]) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !(reason === hit || reason.contains(hit))) {
+          covered = hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : 'nothing';
+          break;
+        }
+      }
+    }
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      bar: rect(bar),
+      bottom: rect(document.querySelector('.standard-frame__bottom')),
+      reason: rect(reason),
+      reasonText: reason?.textContent?.trim() ?? '',
+      button: rect(button),
+      menu: rect(document.querySelector('.standard-frame__bottom .standard-phone-menu')),
+      spacer: rect(document.querySelector('[data-spacer]')),
+      extra: getComputedStyle(document.documentElement).getPropertyValue('--standard-phone-action-extra').trim(),
+      covered,
+    };
+  });
+}
+
+const EPSILON = 0.5;
+const inside = (inner, outer) => inner.top >= outer.top - EPSILON && inner.bottom <= outer.bottom + EPSILON
+  && inner.left >= outer.left - EPSILON && inner.right <= outer.right + EPSILON;
+
+async function checkBar(browser, view, lang) {
+  const label = `${view} 390x844 ${lang}`;
+  const opened = await openPage(browser, 390, 844, `?view=${view}${langQuery(lang)}`);
+  const { page } = opened;
+  const measured = await measureBar(page);
+  const screen = { top: 0, left: 0, bottom: measured.viewport.height, right: measured.viewport.width };
+  if (!measured.bar || !measured.button) throw new Error(`${label}: no main button in the fixed phone bar`);
+  if (!measured.reason || !measured.reasonText) throw new Error(`${label}: the disabled reason is not inside the phone bar`);
+  if (!inside(measured.reason, screen)) throw new Error(`${label}: reason line ${JSON.stringify(measured.reason)} runs off the ${screen.right}x${screen.bottom} screen`);
+  if (!inside(measured.reason, measured.bar)) throw new Error(`${label}: reason line ${JSON.stringify(measured.reason)} is outside the bar ${JSON.stringify(measured.bar)}`);
+  if (!inside(measured.button, screen)) throw new Error(`${label}: main button ${JSON.stringify(measured.button)} runs off the screen`);
+  if (measured.reason.bottom > measured.button.top + EPSILON) throw new Error(`${label}: reason line is not above the button (reason bottom ${measured.reason.bottom}, button top ${measured.button.top})`);
+  if (measured.covered) throw new Error(`${label}: something is drawn over the reason line: ${measured.covered}`);
+  if (measured.bar.height <= PHONE_ACTION_HEIGHT) throw new Error(`${label}: the bar did not grow for its reason (${measured.bar.height}px)`);
+  const extra = Number.parseFloat(measured.extra);
+  if (!(Math.abs(extra - (Math.ceil(measured.bar.height) - PHONE_ACTION_HEIGHT)) <= 1)) {
+    throw new Error(`${label}: --standard-phone-action-extra is ${measured.extra || 'unset'} for a ${measured.bar.height}px bar`);
+  }
+  if (measured.menu && measured.menu.top < measured.bar.bottom - EPSILON) throw new Error(`${label}: the bar ${JSON.stringify(measured.bar)} overlaps the menu ${JSON.stringify(measured.menu)}`);
+  if (view === 'frame' && !measured.menu) throw new Error(`${label}: StandardFrame drew no phone menu`);
+  if (measured.spacer && Math.abs(measured.spacer.height - (PHONE_ACTION_HEIGHT + extra)) > 1) {
+    throw new Error(`${label}: the screen's spacer is ${measured.spacer.height}px for a ${measured.bar.height}px bar`);
+  }
+
+  // The end of the form scrolls clear of the bar: nothing the person must read or type into hides under it.
+  await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+  await settle(page, `${label} scrolled`);
+  const end = await page.evaluate(() => {
+    const last = document.querySelector('[data-last-content]')?.getBoundingClientRect();
+    const notes = [...document.querySelectorAll('.standard-field textarea')].pop()?.getBoundingClientRect();
+    const bottom = document.querySelector('.standard-frame__bottom')?.getBoundingClientRect();
+    return { last: last?.bottom ?? null, notes: notes?.bottom ?? null, barTop: bottom?.top ?? null };
+  });
+  if (end.last === null || end.barTop === null) throw new Error(`${label}: no last line or bar to compare`);
+  if (end.last > end.barTop + EPSILON || (end.notes ?? 0) > end.barTop + EPSILON) {
+    throw new Error(`${label}: scrolled to the end, the form's end (${end.last}) is under the bar (top ${end.barTop})`);
+  }
+  await noSidewaysScroll(page, label);
+  await close(opened, label);
+
+  // Without a reason the bar keeps its 72 px and publishes no growth.
+  const plain = await openPage(browser, 390, 844, `?view=${view}&reason=none${langQuery(lang)}`);
+  const unchanged = await measureBar(plain.page);
+  if (!unchanged.bar || Math.abs(unchanged.bar.height - PHONE_ACTION_HEIGHT) > EPSILON) throw new Error(`${label} no reason: bar is ${unchanged.bar?.height}px, expected ${PHONE_ACTION_HEIGHT}`);
+  if (unchanged.reason) throw new Error(`${label} no reason: a reason line is drawn`);
+  if (unchanged.extra) throw new Error(`${label} no reason: --standard-phone-action-extra is ${unchanged.extra}`);
+  if (unchanged.spacer && Math.abs(unchanged.spacer.height - PHONE_ACTION_HEIGHT) > EPSILON) throw new Error(`${label} no reason: spacer is ${unchanged.spacer.height}px`);
+  await close(plain, `${label} no reason`);
+  return { bar: measured.bar.height, reason: measured.reason };
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -213,6 +310,12 @@ async function main() {
       for (const lang of LANGS) {
         const count = await checkFields(browser, width, height, lang);
         console.log(`ok fields ${width}x${height} ${lang}: ${count} standard inputs inside .app-sales are 16px; the legacy input and select keep 13px and their look`);
+      }
+    }
+    for (const view of ['frame', 'bar']) {
+      for (const lang of LANGS) {
+        const { bar, reason } = await checkBar(browser, view, lang);
+        console.log(`ok ${view} 390x844 ${lang}: the reason line (${Math.round(reason.top)}-${Math.round(reason.bottom)}px) sits above the button inside the ${Math.round(bar)}px bar and the viewport; nothing covers it or the form's end; without a reason the bar stays 72px`);
       }
     }
     if (outside.length) throw new Error(`shared preview: requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

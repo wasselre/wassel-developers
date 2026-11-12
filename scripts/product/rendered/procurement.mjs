@@ -277,6 +277,14 @@ async function checkRequests(page, origin, width) {
   await waitHeading(page, 'طلبات الشراء', label);
   if (await search.inputValue() !== 'PR-2026' || new URL(page.url()).searchParams.get('proc-requests-x-open')) throw new Error(`${label}: system back did not return to the list with its search (C1)`);
   await focusOnOpener(page, label, 'فتح PR-2026-0001');
+  // RV-2 guard: a field the person taps right after coming back keeps focus; the delayed restore does not take it.
+  await page.getByRole('button', { name: /^فتح PR-2026-0001/ }).click();
+  await waitHeading(page, 'حديد تسليح', label);
+  await page.goBack();
+  await page.waitForFunction(() => !new URLSearchParams(window.location.search).get('proc-requests-x-open'));
+  await search.focus();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  if (!await search.evaluate((e) => e === document.activeElement)) throw new Error(`${label}: focus left the search box after coming back (RV-2)`);
 
   // UIR-9: on a phone a form page opened from a scrolled record starts at its top; back puts the record's scroll back.
   if (isPhone(width)) {
@@ -458,6 +466,8 @@ async function checkOrders(page, origin, width) {
     return !params.get('proc-open-x-order') && params.get('proc-orders-q') === '0003';
   });
   if (await page.getByRole('searchbox', { name: 'بحث برقم الأمر أو المورد', exact: true }).inputValue() !== '0003') throw new Error(`${label}: back lost the search`);
+  // RV-2: the delayed focus restore has landed on the row before the search is touched.
+  await focusOnOpener(page, label, 'فتح PO-2026-0003');
   await page.getByRole('searchbox', { name: 'بحث برقم الأمر أو المورد', exact: true }).fill('');
   await page.waitForFunction(() => !new URLSearchParams(window.location.search).get('proc-orders-q')
     && document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length > 1, null, { timeout: 10000 })

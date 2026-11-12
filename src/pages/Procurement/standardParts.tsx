@@ -297,7 +297,8 @@ export function useKeepScroll(showingList: boolean) {
       const back = opener.current;
       window.requestAnimationFrame(() => {
         window.scrollTo(0, y);
-        if (back?.isConnected) back.focus({ preventScroll: true });
+        // RV-2: focus goes back only if nobody moved it since the list came back; a field just tapped keeps it.
+        if (focusIsIdle() && back?.isConnected) back.focus({ preventScroll: true });
       });
     }
     wasList.current = showingList;
@@ -309,13 +310,24 @@ export function useKeepScroll(showingList: boolean) {
   }, []);
 }
 
+/**
+ * Whether focus is nowhere the person can see: the body, or a control that the step just hid or removed (the row
+ * button that opened a record, a record button gone with its record). Only then may a delayed focus restore move it.
+ */
+function focusIsIdle(): boolean {
+  const active = document.activeElement;
+  if (!active || active === document.body) return true;
+  return !active.isConnected || active.getClientRects().length === 0;
+}
+
 /** C2: an opened record or form page takes focus on its title (h1, tabIndex -1), so keyboard and reader users follow. */
 export function useFocusTitle<T extends HTMLElement>(key: string) {
   const ref = useRef<T>(null);
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const title = ref.current?.querySelector<HTMLElement>('h1');
-      if (!title) return;
+      // RV-2: the same guard as the list's way back; focus already moved by the person stays where it is.
+      if (!title || !focusIsIdle()) return;
       title.tabIndex = -1;
       title.focus({ preventScroll: true });
     });

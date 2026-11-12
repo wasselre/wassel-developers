@@ -121,6 +121,11 @@
   overflow: hidden;
 }
 
+/* An empty subview slot takes no room, so a full-screen page's content fills the height. */
+.standard-overlay__surface--full-screen .standard-overlay__subview:empty {
+  display: none;
+}
+
 .standard-overlay__actions {
   display: flex;
   flex: 0 0 auto;

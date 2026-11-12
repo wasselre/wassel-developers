@@ -328,5 +328,6 @@ export default function PaymentsPage() {
         {!billBlocked(currentBill, isAr) && !(Number(currentBill.askable) > 0) && <p className="fin-std__meta">{t('لا مبلغ متبقٍ يمكن طلبه الآن.', 'Nothing is left to ask for now.')}</p>}
       </div>
     </Overlay>}
+    {notice && <div aria-hidden="true" className="fin-std__notice-space" />}
   </div>;
 }

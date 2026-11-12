@@ -171,10 +171,22 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
   const chooseOrder = (c: Commitment | null) => setD((x) => ({ ...x, order: c, supplier: x.supplier ?? c?.supplier ?? null,
     lines: (c?.lines ?? []).map((l) => ({ order_line_id: String(l.line_id ?? ''), description: String(l.description ?? ''), qty: String(l.qty ?? ''), unit_price: String(l.unit_price ?? '') })) }));
   // F-2: «تسجيل الفاتورة» on a delivery opens the form with its order chosen (and so its supplier).
+  // F-7: an order that has no open commitment, or whose supplier differs from the one already in the draft, is not
+  // chosen; a line says why, so the database's supplier_mismatch refusal never comes as a surprise.
+  const [orderNote, setOrderNote] = useState('');
   useEffect(() => {
     if (!orderRef || d.source !== 'order' || d.order || !commitments.data) return;
     const c = commitments.data.find((x) => x.id === orderRef || x.order_id === orderRef || x.order_number === orderRef);
-    if (c) chooseOrder(c);
+    if (!c) {
+      setOrderNote(isAr ? `لا التزام مفتوح لأمر ${orderRef} في المالية؛ اختر الأمر من القائمة أو راجع المشتريات.`
+        : `Finance has no open commitment for order ${orderRef}; choose the order from the list or check with Procurement.`);
+    } else if (d.supplier && c.supplier && d.supplier.id !== c.supplier.id) {
+      setOrderNote(isAr ? `أمر ${orderRef} لمورد آخر (${nameOf(c.supplier, true)}) غير المختار (${partyName(d.supplier, true)})؛ غيّر المورد أو اختر أمراً آخر.`
+        : `Order ${orderRef} is for another supplier (${nameOf(c.supplier, false)}), not the one chosen (${partyName(d.supplier, false)}); change the supplier or choose another order.`);
+    } else {
+      setOrderNote('');
+      chooseOrder(c);
+    }
   }, [orderRef, commitments.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const projects = useFinLoad((a) => a.projects(null), []);
   const set = <K extends keyof RegisterDraft>(k: K, v: RegisterDraft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -218,10 +230,17 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
     .map((r) => ({ value: r.id, label: nameOf(r.contractor, isAr), description: `${r.project?.name ?? '—'} · ${sar((r.payload.amount as { total?: string } | undefined)?.total, lang)}` }));
   const codeOptions: SearchOption[] = codes.map((c) => ({ value: c.code, label: `${c.code} · ${nameOf(c, isAr)}` }));
   const projectOptions: SearchOption[] = [{ value: '', label: t('بلا مشروع', 'No project') }, ...(projects.data ?? []).map((pr) => ({ value: pr.id, label: pr.name ?? '—' }))];
-  const reason = !missing ? undefined : d.source === 'manual' && supplier && d.file
-    ? t('أرفق أمر الشراء وسند الاستلام.', 'Attach the purchase order and the receipt.')
-    : d.source === 'manual' ? t('اختر المورد وأرفق الفاتورة وأمر الشراء وسند الاستلام.', 'Choose the supplier and attach the bill, the purchase order and the receipt.')
-      : t('اختر المورد وأرفق الفاتورة.', 'Choose the supplier and attach the bill.');
+  // FIN-UI-9: the reason names only what is still missing.
+  const needs = [
+    !supplier && t('اختر المورد', 'choose the supplier'),
+    !d.file && t('أرفق الفاتورة كما وصلت', 'attach the bill as received'),
+    d.source === 'manual' && !d.orderFile && t('أرفق أمر الشراء', 'attach the purchase order'),
+    d.source === 'manual' && !d.receiptFile && t('أرفق سند الاستلام', 'attach the receipt'),
+  ].filter(Boolean) as string[];
+  const sentence = (parts: string[]) => { const text = parts.join(isAr ? '، و' : ', and '); return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`; };
+  const reason = !missing ? undefined
+    : needs.length === 2 && !supplier && !d.file && d.source !== 'manual' ? t('اختر المورد وأرفق الفاتورة.', 'Choose the supplier and attach the bill.')
+      : sentence(needs);
   const saveButton = <Button icon={<FilePlus2 />} fullWidth={narrow} busy={busy} disabledReason={reason} onClick={() => { void submit(); }}>{t('تسجيل الفاتورة', 'Register the bill')}</Button>;
 
   return <div className="fin-std" dir={standardDirection(lang)}>
@@ -233,6 +252,7 @@ function RegisterBill({ onDone, onBack, procurementLive, codes, repairs, default
         options={sources.map((s) => ({ value: s, label: word(BILL_SOURCE, s, isAr) }))}
         onChange={(v) => setD((x) => ({ ...x, source: v as BillSource, lines: [], order: null }))} />
       {d.source === 'manual' && <NoteLine>{t('المشتريات متوقفة: أرفق صورة أمر الشراء وسند الاستلام، وتُعلَّم الفاتورة يدوية.', 'Procurement is off: attach the order and the receipt; the bill is marked manual.')}</NoteLine>}
+      {orderNote && <NoteLine tone="danger">{orderNote}</NoteLine>}
       <SupplierPicker value={supplier} onChange={(v) => set('supplier', v)}
         fixedBy={chosenRepair?.contractor ? t('مقاول الصيانة المعتمدة؛ لا تُسجَّل فاتورتها لمورد آخر.', 'The approved repair\'s contractor; its bill is not registered to another supplier.') : undefined} />
       <TextField label={t('رقم فاتورة المورد', 'Supplier\'s bill number')} value={d.bill_number} maxLength={60} required onChange={(v) => set('bill_number', v)} />
@@ -482,9 +502,12 @@ function Inbox({ onRegisterRepair, onRegisterOrder, onOpenBill, refresh, canRegi
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const [failures, setFailures] = useState(0);
   useEffect(() => { if (error) setFailures((n) => n + 1); }, [error]);
+  // FIN-UI-8: closing the inbox's failure hides it until a retry or a refresh.
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => { setDismissed(false); }, [refresh, failures]);
   // FIN-UI-6: when the list itself failed, its banner is the one message; the inbox says nothing more.
-  if (error) return listFailed ? null : <Refused text={`${t('تعذّر تحميل ما وصل للفوترة.', 'What arrived for billing did not load.')} ${error}`} attempt={failures}
-    onClose={() => undefined} onRetry={async () => { await reload(); }} />;
+  if (error) return listFailed || dismissed ? null : <Refused text={`${t('تعذّر تحميل ما وصل للفوترة.', 'What arrived for billing did not load.')} ${error}`} attempt={failures}
+    onClose={() => setDismissed(true)} onRetry={async () => { setDismissed(false); await reload(); }} />;
   if (!data) return <LoadingShapes variant="cards" rows={1} label={t('جارٍ تحميل ما وصل للفوترة', 'Loading what arrived for billing')} />;
   const receipts = data.receipts.filter((r) => r.status === 'open' || r.bills.length === 0);
   // A repair waits while it has no bill, or when a new approved cost arrived for a repair billed on an earlier one.

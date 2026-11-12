@@ -132,3 +132,11 @@
 .fin-std__summary svg { flex: 0 0 auto; color: var(--standard-copper); }
 .fin-std__notice { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--standard-space-8); padding: var(--standard-space-12); border-radius: var(--standard-radius-12); background: var(--standard-success-surface); color: var(--standard-success); font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
 .fin-std__notice p { margin: 0; overflow-wrap: anywhere; }
+/* FIN-UI-7: the line after an action stays where the person is: pinned at the top on a computer, at the bottom on a
+   phone (Payments has no bottom bar there). */
+.fin-std__notice { position: sticky; top: var(--standard-space-8); z-index: 20; box-shadow: var(--standard-shadow); }
+@media (max-width: 767px) {
+  .fin-std__notice { position: fixed; top: auto; bottom: var(--standard-space-16); inset-inline: var(--standard-space-16); z-index: 40; }
+}
+.fin-std__notice-space { height: 96px; }
+@media (min-width: 768px) { .fin-std__notice-space { display: none; } }

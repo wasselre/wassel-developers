@@ -16,6 +16,8 @@ export interface FinanceFixtureOptions {
   procurementLive?: boolean;
   /** The bills call returns its full 200 rows (the server's cap), for the «200+» line. */
   manyBills?: boolean;
+  /** Only the inbox call fails (the list loads). */
+  failInbox?: boolean;
   /** Every write is refused with the database's words. */
   refuseWrites?: boolean;
   /** Each call by name, for the rendered check and the tests. */
@@ -160,7 +162,7 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
     cancelBill: (id, ...a) => write('cancelBill', [id, ...a], detail(id)),
     resolveHold: (...a) => write('resolveHold', a, detail('b1')),
     approveBill: (id, ...a) => write('approveBill', [id, ...a], detail(id)),
-    billInbox: () => read('billInbox', () => (status === 'empty' ? { can: { take: can.take, legal: can.legal }, receipts: [], repairs: [], legal_holds: [] } : { can: { take: can.take, legal: can.legal },
+    billInbox: () => (options.failInbox ? (calls.push({ name: 'billInbox', args: [] }), Promise.reject(new Error('Failed to fetch'))) : read('billInbox', () => (status === 'empty' ? { can: { take: can.take, legal: can.legal }, receipts: [], repairs: [], legal_holds: [] } : { can: { take: can.take, legal: can.legal },
       receipts: [{ ...handoff('h-d1', 'proc_receipt', { order_number: 'PO-0001', lines: [{ order_line_id: 'L1', accepted_qty: '40' }] }), files: [{ file_id: 'f7', name: 'delivery-note.pdf', can_open: true }],
         lines: [{ order_line_id: 'L1', accepted_qty: '40', line_no: 1, description: 'ألواح الواجهة', unit: 'panel' }], order_known: true, bills: [] },
         { ...handoff('h-d2', 'proc_receipt', { order_number: 'PO-0002' }, { opened_by: me, can: { record_evidence: false, answer: false } }), files: [], lines: [], order_known: false, bills: [] },
@@ -169,7 +171,7 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
       repairs: [{ ...handoff('h-r1', 'pm_repair_cost', { amount: amt('2000.00', '15.00', '300.00', '2300.00') }, { from_kind: 'property' }), files: [], contractor: label(S2), project, bill: null },
         { ...handoff('h-r2', 'pm_repair_cost', { amount: amt('4400.00', '15.00', '660.00', '5060.00'), quote_version: 2 }, { from_kind: 'property' }), files: [], contractor: label(S2), project,
           bill: { id: 'b2', ref: 'FB-000002', status: 'ready', this_version: false } }],
-      legal_holds: [{ ...handoff('h-l1', 'legal_hold', { reason: 'خلاف على توريد', state: 'on' }, { from_kind: 'legal' }), party: label(S2), in_force: true }] })),
+      legal_holds: [{ ...handoff('h-l1', 'legal_hold', { reason: 'خلاف على توريد', state: 'on' }, { from_kind: 'legal' }), party: label(S2), in_force: true }] }))),
     takeReceipt: (id) => write('takeReceipt', [id], {}),
     takeRepair: (id) => write('takeRepair', [id], {}),
     takeLegalHold: (id) => write('takeLegalHold', [id], {}),

@@ -355,6 +355,8 @@ async function checkRegister(page, origin, width) {
   await page.getByRole('radiogroup', { name: 'مصدر الفاتورة' }).waitFor({ state: 'visible' });
   if (await page.getByRole('radio', { name: 'صيانة على حساب الشركة', exact: true }).getAttribute('aria-checked') !== 'true') throw new Error(`${label}: the repair source is not chosen`);
   if (await page.getByRole('radio', { name: /مؤسسة التبريد التجريبية/ }).first().getAttribute('aria-checked') !== 'true') throw new Error(`${label}: the repair is not chosen`);
+  // FIN-UI-9: with the supplier set by the repair, the reason names only the bill.
+  if (!await page.getByText('أرفق الفاتورة كما وصلت.', { exact: true }).count()) throw new Error(`${label}: the disabled reason names more than what is missing`);
   const fixed = page.locator('.fin-std__fixed-supplier');
   if (!(await fixed.textContent()).includes('مؤسسة التبريد التجريبية') || await page.locator('.standard-search-picker').filter({ hasText: 'المورد' }).count()) throw new Error(`${label}: the contractor is not the fixed supplier`);
   const amountBox = page.getByLabel('المبلغ قبل الضريبة (ريال)');
@@ -373,6 +375,9 @@ async function checkRegister(page, origin, width) {
   await page.waitForFunction(() => [...document.querySelectorAll('[role="radio"][aria-checked="true"]')].some((r) => r.textContent?.includes('PO-0001')), null, { timeout: 5000 })
     .catch(() => { throw new Error(`${label}: the delivery's order is not chosen`); });
   if (!(await page.locator('.standard-search-picker').filter({ hasText: 'المورد' }).textContent()).includes('شركة الألواح التجريبية')) throw new Error(`${label}: the order's supplier is not filled`);
+  // F-7: an order with no open commitment is not chosen, and a line says so.
+  await open(page, origin, width, '?register=1&order=PO-9999');
+  await page.getByText('لا التزام مفتوح لأمر PO-9999 في المالية').waitFor({ state: 'visible' });
   // C3: a refused save scrolls its banner into view and focuses it.
   await open(page, origin, width, '?register=1&order=PO-0001&refuse=1');
   await page.getByRole('radio', { name: /PO-0001/ }).waitFor({ state: 'visible' });
@@ -390,7 +395,7 @@ async function checkRegister(page, origin, width) {
   await page.getByText('المشتريات متوقفة: أرفق').waitFor({ state: 'visible' });
   if (await page.locator('.fin-std__file').count() !== 3) throw new Error(`${label}: a manual bill does not ask for the order and the receipt`);
   // F-6: the order and the receipt are required, and the disabled save says so.
-  if (!await page.getByText('اختر المورد وأرفق الفاتورة وأمر الشراء وسند الاستلام.').count()) throw new Error(`${label}: the manual save does not ask for the order and the receipt`);
+  if (!await page.getByText('اختر المورد، وأرفق الفاتورة كما وصلت، وأرفق أمر الشراء، وأرفق سند الاستلام.', { exact: true }).count()) throw new Error(`${label}: the manual save does not ask for the order and the receipt`);
   console.log(`ok ${label}: the form opens from the title row (save disabled with «اختر المورد وأرفق الفاتورة.»), supplier from the server search, order chosen as a button, a line without its order line stopped with the error on it, file added, registerBill sent the order bill with its key, the bill opened; the contractor's bill opens on «صيانة» with the contractor fixed and the approved amount only as a hint, and a plain registration starts clean; a delivery opens the form with its order and supplier; a refused save is scrolled to and focused; Procurement off requires all three files`);
 }
 
@@ -407,6 +412,13 @@ async function checkInbox(page, origin, width) {
   await waitForCall(page, 'takeLegalHold', label);
   await page.getByRole('button', { name: /فتح الفاتورة/ }).click();
   await page.locator('#fin-bill-facts').waitFor({ state: 'visible' });
+  // FIN-UI-8: when only the inbox fails, its banner closes and stays closed.
+  await open(page, origin, width, '?fail=inbox');
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  const inboxFailure = page.locator('.standard-failure-banner').filter({ hasText: 'تعذّر تحميل ما وصل للفوترة.' });
+  await inboxFailure.waitFor({ state: 'visible' });
+  await inboxFailure.getByRole('button', { name: 'إغلاق', exact: true }).click();
+  await inboxFailure.waitFor({ state: 'detached' });
   // C5 / F-3: a list at the server's 200-row cap says «200+» and how to find older bills.
   await open(page, origin, width, '?many=1&bills-view=all');
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
@@ -438,7 +450,8 @@ async function checkPayments(page, origin, width, lang) {
     console.log(`ok ${label}: English, LTR, ${basics}`);
     return;
   }
-  // Approve PR-00001 from its row: the red confirmation names the amount and the account.
+  // Approve PR-00001 from its row, scrolled down as a person would: the red confirmation names the amount and the account.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.getByRole('group', { name: 'إجراءات PR-00001' }).getByRole('button', { name: 'اعتماد', exact: true }).click();
   await dialog(page).waitFor({ state: 'visible' });
   if (!(await dialog(page).textContent()).includes('1,000.00 ريال')) throw new Error(`${label}: the confirmation does not name the amount`);
@@ -449,6 +462,12 @@ async function checkPayments(page, origin, width, lang) {
   await dialog(page).waitFor({ state: 'detached' });
   // F-4: a pinned line says what happened and who is next.
   if (!(await page.locator('.fin-std__notice').textContent()).includes('اعتُمد سداد 1,000.00 ريال للطلب PR-00001')) throw new Error(`${label}: no line after approving`);
+  // FIN-UI-7: the line is on screen where the person acted, and focus did not move to it.
+  await settle(page, `${label}-notice-visible`);
+  const noticeBox = await page.locator('.fin-std__notice').boundingBox();
+  const view = page.viewportSize();
+  if (!noticeBox || noticeBox.y < 0 || noticeBox.y + noticeBox.height > view.height) throw new Error(`${label}: the line after approving is off screen (${JSON.stringify(noticeBox)})`);
+  if (await page.evaluate(() => Boolean(document.activeElement?.closest('.fin-std__notice')))) throw new Error(`${label}: the line took focus`);
   // FIN-UI-5: «رفض» keeps its word on every width.
   if (!(await page.getByRole('group', { name: 'إجراءات PR-00001' }).getByRole('button', { name: 'رفض', exact: true }).textContent()).includes('رفض')) throw new Error(`${label}: «رفض» is an icon only`);
   // F-5: the own request says on its row why it has no «اعتماد».

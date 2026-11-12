@@ -1,0 +1,427 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for Sales «التحصيل» (CollectionsPage) on the design standard, on sample data only. Starts its own
+ * Vite on a free port bound to 127.0.0.1, opens design-standard-salesreports-preview.html at 390×844 and 1366×900
+ * (DESIGN_WIDTHS overrides, e.g. "360") in Arabic and English, and checks: one main button per state, tap sizes (44 on
+ * a phone, 40 on a computer), no sideways scroll, contrast, no cut-off text, no browser dropdown or date box, no
+ * Arabic-Indic digits, no request to another origin, /api or /rest, and the key flows (overdue first with how late,
+ * the windows as saved views kept in the address, search over the loaded rows and its note, project filter, recording
+ * a payment through its pop-up with Arabic-Indic digits and a receipt, the pinned line after it, refusals in plain
+ * words, «عرض المزيد» from the server, roles, the reminders line and the five states). Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-salesreports-preview.html';
+const SOURCE = '/src/dev/screens/salesreports/preview.tsx';
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the Sales collections preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: width >= 768 ? 900 : 844 });
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast, no cut-off text and no browser boxes. */
+async function checkBasics(page, label, width, expectedMain) {
+  await settle(page, label);
+  const phone = width < 768;
+  const mainCount = await page.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const controls = await page.locator('button, a[href], label.standard-file-input').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    // Behind an open pop-up only the pop-up is reachable.
+    const overlay = document.querySelector('.standard-overlay');
+    if (overlay && !overlay.contains(element)) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let e = element; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    const overlay = document.querySelector('.standard-overlay');
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript')) continue;
+      // Text under a pop-up's dimmed backdrop is not read; the pop-up's own text is.
+      if (overlay && !overlay.contains(element)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  const cut = await page.locator('.standard-status-chip, .standard-button, .coll-std__counter-value, .coll-std__counter-label, .standard-data-list__card-title, .standard-data-list__card-fact, .standard-page-top h1').evaluateAll((elements) => elements
+    .filter((element) => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0) return false;
+      // C6: a chip or fact is measured against its own cell (a fact, a table cell), not the whole card.
+      const box = (element.parentElement?.closest('.standard-data-list__card-fact, td, .coll-std__counter, .standard-data-list__card, .standard-overlay__surface') ?? document.body).getBoundingClientRect();
+      return element.scrollWidth > element.clientWidth + 1 || rect.left < box.left - 1 || rect.right > box.right + 1;
+    })
+    .map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
+    throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  }
+  if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+
+const calls = (page) => page.evaluate(() => window.__salesreportsPreviewCalls.map((c) => ({ name: c.name, args: c.args })));
+async function waitForCall(page, name, label, test = () => true) {
+  await page.waitForFunction(({ n, src }) => window.__salesreportsPreviewCalls.some((c) => c.name === n && new Function('c', `return (${src})(c)`)(c)),
+    { n: name, src: test.toString() }, { timeout: 10000 })
+    .catch(() => { throw new Error(`${label}: «${name}» was never called as expected`); });
+  return (await calls(page)).filter((c) => c.name === name && test(c)).at(-1);
+}
+const dialog = (page) => page.getByRole('dialog');
+const rowsOf = (page, phone) => page.locator(phone ? '.standard-data-list__card' : '.standard-data-list__table tbody tr');
+const actions = (page, name) => page.getByRole('group', { name: `إجراءات ${name}` }).first();
+
+async function listReady(page) {
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  await page.locator('.coll-std__tick').waitFor({ state: 'visible' });
+}
+
+async function checkList(page, origin, width, lang) {
+  const phone = width < 768;
+  const ar = lang === 'ar';
+  const label = `salesreports-collections-${width}-${lang}`;
+  await open(page, origin, width, ar ? '' : '?lang=en');
+  await listReady(page);
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  if (phone ? !await rowsOf(page, true).count() : !await page.locator('.standard-data-list__table').count()) throw new Error(`${label}: the list is not ${phone ? 'cards' : 'a table'}`);
+  // L1.3: the overdue instalments first, with how late in words.
+  const first = await rowsOf(page, phone).first().textContent();
+  if (!first.includes(ar ? 'سارة القحطاني' : 'سارة القحطاني') || !first.includes(ar ? 'متأخرة 15 يوماً' : '15 days late')) throw new Error(`${label}: the most overdue instalment is not first with how late («${first.slice(0, 120)}»)`);
+  const second = await rowsOf(page, phone).nth(1).textContent();
+  if (!second.includes(ar ? 'متأخرة يومين' : '2 days late')) throw new Error(`${label}: the second overdue instalment is not second`);
+  const basics = await checkBasics(page, label, width, 0);
+  if (!ar) {
+    for (const text of ['Collections', 'All due', 'Overdue', 'Next 30 days', 'Record payment', 'Reminders run from the minute tick', 'SAR 700,000.50']) {
+      if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
+    }
+    if (await page.locator('.coll-std').getAttribute('dir') !== 'ltr') throw new Error(`${label}: English is not left to right`);
+    console.log(`ok ${label}: English, LTR, ${basics}`);
+    return;
+  }
+  // Counters (L3.1): overdue in red with its amount; the view counts come from the database's totals.
+  if (!(await page.locator('.coll-std__counter--late').textContent()).includes('700,000.50 ريال')) throw new Error(`${label}: the overdue counter is not red with its amount`);
+  for (const [name, count] of [['كل المستحق', '6'], ['المتأخر', '2'], ['خلال 30 يوماً', '5']]) {
+    const text = (await page.getByRole('button', { name: new RegExp(`^${name}`) }).textContent()).replace(/\s+/g, ' ');
+    if (!text.includes(count)) throw new Error(`${label}: the «${name}» view says «${text}», expected ${count}`);
+  }
+  // Search over the loaded rows.
+  await page.getByLabel('بحث في الدفعات').fill('خالد');
+  await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length === 1);
+  await page.getByLabel('بحث في الدفعات').fill('');
+  // The overdue window: the server is asked, and the view stays in the address for back.
+  await page.getByRole('button', { name: /^المتأخر/ }).click();
+  await waitForCall(page, 'list', label, (c) => c.args[0].window === 'overdue');
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('coll-view') === 'overdue');
+  await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length === 2);
+  await page.getByRole('button', { name: /^كل المستحق/ }).click();
+  await waitForCall(page, 'list', label, (c) => c.args[0].window === 'open');
+  // The project filter from its sheet: a chip that can be removed.
+  await page.getByRole('button', { name: 'المشروع والمسؤول', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-filters`, width, 1);
+  await dialog(page).getByRole('radio', { name: 'مشروع تجريبي الثاني' }).or(dialog(page).getByRole('button', { name: 'مشروع تجريبي الثاني', exact: true })).first().click();
+  await waitForCall(page, 'list', label, (c) => c.args[0].project === 'p2');
+  await dialog(page).getByRole('button', { name: /^عرض النتائج/ }).click();
+  await dialog(page).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'إزالة تصفية المشروع: مشروع تجريبي الثاني', exact: true }).click();
+  await waitForCall(page, 'list', label, (c) => c.args[0].project === '' && c.args[0].window === 'open');
+  await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length === 6);
+  // Record a payment: Arabic-Indic digits and «٫» typed, a reference the method needs, a receipt, one request id.
+  await actions(page, 'نورة الشهري (تجربة)').getByRole('button', { name: 'تسجيل دفعة' }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  const start = await dialog(page).locator('input[inputmode="decimal"]').inputValue();
+  if (start !== '500000.5') throw new Error(`${label}: the amount starts at «${start}», not the outstanding 500000.5`);
+  await checkBasics(page, `${label}-pay`, width, 1);
+  await dialog(page).locator('input[inputmode="decimal"]').fill('١٠٠٠٠٠٫٥');
+  const typed = await dialog(page).locator('input[inputmode="decimal"]').inputValue();
+  if (typed !== '100000.5') throw new Error(`${label}: Arabic-Indic digits became «${typed}»`);
+  await dialog(page).getByRole('button', { name: 'تسجيل الدفعة', exact: true }).click();
+  await dialog(page).getByText('طريقة الدفع هذه تحتاج رقماً مرجعياً.').waitFor({ state: 'visible' });
+  if ((await calls(page)).some((c) => c.name === 'action')) throw new Error(`${label}: a payment without its reference was sent`);
+  await dialog(page).getByLabel(/^الرقم المرجعي/).fill('TRX-55');
+  await dialog(page).locator('input[type="file"]').first().setInputFiles({ name: 'receipt.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
+  await dialog(page).getByText('receipt.pdf').waitFor({ state: 'visible' });
+  await dialog(page).getByRole('button', { name: 'تسجيل الدفعة', exact: true }).click();
+  const paid = await waitForCall(page, 'action', label);
+  const [action, reservation, payload] = paid.args;
+  if (action !== 'payment_record' || reservation !== 'tx2' || payload.amount !== '100000.5' || payload.method !== 'bank_transfer' || payload.reference !== 'TRX-55'
+    || payload.receipt_file_id !== 'sample-file-receipt.pdf' || !/^[0-9a-f-]{36}$/.test(payload.request_id) || !/^\d{4}-\d{2}-\d{2}$/.test(payload.paid_on)) {
+    throw new Error(`${label}: payment_record(${JSON.stringify(paid.args)})`);
+  }
+  await dialog(page).waitFor({ state: 'detached' });
+  // P5 / W3: a pinned line says what was recorded, on screen, without taking focus.
+  const notice = page.locator('.coll-std__notice');
+  await notice.waitFor({ state: 'visible' });
+  if (!(await notice.textContent()).includes('سجّلنا دفعة 100,000.50 ريال من نورة الشهري (تجربة)')) throw new Error(`${label}: no line after recording`);
+  await settle(page, `${label}-notice`);
+  const box = await notice.boundingBox();
+  const view = page.viewportSize();
+  if (!box || box.y < 0 || box.y + box.height > view.height) throw new Error(`${label}: the line after recording is off screen`);
+  if (await page.evaluate(() => Boolean(document.activeElement?.closest('.coll-std__notice')))) throw new Error(`${label}: the line took focus`);
+  await waitForCall(page, 'list', label, (c) => c.args[1] === 0);
+  await checkBasics(page, `${label}-after`, width, 0);
+  // Wave 2 lesson 7: on a phone the end of the list stays clear of the pinned line.
+  if (phone) {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await settle(page, `${label}-bottom`);
+    const last = await page.locator('.standard-data-list').boundingBox();
+    const line = await notice.boundingBox();
+    if (last && line && last.y + last.height > line.y + 1) throw new Error(`${label}: the pinned line covers the end of the list`);
+  }
+  // «فتح الصفقة» goes to the deal on the board.
+  await actions(page, 'خالد الدوسري (تجربة)').getByRole('button', { name: 'فتح الصفقة' }).click();
+  await page.waitForFunction(() => window.location.pathname === '/sales-workspace/deals' && new URLSearchParams(window.location.search).get('deal') === 'tx4');
+  console.log(`ok ${label}: ${phone ? 'cards' : 'table'}, overdue first with how late, ${basics}; counters and view counts from the totals, search, the overdue view kept in the address, the project filter as a removable chip, a payment recorded with Arabic-Indic digits, its reference and a receipt (payment_record tx2 100000.5 with one request id), the pinned line, «فتح الصفقة»`);
+}
+
+async function checkRefused(page, origin, width) {
+  for (const [kind, words] of [['stale', 'غيّر شخص آخر هذه البيانات'], ['unknown', 'رفض الخادم هذا التغيير ولم يُحفظ شيء.']]) {
+    const label = `salesreports-refused-${kind}-${width}`;
+    await open(page, origin, width, `?refuse=${kind}`);
+    await listReady(page);
+    await actions(page, 'خالد الدوسري (تجربة)').getByRole('button', { name: 'تسجيل دفعة' }).click();
+    await dialog(page).waitFor({ state: 'visible' });
+    await dialog(page).getByRole('radio', { name: 'نقداً' }).or(dialog(page).getByRole('button', { name: 'نقداً', exact: true })).first().click();
+    await dialog(page).getByRole('button', { name: 'تسجيل الدفعة', exact: true }).click();
+    await dialog(page).locator('.standard-failure-banner').waitFor({ state: 'visible' });
+    const text = await dialog(page).textContent();
+    if (!text.includes(words)) throw new Error(`${label}: the refusal is not in plain words («${text.slice(0, 160)}»)`);
+    if (/lock_timeout|instalment_lock|stale:|تعذّر الاتصال/.test(text)) throw new Error(`${label}: the refusal shows a code or says the connection failed`);
+    await checkBasics(page, label, width, 1);
+    console.log(`ok ${label}: a refused payment stays in its pop-up with «${words}»`);
+  }
+}
+
+async function checkMany(page, origin, width) {
+  const label = `salesreports-many-${width}`;
+  await open(page, origin, width, '?many=1');
+  await listReady(page);
+  await page.getByRole('button', { name: 'عرض المزيد (200 من 236)', exact: true }).waitFor({ state: 'visible' });
+  await page.getByLabel('بحث في الدفعات').fill('شهرية');
+  await page.getByText('البحث يشمل الدفعات المحمّلة فقط (200 من 236).').waitFor({ state: 'visible' });
+  await checkBasics(page, label, width, 0);
+  await page.getByRole('button', { name: 'عرض المزيد (200 من 236)', exact: true }).click();
+  await waitForCall(page, 'list', label, (c) => c.args[1] === 200);
+  await page.getByRole('button', { name: /^عرض المزيد \(/ }).waitFor({ state: 'detached' });
+  if (await page.getByText('البحث يشمل الدفعات المحمّلة فقط').count()) throw new Error(`${label}: the loaded-rows note stays after everything loaded`);
+  console.log(`ok ${label}: the server's 200 of 236 with «عرض المزيد», the search note while rows are not loaded, the next read at offset 200`);
+}
+
+async function checkRoles(page, origin, width) {
+  const label = `salesreports-roles-${width}`;
+  await open(page, origin, width, '?role=agent');
+  await listReady(page);
+  if (await page.getByRole('button', { name: 'فتح الصفقة' }).count()) throw new Error(`${label}: an agent without the deals page can open the deal`);
+  if (!await page.getByRole('button', { name: 'تسجيل دفعة' }).count()) throw new Error(`${label}: an agent who records cannot record`);
+  if (await page.getByRole('button', { name: 'القواعد', exact: true }).count()) throw new Error(`${label}: an agent sees the rules`);
+  if ((await page.locator('body').textContent()).includes('أحمد (تجربة)')) throw new Error(`${label}: an agent sees another owner's instalments`);
+  if (!(await page.locator('.standard-page-top').textContent()).includes('الدفعات المستحقة والمتأخرة لعملائك.')) throw new Error(`${label}: the agent's scope line`);
+  await checkBasics(page, `${label}-agent`, width, 0);
+  await open(page, origin, width, '?role=viewer');
+  await listReady(page);
+  if (await page.getByRole('button', { name: 'تسجيل دفعة' }).count()) throw new Error(`${label}: a viewer can record a payment`);
+  await open(page, origin, width, '?role=rules');
+  await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+  if (!await page.getByRole('button', { name: 'القواعد', exact: true }).count()) throw new Error(`${label}: the rules holder has no «القواعد»`);
+  if ((await calls(page)).some((c) => c.name === 'list')) throw new Error(`${label}: the list was read without collections.view`);
+  await checkBasics(page, `${label}-rules`, width, 0);
+  console.log(`ok ${label}: an agent records but has no deal link, no rules and only own rows; a viewer records nothing; the rules holder sees no list and keeps «القواعد»`);
+}
+
+async function checkReminders(page, origin, width) {
+  const label = `salesreports-reminders-${width}`;
+  await open(page, origin, width, '?reminders=failing');
+  await listReady(page);
+  const failing = page.locator('.coll-std__tick .coll-std__note--danger');
+  if (!(await failing.textContent()).includes('فشل آخر تشغيل للتذكيرات') || !(await failing.textContent()).includes('13 تذكيراً مستحقاً')) throw new Error(`${label}: the failing line`);
+  await open(page, origin, width, '?reminders=tick_off');
+  await listReady(page);
+  const off = page.locator('.coll-std__tick .coll-std__note');
+  if (!(await off.textContent()).includes('الدورة الآلية غير مفعّلة') || await page.locator('.coll-std__tick .coll-std__note--success, .coll-std__tick .coll-std__note--danger').count()) throw new Error(`${label}: the tick-off line is not sand`);
+  console.log(`ok ${label}: failing in red with 13 reminders in Latin digits, tick off in sand`);
+}
+
+const STATES = ['loading', 'empty', 'failed', 'no-access'];
+async function checkStatus(page, origin, width, status) {
+  const label = `salesreports-collections-${width}-${status}`;
+  await open(page, origin, width, `?status=${status}`);
+  if (status === 'loading') {
+    await page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' });
+    if (await page.locator('.standard-loading').first().getAttribute('aria-busy') !== 'true') throw new Error(`${label}: loading is not busy`);
+  } else if (status === 'empty') {
+    await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+  } else if (status === 'failed') {
+    await page.locator('.standard-state--failed').waitFor({ state: 'visible' });
+    if (!await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).count()) throw new Error(`${label}: no retry`);
+    if (!(await page.locator('.standard-state--failed').textContent()).includes('تعذّر الاتصال بالخادم')) throw new Error(`${label}: the failure is not in plain words`);
+  } else {
+    await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+  }
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, 0)}`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED Sales collections rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  const widths = (process.env.DESIGN_WIDTHS || '390,1366').split(',').map(Number).filter((w) => w > 0);
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    // Reduced motion and DESIGN_CPU_THROTTLE through the shared steady page; checkBasics settles before measuring.
+    const { page } = await openSteadyPage(browser);
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    for (const width of widths) {
+      for (const lang of ['ar', 'en']) await checkList(page, server.origin, width, lang);
+      await checkRefused(page, server.origin, width);
+      await checkMany(page, server.origin, width);
+      await checkRoles(page, server.origin, width);
+      await checkReminders(page, server.origin, width);
+      for (const status of STATES) await checkStatus(page, server.origin, width, status);
+    }
+    if (errors.length) throw new Error(`the page threw: ${errors.slice(0, 3).join(' | ')}`);
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok salesreports preview: no request to another origin, /api or /rest');
+    console.log('Sales collections rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL Sales collections rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

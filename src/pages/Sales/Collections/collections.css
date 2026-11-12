@@ -1,0 +1,98 @@
+/* Sales «التحصيل» on the design standard: only B1 colours, the 8 px step, text of 14 px or more. */
+.coll-std {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  width: 100%;
+  min-width: 0;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-interface);
+}
+
+.coll-std__stack { display: flex; flex-direction: column; gap: var(--standard-space-16); min-width: 0; }
+.coll-std__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); min-width: 0; }
+.coll-std__cell { display: flex; flex-direction: column; align-items: flex-start; gap: var(--standard-space-4); min-width: 0; }
+.coll-std__nowrap { white-space: nowrap; }
+.coll-std__meta { margin: 0; color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
+.coll-std__body { margin: 0; font-size: var(--standard-text-16); overflow-wrap: anywhere; }
+
+/* L3.1: at most four counters, two per row on a phone. */
+.coll-std__counters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--standard-space-8); margin: 0; }
+@media (min-width: 1024px) { .coll-std__counters { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--standard-space-16); } }
+.coll-std__counter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  min-width: 0;
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+.coll-std__counter--late { border-inline-start: 4px solid var(--standard-danger); }
+.coll-std__counter-label { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-bold); }
+.coll-std__counter-value { color: var(--standard-shade); font-size: var(--standard-text-20); font-weight: var(--standard-weight-extra-bold); overflow-wrap: anywhere; }
+.coll-std__counter--late .coll-std__counter-value { color: var(--standard-danger); }
+.coll-std__counter-note { color: var(--standard-earth); font-size: var(--standard-text-14); font-weight: var(--standard-weight-medium); overflow-wrap: anywhere; }
+
+.coll-std__note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  margin: 0;
+  padding: var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+.coll-std__note p { margin: 0; }
+.coll-std__note-head { display: flex; align-items: flex-start; gap: var(--standard-space-8); font-weight: var(--standard-weight-bold); }
+.coll-std__note-head svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-copper); }
+.coll-std__note--danger { background: var(--standard-danger-surface); color: var(--standard-danger); }
+.coll-std__note--danger .coll-std__note-head svg { color: var(--standard-danger); }
+.coll-std__note--success { background: var(--standard-success-surface); color: var(--standard-success); }
+.coll-std__note--success .coll-std__note-head svg { color: var(--standard-success); }
+
+.coll-std__pick { display: flex; flex-direction: column; gap: var(--standard-space-8); min-width: 0; }
+.coll-std__pick-label { font-size: var(--standard-text-16); font-weight: var(--standard-weight-bold); }
+.coll-std__dialog { display: flex; flex-direction: column; gap: var(--standard-space-16); }
+.coll-std__failure:focus { outline: none; }
+.coll-std__file-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); }
+.coll-std__file-name { display: inline-flex; align-items: center; gap: var(--standard-space-4); min-width: 0; overflow-wrap: anywhere; }
+.coll-std__file-name svg { flex: 0 0 auto; width: 20px; height: 20px; color: var(--standard-copper); }
+
+/* P5: the line after a recorded payment stays where the person is: pinned at the top on a computer, above the
+   phone's bottom menu on a phone, with its real height reserved at the end of the list (wave 2 lesson 7). */
+.coll-std__notice {
+  position: sticky;
+  top: var(--standard-space-8);
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-success-surface);
+  box-shadow: var(--standard-shadow);
+  color: var(--standard-success);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+.coll-std__notice p { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .coll-std__notice {
+    position: fixed;
+    top: auto;
+    bottom: calc(var(--standard-space-16) + env(safe-area-inset-bottom, 0px));
+    inset-inline: var(--standard-space-16);
+    z-index: 40;
+  }
+}
+.coll-std__notice-space { height: var(--coll-notice-space, 96px); }
+@media (min-width: 768px) { .coll-std__notice-space { display: none; } }

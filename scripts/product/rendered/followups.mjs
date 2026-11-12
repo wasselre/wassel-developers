@@ -456,47 +456,61 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
-    const { page } = await openSteadyPage(browser);
-    // Vite's live-reload socket is replaced by an inert one before any script runs. On a loaded machine the real
-    // socket can miss its pings; Vite's client then polls the server and calls location.reload(), which landed in
-    // the middle of a step (a goto that never settled, "Execution context was destroyed"). The preview never needs
-    // live reload: each step loads the page itself.
-    await page.addInitScript(() => {
-      class InertSocket {
-        static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
-        CONNECTING = 0; OPEN = 1; CLOSING = 2; CLOSED = 3;
-        readyState = 0;
-        constructor(url) { this.url = String(url); }
-        addEventListener() {}
-        removeEventListener() {}
-        send() {}
-        close() {}
-      }
-      window.WebSocket = InertSocket;
-    });
-    // A slowed CPU (DESIGN_CPU_THROTTLE) needs more time per condition; every wait still waits on a condition.
-    page.setDefaultTimeout(60000);
     const outside = [];
-    page.on('request', (request) => {
-      const target = new URL(request.url());
-      if (!['http:', 'https:'].includes(target.protocol)) return;
-      // The matcher's shared code lives in api/_lib and Vite serves it to the browser as a module (a .ts file from
-      // this dev server), not as an API call.
-      if (target.origin === server.origin && /^\/api\/_lib\/[\w/.-]+\.ts$/.test(target.pathname)) return;
-      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
-    });
     // FOLLOWUPS_WIDTHS=1366 / FOLLOWUPS_LANGS=en narrow a run to one pass (to chase one case).
     const widths = process.env.FOLLOWUPS_WIDTHS ? process.env.FOLLOWUPS_WIDTHS.split(',').map(Number) : [PHONE_WIDTH, 1366];
     const langs = process.env.FOLLOWUPS_LANGS ? process.env.FOLLOWUPS_LANGS.split(',') : ['ar', 'en'];
-    if (process.env.FOLLOWUPS_TRACE) {
-      page.on('dialog', (d) => console.log(`TRACE dialog ${d.type()} ${d.message()}`));
-      page.on('framenavigated', (f) => { if (f === page.mainFrame()) console.log(`TRACE nav ${f.url()}`); });
-      page.on('pageerror', (e) => console.log(`TRACE pageerror ${e.message}`));
-      page.on('console', (m) => { if (m.type() === 'error') console.log(`TRACE console ${m.text().slice(0, 200)}`); });
+    if (process.env.FOLLOWUPS_TRACE) browser.on('disconnected', () => console.log('TRACE browser disconnected'));
+
+    /**
+     * A fresh browser context and page for each pass. One page used to serve all four passes (about a hundred full
+     * loads of the unbundled dev app); the failed proof runs all broke in the fourth pass, with a goto that never
+     * rendered or "Target page … closed", which is the page's renderer giving out. Each pass now starts clean.
+     */
+    async function freshPage() {
+      // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
+      const { context, page } = await openSteadyPage(browser);
+      // Vite's live-reload socket is replaced by an inert one before any script runs, so Vite's client can never
+      // reload the page in the middle of a step (it does when its socket drops or the server asks). The preview
+      // needs no live reload: each step loads the page itself.
+      await page.addInitScript(() => {
+        class InertSocket {
+          static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+          CONNECTING = 0; OPEN = 1; CLOSING = 2; CLOSED = 3;
+          readyState = 0;
+          constructor(url) { this.url = String(url); }
+          addEventListener() {}
+          removeEventListener() {}
+          send() {}
+          close() {}
+        }
+        window.WebSocket = InertSocket;
+      });
+      // A slowed CPU (DESIGN_CPU_THROTTLE) needs more time per condition; every wait still waits on a condition.
+      page.setDefaultTimeout(60000);
+      page.on('crash', () => console.log('note: the page crashed'));
+      page.on('request', (request) => {
+        const target = new URL(request.url());
+        if (!['http:', 'https:'].includes(target.protocol)) return;
+        // The matcher's shared code lives in api/_lib and Vite serves it to the browser as a module (a .ts file
+        // from this dev server), not as an API call.
+        if (target.origin === server.origin && /^\/api\/_lib\/[\w/.-]+\.ts$/.test(target.pathname)) return;
+        if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+      });
+      if (process.env.FOLLOWUPS_TRACE) {
+        page.on('dialog', (d) => console.log(`TRACE dialog ${d.type()} ${d.message()}`));
+        page.on('framenavigated', (f) => { if (f === page.mainFrame()) console.log(`TRACE nav ${f.url()}`); });
+        page.on('pageerror', (e) => console.log(`TRACE pageerror ${e.message}`));
+        page.on('requestfailed', (r) => { if (!r.url().includes('/api/')) console.log(`TRACE requestfailed ${r.url().slice(0, 120)} ${r.failure()?.errorText}`); });
+        page.on('console', (m) => { if (m.type() === 'error') console.log(`TRACE console ${m.text().slice(0, 200)}`); });
+      }
+      return { context, page };
     }
+
     for (const width of widths) {
       for (const lang of langs) {
+        const { context, page } = await freshPage();
+        try {
         console.log(`ok followups-booking-${width}-${lang}: ${await checkBooking(page, server.origin, width, lang)}; focus, order, late words, history sheet, result, completion replaces its entry, back`);
         await checkFailuresAndForms(page, server.origin, width, lang);
         console.log(`ok followups-forms-${width}-${lang}: refused completion in view, preferences autosave, corner sheet, appointment form`);
@@ -505,6 +519,9 @@ async function main() {
         await checkFinder(page, server.origin, width, lang);
         console.log(`ok followups-finder-${width}-${lang}: presented and result, message in place, «تم» to the follow-up, empty/needs/failed/timeout`);
         for (const status of Object.keys(STATES)) console.log(`ok followups-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, lang, status)}`);
+        } finally {
+          await context.close();
+        }
       }
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

@@ -432,10 +432,15 @@
   min-width: 0;
 }
 
+/* English country names are longer («Saudi Arabia»): a wider box, and a long name wraps between words instead of
+   being cut off (forms UI-4, A4). */
+.standard-phone-field[dir="ltr"] {
+  grid-template-columns: minmax(184px, 1fr) minmax(0, 2fr);
+}
+
 .standard-phone-field__country .standard-picker-trigger__value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 /* A number in a hint stays on one line and in its own order (B6.6). */

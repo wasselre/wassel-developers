@@ -77,6 +77,7 @@ export function StageBar({ stage, className = '' }: { stage: StageKey | ClientSt
   }
   const current = STEPS.indexOf(view.step);
   return (
+    <>
     <ol className={`standard-stage-bar ${className}`.trim()} aria-label={labels.progress} dir={standardDirection(language)}>
       {STEPS.map((key, index) => (
         <li key={key} className={`standard-stage-bar__step${index < current ? ' standard-stage-bar__step--done' : ''}${index === current ? ' standard-stage-bar__step--current' : ''}`} aria-current={index === current ? 'step' : undefined}>
@@ -86,5 +87,8 @@ export function StageBar({ stage, className = '' }: { stage: StageKey | ClientSt
         </li>
       ))}
     </ol>
+    {/* On a phone the caption gets its own line under the bar, so it never squeezes into one step (client page F3). */}
+    {view.caption && <p className="standard-stage-caption-line" dir={standardDirection(language)}>{view.caption}</p>}
+    </>
   );
 }

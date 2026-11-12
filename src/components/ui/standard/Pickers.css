@@ -124,6 +124,11 @@
   inset-block-end: calc(100% + var(--standard-space-8));
 }
 
+/* Inside a pop-up: placed against the screen by PickerPanel, out of reach of the pop-up's scrolling body. */
+.standard-picker-panel--fixed {
+  position: fixed;
+}
+
 .standard-picker-panel__header {
   display: flex;
   flex: 0 0 auto;

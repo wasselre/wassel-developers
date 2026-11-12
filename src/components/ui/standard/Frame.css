@@ -374,6 +374,12 @@
   min-width: 0;
 }
 
+/* The record bar's items share the width by their words, so a long English label («Appointment») fits whole at
+   390 px instead of being cut (client page F2, A4). */
+.standard-contact-bar--bar .standard-contact-bar__list > li {
+  flex: 1 1 auto;
+}
+
 .standard-phone-menu__item,
 .standard-contact-bar--bar .standard-contact-bar__item {
   display: flex;

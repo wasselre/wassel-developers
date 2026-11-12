@@ -9,6 +9,7 @@ import {
   normalizeDateTimeValue,
   normalizeDateValue,
   normalizeTimeValue,
+  timesBetween,
 } from './dates';
 import { standardDirection, useStandardLanguage } from './language';
 import { PickerPanel, PickerTrigger } from './PickerPanel';
@@ -106,10 +107,22 @@ export function DateTimePicker(props: DateTimePickerProps) {
     setOpen(false);
   };
 
+  const offeredTime = (time: string) => {
+    if (typeof slots === 'function') return true;
+    if (Array.isArray(slots)) return slots.some((slot) => slot.time === time);
+    try {
+      return timesBetween(from, to, step).includes(time);
+    } catch {
+      return false;
+    }
+  };
+
   const openPicker = () => {
     setDraftDate(combined.date);
     setDraftTime(combined.time);
-    setStage(combined.date && combined.time ? 'time' : 'date');
+    // A time that is not one of the picker's own times (a default "now" such as 9:12) would show nothing chosen:
+    // the picker then opens on the date step instead (forms UI-5).
+    setStage(combined.date && combined.time && offeredTime(combined.time) ? 'time' : 'date');
     setOpen(true);
   };
 

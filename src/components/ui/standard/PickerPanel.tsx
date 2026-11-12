@@ -113,6 +113,10 @@ export function PickerPanel({
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
+  // Inside a pop-up the panel is drawn fixed to the screen, so the pop-up's scrolling body cannot cut it off
+  // (forms UI-1, UI-2); elsewhere it opens under or over its box as before.
+  const insideOverlay = Boolean(overlay?.open);
+
   useLayoutEffect(() => {
     if (!open || narrow || !panelRef.current) return;
     const panel = panelRef.current;
@@ -129,6 +133,16 @@ export function PickerPanel({
       const openAbove = panel.offsetHeight > below && above > below;
       panel.classList.toggle('standard-picker-panel--above', openAbove);
       panel.style.maxHeight = `${Math.max(0, Math.floor(openAbove ? above : below))}px`;
+      if (insideOverlay) {
+        const rtl = getComputedStyle(panel).direction === 'rtl';
+        const start = rtl ? window.innerWidth - triggerRect.right : triggerRect.left;
+        const room = window.innerWidth - panel.offsetWidth - margin;
+        panel.classList.add('standard-picker-panel--fixed');
+        panel.style.insetInlineStart = `${Math.max(margin, Math.min(start, room))}px`;
+        panel.style.insetBlockStart = openAbove ? 'auto' : `${Math.ceil(triggerRect.bottom + margin)}px`;
+        panel.style.insetBlockEnd = openAbove ? `${Math.ceil(window.innerHeight - triggerRect.top + margin)}px` : 'auto';
+        return;
+      }
       const rect = panel.getBoundingClientRect();
       if (rect.bottom > window.innerHeight - margin || rect.top < margin) {
         panel.scrollIntoView({ block: 'nearest' });
@@ -139,12 +153,15 @@ export function PickerPanel({
     const observer = new ResizeObserver(position);
     observer.observe(panel);
     window.addEventListener('resize', position);
+    // A fixed panel follows its box when the pop-up's body scrolls.
+    if (insideOverlay) window.addEventListener('scroll', position, true);
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
       window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
     };
-  }, [containerRef, narrow, open]);
+  }, [containerRef, insideOverlay, narrow, open]);
 
   useEffect(() => {
     if (!open || narrow || !panelRef.current) return;

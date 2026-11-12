@@ -1,6 +1,8 @@
 .standard-stage-bar {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* Each step is at least as wide as its word, so long English labels («Appointment») never run together (F3). */
+  grid-template-columns: repeat(5, minmax(min-content, 1fr));
+  column-gap: var(--standard-space-4);
   width: 100%;
   margin: 0;
   padding: 0;
@@ -77,5 +79,31 @@
   color: var(--standard-earth);
   font-size: var(--standard-text-13);
   font-weight: var(--standard-weight-medium);
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  hyphens: none;
+}
+
+.standard-stage-bar__label {
+  overflow-wrap: normal;
+  hyphens: none;
+}
+
+.standard-stage-caption-line {
+  display: none;
+  margin: var(--standard-space-4) 0 0;
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-interface);
+}
+
+@media (max-width: 767px) {
+  .standard-stage-bar__caption {
+    display: none;
+  }
+
+  .standard-stage-caption-line {
+    display: block;
+  }
 }

@@ -290,10 +290,10 @@ export function buildBoard(grouping: BoardGrouping, input: BoardInput): BoardCol
     case 'budget':
       return bucketed(input, (sc) => budgetBand(sc.view.budget), [
         { key: 'lt1', label: L('أقل من مليون', 'Under 1M') },
-        { key: '1to2', label: L('١–٢ مليون', '1–2M') },
-        { key: '2to3', label: L('٢–٣ مليون', '2–3M') },
-        { key: '3to5', label: L('٣–٥ مليون', '3–5M') },
-        { key: '5plus', label: L('٥ مليون فأكثر', '5M+') },
+        { key: '1to2', label: L('1–2 مليون', '1–2M') },
+        { key: '2to3', label: L('2–3 مليون', '2–3M') },
+        { key: '3to5', label: L('3–5 مليون', '3–5M') },
+        { key: '5plus', label: L('5 مليون فأكثر', '5M+') },
         { key: 'none', label: L('الميزانية غير محددة', 'Budget not given'), tone: 'warning' },
       ]);
 

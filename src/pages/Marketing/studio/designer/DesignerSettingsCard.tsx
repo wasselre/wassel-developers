@@ -26,7 +26,7 @@ export function DesignerSettingsCard() {
         {d && <Status tone={d.enabled ? "success" : "attention"}>{d.enabled ? s.text("مفعّل", "On") : s.text("غير مفعّل", "Off")}</Status>}
       </div>
       <ErrorNotice error={setup.error} />
-      <p className="app-sidebar-note">{s.text("ما يستخدمه المصمم من الذكاء الاصطناعي يظهر في «استخدام الذكاء الاصطناعي» تحت «تصميم الصور». لا يبدأ المصمم حتى يُفعَّل هنا ويعمل عامل المصمم لهذه الشركة.", "What the designer uses shows on AI use, under Image design. The designer starts only when it is on here and this company's designer worker is running.")}</p>
+      <p className="app-sidebar-note">{s.text("ما يستخدمه المصمم من الذكاء الاصطناعي يظهر في «استخدام الذكاء الاصطناعي» تحت «تصميم الصور». لا يبدأ المصمم حتى يُفعَّل هنا ويعمل عامل الذكاء الاصطناعي لهذه الشركة.", "What the designer uses shows on AI use, under Image design. The designer starts only when it is on here and this company's AI worker is running.")}</p>
       {d && (
         <div className="app-fields">
           <Field full label={s.text("التشغيل", "Switch")}>

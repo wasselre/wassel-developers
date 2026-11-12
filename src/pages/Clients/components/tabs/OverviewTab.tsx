@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react';
+import { ArchiveRestore } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { AppRecord } from '@/types';
 import { normalizePhoneDigits } from '@/lib/haberchat/normalize';
@@ -23,6 +24,9 @@ const TEXT = {
   ar: {
     nextStep: 'الخطوة التالية',
     noNext: 'لا توجد خطوة تالية',
+    retired: 'العميل متقاعد',
+    retiredWhy: 'لا يظهر في القوائم ولا في الأعداد، ولا تُنشأ له متابعات. أعِد تنشيطه لتعمل معه من جديد.',
+    unretire: 'إعادة تنشيط',
     noNextWhy: 'أضف متابعة حتى يظهر هنا ما تفعله مع العميل بعد ذلك.',
     followup: 'متابعة',
     due: (when: string) => `موعدها ${when}`,
@@ -69,6 +73,9 @@ const TEXT = {
   en: {
     nextStep: 'Next step',
     noNext: 'No next step',
+    retired: 'This client is retired',
+    retiredWhy: 'They are left out of lists and counts, and get no follow-ups. Bring them back to work with them again.',
+    unretire: 'Un-retire',
     noNextWhy: 'Add a follow-up so what to do next with this client shows here.',
     followup: 'Follow-up',
     due: (when: string) => `Due ${when}`,
@@ -220,6 +227,8 @@ export interface OverviewActions {
   onWhatsApp: () => void;
   onOpenFollowup: () => void;
   onNewFollowup: () => void;
+  /** Brings a retired client back (the page's own un-retire, with its undo). */
+  onUnretire?: () => void;
   onOpenProfile: (section?: string) => void;
   onOpenActivity: () => void;
 }
@@ -242,7 +251,7 @@ function openLink(navigate: ReturnType<typeof useNavigate>, href: string) {
 }
 
 /** The next step card (L2.2): the action, why, how late, one main button, and what to record after a call. */
-function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollowup, onNewFollowup }: Pick<OverviewTabProps, 'view' | 'ctx' | 'canEdit' | 'phoneHref' | 'onWhatsApp' | 'onOpenFollowup' | 'onNewFollowup'> & { now: number }) {
+function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollowup, onNewFollowup, onUnretire }: Pick<OverviewTabProps, 'view' | 'ctx' | 'canEdit' | 'phoneHref' | 'onWhatsApp' | 'onOpenFollowup' | 'onNewFollowup' | 'onUnretire'> & { now: number }) {
   const language = useStandardLanguage();
   const t = TEXT[language];
   const navigate = useNavigate();
@@ -265,6 +274,23 @@ function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollow
   const storedType = followup ? (Array.isArray(followup.data.followup_type) ? followup.data.followup_type[0] : followup.data.followup_type) : null;
   const typeKey = view.nextActionType ?? nonEmptyString(storedType);
   const hasNext = Boolean(view.nextFollowupId || view.nextActionType);
+
+  // BW-SI1-7: a retired client's next step is to bring them back, never a new follow-up on a hidden client.
+  if (view.isRetired) {
+    return (
+      <section className="client-page__card client-page__next" aria-labelledby="client-next-title">
+        <p className="client-page__kicker">{t.nextStep}</p>
+        <h2 id="client-next-title" className="client-page__next-title">{t.retired}</h2>
+        <p className="client-page__why">{t.retiredWhy}</p>
+        {onUnretire && (
+          <div className="client-page__actions">
+            <Button icon={<ArchiveRestore aria-hidden="true" />} disabledReason={canEdit ? undefined : t.noEdit} onClick={onUnretire}>{t.unretire}</Button>
+          </div>
+        )}
+        {upcoming}
+      </section>
+    );
+  }
 
   if (!hasNext) {
     return (
@@ -345,7 +371,7 @@ export function LatestActivity({ view, ctx, onWhatsApp, now = Date.now() }: { vi
  * The client page's first screen on SPEC L2: the next step, what they want («تبحث عن»), then what was sent or done.
  * Everything here is read from what the store already holds; it saves nothing itself.
  */
-export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date.now(), phoneHref, onWhatsApp, onOpenFollowup, onNewFollowup, onOpenProfile, onOpenActivity }: OverviewTabProps) {
+export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date.now(), phoneHref, onWhatsApp, onOpenFollowup, onNewFollowup, onUnretire, onOpenProfile, onOpenActivity }: OverviewTabProps) {
   const language = useStandardLanguage();
   const t = TEXT[language];
   const isAr = language === 'ar';
@@ -363,7 +389,7 @@ export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date
 
   return (
     <div className="client-page__overview">
-      <NextStep view={view} ctx={ctx} canEdit={canEdit} now={now} phoneHref={phoneHref} onWhatsApp={onWhatsApp} onOpenFollowup={onOpenFollowup} onNewFollowup={onNewFollowup} />
+      <NextStep view={view} ctx={ctx} canEdit={canEdit} now={now} phoneHref={phoneHref} onWhatsApp={onWhatsApp} onOpenFollowup={onOpenFollowup} onNewFollowup={onNewFollowup} onUnretire={onUnretire} />
 
       <section className="client-page__card" aria-labelledby="client-wants-title">
         <h2 id="client-wants-title" className="client-page__kicker">{t.wants}</h2>

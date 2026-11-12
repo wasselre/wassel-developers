@@ -434,6 +434,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           onWhatsApp={whatsApp}
           onOpenFollowup={openNextFollowup}
           onNewFollowup={newFollowup}
+          onUnretire={() => { void unretire(); }}
           onOpenProfile={(next) => openTab('profile', next)}
           onOpenActivity={() => openTab('activity')}
         />

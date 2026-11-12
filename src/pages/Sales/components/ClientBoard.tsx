@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calculator, ChevronDown } from 'lucide-react';
 import { useCanAccessPage } from '@/hooks/usePermission';
@@ -80,7 +80,7 @@ interface CardCtx {
   projectName: (clientId: string) => string | null;
   isAr: boolean;
   now: number;
-  /** Kept for the page's call; the owner now shows on every card (L3.4). */
+  /** A manager looking at the team: each card says who owns it (L3.4). Off on a rep's own board. */
   showOwner: boolean;
   /** Show the stage on the card (off in the stage grouping — the column says it). */
   showStage: boolean;
@@ -203,10 +203,11 @@ function cardActions(sc: SalesClient, env: CardEnv): CardAction[] {
  * The Clients board: columns of client cards, grouped however the page chose
  * (what needs doing, stage, project, …; grouping lives in lib/clientBoard.ts).
  * Each card says what the client is in, the next step (and how late, in words),
- * and who owns it (L3.4), with the list's own row actions under it. Column
- * headers count the late and nothing-scheduled clients so a stuck column is
- * visible at a glance. Folded columns (out of the sale, off the sales path)
- * open on demand.
+ * and, on a team board, who owns it (L3.4), with the list's own row actions
+ * under it. Column headers count the late and nothing-scheduled clients so a
+ * stuck column is visible at a glance (not where the column is that very
+ * condition). Folded columns (out of the sale, off the sales path) open on
+ * demand.
  *
  * Read-only on purpose: a client's stage moves when a follow-up's result is
  * recorded (the sales process decides the next stage and books the next
@@ -224,13 +225,25 @@ export default function ClientBoard({ columns, ...ctx }: CardCtx & { columns: Bo
   const folded = columns.filter((c) => c.folded);
   const foldedCount = folded.reduce((n, c) => n + c.rows.length, 0);
   const env: CardEnv = { ...ctx, language, t, narrow, canFinance, navigate };
+  // UI-CB-2: the folded columns open past the scroll edge; bring the first one into view once it is drawn.
+  const firstFolded = useRef<HTMLElement>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!showFolded) {
+      opened.current = false;
+      return;
+    }
+    if (opened.current) return;
+    opened.current = true;
+    firstFolded.current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [showFolded]);
 
   return (
     <div className={`client-board${narrow ? ' client-board--phone' : ''}`}>
       <div className="client-board__scroll">
         <div className="client-board__columns">
           {open.map((c) => <Column key={c.key} col={c} env={env} />)}
-          {showFolded && folded.map((c) => <Column key={c.key} col={c} env={env} />)}
+          {showFolded && folded.map((c, index) => <Column key={c.key} col={c} env={env} sectionRef={index === 0 ? firstFolded : undefined} />)}
         </div>
       </div>
       {folded.length > 0 && (
@@ -249,35 +262,51 @@ export default function ClientBoard({ columns, ...ctx }: CardCtx & { columns: Bo
   );
 }
 
-function Column({ col, env }: { col: BoardColumn; env: CardEnv }) {
+/** The «ما يحتاج عمل» columns that are themselves a counter's condition: their header does not repeat it. */
+const LATE_COLUMN = 'late';
+const NOTHING_COLUMN = 'nothing';
+
+function Column({ col, env, sectionRef }: { col: BoardColumn; env: CardEnv; sectionRef?: Ref<HTMLElement> }) {
   const { t } = env;
   const [limit, setLimit] = useState(PAGE);
   const shown = col.rows.slice(0, limit);
+  const cards = useRef<HTMLDivElement>(null);
+  const focusAt = useRef<number | null>(null);
+  // UI-CB-3: «عرض المزيد» may disappear once all are shown; keep focus in the column, on the first new card.
+  useEffect(() => {
+    const index = focusAt.current;
+    if (index === null) return;
+    focusAt.current = null;
+    cards.current?.querySelectorAll<HTMLButtonElement>('.client-board__open')[index]?.focus();
+  }, [limit]);
+  const showLate = col.late > 0 && col.key !== LATE_COLUMN;
+  const showNoNext = col.noNextStep > 0 && col.key !== NOTHING_COLUMN;
 
   return (
     <section
       className={`client-board__column client-board__column--${col.tone}${col.folded ? ' client-board__column--folded' : ''}`}
       aria-label={col.label}
       data-column={col.key}
+      ref={sectionRef}
     >
       <header className="client-board__column-head">
         <div className="client-board__column-title">
           <h2>{col.label}</h2>
           <StatusChip tone="sand"><Num>{col.rows.length}</Num></StatusChip>
         </div>
-        {(col.late > 0 || col.noNextStep > 0) && (
+        {(showLate || showNoNext) && (
           <div className="client-board__counters">
-            {col.late > 0 && <StatusChip tone="danger">{t.late}: <Num>{col.late}</Num></StatusChip>}
-            {col.noNextStep > 0 && <StatusChip tone="quiet">{t.noNextStep}: <Num>{col.noNextStep}</Num></StatusChip>}
+            {showLate && <StatusChip tone="danger">{t.late}: <Num>{col.late}</Num></StatusChip>}
+            {showNoNext && <StatusChip tone="sand">{t.noNextStep}: <Num>{col.noNextStep}</Num></StatusChip>}
           </div>
         )}
       </header>
 
-      <div className="client-board__cards">
+      <div className="client-board__cards" ref={cards}>
         {shown.length === 0 && <p className="client-board__empty">{t.noClients}</p>}
-        {shown.map((sc) => <Card key={sc.view.id} sc={sc} env={env} />)}
+        {shown.map((sc) => <Card key={sc.view.id} sc={sc} col={col} env={env} />)}
         {col.rows.length > limit && (
-          <Button tone="quiet" fullWidth onClick={() => setLimit((n) => n + PAGE)}>
+          <Button tone="quiet" fullWidth onClick={() => { focusAt.current = limit; setLimit((n) => n + PAGE); }}>
             {t.more(col.rows.length - limit)}
           </Button>
         )}
@@ -286,10 +315,13 @@ function Column({ col, env }: { col: BoardColumn; env: CardEnv }) {
   );
 }
 
-function Card({ sc, env }: { sc: SalesClient; env: CardEnv }) {
+function Card({ sc, col, env }: { sc: SalesClient; col: BoardColumn; env: CardEnv }) {
   const { t, language, now, showStage, onOpen } = env;
   const v = sc.view;
   const name = v.name ?? t.unnamed;
+  // BW-1: the owner on a team board, unless the column already names them (grouped by rep, or «بدون مسؤول»).
+  const owner = v.ownerName ?? t.noRep;
+  const showOwner = env.showOwner && col.key !== v.ownerId && col.label !== owner;
   const project = env.projectName(v.id);
   const next = sc.followup.next;
   const nextType = next ? getFollowUpTypeConfig(next.typeKey) : undefined;
@@ -313,7 +345,7 @@ function Card({ sc, env }: { sc: SalesClient; env: CardEnv }) {
   return (
     <article className={`client-board__card${late ? ' client-board__card--late' : ''}`} data-client={v.id}>
       <h3 className="client-board__card-title">
-        <button type="button" className="client-board__open" onClick={() => onOpen(v.id)}>{name}</button>
+        <button type="button" className="client-board__open" onClick={() => onOpen(v.id)}><bdi>{name}</bdi></button>
       </h3>
       {project && <p className="client-board__fact">{project}</p>}
       {showStage && v.stage && (
@@ -335,8 +367,8 @@ function Card({ sc, env }: { sc: SalesClient; env: CardEnv }) {
 
       <p className="client-board__meta">
         <span>{activity ? <>{t.lastActivity} <Num>{activity}</Num></> : t.noActivity}</span>
-        {/* Who owns it, on every card (L3.4). */}
-        <span>{t.owner}: {v.ownerName ?? t.noRep}</span>
+        {/* Who owns it (L3.4), where the screen does not already say so. */}
+        {showOwner && <span>{t.owner}: <bdi>{owner}</bdi></span>}
       </p>
 
       {actions.length > 0 && (

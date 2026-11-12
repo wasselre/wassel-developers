@@ -24,8 +24,8 @@ const PALETTE = new Set([
 ]);
 
 const WORDS = {
-  ar: { late: 'متأخرة', next: 'التالي:', owner: 'المستشار:', nothing: 'لا توجد خطوة تالية مجدولة', record: 'تسجيل النتيجة', whatsapp: 'واتساب', financing: 'التمويل', back: 'رجوع إلى عملائي', lateView: /^المتأخرون/, search: 'بحث بالاسم أو رقم الجوال', show: /^عرض .*\(\d+\)$/, hide: 'إخفاء الأعمدة المطوية', more: /^عرض المزيد \(\d+\)$/, add: 'إضافة عميل', call: /^اتصال /, actions: /^إجراءات / },
-  en: { late: 'late', next: 'Next:', owner: 'Sales rep:', nothing: 'No next step scheduled', record: 'Record the result', whatsapp: 'WhatsApp', financing: 'Financing', back: 'Back to My Clients', lateView: /^Late/, search: 'Search by name or phone number', show: /^Show .*\(\d+\)$/, hide: 'Hide the folded columns', more: /^Show more \(\d+\)$/, add: 'Add client', call: /^Call /, actions: /^Actions for / },
+  ar: { late: 'متأخرة', next: 'التالي:', owner: 'المستشار:', noNextChip: 'بلا خطوة تالية', nothing: 'لا توجد خطوة تالية مجدولة', record: 'تسجيل النتيجة', whatsapp: 'واتساب', financing: 'التمويل', back: 'رجوع إلى عملائي', lateView: /^المتأخرون/, search: 'بحث بالاسم أو رقم الجوال', show: /^عرض .*\(\d+\)$/, hide: 'إخفاء الأعمدة المطوية', more: /^عرض المزيد \(\d+\)$/, add: 'إضافة عميل', call: /^اتصال /, actions: /^إجراءات / },
+  en: { late: 'late', next: 'Next:', owner: 'Sales rep:', noNextChip: 'No next step', nothing: 'No next step scheduled', record: 'Record the result', whatsapp: 'WhatsApp', financing: 'Financing', back: 'Back to My Clients', lateView: /^Late/, search: 'Search by name or phone number', show: /^Show .*\(\d+\)$/, hide: 'Hide the folded columns', more: /^Show more \(\d+\)$/, add: 'Add client', call: /^Call /, actions: /^Actions for / },
 };
 
 function browserExecutable() {
@@ -151,9 +151,13 @@ async function checkBasics(page, label, width, expectedMain) {
   return { controls: controls.length, overflow, contrast: contrast.checked };
 }
 
-/** The board itself: text at least 13 px, B1 colours only, every card with its next step and owner, late in words. */
-async function checkBoardLook(page, label, lang) {
-  const look = await page.evaluate(({ words, palette }) => {
+/**
+ * The board itself: text at least 13 px, B1 colours only, every card with its next step, late in words, the name
+ * isolated in <bdi>, the owner on every card of a team board and on none of a rep's own board or the rep grouping
+ * (BW-1), and no counter chip repeating its own column (late, «لا شيء مجدول»); no-next-step chips in sand.
+ */
+async function checkBoardLook(page, label, lang, owner) {
+  const look = await page.evaluate(({ words, palette, owner }) => {
     const board = document.querySelector('.client-board');
     const problems = [];
     let texts = 0;
@@ -186,7 +190,9 @@ async function checkBoardLook(page, label, lang) {
     for (const card of cards) {
       const text = card.textContent;
       const name = card.querySelector('.client-board__open')?.textContent;
-      if (!text.includes(words.owner)) problems.push(`${name}: no owner`);
+      if (owner === 'all' && !text.includes(words.owner)) problems.push(`${name}: no owner on a team board`);
+      if (owner === 'none' && text.includes(words.owner)) problems.push(`${name}: the owner repeats what the screen says`);
+      if (!card.querySelector('.client-board__open > bdi')) problems.push(`${name}: the name is not isolated in <bdi>`);
       const hasNext = text.includes(words.next) || text.includes(words.nothing);
       const quietColumn = card.closest('[data-column="upcoming"], [data-column="__closed__"], [data-column="searching"]');
       if (!hasNext && !quietColumn && card.closest('[data-column="late"], [data-column="today"], [data-column="nothing"]')) problems.push(`${name}: no next step`);
@@ -197,8 +203,14 @@ async function checkBoardLook(page, label, lang) {
       if (card.querySelector('.client-board__open .client-board__action, .client-board__open button, .client-board__open a')) problems.push(`${name}: an action sits inside the open button`);
     }
     if (board.querySelector('[role="button"]:not(button)')) problems.push('a clickable non-button is on the board');
+    if (board.querySelector('[data-column="late"] .client-board__counters .standard-status-chip--danger')) problems.push('the late column repeats its count as a late chip');
+    for (const chip of board.querySelectorAll('.client-board__counters .standard-status-chip')) {
+      if (!chip.textContent.includes(words.noNextChip)) continue;
+      if (chip.closest('[data-column="nothing"]')) problems.push('«nothing scheduled» repeats its count as a no-next-step chip');
+      if (!chip.classList.contains('standard-status-chip--sand')) problems.push(`the no-next-step chip is ${chip.className}, not sand`);
+    }
     return { problems: [...new Set(problems)], texts, cards: cards.length, columns: board.querySelectorAll('.client-board__column').length };
-  }, { words: WORDS[lang], palette: [...PALETTE] });
+  }, { words: WORDS[lang], palette: [...PALETTE], owner });
   if (look.problems.length) throw new Error(`${label}: ${look.problems.slice(0, 8).join('; ')}`);
   if (!look.cards || !look.columns) throw new Error(`${label}: the board has no columns or cards`);
   return look;
@@ -220,7 +232,7 @@ async function checkReady(page, origin, width, height, role, lang) {
   }
   await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
   if (!(await page.locator('.standard-page-top__action').textContent()).includes(words.add)) throw new Error(`${label}: the page's main button is not in the title row`);
-  const look = await checkBoardLook(page, label, lang);
+  const look = await checkBoardLook(page, label, lang, role === 'manager' ? 'all' : 'none');
   const basics = await checkBasics(page, label, width, 1);
   // L1.3 inside the «ما يحتاج عمل» board: the late column comes first and every card in it is late.
   const late = page.locator('.client-board__column[data-column="late"]');
@@ -229,11 +241,10 @@ async function checkReady(page, origin, width, height, role, lang) {
   if (firstColumn !== 'late') throw new Error(`${label}: the first column is ${firstColumn}, not late`);
   const lateCards = await late.locator('.client-board__card').evaluateAll((cards) => cards.map((card) => card.classList.contains('client-board__card--late')));
   if (!lateCards.length || lateCards.includes(false)) throw new Error(`${label}: the late column holds cards that are not late`);
-  if (!(await late.locator('.standard-status-chip--danger').first().textContent()).match(/\d/)) throw new Error(`${label}: the late counter has no number`);
   // Every card's actions are a named group outside the open button; no action is a main button (P1.2).
   const groups = await page.locator('.client-board__actions').evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')));
   if (!groups.length || groups.some((name) => !name)) throw new Error(`${label}: card actions are not a named group`);
-  console.log(`ok ${label}: ${look.columns} columns, ${look.cards} cards each with next step and owner, late column first with words, text ≥ 13 px (${look.texts} text nodes) and B1 colours on the board, one-main-button (1), tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.contrast} text nodes)`);
+  console.log(`ok ${label}: ${look.columns} columns, ${look.cards} cards each with next step, owner ${role === 'manager' ? 'on every card' : 'left off (own board)'}, late column first with words, text ≥ 13 px (${look.texts} text nodes) and B1 colours on the board, one-main-button (1), tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.contrast} text nodes)`);
 }
 
 const cardNamed = (page, name) => page.locator('.client-board__card').filter({ has: page.locator('.client-board__open', { hasText: new RegExp(`^${name}$`) }) });
@@ -314,6 +325,12 @@ async function checkColumns(page, origin, lang) {
   const after = await page.locator('.client-board__column').count();
   if (after <= before || await hide.getAttribute('aria-expanded') !== 'true') throw new Error(`${label}: showing the folded columns went ${before} → ${after}`);
   if (!await page.locator('.client-board__column--folded').count()) throw new Error(`${label}: folded columns are not drawn as folded`);
+  // UI-CB-2: the first folded column is brought into view inside the board's scroll box.
+  await page.waitForFunction(() => {
+    const box = document.querySelector('.client-board__scroll').getBoundingClientRect();
+    const first = document.querySelector('.client-board__column--folded').getBoundingClientRect();
+    return first.left >= box.left - 1 && first.right <= box.right + 1;
+  }, null, { timeout: 3000 }).catch(() => { throw new Error(`${label}: the opened folded column is not scrolled into view`); });
   await checkBasics(page, `${label}-open`, 1366, 1);
   await hide.click();
   await page.getByRole('button', { name: words.show }).waitFor({ state: 'visible' });
@@ -331,14 +348,21 @@ async function checkColumns(page, origin, lang) {
     await more.click();
     const next = await column.locator('.client-board__card').count();
     if (next <= 30) throw new Error(`${label}: show more did not add cards (${next})`);
-    paged = `show more ${shown} → ${next}`;
+    // UI-CB-3: focus moves to the first newly shown card's open button, in the same column.
+    const focused = await column.locator('.client-board__card').nth(30).locator('.client-board__open').evaluate((element) => element === document.activeElement);
+    if (!focused) throw new Error(`${label}: after show more, focus is on ${await page.evaluate(() => document.activeElement?.className || document.activeElement?.tagName)}`);
+    paged = `show more ${shown} → ${next} with focus on card 31`;
   }
 
   // The stage grouping leaves the stage off the cards (the column says it); another grouping keeps it.
   await open(page, origin, 1366, 900, `?role=manager&group=stage${lang === 'en' ? '&lang=en' : ''}`);
   await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
-  await checkBoardLook(page, `${label}-stage`, lang);
-  console.log(`ok ${label}: no number means no call or WhatsApp, folded columns ${before} → ${after} and back, ${paged}, stage grouping draws on the standard`);
+  await checkBoardLook(page, `${label}-stage`, lang, 'all');
+  // BW-1: grouped by rep, the column names the owner, so no card repeats it.
+  await open(page, origin, 1366, 900, `?role=manager&group=rep${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  await checkBoardLook(page, `${label}-rep`, lang, 'none');
+  console.log(`ok ${label}: no number means no call or WhatsApp, folded columns ${before} → ${after} and the first scrolled into view, ${paged}, stage grouping draws on the standard, rep grouping leaves the owner off the cards`);
 }
 
 const STATUSES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };

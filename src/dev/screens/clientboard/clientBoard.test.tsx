@@ -114,7 +114,7 @@ describe('recentWords (B6.8)', () => {
 });
 
 describe('ClientBoard on the design standard (L3, P10, P11)', () => {
-  it('draws columns of cards, each with its next step and its owner, with no clickable non-button and no old wording', () => {
+  it('draws columns of cards, each with its next step, with no clickable non-button and no old wording', () => {
     const html = render();
     expect(html).toContain('class="client-board"');
     expect(html).not.toContain('role="button"');
@@ -124,14 +124,22 @@ describe('ClientBoard on the design standard (L3, P10, P11)', () => {
     const all = cards(html);
     expect(all.length).toBeGreaterThan(0);
     for (const card of all) {
-      expect(card).toMatch(/<h3 class="client-board__card-title"><button type="button" class="client-board__open">[^<]+<\/button><\/h3>/);
-      expect(card).toContain('المستشار: ');
+      // The name is isolated (<bdi>), so «عميل تجريبي 8» never reads «8 عميل تجريبي» in English.
+      expect(card).toMatch(/<h3 class="client-board__card-title"><button type="button" class="client-board__open"><bdi>[^<]+<\/bdi><\/button><\/h3>/);
     }
     // The late column comes first; its cards say how late in words (P11.2).
     expect(html.indexOf('data-column="late"')).toBe(html.indexOf('data-column='));
     const late = all.filter((card) => card.startsWith(' client-board__card--late'));
     expect(late.length).toBeGreaterThan(0);
     for (const card of late) expect(card).toMatch(/client-board__late"><bdi[^>]*>متأخرة /);
+    // A column that is itself the condition does not repeat it as a counter; elsewhere no-next-step is a sand chip.
+    const column = (key: string) => html.slice(html.indexOf(`data-column="${key}"`), html.indexOf('client-board__cards', html.indexOf(`data-column="${key}"`)));
+    expect(column('late')).not.toContain('متأخر: ');
+    expect(column('nothing')).not.toContain('بلا خطوة تالية: ');
+    const byStage = render({ role: 'manager', group: 'stage' });
+    expect(byStage).toMatch(/standard-status-chip--sand"[^>]*><span>بلا خطوة تالية: <bdi/);
+    expect(byStage).not.toMatch(/standard-status-chip--quiet"[^>]*><span>بلا خطوة تالية/);
+    expect(byStage).toMatch(/standard-status-chip--danger"[^>]*><span>متأخر: <bdi/);
     // The page keeps its one main button; the board adds none.
     expect(count(html, /data-tone="main"/g)).toBe(1);
   });
@@ -160,17 +168,27 @@ describe('ClientBoard on the design standard (L3, P10, P11)', () => {
     expect(bare).not.toContain('<span>واتساب</span>');
   });
 
-  it('shows the owner on every card, also a rep looking at their own book, and the stage only outside the stage grouping', () => {
-    const rep = render();
-    expect(cards(rep).every((card) => /المستشار: (مستشار تجريبي|مدير تجريبي|بدون مسؤول)/.test(card))).toBe(true);
+  it('shows the owner on a team board only where the column does not already say it (BW-1), and the stage outside the stage grouping', () => {
+    // A rep's own board: no owner line (it would be their own name on every card).
+    expect(render()).not.toContain('المستشار: ');
+    // A manager's team board: every card names its owner, «بدون مسؤول» for the unowned client.
+    const team = render({ role: 'manager' });
+    expect(cards(team).every((card) => /المستشار: <bdi>(مستشار تجريبي \d|مدير تجريبي|بدون مسؤول)<\/bdi>/.test(card))).toBe(true);
+    expect(cards(team).some((card) => card.includes('المستشار: <bdi>بدون مسؤول</bdi>'))).toBe(true);
+    // Grouped by rep, the column is the owner: no card repeats it, the «بدون مسؤول» column included.
+    const byRep = render({ role: 'manager', group: 'rep' });
+    expect(cards(byRep).length).toBeGreaterThan(0);
+    expect(byRep).not.toContain('المستشار: ');
+    expect(byRep).toContain('aria-label="بدون مسؤول"');
     const byStage = render({ role: 'manager', group: 'stage' });
     expect(byStage).toContain('data-column="مهتم"');
     expect(cards(byStage).some((card) => card.includes(' · مهتم</p>'))).toBe(false);
   });
 
   it('speaks English when the app does', () => {
-    const html = render({ language: 'en' });
+    const html = render({ language: 'en', role: 'manager' });
     expect(html).toContain('Next: ');
+    expect(html).toContain('class="client-board__open"><bdi>عميل تجريبي 8</bdi>');
     expect(html).toContain('Sales rep: ');
     expect(html).toMatch(/\d+ days? late|\d+ hours? late/);
     expect(html).toContain('aria-label="Record the result"');

@@ -460,7 +460,12 @@ async function checkOrders(page, origin, width) {
   if (await page.getByRole('searchbox', { name: 'بحث برقم الأمر أو المورد', exact: true }).inputValue() !== '0003') throw new Error(`${label}: back lost the search`);
   await page.getByRole('searchbox', { name: 'بحث برقم الأمر أو المورد', exact: true }).fill('');
   await page.waitForFunction(() => !new URLSearchParams(window.location.search).get('proc-orders-q')
-    && document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length > 1);
+    && document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length > 1, null, { timeout: 10000 })
+    .catch(async () => {
+      const state = await page.evaluate(() => ({ url: window.location.search, rows: document.querySelectorAll('.standard-data-list__card, .standard-data-list__table tbody tr').length,
+        boxes: [...document.querySelectorAll('input[type="search"]')].map((e) => `${e.value}|${e.offsetParent !== null}`), h1: [...document.querySelectorAll('h1')].filter((h) => h.offsetParent !== null).map((h) => h.textContent) }));
+      throw new Error(`${label}: clearing the search did not bring the orders back: ${JSON.stringify(state)}`);
+    });
 
   // Evidence while Finance is off: a sheet with the standard date picker, then recorded.
   await page.getByRole('button', { name: /^فتح PO-2026-0002/ }).click();

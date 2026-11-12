@@ -281,7 +281,7 @@ function menus(t: Copy, phone: boolean) {
     { key: 'whatsapp', label: t.whatsapp, href: '#whatsapp', icon: icons.whatsapp },
     { key: 'appointments', label: t.appointments, href: '#appointments', icon: icons.appointment },
   ];
-  const menuFooter: FrameLink[] = [{ key: 'settings', label: t.settings, href: '#settings', icon: icons.tasks }];
+  const menuFooter: FrameLink[] = [{ key: 'settings', label: t.settings, href: '#settings', icon: icons.settings }];
   return { menu, phoneMenu, menuFooter };
 }
 

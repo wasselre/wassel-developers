@@ -15,7 +15,7 @@ import { readCompanySecretsAsync, writeCompanySecretsAsync } from './secrets.mjs
 import { fetchStorageServiceKey } from './outsideBackup.mjs';
 import { runSql } from './supabase.mjs';
 import {
-  DEFAULT_WORKER_TEMPLATE, WORKER_DOCKERFILE, assertWorkerTemplate, checkWorkerHealth, clearWorkerVaultSql, enableFileTaggingSql,
+  DEFAULT_WORKER_TEMPLATE, WORKER_DOCKERFILE, WORKER_IGNOREFILE, assertBuildIgnore, assertWorkerTemplate, pinBuildPaths, checkWorkerHealth, clearWorkerVaultSql, enableFileTaggingSql,
   expectedLanes, featuresInPlanSql, lanesSwitchedOn, missingLaneKeys, newWorkerSecret, parseFeaturesInPlan, planDeploy, planDestroy, renderFlyToml,
   runPlan, workerAppName, workerSecrets, workerUrl, workerVaultSql, workerWakeStatusSql,
 } from './workers.mjs';
@@ -246,7 +246,7 @@ export async function deployWorker(company, image, {
   exec = command, env = process.env, readSecrets = readCompanySecretsAsync, writeSecrets = writeCompanySecretsAsync,
   runCompanySql = defaultCompanySql, templatePath = DEFAULT_WORKER_TEMPLATE, templateExists, readConfig,
   fetchServiceKey = defaultServiceKey, fetchImpl = fetch, sha, rotateSecret = false, random,
-  root = REPOSITORY_ROOT, log = () => {}, checkTimeoutMs, checkout = readCheckout,
+  root = REPOSITORY_ROOT, log = () => {}, checkTimeoutMs, checkout = readCheckout, readIgnore,
 } = {}) {
   allowWrites(env);
   assertWorkerTemplate(templatePath, templateExists);
@@ -258,6 +258,7 @@ export async function deployWorker(company, image, {
     if (changes.length) {
       throw new Error(`Commit or remove local changes first, the worker is built from this checkout: ${changes.slice(0, 5).join(', ')}${changes.length > 5 ? ', ...' : ''}.`);
     }
+    assertBuildIgnore(join(root, WORKER_IGNOREFILE), readIgnore);
   }
   const releaseSha = image ? null : sha;
   const expected = await workerLanesForCompany(company, { runCompanySql, readConfig });
@@ -308,15 +309,18 @@ export async function deployWorker(company, image, {
   };
   const undoNote = (left) => {
     if (!changed) return 'The worker secret was not changed.';
-    return left.length
-      ? `Could not put back ${left.join(', ')}; deploy again to make them agree.`
-      : 'The worker secret was put back as it was.';
+    if (left.length) return `Could not put back ${left.join(', ')}; deploy again to make them agree.`;
+    return previous
+      ? 'The worker secret was put back as it was.'
+      : 'The staged app secret and the vault pair were removed; the new secret stays in the fleet store and the next deploy uses it.';
   };
 
   // The rendered config sits beside the template, so its relative build paths keep their meaning.
   const config = join(root, 'infra', 'ai-worker', `.fleet-${slug}-${randomBytes(4).toString('hex')}.toml`);
   try {
-    writeFileSync(config, renderFlyToml(readFileSync(templatePath, 'utf8'), { slug, region: company.flyRegion ?? 'bom' }));
+    const rendered = renderFlyToml(readFileSync(templatePath, 'utf8'), { slug, region: company.flyRegion ?? 'bom' });
+    writeFileSync(config, image ? rendered
+      : pinBuildPaths(rendered, { dockerfile: join(root, WORKER_DOCKERFILE), ignorefile: join(root, WORKER_IGNOREFILE) }));
     deployStep.detail.config = config;
     await run([createStep, secretsStep]); // --stage: nothing goes live before the deploy
     try { await runCompanySql(company, workerVaultSql({ slug, secret })); }

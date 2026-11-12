@@ -285,13 +285,13 @@ primary_region = 'bom'
 /** A fake company database, Fly and worker for deployWorker and destroyWorker; nothing leaves the test. */
 function deployHarness({
   inPlan = { file_tagging: true }, configs = ['file-ai.json'], stored = {}, failSql = () => false, failFly = () => false,
-  wakeStatus = 202, health, wakeConfigured = false,
+  wakeStatus = 202, health, wakeConfigured = false, template = SELF_EXITING,
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'fleet-worker-root-'));
   dirs.push(root);
   mkdirSync(join(root, 'infra', 'ai-worker'), { recursive: true });
   const templatePath = join(root, 'infra', 'ai-worker', 'fly.toml');
-  writeFileSync(templatePath, SELF_EXITING);
+  writeFileSync(templatePath, template);
   const record = { fly: [], sql: [], fetches: [], events: [], stored };
   const deps = {
     env: { FLEET_ALLOW_PROVIDER_WRITES: '1', APP_ANTHROPIC_API_KEY: 'synthetic-anthropic-value', FAL_KEY: 'synthetic-fal-value' },
@@ -316,7 +316,7 @@ function deployHarness({
       record.fly.push({ file, args, input: options.input, cwd: options.cwd });
       record.events.push(`fly:${args.slice(0, 2).join(' ')}`);
       if (args[0] === 'deploy') record.configSeen = readFileSync(args[args.indexOf('--config') + 1], 'utf8');
-      if (failFly(args)) throw new Error(`fly ${args[0]} failed`);
+      if (failFly(args)) throw new Error(typeof failFly(args) === 'string' ? failFly(args) : `fly ${args[0]} failed`);
     },
     fetchImpl: async (url, init = {}) => {
       record.fetches.push({ url, init });
@@ -326,6 +326,7 @@ function deployHarness({
     },
     sha: SHA,
     checkout: () => ({ head: SHA, changes: [] }),
+    readIgnore: () => '**\n!worker\n!worker/src/**\n',
   };
   return { deps, record, root };
 }
@@ -389,6 +390,56 @@ describe('the infra/ai-worker deploy contract', () => {
     expect(record.fetches[0].init.headers.authorization).toBe(`Bearer ${secret}`);
   });
 
+  it('sends the company\'s own binding and the shared keys, and goes on when the app already exists', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const { deps, record } = deployHarness({
+      failFly: (args) => (args[0] === 'apps' ? 'Error: app name wd-acme-ai is already taken' : false),
+      template: SELF_EXITING.replace("primary_region = 'bom'", "primary_region = 'iad'"),
+    });
+    await expect(deployWorker(COMPANY, undefined, deps)).resolves.toMatchObject({ lanes: ['fileAi'] });
+    const input = record.fly.find((call) => call.args[0] === 'secrets').input;
+    for (const pair of [`APP_PROJECT_REF=${REF}`, 'APP_ORIGIN=https://acme.example.invalid', `SUPABASE_URL=https://${REF}.supabase.co`,
+      'SUPABASE_SERVICE_ROLE_KEY=synthetic-service-key', 'APP_ANTHROPIC_API_KEY=synthetic-anthropic-value', 'FAL_KEY=synthetic-fal-value']) {
+      expect(input).toContain(`${pair}\n`);
+    }
+    expect(input).not.toContain(OTHER_REF);
+    expect(record.configSeen).toContain("primary_region = 'bom'");
+    expect(record.fly.map((call) => call.args[0])).toEqual(['apps', 'secrets', 'deploy']);
+  });
+
+  it('builds from source only with an allowlist ignore file, named by absolute path in the rendered config', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const missing = deployHarness();
+    missing.deps.readIgnore = () => { throw new Error('ENOENT'); };
+    await expect(deployWorker(COMPANY, undefined, missing.deps)).rejects.toThrow(/infra\/ai-worker\/\.dockerignore is missing: building from source would send the whole checkout/);
+    expect(missing.record.events).toEqual([]);
+    const open = deployHarness();
+    open.deps.readIgnore = () => '# worker\nnode_modules\n';
+    await expect(deployWorker(COMPANY, undefined, open.deps)).rejects.toThrow(/must start with `\*\*`/);
+    expect(open.record.events).toEqual([]);
+    const { deps, record, root } = deployHarness({ template: `${SELF_EXITING}\n[build]\n  dockerfile = 'Dockerfile'\n  ignorefile = '.dockerignore'\n` });
+    await deployWorker(COMPANY, undefined, deps);
+    expect(record.configSeen).toContain(`dockerfile = ${JSON.stringify(join(root, 'infra', 'ai-worker', 'Dockerfile'))}`);
+    expect(record.configSeen).toContain(`ignorefile = ${JSON.stringify(join(root, 'infra', 'ai-worker', '.dockerignore'))}`);
+    expect(record.configSeen).not.toContain("'.dockerignore'");
+    // An image deploy builds nothing, so it needs no ignore file.
+    const image = deployHarness({ health: { lanes: ['fileAi'], refused: [], sha: 'local' } });
+    image.deps.readIgnore = () => { throw new Error('ENOENT'); };
+    await expect(deployWorker(COMPANY, 'registry.example.invalid/worker:fake1', image.deps)).resolves.toMatchObject({ sha: null });
+  });
+
+  it('pins the build paths whether or not the template has a [build] section', async () => {
+    const { pinBuildPaths } = await import('./lib/workers.mjs');
+    const paths = { dockerfile: '/r/infra/ai-worker/Dockerfile', ignorefile: '/r/infra/ai-worker/.dockerignore' };
+    const added = pinBuildPaths(SELF_EXITING, paths);
+    expect(added).toMatch(/\[build\]\n {2}dockerfile = "\/r\/infra\/ai-worker\/Dockerfile"\n {2}ignorefile = "\/r\/infra\/ai-worker\/\.dockerignore"\n$/);
+    const replaced = pinBuildPaths(`app = "x"\n[build]\n  dockerfile = 'Dockerfile'\n[env]\n  A = '1'\n`, paths);
+    expect(replaced).toContain('dockerfile = "/r/infra/ai-worker/Dockerfile"');
+    expect(replaced).toContain('ignorefile = "/r/infra/ai-worker/.dockerignore"');
+    expect(replaced.indexOf('ignorefile')).toBeLessThan(replaced.indexOf('[env]'));
+    expect(replaced).toContain("[env]\n  A = '1'");
+  });
+
   it('keeps the stored secret on a redeploy and replaces it on both sides with --rotate-secret', async () => {
     const { deployWorker } = await import('./lib/deploy.mjs');
     const old = 'k'.repeat(43);
@@ -419,7 +470,7 @@ describe('the infra/ai-worker deploy contract', () => {
     const { deps, record } = deployHarness({ failSql: (sql) => sql.startsWith('DO $fleet_worker$') });
     const error = await deployWorker(COMPANY, undefined, deps).catch((caught) => caught);
     const secret = record.stored.acme.AI_WORKER_SECRET;
-    expect(error.message).toMatch(/Could not store the worker secret in acme's vault\. The worker secret was put back/);
+    expect(error.message).toMatch(/Could not store the worker secret in acme's vault\. The staged app secret and the vault pair were removed; the new secret stays in the fleet store/);
     expect(error.message).not.toContain(secret);
     expect(record.fly.map((call) => call.args.slice(0, 2).join(' '))).toEqual(['apps create', 'secrets import', 'secrets unset']);
     expect(record.fly[2].args).toEqual(['secrets', 'unset', '-a', 'wd-acme-ai', '--stage', 'AI_WORKER_SECRET']);

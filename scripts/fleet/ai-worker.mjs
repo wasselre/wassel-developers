@@ -15,6 +15,8 @@ import { readFileSync } from 'node:fs';
 import {
   DEFAULT_WORKER_TEMPLATE,
   SHARED_KEY_NAMES,
+  WORKER_IGNOREFILE,
+  assertBuildIgnore,
   WORKER_LANES,
   assertWorkerTemplate,
   missingLaneKeys,
@@ -28,7 +30,8 @@ import {
   runPlan,
   workerUrl,
 } from './lib/workers.mjs';
-import { deployWorker, destroyWorker } from './lib/deploy.mjs';
+import { join } from 'node:path';
+import { REPOSITORY_ROOT, deployWorker, destroyWorker } from './lib/deploy.mjs';
 
 const args = process.argv.slice(2);
 
@@ -101,6 +104,10 @@ function dryRun({ company, destroy, image, org }) {
   log(`DRY-RUN app secrets (names only): ${secretNames.join(', ')}`);
   const missing = missingLaneKeys(expected.start);
   if (missing.length) log(`DRY-RUN an apply would stop before any change: provider keys missing in this shell: ${missing.join('; ')}`);
+  if (!image) {
+    try { assertBuildIgnore(join(REPOSITORY_ROOT, WORKER_IGNOREFILE)); }
+    catch (error) { log(`DRY-RUN an apply would stop before any change: ${error.message}`); }
+  }
   log(`DRY-RUN lanes to start: ${expected.start.join(', ')}${expected.notInPlan.length ? `; refused as not in the plan: ${expected.notInPlan.join(', ')}` : ''}`);
   log(`DRY-RUN AI_WORKER_SECRET: ${args.includes('--rotate-secret') ? 'a new one' : 'the stored one, or a new one if none'}; written to the app and to the vault pair with ai_worker_url ${workerUrl(company.slug)}`);
   return runPlan(steps, { dryRun: true, log }).then(() => {

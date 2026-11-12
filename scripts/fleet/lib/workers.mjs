@@ -274,6 +274,39 @@ export function assertWorkerTemplate(path = DEFAULT_WORKER_TEMPLATE, exists = ex
   return path;
 }
 
+export const WORKER_IGNOREFILE = 'infra/ai-worker/.dockerignore';
+
+/**
+ * Pins the rendered config's [build] dockerfile and ignorefile to absolute paths, because Fly does not
+ * document what a relative one is relative to (docs/fleet/providers/fly.md). Adds [build] when missing.
+ */
+export function pinBuildPaths(rendered, { dockerfile, ignorefile }) {
+  const line = (key, value) => `  ${key} = ${JSON.stringify(value)}`;
+  const section = /^\s*\[build\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(rendered);
+  if (!section) return `${rendered.replace(/\s*$/, '\n')}\n[build]\n${line('dockerfile', dockerfile)}\n${line('ignorefile', ignorefile)}\n`;
+  let body = section[1];
+  for (const [key, value] of [['dockerfile', dockerfile], ['ignorefile', ignorefile]]) {
+    const pattern = new RegExp(`^\\s*${key}\\s*=.*$`, 'm');
+    body = pattern.test(body) ? body.replace(pattern, line(key, value)) : `\n${line(key, value)}${body}`;
+  }
+  return rendered.slice(0, section.index) + section[0].replace(section[1], body) + rendered.slice(section.index + section[0].length);
+}
+
+/**
+ * A source build sends the repository root to Fly's builder, so it must have an allowlist ignore file:
+ * one that first excludes everything (`**`), as infra/file-ai/.dockerignore does. Gitignored files such
+ * as .env* are not seen by a clean-checkout check, so only this keeps them out of the build.
+ */
+export function assertBuildIgnore(path, read = (file) => readFileSync(file, 'utf8')) {
+  let text;
+  try { text = read(path); } catch {
+    throw new Error(`${WORKER_IGNOREFILE} is missing: building from source would send the whole checkout to Fly. Deploy a built --image, or add the allowlist ignore file first.`);
+  }
+  const first = text.split('\n').map((entry) => entry.trim()).find((entry) => entry && !entry.startsWith('#'));
+  if (first !== '**') throw new Error(`${WORKER_IGNOREFILE} must start with \`**\` (exclude everything, then allow what the Dockerfile copies).`);
+  return path;
+}
+
 /** One random worker secret per company; never shared and never taken from the operator's environment. */
 export function newWorkerSecret(random = randomBytes) {
   return random(32).toString('base64url');

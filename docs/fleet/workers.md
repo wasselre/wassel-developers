@@ -22,7 +22,7 @@ The worker keeps no machine running when it has no work:
 3. **Worker secret.** `AI_WORKER_SECRET` is one random secret per company, stored in the fleet secret store. It is never printed and never taken from the operator's environment, so no two companies share one.
    - A redeploy keeps the stored secret. `--rotate-secret` makes a new one.
    - The secret is staged on the app (`fly secrets import --stage`), then written to the company's vault as `ai_worker_secret`, with `ai_worker_url`.
-   - If the vault write fails after a new or rotated secret, the app's staged secret, the vault pair and the store are put back as they were before. On a first deploy, that means removed.
+   - If the vault write fails after a new or rotated secret, the app's staged secret, the vault pair and the store are put back as they were before. On a first deploy, the staged secret and the vault pair are removed; the new secret stays in the store, unused, and the next deploy uses it.
    - Once `fly deploy` has been tried, it may have made the new secret live. So if the deploy fails, the new secret stays in the store, on the app and in the vault, and running `--deploy` again reuses it.
    - During a rotation, the old machine answers 401 between the vault write and the end of the deploy. The database's 5-minute rewake recovers it.
 4. **Other app secrets:**
@@ -32,6 +32,8 @@ The worker keeps no machine running when it has no work:
 5. **Deploy.** One machine, from the repository root:
    - `fly deploy --config <rendered> --dockerfile infra/ai-worker/Dockerfile --ha=false --strategy immediate --env RELEASE_SHA=<sha>`;
    - without `--image`, it refuses a checkout that has local changes or is not at the release sha, because `RELEASE_SHA` must name exactly what is built;
+   - a source build sends the repository root to Fly's builder, so it also needs `infra/ai-worker/.dockerignore` as an allowlist starting with `**`. Without one, gitignored files such as `.env*` would go too. The rendered config names the Dockerfile and that ignore file by absolute path;
+   - a release continued from a checkout that is not at the release sha stops at the worker step. Check out the release sha, or set `FLEET_WORKER_IMAGE`;
    - `--image <ref>` deploys a built image instead, without `RELEASE_SHA`: this command cannot vouch for the commit an image holds, so `/health`'s release is not compared.
 6. **Checks.** These must pass, or the deploy fails with the reason and no secret:
    - an authenticated `POST /wake` must answer 202;

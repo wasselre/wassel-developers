@@ -129,6 +129,38 @@ describe('FilesChecklist', () => {
     expect(renderer!.root.findByType('img').props.src).toBe('blob:p1');
   });
 
+  it('removes a wrong page from a paper that takes several files, with undo', async () => {
+    const onRemove = vi.fn();
+    const onRestore = vi.fn();
+    const pages: StandardFile[] = [
+      { id: 'p1', name: 'صفحة 1.jpg', type: 'image/jpeg', status: 'done', url: 'blob:p1' },
+      { id: 'p2', name: 'صفحة 2.jpg', type: 'image/jpeg', status: 'done', url: 'blob:p2' },
+    ];
+    const items: ChecklistItem[] = [
+      { key: 'bank', label: 'كشف حساب 3 أشهر', state: 'uploaded', multiple: true, files: pages },
+      { key: 'id', label: 'صورة الهوية', state: 'uploaded', files: [{ id: 'i1', name: 'الهوية.jpg', status: 'done', url: 'blob:i1' }] },
+    ];
+    await act(async () => {
+      renderer = create(withUndo(<FilesChecklist title="أوراق" items={items} onAdd={() => undefined} onRetry={() => undefined} onRemove={onRemove} onRestore={onRestore} />));
+    });
+    // A paper that takes one file is replaced instead, so it has no remove button.
+    expect(renderer!.root.findAllByProps({ 'aria-label': 'إزالة الهوية.jpg' })).toHaveLength(0);
+    await act(async () => { renderer!.root.findByProps({ 'aria-label': 'إزالة صفحة 2.jpg' }).props.onClick({ preventDefault() {} }); });
+    expect(onRemove).toHaveBeenCalledWith('bank', 'p2');
+    expect(JSON.stringify(renderer!.toJSON())).toContain('أزلنا صفحة 2.jpg');
+    await act(async () => { buttonNamed('تراجع').props.onClick({ preventDefault() {} }); await Promise.resolve(); });
+    expect(onRestore).toHaveBeenCalledWith('bank', pages[1]);
+  });
+
+  it('puts a paper\'s files on their own line after its header and add button', () => {
+    const html = renderToStaticMarkup(<FilesChecklist title="أوراق" items={[{ ...papers[2]!, multiple: true, files: [{ id: 'f', name: 'صفحة.jpg', status: 'failed' }] }]} onAdd={() => undefined} onRetry={() => undefined} />);
+    const add = html.indexOf('standard-files-checklist__add');
+    const list = html.indexOf('standard-files-checklist__files');
+    expect(add).toBeGreaterThan(-1);
+    expect(list).toBeGreaterThan(add);
+    expect(html.slice(html.indexOf('standard-files-checklist__text'), list)).not.toContain('standard-file-row');
+  });
+
   it('follows English', () => {
     language.value = 'en';
     const html = renderToStaticMarkup(<FilesChecklist title="Booking papers" items={papers} onAdd={() => undefined} onRetry={() => undefined} />);

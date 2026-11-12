@@ -190,13 +190,13 @@ button.standard-file-row__open:focus-visible {
   min-width: 0;
 }
 
+/* A long name wraps onto more lines instead of being cut off (A4). */
 .standard-file-row__name {
-  overflow: hidden;
+  display: block;
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
   line-height: var(--standard-line-interface);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .standard-file-row__meta {
@@ -304,10 +304,12 @@ button.standard-file-row__open:focus-visible {
   list-style: none;
 }
 
+/* The paper's header row (state icon, name, add or replace), then its files across the full width on a phone. */
 .standard-files-checklist__row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--standard-space-12);
+  gap: var(--standard-space-8) var(--standard-space-12);
   padding-block: var(--standard-space-12);
   border-bottom: 1px solid var(--standard-divider-10);
 }
@@ -343,7 +345,7 @@ button.standard-file-row__open:focus-visible {
 
 .standard-files-checklist__text {
   display: flex;
-  flex: 1;
+  grid-column: 2;
   flex-direction: column;
   gap: var(--standard-space-4);
   min-width: 0;
@@ -384,11 +386,13 @@ button.standard-file-row__open:focus-visible {
 }
 
 .standard-files-checklist__files {
-  margin-block-start: var(--standard-space-4);
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .standard-files-checklist__add {
-  flex: 0 0 auto;
+  grid-column: 3;
+  grid-row: 1;
 }
 
 /* FilePreview */
@@ -477,6 +481,11 @@ button.standard-file-row__open:focus-visible {
 @media (min-width: 768px) {
   .standard-file-row__open {
     min-height: var(--standard-tap-computer);
+  }
+
+  /* On a computer the files line up under the paper's name, beside the add button's column. */
+  .standard-files-checklist__files {
+    grid-column: 2 / -1;
   }
 
   .standard-file-preview__pdf {

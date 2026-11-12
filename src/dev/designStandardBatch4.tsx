@@ -213,7 +213,39 @@ function useSimulatedUploads() {
     setFiles((current) => (current.some((item) => item.id === file.id) ? current : [...current, { ...kept, url }]));
   };
 
-  return { papers, addPaper, retryPaper: (key: string, id: string) => uploadPaperFile(key as PaperKey, id), files, upload, addFiles, remove, restore };
+  /** A paper's removed file and the paper as it was, so undo puts both back. */
+  const removedPaper = useRef(new Map<string, { file: SimFile; paper: SimPaper }>());
+  const removePaperFile = (key: string, id: string) => {
+    const paper = papers.find((item) => item.key === key);
+    const file = paper?.files.find((item) => item.id === id);
+    if (!paper || !file) return;
+    removedPaper.current.set(id, { file, paper });
+    revoke(id);
+    setPapers((current) => current.map((item) => {
+      if (item.key !== key) return item;
+      const left = item.files.filter((entry) => entry.id !== id);
+      // A paper left with no finished file is missing again.
+      return left.some((entry) => entry.status === 'done') ? { ...item, files: left } : { ...item, files: left, state: 'missing', noteKey: 'required' };
+    }));
+  };
+  const restorePaperFile = (key: string, file: StandardFile) => {
+    const kept = removedPaper.current.get(file.id);
+    removedPaper.current.delete(file.id);
+    if (!kept) return;
+    const source = picked.current.get(file.id);
+    const url = source ? ownUrl(file.id, source) : kept.file.url;
+    setPapers((current) => current.map((item) => {
+      if (item.key !== key || item.files.some((entry) => entry.id === file.id)) return item;
+      const order = kept.paper.files.map((entry) => entry.id);
+      const files = [...item.files, { ...kept.file, url }].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      return { ...item, files, state: kept.paper.state, noteKey: kept.paper.noteKey };
+    }));
+  };
+
+  return {
+    papers, addPaper, retryPaper: (key: string, id: string) => uploadPaperFile(key as PaperKey, id), removePaperFile, restorePaperFile,
+    files, upload, addFiles, remove, restore,
+  };
 }
 
 function named(file: SimFile, t: Copy): StandardFile {
@@ -235,7 +267,15 @@ function FilesCard({ t }: { t: Copy }) {
   const files = uploads.files.map((file) => named(file, t));
   return (
     <>
-      <FilesChecklist title={t.papers} context={t.papersContext} items={items} onAdd={uploads.addPaper} onRetry={uploads.retryPaper} />
+      <FilesChecklist
+        title={t.papers}
+        context={t.papersContext}
+        items={items}
+        onAdd={uploads.addPaper}
+        onRetry={uploads.retryPaper}
+        onRemove={uploads.removePaperFile}
+        onRestore={uploads.restorePaperFile}
+      />
       <h3>{t.otherFiles}</h3>
       <FileList label={t.fileListLabel} files={files} onRetry={uploads.upload} onRemove={uploads.remove} onRestore={uploads.restore} />
       <FileAdder onAdd={uploads.addFiles} hint={`${t.filesNote}`} />

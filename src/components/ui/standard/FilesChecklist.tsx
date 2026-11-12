@@ -7,6 +7,8 @@ import { progressPercent, type StandardFile } from './files';
 import { icons } from './icons';
 import { standardDirection, useStandardLanguage } from './language';
 import { Num } from './Num';
+import { useOptionalUndo } from './UndoProvider';
+import { warnOnce } from './frameLinks';
 import './tokens.css';
 import './Files.css';
 
@@ -32,7 +34,20 @@ export interface ChecklistItem {
   multiple?: boolean;
 }
 
-export interface FilesChecklistProps extends Pick<FilePreviewProps, 'resolveUrl' | 'download'> {
+type PaperRemoval =
+  | { onRemove?: undefined; onRestore?: undefined }
+  | {
+    /**
+     * Removes one file of a paper that takes several files (a wrong page), at once; the app's undo bar then offers
+     * to bring it back (S5, P5.2), so it needs the UndoProvider. As with FileList, the screen keeps the stored file
+     * until the undo time has passed.
+     */
+    onRemove: (itemKey: string, fileId: string) => void | Promise<void>;
+    /** Brings a removed file back to its paper when the person presses "تراجع". */
+    onRestore: (itemKey: string, file: StandardFile) => void | Promise<void>;
+  };
+
+export type FilesChecklistProps = PaperRemoval & Pick<FilePreviewProps, 'resolveUrl' | 'download'> & {
   items: ChecklistItem[];
   /** The person chose files for one paper; uploading stays with the caller. */
   onAdd: (itemKey: string, files: File[]) => void;
@@ -42,7 +57,7 @@ export interface FilesChecklistProps extends Pick<FilePreviewProps, 'resolveUrl'
   /** A line under the title, for example the client and unit. */
   context?: string;
   accept?: string;
-}
+};
 
 const TEXT = {
   ar: {
@@ -57,6 +72,7 @@ const TEXT = {
     progress: (name: string) => `رفع ${name}`,
     count: (count: number) => (count === 1 ? 'ملف واحد' : count === 2 ? 'ملفان' : count <= 10 ? `${count} ملفات` : `${count} ملفاً`),
     files: (name: string) => `ملفات ${name}`,
+    removed: (name: string) => `أزلنا ${name}`,
   },
   en: {
     states: { missing: 'Missing', uploaded: 'Uploaded', accepted: 'Accepted' },
@@ -70,6 +86,7 @@ const TEXT = {
     progress: (name: string) => `Uploading ${name}`,
     count: (count: number) => (count === 1 ? '1 file' : `${count} files`),
     files: (name: string) => `${name} files`,
+    removed: (name: string) => `Removed ${name}`,
   },
 } as const;
 
@@ -88,6 +105,8 @@ export function FilesChecklist({
   accept = 'image/*,application/pdf',
   resolveUrl,
   download,
+  onRemove,
+  onRestore,
 }: FilesChecklistProps) {
   const language = useStandardLanguage();
   const text = TEXT[language];
@@ -95,6 +114,15 @@ export function FilesChecklist({
   const missing = items.filter((item) => item.state === 'missing').length;
   const [openId, setOpenId] = useState<string | null>(null);
   const open = items.flatMap((item) => item.files ?? []).find((file) => file.id === openId && canOpenFile(file, resolveUrl)) ?? null;
+  const undo = useOptionalUndo();
+  warnOnce(Boolean(onRemove) && !undo, 'FilesChecklist: removing a file needs the UndoProvider; no remove buttons are shown.');
+  const removable = Boolean(onRemove && onRestore && undo);
+
+  const remove = async (itemKey: string, file: StandardFile) => {
+    if (!onRemove || !onRestore || !undo) return;
+    await onRemove(itemKey, file.id);
+    undo.show({ message: text.removed(file.name), undo: () => onRestore(itemKey, file) });
+  };
 
   return (
     <section className="standard-files-checklist" dir={standardDirection(language)} aria-labelledby={titleId}>
@@ -135,18 +163,6 @@ export function FilesChecklist({
                   )
                   : item.note && <span className="standard-files-checklist__note">{item.note}</span>}
                 {item.error && !uploading && <span className="standard-files-checklist__error" role="alert">{item.error}</span>}
-                {files.length > 0 && (
-                  <ul className="standard-file-list standard-files-checklist__files" aria-label={text.files(item.label)}>
-                    {files.map((file) => (
-                      <FileRow
-                        key={file.id}
-                        file={file}
-                        onOpen={canOpenFile(file, resolveUrl) ? () => setOpenId(file.id) : undefined}
-                        onRetry={() => onRetry(item.key, file.id)}
-                      />
-                    ))}
-                  </ul>
-                )}
               </div>
               {canAdd && (
                 <FileInputLabel
@@ -159,6 +175,23 @@ export function FilesChecklist({
                   {adds && <icons.plus />}
                   <span aria-hidden="true">{adds ? text.add : text.replace}</span>
                 </FileInputLabel>
+              )}
+              {files.length > 0 && (
+                // Below the paper's header: the full row width on a phone, so names and the failure block can be read.
+                <ul className="standard-file-list standard-files-checklist__files" aria-label={text.files(item.label)}>
+                  {files.map((file) => (
+                    <FileRow
+                      key={file.id}
+                      file={file}
+                      onOpen={canOpenFile(file, resolveUrl) ? () => setOpenId(file.id) : undefined}
+                      onRetry={() => onRetry(item.key, file.id)}
+                      // A wrong page can leave a paper that takes several files; a removal that fails is the caller's to report.
+                      onRemove={removable && item.multiple && item.state !== 'accepted'
+                        ? () => { remove(item.key, file).catch(() => undefined); }
+                        : undefined}
+                    />
+                  ))}
+                </ul>
               )}
             </li>
           );

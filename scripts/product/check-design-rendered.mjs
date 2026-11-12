@@ -676,6 +676,14 @@ async function checkFilesSection(page, state) {
   if (!(await paperFailed.textContent()).includes('لم يُرفع. الملف ما زال هنا.')) throw new Error(`${state}: the paper's failed file does not say it is kept`);
   await paperFailed.getByRole('button', { name: 'إعادة المحاولة', exact: true }).click();
   await paperFiles.getByRole('button', { name: 'عرض كشف الحساب صفحة 2.jpg', exact: true }).waitFor({ state: 'visible', timeout: 4000 });
+  // A wrong page of a paper that takes several files can be removed, with undo.
+  await paperFiles.getByRole('button', { name: 'إزالة كشف الحساب صفحة 2.jpg', exact: true }).click();
+  const paperUndo = page.locator('.standard-undo-bar');
+  await paperUndo.waitFor({ state: 'visible' });
+  if (!(await paperUndo.textContent()).includes('أزلنا كشف الحساب صفحة 2.jpg')) throw new Error(`${state}: removing a paper's file did not offer undo`);
+  await paperUndo.getByRole('button', { name: 'تراجع', exact: true }).click();
+  await paperFiles.getByRole('button', { name: 'عرض كشف الحساب صفحة 2.jpg', exact: true }).waitFor({ state: 'visible' });
+  if (await checklist.getByRole('button', { name: 'إزالة الهوية.jpg', exact: true }).count()) throw new Error(`${state}: a one-file paper offers removal instead of replacing`);
   await checklist.getByRole('button', { name: 'عرض الهوية.jpg', exact: true }).click();
   const paperPreview = page.getByRole('dialog', { name: 'الهوية.jpg', exact: true });
   await paperPreview.waitFor({ state: 'visible' });
@@ -715,6 +723,35 @@ async function checkFilesSection(page, state) {
   await preview.getByRole('button', { name: 'إغلاق', exact: true }).click();
   await preview.waitFor({ state: 'detached' });
   console.log(`ok ${state} files: checklist summary, per-paper add, the paper's files with count, retry and preview, ${state === 'phone' ? 'three phone choices' : 'drop area and button'}, progress, retry, no-link files not openable, PDF in the in-app reader, preview over the page and undoable removal`);
+}
+
+/** On a phone a paper's files sit under its header at the full width, names are never cut off, and add stays on top (A4). */
+async function checkPaperRows(page, state) {
+  const rows = await page.locator('.standard-files-checklist__row').evaluateAll((elements) => elements.flatMap((row) => {
+    if (!row.offsetParent) return [];
+    const files = row.querySelector('.standard-files-checklist__files');
+    const add = row.querySelector('.standard-files-checklist__add');
+    const text = row.querySelector('.standard-files-checklist__text');
+    const box = row.getBoundingClientRect();
+    return [{
+      label: row.querySelector('.standard-files-checklist__name')?.textContent,
+      rowWidth: box.width,
+      filesWidth: files ? files.getBoundingClientRect().width : null,
+      filesTop: files ? files.getBoundingClientRect().top : null,
+      headerBottom: Math.max(text.getBoundingClientRect().bottom, add ? add.getBoundingClientRect().bottom : 0),
+      addTop: add ? add.getBoundingClientRect().top : null,
+    }];
+  }));
+  for (const row of rows) {
+    if (row.filesWidth === null) continue;
+    if (row.filesWidth + 1 < row.rowWidth) throw new Error(`${state}: ${row.label}'s files are ${row.filesWidth}px wide in a ${row.rowWidth}px row`);
+    if (row.filesTop + 1 < row.headerBottom) throw new Error(`${state}: ${row.label}'s files sit beside its header instead of under it`);
+  }
+  const cut = await page.locator('.standard-file-row__name').evaluateAll((elements) => elements
+    .filter((element) => element.offsetParent && element.scrollWidth > element.clientWidth)
+    .map((element) => `${element.textContent} ${element.scrollWidth}/${element.clientWidth}`));
+  if (cut.length) throw new Error(`${state}: file names are cut off: ${cut.join(', ')}`);
+  return rows.length;
 }
 
 const FRAME_STATES = ['phone-home', 'computer-home', 'phone-record', 'computer-record'];
@@ -999,6 +1036,11 @@ async function checkState(page, state, width, height, url) {
     return { checked, failures };
   });
   if (contrast.failures.length) throw new Error(`${state}: contrast ${JSON.stringify(contrast.failures)}`);
+
+  if (width === 390 && await page.locator('.standard-files-checklist').count()) {
+    const papers = await checkPaperRows(page, state);
+    console.log(`ok ${state}: ${papers} paper rows with their files under the header and no file name cut off`);
+  }
 
   const originalState = ['phone', 'computer', 'undo', 'phone-overlay', 'computer-overlay'].includes(state);
   if (originalState) await checkButtonStates(page, state);

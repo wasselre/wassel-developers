@@ -11,6 +11,8 @@ import { Heading, Loading, Pill, Refusal, Section, usePmLoad, useIsAr, useT } fr
 import { RequestPanel } from './MaintenancePage';
 import type { Row } from '@/lib/propertyManagement/api';
 import { useCan } from '@/lib/access/useAccess';
+import type { Scope } from '@/lib/access/types';
+import { useAppStore } from '@/stores/appStore';
 
 type List = Row[];
 
@@ -22,8 +24,14 @@ export default function TodayPage() {
   const list = (k: string) => ((d?.[k] as List | undefined) ?? []);
   const count = (k: string) => Number(d?.[k] ?? 0);
   // BW-SI1-6: app_pm_today counts units with no manager only for whoever sees every unit; for anyone else it is
-  // always 0, so it is not shown to them.
-  const everyUnit = useCan('property', 'pm.today.view') === 'all';
+  // always 0, so it is not shown to them. RV-FS-2: the server's pm_scope is 'all' for the Administrator profile too
+  // (is_foundation_administrator), which the browser knows by that profile's own is_admin flag.
+  const scope = useCan('property', 'pm.today.view');
+  const administrator = useAppStore((state) => {
+    const user = state.users.find((u) => u.id === state.currentUserId);
+    return Boolean(user?.is_active && state.profiles.find((p) => p.id === user.profile_id)?.is_admin);
+  });
+  const everyUnit = seesEveryUnit(scope, administrator);
   return <section className="space-y-4" aria-label={t('اليوم', 'Today')}>
     <Heading eyebrow={t('إدارة الأملاك', 'PROPERTY MANAGEMENT')} title={t('اليوم', 'Today')} text={t('ما يحتاج إلى شخص الآن، ضمن ما يخصك.', 'What needs a person now, within what you look after.')} onReload={() => void reload()} loading={loading} />
     <Refusal text={error} />
@@ -77,6 +85,11 @@ export default function TodayPage() {
       </Section> : <Section title={t('التحصيل والمالية', 'Rent and finance')}><p className="text-xs text-charcoal/60">{t('متوقفة حتى يعتمد المحاسب القواعد.', 'Off until the accountant approves the rules.')}</p></Section>}
     </div>}
   </section>;
+}
+
+/** Whether app_pm_today counts the units with no manager for this person: pm_scope('pm.today.view') = 'all'. */
+export function seesEveryUnit(scope: Scope, administrator: boolean): boolean {
+  return administrator || scope === 'all';
 }
 
 /** «الاتفاقيات والوحدات»: `unassigned` is null when the person does not see every unit (the count would always be 0). */

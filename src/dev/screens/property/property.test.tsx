@@ -170,9 +170,16 @@ describe('Today’s «الاتفاقيات والوحدات» (BW-SI1-6)', () =>
     expect(all).toContain('وحدات بلا مسؤول');
   });
 
-  it('decides it from the same scope the server counts with (pm.today.view = all)', async () => {
+  it('decides it as the server counts it: pm.today.view = all, or the Administrator profile (RV-FS-2)', async () => {
+    const { seesEveryUnit } = await import('@/pages/PropertyManagement/TodayPage');
+    expect(seesEveryUnit('all', false)).toBe(true);
+    expect(seesEveryUnit('own', true)).toBe(true);
+    expect(seesEveryUnit('none', true)).toBe(true);
+    expect(seesEveryUnit('team', false)).toBe(false);
+    expect(seesEveryUnit('own', false)).toBe(false);
     const source = (await import('node:fs')).readFileSync('src/pages/PropertyManagement/TodayPage.tsx', 'utf8');
-    expect(source).toMatch(/useCan\('property', 'pm\.today\.view'\) === 'all'/);
+    expect(source).toMatch(/seesEveryUnit\(scope, administrator\)/);
+    expect(source).toMatch(/useCan\('property', 'pm\.today\.view'\)/);
     expect(source).toMatch(/unassigned=\{everyUnit \? count\('units_unassigned'\) : null\}/);
   });
 });

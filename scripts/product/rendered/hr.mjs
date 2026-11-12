@@ -280,12 +280,11 @@ async function checkMyHr(page, origin, width, lang) {
   await checkBasics(page, `${label}-leave`, width, 2);
   await sheet.locator('.standard-search-picker [data-picker-trigger]').first().click();
   await page.getByRole('option', { name: /الإجازة المرضية/ }).first().click();
-  // The picker writes as it closes and HrChoice removes it in the next task: wait (bounded) until nothing is kept.
-  await page.waitForFunction(() => !Object.keys(window.localStorage).some((key) => key.startsWith('standard-search:')), null, { timeout: 5000 })
-    .catch(async () => {
-      const kept = await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.startsWith('standard-search:')));
-      throw new Error(`${label}: the leave type was kept on the device: ${kept.join(', ')}`);
-    });
+  // BW-1: the picker runs with noRecent, so choosing writes no recent key at all, neither the old standard-search:*
+  // nor the per-person …:standard-recent:*. The picker's sheet closes on the choice; once it has, nothing may be kept.
+  await page.getByRole('option').first().waitFor({ state: 'detached', timeout: 10000 });
+  const kept = await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.startsWith('standard-search:') || key.includes('standard-recent:')));
+  if (kept.length) throw new Error(`${label}: the leave type was kept on the device: ${kept.join(', ')}`);
   if (!(await sheet.locator('.hr-attach').textContent()).includes('أرفق التقرير الطبي')) throw new Error(`${label}: the medical paper is not asked for on screen`);
   await sheet.getByRole('button', { name: 'احسب الأيام', exact: true }).click();
   await sheet.locator('.hr-check').waitFor({ state: 'visible' });

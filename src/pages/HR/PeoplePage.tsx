@@ -461,7 +461,7 @@ function AddPaper({ kinds, onAdd }: { kinds: Array<{ kind: HrFileKind; type: 'do
   const chosen = kinds.find((k) => k.kind === kind) ?? kinds[0];
   return (
     <div className="hr-sheet">
-      <HrChoice label={t('نوع المستند', 'Kind of paper')} options={kinds.map((k) => ({ value: k.kind, label: word(FILE_KIND, k.kind, isAr) }))} value={kind} onChange={(v) => setKind(v as HrFileKind)} recentKey="hr-paper-kind" />
+      <HrChoice label={t('نوع المستند', 'Kind of paper')} options={kinds.map((k) => ({ value: k.kind, label: word(FILE_KIND, k.kind, isAr) }))} value={kind} onChange={(v) => setKind(v as HrFileKind)} />
       {chosen && <HrFileAttach key={chosen.kind} label={word(FILE_KIND, chosen.kind, isAr)} type={chosen.type} onUploaded={(fileId) => onAdd(chosen.kind, fileId)} />}
       <OwnersLine />
     </div>
@@ -509,7 +509,7 @@ function OpenCase({ employee, kind, onClose, onDone }: { employee: string; kind:
         <div className="hr-sheet">
           {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
           <DatePicker label={kind === 'leaving' ? t('آخر يوم عمل', 'Last working day') : t('يسري من', 'Takes effect on')} value={date} allowPast onChange={(v) => setDate(v || riyadhToday())} />
-          <HrChoice label={t('السبب', 'Reason')} options={reasons.map((r) => ({ value: r, label: word(CASE_REASON, r, isAr) }))} value={reason} onChange={setReason} recentKey="hr-case-reason" />
+          <HrChoice label={t('السبب', 'Reason')} options={reasons.map((r) => ({ value: r, label: word(CASE_REASON, r, isAr) }))} value={reason} onChange={setReason} />
           {kind === 'leaving' && (
             <ChoiceCards
               label={t('هل المغادرة محل خلاف؟', 'Is the exit contested?')}
@@ -642,13 +642,13 @@ function PersonForm({ person, onDone, onCancel }: { person?: Row; onDone: (id?: 
       <HrChoice
         label={t('المدير المباشر', 'Line manager')}
         options={[{ value: '', label: t('بدون مدير مباشر', 'No line manager') }, ...managers.map((p) => ({ value: p.id, label: `${personName(p, isAr)} · ${p.employee_number}` }))]}
-        value={f.manager_id} onChange={set('manager_id')} recentKey="hr-person-manager" disabled={Boolean(saved)}
+        value={f.manager_id} onChange={set('manager_id')} disabled={Boolean(saved)}
       />
       <HrChoice
         label={t('حساب الدخول (اختياري)', 'Sign-in (optional)')}
         options={[{ value: '', label: t('بدون حساب', 'No sign-in') }, ...(staff.data ?? []).filter((u) => !u.employee_id || u.employee_id === person?.id)
           .map((u) => ({ value: u.id, label: `${personName(u, isAr)}${u.email ? ` · ${u.email}` : ''}` }))]}
-        value={f.user_id} onChange={set('user_id')} recentKey="hr-person-sign-in" disabled={Boolean(saved)}
+        value={f.user_id} onChange={set('user_id')} disabled={Boolean(saved)}
       />
       <DatePicker label={t('بداية الخدمة المتصلة', 'Continuous service from')} value={f.service_start} allowPast optional onChange={set('service_start')} disabled={Boolean(saved)} />
       {!person && (
@@ -713,7 +713,7 @@ function SensitiveForm({ employee, sensitive, onDone, onCancel }: { employee: st
       </FormRow>
       <TextField label={t('الآيبان', 'IBAN')} value={f.iban} onChange={set('iban')} dir="ltr" hint={t('SA ويتبعه 22 رقماً', 'SA followed by 22 digits')} />
       <HrChoice label={t('نوع الهوية', 'ID type')} options={[{ value: '', label: t('غير محدد', 'Not set') }, ...Object.keys(ID_TYPE).map((k) => ({ value: k, label: word(ID_TYPE, k, isAr) }))]}
-        value={f.id_type} onChange={set('id_type')} recentKey="hr-id-type" />
+        value={f.id_type} onChange={set('id_type')} />
       <FormRow>
         <TextField label={t('رقم الهوية', 'ID number')} value={f.id_number} onChange={set('id_number')} dir="ltr" />
         <TextField label={t('الجنسية', 'Nationality')} value={f.nationality} onChange={set('nationality')} />

@@ -421,7 +421,6 @@ export function LeaveForm({ employee, onDone, onSent }: { employee?: string; onD
         label={t('نوع الإجازة', 'Leave type')}
         options={active.map((x) => ({ value: String(x.key), label: text(isAr ? x.name_ar : x.name_en) }))}
         value={type}
-        recentKey="hr-leave-type"
         onChange={(next) => { setType(next); setTo(''); setCheck(null); setFile(null); }}
       />
       {chosen && <p className="hr-note"><Num>{text(isAr ? chosen.conditions_ar : chosen.conditions_en)} · {t('المادة', 'Article')} {text(chosen.article)}</Num></p>}
@@ -505,11 +504,11 @@ function TimeForm({ onDone, onSent }: { onDone: () => void; onSent?: () => void 
         <TextField label={t('الساعات', 'Hours')} value={hours} onChange={setHours} dir="ltr" required
           validate={(v) => (parseHours(v) === null ? t('اكتب الساعات مثل 8:00 أو 7.5.', 'Write the hours like 8:00 or 7.5.') : undefined)} />
       </FormRow>
-      <HrChoice label={t('النوع', 'Kind')} options={Object.keys(TIME_KIND).map((k) => ({ value: k, label: word(TIME_KIND, k, isAr) }))} value={kind} onChange={setKind} recentKey="hr-time-kind" />
+      <HrChoice label={t('النوع', 'Kind')} options={Object.keys(TIME_KIND).map((k) => ({ value: k, label: word(TIME_KIND, k, isAr) }))} value={kind} onChange={setKind} />
       <HrChoice
         label={t('المشروع', 'Project')}
         options={[{ value: '', label: t('بدون مشروع', 'No project') }, ...(places.data?.projects ?? []).map((p) => ({ value: p.id, label: p.name }))]}
-        value={project} onChange={setProject} recentKey="hr-time-project"
+        value={project} onChange={setProject}
       />
       <TextField label={t('ملاحظة', 'Note')} value={note} onChange={setNote} />
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}

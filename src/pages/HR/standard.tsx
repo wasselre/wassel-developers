@@ -103,36 +103,16 @@ export function failedLine(message: string, lang: Lang): string {
   return lang === 'ar' ? `لم تُحمَّل البيانات: ${message} ما حُفظ من قبل باقٍ كما هو.` : `Could not load: ${message} What was saved before is unchanged.`;
 }
 
-/** The storage name SearchPicker keeps its recent choices under (standard SearchPicker.tsx). */
-const recentName = (key: string) => `standard-search:${key}`;
-
 /**
+ * P4.1 / P4.2: up to 7 choices as buttons, more open a picker with a search box. The label stays visible.
  * BW-1: HR choices are never kept on the device (D4): a leave type, a case reason or a manager says something about a
- * person. The standard SearchPicker writes its recent choices to localStorage as it closes, after onChange; until it
- * gets an option that writes nothing, HrChoice removes them in the next task and on every mount, so none stays.
+ * person, so the picker runs with noRecent and stores nothing.
  */
-export function forgetRecent(key: string) {
-  try { window.localStorage.removeItem(recentName(key)); } catch { /* storage blocked: nothing was kept */ }
-}
-
-/** P4.1 / P4.2: up to 7 choices as buttons, more open a picker with a search box. The label stays visible. */
-export function HrChoice({ label, options, value, onChange, recentKey, disabled }: {
-  label: string; options: ChoiceOption[]; value: string; onChange: (value: string) => void; recentKey: string; disabled?: boolean;
+export function HrChoice({ label, options, value, onChange, disabled }: {
+  label: string; options: ChoiceOption[]; value: string; onChange: (value: string) => void; disabled?: boolean;
 }) {
-  const key = `hr-no-recent-${recentKey}`;
-  useEffect(() => {
-    forgetRecent(key);
-    // Keys written by the first build of these screens, before BW-1.
-    forgetRecent(recentKey);
-    return () => forgetRecent(key);
-  }, [key, recentKey]);
   if (options.length > 7) {
-    return (
-      <SearchPicker
-        label={label} options={options} value={value} recentKey={key} disabled={disabled}
-        onChange={(next) => { onChange(next); window.setTimeout(() => forgetRecent(key), 0); }}
-      />
-    );
+    return <SearchPicker label={label} options={options} value={value} noRecent disabled={disabled} onChange={(next) => onChange(next)} />;
   }
   return (
     <div className="hr-choice">

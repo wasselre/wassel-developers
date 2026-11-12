@@ -61,6 +61,8 @@ useAccessStore.setState({ me: access, status: 'ready', error: '' });
 useAppStore.setState({
   initialized: true,
   currentUserId: ME,
+  // A signed-in person, so the standard picker would keep recent choices if HR let it (BW-1 is checked for real).
+  authUid: ME,
   language,
   users: [{ id: ME, name_ar: 'مستخدم تجريبي', name_en: 'Sample user', profile_id: 'sample-profile', is_active: true }],
   profiles: buildHrProfiles(access),

@@ -257,7 +257,47 @@ describe('per-company worker secret and the template check (BW6-1, BW6-2, BW6-4)
     expect(sent[0].sql).not.toContain(other.secret);
     const again = await ensureWorkerSecret(COMPANY, deps);
     expect(again).toEqual({ secret: first.secret, created: false });
-    expect(sent).toHaveLength(2);
+    // The vault pair is rewritten on every deploy, with the same stored secret (BW6-5).
+    expect(sent).toHaveLength(3);
+    expect(sent[2].ref).toBe(REF);
+    expect(sent[2].sql).toContain('ai_worker_secret');
+  });
+
+  it('repairs the vault on the next deploy when the first vault write failed (BW6-5)', async () => {
+    const { ensureWorkerSecret } = await import('./lib/deploy.mjs');
+    const stored = {};
+    let fail = true;
+    const sent = [];
+    const deps = {
+      readSecrets: async (slug) => stored[slug] ?? {},
+      writeSecrets: async (slug, values) => { stored[slug] = { ...(stored[slug] ?? {}), ...values }; },
+      runCompanySql: async (company, sql) => { if (fail) throw new Error('down'); sent.push(sql); },
+    };
+    await expect(ensureWorkerSecret(COMPANY, deps)).rejects.toThrow(/vault/);
+    fail = false;
+    const retry = await ensureWorkerSecret(COMPANY, deps);
+    expect(retry.secret).toBe(stored.acme.AI_WORKER_SECRET);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('moves a secret stored under the old name to AI_WORKER_SECRET and writes it to the vault', async () => {
+    const { ensureWorkerSecret } = await import('./lib/deploy.mjs');
+    const stored = { acme: { AI_WORKER_WAKE_SECRET: 'w'.repeat(43) } };
+    const sent = [];
+    const result = await ensureWorkerSecret(COMPANY, {
+      readSecrets: async (slug) => stored[slug] ?? {},
+      writeSecrets: async (slug, values) => { stored[slug] = { ...stored[slug], ...values }; },
+      runCompanySql: async (_company, sql) => { sent.push(sql); },
+    });
+    expect(result).toEqual({ secret: 'w'.repeat(43), created: false });
+    expect(stored.acme.AI_WORKER_SECRET).toBe('w'.repeat(43));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('looks for AI_WORKER_IDLE_MS only under [env]', async () => {
+    const off = TEMPLATE.replace("auto_stop_machines = 'stop'", 'auto_stop_machines = "off"');
+    expect(() => renderFlyToml(`${off}\n[build]\n  AI_WORKER_IDLE_MS = '300000'\n`, { slug: 'acme' })).toThrow(/AI_WORKER_IDLE_MS/);
+    expect(renderFlyToml(`${off}\n[env]\n  AI_WORKER_IDLE_MS = '300000'\n  AI_WORKER_MAX_AWAKE_MS = '7200000'\n`, { slug: 'acme' })).toContain('wd-acme-ai');
   });
 
   it('never uses a worker secret from the operator environment', async () => {

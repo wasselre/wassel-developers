@@ -161,12 +161,13 @@ export async function ensureWorkerSecret(company, {
 } = {}) {
   const stored = await readSecrets(company.slug);
   const existing = stored.AI_WORKER_SECRET ?? stored.AI_WORKER_WAKE_SECRET;
-  if (existing) return { secret: existing, created: false };
-  const secret = newWorkerSecret(random);
-  await writeSecrets(company.slug, { AI_WORKER_SECRET: secret });
+  const secret = existing ?? newWorkerSecret(random);
+  if (!existing || !stored.AI_WORKER_SECRET) await writeSecrets(company.slug, { AI_WORKER_SECRET: secret });
+  // The vault pair is written on every deploy (the statement creates or updates), so a write that failed
+  // once, or a secret stored under the old name, is repaired by the next deploy (BW6-5).
   try { await runCompanySql(company, workerVaultSql({ slug: company.slug, secret })); }
   catch { throw new Error(`Could not store the worker secret in ${company.slug}'s vault; provider detail redacted.`); }
-  return { secret, created: true };
+  return { secret, created: !existing };
 }
 
 export async function deployWorker(company, image, {

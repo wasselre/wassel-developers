@@ -37,7 +37,8 @@ export function renderFlyToml(template, { slug, region = 'bom' } = {}) {
   // own exit stops it: the template must set AI_WORKER_IDLE_MS in [env], and its restart policy must not
   // restart a clean exit ("always" would; the default "on-failure" and "never" do not).
   if (/^\s*auto_stop_machines\s*=\s*(['"])off\1\s*$/m.test(template)) {
-    if (!/^\s*AI_WORKER_IDLE_MS\s*=\s*(['"])\d+\1\s*$/m.test(template)) {
+    const envSection = /^\s*\[env\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(template)?.[1] ?? '';
+    if (!/^\s*AI_WORKER_IDLE_MS\s*=\s*(['"])\d+\1\s*$/m.test(envSection)) {
       throw new Error('a self-exiting worker template must set AI_WORKER_IDLE_MS in [env]');
     }
     if (/^\s*policy\s*=\s*(['"])always\1\s*$/m.test(template)) {

@@ -1419,8 +1419,8 @@ await check('without a Fly worker, a job that times out twice on Vercel fails wi
   // The message follows the job's kind: only reading pasted posts is helped by a smaller batch.
   const byKind = {
     profile_read: 'Too many posts to read at once. Paste them in smaller batches.',
-    profile_build: 'This took too long and stopped. Try again; if it stops again, contact Wassel support.',
-    profile_samples: 'This took too long and stopped. Try again; if it stops again, contact Wassel support.',
+    profile_build: 'This took too long and stopped. Try again; if it stops again, contact support.',
+    profile_samples: 'This took too long and stopped. Try again; if it stops again, contact support.',
   };
   for (const [kind, text] of Object.entries(byKind)) {
     const k = await scalar(`insert into mos_writing_jobs(kind, lane_timeouts) values ($1, 1) returning id`, [kind]);

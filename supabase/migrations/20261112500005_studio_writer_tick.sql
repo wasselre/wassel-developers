@@ -85,7 +85,7 @@ CREATE OR REPLACE FUNCTION app_private.writing_job_too_large(p_kind text) RETURN
   $$ SELECT CASE p_kind
               WHEN 'profile_read' THEN 'Too many posts to read at once. Paste them in smaller batches.'
               WHEN 'write' THEN 'Writing this card took too long and stopped. Your brief is kept; shorten it and write again.'
-              ELSE 'This took too long and stopped. Try again; if it stops again, contact Wassel support.'
+              ELSE 'This took too long and stopped. Try again; if it stops again, contact support.'
             END $$;
 CREATE OR REPLACE FUNCTION app_private.writing_job_lane_timeout(p_job_id uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$

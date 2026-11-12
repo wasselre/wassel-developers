@@ -9,7 +9,7 @@ import { writerAttentionText } from './client';
 const BY_KIND: ReadonlyArray<[string, string, string]> = [
   ['profile_read', 'Too many posts to read at once. Paste them in smaller batches.', 'المنشورات أكثر من أن تُقرأ دفعة واحدة. الصقها على دفعات أصغر.'],
   ['write', 'Writing this card took too long and stopped. Your brief is kept; shorten it and write again.', 'توقفت كتابة هذه البطاقة لطول المدة. طلبك محفوظ؛ اختصره ثم اكتبها من جديد.'],
-  ['profile_build and profile_samples', 'This took too long and stopped. Try again; if it stops again, contact Wassel support.', 'استغرق هذا وقتًا طويلًا فتوقف. أعد المحاولة، وإن توقف مجددًا فتواصل مع دعم وصل.'],
+  ['profile_build and profile_samples', 'This took too long and stopped. Try again; if it stops again, contact support.', 'استغرق هذا وقتًا طويلًا فتوقف. أعد المحاولة، وإن توقف مجددًا فتواصل مع الدعم.'],
 ];
 // The earlier single message, which an older job may still carry.
 const OLD = 'This job is too large to finish here. Split the posts into smaller batches.';

@@ -51,7 +51,7 @@ const GAVE_UP_AR: Readonly<Record<string, string>> = {
   'This job is too large to finish here. Split the posts into smaller batches.': 'هذه المهمة أكبر من أن تكتمل هنا. قسّم المنشورات إلى دفعات أصغر.',
   'Too many posts to read at once. Paste them in smaller batches.': 'المنشورات أكثر من أن تُقرأ دفعة واحدة. الصقها على دفعات أصغر.',
   'Writing this card took too long and stopped. Your brief is kept; shorten it and write again.': 'توقفت كتابة هذه البطاقة لطول المدة. طلبك محفوظ؛ اختصره ثم اكتبها من جديد.',
-  'This took too long and stopped. Try again; if it stops again, contact Wassel support.': 'استغرق هذا وقتًا طويلًا فتوقف. أعد المحاولة، وإن توقف مجددًا فتواصل مع دعم وصل.',
+  'This took too long and stopped. Try again; if it stops again, contact support.': 'استغرق هذا وقتًا طويلًا فتوقف. أعد المحاولة، وإن توقف مجددًا فتواصل مع الدعم.',
 };
 /** A job's give-up message in the reader's language; any other text as it is. */
 export const writerAttentionText = (text: string, ar: boolean): string => (ar ? GAVE_UP_AR[text.trim()] ?? text : text);

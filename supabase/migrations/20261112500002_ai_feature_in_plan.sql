@@ -36,10 +36,11 @@ $$;
 
 ALTER TABLE public.app_ai_features ADD COLUMN shown boolean NOT NULL DEFAULT true;
 INSERT INTO public.app_ai_features(key, label_ar, label_en, sort_order, reserve_usd, hourly_cap, shown) VALUES
-  ('transcription', 'تحويل الصوت إلى نص', 'Audio transcription', 45, 0.02, 600, false),
+  ('transcription', 'تحويل الصوت إلى نص', 'Audio transcription', 45, 0.02, 600, true),
   ('brochure_design', 'تصميم البروشورات', 'Brochure design', 110, 0.15, 200, false)
 ON CONFLICT (key) DO NOTHING;
-UPDATE public.app_ai_features SET shown = false WHERE key IN ('transcription', 'brochure_design');
+UPDATE public.app_ai_features SET shown = true WHERE key = 'transcription';
+UPDATE public.app_ai_features SET shown = false WHERE key = 'brochure_design';
 
 -- The wallet migration is optional on a blank database. Only its mode crosses
 -- into AI billing; balances stay behind the wallet's own permissioned reads.

@@ -38,6 +38,10 @@ export interface AiFeatureUse {
   failed: number;
 }
 
+export function featureVisible(feature: Pick<AiFeatureUse, 'shown' | 'calls' | 'sar'>): boolean {
+  return feature.shown !== false || Number(feature.calls) > 0 || Number(feature.sar) !== 0;
+}
+
 export interface AiPersonUse { user_id: string | null; name_ar: string | null; name_en: string | null; calls: number; sar: number }
 export interface AiDayUse { day: string; calls: number; sar: number }
 export interface AiInvoiceRef { id: string; number: string; status: 'issued' | 'paid' | 'void'; total_sar: number; due_on: string }

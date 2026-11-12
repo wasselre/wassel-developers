@@ -1488,6 +1488,24 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.hosts('input').some((node) => node.props.type === 'number')).toBe(false);
   });
 
+  it('shows hidden features with calls or cost, including in the action filter, but not unused unbuilt ones', async () => {
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      features: [
+        { ...feature('transcription'), shown: false, calls: 2 },
+        { ...feature('file_tagging'), shown: false, sar: 0.25 },
+        { ...feature('brochure_design'), shown: false },
+      ],
+    }));
+    await settle(page.fake.next('actions'), []);
+    expect(page.text()).toContain('transcription');
+    expect(page.text()).toContain('file_tagging');
+    expect(page.text()).not.toContain('brochure_design');
+    const options = page.select('Feature').findAllByType('option').map(nodeText);
+    expect(options).toEqual(expect.arrayContaining(['transcription', 'file_tagging']));
+    expect(options).not.toContain('brochure_design');
+  });
+
   it('shows the plan message without a switch or queue for unavailable features in English and Arabic', async () => {
     const page = await mount('usage');
     await settle(page.fake.next('load'), usage({

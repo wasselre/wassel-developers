@@ -14,7 +14,7 @@ import { formatRiyadhDateTime } from '@/lib/dateFormat';
 import BackToSettings from './components/BackToSettings';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import {
-  aiReadError, aiSar, aiSaveRefusal, aiSupportContact, aiUsageApi, blockedText, canResume, classText, countText, featurePlanText, monthText, pauseText, reportAiReadError, usedShare,
+  aiReadError, aiSar, aiSaveRefusal, aiSupportContact, aiUsageApi, blockedText, canResume, classText, countText, featurePlanText, featureVisible, monthText, pauseText, reportAiReadError, usedShare,
   type AiAction, type AiFeatureUse, type AiUsage, type AiUsageApi, type AiPayment,
 } from '@/lib/aiUsage/client';
 import { AiReadController, type AiReadTicket } from '@/lib/aiUsage/reads';
@@ -265,7 +265,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   </div> : null;
   const featureFilterControl = cachedData ? <select aria-label={t('Feature', 'الميزة')} className={inputClass} value={featureFilter} onChange={(e) => setFeatureFilter(e.target.value)}>
     <option value="">{t('All features', 'كل الميزات')}</option>
-    {cachedData.features.filter((f) => f.shown !== false).map((f) => <option key={f.key} value={f.key}>{isAr ? f.label_ar : f.label_en}</option>)}
+    {cachedData.features.filter(featureVisible).map((f) => <option key={f.key} value={f.key}>{isAr ? f.label_ar : f.label_en}</option>)}
   </select> : null;
   const planName = data ? (isAr ? data.plan.label_ar ?? data.plan.key : data.plan.label_en ?? data.plan.key) : null;
   const header = <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -478,8 +478,8 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       </Panel>
 
       <Panel title={t('By feature', 'حسب الميزة')}>
-        {!data.features.some((f) => f.shown !== false) ? <Empty>{t('No AI use this month.', 'لا استخدام للذكاء الاصطناعي هذا الشهر.')}</Empty> : (
-          <ul className="divide-y divide-sand/30">{data.features.filter((f) => f.shown !== false).map((f) => <li key={f.key}
+        {!data.features.some(featureVisible) ? <Empty>{t('No AI use this month.', 'لا استخدام للذكاء الاصطناعي هذا الشهر.')}</Empty> : (
+          <ul className="divide-y divide-sand/30">{data.features.filter(featureVisible).map((f) => <li key={f.key}
             className="py-2.5 grid gap-1 sm:grid-cols-[minmax(0,13rem)_9rem_7rem_minmax(0,1fr)] sm:items-center sm:gap-4">
             <span className="text-sm font-bold text-chocolate">{isAr ? f.label_ar : f.label_en}</span>
             <span className="text-sm text-charcoal/80">{t('Actions', 'العمليات')}: {count(f.calls)}

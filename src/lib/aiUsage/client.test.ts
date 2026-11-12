@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { formatRiyadhDateTime } from '@/lib/dateFormat';
-import { aiReadError, aiSar, aiSaveRefusal, aiSupportContact, blockedText, canResume, classText, countText, featurePlanText, instantDay, monthText, pauseText, usedShare } from './client';
+import { aiReadError, aiSar, aiSaveRefusal, aiSupportContact, blockedText, canResume, classText, countText, featurePlanText, featureVisible, instantDay, monthText, pauseText, usedShare } from './client';
 
 describe('the AI use page helpers', () => {
+  it('keeps a hidden registry row visible when it has current-month activity', () => {
+    expect(featureVisible({ shown: false, calls: 0, sar: 0 })).toBe(false);
+    expect(featureVisible({ shown: false, calls: 1, sar: 0 })).toBe(true);
+    expect(featureVisible({ shown: false, calls: 0, sar: 0.01 })).toBe(true);
+    expect(featureVisible({ shown: true, calls: 0, sar: 0 })).toBe(true);
+    expect(featureVisible({ calls: 0, sar: 0 })).toBe(true);
+  });
+
   it('measure use against the ceiling, and say nothing when there is none', () => {
     expect(usedShare({ used_sar: 150, ceiling_sar: 300 })).toBe(50);
     expect(usedShare({ used_sar: 450, ceiling_sar: 300 })).toBe(100);

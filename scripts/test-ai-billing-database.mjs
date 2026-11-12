@@ -171,7 +171,7 @@ await check('AI feature modules use the real registry keys and the two added fea
   const rows = await q(`select key, label_ar, label_en, reserve_usd, hourly_cap, shown from app_ai_features where key in ('transcription', 'brochure_design') order by key`);
   assert.deepEqual(rows.map((row) => [row.key, row.label_ar, row.label_en, Number(row.reserve_usd), row.hourly_cap, row.shown]), [
     ['brochure_design', 'تصميم البروشورات', 'Brochure design', 0.15, 200, false],
-    ['transcription', 'تحويل الصوت إلى نص', 'Audio transcription', 0.02, 600, false],
+    ['transcription', 'تحويل الصوت إلى نص', 'Audio transcription', 0.02, 600, true],
   ]);
   assert.equal(await scalar(`select shown from app_ai_features where key = 'studio_writer'`), true);
 });

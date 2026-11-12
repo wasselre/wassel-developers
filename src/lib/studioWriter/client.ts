@@ -44,10 +44,14 @@ export class WriterError extends Error {
 /**
  * Messages the database writes on a card, run or profile when a job gives up, in English; their
  * Arabic here. AI-12: a job that timed out twice on Vercel where there is no Fly worker
- * (migration 20261112500005, app_private.writing_job_too_large).
+ * (migration 20261112500005, app_private.writing_job_too_large), one message per job kind. The
+ * first entry is the earlier single message, kept for any job that still carries it.
  */
 const GAVE_UP_AR: Readonly<Record<string, string>> = {
   'This job is too large to finish here. Split the posts into smaller batches.': 'هذه المهمة أكبر من أن تكتمل هنا. قسّم المنشورات إلى دفعات أصغر.',
+  'Too many posts to read at once. Paste them in smaller batches.': 'المنشورات أكثر من أن تُقرأ دفعة واحدة. الصقها على دفعات أصغر.',
+  'Writing this card took too long and stopped. Your brief is kept; shorten it and write again.': 'توقفت كتابة هذه البطاقة لطول المدة. طلبك محفوظ؛ اختصره ثم اكتبها من جديد.',
+  'This took too long and stopped. Try again; if it stops again, contact Wassel support.': 'استغرق هذا وقتًا طويلًا فتوقف. أعد المحاولة، وإن توقف مجددًا فتواصل مع دعم وصل.',
 };
 /** A job's give-up message in the reader's language; any other text as it is. */
 export const writerAttentionText = (text: string, ar: boolean): string => (ar ? GAVE_UP_AR[text.trim()] ?? text : text);

@@ -1408,7 +1408,7 @@ await check('without a Fly worker, a job that times out twice on Vercel fails wi
   await q(`select * from mos_writing_job_claim_vercel('v2', ${kinds})`);
   assert.equal(await server('mos_writing_job_fail', id, 'v2', 'provider:anthropic Request timed out.', 'timeout', true), 'failed');
   const j = await one(`select status, lane, error, error_kind, finished_at is not null as finished from mos_writing_jobs where id = $1`, [id]);
-  assert.deepEqual(j, { status: 'failed', lane: 'vercel', error: 'This job is too large to finish here. Split the posts into smaller batches.', error_kind: 'too_large', finished: true });
+  assert.deepEqual(j, { status: 'failed', lane: 'vercel', error: 'Writing this card took too long and stopped. Your brief is kept; shorten it and write again.', error_kind: 'too_large', finished: true });
   // The watchdog's way there fails it the same way.
   const swept = await scalar(`insert into mos_writing_jobs(kind, lane_timeouts) values ('write', 1) returning id`);
   await q(`select * from mos_writing_job_claim_vercel('v3', ${kinds})`);
@@ -1416,6 +1416,18 @@ await check('without a Fly worker, a job that times out twice on Vercel fails wi
   assert.equal(await server('mos_writing_jobs_watchdog'), 1);
   assert.deepEqual(await one(`select status, error_kind from mos_writing_jobs where id = $1`, [swept]), { status: 'failed', error_kind: 'too_large' });
   assert.equal(await scalar(`select count(*)::int from mos_writing_jobs where lane = 'worker'`), 0, 'nothing parked for a worker that does not exist');
+  // The message follows the job's kind: only reading pasted posts is helped by a smaller batch.
+  const byKind = {
+    profile_read: 'Too many posts to read at once. Paste them in smaller batches.',
+    profile_build: 'This took too long and stopped. Try again; if it stops again, contact Wassel support.',
+    profile_samples: 'This took too long and stopped. Try again; if it stops again, contact Wassel support.',
+  };
+  for (const [kind, text] of Object.entries(byKind)) {
+    const k = await scalar(`insert into mos_writing_jobs(kind, lane_timeouts) values ($1, 1) returning id`, [kind]);
+    await q(`select * from mos_writing_job_claim_vercel('v-${kind}', array['${kind}'])`);
+    assert.equal(await server('mos_writing_job_fail', k, `v-${kind}`, 'provider:anthropic Request timed out.', 'timeout', true), 'failed', kind);
+    assert.deepEqual(await one(`select error, error_kind from mos_writing_jobs where id = $1`, [k]), { error: text, error_kind: 'too_large' }, kind);
+  }
   await db.exec(`DELETE FROM mos_writing_jobs;`);
 });
 

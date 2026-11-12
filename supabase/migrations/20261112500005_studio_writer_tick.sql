@@ -79,14 +79,21 @@ $$;
 -- the worker, or, with no Fly worker here, fails it with a message the person can act on (the
 -- Studio page shows it in Arabic too, src/lib/studioWriter/client.ts writerAttentionText). On the
 -- worker lane, and for any other error, as 20261102400200_writing_profiles.sql.
-CREATE OR REPLACE FUNCTION app_private.writing_job_too_large() RETURNS text LANGUAGE sql IMMUTABLE AS
-  $$ SELECT 'This job is too large to finish here. Split the posts into smaller batches.'::text $$;
+-- The message depends on what the job was doing (UI-R5-3): only reading pasted posts can be helped
+-- by a smaller batch.
+CREATE OR REPLACE FUNCTION app_private.writing_job_too_large(p_kind text) RETURNS text LANGUAGE sql IMMUTABLE AS
+  $$ SELECT CASE p_kind
+              WHEN 'profile_read' THEN 'Too many posts to read at once. Paste them in smaller batches.'
+              WHEN 'write' THEN 'Writing this card took too long and stopped. Your brief is kept; shorten it and write again.'
+              ELSE 'This took too long and stopped. Try again; if it stops again, contact Wassel support.'
+            END $$;
 CREATE OR REPLACE FUNCTION app_private.writing_job_lane_timeout(p_job_id uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
-DECLARE j public.mos_writing_jobs; msg text := app_private.writing_job_too_large();
+DECLARE j public.mos_writing_jobs; msg text;
 BEGIN
   SELECT * INTO j FROM public.mos_writing_jobs WHERE id = p_job_id FOR UPDATE;
   IF j.id IS NULL THEN RETURN 'ignored'; END IF;
+  msg := app_private.writing_job_too_large(j.kind);
   IF j.lane_timeouts + 1 >= 2 AND NOT coalesce((SELECT backup_worker FROM public.mos_writing_settings WHERE id), false) THEN
     UPDATE public.mos_writing_jobs
        SET status = 'failed', worker_id = NULL, heartbeat_at = NULL, stage = NULL, lane_timeouts = lane_timeouts + 1,
@@ -177,7 +184,7 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION app_private.writing_job_claim(text, text[], text), app_private.writing_job_lane_timeout(uuid),
-  app_private.writing_vercel_stale(), app_private.writing_vercel_overdue(), app_private.writing_job_too_large() FROM PUBLIC, anon, authenticated;
+  app_private.writing_vercel_stale(), app_private.writing_vercel_overdue(), app_private.writing_job_too_large(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.mos_writing_job_claim(text, text[]), public.mos_writing_job_claim_vercel(text, text[]),
   public.mos_writing_job_fail(uuid, text, text, text, boolean), public.mos_writing_jobs_watchdog(interval), public.mos_writing_vercel_due() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.mos_writing_job_claim(text, text[]), public.mos_writing_job_claim_vercel(text, text[]),

@@ -199,7 +199,7 @@ const TEXT = {
     visitTitle: 'تسجيل زيارة', saveVisit: 'حفظ الزيارة', cancel: 'إلغاء', pickClient: 'اختر العميل أولاً', newClient: 'عميل جديد',
     clientName: 'اسم العميل', mobile: 'رقم الجوال', clientNameError: 'اكتب اسم العميل', mobileError: 'اكتب رقم جوال العميل',
     existingFor: 'هذا الرقم لعميل موجود', createdWith: 'يُنشأ العميل مع الزيارة', interested: 'مهتم', clientSearch: 'اكتب اسم العميل أو رقم جواله',
-    projectRequired: 'اختر المشروع الذي تمت زيارته', confirmVisit: 'تأكيد الموعد', projectUnits: 'المشروع والوحدات',
+    projectRequired: 'اختر المشروع الذي تمت زيارته', confirmVisit: 'تأكيد وقت الزيارة', whenPast: 'اختر موعداً قادماً', initialCall: 'اتصال أول', projectUnits: 'المشروع والوحدات',
     createdAndRecorded: 'تم إنشاء العميل وتسجيل الزيارة', recorded: 'تم تسجيل الزيارة', refused: 'ليست لديك صلاحية لهذا الإجراء.',
     clientRefused: 'لم يُنشأ العميل:', visitRefused: 'لم تُحفظ الزيارة:', retry: 'إعادة المحاولة', chooseThisProject: /اختيار هذا المشروع|Choose this project/,
   },
@@ -211,7 +211,7 @@ const TEXT = {
     visitTitle: 'Record a visit', saveVisit: 'Save visit', cancel: 'Cancel', pickClient: 'Pick the client first', newClient: 'New client',
     clientName: 'Client name', mobile: 'Mobile number', clientNameError: "Enter the client's name", mobileError: "Enter the client's mobile number",
     existingFor: 'This number belongs to an existing client', createdWith: 'The client is created with the visit', interested: 'Interested', clientSearch: 'Type a client name or phone number',
-    projectRequired: 'Choose the project that was visited', confirmVisit: 'Confirm appointment', projectUnits: 'Project & units',
+    projectRequired: 'Choose the project that was visited', confirmVisit: 'Confirm visit time', whenPast: 'Choose a time that has not passed', initialCall: 'Initial call', projectUnits: 'Project & units',
     createdAndRecorded: 'Client created and visit recorded', recorded: 'Visit recorded', refused: 'You do not have permission for this.',
     clientRefused: 'The client was not created:', visitRefused: 'The visit was not saved:', retry: 'Try again', chooseThisProject: /اختيار هذا المشروع|Choose this project/,
   },
@@ -306,7 +306,10 @@ async function checkClientReady(browser, width, height, lang) {
     return bar ? getComputedStyle(bar).position : 'none';
   });
   if (phone ? fixed !== 'fixed' : fixed !== 'none') throw new Error(`${label}: save sits ${fixed}, expected ${phone ? 'a fixed bottom bar' : 'the end of the form'}`);
-  if (phone && !await page.getByRole('button', { name: t.back, exact: true }).isVisible()) throw new Error(`${label}: no back on the phone`);
+  if (phone && !await page.getByRole('button', { name: t.clients, exact: true }).isVisible()) throw new Error(`${label}: the phone back does not name the previous page`);
+  // UI-4: the country name is never cut off.
+  const country = await page.locator('.standard-phone-field__country .standard-picker-trigger__value').evaluate((element) => ({ text: element.textContent, cut: element.scrollWidth > element.clientWidth + 1 }));
+  if (country.cut) throw new Error(`${label}: the country «${country.text}» is cut off`);
   if (!phone && !await page.getByRole('link', { name: t.clients, exact: true }).isVisible()) throw new Error(`${label}: no breadcrumb back to the clients`);
 
   // Save shows every box's error at once, focuses the first and saves nothing (P7.4, G8).
@@ -356,13 +359,47 @@ async function checkClientReady(browser, width, height, lang) {
 async function checkClientMore(browser) {
   // Back returns where the person came from.
   let opened = await openPage(browser, 390, 844, '?screen=client');
-  await opened.page.getByRole('button', { name: TEXT.ar.back, exact: true }).click();
+  await opened.page.getByRole('button', { name: TEXT.ar.clients, exact: true }).click();
   await opened.page.waitForSelector('[data-destination="list"]', { timeout: 5000 });
   await close(opened, 'client-back');
 
+  // BW-1: leaving «اتصال في موعد محدد» drops its time; the first call is then due now.
+  opened = await openPage(browser, 1366, 900, '?screen=client');
+  let { page } = opened;
+  await textbox(page, TEXT.ar.name).fill('عميل اتصال أول');
+  await textbox(page, TEXT.ar.phone).fill('0501234567');
+  await page.getByRole('radio', { name: TEXT.ar.scheduled, exact: true }).click();
+  await pickDateTime(page, page, TEXT.ar.tomorrow, '10:00', TEXT.ar.confirmCall);
+  await page.getByRole('radio', { name: TEXT.ar.initialCall, exact: true }).click();
+  await page.getByRole('radio', { name: TEXT.ar.scheduled, exact: true }).click();
+  if ((await page.locator('.standard-date-time-picker [data-picker-trigger]').textContent()).includes('10:00')) throw new Error('client-action: the call time stayed after leaving the scheduled call');
+  await page.getByRole('radio', { name: TEXT.ar.initialCall, exact: true }).click();
+  await page.getByRole('button', { name: TEXT.ar.save, exact: true }).click();
+  await page.waitForSelector('[data-destination="client"]', { timeout: 6000 });
+  const [firstCall] = await saves(page);
+  if (firstCall.data.initial_action !== 'call' || firstCall.data.initial_action_at !== null) throw new Error(`client-action: saved ${JSON.stringify(firstCall.data)}`);
+  await close(opened, 'client-action');
+
+  // BW-2: a draft whose call time has passed since asks for a coming time.
+  opened = await openPage(browser, 1366, 900, '?screen=client');
+  page = opened.page;
+  await textbox(page, TEXT.ar.name).fill('عميل مسودة قديمة');
+  await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.endsWith(':standard-draft:sales-manual-client')));
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((item) => item.endsWith(':standard-draft:sales-manual-client'));
+    const draft = JSON.parse(localStorage.getItem(key));
+    draft.value = { ...draft.value, phone: '+966501234567', action: 'scheduled_call', when: '2026-01-04T10:00' };
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: TEXT.ar.save, exact: true }).click();
+  await expectVisible(alertWith(page, TEXT.ar.whenPast), 'client-past: a past call time was not refused');
+  if ((await saves(page)).length) throw new Error('client-past: a past call time was saved');
+  await close(opened, 'client-past');
+
   // A refused save says why in a banner above the form and keeps what was typed (P5.3).
   opened = await openPage(browser, 1366, 900, '?screen=client&save=refuse');
-  let { page } = opened;
+  page = opened.page;
   await textbox(page, TEXT.ar.name).fill('عميل مرفوض');
   await textbox(page, TEXT.ar.phone).fill('0501234567');
   await page.getByRole('button', { name: TEXT.ar.save, exact: true }).click();
@@ -391,7 +428,7 @@ async function checkClientMore(browser) {
     throw new Error(`client-projects: saved ${JSON.stringify(record.data)}`);
   }
   await close(opened, 'client-projects');
-  console.log('ok client: back returns, a refusal shows a banner with retry and keeps the typing, more than seven projects use a search picker');
+  console.log('ok client: back names and returns to the clients, leaving the scheduled call drops its time (initial_action_at null), a past draft time asks for a coming one, a refusal shows a banner with retry and keeps the typing, more than seven projects use a search picker');
 }
 
 // ---- «تسجيل زيارة» -------------------------------------------------------------------------------------------------
@@ -457,6 +494,19 @@ async function checkVisitTools(browser, width, height, lang) {
   const box = second.locator('.standard-overlay__surface');
   await box.locator('[data-picker-trigger]').filter({ hasText: t.clientSearch }).click();
   await second.keyboard.type('0500000002');
+  // B6.6: the phone under a client's name reads 050 000 0002 in Arabic too.
+  const shown = await second.getByRole('option', { name: /عميل تجريبي 2/ }).first().evaluate((option) => {
+    const range = document.createRange();
+    const walker = document.createTreeWalker(option, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!/050/.test(node.nodeValue ?? '')) continue;
+      range.selectNodeContents(node);
+      const boxes = [...range.getClientRects()].filter((rect) => rect.width > 0);
+      return { text: node.nodeValue, ltr: boxes.length > 0 };
+    }
+    return null;
+  });
+  if (!shown || !shown.text.includes('\u2066')) throw new Error(`${label}: the client phone in the list is not isolated left-to-right`);
   await second.getByRole('option', { name: /عميل تجريبي 2/ }).first().click();
   if (!(await second.locator('.standard-overlay__surface').textContent()).includes('عميل تجريبي 2')) throw new Error(`${label}: the chosen client is not shown`);
   await second.locator('.standard-overlay__surface').getByRole('button', { name: t.saveVisit, exact: true }).click();
@@ -480,6 +530,32 @@ async function checkVisitFollowup(browser, width, height, lang) {
   if (!await saveVisit().isDisabled()) throw new Error(`${label}: saving without the required project is possible`);
   await expectVisible(surface.getByText(t.projectRequired, { exact: true }), `${label}: the disabled save has no reason under it`);
 
+  // UI-5: with the default "now" off the picker's steps, it opens on the date step.
+  await surface.locator('.standard-date-time-picker [data-picker-trigger]').click();
+  const nowOnStep = await page.evaluate(() => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', minute: '2-digit' }).format(new Date())) % 15 === 0);
+  if (!nowOnStep && !await page.getByRole('button', { name: t.today }).first().isVisible()) throw new Error(`${label}: the picker did not open on the date step for an off-step time`);
+  if (!nowOnStep) {
+    await page.getByRole('button', { name: t.today }).first().click();
+    // UI-1: on a computer the panel is whole inside the pop-up: «${t.confirmVisit}» is hit where it is drawn, without scrolling.
+    const confirm = page.getByRole('button', { name: t.confirmVisit, exact: true });
+    const hit = await confirm.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const top = document.elementFromPoint(x, y);
+      return { inView: rect.top >= 0 && rect.bottom <= window.innerHeight, hits: Boolean(top && button.contains(top)), y: Math.round(rect.top) };
+    });
+    if (!hit.inView || !hit.hits) throw new Error(`${label}: «${t.confirmVisit}» is not reachable where it is drawn ${JSON.stringify(hit)}`);
+    const times = await page.locator('button[aria-pressed]').filter({ hasText: /^\d{1,2}:\d{2}/ }).evaluateAll((buttons) => buttons.filter((button) => {
+      const rect = button.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return top && button.contains(top);
+    }).length);
+    if (times < 4) throw new Error(`${label}: only ${times} visit times can be reached in the panel`);
+    await page.keyboard.press('Escape');
+  } else {
+    await page.keyboard.press('Escape');
+  }
   await pickDateTime(page, surface, t.today, '9:00', t.confirmVisit, t.changeDate);
   if (!(await surface.locator('.standard-date-time-picker [data-picker-trigger]').textContent()).includes('9:00')) throw new Error(`${label}: the visit time is not written on its box`);
 
@@ -538,13 +614,28 @@ async function checkVisitChat(browser) {
   if (await textbox(page, t.clientName).inputValue() !== 'زائر مرفوض') throw new Error('visit-refuse: what was typed is gone');
   await close(opened, 'visit-refuse');
 
+  // RV-F2: a queued walk-in retried keeps one client id.
+  opened = await openPage(browser, 1366, 900, '?screen=visit&from=tools&save=queued');
+  page = opened.page;
+  await page.getByRole('radio', { name: t.newClient }).click();
+  await textbox(page, t.clientName).fill('زائر بانتظار المزامنة');
+  await textbox(page, t.mobile).fill('0509998877');
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await page.locator('.standard-overlay__surface').getByRole('button', { name: t.saveVisit, exact: true }).click();
+    await page.waitForFunction((count) => window.__formsPreviewSaves.length >= count, attempt + 1);
+    await page.waitForTimeout(300);
+  }
+  const queued = await saves(page);
+  if (queued.length !== 2 || queued[0].id !== queued[1].id) throw new Error(`visit-queued: retried walk-in ids ${queued.map((record) => record.id).join(', ')}`);
+  await close(opened, 'visit-queued');
+
   opened = await openPage(browser, 1366, 900, '?screen=visit&from=chat&save=refuse');
   page = opened.page;
   await page.locator('.standard-overlay__surface').getByRole('button', { name: t.saveVisit, exact: true }).click();
   await expectVisible(page.locator('.standard-overlay__surface .standard-failure-banner').filter({ hasText: `${t.visitRefused} ${t.refused}` }), 'visit-refuse: no banner for the refused visit');
   if (await page.locator('[data-toast]').count()) throw new Error('visit-refuse: a refused visit was reported');
   await close(opened, 'visit-refuse-chat');
-  console.log('ok visit: chat caller saves its client without a follow-up, Escape and «إلغاء» close, refusals show a banner with retry inside the pop-up and keep the typing');
+  console.log('ok visit: a retried walk-in keeps one client id; chat caller saves its client without a follow-up, Escape and «إلغاء» close, refusals show a banner with retry inside the pop-up and keep the typing');
 }
 
 async function main() {

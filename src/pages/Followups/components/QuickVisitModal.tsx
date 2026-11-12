@@ -53,6 +53,7 @@ const TEXT = {
     noUnits: 'لم تُحدَّد وحدات',
     projectRequired: 'اختر المشروع الذي تمت زيارته',
     save: 'حفظ الزيارة',
+    confirmTime: 'تأكيد وقت الزيارة',
     cancel: 'إلغاء',
     clientRefused: (reason: string) => `لم يُنشأ العميل: ${reason}`,
     clientQueued: 'لم يُنشأ العميل — أعد المحاولة',
@@ -80,6 +81,7 @@ const TEXT = {
     noUnits: 'No units chosen',
     projectRequired: 'Choose the project that was visited',
     save: 'Save visit',
+    confirmTime: 'Confirm visit time',
     cancel: 'Cancel',
     clientRefused: (reason: string) => `The client was not created: ${reason}`,
     clientQueued: 'The client was not created — try again',
@@ -128,6 +130,8 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
   const t = TEXT[language];
   const visitsModel = models.find((m) => m.name === 'visits');
   const recordId = useMemo(() => uuid(), []);
+  // A walk-in client keeps one id across retries, so a retried save never makes a second client.
+  const walkInId = useMemo(() => crypto.randomUUID(), []);
   const form = useStandardForm();
 
   const [data, setData] = useState<Record<string, unknown>>(() => {
@@ -163,6 +167,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
   }, [newClient, newE164, clientsModel, records]);
 
   // Tools flow: the clients the person can see (the store is RLS-scoped), found by name or any phone number.
+  // The phone under each name is isolated left-to-right so «050 000 0001» never reverses in Arabic (B6.6).
   const { clientChoices, clientOptions } = useMemo(() => {
     const choices = new Map<string, PickedClient>();
     const options: SearchOption[] = [];
@@ -172,7 +177,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
       const numbers = phoneSlugs.map((s) => d[s]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
       const choice = { id: r.id, name: typeof d.client_name === 'string' ? d.client_name : '', phone: numbers[0] ?? null };
       choices.set(r.id, choice);
-      options.push({ value: r.id, label: choice.name || t.unnamed, description: choice.phone ? formatPhone(choice.phone) : undefined, keywords: numbers.join(' ') });
+      options.push({ value: r.id, label: choice.name || t.unnamed, description: choice.phone ? `\u2066${formatPhone(choice.phone)}\u2069` : undefined, keywords: numbers.join(' ') });
     }
     return { clientChoices: choices, clientOptions: options };
   }, [pickClient, clientsModel, records, phoneSlugs, t.unnamed]);
@@ -227,7 +232,7 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
         // Existing client by phone, else the client this form already created, else a new one.
         let linkedId = existingForPhone?.id ?? createdClientId;
         if (!linkedId) {
-          const id = crypto.randomUUID();
+          const id = walkInId;
           const res = await saveRecord({ id, model_id: clientsModel.id, created_at: now, updated_at: now, data: {
             client_name: newName.trim(), phone_number: newE164, creation_source: 'walk_in_visit', client_sources: ['walk_in_visit'],
             // No first call: the visit itself creates the after-visit call.
@@ -280,7 +285,9 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
           // A reported visit has already happened, usually today.
           allowPast
           from="06:00"
-          to="23:30"
+          to="23:45"
+          step={15}
+          confirmLabel={t.confirmTime}
         />
       );
     }
@@ -327,7 +334,8 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
           disabledReason: requireProject && !data.project_id ? t.projectRequired : undefined,
           onClick: async () => { await save(); },
         }}
-        secondary={{ label: t.cancel, onClick: onClose }}
+        secondary={{ label: t.cancel, onClick: () => { if (!saving) onClose(); } }}
+        closeBlocked={saving}
       >
         <StandardForm form={form} className="flex flex-col gap-4" onSubmit={() => { void save(); }}>
           <div className="flex flex-col gap-4" dir={standardDirection(language)}>

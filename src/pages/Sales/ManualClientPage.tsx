@@ -27,7 +27,6 @@ const TEXT = {
   ar: {
     title: 'عميل جديد',
     clients: 'العملاء',
-    back: 'رجوع',
     name: 'اسم العميل',
     nameError: 'اكتب اسم العميل',
     phone: 'رقم الهاتف',
@@ -39,6 +38,7 @@ const TEXT = {
     actions: { call: 'اتصال أول', whatsapp: 'الرد عبر واتساب', scheduled_call: 'اتصال في موعد محدد', none: 'سجل فقط — بدون مهمة' },
     when: 'موعد الاتصال — الرياض',
     whenError: 'اختر موعد الاتصال',
+    whenPast: 'اختر موعداً قادماً',
     whenConfirm: 'تأكيد موعد الاتصال',
     help: 'اختر البداية المناسبة لهذا العميل. يحدد النظام مسؤول المهمة حسب المشروع والطاقة.',
     save: 'إنشاء العميل',
@@ -50,7 +50,6 @@ const TEXT = {
   en: {
     title: 'New client',
     clients: 'Clients',
-    back: 'Back',
     name: 'Client name',
     nameError: "Enter the client's name",
     phone: 'Phone number',
@@ -62,6 +61,7 @@ const TEXT = {
     actions: { call: 'Initial call', whatsapp: 'Answer in WhatsApp', scheduled_call: 'Scheduled call', none: 'Record only — no task' },
     when: 'Call time — Riyadh',
     whenError: 'Choose the call time',
+    whenPast: 'Choose a time that has not passed',
     whenConfirm: 'Confirm the call time',
     help: 'Choose the right starting action. Routing assigns the task using project interest and capacity.',
     save: 'Create client',
@@ -91,6 +91,12 @@ const EMPTY: ManualClientDraft = { name: '', phone: '', project: '', action: 'ca
 /** The digits typed after the country code, the trunk 0 included, as the old form counted them. */
 function typedDigits(phone: string) {
   return splitPhone(phone).rest.replace(/\D/g, '').length;
+}
+
+/** A call time (Riyadh wall clock, "YYYY-MM-DDTHH:MM") at or before now. */
+function callTimeHasPassed(when: string, now = Date.now()) {
+  const at = Date.parse(`${when}+03:00`);
+  return Number.isNaN(at) || at <= now;
 }
 
 export default function ManualClientPage() {
@@ -127,8 +133,11 @@ export default function ManualClientPage() {
   /** True when the client was saved (or queued); false when the form or the save stopped it. */
   const save = async (): Promise<boolean> => {
     if (saving || saved) return false;
-    const whenMissing = draft.action === 'scheduled_call' && !draft.when;
-    setWhenError(whenMissing ? t.whenError : undefined);
+    // A restored draft can hold a call time that has passed since: it counts as missing (P2.6).
+    const scheduled = draft.action === 'scheduled_call';
+    const whenPast = scheduled && Boolean(draft.when) && callTimeHasPassed(draft.when);
+    const whenMissing = scheduled && (!draft.when || whenPast);
+    setWhenError(!whenMissing ? undefined : whenPast ? t.whenPast : t.whenError);
     // G8: every box shows its error at once and the first is focused.
     if (!form.check() || whenMissing || !model) return false;
     setSaving(true);
@@ -141,7 +150,8 @@ export default function ManualClientPage() {
         creation_source: 'manual',
         main_project_id: typed.project || null,
         initial_action: typed.action,
-        initial_action_at: typed.when ? new Date(typed.when + '+03:00').toISOString() : null,
+        // Only a scheduled call has its own time; any other first action is due now.
+        initial_action_at: typed.action === 'scheduled_call' && typed.when ? new Date(typed.when + '+03:00').toISOString() : null,
       } }, { expectedVersion: null });
       if (result.status === 'conflict') {
         setFailure((current) => ({ message: saveConflictText(result, isAr), attempt: (current?.attempt ?? 0) + 1 }));
@@ -189,7 +199,7 @@ export default function ManualClientPage() {
     <div className="mx-auto flex w-full max-w-[960px] flex-col gap-4" dir={standardDirection(language)}>
       {narrow && (
         <div>
-          <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>
+          <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.clients}</Button>
         </div>
       )}
       <PageTop
@@ -254,7 +264,11 @@ export default function ManualClientPage() {
                 label={t.action}
                 options={ACTIONS.map((value) => ({ value, label: t.actions[value], disabled: Boolean(saved) }))}
                 value={values.action}
-                onChange={(value) => { update('action', value); if (value !== 'scheduled_call') setWhenError(undefined); }}
+                onChange={(value) => {
+                  // Leaving «اتصال في موعد محدد» drops its time, so a hidden time is never saved or kept in the draft.
+                  setDraft((current) => ({ ...current, action: value, when: value === 'scheduled_call' ? current.when : '' }));
+                  if (value !== 'scheduled_call') setWhenError(undefined);
+                }}
               />
               <p className="text-base text-brand-earth">{t.help}</p>
             </div>

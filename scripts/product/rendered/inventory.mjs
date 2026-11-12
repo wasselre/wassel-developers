@@ -189,9 +189,11 @@ async function checkBasics(page, label, width, expectedMain) {
       .map((element) => element.textContent.trim().slice(0, 40));
   }));
   if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
-  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').evaluateAll((els) => els.filter((e) => !e.closest('.inventory-legacy')).length)) {
-    throw new Error(`${label}: a browser dropdown or date box is on the screen`);
-  }
+  // Only connected boxes count: a list being replaced (a new project) leaves detached ones for a moment.
+  const boxes = await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').evaluateAll((els) => els
+    .filter((e) => e.isConnected && !e.closest('.inventory-legacy'))
+    .map((e) => `${e.tagName.toLowerCase()} in ${[...function* up(n) { for (let x = n.parentElement; x; x = x.parentElement) if (x.className) yield String(x.className).split(' ')[0]; }(e)].slice(0, 4).join(' < ')}`));
+  if (boxes.length) throw new Error(`${label}: a browser dropdown or date box is on the screen: ${boxes.slice(0, 3).join(', ')}`);
   return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
 }
 

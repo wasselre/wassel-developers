@@ -1,0 +1,303 @@
+/* Property management → «الأملاك» on the standard's tokens (SPEC B1–B4). Cards have a border and no shadow. */
+.pm-props {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  width: 100%;
+  max-width: 1500px;
+  margin-inline: auto;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  line-height: var(--standard-line-interface);
+}
+
+.pm-props *,
+.pm-props *::before,
+.pm-props *::after {
+  box-sizing: border-box;
+}
+
+.pm-props--record,
+.pm-props--form {
+  max-width: 960px;
+}
+
+.pm-props p {
+  margin: 0;
+}
+
+.pm-props .standard-page-top {
+  margin-bottom: 0;
+}
+
+.pm-props .standard-page-top__subtitle {
+  margin: 0;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+}
+
+.pm-props__top-tools,
+.pm-props__buttons,
+.pm-props__chips,
+.pm-props__card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.pm-props__list,
+.pm-props__record-body,
+.pm-props__form,
+.pm-props__stack,
+.pm-props__identity {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+}
+
+.pm-props__stack--wide {
+  gap: var(--standard-space-24);
+}
+
+.pm-props__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--standard-space-16);
+}
+
+.pm-props__notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-8) var(--standard-space-16);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-success-surface);
+  color: var(--standard-success);
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-props__notice--warn {
+  background: var(--standard-danger-surface);
+  color: var(--standard-danger);
+}
+
+.pm-props__notice .standard-icon-button {
+  color: inherit;
+}
+
+.pm-props__building-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.pm-props__unit-cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.pm-props__unit-name {
+  overflow-wrap: anywhere;
+}
+
+.pm-props__unit-context {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__more-line,
+.pm-props__quiet {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.pm-props__strong {
+  font-weight: var(--standard-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__error {
+  color: var(--standard-danger);
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-props__alerts {
+  color: var(--standard-danger);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-props__card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.pm-props__card--next {
+  border: 2px solid var(--standard-earth);
+}
+
+.pm-props__card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.pm-props__card-head h2 {
+  margin: 0;
+  font-size: var(--standard-text-20);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.pm-props__next-why {
+  font-size: var(--standard-text-18);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--standard-space-12) var(--standard-space-16);
+  margin: 0;
+}
+
+.pm-props__facts dt {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.pm-props__facts dd {
+  margin: 0;
+  font-weight: var(--standard-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__blocker {
+  color: var(--standard-danger);
+  font-size: var(--standard-text-16);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__owners,
+.pm-props__matches,
+.pm-props__history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pm-props__owners li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+  padding-block: var(--standard-space-4);
+  border-bottom: 1px solid var(--standard-divider-10);
+}
+
+.pm-props__owner-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-props__matches li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.pm-props__match-name {
+  min-width: 0;
+  font-weight: var(--standard-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__history {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.pm-props__history li {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--standard-space-8);
+  border-bottom: 1px solid var(--standard-divider-10);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__history-when {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.pm-props__warn {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-30);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+  overflow-wrap: anywhere;
+}
+
+.pm-props__warn-title {
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-props__buyer-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-props__pick {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+}
+
+.pm-props__pick-label {
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+.pm-props__hint {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+}
+
+.pm-props__form-end {
+  padding-top: var(--standard-space-24);
+}
+
+.pm-props__bottom-space {
+  height: 72px;
+}

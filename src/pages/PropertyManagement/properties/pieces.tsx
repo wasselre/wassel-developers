@@ -1,0 +1,289 @@
+/**
+ * The pieces the Properties screen (list, unit record and add forms) shares, on the design standard: loading one
+ * call with only the latest answer kept, state chips, a choice that is buttons up to seven options and a search
+ * picker above, the duplicate and nobody-in-charge notices, the sold unit's buyer, and the change history.
+ */
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { ChoiceCards, TextField, Tick } from '@/components/ui/standard/Field';
+import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
+import { formatDate, formatFull } from '@/components/ui/standard/dates';
+import { latinDigits, phone as formatPhone } from '@/components/ui/standard/format';
+import { Num } from '@/components/ui/standard/Num';
+import { STATUS_OPTIONS } from '@/lib/inventory/commercial';
+import { PmApiContext, type PmApi, type Person, type PropertyMatch, type Row, type SoldBuyer, type Unit, type UnitViewers } from '@/lib/propertyManagement/api';
+import { LEASE_STATE, MARKETING, MATCH_WHY, OCCUPANCY, READINESS, historyWord, pmError, storedText, word } from '@/lib/propertyManagement/labels';
+import { riyadhToday, text, useIsAr, useT } from '../parts';
+import './properties.css';
+
+/** The state words' tones, on the standard's pairs only (B1.6): red for what blocks, green for what is done. */
+const STATE_TONE: Record<string, StatusTone> = {
+  vacant: 'sand', occupied: 'success', unknown: 'sand', ready: 'success', inspection_required: 'sand', repair: 'danger', cleaning: 'sand', blocked: 'danger',
+  published: 'success', approved: 'sand', paused: 'sand', withdrawn: 'quiet', not_authorised: 'quiet', active: 'success', pending: 'sand', draft: 'quiet', ended: 'sand', none: 'quiet',
+};
+export function stateTone(code: string): StatusTone {
+  return STATE_TONE[code] ?? 'quiet';
+}
+
+export const DIMENSIONS = {
+  occupancy: OCCUPANCY, lease_state: LEASE_STATE, readiness: READINESS, marketing: MARKETING,
+} as const;
+export type Dimension = keyof typeof DIMENSIONS;
+
+/** One state as a chip, in the person's words. */
+export function StateChip({ dimension, code }: { dimension: Dimension; code: string }) {
+  const isAr = useIsAr();
+  return <StatusChip tone={stateTone(code)}>{word(DIMENSIONS[dimension], code, isAr)}</StatusChip>;
+}
+
+export function StatePills({ u }: { u: Pick<Unit, 'occupancy' | 'lease_state' | 'readiness' | 'marketing'> }) {
+  return <span className="pm-props__chips">
+    <StateChip dimension="occupancy" code={u.occupancy} />
+    <StateChip dimension="lease_state" code={u.lease_state} />
+    <StateChip dimension="readiness" code={u.readiness} />
+    <StateChip dimension="marketing" code={u.marketing} />
+  </span>;
+}
+
+/** The developer's sales status in the person's words (the inventory's own labels). */
+export function salesStatus(code: unknown, isAr: boolean): string {
+  const o = STATUS_OPTIONS.find((x) => x.value === code);
+  return o ? (isAr ? o.label_ar : o.label_en) : text(code);
+}
+
+export function personName(p: Person | null | undefined, isAr: boolean): string {
+  return (isAr ? p?.name : p?.name_en ?? p?.name) ?? '';
+}
+
+export function buildingName(b: Row | null | undefined, isAr: boolean): string {
+  if (!b) return '';
+  return text(isAr ? b.name : b.name_en ?? b.name) || text(b.name);
+}
+
+/** A day ("2026-01-01") in the standard's words (B6.3, B6.4); anything else as it came. */
+export function dayWords(value: unknown, isAr: boolean): string {
+  const raw = text(value);
+  if (!raw) return '—';
+  try {
+    return formatDate(raw.slice(0, 10), new Date(), isAr ? 'ar' : 'en');
+  } catch {
+    return latinDigits(raw);
+  }
+}
+
+/** A moment from the database (it carries its offset) as Riyadh shows it, in the standard's words (B6.3). */
+export function momentWords(value: unknown, isAr: boolean): string {
+  const raw = text(value);
+  const when = new Date(raw);
+  if (!raw || Number.isNaN(when.getTime())) return raw || '—';
+  return formatFull(when, new Date(), isAr ? 'ar' : 'en');
+}
+
+/** The first word of a refusal ("permission_required: …"). */
+export function refusalCode(e: unknown): string {
+  return String(e instanceof Error ? e.message : e).split(':')[0]?.trim() ?? '';
+}
+
+/** A refusal that says the save found likely duplicates the form had not shown yet (someone saved one meanwhile). */
+export const isDuplicateRefusal = (e: unknown) => String(e instanceof Error ? e.message : e).startsWith('possible_duplicate');
+
+export interface Loaded<T> {
+  data: T | null;
+  /** The refusal in the person's words. */
+  error: string;
+  /** The refusal's code, to tell no access from a failure. */
+  code: string;
+  loading: boolean;
+  /** Raised on each failure, for the failure banner (D7). */
+  attempt: number;
+  /** True when the call answered. */
+  reload: () => Promise<boolean>;
+}
+
+/**
+ * Loads one call and reloads on demand. Only the latest call's answer is kept, so a slower answer to an older search
+ * never replaces a newer one. `key` names what the call depends on.
+ */
+export function useLatestLoad<T>(fn: (api: PmApi) => Promise<T>, key: string, enabled = true): Loaded<T> {
+  const api = useContext(PmApiContext);
+  const isAr = useIsAr();
+  const call = useRef(fn);
+  call.current = fn;
+  const latest = useRef(0);
+  const [state, setState] = useState<Omit<Loaded<T>, 'reload'>>({ data: null, error: '', code: '', loading: enabled, attempt: 0 });
+  const reload = useCallback(async () => {
+    const mine = ++latest.current;
+    setState((s) => ({ ...s, loading: true }));
+    try {
+      const data = await call.current(api);
+      if (latest.current === mine) setState((s) => ({ ...s, data, error: '', code: '', loading: false }));
+      return true;
+    } catch (e) {
+      if (latest.current === mine) setState((s) => ({ ...s, error: pmError(e, isAr), code: refusalCode(e), loading: false, attempt: s.attempt + 1 }));
+      return false;
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, isAr, key]);
+  useEffect(() => {
+    if (enabled) void reload();
+  }, [enabled, reload]);
+  return { ...state, reload };
+}
+
+export interface PickOption { value: string; label: string; description?: string; disabled?: boolean }
+
+/**
+ * A choice: up to seven options as buttons, all visible (P4.1); more as a search picker (P4.2). The current choice is
+ * always visible (P4.5). An option shown but not choosable (a manager who left) appears only among the buttons;
+ * the picker names it through `valueLabel`.
+ */
+export function Pick({ label, options, value, onChange, recentKey, hint, disabled = false }: {
+  label: string; options: PickOption[]; value: string; onChange: (value: string) => void; recentKey: string; hint?: ReactNode; disabled?: boolean;
+}) {
+  const current = options.find((o) => o.value === value);
+  if (options.length <= 7) {
+    return <div className="pm-props__pick">
+      <span className="pm-props__pick-label">{label}</span>
+      <ChoiceButtons label={label} options={options.map((o) => ({ value: o.value, label: o.label, disabled: disabled || o.disabled }))} value={value} onChange={onChange} />
+      {hint && <p className="pm-props__hint">{hint}</p>}
+    </div>;
+  }
+  const choosable: SearchOption[] = options.filter((o) => !o.disabled).map((o) => ({ value: o.value, label: o.label, description: o.description }));
+  return <div className="pm-props__pick">
+    <SearchPicker label={label} options={choosable} value={value} valueLabel={current?.label} onChange={(v) => onChange(v)} recentKey={recentKey} disabled={disabled} />
+    {hint && <p className="pm-props__hint">{hint}</p>}
+  </div>;
+}
+
+/** A card on the screen: a border, no shadow (B4.1), its title an h2 (B2.4). */
+export function Card({ title, actions, children, id, tone }: { title: string; actions?: ReactNode; children: ReactNode; id?: string; tone?: 'next' }) {
+  return <section className={`pm-props__card${tone === 'next' ? ' pm-props__card--next' : ''}`} aria-labelledby={id}>
+    <div className="pm-props__card-head">
+      <h2 id={id}>{title}</h2>
+      {actions && <div className="pm-props__card-actions">{actions}</div>}
+    </div>
+    {children}
+  </section>;
+}
+
+/** A line that warns, inside a card: the sand ground with shade text. */
+export function Warn({ children, role }: { children: ReactNode; role?: 'status' | 'alert' }) {
+  return <div className="pm-props__warn" role={role}>{children}</div>;
+}
+
+/** What a new building or unit may repeat, and the reason to add it anyway (kept in the history). */
+export function MatchList({ matches, reason, setReason }: { matches: PropertyMatch[]; reason: string; setReason: (v: string) => void }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const name = (m: PropertyMatch) => (m.kind === 'building'
+    ? [isAr ? m.name : m.name_en ?? m.name, m.number, m.district, m.city]
+    : [m.label, m.unit_number ? t(`رقم ${m.unit_number}`, `No. ${m.unit_number}`) : null, isAr ? m.building?.name : m.building?.name_en ?? m.building?.name]
+  ).filter(Boolean).join(' · ');
+  return <Warn role="status">
+    <strong className="pm-props__warn-title">{t('قد يكون هذا مسجلاً من قبل:', 'This may already be on file:')}</strong>
+    <ul className="pm-props__matches">{matches.map((m, i) => <li key={m.id ?? `hidden-${i}`}>
+      {m.visible ? <span className="pm-props__match-name"><Num>{name(m)}</Num></span>
+        : <span>{m.kind === 'building' ? t('مبنى لا يمكنك فتحه', 'A building you cannot open') : t('وحدة لا يمكنك فتحها', 'A unit you cannot open')}</span>}
+      <StatusChip tone="sand">{word(MATCH_WHY, m.why, isAr)}</StatusChip>
+    </li>)}</ul>
+    <TextField label={t('إن كان جديداً فعلاً، اكتب لماذا في ثلاثة أحرف على الأقل (يُحفظ في السجل)', 'If it really is new, write why in at least 3 letters (kept in the history)')}
+      value={reason} maxLength={500} required onChange={setReason}
+      validate={(v) => (v.trim().length >= 3 ? undefined : t('اكتب ثلاثة أحرف على الأقل، دون عدّ المسافات.', 'Write at least 3 letters; spaces do not count.'))} />
+  </Warn>;
+}
+
+/** A unit nobody would be in charge of: who will see it, named before it is saved. */
+export function NoManagerNotice({ viewers, confirmed, setConfirmed }: { viewers: UnitViewers; confirmed: boolean; setConfirmed: (v: boolean) => void }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const names = viewers.people.map((p) => `${personName(p, isAr)}${p.system_owner ? t(' (مالك النظام)', ' (system owner)') : ''}`);
+  return <Warn role="status">
+    <strong className="pm-props__warn-title">{t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.')}</strong>
+    {viewers.everyone
+      ? <p>{t('سيراها كل من في مساحة العمل هذه، لأن دورها الافتراضي يعرض كل الوحدات.', 'Everyone in this workspace will see it: its default role shows every unit.')}</p>
+      : <><p>{t('لن يراها إلا من يرى كل الوحدات:', 'Only the people who see every unit will see it:')}</p>
+        <p className="pm-props__strong">{names.length ? names.join(isAr ? '، ' : ', ') : t('لا أحد', 'Nobody')}</p></>}
+    {!viewers.you_see && !viewers.everyone && <p className="pm-props__strong">{t('ولن تراها أنت بعد حفظها.', 'You will not see it yourself once it is saved.')}</p>}
+    <p>{t('اختر مسؤولاً أو مبنى له مسؤول، أو احفظها هكذا ثم عيّن مسؤولها من الوحدة.', 'Choose a manager or a building with one, or save it as it is and set its manager from the unit later.')}</p>
+    <Tick label={t('أحفظها بلا مسؤول', 'Save it with nobody in charge')} checked={confirmed} onChange={setConfirmed} />
+  </Warn>;
+}
+
+/** What the person decides about a sold unit's buyer: who has the phone, the share, the start, and the owners before. */
+export interface BuyerChoice { share: string; from: string; phoneMatch: '' | 'same' | 'different'; endCurrent: boolean }
+export function buyerChoice(buyer: SoldBuyer | null | undefined): BuyerChoice {
+  const owned = (buyer?.owners ?? []).length > 0;
+  const free = Number(buyer?.free_share ?? 100);
+  return { share: String(free > 0 ? free : 100), from: buyer?.from ?? riyadhToday(), phoneMatch: '', endCurrent: owned && free <= 0 };
+}
+export function buyerPayload(c: BuyerChoice): Row {
+  return { share: c.share, effective_from: c.from, ...(c.phoneMatch ? { phone_match: c.phoneMatch } : {}), ...(c.endCurrent ? { end_current: true } : {}) };
+}
+/** Whether the person still has to say who has the buyer's phone. */
+export function buyerMissing(buyer: SoldBuyer, c: BuyerChoice): boolean {
+  return Boolean(buyer.phone_match) && !c.phoneMatch;
+}
+
+export function BuyerLine({ buyer }: { buyer: SoldBuyer }) {
+  const isAr = useIsAr();
+  const t = useT();
+  return <p className="pm-props__buyer-line">{t('المشتري في المبيعات', 'Buyer in Sales')}: <strong><bdi>{text(buyer.client?.name)}</bdi></strong>
+    {buyer.client?.phone ? <> · <bdi dir="ltr">{formatPhone(latinDigits(buyer.client.phone))}</bdi></> : null}
+    {buyer.sold_on ? ` · ${t('بيعت في', 'sold on')} ${dayWords(buyer.sold_on, isAr)}` : ` · ${t('لا يذكر الحجز تاريخ البيع', 'the reservation gives no sale date')}`}
+    {buyer.party ? ` · ${t('له سجل في الأشخاص', 'already in People')}` : ''}</p>;
+}
+
+export function BuyerFields({ buyer, value, onChange, showMissing }: { buyer: SoldBuyer; value: BuyerChoice; onChange: (v: BuyerChoice) => void; showMissing?: boolean }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const set = (patch: Partial<BuyerChoice>) => onChange({ ...value, ...patch });
+  const match = buyer.phone_match;
+  const owners = buyer.owners ?? [];
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(value.from) ? Date.parse(`${value.from}T00:00:00Z`) : NaN;
+  const dayBefore = Number.isNaN(start) ? null : new Date(start - 86400000).toISOString().slice(0, 10);
+  const matchOptions = [
+    ...(match && !match.linked_elsewhere ? [{ value: 'same', label: match.name ? t(`نعم، ${text(match.name)} هو المشتري نفسه`, `Yes, ${text(match.name)} is the buyer`) : t('نعم، هو المشتري نفسه', 'Yes, that person is the buyer') }] : []),
+    { value: 'different', label: t('لا، شخص آخر: سجّل المشتري بلا هذا الجوال', 'No, someone else: add the buyer without this phone') },
+  ];
+  return <div className="pm-props__stack">
+    {match && <Warn>
+      <strong className="pm-props__warn-title">{match.name ? <>{t('في الأشخاص من يحمل هذا الجوال:', 'Someone in People has this phone:')} <bdi>{text(match.name)}</bdi></>
+        : t('في الأشخاص شخص يحمل هذا الجوال', 'Someone in People has this phone')}</strong>
+      {match.linked_elsewhere && <p>{t('وهو مرتبط بعميل آخر في المبيعات، فسيُسجّل المشتري شخصاً مستقلاً بلا هذا الجوال.', 'They are linked to another Sales client, so the buyer is added as a separate person without this phone.')}</p>}
+      {matchOptions.length >= 2
+        ? <ChoiceCards label={t('من يحمل هذا الجوال؟', 'Who has this phone?')} options={matchOptions} value={value.phoneMatch} onChange={(v) => set({ phoneMatch: v as BuyerChoice['phoneMatch'] })} />
+        : <Tick label={matchOptions[0]!.label} checked={value.phoneMatch === 'different'} onChange={(checked) => set({ phoneMatch: checked ? 'different' : '' })} />}
+      {showMissing && !value.phoneMatch && <p className="standard-field__error" role="alert">{t('اختر من يحمل هذا الجوال قبل الإضافة.', 'Say who has this phone before adding.')}</p>}
+    </Warn>}
+    {owners.length > 0 && <div className="pm-props__stack">
+      <p>{t('المالك في تاريخ البيع:', 'Owner on the sale date:')} {owners.map((o, i) => <span key={o.ownership_id}>{i > 0 ? (isAr ? '، ' : ', ') : ''}<bdi>{text(o.name)}</bdi> <Num>{`${String(o.share)}%`}</Num></span>)}</p>
+      <Tick checked={value.endCurrent} onChange={(checked) => set({ endCurrent: checked })}
+        label={dayBefore ? t(`تنتهي حصصهم في ${dayWords(dayBefore, true)}، اليوم السابق لبدء حصة المشتري`, `Their shares end on ${dayWords(dayBefore, false)}, the day before the buyer's starts`)
+          : t('تنتهي حصصهم في اليوم السابق لبدء حصة المشتري', 'Their shares end the day before the buyer\'s starts')} />
+    </div>}
+    <div className="pm-props__row">
+      <TextField label={t('حصة المشتري %', 'The buyer\'s share %')} value={value.share} inputMode="decimal" dir="ltr" required onChange={(v) => set({ share: v })}
+        validate={(v) => { const n = Number(latinDigits(v)); return n > 0 && n <= 100 ? undefined : t('اكتب حصة أكبر من صفر وحتى 100.', 'Write a share above 0 and up to 100.'); }} />
+      <DatePicker label={t('من تاريخ', 'From')} value={value.from} allowPast max={riyadhToday()} onChange={(v) => set({ from: v })} />
+    </div>
+  </div>;
+}
+
+/** A building's or a unit's change history, newest first (app_pm_history). Also used by «الأشخاص». */
+export function HistoryList({ entity, id }: { entity: string; id: string }) {
+  const isAr = useIsAr();
+  const t = useT();
+  const { data, error } = useLatestLoad((a) => a.history(entity, id), `${entity}|${id}`);
+  if (error) return <p className="pm-props__error" role="alert">{error}</p>;
+  if (!data) return <p className="pm-props__quiet" aria-busy="true">{t('جارٍ التحميل…', 'Loading…')}</p>;
+  if (data.length === 0) return <p className="pm-props__quiet">{t('لا تغييرات مسجلة.', 'No changes recorded.')}</p>;
+  return <ol className="pm-props__history">
+    {data.map((h) => <li key={String(h.id)}>
+      <Num className="pm-props__history-when">{momentWords(h.at, isAr)}</Num>
+      <span><strong>{historyWord(String(h.action), isAr)}</strong> · {personName(h.actor as Person | null, isAr) || text(h.source)}
+        {h.reason ? <> · <bdi>{storedText(text(h.reason), isAr)}</bdi></> : null}</span>
+    </li>)}
+  </ol>;
+}

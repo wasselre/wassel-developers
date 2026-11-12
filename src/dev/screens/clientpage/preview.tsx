@@ -18,6 +18,7 @@ import {
   CLIENT_MISSING,
   CLIENT_NO_NEXT,
   CLIENT_RETIRED,
+  CLIENT_COLLEAGUE,
   CLIENT_WHATSAPP,
   type ClientPageStatus,
 } from './fixture';
@@ -34,6 +35,7 @@ if (!import.meta.env.DEV) throw new Error('The client page preview is developmen
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4), set up through the store the page reads
  *   ?client=retired                          a client the call result retired (un-retire, then «تراجع»)
  *   ?access=view                             may view but not edit the client
+ *   ?access=team&client=colleague            views every client, edits only their own: a colleague's client (BW-FS-2)
  *   ?save=fail                               every save is refused, to show the failure messages
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
@@ -43,7 +45,7 @@ const params = new URLSearchParams(window.location.search);
 const statuses: ClientPageStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: ClientPageStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
-const clients: Record<string, string> = { late: CLIENT_LATE_CALL, new: CLIENT_NO_NEXT, whatsapp: CLIENT_WHATSAPP, retired: CLIENT_RETIRED };
+const clients: Record<string, string> = { late: CLIENT_LATE_CALL, new: CLIENT_NO_NEXT, whatsapp: CLIENT_WHATSAPP, retired: CLIENT_RETIRED, colleague: CLIENT_COLLEAGUE };
 const saveFails = params.get('save') === 'fail';
 const refused = { status: 'conflict', kind: 'hard_stop', message: 'The preview refused this save.' } as const;
 const startClient = status === 'empty' ? CLIENT_MISSING : clients[params.get('client') ?? ''] ?? CLIENT_LATE_CALL;
@@ -62,7 +64,8 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const fixture = buildClientPageFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit' });
+const levels = ['view', 'team'] as const;
+const fixture = buildClientPageFixture({ status, access: levels.find((level) => level === params.get('access')) ?? 'edit' });
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];

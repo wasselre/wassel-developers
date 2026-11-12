@@ -172,8 +172,8 @@ async function checkBasics(page, label, width, expectedMain) {
 }
 
 const T = {
-  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعة واحدة مفتوحة', cancels: 'تُلغى', retiredToast: 'أخفينا', cancel: 'إلغاء', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ', visit: 'تسجيل زيارة', pickClient: 'اختر العميل أولاً', back: 'رجوع' },
-  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'one open follow-up will be cancelled', cancels: 'cancelled', retiredToast: 'Client retired', cancel: 'Cancel', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ', visit: 'Record a visit', pickClient: 'Pick the client first', back: 'Back' },
+  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعة واحدة مفتوحة', cancels: 'تُلغى', retiredToast: 'أخفينا', cancel: 'إلغاء', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ', visit: 'تسجيل زيارة', pickClient: 'اختر العميل أولاً', back: 'رجوع', appointmentTool: 'موعد جديد', followupTool: 'متابعة جديدة', visitRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم سجّل الزيارة.' },
+  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'one open follow-up will be cancelled', cancels: 'cancelled', retiredToast: 'Client retired', cancel: 'Cancel', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ', visit: 'Record a visit', pickClient: 'Pick the client first', back: 'Back', appointmentTool: 'Appointment', followupTool: 'Follow-up', visitRetired: 'This client is retired: bring them back with “Un-retire” first, then record the visit.' },
 };
 
 /** The ready page: L2 order, the next step card, the contact actions in their place, tabs, tools and retire with undo. */
@@ -362,6 +362,20 @@ async function checkVisitTool(page, origin, width, height, lang) {
   const visit = page.getByRole('dialog', { name: t.visit });
   await visit.waitFor({ state: 'visible' });
   await settle(page, `${label}-dialog`);
+  // UI-FS-01: focus moves into the visit pop-up and stays there once the tools sheet has given its focus back.
+  const focusInside = () => page.evaluate((name) => {
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].find((el) => el.getAttribute('aria-label') === name
+      || document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent?.trim() === name);
+    return Boolean(dialog && dialog.contains(document.activeElement));
+  }, t.visit);
+  await page.waitForFunction((name) => {
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].find((el) => el.getAttribute('aria-label') === name
+      || document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent?.trim() === name);
+    return Boolean(dialog && dialog.contains(document.activeElement));
+  }, t.visit, { timeout: 5000 }).catch(() => undefined);
+  if (!await focusInside()) throw new Error(`${label}: focus is not inside the visit pop-up (${await page.evaluate(() => document.activeElement?.textContent?.trim().slice(0, 30) || document.activeElement?.tagName)})`);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))));
+  if (!await focusInside()) throw new Error(`${label}: focus left the visit pop-up after it opened`);
   if (await visit.getByText(t.pickClient).count()) throw new Error(`${label}: the visit pop-up asks for the client again`);
   // P1.2: the pop-up has its own one main button; the page behind keeps its one.
   if (await visit.locator('button[data-tone="main"]:visible').count() !== 1) throw new Error(`${label}: the visit pop-up does not have exactly one main button`);
@@ -379,12 +393,40 @@ async function checkVisitTool(page, origin, width, height, lang) {
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
 
+  // BW-FS-3: a retired client is brought back first; the visit says so instead of opening.
+  await open(page, origin, width, height, `?client=retired${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  await toolNames();
+  const retiredVisit = page.getByRole('dialog').getByRole('button', { name: t.visit, exact: true });
+  if (!await retiredVisit.isDisabled() && await retiredVisit.getAttribute('aria-disabled') !== 'true') throw new Error(`${label}: «${t.visit}» is open for a retired client`);
+  if (!(await page.getByRole('dialog').textContent()).includes(t.visitRetired)) throw new Error(`${label}: the retired client's visit does not point to «${t.unretire}»`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+  // BW-FS-2: viewing a colleague's client (view on all, edit on own). The browser does not apply own/team/all (the
+  // database does, buildWorkspaceProfile), so «تسجيل زيارة» is gated exactly as «متابعة جديدة» and «موعد جديد»:
+  // the three stay in step, and a save the scope refuses is shown by the pop-up as a refusal.
+  await open(page, origin, width, height, `?client=colleague&access=team${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  await toolNames();
+  const off = async (name) => {
+    const button = page.getByRole('dialog').getByRole('button', { name, exact: true });
+    if (!await button.count()) return 'missing';
+    return (await button.isDisabled() || await button.getAttribute('aria-disabled') === 'true') ? 'disabled' : 'open';
+  };
+  const states = [await off(t.visit), await off(t.followupTool), await off(t.appointmentTool)];
+  if (states[0] === 'missing' || new Set(states).size !== 1) throw new Error(`${label}: «${t.visit}» is not gated as its siblings (${states.join(', ')})`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  // With no edit at all, the siblings are disabled with their reason and the visit, which needs the same key, is not
+  // offered (the view-only case below).
+
   await open(page, origin, width, height, `?client=whatsapp&access=view${q}`);
   await page.locator('.client-page__next').waitFor({ state: 'visible' });
   if ((await toolNames()).includes(t.visit)) throw new Error(`${label}: a view-only person is offered «${t.visit}»`);
   await page.keyboard.press('Escape');
   await page.getByRole('dialog').waitFor({ state: 'detached' });
-  return `${isPhone(width) ? 'no own back on the phone (the top bar has it)' : 'own back kept on the computer'}, first in the tools when the visit is booked, opens with the client filled in and saves on this client, later in the list otherwise, not offered to a view-only person`;
+  return `${isPhone(width) ? 'no own back on the phone (the top bar has it)' : 'own back kept on the computer'}, first in the tools when the visit is booked, opens with focus inside and the client filled in and saves on this client, disabled with its reason for a retired client and gated as its siblings on a colleague's client, later in the list otherwise, not offered to a view-only person`;
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };

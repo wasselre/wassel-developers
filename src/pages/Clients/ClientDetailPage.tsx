@@ -64,6 +64,7 @@ const TEXT = {
     financing: 'حاسبة التمويل',
     findProjects: 'الباحث عن المشاريع',
     visit: 'تسجيل زيارة',
+    visitRetired: 'العميل متقاعد: أعده بـ«إعادة تنشيط» أولاً، ثم سجّل الزيارة.',
     followup: 'متابعة جديدة',
     appointment: 'موعد جديد',
     advanced: 'العرض المتقدم',
@@ -107,6 +108,7 @@ const TEXT = {
     financing: 'Financing',
     findProjects: 'Find projects',
     visit: 'Record a visit',
+    visitRetired: 'This client is retired: bring them back with “Un-retire” first, then record the visit.',
     followup: 'Follow-up',
     appointment: 'Appointment',
     advanced: 'Advanced view',
@@ -138,6 +140,11 @@ function clientLookupSlug(modelId: string | undefined, models: ClientViewCtx['mo
   const m = models.find((x) => x.id === modelId);
   if (!m) return null;
   return allFields(m).find((f) => f.type === 'lookup' && f.lookup_model_id === clientsModelId)?.name ?? null;
+}
+
+/** Runs `fn` once a closing standard pop-up has given focus back to its opener (Overlay restores it on a 0 ms timer). */
+function afterOverlayClose(fn: () => void) {
+  window.setTimeout(() => window.setTimeout(fn, 0), 0);
 }
 
 /** The stored stage of a client whose visit is booked: «تسجيل زيارة» comes first in their tools. */
@@ -381,10 +388,13 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       addToast(error instanceof UserFacingError ? error.message : t.notSaved, 'error');
     }
   };
-  /** Closes the tools sheet first, so a form never opens on top of it (P3.6). */
+  /**
+   * Closes the tools sheet first, so a form never opens on top of it (P3.6), and runs the tool once the sheet has given
+   * focus back to «الأدوات» (it does so a moment after it closes): a pop-up the tool opens then keeps focus (UI-FS-01).
+   */
   const fromTools = (action: () => void | Promise<void>) => () => {
     setToolsOpen(false);
-    return action();
+    afterOverlayClose(() => { void action(); });
   };
 
   const contact: Omit<RecordContactBarProps, 'placement'> = phoneHref
@@ -436,8 +446,11 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
 
   const showSide = !narrow;
   const bottomBar = contactBarAtBottom;
+  // BW-FS-2/3: as its siblings, it needs edit on this client (visits follow clients.edit); a retired client is brought
+  // back first, so the visit's follow-up never lands on a client hidden from every list.
   const visitTool = ready && (
-    <Button tone="secondary" fullWidth icon={<MapPin aria-hidden="true" />} aria-haspopup="dialog" onClick={fromTools(() => setShowVisit(true))}>{t.visit}</Button>
+    <Button tone="secondary" fullWidth icon={<MapPin aria-hidden="true" />} aria-haspopup="dialog"
+      disabledReason={!canEdit ? t.noEdit : view.isRetired ? t.visitRetired : undefined} onClick={fromTools(() => setShowVisit(true))}>{t.visit}</Button>
   );
 
   return (

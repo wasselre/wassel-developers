@@ -7,7 +7,8 @@ import type { AppRecord, Profile, User } from '@/types';
  * only: no real contacts, no credentials. Modelled on src/dev/designStandardScreensFixture.ts.
  */
 export type ClientPageStatus = 'ready' | 'loading' | 'empty' | 'failed' | 'no-access';
-export type ClientPageAccess = 'edit' | 'view';
+/** edit: own clients; view: view only; team: views every client but edits only their own (BW-FS-2). */
+export type ClientPageAccess = 'edit' | 'view' | 'team';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const CLIENT_PAGE_REP_ID = id(1);
@@ -19,13 +20,16 @@ export const CLIENT_NO_NEXT = id(202);
 export const CLIENT_WHATSAPP = id(203);
 /** A client the call result retired (supplier), with its original reason and time. */
 export const CLIENT_RETIRED = id(204);
+/** A colleague's client due for a visit: seen with view on all clients, editable only by its own rep (BW-FS-2). */
+export const CLIENT_COLLEAGUE = id(205);
 /** A client nobody has (the empty state: not found). */
 export const CLIENT_MISSING = id(299);
 
 function access(status: ClientPageStatus, level: ClientPageAccess): MyAccess {
   const permissions: Record<string, GrantScope> = status === 'no-access' ? {}
     : level === 'view' ? { 'clients.view': 'own' }
-      : { 'clients.view': 'own', 'clients.edit': 'own' };
+      : level === 'team' ? { 'clients.view': 'all', 'clients.edit': 'own' }
+        : { 'clients.view': 'own', 'clients.edit': 'own' };
   return {
     user_id: CLIENT_PAGE_REP_ID,
     is_owner: false,
@@ -77,6 +81,10 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
     client_stage: 'جديد', client_status: 'جديد', is_retired: true, retired_at: at(-72), retired_reason: 'caller_supplier',
     retired_by: CLIENT_PAGE_REP_ID, retired_from_task: id(304),
   });
+  row('clients', 205, {
+    client_name: 'زميل · عميل تجريبي', client_id: 'TEST-205', phone_number: '+966500000205', client_owner: id(2),
+    client_stage: 'موعد زيارة', client_status: 'متابعة',
+  });
 
   row('followups', 301, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'open', scheduled_datetime: at(-2), sales_rep: CLIENT_PAGE_REP_ID, notes: 'سألت أمس عن دفعة أولى أقل من 10%' });
   row('followups', 302, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'no_answer', actual_datetime: at(-26), sales_rep: CLIENT_PAGE_REP_ID });
@@ -92,6 +100,7 @@ export function buildClientPageFixture({ status = 'ready', access: level = 'edit
   const stamp = at(-24 * 120);
   const users = [
     { id: CLIENT_PAGE_REP_ID, name_ar: 'مستشار تجريبي', name_en: 'Sample rep' },
+    { id: id(2), name_ar: 'زميل تجريبي', name_en: 'Sample colleague' },
   ].map((user) => ({ ...user, email: 'rep@example.invalid', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp, updated_at: stamp })) as User[];
   const permissions = status === 'no-access' ? [] : level === 'view' ? ['view'] : ['view', 'edit', 'create'];
   const profile = {

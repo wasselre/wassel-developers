@@ -86,7 +86,7 @@ const TEXT = {
     resolved: 'محلول',
     archived: 'مؤرشف',
     unread: (n: number) => `${n} رسائل غير مقروءة`,
-    found: (n: number) => (n === 1 ? 'محادثة واحدة تطابق البحث' : `${n} محادثات تطابق البحث`),
+    found: (n: number) => (n === 0 ? 'لا توجد محادثات تطابق البحث' : n === 1 ? 'محادثة واحدة تطابق البحث' : `${n} محادثات تطابق البحث`),
   },
   en: {
     title: 'Chats',
@@ -117,7 +117,7 @@ const TEXT = {
     resolved: 'Resolved',
     archived: 'Archived',
     unread: (n: number) => `${n} unread messages`,
-    found: (n: number) => (n === 1 ? '1 chat matches' : `${n} chats match`),
+    found: (n: number) => (n === 0 ? 'No chats match' : n === 1 ? '1 chat matches' : `${n} chats match`),
   },
 } as const;
 

@@ -628,7 +628,7 @@ export default function ChatDetail({ recordId, line = null }: {
             <p className="chats-head__meta">
               {/* Phone: the status and the number share one line (UI-M1). */}
               {narrow && <><StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>{' '}</>}
-              {phone && <bdi dir="ltr">{formatPhone(phone)}</bdi>}
+              {phone && <bdi dir="ltr" className="chats-head__number">{formatPhone(phone)}</bdi>}
               {!collapsedHeader && !narrow && (
                 <>
                   <span aria-hidden="true"> · </span>{kindLabel(kind, isAr)}

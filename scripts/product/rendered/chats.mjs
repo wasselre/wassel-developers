@@ -396,6 +396,28 @@ async function checkLayers(page, origin, width) {
   console.log(`ok ${label}: ${steps.join('; ')}`);
 }
 
+/** UI-R1-N1: the conversation's number is shown whole on a phone (here 360 or 390 wide), never cut. */
+async function checkNumber(page, origin, width, lang) {
+  const label = `chats-number-${width}-${lang}`;
+  await open(page, origin, width, `?open=client${lang === 'en' ? '&lang=en' : ''}`);
+  const number = page.locator('.chats-head__number');
+  await number.waitFor({ state: 'visible' });
+  if ((await number.textContent()).trim() !== '050 000 0001') throw new Error(`${label}: the number reads «${await number.textContent()}»`);
+  const fits = await number.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    let clipped = false;
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.overflow === 'visible' && s.overflowX === 'visible') continue;
+      const b = p.getBoundingClientRect();
+      if (r.left < b.left - 0.5 || r.right > b.right + 0.5) { clipped = true; break; }
+    }
+    return !clipped && e.scrollWidth <= e.clientWidth + 1 && r.left >= 0 && r.right <= window.innerWidth;
+  });
+  if (!fits) throw new Error(`${label}: the number is cut`);
+  console.log(`ok ${label}: the whole number «050 000 0001» is visible`);
+}
+
 async function checkPopups(page, origin, width) {
   const label = `chats-popups-${width}`;
   // Log interaction: the outcome is asked for under its choices; one main button.
@@ -513,6 +535,7 @@ async function main() {
     for (const width of [PHONE_WIDTH, 1366]) {
       for (const lang of ['ar', 'en']) await checkInbox(page, server.origin, width, lang);
       for (const lang of ['ar', 'en']) await checkTemplatePage(page, server.origin, width, lang);
+      if (isPhone(width)) for (const lang of ['ar', 'en']) await checkNumber(page, server.origin, width, lang);
       await checkLayers(page, server.origin, width);
       await checkPopups(page, server.origin, width);
       await checkStates(page, server.origin, width);

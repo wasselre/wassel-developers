@@ -113,7 +113,9 @@
   min-height: 44px;
 }
 .chats-head__name-button:hover { text-decoration: underline; }
-.chats-head__meta { margin: 0; font-size: var(--standard-text-14); color: var(--standard-earth); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The number is never cut (UI-R1-N1): it keeps its whole width, and the line wraps instead on a narrow phone. */
+.chats-head__meta { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--standard-space-4); font-size: var(--standard-text-14); color: var(--standard-earth); min-width: 0; }
+.chats-head__number { flex: none; white-space: nowrap; }
 .chats-head__tools { display: flex; align-items: center; gap: var(--standard-space-4); flex: none; }
 .chats-head__extra {
   display: flex; flex-direction: column; gap: var(--standard-space-8);

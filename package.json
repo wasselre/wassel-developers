@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:sessions": "node --test scripts/session-tool-checks.mjs",
     "test:onboarding": "node --test scripts/fleet/onboarding.node-test.mjs",
+    "test:ai-evals": "node --test scripts/ai-evals/test-run.mjs",
     "check:isolation": "node scripts/check-isolation.mjs",
     "predev": "node scripts/check-isolation.mjs --runtime",
     "prebuild": "node scripts/check-isolation.mjs",

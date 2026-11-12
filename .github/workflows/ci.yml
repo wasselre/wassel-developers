@@ -71,5 +71,6 @@ jobs:
       - run: npm test -- --maxWorkers=2
       - run: npm run test:sessions
       - run: npm run test:onboarding
+      - run: npm run test:ai-evals
       - run: npm run typecheck
         working-directory: worker

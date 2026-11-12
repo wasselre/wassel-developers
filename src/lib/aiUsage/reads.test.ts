@@ -1474,6 +1474,7 @@ describe('actual AI billing pages and read ownership', () => {
     expect(page.text()).not.toContain('Left this month');
     expect(page.text()).not.toContain('too little is left this month');
     expect(page.text()).toContain('Available in the wallet');
+    expect(page.text()).toContain('Chats go to your team until the wallet is topped up.');
   });
 
   it('tells a person who cannot pay to ask an admin, with no top-up link', async () => {

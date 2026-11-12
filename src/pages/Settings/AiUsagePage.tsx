@@ -341,7 +341,10 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
         : <span style={DANGER_TEXT_STYLE}>{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined)}.</span>;
     }
     if (wallet && (f.blocked === 'budget_reached' || f.blocked === 'budget_tight')) {
-      return <span style={EARTH_TEXT_STYLE}><WalletBudgetNotice isAr={isAr} low={f.blocked === 'budget_tight'} /></span>;
+      return <span style={EARTH_TEXT_STYLE}>
+        {f.key === 'whatsapp_assistant' && <>{t('Chats go to your team until the wallet is topped up.', 'تتحوّل المحادثات إلى فريقك حتى تُشحن المحفظة.')} </>}
+        <WalletBudgetNotice isAr={isAr} low={f.blocked === 'budget_tight'} />
+      </span>;
     }
     if (f.blocked && f.blocked !== 'feature_paused') return <span style={EARTH_TEXT_STYLE}>{blockedText(f.blocked, isAr, f.key)}</span>;
     if (data.is_current && f.calls === 0) return <span className="text-charcoal/70">{t('Not used this month', 'لم تُستخدم هذا الشهر')}</span>;
@@ -456,7 +459,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           {postpaid && data.is_current && Number(data.admin_ceiling_sar) < Number(data.allowance_sar) && <li className="text-amber-800">{t(
             `The ceiling (${money(data.admin_ceiling_sar)}) is below the plan's allowance (${money(data.allowance_sar)}): AI pauses at ${money(data.admin_ceiling_sar)}.`,
             `السقف (${money(data.admin_ceiling_sar)}) أقل من المشمول في الباقة (${money(data.allowance_sar)}): يتوقف الذكاء الاصطناعي عند ${money(data.admin_ceiling_sar)}.`)}</li>}
-          {providerShort && <li className="text-amber-800">{t(
+          {postpaid && providerShort && <li style={EARTH_TEXT_STYLE}>{t(
             `Until Wassel raises its limit, AI pauses at about ${money(Math.floor(Number(data.provider_ceiling_sar)))}, not ${money(data.ceiling_sar)}: contact Wassel${contact ? ` at ${contact} before relying on this ceiling.` : '.'}`,
             `حتى ترفع وصل حدّها، يتوقف الذكاء الاصطناعي عند نحو ${money(Math.floor(Number(data.provider_ceiling_sar)))} لا عند ${money(data.ceiling_sar)}: تواصل مع وصل${contact ? ` على \u2068${contact}\u2069 قبل الاعتماد على هذا السقف.` : '.'}`)}</li>}
           {postpaid && providerShort && <li className="text-amber-800">{currentAppliedCredit
@@ -473,7 +476,8 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           {data.is_current && !wallet && Number(data.max_extra_sar) > 0 && <li>{t(
             `At most ${money(data.max_extra_sar)} beyond the allowance can be invoiced this month (${money(withVat(Number(data.max_extra_sar), data.vat_pct))} with VAT), based on the highest ceiling approved this month. Lowering the ceiling controls new work; running or late-reported calls can still settle up to that retained approval.`,
             `يمكن أن يُفوتَر هذا الشهر بحدٍّ أقصى ${money(data.max_extra_sar)} فوق المشمول (${money(withVat(Number(data.max_extra_sar), data.vat_pct))} مع ضريبة القيمة المضافة)، وفق أعلى سقف اعتُمد هذا الشهر. خفض السقف يحدّ من المهام الجديدة؛ أما المهام الجارية أو التي يتأخر تسجيل تكلفتها، فقد تُحتسب ضمن أعلى سقف اعتُمد هذا الشهر.`)}</li>}
-          {data.absorbed_sar > 0 && <li>{t(`Not charged: ${money(data.absorbed_sar)} of AI actions that went past the approved ceiling.`,
+          {data.absorbed_sar > 0 && <li>{wallet ? t(`Not charged: ${money(data.absorbed_sar)} of AI actions that went past what the wallet could cover.`,
+            `غير محتسب: ${money(data.absorbed_sar)} من عمليات تجاوزت ما يغطيه رصيد المحفظة.`) : t(`Not charged: ${money(data.absorbed_sar)} of AI actions that went past the approved ceiling.`,
             `غير محتسب: ${money(data.absorbed_sar)} من عمليات تجاوزت السقف المعتمد.`)}</li>}
           {postpaid && data.is_current && data.prepaid_sar > 0 && <li>{currentAppliedCredit
             ? t(`Available prepaid AI credit: ${money(data.prepaid_sar)}. It raises this month's current budget. Unused credit remains until it is used, and future monthly budgets depend on the credit remaining after use.`,

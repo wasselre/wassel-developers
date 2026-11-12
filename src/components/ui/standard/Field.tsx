@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Check } from 'lucide-react';
 import { amountInWords } from './money';
 import { latinDigits, number, phone, saudiPhoneE164 } from './format';
@@ -11,8 +11,8 @@ export interface TextFieldProps {
   name?: string;
   label: string;
   value: string;
-  onChange: (value: string) => void;
-  hint?: string;
+  onChange: (value: string, event?: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  hint?: ReactNode;
   error?: string;
   validate?: (value: string) => string | undefined;
   textarea?: boolean;
@@ -33,6 +33,7 @@ export interface TextFieldProps {
   onBlur?: () => void;
   onFocus?: () => void;
   'aria-describedby'?: string;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 export function TextField({
@@ -62,6 +63,7 @@ export function TextField({
   onBlur,
   onFocus,
   'aria-describedby': describedBy,
+  inputRef,
 }: TextFieldProps) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
@@ -90,9 +92,9 @@ export function TextField({
     'aria-invalid': visibleError ? true : undefined,
     'aria-describedby': descriptions,
     onFocus: () => onFocus?.(),
-    onChange: (event: { target: { value: string } }) => {
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setTyping(true);
-      onChange(event.target.value);
+      onChange(event.target.value, event);
     },
     onBlur: () => {
       setBlurred(true);
@@ -109,7 +111,7 @@ export function TextField({
         {prefix && <span className="standard-field__affix standard-field__affix--prefix">{prefix}</span>}
         {textarea
           ? <textarea {...shared} id={id} rows={rows} className="standard-field__input standard-field__textarea" />
-          : <input {...shared} id={id} type={type} className="standard-field__input" />}
+          : <input {...shared} ref={inputRef} id={id} type={type} className="standard-field__input" />}
         {suffix && <span className="standard-field__affix standard-field__affix--suffix">{suffix}</span>}
       </div>
       {hint && <p id={hintId} className="standard-field__hint">{hint}</p>}
@@ -167,20 +169,58 @@ export interface MoneyFieldProps extends Omit<TextFieldProps, 'value' | 'onChang
   validate?: (value: number | null) => string | undefined;
 }
 
+/** Digits typed for an amount: Arabic-Indic digits become Latin, and anything after a decimal mark is dropped (R1-04). */
+export function moneyDigits(raw: string) {
+  const whole = latinDigits(raw).split(/[.\u066B]/)[0] ?? '';
+  return whole.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 12);
+}
+
+function caretAfterDigits(formatted: string, digits: number) {
+  if (digits <= 0) return 0;
+  let seen = 0;
+  for (let index = 0; index < formatted.length; index += 1) {
+    if (/\d/.test(formatted[index]!)) seen += 1;
+    if (seen === digits) return index + 1;
+  }
+  return formatted.length;
+}
+
 export function MoneyField({ value, onChange, validate, ...props }: MoneyFieldProps) {
   const language = useStandardLanguage();
+  const input = useRef<HTMLInputElement>(null);
+  const caret = useRef<number | null>(null);
+  const [edit, setEdit] = useState(0);
+  const formatted = value === null ? '' : number(value, 0);
+
+  // Separators are rewritten after each key; the caret goes back after the same number of digits (UI-B3-03).
+  useLayoutEffect(() => {
+    const digits = caret.current;
+    caret.current = null;
+    const element = input.current;
+    if (digits === null || !element || document.activeElement !== element) return;
+    const position = caretAfterDigits(formatted, digits);
+    element.setSelectionRange(position, position);
+  }, [edit, formatted]);
+
   return (
     <TextField
       {...props}
+      inputRef={input}
       type="text"
       inputMode="numeric"
       dir="ltr"
       suffix={language === 'ar' ? 'ريال' : 'SAR'}
-      value={value === null ? '' : number(value, 0)}
+      value={formatted}
       support={value !== null ? amountInWords(value, language) : undefined}
-      validate={validate ? (formatted) => validate(formatted ? Number(latinDigits(formatted).replace(/\D/g, '')) : null) : undefined}
-      onChange={(raw) => {
-        const digits = latinDigits(raw).replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 12);
+      validate={validate ? (text) => validate(text ? Number(moneyDigits(text)) : null) : undefined}
+      onChange={(raw, event) => {
+        const digits = moneyDigits(raw);
+        const at = event?.target.selectionStart;
+        if (typeof at === 'number') {
+          const before = moneyDigits(raw.slice(0, at)).length;
+          caret.current = Math.min(before, digits.length);
+        }
+        setEdit((count) => count + 1);
         onChange(digits ? Number(digits) : null);
       }}
     />

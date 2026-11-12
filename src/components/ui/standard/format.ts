@@ -21,18 +21,26 @@ export function money(value: number, language: StandardLanguage = 'ar') {
   return language === 'ar' ? `${formatted} ريال` : `SAR ${formatted}`;
 }
 
-function shortNumber(value: number) {
-  return number(Number(value.toFixed(2)), 2);
-}
+const SHORT_UNITS = [
+  { divisor: 1, ar: 'ريال', en: 'SAR' },
+  { divisor: 1000, ar: 'ألف', en: 'k' },
+  { divisor: 1_000_000, ar: 'مليون', en: 'm' },
+  { divisor: 1_000_000_000, ar: 'مليار', en: 'bn' },
+] as const;
 
+/** "1.34 مليون": rounds first, then picks the unit, so 999,999 reads "1 مليون", never "1,000 ألف" (R1-07). */
 export function moneyShort(value: number, language: StandardLanguage = 'ar') {
   assertAmount(value);
   const absolute = Math.abs(value);
-  const divisor = absolute >= 1_000_000_000 ? 1_000_000_000 : absolute >= 1_000_000 ? 1_000_000 : absolute >= 1_000 ? 1000 : 1;
-  const arabicUnit = divisor === 1_000_000_000 ? 'مليار' : divisor === 1_000_000 ? 'مليون' : divisor === 1000 ? 'ألف' : 'ريال';
-  const englishUnit = divisor === 1_000_000_000 ? 'bn' : divisor === 1_000_000 ? 'm' : divisor === 1000 ? 'k' : 'SAR';
-  const formatted = shortNumber(value / divisor);
-  return language === 'ar' ? `${formatted} ${arabicUnit}` : divisor === 1 ? `SAR ${formatted}` : `${formatted}${englishUnit}`;
+  let index = absolute >= 1_000_000_000 ? 3 : absolute >= 1_000_000 ? 2 : absolute >= 1_000 ? 1 : 0;
+  let rounded = Number((value / SHORT_UNITS[index]!.divisor).toFixed(2));
+  while (index < SHORT_UNITS.length - 1 && Math.abs(rounded) >= 1000) {
+    index += 1;
+    rounded = Number((value / SHORT_UNITS[index]!.divisor).toFixed(2));
+  }
+  const unit = SHORT_UNITS[index]!;
+  const formatted = number(rounded, 2);
+  return language === 'ar' ? `${formatted} ${unit.ar}` : index === 0 ? `SAR ${formatted}` : `${formatted}${unit.en}`;
 }
 
 export function saudiPhoneE164(value: string) {

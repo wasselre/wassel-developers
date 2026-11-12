@@ -1,8 +1,8 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChoiceCards, FormRow, MoneyField, PhoneField, Switch, TextField, Tick } from './Field';
+import { ChoiceCards, FormRow, MoneyField, moneyDigits, PhoneField, Switch, TextField, Tick } from './Field';
 
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
@@ -73,6 +73,40 @@ describe('PhoneField and MoneyField', () => {
     expect(JSON.stringify(root.toJSON())).toContain('مليون وثلاثمائة وأربعون ألف ريال');
     act(() => root.root.findByType('input').props.onChange({ target: { value: '٢٬٥٠٠٬٠٠٠' } }));
     expect(onChange).toHaveBeenCalledWith(2500000);
+  });
+
+  it('drops a decimal fraction instead of multiplying the amount (R1-04)', () => {
+    expect(moneyDigits('1,340,000.50')).toBe('1340000');
+    expect(moneyDigits('١٬٣٤٠٬٠٠٠٫٧٥')).toBe('1340000');
+    expect(moneyDigits('.5')).toBe('');
+    expect(moneyDigits('007')).toBe('7');
+    const onChange = vi.fn();
+    const root = render(<MoneyField label="الميزانية" value={null} onChange={onChange} />);
+    act(() => root.root.findByType('input').props.onChange({ target: { value: '1,340,000.50', selectionStart: 12 } }));
+    expect(onChange).toHaveBeenLastCalledWith(1340000);
+  });
+
+  it('puts the caret back after the same digits when typing mid-number (UI-B3-03)', () => {
+    const element = { setSelectionRange: vi.fn() };
+    vi.stubGlobal('document', { activeElement: element });
+    let latest: number | null = null;
+    function Budget() {
+      const [value, setValue] = useState<number | null>(1340000);
+      latest = value;
+      return <MoneyField label="الميزانية" value={value} onChange={setValue} />;
+    }
+    act(() => {
+      renderer = create(<Budget />, { createNodeMock: (node) => (node.type === 'input' ? element : null) });
+    });
+    // The caret was after "1,34"; typing 5 gives "1,3450,000" with the caret after the 5 (four digits before it).
+    act(() => renderer!.root.findByType('input').props.onChange({ target: { value: '1,3450,000', selectionStart: 5 } }));
+    expect(latest).toBe(13450000);
+    // Reformatted to "13,450,000": the caret stays after the 5, at "13,45|0,000".
+    expect(element.setSelectionRange).toHaveBeenLastCalledWith(5, 5);
+    // Another 5 at the caret: "13,455|0,000" → 134,550,000 with the caret at "134,55|0,000".
+    act(() => renderer!.root.findByType('input').props.onChange({ target: { value: '13,4550,000', selectionStart: 6 } }));
+    expect(latest).toBe(134550000);
+    expect(element.setSelectionRange).toHaveBeenLastCalledWith(6, 6);
   });
 });
 

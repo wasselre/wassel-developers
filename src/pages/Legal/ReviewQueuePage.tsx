@@ -31,7 +31,7 @@ import { LegalApiContext, type Agreement, type LegalRequest, type Today } from '
 import { AGREEMENT_STATUS, COPY_STATUS, ORIGIN, REQUEST_STATUS, personName, riyadhToday, word } from '@/lib/legal/labels';
 import { useAppStore } from '@/stores/appStore';
 import { useLegalLoad } from './parts';
-import { Code, OPEN_REQUEST, TextSheet, agreementTone, daysLate, lateText, momentText, requestTone, useLegalAction, useLegalText } from './legalStandard';
+import { Code, OPEN_REQUEST, REQUESTS_LIMIT, SavedViews, TODAY_LIMIT, TextSheet, countLabel, returnState, agreementTone, daysLate, lateText, momentText, requestTone, useLegalAction, useLegalText } from './legalStandard';
 
 export const QUEUE_LANES = ['mine', 'clear', 'verify', 'incoming', 'unassigned'] as const;
 export type QueueLane = (typeof QUEUE_LANES)[number];
@@ -101,6 +101,18 @@ export function queueRows(lane: QueueLane, data: QueueData, ctx: { language: Sta
   }
 }
 
+/** Which views came back at their read's limit, so their counts are lower bounds (BW-L2). */
+export function queueCapped(data: QueueData): Record<QueueLane, boolean> {
+  const today = data.today;
+  return {
+    mine: (today?.assigned.length ?? 0) >= TODAY_LIMIT || (today?.reviewing.length ?? 0) >= TODAY_LIMIT,
+    clear: (today?.to_clear?.length ?? 0) >= TODAY_LIMIT,
+    verify: false,
+    incoming: (data.incoming?.length ?? 0) >= REQUESTS_LIMIT,
+    unassigned: (data.unassigned?.length ?? 0) >= REQUESTS_LIMIT,
+  };
+}
+
 /** Late rows first, then the server's order: the order DataList draws, so the next line names the list's first row. */
 export function inQueueOrder(rows: QueueRow[]): QueueRow[] {
   return rows.map((row, index) => ({ row, index })).sort((a, b) => Number(Boolean(b.row.late)) - Number(Boolean(a.row.late)) || a.index - b.index).map((x) => x.row);
@@ -149,6 +161,10 @@ export default function ReviewQueuePage() {
   const lateOnly = list.filters.includes('late');
   const rows = (lane ? all[lane] : []).filter((row) => (!lateOnly || row.late) && (!list.search.trim() || searchMatches(list.search, row.code, row.title, row.detail)));
   const total = shown.reduce((sum, key) => sum + counts[key], 0);
+  // BW-L2: each read stops at its limit (Today's lists at 50, incoming and unassigned at 200); a view read at its
+  // limit shows «+N», the title leaves its total out, and one line says how to narrow.
+  const capped = queueCapped(data);
+  const anyCapped = shown.some((key) => capped[key]);
 
   const loads = [triage && incoming, triage && unassigned, todayOpen && today].filter((x): x is typeof incoming | typeof unassigned | typeof today => Boolean(x));
   const settled = loads.every((l) => l.data !== null || l.error);
@@ -163,7 +179,7 @@ export default function ReviewQueuePage() {
 
   const takeOn = (h: Handoff) => {
     if (action.busy) return;
-    void action.run(() => api.intake(h.id), (r) => navigate(`/legal/requests?open=${(r as { id: string }).id}`));
+    void action.run(() => api.intake(h.id), (r) => navigate(`/legal/requests?open=${(r as { id: string }).id}`, returnState(t('قائمة المراجعة', 'Review queue'))));
   };
   const rowActions = (row: QueueRow): DataRowAction[] => {
     const h = row.handoff;
@@ -176,7 +192,7 @@ export default function ReviewQueuePage() {
   // L6.1 / P1.2: the view's first item the person can act on, with its one action as the screen's main button.
   const next = inQueueOrder(rows).find((row) => (row.handoff ? row.handoff.can.answer : Boolean(row.open))) ?? null;
   // An incoming handoff has no page of its own: opening it shows what came, and its two answers, in a sheet (L5).
-  const openRow = (row: QueueRow) => { if (row.handoff) setViewing(row); else if (row.open) navigate(row.open); };
+  const openRow = (row: QueueRow) => { if (row.handoff) setViewing(row); else if (row.open) navigate(row.open, returnState(t('قائمة المراجعة', 'Review queue'))); };
 
   // The views are short buttons (P8.1); the chosen view's full old title heads its list.
   const viewLabel: Record<QueueLane, string> = {
@@ -230,7 +246,7 @@ export default function ReviewQueuePage() {
     <div className={`legal-screen${narrow ? ' legal-screen--phone' : ''}`} dir={standardDirection(language)} role="region" aria-label={t('قائمة المراجعة', 'Review queue')}>
       <PageTop
         title={t('قائمة المراجعة', 'Review queue')}
-        count={status === 'ready' ? total : undefined}
+        count={status === 'ready' && !anyCapped ? total : undefined}
         subtitle={t('ما يصل من مساحات العمل الأخرى، وما ينتظر مراجعاً أو قراراً.', 'What other workspaces send, and what waits for a reviewer or a decision.')}
         phone={narrow}
       />
@@ -248,8 +264,9 @@ export default function ReviewQueuePage() {
         } }}
       >
         <div className="legal-screen">
+          <SavedViews views={shown.map((key) => ({ key, label: viewLabel[key], count: countLabel(counts[key], capped[key]) }))} active={lane ?? ''} onChange={list.setView} />
           <ListControls
-            views={shown.map((key) => ({ key, label: viewLabel[key], count: counts[key] }))}
+            views={[]}
             activeView={lane ?? ''}
             onViewChange={list.setView}
             search={list.search}
@@ -266,6 +283,7 @@ export default function ReviewQueuePage() {
             <span />
             <Button tone="quiet" icon={<icons.retry />} busy={incoming.loading || unassigned.loading || today.loading} onClick={() => void reloadAll()}>{t('تحديث', 'Refresh')}</Button>
           </div>
+          {lane && capped[lane] && <p className="legal-note" role="status">{t(`يظهر أول ${counts[lane]} فقط من هذا العرض.`, `Only the first ${counts[lane]} of this view are shown.`)}</p>}
           {action.failure && <FailureBanner message={action.failure.message} attempt={action.failure.attempt} onClose={action.clear} />}
           {loadError && loadError !== closedFailure && (
             <FailureBanner

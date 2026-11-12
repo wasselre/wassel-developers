@@ -20,7 +20,8 @@ export default function TodayPage() {
   const isAr = useIsAr();
   const navigate = useNavigate();
   const { data, error, loading, reload } = useLegalLoad((api) => api.today(), []);
-  const open = (section: string, id: string) => navigate(`/legal/${section}?open=${id}`);
+  // Back from the opened record returns here (F5): the record reads this state (legalStandard.ts returnState).
+  const open = (section: string, id: string) => navigate(`/legal/${section}?open=${id}`, { state: { from: '/legal/today', label: t('اليوم', 'Today') } });
   const requestRow = (r: LegalRequest) => <li key={r.id}><button type="button" className="flex w-full flex-wrap items-center gap-2 text-start text-xs" onClick={() => open('requests', r.id)}>
     <strong className="text-[#6B4226]">{r.number}</strong><span className="min-w-0 flex-1 break-words">{r.subject}</span>
     <Pill tone={r.status === 'needs_info' ? 'warn' : r.status === 'answered' ? 'good' : 'info'} text={word(REQUEST_STATUS, r.status, isAr)} />

@@ -20,12 +20,70 @@ import { LegalApiContext, type LegalFile, type Person } from '@/lib/legal/api';
 import { legalError, personName, shortSha } from '@/lib/legal/labels';
 import { useLegalLoad } from './parts';
 import '@/components/ui/standard/tokens.css';
+import '@/components/ui/standard/ListControls.css';
 import './legalStandard.css';
 
 export function useLegalText(): { language: StandardLanguage; isAr: boolean; t: (ar: string, en: string) => string } {
   const language = useStandardLanguage();
   const isAr = language === 'ar';
   return { language, isAr, t: (ar, en) => (isAr ? ar : en) };
+}
+
+/**
+ * Where a record was opened from (F5): passed as router state by the review queue, its take-on and Today, so the
+ * record's back button names that place and returns to it as it was (navigate(-1)). A cold deep link has none.
+ */
+export interface ReturnState { from: string; label: string }
+export function returnState(label: string): { state: ReturnState } {
+  return { state: { from: `${window.location.pathname}${window.location.search}`, label } };
+}
+export function readReturnState(state: unknown): ReturnState | null {
+  const value = state as Partial<ReturnState> | null;
+  return value && typeof value.from === 'string' && typeof value.label === 'string' && value.label ? { from: value.from, label: value.label } : null;
+}
+
+/** How many rows a list read returns at most: the requests list (api.ts p_limit) and each Today list (SQL LIMIT 50). */
+export const REQUESTS_LIMIT = 200;
+export const TODAY_LIMIT = 50;
+
+/**
+ * A view's count as shown (BW-L2): the number, or «+200» when a read came back with exactly its limit, so it is a
+ * lower bound; null when it is not known (a count worked out from a capped read), and then no number is drawn.
+ */
+export function countLabel(count: number | null, capped: boolean): string | null {
+  if (count === null) return null;
+  return capped ? `+${count}` : String(count);
+}
+
+/** The value after typing has paused (300 ms), so a search sends one read, not one per key. */
+export function useSettledValue<T>(value: T, delay = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+export interface SavedView { key: string; label: string; count: string | null }
+
+/**
+ * P8.1 saved views, drawn with the standard's own list-controls look, for counts that may be a lower bound («+200»)
+ * or unknown. ListControls then gets no views of its own.
+ */
+export function SavedViews({ views, active, onChange }: { views: SavedView[]; active: string; onChange: (key: string) => void }) {
+  const { t } = useLegalText();
+  if (!views.length) return null;
+  return (
+    <div className="standard-list-controls__views" role="group" aria-label={t('العروض المحفوظة', 'Saved views')}>
+      {views.map((view) => (
+        <button key={view.key} type="button" className="standard-list-controls__view" aria-pressed={active === view.key} onClick={() => onChange(view.key)}>
+          <span>{view.label}</span>
+          {view.count !== null && <Num className="standard-list-controls__view-count">{view.count}</Num>}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /** A calendar day (YYYY-MM-DD) in the standard form «الاثنين 16 نوفمبر» (B6.3, B6.4). */

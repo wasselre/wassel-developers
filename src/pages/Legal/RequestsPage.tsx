@@ -34,7 +34,7 @@ import { DECISION, HISTORY_ACTION, ORIGIN, REQUEST_KIND, REQUEST_STATUS, legalEr
 import HrTermsPanel from './HrTermsPanel';
 import { useLegalLoad } from './parts';
 import {
-  Code, LegalCard, LegalFileAdder, LegalFileRows, OPEN_REQUEST, ReviewerChoice, TextSheet, agreementTone, dayText, daysLate, lateText, momentText,
+  Code, LegalCard, REQUESTS_LIMIT, SavedViews, countLabel, readReturnState, useSettledValue, LegalFileAdder, LegalFileRows, OPEN_REQUEST, ReviewerChoice, TextSheet, agreementTone, dayText, daysLate, lateText, momentText,
   requestTone, useLegalAction, useLegalText, type Failure,
 } from './legalStandard';
 
@@ -89,7 +89,8 @@ export default function RequestsPage() {
   const list = useListState('requests', { view: 'all', pageSize: 50 });
   const statuses = list.filters.filter((key): key is RequestStatus => (STATUSES as string[]).includes(key));
   const statusKey = statuses.join(',');
-  const search = list.search.trim();
+  // RV-L2: the server is asked once typing pauses, not on every key.
+  const search = useSettledValue(list.search.trim());
   // «كل ما أراه» (scope null) gives the list of that view and every view's count; another view keeps its own call.
   const all = useLegalLoad((api) => api.requests({ scope: null, status: statuses.length ? statuses : null, search: search || null }), [statusKey, search]);
   const can = all.data?.can;
@@ -98,8 +99,17 @@ export default function RequestsPage() {
     : api.requests({ scope: view, status: statuses.length ? statuses : null, search: search || null })), [view, statusKey, search]);
   const current = view === 'all' ? all : scoped;
   const shown = current.data?.requests ?? [];
-  const counts = viewCounts(all.data?.requests ?? []);
-  if (current.data) counts[view] = shown.length;
+  // BW-L2: a read that comes back with exactly its limit is the newest 200, not all: its count is «+200», and the other
+  // views' counts worked out from it are left out rather than shown too small.
+  const allCapped = (all.data?.requests.length ?? 0) >= REQUESTS_LIMIT;
+  const shownCapped = shown.length >= REQUESTS_LIMIT;
+  const derived = viewCounts(all.data?.requests ?? []);
+  const viewCount = (key: RequestView): string | null => {
+    if (key === view && current.data) return countLabel(shown.length, shownCapped);
+    if (key === 'all') return countLabel(derived.all, allCapped);
+    return allCapped ? null : String(derived[key]);
+  };
+  const counts = derived;
   const today = riyadhToday();
   const rows: RequestRow[] = shown.map((r) => {
     const days = OPEN_REQUEST.has(r.status) ? daysLate(r.due_on, today) : 0;
@@ -121,15 +131,21 @@ export default function RequestsPage() {
     navigate({ pathname: location.pathname, search: query ? `?${query}` : '' }, { replace });
   };
   const openRequest = (id: string) => { openedHere.current = true; go((p) => { p.set('open', id); p.delete('new'); }, false); };
+  // UI-LEGAL-1: opened from the review queue or Today, back returns there as it was; opened from this list, back
+  // returns to the list (its view, chips and search are in the URL); a cold deep link falls back to the list.
+  const cameFrom = readReturnState(location.state);
+  const backLabel = cameFrom?.label ?? t('الطلبات', 'Requests');
   const backToList = () => {
-    if (openedHere.current) { openedHere.current = false; navigate(-1); return; }
+    if (openedHere.current || cameFrom) { openedHere.current = false; navigate(-1); return; }
     go((p) => { p.delete('open'); p.delete('new'); }, true);
   };
+  // BW-L1: a sent request takes the form's place in history, so back from it is the list, never the empty form.
+  const openSent = (id: string) => { openedHere.current = false; go((p) => { p.delete('new'); p.set('open', id); }, true); };
   const setAdding = (on: boolean) => go((p) => { if (on) p.set('new', '1'); else p.delete('new'); }, true);
   const changed = () => { void reloadAll(); };
 
   if (openId) {
-    return <RequestRecord key={openId} id={openId} onBack={backToList} onChanged={changed} />;
+    return <RequestRecord key={openId} id={openId} backLabel={backLabel} onBack={backToList} onChanged={changed} />;
   }
 
   const status: ScreenStatus = accessReady && !canOpen ? 'no-access'
@@ -173,7 +189,7 @@ export default function RequestsPage() {
     <div className={`legal-screen${narrow ? ' legal-screen--phone' : ''}`} dir={standardDirection(language)} aria-label={t('الطلبات', 'Requests')} role="region">
       <PageTop
         title={t('الطلبات', 'Requests')}
-        count={status === 'ready' ? shown.length : undefined}
+        count={status === 'ready' && !shownCapped ? shown.length : undefined}
         subtitle={t('اسأل الشؤون القانونية وتابع طلباتك. لا يرى مقدّم الطلب إلا ما تتيحه له الشؤون القانونية.', 'Ask Legal and follow your requests. A requester sees only what Legal releases to them.')}
         action={addButton}
         phone={narrow}
@@ -191,8 +207,9 @@ export default function RequestsPage() {
         } }}
       >
         <div className="legal-screen">
+          <SavedViews views={views.map((key) => ({ key, label: viewLabel[key], count: viewCount(key) }))} active={view} onChange={list.setView} />
           <ListControls
-            views={views.map((key) => ({ key, label: viewLabel[key], count: counts[key] }))}
+            views={[]}
             activeView={view}
             onViewChange={list.setView}
             search={list.search}
@@ -209,6 +226,7 @@ export default function RequestsPage() {
             <span className="legal-meta">{t('الحالة', 'Status')}: {statuses.length ? statuses.map((s) => word(REQUEST_STATUS, s, isAr)).join('، ') : t('كل الحالات', 'All statuses')}</span>
             <Button tone="quiet" icon={<icons.retry />} busy={current.loading || all.loading} onClick={() => void reloadAll()}>{t('تحديث', 'Refresh')}</Button>
           </div>
+          {shownCapped && <p className="legal-note" role="status">{t('تظهر أحدث 200؛ ابحث أو اختر حالة لتضييق القائمة', 'The newest 200 are shown; search or choose a status to narrow the list')}</p>}
           {loadError && loadError !== closedFailure && (
             <FailureBanner message={failureMessage} attempt={loadFailures + 1} onRetry={async () => { setLoadFailures((n) => n + 1); await reloadAll(); }} onClose={() => setClosedFailure(loadError)} />
           )}
@@ -238,7 +256,7 @@ export default function RequestsPage() {
         </>
       )}
       {canCreate && (
-        <RequestForm open={adding} onClose={() => setAdding(false)} onDone={(id) => { changed(); openRequest(id); }} />
+        <RequestForm open={adding} onClose={() => setAdding(false)} onDone={(id) => { changed(); openSent(id); }} />
       )}
     </div>
   );
@@ -317,7 +335,7 @@ function RequestForm({ open, onDone, onClose }: { open: boolean; onDone: (id: st
   );
 }
 
-function RequestRecord({ id, onBack, onChanged }: { id: string; onBack: () => void; onChanged: () => void }) {
+function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backLabel: string; onBack: () => void; onChanged: () => void }) {
   const { language, isAr, t } = useLegalText();
   const narrow = useNarrowScreen();
   const api = useContext(LegalApiContext);
@@ -330,7 +348,7 @@ function RequestRecord({ id, onBack, onChanged }: { id: string; onBack: () => vo
   const Back = backIcon(standardDirection(language));
   const back = (
     <div className="legal-tools">
-      <Button tone="quiet" icon={<Back />} onClick={onBack}>{t('الطلبات', 'Requests')}</Button>
+      <Button tone="quiet" icon={<Back />} onClick={onBack}>{backLabel}</Button>
     </div>
   );
   if (!r) {

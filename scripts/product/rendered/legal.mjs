@@ -217,6 +217,17 @@ async function checkReview(page, origin, width, lang) {
   if ((await page.locator('.standard-list-controls__count').textContent()).match(/\d+/)?.[0] !== '1') throw new Error(`${label}: the late chip did not narrow the view`);
   await page.getByRole('button', { name: 'إزالة تصفية المتأخرة فقط', exact: true }).click();
 
+  // UI-LEGAL-1: a request opened from the queue says «قائمة المراجعة» on its back button and returns to the same view
+  // with its chip.
+  await page.locator('.standard-list-controls__view', { hasText: 'دون مراجع' }).click();
+  await page.locator('.standard-list-controls__quick').getByRole('button', { name: 'المتأخرة فقط', exact: true }).click();
+  await page.locator('.legal-next').getByRole('button', { name: 'فتح', exact: true }).click();
+  await page.locator('.standard-page-top h1', { hasText: 'LR-0015' }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'قائمة المراجعة', exact: true }).click();
+  await page.locator('#legal-lane-title', { hasText: 'طلبات دون مراجع' }).waitFor({ state: 'visible' });
+  if (param(page, 'review-view') !== 'unassigned' || param(page, 'review-f') !== 'late') throw new Error(`${label}: back from the request lost the queue's view or chip (${page.url()})`);
+  await page.getByRole('button', { name: 'إزالة تصفية المتأخرة فقط', exact: true }).click();
+
   // Clearance: a row opens its agreement; back returns to the same view.
   await page.locator('.standard-list-controls__view', { hasText: 'بانتظار الإجازة' }).click();
   await page.locator('#legal-lane-title', { hasText: 'بانتظار الإجازة' }).waitFor({ state: 'visible' });
@@ -236,7 +247,7 @@ async function checkReview(page, origin, width, lang) {
   await page.locator('.legal-next').getByRole('button', { name: 'استلام', exact: true }).click();
   await page.locator('.standard-page-top h1', { hasText: 'LR-00' }).waitFor({ state: 'visible' });
   if (!param(page, 'open')) throw new Error(`${label}: taking on did not open the new request`);
-  await page.goBack();
+  await page.getByRole('button', { name: 'قائمة المراجعة', exact: true }).click();
   await page.locator('#legal-lane-title', { hasText: 'واردة من مساحات العمل الأخرى' }).waitFor({ state: 'visible' });
   const incomingAfter = Number(await page.locator('.standard-list-controls__view', { hasText: 'واردة' }).locator('.standard-list-controls__view-count').textContent());
   if (incomingAfter !== incomingBefore - 1) throw new Error(`${label}: the taken handoff is still incoming (${incomingBefore} → ${incomingAfter})`);
@@ -259,7 +270,7 @@ async function checkReview(page, origin, width, lang) {
   if (await view.locator('button[data-tone="main"]').count()) throw new Error(`${label}: the sender's own handoff offers «استلام»`);
   await view.getByRole('button', { name: 'إغلاق', exact: true }).last().click();
   await view.waitFor({ state: 'detached' });
-  console.log(`ok ${label}: views in the reviewer's order (given to me first), title count = views, late request first with a red edge, words and the next line's «فتح», ${basics}; search and late chip in the URL, clearance opens its agreement and back keeps the view, «استلام» takes on and opens the request, back keeps «واردة», refusing says it cannot be undone and the handoff leaves, a sender's own handoff explains why`);
+  console.log(`ok ${label}: views in the reviewer's order (given to me first), title count = views, late request first with a red edge, words and the next line's «فتح», ${basics}; search and late chip in the URL, clearance opens its agreement and back keeps the view, a request opened from the queue goes back to it with its view and chip, «استلام» takes on and opens the request, back keeps «واردة», refusing says it cannot be undone and the handoff leaves, a sender's own handoff explains why`);
 }
 
 async function checkReviewRoles(page, origin, width) {
@@ -363,7 +374,27 @@ async function checkRequests(page, origin, width, lang) {
   await form.waitFor({ state: 'detached' });
   await page.locator('.standard-page-top h1', { hasText: 'مطالبة مقاول الواجهات' }).waitFor({ state: 'visible' });
   if (param(page, 'new')) throw new Error(`${label}: the form stayed in the URL`);
-  console.log(`ok ${label}: views with counts, «طلب جديد» ${phone ? 'at the bottom' : 'in the title row'}, late first in words, ${phone ? 'cards' : 'table'}, ${basics}; a view's count matches its list, number search, a status chip kept by back, the request's next step is its main button (${recordBasics}), closing says what is lost and refuses an empty reason, the new-request sheet checks its boxes and opens the sent request`);
+  // BW-L1: back from the sent request is the list, never the empty form again.
+  await page.getByRole('button', { name: 'الطلبات', exact: true }).click();
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (param(page, 'new') || param(page, 'open') || await page.getByRole('dialog').count()) throw new Error(`${label}: back from the sent request did not return to the list (${page.url()})`);
+  if (!(await page.locator('.standard-data-list').textContent()).includes('مطالبة مقاول الواجهات')) throw new Error(`${label}: the sent request is not in the list`);
+  console.log(`ok ${label}: views with counts, «طلب جديد» ${phone ? 'at the bottom' : 'in the title row'}, late first in words, ${phone ? 'cards' : 'table'}, ${basics}; a view's count matches its list, number search, a status chip kept by back, the request's next step is its main button (${recordBasics}), closing says what is lost and refuses an empty reason, the new-request sheet checks its boxes and opens the sent request, and back from it is the list with the request in it`);
+}
+
+/** BW-L2: a read at its limit shows «+200», leaves out counts worked out from it, and says how to narrow. */
+async function checkLimits(page, origin, width) {
+  const label = `legal-requests-${width}-limit`;
+  await open(page, origin, width, '?screen=requests&many=1');
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  const counts = await page.locator('.standard-list-controls__view').evaluateAll((views) => views.map((v) => v.querySelector('.standard-list-controls__view-count')?.textContent ?? null));
+  if (counts[0] !== '+200' || counts.slice(1).some((c) => c !== null)) throw new Error(`${label}: view counts ${JSON.stringify(counts)}`);
+  if (await page.locator('.standard-page-top__count').count()) throw new Error(`${label}: the title shows a count for a capped list`);
+  if (!(await page.locator('.legal-note').textContent()).includes('تظهر أحدث 200')) throw new Error(`${label}: the narrowing note is missing`);
+  await page.locator('.standard-list-controls__quick').getByRole('button', { name: 'قيد المراجعة', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.standard-list-controls__view .standard-list-controls__view-count')?.textContent === '1');
+  if (await page.locator('.legal-note').count()) throw new Error(`${label}: the note stays once the list is narrowed`);
+  console.log(`ok ${label}: «+200» on the capped view, no derived counts, no title count, the narrowing note goes once a chip narrows the list; ${await checkBasics(page, label, width, 1)}`);
 }
 
 async function checkRequesterAndFailures(page, origin, width) {
@@ -448,6 +479,7 @@ async function main() {
       await checkReviewRoles(page, server.origin, width);
       for (const lang of ['ar', 'en']) await checkRequests(page, server.origin, width, lang);
       await checkRequesterAndFailures(page, server.origin, width);
+      await checkLimits(page, server.origin, width);
       for (const screen of ['review', 'requests']) {
         for (const status of Object.keys(STATES[screen])) await checkStatus(page, server.origin, width, screen, status);
       }

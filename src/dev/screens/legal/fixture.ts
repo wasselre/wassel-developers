@@ -27,8 +27,8 @@ const dayFrom = (base: Date, n: number) => {
 };
 const sha = (n: number) => n.toString(16).padStart(2, '0').repeat(32).slice(0, 64);
 
-export function buildLegalFixture({ role = 'lead', status = 'ready', fail = '', reach = 'all', now = new Date() }: {
-  role?: LegalRole; status?: LegalStatus; fail?: string; reach?: GrantScope; now?: Date;
+export function buildLegalFixture({ role = 'lead', status = 'ready', fail = '', reach = 'all', many = false, now = new Date() }: {
+  role?: LegalRole; status?: LegalStatus; fail?: string; reach?: GrantScope; many?: boolean; now?: Date;
 } = {}) {
   const day = (n: number) => dayFrom(now, n);
   const at = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3_600_000).toISOString();
@@ -53,6 +53,10 @@ export function buildLegalFixture({ role = 'lead', status = 'ready', fail = '', 
     request('r5', 'LR-0011', 'Lease renewal question (sample)', 'closed', { due_on: day(-20), requester: ME, mine: true }),
   ];
   if (role === 'member') requests = requests.filter((r) => r.mine);
+  // ?many=1: more requests than one read returns (the server's limit is 200), to show counts as lower bounds.
+  if (many) {
+    requests = [...requests, ...Array.from({ length: 210 }, (_, i) => request(`m${i}`, `LR-${String(1000 + i)}`, `طلب تجريبي ${i + 1}`, 'answered', { due_on: null, updated_at: at(100 + i) }))];
+  }
   if (status === 'empty') requests = [];
 
   const notes = new Map<string, Note[]>([['r2', [{ id: 'n1', body: 'ملاحظة خاصة: البند 14 في صالحنا (تجريبي).', by: REVIEWER, at: at(5) }]]]);
@@ -145,7 +149,7 @@ export function buildLegalFixture({ role = 'lead', status = 'ready', fail = '', 
         && (!q.scope || (q.scope === 'mine' && r.mine) || (q.scope === 'assigned' && r.assigned_to?.id === ME.id)
           || (q.scope === 'unassigned' && !r.assigned_to && r.status !== 'closed' && r.status !== 'withdrawn'))
         && (!search || r.number.toLowerCase().includes(search) || r.subject.toLowerCase().includes(search)));
-      return { requests: rows, can: { create: true, triage: lead, staff } };
+      return { requests: rows.slice(0, 200), can: { create: true, triage: lead, staff } };
     }),
     request: (id) => read(() => {
       const r = requests.find((x) => x.id === id);

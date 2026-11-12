@@ -27,6 +27,7 @@ if (!import.meta.env.DEV) throw new Error('The Legal design preview is developme
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4)
  *   ?lang=en                                 English
  *   ?fail=act                                every action is refused by the sample server
+ *   ?many=1                                  more requests than one read returns (counts become «+200»)
  *   ?reach=team                              the receiving permission below «الكل» (the incoming note shows)
  *   ?open=<id>, ?new=1                       open a request, or the new-request form (requests screen)
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused, and every
@@ -56,7 +57,7 @@ window.WebSocket = class {
   }
 } as unknown as typeof WebSocket;
 
-const fixture = buildLegalFixture({ role, status, fail: params.get('fail') ?? '', reach });
+const fixture = buildLegalFixture({ role, status, fail: params.get('fail') ?? '', reach, many: params.get('many') === '1' });
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];

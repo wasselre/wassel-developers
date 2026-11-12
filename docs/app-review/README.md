@@ -54,7 +54,7 @@ Everything ships off. Config switches are repository files: a change reaches the
 | Wallet holds before turning ads on | `config/ads-billing.json` `holdsEnabled: true` (and `settlementEnabled: true` for the daily statement) | `APP_ADS_HOLDS_ENABLED` |
 
 Notes on the relay:
-- `CONNECT_ALLOWED_ORIGINS` must list the test company address. The relay accepts `*.app.wassel.re` addresses by itself, but the test company records on its `vercel.app` address, which is not one of them.
+- `CONNECT_ALLOWED_ORIGINS` must list the test company address. The relay accepts company addresses of the form `{slug}.app.wassel.re` by itself, but the test company records on its `vercel.app` address, which is not one of them.
 - Whether the relay is deployed at `connect.wassel.re` is **NOT VERIFIED**. Hosting is owned by `plan-fleet-ops`. Without it, no Connect can complete.
 - Every platform's redirect URI is `https://connect.wassel.re/callback/<platform>`, where `<platform>` is `meta`, `tiktok`, `snapchat`, `google_ads`, `linkedin` or `x`.
 

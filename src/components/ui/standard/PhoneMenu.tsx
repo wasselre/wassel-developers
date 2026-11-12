@@ -10,6 +10,11 @@ import './Frame.css';
 export interface PhoneMenuProps {
   /** Every workspace the person may open; past the fifth slot they move into «المزيد» (F4). */
   items: FrameLink[];
+  /**
+   * Workspaces shown only in the «المزيد» sheet, after the bar's own overflow: the side menu's workspaces a custom
+   * phone menu leaves out, so none of them becomes unreachable on a phone.
+   */
+  moreItems?: FrameLink[];
   /** The current workspace; leave out and pass `currentPath` to follow the route through each item's `match`. */
   currentKey?: string;
   currentPath?: string;
@@ -55,14 +60,14 @@ function SheetList({ items, current, label, onPick }: { items: FrameLink[]; curr
  * F4: the phone bottom bar of at most five slots with the current one marked. When there are more workspaces than
  * fit, or tools or an account section to reach, the fifth slot is «المزيد», which opens a sheet with the rest.
  */
-export function PhoneMenu({ items, currentKey, currentPath, menuFooter = [], account, label, onNavigate }: PhoneMenuProps) {
+export function PhoneMenu({ items, moreItems = [], currentKey, currentPath, menuFooter = [], account, label, onNavigate }: PhoneMenuProps) {
   const language = useStandardLanguage();
   const text = TEXT[language];
   const [moreOpen, setMoreOpen] = useState(false);
-  const needsMore = items.length > SLOTS || menuFooter.length > 0 || Boolean(account);
+  const needsMore = items.length > SLOTS || moreItems.length > 0 || menuFooter.length > 0 || Boolean(account);
   const shown = needsMore ? items.slice(0, SLOTS - 1) : items;
-  const rest = items.slice(shown.length);
-  const current = currentLinkKey([...items, ...menuFooter], currentKey, currentPath);
+  const rest = [...items.slice(shown.length), ...moreItems];
+  const current = currentLinkKey([...items, ...moreItems, ...menuFooter], currentKey, currentPath);
   const currentInMore = Boolean(current) && !shown.some((item) => item.key === current);
 
   const pick = (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {

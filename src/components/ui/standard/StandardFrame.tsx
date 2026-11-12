@@ -20,7 +20,8 @@ export interface StandardFrameProps {
   currentPath?: string;
   /**
    * The phone bottom menu; the workspaces by default. Past the fifth slot, and for the tools and account below, the
-   * fifth slot becomes «المزيد» with a sheet of the rest (F4).
+   * fifth slot becomes «المزيد» with a sheet of the rest (F4). Any workspace of `menu` this list leaves out (by key)
+   * is always added to the «المزيد» sheet, so a custom phone menu never hides a workspace.
    */
   phoneMenu?: FrameLink[];
   phoneCurrentKey?: string;
@@ -91,6 +92,7 @@ export function StandardFrame({
   }, [bottom, narrow, bare]);
 
   const style = { '--standard-frame-bottom': `${bottom}px` } as CSSProperties;
+  const leftover = phoneMenu ? menu.filter((item) => !phoneMenu.some((phoneItem) => phoneItem.key === item.key)) : [];
 
   if (bare) {
     return (
@@ -139,6 +141,7 @@ export function StandardFrame({
           : (
             <PhoneMenu
               items={phoneMenu ?? menu}
+              moreItems={leftover}
               currentKey={phoneCurrentKey ?? currentKey}
               currentPath={currentPath}
               menuFooter={menuFooter}

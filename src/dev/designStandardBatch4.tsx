@@ -274,13 +274,12 @@ function menus(t: Copy, phone: boolean) {
     { key: 'projects', label: t.projects, href: '#projects', icon: icons.projects },
     { key: 'legal', label: t.legal, href: '#legal', icon: icons.legal },
   ];
-  // More than five: the phone menu's fifth slot becomes «المزيد» with the rest, the settings and the account.
+  // The phone's own four; the frame adds the workspaces it leaves out to «المزيد» with the settings and the account.
   const phoneMenu: FrameLink[] = [
     { key: 'home', label: t.mine, href: home, icon: icons.home },
     { key: 'clients', label: t.clients, href: '#clients', icon: icons.sales },
     { key: 'whatsapp', label: t.whatsapp, href: '#whatsapp', icon: icons.whatsapp },
     { key: 'appointments', label: t.appointments, href: '#appointments', icon: icons.appointment },
-    ...menu.slice(2),
   ];
   const menuFooter: FrameLink[] = [{ key: 'settings', label: t.settings, href: '#settings', icon: icons.tasks }];
   return { menu, phoneMenu, menuFooter };

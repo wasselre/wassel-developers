@@ -208,6 +208,19 @@ describe('PhoneMenu and RecordContactBar', () => {
     expect(renderer!.root.findAll((node) => node.type === 'a' && node.props.href === '/tasks')).toHaveLength(0);
   });
 
+  it('lists extra workspaces in the «المزيد» sheet even when the bar has room', () => {
+    vi.stubGlobal('HTMLElement', class {});
+    vi.stubGlobal('document', { documentElement: { style }, activeElement: null, body: { style: {} } });
+    act(() => {
+      renderer = create(<PhoneMenu items={menu.slice(0, 2)} moreItems={[{ key: 'legal', label: 'القانونية', href: '/legal', match: '/legal' }]} currentPath="/legal/contracts/9" />);
+    });
+    expect(renderer!.root.findAll((node) => node.type === 'a')).toHaveLength(2);
+    const more = renderer!.root.findByProps({ 'aria-haspopup': 'dialog' });
+    expect(more.props['aria-current']).toBe('page');
+    act(() => more.props.onClick());
+    expect(JSON.stringify(renderer!.toJSON())).toContain('القانونية');
+  });
+
   it('offers the five contact actions in order with a tel: link', () => {
     const html = renderToStaticMarkup(<RecordContactBar {...contact} />);
     const labels = [...html.matchAll(/standard-contact-bar__label">([^<]+)</g)].map((match) => match[1]);
@@ -243,6 +256,18 @@ describe('StandardFrame', () => {
     expect(tree).toContain('standard-frame__phone-action');
     expect(tree).not.toContain('standard-side-menu');
     expect(style.setProperty).toHaveBeenCalledWith('--standard-frame-bottom', '136px');
+  });
+
+  it('adds the workspaces a custom phone menu leaves out to «المزيد»', () => {
+    screen(true);
+    const phoneMenu: FrameLink[] = [{ key: 'home', label: 'عملي', href: '/' }, { key: 'clients', label: 'العملاء', href: '/clients' }];
+    act(() => {
+      renderer = create(<StandardFrame menu={menu} phoneMenu={phoneMenu} currentKey="home"><p>المحتوى</p></StandardFrame>);
+    });
+    const phone = renderer!.root.findByType(PhoneMenu);
+    expect(phone.props.items).toEqual(phoneMenu);
+    expect(phone.props.moreItems.map((item: FrameLink) => item.key)).toEqual(menu.filter((item) => item.key !== 'home').map((item) => item.key));
+    expect(JSON.stringify(renderer!.toJSON())).toContain('المزيد');
   });
 
   it('replaces the phone menu with the contact bar on a record page', () => {

@@ -853,7 +853,7 @@ async function checkHome(page, state) {
   await more.click();
   const sheet = page.getByRole('dialog', { name: 'المزيد', exact: true });
   await sheet.waitFor({ state: 'visible' });
-  for (const name of ['التسويق', 'المشاريع', 'القانونية', 'الإعدادات']) {
+  for (const name of ['المبيعات', 'التسويق', 'المشاريع', 'القانونية', 'الإعدادات']) {
     if (!await sheet.getByRole('link', { name, exact: true }).isVisible()) throw new Error(`${state}: «المزيد» does not list ${name}`);
   }
   if (!await sheet.getByRole('button', { name: 'تسجيل الخروج', exact: true }).isVisible()) throw new Error(`${state}: «المزيد» has no account section`);

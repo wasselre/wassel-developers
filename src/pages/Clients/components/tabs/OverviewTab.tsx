@@ -1,50 +1,126 @@
-import { MARKET_LISTINGS_ARCHIVED } from '@/lib/featureFlags';
-import { useNavigate } from 'react-router-dom';
-import { ListChecks, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react';
-import { normalizePhoneDigits } from '@/lib/haberchat/normalize';
+import type { MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import type { AppRecord } from '@/types';
-import ClientAcquisitionPanel from '@/pages/Records/components/ClientAcquisitionPanel';
-import { buildClientTimeline, type ClientView, type ClientViewCtx, isOverdue } from '../../lib/clientView';
-import { formatRelative, formatBudget, lifecycleHealthDisplay, lifecycleHealthExplanation, nextActionTypeLabel } from '../../lib/lifecycleDisplay';
-import { Dash } from '../clientChips';
+import { normalizePhoneDigits } from '@/lib/haberchat/normalize';
 import { useModelsPending } from '@/lib/bootReadiness';
+import { getFollowUpTypeConfig } from '@/lib/salesProcess/config';
+import { CLIENT_OPTION_STATUS_META, type ClientOptionStatus } from '@/lib/matching/clientOptions';
+import { followupChannel } from '@/pages/Sales/lib/myWork';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { formatFull, lateWords } from '@/components/ui/standard/dates';
+import { moneyShort } from '@/components/ui/standard/format';
+import { icons } from '@/components/ui/standard/icons';
+import { useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
+import { Num } from '@/components/ui/standard/Num';
+import { buildClientTimeline, isOverdue, nonEmptyString, type ClientView, type ClientViewCtx } from '../../lib/clientView';
+import { formatRelative, nextActionTypeLabel } from '../../lib/lifecycleDisplay';
 
-/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
+/** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES): «loading», never «none». */
 const OPTIONS_MODELS = ['client_property_options'];
 
-interface OverviewTabProps {
-  view: ClientView;
-  ctx: ClientViewCtx;
-  isAr: boolean;
-  returnTo: string;
-  onOpenTimeline: () => void;
-  onOpenWhatsApp: () => void;
-  now?: number;
-}
+const TEXT = {
+  ar: {
+    nextStep: 'الخطوة التالية',
+    noNext: 'لا توجد خطوة تالية',
+    noNextWhy: 'أضف متابعة حتى يظهر هنا ما تفعله مع العميل بعد ذلك.',
+    followup: 'متابعة',
+    due: (when: string) => `موعدها ${when}`,
+    late: 'متأخرة',
+    callNow: 'اتصل الآن',
+    message: 'راسل على واتساب',
+    openFollowup: 'افتح المتابعة',
+    afterCall: 'بعد المكالمة',
+    recordResult: 'سجّل نتيجة المكالمة',
+    newFollowup: 'متابعة جديدة',
+    noPhone: 'لا يوجد رقم جوال لهذا العميل.',
+    noEdit: 'تحتاج صلاحية تعديل هذا العميل.',
+    wants: 'تبحث عن',
+    wantsUnknown: 'لم نعرف بعد ما يبحث عنه العميل. ستظهر هنا رغبته عند حفظ تفضيلاته.',
+    addPreferences: 'إضافة التفضيلات',
+    viewPreferences: 'عرض التفضيلات',
+    property: 'عقار',
+    or: ' أو ',
+    in: 'في',
+    budgetRange: (min: string, max: string) => `بميزانية من ${min} إلى ${max}`,
+    budgetFrom: (min: string) => `بميزانية من ${min}`,
+    budgetTo: (max: string) => `بميزانية حتى ${max}`,
+    sent: 'ما أرسلناه وما تم',
+    options: 'الخيارات المرسلة',
+    optionsLoading: 'جارٍ تحميل الخيارات…',
+    noOptions: 'لم نرسل خيارات بعد. ستظهر هنا المشاريع والوحدات التي نعرضها عليه.',
+    unnamedOption: 'خيار بدون اسم',
+    done: 'آخر ما تم',
+    noDone: 'لا يوجد ما تم بعد. ستظهر هنا المتابعات والمواعيد والزيارات.',
+    allActivity: 'كل النشاط',
+    fullFile: 'الملف الكامل',
+    latest: 'آخر نشاط',
+    lastActivity: 'آخر نشاط مع العميل',
+    never: 'لا يوجد نشاط مسجل بعد.',
+    whatsapp: 'آخر رسالة واتساب',
+    noChat: 'لا توجد محادثة واتساب محمّلة.',
+    sep: '، ',
+  },
+  en: {
+    nextStep: 'Next step',
+    noNext: 'No next step',
+    noNextWhy: 'Add a follow-up so what to do next with this client shows here.',
+    followup: 'Follow-up',
+    due: (when: string) => `Due ${when}`,
+    late: 'Late',
+    callNow: 'Call now',
+    message: 'Message on WhatsApp',
+    openFollowup: 'Open follow-up',
+    afterCall: 'After the call',
+    recordResult: 'Record the call result',
+    newFollowup: 'New follow-up',
+    noPhone: 'This client has no mobile number.',
+    noEdit: 'You need permission to edit this client.',
+    wants: 'Looking for',
+    wantsUnknown: 'We do not know yet what this client is looking for. It shows here once their preferences are saved.',
+    addPreferences: 'Add preferences',
+    viewPreferences: 'View preferences',
+    property: 'a property',
+    or: ' or ',
+    in: 'in',
+    budgetRange: (min: string, max: string) => `with a budget of ${min} to ${max}`,
+    budgetFrom: (min: string) => `with a budget from ${min}`,
+    budgetTo: (max: string) => `with a budget up to ${max}`,
+    sent: 'What was sent or done',
+    options: 'Options sent',
+    optionsLoading: 'Loading options…',
+    noOptions: 'No options sent yet. The projects and units we show this client appear here.',
+    unnamedOption: 'Unnamed option',
+    done: 'Latest done',
+    noDone: 'Nothing done yet. Follow-ups, appointments and visits appear here.',
+    allActivity: 'All activity',
+    fullFile: 'Full file',
+    latest: 'Latest activity',
+    lastActivity: 'Last activity with the client',
+    never: 'No activity recorded yet.',
+    whatsapp: 'Latest WhatsApp',
+    noChat: 'No WhatsApp conversation loaded.',
+    sep: ', ',
+  },
+} as const;
 
-function Card({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="card p-5">
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-bold text-chocolate">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-3 py-1.5 text-sm">
-      <span className="shrink-0 text-charcoal/50">{label}</span>
-      <span className="text-end font-semibold text-charcoal/85">{children}</span>
-    </div>
-  );
-}
+/** An option's status as a chip from the B1.6 pairs: accepted is green, sent or on the shortlist is sand, closed is quiet. */
+const OPTION_TONE: Record<ClientOptionStatus, StatusTone> = {
+  interested: 'success',
+  reserved: 'success',
+  presented: 'sand',
+  main_focus: 'sand',
+  suitable: 'sand',
+  not_interested: 'quiet',
+  eliminated: 'quiet',
+  closed: 'quiet',
+};
+/** A record's own id or a stored timestamp is not a summary (W5): the timeline falls back to them for records without a name. */
+const RAW_VALUE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)$/i;
+const OPTION_ORDER: ClientOptionStatus[] = ['reserved', 'interested', 'presented', 'main_focus', 'suitable', 'not_interested', 'closed', 'eliminated'];
 
 /** Latest WhatsApp conversation summary from already-loaded chats records. */
-function latestChat(ctx: ClientViewCtx, clientId: string, phone: string | null): { preview: string | null; at: string | null } | null {
+export function latestChat(ctx: ClientViewCtx, clientId: string, phone: string | null): { preview: string | null; at: string | null } | null {
   const chatsModel = ctx.models.find((m) => m.name === 'chats');
   if (!chatsModel) return null;
   const recs = ctx.records[chatsModel.id] ?? [];
@@ -64,132 +140,223 @@ function latestChat(ctx: ClientViewCtx, clientId: string, phone: string | null):
   return { preview, at };
 }
 
-export default function OverviewTab({ view, ctx, isAr, returnTo, onOpenTimeline, onOpenWhatsApp, now = Date.now() }: OverviewTabProps) {
-  const navigate = useNavigate();
-  // Option counts read «…» until the options are in — never "none" (—).
-  const optionsPending = useModelsPending(OPTIONS_MODELS);
-  const overdue = isOverdue(view, now);
-  const health = lifecycleHealthDisplay(view.lifecycleHealth);
-  const recent = buildClientTimeline(ctx, view.id).slice(0, 5);
-  const chat = latestChat(ctx, view.id, view.phone);
-  const clientsModelId = ctx.models.find((m) => m.name === 'clients')?.id ?? null;
-  const Chevron = isAr ? ChevronLeft : ChevronRight;
+/** The «تبحث عن» sentence (L2.3) from the saved preferences, or null when nothing is known yet. */
+export function wantsSentence(view: ClientView, language: StandardLanguage): string | null {
+  const t = TEXT[language];
+  const unit = view.preferredUnitType.length ? view.preferredUnitType.join(t.or) : null;
+  const places = [view.preferredDistrict, view.preferredCity, ...view.locationAreas]
+    .filter((place): place is string => !!place)
+    .filter((place, index, all) => all.indexOf(place) === index);
+  const min = view.budget?.min ?? null;
+  const max = view.budget?.max ?? null;
+  const budget = min !== null && max !== null
+    ? (min === max ? t.budgetTo(moneyShort(max, language)) : t.budgetRange(moneyShort(min, language), moneyShort(max, language)))
+    : min !== null ? t.budgetFrom(moneyShort(min, language))
+      : max !== null ? t.budgetTo(moneyShort(max, language))
+        : null;
+  if (!unit && !places.length && !budget) return null;
+  return [unit ?? t.property, places.length ? `${t.in} ${places.join(t.sep)}` : null, budget].filter(Boolean).join(' ');
+}
+
+export interface OverviewActions {
+  /** `tel:` for the client's phone, or null without one. */
+  phoneHref: string | null;
+  onWhatsApp: () => void;
+  onOpenFollowup: () => void;
+  onNewFollowup: () => void;
+  onOpenProfile: (section?: string) => void;
+  onOpenActivity: () => void;
+}
+
+interface OverviewTabProps extends OverviewActions {
+  view: ClientView;
+  ctx: ClientViewCtx;
+  canEdit: boolean;
+  /** Draw the latest activity here too: on a phone there is no side column (L2.4). */
+  showLatest: boolean;
+  now?: number;
+}
+
+function openLink(navigate: ReturnType<typeof useNavigate>, href: string) {
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(href);
+  };
+}
+
+/** The next step card (L2.2): the action, why, how late, one main button, and what to record after a call. */
+function NextStep({ view, ctx, canEdit, now, phoneHref, onWhatsApp, onOpenFollowup, onNewFollowup }: Pick<OverviewTabProps, 'view' | 'ctx' | 'canEdit' | 'phoneHref' | 'onWhatsApp' | 'onOpenFollowup' | 'onNewFollowup'> & { now: number }) {
+  const language = useStandardLanguage();
+  const t = TEXT[language];
+  const followupsModel = ctx.models.find((m) => m.name === 'followups');
+  const followup = view.nextFollowupId && followupsModel
+    ? (ctx.records[followupsModel.id] ?? []).find((r) => r.id === view.nextFollowupId) ?? null
+    : null;
+  const storedType = followup ? (Array.isArray(followup.data.followup_type) ? followup.data.followup_type[0] : followup.data.followup_type) : null;
+  const typeKey = view.nextActionType ?? nonEmptyString(storedType);
+  const hasNext = Boolean(view.nextFollowupId || view.nextActionType);
+
+  if (!hasNext) {
+    return (
+      <section className="client-page__card client-page__next" aria-labelledby="client-next-title">
+        <p className="client-page__kicker">{t.nextStep}</p>
+        <h2 id="client-next-title" className="client-page__next-title">{t.noNext}</h2>
+        <p className="client-page__why">{t.noNextWhy}</p>
+        <Button icon={<icons.plus />} disabledReason={canEdit ? undefined : t.noEdit} onClick={onNewFollowup}>{t.newFollowup}</Button>
+      </section>
+    );
+  }
+
+  const config = getFollowUpTypeConfig(typeKey ?? '');
+  const title = config ? (language === 'ar' ? config.label_ar : config.label_en) : nextActionTypeLabel(typeKey, language === 'ar') ?? t.followup;
+  const why = nonEmptyString(followup?.data.notes) ?? (config ? (language === 'ar' ? config.objective_ar : config.objective_en) : null);
+  const dueAt = view.nextActionDueAt ? Date.parse(view.nextActionDueAt) : NaN;
+  const late = isOverdue(view, now);
+  const lateBy = late && Number.isFinite(dueAt) ? lateWords(now - dueAt, language) : '';
+  const channel = followupChannel(typeKey);
+  // The channel the follow-up's type names (the same rule as the clients list); anything unknown is a call.
+  const main = channel === 'whatsapp'
+    ? <Button icon={<icons.whatsapp />} disabledReason={view.phone ? undefined : t.noPhone} onClick={onWhatsApp}>{t.message}</Button>
+    : <Button icon={<icons.phone />} disabledReason={phoneHref ? undefined : t.noPhone} onClick={() => { if (phoneHref) window.location.href = phoneHref; }}>{t.callNow}</Button>;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      {/* Identity */}
-      <Card title={isAr ? 'هوية العميل' : 'Client identity'}>
-        <Row label={isAr ? 'معرف العميل' : 'Client ID'}>{view.clientId ?? <Dash />}</Row>
-        <Row label={isAr ? 'الاسم' : 'Name'}>{view.name ?? <Dash />}</Row>
-        <Row label={isAr ? 'الجوال' : 'Phone'}><span dir="ltr">{view.phone ?? '—'}</span></Row>
-        <Row label={isAr ? 'مستشار المبيعات' : 'Sales Consultant'}>{view.ownerName ?? <Dash />}</Row>
-        <Row label={isAr ? 'المرحلة' : 'Stage'}>{view.stageLabel ?? <Dash />}</Row>
-        <Row label={isAr ? 'الحالة' : 'Status'}>{view.statusLabel ?? <Dash />}</Row>
-      </Card>
-
-      {/* Lifecycle summary */}
-      <Card title={isAr ? 'ملخص دورة الحياة' : 'Lifecycle summary'}>
-        <div className="mb-2 inline-flex items-center gap-2">
-          <span className="rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ backgroundColor: `${health.color}24`, color: health.color }}>
-            {isAr ? health.label_ar : health.label_en}
-          </span>
-        </div>
-        <p className="text-sm leading-relaxed text-charcoal/70">{lifecycleHealthExplanation(view.lifecycleHealth, isAr)}</p>
-      </Card>
-
-      {/* Marketing acquisition — where this client came from, resolved live
-        * through the Ad. Self-hides when the client has no recorded acquisition. */}
-      {clientsModelId && (
-        <div className="lg:col-span-2">
-          <ClientAcquisitionPanel modelId={clientsModelId} recordId={view.id} variant="cockpit" />
+    <section className={`client-page__card client-page__next${late ? ' client-page__next--late' : ''}`} aria-labelledby="client-next-title">
+      <div className="client-page__row">
+        <p className="client-page__kicker">{t.nextStep}</p>
+        {late
+          ? <StatusChip tone="danger">{lateBy ? <Num>{lateBy}</Num> : t.late}</StatusChip>
+          : Number.isFinite(dueAt) && <span className="client-page__meta"><Num>{t.due(formatFull(new Date(dueAt), new Date(now), language))}</Num></span>}
+      </div>
+      <h2 id="client-next-title" className="client-page__next-title">{title}</h2>
+      {why && <p className="client-page__why">{why}</p>}
+      <div className="client-page__actions">{main}</div>
+      {view.nextFollowupId && (
+        <div className="client-page__after">
+          {channel === 'call' && <p className="client-page__kicker">{t.afterCall}</p>}
+          <Button tone="secondary" icon={<icons.tasks />} onClick={onOpenFollowup}>{channel === 'call' ? t.recordResult : t.openFollowup}</Button>
         </div>
       )}
+    </section>
+  );
+}
 
-      {/* Next action */}
-      <Card
-        title={isAr ? 'الإجراء التالي' : 'Next action'}
-        action={
-          view.nextFollowupId ? (
-            <button
-              type="button"
-              onClick={() => navigate(`/model/followups/${view.nextFollowupId}?returnTo=${encodeURIComponent(returnTo)}`)}
-              className="inline-flex items-center gap-1 text-xs font-bold text-copper hover:underline"
-            >
-              <ListChecks size={13} /> {isAr ? 'افتح المتابعة' : 'Open follow-up'}
-            </button>
-          ) : undefined
-        }
-      >
-        <Row label={isAr ? 'النوع' : 'Type'}>{nextActionTypeLabel(view.nextActionType, isAr) ?? <Dash />}</Row>
-        <Row label={isAr ? 'الاستحقاق' : 'Due'}>
-          <span className={overdue ? 'font-bold text-[#B5462F]' : ''}>{formatRelative(view.nextActionDueAt, isAr, now) ?? <Dash />}</span>
-        </Row>
-        {!view.nextFollowupId && (
-          <p className="mt-2 text-xs text-charcoal/50">{isAr ? 'لا توجد متابعة مفتوحة.' : 'No open follow-up.'}</p>
-        )}
-      </Card>
+/** Last activity and the latest WhatsApp: the computer side column, or the end of the phone overview (L2.4). */
+export function LatestActivity({ view, ctx, onWhatsApp, now = Date.now() }: { view: ClientView; ctx: ClientViewCtx; onWhatsApp: () => void; now?: number }) {
+  const language = useStandardLanguage();
+  const t = TEXT[language];
+  const isAr = language === 'ar';
+  const chat = latestChat(ctx, view.id, view.phone);
+  const last = formatRelative(view.lastActivityAt, isAr, now);
+  return (
+    <section className="client-page__card" aria-labelledby="client-latest-title">
+      <h2 id="client-latest-title" className="client-page__kicker">{t.latest}</h2>
+      <p className="client-page__line">
+        <span className="client-page__label">{t.lastActivity}</span>
+        <span className="client-page__value">{last ? <Num>{last}</Num> : t.never}</span>
+      </p>
+      {chat ? (
+        <button type="button" className="client-page__chat" onClick={onWhatsApp}>
+          <span className="client-page__chat-head">
+            <icons.whatsapp className="client-page__icon" />
+            <span>{t.whatsapp}</span>
+            {chat.at && <span className="client-page__meta"><Num>{formatRelative(chat.at, isAr, now) ?? ''}</Num></span>}
+          </span>
+          {chat.preview && <span className="client-page__chat-text">{chat.preview}</span>}
+        </button>
+      ) : <p className="client-page__empty">{t.noChat}</p>}
+    </section>
+  );
+}
 
-      {/* Latest activity + communication */}
-      <Card title={isAr ? 'آخر نشاط وتواصل' : 'Latest activity & communication'}>
-        <Row label={isAr ? 'آخر نشاط' : 'Last activity'}>{formatRelative(view.lastActivityAt, isAr, now) ?? <Dash />}</Row>
-        {chat ? (
-          <button type="button" onClick={onOpenWhatsApp} className="mt-2 w-full rounded-lg bg-[#25D366]/8 p-2.5 text-start transition hover:bg-[#25D366]/15">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#128C7E]">
-              <MessageCircle size={13} /> {isAr ? 'آخر رسالة واتساب' : 'Latest WhatsApp'}
-              <span className="font-normal text-charcoal/50">{formatRelative(chat.at, isAr, now) ?? ''}</span>
-            </div>
-            {chat.preview && <p className="mt-1 line-clamp-2 text-xs text-charcoal/70">{chat.preview}</p>}
-          </button>
-        ) : (
-          <p className="mt-2 text-xs text-charcoal/50">{isAr ? 'لا توجد محادثة واتساب محمّلة.' : 'No WhatsApp conversation loaded.'}</p>
-        )}
-      </Card>
+/**
+ * The client page's first screen on SPEC L2: the next step, what they want («تبحث عن»), then what was sent or done.
+ * Everything here is read from what the store already holds; it saves nothing itself.
+ */
+export default function OverviewTab({ view, ctx, canEdit, showLatest, now = Date.now(), phoneHref, onWhatsApp, onOpenFollowup, onNewFollowup, onOpenProfile, onOpenActivity }: OverviewTabProps) {
+  const language = useStandardLanguage();
+  const t = TEXT[language];
+  const isAr = language === 'ar';
+  const navigate = useNavigate();
+  const optionsPending = useModelsPending(OPTIONS_MODELS);
+  const optionsModel = ctx.models.find((m) => m.name === 'client_property_options');
+  const options = (optionsModel ? ctx.records[optionsModel.id] ?? [] : [])
+    .filter((r) => r.data.client_id === view.id)
+    .sort((a, b) => OPTION_ORDER.indexOf(String(a.data.status ?? 'suitable') as ClientOptionStatus) - OPTION_ORDER.indexOf(String(b.data.status ?? 'suitable') as ClientOptionStatus));
+  // What was done: the options are listed above and the open next step is the card at the top, so neither repeats here.
+  const recent = buildClientTimeline(ctx, view.id, { excludeModelNames: ['client_property_options'] })
+    .filter((item) => item.id !== view.nextFollowupId && !(item.date && Date.parse(item.date) > now))
+    .slice(0, 3);
+  const wants = wantsSentence(view, language);
 
-      {/* Preference summary */}
-      <Card title={isAr ? 'ملخص التفضيلات' : 'Preference summary'}>
-        <Row label={isAr ? 'نوع الوحدة' : 'Unit type'}>{view.preferredUnitType.length ? view.preferredUnitType.join('، ') : <Dash />}</Row>
-        <Row label={isAr ? 'الميزانية' : 'Budget'}>{formatBudget(view.budget, isAr) ?? <Dash />}</Row>
-        <Row label={isAr ? 'المدينة' : 'City'}>{view.preferredCity ?? <Dash />}</Row>
-        <Row label={isAr ? 'الحي' : 'District'}>{view.preferredDistrict ?? <Dash />}</Row>
-        <Row label={isAr ? 'المناطق المطلوبة' : 'Wanted areas'}>{view.locationAreas.length ? view.locationAreas.join(isAr ? '، ' : ', ') : <Dash />}</Row>
-        <Row label={isAr ? 'مشاريع في الخيارات' : 'Projects in options'}>{optionsPending ? '…' : view.preferredProjects.length || <Dash />}</Row>
-        {!MARKET_LISTINGS_ARCHIVED && (
-          <Row label={isAr ? 'إعلانات في الخيارات' : 'Listings in options'}>{optionsPending ? '…' : view.preferredMarketListings.length || <Dash />}</Row>
-        )}
-      </Card>
+  return (
+    <div className="client-page__overview">
+      <NextStep view={view} ctx={ctx} canEdit={canEdit} now={now} phoneHref={phoneHref} onWhatsApp={onWhatsApp} onOpenFollowup={onOpenFollowup} onNewFollowup={onNewFollowup} />
 
-      {/* Recent related records */}
-      <Card
-        title={isAr ? 'أحدث السجلات المرتبطة' : 'Recent related records'}
-        action={
-          recent.length ? (
-            <button type="button" onClick={onOpenTimeline} className="text-xs font-bold text-copper hover:underline">
-              {isAr ? 'الجدول الزمني' : 'Timeline'}
-            </button>
-          ) : undefined
-        }
-      >
-        {recent.length === 0 ? (
-          <p className="text-xs text-charcoal/50">{isAr ? 'لا توجد سجلات مرتبطة محمّلة.' : 'No related records loaded.'}</p>
-        ) : (
-          <ul className="divide-y divide-sand/30">
-            {recent.map((item) => (
-              <li key={`${item.modelName}-${item.id}`}>
-                <button type="button" onClick={() => navigate(item.href)} className="flex w-full items-center justify-between gap-2 py-2 text-start transition hover:opacity-80">
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-charcoal/85">{item.typeLabel}{item.status ? ` · ${item.status}` : ''}</span>
-                    {item.summary && <span className="block truncate text-xs text-charcoal/50">{item.summary}</span>}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1 text-xs text-charcoal/50">
-                    {formatRelative(item.date, isAr, now) ?? ''}
-                    <Chevron size={14} />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      <section className="client-page__card" aria-labelledby="client-wants-title">
+        <h2 id="client-wants-title" className="client-page__kicker">{t.wants}</h2>
+        {wants
+          ? <p className="client-page__sentence">{wants}</p>
+          : <p className="client-page__empty">{t.wantsUnknown}</p>}
+        <div className="client-page__actions">
+          <Button tone="quiet" onClick={() => onOpenProfile('preferences')}>{!wants && canEdit ? t.addPreferences : t.viewPreferences}</Button>
+        </div>
+      </section>
+
+      <section className="client-page__card" aria-labelledby="client-sent-title">
+        <h2 id="client-sent-title" className="client-page__kicker">{t.sent}</h2>
+        <h3 className="client-page__subtitle">{t.options}{!optionsPending && options.length > 0 && <> · <Num>{options.length}</Num></>}</h3>
+        {optionsPending
+          ? <p className="client-page__empty" role="status">{t.optionsLoading}</p>
+          : options.length
+            ? (
+              <ul className="client-page__list">
+                {options.slice(0, 5).map((option) => {
+                  const status = String(option.data.status ?? 'suitable') as ClientOptionStatus;
+                  const meta = CLIENT_OPTION_STATUS_META[status];
+                  const source = option.data.source_type === 'unit' ? 'units' : option.data.source_type === 'market_listing' ? 'market_listings' : 'all_projects';
+                  const href = `/model/${source}/${String(option.data.source_id)}`;
+                  return (
+                    <li key={option.id}>
+                      <Link className="client-page__item" to={href} onClick={openLink(navigate, href)}>
+                        <span className="client-page__item-name">{String(option.data.source_name || t.unnamedOption)}</span>
+                        <StatusChip tone={OPTION_TONE[status] ?? 'quiet'}>{meta ? (isAr ? meta.ar : meta.en) : status}</StatusChip>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+            : <p className="client-page__empty">{t.noOptions}</p>}
+
+        <h3 className="client-page__subtitle">{t.done}</h3>
+        {recent.length
+          ? (
+            <ul className="client-page__list">
+              {recent.map((item) => (
+                <li key={`${item.modelName}-${item.id}`}>
+                  <Link className="client-page__item" to={item.href} onClick={openLink(navigate, item.href)}>
+                    <span className="client-page__item-text">
+                      <span className="client-page__item-name">{item.typeLabel}{item.status ? ` · ${item.status}` : ''}</span>
+                      {item.summary && !RAW_VALUE.test(item.summary) && <span className="client-page__item-summary">{item.summary}</span>}
+                    </span>
+                    <span className="client-page__meta"><Num>{formatRelative(item.date, isAr, now) ?? ''}</Num></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )
+          : <p className="client-page__empty">{t.noDone}</p>}
+        <div className="client-page__actions">
+          <Button tone="quiet" icon={<icons.activity />} onClick={onOpenActivity}>{t.allActivity}</Button>
+        </div>
+      </section>
+
+      {showLatest && <LatestActivity view={view} ctx={ctx} onWhatsApp={onWhatsApp} now={now} />}
+
+      <div className="client-page__full">
+        <Button tone="secondary" icon={<icons.fileText />} onClick={() => onOpenProfile()}>{t.fullFile}</Button>
+      </div>
     </div>
   );
 }

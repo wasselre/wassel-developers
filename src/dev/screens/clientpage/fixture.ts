@@ -1,0 +1,102 @@
+import { SEED_MODELS } from '@/data/seedModels';
+import type { GrantScope, MyAccess } from '@/lib/access/types';
+import type { AppRecord, Profile, User } from '@/types';
+
+/**
+ * Synthetic data for the client page (Client 360) preview and its rendered check. Labelled sample people and clients
+ * only: no real contacts, no credentials. Modelled on src/dev/designStandardScreensFixture.ts.
+ */
+export type ClientPageStatus = 'ready' | 'loading' | 'empty' | 'failed' | 'no-access';
+export type ClientPageAccess = 'edit' | 'view';
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+export const CLIENT_PAGE_REP_ID = id(1);
+/** A call that is two hours late, with preferences and two options sent. */
+export const CLIENT_LATE_CALL = id(201);
+/** A new client: no next step, no preferences, nothing sent. */
+export const CLIENT_NO_NEXT = id(202);
+/** A WhatsApp follow-up due tomorrow, and no mobile number saved. */
+export const CLIENT_WHATSAPP = id(203);
+/** A client nobody has (the empty state: not found). */
+export const CLIENT_MISSING = id(299);
+
+function access(status: ClientPageStatus, level: ClientPageAccess): MyAccess {
+  const permissions: Record<string, GrantScope> = status === 'no-access' ? {}
+    : level === 'view' ? { 'clients.view': 'own' }
+      : { 'clients.view': 'own', 'clients.edit': 'own' };
+  return {
+    user_id: CLIENT_PAGE_REP_ID,
+    is_owner: false,
+    kinds: [],
+    model_grants: [{ model: 'clients', kind: 'sales', view: 'clients.view', edit: 'clients.edit', delete: 'clients.delete', hidden: false, guarded: {} }],
+    workspaces: [{ id: id(30), kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions }],
+  };
+}
+
+export function buildClientPageFixture({ status = 'ready', access: level = 'edit', now = Date.now() }: {
+  status?: ClientPageStatus;
+  access?: ClientPageAccess;
+  now?: number;
+} = {}) {
+  const models = structuredClone(SEED_MODELS);
+  const model = (name: string) => models.find((m) => m.name === name)!;
+  const records: Record<string, AppRecord[]> = Object.fromEntries(models.map((m) => [m.id, []]));
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const row = (name: string, n: number, data: Record<string, unknown>) => {
+    const record = { id: id(n), model_id: model(name).id, data, created_at: at(-24 * 40), updated_at: at(-1), version: 1 } as AppRecord;
+    records[record.model_id]!.push(record);
+    return record;
+  };
+
+  row('all_projects', 101, { project_name: 'مشروع تجريبي أ', project_status: 'متاح' });
+  row('all_projects', 102, { project_name: 'مشروع تجريبي ب', project_status: 'متاح' });
+
+  row('clients', 201, {
+    client_name: 'سارة · عميلة تجريبية', client_id: 'TEST-201', phone_number: '+966500000201', client_owner: CLIENT_PAGE_REP_ID,
+    client_stage: 'الاتصال لحجز موعد', client_status: 'مهتم', preferred_unit_type: ['شقة'], budget: { min: 1_000_000, max: 1_500_000 },
+    main_project_id: id(101), next_action_type: 'appointment_booking_call', next_action_due_at: at(-2), next_followup_id: id(301),
+    lifecycle_health: 'overdue', last_activity_at: at(-26),
+    notes: [{ id: id(801), text: 'تشتري لوالديها؛ تفضل دوراً منخفضاً.', author_id: CLIENT_PAGE_REP_ID, created_at: at(-30) }],
+  });
+  row('clients', 202, {
+    client_name: 'عميل جديد · نموذج', client_id: 'TEST-202', phone_number: '+966500000202', client_owner: CLIENT_PAGE_REP_ID,
+    client_stage: 'جديد', client_status: 'جديد',
+  });
+  row('clients', 203, {
+    client_name: 'هند · عميلة تجريبية', client_id: 'TEST-203', client_owner: CLIENT_PAGE_REP_ID,
+    client_stage: 'موعد زيارة', client_status: 'متابعة', preferred_unit_type: ['فيلا'], budget: { min: null, max: 3_000_000 },
+    next_action_type: 'whatsapp_follow_up', next_action_due_at: at(26), next_followup_id: id(303), lifecycle_health: 'on_track',
+    last_activity_at: at(-4),
+  });
+
+  row('followups', 301, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'open', scheduled_datetime: at(-2), sales_rep: CLIENT_PAGE_REP_ID, notes: 'سألت أمس عن دفعة أولى أقل من 10%' });
+  row('followups', 302, { client_id: id(201), followup_type: ['appointment_booking_call'], followup_status: 'completed', call_result: 'no_answer', actual_datetime: at(-26), sales_rep: CLIENT_PAGE_REP_ID });
+  row('followups', 303, { client_id: id(203), followup_type: ['whatsapp_follow_up'], followup_status: 'open', scheduled_datetime: at(26), sales_rep: CLIENT_PAGE_REP_ID });
+  row('appointments', 401, { client_id: id(203), appointment_date: at(50), appointment_status: 'confirmed', sales_rep: CLIENT_PAGE_REP_ID });
+  row('client_property_options', 501, { client_id: id(201), source_type: 'project', source_id: id(101), source_name: 'مشروع تجريبي أ', status: 'interested', added_from: 'manual' });
+  row('client_property_options', 502, { client_id: id(201), source_type: 'project', source_id: id(102), source_name: 'مشروع تجريبي ب', status: 'presented', added_from: 'manual' });
+  row('chats', 601, { client_link: id(201), phone: '+966500000201', kind: 'direct', last_message_preview: 'هل الدفعة الأولى أقل من 10%؟', last_message_at: at(-26) });
+
+  // Loading: the login read has not landed yet, so no client is in the store.
+  if (status === 'loading') records[model('clients').id] = [];
+  const finalModels = status === 'failed' ? models.filter((m) => m.name !== 'clients') : models;
+  const stamp = at(-24 * 120);
+  const users = [
+    { id: CLIENT_PAGE_REP_ID, name_ar: 'مستشار تجريبي', name_en: 'Sample rep' },
+  ].map((user) => ({ ...user, email: 'rep@example.invalid', profile_id: id(10), role_assignments: [], is_active: true, created_at: stamp, updated_at: stamp })) as User[];
+  const permissions = status === 'no-access' ? [] : level === 'view' ? ['view'] : ['view', 'edit', 'create'];
+  const profile = {
+    id: id(10), label_ar: 'عضو فريق', label_en: 'Team member', is_admin: false, is_system: false,
+    model_permissions: models.map((m) => ({ model_id: m.id, permissions })), created_at: stamp, updated_at: stamp,
+  } as Profile;
+
+  return {
+    models: finalModels,
+    records,
+    users,
+    profiles: [profile],
+    currentUserId: CLIENT_PAGE_REP_ID,
+    initialized: status !== 'loading',
+    access: access(status, level),
+  };
+}

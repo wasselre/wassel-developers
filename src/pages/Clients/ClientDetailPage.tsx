@@ -1,10 +1,27 @@
 import '@/pages/Sales/sales.css';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import './ClientDetailPage.css';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, LayoutGrid, Clock, Link2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Calculator, Compass } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { useCanViewRecord, useCanEditRecord } from '@/hooks/usePermission';
+import { useCanAccessPage, useCanViewRecord, useCanEditRecord } from '@/hooks/usePermission';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
+import { telUrl } from '@/lib/phone';
+import { serviceOn } from '@/lib/services';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { phone as formatPhone } from '@/components/ui/standard/format';
+import { backIcon, icons } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { RecordContactBar, type RecordContactBarProps } from '@/components/ui/standard/RecordContactBar';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { StageBar } from '@/components/ui/standard/StageBar';
+import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 // The generic form (?generic=1) is ~550 KB; the client workspace rarely opens it.
 const RecordFormPage = lazy(() => import('@/pages/Records/RecordFormPage'));
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
@@ -12,17 +29,94 @@ import { resolveClientView, isGenericMode, allFields, nonEmptyString, type Clien
 import { profileDestination, type ProfileTabKey } from './lib/profileNavigation';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { useClientWhatsApp } from './lib/useClientWhatsApp';
-import DetailHeader from './components/DetailHeader';
+import OverviewTab, { LatestActivity } from './components/tabs/OverviewTab';
 import ProfileTab from './components/tabs/ProfileTab';
 import ActivityTab from './components/tabs/ActivityTab';
 import LinkedRecordsTab from './components/tabs/LinkedRecordsTab';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 
-const TABS = [
-  { key: 'profile', label_ar: 'ملف العميل', label_en: 'Profile', icon: LayoutGrid },
-  { key: 'activity', label_ar: 'النشاط', label_en: 'Activity', icon: Clock },
-  { key: 'linked', label_ar: 'السجلات المرتبطة', label_en: 'Linked records', icon: Link2 },
-] as const;
+type ClientTabKey = 'overview' | ProfileTabKey;
+/** The phone contact bar's height (Frame.css .standard-contact-bar--bar), kept clear for the undo bar. */
+const PHONE_CONTACT_BAR = 64;
+
+const TEXT = {
+  ar: {
+    tabs: 'أقسام ملف العميل',
+    overview: 'نظرة عامة',
+    profile: 'ملف العميل',
+    activity: 'النشاط',
+    linked: 'السجلات المرتبطة',
+    back: 'رجوع',
+    backToWorkspace: 'العودة إلى ملف العميل',
+    unnamed: 'عميل بدون اسم',
+    noConsultant: 'بدون مستشار',
+    retired: 'متقاعد',
+    tools: 'الأدوات',
+    toolsTitle: 'أدوات العميل',
+    contact: 'التواصل مع العميل',
+    nextFollowup: 'المتابعة التالية',
+    noFollowup: 'لا توجد متابعة مفتوحة.',
+    financing: 'حاسبة التمويل',
+    findProjects: 'الباحث عن المشاريع',
+    followup: 'متابعة جديدة',
+    appointment: 'موعد جديد',
+    advanced: 'العرض المتقدم',
+    advancedHint: 'فتح نموذج السجل الكامل (تعديل وحذف)',
+    retire: 'تقاعد',
+    retireHint: 'يُخفى العميل من القوائم والأعداد دون حذفه، ويظهر تلقائيًا إذا راسلنا.',
+    unretire: 'إعادة تنشيط',
+    noEdit: 'تحتاج صلاحية تعديل هذا العميل.',
+    noPhone: 'لا يوجد رقم جوال لهذا العميل.',
+    noAppointment: 'لا يمكنك إضافة موعد: تحتاج صلاحية تعديل هذا العميل.',
+    retiredDone: (name: string) => `أخفينا ${name} من القوائم والأعداد`,
+    unretiredDone: (name: string) => `أعدنا تنشيط ${name}`,
+    followupCreated: 'تم إنشاء المتابعة',
+    appointmentCreated: 'تم إنشاء الموعد',
+    loading: 'جارٍ تحميل ملف العميل',
+    failed: 'تعذّر فتح ملف العميل: إعداد العملاء غير موجود. لم يتغير شيء. أعد المحاولة أو اطلب المساعدة من مدير مساحة العمل.',
+    notFound: 'العميل غير موجود. ربما أُزيل أو أن الرابط غير صحيح.',
+    backToClients: 'رجوع إلى العملاء',
+    noAccess: 'لا تملك صلاحية عرض هذا العميل',
+  },
+  en: {
+    tabs: 'Client profile sections',
+    overview: 'Overview',
+    profile: 'Profile',
+    activity: 'Activity',
+    linked: 'Linked records',
+    back: 'Back',
+    backToWorkspace: 'Back to client workspace',
+    unnamed: 'Unnamed client',
+    noConsultant: 'No consultant',
+    retired: 'Retired',
+    tools: 'Tools',
+    toolsTitle: 'Client tools',
+    contact: 'Contact the client',
+    nextFollowup: 'Next follow-up',
+    noFollowup: 'No open follow-up.',
+    financing: 'Financing',
+    findProjects: 'Find projects',
+    followup: 'Follow-up',
+    appointment: 'Appointment',
+    advanced: 'Advanced view',
+    advancedHint: 'Open the full record form (edit & delete)',
+    retire: 'Retire',
+    retireHint: 'Retire this client: they will be hidden from lists and counts (not deleted), and will reappear automatically if they message us.',
+    unretire: 'Un-retire',
+    noEdit: 'You need permission to edit this client.',
+    noPhone: 'This client has no mobile number.',
+    noAppointment: 'You cannot add an appointment: you need permission to edit this client.',
+    retiredDone: (name: string) => `Client retired: ${name}`,
+    unretiredDone: (name: string) => `Client un-retired: ${name}`,
+    followupCreated: 'Follow-up created',
+    appointmentCreated: 'Appointment created',
+    loading: 'Loading the client',
+    failed: 'Clients model not found. Nothing changed. Try again, or ask your workspace manager.',
+    notFound: 'Client not found. It may have been removed, or the link is wrong.',
+    backToClients: 'Back to clients',
+    noAccess: 'You do not have permission to view this client',
+  },
+} as const;
 
 /** Find the slug on `targetModel` that links back to clients (for create prefill). */
 function clientLookupSlug(modelId: string | undefined, models: ClientViewCtx['models'], clientsModelId: string): string | null {
@@ -31,14 +125,21 @@ function clientLookupSlug(modelId: string | undefined, models: ClientViewCtx['mo
   return allFields(m).find((f) => f.type === 'lookup' && f.lookup_model_id === clientsModelId)?.name ?? null;
 }
 
+/** `?tab=` as today (profileDestination keeps the old eleven tabs' links), with no tab opening the overview. */
+function tabDestination(requested: string | null): { tab: ClientTabKey; section?: string } {
+  if (!requested || requested === 'overview') return { tab: 'overview' };
+  return profileDestination(requested);
+}
+
 /**
- * Custom Client 360 cockpit — replaces the generic record form for clients.
+ * Custom Client 360 cockpit — replaces the generic record form for clients, on the SPEC L2 record page: who the
+ * client is, the next step, what they want, what was sent or done; contact actions in the phone bottom bar or the
+ * computer side column; every field one tap away.
  *
  * Route usage passes NO props (reads the id from the URL). It can also be
  * embedded as an overlay (e.g. from the WhatsApp chat) by passing `clientId`
- * + `onClose`: the id then comes from the prop and the header's Back button
- * closes the overlay instead of navigating. All embedded behaviour is gated on
- * `onClose` being set, so the route usage is byte-identical.
+ * + `onClose`: the id then comes from the prop and Back closes the overlay
+ * instead of navigating. All embedded behaviour is gated on `onClose` being set.
  */
 export default function ClientDetailPage({ clientId, onClose }: { clientId?: string; onClose?: () => void } = {}) {
   const { recordId: routeRecordId } = useParams();
@@ -52,12 +153,19 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const records = useAppStore((s) => s.records);
   const users = useAppStore((s) => s.users);
   const language = useAppStore((s) => s.language);
+  const initialized = useAppStore((s) => s.initialized);
   const currentUserId = useAppStore((s) => s.currentUserId);
   const addToast = useAppStore((s) => s.addToast);
   const retireClient = useAppStore((s) => s.retireClient);
   const unretireClient = useAppStore((s) => s.unretireClient);
   const isAr = language === 'ar';
+  const lang = useStandardLanguage();
+  const t = TEXT[lang];
+  const direction = standardDirection(lang);
+  const Back = backIcon(direction);
+  const narrow = useNarrowScreen();
   const backTarget = useReturnTarget('clients');
+  const { run } = useUndoableAction();
 
   const generic = isGenericMode(searchParams);
 
@@ -69,6 +177,8 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
 
   const canView = useCanViewRecord(clientsModel ?? undefined, client ?? undefined);
   const canEdit = useCanEditRecord(clientsModel ?? undefined, client ?? undefined);
+  // The financing calculator reads salary and debt data: only for profiles granted its page (as the old quick actions).
+  const canFinance = useCanAccessPage('financing_calculator');
 
   const translationVersion = useRecordTranslationVersion();
   const ctx: ClientViewCtx = useMemo(
@@ -80,11 +190,11 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const view = useMemo(() => (client ? resolveClientView(client, ctx) : null), [client, ctx]);
 
   const requestedTab = searchParams.get('tab');
-  const destination = profileDestination(requestedTab);
-  const [activeTab, setActiveTab] = useState<ProfileTabKey>(destination.tab);
+  const destination = tabDestination(requestedTab);
+  const [activeTab, setActiveTab] = useState<ClientTabKey>(destination.tab);
   const [section, setSection] = useState(destination.section);
   useEffect(() => {
-    const next = profileDestination(requestedTab);
+    const next = tabDestination(requestedTab);
     setActiveTab(next.tab);
     setSection(next.section);
   }, [requestedTab, recordId]);
@@ -93,7 +203,22 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   }, [activeTab, section, client?.id]);
   const [showFollowupModal, setShowFollowupModal] = useState(false);
   const [showApptModal, setShowApptModal] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const tabsRef = useRef<HTMLDivElement>(null);
   const { openWhatsApp } = useClientWhatsApp();
+  // The phone contact bar replaces the menu at the bottom (L2.4, F4): the undo bar is lifted above it, as StandardFrame does.
+  const contactBarAtBottom = narrow && !embedded && !generic;
+  useLayoutEffect(() => {
+    if (!contactBarAtBottom || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const before = root.style.getPropertyValue('--standard-frame-bottom');
+    root.style.setProperty('--standard-frame-bottom', `${PHONE_CONTACT_BAR}px`);
+    return () => {
+      if (before) root.style.setProperty('--standard-frame-bottom', before);
+      else root.style.removeProperty('--standard-frame-bottom');
+    };
+  }, [contactBarAtBottom]);
 
   // Advanced view (`?generic=1`) — the raw record form, incl. the permission-gated
   // delete button. A slim bar on top routes back to the workspace view.
@@ -105,34 +230,37 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     };
     return (
       <div>
-        <div className="mx-auto max-w-[1500px] px-4 pt-4 sm:px-6">
-          <button
-            type="button"
-            onClick={backToWorkspace}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-copper/10 px-3 py-1.5 text-sm font-bold text-copper transition hover:bg-copper/20"
-          >
-            <ArrowLeft size={15} className={isAr ? 'rotate-180' : ''} />
-            {isAr ? 'العودة إلى ملف العميل' : 'Back to client workspace'}
-          </button>
+        <div className="client-page__generic-bar" dir={direction}>
+          <Button tone="secondary" icon={<Back />} onClick={backToWorkspace}>{t.backToWorkspace}</Button>
         </div>
         <Suspense fallback={null}><RecordFormPage /></Suspense>
       </div>
     );
   }
-  if (!clientsModel) return <div className="p-6 text-terracotta">{isAr ? 'نموذج العملاء غير موجود' : 'Clients model not found'}</div>;
-  if (!client || !view) return <div className="p-6 text-terracotta">{isAr ? 'العميل غير موجود' : 'Client not found'}</div>;
-  if (!canView) return <div className="p-6 text-terracotta">{isAr ? 'لا تملك صلاحية عرض هذا العميل' : 'You do not have permission to view this client'}</div>;
+
+  const goBack = () => {
+    if (embedded) onClose?.();
+    else navigate(backTarget);
+  };
+  const status: ScreenStatus = !clientsModel ? (initialized ? 'failed' : 'loading')
+    : !client || !view ? (initialized ? 'empty' : 'loading')
+      : !canView ? 'no-access'
+        : 'ready';
+  const ready = status === 'ready' && client && view && clientsModel;
+  const name = view?.name ?? t.unnamed;
 
   // Phones for the Call History panel (every phone-type field on the client).
-  const phones = phoneFieldSlugs(clientsModel)
-    .map((slug) => nonEmptyString(client.data[slug]))
-    .filter((p): p is string => !!p);
-
+  const phones = clientsModel && client
+    ? phoneFieldSlugs(clientsModel).map((slug) => nonEmptyString(client.data[slug])).filter((p): p is string => !!p)
+    : [];
   const followupsModelId = models.find((m) => m.name === 'followups')?.id;
   const appointmentsModelId = models.find((m) => m.name === 'appointments')?.id;
-  const fuClientSlug = clientLookupSlug(followupsModelId, models, clientsModel.id);
-  const apptClientSlug = clientLookupSlug(appointmentsModelId, models, clientsModel.id);
+  const fuClientSlug = clientsModel ? clientLookupSlug(followupsModelId, models, clientsModel.id) : null;
+  const apptClientSlug = clientsModel ? clientLookupSlug(appointmentsModelId, models, clientsModel.id) : null;
+  const phoneHref = telUrl(view?.phone);
+
   const openFullForm = () => {
+    if (!client) return;
     if (embedded) {
       onClose?.();
       navigate(`/model/clients/${client.id}?generic=1`);
@@ -142,67 +270,176 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
     sp.set('generic', '1');
     navigate({ pathname: location.pathname, search: sp.toString() });
   };
+  const openTab = (tab: ClientTabKey, nextSection?: string) => {
+    setActiveTab(tab);
+    setSection(nextSection);
+    if (!nextSection) tabsRef.current?.scrollIntoView?.({ block: 'start' });
+  };
+  const openNextFollowup = () => {
+    if (view?.nextFollowupId) navigate(`/model/followups/${view.nextFollowupId}`);
+  };
+  const whatsApp = () => {
+    if (!client || !view) return;
+    if (!view.phone) {
+      setNotice(t.noPhone);
+      return;
+    }
+    setNotice('');
+    openWhatsApp(client.id, view.phone);
+  };
+  const newFollowup = () => {
+    if (!canEdit) return;
+    setNotice('');
+    setShowFollowupModal(true);
+  };
+  const toggleRetire = async () => {
+    if (!client || !view) return;
+    // An undoable change happens at once and offers «تراجع» (P3.1, P5.2): un-retire undoes a retire, and back.
+    if (view.isRetired) {
+      await run({ action: async () => { await unretireClient(client.id); }, undo: async () => { await retireClient(client.id); }, message: t.unretiredDone(name) });
+      return;
+    }
+    await run({ action: async () => { await retireClient(client.id); }, undo: async () => { await unretireClient(client.id); }, message: t.retiredDone(name) });
+  };
+  /** Closes the tools sheet first, so a form never opens on top of it (P3.6). */
+  const fromTools = (action: () => void | Promise<void>) => () => {
+    setToolsOpen(false);
+    return action();
+  };
+
+  const contact: Omit<RecordContactBarProps, 'placement'> = phoneHref
+    ? {
+      call: { href: phoneHref, onClick: () => setNotice('') },
+      whatsapp: { onClick: whatsApp, opensDialog: true },
+      appointment: { onClick: () => { if (canEdit) { setNotice(''); setShowApptModal(true); } else setNotice(t.noAppointment); }, opensDialog: canEdit },
+      activity: { onClick: () => openTab('activity') },
+      file: { onClick: () => openTab('profile') },
+    }
+    : {
+      call: { onClick: () => setNotice(t.noPhone) },
+      whatsapp: { onClick: whatsApp },
+      appointment: { onClick: () => { if (canEdit) { setNotice(''); setShowApptModal(true); } else setNotice(t.noAppointment); }, opensDialog: canEdit },
+      activity: { onClick: () => openTab('activity') },
+      file: { onClick: () => openTab('profile') },
+    };
+
+  const context = view
+    ? [view.clientId, view.phone ? formatPhone(view.phone) : null, view.ownerName ?? t.noConsultant].filter((part): part is string => !!part)
+    : [];
+  const subtitle = context.length
+    ? context.map((part, index) => <span key={`${part}-${index}`}>{index > 0 && ' · '}<Num>{part}</Num></span>)
+    : undefined;
+
+  const tabs = ready ? [
+    {
+      key: 'overview',
+      label: t.overview,
+      content: (
+        <OverviewTab
+          view={view}
+          ctx={ctx}
+          canEdit={canEdit}
+          showLatest={narrow}
+          phoneHref={phoneHref}
+          onWhatsApp={whatsApp}
+          onOpenFollowup={openNextFollowup}
+          onNewFollowup={newFollowup}
+          onOpenProfile={(next) => openTab('profile', next)}
+          onOpenActivity={() => openTab('activity')}
+        />
+      ),
+    },
+    { key: 'profile', label: t.profile, content: <ProfileTab client={client} model={clientsModel} view={view} ctx={ctx} isAr={isAr} canEdit={canEdit} section={section} onOpenFullForm={openFullForm} /> },
+    { key: 'activity', label: t.activity, content: <ActivityTab key={`${client.id}-${section ?? 'timeline'}`} view={view} ctx={ctx} modelId={clientsModel.id} phones={phones} isAr={isAr} initialSection={section} /> },
+    { key: 'linked', label: t.linked, content: <LinkedRecordsTab key={`${client.id}-${section ?? 'records'}`} client={client} isAr={isAr} canEdit={canEdit} section={section} /> },
+  ] : [];
+
+  const showSide = !narrow;
+  const bottomBar = contactBarAtBottom;
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-4 p-4 sm:p-6">
-
-      <DetailHeader
-        compact
-        canEdit={canEdit}
-        view={view}
-        isAr={isAr}
-        returnTo={backTarget}
-        onBack={embedded ? onClose : undefined}
-        onWhatsApp={() => openWhatsApp(client.id, view.phone)}
-        onCreateFollowup={() => setShowFollowupModal(true)}
-        onCreateAppointment={() => setShowApptModal(true)}
-        onToggleRetire={async () => {
-          if (view.isRetired) {
-            await unretireClient(client.id);
-            addToast(isAr ? 'تمت إعادة تنشيط العميل' : 'Client un-retired', 'success');
-            return;
-          }
-          const ok = window.confirm(
-            isAr
-              ? 'تقاعد هذا العميل؟ سيُخفى من القوائم والأعداد دون حذفه، وسيظهر تلقائيًا إذا راسلنا.'
-              : 'Retire this client? They will be hidden from lists and counts (not deleted), and will reappear automatically if they message us.',
-          );
-          if (!ok) return;
-          await retireClient(client.id);
-          addToast(isAr ? 'تم تقاعد العميل' : 'Client retired', 'success');
-        }}
-        onAdvancedView={openFullForm}
-      />
-
-      {/* Tab nav */}
-      <nav aria-label={isAr ? 'أقسام ملف العميل' : 'Client profile sections'} className="tab-row gap-1 border-b border-sand/40">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              aria-current={activeTab === t.key ? 'page' : undefined}
-              onClick={() => { setActiveTab(t.key); setSection(undefined); }}
-              className={`-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-bold transition ${
-                activeTab === t.key ? 'border-copper text-copper' : 'border-transparent text-charcoal/50 hover:text-charcoal'
-              }`}
-            >
-              <Icon size={15} />
-              {isAr ? t.label_ar : t.label_en}
-            </button>
-          );
-        })}
-      </nav>
-
-      <div>
-        {activeTab === 'profile' && <ProfileTab client={client} model={clientsModel} view={view} ctx={ctx} isAr={isAr} canEdit={canEdit} section={section} onOpenFullForm={openFullForm} />}
-        {activeTab === 'activity' && <ActivityTab key={`${client.id}-${section ?? 'timeline'}`} view={view} ctx={ctx} modelId={clientsModel.id} phones={phones} isAr={isAr} initialSection={section} />}
-        {activeTab === 'linked' && <LinkedRecordsTab key={`${client.id}-${section ?? 'records'}`} client={client} isAr={isAr} canEdit={canEdit} section={section} />}
+    <div className={`client-page${embedded ? ' client-page--embedded' : ''}${narrow ? ' client-page--phone' : ' client-page--computer'}`} dir={direction}>
+      <div className="client-page__top-row">
+        <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>
+        {ready && <Button tone="secondary" icon={<icons.more />} aria-haspopup="dialog" onClick={() => setToolsOpen(true)}>{t.tools}</Button>}
       </div>
 
+      <div className={showSide && ready ? 'client-page__layout' : 'client-page__single'}>
+        <div className="client-page__main">
+          {/* L2.1: who the client is — name, one line of context, stage. */}
+          <PageTop title={ready ? name : t.profile} subtitle={ready ? subtitle : undefined} phone={narrow} />
+          {ready && (
+            <div className="client-page__identity">
+              {(view.isRetired || view.statusLabel) && (
+                <div className="client-page__chips">
+                  {view.isRetired && <StatusChip tone="quiet">{t.retired}</StatusChip>}
+                  {view.statusLabel && <StatusChip tone="sand">{view.statusLabel}</StatusChip>}
+                </div>
+              )}
+              {view.stage && <StageBar stage={view.stage} />}
+            </div>
+          )}
+          {notice && <p className="client-page__notice" role="status">{notice}</p>}
+
+          <ScreenState
+            status={status}
+            loading={{ variant: 'record-body', label: t.loading }}
+            empty={{ message: t.notFound, action: { label: embedded ? t.back : t.backToClients, icon: <Back />, onClick: goBack } }}
+            failed={{ message: t.failed, onRetry: () => { window.location.reload(); } }}
+            noAccess={{ message: t.noAccess }}
+          >
+            {ready && (
+              <>
+                {narrow && embedded && <RecordContactBar {...contact} placement="column" />}
+                <div ref={tabsRef} className="client-page__tabs">
+                  <Tabs label={t.tabs} items={tabs} selectedKey={activeTab} onChange={(key) => { setActiveTab(key as ClientTabKey); setSection(undefined); }} />
+                </div>
+              </>
+            )}
+          </ScreenState>
+        </div>
+
+        {showSide && ready && (
+          <aside className="client-page__side" aria-label={t.contact}>
+            <RecordContactBar {...contact} placement="column" />
+            <LatestActivity view={view} ctx={ctx} onWhatsApp={whatsApp} />
+          </aside>
+        )}
+      </div>
+
+      {bottomBar && ready && (
+        <>
+          {/* Keeps the end of the page clear of the contact bar that replaces the phone menu (L2.4, F4). */}
+          <div aria-hidden="true" className="client-page__bottom-space" />
+          <div className="standard-frame__bottom">
+            <RecordContactBar {...contact} placement="bar" />
+          </div>
+        </>
+      )}
+
+      {ready && (
+        <Overlay open={toolsOpen} onClose={() => setToolsOpen(false)} title={t.toolsTitle}>
+          <div className="client-page__tools">
+            <Button tone="secondary" fullWidth icon={<icons.tasks />} disabledReason={view.nextFollowupId ? undefined : t.noFollowup} onClick={fromTools(openNextFollowup)}>{t.nextFollowup}</Button>
+            <Button tone="secondary" fullWidth icon={<icons.plus />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(newFollowup)}>{t.followup}</Button>
+            <Button tone="secondary" fullWidth icon={<icons.appointment />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(() => setShowApptModal(true))}>{t.appointment}</Button>
+            {serviceOn('/api/project-finder') && (
+              <Button tone="secondary" fullWidth icon={<Compass aria-hidden="true" />} onClick={fromTools(() => navigate(`/model/clients/${view.id}/projects`))}>{t.findProjects}</Button>
+            )}
+            {canFinance && (
+              <Button tone="secondary" fullWidth icon={<Calculator aria-hidden="true" />} onClick={fromTools(() => navigate(`/financing?client=${view.id}`))}>{t.financing}</Button>
+            )}
+            <Button tone="secondary" fullWidth icon={<icons.fileText />} title={t.advancedHint} onClick={fromTools(openFullForm)}>{t.advanced}</Button>
+            <Button tone="secondary" fullWidth icon={view.isRetired ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(toggleRetire)}>
+              {view.isRetired ? t.unretire : t.retire}
+            </Button>
+            {!view.isRetired && canEdit && <p className="client-page__hint">{t.retireHint}</p>}
+          </div>
+        </Overlay>
+      )}
+
       {/* Create follow-up */}
-      {showFollowupModal && followupsModelId && (
+      {ready && showFollowupModal && followupsModelId && (
         <RecordFormModal
           modelId={followupsModelId}
           recordId={null}
@@ -214,13 +451,13 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           onClose={() => setShowFollowupModal(false)}
           onSaved={() => {
             setShowFollowupModal(false);
-            addToast(isAr ? 'تم إنشاء المتابعة' : 'Follow-up created', 'success');
+            addToast(t.followupCreated, 'success');
           }}
         />
       )}
 
       {/* Create appointment */}
-      {showApptModal && appointmentsModelId && (
+      {ready && showApptModal && appointmentsModelId && (
         <RecordFormModal
           modelId={appointmentsModelId}
           recordId={null}
@@ -232,7 +469,7 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
           onClose={() => setShowApptModal(false)}
           onSaved={() => {
             setShowApptModal(false);
-            addToast(isAr ? 'تم إنشاء الموعد' : 'Appointment created', 'success');
+            addToast(t.appointmentCreated, 'success');
           }}
         />
       )}

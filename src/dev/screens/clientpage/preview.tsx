@@ -1,0 +1,158 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Button } from '@/components/ui/standard/Button';
+import { backIcon } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { UndoProvider } from '@/components/ui/standard/UndoProvider';
+import ToastContainer from '@/components/ui/Toast';
+import { installAccessPreviewRpc } from '@/lib/access/client';
+import { useAccessStore } from '@/lib/access/useAccess';
+import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
+import { useAppStore } from '@/stores/appStore';
+import {
+  buildClientPageFixture,
+  CLIENT_LATE_CALL,
+  CLIENT_MISSING,
+  CLIENT_NO_NEXT,
+  CLIENT_WHATSAPP,
+  type ClientPageStatus,
+} from './fixture';
+import '@/index.css';
+import '@/lib/i18n';
+import '@/components/ui/standard/tokens.css';
+import './preview.css';
+
+if (!import.meta.env.DEV) throw new Error('The client page preview is development-only.');
+
+/*
+ * The real client page (ClientDetailPage) on sample data, for review without signing in.
+ *   ?client=late|new|whatsapp                a late call with options sent, a new client, a WhatsApp step with no phone
+ *   ?status=loading|empty|failed|no-access   the five states (S1–S4), set up through the store the page reads
+ *   ?access=view                             may view but not edit the client
+ *   ?lang=en                                 English
+ * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
+ */
+const BASE = '/design-standard-clientpage-preview.html';
+const params = new URLSearchParams(window.location.search);
+const statuses: ClientPageStatus[] = ['loading', 'empty', 'failed', 'no-access'];
+const status: ClientPageStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
+const language = params.get('lang') === 'en' ? 'en' : 'ar';
+const clients: Record<string, string> = { late: CLIENT_LATE_CALL, new: CLIENT_NO_NEXT, whatsapp: CLIENT_WHATSAPP };
+const startClient = status === 'empty' ? CLIENT_MISSING : clients[params.get('client') ?? ''] ?? CLIENT_LATE_CALL;
+
+const blocked = () => Promise.reject(new Error('The client page preview makes no network requests.'));
+const originalFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
+  // Only this dev server's own module files load; the app's API and every other origin are refused.
+  if (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return blocked();
+  return originalFetch(input, init);
+};
+window.WebSocket = class {
+  constructor() {
+    throw new Error('The client page preview opens no sockets.');
+  }
+} as unknown as typeof WebSocket;
+
+const fixture = buildClientPageFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit' });
+installAccessPreviewRpc(async (name) => {
+  if (name === 'app_access_me') return fixture.access;
+  if (name === 'app_modules_me') return [];
+  throw new Error(`The client page preview has no ${name}.`);
+});
+useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
+/** What the page asked the store for, so the rendered check can see the action without a chat window. */
+const asked: { composer: unknown[]; popup: unknown[]; retire: string[]; unretire: string[] } = { composer: [], popup: [], retire: [], unretire: [] };
+useAppStore.setState({
+  initialized: fixture.initialized,
+  models: fixture.models,
+  records: fixture.records,
+  users: fixture.users,
+  profiles: fixture.profiles,
+  currentUserId: fixture.currentUserId,
+  previewProfileId: null,
+  language,
+  saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'The client page preview saves nothing.' }),
+  openChatComposer: (request: unknown) => { asked.composer.push(request); },
+  // Retire and un-retire change the sample client in memory only, as the store would after a save.
+  retireClient: async (recordId: string) => {
+    asked.retire.push(recordId);
+    setRetired(recordId, true);
+    return { status: 'saved' };
+  },
+  unretireClient: async (recordId: string) => {
+    asked.unretire.push(recordId);
+    setRetired(recordId, false);
+    return { status: 'saved' };
+  },
+} as never);
+
+function setRetired(recordId: string, retired: boolean) {
+  useAppStore.setState((state) => {
+    const clientsModel = state.models.find((m) => m.name === 'clients');
+    if (!clientsModel) return {};
+    return {
+      records: {
+        ...state.records,
+        [clientsModel.id]: (state.records[clientsModel.id] ?? []).map((record) => (record.id === recordId
+          ? { ...record, version: (record.version ?? 1) + 1, data: { ...record.data, is_retired: retired, retired_at: retired ? new Date().toISOString() : null, retired_reason: retired ? 'manual' : null } }
+          : record)),
+      },
+    };
+  });
+}
+
+(window as typeof window & { clientPagePreview?: unknown }).clientPagePreview = {
+  asked,
+  client: (recordId: string) => {
+    const state = useAppStore.getState();
+    const clientsModel = state.models.find((m) => m.name === 'clients');
+    return clientsModel ? state.records[clientsModel.id]?.find((record) => record.id === recordId) : undefined;
+  },
+};
+
+/** Stands in for the pages the client page opens (a follow-up, financing, the project finder, an option); back returns. */
+function Destination() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const lang = useStandardLanguage();
+  const isAr = lang === 'ar';
+  const Back = backIcon(standardDirection(lang));
+  return (
+    <section className="client-preview__destination" aria-labelledby="destination-title" data-destination={location.pathname}>
+      <h1 id="destination-title">{isAr ? 'صفحة بديلة' : 'Stand-in page'}</h1>
+      <p>{isAr ? 'هذه الصفحة بديلة في المعاينة فقط.' : 'This page stands in for the real one in the preview.'}</p>
+      <Button icon={<Back />} onClick={() => navigate(-1)}>{isAr ? 'رجوع إلى العميل' : 'Back to the client'}</Button>
+    </section>
+  );
+}
+
+function Preview() {
+  const lang = useStandardLanguage();
+  const narrow = useNarrowScreen();
+  React.useEffect(() => {
+    document.documentElement.dir = standardDirection(lang);
+    document.documentElement.lang = lang;
+  }, [lang]);
+  return (
+    <BrowserRouter basename={BASE}>
+      <div className={`client-preview client-preview--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-status={status}>
+        <p className="client-preview__note">
+          {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
+        </p>
+        <main className="client-preview__main">
+          <Routes>
+            <Route path="/model/clients/:recordId" element={<ClientDetailPage />} />
+            <Route path="/" element={<Navigate to={`/model/clients/${startClient}${window.location.search}`} replace />} />
+            <Route path="*" element={<Destination />} />
+          </Routes>
+        </main>
+      </div>
+      <ToastContainer />
+    </BrowserRouter>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<React.StrictMode><UndoProvider><Preview /></UndoProvider></React.StrictMode>);

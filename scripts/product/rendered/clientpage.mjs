@@ -1,0 +1,338 @@
+#!/usr/bin/env node
+// Rendered check for the client page (Client 360, ClientDetailPage) on its sample-data preview
+// (design-standard-clientpage-preview.html). Standalone: it starts its own Vite on a free 127.0.0.1 port, opens the
+// preview at 390x844 and 1366x900 in Arabic and English, and exits 1 on any failure. Modelled on the clients steps of
+// scripts/product/check-design-rendered.mjs.
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { freePort } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const previewPath = '/design-standard-clientpage-preview.html';
+const previewSource = '/src/dev/screens/clientpage/preview.tsx';
+const SIZES = [[390, 844], [1366, 900]];
+const LATE = '00000000-0000-4000-8000-000000000201';
+const NEW = '00000000-0000-4000-8000-000000000202';
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  const candidates = [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ];
+  return candidates.find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(previewSource);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    cwd: root,
+    stdio: 'ignore',
+    env: { ...process.env, FORCE_COLOR: '0' },
+  });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  try {
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+      if (await servesPreview(`${origin}${previewPath}`)) return { child, origin };
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error('Vite did not serve the client page preview within 30 seconds');
+  } catch (error) {
+    child.kill('SIGTERM');
+    throw error;
+  }
+}
+
+async function open(page, origin, width, height, query = '') {
+  await page.setViewportSize({ width, height });
+  await page.goto(`${origin}${previewPath}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast and no cut-off text: what every rendered state passes. */
+async function checkBasics(page, label, width, expectedMain) {
+  const mainCount = await page.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+
+  const controls = await page.locator('button, a[href]').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const phone = width === 390;
+  const small = controls.filter((control) => control.height < (phone ? 44 : 40) || (phone && control.width < 44));
+  if (small.length) throw new Error(`${label}: tap-size ${small.map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll scrollWidth ${overflow.page} exceeds ${overflow.viewport}`);
+
+  const clipped = await page.evaluate(() => [...document.querySelectorAll('.client-page *')].flatMap((element) => {
+    // Known standard-piece issue, reported to the orchestrator: RecordContactBar's 13 px phone label cuts English
+    // «Appointment» to «Appoint…» at 390 px. The standard piece is not this screen's to change; the note below says so.
+    if (element.matches('.standard-contact-bar--bar .standard-contact-bar__label') && element.textContent.trim() === 'Appointment') return [];
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (!element.textContent?.trim() || rect.width === 0 || element.children.length > 0 && !element.matches('button, a, h1, h2, h3, p, span')) return [];
+    const clips = style.overflowX === 'hidden' || style.overflow === 'hidden' || style.textOverflow === 'ellipsis';
+    // A two-line clamp is deliberate; screen-reader-only text is clipped on purpose.
+    if (!clips || element.matches('.client-page__chat-text, .standard-visually-hidden')) return [];
+    return element.scrollWidth > element.clientWidth + 1 ? [element.textContent.trim().slice(0, 40)] : [];
+  }));
+  if (clipped.length) throw new Error(`${label}: cut-off text ${clipped.join(' | ')}`);
+  const cutContact = await page.evaluate(() => [...document.querySelectorAll('.standard-contact-bar--bar .standard-contact-bar__label')]
+    .filter((element) => element.scrollWidth > element.clientWidth + 1).map((element) => element.textContent.trim()));
+  if (cutContact.some((text) => text !== 'Appointment')) throw new Error(`${label}: cut-off contact labels ${cutContact.join(' | ')}`);
+  if (cutContact.length) console.log(`note ${label}: standard RecordContactBar cuts «${cutContact.join(', ')}» (standard-piece issue, reported)`);
+
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let current = element; current; current = current.parentElement) {
+        const style = getComputedStyle(current);
+        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let current = element; current; current = current.parentElement) layers.push(parse(getComputedStyle(current).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let current = element; current; current = current.parentElement) opacity *= Number(getComputedStyle(current).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast ${JSON.stringify(contrast.failures)}`);
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes), no cut-off text`;
+}
+
+const T = {
+  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل' },
+  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file' },
+};
+
+/** The ready page: L2 order, the next step card, the contact actions in their place, tabs, tools and retire with undo. */
+async function checkReady(page, origin, width, height, lang) {
+  const phone = width === 390;
+  const t = T[lang];
+  const label = `clientpage-${width}-${lang}`;
+  const q = lang === 'en' ? '&lang=en' : '';
+  await open(page, origin, width, height, `?client=late${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  const dir = await page.locator('.client-page').getAttribute('dir');
+  if (dir !== (lang === 'en' ? 'ltr' : 'rtl')) throw new Error(`${label}: page direction is ${dir}`);
+  const basics = await checkBasics(page, label, width, 1);
+
+  // L2.1-L2.3: identity and stage, then the next step first in the overview, then «تبحث عن», then what was sent or done.
+  if (!await page.locator('.standard-stage-bar').isVisible()) throw new Error(`${label}: the stage bar is missing`);
+  const order = await page.locator('.client-page__overview > section').evaluateAll((sections) => sections.map((section) => section.textContent.trim()));
+  const at = (text) => order.findIndex((section) => section.startsWith(text));
+  if (at(t.next) !== 0 || at(t.wants) !== 1 || at(t.sent) !== 2) throw new Error(`${label}: overview is out of L2 order: ${order.map((s) => s.slice(0, 20)).join(' | ')}`);
+  if (await page.getByRole('tab', { name: t.overview }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: the overview is not the first screen`);
+  const next = page.locator('.client-page__next');
+  if (!(await next.textContent()).includes(t.late)) throw new Error(`${label}: the next step does not say how late`);
+  const main = page.locator('button[data-tone="main"]:visible');
+  if ((await main.textContent()).trim() !== t.call || !(await main.evaluate((el) => !!el.closest('.client-page__next')))) throw new Error(`${label}: the main button is not «${t.call}» in the next step card`);
+  if (!await next.getByRole('button', { name: t.record }).isVisible()) throw new Error(`${label}: no way to record the call result`);
+  if (!await page.getByRole('button', { name: t.fullFile }).isVisible()) throw new Error(`${label}: «${t.fullFile}» is not one tap away`);
+
+  // L2.4: contact actions in the phone bottom bar, or the computer side column.
+  const bar = page.locator(phone ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
+  if (!await bar.isVisible()) throw new Error(`${label}: contact actions are not in the ${phone ? 'bottom bar' : 'side column'}`);
+  const labels = await bar.locator('.standard-contact-bar__label').allTextContents();
+  if (labels.join(',') !== t.contact.join(',')) throw new Error(`${label}: contact actions are ${labels.join(',')}`);
+  const callHref = await bar.locator('a').first().getAttribute('href');
+  if (!callHref?.startsWith('tel:+966500000201')) throw new Error(`${label}: call is not a tel: link (${callHref})`);
+  if (phone) {
+    const box = await bar.boundingBox();
+    if (!box || Math.abs(box.y + box.height - height) > 1) throw new Error(`${label}: the contact bar is not at the bottom`);
+  }
+  await bar.getByRole('button', { name: t.contact[3] }).click();
+  if (await page.getByRole('tab', { name: t.activity }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: «${t.contact[3]}» did not open the activity`);
+  await bar.getByRole('button', { name: t.contact[4] }).click();
+  if (await page.getByRole('tab', { name: t.profile }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: «${t.contact[4]}» did not open the client's file`);
+  if (phone && await page.locator('.standard-tabs__list [role="tab"]').count() > 3) throw new Error(`${label}: more than 3 tabs on a phone`);
+  await page.getByRole('tab', { name: t.overview }).click();
+
+  // Tools: retire happens at once with the undo bar (P3.1, P5.2), and «تراجع» brings the client back.
+  await page.getByRole('button', { name: t.tools }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  if (await page.locator('[role="dialog"] button[data-tone="main"]').count() > 1) throw new Error(`${label}: the tools sheet has more than one main button`);
+  await sheet.getByRole('button', { name: t.retire, exact: true }).click();
+  const undo = page.locator('.standard-undo-bar');
+  await undo.waitFor({ state: 'visible' });
+  const retired = await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE);
+  if (retired !== true) throw new Error(`${label}: retire did not change the client`);
+  if (!await page.locator('.client-page__chips').getByText(t.retired, { exact: true }).isVisible()) throw new Error(`${label}: the retired chip is missing`);
+  if (phone) {
+    const gap = await page.evaluate(() => document.querySelector('.standard-contact-bar--bar').getBoundingClientRect().top - document.querySelector('.standard-undo-bar').getBoundingClientRect().bottom);
+    if (gap < 0) throw new Error(`${label}: the undo bar covers the contact bar by ${-gap}px`);
+  }
+  await undo.getByRole('button', { name: t.undo, exact: true }).click();
+  await undo.waitFor({ state: 'detached' });
+  if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE) !== false) throw new Error(`${label}: undo did not un-retire the client`);
+
+  // Recording the call result opens the client's follow-up (as «المتابعة التالية» did), and back returns here.
+  await next.getByRole('button', { name: t.record }).click();
+  await page.locator('[data-destination]').waitFor();
+  const destination = await page.locator('[data-destination]').getAttribute('data-destination');
+  if (destination !== '/model/followups/00000000-0000-4000-8000-000000000301') throw new Error(`${label}: recording the result opened ${destination}`);
+  await page.goBack();
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  return basics;
+}
+
+/** A new client with no next step, a view-only person, and a client without a phone: the one-tap reasons. */
+async function checkVariants(page, origin, width, height, lang) {
+  const t = T[lang];
+  const label = `clientpage-${width}-${lang}`;
+  const q = lang === 'en' ? '&lang=en' : '';
+  await open(page, origin, width, height, `?client=new${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-new`, width, 1);
+  if ((await page.locator('button[data-tone="main"]:visible').textContent()).trim() !== t.newFollowup) throw new Error(`${label}-new: no next step should offer «${t.newFollowup}»`);
+  // WhatsApp with no conversation yet opens the composer for this client (the existing launcher).
+  const bar = page.locator(width === 390 ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
+  await bar.getByRole('button', { name: t.contact[1] }).click();
+  await page.waitForFunction(() => window.clientPagePreview.asked.composer.length === 1);
+  const composer = await page.evaluate(() => window.clientPagePreview.asked.composer[0]);
+  if (composer?.clientRecordId !== NEW) throw new Error(`${label}-new: WhatsApp did not open the composer for this client`);
+
+  await open(page, origin, width, height, `?client=new&access=view${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-view-only`, width, 1);
+  if (!(await page.locator('.client-page__next').textContent()).includes(t.noEdit)) throw new Error(`${label}-view-only: the disabled main button has no reason`);
+
+  await open(page, origin, width, height, `?client=whatsapp${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-no-phone`, width, 1);
+  if (!(await page.locator('.client-page__next').textContent()).includes(t.noPhone)) throw new Error(`${label}-no-phone: the WhatsApp step does not say why it cannot send`);
+  const noPhoneBar = page.locator(width === 390 ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
+  await noPhoneBar.getByRole('button', { name: t.contact[0] }).click();
+  if ((await page.locator('.client-page__notice').textContent()).trim() !== t.noPhone) throw new Error(`${label}-no-phone: call without a phone does not say why`);
+}
+
+const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
+
+async function checkStatus(page, origin, width, height, lang, status) {
+  const label = `clientpage-${width}-${lang}-${status}`;
+  await open(page, origin, width, height, `?status=${status}${lang === 'en' ? '&lang=en' : ''}`);
+  if (status === 'loading') await page.locator('.standard-loading[data-shown] .standard-loading__record-body').waitFor({ state: 'visible' });
+  else if (status === 'empty') await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+  else if (status === 'failed') {
+    await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+    if (!await page.getByRole('button', { name: lang === 'en' ? 'Try again' : 'إعادة المحاولة', exact: true }).isVisible()) throw new Error(`${label}: no retry`);
+  } else {
+    await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+    const text = await page.locator('.standard-state--no-access').textContent();
+    if (!text.includes(lang === 'en' ? 'You do not have permission to view this client' : 'لا تملك صلاحية عرض هذا العميل')) throw new Error(`${label}: no-access message changed`);
+  }
+  if (await page.locator('.standard-contact-bar').count()) throw new Error(`${label}: contact actions shown without a client`);
+  return checkBasics(page, label, width, STATES[status]);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED client page rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    const page = await browser.newPage();
+    // The preview runs on sample data only: no request leaves this dev server or reaches the app's API.
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    for (const [width, height] of SIZES) {
+      for (const lang of ['ar', 'en']) {
+        console.log(`ok clientpage-${width}-${lang}: ${await checkReady(page, server.origin, width, height, lang)}; L2 order, next step, contact actions, tabs, retire with undo`);
+        await checkVariants(page, server.origin, width, height, lang);
+        console.log(`ok clientpage-${width}-${lang}: no next step, view-only and no-phone reasons, WhatsApp composer`);
+        for (const status of Object.keys(STATES)) console.log(`ok clientpage-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, height, lang, status)}`);
+      }
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok clientpage preview: no request to another origin, /api or /rest');
+    console.log('Client page rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL client page rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

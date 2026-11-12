@@ -23,7 +23,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 function fmt(iso: string | null, isAr: boolean) {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' });
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' });
 }
 
 export default function FollowupContextPanel({ task, clientId, clientName, isAr }: {

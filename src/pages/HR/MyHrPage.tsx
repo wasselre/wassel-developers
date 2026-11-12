@@ -8,12 +8,13 @@
  * what is kept.
  */
 import { useContext, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { HrApiContext, requestKey, type CaseTask, type LeaveCheck, type LeaveRequest, type Row } from '@/lib/hr/api';
 import { CASE_KIND, CORRECTION_STATUS, EMPLOYEE_STATUS, LEAVE_STATUS, LEAVE_WARNINGS, TIME_KIND, TIME_STATUS, word } from '@/lib/hr/labels';
 import { addDays, balanceText, daysText, minutesText, parseHours, paySplitText, riyadhToday } from '@/lib/hr/format';
 import { hrError } from '@/lib/hr/errors';
 import { useCanAccessPage } from '@/hooks/usePermission';
-import { useAccessStore } from '@/lib/access/useAccess';
+import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
@@ -52,6 +53,9 @@ export default function MyHrPage() {
   const api = useContext(HrApiContext);
   // The section's own key (HRWorkspace's guard): read only to draw the no-access state (S4); it grants nothing.
   const canOpen = useCanAccessPage('hr_my');
+  // UI-SI-14: whoever links sign-ins to employee records (hr.people.manage) gets the way there from the empty state.
+  const canLink = useHas('hr', 'hr.people.manage');
+  const navigate = useNavigate();
   const accessReady = useAccessStore((s) => s.status === 'ready');
   const { data, failure, reload } = useHrData((a) => a.my(), []);
   const list = useListState('my-hr', { view: 'leave' });
@@ -105,7 +109,11 @@ export default function MyHrPage() {
       <ScreenState
         status={status}
         loading={{ variant: 'cards', label: t('جارٍ تحميل شؤونك…', 'Loading your HR…') }}
-        empty={{ message: t('حسابك غير مربوط بسجل موظف بعد. تربطه الموارد البشرية من «الموظفون».', 'Your sign-in is not linked to an employee record yet. HR links it in People.'), icon: icons.lock }}
+        empty={{
+          message: t('حسابك غير مربوط بسجل موظف بعد. تربطه الموارد البشرية من «الموظفون».', 'Your sign-in is not linked to an employee record yet. HR links it in People.'),
+          icon: icons.lock,
+          action: canLink ? { label: t('افتح «الموظفون» لربطه', 'Open People to link it'), onClick: () => navigate('/hr/people') } : undefined,
+        }}
         failed={{ message: failedLine(failure?.message ?? '', lang), onRetry: reload, attempt: failure?.attempt }}
         noAccess={{ message: t('لا تفتح «شؤوني» لهذا الحساب.', 'My HR does not open for this account.') }}
       >

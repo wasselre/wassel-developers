@@ -206,6 +206,18 @@ async function checkStatus(page, origin, width, screen, status) {
   }
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
   console.log(`ok ${label}: ${await checkBasics(page, label, width, STATES[screen][status])}`);
+  if (screen === 'my' && status === 'empty') {
+    // UI-SI-14: the employee has no button (HR links them); whoever links sign-ins gets the way to People.
+    if (await page.locator('.standard-state--empty button').count()) throw new Error(`${label}: an employee is offered a step they cannot take`);
+    await open(page, origin, width, '?screen=my&status=empty&role=manager');
+    const link = page.locator('.standard-state--empty button[data-tone="main"]');
+    await link.waitFor({ state: 'visible' });
+    if ((await link.textContent()).trim() !== 'افتح «الموظفون» لربطه') throw new Error(`${label}: HR has no way from the empty My HR to People`);
+    await checkBasics(page, `${label}-hr`, width, 1);
+    await link.click();
+    await page.waitForFunction(() => window.location.pathname.endsWith('/hr/people'));
+    console.log(`ok ${label}: an unlinked employee is told HR links them; HR gets «افتح «الموظفون» لربطه», which opens People`);
+  }
 }
 
 async function counter(page, index) {

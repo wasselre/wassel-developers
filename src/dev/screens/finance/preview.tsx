@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { FinApiContext } from '@/lib/finance/api';
+import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import BillsPage from '@/pages/Finance/BillsPage';
 import PaymentsPage from '@/pages/Finance/PaymentsPage';
@@ -28,6 +29,7 @@ if (!import.meta.env.DEV) throw new Error('The Finance design-standard preview i
  *   ?many=1                                 the bills call returns the server's full 200 rows
  *   ?lang=en                                English
  *   ?bill=<id>, ?register=1                 the bill page and the register form, as the sections use them
+ *   ?bills=off                              the person may not open Bills (its page grant is off)
  * Nothing reaches Supabase or any network: every request outside this dev server's module files is refused.
  * Each call is kept in window.__financePreviewCalls for the rendered check.
  */
@@ -53,8 +55,25 @@ const calls: Array<{ name: string; args: unknown[] }> = [];
 (window as unknown as { __financePreviewCalls: typeof calls }).__financePreviewCalls = calls;
 const { api } = buildFinanceFixture({ role, status, procurementLive: params.get('procurement') !== 'off', refuseWrites: params.get('refuse') === '1', manyBills: params.get('many') === '1', failInbox: params.get('fail') === 'inbox', calls });
 
-useAccessStore.setState({ me: { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [] } as never, status: 'ready', error: '' });
-useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar' } as never);
+// The person's Finance grants, which open the sections' pages: Bills opens unless ?bills=off (UI-SI-14's link from
+// empty Payments). What each screen lets them do still comes from the database's own answers (fixture.ts).
+const financeKeys = ['finance.payments.request', 'finance.payments.approve', 'finance.payments.record', ...(params.get('bills') === 'off' ? [] : ['finance.bills.view'])];
+const access = { user_id: ME, is_owner: false, kinds: [], model_grants: [],
+  workspaces: [{ id: 'sample-finance', kind: 'finance', name_en: 'Finance', name_ar: 'المالية', member: true, can_configure: false,
+    permissions: Object.fromEntries(financeKeys.map((key) => [key, 'all'])) }] };
+installAccessPreviewRpc(async (name) => {
+  if (name === 'app_access_me') return access as never;
+  if (name === 'app_modules_me') return [];
+  throw new Error(`The Finance preview has no ${name}.`);
+});
+useAccessStore.setState({ me: access as never, status: 'ready', error: '' });
+useAppStore.setState({
+  initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
+  users: [{ id: ME, name_ar: 'مستخدم تجريبي', name_en: 'Sample user', profile_id: 'sample-profile', is_active: true }],
+  profiles: [{ id: 'sample-profile', name: 'Sample', is_admin: false, permissions: {},
+    page_access: { finance_bills: params.get('bills') !== 'off', finance_payments: true } }],
+  previewProfileId: null,
+} as never);
 
 function Preview() {
   const language = useAppStore((s) => s.language) === 'en' ? 'en' : 'ar';

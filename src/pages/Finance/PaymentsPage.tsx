@@ -6,6 +6,7 @@
  * actions sit on each row and open their pop-up (L5). The database decides every step.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Check, FileText, RefreshCw, Send, X } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -22,6 +23,7 @@ import { standardDirection } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { searchMatches } from '@/components/ui/standard/search';
 import { useListState } from '@/components/ui/standard/useListState';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { finRequestKey, type PayableBill, type PaymentRequest, type Payments } from '@/lib/finance/api';
 import { BILL_STATUS, PAYMENT_STATUS, word } from '@/lib/finance/labels';
 import { ALSO_ON_PARTIES_WORDS, ibanForDisplay } from '@/lib/parties/api';
@@ -241,6 +243,9 @@ export default function PaymentsPage() {
   };
 
   const status: ScreenStatus = !data ? (isNoAccess(error) ? 'no-access' : error ? 'failed' : 'loading') : payable.length + requests.length === 0 ? 'empty' : 'ready';
+  // UI-SI-14 (S1): payments start from a posted bill, so the empty list's first action is Bills, for whoever may open it.
+  const canBills = useCanAccessPage('finance_bills');
+  const navigate = useNavigate();
   const current = dialog && dialog.kind !== 'request' && dialog.kind !== 'bill' ? requests.find((r) => r.id === dialog.id) ?? null : null;
   const currentBill = dialog?.kind === 'request' || dialog?.kind === 'bill' ? payable.find((b) => b.id === dialog.id) ?? null : null;
   const close = () => setDialog(null);
@@ -261,7 +266,10 @@ export default function PaymentsPage() {
     <ScreenState status={status}
       loading={{ variant: 'list', label: t('جارٍ تحميل المدفوعات', 'Loading payments') }}
       noAccess={{ message: t('ليست لديك صلاحية لرؤية المدفوعات.', 'You do not have permission to see payments.') }}
-      empty={{ message: t('ستظهر هنا الفواتير المرحّلة للسداد وطلبات السداد.', 'Posted bills to pay and payment requests will appear here.') }}
+      empty={{
+        message: t('ستظهر هنا الفواتير المرحّلة للسداد وطلبات السداد. يبدأ السداد من فاتورة مرحّلة.', 'Posted bills to pay and payment requests will appear here. A payment starts from a posted bill.'),
+        action: canBills ? { label: t('افتح الفواتير', 'Open Bills'), onClick: () => navigate('/finance/bills') } : undefined,
+      }}
       failed={{ message: error ? `${error} ${t('لم يتغير شيء.', 'Nothing changed.')}` : '', attempt: failures, onRetry: async () => { await reload(); } }}>
       <div className="fin-std__stack">
         <ListControls

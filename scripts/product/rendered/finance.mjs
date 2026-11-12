@@ -563,6 +563,11 @@ async function checkStatus(page, origin, width, screen, status) {
     if (await page.locator('.standard-loading').first().getAttribute('aria-busy') !== 'true') throw new Error(`${label}: loading is not busy`);
   } else if (status === 'empty') {
     await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+    if (screen === 'payments') {
+      // UI-SI-14 (S1): empty Payments offers its first action, Bills, where payments start.
+      const first = page.locator('.standard-state--empty button[data-tone="main"]');
+      if ((await first.textContent())?.trim() !== 'افتح الفواتير') throw new Error(`${label}: empty Payments has no first action`);
+    }
   } else if (status === 'failed') {
     await page.locator('.standard-state--failed').waitFor({ state: 'visible' });
     if (!await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).count()) throw new Error(`${label}: no retry`);
@@ -574,8 +579,17 @@ async function checkStatus(page, origin, width, screen, status) {
   }
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
   // The bills list keeps «تسجيل فاتورة» only once the database said who may register.
-  const main = screen === 'bills' && status === 'empty' ? 1 : 0;
+  const main = status === 'empty' ? 1 : 0;
   console.log(`ok ${label}: ${await checkBasics(page, label, width, main)}`);
+  if (screen === 'payments' && status === 'empty') {
+    await page.locator('.standard-state--empty button[data-tone="main"]').click();
+    await page.waitForFunction(() => window.location.pathname.endsWith('/finance/bills'));
+    // Without Bills' page grant the line stays, with no button that would open a page the person cannot see.
+    await open(page, origin, width, '?screen=payments&status=empty&bills=off');
+    await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+    if (await page.locator('.standard-state--empty button').count()) throw new Error(`${label}: a person without Bills is sent to Bills`);
+    console.log(`ok ${label}: «افتح الفواتير» opens Bills, and is not offered without Bills' page grant`);
+  }
 }
 
 async function main() {

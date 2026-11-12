@@ -153,7 +153,7 @@ export function providerProblems(source, file, approvedFiles = APPROVED_PROVIDER
 
 /** Paths with a guard of their own: the control or page stays hidden while the path is off (src/lib/services.ts). */
 export const GUARDED = [
-  '/api/analyze-reel', '/api/billing/pay', '/api/builder-agent', '/api/chat-ai-activity', '/api/client-ai-changes',
+  '/api/analyze-reel', '/api/builder-agent', '/api/chat-ai-activity', '/api/client-ai-changes',
   '/api/doc-assist', '/api/document-status', '/api/files/compress-pdf', '/api/files/office-preview',
   '/api/generate-document', '/api/geo-elements', '/api/geo-elements-admin', '/api/geo-preference/labeling',
   '/api/geo-preference/proposals', '/api/geo-preference/simple-grade', '/api/hatif/outbound-ivr', '/api/icons/generate',

@@ -67,7 +67,7 @@
     {"file":"worker/src/migrateAgent.ts","max":2,"reason":"Existing company-specific examples reported in K4; left unchanged by this tooling-only task for a separate neutralization fix."},
     {"file":"worker/src/projectUpdates/menaco.ts","max":1,"reason":"Existing company-specific example reported in K4; left unchanged by this tooling-only task for a separate neutralization fix."},
     {"file":"worker/src/projectUpdates/whatsapp.ts","max":5,"reason":"Existing company-specific examples reported in K4; left unchanged by this tooling-only task for a separate neutralization fix."},
-    {"file":"worker/src/runEnrichmentJob.ts","max":2,"reason":"Existing company-specific prompt examples reported in K4; left unchanged by this tooling-only task for a separate neutralization fix."},
+    {"file":"worker/src/fileAi/enrichmentRequest.ts","max":2,"reason":"Existing company-specific prompt examples reported in K4, moved unchanged from worker/src/runEnrichmentJob.ts when AI-06 extracted the file-AI request builder; still awaiting the separate neutralization fix."},
     {"file":"worker/src/runMigrationJob.ts","max":1,"reason":"Existing company-specific example reported in K4; left unchanged by this tooling-only task for a separate neutralization fix."},
     {"file":"worker/src/runProjectUpdateJob.ts","max":1,"reason":"Existing company-specific example reported in K4; left unchanged by this tooling-only task for a separate neutralization fix."},
     {"file":"worker/src/studioWriter/studioWriter.test.ts","max":3,"reason":"Synthetic unit-test company profile; no real company data or deployed runtime."}

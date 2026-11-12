@@ -217,8 +217,8 @@ export default function TemplatesPanel() {
         consequence={['APPROVED', 'PAUSED', 'DISABLED'].includes(removing?.status ?? '') // approved at some point
           ? t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send. The name of an approved template cannot be used again for 30 days.',
             'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه، ولا يمكن استخدام اسم قالب معتمد مرة أخرى قبل 30 يوماً.')
-          : t('Meta removes it for every line on this account. It was never approved, so nothing has sent it.',
-            'تحذفه ميتا من كل خطوط هذا الحساب. لم يُعتمد قط، فلم يُرسَل به شيء.')}
+          : t('Meta removes it for every line on this account. It is not approved now, so nothing can send it. If it was approved before an edit, its name cannot be used again for 30 days.',
+            'تحذفه ميتا من كل خطوط هذا الحساب. ليس معتمداً الآن، فلا يُرسَل به شيء. إن كان معتمداً قبل تعديله، فلا يمكن استخدام اسمه مرة أخرى قبل 30 يوماً.')}
         actionLabel={t('Delete template', 'حذف القالب')}
         onConfirm={async () => {
           if (!removing) return;

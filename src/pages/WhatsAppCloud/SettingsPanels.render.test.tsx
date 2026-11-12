@@ -98,7 +98,7 @@ describe('WhatsApp settings panels', () => {
     expect(text(view.root.find((node) => node.props['data-testid'] === 'search-picker'))).toBe('8');
   });
 
-  it('names the language and the 30-day rule in Arabic only for an approved template', async () => {
+  it('names the language in Arabic and words a non-approved template's consequence for its current state', async () => {
     f.language = 'ar';
     f.loadTemplates.mockResolvedValue([template, { ...template, template_id: 'x2', name: 'draft_one', status: 'REJECTED' }]);
     const view = await mount(<TemplatesPanel />);
@@ -107,8 +107,8 @@ describe('WhatsApp settings panels', () => {
     expect(lastConfirm()).toMatchObject({ title: 'حذف القالب launch (العربية) لدى ميتا؟', actionLabel: 'حذف القالب' });
     expect(lastConfirm().consequence).toContain('30 يوماً');
     await act(async () => { deletes[1]!.props.onClick(); });
-    expect(lastConfirm().consequence).not.toContain('30');
-    expect(lastConfirm().consequence).toContain('لم يُعتمد');
+    expect(lastConfirm().consequence).toContain('ليس معتمداً الآن');
+    expect(lastConfirm().consequence).not.toContain('ستفشل');
   });
 
   it('asks before deleting a template at Meta and offers choice buttons in the form', async () => {

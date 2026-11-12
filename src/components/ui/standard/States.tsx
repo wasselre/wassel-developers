@@ -13,16 +13,18 @@ const TEXT = {
     loading: 'جارٍ التحميل…',
     noAccess: 'لا تملك صلاحية هنا',
     grantedBy: 'يمنحك الوصول:',
+    generalGrant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار',
     request: 'اطلب الوصول',
-    requested: (who: string) => `أرسلنا طلبك إلى ${who}.`,
+    requested: (who?: string) => (who ? `أرسلنا طلبك إلى ${who}.` : 'أرسلنا طلبك.'),
     requestFailed: 'لم يُرسل الطلب: لا يوجد اتصال. اضغط «اطلب الوصول» مرة أخرى.',
   },
   en: {
     loading: 'Loading…',
     noAccess: 'You do not have access here',
     grantedBy: 'Access is given by:',
+    generalGrant: 'The workspace manager gives access in the roles settings',
     request: 'Request access',
-    requested: (who: string) => `We sent your request to ${who}.`,
+    requested: (who?: string) => (who ? `We sent your request to ${who}.` : 'We sent your request.'),
     requestFailed: 'The request was not sent: no connection. Press “Request access” again.',
   },
 } as const;
@@ -166,27 +168,39 @@ export function FailedState({ message, onRetry, attempt = 1 }: FailedStateProps)
 }
 
 export interface NoAccessStateProps {
-  /** Who can give access, by name and role ("ماجد (المدير)"). */
-  grantedBy: string;
-  onRequest: () => void | Promise<void>;
+  /**
+   * Who can give access, by name and role ("ماجد (المدير)"). Leave out when the screen cannot know; the state then
+   * says in general terms that the workspace manager gives access from the roles settings.
+   */
+  grantedBy?: string;
+  /**
+   * Sends an access request. Leave out when the product has no request service for this screen (rule 10): no
+   * button is shown then. It must reject when the request was not sent.
+   */
+  onRequest?: () => void | Promise<void>;
+  /** An open request already exists, so it shows as sent instead of offering the button again. */
+  requested?: boolean;
   /** Replaces the default line "لا تملك صلاحية هنا". */
   message?: string;
 }
 
-/** S4: says who can give access and offers "اطلب الوصول"; never an error code. */
-export function NoAccessState({ grantedBy, onRequest, message }: NoAccessStateProps) {
+/** S4: says who can give access and offers "اطلب الوصول" when a request service exists; never an error code. */
+export function NoAccessState({ grantedBy, onRequest, requested: alreadyRequested = false, message }: NoAccessStateProps) {
   const language = useStandardLanguage();
   const text = TEXT[language];
-  const [requested, setRequested] = useState(false);
+  const [sent, setSent] = useState(false);
   const [failure, setFailure] = useState('');
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
+  const who = grantedBy?.trim() || undefined;
+  const requested = alreadyRequested || sent;
 
   const request = async () => {
+    if (!onRequest) return;
     setFailure('');
     try {
       await onRequest();
-      if (mounted.current) setRequested(true);
+      if (mounted.current) setSent(true);
     } catch (reason) {
       if (mounted.current) setFailure(userFacingMessage(reason, text.requestFailed));
     }
@@ -196,10 +210,10 @@ export function NoAccessState({ grantedBy, onRequest, message }: NoAccessStatePr
     <div className="standard-state standard-state--no-access" dir={standardDirection(language)}>
       <span className="standard-state__icon"><icons.lock /></span>
       <p className="standard-state__message">{message ?? text.noAccess}</p>
-      <p className="standard-state__meta">{text.grantedBy} {grantedBy}</p>
+      <p className="standard-state__meta">{who ? `${text.grantedBy} ${who}` : text.generalGrant}</p>
       {requested
-        ? <p className="standard-state__done" role="status">{text.requested(grantedBy)}</p>
-        : <Button onClick={request}>{text.request}</Button>}
+        ? <p className="standard-state__done" role="status">{text.requested(who)}</p>
+        : onRequest && <Button onClick={request}>{text.request}</Button>}
       {failure && <p className="standard-state__failure" role="alert">{failure}</p>}
     </div>
   );
@@ -210,9 +224,14 @@ export type ScreenStatus = 'loading' | 'empty' | 'failed' | 'no-access' | 'ready
 export interface ScreenStateProps {
   status: ScreenStatus;
   loading: LoadingShapesProps;
-  empty: EmptyStateProps;
+  /** Leave out for a screen that is never empty; an 'empty' status then shows the content. */
+  empty?: EmptyStateProps;
   failed: FailedStateProps;
-  noAccess: NoAccessStateProps;
+  /**
+   * Leave out where the route guard already handles access; a 'no-access' status then shows the general line
+   * (the workspace manager gives access from the roles settings) and no request button.
+   */
+  noAccess?: NoAccessStateProps;
   children: ReactNode;
 }
 
@@ -220,16 +239,17 @@ export interface ScreenStateProps {
  * Draws the right one of the five states (S1–S4 plus the content) so every screen draws all five with one piece.
  * Once the content has been shown it stays mounted while another state covers it, so what was typed is kept (S3).
  */
-export function ScreenState({ status, loading, empty, failed, noAccess, children }: ScreenStateProps) {
+export function ScreenState({ status: requested, loading, empty, failed, noAccess, children }: ScreenStateProps) {
+  const status: ScreenStatus = requested === 'empty' && !empty ? 'ready' : requested;
   const [wasReady, setWasReady] = useState(status === 'ready');
   useEffect(() => {
     if (status === 'ready') setWasReady(true);
   }, [status]);
 
   const state = status === 'loading' ? <LoadingShapes {...loading} />
-    : status === 'empty' ? <EmptyState {...empty} />
+    : status === 'empty' && empty ? <EmptyState {...empty} />
       : status === 'failed' ? <FailedState {...failed} />
-        : status === 'no-access' ? <NoAccessState {...noAccess} />
+        : status === 'no-access' ? <NoAccessState {...(noAccess ?? {})} />
           : null;
 
   return (

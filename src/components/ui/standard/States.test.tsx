@@ -101,8 +101,25 @@ describe('the five states', () => {
     expect(alert.props.children).not.toContain('500');
   });
 
+  it('says in general terms who gives access and offers no button when nothing can take the request', () => {
+    const html = renderToStaticMarkup(<NoAccessState />);
+    expect(html).toContain('يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار');
+    expect(html).not.toContain('<button');
+    const named = renderToStaticMarkup(<NoAccessState grantedBy="ماجد (المدير)" />);
+    expect(named).toContain('يمنحك الوصول: ماجد (المدير)');
+    expect(named).not.toContain('<button');
+  });
+
+  it('shows an open request as already sent', () => {
+    const html = renderToStaticMarkup(<NoAccessState grantedBy="ماجد" onRequest={() => undefined} requested />);
+    expect(html).toContain('أرسلنا طلبك إلى ماجد.');
+    expect(html).not.toContain('<button');
+    expect(renderToStaticMarkup(<NoAccessState onRequest={() => undefined} requested />)).toContain('أرسلنا طلبك.');
+  });
+
   it('follows the English app language', () => {
     language.value = 'en';
+    expect(renderToStaticMarkup(<NoAccessState />)).toContain('The workspace manager gives access in the roles settings');
     const html = renderToStaticMarkup(<NoAccessState grantedBy="Majed (manager)" onRequest={() => undefined} />);
     expect(html).toContain('dir="ltr"');
     expect(html).toContain('Request access');
@@ -157,6 +174,14 @@ describe('ScreenState', () => {
     expect(renderer!.root.findByProps({ className: 'standard-screen-state__content' })).toBe(content);
     act(() => { renderer!.update(<ScreenState {...props('ready')} />); });
     expect(content.props.hidden).toBe(false);
+  });
+
+  it('needs no no-access or empty props: the general line, and content for a screen that is never empty', () => {
+    const { noAccess: _noAccess, empty: _empty, ...rest } = props('no-access');
+    const html = renderToStaticMarkup(<ScreenState {...rest} />);
+    expect(html).toContain('يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار');
+    expect(html).not.toContain('<button');
+    expect(renderToStaticMarkup(<ScreenState {...rest} status="empty" />)).toContain('قائمة العملاء');
   });
 
   it('does not draw content that has never loaded', () => {

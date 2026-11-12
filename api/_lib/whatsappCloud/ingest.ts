@@ -17,6 +17,7 @@ import {
   type ChatMessageRow,
 } from '../chatIngest.js';
 import { getServiceSupabase } from '../supabaseServer.js';
+import { queueCloudVoiceNote } from '../transcription/voiceNotes.js';
 import type { CloudInboundMessage, CloudReferral, CloudStatus } from './webhook.js';
 
 /** The registered line a message arrived on, as the line registry knows it. */
@@ -140,6 +141,8 @@ export async function ingestInbound(message: CloudInboundMessage, line: CloudLin
   const ad = inFunnel ? await attachAdResolution(cloudAdReferral(message.referral, receivedAt), { body: message.text }) : null;
   const row = inboundRow(message, line, chatWid, receivedAt, ad);
   const { isNew } = await upsertChatMessage(row);
+  // A voice note is queued for transcription (AI-22); off by default, never fails the delivery.
+  if (isNew && row.kind === 'audio') await queueCloudVoiceNote(row);
 
   const resolvedAd = ad && typeof ad.resolved === 'object' && ad.resolved !== null ? (ad.resolved as Record<string, unknown>) : null;
   await bumpConversationRecord({

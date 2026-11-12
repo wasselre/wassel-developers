@@ -208,7 +208,7 @@ describe('egress', () => {
   });
 
   it('lanes not built yet allow nothing and cannot start', () => {
-    for (const k of ['transcription', 'brochures']) {
+    for (const k of ['brochures']) {
       expect(lane(k).config).toBeNull();
       expect(lane(k).allows(new URL('https://api.anthropic.com/'), origin)).toBe(false);
       expect(() => lane(k).start({ sb: {} as SupabaseClient, workerId: 'w' })).toThrow(/not built/);
@@ -219,7 +219,7 @@ describe('egress', () => {
 describe('lane switches', () => {
   const configs = (over: Record<string, boolean>) => (name: string) => {
     if (name === 'isolation.json') return { application: 'wassel-developers' };
-    const scope = { 'file-ai.json': 'file-enrichment-only', 'studio-designer.json': 'designer-only', 'studio-writer.json': 'writer-only' }[name]!;
+    const scope = { 'file-ai.json': 'file-enrichment-only', 'studio-designer.json': 'designer-only', 'studio-writer.json': 'writer-only', 'transcription.json': 'transcription-only' }[name]!;
     return { application: 'wassel-developers', activation: { enabled: over[name] ?? false, scope }, credentials: { providerKey: 'ANTHROPIC_API_KEY' } };
   };
   const all = { 'file-ai.json': true, 'studio-designer.json': true, 'studio-writer.json': true };

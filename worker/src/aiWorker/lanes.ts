@@ -18,6 +18,8 @@ import { runFileAiOne, sweepFileAi } from '../fileAi/lane.js';
 import { designerAllows, validateDesignerEnvironment } from '../studioDesigner/capability.js';
 import { runOne as runDesignerOne, sweep as sweepDesigner } from '../studioDesigner/runner.js';
 import { validateWriterEnvironment, writerAllows } from '../studioWriter/capability.js';
+import { transcriptionAllows, validateTranscriptionEnvironment } from '../transcription/capability.js';
+import { runTranscriptionOne, sweepTranscription } from '../transcription/lane.js';
 import { runOne as runWriterOne, sweep as sweepWriter } from '../studioWriter/runner.js';
 
 export type LaneKey = 'fileAi' | 'transcription' | 'studioDesigner' | 'brochures' | 'writerBackup';
@@ -66,8 +68,10 @@ export const LANES: readonly AiLane[] = [
   },
   {
     // Voice notes and recordings without a provider transcript (plan AI-22).
-    key: 'transcription', feature: 'transcription', config: null, pending: 'AI-22', providerKeys: [],
-    validate: notBuilt('transcription'), allows: never, start: notBuilt('transcription'),
+    key: 'transcription', feature: 'transcription', config: 'transcription.json', providerKeys: [['FAL_KEY']],
+    validate: (env, profile, isolation) => { validateTranscriptionEnvironment(env, profile as Parameters<typeof validateTranscriptionEnvironment>[1], isolation as { application: string }); },
+    allows: transcriptionAllows,
+    start: ({ sb, workerId }) => ({ runOne: () => runTranscriptionOne({ sb, workerId }), sweep: () => sweepTranscription(sb) }),
   },
   {
     // FAL_KEY is only for picture edits: the designer draws without them when it is missing.

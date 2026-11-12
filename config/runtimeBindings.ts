@@ -250,3 +250,29 @@ export const adPlatforms = {
     }
   }
 };
+
+export const transcription = {
+  "application": "wassel-developers",
+  "purpose": "Speech to text for customers' WhatsApp voice notes and for call recordings that came without the calling provider's transcript (plan AI-22). A lane of the combined AI worker; the generic worker stays off.",
+  "activation": {
+    "enabled": false,
+    "scope": "transcription-only"
+  },
+  "credentials": {
+    "providerKey": "FAL_KEY"
+  },
+  "model": "fal-ai/wizper",
+  "feature": "transcription",
+  "arabicRetryMinMs": 1500,
+  "limits": {
+    "audioBytes": 104857600
+  },
+  "queue": {
+    "table": "app_transcription_jobs",
+    "settingsTable": "app_transcription_settings",
+    "callsTable": "app_telephony_transcription_queue"
+  },
+  "egress": [
+    "https://queue.fal.run"
+  ]
+};

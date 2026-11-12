@@ -1,3 +1,4 @@
+import { normalizePhone } from '@/lib/phone';
 import type { StandardLanguage } from './language';
 
 export { Num } from './Num';
@@ -43,17 +44,14 @@ export function moneyShort(value: number, language: StandardLanguage = 'ar') {
   return language === 'ar' ? `${formatted} ${unit.ar}` : index === 0 ? `SAR ${formatted}` : `${formatted}${unit.en}`;
 }
 
-export function saudiPhoneE164(value: string) {
-  let digits = latinDigits(value).replace(/\D/g, '');
-  if (digits.startsWith('00966')) digits = digits.slice(5);
-  else if (digits.startsWith('966')) digits = digits.slice(3);
-  if (/^5\d{8}$/.test(digits)) digits = `0${digits}`;
-  return /^05\d{8}$/.test(digits) ? `+966${digits.slice(1)}` : '';
-}
-
+/** B6.7: a Saudi mobile reads "050 000 1234"; any other number is shown in E.164 from normalizePhone. */
 export function phone(value: string) {
-  const e164 = saudiPhoneE164(value);
-  if (!e164) return latinDigits(value).trim();
-  const national = `0${e164.slice(4)}`;
-  return `${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6)}`;
+  const latin = latinDigits(value).trim();
+  const e164 = normalizePhone(latin);
+  if (!e164) return latin;
+  if (/^\+9665\d{8}$/.test(e164)) {
+    const national = `0${e164.slice(4)}`;
+    return `${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6)}`;
+  }
+  return e164;
 }

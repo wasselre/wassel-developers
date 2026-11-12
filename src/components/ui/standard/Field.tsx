@@ -1,7 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Check } from 'lucide-react';
 import { amountInWords } from './money';
-import { latinDigits, number, phone, saudiPhoneE164 } from './format';
+import { COUNTRY_CODES, DEFAULT_COUNTRY_CODE, normalizePhone, splitPhone } from '@/lib/phone';
+import { latinDigits, number } from './format';
+import { SearchPicker, type SearchOption } from './SearchPicker';
 import { standardDirection, useStandardLanguage } from './language';
 import './tokens.css';
 import './Field.css';
@@ -34,6 +36,8 @@ export interface TextFieldProps {
   onFocus?: () => void;
   'aria-describedby'?: string;
   inputRef?: Ref<HTMLInputElement>;
+  /** Draws the prefix, the input and the suffix as one group in this direction ("+966 050 000 1234"). */
+  groupDir?: 'ltr' | 'rtl';
 }
 
 export function TextField({
@@ -64,6 +68,7 @@ export function TextField({
   onFocus,
   'aria-describedby': describedBy,
   inputRef,
+  groupDir,
 }: TextFieldProps) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
@@ -108,11 +113,18 @@ export function TextField({
     <div className={`standard-field ${className}`.trim()} dir={standardDirection(language)}>
       <div className={`standard-field__box${value ? ' standard-field__box--filled' : ''}${visibleError ? ' standard-field__box--error' : ''}${textarea ? ' standard-field__box--textarea' : ''}`}>
         <label htmlFor={id}>{label}{required && <span aria-hidden="true"> *</span>}</label>
-        {prefix && <span className="standard-field__affix standard-field__affix--prefix">{prefix}</span>}
-        {textarea
-          ? <textarea {...shared} id={id} rows={rows} className="standard-field__input standard-field__textarea" />
-          : <input {...shared} ref={inputRef} id={id} type={type} className="standard-field__input" />}
-        {suffix && <span className="standard-field__affix standard-field__affix--suffix">{suffix}</span>}
+        {(() => {
+          const content = (
+            <>
+              {prefix && <span className="standard-field__affix standard-field__affix--prefix">{prefix}</span>}
+              {textarea
+                ? <textarea {...shared} id={id} rows={rows} className="standard-field__input standard-field__textarea" />
+                : <input {...shared} ref={inputRef} id={id} type={type} className="standard-field__input" />}
+              {suffix && <span className="standard-field__affix standard-field__affix--suffix">{suffix}</span>}
+            </>
+          );
+          return groupDir ? <span className="standard-field__group" dir={groupDir}>{content}</span> : content;
+        })()}
       </div>
       {hint && <p id={hintId} className="standard-field__hint">{hint}</p>}
       {visibleError && <p id={errorId} className="standard-field__error" role="alert">{visibleError}</p>}
@@ -121,45 +133,122 @@ export function TextField({
   );
 }
 
-export interface PhoneFieldProps extends Omit<TextFieldProps, 'value' | 'onChange' | 'type' | 'prefix' | 'dir' | 'inputMode'> {
+export interface PhoneFieldProps extends Omit<TextFieldProps, 'value' | 'onChange' | 'type' | 'prefix' | 'dir' | 'inputMode' | 'groupDir'> {
+  /** The stored phone: E.164 from normalizePhone, a partly typed "+96605…", or ''. */
   value: string;
-  onChange: (e164: string) => void;
+  /** Receives normalizePhone's E.164 once the number is long enough, the partly typed value before that, and '' only
+   *  when the person empties the box. */
+  onChange: (value: string) => void;
+  defaultCountry?: string;
+  countryLabel?: string;
 }
 
-function partialPhone(value: string) {
-  const local = value.startsWith('05') ? value : value.startsWith('5') ? `0${value}` : value;
+const PHONE_TEXT = {
+  ar: { country: 'الدولة', search: 'اسم الدولة أو رمزها' },
+  en: { country: 'Country', search: 'Country name or code' },
+} as const;
+
+/** True for a full Saudi mobile, or at least eight digits after another country code. */
+export function phoneIsComplete(value: string) {
+  const e164 = normalizePhone(latinDigits(value));
+  if (!e164) return false;
+  if (e164.startsWith('+966')) return /^\+9665\d{8}$/.test(e164);
+  const country = COUNTRY_CODES.find((item) => e164.startsWith(item.code));
+  return Boolean(country) && e164.length - country!.code.length >= 7;
+}
+
+/** The national digits shown in the box: 050 000 1234 for Saudi mobiles, plain digits elsewhere. */
+function nationalDisplay(code: string, digits: string) {
+  if (code !== '+966') return digits;
+  const local = digits.startsWith('5') ? `0${digits}` : digits;
   return `${local.slice(0, 3)}${local.length > 3 ? ` ${local.slice(3, 6)}` : ''}${local.length > 6 ? ` ${local.slice(6, 10)}` : ''}`;
 }
 
-export function PhoneField({ value, onChange, validate, ...props }: PhoneFieldProps) {
-  const [display, setDisplay] = useState(() => value ? phone(value) : '');
-  const previousValue = useRef(value);
+function nationalDigits(code: string, raw: string) {
+  const digits = latinDigits(raw).replace(/\D/g, '');
+  return code === '+966' ? digits.slice(0, digits.startsWith('0') ? 10 : 9) : digits.slice(0, 14);
+}
+
+function phoneParts(value: string, defaultCountry: string) {
+  const latin = latinDigits(value ?? '').trim();
+  const { code, rest } = splitPhone(latin, defaultCountry);
+  const digits = latinDigits(rest).replace(/\D/g, '');
+  // splitPhone drops a Saudi trunk 0 from local input; show it again as typed.
+  const local = code === '+966' && !latin.startsWith('+') && latin.replace(/\D/g, '').startsWith('0') ? `0${digits}` : digits;
+  return { code, digits: local };
+}
+
+function emitted(code: string, digits: string) {
+  if (!digits) return '';
+  const typed = `${code}${digits}`;
+  return phoneIsComplete(typed) ? normalizePhone(typed) ?? typed : typed;
+}
+
+/**
+ * P7.3 / G2: the country defaults to +966 and can be changed; the box shows "+966 050 000 1234" as one left-to-right
+ * group, with the +966 hidden until the box is focused or filled so it never covers the label.
+ */
+export function PhoneField({ value, onChange, validate, defaultCountry = DEFAULT_COUNTRY_CODE, countryLabel, className = '', ...props }: PhoneFieldProps) {
+  const language = useStandardLanguage();
+  const text = PHONE_TEXT[language];
+  const [parts, setParts] = useState(() => phoneParts(value, defaultCountry));
+  const lastEmitted = useRef(value);
+
   useEffect(() => {
-    if (value === previousValue.current) return;
-    previousValue.current = value;
-    if (saudiPhoneE164(display) !== value) setDisplay(value ? phone(value) : '');
-  }, [display, value]);
+    if (value === lastEmitted.current) return;
+    lastEmitted.current = value;
+    setParts(phoneParts(value, defaultCountry));
+  }, [defaultCountry, value]);
+
+  const emit = (code: string, digits: string) => {
+    setParts({ code, digits });
+    const next = emitted(code, digits);
+    lastEmitted.current = next;
+    onChange(next);
+  };
+
+  const options: SearchOption[] = COUNTRY_CODES.map((country) => ({
+    value: country.code,
+    label: language === 'ar' ? country.name_ar : country.name_en,
+    description: country.code,
+    keywords: `${country.name_ar} ${country.name_en} ${country.code} ${country.code.slice(1)}`,
+  }));
 
   return (
-    <TextField
-      {...props}
-      type="tel"
-      inputMode="tel"
-      dir="ltr"
-      autoComplete={props.autoComplete ?? 'tel-national'}
-      prefix={<bdi dir="ltr">+966</bdi>}
-      value={display}
-      validate={validate ? (formatted) => validate(saudiPhoneE164(formatted)) : undefined}
-      onChange={(raw) => {
-        let digits = latinDigits(raw).replace(/\D/g, '');
-        if (digits.startsWith('00966')) digits = digits.slice(5);
-        else if (digits.startsWith('966')) digits = digits.slice(3);
-        if (digits.startsWith('5')) digits = `0${digits}`;
-        digits = digits.slice(0, 10);
-        setDisplay(partialPhone(digits));
-        onChange(saudiPhoneE164(digits));
-      }}
-    />
+    <div className={`standard-phone-field ${className}`.trim()} dir={standardDirection(language)}>
+      <div className="standard-phone-field__country">
+        <SearchPicker
+          label={countryLabel ?? text.country}
+          options={options}
+          value={parts.code}
+          recentKey="standard-phone-country"
+          searchPlaceholder={text.search}
+          onChange={(code) => emit(code, parts.digits)}
+        />
+      </div>
+      <TextField
+        {...props}
+        className="standard-phone-field__number"
+        type="tel"
+        inputMode="tel"
+        dir="ltr"
+        groupDir="ltr"
+        autoComplete={props.autoComplete ?? 'tel'}
+        prefix={<span className="standard-phone-field__code">{parts.code}</span>}
+        value={nationalDisplay(parts.code, parts.digits)}
+        validate={validate ? () => validate(emitted(parts.code, parts.digits)) : undefined}
+        onChange={(raw) => {
+          const latin = latinDigits(raw).trim();
+          // A pasted international number chooses its own country.
+          if (latin.startsWith('+') || latin.replace(/\s/g, '').startsWith('00')) {
+            const pasted = phoneParts(latin.startsWith('+') ? latin : `+${latin.replace(/\s/g, '').slice(2)}`, defaultCountry);
+            emit(pasted.code, pasted.digits);
+            return;
+          }
+          emit(parts.code, nationalDigits(parts.code, raw));
+        }}
+      />
+    </div>
   );
 }
 

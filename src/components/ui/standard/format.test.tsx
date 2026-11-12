@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { latinDigits, money, moneyShort, Num, number, phone, saudiPhoneE164 } from './format';
+import { latinDigits, money, moneyShort, Num, number, phone } from './format';
 
 describe('standard number formatting', () => {
   it('uses Latin digits and thousands separators', () => {
@@ -26,13 +26,12 @@ describe('standard number formatting', () => {
     expect(moneyShort(999_999_999_999)).toBe('1,000 مليار');
   });
 
-  it('accepts Saudi local and international numbers and displays B6.7 grouping', () => {
-    expect(saudiPhoneE164('050 000 1234')).toBe('+966500001234');
-    expect(saudiPhoneE164('500001234')).toBe('+966500001234');
-    expect(saudiPhoneE164('+966500001234')).toBe('+966500001234');
+  it('displays Saudi mobiles as 050 000 1234 and other numbers in E.164', () => {
     expect(phone('+966500001234')).toBe('050 000 1234');
+    expect(phone('500001234')).toBe('050 000 1234');
     expect(phone('٠٥٠٠٠٠١٢٣٤')).toBe('050 000 1234');
-    expect(saudiPhoneE164('123')).toBe('');
+    expect(phone('+971501234567')).toBe('+971501234567');
+    expect(phone('123')).toBe('123');
   });
 
   it('isolates numbers and codes inside Arabic text', () => {

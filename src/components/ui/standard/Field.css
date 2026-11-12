@@ -403,3 +403,34 @@
     transition: none;
   }
 }
+
+/* Prefix, input and suffix drawn as one group in a fixed direction. */
+.standard-field__group {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: stretch;
+}
+
+/* PhoneField: country picker beside the number box. */
+.standard-phone-field {
+  display: grid;
+  grid-template-columns: minmax(104px, 2fr) minmax(0, 5fr);
+  gap: var(--standard-space-8);
+  align-items: start;
+  min-width: 0;
+}
+
+.standard-phone-field__country {
+  min-width: 0;
+}
+
+.standard-phone-field__code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* G2: the code shows only once the box is focused or filled, so it never covers the resting label. */
+.standard-phone-field__number .standard-field__box:not(.standard-field__box--filled):not(:focus-within) .standard-field__affix--prefix {
+  display: none;
+}

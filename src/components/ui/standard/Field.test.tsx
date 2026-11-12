@@ -15,7 +15,9 @@ const render = (element: ReactElement) => {
 };
 
 beforeEach(() => {
-  vi.stubGlobal('window', globalThis);
+  vi.stubGlobal('window', Object.assign(globalThis, {
+    matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+  }));
 });
 
 afterEach(() => {
@@ -53,17 +55,53 @@ describe('TextField', () => {
 });
 
 describe('PhoneField and MoneyField', () => {
-  it('accepts local and Arabic-Indic phone input and emits E.164', () => {
+  it('accepts local and Arabic-Indic phone input and emits normalizePhone E.164', () => {
     const onChange = vi.fn();
     const root = render(<PhoneField label="الجوال" value="" onChange={onChange} />);
-    const input = root.root.findByType('input');
-    expect(input.props.dir).toBe('ltr');
+    const input = () => root.root.findByType('input');
+    expect(input().props.dir).toBe('ltr');
+    expect(root.root.findByProps({ className: 'standard-field__group' }).props.dir).toBe('ltr');
     expect(JSON.stringify(root.toJSON())).toContain('+966');
-    act(() => input.props.onChange({ target: { value: '٠٥٠ ٠٠٠ ١٢٣٤' } }));
+    act(() => input().props.onChange({ target: { value: '٠٥٠ ٠٠٠ ١٢٣٤' } }));
     expect(onChange).toHaveBeenLastCalledWith('+966500001234');
-    expect(root.root.findByType('input').props.value).toBe('050 000 1234');
-    act(() => root.root.findByType('input').props.onChange({ target: { value: '500001234' } }));
+    expect(input().props.value).toBe('050 000 1234');
+    act(() => input().props.onChange({ target: { value: '500001234' } }));
     expect(onChange).toHaveBeenLastCalledWith('+966500001234');
+  });
+
+  it('keeps a partly typed number as the value and emits empty only when cleared', () => {
+    const onChange = vi.fn();
+    const root = render(<PhoneField label="الجوال" value="" onChange={onChange} />);
+    act(() => root.root.findByType('input').props.onChange({ target: { value: '050 1' } }));
+    expect(onChange).toHaveBeenLastCalledWith('+9660501');
+    act(() => root.root.findByType('input').props.onChange({ target: { value: '' } }));
+    expect(onChange).toHaveBeenLastCalledWith('');
+    const restored = renderToStaticMarkup(<PhoneField label="الجوال" value="+9660501" onChange={() => undefined} />);
+    expect(restored).toContain('value="050 1"');
+  });
+
+  it('round-trips a +971 number without changing it', () => {
+    const onChange = vi.fn();
+    const root = render(<PhoneField label="الجوال" value="+971501234567" onChange={onChange} />);
+    const input = () => root.root.findByType('input');
+    expect(input().props.value).toBe('501234567');
+    expect(JSON.stringify(root.toJSON())).toContain('+971');
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => input().props.onChange({ target: { value: '50123456' } }));
+    act(() => input().props.onChange({ target: { value: '501234567' } }));
+    expect(onChange).toHaveBeenLastCalledWith('+971501234567');
+    expect(onChange).not.toHaveBeenCalledWith('');
+  });
+
+  it('changes the country from COUNTRY_CODES and takes a pasted international number', () => {
+    const onChange = vi.fn();
+    const root = render(<PhoneField label="الجوال" value="+966500001234" onChange={onChange} />);
+    const picker = root.root.findAll((node) => typeof node.props.recentKey === 'string')[0]!;
+    expect(picker.props.options.some((option: { value: string }) => option.value === '+971')).toBe(true);
+    act(() => picker.props.onChange('+971'));
+    expect(onChange).toHaveBeenLastCalledWith('+971500001234');
+    act(() => root.root.findByType('input').props.onChange({ target: { value: '+965 5123 4567' } }));
+    expect(onChange).toHaveBeenLastCalledWith('+96551234567');
   });
 
   it('formats money while typing and emits a number with Arabic words', () => {

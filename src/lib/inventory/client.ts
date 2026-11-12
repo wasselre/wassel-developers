@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { supabase } from "@/lib/supabase";
+import { scopeFor, useAccessStore } from "@/lib/access/useAccess";
 import { useAppStore } from "@/stores/appStore";
 import type { AppRecord } from "@/types";
 
@@ -28,7 +29,10 @@ export interface InventoryDocument {
 interface InventoryState {
   ready: boolean;
   loading: boolean;
+  /** A real failure (network, server): the inventory could not be reached. Never set for a refusal. */
   error: string | null;
+  /** The server refused this person the inventory's figures (42501 / 403): view-only, not "cannot be reached". */
+  refused: boolean;
   events: InventoryEvent[];
   documents: InventoryDocument[];
   discountLimit: number;
@@ -38,6 +42,7 @@ export const useInventoryState = create<InventoryState>(() => ({
   ready: false,
   loading: false,
   error: null,
+  refused: false,
   events: [],
   documents: [],
   discountLimit: 0,
@@ -59,27 +64,48 @@ export function installInventoryPreviewRpc(fn: InventoryRpc) {
   if (!import.meta.env.DEV && import.meta.env.MODE !== "test") throw new Error("Preview fixtures are development-only");
   previewRpc = fn;
 }
-async function inventoryRpc(name: string, args: Record<string, unknown> = {}): Promise<{ data: unknown; error: { message: string } | null }> {
+interface RpcError { message: string; code?: string; status?: number }
+async function inventoryRpc(name: string, args: Record<string, unknown> = {}): Promise<{ data: unknown; error: RpcError | null }> {
   if (previewRpc) {
     try {
       return { data: await previewRpc(name, args), error: null };
     } catch (error) {
-      return { data: null, error: { message: error instanceof Error ? error.message : String(error) } };
+      const code = (error as { code?: unknown } | null)?.code;
+      return { data: null, error: { message: error instanceof Error ? error.message : String(error), code: typeof code === "string" ? code : undefined } };
     }
   }
   if (!supabase) throw new Error("Inventory backend is not configured.");
-  const { data, error } = await supabase.rpc(name, args);
-  return { data, error };
+  const { data, error, status } = await supabase.rpc(name, args);
+  return { data, error: error ? { message: error.message, code: error.code, status } : null };
+}
+/** The server's permission refusal (insufficient_privilege, HTTP 403): an expected answer, not an outage. */
+export const isRefusal = (error: unknown): boolean => {
+  const e = error as { code?: unknown; status?: unknown } | null;
+  return e?.code === "42501" || e?.status === 403;
+};
+/**
+ * Whether this person may run the hold-expiry step (`app_inventory_action('refresh')`). It mirrors the server's own
+ * check (app_private.inventory_action: inventory projects.edit or sales reservations.manage, or a system owner) only
+ * to leave out a call the server would refuse; the server still decides. While access is unknown it is tried, and a
+ * refusal is passed over (RV-SI-2).
+ */
+function mayExpireHolds(): boolean {
+  const { me } = useAccessStore.getState();
+  if (!me) return true;
+  return me.is_owner || scopeFor(me, "inventory", "projects.edit") !== "none" || scopeFor(me, "sales", "reservations.manage") !== "none";
 }
 export function refreshInventory(): Promise<void> {
   if (pending) return pending;
   pending = (async () => {
     useInventoryState.setState({ loading: true });
     try {
-      const expired = await inventoryRpc("app_inventory_action", {
-        p_action: "refresh",
-      });
-      if (expired.error) throw expired.error;
+      // Expiring holds is an inventory manager's step; a viewer only reads the snapshot (RV-SI-2).
+      if (mayExpireHolds()) {
+        const expired = await inventoryRpc("app_inventory_action", {
+          p_action: "refresh",
+        });
+        if (expired.error && !isRefusal(expired.error)) throw expired.error;
+      }
       // Clients and follow-ups are not in this snapshot: the store already
       // holds them from boot and realtime keeps them current.
       const { data, error } = await inventoryRpc(
@@ -104,14 +130,20 @@ export function refreshInventory(): Promise<void> {
       useInventoryState.setState({
         ready: true,
         error: null,
+        refused: false,
         events: snapshot.events,
         documents: snapshot.documents,
         discountLimit: Number(snapshot.discount_limit),
         serverTime: snapshot.server_time,
       });
     } catch (error) {
+      if (isRefusal(error)) {
+        useInventoryState.setState({ ready: false, error: null, refused: true });
+        return;
+      }
       useInventoryState.setState({
         ready: false,
+        refused: false,
         error:
           error instanceof Error
             ? error.message

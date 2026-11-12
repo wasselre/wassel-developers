@@ -20,6 +20,9 @@ const ar = {
   loading: 'جارٍ تحميل المشاريع والوحدات…',
   backendDown: 'تعذّر الوصول إلى نظام المخزون الآن. السجلات المعروضة للاطلاع فقط، ولا يمكن حفظ حد الخصم أو تغيير الحجوزات والعروض حتى يعود. أعد المحاولة بعد قليل.',
   failed: 'تعذّر الوصول إلى نظام المخزون الآن، فلم تُحمَّل المشاريع والوحدات. لم يتغيّر شيء من بياناتك. أعد المحاولة بعد قليل.',
+  // RV-SI-2: the server refused this role the inventory's figures. A refusal, never "cannot be reached".
+  refused: 'لا يتيح دورك عرض أرقام المخزون.',
+  refusedNote: 'السجلات المعروضة للاطلاع فقط: لا يتيح دورك تحديث المخزون أو تغيير الحجوزات والعروض.',
   empty: 'ستظهر المشاريع ووحداتها هنا عند إضافتها.',
   emptyAdd: 'ابدأ بإضافة مشروع.',
   project: 'المشروع',
@@ -109,6 +112,8 @@ const en: InventoryText = {
   loading: 'Loading projects and units…',
   backendDown: 'The inventory system cannot be reached right now. The records shown are view-only, and the discount threshold, reservations and offers cannot be changed until it is back. Try again in a moment.',
   failed: 'The inventory system cannot be reached right now, so projects and units did not load. None of your data changed. Try again in a moment.',
+  refused: 'Your role does not include viewing the inventory figures.',
+  refusedNote: 'The records shown are view-only: your role does not include refreshing the inventory or changing reservations and offers.',
   empty: 'Projects and their units will appear here once they are added.',
   emptyAdd: 'Start by adding a project.',
   project: 'Project',

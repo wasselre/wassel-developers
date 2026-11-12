@@ -91,6 +91,7 @@ export default function InventoryHome() {
     return () => window.clearInterval(interval);
   }, [isPartnerSection]);
   // G3: the raw backend error is not shown on screen (W5); it stays in the console for whoever looks into it.
+  // A refusal (RV-SI-2) is not an error: it is stored as `refused` and never logged.
   useEffect(() => {
     if (backend.error) console.error("[inventory] the commercial inventory backend is unavailable", backend.error);
   }, [backend.error]);
@@ -162,11 +163,13 @@ export default function InventoryHome() {
   const accessSettled = accessStatus === "ready" || accessStatus === "error";
   const pageStatus: ScreenStatus = !initialized || (!active && !accessSettled) ? "loading" : !active ? "no-access" : "ready";
   const nothing = projects.length === 0 && units.length === 0;
+  // RV-SI-2: a refusal is view-only access, worded as such with no retry; only a real failure is "cannot be reached".
   const dataStatus: ScreenStatus = !initialized ? "loading"
     : !nothing ? "ready"
-      : backend.error ? "failed"
-        : !backend.ready ? "loading"
-          : "empty";
+      : backend.refused ? "no-access"
+        : backend.error ? "failed"
+          : !backend.ready ? "loading"
+            : "empty";
 
   const openNewProject = () => setEditRecord(null);
   // L1.2: the list's one main button sits in the title row on a computer and at the bottom on a phone.
@@ -193,17 +196,19 @@ export default function InventoryHome() {
           <ProjectFilter views={views} value={projectId} onChange={nav.setProject} language={language} />
         </div>
       )}
-      {refreshButton}
+      {!backend.refused && refreshButton}
     </div>
   );
-  const backendBanner = backend.error && (dataStatus === "ready" || active === "material") && bannerClosed !== backend.error && (
+  const backendBanner = backend.error && (dataStatus === "ready" || active === "material") && bannerClosed !== backend.error ? (
     <FailureBanner
       message={t.backendDown}
       attempt={refreshFailures + 1}
       onRetry={refresh}
       onClose={() => setBannerClosed(backend.error)}
     />
-  );
+  ) : backend.refused && (dataStatus === "ready" || active === "material") ? (
+    <p className="inventory-refused" role="status">{t.refusedNote}</p>
+  ) : null;
   const dataState = (content: ReactNode) => (
     <ScreenState
       status={dataStatus}
@@ -213,6 +218,7 @@ export default function InventoryHome() {
         action: canCreate ? { label: t.addProject, icon: <icons.plus />, onClick: openNewProject } : undefined,
       }}
       failed={{ message: t.failed, onRetry: refresh, attempt: refreshFailures + 1 }}
+      noAccess={{ message: t.refused }}
     >
       {content}
     </ScreenState>
@@ -260,7 +266,7 @@ export default function InventoryHome() {
             backTo={(location.state as { openedFrom?: string } | null)?.openedFrom === "overview" ? "overview" : "projects"}
             onEdit={canEdit ? () => setEditRecord(detail.id) : undefined}
             editIsMain={!projectAddsUnit}
-            tools={refreshButton}
+            tools={backend.refused ? undefined : refreshButton}
             nav={nav}
             language={language}
           />

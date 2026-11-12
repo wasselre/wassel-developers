@@ -24,8 +24,9 @@ if (!import.meta.env.DEV) throw new Error('Projects & Inventory design preview i
  *                                            viewer only looks
  *   ?status=loading|empty|failed|no-access   the five states (S1–S4), set up through the stores the screen reads
  *   ?lang=en                                 English
- *   ?fail=backend|save                       the commercial inventory backend down (records read-only), or a refused
- *                                            discount save
+ *   ?fail=backend|save|refused               the commercial inventory backend down (records read-only), a refused
+ *                                            discount save, or the server refusing this role the inventory's figures
+ *                                            (42501, RV-SI-2: view-only, never "cannot be reached")
  *   ?section=projects                        opens a section (overview, projects, units, partners, material); the page
  *                                            then runs on the app's own addresses under this file (/projects-inventory/…)
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused, and every
@@ -68,10 +69,21 @@ installAccessPreviewRpc(async (name) => {
   throw new Error(`The design preview has no ${name}.`);
 });
 let discountLimit = fixture.discountLimit;
+// The server's permission refusal, as PostgREST reports it (insufficient_privilege).
+const refusal = () => Object.assign(new Error('Approved administrator access required'), { code: '42501' });
+// What the screen asked the sample backend, for the rendered check (RV-SI-2: a viewer never runs the hold expiry).
+const calls: string[] = [];
+(window as unknown as { __inventoryCalls: string[] }).__inventoryCalls = calls;
 installInventoryPreviewRpc(async (name, args) => {
+  calls.push(name === 'app_inventory_action' ? `${name}:${String(args.p_action)}` : name);
   // The backend is down for the failed state and for ?fail=backend (the page then shows the records read-only).
   if (status === 'failed' || fail === 'backend') throw new Error('function app_inventory_snapshot_lean() does not exist');
-  if (name === 'app_inventory_action' && args.p_action === 'refresh') return null;
+  // As on the server: only an inventory editor (or a reservations manager) may run the hold expiry.
+  if (name === 'app_inventory_action' && args.p_action === 'refresh') {
+    if (role === 'viewer') throw refusal();
+    return null;
+  }
+  if (name === 'app_inventory_snapshot_lean' && fail === 'refused') throw refusal();
   if (name === 'app_inventory_action' && args.p_action === 'settings') {
     if (fail === 'save') throw new Error('The sample backend refused the threshold.');
     discountLimit = Number((args.p_payload as { discount_limit?: number }).discount_limit);

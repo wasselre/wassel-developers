@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { installInventoryPreviewRpc, inventoryAction, refreshInventory, useInventoryState } from '@/lib/inventory/client';
+import { installInventoryPreviewRpc, inventoryAction, isRefusal, refreshInventory, useInventoryState } from '@/lib/inventory/client';
 import { useAppStore } from '@/stores/appStore';
+import { useAccessStore } from '@/lib/access/useAccess';
 import { buildInventoryFixture, INVENTORY_UNITS } from '@/dev/screens/inventory/inventoryFixture';
 import { inventoryText, timeLeft } from './inventoryText';
 
-const reset = () => useInventoryState.setState({ ready: false, loading: false, error: null, events: [], documents: [], discountLimit: 0, serverTime: null });
+const reset = () => {
+  useInventoryState.setState({ ready: false, loading: false, error: null, refused: false, events: [], documents: [], discountLimit: 0, serverTime: null });
+  useAccessStore.setState({ me: null, status: 'idle', error: '' });
+};
+const refusal = () => Object.assign(new Error('Approved administrator access required'), { code: '42501' });
 
 describe('inventory home words', () => {
   it('has every Arabic word in English too, and keeps the old English strings', () => {
@@ -68,5 +73,50 @@ describe('inventory client preview answers', () => {
     await refreshInventory();
     expect(useInventoryState.getState()).toMatchObject({ ready: false, error: 'backend down', loading: false });
     await expect(inventoryAction('settings')).rejects.toThrow('backend down');
+  });
+
+  // RV-SI-2: a viewer's refresh never asks for the managers' hold expiry, and a refusal is not an outage.
+  it('reads the snapshot for a viewer without running the hold expiry', async () => {
+    const fixture = buildInventoryFixture({ role: 'viewer' });
+    useAppStore.setState({ models: fixture.models, records: fixture.records });
+    useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
+    const calls: string[] = [];
+    installInventoryPreviewRpc(async (name, args) => {
+      calls.push(`${name}:${String(args.p_action ?? '')}`);
+      if (name === 'app_inventory_action') throw refusal();
+      return { records: fixture.snapshotRecords(), events: [], documents: [], discount_limit: 5, server_time: '2026-11-12T08:00:00Z' };
+    });
+    await refreshInventory();
+    expect(calls).toEqual(['app_inventory_snapshot_lean:']);
+    expect(useInventoryState.getState()).toMatchObject({ ready: true, error: null, refused: false });
+  });
+
+  it('passes over a refused hold expiry while access is unknown, and still reads the snapshot', async () => {
+    const fixture = buildInventoryFixture();
+    useAppStore.setState({ models: fixture.models, records: fixture.records });
+    installInventoryPreviewRpc(async (name) => {
+      if (name === 'app_inventory_action') throw refusal();
+      return { records: fixture.snapshotRecords(), events: [], documents: [], discount_limit: 5, server_time: '2026-11-12T08:00:00Z' };
+    });
+    await refreshInventory();
+    expect(useInventoryState.getState()).toMatchObject({ ready: true, error: null, refused: false });
+  });
+
+  it('keeps a refused snapshot as a refusal, never as "cannot be reached"', async () => {
+    installInventoryPreviewRpc(async () => { throw refusal(); });
+    await refreshInventory();
+    expect(useInventoryState.getState()).toMatchObject({ ready: false, error: null, refused: true, loading: false });
+    expect(isRefusal({ code: '42501' })).toBe(true);
+    expect(isRefusal({ status: 403 })).toBe(true);
+    expect(isRefusal(new Error('Failed to fetch'))).toBe(false);
+  });
+
+  it('words a refusal as view-only, with no retry', () => {
+    for (const language of ['ar', 'en'] as const) {
+      const t = inventoryText(language);
+      for (const text of [t.refused, t.refusedNote]) {
+        expect(text).not.toMatch(/تعذّر الوصول|أعد المحاولة|cannot be reached|try again/i);
+      }
+    }
   });
 });

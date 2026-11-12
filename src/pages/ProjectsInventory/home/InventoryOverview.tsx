@@ -55,7 +55,9 @@ function when(raw: unknown, now: number, language: StandardLanguage): { at: numb
  * The home «نظرة عامة» (L6). From the top: what needs follow-up now (reservations ending within 3 days, soonest
  * first, then offers awaiting a response; each row opens its unit), the four unit counters that open their filtered
  * list (L6.2, L3.1), the sellable value and its note, the project comparison (L1 table / cards), and the discount
- * threshold for those who set prices. The first follow-up row's action is the screen's one main button (P1.2).
+ * threshold for those who set prices. Each follow-up row's «فتح الوحدة» is secondary (UI-SI-15: a row action is not
+ * the screen's main button); the discount «حفظ» is the main button for those who set prices, and a viewer has none
+ * (PARITY G10, as the clients list without create).
  */
 export function InventoryOverview({ views, units, offers, reservations, projectId, canSetDiscount, nav, focusName, onFocused, language }: {
   views: ProjectView[];
@@ -109,7 +111,6 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
       && r.data.offer_status === 'sent')
     .map((r) => item(r, 'offer'))
     .sort(soonest);
-  const mainId = (expiring[0] ?? waiting[0])?.id ?? null;
 
   const attentionGroup = (id: string, title: string, items: AttentionItem[]) => (
     <div className="inventory-group" aria-labelledby={id}>
@@ -131,7 +132,7 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
                   )}
                 </div>
                 <Button
-                  tone={entry.id === mainId ? 'main' : 'secondary'}
+                  tone="secondary"
                   aria-label={t.openUnitOf(entry.unitNumber)}
                   onClick={() => nav.openUnit(entry.unitId)}
                 >
@@ -246,7 +247,7 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
         </p>
       </section>
 
-      <section className="inventory-section" aria-labelledby="inventory-comparison-title">
+      <section className="inventory-section inventory-comparison" aria-labelledby="inventory-comparison-title">
         <h2 id="inventory-comparison-title">{t.comparison}</h2>
         <DataList
           rows={rows}
@@ -257,13 +258,13 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
         />
       </section>
 
-      {canSetDiscount && <DiscountForm main={!mainId} language={language} />}
+      {canSetDiscount && <DiscountForm language={language} />}
     </div>
   );
 }
 
 /** PARITY C11: the discount approval threshold, saved through the inventory action with P5.1 feedback on the button. */
-function DiscountForm({ main, language }: { main: boolean; language: StandardLanguage }) {
+function DiscountForm({ language }: { language: StandardLanguage }) {
   const t = inventoryText(language);
   const backend = useInventoryState();
   const [value, setValue] = useState(String(backend.discountLimit));
@@ -326,7 +327,7 @@ function DiscountForm({ main, language }: { main: boolean; language: StandardLan
         </div>
         <Button
           type="submit"
-          tone={main ? 'main' : 'secondary'}
+          tone="main"
           busy={busy}
           disabled={!backend.ready}
           disabledReason={!backend.ready ? t.discountWaiting : undefined}

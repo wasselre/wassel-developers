@@ -7,7 +7,8 @@
  * or /rest, and the key flows (L6 order with the soonest reservation first, counters opening their filtered units,
  * the comparison opening a project's units, the projects list's search and filters kept by back, a project's page and
  * its tabs, the units tab's main button and project filter, the discount threshold saved and refused, the viewer's
- * view, the backend-down banner and the five states). Exits 1 on failure.
+ * view, the backend-down banner, a server refusal worded as view-only with no retry and no console error (RV-SI-2),
+ * the comparison fitting the app's 1366 content width (UI-SI-15) and the five states). Exits 1 on failure.
  *
  * The shared pieces not yet on the standard (UnitsInventory, the licence card, payment plans, files, partner inventory,
  * project material; PARITY G8, G9) sit in `.inventory-legacy` and are left out of the measurements.
@@ -212,10 +213,12 @@ async function checkReady(page, origin, width, lang) {
     .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
   if (order.some((top) => top < 0) || order.some((top, i) => i > 0 && top < order[i - 1])) throw new Error(`${label}: L6 order is wrong: ${order.join(', ')}`);
   if (await page.locator('.inventory-counter').count() !== 4) throw new Error(`${label}: expected four counters (L3.1)`);
-  // The soonest reservation (A-107, in 5 hours) is first, and its action is the one main button.
+  // The soonest reservation (A-107, in 5 hours) is first. UI-SI-15: a row's «فتح الوحدة» is secondary; the discount
+  // «حفظ» is the screen's one main button for whoever sets prices.
   const firstRow = page.locator('.inventory-attention__row').first();
   if (!(await firstRow.textContent()).includes('A-107')) throw new Error(`${label}: the soonest reservation is not first`);
-  if (await firstRow.locator('button[data-tone="main"]').count() !== 1) throw new Error(`${label}: the first row's action is not the main button`);
+  if (await page.locator('.inventory-attention__row button[data-tone="main"]').count()) throw new Error(`${label}: a follow-up row's action is drawn as the main button`);
+  if (await page.locator('#inventory-discount-title ~ form button[data-tone="main"]').count() !== 1) throw new Error(`${label}: the discount «حفظ» is not the main button`);
   const counts = await page.locator('.inventory-counter__number').allTextContents();
   if (counts.join(',') !== '12,3,6,2') throw new Error(`${label}: counters read ${counts.join(',')}`);
   if (!/14,855,000/.test(await page.locator('.inventory-value__amount').textContent())) throw new Error(`${label}: sellable value is wrong`);
@@ -228,11 +231,26 @@ async function checkReady(page, origin, width, lang) {
     if (!card.includes('(25%)') || !card.includes(ar ? 'موقوفة' : 'Blocked')) throw new Error(`${label}: the phone comparison card lacks progress or blocked: ${card}`);
   }
   const basics = await checkBasics(page, label, width, 1);
+  // UI-SI-15: in the app a 1366 computer leaves about 1020 px beside the side menu; the comparison fits it without
+  // scrolling inside the table (it needed 1248). The preview has no side menu, so its content is narrowed to that.
+  let fits = '';
+  if (width === 1366) {
+    const fit = await page.evaluate(() => {
+      const main = document.querySelector('.design-inventory__main');
+      main.style.maxWidth = '1084px';
+      const scroll = document.querySelector('.inventory-comparison .standard-data-list__table-scroll');
+      const result = { scroll: scroll?.scrollWidth ?? -1, client: scroll?.clientWidth ?? -1 };
+      main.style.maxWidth = '';
+      return result;
+    });
+    if (fit.scroll < 0 || fit.scroll > fit.client + 1) throw new Error(`${label}: the comparison scrolls inside its table at the app's 1366 width: ${fit.scroll} > ${fit.client}`);
+    fits = `, comparison fits ${fit.scroll}/${fit.client} at the app's 1366 width`;
+  }
   if (!ar) {
     for (const text of ['Projects & Inventory', 'Reservations expiring within 3 days', 'Offers awaiting response', 'Project comparison', 'Sellable inventory value']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
     }
-    console.log(`ok ${label}: English, LTR, ${basics}`);
+    console.log(`ok ${label}: English, LTR, ${basics}${fits}`);
     return;
   }
 
@@ -265,7 +283,7 @@ async function checkReady(page, origin, width, lang) {
   await backToOverview.click();
   await page.locator('#inventory-comparison-title').waitFor({ state: 'visible' });
   if (!page.url().includes('/projects-inventory/overview')) throw new Error(`${label}: «العودة إلى نظرة عامة» went to ${page.url()}`);
-  console.log(`ok ${label}: L6 order (follow-up, expiring, offers, units, counters, comparison), soonest reservation first with the main button, four counters 12/3/6/2, value in ريال, Latin digits, ${basics}; counters, rows and the comparison open their filtered units`);
+  console.log(`ok ${label}: L6 order (follow-up, expiring, offers, units, counters, comparison), soonest reservation first, row actions secondary and the discount «حفظ» main${fits}, four counters 12/3/6/2, value in ريال, Latin digits, ${basics}; counters, rows and the comparison open their filtered units`);
 }
 
 async function checkProjects(page, origin, width) {
@@ -375,12 +393,24 @@ async function checkUnitsAndDiscount(page, origin, width) {
   console.log(`${'ok'} ${label}: project picker sets ?project= on the units tab; discount error with its fix, saved on the button, a refused save keeps the value under a failure banner`);
 }
 
+/** RV-SI-2: what the screen asked the sample backend since the page opened, and the console errors it logged. */
+const calls = (page) => page.evaluate(() => window.__inventoryCalls ?? []);
+const consoleErrors = [];
+
 async function checkRolesAndBackend(page, origin, width) {
   const label = `inventory-${width}-roles`;
+  consoleErrors.length = 0;
   await open(page, origin, width, '?role=viewer');
   await page.locator('#inventory-attention-title').waitFor({ state: 'visible' });
   if (await page.locator('#inventory-discount-title').count()) throw new Error(`${label}: the viewer sees the discount threshold`);
-  await checkBasics(page, `${label}-viewer`, width, 1);
+  // A viewer has no main button here (PARITY G10); it reads the snapshot without the managers' hold expiry, and no
+  // refusal turns into "cannot be reached" or a console error.
+  await checkBasics(page, `${label}-viewer`, width, 0);
+  await page.waitForFunction(() => (window.__inventoryCalls ?? []).includes('app_inventory_snapshot_lean'));
+  const viewerCalls = await calls(page);
+  if (viewerCalls.includes('app_inventory_action:refresh')) throw new Error(`${label}: the viewer ran the managers' hold expiry: ${viewerCalls.join(', ')}`);
+  if (await page.locator('.standard-failure-banner, .inventory-refused').count()) throw new Error(`${label}: the viewer sees a failure or refusal note with its figures loaded`);
+  if (consoleErrors.length) throw new Error(`${label}: the viewer's page logged errors: ${consoleErrors.slice(0, 3).join(' | ')}`);
   await open(page, origin, width, '?role=viewer&section=projects');
   await page.locator('.standard-list-controls').waitFor({ state: 'visible' });
   if (await page.getByRole('button', { name: 'إضافة مشروع', exact: true }).count()) throw new Error(`${label}: the viewer can add a project`);
@@ -393,7 +423,27 @@ async function checkRolesAndBackend(page, origin, width) {
   if (!banner.includes('تعذّر الوصول إلى نظام المخزون') || /does not exist|function|قاعدة البيانات|الترحيل/.test(banner)) throw new Error(`${label}: backend banner reads «${banner}»`);
   await page.locator('#inventory-attention-title').waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-backend`, width, 1);
-  console.log(`ok ${label}: the viewer has no discount, add or edit; backend down shows its plain banner over read-only records`);
+  // RV-SI-2: the server refusing the figures (42501) is view-only in plain words: no failure banner, no retry, no
+  // refresh, nothing logged as an error. With records on the screen it is a note over them ...
+  for (const role of ['manager', 'viewer']) {
+    consoleErrors.length = 0;
+    await open(page, origin, width, `?fail=refused${role === 'viewer' ? '&role=viewer' : ''}`);
+    await page.locator('.inventory-refused').waitFor({ state: 'visible' });
+    const note = await page.locator('.inventory-refused').textContent();
+    if (!note.includes('للاطلاع فقط') || /تعذّر الوصول|أعد المحاولة/.test(note)) throw new Error(`${label}-refused-${role}: the refusal reads «${note}»`);
+    if (await page.locator('.standard-failure-banner').count()) throw new Error(`${label}-refused-${role}: a refusal shows the "cannot be reached" banner`);
+    if (await page.getByRole('button', { name: /إعادة المحاولة|^تحديث$/ }).count()) throw new Error(`${label}-refused-${role}: a refusal offers Try again or Refresh`);
+    if (consoleErrors.length) throw new Error(`${label}-refused-${role}: a refusal was logged as an error: ${consoleErrors.slice(0, 3).join(' | ')}`);
+    await checkBasics(page, `${label}-refused-${role}`, width, role === 'manager' ? 1 : 0);
+  }
+  // ... and with nothing to show it is the no-access state with those words, never the failed state.
+  consoleErrors.length = 0;
+  await open(page, origin, width, '?fail=refused&status=empty');
+  await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+  if (!(await page.locator('.standard-state--no-access').textContent()).includes('لا يتيح دورك عرض أرقام المخزون')) throw new Error(`${label}-refused-empty: the no-access state lacks the refusal words`);
+  if (await page.locator('.standard-state--failed').count() || await page.getByRole('button', { name: 'إعادة المحاولة' }).count()) throw new Error(`${label}-refused-empty: a refusal shows the failed state or a retry`);
+  if (consoleErrors.length) throw new Error(`${label}-refused-empty: a refusal was logged as an error: ${consoleErrors.slice(0, 3).join(' | ')}`);
+  console.log(`ok ${label}: the viewer has no discount, add or edit and runs no hold expiry; backend down shows its plain banner over read-only records; a refusal is a view-only note or the no-access state, with no retry and no console error`);
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
@@ -440,6 +490,7 @@ async function main() {
     });
     const errors = [];
     page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
     for (const width of [PHONE_WIDTH, 1366]) {
       for (const lang of ['ar', 'en']) await checkReady(page, server.origin, width, lang);
       await checkProjects(page, server.origin, width);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { useState } from 'react';
+import { useState, type ComponentType } from 'react';
 import { useClientPagination } from './clientPagination';
 import { MemoryRouter } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
@@ -38,19 +38,29 @@ describe('client page render budget', () => {
     expect(observed.get(2)).toBe(1);
     expect(observed.get(3)).toBe(1);
   });
-  it.each([['sales workspace', MyClientsPage], ['client directory', ClientsListPage]])('%s mounts only 50 cards for 11257 clients', (_, Page) => {
+  const renderWithFixture = (Page: ComponentType) => {
     const fixture = clientPaginationFixture();
     const original = useAppStore.getState();
     try {
       useAppStore.setState({ models: fixture.models, records: fixture.records, users: fixture.users, profiles: fixture.profiles,
         currentUserId: fixture.currentUserId, language: 'en', initialized: true });
-      const html = renderToStaticMarkup(<MemoryRouter><Page /></MemoryRouter>);
-      expect((html.match(/role="button"/g) ?? []).length).toBe(50);
-      expect(html).toContain('Showing 1–50 of 11257');
-      expect(html).toContain('of 226');
+      return renderToStaticMarkup(<MemoryRouter><Page /></MemoryRouter>);
     } finally {
       useAppStore.setState(original);
     }
+  };
+  it('client directory mounts only 50 cards for 11257 clients', () => {
+    const html = renderWithFixture(ClientsListPage);
+    expect((html.match(/role="button"/g) ?? []).length).toBe(50);
+    expect(html).toContain('Showing 1–50 of 11257');
+    expect(html).toContain('of 226');
     // Renders 11257 clients: about 2 s alone, over vitest's 5 s default under a loaded full run (review R15-R-2).
+  }, 60_000);
+  // The sales workspace list is the design standard's DataList (P10.5): 50 rows, then more as the end is reached.
+  it('sales workspace mounts only 50 rows for 11257 clients', () => {
+    const html = renderWithFixture(MyClientsPage);
+    expect((html.match(/class="standard-data-list__row-open"/g) ?? []).length).toBe(50);
+    expect(html).toMatch(/Total: <bdi[^>]*>11257<\/bdi>/);
+    expect(html).toMatch(/Showing <bdi[^>]*>50<\/bdi>/);
   }, 60_000);
 });

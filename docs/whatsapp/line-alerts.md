@@ -44,7 +44,7 @@ Migration `20261112700300_whatsapp_line_failure_kind.sql` maps `detail.reason` w
 | Activation | the gateway just proved the line WORKING | `activate` |
 | The control plane | an accepted `POST /api/whatsapp/line-probe` observation | `probe` |
 
-The probe uses the line-service HMAC signature and timestamp checks; a replayed `event_id` is acknowledged without observing the line again. Replays are recognised in the database (`app_whatsapp_line_probe_events`, written together with the observation by `app_whatsapp_line_probe_observe`, `20261112701100`), so every server instance sees them. An observation that could not be stored raises and rolls back its id, so it remains retryable.
+The probe uses the line-service HMAC signature and timestamp checks; a replayed `event_id` is acknowledged without observing the line again. Replays are recognised in the database by `app_whatsapp_line_probe_observe` (`20261112701100`), so every server instance sees them. Each line keeps the ids of the last ten minutes in one row of `app_whatsapp_line_probe_seen` (twice the five-minute signature window), trimmed on every write. An observation that could not be stored raises and rolls back its id, so it remains retryable; a stale probe (the line already has a newer state) is acknowledged with `applied: false` so it is not retried forever.
 
 A failed report never fails the webhook: it goes to `haberchat_webhook_dlq` and WAHA gets its 200.
 

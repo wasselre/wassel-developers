@@ -70,7 +70,10 @@ async function forward(orderId: string, action: LineServiceAction, payload: Reco
   await response.body?.cancel();
   if (!response.ok) {
     console.error('[whatsapp-line-order] line service refused an action', action, orderId, response.status);
-    throw new Error('line_service_refused');
+    // A 4xx is the line service rejecting this request outright; retrying the same payload will not help, and
+    // the outbox stops holding the order's cancel behind it.
+    throw new Error(response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429
+      ? 'line_service_rejected' : 'line_service_refused');
   }
 }
 
@@ -78,29 +81,44 @@ async function deliverPendingOrders(orderId?: string): Promise<{ configured: boo
   if (!lineServiceConfigured()) return { configured: false, delivered: false };
   const service = makeServiceClient('api:whatsapp-line-order-outbox');
   if (!service) return { configured: true, delivered: false };
-  const { data, error } = await service.rpc('app_whatsapp_line_order_outbox_pending', { p_order: orderId ?? null });
-  if (error) {
-    console.error('[whatsapp-line-order] pending outbox rows could not be read');
-    return { configured: true, delivered: false };
-  }
   let delivered = true;
-  for (const row of (Array.isArray(data) ? data : []) as OutboxRow[]) {
-    let errorMessage: string | null = null;
-    try {
-      await forward(row.order_id, row.action, row.payload);
-    } catch {
-      errorMessage = 'line_service_unavailable';
-      delivered = false;
+  const handled = new Set<string>();
+  // A cancel is handed out only after its create is delivered, so a pass that delivers a create reads once more.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const { data, error } = await service.rpc('app_whatsapp_line_order_outbox_pending', { p_order: orderId ?? null });
+    if (error) {
+      console.error('[whatsapp-line-order] pending outbox rows could not be read');
+      return { configured: true, delivered: false };
     }
-    const { error: attemptError } = await service.rpc('app_whatsapp_line_order_outbox_attempt', {
-      p_id: row.id,
-      p_delivered: errorMessage === null,
-      p_error: errorMessage,
-    });
-    if (attemptError) {
-      delivered = false;
-      console.error('[whatsapp-line-order] outbox delivery could not be recorded', row.id);
+    let createDelivered = false;
+    for (const row of (Array.isArray(data) ? data : []) as OutboxRow[]) {
+      if (handled.has(row.id)) continue;
+      handled.add(row.id);
+      let errorMessage: string | null = null;
+      try {
+        await forward(row.order_id, row.action, row.payload);
+      } catch (err) {
+        errorMessage = err instanceof Error && err.message === 'line_service_rejected' ? 'line_service_rejected' : 'line_service_unavailable';
+        delivered = false;
+      }
+      const { error: attemptError } = await service.rpc('app_whatsapp_line_order_outbox_attempt', {
+        p_id: row.id,
+        p_delivered: errorMessage === null,
+        p_error: errorMessage,
+      });
+      if (attemptError) {
+        delivered = false;
+        console.error('[whatsapp-line-order] outbox delivery could not be recorded', row.id);
+      } else if (errorMessage === null && row.action === 'create') {
+        createDelivered = true;
+      }
     }
+    if (!createDelivered) break;
+  }
+  // A row of this order still waiting (a withheld cancel, a create backing off) is not delivered yet.
+  if (orderId && delivered) {
+    const { data, error } = await service.rpc('app_whatsapp_line_order_outbox_waiting', { p_order: orderId });
+    if (error || data === true) delivered = false;
   }
   return { configured: true, delivered };
 }

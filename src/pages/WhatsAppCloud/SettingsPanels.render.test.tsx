@@ -20,10 +20,15 @@ vi.mock('@/components/ui/standard/ConfirmAction', () => ({
   ConfirmAction: (props: (typeof f.confirm)[number]) => { f.confirm.push(props); return props.open ? <div data-testid="confirm">{props.title}</div> : null; },
 }));
 
+vi.mock('@/components/ui/standard/SearchPicker', () => ({
+  SearchPicker: (props: { label: string; options: unknown[] }) => <div data-testid="search-picker" aria-label={props.label}>{props.options.length}</div>,
+}));
+
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import TagsPanel from './TagsPanel';
 import TemplatesPanel from './TemplatesPanel';
 
-const tag = { id: 't1', key: 'hot', label_ar: 'ساخن', label_en: 'Hot', color: '#8a6a4f', version: 1 };
+const tag = { id: 't1', key: 'hot', label_ar: 'ساخن', label_en: 'Hot', color: 'tag-colour', version: 1 };
 const template = { template_id: 'x1', name: 'launch', language: 'ar', category: 'MARKETING', status: 'APPROVED', rejected_reason: null };
 let renderer: ReactTestRenderer | null = null;
 const mount = async (node: JSX.Element) => {
@@ -71,7 +76,38 @@ describe('WhatsApp settings panels', () => {
     f.deleteTag.mockRejectedValueOnce(new Error('offline'));
     const view = await mount(<TagsPanel />);
     await act(async () => { deleteButton(view).props.onClick(); });
-    await expect(lastConfirm().onConfirm()).rejects.toThrow('offline');
+    // The server's own reason reaches the confirmation as a UserFacingError, so it is shown, not replaced.
+    const failure = await Promise.resolve(lastConfirm().onConfirm()).catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(UserFacingError);
+    expect((failure as Error).message).toBe('offline');
+  });
+
+  it('shows a visible caption over every choice group in the template form', async () => {
+    const view = await mount(<TemplatesPanel />);
+    const open = view.root.find((node) => node.type === 'button' && text(node).includes('New template'));
+    await act(async () => { open.props.onClick(); });
+    const captions = view.root.findAll((node) => node.type === 'span' && node.props['aria-hidden'] === 'true').map(text);
+    expect(captions).toEqual(expect.arrayContaining(['Account', 'Kind', 'Language']));
+  });
+
+  it('switches the account choice to a search picker above seven accounts', async () => {
+    f.loadOfficialLines.mockResolvedValue(Array.from({ length: 8 }, (_, i) => ({ session_name: `app_${i}`, waba_id: `14441331978511${String(i).padStart(2, '0')}`, verified_name: `Account ${i}` })));
+    const view = await mount(<TemplatesPanel />);
+    const open = view.root.find((node) => node.type === 'button' && text(node).includes('New template'));
+    await act(async () => { open.props.onClick(); });
+    expect(text(view.root.find((node) => node.props['data-testid'] === 'search-picker'))).toBe('8');
+  });
+
+  it('names the language and the 30-day rule in Arabic only for an approved template', async () => {
+    f.language = 'ar';
+    f.loadTemplates.mockResolvedValue([template, { ...template, template_id: 'x2', name: 'draft_one', status: 'REJECTED' }]);
+    const view = await mount(<TemplatesPanel />);
+    const deletes = view.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === 'حذف');
+    await act(async () => { deletes[0]!.props.onClick(); });
+    expect(lastConfirm()).toMatchObject({ title: 'حذف القالب launch (العربية) لدى ميتا؟', actionLabel: 'حذف القالب' });
+    expect(lastConfirm().consequence).toContain('30 يوماً');
+    await act(async () => { deletes[1]!.props.onClick(); });
+    expect(lastConfirm().consequence).not.toContain('30');
   });
 
   it('asks before deleting a template at Meta and offers choice buttons in the form', async () => {

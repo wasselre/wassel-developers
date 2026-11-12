@@ -12,6 +12,23 @@ import { rejectionLabel } from './format';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
+import type { ReactNode } from 'react';
+
+/** A visible caption over a choice group. Not a Field: its <label> would pass a click to the first choice. */
+function Captioned({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div className="grid min-w-0 gap-1.5 text-xs font-semibold text-charcoal/70">
+      <span aria-hidden="true">{caption}</span>
+      {children}
+    </div>
+  );
+}
+
+/** ConfirmAction shows only UserFacingError text; keep the server's reason, as the page error did before. */
+export function asUserFacing(err: unknown): UserFacingError {
+  return err instanceof UserFacingError ? err : new UserFacingError(err instanceof Error ? err.message : String(err));
+}
 
 const STATUS_STYLE: Record<string, string> = {
   APPROVED: 'bg-green-100 text-green-800',
@@ -32,6 +49,12 @@ interface Draft {
   examples: string[];
   footer: string;
   buttons: string[];
+}
+
+export function languageName(code: string, ar: boolean): string {
+  if (code === 'ar') return 'العربية';
+  if (code === 'en') return 'English';
+  return code || (ar ? 'غير محددة' : 'unknown');
 }
 
 export function statusLabel(status: string, ar: boolean): string {
@@ -112,26 +135,32 @@ export default function TemplatesPanel() {
         {notice && <p role="status" className="mb-3 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
         {draft && (
           <div className="mb-5 space-y-3 rounded-2xl border border-sand/70 p-4">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {accounts.length > 7 ? (
                 <SearchPicker label={t('Account', 'الحساب')} recentKey="whatsapp-template-account" value={draft.wabaId}
                   options={accounts.map((a) => ({ value: a.waba_id, label: a.verified_name ?? a.session_name, keywords: a.waba_id }))}
                   onChange={(wabaId) => setDraft({ ...draft, wabaId })} />
               ) : (
-                <ChoiceButtons label={t('Account', 'الحساب')} value={draft.wabaId}
-                  options={accounts.map((a) => ({ value: a.waba_id, label: a.verified_name ?? a.session_name }))}
-                  onChange={(wabaId) => setDraft({ ...draft, wabaId })} />
+                <Captioned caption={t('Account', 'الحساب')}>
+                  <ChoiceButtons label={t('Account', 'الحساب')} value={draft.wabaId}
+                    options={accounts.map((a) => ({ value: a.waba_id, label: a.verified_name ?? a.session_name }))}
+                    onChange={(wabaId) => setDraft({ ...draft, wabaId })} />
+                </Captioned>
               )}
               <Field label={t('Name (English, for Meta)', 'الاسم (بالإنجليزية لميتا)')}><input dir="ltr" className={inputClass} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} /></Field>
-              <ChoiceButtons label={t('Kind', 'النوع')} value={draft.category}
-                options={[
-                  { value: 'UTILITY', label: t('Service: about something the customer started', 'خدمة: بخصوص أمر بدأه العميل') },
-                  { value: 'MARKETING', label: t('Marketing: offers and news', 'تسويق: عروض وأخبار') },
-                ]}
-                onChange={(category) => setDraft({ ...draft, category: category as Draft['category'] })} />
-              <ChoiceButtons label={t('Language', 'اللغة')} value={draft.language}
-                options={[{ value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]}
-                onChange={(language) => setDraft({ ...draft, language: language as Draft['language'] })} />
+              <Captioned caption={t('Kind', 'النوع')}>
+                <ChoiceButtons label={t('Kind', 'النوع')} value={draft.category}
+                  options={[
+                    { value: 'UTILITY', label: t('Service: about something the customer started', 'خدمة: بخصوص أمر بدأه العميل') },
+                    { value: 'MARKETING', label: t('Marketing: offers and news', 'تسويق: عروض وأخبار') },
+                  ]}
+                  onChange={(category) => setDraft({ ...draft, category: category as Draft['category'] })} />
+              </Captioned>
+              <Captioned caption={t('Language', 'اللغة')}>
+                <ChoiceButtons label={t('Language', 'اللغة')} value={draft.language}
+                  options={[{ value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]}
+                  onChange={(language) => setDraft({ ...draft, language: language as Draft['language'] })} />
+              </Captioned>
             </div>
             <Field label={t('Title (optional)', 'العنوان (اختياري)')}><input className={inputClass} maxLength={60} value={draft.header} onChange={(e) => setDraft({ ...draft, header: e.target.value })} /></Field>
             <Field label={t('Message — use {{1}}, {{2}} for values that change', 'الرسالة — استخدم {{1}} و{{2}} للقيم المتغيرة')}>
@@ -184,13 +213,17 @@ export default function TemplatesPanel() {
       <ConfirmAction
         open={removing !== null}
         onClose={() => setRemoving(null)}
-        title={removing ? t(`Delete the template ${removing.name} (${removing.language}) at Meta?`, `حذف القالب ${removing.name} (${removing.language}) لدى ميتا؟`) : ''}
-        consequence={t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send. The name of an approved template cannot be used again for 30 days.',
-          'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه، ولا يمكن استخدام اسم قالب معتمد مرة أخرى قبل 30 يوماً.')}
+        title={removing ? t(`Delete the template ${removing.name} (${languageName(removing.language, false)}) at Meta?`, `حذف القالب ${removing.name} (${languageName(removing.language, true)}) لدى ميتا؟`) : ''}
+        consequence={removing?.status === 'APPROVED'
+          ? t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send. The name of an approved template cannot be used again for 30 days.',
+            'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه، ولا يمكن استخدام اسم قالب معتمد مرة أخرى قبل 30 يوماً.')
+          : t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send.',
+            'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه.')}
         actionLabel={t('Delete template', 'حذف القالب')}
         onConfirm={async () => {
           if (!removing) return;
-          await deleteTemplate(removing);
+          try { await deleteTemplate(removing); } catch (err) { throw asUserFacing(err); }
+          setError(null);
           setNotice(t('Deleted.', 'حُذف.'));
           await reload();
         }}

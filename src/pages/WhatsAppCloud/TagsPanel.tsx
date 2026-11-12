@@ -6,6 +6,7 @@ import { useAppStore } from '@/stores/appStore';
 import { deleteTag, loadTags, saveTag, type CloudTag } from '@/lib/whatsappCloud/data';
 import { Button, Empty, Field, Panel, inputClass } from '@/pages/Settings/Workspaces/ui';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 
 const COLORS = ['#8a6a4f', '#b8734f', '#2f6f4f', '#2f5d8a', '#7a3f8a', '#a33b3b', '#6b6b6b'];
 type Draft = Partial<CloudTag> & { label_ar: string; label_en: string; color: string; key?: string };
@@ -43,7 +44,10 @@ export default function TagsPanel() {
   };
   // ConfirmAction shows a failure itself, so the delete throws instead of setting the page error.
   const remove = async (tag: CloudTag) => {
-    await deleteTag(tag.id);
+    try { await deleteTag(tag.id); } catch (err) {
+      throw err instanceof UserFacingError ? err : new UserFacingError(err instanceof Error ? err.message : String(err));
+    }
+    setError(null);
     await reload();
   };
 

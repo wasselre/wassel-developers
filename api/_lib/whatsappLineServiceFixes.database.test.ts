@@ -19,8 +19,8 @@ const service = async <T>(run: () => Promise<T>): Promise<T> => {
 type Row = { id: string; action: 'create' | 'cancel' };
 const pending = (order: string) => service(() => q<Row>('select id, action from public.app_whatsapp_line_order_outbox_pending($1)', [order]));
 const attempt = (id: string, delivered: boolean) => service(() => scalar('select public.app_whatsapp_line_order_outbox_attempt($1,$2,$3)', [id, delivered, delivered ? null : 'offline']));
-const probe = (event: string, status: string, session = 'app_probe_line') => service(() => scalar<{ replayed: boolean; recorded: boolean }>(
-  'select public.app_whatsapp_line_probe_observe($1,$2,$3,$4,$5)', [event, session, status, '2026-11-12T00:00:00Z', null]));
+const probe = (event: string, status: string, session = 'app_probe_line', at = '2026-11-12T00:00:00Z') => service(() => scalar<{ replayed: boolean; recorded: boolean; applied: boolean }>(
+  'select public.app_whatsapp_line_probe_observe($1,$2,$3,$4,$5)', [event, session, status, at, null]));
 
 beforeAll(async () => {
   db = await bootAssistantDatabase('./');
@@ -61,27 +61,51 @@ describe('line-order outbox order', () => {
     const order = await as(PEOPLE.other, () => scalar<{ id: string }>("select public.app_whatsapp_line_order_create('wassel','+966551230002',true)"));
     await as(PEOPLE.other, () => scalar('select public.app_whatsapp_line_order_cancel($1)', [order.id]));
     expect((await pending(order.id)).map((row) => row.action)).toEqual(['create']);
+    expect(await service(() => scalar('select public.app_whatsapp_line_order_outbox_waiting($1)', [order.id]))).toBe(true);
+  });
+
+  it('releases the cancel of a create the line service rejected outright', async () => {
+    const order = await as(PEOPLE.other, () => scalar<{ id: string }>("select public.app_whatsapp_line_order_create('wassel','+966551230003',true)"));
+    const [created] = await pending(order.id);
+    await as(PEOPLE.other, () => scalar('select public.app_whatsapp_line_order_cancel($1)', [order.id]));
+    await service(() => scalar('select public.app_whatsapp_line_order_outbox_attempt($1,false,$2)', [created!.id, 'line_service_rejected']));
+    await q("update public.app_whatsapp_line_order_outbox set attempted_at = now() - interval '2 hours' where id=$1", [created!.id]);
+    expect((await pending(order.id)).map((row) => row.action).sort()).toEqual(['cancel', 'create']);
   });
 });
 
 describe('line-probe replay in the database', () => {
   it('observes an event once, across callers, and acknowledges the replay', async () => {
-    expect(await probe('probe-db-1', 'WORKING')).toEqual({ recorded: true, replayed: false });
-    expect(await probe('probe-db-1', 'FAILED')).toEqual({ recorded: true, replayed: true });
+    expect(await probe('probe-db-1', 'WORKING')).toEqual({ recorded: true, replayed: false, applied: true });
+    expect(await probe('probe-db-1', 'FAILED')).toEqual({ recorded: true, replayed: true, applied: false });
     expect(await scalar('select status from public.app_whatsapp_line_state where session_name=$1', ['app_probe_line'])).toBe('WORKING');
   });
 
-  it('leaves the id free when the observation is not recorded', async () => {
+  it('acknowledges a stale probe instead of failing it forever', async () => {
+    expect(await probe('probe-db-stale', 'FAILED', 'app_probe_line', '2026-11-11T00:00:00Z')).toEqual({ recorded: true, replayed: false, applied: false });
+    expect(await scalar('select status from public.app_whatsapp_line_state where session_name=$1', ['app_probe_line'])).toBe('WORKING');
+    expect(await probe('probe-db-stale', 'FAILED', 'app_probe_line', '2026-11-11T00:00:00Z')).toMatchObject({ replayed: true });
+  });
+
+  it('leaves the id free when the line is unknown, and keeps one bounded row per line', async () => {
     await expect(probe('probe-db-unknown', 'WORKING', 'app_not_a_line')).rejects.toThrow(/not recorded/);
-    expect(await scalar<number>("select count(*)::int from public.app_whatsapp_line_probe_events where event_id='probe-db-unknown'")).toBe(0);
+    expect(await scalar<number>("select count(*)::int from public.app_whatsapp_line_probe_seen where session_name='app_not_a_line'")).toBe(0);
     await q(`insert into public.app_whatsapp_connections(session_name,expected_phone,purpose,label_ar,label_en,pairing_enabled,inbound_enabled,provider)
       values('app_not_a_line','+966551110001','sales','','',true,false,'waha')`);
-    expect(await probe('probe-db-unknown', 'WORKING', 'app_not_a_line')).toEqual({ recorded: true, replayed: false });
+    expect(await probe('probe-db-unknown', 'WORKING', 'app_not_a_line')).toEqual({ recorded: true, replayed: false, applied: true });
+    // Ids older than ten minutes are trimmed on the next write; the row count stays one per line.
+    await q(`update public.app_whatsapp_line_probe_seen set recent = recent || jsonb_build_object('probe-db-old', now() - interval '11 minutes') where session_name='app_probe_line'`);
+    await probe('probe-db-2', 'WORKING', 'app_probe_line', new Date().toISOString());
+    const recent = await scalar<Record<string, string>>("select recent from public.app_whatsapp_line_probe_seen where session_name='app_probe_line'");
+    expect(Object.keys(recent)).not.toContain('probe-db-old');
+    expect(Object.keys(recent)).toContain('probe-db-2');
+    expect(await scalar<number>('select count(*)::int from public.app_whatsapp_line_probe_seen')).toBe(2);
   });
 
   it('is service-only', async () => {
     await expect(as(PEOPLE.owner, () => scalar("select public.app_whatsapp_line_probe_observe('x','app_probe_line','WORKING',null,null)"))).rejects.toThrow(/permission denied/);
-    await expect(as(PEOPLE.owner, () => q('select * from public.app_whatsapp_line_probe_events'))).rejects.toThrow(/permission denied/);
+    await expect(as(PEOPLE.owner, () => q('select * from public.app_whatsapp_line_probe_seen'))).rejects.toThrow(/permission denied/);
+    await expect(as(PEOPLE.owner, () => scalar("select public.app_whatsapp_line_order_outbox_waiting('00000000-0000-4000-8000-000000000001')"))).rejects.toThrow(/permission denied/);
   });
 
   it('replays without losing recorded ids', async () => {

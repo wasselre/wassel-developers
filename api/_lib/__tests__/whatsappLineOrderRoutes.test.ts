@@ -185,6 +185,46 @@ describe('line-order route permissions and assisted setup', () => {
     expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_outbox_attempt', { p_id: outboxId, p_delivered: true, p_error: null });
   });
 
+  it('warns when a cancel is withheld behind an undelivered create', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    f.serviceRpc.mockImplementation(async (name: string) => {
+      if (name === 'app_whatsapp_line_order_outbox_pending') return { data: [], error: null };
+      if (name === 'app_whatsapp_line_order_outbox_waiting') return { data: true, error: null };
+      return { data: null, error: null };
+    });
+    const response = await orderHandler(request({ action: 'cancel', order_id: id }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ order: { state: 'cancelled' }, warning: 'LINE_SERVICE_UNAVAILABLE' });
+    expect(f.fetch).not.toHaveBeenCalled();
+  });
+
+  it('sends a released cancel in the same request once its create is delivered', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    let createDone = false;
+    const cancelRow = { ...outbox(order('cancelled'), 'cancel'), id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' };
+    f.serviceRpc.mockImplementation(async (name: string, args: { p_order?: string; p_delivered?: boolean; p_id?: string }) => {
+      if (name === 'app_whatsapp_line_order_outbox_pending') return { data: args?.p_order ? (createDone ? [cancelRow] : [outbox(order('ordered'))]) : [], error: null };
+      if (name === 'app_whatsapp_line_order_outbox_attempt') { if (args.p_id === outboxId && args.p_delivered) createDone = true; return { data: true, error: null }; }
+      if (name === 'app_whatsapp_line_order_outbox_waiting') return { data: false, error: null };
+      return { data: null, error: null };
+    });
+    const response = await orderHandler(request({ action: 'cancel', order_id: id }));
+    expect(await response.json()).not.toHaveProperty('warning');
+    expect(f.fetch.mock.calls.map((call) => String(call[0]))).toEqual([
+      `https://lines.example.com/v1/line-orders/${id}/create`, `https://lines.example.com/v1/line-orders/${id}/cancel`]);
+  });
+
+  it('marks a create the line service rejects outright, so its cancel is no longer held', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    f.fetch.mockResolvedValue(Response.json({}, { status: 422 }));
+    await orderHandler(request({ action: 'create', kind: 'wassel', phone: '+966551234567', risk_accepted: true }));
+    expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_outbox_attempt', { p_id: outboxId, p_delivered: false, p_error: 'line_service_rejected' });
+  });
+
   it('refuses official orders before the billing RPC', async () => {
     const response = await orderHandler(request({ action: 'create', kind: 'official', phone: '+966551234567', risk_accepted: true }));
     expect(response.status).toBe(422);

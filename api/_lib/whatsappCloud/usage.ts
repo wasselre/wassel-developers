@@ -47,9 +47,11 @@ export async function meterCloudStatus(
   const event = data as unknown as CloudUsageResult;
   if (!binding.walletMetaBillingEnabled || event.billable !== true || !event.meter || event.wallet_completed) return event;
   let result = await waMeterRecord(database, event.meter, 1, status.messageId, event.hold_ref);
-  if (!walletAccepted(result) && event.hold_ref && result.reason === 'hold_closed') {
-    // The broadcast hold closed after prepare: detach the event and record the message as plain usage.
-    // The wallet keeps the refused hold attempt under the message id, so the plain entry has its own ref.
+  // Only a hold charge can be refused with hold_closed. A retry, or a later status of the same message, gets the
+  // wallet's stored refusal back for the message id even after the event left the hold, so this does not look
+  // at event.hold_ref. Detaching and the ':late' ref are both safe to repeat.
+  if (!walletAccepted(result) && result.reason === 'hold_closed') {
+    // The broadcast hold closed: detach the event and record the message as plain usage under its own ref.
     const { error: unholdError } = await database.rpc('app_whatsapp_cloud_usage_unhold', { p_message_id: status.messageId, p_status: status.status });
     if (unholdError) throw new Error(`Meta usage hold detach failed: ${unholdError.message}`);
     result = await waMeterRecord(database, event.meter, 1, `${status.messageId}:late`, null);
@@ -63,5 +65,14 @@ export async function meterCloudStatus(
     p_charged: charged,
   });
   if (doneError) throw new Error(`Meta usage completion failed: ${doneError.message}`);
+  // Retry any broadcast settlement that was deferred earlier; this charge is already complete, so a failure here
+  // only waits for the next wallet entry.
+  // It reads a partial index of unsettled holds, so it is cheap when nothing waits.
+  try {
+    const { error: retryError } = await database.rpc('app_whatsapp_cloud_settle_deferred', { p_limit: 20 });
+    if (retryError) console.error(`[whatsapp-cloud] deferred broadcast settlement retry failed: ${retryError.message}`);
+  } catch (err) {
+    console.error('[whatsapp-cloud] deferred broadcast settlement retry failed:', err instanceof Error ? err.message : String(err));
+  }
   return { ...event, wallet_completed: true, charged_sar: charged };
 }

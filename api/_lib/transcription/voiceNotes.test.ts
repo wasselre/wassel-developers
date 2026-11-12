@@ -10,10 +10,10 @@ vi.mock('../supabaseServer.js', () => ({ getServiceSupabase: () => { throw new E
 
 const row: VoiceNoteRow = { id: 'wamid.voice1', kind: 'audio', flow: 'in', media_file_id: 'wc_1234567890', media_mime: 'audio/ogg; codecs=opus' };
 
-function fakes(opts: { kept?: boolean; answer?: string; metaStatus?: number } = {}) {
+function fakes(opts: { kept?: boolean; answer?: string; metaStatus?: number; open?: string } = {}) {
   const upload = vi.fn(async () => ({ data: {}, error: null }));
   const download = vi.fn(async () => (opts.kept ? { data: new Blob(['x']), error: null } : { data: null, error: { message: 'Object not found' } }));
-  const rpc = vi.fn(async () => ({ data: opts.answer ?? 'queued', error: null }));
+  const rpc = vi.fn(async (name: string) => ({ data: name === 'transcription_open' ? opts.open ?? 'open' : opts.answer ?? 'queued', error: null }));
   const db = { storage: { from: vi.fn(() => ({ upload, download })) }, rpc } as never;
   const fetcher = vi.fn(async (url: string) => {
     if (url.startsWith('https://graph.facebook.com/')) {
@@ -51,10 +51,24 @@ describe('queueCloudVoiceNote', () => {
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 
+  it('asks the switch and the plan before fetching anything from Meta (RV-3)', async () => {
+    const off = fakes({ open: 'switched_off' });
+    expect(await queueCloudVoiceNote(row, { enabled: true, token: 't', db: off.db, fetcher: off.fetcher })).toBe('switched_off');
+    expect(off.fetcher).not.toHaveBeenCalled();
+    expect(off.upload).not.toHaveBeenCalled();
+    expect(off.rpc).toHaveBeenCalledTimes(1);
+    // Outside the plan: nothing fetched; the database notes the reason on the message.
+    const out = fakes({ open: 'not_offered', answer: 'not_offered' });
+    expect(await queueCloudVoiceNote(row, { enabled: true, token: 't', db: out.db, fetcher: out.fetcher })).toBe('not_offered');
+    expect(out.fetcher).not.toHaveBeenCalled();
+    expect(out.upload).not.toHaveBeenCalled();
+    expect(out.rpc).toHaveBeenLastCalledWith('transcription_enqueue_message', expect.objectContaining({ p_message_id: 'wamid.voice1' }));
+  });
+
   it('never throws: Meta refusing the file queues nothing', async () => {
     const f = fakes({ metaStatus: 404 });
     expect(await queueCloudVoiceNote(row, { enabled: true, token: 't', db: f.db, fetcher: f.fetcher })).toBe('not_kept');
-    expect(f.rpc).not.toHaveBeenCalled();
+    expect(f.rpc).not.toHaveBeenCalledWith('transcription_enqueue_message', expect.anything());
     expect(await queueCloudVoiceNote(row, { enabled: true, token: 't' })).toBe('error');
   });
 

@@ -3,7 +3,8 @@
  * (plan AI-22, config/transcription.json, migration 20261112500008). Meta serves the file only with
  * this company's token, which the worker does not hold, so the inbound handler keeps a copy in
  * storage first, at the same path /api/whatsapp/cloud-media keeps it (whatsapp-media/cloud/<id>),
- * and then asks the database to queue the job. The database refuses while the company's switch is
+ * and then asks the database to queue the job. Before fetching anything it asks the database, read
+ * only (transcription_open), whether the switch is on and the plan offers it. The database refuses while the company's switch is
  * off or the plan does not offer 'transcription', so nothing waits for a worker that will not come.
  *
  * Never fails the delivery: the message is stored already, so every problem here is logged and the
@@ -48,6 +49,19 @@ export async function queueCloudVoiceNote(row: VoiceNoteRow, deps: Deps = {}): P
     const db = deps.db ?? getServiceSupabase();
     const fetcher = deps.fetcher ?? fetch;
     const path = `whatsapp-media/cloud/${mediaId}`;
+    const enqueue = async (): Promise<VoiceNoteOutcome> => {
+      const { data, error } = await db.rpc('transcription_enqueue_message', { p_message_id: row.id, p_bucket: BUCKET, p_path: path, p_mime: row.media_mime });
+      if (error) { console.error(`[transcription] enqueue failed for ${row.id}: ${error.message}`); return 'error'; }
+      return (data as VoiceNoteOutcome) ?? 'error';
+    };
+
+    // Read only, before anything is fetched from Meta: the company's switch and the plan.
+    const open = await db.rpc('transcription_open');
+    if (open.error) { console.error(`[transcription] switch read failed for ${row.id}: ${open.error.message}`); return 'error'; }
+    if (open.data === 'switched_off') return 'switched_off';
+    // Outside the plan the database only notes the reason on the message; nothing is fetched or queued.
+    if (open.data === 'not_offered') return enqueue();
+
     const storage = db.storage.from(BUCKET);
 
     const kept = await storage.download(path);
@@ -64,9 +78,7 @@ export async function queueCloudVoiceNote(row: VoiceNoteRow, deps: Deps = {}): P
       if (up.error) { console.warn(`[transcription] keeping voice note ${mediaId} failed: ${up.error.message}`); return 'not_kept'; }
     }
 
-    const { data, error } = await db.rpc('transcription_enqueue_message', { p_message_id: row.id, p_bucket: BUCKET, p_path: path, p_mime: row.media_mime });
-    if (error) { console.error(`[transcription] enqueue failed for ${row.id}: ${error.message}`); return 'error'; }
-    return (data as VoiceNoteOutcome) ?? 'error';
+    return enqueue();
   } catch (err) {
     console.error(`[transcription] voice note ${row.id} not queued:`, err instanceof Error ? err.message : String(err));
     return 'error';

@@ -82,5 +82,41 @@ await test('manager draft rejects foreign files, URLs and fractional hours atomi
 await test('manager can stop an uncertain package after review without fabricating a receipt or resending',async()=>{const {f}=await prepare();const o=await service(()=>invoke('app_wa_agent_delivery_claim'));await service(()=>invoke('app_wa_agent_delivery_finish',o.id,o.token,null,true));await assert.rejects(asUser(a,()=>invoke('app_wa_agent_resolve',o.id,'Reviewed')),/Sales manager/);await asUser(manager,()=>invoke('app_wa_agent_resolve',o.id,'Checked original conversation; human will handle next action.'));const row=(await q('select status,provider_id,resolution from app_wa_agent_outbox where id=$1',[o.id]))[0];assert.equal(row.status,'cancelled');assert.equal(row.provider_id,null);assert.equal(row.resolution.previous_status,'uncertain');assert.equal(await scalar('select status from app_wa_agent_conversations where chat_wid=$1',[f.wid]),'paused');await assert.rejects(asUser(manager,()=>invoke('app_wa_agent_resolve',o.id,'Again')),/No unresolved/);});
 await test('different inbound messages with the same provider second still fence and debounce work',async()=>{const f=await fixture();const first=await f.message();await enqueue(first);const j=await claim(f);const second=await f.message('in','Changed budget');await q('update chat_messages set date=(select date from chat_messages where id=$1) where id=$2',[first,second]);assert.equal((await enqueue(second)).queued,true);assert.equal((await commit(j,plain)).committed,false);assert.equal(await scalar("select count(*)::int from app_wa_agent_jobs where chat_wid=$1 and status='queued'",[f.wid]),1);await db.exec("update app_wa_agent_jobs set status='suppressed' where status='queued'");});
 await test('voice context prefers a transcript and never treats an audio placeholder as heard',async()=>{const f=await fixture();const id=await f.message('in','[audio attachment]');await q("update chat_messages set kind='audio',transcript='Verified synthetic voice transcript' where id=$1",[id]);await enqueue(id);const j=await claim(f);let c=await service(()=>invoke('app_wa_agent_context',j.id,j.token));assert.equal(c.messages.at(-1).text,'Verified synthetic voice transcript');await q('update chat_messages set transcript=null where id=$1',[id]);c=await service(()=>invoke('app_wa_agent_context',j.id,j.token));assert.equal(c.messages.at(-1).text,'[MEDIA_UNTRANSCRIBED]');await commit(j,{reply:null,actions:[]});});
+// AI-22 r1 (BW W1): the assistant answers what a voice note says. The transcription lane's migration patches the claim.
+await test('a turn waits for a voice note still being transcribed, and runs once its words land',async()=>{
+ await db.exec(`ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS transcript_lang text, ADD COLUMN IF NOT EXISTS transcript_status text`);
+ const lane=readdirSync('supabase/migrations').filter(n=>n.endsWith('_transcription_lane.sql'));assert.equal(lane.length,1);
+ const laneSql=readFileSync('supabase/migrations/'+lane[0],'utf8');await db.exec(laneSql);await db.exec(laneSql);
+ assert.equal((String(await scalar("select pg_get_functiondef('app_private.wa_agent_claim()'::regprocedure)")).match(/wa_agent_voice_wait_until/g)??[]).length,2,'patched once');
+ await db.exec("update app_wa_agent_jobs set status='suppressed' where status='queued'");
+ const voice=async(f,ago=0)=>{const id=await f.message('in','');await q("update chat_messages set kind='audio',body=null,transcript_status='pending',created_at=now()-make_interval(secs=>$2) where id=$1",[id,ago]);return id;};
+ const job=f=>q("select id,status,run_after>now() as later,extract(epoch from run_after-now()) as wait from app_wa_agent_jobs where chat_wid=$1 order by created_at desc limit 1",[f.wid]).then(r=>r[0]);
+ // The voice note arrives; the turn is claimed before its words are back: it waits about 15 seconds.
+ const f=await fixture();const id=await voice(f);await enqueue(id);
+ assert.equal(await claim(f),null,'no turn while the note is being transcribed');
+ let j=await job(f);assert.equal(j.status,'queued');assert.ok(j.later&&j.wait>10&&j.wait<=15.5,'held about 15 seconds');
+ // 8 seconds later the transcript lands: the turn is brought forward and the assistant reads the words.
+ await q("update chat_messages set created_at=created_at-interval '8 seconds' where id=$1",[id]);
+ await q("update app_wa_agent_jobs set run_after=run_after-interval '8 seconds' where chat_wid=$1 and status='queued'",[f.wid]);
+ const tj=await scalar("insert into app_transcription_jobs(message_id,storage_bucket,storage_path,status) values($1,'wassel-files','p','running') returning id",[id]);
+ assert.equal(await service(()=>invoke('transcription_save',tj,'Voice says three bedrooms near the park','en')),true);
+ j=await job(f);assert.equal(j.later,false,'brought forward by the transcript');
+ const run=await service(()=>invoke('app_wa_agent_claim'));assert.ok(run&&run.chat_wid===f.wid,'claimed without forcing the clock');
+ const ctx=await service(()=>invoke('app_wa_agent_context',run.id,run.token));
+ assert.ok(ctx.messages.some(m=>m.text==='Voice says three bedrooms near the park'),'the reply is written from the words');
+ await commit(run,plain);
+ // Never more than 90 seconds after the note arrived.
+ const old=await fixture();await enqueue(await voice(old,95));const late=await claim(old);assert.ok(late&&late.chat_wid===old.wid,'past 90 seconds the turn goes ahead');await commit(late,plain);
+ const near=await fixture();await enqueue(await voice(near,85));assert.equal(await claim(near),null);j=await job(near);assert.ok(j.later&&j.wait<=5.5,'never held past 90 seconds');
+ await db.exec("update app_wa_agent_jobs set status='suppressed' where status='queued'");
+ // A transcription that gives up for good also lets the turn go at once.
+ const g=await fixture();const gid=await voice(g);await enqueue(gid);assert.equal(await claim(g),null);
+ const gj=await scalar("insert into app_transcription_jobs(message_id,storage_bucket,storage_path,status,attempts) values($1,'wassel-files','p','running',1) returning id",[gid]);
+ await service(()=>invoke('transcription_fail',gj,'unreadable','final','error',null));
+ assert.equal(await scalar('select transcript_status from chat_messages where id=$1',[gid]),'failed');
+ const gr=await service(()=>invoke('app_wa_agent_claim'));assert.ok(gr&&gr.chat_wid===g.wid);await commit(gr,plain);
+ // A text chat is unaffected.
+ const t=await fixture();await enqueue(await t.message());const tr=await claim(t);assert.ok(tr&&tr.chat_wid===t.wid);await commit(tr,plain);
+});
 console.log(`${passed} WhatsApp agent database scenarios passed. PGlite serializes statements; independent PostgreSQL concurrency remains an activation check.`);
 await db.close();

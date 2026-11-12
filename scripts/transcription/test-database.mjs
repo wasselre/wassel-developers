@@ -73,15 +73,19 @@ try {
 
   // Switched off: nothing is queued and nothing wakes.
   await db.exec("INSERT INTO chat_messages(id) VALUES ('m1'), ('m2'), ('m3'), ('m4'), ('m5')");
+  assert.equal(await scalar(db, 'SELECT public.transcription_open()'), 'switched_off');
   assert.equal(await enqueue('m1'), 'switched_off');
   assert.equal(await scalar(db, 'SELECT count(*)::int FROM app_transcription_jobs'), 0);
   assert.equal(await scalar(db, 'SELECT app_private.ai_worker_due()'), false);
 
   // Switched on but outside the plan: refused at enqueue, never left queued.
   await db.exec("UPDATE app_transcription_settings SET is_enabled = true; INSERT INTO test_plan VALUES ('transcription', false)");
+  assert.equal(await scalar(db, 'SELECT public.transcription_open()'), 'not_offered', 'the read-only check says so first');
   assert.equal(await enqueue('m1'), 'not_offered');
   assert.equal(await scalar(db, 'SELECT count(*)::int FROM app_transcription_jobs'), 0);
+  assert.equal(await scalar(db, "SELECT transcript_status FROM chat_messages WHERE id = 'm1'"), 'not_offered', 'the message keeps why');
   await db.exec("UPDATE test_plan SET in_plan = true");
+  assert.equal(await scalar(db, 'SELECT public.transcription_open()'), 'open');
 
   // Queued once; the message shows it is pending; one wake for the statement.
   assert.equal(await enqueue('m1'), 'queued');
@@ -160,6 +164,7 @@ try {
   assert.equal(await scalar(db, 'SELECT app_private.ai_worker_due()'), false, 'outside the plan nothing is due');
   assert.equal(await scalar(db, 'SELECT app_private.ai_worker_close_not_offered()'), 1);
   assert.deepEqual({ ...(await row(db, "SELECT status, error_kind FROM app_transcription_jobs WHERE message_id = 'm6'")) }, { status: 'failed', error_kind: 'feature_not_offered' });
+  assert.equal(await scalar(db, "SELECT transcript_status FROM chat_messages WHERE id = 'm6'"), 'not_offered', 'not in the plan, not a failure');
   await db.exec("UPDATE test_plan SET in_plan = true");
 
   // Calls: the calling session's queue is drained through the wrappers.
@@ -190,6 +195,14 @@ try {
   await db.exec("INSERT INTO chat_messages(id) VALUES ('m7'); INSERT INTO app_transcription_jobs(message_id, storage_bucket, storage_path) VALUES ('m7', 'b', 'p')");
   assert.equal(await scalar(db, 'SELECT public.transcription_claim_next($1)', ['w1']), null);
   assert.equal(await scalar(db, 'SELECT app_private.transcription_due()'), false);
+  // ... calls included (RV-1): a queued recording waits for the switch.
+  const callD = '00000000-0000-4000-8000-00000000000d';
+  await db.query(`INSERT INTO app_telephony_transcription_queue(call_id, storage_bucket, storage_path) VALUES ($1, 'call-recordings', 'd.mp3')`, [callD]);
+  assert.equal(await scalar(db, 'SELECT public.transcription_call_claim_next($1)', ['w1']), null, 'switched off: no call is claimed');
+  assert.equal(await scalar(db, 'SELECT status FROM app_telephony_transcription_queue WHERE call_id = $1', [callD]), 'queued');
+  await db.exec("UPDATE app_transcription_settings SET is_enabled = true");
+  assert.equal((await scalar(db, 'SELECT public.transcription_call_claim_next($1)', ['w1'])).call_id, callD, 'switched on: it is');
+  await db.exec("UPDATE app_transcription_settings SET is_enabled = false");
 
   // The client summary reads a voice note's transcript.
   await db.exec("DELETE FROM chat_messages; INSERT INTO chat_messages(id, body, transcript) VALUES ('v1', NULL, 'أبغى شقة ثلاث غرف'), ('t1', 'مرحبا', NULL), ('e1', NULL, NULL)");
@@ -197,7 +210,7 @@ try {
   assert.deepEqual(facts.whatsapp.map((m) => m.text).sort(), ['أبغى شقة ثلاث غرف', 'مرحبا'].sort());
 
   // Only the service role may call the lane's functions.
-  for (const fn of ['transcription_enqueue_message(text,text,text,text)', 'transcription_claim_next(text)', 'transcription_save(uuid,text,text)', 'transcription_call_save(uuid,text)']) {
+  for (const fn of ['transcription_open()', 'transcription_enqueue_message(text,text,text,text)', 'transcription_claim_next(text)', 'transcription_save(uuid,text,text)', 'transcription_call_save(uuid,text)']) {
     assert.equal(await scalar(db, `SELECT has_function_privilege('authenticated', 'public.${fn}', 'EXECUTE')`), false, fn);
     assert.equal(await scalar(db, `SELECT has_function_privilege('service_role', 'public.${fn}', 'EXECUTE')`), true, fn);
   }

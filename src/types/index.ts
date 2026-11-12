@@ -2289,11 +2289,12 @@ export interface ChatMessage {
   quoted: { wid: string; body: string | null; kind: string } | null;
   /** Voice-note transcription (inbound audio, fal wizper via the Fly worker).
    *  `transcript_status`: pending = queued/in-flight, done = text present,
-   *  none = decoded but silent/empty, failed = transcription errored. The audio
+   *  none = decoded but silent/empty, failed = transcription errored,
+   *  not_offered = the company's plan does not include transcription. The audio
    *  itself is always playable from the durable mirror regardless of this. */
   transcript?: string | null;
   transcript_lang?: string | null;
-  transcript_status?: 'pending' | 'done' | 'none' | 'failed' | null;
+  transcript_status?: 'pending' | 'done' | 'none' | 'failed' | 'not_offered' | null;
   /** True once the media bytes are durably saved to our own bucket (survives the
    *  gateway evicting its transient copy). */
   media_saved?: boolean | null;

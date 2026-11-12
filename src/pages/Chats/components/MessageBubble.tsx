@@ -479,6 +479,15 @@ function AudioTranscript({ message, isAr }: { message: ChatMessage; isAr: boolea
     );
   }
 
+  // Not a failure: the company's plan does not include transcription (AI-22 r1).
+  if (status === 'not_offered') {
+    return (
+      <div className="mt-1.5 text-[11px] text-charcoal/40">
+        {isAr ? 'تحويل الصوت إلى نص ليس ضمن باقتك' : 'Not in your plan'}
+      </div>
+    );
+  }
+
   if (status === 'failed') {
     return (
       <div className="mt-1.5 text-[11px] text-charcoal/40">

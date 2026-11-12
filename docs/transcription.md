@@ -28,6 +28,15 @@ worker's 5-minute timer (`ai_worker_close_not_offered`).
   Arabic for a clip of 1.5 s or more that came back empty. Every call is metered under the feature
   `transcription` and takes the AI budget's hold first.
 - "Nothing said" is saved as empty with status `none`, never invented.
+- Before fetching anything from Meta the inbound handler asks `transcription_open()` (read only):
+  switched off, it stops; outside the plan the message keeps `transcript_status = 'not_offered'` and
+  the chat shows "Not in your plan" under the voice note, never "Could not transcribe".
+- The calls' claim (`transcription_call_claim_next`) follows the same company switch as voice notes.
+- The WhatsApp assistant answers what a voice note says: when it claims a turn while the chat's newest
+  customer audio is still `pending`, the turn moves 15 seconds on at a time, at most 90 seconds after
+  the note arrived (`app_private.wa_agent_voice_wait_until`, patched into `wa_agent_claim`).
+  `transcription_save` and a final `transcription_fail` bring that turn forward at once. Past 90
+  seconds it answers with what it has (`[MEDIA_UNTRANSCRIBED]`).
 
 ## Rules
 
@@ -40,4 +49,5 @@ worker's 5-minute timer (`ai_worker_close_not_offered`).
 ## Checks
 
 - `node scripts/transcription/test-database.mjs`
+- `node scripts/test-whatsapp-agent-database.mjs` (the assistant waiting for a voice note)
 - `npx vitest run worker/src/transcription api/_lib/transcription`

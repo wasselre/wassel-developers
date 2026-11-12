@@ -25,6 +25,14 @@
 --   the registry. Later lanes (the brochures, 20261112500009) add one row and redefine nothing.
 -- * The client summary's WhatsApp facts read a voice note's transcript when its body is empty. The
 --   WhatsApp agent's context already does (20261006084410).
+-- * The WhatsApp assistant answers what a voice note says: a turn claimed while the chat's newest
+--   customer audio is still pending transcription waits 15 seconds at a time, at most 90 seconds from the
+--   note's arrival (app_private.wa_agent_voice_wait_until, patched into app_private.wa_agent_claim), and
+--   transcription_save / a final transcription_fail bring that queued turn forward at once
+--   (app_private.transcription_wake_agent). Nothing else in the assistant changes.
+-- * A voice note the plan does not offer keeps that reason on the message (transcript_status
+--   'not_offered'), so the chat says "Not in your plan" rather than "Could not transcribe".
+--   public.transcription_open() answers, without writing, whether the lane would take a note now.
 -- Every table and function of another migration is looked up first (to_regclass, to_regprocedure)
 -- and reached through dynamic SQL, so the chain replays on a blank database. Additive.
 BEGIN;
@@ -109,6 +117,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
   SELECT coalesce((SELECT is_enabled FROM public.app_transcription_settings WHERE id), false)
 $$;
 
+-- Read only: 'open', 'switched_off' or 'not_offered'. The inbound handler asks first, so it fetches
+-- nothing from Meta for a note that would not be transcribed.
+CREATE OR REPLACE FUNCTION public.transcription_open() RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+DECLARE ok boolean;
+BEGIN
+  IF NOT app_private.transcription_switch_on() THEN RETURN 'switched_off'; END IF;
+  IF to_regprocedure('app_private.ai_feature_in_plan(text)') IS NOT NULL THEN
+    EXECUTE 'SELECT app_private.ai_feature_in_plan($1)' INTO ok USING 'transcription';
+    IF NOT coalesce(ok, false) THEN RETURN 'not_offered'; END IF;
+  END IF;
+  RETURN 'open';
+END $$;
+
 -- What became of the request: 'queued', 'exists' (already queued or done), 'has_transcript',
 -- 'switched_off', 'not_offered', 'not_found'. Only 'queued' adds a job.
 CREATE OR REPLACE FUNCTION public.transcription_enqueue_message(p_message_id text, p_bucket text, p_path text, p_mime text DEFAULT NULL) RETURNS text
@@ -121,7 +143,14 @@ BEGIN
   IF NOT app_private.transcription_switch_on() THEN RETURN 'switched_off'; END IF;
   IF to_regprocedure('app_private.ai_feature_in_plan(text)') IS NOT NULL THEN
     EXECUTE 'SELECT app_private.ai_feature_in_plan($1)' INTO ok USING 'transcription';
-    IF NOT coalesce(ok, false) THEN RETURN 'not_offered'; END IF;
+    IF NOT coalesce(ok, false) THEN
+      -- The message keeps why it has no transcript.
+      IF to_regclass('public.chat_messages') IS NOT NULL THEN
+        EXECUTE $q$UPDATE public.chat_messages SET transcript_status = 'not_offered'
+                    WHERE id = $1 AND transcript_status IS NULL AND btrim(coalesce(transcript, '')) = ''$q$ USING p_message_id;
+      END IF;
+      RETURN 'not_offered';
+    END IF;
   END IF;
   IF to_regclass('public.chat_messages') IS NOT NULL THEN
     EXECUTE 'SELECT true, transcript FROM public.chat_messages WHERE id = $1' INTO found_row, existing USING p_message_id;
@@ -133,7 +162,7 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n = 0 THEN RETURN 'exists'; END IF;
   IF to_regclass('public.chat_messages') IS NOT NULL THEN
-    EXECUTE $q$UPDATE public.chat_messages SET transcript_status = 'pending' WHERE id = $1 AND transcript_status IS NULL$q$ USING p_message_id;
+    EXECUTE $q$UPDATE public.chat_messages SET transcript_status = 'pending' WHERE id = $1 AND (transcript_status IS NULL OR transcript_status = 'not_offered')$q$ USING p_message_id;
   END IF;
   RETURN 'queued';
 END $$;
@@ -163,6 +192,21 @@ BEGIN
     'path', j.storage_path, 'mime', j.mime, 'attempts', j.attempts);
 END $$;
 
+-- The WhatsApp assistant's turn for this note's chat, held back while the note was being transcribed,
+-- runs now. Never fails the caller: a database without the assistant (or a stand-in without its
+-- columns) is left alone.
+CREATE OR REPLACE FUNCTION app_private.transcription_wake_agent(p_message text) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
+BEGIN
+  IF to_regclass('public.app_wa_agent_jobs') IS NULL OR to_regclass('public.chat_messages') IS NULL THEN RETURN; END IF;
+  EXECUTE $q$UPDATE public.app_wa_agent_jobs q SET run_after = now()
+               FROM public.chat_messages m
+              WHERE m.id = $1 AND q.session = m.device_id AND q.chat_wid = m.chat_wid AND q.status = 'queued' AND q.run_after > now()$q$
+    USING p_message;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'transcription_wake_agent(%): %', p_message, SQLERRM;
+END $$;
+
 -- Saves the text on the message only when it has none yet. Empty text is "nothing said": status
 -- 'none', no transcript. True when this call wrote the transcript.
 CREATE OR REPLACE FUNCTION public.transcription_save(p_job uuid, p_text text, p_lang text DEFAULT NULL) RETURNS boolean
@@ -185,6 +229,7 @@ BEGIN
   UPDATE public.app_transcription_jobs SET status = CASE WHEN t IS NOT NULL AND n = 0 THEN 'skipped' ELSE 'done' END,
     last_error = CASE WHEN t IS NOT NULL AND n = 0 THEN 'The message already has a transcript' END,
     finished_at = now(), updated_at = now() WHERE id = j.id;
+  PERFORM app_private.transcription_wake_agent(j.message_id);
   RETURN n > 0;
 END $$;
 
@@ -210,8 +255,11 @@ BEGIN
     finished_at = CASE WHEN final THEN now() END, last_error = left(p_error, 500), error_kind = p_kind, updated_at = now()
    WHERE id = j.id;
   IF final AND to_regclass('public.chat_messages') IS NOT NULL THEN
-    EXECUTE $q$UPDATE public.chat_messages SET transcript_status = 'failed' WHERE id = $1 AND transcript_status = 'pending'$q$ USING j.message_id;
+    -- Outside the plan the message says so; any other end is a failure.
+    EXECUTE $q$UPDATE public.chat_messages SET transcript_status = $2 WHERE id = $1 AND transcript_status = 'pending'$q$
+      USING j.message_id, CASE WHEN p_kind = 'feature_not_offered' THEN 'not_offered' ELSE 'failed' END;
   END IF;
+  IF final THEN PERFORM app_private.transcription_wake_agent(j.message_id); END IF;
 END $$;
 
 -- A running job goes on living while the worker is busy with it.
@@ -227,6 +275,8 @@ CREATE OR REPLACE FUNCTION public.transcription_call_claim_next(p_worker text) R
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE out jsonb;
 BEGIN
+  -- The company's switch, as for voice notes: while it is off no call is claimed.
+  IF NOT app_private.transcription_switch_on() THEN RETURN NULL; END IF;
   IF to_regclass('public.app_telephony_transcription_queue') IS NULL THEN RETURN NULL; END IF;
   EXECUTE $q$UPDATE public.app_telephony_transcription_queue q SET status = 'working', attempts = q.attempts + 1, updated_at = now()
      WHERE q.id = (SELECT x.id FROM public.app_telephony_transcription_queue x
@@ -540,6 +590,41 @@ BEGIN
   END IF;
 END $summary$;
 
+-- ---------------------------------------------------------------- the assistant waits for a voice note
+-- When the chat's newest customer audio is still being transcribed (status 'pending', no text yet) and
+-- arrived less than 90 seconds ago, the moment the assistant may answer: 90 seconds after it arrived.
+-- NULL otherwise. Read by app_private.wa_agent_claim below.
+CREATE OR REPLACE FUNCTION app_private.wa_agent_voice_wait_until(p_session text, p_chat text) RETURNS timestamptz
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE m record;
+BEGIN
+  SELECT transcript, transcript_status, created_at INTO m FROM public.chat_messages
+   WHERE device_id = p_session AND chat_wid = p_chat AND flow = 'in' AND kind = 'audio'
+   ORDER BY date DESC, created_at DESC LIMIT 1;
+  IF m.created_at IS NULL OR m.transcript_status IS DISTINCT FROM 'pending' OR btrim(coalesce(m.transcript, '')) <> '' THEN RETURN NULL; END IF;
+  IF m.created_at <= now() - interval '90 seconds' THEN RETURN NULL; END IF;
+  RETURN m.created_at + interval '90 seconds';
+END $$;
+
+-- The claim first moves such turns 15 seconds on (never past the 90), then claims as before. Only while
+-- the claim still has the text this was written against; patched once.
+DO $agent$
+DECLARE def text;
+  anchor constant text := $a$ UPDATE public.app_wa_agent_jobs SET status='failed' WHERE status='running' AND lease_until<now();$a$;
+BEGIN
+  IF to_regprocedure('app_private.wa_agent_claim()') IS NULL OR to_regclass('public.chat_messages') IS NULL THEN RETURN; END IF;
+  def := pg_get_functiondef('app_private.wa_agent_claim()'::regprocedure);
+  IF position('wa_agent_voice_wait_until' IN def) > 0 THEN RETURN; END IF;
+  IF position(anchor IN def) = 0 THEN
+    RAISE NOTICE 'wa_agent_claim: the recovery line was not found; the assistant does not wait for voice notes';
+    RETURN;
+  END IF;
+  EXECUTE replace(def, anchor, anchor || $b$
+ -- A voice note still being transcribed: wait for its words, 15 seconds at a time, at most 90 (20261112500008).
+ UPDATE public.app_wa_agent_jobs q SET run_after=least(now()+interval '15 seconds',app_private.wa_agent_voice_wait_until(q.session,q.chat_wid))
+  WHERE q.status='queued' AND q.run_after<=now() AND app_private.wa_agent_voice_wait_until(q.session,q.chat_wid)>now();$b$);
+END $agent$;
+
 -- ---------------------------------------------------------------- grants
 REVOKE ALL ON FUNCTION app_private.chat_messages_keep_transcript(), app_private.transcription_switch_on(),
   public.transcription_enqueue_message(text,text,text,text), public.transcription_claim_next(text),
@@ -547,20 +632,21 @@ REVOKE ALL ON FUNCTION app_private.chat_messages_keep_transcript(), app_private.
   public.transcription_heartbeat(uuid), public.transcription_call_claim_next(text), public.transcription_call_save(uuid,text),
   public.transcription_call_fail(uuid,text,text), public.transcription_watchdog(),
   app_private.ai_worker_extra_due(), app_private.ai_worker_extra_due_since(), app_private.ai_worker_extra_close_not_offered(),
-  app_private.transcription_due(), app_private.transcription_due_since(), app_private.transcription_close_not_offered() FROM PUBLIC;
+  app_private.transcription_due(), app_private.transcription_due_since(), app_private.transcription_close_not_offered(),
+  public.transcription_open(), app_private.transcription_wake_agent(text), app_private.wa_agent_voice_wait_until(text,text) FROM PUBLIC;
 DO $fgrants$
 DECLARE r text;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('REVOKE ALL ON FUNCTION public.transcription_enqueue_message(text,text,text,text), public.transcription_claim_next(text),
+      EXECUTE format('REVOKE ALL ON FUNCTION public.transcription_open(), public.transcription_enqueue_message(text,text,text,text), public.transcription_claim_next(text),
         public.transcription_save(uuid,text,text), public.transcription_fail(uuid,text,text,text,timestamptz), public.transcription_heartbeat(uuid),
         public.transcription_call_claim_next(text), public.transcription_call_save(uuid,text), public.transcription_call_fail(uuid,text,text),
         public.transcription_watchdog() FROM %I', r);
     END IF;
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    GRANT EXECUTE ON FUNCTION public.transcription_enqueue_message(text,text,text,text), public.transcription_claim_next(text),
+    GRANT EXECUTE ON FUNCTION public.transcription_open(), public.transcription_enqueue_message(text,text,text,text), public.transcription_claim_next(text),
       public.transcription_save(uuid,text,text), public.transcription_fail(uuid,text,text,text,timestamptz), public.transcription_heartbeat(uuid),
       public.transcription_call_claim_next(text), public.transcription_call_save(uuid,text), public.transcription_call_fail(uuid,text,text),
       public.transcription_watchdog() TO service_role;

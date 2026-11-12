@@ -225,6 +225,18 @@ describe('line-order route permissions and assisted setup', () => {
     expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_outbox_attempt', { p_id: outboxId, p_delivered: false, p_error: 'line_service_rejected' });
   });
 
+  it('treats a key or route problem as temporary, never as a rejection', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const status of [401, 403, 404]) {
+      f.serviceRpc.mockClear();
+      f.fetch.mockResolvedValue(Response.json({}, { status }));
+      await orderHandler(request({ action: 'create', kind: 'wassel', phone: '+966551234567', risk_accepted: true }));
+      expect(f.serviceRpc).toHaveBeenCalledWith('app_whatsapp_line_order_outbox_attempt', { p_id: outboxId, p_delivered: false, p_error: 'line_service_unavailable' });
+    }
+  });
+
   it('refuses official orders before the billing RPC', async () => {
     const response = await orderHandler(request({ action: 'create', kind: 'official', phone: '+966551234567', risk_accepted: true }));
     expect(response.status).toBe(422);

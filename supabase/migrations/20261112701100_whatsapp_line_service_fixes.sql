@@ -2,7 +2,8 @@
 -- 1. A cancel never leaves before its order's create. While the create is undelivered (backing off after a
 --    failed try, or not tried yet), the cancel stays queued, so the line service always learns of an order
 --    before it is told the order is cancelled. A create the line service rejected outright
---    (last_error 'line_service_rejected') no longer holds its cancel back.
+--    (last_error 'line_service_rejected': 400, 409, 410 or 422) no longer holds its cancel back, and once the
+--    order has a cancel that create is never sent again.
 -- 2. Line-probe replays are recognised in the database, not in one server instance's memory. Signed probes are
 --    accepted only within five minutes of the server clock, so each line keeps the ids it saw in the last ten
 --    minutes in one row (app_whatsapp_line_probe_seen), trimmed on every write: bounded, and no row is deleted.
@@ -20,6 +21,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
    WHERE o.delivered_at IS NULL AND (p_order IS NULL OR o.order_id = p_order)
      -- Back off: 1, 2, 4 … minutes after each failed try, at most an hour apart.
      AND (o.attempted_at IS NULL OR o.attempted_at < now() - make_interval(mins => least(60, power(2, least(o.attempts, 6))::int)))
+     -- A create the line service rejected is never sent again once the order has a cancel: it would bring a
+     -- cancelled order back to life at the line service.
+     AND NOT (o.action = 'create' AND coalesce(o.last_error, '') = 'line_service_rejected' AND EXISTS (
+       SELECT 1 FROM public.app_whatsapp_line_order_outbox x WHERE x.order_id = o.order_id AND x.action = 'cancel'))
      -- A cancel waits for its order's create to be delivered.
      AND NOT (o.action = 'cancel' AND EXISTS (
        SELECT 1 FROM public.app_whatsapp_line_order_outbox c

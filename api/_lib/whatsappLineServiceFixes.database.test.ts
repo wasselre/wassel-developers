@@ -70,7 +70,20 @@ describe('line-order outbox order', () => {
     await as(PEOPLE.other, () => scalar('select public.app_whatsapp_line_order_cancel($1)', [order.id]));
     await service(() => scalar('select public.app_whatsapp_line_order_outbox_attempt($1,false,$2)', [created!.id, 'line_service_rejected']));
     await q("update public.app_whatsapp_line_order_outbox set attempted_at = now() - interval '2 hours' where id=$1", [created!.id]);
-    expect((await pending(order.id)).map((row) => row.action).sort()).toEqual(['cancel', 'create']);
+    // The cancel goes out alone; the rejected create is never sent after it, now or on a later pass.
+    expect((await pending(order.id)).map((row) => row.action)).toEqual(['cancel']);
+    const [cancelRow] = await pending(order.id);
+    await attempt(cancelRow!.id, true);
+    await q("update public.app_whatsapp_line_order_outbox set attempted_at = now() - interval '2 hours' where id=$1", [created!.id]);
+    expect(await pending(order.id)).toEqual([]);
+  });
+
+  it('keeps retrying a rejected create while the order is not cancelled', async () => {
+    const order = await as(PEOPLE.other, () => scalar<{ id: string }>("select public.app_whatsapp_line_order_create('wassel','+966551230004',true)"));
+    const [created] = await pending(order.id);
+    await service(() => scalar('select public.app_whatsapp_line_order_outbox_attempt($1,false,$2)', [created!.id, 'line_service_rejected']));
+    await q("update public.app_whatsapp_line_order_outbox set attempted_at = now() - interval '2 hours' where id=$1", [created!.id]);
+    expect((await pending(order.id)).map((row) => row.action)).toEqual(['create']);
   });
 });
 

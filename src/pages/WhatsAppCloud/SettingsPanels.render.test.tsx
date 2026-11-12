@@ -108,6 +108,7 @@ describe('WhatsApp settings panels', () => {
     expect(lastConfirm().consequence).toContain('30 يوماً');
     await act(async () => { deletes[1]!.props.onClick(); });
     expect(lastConfirm().consequence).not.toContain('30');
+    expect(lastConfirm().consequence).toContain('لم يُعتمد');
   });
 
   it('asks before deleting a template at Meta and offers choice buttons in the form', async () => {

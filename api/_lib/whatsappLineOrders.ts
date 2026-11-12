@@ -70,10 +70,9 @@ async function forward(orderId: string, action: LineServiceAction, payload: Reco
   await response.body?.cancel();
   if (!response.ok) {
     console.error('[whatsapp-line-order] line service refused an action', action, orderId, response.status);
-    // A 4xx is the line service rejecting this request outright; retrying the same payload will not help, and
-    // the outbox stops holding the order's cancel behind it.
-    throw new Error(response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429
-      ? 'line_service_rejected' : 'line_service_refused');
+    // 400, 409, 410 and 422 reject this payload outright; retrying it will not help, and the outbox stops holding
+    // the order's cancel behind it. 401/403/404 (a key or route problem) and everything else stay temporary.
+    throw new Error([400, 409, 410, 422].includes(response.status) ? 'line_service_rejected' : 'line_service_refused');
   }
 }
 

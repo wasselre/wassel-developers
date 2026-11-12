@@ -52,8 +52,8 @@ interface Draft {
 }
 
 export function languageName(code: string, ar: boolean): string {
-  if (code === 'ar') return 'العربية';
-  if (code === 'en') return 'English';
+  if (code === 'ar') return ar ? 'العربية' : 'Arabic';
+  if (code === 'en') return ar ? 'الإنجليزية' : 'English';
   return code || (ar ? 'غير محددة' : 'unknown');
 }
 
@@ -214,11 +214,11 @@ export default function TemplatesPanel() {
         open={removing !== null}
         onClose={() => setRemoving(null)}
         title={removing ? t(`Delete the template ${removing.name} (${languageName(removing.language, false)}) at Meta?`, `حذف القالب ${removing.name} (${languageName(removing.language, true)}) لدى ميتا؟`) : ''}
-        consequence={removing?.status === 'APPROVED'
+        consequence={['APPROVED', 'PAUSED', 'DISABLED'].includes(removing?.status ?? '') // approved at some point
           ? t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send. The name of an approved template cannot be used again for 30 days.',
             'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه، ولا يمكن استخدام اسم قالب معتمد مرة أخرى قبل 30 يوماً.')
-          : t('Meta removes it for every line on this account. Scheduled broadcasts and flows that use it will fail to send.',
-            'تحذفه ميتا من كل خطوط هذا الحساب. ستفشل الرسائل الجماعية المجدولة والمسارات التي تستخدمه.')}
+          : t('Meta removes it for every line on this account. It was never approved, so nothing has sent it.',
+            'تحذفه ميتا من كل خطوط هذا الحساب. لم يُعتمد قط، فلم يُرسَل به شيء.')}
         actionLabel={t('Delete template', 'حذف القالب')}
         onConfirm={async () => {
           if (!removing) return;

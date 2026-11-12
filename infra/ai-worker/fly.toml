@@ -17,6 +17,8 @@ kill_timeout = 300
   FAL_TRANSCRIBE_MODEL_ID = 'fal-ai/wizper'
   # Five idle minutes, then the process exits 0 and the machine stops (docs/ai/providers/fly.md §1).
   AI_WORKER_IDLE_MS = '300000'
+  # A machine that finishes no job for two hours exits whatever keeps it busy (AI-20 r1).
+  AI_WORKER_MAX_AWAKE_MS = '7200000'
 
 # The database's wake (POST /wake, migration 20261112500006) starts a stopped machine through
 # Fly Proxy. The worker stops itself: Fly's docs say an app that exits on its own when idle sets

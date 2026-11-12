@@ -8,8 +8,8 @@ import { spawnSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { aiWorkerFetch, enabledLanes, lanesInPlan, LANES, type AiLane } from './lanes.js';
-import { bearerMatches, createAiWorker, DEFAULT_IDLE_MS, idleMsFrom, type StartedLane } from './server.js';
+import { aiWorkerFetch, assertWorkerBinding, chooseLanes, lanesInPlan, LANES, missingProviderKeys, switchedOnLanes, type AiLane } from './lanes.js';
+import { bearerMatches, createAiWorker, DEFAULT_IDLE_MS, DEFAULT_MAX_AWAKE_MS, idleMsFrom, maxAwakeMsFrom, type StartedLane } from './server.js';
 
 const ref = 'faketestproject00000';
 const origin = `https://${ref}.supabase.co`;
@@ -43,7 +43,8 @@ describe('wake', () => {
   it('answers 202 at once to the right secret and drains every lane; refuses the rest', async () => {
     const order: string[] = [];
     const lanes = [fakeLane('fileAi', 2, order), fakeLane('studioDesigner', 1, order)];
-    const worker = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's3cret', onIdle: () => {}, log: () => {} });
+    const worker = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's3cret', onIdle: () => {}, log: () => {},
+      refused: [{ key: 'writerBackup', reason: 'missing provider key: APP_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY' }] });
     const { base, close } = await serve(worker);
     try {
       expect((await fetch(`${base}/wake`, { method: 'POST' })).status).toBe(401);
@@ -57,7 +58,9 @@ describe('wake', () => {
       expect(order).toEqual(['fileAi', 'studioDesigner', 'fileAi']);
       expect(lanes.every((l) => l.swept === 1)).toBe(true);
       const health = await (await fetch(`${base}/health`)).json();
-      expect(health).toMatchObject({ capability: 'ai-worker', lanes: ['fileAi', 'studioDesigner'], busy: false });
+      expect(health).toMatchObject({ capability: 'ai-worker', lanes: ['fileAi', 'studioDesigner'], busy: false, exiting: false,
+        refused: [{ lane: 'writerBackup', reason: 'missing provider key: APP_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY' }] });
+      expect(JSON.stringify(health)).not.toContain('s3cret');
     } finally { await close(); }
   });
 
@@ -119,6 +122,52 @@ describe('idle exit', () => {
     worker.checkIdle(); expect(onIdle).toHaveBeenCalledTimes(1);
   });
 
+  it('once idle has fired, a wake answers 503 and drains nothing', async () => {
+    let t = 0;
+    const order: string[] = [];
+    const lanes = [fakeLane('fileAi', 1, order)];
+    const worker = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's', idleMs: 1000, onIdle: () => {}, now: () => t, log: () => {} });
+    const { base, close } = await serve(worker);
+    try {
+      t = 2000; worker.checkIdle();
+      expect(worker.exiting).toBe(true);
+      const res = await fetch(`${base}/wake`, { method: 'POST', headers: { authorization: 'Bearer s' } });
+      expect(res.status).toBe(503);
+      await worker.drain();
+      expect(order).toEqual([]);
+      expect((await (await fetch(`${base}/health`)).json()).exiting).toBe(true);
+    } finally { await close(); }
+  });
+
+  it('exits after the awake ceiling without a finished job, even while busy', async () => {
+    expect(maxAwakeMsFrom({})).toBe(DEFAULT_MAX_AWAKE_MS);
+    expect(DEFAULT_MAX_AWAKE_MS).toBe(7_200_000);
+    expect(maxAwakeMsFrom({ AI_WORKER_MAX_AWAKE_MS: '60000' })).toBe(60_000);
+    let t = 0;
+    const onIdle = vi.fn();
+    const log = vi.fn();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const lanes: StartedLane[] = [{ key: 'fileAi', run: { runOne: async () => { await gate; return false; }, sweep: async () => {} } }];
+    const worker = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's', idleMs: 1000, maxAwakeMs: 10_000, onIdle, now: () => t, log });
+    const draining = worker.drain();
+    t = 9_999; worker.checkIdle(); expect(onIdle).not.toHaveBeenCalled();
+    t = 10_000; worker.checkIdle(); expect(onIdle).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('no job finished'));
+    release(); await draining;
+  });
+
+  it('a finished job moves the awake ceiling', async () => {
+    let t = 0;
+    const onIdle = vi.fn();
+    let jobs = 1;
+    const lanes: StartedLane[] = [{ key: 'fileAi', run: { runOne: async () => { if (!jobs) return false; jobs--; t = 8_000; return true; }, sweep: async () => {} } }];
+    const worker = createAiWorker({ lanes, inPlan: async (l) => l, secret: 's', idleMs: 100_000, maxAwakeMs: 10_000, onIdle, now: () => t, log: () => {} });
+    await worker.drain();
+    t = 17_999; worker.checkIdle(); expect(onIdle).not.toHaveBeenCalled();
+    t = 18_000; worker.checkIdle(); expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onIdle on its own with a short idle time', async () => {
     const onIdle = vi.fn();
     const worker = createAiWorker({ lanes: [], inPlan: async (l) => l, secret: 's', idleMs: 120, onIdle, log: () => {} });
@@ -148,6 +197,16 @@ describe('egress', () => {
     expect(probe([])('https://api.anthropic.com/v1/messages')).toBe(false);
   });
 
+  it('follows the lanes chosen after start-up when given a getter', () => {
+    let current: AiLane[] = [lane('fileAi'), lane('studioDesigner')];
+    const guarded = aiWorkerFetch(async () => new Response('ok'), () => current, origin);
+    const passes = (url: string) => { try { void guarded(url); return true; } catch { return false; } };
+    expect(passes('https://v3.fal.media/files/x.png')).toBe(true);
+    current = [lane('fileAi')];
+    expect(passes('https://v3.fal.media/files/x.png')).toBe(false);
+    expect(passes(`${origin}/rest/v1/files`)).toBe(true);
+  });
+
   it('lanes not built yet allow nothing and cannot start', () => {
     for (const k of ['transcription', 'brochures']) {
       expect(lane(k).config).toBeNull();
@@ -163,26 +222,69 @@ describe('lane switches', () => {
     const scope = { 'file-ai.json': 'file-enrichment-only', 'studio-designer.json': 'designer-only', 'studio-writer.json': 'writer-only' }[name]!;
     return { application: 'wassel-developers', activation: { enabled: over[name] ?? false, scope }, credentials: { providerKey: 'ANTHROPIC_API_KEY' } };
   };
+  const all = { 'file-ai.json': true, 'studio-designer.json': true, 'studio-writer.json': true };
+  const keys = (lanes: readonly { key: string }[]) => lanes.map((l) => l.key);
 
-  it('starts only lanes whose own capability is on', () => {
-    expect(enabledLanes(env, LANES, configs({})).map((l) => l.key)).toEqual([]);
-    expect(enabledLanes(env, LANES, configs({ 'studio-designer.json': true })).map((l) => l.key)).toEqual(['studioDesigner']);
-    expect(enabledLanes(env, LANES, configs({ 'file-ai.json': true, 'studio-writer.json': true })).map((l) => l.key)).toEqual(['fileAi', 'writerBackup']);
+  it('only lanes whose own capability is on are candidates', () => {
+    expect(keys(switchedOnLanes(LANES, configs({})))).toEqual([]);
+    expect(keys(switchedOnLanes(LANES, configs({ 'studio-designer.json': true })))).toEqual(['studioDesigner']);
+    expect(keys(switchedOnLanes(LANES, configs({ 'file-ai.json': true, 'studio-writer.json': true })))).toEqual(['fileAi', 'writerBackup']);
   });
 
-  it('fails closed when a lane is on but this deployment cannot run it', () => {
-    expect(() => enabledLanes({ ...env, FAL_KEY: '' }, LANES, configs({ 'file-ai.json': true }))).toThrow(/FAL_KEY/);
-    expect(() => enabledLanes({ ...env, SUPABASE_URL: 'https://other0project000000.supabase.co' }, LANES, configs({ 'studio-designer.json': true }))).toThrow();
-    expect(() => enabledLanes({ ...env, SUPABASE_SERVICE_ROLE_KEY: key({ ref: 'other0project000000', role: 'service_role' }) }, LANES, configs({ 'studio-writer.json': true }))).toThrow(/credential/);
+  it('checks the database binding first: a wrong project or credential stops everything', () => {
+    expect(assertWorkerBinding(env)).toEqual({ ref, origin });
+    expect(() => assertWorkerBinding({ ...env, APP_PROJECT_REF: '' })).toThrow(/APP_PROJECT_REF/);
+    expect(() => assertWorkerBinding({ ...env, SUPABASE_URL: 'https://other0project000000.supabase.co' })).toThrow(/project exactly/);
+    expect(() => assertWorkerBinding({ ...env, SUPABASE_SERVICE_ROLE_KEY: key({ ref: 'other0project000000', role: 'service_role' }) })).toThrow(/credential/);
+    expect(() => assertWorkerBinding({ ...env, SUPABASE_SERVICE_ROLE_KEY: key({ ref, role: 'anon' }) })).toThrow(/credential/);
+    expect(() => assertWorkerBinding({ ...env, SUPABASE_SERVICE_ROLE_KEY: 'not-a-jwt' })).toThrow(/credential/);
+  });
+
+  it('validates and starts only lanes in the plan', () => {
+    const read = configs(all);
+    const on = switchedOnLanes(LANES, read);
+    const validate = vi.spyOn(lane('studioDesigner'), 'validate');
+    const { started, refused } = chooseLanes(env, on, on.filter((l) => l.key !== 'studioDesigner'), read, () => {});
+    expect(keys(started)).toEqual(['fileAi', 'writerBackup']);
+    expect(refused).toEqual([{ key: 'studioDesigner', reason: 'not in the plan (image_design)' }]);
+    expect(validate).not.toHaveBeenCalled();
+    validate.mockRestore();
+  });
+
+  it('a missing provider key skips that lane loudly; the others start', () => {
+    const read = configs(all);
+    const on = switchedOnLanes(LANES, read);
+    const log = vi.fn();
+    const { started, refused } = chooseLanes({ ...env, FAL_KEY: '' }, on, on, read, log);
+    expect(keys(started)).toEqual(['studioDesigner', 'writerBackup']);
+    expect(refused).toEqual([{ key: 'fileAi', reason: 'missing provider key: FAL_KEY' }]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('LANE NOT STARTED: fileAi'));
+    expect(JSON.stringify(log.mock.calls)).not.toContain(env.SUPABASE_SERVICE_ROLE_KEY);
+    const none = chooseLanes({ ...env, APP_ANTHROPIC_API_KEY: '' }, on, on, read, () => {});
+    expect(none.started).toEqual([]);
+    expect(none.refused.map((r) => r.reason)).toEqual([
+      'missing provider key: APP_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY',
+      'missing provider key: APP_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY',
+      'missing provider key: APP_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY',
+    ]);
+    expect(keys(chooseLanes({ ...env, APP_ANTHROPIC_API_KEY: '', ANTHROPIC_API_KEY: 'legacy' }, on, on, read, () => {}).started)).toHaveLength(3);
+    expect(missingProviderKeys({ ...env, FAL_KEY: '  ' }, lane('fileAi'))).toEqual(['FAL_KEY']);
+  });
+
+  it('a lane in the plan with a wrong binding still fails closed', () => {
+    const read = configs({ 'studio-writer.json': true });
+    const on = switchedOnLanes(LANES, read);
+    expect(() => chooseLanes({ ...env, SUPABASE_SERVICE_ROLE_KEY: key({ ref: 'other0project000000', role: 'service_role' }) }, on, on, read, () => {})).toThrow(/credential/);
+    expect(() => chooseLanes({ ...env, SUPABASE_URL: 'https://other0project000000.supabase.co' }, on, on, read, () => {})).toThrow();
   });
 
   it('the designer and the writer stay off in the shipped configs', () => {
-    const keys = enabledLanes(env).map((l) => l.key);
-    expect(keys).not.toContain('studioDesigner');
-    expect(keys).not.toContain('writerBackup');
+    const shipped = keys(switchedOnLanes());
+    expect(shipped).not.toContain('studioDesigner');
+    expect(shipped).not.toContain('writerBackup');
   });
 
-  it('asks the plan for each lane\'s feature; a missing function counts as in plan, other errors as not', async () => {
+  it('asks the plan for each lane\'s feature; a missing function or a failed read leaves it to each job\'s own hold', async () => {
     const lanes = [lane('fileAi'), lane('studioDesigner')];
     const rpc = vi.fn(async () => ({ data: { file_tagging: true, image_design: false }, error: null }));
     expect((await lanesInPlan({ rpc } as unknown as SupabaseClient, lanes)).map((l) => l.key)).toEqual(['fileAi']);
@@ -190,8 +292,9 @@ describe('lane switches', () => {
     const missing = { rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'not found' } }) } as unknown as SupabaseClient;
     expect((await lanesInPlan(missing, lanes)).length).toBe(2);
     const failing = { rpc: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) } as unknown as SupabaseClient;
-    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
-    expect(await lanesInPlan(failing, lanes)).toEqual([]);
+    const log = vi.fn();
+    expect((await lanesInPlan(failing, lanes, log)).length).toBe(2);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('plan check failed (57014)'));
   });
 });
 

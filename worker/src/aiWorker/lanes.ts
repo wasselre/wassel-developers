@@ -5,9 +5,12 @@
  * own allowlist. A lane adds no logic here: it points at the code its own entry runs.
  *
  * A lane runs only when its capability is on AND its AI feature is in the company's plan
- * (app_private.ai_feature_in_plan, read through public.ai_worker_features_in_plan). A later
+ * (app_private.ai_feature_in_plan, read through public.ai_worker_features_in_plan), asked before
+ * any lane is validated. A lane that cannot run for want of a provider key is skipped on its own;
+ * a wrong project or credential stops the whole worker (chooseLanes). A later
  * lane plugs in by adding one entry: its config, validator, allowlist and runOne/sweep.
  */
+import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { fileAiAllows, validateFileAiEnvironment } from '../fileAi/capability.js';
@@ -38,6 +41,11 @@ export interface AiLane {
   config: string | null;
   /** The task that builds a lane that is not built yet. */
   pending?: string;
+  /**
+   * The provider keys the lane needs, each a list of accepted names. One missing skips this lane
+   * with a loud log (AI-20 r1, BW-3); the lane's validator still decides everything else.
+   */
+  providerKeys: readonly (readonly string[])[];
   /** Throws unless this deployment's environment may run the lane (its own validator). */
   validate(env: NodeJS.ProcessEnv, profile: unknown, isolation: unknown): void;
   /** The lane's own egress allowlist. */
@@ -46,34 +54,36 @@ export interface AiLane {
 }
 
 const never = () => false;
+const ANTHROPIC = ['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY'] as const;
 const notBuilt = (key: string) => () => { throw new Error(`The ${key} lane is not built yet`); };
 
 export const LANES: readonly AiLane[] = [
   {
-    key: 'fileAi', feature: 'file_tagging', config: 'file-ai.json',
+    key: 'fileAi', feature: 'file_tagging', config: 'file-ai.json', providerKeys: [ANTHROPIC, ['FAL_KEY']],
     validate: (env, profile, isolation) => { validateFileAiEnvironment(env, profile as Record<string, any>, isolation as Record<string, any>); },
     allows: fileAiAllows,
     start: ({ sb, workerId }) => ({ runOne: () => runFileAiOne(sb, workerId), sweep: () => sweepFileAi(sb) }),
   },
   {
     // Voice notes and recordings without a provider transcript (plan AI-22).
-    key: 'transcription', feature: 'transcription', config: null, pending: 'AI-22',
+    key: 'transcription', feature: 'transcription', config: null, pending: 'AI-22', providerKeys: [],
     validate: notBuilt('transcription'), allows: never, start: notBuilt('transcription'),
   },
   {
-    key: 'studioDesigner', feature: 'image_design', config: 'studio-designer.json',
+    // FAL_KEY is only for picture edits: the designer draws without them when it is missing.
+    key: 'studioDesigner', feature: 'image_design', config: 'studio-designer.json', providerKeys: [ANTHROPIC],
     validate: (env, profile, isolation) => { validateDesignerEnvironment(env, profile as Parameters<typeof validateDesignerEnvironment>[1], isolation as { application: string }); },
     allows: designerAllows,
     start: ({ sb, workerId }) => ({ runOne: () => runDesignerOne({ sb, workerId }), sweep: async () => { await sweepDesigner(sb); } }),
   },
   {
     // The brochure designer, ported from Marketers (plan AI-24).
-    key: 'brochures', feature: 'brochure_design', config: null, pending: 'AI-24',
+    key: 'brochures', feature: 'brochure_design', config: null, pending: 'AI-24', providerKeys: [],
     validate: notBuilt('brochures'), allows: never, start: notBuilt('brochures'),
   },
   {
     // The writer's backup: only jobs moved to lane 'worker' after two Vercel timeouts (AI-12).
-    key: 'writerBackup', feature: 'studio_writer', config: 'studio-writer.json',
+    key: 'writerBackup', feature: 'studio_writer', config: 'studio-writer.json', providerKeys: [ANTHROPIC],
     validate: (env, profile, isolation) => { validateWriterEnvironment(env, profile as Parameters<typeof validateWriterEnvironment>[1], isolation as { application: string }); },
     allows: writerAllows,
     start: ({ sb, workerId }) => ({ runOne: () => runWriterOne({ sb, workerId, lane: 'worker' }), sweep: async () => { await sweepWriter(sb); } }),
@@ -81,46 +91,91 @@ export const LANES: readonly AiLane[] = [
 ];
 
 const readJson = (root: URL, name: string): unknown => JSON.parse(readFileSync(new URL(`config/${name}`, root), 'utf8'));
+type ConfigRead = (name: string) => unknown;
+const shippedConfig: ConfigRead = (name) => readJson(new URL('../../../', import.meta.url), name);
+
+/** The lanes whose own capability file is switched on. Nothing is validated yet. */
+export function switchedOnLanes(lanes: readonly AiLane[] = LANES, read: ConfigRead = shippedConfig): AiLane[] {
+  return lanes.filter((lane) => lane.config && (read(lane.config) as LaneProfile).activation?.enabled === true);
+}
 
 /**
- * The lanes whose own capability is switched on. A lane that is on but cannot run here
- * (wrong project, missing key) throws: the worker fails closed rather than drop a lane.
+ * This machine's database binding, before anything talks to the database: the ref, its exact
+ * project URL and a service credential of that project. Wrong project or credential throws, and
+ * the worker fails closed for every lane.
  */
-export function enabledLanes(env: NodeJS.ProcessEnv, lanes: readonly AiLane[] = LANES,
-  read: (name: string) => unknown = (name) => readJson(new URL('../../../', import.meta.url), name)): AiLane[] {
+export function assertWorkerBinding(env: NodeJS.ProcessEnv): { ref: string; origin: string } {
+  const ref = env.APP_PROJECT_REF?.trim();
+  if (!ref || !/^[a-z0-9]{20}$/.test(ref)) throw new Error('The AI worker has no valid APP_PROJECT_REF');
+  const origin = `https://${ref}.supabase.co`;
+  if (env.SUPABASE_URL !== origin) throw new Error('The AI worker\'s database URL must match this deployment\'s project exactly');
+  const key = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!key) throw new Error('The AI worker requires SUPABASE_SERVICE_ROLE_KEY');
+  let claims: { ref?: unknown; role?: unknown } = {};
+  try { claims = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString()); } catch { /* refused below */ }
+  if (claims.ref !== ref || claims.role !== 'service_role') throw new Error('Wrong AI worker database credential');
+  return { ref, origin };
+}
+
+export interface RefusedLane { key: LaneKey; reason: string }
+
+/** The provider key names a lane is missing, none when all are set. Names only, never values. */
+export function missingProviderKeys(env: NodeJS.ProcessEnv, lane: AiLane): string[] {
+  return lane.providerKeys.filter((names) => !names.some((n) => env[n]?.trim())).map((names) => names.join(' or '));
+}
+
+/**
+ * Which switched-on lanes start (AI-20 r1, BW-3). A lane outside the plan is not validated or
+ * started; a lane missing a provider key is skipped with a loud log; every other lane must pass
+ * its own validator, and one that does not (wrong project, wrong credential, unapproved
+ * endpoint) throws: the worker fails closed rather than run with a wrong binding.
+ */
+export function chooseLanes(env: NodeJS.ProcessEnv, on: readonly AiLane[], offered: readonly AiLane[],
+  read: ConfigRead = shippedConfig, log: (m: string) => void = (m) => console.error(m)): { started: AiLane[]; refused: RefusedLane[] } {
   const isolation = read('isolation.json');
-  return lanes.filter((lane) => {
-    if (!lane.config) return false;
-    const profile = read(lane.config) as LaneProfile;
-    if (profile.activation?.enabled !== true) return false;
-    lane.validate(env, profile, isolation);
-    return true;
-  });
+  const inPlan = new Set(offered.map((l) => l.key));
+  const started: AiLane[] = [];
+  const refused: RefusedLane[] = [];
+  for (const lane of on) {
+    if (!inPlan.has(lane.key)) { refused.push({ key: lane.key, reason: `not in the plan (${lane.feature})` }); continue; }
+    const missing = missingProviderKeys(env, lane);
+    if (missing.length) {
+      const reason = `missing provider key: ${missing.join(', ')}`;
+      log(`[ai-worker] LANE NOT STARTED: ${lane.key}: ${reason}. Set the secret on this company's AI worker; the other lanes go on.`);
+      refused.push({ key: lane.key, reason });
+      continue;
+    }
+    lane.validate(env, read(lane.config!), isolation);
+    started.push(lane);
+  }
+  return { started, refused };
 }
 
 /** One egress allowlist: a destination passes when any started lane's own list allows it. */
-export function aiWorkerFetch(base: typeof fetch, lanes: readonly AiLane[],
+export function aiWorkerFetch(base: typeof fetch, lanes: readonly AiLane[] | (() => readonly AiLane[]),
   projectOrigin = `https://${process.env.APP_PROJECT_REF?.trim()}.supabase.co`): typeof fetch {
+  const current = typeof lanes === 'function' ? lanes : () => lanes;
   return (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (!lanes.some((lane) => lane.allows(url, projectOrigin))) throw new Error('The AI worker\'s network destination is not approved');
+    if (!current().some((lane) => lane.allows(url, projectOrigin))) throw new Error('The AI worker\'s network destination is not approved');
     return base(input, { ...init, redirect: 'error' });
   };
 }
 
 /**
  * Which lanes' features the company's plan offers. Before migration 20261112500006 reaches the
- * company the function is missing: every lane counts as in plan, and each job's own budget hold
- * still refuses a feature the plan does not offer (feature_not_offered). Any other error counts
- * as not in plan for this drain, and the next wake asks again.
+ * company the function is missing: every lane counts as in plan. Any other error is logged and
+ * every lane counts as in plan too: each job's own budget hold (app_ai_reserve) still refuses a
+ * feature the plan does not offer and closes the job as feature_not_offered, so a failing plan
+ * read never leaves work queued for the database to keep waking the worker every 5 minutes.
  */
-export async function lanesInPlan(sb: SupabaseClient, lanes: readonly AiLane[]): Promise<AiLane[]> {
+export async function lanesInPlan(sb: SupabaseClient, lanes: readonly AiLane[], log: (m: string) => void = (m) => console.error(m)): Promise<AiLane[]> {
   if (lanes.length === 0) return [];
   const { data, error } = await sb.rpc('ai_worker_features_in_plan', { p_features: lanes.map((l) => l.feature) });
   if (error) {
     if (error.code === 'PGRST202' || error.code === '42883') return [...lanes];
-    console.error(`[ai-worker] plan check failed: ${error.message}`);
-    return [];
+    log(`[ai-worker] plan check failed (${error.code ?? 'no code'}): ${error.message}; each job's own budget hold decides`);
+    return [...lanes];
   }
   const plan = (data ?? {}) as Record<string, boolean>;
   return lanes.filter((l) => plan[l.feature] === true);

@@ -396,6 +396,8 @@
    390 px instead of being cut (client page F2, A4). */
 .standard-contact-bar--bar .standard-contact-bar__list > li {
   flex: 1 1 auto;
+  /* A short word («File» in English at 360 px) still makes a full tap target (P1.6). */
+  min-width: 44px;
 }
 
 .standard-phone-menu__item,

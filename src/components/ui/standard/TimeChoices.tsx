@@ -31,6 +31,8 @@ export interface TimeChoicesProps {
   now?: Date;
   allowPast?: boolean;
   onValueUnavailable?: () => void;
+  /** Scrolls the chosen time into view once the times are shown (DateTimePicker's defaultTime). */
+  revealValue?: boolean;
 }
 
 function minutes(value: string) {
@@ -49,6 +51,7 @@ export function TimeChoices({
   now,
   allowPast = false,
   onValueUnavailable,
+  revealValue = false,
 }: TimeChoicesProps) {
   const language = useStandardLanguage();
   const current = now ?? new Date();
@@ -124,6 +127,21 @@ export function TimeChoices({
     const selected = times.find((slot) => slot.time === normalizedValue);
     if (!selected || !available(selected)) onValueUnavailable();
   });
+
+  const showing = !(remote && (remoteState.loading || remoteState.failure));
+  const revealSlot = times.find((slot) => slot.time === normalizedValue);
+  const revealTarget = revealValue && showing && revealSlot && available(revealSlot) ? normalizedValue : '';
+  useEffect(() => {
+    const button = revealTarget ? buttons.current.get(revealTarget) : null;
+    if (!button) return;
+    // Now, and once more on the next frame in case the panel was still taking its height; 'nearest' does nothing
+    // once the time is visible. PickerPanel keeps the scroll position when it repositions.
+    const reveal = () => button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    reveal();
+    if (typeof window.requestAnimationFrame !== 'function') return;
+    const frame = window.requestAnimationFrame(reveal);
+    return () => window.cancelAnimationFrame(frame);
+  }, [normalizedDate, revealTarget]);
 
   const focusTime = (time: string) => {
     setActiveTime(time);

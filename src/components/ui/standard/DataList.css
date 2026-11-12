@@ -64,6 +64,11 @@
   cursor: pointer;
 }
 
+/* A row with nothing to open: the same layout, but plain content, not a control. */
+.standard-data-list__static {
+  cursor: default;
+}
+
 .standard-data-list__card--selectable .standard-data-list__card-open {
   padding-inline-end: 56px;
 }

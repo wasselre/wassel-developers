@@ -36,6 +36,11 @@ export interface SearchPickerProps {
   disabled?: boolean;
   onSearch?: (query: string) => void | Promise<void>;
   onCreate?: (query: string) => SearchOption | Promise<SearchOption>;
+  /**
+   * Opens the list, with focus in its search box, as soon as the picker appears: for a pop-up whose only job is to
+   * find one record. It opens once; closing it leaves the picker closed until the person opens it again.
+   */
+  autoOpen?: boolean;
 }
 
 interface OptionRow {
@@ -64,6 +69,7 @@ export function SearchPicker({
   disabled = false,
   onSearch,
   onCreate,
+  autoOpen = false,
 }: SearchPickerProps) {
   const language = useStandardLanguage();
   // Keyed on the signed-in auth user, as drafts are: nothing is kept for a signed-out device or shown to another person.
@@ -105,6 +111,11 @@ export function SearchPicker({
     ...visible.map((option, index) => ({ id: `${id}-all-${index}`, option, recent: false })),
   ];
   const activeRow = rows.find((row) => row.id === activeId) ?? rows[0];
+  const typed = query.trim().toLocaleLowerCase();
+  // No add button for text that is already an option, word for word.
+  const canCreate = Boolean(onCreate && typed)
+    && !availableOptions.some((option) => option.label.trim().toLocaleLowerCase() === typed);
+  const createButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open || !serverSearch) {
@@ -134,6 +145,13 @@ export function SearchPicker({
   useEffect(() => {
     purgeLegacyRecentChoices();
   }, []);
+
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!autoOpen || disabled || autoOpened.current) return;
+    autoOpened.current = true;
+    openPicker();
+  });
 
   useEffect(() => {
     const active = activeRow?.id;
@@ -184,9 +202,11 @@ export function SearchPicker({
   };
   const searchKeydown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (!rows.length) {
-      if (event.key === 'Enter' && query.trim() && onCreate) {
+      // Adding an option changes the field for everyone in the company, so Enter only moves to the add button:
+      // the person still taps it (Records BW-2).
+      if (event.key === 'Enter' && canCreate) {
         event.preventDefault();
-        void create().catch(() => undefined);
+        createButton.current?.focus();
       }
       return;
     }
@@ -288,8 +308,9 @@ export function SearchPicker({
       {!filtered.length && !searching && (
         <p className="standard-search-picker__empty">{language === 'ar' ? `لا نتائج لـ «${query.trim()}». جرّب كلمة أخرى.` : `No results for “${query.trim()}”. Try another search.`}</p>
       )}
-      {onCreate && query.trim() && (
+      {canCreate && (
         <Button
+          ref={createButton}
           tone="quiet"
           busy={creating}
           className="standard-search-picker__create"

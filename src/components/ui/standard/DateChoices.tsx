@@ -11,6 +11,9 @@ import {
   monthGrid,
   nextDays,
   normalizeDateValue,
+  pastDays,
+  pastMode,
+  pastQuickPicks,
   quickPicks,
   toDateValue,
 } from './dates';
@@ -23,6 +26,11 @@ export interface DateChoicesProps {
   min?: string;
   max?: string;
   clearable?: boolean;
+  /**
+   * Past mode, for a date that has happened (a payment, a report range): quick choices today, yesterday, two days
+   * ago and a week ago, and the past seven days, all choosable. On by itself when max is today or earlier.
+   */
+  past?: boolean;
 }
 
 function moveKey(key: string) {
@@ -31,26 +39,28 @@ function moveKey(key: string) {
   return 0;
 }
 
-export function DateChoices({ value, onSelect, now, allowPast = false, min, max, clearable = false }: DateChoicesProps) {
+export function DateChoices({ value, onSelect, now, allowPast = false, min, max, clearable = false, past }: DateChoicesProps) {
   const language = useStandardLanguage();
   const current = now ?? new Date();
   const today = toDateValue(current);
   const normalizedValue = normalizeDateValue(value, 'DateChoices value');
   const minimum = normalizeDateValue(min, 'DatePicker min') || undefined;
   const maximum = normalizeDateValue(max, 'DatePicker max') || undefined;
+  const backwards = pastMode(current, past, maximum);
+  const pastAllowed = allowPast || backwards;
   const initial = normalizedValue || today;
   const initialParts = dateParts(initial);
   const [monthOpen, setMonthOpen] = useState(false);
   const [visibleMonth, setVisibleMonth] = useState({ year: initialParts.year, month: initialParts.month });
   const [activeDate, setActiveDate] = useState(initial);
   const buttons = useRef(new Map<string, HTMLButtonElement | null>());
-  const days = nextDays(current, 7);
+  const days = backwards ? pastDays(current, 7) : nextDays(current, 7);
   const grid = monthGrid(visibleMonth.year, visibleMonth.month);
   const weekdays = language === 'ar' ? WEEKDAY_LETTERS : WEEKDAY_SHORT_ENGLISH;
   const PreviousIcon = language === 'ar' ? ChevronRight : ChevronLeft;
   const NextIcon = language === 'ar' ? ChevronLeft : ChevronRight;
 
-  const selectable = (date: string) => (allowPast || date >= today)
+  const selectable = (date: string) => (pastAllowed || date >= today)
     && (!minimum || date >= minimum)
     && (!maximum || date <= maximum);
   const choose = (date: string) => {
@@ -132,7 +142,7 @@ export function DateChoices({ value, onSelect, now, allowPast = false, min, max,
             {language === 'ar' ? 'بدون تاريخ' : 'No date'}
           </button>
         )}
-        {quickPicks(current, language).map((pick) => (
+        {(backwards ? pastQuickPicks(current, language) : quickPicks(current, language)).map((pick) => (
           <button
             key={pick.label}
             type="button"
@@ -145,7 +155,9 @@ export function DateChoices({ value, onSelect, now, allowPast = false, min, max,
           </button>
         ))}
       </div>
-      <div className="standard-date-choices__strip" role="group" aria-label={language === 'ar' ? 'الأيام السبعة القادمة' : 'Next seven days'}>
+      <div className="standard-date-choices__strip" role="group" aria-label={backwards
+        ? (language === 'ar' ? 'الأيام السبعة الماضية' : 'Past seven days')
+        : (language === 'ar' ? 'الأيام السبعة القادمة' : 'Next seven days')}>
         {days.map((date, index) => {
           const { day } = dateParts(date);
           const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();

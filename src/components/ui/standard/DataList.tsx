@@ -253,9 +253,13 @@ export function DataList<T extends DataRow>({
   };
   // UI-6: the open button is named by the row's name and described by its late reason and stage, so a screen reader
   // hears why a row is first, not only «فتح …».
+  // A row with nothing to open (no onOpen, and no link from getHref) is plain content: no «فتح …» button that does
+  // nothing. Its row actions stay as they are.
   const openControl = (row: T, className: string, children: ReactNode, describedBy?: string) => {
+    const href = getHref?.(row) || '';
+    if (!href && !onOpen) return <div className={`${className} standard-data-list__static`}>{children}</div>;
     const label = language === 'ar' ? `فتح ${textOf(row, titleColumn)}` : `Open ${textOf(row, titleColumn)}`;
-    if (getHref) return <a className={className} href={getHref(row)} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</a>;
+    if (href) return <a className={className} href={href} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</a>;
     return <button type="button" className={className} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</button>;
   };
   const ids = (index: number) => ({ late: `${idPrefix}-${index}-late`, chip: `${idPrefix}-${index}-chip` });

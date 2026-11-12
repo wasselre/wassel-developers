@@ -32,6 +32,11 @@ interface DateTimePickerBaseProps {
   clearable?: boolean;
   optional?: boolean;
   confirmLabel?: string;
+  /**
+   * Once a day is picked, this time ("19:00" for visits) is chosen and scrolled into view, when that day offers it
+   * free; otherwise nothing is chosen, as without it.
+   */
+  defaultTime?: string;
 }
 
 export type DateTimePickerProps = DateTimePickerBaseProps & (
@@ -66,6 +71,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
     clearable = false,
     optional = false,
     confirmLabel,
+    defaultTime,
   } = props;
   const language = useStandardLanguage();
   const singleValue = props.value !== undefined || props.dateValue === undefined;
@@ -81,6 +87,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
   const [draftTime, setDraftTime] = useState(combined.time);
   const containerRef = useRef<HTMLDivElement>(null);
   const current = now ?? new Date();
+  const preferredTime = normalizeTimeValue(defaultTime, 'DateTimePicker defaultTime');
   const ready = Boolean(draftDate && draftTime);
   const canClear = clearable || optional;
   const triggerValue = combined.date
@@ -171,7 +178,8 @@ export function DateTimePicker(props: DateTimePickerProps) {
                 return;
               }
               setDraftDate(date);
-              setDraftTime('');
+              // TimeChoices drops the default again if that day has it taken or past (onValueUnavailable).
+              setDraftTime(preferredTime && offeredTime(preferredTime) ? preferredTime : '');
               setStage('time');
             }}
           />
@@ -197,6 +205,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
               slots={slots}
               now={current}
               allowPast={allowPast}
+              revealValue={Boolean(preferredTime)}
             />
           </div>
         )}

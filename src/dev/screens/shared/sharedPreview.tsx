@@ -1,6 +1,12 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import Modal from '@/components/ui/Modal';
 import { Button } from '@/components/ui/standard/Button';
+import { DataList, type DataColumn, type DataRow } from '@/components/ui/standard/DataList';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
 import { MoneyField, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { StandardFrame } from '@/components/ui/standard/StandardFrame';
@@ -20,10 +26,16 @@ if (!import.meta.env.DEV) throw new Error('Design standard shared preview is dev
  *   ?view=frame             a StandardFrame form whose main button (on a phone, the fixed bottom bar) is disabled
  *   ?view=bar               a screen that draws its own fixed phone bar and 72 px spacer, as ManualClientPage does
  *   ?reason=none            the same main button without a disabled reason
+ *   ?view=wide              Overlay size="wide": a reference view (project units) opened inside a task
+ *   ?view=stack             an old Modal opened from inside an Overlay, with suspend while it is open
+ *   ?view=danger            an Overlay whose main action is danger, with a reason box that takes focus
+ *   ?view=dates             DatePicker in past mode (past, and max = today) and DateTimePicker defaultTime="19:00"
+ *   ?view=find              a find-a-record pop-up whose only control is a SearchPicker with autoOpen
+ *   ?view=list              a DataList whose rows open nothing (plain rows, row actions only) beside one that opens
  *   ?lang=en                English
  */
 const params = new URLSearchParams(window.location.search);
-const view = (['fields', 'frame', 'bar'] as const).find((value) => value === params.get('view')) ?? 'fields';
+const view = (['fields', 'frame', 'bar', 'wide', 'stack', 'danger', 'dates', 'find', 'list'] as const).find((value) => value === params.get('view')) ?? 'fields';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 const withReason = params.get('reason') !== 'none';
 const isAr = language === 'ar';
@@ -131,6 +143,150 @@ function OwnBar() {
   );
 }
 
+const unitRows = Array.from({ length: 12 }, (_, index) => ({
+  unit: `A-${101 + index}`,
+  floor: 1 + Math.floor(index / 4),
+  area: 120 + index * 7,
+  price: 850000 + index * 25000,
+  status: index % 3 === 0 ? (isAr ? 'محجوزة' : 'Reserved') : (isAr ? 'متاحة' : 'Available'),
+}));
+
+/** A live task (a visit form) that opens a project's units for reference without leaving it. */
+function Wide() {
+  const [open, setOpen] = React.useState(true);
+  return (
+    <section className="design-screens__destination" data-view="wide">
+      <h1>{isAr ? 'تسجيل زيارة' : 'Record a visit'}</h1>
+      <Button tone="secondary" onClick={() => setOpen(true)} data-open-wide>{isAr ? 'وحدات المشروع' : 'Project units'}</Button>
+      <Overlay open={open} onClose={() => setOpen(false)} title={isAr ? 'وحدات مشروع أفق' : 'Ufuq project units'} size="wide"
+        secondary={{ label: isAr ? 'رجوع إلى الزيارة' : 'Back to the visit', onClick: () => setOpen(false) }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table data-units style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}>
+            <thead><tr>{(isAr ? ['الوحدة', 'الدور', 'المساحة م²', 'السعر', 'الحالة'] : ['Unit', 'Floor', 'Area m²', 'Price', 'Status']).map((head) => <th key={head} style={{ textAlign: 'start', padding: 8 }}>{head}</th>)}</tr></thead>
+            <tbody>{unitRows.map((row) => (
+              <tr key={row.unit}><td style={{ padding: 8 }}><bdi>{row.unit}</bdi></td><td style={{ padding: 8 }}>{row.floor}</td><td style={{ padding: 8 }}>{row.area}</td><td style={{ padding: 8 }}>{row.price.toLocaleString('en')}</td><td style={{ padding: 8 }}>{row.status}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </Overlay>
+    </section>
+  );
+}
+
+/** An Overlay that opens an old dialog (Modal, z-index 50) and steps aside while it is open. */
+function Stack() {
+  const [open, setOpen] = React.useState(true);
+  const [oldOpen, setOldOpen] = React.useState(false);
+  return (
+    <section className="design-screens__destination" data-view="stack">
+      <h1>{isAr ? 'تفاصيل المشروع' : 'Project details'}</h1>
+      <Overlay open={open} onClose={() => setOpen(false)} title={isAr ? 'مشروع أفق' : 'Ufuq project'} suspend={oldOpen}>
+        <p>{isAr ? 'المقارنة تفتح في نافذة قديمة فوق هذه النافذة.' : 'The comparison opens in an old dialog above this one.'}</p>
+        <Button tone="secondary" onClick={() => setOldOpen(true)} data-open-old>{isAr ? 'مقارنة الوحدات' : 'Compare units'}</Button>
+      </Overlay>
+      <Modal open={oldOpen} onClose={() => setOldOpen(false)} title={isAr ? 'مقارنة 3 وحدات' : 'Compare 3 units'}>
+        <p data-old-dialog>{isAr ? 'نافذة قديمة' : 'An old dialog'}</p>
+      </Modal>
+    </section>
+  );
+}
+
+/** «إنهاء اليوم»: an irreversible step that needs a reason, so a danger main action in an Overlay. */
+function Danger() {
+  const [open, setOpen] = React.useState(true);
+  const [reasonText, setReasonText] = React.useState('');
+  const [done, setDone] = React.useState(false);
+  const mark = (node: HTMLInputElement | HTMLTextAreaElement | null) => node?.setAttribute('data-overlay-initial-focus', '');
+  return (
+    <section className="design-screens__destination" data-view="danger">
+      <h1>{isAr ? 'يوم الصيانة' : 'Maintenance day'}</h1>
+      {done && <p data-ended>{isAr ? 'انتهى اليوم.' : 'The day was ended.'}</p>}
+      <Overlay open={open} onClose={() => setOpen(false)} title={isAr ? 'إنهاء اليوم' : 'End the day'}
+        primary={{
+          label: isAr ? 'إنهاء اليوم' : 'End the day',
+          tone: 'danger',
+          disabledReason: reasonText.trim() ? undefined : (isAr ? 'اكتب سبب الإنهاء أولاً' : 'Write the reason first'),
+          onClick: () => { setDone(true); setOpen(false); },
+        }}
+        secondary={{ label: isAr ? 'إلغاء' : 'Cancel', onClick: () => setOpen(false) }}>
+        <p>{isAr ? 'لا يمكن التراجع عن إنهاء اليوم.' : 'Ending the day cannot be undone.'}</p>
+        <TextField label={isAr ? 'سبب الإنهاء' : 'Reason'} value={reasonText} onChange={setReasonText} textarea inputRef={mark} />
+      </Overlay>
+    </section>
+  );
+}
+
+function Dates() {
+  const [paid, setPaid] = React.useState('');
+  const [to, setTo] = React.useState('');
+  const [visit, setVisit] = React.useState('');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
+  return (
+    <section className="design-screens__destination" data-view="dates">
+      <h1>{isAr ? 'التواريخ' : 'Dates'}</h1>
+      <div data-picker="paid"><DatePicker label={isAr ? 'تاريخ الدفع' : 'Paid on'} value={paid} onChange={setPaid} past /></div>
+      <div data-picker="to"><DatePicker label={isAr ? 'إلى تاريخ' : 'To date'} value={to} onChange={setTo} max={today} /></div>
+      <div data-picker="visit"><DateTimePicker label={isAr ? 'موعد الزيارة' : 'Visit time'} value={visit} onChange={setVisit} from="08:00" to="23:00" defaultTime="19:00" /></div>
+      <p data-values>{[paid, to, visit].join('|')}</p>
+    </section>
+  );
+}
+
+const clients: SearchOption[] = Array.from({ length: 30 }, (_, index) => ({
+  value: `client-${index}`,
+  label: isAr ? `عميل تجريبي ${index + 1}` : `Sample client ${index + 1}`,
+  description: isAr ? 'حي الملقا' : 'Al Malqa',
+}));
+
+/** A pop-up whose only job is to find one client: the list opens with focus in its search box. */
+function Find() {
+  const [open, setOpen] = React.useState(true);
+  const [client, setClient] = React.useState('');
+  return (
+    <section className="design-screens__destination" data-view="find">
+      <h1>{isAr ? 'ربط محادثة بعميل' : 'Link a chat to a client'}</h1>
+      <p data-chosen>{client}</p>
+      <Overlay open={open} onClose={() => setOpen(false)} title={isAr ? 'اختر العميل' : 'Choose the client'}>
+        <SearchPicker label={isAr ? 'العميل' : 'Client'} options={clients} value={client} onChange={(value) => { setClient(value); setOpen(false); }} autoOpen noRecent />
+      </Overlay>
+    </section>
+  );
+}
+
+const listColumns: DataColumn[] = [
+  { key: 'name', label: isAr ? 'الدفعة' : 'Instalment', kind: 'text', primary: true, phone: 'title' },
+  { key: 'amount', label: isAr ? 'المبلغ' : 'Amount', kind: 'money', phone: 'number' },
+  { key: 'due', label: isAr ? 'الاستحقاق' : 'Due', kind: 'date', phone: 'fact' },
+];
+const listRows: DataRow[] = [1, 2, 3].map((index) => ({
+  id: `due-${index}`,
+  name: isAr ? `الدفعة ${index}` : `Instalment ${index}`,
+  amount: 50000 * index,
+  due: `2026-12-0${index}`,
+}));
+
+/** Collections: instalments open nothing (no page of their own) but carry a reminder; the clients list opens. */
+function List() {
+  const [reminded, setReminded] = React.useState<string[]>([]);
+  const [opened, setOpened] = React.useState('');
+  return (
+    <section className="design-screens__destination" data-view="list">
+      <h1>{isAr ? 'التحصيل' : 'Collections'}</h1>
+      <div data-list="plain">
+        <DataList rows={listRows} columns={listColumns}
+          rowActions={(row) => [{ key: 'remind', label: isAr ? `تذكير ${row.name}` : `Remind ${row.name}`, text: isAr ? 'تذكير' : 'Remind', onClick: () => setReminded((current) => [...current, row.id]) }]} />
+      </div>
+      <p data-reminded>{reminded.join(',')}</p>
+      <div data-list="opens">
+        <DataList rows={listRows.slice(0, 2)} columns={listColumns} onOpen={(row) => setOpened(row.id)} />
+      </div>
+      <p data-opened>{opened}</p>
+    </section>
+  );
+}
+
+const views = { wide: Wide, stack: Stack, danger: Danger, dates: Dates, find: Find, list: List } as const;
+
 function Preview() {
   React.useEffect(() => {
     document.documentElement.dir = standardDirection(language);
@@ -139,7 +295,9 @@ function Preview() {
   return (
     <div className="design-screens" dir={standardDirection(language)} lang={language} data-ready="true">
       {view === 'frame' ? <Frame /> : (
-        <main className="design-screens__main">{view === 'fields' ? <Fields /> : <OwnBar />}</main>
+        <main className="design-screens__main">
+          {view === 'fields' ? <Fields /> : view === 'bar' ? <OwnBar /> : React.createElement(views[view])}
+        </main>
       )}
     </div>
   );

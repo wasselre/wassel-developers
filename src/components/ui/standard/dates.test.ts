@@ -9,6 +9,9 @@ import {
   hijriLine,
   monthGrid,
   nextDays,
+  pastDays,
+  pastMode,
+  pastQuickPicks,
   normalizeDateTimeValue,
   normalizeDateValue,
   quickPicks,
@@ -130,5 +133,25 @@ describe('time steps', () => {
   it('creates inclusive ISO time steps', () => {
     expect(timesBetween('16:00', '17:00', 30)).toEqual(['16:00', '16:30', '17:00']);
     expect(timesBetween('09:00', '09:40', 30)).toEqual(['09:00', '09:30']);
+  });
+});
+
+describe('past dates', () => {
+  // 21:30 UTC on 15 November is 00:30 on 16 November in Riyadh: the days follow Riyadh.
+  const now = new Date('2026-11-15T21:30:00Z');
+
+  it('lists the past seven Riyadh days, today first, and the past quick choices', () => {
+    expect(pastDays(now)).toEqual(['2026-11-16', '2026-11-15', '2026-11-14', '2026-11-13', '2026-11-12', '2026-11-11', '2026-11-10']);
+    expect(pastQuickPicks(now).map((pick) => [pick.label, pick.value])).toEqual([
+      ['اليوم', '2026-11-16'], ['أمس', '2026-11-15'], ['قبل يومين', '2026-11-14'], ['قبل أسبوع', '2026-11-09'],
+    ]);
+  });
+
+  it('is past mode when asked, or when max is today or earlier, never for a later max', () => {
+    expect(pastMode(now, true, undefined)).toBe(true);
+    expect(pastMode(now, false, '2026-11-16')).toBe(true);
+    expect(pastMode(now, undefined, '2026-11-01')).toBe(true);
+    expect(pastMode(now, undefined, '2026-11-17')).toBe(false);
+    expect(pastMode(now, undefined, undefined)).toBe(false);
   });
 });

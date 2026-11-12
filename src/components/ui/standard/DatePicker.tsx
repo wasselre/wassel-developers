@@ -19,6 +19,8 @@ export interface DatePickerProps {
   now?: Date;
   clearable?: boolean;
   optional?: boolean;
+  /** Past mode (DateChoices): yesterday and the past week instead of tomorrow and the next week; on when max <= today. */
+  past?: boolean;
 }
 
 export function DatePicker({
@@ -34,6 +36,7 @@ export function DatePicker({
   now,
   clearable = false,
   optional = false,
+  past,
 }: DatePickerProps) {
   const language = useStandardLanguage();
   const [open, setOpen] = useState(false);
@@ -69,6 +72,7 @@ export function DatePicker({
           min={min}
           max={max}
           clearable={canClear}
+          past={past}
           onSelect={(date) => {
             onChange(date);
             setOpen(false);

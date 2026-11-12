@@ -163,6 +163,27 @@ export function quickPicks(now: Date, language: StandardLanguage = 'ar'): QuickP
   });
 }
 
+/** The seven days ending today, today first: the strip of a past-date picker (payment dates, report ranges). */
+export function pastDays(now: Date, count = 7) {
+  if (!Number.isInteger(count) || count < 0) throw new RangeError('Expected a non-negative day count.');
+  const today = toDateValue(now);
+  return Array.from({ length: count }, (_, index) => addDays(today, -index));
+}
+
+/** Quick choices for a past date: today, yesterday, two days ago and a week ago. */
+export function pastQuickPicks(now: Date, language: StandardLanguage = 'ar'): QuickPick[] {
+  const today = toDateValue(now);
+  const labels = language === 'ar'
+    ? ['اليوم', 'أمس', 'قبل يومين', 'قبل أسبوع']
+    : ['Today', 'Yesterday', 'Two days ago', 'A week ago'];
+  return [0, 1, 2, 7].map((back, index) => ({ label: labels[index]!, value: addDays(today, -back) }));
+}
+
+/** A picker is in past mode when asked, or when its latest allowed day is today or earlier. */
+export function pastMode(now: Date, past: boolean | undefined, max: string | undefined) {
+  return Boolean(past) || Boolean(max && max <= toDateValue(now));
+}
+
 export function monthGrid(year: number, month: number): Array<string | null> {
   validYearMonth(year, month);
   const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();

@@ -48,6 +48,15 @@
   animation: standard-overlay-dialog-in 200ms ease-out;
 }
 
+.standard-overlay__surface--dialog.standard-overlay__surface--wide {
+  width: min(1080px, calc(100vw - 48px));
+}
+
+/* Stepped aside for an old dialog opened from inside it (the suspend prop): kept, hidden, not focusable. */
+.standard-overlay[data-suspended] {
+  visibility: hidden;
+}
+
 .standard-overlay__surface--full-screen {
   height: 100dvh;
   max-height: 100dvh;

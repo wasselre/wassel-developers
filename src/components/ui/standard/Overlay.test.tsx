@@ -16,19 +16,25 @@ vi.mock('react-dom', async (original) => ({
 class FakeElement {
   attributes = new Map<string, string>();
   tabIndex = 0;
+  isConnected = true;
+  danger = false;
   constructor(public tag: string) {}
   focus = vi.fn();
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   hasAttribute(name: string) { return this.attributes.has(name); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   getClientRects() { return [{}]; }
-  matches() { return false; }
+  matches(selector: string) { return this.danger && selector === '[data-tone="danger"]'; }
 }
 
 let renderer: ReactTestRenderer | null = null;
 let nodes: FakeElement[] = [];
 /** The header's ✕, the first control in the sheet (createNodeMock only reaches elements with a ref). */
 let closeButton = new FakeElement('button');
+/** Controls the fake surface lists before the ✕ (a danger main action, say). */
+let leadingControls: FakeElement[] = [];
+const narrow = { value: true };
+const listeners = new Map<string, (event: { key: string; defaultPrevented?: boolean; preventDefault: () => void; stopPropagation: () => void }) => void>();
 
 function nodeFor(element: { type: unknown; props: Record<string, unknown> }) {
   const node = new FakeElement(String(element.type));
@@ -39,7 +45,7 @@ function nodeFor(element: { type: unknown; props: Record<string, unknown> }) {
       querySelector: (selector: string) => (selector === '[data-overlay-initial-focus]'
         ? nodes.find((candidate) => candidate.hasAttribute('data-overlay-initial-focus')) ?? null
         : null),
-      querySelectorAll: () => [closeButton, ...nodes.filter((candidate) => ['input', 'textarea'].includes(candidate.tag))],
+      querySelectorAll: () => [...leadingControls, closeButton, ...nodes.filter((candidate) => ['input', 'textarea'].includes(candidate.tag))],
       contains: () => true,
     });
   }
@@ -50,14 +56,17 @@ function nodeFor(element: { type: unknown; props: Record<string, unknown> }) {
 beforeEach(() => {
   nodes = [];
   closeButton = new FakeElement('button');
+  leadingControls = [];
+  narrow.value = true;
+  listeners.clear();
   vi.stubGlobal('window', Object.assign(globalThis, {
-    matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+    matchMedia: () => ({ matches: narrow.value, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
   }));
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('document', {
     activeElement: null,
     body: { style: { overflow: '' } },
-    addEventListener: vi.fn(),
+    addEventListener: vi.fn((type: string, listener: never) => { listeners.set(type, listener); }),
     removeEventListener: vi.fn(),
   });
 });
@@ -92,5 +101,100 @@ describe('Overlay initial focus', () => {
       renderer = create(<TextField label="نص الملاحظة" value="" onChange={() => undefined} textarea inputRef={ref} />, { createNodeMock: nodeFor });
     });
     expect((ref.current as unknown as FakeElement).tag).toBe('textarea');
+  });
+});
+
+describe('Overlay size="wide"', () => {
+  const surfaceClass = () => String(renderer!.root.findByProps({ role: 'dialog' }).props.className);
+
+  it('is a wide centred card on a computer', async () => {
+    narrow.value = false;
+    await act(async () => {
+      renderer = create(<Overlay open onClose={() => undefined} title="وحدات المشروع" size="wide"><p>الوحدات</p></Overlay>, { createNodeMock: nodeFor });
+    });
+    expect(surfaceClass()).toContain('standard-overlay__surface--dialog');
+    expect(surfaceClass()).toContain('standard-overlay__surface--wide');
+  });
+
+  it('is full-screen on a phone, whatever phonePresentation says', async () => {
+    await act(async () => {
+      renderer = create(<Overlay open onClose={() => undefined} title="وحدات المشروع" size="wide" phonePresentation="sheet"><p>الوحدات</p></Overlay>, { createNodeMock: nodeFor });
+    });
+    expect(surfaceClass()).toContain('standard-overlay__surface--full-screen');
+    expect(surfaceClass()).not.toContain('--wide');
+  });
+
+  it('leaves the default size unchanged', async () => {
+    narrow.value = false;
+    await act(async () => {
+      renderer = create(<Overlay open onClose={() => undefined} title="ملاحظة"><p>نص</p></Overlay>, { createNodeMock: nodeFor });
+    });
+    expect(surfaceClass()).toBe('standard-overlay__surface standard-overlay__surface--dialog');
+  });
+});
+
+describe('Overlay danger main action', () => {
+  it('draws the main action in the danger tone and never starts focus on it', async () => {
+    const danger = new FakeElement('button');
+    danger.danger = true;
+    leadingControls = [danger];
+    await act(async () => {
+      renderer = create(
+        <Overlay open onClose={() => undefined} title="إنهاء اليوم" primary={{ label: 'إنهاء اليوم', tone: 'danger', initialFocus: true, onClick: () => undefined }}>
+          <p>لا يمكن التراجع</p>
+        </Overlay>,
+        { createNodeMock: nodeFor },
+      );
+    });
+    const button = renderer!.root.findAll((node) => node.type === 'button' && node.props['data-tone'] === 'danger')[0]!;
+    expect(button.props['data-overlay-initial-focus']).toBeUndefined();
+    expect(danger.focus).not.toHaveBeenCalled();
+    expect(closeButton.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the main tone by default', async () => {
+    await act(async () => {
+      renderer = create(<Overlay open onClose={() => undefined} title="حفظ" primary={{ label: 'حفظ', onClick: () => undefined }}><p>نص</p></Overlay>, { createNodeMock: nodeFor });
+    });
+    expect(renderer!.root.findAll((node) => node.type === 'button' && node.props['data-tone'] === 'main')).toHaveLength(1);
+  });
+});
+
+describe('Overlay suspend (an old dialog above it)', () => {
+  const escape = () => {
+    const event = { key: 'Escape', defaultPrevented: false, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    listeners.get('keydown')!(event);
+    return event;
+  };
+  const root = () => renderer!.root.find((node) => node.type === 'div' && String(node.props.className).startsWith('standard-overlay standard-overlay--'));
+
+  it('hides itself, ignores Escape while the old dialog is open, then returns focus and Escape', async () => {
+    const onClose = vi.fn();
+    const sheet = (suspend: boolean) => (
+      <Overlay open onClose={onClose} title="المشروع" suspend={suspend}>
+        <TextField label="ملاحظة" value="" onChange={() => undefined} />
+      </Overlay>
+    );
+    await act(async () => { renderer = create(sheet(false), { createNodeMock: nodeFor }); });
+    expect(root().props['data-suspended']).toBeUndefined();
+    const input = nodes.find((node) => node.tag === 'input')!;
+    (document as unknown as { activeElement: unknown }).activeElement = input;
+
+    await act(async () => { renderer!.update(sheet(true)); });
+    expect(root().props['data-suspended']).toBe(true);
+    expect(root().props['aria-hidden']).toBe(true);
+    const ignored = escape();
+    expect(ignored.preventDefault).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // The old dialog closes and hands focus to its own opener, outside the overlay.
+    (document as unknown as { activeElement: unknown }).activeElement = null;
+    input.focus.mockClear();
+    await act(async () => { renderer!.update(sheet(false)); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(root().props['data-suspended']).toBeUndefined();
+    expect(input.focus).toHaveBeenCalledTimes(1);
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

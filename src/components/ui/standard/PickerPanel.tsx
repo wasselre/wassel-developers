@@ -125,6 +125,10 @@ export function PickerPanel({
       const trigger = containerRef.current?.querySelector<HTMLElement>('[data-picker-trigger]');
       if (!trigger) return;
       const margin = 8;
+      // Measuring clears the height cap, so for a moment the body does not scroll and the browser drops its scroll
+      // position; keep it, or each reposition (a resize, new content) jumps the list back to the top.
+      const body = panel.querySelector<HTMLElement>('.standard-picker-panel__body');
+      const scrolled = body?.scrollTop ?? 0;
       panel.classList.remove('standard-picker-panel--above');
       panel.style.maxHeight = '';
       const triggerRect = trigger.getBoundingClientRect();
@@ -133,6 +137,7 @@ export function PickerPanel({
       const openAbove = panel.offsetHeight > below && above > below;
       panel.classList.toggle('standard-picker-panel--above', openAbove);
       panel.style.maxHeight = `${Math.max(0, Math.floor(openAbove ? above : below))}px`;
+      if (body && body.scrollTop !== scrolled) body.scrollTop = scrolled;
       if (insideOverlay) {
         const rtl = getComputedStyle(panel).direction === 'rtl';
         const start = rtl ? window.innerWidth - triggerRect.right : triggerRect.left;

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DateChoices } from './DateChoices';
 import { DatePicker } from './DatePicker';
 import { DateTimePicker } from './DateTimePicker';
 import { PickerPanel, PickerTrigger } from './PickerPanel';
@@ -74,5 +75,98 @@ describe('date and time picker values', () => {
     expect(html).toContain('dir="ltr"');
     expect(html).toContain('Monday 16 November');
     expect(html).not.toContain('الاثنين');
+  });
+});
+
+describe('DatePicker past mode', () => {
+  const quickLabels = () => renderer!.root.findByProps({ className: 'standard-date-choices__quick' })
+    .findAllByType('button').map((button) => button.children.join(''));
+  const strip = () => renderer!.root.findByProps({ className: 'standard-date-choices__strip' });
+  const open = async (element: JSX.Element) => {
+    await act(async () => { renderer = create(element); });
+    await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
+  };
+
+  it('offers today, yesterday, two days ago and a week ago, and the past seven days, with past', async () => {
+    const onChange = vi.fn();
+    await open(<DatePicker label="تاريخ الدفع" value="" onChange={onChange} now={now} past />);
+    expect(quickLabels()).toEqual(['اليوم', 'أمس', 'قبل يومين', 'قبل أسبوع']);
+    expect(strip().props['aria-label']).toBe('الأيام السبعة الماضية');
+    const days = strip().findAllByType('button');
+    expect(days.map((day) => day.props.disabled)).toEqual([false, false, false, false, false, false, false]);
+    const yesterday = renderer!.root.findByProps({ className: 'standard-date-choices__quick' }).findAllByType('button')[1]!;
+    await act(async () => { yesterday.props.onClick(); });
+    expect(onChange).toHaveBeenCalledWith('2026-11-15');
+  });
+
+  it('turns on by itself when max is today or earlier', async () => {
+    await open(<DatePicker label="من" value="" onChange={() => undefined} now={now} max="2026-11-16" />);
+    expect(quickLabels()).toEqual(['اليوم', 'أمس', 'قبل يومين', 'قبل أسبوع']);
+    const english = renderToStaticMarkup(<DateChoices value="" onSelect={() => undefined} now={now} max="2026-11-10" />);
+    expect(english).toContain('أمس');
+  });
+
+  it('keeps tomorrow and the next week otherwise', async () => {
+    await open(<DatePicker label="الموعد" value="" onChange={() => undefined} now={now} max="2026-12-31" />);
+    expect(quickLabels()).toContain('غداً');
+    expect(quickLabels()).not.toContain('أمس');
+    expect(strip().props['aria-label']).toBe('الأيام السبعة القادمة');
+  });
+
+  it('uses English words in English', async () => {
+    language.current = 'en';
+    await open(<DatePicker label="Paid on" value="" onChange={() => undefined} now={now} past />);
+    expect(quickLabels()).toEqual(['Today', 'Yesterday', 'Two days ago', 'A week ago']);
+  });
+});
+
+describe('DateTimePicker defaultTime', () => {
+  const scrolled: Array<{ pressed: unknown }> = [];
+  // Only the time buttons need a node (to be scrolled to); every other ref stays null as without createNodeMock.
+  const nodeMock = (element: { props: Record<string, unknown> }) => (element.props.className === 'standard-time-choices__time'
+    ? { focus: () => undefined, scrollIntoView: () => { scrolled.push({ pressed: element.props['aria-pressed'] }); } }
+    : null);
+  const pickDay = async (date: string) => {
+    await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
+    await act(async () => { renderer!.root.findByType(DateChoices).props.onSelect(date); });
+  };
+
+  beforeEach(() => { scrolled.length = 0; });
+
+  it('chooses the default time once a day is picked and scrolls it into view', async () => {
+    const onChange = vi.fn();
+    await act(async () => {
+      renderer = create(<DateTimePicker label="الزيارة" value="" onChange={onChange} from="09:00" to="22:00" defaultTime="19:00" now={now} />, { createNodeMock: nodeMock });
+    });
+    await pickDay('2026-11-18');
+    expect(renderer!.root.findByType(TimeChoices).props.value).toBe('19:00');
+    expect(scrolled).toEqual([{ pressed: true }]);
+    await act(async () => { renderer!.root.findByType(PickerPanel).props.primary.onClick(); });
+    expect(onChange).toHaveBeenCalledWith('2026-11-18T19:00');
+  });
+
+  it('chooses nothing when the day has that time past or the picker does not offer it', async () => {
+    await act(async () => {
+      renderer = create(<DateTimePicker label="الزيارة" value="" onChange={() => undefined} from="09:00" to="22:00" defaultTime="10:00" now={now} />, { createNodeMock: nodeMock });
+    });
+    await pickDay('2026-11-16');
+    expect(renderer!.root.findByType(TimeChoices).props.value).toBe('');
+    act(() => renderer!.unmount());
+    await act(async () => {
+      renderer = create(<DateTimePicker label="الزيارة" value="" onChange={() => undefined} from="09:00" to="18:00" defaultTime="19:00" now={now} />, { createNodeMock: nodeMock });
+    });
+    await pickDay('2026-11-18');
+    expect(renderer!.root.findByType(TimeChoices).props.value).toBe('');
+    expect(scrolled).toEqual([]);
+  });
+
+  it('chooses no time and scrolls nothing without defaultTime', async () => {
+    await act(async () => {
+      renderer = create(<DateTimePicker label="الموعد" value="" onChange={() => undefined} from="09:00" to="22:00" now={now} />, { createNodeMock: nodeMock });
+    });
+    await pickDay('2026-11-18');
+    expect(renderer!.root.findByType(TimeChoices).props.value).toBe('');
+    expect(renderer!.root.findByType(TimeChoices).props.revealValue).toBe(false);
+    expect(scrolled).toEqual([]);
   });
 });

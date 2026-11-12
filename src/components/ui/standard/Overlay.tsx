@@ -23,8 +23,13 @@ export interface OverlayAction {
   onClick: () => void | Promise<void>;
   busy?: boolean;
   disabledReason?: string;
-  /** This action takes focus when the overlay opens (a safe choice such as Cancel). */
+  /** This action takes focus when the overlay opens (a safe choice such as Cancel). Ignored for a danger action. */
   initialFocus?: boolean;
+  /**
+   * The main action only: 'danger' for an irreversible step that needs more than ConfirmAction holds (a reason box,
+   * several fields). Focus never starts on it, so Enter cannot run it at once.
+   */
+  tone?: 'main' | 'danger';
 }
 
 export interface OverlayProps {
@@ -38,6 +43,18 @@ export interface OverlayProps {
   replace?: boolean;
   closeBlocked?: boolean;
   closeDisabledReason?: string;
+  /**
+   * 'wide': a reference view opened inside a live task (project units, project details, a map editor). A centred
+   * card up to 1080 px on a computer, full-screen on a phone (phonePresentation is then ignored).
+   */
+  size?: 'default' | 'wide';
+  /**
+   * Steps the overlay aside while an old dialog (Modal, FilePreviewModal and the like, which portal to the page at
+   * z-index 40-50, below the overlay's 1000) is open from inside it: the overlay is hidden, keeps its content and
+   * state, and stops handling Escape and Tab, so the old dialog's own Escape closes only that dialog. When suspend
+   * turns false the overlay shows again and focus returns to where it was. Pass the old dialog's open flag.
+   */
+  suspend?: boolean;
 }
 
 type LayerKind = 'picker' | 'replace';
@@ -164,8 +181,9 @@ function ActionButtons({ primary, secondary, fullWidth }: {
     <>
       {primary && (
         <Button
+          tone={primary.tone === 'danger' ? 'danger' : 'main'}
           fullWidth={fullWidth}
-          data-overlay-initial-focus={primary.initialFocus || undefined}
+          data-overlay-initial-focus={(primary.initialFocus && primary.tone !== 'danger') || undefined}
           busy={primary.busy}
           disabledReason={primary.disabledReason}
           onClick={() => primary.onClick()}
@@ -200,6 +218,8 @@ export function Overlay({
   replace = false,
   closeBlocked = false,
   closeDisabledReason,
+  size = 'default',
+  suspend = false,
 }: OverlayProps) {
   const language = useStandardLanguage();
   const text = standardText[language];
@@ -227,6 +247,9 @@ export function Overlay({
   const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
   const [actionsElement, setActionsElement] = useState<HTMLDivElement | null>(null);
   const dismissRef = useRef<() => void>(() => undefined);
+  const suspendRef = useRef(suspend);
+  suspendRef.current = suspend;
+  const resumeFocusRef = useRef<HTMLElement | null>(null);
 
   const openLayer = useCallback((next: OverlayLayer) => {
     const current = activeLayerRef.current;
@@ -302,7 +325,7 @@ export function Overlay({
     initial.focus({ preventScroll: true });
 
     const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || suspendRef.current) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -338,6 +361,23 @@ export function Overlay({
     };
   }, [claimed, open]);
 
+  // Suspended: remember what had focus inside the overlay; resumed: put it back (the old dialog returns focus to
+  // its own opener, which may not be inside the overlay any more).
+  useEffect(() => {
+    if (!claimed || !open || !surfaceRef.current) return;
+    const surface = surfaceRef.current;
+    if (suspend) {
+      const active = document.activeElement;
+      resumeFocusRef.current = active instanceof HTMLElement && surface.contains(active) ? active : null;
+      return;
+    }
+    const previous = resumeFocusRef.current;
+    if (!previous) return;
+    resumeFocusRef.current = null;
+    const target = previous.isConnected ? previous : surface;
+    window.setTimeout(() => target.focus({ preventScroll: true }), 0);
+  }, [claimed, open, suspend]);
+
   if (embedded) {
     if (!open || !layer?.active || !layer.bodyElement) return null;
     return (
@@ -353,11 +393,17 @@ export function Overlay({
 
   if (!open || !claimed || typeof document === 'undefined') return null;
 
-  const presentation = narrow ? phonePresentation : 'dialog';
+  const wide = size === 'wide';
+  const presentation = narrow ? (wide ? 'full-screen' : phonePresentation) : 'dialog';
   const pickerOpen = activeLayer?.kind === 'picker';
   const BackIcon = language === 'ar' ? ArrowRight : ArrowLeft;
   return createPortal(
-    <div className={`standard-overlay standard-overlay--${presentation}`} dir={standardDirection(language)}>
+    <div
+      className={`standard-overlay standard-overlay--${presentation}${wide ? ' standard-overlay--wide' : ''}`}
+      dir={standardDirection(language)}
+      data-suspended={suspend || undefined}
+      aria-hidden={suspend || undefined}
+    >
       <button
         type="button"
         className="standard-overlay__backdrop"
@@ -368,7 +414,7 @@ export function Overlay({
       />
       <div
         ref={surfaceRef}
-        className={`standard-overlay__surface standard-overlay__surface--${presentation}`}
+        className={`standard-overlay__surface standard-overlay__surface--${presentation}${wide && !narrow ? ' standard-overlay__surface--wide' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

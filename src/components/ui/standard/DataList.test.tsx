@@ -8,6 +8,7 @@ vi.mock('@/stores/appStore', () => ({
 }));
 
 let renderer: ReactTestRenderer | null = null;
+const opens = () => undefined;
 const columns: DataColumn[] = [
   { key: 'name', label: 'العميل', kind: 'text', primary: true, phone: 'title' },
   { key: 'budget', label: 'الميزانية', kind: 'money', phone: 'number' },
@@ -58,7 +59,7 @@ describe('DataList', () => {
 
   it('renders phone cards, not a table, with title number facts and chip', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
-    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} />);
+    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} onOpen={opens} />);
     expect(html).not.toContain('<table');
     expect(html).toContain('<article');
     expect(html).toContain('standard-data-list__card-title');
@@ -93,7 +94,7 @@ describe('DataList', () => {
       { key: 'name', label: 'العميل', kind: 'text', primary: true, value: (row) => row.data.client_name },
       { key: 'budget', label: 'الميزانية', kind: 'money', value: (row) => row.data.budget },
     ];
-    act(() => { renderer = create(<DataList rows={nested} columns={nestedColumns} />); });
+    act(() => { renderer = create(<DataList rows={nested} columns={nestedColumns} onOpen={opens} />); });
     expect(renderer!.root.findByProps({ 'aria-label': 'فتح نورة' })).toBeTruthy();
     act(() => renderer!.root.findByProps({ 'aria-label': 'ترتيب حسب الميزانية' }).props.onClick());
     const names = renderer!.root.findAll((node) => node.props.className === 'standard-data-list__row-open').map((node) => node.props['aria-label']);
@@ -101,7 +102,7 @@ describe('DataList', () => {
   });
 
   it('sorts date columns, marks sortable headers and leaves late rows first (BW-9, UI-B3-14)', () => {
-    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} />);
+    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} onOpen={opens} />);
     expect(html.match(/aria-sort="none"/g)).toHaveLength(3);
     expect(html).toContain('standard-data-list__sort-idle');
     const dated = [
@@ -109,7 +110,7 @@ describe('DataList', () => {
       { ...rows[0]!, id: 'two', name: 'الأول', date: '2026-11-18' },
       { ...rows[0]!, id: 'three', name: 'الأخير', date: '2026-11-25' },
     ];
-    act(() => { renderer = create(<DataList rows={dated} columns={columns} lateReason={(row) => row.id === 'one' ? 'متأخر' : undefined} />); });
+    act(() => { renderer = create(<DataList rows={dated} columns={columns} onOpen={opens} lateReason={(row) => row.id === 'one' ? 'متأخر' : undefined} />); });
     act(() => renderer!.root.findByProps({ 'aria-label': 'ترتيب حسب الموعد' }).props.onClick());
     act(() => renderer!.root.findByProps({ 'aria-label': 'ترتيب حسب الموعد' }).props.onClick());
     const order = renderer!.root.findAll((node) => node.props.className === 'standard-data-list__row-open').map((node) => node.props['aria-label']);
@@ -155,7 +156,7 @@ describe('DataList', () => {
       { key: 'call', label: `اتصال ${row.name}`, text: '050 000 1234', href: 'tel:0500001234', next: true },
       { key: 'whatsapp', label: 'واتساب', onClick, opensDialog: true },
     ];
-    const computer = renderToStaticMarkup(<DataList rows={rows} columns={columns} rowActions={rowActions} rowActionsLabel="إجراءات" />);
+    const computer = renderToStaticMarkup(<DataList rows={rows} columns={columns} onOpen={opens} rowActions={rowActions} rowActionsLabel="إجراءات" />);
     expect(computer).toContain('<th scope="col" class="standard-data-list__actions-cell">إجراءات</th>');
     expect(computer.match(/class="standard-data-list__row-actions" role="group" aria-label="إجراءات /g)).toHaveLength(2);
     expect(computer).toContain('href="tel:0500001234"');
@@ -163,7 +164,7 @@ describe('DataList', () => {
     expect(computer).not.toMatch(/standard-data-list__row-open"[^>]*>(?:(?!<\/button>).)*standard-data-list__action/);
 
     vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
-    act(() => { renderer = create(<DataList rows={rows} columns={columns} rowActions={rowActions} />); });
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} onOpen={opens} rowActions={rowActions} />); });
     const card = renderer!.root.findAll((node) => node.type === 'article')[0]!;
     const open = card.findByProps({ className: 'standard-data-list__card-open' });
     expect(open.findAll((node) => node.props.className?.startsWith?.('standard-data-list__action'))).toHaveLength(0);
@@ -174,7 +175,7 @@ describe('DataList', () => {
   });
 
   it('describes the open button by its late reason and stage instead of a bare name (UI-6)', () => {
-    act(() => { renderer = create(<DataList rows={rows} columns={columns} lateReason={(row) => row.id === 'late' ? 'تأخر الرد على الموعد' : undefined} />); });
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} onOpen={opens} lateReason={(row) => row.id === 'late' ? 'تأخر الرد على الموعد' : undefined} />); });
     const open = renderer!.root.findByProps({ 'aria-label': 'فتح خالد' });
     const ids = String(open.props['aria-describedby']).split(' ');
     expect(ids).toHaveLength(2);
@@ -203,5 +204,36 @@ describe('DataList', () => {
     expect(onLimitChange).toHaveBeenLastCalledWith(120);
     act(() => renderer!.update(<DataList rows={many} columns={columns} limit={120} onLimitChange={onLimitChange} resetKey="late" />));
     expect(onLimitChange).toHaveBeenLastCalledWith(50);
+  });
+
+  it('draws a row with nothing to open as plain content, with no open button, and keeps its row actions (item 7)', () => {
+    const remind = vi.fn();
+    const rowActions = () => [{ key: 'remind', label: 'تذكير', onClick: remind }];
+    for (const narrow of [false, true]) {
+      vi.stubGlobal('window', { matchMedia: () => ({ matches: narrow, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+      act(() => { renderer = create(<DataList rows={rows} columns={columns} rowActions={rowActions} />); });
+      expect(renderer!.root.findAll((node) => typeof node.props['aria-label'] === 'string' && node.props['aria-label'].startsWith('فتح'))).toHaveLength(0);
+      const plain = renderer!.root.findAll((node) => node.type === 'div' && String(node.props.className).includes('standard-data-list__static'));
+      expect(plain).toHaveLength(2);
+      const label = (node: { children: unknown[] }): string => node.children.map((child) => (typeof child === 'string' ? child : label(child as { children: unknown[] }))).join('');
+      expect(label(plain[0] as unknown as { children: unknown[] }) + label(plain[1] as unknown as { children: unknown[] })).toContain('سارة');
+      const reminders = renderer!.root.findAll((node) => node.type === 'button' && label(node as unknown as { children: unknown[] }) === 'تذكير');
+      expect(reminders).toHaveLength(2);
+      act(() => reminders[0]!.props.onClick());
+      act(() => renderer!.unmount());
+      renderer = null;
+    }
+    expect(remind).toHaveBeenCalledTimes(2);
+  });
+
+  it('still opens through onOpen, and through getHref only for rows that have a link', () => {
+    const onOpen = vi.fn();
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} onOpen={onOpen} />); });
+    act(() => renderer!.root.findByProps({ 'aria-label': 'فتح سارة' }).props.onClick());
+    expect(onOpen).toHaveBeenCalledWith(rows[0]);
+    act(() => renderer!.unmount());
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} getHref={(row) => (row.id === 'late' ? '/clients/late' : '')} />); });
+    expect(renderer!.root.findByProps({ 'aria-label': 'فتح خالد' }).props.href).toBe('/clients/late');
+    expect(renderer!.root.findAllByProps({ 'aria-label': 'فتح سارة' })).toHaveLength(0);
   });
 });

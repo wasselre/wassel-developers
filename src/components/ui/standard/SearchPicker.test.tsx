@@ -22,6 +22,8 @@ function memoryStorage(initial: Record<string, string> = {}) {
   };
 }
 
+const addButton = () => renderer!.root.findAll((node) => node.type === 'button' && String(node.props.className).includes('standard-search-picker__create'));
+const tapAdd = () => act(async () => { addButton()[0]!.props.onClick(); await Promise.resolve(); });
 const optionIds = () => renderer!.root.findAllByProps({ role: 'option' }).map((node) => String(node.props.id));
 const openPanel = () => act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
 const chooseOption = (index: number) => act(async () => { renderer!.root.findAllByProps({ role: 'option' })[index]!.props.onClick(); });
@@ -78,15 +80,56 @@ describe('SearchPicker', () => {
     expect(renderer!.root.findAllByProps({ role: 'option' })).toHaveLength(3);
   });
 
-  it('chooses the created option returned by onCreate', async () => {
+  it('chooses the created option returned by onCreate, once the add button is tapped', async () => {
     const created = { value: 'new-id', label: 'مشروع جديد' };
     const onChange = vi.fn();
     await act(async () => { renderer = create(<SearchPicker label="المشروع" options={[]} value="" onChange={onChange} recentKey="create" onCreate={async () => created} />); });
     await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
     const input = () => renderer!.root.findByProps({ role: 'combobox' });
     await act(async () => { input().props.onChange({ target: { value: 'مشروع جديد' } }); });
-    await act(async () => { input().props.onKeyDown({ key: 'Enter', preventDefault() {} }); await Promise.resolve(); });
+    await tapAdd();
     expect(onChange).toHaveBeenCalledWith('new-id', created);
+  });
+
+  describe('adding an option takes an explicit tap (Records BW-2)', () => {
+    const focusAdd = vi.fn();
+    const nodes = (element: { type: unknown; props: Record<string, unknown> }) => (element.type === 'button' && String(element.props.className).includes('standard-search-picker__create')
+      ? { focus: focusAdd }
+      : null);
+
+    beforeEach(() => focusAdd.mockClear());
+
+    it('Enter with no matches only moves focus to the add button and creates nothing', async () => {
+      const onCreate = vi.fn(async (name: string) => ({ value: 'new', label: name }));
+      const onChange = vi.fn();
+      await act(async () => { renderer = create(<SearchPicker label="المشروع" options={options.slice(0, 3)} value="" onChange={onChange} onCreate={onCreate} />, { createNodeMock: nodes }); });
+      await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
+      const input = () => renderer!.root.findByProps({ role: 'combobox' });
+      await act(async () => { input().props.onChange({ target: { value: 'مشروع غير موجود' } }); });
+      const event = { key: 'Enter', preventDefault: vi.fn() };
+      await act(async () => { input().props.onKeyDown(event); await Promise.resolve(); });
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(focusAdd).toHaveBeenCalledTimes(1);
+      expect(onCreate).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input().props.value).toBe('مشروع غير موجود');
+      await tapAdd();
+      expect(onCreate).toHaveBeenCalledWith('مشروع غير موجود');
+    });
+
+    it('offers no add button for text that is already an option, word for word', async () => {
+      const onCreate = vi.fn(async (name: string) => ({ value: 'new', label: name }));
+      await act(async () => { renderer = create(<SearchPicker label="المشروع" options={options.slice(0, 3)} value="" onChange={() => undefined} onCreate={onCreate} />, { createNodeMock: nodes }); });
+      await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
+      const input = () => renderer!.root.findByProps({ role: 'combobox' });
+      await act(async () => { input().props.onChange({ target: { value: '  مشروع 1 ' } }); });
+      expect(addButton()).toHaveLength(0);
+      await act(async () => { input().props.onChange({ target: { value: 'مشروع' } }); });
+      expect(addButton()).toHaveLength(1);
+      await act(async () => { input().props.onChange({ target: { value: 'مشروع 12' } }); });
+      expect(addButton()).toHaveLength(1);
+      expect(onCreate).not.toHaveBeenCalled();
+    });
   });
 
   it('supports server search and reports its failures in the panel', async () => {
@@ -108,7 +151,7 @@ describe('SearchPicker', () => {
     await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
     const input = () => renderer!.root.findByProps({ role: 'combobox' });
     await act(async () => { input().props.onChange({ target: { value: 'مشروع جديد' } }); });
-    await act(async () => { input().props.onKeyDown({ key: 'Enter', preventDefault() {} }); await Promise.resolve(); });
+    await tapAdd();
     expect(renderer!.root.findByProps({ className: 'standard-failure-banner' }).props.role).toBe('alert');
     expect(input().props.value).toBe('مشروع جديد');
     expect(JSON.stringify(renderer!.toJSON())).not.toContain('private details');
@@ -181,6 +224,34 @@ describe('SearchPicker', () => {
       Object.assign(window, { localStorage: storage });
       await act(async () => { renderer = create(<SearchPicker label="المشروع" options={options.slice(0, 3)} value="" onChange={() => undefined} recentKey="leave-type" />); });
       expect([...storage.values.keys()]).toEqual([scoped]);
+    });
+  });
+
+  describe('autoOpen', () => {
+    const panelOpen = () => renderer!.root.findByType(PickerTrigger).props.open;
+
+    it('opens the list with the search box marked for focus as soon as it appears', async () => {
+      await act(async () => { renderer = create(<SearchPicker label="العميل" options={options.slice(0, 3)} value="" onChange={() => undefined} autoOpen />); });
+      expect(panelOpen()).toBe(true);
+      const input = renderer!.root.findByProps({ role: 'combobox' });
+      expect(input.props['data-picker-initial-focus']).toBe(true);
+      expect(input.props['data-overlay-initial-focus']).toBe(true);
+    });
+
+    it('opens once: after closing it stays closed until opened again', async () => {
+      await act(async () => { renderer = create(<SearchPicker label="العميل" options={options.slice(0, 3)} value="" onChange={() => undefined} autoOpen />); });
+      await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
+      expect(panelOpen()).toBe(false);
+      await act(async () => { renderer!.update(<SearchPicker label="العميل" options={options.slice(0, 4)} value="" onChange={() => undefined} autoOpen />); });
+      expect(panelOpen()).toBe(false);
+    });
+
+    it('does not open when disabled, or without autoOpen', async () => {
+      await act(async () => { renderer = create(<SearchPicker label="العميل" options={options.slice(0, 3)} value="" onChange={() => undefined} autoOpen disabled />); });
+      expect(panelOpen()).toBe(false);
+      act(() => renderer!.unmount());
+      await act(async () => { renderer = create(<SearchPicker label="العميل" options={options.slice(0, 3)} value="" onChange={() => undefined} />); });
+      expect(panelOpen()).toBe(false);
     });
   });
 });

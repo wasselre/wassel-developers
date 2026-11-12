@@ -532,7 +532,8 @@
 .board__metrics {
   display: grid;
   width: 100%;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Three across when the labels fit, two when a wider font needs the room (no label is cut, A4). */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
   gap: var(--standard-space-8);
 }
 

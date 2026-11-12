@@ -326,8 +326,8 @@ describe('the alert', () => {
     const [n] = await lineNotices();
     expect(n!.title_en).toContain('Sales line');
     expect(n!.title_ar).toContain('خط المبيعات');
-    expect(n!.body_en).toMatch(/Since (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday) [A-Z][a-z]+ \d{1,2}, \d{2}:\d{2}\./);
-    expect(n!.body_ar).toMatch(/منذ (الأحد|الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت) \d{1,2} (يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر)، \d{2}:\d{2}\./);
+    expect(n!.body_en).toMatch(/Since (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday) \d{1,2} [A-Z][a-z]+ · \d{1,2}:\d{2} (AM|PM)\./);
+    expect(n!.body_ar).toMatch(/منذ (الأحد|الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت) \d{1,2} (يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر) · \d{1,2}:\d{2} (ص|م)\./);
     expect(n!.body_ar).not.toMatch(/[A-Za-z]{3,}|[٠-٩]/);
     expect(n!.body_en).toContain('re-link it from the company phone');
     expect(n!.body_ar).toContain('أعد ربطه من جوال الشركة');

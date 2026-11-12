@@ -13,7 +13,10 @@ const f = vi.hoisted(() => ({
 }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: f.language }) }));
 vi.mock('@/lib/access/useAccess', () => ({ useHas: (_kind: string, key: string) => key === 'whatsapp.official.connect' && f.allowed }));
-vi.mock('@/lib/whatsappCloud/client', () => ({ cloudCapability: () => f.capability, cloudFetch: f.fetch }));
+vi.mock('@/lib/whatsappCloud/client', () => ({
+  cloudCapability: () => f.capability, cloudFetch: f.fetch,
+  CloudRequestError: class extends Error { constructor(readonly status: number, message: string, readonly code: string | null = null) { super(message); } },
+}));
 vi.mock('@/lib/whatsappCloud/signup', () => ({ launchWhatsAppCloudSignup: f.launch }));
 
 import OfficialSignupButton from './OfficialSignupButton';
@@ -24,7 +27,8 @@ const mount = async (onConnected = vi.fn()) => {
   return { view: renderer!, onConnected };
 };
 const click = async (view: ReactTestRenderer) => {
-  const button = view.root.find((node) => node.type === 'button' && node.props['aria-label']?.toString().includes('Facebook') || node.type === 'button' && node.props['aria-label']?.toString().includes('فيسبوك'));
+  const words = (node: { children: Array<unknown> }): string => node.children.map((child) => typeof child === 'string' ? child : words(child as { children: Array<unknown> })).join('');
+  const button = view.root.find((node) => node.type === 'button' && /Facebook|فيسبوك/.test(words(node as unknown as { children: Array<unknown> })));
   await act(async () => { button.props.onClick(); });
   return button;
 };
@@ -102,3 +106,16 @@ describe('official Facebook sign-up control', () => {
 async function clickSafeNoButton(view: ReactTestRenderer) {
   expect(view.root.findAllByType('button')).toEqual([]);
 }
+
+describe('sign-up failure wording', () => {
+  it('never shows the server or Meta message, in either language', async () => {
+    const { signupErrorText } = await import('./OfficialSignupButton');
+    const { CloudRequestError } = await import('@/lib/whatsappCloud/client');
+    const raw = new CloudRequestError(502, 'Meta could not finish setting up this number. raw detail', 'SIGNUP_FAILED');
+    expect(signupErrorText(raw, false)).toContain('If the line appears below with a reason, follow it');
+    expect(signupErrorText(raw, true)).toContain('إن ظهر الخط في الأسفل مع سبب فاتبعه');
+    expect(signupErrorText(raw, false)).not.toContain('raw detail');
+    expect(signupErrorText(new CloudRequestError(403, 'Forbidden'), true)).toContain('ليست لديك صلاحية');
+    expect(signupErrorText(new Error('Meta sign-up could not load. Try again.'), true)).toBe('تعذّر بدء التسجيل لدى ميتا أو إكماله. لم يُربط أي خط؛ أعد المحاولة.');
+  });
+});

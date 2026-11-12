@@ -12,7 +12,7 @@ import type { HaberchatDevice, HaberchatChat, ChatMessage, ScheduledChatMessage 
 
 export class HaberchatClientError extends Error {
   /** `code` and `line` come with a send that met a dead line (src/lib/whatsappLine/labels.ts). */
-  constructor(public status: number, message: string, public code?: string, public line?: unknown) {
+  constructor(public status: number, message: string, public code?: string, public line?: unknown, public restricted_until?: string | null) {
     super(message);
   }
 }
@@ -41,7 +41,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new HaberchatClientError(res.status, err?.error ?? `POST ${path} failed (${res.status})`, err?.code, err?.line);
+    throw new HaberchatClientError(res.status, err?.error ?? `POST ${path} failed (${res.status})`, err?.code, err?.line, err?.restricted_until ?? null);
   }
   return (await res.json()) as T;
 }

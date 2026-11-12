@@ -157,3 +157,13 @@ Beta command; the page does not document the output format, so read the created 
 8. Whether budget emails to default IAM recipients are emails (page says "notifications").
 </content>
 </invoke>
+
+### SSH for the rolling upgrade (read 12 November 2026)
+Source: https://docs.cloud.google.com/sdk/gcloud/reference/compute/ssh
+```
+gcloud compute ssh [USER@]INSTANCE [--command=COMMAND] [--zone=ZONE] [--internal-ip | --tunnel-through-iap] [--strict-host-key-checking=yes|no|ask] [-- SSH_ARGS ...]
+```
+- `--command=COMMAND` runs one command on the VM, then the connection exits.
+- `--tunnel-through-iap` tunnels SSH through Identity-Aware Proxy TCP forwarding; it excludes `--internal-ip`.
+- `--zone` names the instance's zone; without it and without `compute/zone`, gcloud prompts (interactive only).
+- The page does not say what happens without an external IP and without IAP. Our firewall admits port 22 only from the IAP range `35.235.240.0/20`, so `scripts/whatsapp-gateway/upgrade.mjs` always passes `--tunnel-through-iap`. Built to the published spec, not observed live.

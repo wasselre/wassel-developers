@@ -177,14 +177,14 @@ SELECT pg_temp.fn_patch('app_private.channel_health(timestamptz)',
         'failure_kind', s.failure_kind,
         'banned_until', CASE WHEN s.failure_kind = 'banned' THEN (s.failure_detail->>'expires_at')::timestamptz END)$p$);
 
--- A moment in a person's words, in Arabic: "الخميس 12 نوفمبر، 04:29" (Latin digits).
+-- A moment in a person's words, in Arabic (design standard B6.3): "الخميس 12 نوفمبر · 4:29 م", Latin digits.
 CREATE OR REPLACE FUNCTION app_private.wa_when_ar(p_at timestamp) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN p_at IS NULL THEN NULL ELSE
     (ARRAY['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'])[extract(dow FROM p_at)::int + 1]
     || ' ' || extract(day FROM p_at)::int || ' '
     || (ARRAY['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'])[extract(month FROM p_at)::int]
-    || '، ' || to_char(p_at, 'HH24:MI') END
+    || ' · ' || to_char(p_at, 'FMHH12:MI') || CASE WHEN extract(hour FROM p_at) < 12 THEN ' ص' ELSE ' م' END END
 $$;
 
 -- Notifications carry the same reason as the banner and never advise re-linking a ban or an
@@ -197,9 +197,9 @@ DECLARE who uuid[] := app_private.whatsapp_line_recipients(p_ws); person uuid; t
   failure text := p_detail->>'failure_kind';
   banned_local timestamp := nullif(p_detail->>'banned_until', '')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws);
   at_local timestamp := (p_detail->>'down_since')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws);
-  banned_until text := to_char(banned_local, 'FMDay FMMonth FMDD, HH24:MI');
+  banned_until text := to_char(banned_local, 'FMDay FMDD FMMonth · FMHH12:MI AM');
   banned_until_ar text := app_private.wa_when_ar(banned_local);
-  at_text text := to_char(at_local, 'FMDay FMMonth FMDD, HH24:MI');
+  at_text text := to_char(at_local, 'FMDay FMDD FMMonth · FMHH12:MI AM');
   at_text_ar text := app_private.wa_when_ar(at_local);
   body_en text; body_ar text;
 BEGIN

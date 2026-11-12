@@ -1,0 +1,22 @@
+/** Display only (design standard B6.2, B6.7). Latin digits in both languages. */
+
+/** "050 000 1234" for a Saudi mobile; other numbers keep their country code: "+971 50 000 1234". */
+export function phoneText(e164: string | null | undefined): string {
+  const digits = String(e164 ?? '').replace(/\D/g, '');
+  if (!digits) return '—';
+  if (/^9665\d{8}$/.test(digits)) {
+    const local = `0${digits.slice(3)}`;
+    return `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`;
+  }
+  const rest = digits.length > 9 ? digits.slice(-9) : digits;
+  const code = digits.slice(0, digits.length - rest.length);
+  const grouped = rest.length === 9 ? `${rest.slice(0, 2)} ${rest.slice(2, 5)} ${rest.slice(5)}` : rest;
+  return code ? `+${code} ${grouped}` : grouped;
+}
+
+/** "0.05 ريال" / "SAR 0.05", never a bare number. */
+export function riyalText(value: number | null | undefined, ar: boolean, digits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const text = new Intl.NumberFormat('en-US', { minimumFractionDigits: Number.isInteger(value) ? 0 : Math.min(2, digits), maximumFractionDigits: digits }).format(value);
+  return ar ? `${text} ريال` : `SAR ${text}`;
+}

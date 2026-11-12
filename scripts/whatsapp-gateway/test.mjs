@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { buildGatewayPlan, validateDeploymentPlan } from './plan.mjs';
 import { createTenantSecrets, gatewayHost, GATEWAY_BUNDLE_FILES, privateBundleDirectory } from './prepare.mjs';
 import { assertDedicatedProject, buildCommands, releaseLockPath, runProvision } from './provision.mjs';
-import { planUpgrade, runUpgrade } from './upgrade.mjs';
+import { createUpgradeOperations, planUpgrade, runUpgrade } from './upgrade.mjs';
 import { proxyWaha } from '../../infra/whatsapp/proxy.mjs';
 
 const checkout = resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -23,6 +23,7 @@ function approvedPlan(overrides = {}) {
   return {
     ...plan, approvedMonthlyUsd: 40, estimatedMonthlyUsd: 30,
     estimateVerifiedOn: new Date().toISOString(), billingAccount: 'ABCDEF-123456-ABCDEF',
+    budgetNotificationChannels: ['projects/app-fake-whatsapp/notificationChannels/100'],
   };
 }
 
@@ -88,6 +89,7 @@ test('plan defaults stay unprovisioned and validate dynamic regions, sizes and t
     { ...approvedPlan(), budgetNotificationChannels: 'alerts@example.invalid' },
     { ...approvedPlan(), budgetNotificationChannels: ['alerts@example.invalid'] },
     { ...approvedPlan(), budgetNotificationChannels: Array(6).fill(channel) },
+    { ...approvedPlan(), budgetNotificationChannels: [] },
   ]) assert.throws(() => validateDeploymentPlan(invalid));
 });
 
@@ -112,7 +114,7 @@ test('dry-run prints exactly the gcloud argument lists and runs nothing', async 
   assert.deepEqual(output, commands.map(command => JSON.stringify(command)));
   assert.equal(calls.length, 0);
   assert.equal(lockChecks, 0);
-  assert.equal(commands.length, 12);
+  assert.equal(commands.length, 13);
   assert.deepEqual(commands[0], [
     'projects', 'create', 'app-fake-whatsapp', '--name=App WhatsApp',
     '--labels=application=wassel-developers,dedicated=whatsapp',
@@ -121,9 +123,8 @@ test('dry-run prints exactly the gcloud argument lists and runs nothing', async 
   for (const command of commands) assert.deepEqual(command.slice(-2), ['--project=app-fake-whatsapp', '--quiet']);
 });
 
-test('budget notification channels add the exact GA budget flags only when requested', () => {
-  const withoutChannels = buildCommands(approvedPlan(), 'project');
-  assert.equal(withoutChannels.some(command => command[0] === 'billing' && command[1] === 'budgets'), false);
+test('every gateway gets its budget alert, with the exact GA budget flags', () => {
+  assert.throws(() => validateDeploymentPlan({ ...approvedPlan(), budgetNotificationChannels: [] }), /1 to 5/);
   const first = 'projects/app-fake-whatsapp/notificationChannels/123';
   const second = 'projects/app-fake-whatsapp/notificationChannels/456';
   const plan = { ...approvedPlan(), budgetNotificationChannels: [first, second] };
@@ -251,6 +252,25 @@ test('upgrade plan pins once and rolls each gateway only after prior sessions wo
   assert.ok(events.indexOf('poll:gw-01:app_alpha_two') < events.indexOf('snapshot:gw-02'));
   assert.ok(events.indexOf('poll:gw-01:app_alpha_two') < events.indexOf('restart:gw-02'));
   assert.equal(events.filter(event => event === 'poll:gw-01:app_alpha_one').length, 2);
+});
+
+test('upgrade commands use only documented gcloud flags and reach the host through IAP', async () => {
+  const calls = [];
+  const execFileImpl = (file, args, _options, done) => { calls.push([file, ...args]); done(null, '[{"name":"app_alpha_one","status":"WORKING"}]\n'); };
+  const ops = createUpgradeOperations({
+    execFileImpl, clock: () => new Date('2026-11-12T05:00:00Z'),
+    readFileImpl: () => JSON.stringify({ waha: 'devlikeapro/waha@sha256:old' }), writeFileImpl: () => {},
+  });
+  const gateway = { gatewayId: 'gw-01', projectId: 'app-fake-whatsapp', zone: 'me-central1-a', disk: 'gw-01-data', instance: 'gw-01' };
+  await ops.snapshot(gateway);
+  await ops.restart(gateway, digest);
+  await ops.listSessions(gateway);
+  assert.deepEqual(calls[0], ['gcloud', 'compute', 'disks', 'snapshot', 'gw-01-data', '--zone=me-central1-a', '--snapshot-names=gw-01-upgrade-20261112050000', '--project=app-fake-whatsapp', '--quiet']);
+  for (const call of calls.slice(1)) {
+    assert.deepEqual(call.slice(0, 6), ['gcloud', 'compute', 'ssh', 'gw-01', '--zone=me-central1-a', '--tunnel-through-iap']);
+    assert.match(call[6], /^--command=/);
+    assert.ok(!call.includes('--command'));
+  }
 });
 
 test('legacy relay sends the gateway key only to the fixed private container', async () => {

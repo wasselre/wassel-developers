@@ -84,7 +84,7 @@ export default function FlowsPage() {
                   {s && (
                     <span className="text-xs text-charcoal/70">
                       {t(`${count(s.started, false)} started · ${count(s.live, false)} now · ${count(s.done, false)} finished · ${count(s.handed_off, false)} to a person · ${count(s.failed, false)} failed (30 days)`,
-                        `${count(s.started, true)} بدأ · ${count(s.live, true)} الآن · ${count(s.done, true)} اكتمل · ${count(s.handed_off, true)} لموظف · ${count(s.failed, true)} تعثر (٣٠ يوماً)`)}
+                        `${count(s.started, true)} بدأ · ${count(s.live, true)} الآن · ${count(s.done, true)} اكتمل · ${count(s.handed_off, true)} لموظف · ${count(s.failed, true)} تعثر (30 يوماً)`)}
                     </span>
                   )}
                   <span className="ms-auto"><Button tone="secondary" onClick={() => setOpen(flow)}>{canManage ? t('Edit', 'تعديل') : t('View', 'عرض')}</Button></span>

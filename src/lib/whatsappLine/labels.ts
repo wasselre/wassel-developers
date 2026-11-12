@@ -22,18 +22,26 @@ export interface LineInfo {
 
 export const lineName = (line: LineInfo, isAr: boolean): string => (isAr ? line.label_ar : line.label_en) || line.session_name;
 
-/** When the line dropped, in the company's own time zone, whatever the device's. */
+/**
+ * A moment in the company's own time zone, whatever the device's, in the design standard's
+ * form (B6.3): "الخميس 12 نوفمبر · 4:30 م" / "Thursday 12 November · 4:30 PM". Latin digits.
+ */
 export function formatSince(value: string | null, isAr: boolean, timeZone?: string): string {
   if (!value) return '';
   const at = new Date(value);
   if (Number.isNaN(at.getTime())) return '';
-  return new Intl.DateTimeFormat(isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', {
-    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...(timeZone ? { timeZone } : {}),
-  }).format(at);
+  const zone = timeZone ? { timeZone } : {};
+  const locale = isAr ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB';
+  const date = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', ...zone }).formatToParts(at);
+  const part = (type: string) => date.find((p) => p.type === type)?.value ?? '';
+  const time = new Intl.DateTimeFormat(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { hour: 'numeric', minute: '2-digit', hour12: true, ...zone }).format(at);
+  return `${part('weekday')} ${part('day')} ${part('month')} · ${time}`;
 }
 
 export function lineDownTitle(line: LineInfo, isAr: boolean): string {
   const name = lineName(line, isAr);
+  if (line.failure_kind === 'banned') return isAr ? `حظر واتساب خط «${name}»` : `WhatsApp banned the line “${name}”`;
+  if (line.failure_kind === 'outdated') return isAr ? `خط واتساب «${name}» متوقف حتى يحدّث وصل الاتصال` : `WhatsApp line “${name}” is stopped until Wassel updates the connection`;
   const since = formatSince(line.down_since, isAr, line.time_zone);
   if (isAr) return since ? `خط واتساب «${name}» مقطوع منذ ${since}` : `خط واتساب «${name}» مقطوع`;
   return since ? `WhatsApp line “${name}” has been down since ${since}` : `WhatsApp line “${name}” is down`;
@@ -47,11 +55,12 @@ export const lineDownEffect = (isAr: boolean): string => (isAr
 export function lineDownAction(line: LineInfo, isAr: boolean, canFix: boolean): string {
   if (line.failure_kind === 'banned') {
     const until = formatSince(line.banned_until ?? null, isAr, line.time_zone);
-    if (until) return isAr ? `حظر واتساب هذا الرقم حتى ${until}.` : `WhatsApp banned this number until ${until}.`;
-    return isAr ? 'حظر واتساب هذا الرقم.' : 'WhatsApp banned this number.';
+    const dont = isAr ? 'لا تعد ربطه أو تشغيله: ذلك لا يرفع الحظر.' : 'Do not re-link or restart it: that does not lift the ban.';
+    if (until) return isAr ? `الحظر حتى ${until}. ${dont}` : `The ban lasts until ${until}. ${dont}`;
+    return dont;
   }
   if (line.failure_kind === 'outdated') {
-    return isAr ? 'البوابة تحتاج تحديثاً، ويعمل وصل على ذلك.' : 'The gateway needs an update; Wassel is updating it.';
+    return isAr ? 'تحتاج وصل إلى تحديث الاتصال؛ وقد أُبلغ الفريق بذلك. لا تعد ربطه.' : 'Wassel needs to update the connection; we have been told. Do not re-link it.';
   }
   if (line.failure_kind === 'logged_out' || line.needs_relink) {
     if (canFix) return isAr ? 'لا يرجع بإعادة التشغيل: أعد ربطه من جوال الشركة.' : 'A restart cannot bring it back: re-link it from the company phone.';

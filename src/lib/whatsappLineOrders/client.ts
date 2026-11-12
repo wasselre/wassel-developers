@@ -18,9 +18,9 @@ export class LineOrderRequestError extends Error {
 }
 
 async function request<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
-  if (!supabase) throw new Error('The database is not configured.');
+  if (!supabase) throw new LineOrderRequestError('The database is not configured.', 'order_failed');
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw new Error('Your session could not be read.');
+  if (sessionError) throw new LineOrderRequestError('Your session could not be read.', 'session');
   const token = sessionData.session?.access_token;
   const response = await fetch('/api/whatsapp/line-order', {
     method: 'POST',
@@ -29,7 +29,7 @@ async function request<T>(action: string, payload: Record<string, unknown> = {})
     body: JSON.stringify({ action, ...payload }),
   });
   const body = await response.json().catch(() => ({})) as { error?: string; code?: string; reason?: string };
-  if (!response.ok) throw new LineOrderRequestError(body.error ?? 'The line order request failed.', body.code, body.reason);
+  if (!response.ok) throw new LineOrderRequestError(body.error ?? 'The line order request failed.', body.code ?? (response.status === 401 ? 'session' : 'order_failed'), body.reason);
   return body as T;
 }
 

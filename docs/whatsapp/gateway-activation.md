@@ -133,9 +133,10 @@ selected region, `e2-small` or `e2-medium`, and a gateway ID such as `gw-01`.
 Snapshots use the same region. Wassel creates an email Cloud Monitoring
 notification channel once, in the console or with
 `gcloud beta monitoring channels create --display-name="Budget owner" --type=email --channel-labels=email_address=ADDRESS`,
-then reads its full resource name. The private plan may add one to five of those
-existing names as `budgetNotificationChannels`; the provisioner does not create
-channels. When present, the project phase creates a monthly, project-filtered
+then reads its full resource name. The private plan must list one to five of those
+existing names as `budgetNotificationChannels` (an empty list is refused, so no
+gateway exists without its spending alert); the provisioner does not create
+channels. The project phase always creates a monthly, project-filtered
 budget with spend and forecast alert thresholds using the GA
 `--notifications-rule-monitoring-notification-channels` flag. This is notification
 only, not a spending cap. Applying requires the
@@ -248,3 +249,10 @@ adds 26 focused plan, provisioner, upgrade and tenant-relay tests. UI screenshot
 use the actual bilingual help component with **DEMO-CODE**, not a real linked
 session. Hosting observations are listed above; application integration and live
 WhatsApp behavior are still pending.
+
+The rolling upgrade (`scripts/whatsapp-gateway/upgrade.mjs`) reaches each host with
+`gcloud compute ssh INSTANCE --zone=ZONE --tunnel-through-iap --command=COMMAND`: the
+firewall admits port 22 only from Identity-Aware Proxy (`35.235.240.0/20`). Its snapshot
+step uses `gcloud compute disks snapshot DISK --zone=ZONE --snapshot-names=NAME`. Both are
+checked against docs/whatsapp/providers/google-compute.md; built to the published spec,
+not observed live.

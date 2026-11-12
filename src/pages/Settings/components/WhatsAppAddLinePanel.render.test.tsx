@@ -29,15 +29,16 @@ const order = (state: WhatsAppLineOrderState = 'ordered', attempts = 0): WhatsAp
   attempts, failure_reason: null, last_event_id: null,
   created_at: '2026-11-11T00:00:00Z', updated_at: '2026-11-11T00:00:00Z',
 });
-const data = (current: WhatsAppLineOrder | null = null, ordering = true): WhatsAppLineOrderList => ({
+const data = (current: WhatsAppLineOrder | null = null, ordering = true, automation = true): WhatsAppLineOrderList => ({
   orders: current ? [current] : [],
-  settings: { ordering_enabled: ordering, line_service_configured: false, new_contact_daily_cap: 20, gentle_period_days: 14, gentle_new_contact_daily_cap: 5, included_proxy_gb: 5, grace_days: 7, updated_at: '2026-11-11T00:00:00Z' },
+  settings: { ordering_enabled: ordering, new_contact_daily_cap: 20, gentle_period_days: 14, gentle_new_contact_daily_cap: 5, included_proxy_gb: 5, grace_days: 7, updated_at: '2026-11-11T00:00:00Z' },
   prices: { wassel: null, official: null },
+  wassel_module_on: true, line_service_available: automation, line_service_automation: automation,
 });
-const html = (current: WhatsAppLineOrder | null = null, initial = data(current)) => renderToStaticMarkup(<WhatsAppAddLinePanel api={api} initialData={initial} />);
+const html = (current: WhatsAppLineOrder | null = null, initial = data(current)) => renderToStaticMarkup(<WhatsAppAddLinePanel api={api} initialData={initial} usage={null} />);
 let renderer: ReactTestRenderer | null = null;
 const mount = async (current: WhatsAppLineOrder) => {
-  await act(async () => { renderer = create(<WhatsAppAddLinePanel api={api} initialData={data(current)} />); });
+  await act(async () => { renderer = create(<WhatsAppAddLinePanel api={api} initialData={data(current)} usage={null} />); });
   return renderer!;
 };
 
@@ -66,9 +67,9 @@ const labels: Record<WhatsAppLineOrderState, [string, string]> = {
   ordered: ['Order received', 'تم استلام الطلب'],
   phone_ready: ['The phone is ready', 'الهاتف جاهز'],
   number_sent: ['Your number was sent to WhatsApp', 'أُرسل رقمك إلى واتساب'],
-  waiting_for_code: ['Enter the 6-digit WhatsApp code', 'أدخل رمز واتساب المكوّن من 6 أرقام'],
+  waiting_for_code: ['Waiting for the 6-digit WhatsApp code', 'بانتظار رمز واتساب المكوّن من 6 أرقام'],
   code_checking: ['WhatsApp is checking the code', 'يتحقق واتساب من الرمز'],
-  pin_needed: ['Enter your 6-digit WhatsApp PIN', 'أدخل رمز واتساب PIN المكوّن من 6 أرقام'],
+  pin_needed: ['WhatsApp asks for the 6-digit PIN', 'يطلب واتساب رمز PIN المكوّن من 6 أرقام'],
   registered: ['The number is registered', 'تم تسجيل الرقم'],
   linking: ['The line is being linked', 'جارٍ ربط الخط'],
   checking_number: ['The number is being checked', 'جارٍ التحقق من الرقم'],
@@ -76,7 +77,7 @@ const labels: Record<WhatsAppLineOrderState, [string, string]> = {
   wrong_code: ['The code was not correct', 'الرمز غير صحيح'],
   code_expired: ['The code expired', 'انتهت صلاحية الرمز'],
   number_banned: ['WhatsApp banned this number', 'حظر واتساب هذا الرقم'],
-  needs_help: ['A Wassel person is finishing your setup; we will contact you', 'سيتولى أحد أعضاء وصل إكمال الإعداد؛ وسنتواصل معك'],
+  needs_help: ['A Wassel person is finishing your setup', 'يكمل أحد أعضاء وصل الإعداد'],
   cancelled: ['The order was cancelled', 'أُلغي الطلب'],
 };
 
@@ -123,9 +124,10 @@ describe('Add a WhatsApp line, in both languages', () => {
   it('uses wallet prices when they exist and never supplies a fallback amount', () => {
     const initial = { ...data(), prices: { wassel: 75, official: 140 } };
     const out = html(null, initial);
-    expect(out).toContain('SAR');
-    expect(out).toContain('75.00');
-    expect(out).toContain('140.00');
+    expect(out).toContain('SAR 75 a month');
+    expect(out).toContain('SAR 140 a month');
+    f.language = 'ar';
+    expect(html(null, initial)).toContain('75 ريال شهرياً');
     expect(out).not.toContain('Price set by Wassel before the first charge');
   });
 
@@ -142,13 +144,16 @@ describe('Add a WhatsApp line, in both languages', () => {
   });
 
   it('shows the exact assisted-setup message and permission-controlled cancellation', () => {
-    expect(html(order('needs_help'))).toContain('A Wassel person is finishing your setup; we will contact you');
+    const help = html(order('needs_help'));
+    expect(help).toContain('We will contact you to finish the setup.');
+    expect(help.match(/A Wassel person is finishing your setup/g)).toHaveLength(2);
+    expect(help).not.toContain('<ol');
     f.permissions['whatsapp.lines.cancel'] = false;
-    expect(html(order('ordered'))).not.toContain('aria-label="Cancel order"');
+    expect(html(order('ordered'))).not.toContain('Cancel order');
     f.permissions['whatsapp.lines.cancel'] = true;
-    expect(html(order('ordered'))).toContain('aria-label="Cancel order"');
-    expect(html(order('cancelled'))).not.toContain('aria-label="Cancel order"');
-    expect(html(order('number_banned'))).not.toContain('aria-label="Cancel order"');
+    expect(html(order('ordered'))).toContain('Cancel order');
+    expect(html(order('cancelled'))).not.toContain('Cancel order');
+    expect(html(order('number_banned'))).not.toContain('Cancel order');
   });
 
   it('keeps a 360px layout single-column with shrinkable content', () => {
@@ -164,7 +169,9 @@ describe('Add a WhatsApp line, in both languages', () => {
     f.serviceOn = false;
     expect(html()).toBe('');
     f.serviceOn = true;
-    expect(html(null, data(null, false))).toBe('');
+    const off = html(null, data(null, false));
+    expect(off).toContain('Ordering Wassel lines is not switched on for your company yet.');
+    expect(off).not.toContain('Order a Wassel line');
     f.permissions = { 'whatsapp.usage.view': true };
     expect(html(order('ordered'))).toContain('Your line orders');
     expect(html(order('ordered'))).not.toContain('Order a Wassel line');
@@ -216,5 +223,69 @@ describe('one-time browser input and polling', () => {
     expect(f.api.list).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(f.api.list).toHaveBeenCalledTimes(2);
+  });
+});
+
+type Node = { children: Array<Node | string> };
+const textOf = (node: Node): string => node.children.map((child) => typeof child === 'string' ? child : textOf(child)).join('');
+
+describe('review round 1 corrections', () => {
+  it('in assisted setup, says a Wassel person will call for the code and shows no code box', () => {
+    const out = html(order('waiting_for_code'), data(order('waiting_for_code'), true, false));
+    expect(out).toContain('A Wassel person will call you for the code. Never share it with anyone else.');
+    expect(out).not.toContain('aria-label="WhatsApp code"');
+    f.language = 'ar';
+    expect(html(order('waiting_for_code'), data(order('waiting_for_code'), true, false))).toContain('سيتصل بك أحد أعضاء وصل لأخذ الرمز');
+  });
+
+  it('words stopping a live line as stopping it, with the fee ending at period end', async () => {
+    f.api.list.mockImplementation(async () => data(order('live')));
+    const view = await mount(order('live'));
+    const stop = view.root.findAll((node) => node.type === 'button' && textOf(node as unknown as Node).includes('Stop this line'))[0]!;
+    act(() => { stop.props.onClick(); });
+    const text = JSON.stringify(view.toJSON());
+    expect(text).toContain('its monthly fee ends at the end of the current period');
+    expect(text).toContain('Keep the line');
+  });
+
+  it('shows a plain sentence, never the raw server message, when an order fails', async () => {
+    const { LineOrderRequestError } = await import('@/lib/whatsappLineOrders/client');
+    f.api.create.mockRejectedValueOnce(new LineOrderRequestError('duplicate_open_order: raw database text', 'duplicate_open_order'));
+    f.api.list.mockImplementation(async () => data(order('cancelled')));
+    const view = await mount(order('cancelled'));
+    const phone = view.root.find((node) => node.type === 'input' && node.props['aria-label'] === 'Phone number with country code');
+    act(() => { phone.props.onChange({ target: { value: '+966500000001' } }); });
+    const tick = view.root.find((node) => node.type === 'input' && node.props.type === 'checkbox');
+    act(() => { tick.props.onChange({ target: { checked: true } }); });
+    const orderButton = view.root.findAll((node) => node.type === 'button' && textOf(node as unknown as Node).includes('Order a Wassel line'))[0]!;
+    await act(async () => { orderButton.props.onClick(); await Promise.resolve(); });
+    const text = JSON.stringify(view.toJSON());
+    expect(text).toContain('This number already has a line or an open order.');
+    expect(text).not.toContain('raw database text');
+  });
+
+  it('offers a retry when the orders cannot be loaded, instead of a blank page', async () => {
+    f.permissions = { 'whatsapp.lines.order': true };
+    f.api.list.mockRejectedValue(new Error('network'));
+    let view!: ReactTestRenderer;
+    await act(async () => { view = create(<WhatsAppAddLinePanel api={api} usage={null} />); });
+    await act(async () => { await Promise.resolve(); });
+    renderer = view;
+    const text = JSON.stringify(view.toJSON());
+    expect(text).toContain('Line orders could not be loaded. Nothing changed.');
+    expect(text).toContain('Try again');
+  });
+
+  it('hides the Wassel card when the company plan has no WhatsApp line module', () => {
+    const out = html(null, { ...data(), wassel_module_on: false });
+    expect(out).not.toContain('Order a Wassel line');
+    expect(out).toContain('Wassel lines are not part of your company’s plan yet.');
+  });
+
+  it('shows Saudi numbers as 050 000 1234 and names what the fee includes', () => {
+    const out = html(order('ordered'));
+    expect(out).toContain('055 500 0111');
+    expect(out).not.toContain('+966555000111');
+    expect(out).toContain('includes the cloud phone and 5 GB of data a month');
   });
 });

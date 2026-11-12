@@ -60,13 +60,14 @@ export default function OfficialLinesPanel() {
     void run(index, () => saveCloudLine({ ...line, expected_phone: phone }), t('Line saved. Open it, then check it with Meta.', 'حُفظ الخط. افتحه ثم تحقق منه مع ميتا.'));
   };
 
-  return <section className="max-w-5xl min-w-0 space-y-4" dir={ar ? 'rtl' : 'ltr'} aria-label="Official WhatsApp lines">
-    <LinePanel title={t("Official lines on Meta's platform", 'الخطوط الرسمية على منصة ميتا')} hint={t('Connect a new number with Facebook. A number linked to the cloud phone today must never be added here: moving it unlinks the gateway.', 'اربط رقماً جديداً عبر فيسبوك. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم، فنقله يفصل البوابة.')}>
+  return <section className="max-w-5xl min-w-0 space-y-4" dir={ar ? 'rtl' : 'ltr'} aria-label={ar ? 'خطوط واتساب الرسمية' : 'Official WhatsApp lines'}>
+    <LinePanel title={t("Official lines on Meta's platform", 'الخطوط الرسمية على منصة ميتا')} hint={capability.signupEnabled ? t('Connect a new number with Facebook. A number linked to the cloud phone today must never be added here: moving it unlinks it from the cloud phone.', 'اربط رقماً جديداً عبر فيسبوك. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم، فنقله يفصله عن الهاتف السحابي.') : t("Official sign-up with Facebook opens after Meta's approval. A number linked to the cloud phone today must never be added here.", 'يفتح التسجيل الرسمي عبر فيسبوك بعد موافقة ميتا. لا يضاف هنا أي رقم مربوط بالهاتف السحابي اليوم.')}>
       <div className="space-y-4">
         <OfficialSignupButton onConnected={() => void load()} />
-        {!live && <LineNotice><ShieldAlert size={20} aria-hidden="true" className="inline-block align-middle me-2" />{t('Official lines are switched off in this deployment. Lines can be prepared; checking with Meta, sending and receiving wait for the switch.', 'الخطوط الرسمية متوقفة في هذا النشر. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار التفعيل.')}</LineNotice>}
+        {!live && <LineNotice><ShieldAlert size={20} aria-hidden="true" className="inline-block align-middle me-2" />{t('Official lines are not switched on for your company yet. Lines can be prepared; checking with Meta, sending and receiving wait until they are.', 'الخطوط الرسمية ليست مفعّلة لشركتك بعد. يمكن تجهيز الخطوط، ويبقى التحقق مع ميتا والإرسال والاستقبال بانتظار تفعيلها.')}</LineNotice>}
         {error && <div className="space-y-3"><LineNotice tone="error" role="alert">{error}</LineNotice><LineButton onClick={() => void load()}>{t('Try loading again', 'إعادة التحميل')}</LineButton></div>}
         {notice && <LineNotice tone="success">{notice}</LineNotice>}
+        {!ready && !error && <div className="space-y-2" role="status" aria-label={t('Loading official lines', 'جارٍ تحميل الخطوط الرسمية')}>{[0, 1].map((n) => <div key={n} className="h-24 rounded-2xl animate-pulse" style={{ background: lineColors.sand }} />)}</div>}
         {ready && lines.length === 0 && <p className="py-4 text-base">{t('Connected official numbers will appear here.', 'ستظهر هنا أرقام الخطوط الرسمية بعد ربطها.')}</p>}
         <div className="space-y-4">{lines.map((line, index) => {
           const locked = line.pairing_enabled;

@@ -94,3 +94,18 @@ export function refusedLineStatus(status: number, body: unknown, message: string
 export function lineDownResponse(err: WhatsAppLineDownError, extra: Record<string, unknown> = {}): Response {
   return Response.json({ error: err.message, code: LINE_DOWN_CODE, line: err.line, ...extra }, { status: err.status, headers: { 'Cache-Control': 'no-store' } });
 }
+
+/**
+ * A send WhatsApp is restricting for new contacts (api/_lib/waha.ts sendMessage). The browser
+ * words it in the person's language from `code` and `restricted_until`; null for any other error.
+ */
+export function restrictionResponse(err: unknown): Response | null {
+  const body = err && typeof err === 'object' ? (err as { body?: unknown }).body : null;
+  if (!body || typeof body !== 'object' || (body as { code?: unknown }).code !== NEW_CONTACT_SEND_BLOCKED_CODE) return null;
+  const until = (body as { restricted_until?: unknown }).restricted_until;
+  return Response.json({
+    error: err instanceof Error ? err.message : 'WhatsApp is restricting new-contact sends from this line.',
+    code: NEW_CONTACT_SEND_BLOCKED_CODE,
+    restricted_until: typeof until === 'string' ? until : null,
+  }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+}

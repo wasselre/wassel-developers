@@ -69,12 +69,12 @@ export function createUpgradeOperations({
       if (!/^[a-z0-9./-]+$/.test(repository ?? '')) throw new Error('Pinned WAHA repository is invalid');
       const image = `${repository}@${digest}`;
       const command = `set -eu; cd /opt/app-whatsapp; sudo sed -i 's|^APP_WAHA_IMAGE=.*|APP_WAHA_IMAGE=${image}|' .env.gateway; sudo docker compose --env-file .env.gateway --profile manual-whatsapp up -d --no-build gateway`;
-      await cloud(gateway.projectId, ['compute', 'ssh', gateway.instance, `--zone=${gateway.zone}`, '--command', command]);
+      await cloud(gateway.projectId, ['compute', 'ssh', gateway.instance, `--zone=${gateway.zone}`, '--tunnel-through-iap', `--command=${command}`]);
     },
     async listSessions(gateway) {
       const script = "const r=await fetch('http://gateway:3000/api/sessions',{headers:{'X-Api-Key':process.env.APP_WAHA_API_KEY}});if(!r.ok)process.exit(1);const v=await r.json();if(!Array.isArray(v))process.exit(1);process.stdout.write(JSON.stringify(v.map(s=>({name:s.name,status:s.status}))));";
       const command = `cd /opt/app-whatsapp && sudo docker compose --env-file .env.gateway exec -T relay node --input-type=module -e '${script}'`;
-      const output = await cloud(gateway.projectId, ['compute', 'ssh', gateway.instance, `--zone=${gateway.zone}`, '--command', command]);
+      const output = await cloud(gateway.projectId, ['compute', 'ssh', gateway.instance, `--zone=${gateway.zone}`, '--tunnel-through-iap', `--command=${command}`]);
       try {
         const sessions = JSON.parse(output.trim().split('\n').at(-1));
         if (!Array.isArray(sessions)) throw new Error('Invalid session list');

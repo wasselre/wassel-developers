@@ -108,7 +108,7 @@ export default function NodeEditor({ node, graph, tags, templates, ar, isStart, 
           <Text label={t('Title (optional)', 'العنوان (اختياري)')} value={node.header ?? ''} rows={1} max={60} onChange={(header) => onChange({ ...node, header })} />
           <Text label={t('Footer (optional)', 'التذييل (اختياري)')} value={node.footer ?? ''} rows={1} max={60} onChange={(footer) => onChange({ ...node, footer })} />
           {node.type === 'list' && <Text label={t('Menu button', 'زر القائمة')} value={node.button} rows={1} max={20} onChange={(button) => onChange({ ...node, button })} />}
-          <Field label={node.type === 'buttons' ? t('Buttons (up to 3, 20 characters)', 'الأزرار (حتى ٣، ٢٠ حرفاً)') : t('Rows (up to 10, 24 characters)', 'الخيارات (حتى ١٠، ٢٤ حرفاً)')}>
+          <Field label={node.type === 'buttons' ? t('Buttons (up to 3, 20 characters)', 'الأزرار (حتى 3، 20 حرفاً)') : t('Rows (up to 10, 24 characters)', 'الخيارات (حتى 10، 24 حرفاً)')}>
             {node.type === 'buttons'
               ? choices(node.buttons, 3, 20, false, (buttons) => onChange({ ...node, buttons }))
               : choices(node.rows, 10, 24, true, (rows) => onChange({ ...node, rows }))}

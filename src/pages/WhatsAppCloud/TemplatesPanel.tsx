@@ -80,7 +80,7 @@ export default function TemplatesPanel() {
   const submit = () => {
     if (!draft) return;
     if (!/^[a-z0-9_]{1,512}$/.test(draft.name)) { setError(t('The name takes small English letters, digits and underscores.', 'الاسم من حروف إنجليزية صغيرة وأرقام وشرطة سفلية.')); return; }
-    if (!draft.body.trim() || draft.body.length > 1024) { setError(t('Write the message body, up to 1,024 characters.', 'اكتب نص الرسالة، حتى ١٬٠٢٤ حرفاً.')); return; }
+    if (!draft.body.trim() || draft.body.length > 1024) { setError(t('Write the message body, up to 1,024 characters.', 'اكتب نص الرسالة، حتى 1,024 حرفاً.')); return; }
     if (draft.examples.slice(0, params).some((e) => !e.trim())) { setError(t('Give an example for each {{n}} value; Meta reviews with them.', 'اكتب مثالاً لكل قيمة {{n}}؛ تراجع ميتا القالب بها.')); return; }
     void act(async () => {
       await createTemplate(draft.wabaId, { name: draft.name, language: draft.language, category: draft.category, components: templateComponents(draft) });
@@ -93,7 +93,7 @@ export default function TemplatesPanel() {
       <Panel
         title={t('Message templates', 'قوالب الرسائل')}
         hint={t('Approved templates open conversations, follow up after 24 hours and go out in broadcasts. Meta reviews each one, usually within a day.',
-          'القوالب المعتمدة تبدأ المحادثات وتتابع بعد ٢٤ ساعة وتُرسل في الرسائل الجماعية. تراجع ميتا كل قالب، غالباً خلال يوم.')}
+          'القوالب المعتمدة تبدأ المحادثات وتتابع بعد 24 ساعة وتُرسل في الرسائل الجماعية. تراجع ميتا كل قالب، غالباً خلال يوم.')}
         actions={
           <>
             <Button tone="secondary" disabled={busy || !(capability.templateManagementEnabled || capability.templateSendingEnabled)} onClick={() => void act(refreshTemplates, t('Refreshed from Meta.', 'حُدّثت من ميتا.'))}><RefreshCw size={15} />{t('Refresh', 'تحديث')}</Button>
@@ -142,7 +142,7 @@ export default function TemplatesPanel() {
               </div>
             )}
             <Field label={t('Footer (optional)', 'التذييل (اختياري)')}><input className={inputClass} maxLength={60} value={draft.footer} onChange={(e) => setDraft({ ...draft, footer: e.target.value })} /></Field>
-            <Field label={t('Reply buttons (optional, up to 3)', 'أزرار الرد (اختيارية، حتى ٣)')}>
+            <Field label={t('Reply buttons (optional, up to 3)', 'أزرار الرد (اختيارية، حتى 3)')}>
               <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
                 {[0, 1, 2].map((i) => (
                   <input key={i} className={inputClass} maxLength={25} value={draft.buttons[i] ?? ''} onChange={(e) => { const buttons = [...draft.buttons]; buttons[i] = e.target.value; setDraft({ ...draft, buttons }); }} />

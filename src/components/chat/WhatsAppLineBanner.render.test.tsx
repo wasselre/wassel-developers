@@ -1,3 +1,4 @@
+import { restrictionSendError } from '@/lib/whatsappLine/labels';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -52,15 +53,17 @@ describe('the reason and restriction wording', () => {
     it(`shows a ban without re-link advice (${isAr ? 'Arabic' : 'English'})`, () => {
       const banned: DownLine = { ...down, failure_kind: 'banned', banned_until: '2026-11-20T08:00:00.000Z', needs_relink: false };
       const out = html(<LineDownAlert lines={[banned]} isAr={isAr} canFix />);
-      expect(out).toContain(isAr ? 'حظر واتساب هذا الرقم حتى' : 'WhatsApp banned this number until');
+      expect(out).toContain(isAr ? 'حظر واتساب خط «خط المبيعات»' : 'WhatsApp banned the line');
+      expect(out).toContain(isAr ? 'الحظر حتى' : 'The ban lasts until');
       expect(out).toContain(formatSince(banned.banned_until!, isAr, banned.time_zone));
-      expect(out).not.toMatch(/re-link|أعد ربط|إعادة ربط/);
+      expect(out).toContain(isAr ? 'لا تعد ربطه أو تشغيله: ذلك لا يرفع الحظر.' : 'Do not re-link or restart it: that does not lift the ban.');
+      expect(out).not.toMatch(/re-link it from|أعد ربطه|إعادة ربط|has been down|مقطوع منذ/);
     });
     it(`explains an outdated gateway without re-link advice (${isAr ? 'Arabic' : 'English'})`, () => {
       const outdated: DownLine = { ...down, failure_kind: 'outdated', needs_relink: false };
       const out = html(<LineDownAlert lines={[outdated]} isAr={isAr} canFix />);
-      expect(out).toContain(isAr ? 'البوابة تحتاج تحديثاً، ويعمل وصل على ذلك' : 'The gateway needs an update; Wassel is updating it');
-      expect(out).not.toMatch(/re-link|أعد ربط|إعادة ربط/);
+      expect(out).toContain(isAr ? 'تحتاج وصل إلى تحديث الاتصال؛ وقد أُبلغ الفريق بذلك.' : 'Wassel needs to update the connection; we have been told.');
+      expect(out).not.toMatch(/re-link it from|أعد ربطه|إعادة ربط/);
     });
     it(`keeps the re-link instruction for a logout (${isAr ? 'Arabic' : 'English'})`, () => {
       const loggedOut: DownLine = { ...down, failure_kind: 'logged_out', needs_relink: true };
@@ -76,8 +79,8 @@ describe('the reason and restriction wording', () => {
     });
   }
   it('handles a ban without a known expiry', () => {
-    expect(lineDownAction({ ...line, failure_kind: 'banned', banned_until: null }, false, true)).toBe('WhatsApp banned this number.');
-    expect(lineDownAction({ ...line, failure_kind: 'banned', banned_until: null }, true, true)).toBe('حظر واتساب هذا الرقم.');
+    expect(lineDownAction({ ...line, failure_kind: 'banned', banned_until: null }, false, true)).toBe('Do not re-link or restart it: that does not lift the ban.');
+    expect(lineDownAction({ ...line, failure_kind: 'banned', banned_until: null }, true, true)).toBe('لا تعد ربطه أو تشغيله: ذلك لا يرفع الحظر.');
   });
 });
 
@@ -92,8 +95,9 @@ describe('the words', () => {
     }
   });
   it('shows the company\'s time, whatever the device\'s', () => {
-    expect(formatSince('2026-11-01T08:00:00.000Z', false, 'Asia/Riyadh')).toContain('11:00');
-    expect(formatSince('2026-11-01T08:00:00.000Z', false, 'UTC')).toContain('08:00');
+    expect(formatSince('2026-11-01T08:00:00.000Z', false, 'Asia/Riyadh')).toBe('Sunday 1 November · 11:00 AM');
+    expect(formatSince('2026-11-01T08:00:00.000Z', false, 'UTC')).toBe('Sunday 1 November · 8:00 AM');
+    expect(formatSince('2026-11-01T14:30:00.000Z', true, 'Asia/Riyadh')).toBe('الأحد 1 نوفمبر · 5:30 م');
   });
   it('survives a line with no time or no name', () => {
     expect(formatSince(null, true)).toBe('');
@@ -115,5 +119,17 @@ describe('a person\'s send that met a dead line', () => {
     expect(lineDownSendError({ code: 'LINE_DOWN' }, true)).toBeNull();
     expect(lineDownSendError(null, true)).toBeNull();
     expect(isLineDownFailure('LINE_DOWN')).toBe(false);
+  });
+});
+
+describe('a send refused while WhatsApp restricts new contacts', () => {
+  const refused = { status: 409, code: 'NEW_CONTACT_SEND_BLOCKED', restricted_until: '2026-11-20T08:00:00.000Z', time_zone: 'Asia/Riyadh' };
+  it('says until when, and that replies still work, in both languages', () => {
+    expect(restrictionSendError(refused, false)).toBe('Not sent: new contacts cannot be messaged until Friday 20 November · 11:00 AM. Replies to existing customers still work.');
+    expect(restrictionSendError(refused, true)).toBe('لم تُرسل الرسالة: لا يمكن مراسلة جهات جديدة حتى الجمعة 20 نوفمبر · 11:00 ص. الردود على العملاء الحاليين ما زالت تعمل.');
+  });
+  it('still explains it when the time is unknown, and ignores other errors', () => {
+    expect(restrictionSendError({ code: 'NEW_CONTACT_SEND_BLOCKED' }, true)).toContain('الردود على العملاء الحاليين ما زالت تعمل');
+    expect(restrictionSendError(new Error('other'), false)).toBeNull();
   });
 });

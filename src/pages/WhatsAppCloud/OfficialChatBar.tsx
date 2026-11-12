@@ -95,7 +95,7 @@ export default function OfficialChatBar({ chat, lastMessageAt }: { chat: Officia
         <Clock size={13} />
         {open
           ? t(`Free replies for ${hours} h ${minutes} min`, `الرد الحر متاح ${count(hours, true)} س ${count(minutes, true)} د`)
-          : t('24 hours passed: templates only', 'مضت ٢٤ ساعة: القوالب فقط')}
+          : t('24 hours passed: templates only', 'مضت 24 ساعة: القوالب فقط')}
       </span>
       {canSend && capability.templateSendingEnabled && (
         <button type="button" onClick={() => setPicking('template')} className="inline-flex items-center gap-1 rounded-full border border-sand bg-white px-2 py-1 hover:bg-sand/20">

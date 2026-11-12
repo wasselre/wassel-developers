@@ -24,7 +24,7 @@ import { isolatedHandler } from '../_lib/isolation.js';
 import { withAuth, jsonOk, jsonError } from '../_lib/auth.js';
 import { sendMessage, resolveDefaultDeviceId, maybeScheduleWaha, HaberchatError, WhatsAppLineDownError } from '../_lib/whatsappGateway.js';
 import { authorizeWhatsappSend, logSendAttempt, recordOutboundMessage, findPriorSendByReference } from '../_lib/whatsappSendAuth.js';
-import { lineDownResponse } from '../_lib/whatsappLine.js';
+import { lineDownResponse, restrictionResponse } from '../_lib/whatsappLine.js';
 import { stopFlowsForPerson } from '../_lib/whatsappCloud/flows.js';
 import { cloudLineForSend } from '../_lib/whatsappCloud/lines.js';
 
@@ -176,6 +176,8 @@ async function handler(req: Request): Promise<Response> {
           deviceId, source, outcome: 'failed', reason: lineDown ? 'line_down' : null, hasMedia: !!mediaFileId, error: msg,
         });
         if (lineDown) return lineDownResponse(lineDown);
+        const restricted = restrictionResponse(err);
+        if (restricted) return restricted;
         if (err instanceof HaberchatError) return jsonError(err.status === 401 ? 502 : err.status, err.message);
         return jsonError(500, msg);
       }
@@ -204,6 +206,8 @@ async function handler(req: Request): Promise<Response> {
       });
       return jsonOk(result);
     } catch (err) {
+      const restricted = restrictionResponse(err);
+      if (restricted) return restricted;
       if (err instanceof HaberchatError) {
         return jsonError(err.status === 401 ? 502 : err.status, err.message);
       }

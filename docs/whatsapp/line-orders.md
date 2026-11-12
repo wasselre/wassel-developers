@@ -78,7 +78,7 @@ When a wallet function is absent, the adapter returns `{ok:true, mode:'absent', 
 
 The optional editions gate uses `app_private.module_on(text)`: `whatsapp_line` for a Wassel line and `whatsapp_official` for an official one. Until that function exists, both are treated as on.
 
-A low-balance pause of message sending is deliberately **not built** in this version.
+Sending pauses only when the wallet marks the line's subscription `paused` (after 30 days owed). The agent block reason `line_paused_billing` makes automated messages wait, like `line_down`; replies inside an open customer conversation are never stopped, and the 7-day grace keeps the line running. Stopping a live line (cancel) pauses its connection and ends the fee at the end of the current period; closing or deleting the connection in Settings does the same. Editions: on companies that existed before editions, every module (including `whatsapp_line` and `whatsapp_official`) was grandfathered on, so the module gate does not change their lines.
 
 ## Usage
 

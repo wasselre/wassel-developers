@@ -71,7 +71,7 @@ afterEach(async () => {
 });
 
 describe('broadcast cost review and scheduling', () => {
-  it('saves and estimates before an explicit confirmation; route 3 never implies a wallet hold', async () => {
+  it('saves and estimates before an explicit confirmation; card billing never implies a wallet charge', async () => {
     const view = await mount();
     await open(view);
     await click(view, 'Review cost');
@@ -79,10 +79,10 @@ describe('broadcast cost review and scheduling', () => {
     expect(f.estimateBroadcast).toHaveBeenCalledWith(draft.id);
     expect(f.scheduleBroadcast).not.toHaveBeenCalled();
     const out = JSON.stringify(view.toJSON());
-    expect(text(view.root)).toContain('2 × SAR');
+    expect(text(view.root)).toContain('2 × SAR 0.25 = SAR 0.50');
     expect(out).toContain('SAR');
-    expect(out).toContain('Route 3: your own card pays Meta directly');
-    expect(out).not.toContain('Scheduling opens a wallet hold');
+    expect(out).toContain('Your card pays Meta for these messages directly. Wassel charges nothing for this broadcast.');
+    expect(out).not.toMatch(/Route 3|wallet hold|sets this amount aside/);
     await click(view, 'Confirm schedule');
     expect(f.scheduleBroadcast).toHaveBeenCalledWith(draft.id, null, 2);
   });
@@ -104,7 +104,7 @@ describe('broadcast cost review and scheduling', () => {
     const view = await mount();
     await open(view);
     await click(view, 'Review cost');
-    expect(JSON.stringify(view.toJSON())).toContain('Scheduling opens a wallet hold');
+    expect(JSON.stringify(view.toJSON())).toContain('Scheduling sets this amount aside in the wallet');
     expect(button(view, 'Confirm schedule').props.disabled).toBe(true);
     await click(view, 'Confirm schedule');
     expect(f.scheduleBroadcast).not.toHaveBeenCalled();
@@ -127,5 +127,45 @@ describe('broadcast cost review and scheduling', () => {
     expect(out).toContain(`width:${width}px`);
     expect(out).toContain('min-h-11');
     expect(out).not.toMatch(/<select|datetime-local|fixed inset-0|window\.(?:confirm|alert|prompt)|[٠-٩]/);
+  });
+});
+
+describe('review round 1 corrections', () => {
+  it('keeps one main button: no "New broadcast" while a draft is open, "Review cost" steps back once the review shows', async () => {
+    const view = await mount();
+    expect(text(view.root)).toContain('New broadcast');
+    await open(view);
+    expect(text(view.root)).not.toContain('New broadcast');
+    await click(view, 'Review cost');
+    expect(button(view, 'Review cost').props.style.background).toBe('#FFFFFF');
+    expect(button(view, 'Confirm schedule').props.style.background).toBe('#6B4226');
+  });
+
+  it('writes money the Arabic way, with Latin digits', async () => {
+    f.language = 'ar';
+    const view = await mount();
+    await click(view, 'فتح');
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    await click(view, 'مراجعة التكلفة');
+    const words = text(view.root);
+    expect(words).toContain('0.25 ريال = 0.50 ريال');
+    expect(words).toContain('تدفع بطاقتك تكلفة الرسائل لميتا مباشرة، ولا تخصم وصل شيئاً عن هذه الرسالة الجماعية.');
+    expect(words).not.toMatch(/المسار 3|في هذا النشر|[٠-٩]/);
+  });
+
+  it('lets several tags be chosen as toggle buttons, not a single-choice radio group', async () => {
+    f.loadTags.mockResolvedValue([{ id: 'tag-1', label_en: 'Hot lead', label_ar: 'عميل مهتم' }, { id: 'tag-2', label_en: 'Visited', label_ar: 'زار المشروع' }]);
+    const view = await mount();
+    await open(view);
+    const tags = view.root.findAll((node) => node.type === 'button' && (text(node) === 'Hot lead' || text(node) === 'Visited'));
+    expect(tags.length).toBeGreaterThan(0);
+    for (const tag of tags) { expect(tag.props.role).toBeUndefined(); expect(typeof tag.props['aria-pressed']).toBe('boolean'); }
+  });
+
+  it('shows placeholders while broadcasts load, not "No broadcasts yet"', () => {
+    f.loadBroadcasts.mockReturnValue(new Promise(() => undefined));
+    const out = renderToStaticMarkup(<BroadcastsPage />);
+    expect(out).toContain('Loading broadcasts');
+    expect(out).not.toContain('No broadcasts yet.');
   });
 });

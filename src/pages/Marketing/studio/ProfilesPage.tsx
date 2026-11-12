@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, Plus, X } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { useWriterApi, useWriterLive, type ProfileRow, type ProfileStatus, type ProfileVersion } from "@/lib/studioWriter/client";
+import { useWriterApi, useWriterLive, writerAttentionText, type ProfileRow, type ProfileStatus, type ProfileVersion } from "@/lib/studioWriter/client";
 import {
   POST_GOALS, WRITER_RULES, cleanProfileSpec, fillCompany, profilePiecesToLines, profileProblems,
   type ProfilePiece, type ProfileSample, type ProfileSpec,
@@ -130,7 +130,7 @@ export function ProfilePage() {
               {canMake && profile.status === "archived" && <button className="app-btn" disabled={busy} onClick={() => void run(async () => { await api.act("profile_lifecycle", { profile_id: profile.id, op: "restore" }); await q.reload(); })}>{s.text("استعادة", "Restore")}</button>}
             </div>
           </div>
-          {profile.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{profile.error}</span></div>}
+          {profile.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{writerAttentionText(profile.error, s.ar)}</span></div>}
           {profile.status === "approved" && profile.approved_version !== profile.current_version && (
             <div className="app-notice">{s.text(`البطاقات تكتب بالنسخة ${profile.approved_version} حتى تعتمد هذه النسخة.`, `Cards write with version ${profile.approved_version} until you approve this one.`)}</div>
           )}
@@ -141,7 +141,7 @@ export function ProfilePage() {
                 {current.samples_status === "failed" && <Status tone="danger">{s.text("تعثرت العينات", "The samples failed")}</Status>}
                 {live && <Status tone="purple">{s.text("تُكتب العينات", "Writing the samples")}</Status>}
               </div>
-              {current.samples_error && <p className="pa-issue">{current.samples_error}</p>}
+              {current.samples_error && <p className="pa-issue">{writerAttentionText(current.samples_error, s.ar)}</p>}
               {current.samples.length > 0
                 ? <div className="sec-samples">{current.samples.map((x, i) => <Sample key={i} s2={x} pieces={current.spec.design.pieces} />)}</div>
                 : <p className="app-muted">{s.text("لا عينات بعد. اختر مشروعاً واكتب ثلاث عينات قبل الاعتماد.", "No samples yet. Choose a project and write three samples before approving.")}</p>}

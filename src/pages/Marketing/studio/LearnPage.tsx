@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, Trash2 } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { useWriterApi, useWriterLive, type FoundType, type RunStatus } from "@/lib/studioWriter/client";
+import { useWriterApi, useWriterLive, writerAttentionText, type FoundType, type RunStatus } from "@/lib/studioWriter/client";
 import { splitPastedPosts } from "@/lib/studioWriter/core";
 import { ErrorNotice, Status, dateText, useStudio } from "../StudioWorkspace";
 import { Field } from "../StudioForms";
@@ -140,7 +140,7 @@ export function LearnPage() {
             <Status tone={r.status === "failed" ? "danger" : r.status === "types_ready" ? "success" : "purple"}>{statusText[r.status]}</Status>
           </div>
           <p className="app-sidebar-note">{dateText(r.created_at, s.ar, true)}</p>
-          {r.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{r.error}</span></div>}
+          {r.error && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{writerAttentionText(r.error, s.ar)}</span></div>}
           {reading && (
             <ol className="sec-stages">
               {STAGES.map((x, i) => <li key={x.key} className={i === stageAt ? "on" : i < stageAt ? "done" : ""}>{s.ar ? x.ar : x.en}{x.key === "describe" && r.progress.posts ? ` (${r.progress.described ?? 0}/${r.progress.posts})` : ""}</li>)}

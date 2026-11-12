@@ -119,7 +119,11 @@ await db.exec(`WITH m AS (INSERT INTO app_workspace_members(workspace_id, user_i
   INSERT INTO app_workspace_member_roles(member_id, role_id)
   SELECT m.id, r.id FROM m JOIN app_workspace_roles r ON r.workspace_id = m.workspace_id AND r.key = 'agent'`);
 await load('_client_summary_permission.sql');
+// AI-12: a job that exists when the lane arrives keeps its runner (the Fly worker).
+await db.exec(`INSERT INTO mos_writing_jobs(id, kind) VALUES ('${uuid(9001)}', 'write')`);
 await load('_studio_writer_tick.sql');
+const preexistingLane = (await db.query(`SELECT lane FROM mos_writing_jobs WHERE id = '${uuid(9001)}'`)).rows[0]?.lane;
+await db.exec(`DELETE FROM mos_writing_jobs WHERE id = '${uuid(9001)}'`);
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -1333,6 +1337,7 @@ await check('writer jobs have a lane: the Vercel tick claims only vercel, the Fl
   await db.exec(`DELETE FROM mos_writing_jobs; DELETE FROM writer_posts;`);
   const col = await one(`select column_default, is_nullable from information_schema.columns where table_name = 'mos_writing_jobs' and column_name = 'lane'`);
   assert.equal(col.is_nullable, 'NO'); assert.match(col.column_default, /vercel/);
+  assert.equal(preexistingLane, 'worker', 'a job from before the migration keeps the Fly worker');
   await assert.rejects(q(`insert into mos_writing_jobs(kind, lane) values ('write', 'elsewhere')`), /check constraint/);
   const vercelJob = await scalar(`insert into mos_writing_jobs(kind) values ('write') returning id`);
   const workerJob = await scalar(`insert into mos_writing_jobs(kind, lane) values ('profile_read', 'worker') returning id`);
@@ -1343,12 +1348,24 @@ await check('writer jobs have a lane: the Vercel tick claims only vercel, the Fl
   assert.deepEqual(vercel.map((j) => j.id), [vercelJob]);
   await q(`insert into mos_writing_jobs(kind, input) values ('write', '{"version":"2"}')`);
   assert.equal((await q(`select * from mos_writing_job_claim_vercel('v2', ${kinds})`)).length, 0, 'one Vercel job at a time');
-  assert.equal((await q(`select * from mos_writing_job_claim('fly', ${kinds})`)).length, 0, 'the worker never takes a vercel job');
+  assert.equal((await q(`select * from mos_writing_job_claim('fly', ${kinds})`)).length, 0, 'the worker does not take a vercel job on time');
+  await db.exec(`DELETE FROM mos_writing_jobs;`);
+});
+
+await check('the Fly worker takes a vercel job left more than 2 minutes overdue, and it is the worker\'s from then on', async () => {
+  await db.exec(`DELETE FROM mos_writing_jobs;`);
+  const kinds = `array['write']`;
+  const late = await scalar(`insert into mos_writing_jobs(kind, run_after) values ('write', now() - interval '90 seconds') returning id`);
+  assert.equal((await q(`select * from mos_writing_job_claim('fly', ${kinds})`)).length, 0, '90 seconds late is still the tick\'s');
+  await q(`update mos_writing_jobs set run_after = now() - interval '3 minutes' where id = $1`, [late]);
+  const fly = await q(`select * from mos_writing_job_claim('fly', ${kinds})`);
+  assert.deepEqual(fly.map((j) => [j.id, j.lane, j.worker_id]), [[late, 'worker', 'fly']]);
+  assert.equal(await server('mos_writing_vercel_due'), false, 'the tick no longer counts it');
   await db.exec(`DELETE FROM mos_writing_jobs;`);
 });
 
 await check('a stage that times out twice on Vercel moves the job to the worker lane, attempts given back', async () => {
-  await db.exec(`DELETE FROM mos_writing_jobs;`);
+  await db.exec(`DELETE FROM mos_writing_jobs; UPDATE mos_writing_settings SET backup_worker = true;`);
   const id = await scalar(`insert into mos_writing_jobs(kind) values ('write') returning id`);
   const kinds = `array['write']`;
   await q(`select * from mos_writing_job_claim_vercel('v1', ${kinds})`);
@@ -1357,8 +1374,13 @@ await check('a stage that times out twice on Vercel moves the job to the worker 
   assert.deepEqual([j.status, j.lane, j.lane_timeouts, j.attempts, j.error_kind], ['queued', 'vercel', 1, 0, 'timeout']);
   await q(`update mos_writing_jobs set run_after = now() where id = $1`, [id]);
   await q(`select * from mos_writing_job_claim_vercel('v2', ${kinds})`);
-  // The second time the function itself was cut off: the watchdog finds the run quiet.
+  // The second time the function itself was cut off: the watchdog finds the run quiet, but only
+  // once it is quieter than a Vercel run may last (800 s), so a long stream is never run twice.
   await q(`update mos_writing_jobs set heartbeat_at = now() - interval '11 minutes' where id = $1`, [id]);
+  assert.equal(await server('mos_writing_jobs_watchdog'), 0, 'a Vercel run may still be working at 11 minutes');
+  await q(`update mos_writing_jobs set heartbeat_at = now() - interval '13 minutes 50 seconds' where id = $1`, [id]);
+  assert.equal(await server('mos_writing_jobs_watchdog'), 0, 'nor just under 14 minutes');
+  await q(`update mos_writing_jobs set heartbeat_at = now() - interval '15 minutes' where id = $1`, [id]);
   assert.equal(await server('mos_writing_jobs_watchdog'), 1);
   j = await one(`select * from mos_writing_jobs where id = $1`, [id]);
   assert.deepEqual([j.status, j.lane, j.lane_timeouts, j.attempts], ['queued', 'worker', 2, 0]);
@@ -1368,6 +1390,32 @@ await check('a stage that times out twice on Vercel moves the job to the worker 
   assert.deepEqual(fly.map((r) => r.id), [id]);
   assert.equal(await server('mos_writing_job_fail', id, 'fly', 'provider:anthropic Request timed out.', 'timeout', true), 'retry', 'on the worker a timeout is an ordinary retry');
   assert.equal((await one(`select lane, lane_timeouts, attempts from mos_writing_jobs where id = $1`, [id])).lane_timeouts, 2);
+  // The worker lane keeps the 10-minute watchdog.
+  await q(`update mos_writing_jobs set status = 'running', worker_id = 'fly', heartbeat_at = now() - interval '11 minutes' where id = $1`, [id]);
+  assert.equal(await server('mos_writing_jobs_watchdog'), 1);
+  await db.exec(`DELETE FROM mos_writing_jobs; UPDATE mos_writing_settings SET backup_worker = false;`);
+});
+
+await check('without a Fly worker, a job that times out twice on Vercel fails with a plain message instead of waiting', async () => {
+  await db.exec(`DELETE FROM mos_writing_jobs; UPDATE mos_writing_settings SET backup_worker = false;`);
+  const col = await one(`select column_default, is_nullable from information_schema.columns where table_name = 'mos_writing_settings' and column_name = 'backup_worker'`);
+  assert.deepEqual([col.column_default, col.is_nullable], ['false', 'NO']);
+  const id = await scalar(`insert into mos_writing_jobs(kind) values ('write') returning id`);
+  const kinds = `array['write']`;
+  await q(`select * from mos_writing_job_claim_vercel('v1', ${kinds})`);
+  assert.equal(await server('mos_writing_job_fail', id, 'v1', 'provider:anthropic Request timed out.', 'timeout', true), 'retry');
+  await q(`update mos_writing_jobs set run_after = now() where id = $1`, [id]);
+  await q(`select * from mos_writing_job_claim_vercel('v2', ${kinds})`);
+  assert.equal(await server('mos_writing_job_fail', id, 'v2', 'provider:anthropic Request timed out.', 'timeout', true), 'failed');
+  const j = await one(`select status, lane, error, error_kind, finished_at is not null as finished from mos_writing_jobs where id = $1`, [id]);
+  assert.deepEqual(j, { status: 'failed', lane: 'vercel', error: 'This job is too large to finish here. Split the posts into smaller batches.', error_kind: 'too_large', finished: true });
+  // The watchdog's way there fails it the same way.
+  const swept = await scalar(`insert into mos_writing_jobs(kind, lane_timeouts) values ('write', 1) returning id`);
+  await q(`select * from mos_writing_job_claim_vercel('v3', ${kinds})`);
+  await q(`update mos_writing_jobs set heartbeat_at = now() - interval '15 minutes' where id = $1`, [swept]);
+  assert.equal(await server('mos_writing_jobs_watchdog'), 1);
+  assert.deepEqual(await one(`select status, error_kind from mos_writing_jobs where id = $1`, [swept]), { status: 'failed', error_kind: 'too_large' });
+  assert.equal(await scalar(`select count(*)::int from mos_writing_jobs where lane = 'worker'`), 0, 'nothing parked for a worker that does not exist');
   await db.exec(`DELETE FROM mos_writing_jobs;`);
 });
 
@@ -1405,12 +1453,22 @@ await check('the writer timer posts only for due vercel work, with the vault sec
   await q(`select * from mos_writing_job_claim_vercel('v1', array['write'])`);
   assert.equal(await server('mos_writing_vercel_due'), false, 'a run in progress');
   await q(`update mos_writing_jobs set heartbeat_at = now() - interval '11 minutes' where id = $1`, [id]);
+  assert.equal(await server('mos_writing_vercel_due'), false, 'at 11 minutes a Vercel run may still be working');
+  await q(`update mos_writing_jobs set heartbeat_at = now() - interval '15 minutes' where id = $1`, [id]);
   assert.equal(await server('mos_writing_vercel_due'), true, 'a quiet run needs the watchdog');
   await q(`update mos_writing_jobs set status = 'done', heartbeat_at = now() where id = $1`, [id]);
   await q(`insert into mos_writing_jobs(kind, input) values ('write', '{"version":"4"}')`);
   await fillToCeiling();
   assert.equal(await server('mos_writing_vercel_due'), false, 'the AI budget is closed: the job waits for a top-up');
+  // The tick is not called meanwhile, so the check itself labels the waiting job for the usage page.
+  const label = await scalar(`select waiting_for from mos_writing_jobs where status = 'queued' and lane = 'vercel'`);
+  assert.ok(label, 'the waiting job says what it waits for');
+  assert.equal(await scalar(`select app_private.ai_budget_closed('studio_writer')`), label);
+  assert.equal((await scalar(`select app_private.ai_waiting()`)).studio_writer, 1, 'and ai_waiting() counts it');
+  assert.equal(await writerPosts(), 0);
   await resetMonth();
+  assert.equal(await server('mos_writing_vercel_due'), true, 'the budget is open again');
+  assert.equal(await scalar(`select count(*)::int from mos_writing_jobs where waiting_for is not null`), 0, 'and the label is gone');
   await db.exec(`DELETE FROM mos_writing_jobs; DELETE FROM writer_posts; DELETE FROM vault.decrypted_secrets;`);
   assert.match(await refusal(PEOPLE.owner, 'mos_writing_vercel_due') ?? '', /permission denied/);
 });

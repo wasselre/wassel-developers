@@ -41,6 +41,17 @@ export interface WriterJob { id: string; kind: string; status: string; card_id: 
 export class WriterError extends Error {
   constructor(message: string, readonly ar: string | null, readonly code: string | null) { super(message); }
 }
+/**
+ * Messages the database writes on a card, run or profile when a job gives up, in English; their
+ * Arabic here. AI-12: a job that timed out twice on Vercel where there is no Fly worker
+ * (migration 20261112500005, app_private.writing_job_too_large).
+ */
+const GAVE_UP_AR: Readonly<Record<string, string>> = {
+  'This job is too large to finish here. Split the posts into smaller batches.': 'هذه المهمة أكبر من أن تكتمل هنا. قسّم المنشورات إلى دفعات أصغر.',
+};
+/** A job's give-up message in the reader's language; any other text as it is. */
+export const writerAttentionText = (text: string, ar: boolean): string => (ar ? GAVE_UP_AR[text.trim()] ?? text : text);
+
 /** A refusal in the reader's language. */
 export const writerErrorText = (e: unknown, ar: boolean): string => (e instanceof WriterError && ar && e.ar ? e.ar : e instanceof Error ? e.message : String(e));
 

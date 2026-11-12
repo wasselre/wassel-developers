@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CheckCircle2, Circle, Sparkles } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { useWriterApi, useWriterLive, type WritingCard } from "@/lib/studioWriter/client";
+import { useWriterApi, useWriterLive, writerAttentionText, type WritingCard } from "@/lib/studioWriter/client";
 import { POST_GOALS, type CardStep } from "@/lib/studioWriter/core";
 import { ErrorNotice, PlusButton, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { Field, Modal } from "../StudioForms";
@@ -99,7 +99,7 @@ function CardTile({ card: c }: { card: WritingCard }) {
       </div>
       <strong className="app-card-title">{c.draft?.headline || (goal ? (s.ar ? goal.label_ar : goal.label_en) : s.text("بطاقة بلا هدف", "A card with no goal"))}</strong>
       <span className="app-muted">{s.projectName(c.project_id)}</span>
-      {c.attention && <p className="pa-issue">{c.attention}</p>}
+      {c.attention && <p className="pa-issue">{writerAttentionText(c.attention, s.ar)}</p>}
       <div className="app-card-footer">
         <span>{c.purpose === "paid" ? s.text("إعلان", "Paid ad") : s.text("منشور", "Organic post")}</span>
         <span>{dateText(c.updated_at, s.ar)}</span>

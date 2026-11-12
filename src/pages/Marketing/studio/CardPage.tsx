@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
 import { approved, openTask } from "@/lib/marketingOS/app";
-import { useWriterApi, useWriterLive, type ProfileRow, type WritingCard } from "@/lib/studioWriter/client";
+import { useWriterApi, useWriterLive, writerAttentionText, type ProfileRow, type WritingCard } from "@/lib/studioWriter/client";
 import { cleanBrief, profilePiecesToLines, type BrandCta, type CardBrief, type CardDraft, type PostGoal } from "@/lib/studioWriter/core";
 import { resolveBrand } from "@/lib/studioWriter/core";
 import { ErrorNotice, ProjectChip, Status, StudioEmpty, useStudio } from "../StudioWorkspace";
@@ -42,7 +42,7 @@ export function CardPage() {
               <div style={{ marginTop: 8 }}><ProjectChip id={c.project_id} /></div>
             </div>
           </div>
-          {c.attention && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{c.attention}</span></div>}
+          {c.attention && <div className="app-notice danger" role="alert"><AlertCircle size={17} /><span>{writerAttentionText(c.attention, s.ar)}</span></div>}
           {c.step === "brief" && <BriefForm key={c.updated_at} card={c} profiles={profiles.data ?? []} goals={brand.data?.goals ?? []} ctas={brand.data?.ctas ?? []} onChange={() => void card.reload()} />}
           {c.step === "writing" && (
             <section className="app-card sec-working" role="status">

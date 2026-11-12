@@ -1,0 +1,393 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for the generic Records screens on the design standard (RecordListPage, RecordFormPage with its field
+ * types, TableView, ViewEditor, RecordFilesPanel, ListingMessageModal, MarketingTabPane), on sample data only. Starts
+ * its own Vite on a free port bound to 127.0.0.1, opens design-standard-records-preview.html at 390×844 and 1366×900
+ * in Arabic and English, and checks: one main button per state, tap sizes (44 on a phone, 40 on a computer), no
+ * sideways scroll, contrast and text size, no cut-off text, no browser dropdown or date box, Latin digits, no request
+ * to another origin, /api or /rest, and the key flows (search kept by the browser's Back with focus on the row, the
+ * record's title takes focus, every field type on its piece, a save returns to the list, a refused save is shown in
+ * view and keeps the typing, a missing required field, a refused inline save, deleting says it cannot be undone, the
+ * view editor, the files panel, the marketing tab, the listing message, view-only access, the states). Exits 1 on
+ * failure. RECORDS_PHONE_WIDTH (or DESIGN_PHONE_WIDTH) tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows
+ * the CPU as a slow CI machine would.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-records-preview.html';
+const SOURCE = '/src/dev/screens/records/preview.tsx';
+const PHONE_WIDTH = Number(process.env.RECORDS_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
+const isPhone = (width) => width < 768;
+const RECORD = (n) => `77777777-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`;
+const LIST = '/model/sample_listings';
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the Records preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast, no cut-off text and no browser boxes. */
+async function checkBasics(page, label, width, expectedMain) {
+  await settle(page, label);
+  const mainCount = await page.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const phone = isPhone(width);
+  const controls = await page.locator('button, a[href], label.standard-file-input').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    if (element.closest('.design-screens__note, .records-preview__toasts')) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let e = element; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  const cut = await page.locator('.standard-button, .standard-status-chip, .standard-filter-chip')
+    .evaluateAll((elements) => elements.filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && element.scrollWidth > element.clientWidth + 1;
+    }).map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
+    throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  }
+  if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+
+const visibleMain = async (page) => (await page.locator('button[data-tone="main"]:visible').first().textContent()).trim();
+const path = (page) => decodeURIComponent(new URL(page.url()).pathname.replace(PREVIEW, ''));
+const listShown = (page) => page.locator('[data-model="sample_listings"]').waitFor({ state: 'visible' });
+const formShown = (page) => page.locator('[data-record-form="sample_listings"] .standard-page-top h1').waitFor({ state: 'visible' });
+
+/** The list in one language: title and count, the one main button, the table and its row actions. */
+async function checkList(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const label = `records-list-${width}-${lang}`;
+  await open(page, origin, width, ar ? '' : '?lang=en');
+  await listShown(page);
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  if (await page.locator('.records-screen').first().getAttribute('dir') !== (ar ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
+  const title = (await page.locator('.standard-page-top h1').textContent()).trim();
+  if (!title.startsWith(ar ? 'عقارات تجريبية' : 'Sample properties') || !title.includes('60')) throw new Error(`${label}: title «${title}»`);
+  if (await visibleMain(page) !== (ar ? 'سجل جديد' : 'New Record')) throw new Error(`${label}: the main button is «${await visibleMain(page)}»`);
+  if (isPhone(width) && !await page.locator('.standard-frame__phone-action button[data-tone="main"]').count()) throw new Error(`${label}: «سجل جديد» is not in the phone's bottom bar`);
+  if (await page.locator('[data-record-row]').count() !== 25) throw new Error(`${label}: the first page does not show 25 rows`);
+  const basics = await checkBasics(page, label, width, 1);
+  console.log(`ok ${label}: title with count, «${ar ? 'سجل جديد' : 'New Record'}» ${isPhone(width) ? 'in the bottom bar' : 'in the title row'}, 25 rows, ${basics}`);
+}
+
+/** C1/C2: search kept by the browser's Back, focus on the title then back on the row; a save returns to the list. */
+async function checkOpenAndBack(page, origin, width) {
+  const label = `records-open-${width}`;
+  await open(page, origin, width);
+  await listShown(page);
+  await page.getByRole('searchbox', { name: 'بحث في السجلات', exact: true }).fill('TEST-007');
+  await page.waitForFunction(() => document.querySelectorAll('[data-record-row]').length === 1);
+  await page.locator(`[data-record-open="${RECORD(7)}"]`).click();
+  await formShown(page);
+  if (!await page.evaluate(() => document.activeElement?.matches('[data-record-form] .standard-page-top h1'))) throw new Error(`${label}: focus is not on the record's title`);
+  if (await visibleMain(page) !== 'حفظ') throw new Error(`${label}: the record's main button is «${await visibleMain(page)}»`);
+  const formBasics = await checkBasics(page, `${label}-form`, width, 1);
+  // Every field type the sample has is drawn, on the standard pieces where the standard has one.
+  const types = await page.locator('[data-field-type]').evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute('data-field-type')))]);
+  for (const type of ['text', 'dropdown', 'currency', 'number', 'phone', 'email', 'date', 'datetime', 'checkbox', 'multiselect', 'lookup', 'assignee', 'range', 'url', 'multi_link', 'textarea', 'table']) {
+    if (!types.includes(type)) throw new Error(`${label}: the form does not draw a ${type} field (${types.join(', ')})`);
+  }
+  // Computed fields (the number, the formula) are read-only boxes with their stored value.
+  if (!await page.locator('.records-readonly', { hasText: 'TEST-007' }).count()) throw new Error(`${label}: the record number is not shown read-only`);
+  if (!await page.locator('[data-field-type="phone"] .standard-phone-field').count()) throw new Error(`${label}: phone is not the standard phone box`);
+  if (!await page.locator('[data-field-type="checkbox"] [role="switch"]').count()) throw new Error(`${label}: yes/no is not the standard switch`);
+  if (!await page.locator('[data-field-type="date"] .standard-date-picker').count()) throw new Error(`${label}: date is not the standard picker`);
+  // C1: the browser's Back returns to the list with its search; C2: focus on the row's open button.
+  await page.goBack();
+  await listShown(page);
+  if (await page.getByRole('searchbox', { name: 'بحث في السجلات', exact: true }).inputValue() !== 'TEST-007') throw new Error(`${label}: Back lost the search`);
+  await page.waitForFunction((id) => document.activeElement?.getAttribute('data-record-open') === id, RECORD(7));
+  // A save returns to the list (the form's entry is replaced), with the change in it.
+  await page.locator(`[data-record-open="${RECORD(7)}"]`).click();
+  await formShown(page);
+  const name = page.getByRole('textbox', { name: /اسم العقار/ });
+  await name.fill('عقار تجريبي 7 (معدّل)');
+  await page.locator('button[data-tone="main"]:visible', { hasText: 'حفظ' }).click();
+  await listShown(page);
+  if (path(page) !== LIST) throw new Error(`${label}: the save did not return to the list (${path(page)})`);
+  await page.waitForFunction(() => document.body.textContent.includes('عقار تجريبي 7 (معدّل)'));
+  console.log(`ok ${label}: search kept by Back with focus on the row, focus on the title, every field type on its piece, a save returns to the list with the change; form ${formBasics}`);
+}
+
+/** C3 and lesson 3: a refused save is in view, says why and keeps the typing; a required field; a refused inline save. */
+async function checkRefusals(page, origin, width) {
+  const label = `records-refused-${width}`;
+  await open(page, origin, width, '?save=refuse&start=record');
+  await formShown(page);
+  const name = page.getByRole('textbox', { name: /اسم العقار/ });
+  await name.fill('اسم لن يُحفظ');
+  await page.locator('button[data-tone="main"]:visible', { hasText: 'حفظ' }).click();
+  const banner = page.locator('[data-failure-in-view] .standard-failure-banner');
+  await banner.waitFor({ state: 'visible' });
+  const text = await banner.textContent();
+  if (!text.includes('لم يُحفظ السجل')) throw new Error(`${label}: the refusal reads «${text}»`);
+  if (/اتصال|connection/i.test(text)) throw new Error(`${label}: a refusal speaks of the connection`);
+  const inView = await banner.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+  if (!inView) throw new Error(`${label}: the refusal is not in view`);
+  if (await name.inputValue() !== 'اسم لن يُحفظ') throw new Error(`${label}: the refused save lost the typing`);
+  await checkBasics(page, `${label}-banner`, width, 1);
+  // A required field missing is said in the banner, not a toast.
+  await open(page, origin, width, '?start=new');
+  await formShown(page);
+  await page.locator('button[data-tone="main"]:visible', { hasText: 'حفظ' }).click();
+  await page.locator('[data-failure-in-view]', { hasText: 'الحقل مطلوب: اسم العقار' }).waitFor({ state: 'visible' });
+  // A refused inline save keeps the edit open and says why (it used to say «تم الحفظ»).
+  await open(page, origin, width, '?save=refuse');
+  await listShown(page);
+  await page.locator(`[data-record-row="${RECORD(2)}"] td`).nth(1).click();
+  await page.locator(`[data-record-row="${RECORD(2)}"][data-editing]`).waitFor({ state: 'visible' });
+  await page.locator(`[data-record-row="${RECORD(2)}"]`).getByRole('button', { name: /حفظ تعديل/ }).click();
+  await page.locator(`[data-record-row="${RECORD(2)}"] [role="alert"]`, { hasText: 'لم يُحفظ السجل' }).waitFor({ state: 'visible' });
+  console.log(`ok ${label}: a refused save is in view, in words, with the typing kept; a missing required field is said in the banner; a refused inline save stays open and says why`);
+}
+
+/** Deleting cannot be undone, so it asks and says so; the view editor; selection. */
+async function checkDeleteAndViews(page, origin, width) {
+  const label = `records-delete-${width}`;
+  await open(page, origin, width);
+  await listShown(page);
+  await page.locator(`[data-record-row="${RECORD(3)}"]`).getByRole('button', { name: /^حذف / }).click();
+  const confirm = page.getByRole('dialog', { name: 'حذف السجل' });
+  await confirm.waitFor({ state: 'visible' });
+  if (!(await confirm.textContent()).includes('لا يمكن التراجع')) throw new Error(`${label}: deleting does not say it cannot be undone`);
+  await checkBasics(page, `${label}-confirm`, width, 1);
+  await confirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
+  await confirm.waitFor({ state: 'detached' });
+  if (await page.locator(`[data-record-row="${RECORD(3)}"]`).count()) throw new Error(`${label}: the record is still listed`);
+  // Selecting rows shows the bulk actions.
+  await page.getByRole('checkbox', { name: 'تحديد عقار تجريبي 1', exact: true }).check();
+  await page.locator('.records-selection').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'إلغاء التحديد', exact: false }).first().click().catch(() => undefined);
+  // The view editor is the standard sheet.
+  await page.getByRole('button', { name: 'عرض جديد', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'عرض جديد' });
+  await editor.waitFor({ state: 'visible' });
+  // The sheet's own main button, plus (on a computer) the page's «سجل جديد» behind it, as Legal's new-request sheet.
+  const editorBasics = await checkBasics(page, `${label}-view-editor`, width, 2);
+  await editor.getByRole('textbox', { name: 'اسم العرض (عربي)' }).fill('عرض تجريبي').catch(() => undefined);
+  await editor.getByRole('button', { name: 'إنشاء العرض', exact: true }).click();
+  await editor.waitFor({ state: 'detached' });
+  console.log(`ok ${label}: delete asks and says it cannot be undone, then the row goes; selection shows the bulk actions; the view editor sheet ${editorBasics}`);
+}
+
+/** The record's files and marketing tab, and the listing message pop-up. */
+async function checkPanels(page, origin, width) {
+  const label = `records-panels-${width}`;
+  await open(page, origin, width, '?start=record');
+  await formShown(page);
+  const files = page.locator('section.records-panel', { hasText: 'مخطط تجريبي' });
+  await files.waitFor({ state: 'visible' });
+  await files.getByRole('button', { name: /^فك/ }).first().click().catch(async () => {
+    await files.locator('button[data-tone="danger"]').first().click();
+  });
+  const unlink = page.getByRole('dialog');
+  await unlink.waitFor({ state: 'visible' });
+  await unlink.getByRole('button', { name: 'إلغاء', exact: true }).click().catch(async () => { await page.keyboard.press('Escape'); });
+  await unlink.waitFor({ state: 'detached' });
+  await page.getByRole('tab', { name: 'التسويق' }).click().catch(async () => {
+    await page.getByRole('button', { name: /المزيد/ }).first().click();
+    await page.getByRole('button', { name: 'التسويق', exact: true }).click();
+  });
+  await page.getByText('منشورات المطوّر', { exact: true }).waitFor({ state: 'visible' });
+  const marketing = await checkBasics(page, `${label}-marketing`, width, 1);
+  await open(page, origin, width, '?start=message');
+  const message = page.getByRole('dialog', { name: 'رسالة الإعلان' });
+  await message.waitFor({ state: 'visible' });
+  const messageBasics = await checkBasics(page, `${label}-message`, width, 1);
+  console.log(`ok ${label}: files with unlink asking first, the marketing tab ${marketing}; the listing message pop-up ${messageBasics}`);
+}
+
+const STATES = { loading: 0, empty: 1, failed: 0 };
+
+async function checkStatus(page, origin, width, status) {
+  const label = `records-${width}-${status}`;
+  await open(page, origin, width, `?status=${status}`);
+  if (status === 'loading') await page.locator('.standard-loading').first().waitFor({ state: 'attached' });
+  else if (status === 'empty') await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+  else await page.locator('.standard-state--failed').waitFor({ state: 'visible' });
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  console.log(`ok ${label}: ${await checkBasics(page, label, width, STATES[status])}`);
+}
+
+async function checkViewOnly(page, origin, width) {
+  const label = `records-view-only-${width}`;
+  await open(page, origin, width, '?access=view');
+  await listShown(page);
+  if (await page.getByRole('button', { name: /تصدير|استيراد|سجل جديد/ }).count()) throw new Error(`${label}: view-only shows export, import or create`);
+  await checkBasics(page, label, width, 0);
+  await open(page, origin, width, '?access=view&start=record');
+  await formShown(page);
+  if (await page.getByRole('button', { name: /^حفظ$|^حذف$/ }).count()) throw new Error(`${label}: view-only shows save or delete`);
+  console.log(`ok ${label}: no create, import, export, save or delete; ${await checkBasics(page, `${label}-form`, width, 0)}`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED Records rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    const { page } = await openSteadyPage(browser);
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    for (const width of [PHONE_WIDTH, 1366]) {
+      for (const lang of ['ar', 'en']) await checkList(page, server.origin, width, lang);
+      await checkOpenAndBack(page, server.origin, width);
+      await checkRefusals(page, server.origin, width);
+      await checkDeleteAndViews(page, server.origin, width);
+      await checkPanels(page, server.origin, width);
+      await checkViewOnly(page, server.origin, width);
+      for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok records preview: no request to another origin, /api or /rest');
+    console.log('Records rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL Records rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

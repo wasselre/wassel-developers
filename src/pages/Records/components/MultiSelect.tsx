@@ -1,3 +1,4 @@
+import '../records.css';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
@@ -198,11 +199,11 @@ export default function MultiSelect({ options, groups, value, onChange, placehol
             return (
               <span
                 key={opt.id}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold"
-                style={{ backgroundColor: `${opt.color ?? '#6B7280'}20`, color: opt.color ?? '#6B7280' }}
+                className="records-option-chip"
               >
+                {opt.color && <span className="records-dot" style={{ backgroundColor: opt.color }} aria-hidden="true" />}
                 {isAr ? opt.label_ar : opt.label_en}
-                <button type="button" onClick={() => removeValue(opt.value)} className="hover:opacity-70">
+                <button type="button" onClick={() => removeValue(opt.value)} className="records-chip-x" aria-label={isAr ? 'إزالة' : 'Remove'}>
                   <X size={12} />
                 </button>
               </span>
@@ -216,10 +217,10 @@ export default function MultiSelect({ options, groups, value, onChange, placehol
         onClick={() => setOpen(!open)}
         className={`form-input flex items-center justify-between gap-2 text-start ${compact ? 'text-sm py-1 px-2' : ''}`}
       >
-        <span className="text-charcoal/30 text-sm">
-          {selectedItems.length === 0 ? (placeholder ?? '—') : `${selectedItems.length} selected`}
+        <span className="text-brand-earth text-sm">
+          {selectedItems.length === 0 ? (placeholder ?? '—') : `${selectedItems.length} ${isAr ? 'مختار' : 'selected'}`}
         </span>
-        <ChevronDown size={16} className={`text-charcoal/30 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown size={16} className={`text-brand-earth transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
@@ -227,14 +228,14 @@ export default function MultiSelect({ options, groups, value, onChange, placehol
           {showSearch && (
             <div className="border-b border-sand/20 p-2">
               <div className="relative">
-                <Search size={12} className="absolute inset-s-2 top-1/2 -translate-y-1/2 text-charcoal/30" />
+                <Search size={12} className="absolute inset-s-2 top-1/2 -translate-y-1/2 text-brand-earth" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t('common.search')}
-                  className="form-input text-xs py-1.5 ps-7 w-full"
+                  className="form-input text-[13px] py-1.5 ps-7 w-full"
                 />
               </div>
             </div>
@@ -249,13 +250,13 @@ export default function MultiSelect({ options, groups, value, onChange, placehol
                   <button
                     type="button"
                     onClick={() => toggleGroup(group.id)}
-                    className="w-full flex items-center gap-1.5 px-3 py-2 text-start hover:bg-sand/10 transition-colors text-[12px] font-bold text-charcoal/60"
+                    className="w-full flex items-center gap-1.5 px-3 py-2 text-start hover:bg-sand/10 transition-colors text-[13px] font-bold text-charcoal/60"
                   >
                     {expanded
-                      ? <ChevronDown size={12} className="text-charcoal/40" />
-                      : <ChevronRight size={12} className="text-charcoal/40 rtl:rotate-180" />}
+                      ? <ChevronDown size={12} className="text-brand-earth" />
+                      : <ChevronRight size={12} className="text-brand-earth rtl:rotate-180" />}
                     <span className="flex-1 truncate">{isAr ? group.label_ar : group.label_en}</span>
-                    <span className="text-[10px] text-charcoal/30 font-normal">
+                    <span className="text-[13px] text-brand-earth font-normal">
                       {selectedInGroup > 0 ? `${selectedInGroup}/${opts.length}` : opts.length}
                     </span>
                   </button>
@@ -264,10 +265,10 @@ export default function MultiSelect({ options, groups, value, onChange, placehol
               );
             })}
             {options.length === 0 && !canCreate && (
-              <div className="px-3 py-2 text-xs text-charcoal/30 text-center">—</div>
+              <div className="px-3 py-2 text-[13px] text-brand-earth text-center">—</div>
             )}
             {options.length > 0 && filteredOptions.length === 0 && !canCreate && (
-              <div className="px-3 py-3 text-xs text-charcoal/30 text-center">
+              <div className="px-3 py-3 text-[13px] text-brand-earth text-center">
                 {t('common.no_results')}
               </div>
             )}

@@ -538,8 +538,9 @@ export default function RecordListPage() {
   useEffect(() => {
     if (status !== 'ready' || !model || lastOpened?.model !== model.name) return;
     const id = lastOpened.id;
-    lastOpened = null;
     const frame = window.requestAnimationFrame(() => {
+      // Used once (cleared here, not before: a re-run of this effect must still find it).
+      lastOpened = null;
       const active = document.activeElement;
       if (active && active !== document.body) return;
       const target = document.querySelector<HTMLElement>(`[data-record-open="${CSS.escape(id)}"]`);
@@ -885,7 +886,7 @@ export default function RecordListPage() {
         title={modelLabel}
         count={status === 'ready' ? modelRecords.length : undefined}
         phone={narrow}
-        action={status !== 'empty' ? createButton : null}
+        action={status === 'ready' ? createButton : null}
       />
       <ScreenState
         status={status}

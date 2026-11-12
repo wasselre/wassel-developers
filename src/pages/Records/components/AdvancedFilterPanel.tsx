@@ -2,6 +2,7 @@ import { appLocalStorage } from '../../../lib/isolation/storage';
 import { forwardRef, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronUp, Filter, Plus, X } from 'lucide-react';
+import '../records.css';
 import { useAppStore } from '@/stores/appStore';
 import FieldFilterPopover from './FieldFilterPopover';
 import {
@@ -96,22 +97,20 @@ export default function AdvancedFilterPanel({
   const openField = filterableFields.find((e) => e.field.id === openFieldId)?.field ?? null;
 
   return (
-    <div className={`mb-4 rounded-xl border border-sand/40 ${solid ? 'bg-white' : 'bg-white/50'}`}>
+    <div className="records-filters" data-solid={solid || undefined}>
       {/* Header (clickable to collapse/expand) */}
       <button
+        type="button"
         onClick={toggleCollapsed}
-        className="w-full flex items-center justify-between px-4 py-2.5 text-charcoal hover:bg-cream/30 rounded-xl transition-colors"
+        aria-expanded={!collapsed}
+        className="records-filters__head"
       >
-        <div className="flex items-center gap-2">
-          <Filter size={15} className="text-copper" />
-          <span className="text-sm font-bold">{t('adhoc.title')}</span>
-          {activeCount > 0 && (
-            <span className="text-[11px] bg-copper text-white px-1.5 py-0.5 rounded-full font-bold min-w-5 text-center">
-              {activeCount}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
+        <span className="records-tools">
+          <Filter aria-hidden="true" />
+          <span>{t('adhoc.title')}</span>
+          {activeCount > 0 && <span className="records-filters__count">{activeCount}</span>}
+        </span>
+        <span className="records-tools">
           {activeCount > 0 && !collapsed && (
             <span
               role="button"
@@ -120,22 +119,22 @@ export default function AdvancedFilterPanel({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); clearAll(); }
               }}
-              className="text-[11px] text-charcoal/50 hover:text-copper font-bold px-2 py-1 rounded-sm hover:bg-cream cursor-pointer"
+              className="records-filters__clear"
             >
               {t('adhoc.clear_all')}
             </span>
           )}
-          {collapsed ? <ChevronDown size={16} className="text-charcoal/40" /> : <ChevronUp size={16} className="text-charcoal/40" />}
-        </div>
+          {collapsed ? <ChevronDown aria-hidden="true" /> : <ChevronUp aria-hidden="true" />}
+        </span>
       </button>
 
       {/* Body — grid of chips */}
       {!collapsed && (
-        <div className="px-4 pb-4 pt-1">
+        <div>
           {filterableFields.length === 0 ? (
-            <p className="text-xs text-charcoal/40 py-2 text-center">{t('adhoc.no_filterable_fields')}</p>
+            <p className="records-note px-4 pb-4">{t('adhoc.no_filterable_fields')}</p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+            <div className="records-filters__body">
               {filterableFields.map(({ field }) => (
                 <FieldChip
                   key={field.id}
@@ -208,20 +207,16 @@ const FieldChip = forwardRef<HTMLButtonElement, FieldChipProps>(function FieldCh
       <div className="relative">
         <button
           ref={ref}
+          type="button"
           onClick={onClick}
-          className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-sm transition-colors text-start ${
-            active
-              ? 'border-copper/40 bg-copper/6 text-charcoal'
-              : 'border-dashed border-sand/50 bg-transparent text-charcoal/50 hover:border-copper/30 hover:text-charcoal'
-          }`}
+          data-active={active || undefined}
+          className="records-filters__chip"
         >
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            {!active && <Plus size={12} className="text-copper/70 shrink-0" />}
-            <div className="min-w-0 flex-1">
-              <div className={`text-[11px] ${active ? 'text-charcoal/50 font-normal' : 'text-charcoal/40'} truncate`}>
-                {label}
-              </div>
-              {active && <div className="text-sm font-bold text-copper truncate">{summary || label}</div>}
+            {!active && <Plus size={14} className="text-copper shrink-0" aria-hidden="true" />}
+            <div className="min-w-0 flex-1 flex flex-col">
+              <span className="records-filters__chip-label truncate">{label}</span>
+              {active && <span className="records-filters__chip-value truncate">{summary || label}</span>}
             </div>
           </div>
           {active && (
@@ -232,10 +227,10 @@ const FieldChip = forwardRef<HTMLButtonElement, FieldChipProps>(function FieldCh
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onClear(); }
               }}
-              className="p-0.5 rounded-full hover:bg-copper/10 text-copper shrink-0 cursor-pointer"
-              aria-label="clear"
+              className="records-filters__clear"
+              aria-label={isAr ? `مسح تصفية ${label}` : `Clear the ${label} filter`}
             >
-              <X size={12} />
+              <X size={14} aria-hidden="true" />
             </span>
           )}
         </button>

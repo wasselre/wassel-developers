@@ -62,6 +62,20 @@ interface Props {
   recordId: string;
 }
 
+/** Stand-in reads for the local design preview only (like installAccessPreviewRpc): sample files, no network. */
+interface RecordFilesPreview {
+  list: (modelId: string, recordId: string) => Promise<RecordFileEntry[]>;
+  types: () => Promise<FileDocumentTypeRow[]>;
+}
+let filesPreview: RecordFilesPreview | null = null;
+export function installRecordFilesPreview(preview: RecordFilesPreview) {
+  if (!import.meta.env.DEV) throw new Error('Stand-in record files are for local previews only.');
+  filesPreview = preview;
+}
+const readRecordFiles = (modelId: string, recordId: string) =>
+  (import.meta.env.DEV && filesPreview ? filesPreview.list(modelId, recordId) : listRecordFiles(modelId, recordId));
+const readDocumentTypes = () => (import.meta.env.DEV && filesPreview ? filesPreview.types() : listDocumentTypes());
+
 /** Records whose files are deal papers (docs/library.md): a client and what hangs on it. */
 const DEAL_MODELS = new Set(['clients', 'reservations', 'offer_prices', 'financing', 'ownership_transfer']);
 /** Records whose files are project material. */
@@ -122,7 +136,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setEntries(await listRecordFiles(modelId, recordId));
+      setEntries(await readRecordFiles(modelId, recordId));
     } catch (e) {
       // A record whose files could not load must NOT render as a record with
       // no files. Separate state, separate screen, with a retry.
@@ -158,7 +172,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
     let cancelled = false;
     void (async () => {
       try {
-        const list = await listDocumentTypes();
+        const list = await readDocumentTypes();
         if (!cancelled) setTypes(list);
       } catch {
         // listDocumentTypes toasted. Labels fall back to the raw slug — ugly

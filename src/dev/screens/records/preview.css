@@ -1,0 +1,23 @@
+/* Around the real Records screens in the preview only. */
+.records-preview__toasts {
+  position: fixed;
+  z-index: 50;
+  inset-block-start: var(--standard-space-16);
+  inset-inline-end: var(--standard-space-16);
+  display: flex;
+  max-width: min(360px, calc(100vw - 32px));
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  pointer-events: none;
+}
+
+.records-preview__toasts p {
+  margin: 0;
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  box-shadow: var(--standard-shadow);
+}

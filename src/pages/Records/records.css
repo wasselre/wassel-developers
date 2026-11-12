@@ -184,6 +184,7 @@
 }
 
 .records-subtable__scroll {
+  position: relative;
   overflow-x: auto;
 }
 
@@ -286,6 +287,7 @@
 }
 
 .records-table__scroll {
+  position: relative;
   overflow-x: auto;
 }
 
@@ -331,7 +333,7 @@
 
 .records-table__sort {
   display: inline-flex;
-  min-height: 40px;
+  min-height: 44px;
   align-items: center;
   gap: var(--standard-space-4);
   padding: 0;
@@ -891,4 +893,159 @@
   color: var(--standard-shade);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The faceted filter panel (AdvancedFilterPanel) on the standard's sizes and colours. */
+.records-filters {
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.records-filters__head {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-8) var(--standard-space-16);
+  border: 0;
+  border-radius: var(--standard-radius-16);
+  background: transparent;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  cursor: pointer;
+}
+
+.records-filters__head svg {
+  width: 16px;
+  height: 16px;
+  color: var(--standard-copper);
+}
+
+.records-filters__count {
+  min-width: 24px;
+  padding: 0 var(--standard-space-8);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-earth);
+  color: var(--standard-white);
+  font-size: var(--standard-text-13);
+  text-align: center;
+}
+
+.records-filters__body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--standard-space-8);
+  padding: 0 var(--standard-space-16) var(--standard-space-16);
+}
+
+.records-filters__chip {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-4) var(--standard-space-12);
+  border: 1px dashed var(--standard-border-30);
+  border-radius: var(--standard-radius-12);
+  background: transparent;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  text-align: start;
+  cursor: pointer;
+}
+
+.records-filters__chip[data-active] {
+  border-style: solid;
+  background: var(--standard-cream);
+}
+
+.records-filters__chip-label {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-13);
+}
+
+.records-filters__chip-value {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.records-filters__clear {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--standard-radius-12);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  cursor: pointer;
+}
+
+.records-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+/* Small remove/clear marks inside the older pickers: the mark stays small, the tap area is the standard's 44 px. */
+.records-chip-x,
+.records-field-clear {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin: -14px -12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.records-field-clear {
+  margin: -10px -8px;
+  color: var(--standard-earth);
+}
+
+.records-option-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-cream);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+/* Links and small actions a cell draws (call, WhatsApp, copy, open link) keep the standard's tap size. */
+.records-readonly a[href],
+.records-readonly button,
+.records-table td a[href],
+.records-table td button:not(.standard-button) {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+}
+
+.records-table td .standard-status-chip,
+.records-table td .records-tools {
+  white-space: nowrap;
+  flex-wrap: nowrap;
 }

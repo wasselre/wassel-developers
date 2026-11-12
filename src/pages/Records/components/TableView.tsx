@@ -476,7 +476,6 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                         />
                         {canEditFor(record) && (
                           <IconButton
-                            tone="danger"
                             label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
                             icon={<Trash2 />}
                             onClick={() => onDelete(record)}

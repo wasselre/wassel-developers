@@ -1,3 +1,4 @@
+import '../records.css';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
@@ -95,7 +96,7 @@ export default function LookupCombobox({
     const text = displayFor(rec);
     if (text.trim() !== '') return text;
     return (
-      <span className="italic text-charcoal/40">
+      <span className="italic text-brand-earth">
         {isAr ? 'سجل بلا اسم' : 'Unnamed record'} · {rec.id.slice(0, 8)}
       </span>
     );
@@ -212,7 +213,7 @@ export default function LookupCombobox({
   // ── Disabled (cascade child whose parent isn't chosen yet) ──
   if (disabled) {
     return (
-      <div className="form-input flex items-center text-sm text-charcoal/30 bg-cream/40 cursor-not-allowed select-none">
+      <div className="form-input flex items-center text-sm text-brand-earth bg-cream/40 cursor-not-allowed select-none">
         {placeholder ?? (isAr ? `بحث في ${linkedModel.label_ar}...` : `Search ${linkedModel.label_en}...`)}
       </div>
     );
@@ -232,10 +233,10 @@ export default function LookupCombobox({
               return (
                 <span
                   key={rec.id}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-copper/10 text-copper"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[13px] font-bold bg-copper/10 text-copper"
                 >
                   {renderLabel(rec)}
-                  <button type="button" onClick={() => removeRecord(rec.id)} className="hover:opacity-70">
+                  <button type="button" onClick={() => removeRecord(rec.id)} className="records-chip-x" aria-label={isAr ? 'إزالة' : 'Remove'}>
                     <X size={12} />
                   </button>
                 </span>
@@ -245,7 +246,7 @@ export default function LookupCombobox({
         )}
         {selectedRecords.length > 20 && <CollectionPager pagination={selectedPage} isAr={isAr} compact />}
         <div className="relative">
-          <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
+          <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-brand-earth" />
           <input
             type="text"
             value={query}
@@ -258,7 +259,7 @@ export default function LookupCombobox({
         {open && (
           <div className="absolute z-20 mt-1 w-full bg-white rounded-lg border border-sand shadow-lg max-h-48 overflow-y-auto animate-[fadeIn_0.1s_ease]">
             {filteredRecords.length === 0 && !canCreate && (
-              <div className="px-3 py-3 text-sm text-charcoal/30 text-center">
+              <div className="px-3 py-3 text-sm text-brand-earth text-center">
                 {isAr ? 'لا توجد نتائج' : 'No results'}
               </div>
             )}
@@ -295,13 +296,13 @@ export default function LookupCombobox({
       {singleSelectedRecord ? (
         <div className="form-input flex items-center justify-between">
           <span className="text-copper font-bold">{renderLabel(singleSelectedRecord)}</span>
-          <button type="button" onClick={() => onChange(undefined)} className="text-charcoal/30 hover:text-red-500">
+          <button type="button" onClick={() => onChange(undefined)} className="records-field-clear" aria-label={isAr ? 'مسح' : 'Clear'}>
             <X size={14} />
           </button>
         </div>
       ) : (
         <div className="relative">
-          <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
+          <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-brand-earth" />
           <input
             type="text"
             value={query}
@@ -316,7 +317,7 @@ export default function LookupCombobox({
       {open && selectedIds.length === 0 && (
         <div className="absolute z-20 mt-1 w-full bg-white rounded-lg border border-sand shadow-lg max-h-48 overflow-y-auto animate-[fadeIn_0.1s_ease]">
           {filteredRecords.length === 0 && !canCreate && (
-            <div className="px-3 py-3 text-sm text-charcoal/30 text-center">
+            <div className="px-3 py-3 text-sm text-brand-earth text-center">
               {isAr ? 'لا توجد نتائج' : 'No results'}
             </div>
           )}

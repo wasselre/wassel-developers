@@ -377,7 +377,7 @@ export default function DynamicField({
               placeholder="0"
               aria-labelledby={labelId}
             />
-            <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-sm text-charcoal/40 font-bold">
+            <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-sm text-brand-earth font-bold">
               {t('records.currency_sar')}
             </span>
           </div>

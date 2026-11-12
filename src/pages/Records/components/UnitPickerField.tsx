@@ -1,3 +1,4 @@
+import '../records.css';
 import { useEffect, useMemo, useState } from 'react';
 import { Search, X, ChevronRight, Building2, Home } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -161,7 +162,7 @@ export default function UnitPickerField({ field, value, onChange, recordData }: 
               >
                 <Home size={11} />
                 {u ? unitLabel(u) : isAr ? 'وحدة محذوفة' : 'Deleted unit'}
-                <button type="button" onClick={() => removeUnit(id)} className="hover:opacity-70" aria-label={isAr ? 'إزالة' : 'Remove'}>
+                <button type="button" onClick={() => removeUnit(id)} className="records-chip-x" aria-label={isAr ? 'إزالة' : 'Remove'}>
                   <X size={12} />
                 </button>
               </span>

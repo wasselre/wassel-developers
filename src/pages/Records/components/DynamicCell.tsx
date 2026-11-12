@@ -3,7 +3,20 @@ import { memo } from 'react';
 import { Phone, Copy, StickyNote, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
-import Badge from '@/components/ui/Badge';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import '../records.css';
+
+/** An option's chip on the standard: readable text on the quiet chip, the Builder's colour as a dot beside it. */
+function Badge({ label, color }: { label: string; color?: string }) {
+  return (
+    <StatusChip tone="quiet">
+      <span className="records-tools" style={{ gap: 6 }}>
+        {color && <span className="records-dot" style={{ backgroundColor: color }} aria-hidden="true" />}
+        {label}
+      </span>
+    </StatusChip>
+  );
+}
 import WhatsAppIcon from '@/components/ui/WhatsAppIcon';
 import { telUrl, whatsappUrl } from '@/lib/phone';
 import { resolveMirror, resolveLookupDisplayValue, resolveLookupLabel } from '@/lib/mirrorResolver';
@@ -60,21 +73,21 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
   // A display-only key the login read leaves out (clients' notes, call
   // transcripts): «…» while it is read, never "no notes" (lib/recordHydration.ts).
   const displayPending = useDisplayCellPending(field.name, recordId);
-  if (displayPending) return <span className="text-charcoal/40" aria-busy="true">…</span>;
+  if (displayPending) return <span className="text-brand-earth" aria-busy="true">…</span>;
 
   // Mirror fields resolve at render time by hopping through a sibling lookup.
   // Handle BEFORE the empty check so sibling-not-selected / deleted-record states render correctly.
   if (field.type === 'mirror') {
     const res = resolveMirror(field, recordData ?? null, allRecords, models);
     if (res.status === 'target_record_missing') {
-      return <span className="text-charcoal/30 italic text-xs">{isAr ? 'سجل محذوف' : 'Deleted record'}</span>;
+      return <span className="text-brand-earth italic text-[13px]">{isAr ? 'سجل محذوف' : 'Deleted record'}</span>;
     }
     if (res.status !== 'ok' || !res.targetField) {
-      return <span className="text-charcoal/20">—</span>;
+      return <span className="text-brand-earth">—</span>;
     }
     if (Array.isArray(res.value)) {
       const items = res.value as unknown[];
-      if (items.length === 0) return <span className="text-charcoal/20">—</span>;
+      if (items.length === 0) return <span className="text-brand-earth">—</span>;
       return (
         <div className="flex flex-wrap gap-1 items-center">
           {items.map((v, i) => (
@@ -111,7 +124,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
         )
       : [];
     if (entries.length === 0) {
-      return <span className="text-charcoal/30 italic text-xs">{t('fields.notes_count_zero')}</span>;
+      return <span className="text-brand-earth italic text-[13px]">{t('fields.notes_count_zero')}</span>;
     }
     const latest = entries.reduce(
       (a, b) => (a.created_at > b.created_at ? a : b),
@@ -124,12 +137,12 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
           ? t('fields.notes_count_two')
           : t('fields.notes_count_other', { count: entries.length });
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs">
+      <span className="inline-flex items-center gap-1.5 text-[13px]">
         <span className="inline-flex items-center gap-1 text-copper font-bold">
           <StickyNote size={12} />
           {countLabel}
         </span>
-        <span className="text-charcoal/40 truncate max-w-[16rem]">
+        <span className="text-brand-earth truncate max-w-[16rem]">
           {resolveFieldDisplay(
             recordId && latest.id ? recordId : undefined,
             latest.id ? `${field.name}[id=${latest.id}]` : field.name,
@@ -145,7 +158,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
   }
 
   if (value === undefined || value === null || value === '') {
-    return <span className="text-charcoal/20">—</span>;
+    return <span className="text-brand-earth">—</span>;
   }
 
   switch (field.type) {
@@ -172,11 +185,11 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
           )
         : [];
       if (cols.length === 0 || rows.length === 0) {
-        return <span className="text-charcoal/20">—</span>;
+        return <span className="text-brand-earth">—</span>;
       }
       const renderCell = (col: TableColumn, raw: unknown) => {
         if (raw === undefined || raw === null || raw === '') {
-          return <span className="text-charcoal/20">—</span>;
+          return <span className="text-brand-earth">—</span>;
         }
         if (col.type === 'dropdown') {
           const opt = col.options?.find((o) => o.value === raw);
@@ -186,9 +199,9 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       };
       return (
         <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse">
+          <table className="w-full text-[13px] border-collapse">
             <thead>
-              <tr className="text-charcoal/50">
+              <tr className="text-brand-earth">
                 {cols.map((c) => (
                   <th
                     key={c.id}
@@ -224,7 +237,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-copper/10 hover:bg-copper/20 text-copper text-xs font-bold transition-colors"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-copper/10 hover:bg-copper/20 text-copper text-[13px] font-bold transition-colors"
           title={href}
           dir="ltr"
         >
@@ -238,7 +251,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       const links = Array.isArray(value)
         ? value.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
         : [];
-      if (links.length === 0) return <span className="text-charcoal/20">—</span>;
+      if (links.length === 0) return <span className="text-brand-earth">—</span>;
       return (
         <div className="flex flex-wrap gap-1">
           {links.map((link, i) => {
@@ -250,7 +263,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-copper/10 hover:bg-copper/20 text-copper text-xs font-bold transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-copper/10 hover:bg-copper/20 text-copper text-[13px] font-bold transition-colors"
                 title={link}
                 dir="ltr"
               >
@@ -322,9 +335,9 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
           if (entry?.value !== undefined && entry?.value !== '') filled++;
         }
       }
-      if (total === 0) return <span className="text-charcoal/20">—</span>;
+      if (total === 0) return <span className="text-brand-earth">—</span>;
       return (
-        <span className="text-xs text-charcoal/60" dir="ltr">
+        <span className="text-[13px] text-brand-earth" dir="ltr">
           {filled}/{total} {isAr ? 'متغيرات' : 'vars'}
         </span>
       );
@@ -332,9 +345,9 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
 
     case 'templates_picker': {
       const ids = Array.isArray(value) ? (value as string[]) : [];
-      if (ids.length === 0) return <span className="text-charcoal/20">—</span>;
+      if (ids.length === 0) return <span className="text-brand-earth">—</span>;
       return (
-        <span className="text-xs text-charcoal/60" dir="ltr">
+        <span className="text-[13px] text-brand-earth" dir="ltr">
           {ids.length} {isAr ? 'قالب' : 'template' + (ids.length === 1 ? '' : 's')}
         </span>
       );
@@ -347,19 +360,19 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
         ? (gens as Record<string, { status?: string }>)
         : {};
       const total = Object.keys(map).length;
-      if (total === 0) return <span className="text-charcoal/20">—</span>;
+      if (total === 0) return <span className="text-brand-earth">—</span>;
       const done = Object.values(map).filter((g) => g?.status === 'complete').length;
       return (
-        <span className="text-xs text-charcoal/60" dir="ltr">
+        <span className="text-[13px] text-brand-earth" dir="ltr">
           {done}/{total} {isAr ? 'مكتمل' : 'done'}
         </span>
       );
     }
 
     case 'formula': {
-      if (isFormulaErrorValue(value)) return <span className="font-mono text-red-500 text-xs">{String(value)}</span>;
+      if (isFormulaErrorValue(value)) return <span className="font-mono text-red-500 text-[13px]">{String(value)}</span>;
       if (typeof value === 'boolean') return <span>{value ? (isAr ? 'نعم' : 'true') : (isAr ? 'لا' : 'false')}</span>;
-      const locale = isAr ? 'ar-SA' : 'en-SA';
+      const locale = isAr ? 'ar-SA-u-nu-latn' : 'en-SA';
       const formatted = formatFormulaValue(value as number | string, field, locale);
       return <span dir="ltr">{formatted}</span>;
     }
@@ -423,21 +436,21 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
 
     case 'range': {
       const str = formatRangeValue(field, value, isAr);
-      if (!str) return <span className="text-charcoal/20">—</span>;
+      if (!str) return <span className="text-brand-earth">—</span>;
       return <span dir="ltr">{str}</span>;
     }
 
     case 'currency': {
       const num = Number(value);
       if (isNaN(num)) return <span>{String(value)}</span>;
-      const formatted = num.toLocaleString(isAr ? 'ar-SA' : 'en-SA');
+      const formatted = num.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-SA');
       return <span>{formatted} {isAr ? 'ر.س' : 'SAR'}</span>;
     }
 
     case 'date': {
       try {
         const d = new Date(String(value));
-        return <span>{d.toLocaleDateString(isAr ? 'ar-SA' : 'en-GB')}</span>;
+        return <span>{d.toLocaleDateString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB')}</span>;
       } catch {
         return <span>{String(value)}</span>;
       }
@@ -448,8 +461,8 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
         const d = new Date(String(value));
         return (
           <span>
-            {d.toLocaleDateString(isAr ? 'ar-SA' : 'en-GB')}{' '}
-            {d.toLocaleTimeString(isAr ? 'ar-SA' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}
+            {d.toLocaleDateString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB')}{' '}
+            {d.toLocaleTimeString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}
           </span>
         );
       } catch {
@@ -482,7 +495,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
 
     case 'lookup': {
       if (!field.lookup_model_id || !field.lookup_display_field) {
-        return <span className="text-charcoal/30">—</span>;
+        return <span className="text-brand-earth">—</span>;
       }
       const linkedRecords = allRecords[field.lookup_model_id] ?? [];
       const displayFieldName = field.lookup_display_field;
@@ -494,8 +507,8 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       const renderOne = (id: string) => {
         const linkedRecord = rowById(linkedRecords, id);
         if (!linkedRecord) {
-          if (lookupTargetPending) return <span key={id} className="text-charcoal/30 text-xs">…</span>;
-          return <span key={id} className="text-charcoal/30 italic text-xs">{isAr ? 'سجل محذوف' : 'Deleted record'}</span>;
+          if (lookupTargetPending) return <span key={id} className="text-brand-earth text-[13px]">…</span>;
+          return <span key={id} className="text-brand-earth italic text-[13px]">{isAr ? 'سجل محذوف' : 'Deleted record'}</span>;
         }
         // Falls back through schema order and one lookup hop, so a POINTER row
         // (our_projects holds only a link to its master) reads as a name instead
@@ -503,7 +516,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
         // printing a fragment of its uuid as if it were one.
         const label = resolveLookupLabel(linkedRecord, displayFieldName, displayCtx);
         if (label === null) {
-          return <span key={id} className="text-charcoal/30 italic text-xs">{isAr ? 'سجل بلا اسم' : 'Unnamed record'}</span>;
+          return <span key={id} className="text-brand-earth italic text-[13px]">{isAr ? 'سجل بلا اسم' : 'Unnamed record'}</span>;
         }
         const text = label;
         // Lookup display fields are almost always names (project, developer,
@@ -516,7 +529,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       // Multi-select: chip list.
       if (field.is_multi || Array.isArray(value)) {
         const ids = Array.isArray(value) ? (value as unknown[]).filter((v): v is string => typeof v === 'string') : [];
-        if (ids.length === 0) return <span className="text-charcoal/20">—</span>;
+        if (ids.length === 0) return <span className="text-brand-earth">—</span>;
         return (
           <div className="flex flex-wrap gap-1">
             {ids.map((id) => (
@@ -533,7 +546,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       }
 
       // Single-select
-      if (typeof value !== 'string' || !value) return <span className="text-charcoal/30">—</span>;
+      if (typeof value !== 'string' || !value) return <span className="text-brand-earth">—</span>;
       return renderOne(value);
     }
 
@@ -560,7 +573,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       if (field.location_multi) {
         let deepest: LocationLevel | null = null;
         for (const lv of levels) if (idsOf(lv.key).length) deepest = lv;
-        if (!deepest) return <span className="text-charcoal/20">—</span>;
+        if (!deepest) return <span className="text-brand-earth">—</span>;
         const deepestLevel = deepest;
         const ids = idsOf(deepestLevel.key);
         return (
@@ -578,7 +591,7 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
         const id = idsOf(lv.key)[0];
         if (id) parts.push(nameFor(lv, id));
       }
-      if (parts.length === 0) return <span className="text-charcoal/30">—</span>;
+      if (parts.length === 0) return <span className="text-brand-earth">—</span>;
       return <span className="text-copper font-bold">{parts.join(isAr ? '، ' : ', ')}</span>;
     }
 
@@ -586,14 +599,14 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
       // Stored value is unit id(s); display each as its unit_code chip,
       // resolved against the units model (configurable, defaults to `units`).
       const unitModelId = field.unit_picker_unit_model_id ?? models.find((m) => m.name === 'units')?.id ?? null;
-      if (!unitModelId) return <span className="text-charcoal/20">—</span>;
+      if (!unitModelId) return <span className="text-brand-earth">—</span>;
       const unitRecords = allRecords[unitModelId] ?? [];
       const ids = Array.isArray(value)
         ? (value as unknown[]).filter((v): v is string => typeof v === 'string')
         : typeof value === 'string' && value
           ? [value]
           : [];
-      if (ids.length === 0) return <span className="text-charcoal/20">—</span>;
+      if (ids.length === 0) return <span className="text-brand-earth">—</span>;
       const labelFor = (id: string): string => {
         const r = rowById(unitRecords, id);
         if (!r) return isAr ? 'محذوف' : 'Deleted';
@@ -612,10 +625,10 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
     case 'assignee': {
       const { users } = useAppStore.getState();
       const assignedUser = users.find((u) => u.id === value);
-      if (!assignedUser) return <span className="text-charcoal/30 italic text-xs">{isAr ? 'غير معيّن' : 'Unassigned'}</span>;
+      if (!assignedUser) return <span className="text-brand-earth italic text-[13px]">{isAr ? 'غير معيّن' : 'Unassigned'}</span>;
       return (
         <span className="flex items-center gap-1.5 text-copper font-bold">
-          <span className="w-5 h-5 rounded-full bg-copper/10 flex items-center justify-center text-[10px]">
+          <span className="w-5 h-5 rounded-full bg-copper/10 flex items-center justify-center text-[13px]">
             {(isAr ? assignedUser.name_ar : assignedUser.name_en).charAt(0)}
           </span>
           {isAr ? assignedUser.name_ar : assignedUser.name_en}

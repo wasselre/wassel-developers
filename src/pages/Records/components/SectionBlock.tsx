@@ -67,7 +67,7 @@ function MirroredBadge({ isAr, tone = 'muted' }: { isAr: boolean; tone?: 'muted'
     tone === 'synced'
       ? 'bg-copper/10 text-copper/80'
       : tone === 'local'
-        ? 'bg-sand/35 text-charcoal/60'
+        ? 'bg-sand/35 text-brand-earth'
         : 'bg-chocolate/8 text-chocolate/70';
   const label =
     tone === 'synced'
@@ -148,7 +148,7 @@ export default function SectionBlock({
       </span>
       {section.is_base && <Shield size={13} className="text-copper/40" />}
       {section.is_mirrored && (
-        <span className="inline-flex items-center gap-1 text-[10px] text-copper/70 bg-copper/8 px-2 py-0.5 rounded-full font-bold">
+        <span className="inline-flex items-center gap-1 text-[13px] text-brand-earth bg-copper/8 px-2 py-0.5 rounded-full font-bold">
           <Link2 size={10} />
           {isAr ? 'منسوخ' : 'Mirrored'}
         </span>
@@ -169,7 +169,7 @@ export default function SectionBlock({
         <div className="section-block">
           {header}
           {!collapsed && (
-            <div className="px-6 pb-6 text-sm text-charcoal/40 italic">
+            <div className="px-6 pb-6 text-sm text-brand-earth italic">
               {isAr ? 'اختر السجل المرتبط أولاً لعرض البيانات هنا.' : 'Select the linked record first to view its data here.'}
             </div>
           )}
@@ -227,7 +227,7 @@ export default function SectionBlock({
         {header}
         {!collapsed && (
           <>
-            <div className="px-6 -mt-2 pb-2 text-[11px] text-charcoal/40">
+            <div className="px-6 -mt-2 pb-2 text-[13px] text-brand-earth">
               {isAr
                 ? `تعديلاتك تُحفظ على: ${isAr ? res.targetModel.label_ar : res.targetModel.label_en} / ${targetLabel}`
                 : `Edits save to: ${res.targetModel.label_en} / ${targetLabel}`}
@@ -288,7 +288,7 @@ export default function SectionBlock({
             if (fieldPerm === 'hidden') return [];
             if (!recordId) {
               return [(
-                <div key={field.id} className="col-span-12 text-[12px] text-charcoal/40 italic">
+                <div key={field.id} className="col-span-12 text-[13px] text-brand-earth italic">
                   {isAr ? 'احفظ السجل أولاً لعرض هذا القسم.' : 'Save the record first to view this section.'}
                 </div>
               )];
@@ -333,10 +333,10 @@ export default function SectionBlock({
               <div key={field.id} className={widthClass(field.width)}>
                 {renderReadOnly ? (
                   <div>
-                    <label className="text-[11px] font-bold text-charcoal/60 mb-1 block">
+                    <label className="records-label">
                       {isAr ? field.label_ar : field.label_en}
                     </label>
-                    <div className="form-input bg-sand/5 cursor-default opacity-80 **:pointer-events-none">
+                    <div className="records-readonly **:pointer-events-none">
                       <DynamicCell
                         field={field}
                         value={formData[field.name]}
@@ -427,7 +427,7 @@ export default function SectionBlock({
           if (res.status === 'sibling_missing' || res.status === 'sibling_not_lookup' ||
               res.status === 'target_model_missing' || res.status === 'target_section_missing') {
             return [(
-              <div key={field.id} className="col-span-12 text-[12px] text-amber-500 italic">
+              <div key={field.id} className="col-span-12 text-[13px] text-amber-500 italic">
                 <MirroredBadge isAr={isAr} />{' '}
                 <span className="ms-1.5">
                   {isAr ? 'إعدادات مرآة القسم غير مكتملة.' : 'Section mirror is not configured.'}
@@ -437,7 +437,7 @@ export default function SectionBlock({
           }
           if (res.status === 'sibling_not_selected') {
             return [(
-              <div key={field.id} className="col-span-12 text-[12px] text-charcoal/40 italic">
+              <div key={field.id} className="col-span-12 text-[13px] text-brand-earth italic">
                 <MirroredBadge isAr={isAr} />{' '}
                 <span className="ms-1.5">
                   {isAr ? 'اختر السجل المرتبط لعرض الحقول المنسوخة.' : 'Select the linked record to view mirrored fields.'}
@@ -447,7 +447,7 @@ export default function SectionBlock({
           }
           if (res.status === 'target_record_missing') {
             return [(
-              <div key={field.id} className="col-span-12 text-[12px] text-red-400 italic">
+              <div key={field.id} className="col-span-12 text-[13px] text-red-400 italic">
                 <MirroredBadge isAr={isAr} />{' '}
                 <span className="ms-1.5">
                   {isAr ? 'السجل المرتبط محذوف.' : 'The linked record has been deleted.'}
@@ -475,7 +475,7 @@ export default function SectionBlock({
             return (
               <div key={`${field.id}::${child.name}`} className={widthClass(child.width)}>
                 <div className="flex items-center gap-1.5 mb-1">
-                  <label className="text-[11px] font-bold text-charcoal/60 flex-1 truncate">
+                  <label className="text-[13px] font-bold text-brand-earth flex-1 truncate">
                     {isAr ? child.label_ar : child.label_en}
                   </label>
                   <MirroredBadge
@@ -497,7 +497,7 @@ export default function SectionBlock({
                     recordData={effective}
                   />
                 ) : (
-                  <div className="form-input bg-sand/5 cursor-default opacity-80 **:pointer-events-none">
+                  <div className="records-readonly **:pointer-events-none">
                     <DynamicCell
                       field={child}
                       value={effective[child.name]}

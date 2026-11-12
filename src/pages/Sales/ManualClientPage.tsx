@@ -253,12 +253,13 @@ export default function ManualClientPage() {
                 disabled={Boolean(saved)}
               />
             ) : (
-              <div className="flex flex-col gap-2">
+              <div className="standard-field flex flex-col gap-2">
                 <span className="text-base font-bold text-brand-shade">{t.project}</span>
                 <ChoiceButtons label={t.project} options={projectChoices.map((c) => ({ ...c, disabled: Boolean(saved) }))} value={projectValue} onChange={chooseProject} />
               </div>
             )}
-            <div className="flex flex-col gap-2">
+            {/* UI-SI-13: in the standard field's font (Tajawal), not the English page's Arial, with the standard hint. */}
+            <div className="standard-field flex flex-col gap-2">
               <span className="text-base font-bold text-brand-shade">{t.action}</span>
               <ChoiceButtons
                 label={t.action}
@@ -270,7 +271,7 @@ export default function ManualClientPage() {
                   if (value !== 'scheduled_call') setWhenError(undefined);
                 }}
               />
-              <p className="text-base text-brand-earth">{t.help}</p>
+              <p className="standard-field__hint">{t.help}</p>
             </div>
             {values.action === 'scheduled_call' && (
               <div className="flex flex-col gap-1">

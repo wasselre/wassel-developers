@@ -16,7 +16,10 @@ import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-forms-preview.html';
 const previewSource = '/src/dev/screens/forms/formsPreview.tsx';
-const SIZES = [[390, 844], [1366, 900]];
+// DESIGN_PHONE_WIDTH tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=<rate> slows the page (openSteadyPage).
+const PHONE_WIDTH = Number(process.env.DESIGN_PHONE_WIDTH || 390);
+const SIZES = [[PHONE_WIDTH, 844], [1366, 900]];
+const isPhone = (width) => width < 768;
 const LANGS = ['ar', 'en'];
 
 function browserExecutable() {
@@ -104,8 +107,8 @@ async function checkBasics(page, state, width, expectedMain) {
     const label = element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName;
     return [{ label, width: rect.width, height: rect.height }];
   }));
-  const tapFailures = controls.filter((control) => control.width < (width === 390 ? 44 : 0)
-    || control.height < (width === 390 ? 44 : 40));
+  const tapFailures = controls.filter((control) => control.width < (isPhone(width) ? 44 : 0)
+    || control.height < (isPhone(width) ? 44 : 40));
   if (tapFailures.length) {
     throw new Error(`${state}: tap-size ${tapFailures.map((control) => `${control.label} ${control.width}x${control.height}`).join(', ')}`);
   }
@@ -291,7 +294,7 @@ async function checkClientStates(browser, width, height) {
 
 async function checkClientReady(browser, width, height, lang) {
   const t = TEXT[lang];
-  const phone = width === 390;
+  const phone = isPhone(width);
   const label = `client-${width}-${lang}`;
   const opened = await openPage(browser, width, height, `?screen=client${langQuery(lang)}`);
   const { page } = opened;
@@ -299,6 +302,23 @@ async function checkClientReady(browser, width, height, lang) {
   if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
   if (await page.locator(`[dir="${lang === 'ar' ? 'rtl' : 'ltr'}"]`).count() === 0) throw new Error(`${label}: wrong direction`);
   const { controls, overflow, contrast } = await checkBasics(page, label, width, 1);
+  // UI-SI-13 / B2.1: every word of the form is in Tajawal, also where the app's English page is Arial (src/brand.css),
+  // which the preview's own frame would otherwise hide.
+  const fonts = await page.evaluate(() => {
+    const style = document.createElement('style');
+    style.dataset.appFont = '';
+    style.textContent = '.design-screens { font-family: Arial, Helvetica, sans-serif; }';
+    document.head.append(style);
+    const off = [];
+    const walker = document.createTreeWalker(document.querySelector('form'), NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue.trim();
+      if (text && !/^"?Tajawal/.test(getComputedStyle(node.parentElement).fontFamily)) off.push(text.slice(0, 40));
+    }
+    style.remove();
+    return off;
+  });
+  if (fonts.length) throw new Error(`${label}: text outside Tajawal under the app's English font: ${fonts.slice(0, 4).join(' | ')}`);
   if (await page.locator('select, input[type="date"], input[type="time"], input[type="datetime-local"]').count()) {
     throw new Error(`${label}: a browser dropdown or date box is still on the page`);
   }
@@ -354,13 +374,13 @@ async function checkClientReady(browser, width, height, lang) {
   await page.getByRole('button').filter({ hasText: lang === 'ar' ? 'عميل جديد آخر' : 'Another new client' }).click();
   await expectVisible(page.getByRole('heading', { level: 1, name: t.clientTitle }), `${label}: the form did not open again`);
   if (await textbox(page, t.name).inputValue() !== '') throw new Error(`${label}: the draft stayed after the save`);
-  console.log(`ok ${label}: one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes), save ${phone ? 'fixed at the bottom' : 'at the end of the form'}, save-time errors and focus, draft restore, call time picker, «${t.save}» → saved on the button → the client, same saved fields`);
+  console.log(`ok ${label}: one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes), form text in Tajawal, save ${phone ? 'fixed at the bottom' : 'at the end of the form'}, save-time errors and focus, draft restore, call time picker, «${t.save}» → saved on the button → the client, same saved fields`);
   await close(opened, label);
 }
 
 async function checkClientMore(browser) {
   // Back returns where the person came from.
-  let opened = await openPage(browser, 390, 844, '?screen=client');
+  let opened = await openPage(browser, PHONE_WIDTH, 844, '?screen=client');
   await opened.page.getByRole('button', { name: TEXT.ar.clients, exact: true }).click();
   await opened.page.waitForSelector('[data-destination="list"]', { timeout: 5000 });
   await close(opened, 'client-back');
@@ -439,13 +459,13 @@ async function checkVisitBasics(page, label, width, t) {
   await expectVisible(surface, `${label}: the pop-up did not open`);
   // The sheet's height below is measured too, so wait until it has finished opening before any measuring.
   await settle(page, label);
-  const kind = width === 390 ? 'sheet' : 'dialog';
+  const kind = isPhone(width) ? 'sheet' : 'dialog';
   if (!await page.locator(`.standard-overlay--${kind}`).count()) throw new Error(`${label}: not a ${kind}`);
   if (!(await surface.locator('h2').first().textContent()).includes(t.visitTitle)) throw new Error(`${label}: the title does not name the task`);
   if (await page.locator('select, input[type="date"], input[type="time"], input[type="datetime-local"]').count()) {
     throw new Error(`${label}: a browser dropdown or date box is still in the pop-up`);
   }
-  if (width === 390) {
+  if (isPhone(width)) {
     const tall = await surface.evaluate((element) => element.getBoundingClientRect().height / window.innerHeight);
     if (tall > 0.9 + 0.001) throw new Error(`${label}: the sheet is ${(tall * 100).toFixed(0)}% of the screen`);
   }
@@ -489,7 +509,7 @@ async function checkVisitTools(browser, width, height, lang) {
   for (const [key, value] of Object.entries(visitExpected)) if (visit?.data[key] !== value) throw new Error(`${label}: visit ${key} ${JSON.stringify(visit?.data[key])}`);
   if (!/\+03:00$/.test(visit.data.scheduled_datetime)) throw new Error(`${label}: visit time ${visit.data.scheduled_datetime} has no Riyadh offset`);
   if ('source_followup_id' in visit.data) throw new Error(`${label}: a Tools visit carries a follow-up`);
-  console.log(`ok ${label}: ${width === 390 ? 'bottom sheet' : 'centred card'}, one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes), errors under their boxes, known number named, walk-in created with the visit`);
+  console.log(`ok ${label}: ${isPhone(width) ? 'bottom sheet' : 'centred card'}, one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes), errors under their boxes, known number named, walk-in created with the visit`);
   await close(opened, label);
 
   // An existing client found by phone.
@@ -606,7 +626,7 @@ async function checkVisitChat(browser) {
   await close(opened, 'visit-chat');
 
   // Refusals say why in a banner inside the pop-up, which stays open with what was typed (P5.3).
-  opened = await openPage(browser, 390, 844, '?screen=visit&from=tools&save=refuse');
+  opened = await openPage(browser, PHONE_WIDTH, 844, '?screen=visit&from=tools&save=refuse');
   page = opened.page;
   const surface = page.locator('.standard-overlay__surface');
   await page.getByRole('radio', { name: t.newClient }).click();

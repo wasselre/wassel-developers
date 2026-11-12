@@ -589,9 +589,18 @@ async function checkVisitFollowup(browser, width, height, lang) {
   await expectVisible(surface.getByText(t.projectRequired, { exact: true }), `${label}: the disabled save has no reason under it`);
 
   // UI-5: with the default "now" off the picker's steps, it opens on the date step.
-  await surface.locator('.standard-date-time-picker [data-picker-trigger]').click();
-  const nowOnStep = await page.evaluate(() => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', minute: '2-digit' }).format(new Date())) % 15 === 0);
-  if (!nowOnStep && !await page.getByRole('button', { name: t.today }).first().isVisible()) throw new Error(`${label}: the picker did not open on the date step for an off-step time`);
+  // SH-R2-1: the on-step decision comes from the form's own default (the time written on its box when it opened), not
+  // from the clock at click time, and the date step is waited for rather than read at once.
+  const trigger = surface.locator('.standard-date-time-picker [data-picker-trigger]');
+  const shown = (await trigger.textContent()) ?? '';
+  const minute = shown.match(/\d{1,2}:(\d{2})/);
+  if (!minute) throw new Error(`${label}: the visit time box shows no time («${shown}»)`);
+  const nowOnStep = Number(minute[1]) % 15 === 0;
+  await trigger.click();
+  if (!nowOnStep) {
+    await page.getByRole('button', { name: t.today }).first().waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => { throw new Error(`${label}: the picker did not open on the date step for an off-step time (${minute[0]})`); });
+  }
   if (!nowOnStep) {
     await page.getByRole('button', { name: t.today }).first().click();
     // UI-1: on a computer the panel is whole inside the pop-up: «${t.confirmVisit}» is hit where it is drawn, without scrolling.

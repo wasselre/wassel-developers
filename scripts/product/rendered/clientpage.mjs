@@ -167,8 +167,8 @@ async function checkBasics(page, label, width, expectedMain) {
 }
 
 const T = {
-  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعاته المفتوحة (1)', retiredToast: 'أخفينا', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ' },
-  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'their open follow-ups (1) will be cancelled', retiredToast: 'Client retired', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ' },
+  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعة واحدة مفتوحة', cancels: 'تُلغى', retiredToast: 'أخفينا', cancel: 'إلغاء', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ' },
+  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'one open follow-up will be cancelled', cancels: 'cancelled', retiredToast: 'Client retired', cancel: 'Cancel', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ' },
 };
 
 /** The ready page: L2 order, the next step card, the contact actions in their place, tabs, tools and retire with undo. */
@@ -237,6 +237,9 @@ async function checkReady(page, origin, width, height, lang) {
   if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE) !== true) throw new Error(`${label}: retire did not change the client`);
   if (await page.locator('.standard-undo-bar').count()) throw new Error(`${label}: retire offers an undo it cannot keep`);
   if (!await page.locator('.client-page__chips').getByText(t.retired, { exact: true }).isVisible()) throw new Error(`${label}: the retired chip is missing`);
+  // R1: the result is said in the pinned message where the person works, on screen.
+  const done = page.locator('.client-page__notice--pinned');
+  if (!(await done.textContent()).includes(t.retiredToast) || !(await done.evaluate((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight; }))) throw new Error(`${label}: the retire result is not in the pinned message`);
 
   // Recording the call result opens the client's follow-up (as «المتابعة التالية» did), and back returns here.
   await next.getByRole('button', { name: t.record }).click();
@@ -257,6 +260,13 @@ async function checkVariants(page, origin, width, height, lang) {
   await page.locator('.client-page__next').waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-new`, width, 1);
   if ((await page.locator('button[data-tone="main"]:visible').textContent()).trim() !== t.newFollowup) throw new Error(`${label}-new: no next step should offer «${t.newFollowup}»`);
+  // R2: with no open follow-up the question leaves the follow-up clause out.
+  await page.getByRole('button', { name: t.tools }).click();
+  await page.getByRole('dialog').getByRole('button', { name: t.retire, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: t.retireAction }).waitFor({ state: 'visible' });
+  if ((await page.getByRole('dialog').textContent()).includes(t.cancels)) throw new Error(`${label}-new: the retire question mentions follow-ups the client does not have`);
+  await page.getByRole('dialog').getByRole('button', { name: t.cancel, exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
   // WhatsApp with no conversation yet opens the composer for this client (the existing launcher).
   const bar = page.locator(width === 390 ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
   await bar.getByRole('button', { name: t.contact[1] }).click();

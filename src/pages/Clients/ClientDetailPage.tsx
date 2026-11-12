@@ -68,7 +68,7 @@ const TEXT = {
     advancedHint: 'فتح نموذج السجل الكامل (تعديل وحذف)',
     retire: 'تقاعد',
     retireTitle: 'تقاعد هذا العميل؟',
-    retireConsequence: (n: number) => `سيُخفى العميل من القوائم والأعداد وتُلغى متابعاته المفتوحة (${n}). يظهر تلقائيًا إذا راسلنا.`,
+    retireConsequence: (n: number) => `سيُخفى العميل من القوائم والأعداد${n ? ` وتُلغى ${n === 1 ? 'متابعة واحدة مفتوحة' : n === 2 ? 'متابعتان مفتوحتان' : `${n} متابعات مفتوحة`}` : ''}. يظهر تلقائيًا إذا راسلنا.`,
     retireAction: 'تقاعد العميل',
     queued: 'لم يُؤكَّد الحفظ بعد: لا يوجد اتصال. سنحفظه عند عودة الاتصال.',
     notSaved: 'لم يُحفظ: لم نجد العميل. أعد تحميل الصفحة وحاول مرة أخرى.',
@@ -77,7 +77,7 @@ const TEXT = {
     noPhone: 'لا يوجد رقم جوال لهذا العميل.',
     noAppointment: 'لا يمكنك إضافة موعد: تحتاج صلاحية تعديل هذا العميل.',
     retiredDone: (name: string) => `أخفينا ${name} من القوائم والأعداد`,
-    unretiredDone: (name: string) => `أعدنا تنشيط ${name}`,
+    unretiredDone: (name: string) => `أعدنا تنشيط ${name}. التراجع يعيده متقاعدًا ويُلغي أي متابعة جديدة.`,
     followupCreated: 'تم إنشاء المتابعة',
     appointmentCreated: 'تم إنشاء الموعد',
     loading: 'جارٍ تحميل ملف العميل',
@@ -110,7 +110,7 @@ const TEXT = {
     advancedHint: 'Open the full record form (edit & delete)',
     retire: 'Retire',
     retireTitle: 'Retire this client?',
-    retireConsequence: (n: number) => `They will be hidden from lists and counts (not deleted), and their open follow-ups (${n}) will be cancelled. They will reappear automatically if they message us.`,
+    retireConsequence: (n: number) => `They will be hidden from lists and counts (not deleted)${n ? `, and ${n === 1 ? 'one open follow-up' : `${n} open follow-ups`} will be cancelled` : ''}. They will reappear automatically if they message us.`,
     retireAction: 'Retire the client',
     queued: 'Not confirmed yet: no connection. It will be saved when the connection is back.',
     notSaved: 'Not saved: the client was not found. Reload the page and try again.',
@@ -119,7 +119,7 @@ const TEXT = {
     noPhone: 'This client has no mobile number.',
     noAppointment: 'You cannot add an appointment: you need permission to edit this client.',
     retiredDone: (name: string) => `Client retired: ${name}`,
-    unretiredDone: (name: string) => `Client un-retired: ${name}`,
+    unretiredDone: (name: string) => `Client un-retired: ${name}. Undo retires them again and cancels any new follow-up.`,
     followupCreated: 'Follow-up created',
     appointmentCreated: 'Appointment created',
     loading: 'Loading the client',
@@ -139,6 +139,18 @@ function clientLookupSlug(modelId: string | undefined, models: ClientViewCtx['mo
 
 /** Follow-up states the database cancels when a client is retired (trigger records_cancel_followups_on_retire). */
 const OPEN_FOLLOWUP = new Set(['open', 'in_progress', 'scheduled']);
+
+/**
+ * Whether the retire trigger cancels this follow-up, read as the trigger reads it: `data->>'client_id'` equals the
+ * client's id as text, and `COALESCE(NULLIF(data->>'followup_status', ''), 'open')` is open, in progress or scheduled.
+ * `->>` gives a JSON string as itself and anything else as its JSON text, so only a plain string can match.
+ */
+export function cancelledOnRetire(data: Record<string, unknown>, clientId: string): boolean {
+  const text = (value: unknown) => (value === undefined || value === null ? null : typeof value === 'string' ? value : JSON.stringify(value));
+  if (text(data.client_id) !== clientId) return false;
+  const status = text(data.followup_status);
+  return OPEN_FOLLOWUP.has(status === null || status === '' ? 'open' : status);
+}
 
 /** The retirement fields as they are now, to put back exactly on undo (is_retired and every retired_* key). */
 function retirementFields(data: Record<string, unknown>): Record<string, unknown> {
@@ -324,18 +336,15 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       : t.notSaved;
   // The follow-ups the database will cancel on retire, counted from what the store holds.
   const openFollowups = client && followupsModelId
-    ? (records[followupsModelId] ?? []).filter((r) => {
-      const link = r.data[fuClientSlug ?? 'client_id'];
-      const linked = Array.isArray(link) ? link.includes(client.id) : link === client.id;
-      return linked && OPEN_FOLLOWUP.has(String(r.data.followup_status ?? 'open'));
-    }).length
+    ? (records[followupsModelId] ?? []).filter((r) => cancelledOnRetire(r.data, client.id)).length
     : 0;
   /** Retire cannot be undone (its open follow-ups are cancelled), so it asks first and says what is lost (P3.2). */
   const retire = async () => {
     if (!client) return;
     const result = await retireClient(client.id);
     if (result?.status !== 'saved') throw new UserFacingError(failure(result));
-    addToast(t.retiredDone(name), 'success');
+    // Said where the person is working: above the contact bar, or at the top of the side column (as F1).
+    setNotice(t.retiredDone(name));
   };
   /** Un-retire happens at once; «تراجع» puts back the exact retirement it replaced (P3.1, P5.2). */
   const unretire = async () => {

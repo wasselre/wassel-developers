@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UndoProvider } from '@/components/ui/standard/UndoProvider';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
-import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
+import ClientDetailPage, { cancelledOnRetire } from '@/pages/Clients/ClientDetailPage';
 import { wantsSentence, whenText } from '@/pages/Clients/components/tabs/OverviewTab';
 import type { ClientView } from '@/pages/Clients/lib/clientView';
 import {
@@ -196,5 +196,19 @@ describe('whenText (B6.8)', () => {
     expect(whenText('2026-11-11T21:12:00+03:00', 'en', now)).toMatch(/^Yesterday 9:12/);
     expect(whenText('2026-11-08T16:30:00+03:00', 'ar', now)).toBe('الأحد 8 نوفمبر · 4:30 م');
     expect(whenText(null, 'ar', now)).toBeNull();
+  });
+});
+
+describe('cancelledOnRetire (the retire trigger\'s count)', () => {
+  const id = 'c1';
+  it('matches data->>client_id as text and treats an empty status as open', () => {
+    expect(cancelledOnRetire({ client_id: id }, id)).toBe(true);
+    expect(cancelledOnRetire({ client_id: id, followup_status: '' }, id)).toBe(true);
+    expect(cancelledOnRetire({ client_id: id, followup_status: null }, id)).toBe(true);
+    expect(cancelledOnRetire({ client_id: id, followup_status: 'scheduled' }, id)).toBe(true);
+    expect(cancelledOnRetire({ client_id: id, followup_status: 'completed' }, id)).toBe(false);
+    expect(cancelledOnRetire({ client_id: [id] }, id)).toBe(false);
+    expect(cancelledOnRetire({ client: id }, id)).toBe(false);
+    expect(cancelledOnRetire({ client_id: 'other' }, id)).toBe(false);
   });
 });

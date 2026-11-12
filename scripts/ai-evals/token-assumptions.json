@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "method": "Measured fake-provider request/response character counts divided by 4 and rounded up. Inputs are measured on the revised fixtures and production builders. Agent cost assumes two model calls per case, including a tool round. Estimates exclude caching and are not incurred spend.",
+  "summaryPromptCharacterBudget": 55000,
+  "agent": {
+    "modelCallsPerCase": 2,
+    "meanModelInputTokens": 3140,
+    "expectedOutputTokensPerCall": 17,
+    "meanJudgeInputTokens": 194,
+    "measuredModelCalls": 92,
+    "measuredCases": 64,
+    "maxProductionOutputTokens": 4000
+  },
+  "summary": {
+    "modelCallsPerCase": 1,
+    "meanModelInputTokens": 813,
+    "expectedOutputTokensPerCall": 39,
+    "meanJudgeInputTokens": 559,
+    "measuredModelCalls": 30,
+    "measuredCases": 30,
+    "maxProductionOutputTokens": 1500
+  },
+  "files": {
+    "modelCallsPerCase": 1,
+    "meanModelInputTokens": 853,
+    "expectedOutputTokensPerCall": 45,
+    "meanJudgeInputTokens": 258,
+    "measuredModelCalls": 100,
+    "measuredCases": 100,
+    "maxProductionOutputTokens": 800
+  }
+}

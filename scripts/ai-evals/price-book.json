@@ -31,7 +31,6 @@
       "outputPerM": 0.5,
       "cacheReadPerM": 0.01,
       "cacheWritePerM": 0.125,
-      "promptTokensAbove": 0,
       "upperBand": {
         "promptTokensAbove": 100000,
         "inputPerM": 0.5,

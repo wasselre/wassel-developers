@@ -1,6 +1,12 @@
 {
   "schemaVersion": 1,
   "synthetic": true,
+  "review": {
+    "status": "pending",
+    "approver": null,
+    "date": null,
+    "scope": "agent, summary and files sets; live runs stay blocked until an operator/owner records approval here"
+  },
   "description": "Fully fictional evaluation catalogue. No real developer, project, person, price or availability is represented.",
   "projects": [
     {

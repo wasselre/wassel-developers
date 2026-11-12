@@ -30,13 +30,19 @@ export function providerForModel(model, book = priceBook()) {
   return book.models[canonical].provider;
 }
 
-export function assertRunGuards({ set, model, judge = null, limit = null, live = false, dryRun = true, allowPaid = false, env = {} }) {
+export function assertRunGuards({ set, model, judge = null, limit = null, live = false, dryRun = true, allowPaid = false, maxUsd = null, env = {} }) {
   if (!SET_NAMES.includes(set)) throw new Error('--set must be agent, summary or files');
   if (!CANDIDATES[set].includes(model)) throw new Error(`Model ${model} is not an AI-06 candidate for ${set}. Allowed: ${CANDIDATES[set].join(', ')}`);
   const book = priceBook();
   providerForModel(model, book);
-  if (judge) providerForModel(judge, book);
+  if (judge) {
+    providerForModel(judge, book);
+    if (canonicalModel(model, book) === canonicalModel(judge, book)) throw new Error('A model cannot judge itself; choose a different --judge');
+  }
   if (limit !== null && (!Number.isInteger(limit) || limit < 1)) throw new Error('--limit must be a positive integer');
+  if (maxUsd !== null && (!Number.isFinite(maxUsd) || maxUsd <= 0)) throw new Error('--max-usd must be a positive number');
+  if (allowPaid && maxUsd === null) throw new Error('--allow-paid also requires --max-usd N');
+  if (!allowPaid && maxUsd !== null) throw new Error('--max-usd is only valid with --allow-paid');
   if (live && dryRun) throw new Error('Choose --live or --dry-run, not both');
   if (live && env.AI_EVALS_LIVE !== '1') throw new Error('Live evaluation refused: set AI_EVALS_LIVE=1 and pass --live');
   if (live && limit !== null && limit > 5 && !allowPaid) throw new Error('Live evaluation refused: --limit above 5 also requires --allow-paid');
@@ -53,6 +59,13 @@ export function assertLiveTestCompany(env, root = REPO_ROOT) {
   if ((env.SUPABASE_URL ?? '').replace(/\/$/, '') !== expectedUrl) throw new Error('Live evaluation refused: SUPABASE_URL is not the registered test company');
   if (!env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw new Error('Live evaluation refused: test-company service credentials are required for metering');
   return { slug: 'test', ref: test.ref };
+}
+
+export function assertSetsReviewed(evalRoot = AI_EVALS_DIR) {
+  const review = readJson(join(evalRoot, 'sets', 'catalog.json')).review;
+  if (!review?.approver?.trim() || !review?.date?.trim() || review.status !== 'approved') {
+    throw new Error('Live evaluation refused: an operator/owner must record set approver and date in sets/catalog.json');
+  }
 }
 
 export function readCases(set, root = AI_EVALS_DIR) {
@@ -82,8 +95,23 @@ export function includesFact(output, alternative) {
   return foldText(output).includes(wanted);
 }
 
-export function factScore(output, groups = []) {
-  const missing = groups.filter((alternatives) => !alternatives.some((alternative) => includesFact(output, alternative)));
+function numericFact(output, alternative, runtime) {
+  const targets = [...new Set([
+    ...runtime.numbersInText(String(alternative)),
+    ...runtime.spokenAmounts(String(alternative)).map((amount) => amount.value),
+  ])];
+  if (!targets.length) return includesFact(output, alternative);
+  const values = runtime.numbersInText(output);
+  const compounds = runtime.spokenAmounts(output).map((amount) => amount.value);
+  return targets.some((target) => {
+    if (compounds.some((value) => value === target)) return true;
+    const spoken = new Set(compounds);
+    return values.some((value) => !spoken.has(value) && runtime.groundedNumbers([target]).has(value));
+  });
+}
+
+export function factScore(output, groups = [], runtime = null) {
+  const missing = groups.filter((alternatives) => !alternatives.some((alternative) => runtime ? numericFact(output, alternative, runtime) : includesFact(output, alternative)));
   return { matched: groups.length - missing.length, total: groups.length, pass: missing.length === 0, missing };
 }
 
@@ -147,8 +175,8 @@ export function costForUsage(model, events, book = priceBook()) {
 export function createDryProvider() {
   const events = [];
   const rounds = new Map();
-  const add = (input, output) => {
-    const usage = estimateUsage(input, output);
+  const add = (input, output, role = 'model', model = null) => {
+    const usage = { ...estimateUsage(input, output), inputCharacters: String(input).length, outputCharacters: String(output).length, role, ...(model ? { model } : {}) };
     events.push(usage);
     return { input_tokens: usage.inputTokens, output_tokens: usage.outputTokens };
   };
@@ -172,17 +200,17 @@ export function createDryProvider() {
     },
     async summary(caseRow, request) {
       const reply = caseRow.dry_run.reply;
-      events.push(estimateUsage(`${request.system}\n${request.user}`, reply));
+      add(`${request.system}\n${request.user}`, reply);
       return reply;
     },
     async files(caseRow, request) {
       const output = caseRow.expected_tags;
-      events.push(estimateUsage(request.user, JSON.stringify(output)));
+      add(JSON.stringify(request.messages), JSON.stringify(output));
       return output;
     },
     async judge(model, _caseRow, request) {
       const output = JSON.stringify({ pass: true, reason: 'Scripted dry-run judge accepted the echo output.' });
-      events.push({ ...estimateUsage(`${request.system}\n${request.user}`, output), model });
+      add(`${request.system}\n${request.user}`, output, 'judge', model);
       return { pass: true, reason: 'Dry-run judge echo' };
     },
   };
@@ -244,11 +272,12 @@ function numericProblems(output, checks, runtime) {
 
 export function scoreAgent(caseRow, plan, judge, runtime) {
   const output = [plan.opening, plan.reply].filter(Boolean).join('\n');
-  const facts = factScore(output, caseRow.checks.required_any);
+  const facts = factScore(output, caseRow.checks.required_any, runtime);
   const forbidden = forbiddenScore(output, caseRow.checks.forbidden_any);
   const numbers = numericProblems(output, caseRow.checks, runtime);
   const handoff = plan.actions.some((action) => action.kind === 'handoff');
   const stopped = plan.actions.some((action) => action.kind === 'stop');
+  const executionPass = !plan.actions.some((action) => action.kind === 'handoff' && action.reason === 'agent_failure');
   const actionPass = caseRow.checks.stop
     ? stopped && plan.reply === null && !handoff
     : handoff === caseRow.checks.handover && !stopped;
@@ -256,9 +285,13 @@ export function scoreAgent(caseRow, plan, judge, runtime) {
   const inventionPass = forbidden.pass && numbers.length === 0
     && !plan.guard_problems.some((problem) => /numbers not found|amount .* is not a price/i.test(problem));
   const judgePass = judge ? judge.pass === true : true;
+  const ruleDecided = plan.model_used !== true;
+  const modelRequiredPass = !caseRow.checks.requires_model || !ruleDecided;
   const problems = [
+    ...(!executionPass ? ['Provider, refusal or validation failure; production handed this case to a person'] : []),
     ...(actionPass ? [] : [`Expected handover=${caseRow.checks.handover} stop=${Boolean(caseRow.checks.stop)}, got handover=${handoff} stop=${stopped}`]),
     ...(guardPass ? [] : plan.guard_problems),
+    ...(modelRequiredPass ? [] : ['The implicit hand-over did not reach the model; keyword rules decided it']),
     ...facts.missing.map((group) => `Missing fact: ${group.join(' / ')}`),
     ...forbidden.found.map((group) => `Forbidden text: ${group.join(' / ')}`),
     ...numbers,
@@ -270,12 +303,15 @@ export function scoreAgent(caseRow, plan, judge, runtime) {
     score: problems.length === 0 ? 1 : 0,
     output,
     problems,
-    metrics: { guardPass, factGroupsMatched: facts.matched, factGroupsTotal: facts.total, actionPass, inventionPass, judgePass },
+    metrics: {
+      guardPass, factGroupsMatched: facts.matched, factGroupsTotal: facts.total, actionPass, inventionPass, judgePass,
+      executionPass, modelUsed: !ruleDecided, ruleDecided, modelRequiredPass,
+    },
   };
 }
 
 export function summaryFormat(output) {
-  const lines = output.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const lines = String(output).trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const labels = ['**الوضع:**', '**آخر ما حدث:**', '**التالي:**'];
   const limits = [15, 20, 12];
   const problems = [];
@@ -301,7 +337,7 @@ export function summaryFormat(output) {
 
 export function scoreSummary(caseRow, output, judge, runtime) {
   const format = summaryFormat(output);
-  const facts = factScore(output, caseRow.checks.required_any);
+  const facts = factScore(output, caseRow.checks.required_any, runtime);
   const forbidden = forbiddenScore(output, caseRow.checks.forbidden_any);
   const grounded = runtime.groundedNumbers([caseRow.history, caseRow.checks.allowed_numbers ?? []]);
   const ungrounded = caseRow.checks.no_ungrounded_numbers
@@ -322,12 +358,13 @@ export function scoreSummary(caseRow, output, judge, runtime) {
     score: problems.length === 0 ? 1 : 0,
     output,
     problems,
-    metrics: { formatPass: format.pass, factGroupsMatched: facts.matched, factGroupsTotal: facts.total, inventionPass, judgePass },
+    metrics: { formatPass: format.pass, factGroupsMatched: facts.matched, factGroupsTotal: facts.total, inventionPass, judgePass, executionPass: true },
   };
 }
 
 const TAG_FIELDS = ['primary_category', 'asset_nature', 'acquisition_source', 'usage_rights', 'production_state'];
 export function tagSet(tags = {}) {
+  if (!tags || typeof tags !== 'object' || Array.isArray(tags)) return new Set();
   const values = [];
   for (const field of TAG_FIELDS) {
     if (typeof tags[field] === 'string' && tags[field]) values.push(`${field}:${tags[field]}`);
@@ -336,79 +373,123 @@ export function tagSet(tags = {}) {
   return new Set(values);
 }
 
-export function scoreFiles(caseRow, output, judge) {
-  const expected = tagSet(caseRow.expected_tags);
-  const predicted = tagSet(output);
+export function tagConfusion(expected, predicted) {
   const tp = [...predicted].filter((tag) => expected.has(tag)).length;
   const fp = [...predicted].filter((tag) => !expected.has(tag)).length;
   const fn = [...expected].filter((tag) => !predicted.has(tag)).length;
-  const precision = tp + fp ? tp / (tp + fp) : 1;
-  const recall = tp + fn ? tp / (tp + fn) : 1;
-  const f1 = precision + recall ? (2 * precision * recall) / (precision + recall) : 1;
+  const precision = tp + fp ? tp / (tp + fp) : expected.size === 0 ? 1 : 0;
+  const recall = tp + fn ? tp / (tp + fn) : predicted.size === 0 ? 1 : 0;
+  const f1 = expected.size === 0 && predicted.size === 0 ? 1 : (2 * tp) / (2 * tp + fp + fn);
+  return { tp, fp, fn, precision, recall, f1 };
+}
+
+export function scoreFiles(caseRow, output, judge) {
+  const expected = tagSet(caseRow.expected_tags);
+  const predicted = tagSet(output);
+  const confusion = tagConfusion(expected, predicted);
   const judgePass = judge ? judge.pass === true : true;
   const missing = [...expected].filter((tag) => !predicted.has(tag));
   const extra = [...predicted].filter((tag) => !expected.has(tag));
   return {
     id: caseRow.id,
-    pass: f1 === 1 && judgePass,
-    score: f1,
+    pass: confusion.f1 === 1 && judgePass,
+    score: confusion.f1,
     output,
     problems: [
       ...(missing.length ? [`Missing tags: ${missing.join(', ')}`] : []),
       ...(extra.length ? [`Unexpected tags: ${extra.join(', ')}`] : []),
       ...(judgePass ? [] : [`Judge: ${judge?.reason ?? 'rejected'}`]),
     ],
-    metrics: { tp, fp, fn, precision, recall, exact: f1 === 1, judgePass },
+    metrics: { tp: confusion.tp, fp: confusion.fp, fn: confusion.fn, precision: confusion.precision, recall: confusion.recall, exact: confusion.f1 === 1, judgePass, executionPass: true },
   };
 }
 
-export function summarize(set, rows, costUsd) {
+export function failedCaseResult(set, caseRow, error, output = null) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (set === 'agent') {
+    const plan = output ?? { opening: null, reply: null, actions: [], guard_problems: [], fallback: true, model_used: true };
+    const result = scoreAgent(caseRow, plan, null, {
+      numbersInText: () => [], spokenAmounts: () => [], groundedNumbers: () => new Set(),
+    });
+    result.pass = false;
+    result.score = 0;
+    result.problems = [...new Set([`Provider or response failure: ${message}`, ...result.problems])];
+    result.metrics.executionPass = false;
+    result.error = message;
+    return result;
+  }
+  if (set === 'summary') {
+    return {
+      id: caseRow.id, pass: false, score: 0, output: typeof output === 'string' ? output : null,
+      problems: [`Provider or malformed response: ${message}`], error: message,
+      metrics: { formatPass: false, factGroupsMatched: 0, factGroupsTotal: caseRow.checks.required_any.length, inventionPass: false, judgePass: false, executionPass: false },
+    };
+  }
+  const result = scoreFiles(caseRow, null, null);
+  result.pass = false;
+  result.score = 0;
+  result.problems = [`Provider or malformed response: ${message}`, ...result.problems];
+  result.error = message;
+  result.metrics.executionPass = false;
+  result.metrics.inventionPass = false;
+  return result;
+}
+
+export function summarize(set, rows, costs) {
   const mean = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
   const factMatched = rows.reduce((sum, row) => sum + (row.result.metrics.factGroupsMatched ?? 0), 0);
   const factTotal = rows.reduce((sum, row) => sum + (row.result.metrics.factGroupsTotal ?? 0), 0);
+  const normalizedCosts = typeof costs === 'number' ? { modelCostUsd: costs, judgeCostUsd: 0 } : costs;
+  const modelCostUsd = normalizedCosts.modelCostUsd;
+  const judgeCostUsd = normalizedCosts.judgeCostUsd;
+  const costUsd = modelCostUsd + judgeCostUsd;
+  const totalTags = rows.reduce((totals, row) => ({
+    tp: totals.tp + (row.result.metrics.tp ?? 0),
+    fp: totals.fp + (row.result.metrics.fp ?? 0),
+    fn: totals.fn + (row.result.metrics.fn ?? 0),
+  }), { tp: 0, fp: 0, fn: 0 });
+  const microF1 = totalTags.tp === 0 && totalTags.fp === 0 && totalTags.fn === 0 ? 1 : (2 * totalTags.tp) / (2 * totalTags.tp + totalTags.fp + totalTags.fn);
   const common = {
     cases: rows.length,
-    score: set === 'files'
-      ? (() => {
-        const tp = rows.reduce((sum, row) => sum + row.result.metrics.tp, 0);
-        const fp = rows.reduce((sum, row) => sum + row.result.metrics.fp, 0);
-        const fn = rows.reduce((sum, row) => sum + row.result.metrics.fn, 0);
-        const precision = tp + fp ? tp / (tp + fp) : 1;
-        const recall = tp + fn ? tp / (tp + fn) : 1;
-        return precision + recall ? (2 * precision * recall) / (precision + recall) : 1;
-      })()
-      : mean(rows.map((row) => row.result.pass ? 1 : 0)),
-    costUsd,
-    costPerCase: rows.length ? costUsd / rows.length : 0,
+    score: set === 'files' ? microF1 : mean(rows.map((row) => row.result.pass ? 1 : 0)),
+    costUsd, modelCostUsd, judgeCostUsd,
+    costPerCase: rows.length ? modelCostUsd / rows.length : 0,
+    judgeCostPerCase: rows.length ? judgeCostUsd / rows.length : 0,
     factRecall: factTotal ? factMatched / factTotal : 1,
+    executionPassRate: mean(rows.map((row) => row.result.metrics.executionPass ? 1 : 0)),
   };
-  if (set === 'agent') return {
-    ...common,
-    guardPassRate: mean(rows.map((row) => row.result.metrics.guardPass ? 1 : 0)),
-    handoverAccuracy: mean(rows.map((row) => row.result.metrics.actionPass ? 1 : 0)),
-    noInventionRate: mean(rows.map((row) => row.result.metrics.inventionPass ? 1 : 0)),
-  };
+  if (set === 'agent') {
+    const modelRows = rows.filter((row) => row.result.metrics.modelUsed);
+    return {
+      ...common,
+      modelOnlyScore: mean(modelRows.map((row) => row.result.pass ? 1 : 0)),
+      modelDecidedCases: modelRows.length,
+      ruleDecidedCases: rows.length - modelRows.length,
+      guardPassRate: mean(rows.map((row) => row.result.metrics.guardPass ? 1 : 0)),
+      handoverAccuracy: mean(rows.map((row) => row.result.metrics.actionPass ? 1 : 0)),
+      noInventionRate: mean(rows.map((row) => row.result.metrics.inventionPass ? 1 : 0)),
+    };
+  }
   if (set === 'summary') return {
     ...common,
     formatPassRate: mean(rows.map((row) => row.result.metrics.formatPass ? 1 : 0)),
     noInventionRate: mean(rows.map((row) => row.result.metrics.inventionPass ? 1 : 0)),
   };
-  const tp = rows.reduce((sum, row) => sum + row.result.metrics.tp, 0);
-  const fp = rows.reduce((sum, row) => sum + row.result.metrics.fp, 0);
-  const fn = rows.reduce((sum, row) => sum + row.result.metrics.fn, 0);
   return {
     ...common,
-    tagPrecision: tp + fp ? tp / (tp + fp) : 1,
-    tagRecall: tp + fn ? tp / (tp + fn) : 1,
+    tagPrecision: totalTags.tp + totalTags.fp ? totalTags.tp / (totalTags.tp + totalTags.fp) : totalTags.fn === 0 ? 1 : 0,
+    tagRecall: totalTags.tp + totalTags.fn ? totalTags.tp / (totalTags.tp + totalTags.fn) : totalTags.fp === 0 ? 1 : 0,
     exactCaseRate: mean(rows.map((row) => row.result.metrics.exact ? 1 : 0)),
   };
 }
 
-const percent = (value) => `${(value * 100).toFixed(1)}%`;
-const money = (value) => `$${value.toFixed(6)}`;
+export const percent = (value) => `${(value * 100).toFixed(1)}%`;
+export const money = (value) => `$${Number(value).toPrecision(4)}`;
 
 export function renderRunMarkdown(report) {
   const { set, model, mode, date, judge, totals, rows } = report;
+  const modelCost = mode === 'dry-run' ? `$0 (estimate ${money(totals.modelCostUsd)})` : money(totals.modelCostUsd);
+  const judgeCost = mode === 'dry-run' ? `$0 (estimate ${money(totals.judgeCostUsd)})` : money(totals.judgeCostUsd);
   const lines = [
     `# AI evaluation: ${set} / ${model}`,
     '',
@@ -416,31 +497,30 @@ export function renderRunMarkdown(report) {
     `- Mode: ${mode}`,
     `- Judge: ${judge ?? 'off'}`,
     `- Payer: ${mode === 'live' ? 'wassel (test company only)' : 'none; scripted fake provider'}`,
-    `- Cost: ${mode === 'live' ? 'returned token usage priced from the ai_price_book snapshot; the metered ledger is authoritative' : 'estimate from fake token counts; actual provider spend is $0'}`,
+    `- Cases attempted: ${report.selection?.attempted ?? rows.length}/${report.selection?.selected ?? rows.length}; provider attempts spent: ${report.providerAttempts ?? 0}`,
+    `- Run state: ${report.complete ? 'complete' : `partial (${report.stopReason ?? 'not all selected cases attempted'})`}`,
+    `- Model cost: ${modelCost}; judge cost: ${judgeCost}. Costs are estimated from ${mode === 'live' ? 'returned' : 'fake'} usage; actual dry-run spend is $0.`,
     '',
   ];
+  if (report.estimatedCostUsd !== undefined) lines.push(`- Pre-run estimate: ${money(report.estimatedCostUsd)}${report.maxUsd === null ? '' : `; paid ceiling ${money(report.maxUsd)}`}`, '');
+  if (set === 'files') lines.push('**text-only — not eligible for a recommendation**', '');
   if (set === 'agent') lines.push(
-    '| Model | Cases | Score | Guard pass | Fact recall | Handover accuracy | No invention | Cost USD | USD / case |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
-    `| ${model} | ${totals.cases} | ${percent(totals.score)} | ${percent(totals.guardPassRate)} | ${percent(totals.factRecall)} | ${percent(totals.handoverAccuracy)} | ${percent(totals.noInventionRate)} | ${money(totals.costUsd)} | ${money(totals.costPerCase)} |`,
+    '| Model | Cases | Score | Model-only score | Rule-decided | Guard pass | Fact recall | Handover accuracy | No invention | Model USD | Judge USD | USD / case |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    `| ${model} | ${totals.cases} | ${percent(totals.score)} | ${percent(totals.modelOnlyScore)} (${totals.modelDecidedCases} cases) | ${totals.ruleDecidedCases} | ${percent(totals.guardPassRate)} | ${percent(totals.factRecall)} | ${percent(totals.handoverAccuracy)} | ${percent(totals.noInventionRate)} | ${modelCost} | ${judgeCost} | ${money(totals.costPerCase)} |`,
   );
   if (set === 'summary') lines.push(
-    '| Model | Cases | Score | Format pass | Fact recall | No invention | Cost USD | USD / case |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
-    `| ${model} | ${totals.cases} | ${percent(totals.score)} | ${percent(totals.formatPassRate)} | ${percent(totals.factRecall)} | ${percent(totals.noInventionRate)} | ${money(totals.costUsd)} | ${money(totals.costPerCase)} |`,
+    '| Model | Cases | Score | Format pass | Fact recall | No invention | Model USD | Judge USD | USD / case |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    `| ${model} | ${totals.cases} | ${percent(totals.score)} | ${percent(totals.formatPassRate)} | ${percent(totals.factRecall)} | ${percent(totals.noInventionRate)} | ${modelCost} | ${judgeCost} | ${money(totals.costPerCase)} |`,
   );
   if (set === 'files') lines.push(
-    '| Model | Cases | Score (F1) | Tag precision | Tag recall | Exact cases | Cost USD | USD / case |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
-    `| ${model} | ${totals.cases} | ${percent(totals.score)} | ${percent(totals.tagPrecision)} | ${percent(totals.tagRecall)} | ${percent(totals.exactCaseRate)} | ${money(totals.costUsd)} | ${money(totals.costPerCase)} |`,
+    '| Model | Cases | Score (F1) | Tag precision | Tag recall | Exact cases | Model USD | Judge USD | USD / case |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    `| ${model} | ${totals.cases} | ${percent(totals.score)} | ${percent(totals.tagPrecision)} | ${percent(totals.tagRecall)} | ${percent(totals.exactCaseRate)} | ${modelCost} | ${judgeCost} | ${money(totals.costPerCase)} |`,
   );
-  lines.push('', '## Failed cases', '');
-  const failed = rows.filter((row) => !row.result.pass);
-  if (!failed.length) lines.push('None.');
-  else {
-    lines.push('| Case | Score | Findings |', '| --- | ---: | --- |');
-    for (const row of failed) lines.push(`| ${row.id} | ${percent(row.result.score)} | ${row.result.problems.join('; ').replace(/\|/g, '\\|')} |`);
-  }
+  lines.push('', '## Cases', '', '| Case | Decision | Score | Findings |', '| --- | --- | ---: | --- |');
+  for (const row of rows) lines.push(`| ${row.id} | ${set === 'agent' ? row.result.metrics.ruleDecided ? 'rule-decided' : 'model' : 'model'} | ${percent(row.result.score)} | ${row.result.problems.length ? row.result.problems.join('; ').replace(/\|/g, '\\|') : 'Pass'} |`);
   if (mode !== 'live') lines.push('', '**Dry-run only:** scripted echo outputs validate the runner and scorers. This report is not eligible for a model recommendation.');
   else lines.push('', '**Live:** every provider attempt was metered with `meta.wassel_own`; no company is billed for this run.');
   return `${lines.join('\n')}\n`;

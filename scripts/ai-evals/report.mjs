@@ -2,9 +2,10 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { AI_EVALS_DIR, SET_NAMES, readJson, riyadhDate } from './core.mjs';
+import { AI_EVALS_DIR, SET_NAMES, canonicalModel, money, percent, readJson, riyadhDate } from './core.mjs';
 
-export const EXPECTED_CASES = { agent: 50, summary: 30, files: 100 };
+export const EXPECTED_CASES = { agent: 64, summary: 30, files: 100 };
+export const CURRENT_MODELS = { agent: 'claude-opus-5-5', summary: 'kimi-k3', files: 'claude-haiku-4-5' };
 export const JOB_LABELS = {
   agent: 'WhatsApp buyer agent',
   summary: 'Three-line client summaries',
@@ -12,21 +13,23 @@ export const JOB_LABELS = {
 };
 
 function validateRun(run, source = 'report') {
-  if (!run || run.schemaVersion !== 1 || !SET_NAMES.includes(run.set)
+  if (!run || ![1, 2].includes(run.schemaVersion) || !SET_NAMES.includes(run.set)
     || typeof run.model !== 'string' || !['live', 'dry-run'].includes(run.mode)
     || !Array.isArray(run.rows) || !run.totals || run.totals.cases !== run.rows.length
     || !Number.isFinite(run.totals.costUsd) || run.totals.costUsd < 0
     || typeof run.date !== 'string' || typeof run.generatedAt !== 'string'
-    || Number.isNaN(Date.parse(run.generatedAt))) {
+    || Number.isNaN(Date.parse(run.generatedAt))
+    || (run.mode === 'live' && (run.liveCompany !== 'test' || run.payer !== 'wassel'))) {
     throw new Error(`${source} is not a valid AI-06 run report`);
   }
-  return run;
+  return { ...run, model: canonicalModel(run.model) ?? run.model, judge: run.judge ? canonicalModel(run.judge) ?? run.judge : null };
 }
 
-function latestRuns(runs) {
+export function latestRuns(runs, { completeLiveOnly = false } = {}) {
   const latest = new Map();
   runs.forEach((run, index) => {
-    const key = `${run.set}\0${run.model}`;
+    if (completeLiveOnly && (run.mode !== 'live' || run.complete !== true)) return;
+    const key = `${run.set}\0${run.model}\0${completeLiveOnly ? 'live' : run.mode}`;
     const previous = latest.get(key);
     if (!previous || run.generatedAt > previous.run.generatedAt
       || (run.generatedAt === previous.run.generatedAt && index > previous.index)) {
@@ -47,22 +50,30 @@ export function thresholdFailures(run, thresholds) {
   });
 }
 
-const percent = (value) => `${(value * 100).toFixed(1)}%`;
-const money = (value) => `$${value.toFixed(6)}`;
 const cell = (value) => String(value).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+const signedMoney = (value) => `${value >= 0 ? '+' : '−'}${money(Math.abs(value))}`;
 
 export function buildOwnerReport(runs, options = {}) {
   const thresholds = options.thresholds ?? readJson(join(AI_EVALS_DIR, 'thresholds.json'));
   const expectedCases = options.expectedCases ?? EXPECTED_CASES;
   const now = options.now ?? new Date();
   const validated = runs.map((run) => validateRun(run));
-  const rows = latestRuns(validated).map((run) => {
+  const decisionRuns = latestRuns(validated, { completeLiveOnly: true });
+  const displayRuns = latestRuns(validated);
+  const comparedRuns = [...displayRuns, ...decisionRuns.filter((run) => !displayRuns.includes(run))];
+  const rows = comparedRuns.map((run) => {
     const failures = thresholdFailures(run, thresholds);
-    const complete = run.totals.cases === expectedCases[run.set];
-    const eligible = run.mode === 'live' && complete;
+    const complete = run.complete === true;
+    const eligible = run.mode === 'live' && complete && run.set !== 'files'
+      && decisionRuns.includes(run);
+    const modelCostUsd = run.totals.modelCostUsd ?? run.totals.costUsd;
+    const judgeCostUsd = run.totals.judgeCostUsd ?? 0;
+    const baseline = decisionRuns.find((candidate) => candidate.set === run.set && candidate.model === CURRENT_MODELS[run.set]);
+    const baselineCost = baseline ? (baseline.totals.modelCostUsd ?? baseline.totals.costUsd) / baseline.totals.cases : null;
     return {
       set: run.set,
       model: run.model,
+      currentModel: CURRENT_MODELS[run.set],
       mode: run.mode,
       date: run.date,
       generatedAt: run.generatedAt,
@@ -70,37 +81,64 @@ export function buildOwnerReport(runs, options = {}) {
       cases: run.totals.cases,
       expectedCases: expectedCases[run.set],
       score: run.totals.score,
-      costUsd: run.totals.costUsd,
-      costPerCase: run.totals.costPerCase,
+      modelOnlyScore: run.totals.modelOnlyScore ?? null,
+      ruleDecidedCases: run.totals.ruleDecidedCases ?? null,
+      costUsd: run.mode === 'dry-run' ? 0 : modelCostUsd,
+      estimatedCostUsd: modelCostUsd,
+      judgeCostUsd: run.mode === 'dry-run' ? 0 : judgeCostUsd,
+      estimatedJudgeCostUsd: judgeCostUsd,
+      costPerCase: run.mode === 'dry-run' ? 0 : modelCostUsd / run.totals.cases,
+      estimatedCostPerCase: modelCostUsd / run.totals.cases,
+      judgeCostPerCase: run.mode === 'dry-run' ? 0 : judgeCostUsd / run.totals.cases,
+      baselineCostPerCase: baselineCost,
+      differencePerCase: baselineCost === null ? null : modelCostUsd / run.totals.cases - baselineCost,
+      differencePercent: baselineCost ? (modelCostUsd / run.totals.cases / baselineCost - 1) * 100 : null,
       complete,
       eligible,
+      retainedForDecision: !displayRuns.includes(run),
+      evidenceKind: run.evidenceKind ?? (run.set === 'files' ? 'text-only' : 'synthetic-conversations'),
+      stopReason: run.stopReason ?? null,
       passed: failures.length === 0,
       failures,
     };
   }).sort((left, right) => SET_NAMES.indexOf(left.set) - SET_NAMES.indexOf(right.set)
-    || left.costPerCase - right.costPerCase || left.model.localeCompare(right.model));
+    || left.estimatedCostPerCase - right.estimatedCostPerCase || left.model.localeCompare(right.model));
+  for (const set of SET_NAMES) {
+    if (!rows.some((row) => row.set === set)) rows.push({
+      set, model: CURRENT_MODELS[set], currentModel: CURRENT_MODELS[set], noRuns: true,
+      mode: null, cases: 0, expectedCases: expectedCases[set], score: null, eligible: false,
+    });
+  }
   const recommendations = Object.fromEntries(SET_NAMES.map((set) => {
+    if (set === 'files') return [set, { model: null, reason: 'text-only — not eligible for a recommendation', evidenceKind: 'text-only' }];
+    const live = decisionRuns.filter((run) => run.set === set);
+    const judgeSettings = new Set(live.map((run) => run.judge ?? 'off'));
+    if (judgeSettings.size > 1) return [set, { model: null, reason: 'Keep the current model; complete live runs used different judge settings, so no recommendation is allowed.' }];
     const passing = rows.filter((row) => row.set === set && row.eligible && row.passed);
-    const cheapest = passing.sort((left, right) => left.costPerCase - right.costPerCase
+    const cheapest = passing.sort((left, right) => left.estimatedCostPerCase - right.estimatedCostPerCase
       || left.model.localeCompare(right.model))[0] ?? null;
     return [set, cheapest ? {
       model: cheapest.model,
       costPerCase: cheapest.costPerCase,
       score: cheapest.score,
-      reason: 'Cheapest complete live run that passes every threshold.',
+      reason: 'Cheapest latest complete live run that passes every threshold; model cost only, judge cost excluded.',
     } : {
       model: null,
-      reason: 'Keep the current model; no complete live run passed every threshold. Review failures and do not switch from dry-run or smoke-test evidence.',
+      reason: live.length
+        ? 'Keep the current model; no complete live run passed every threshold. Review failures and do not switch from dry-run or smoke-test evidence.'
+        : 'No live runs yet. Keep the current model; dry runs and smoke tests are not recommendation evidence.',
     }];
   }));
+  const summary = SET_NAMES.map((set) => `${JOB_LABELS[set]}: ${recommendations[set].model ?? `keep ${CURRENT_MODELS[set]}`}`).join('; ') + '.';
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     date: riyadhDate(now),
     generatedAt: now.toISOString(),
     sourceRuns: validated.length,
-    supersededRuns: validated.length - rows.length,
+    supersededRuns: validated.length - latestRuns(validated).length,
     rows,
     recommendations,
+    summary,
   };
 }
 
@@ -108,37 +146,47 @@ export function renderOwnerMarkdown(report) {
   const lines = [
     '# AI model evaluation — owner report',
     '',
+    report.summary,
+    '',
     `Date: ${report.date}`,
     '',
-    '**No model change ships without this report.** Only a complete live run (50 agent, 30 summary, or 100 files cases) that passes every threshold is eligible. Dry runs use scripted echoes; partial live runs and the three-call smoke test validate plumbing only. Costs include the optional judge and are estimates from returned usage; the metered Wassel-paid ledger is authoritative.',
+    '**No model change ships without this report.** Recommendations use only the latest complete live run per job and model. Later dry runs, partial live runs and smoke tests never replace that evidence. Judge cost is reported separately and excluded from the cheapest-model comparison.',
     '',
-    '## Recommendations',
+    '## Recommendations and today’s models',
     '',
   ];
   for (const set of SET_NAMES) {
     const recommendation = report.recommendations[set];
-    lines.push(recommendation.model
-      ? `- **${JOB_LABELS[set]}:** \`${recommendation.model}\` — ${recommendation.reason} Score ${percent(recommendation.score)}; ${money(recommendation.costPerCase)} per case.`
-      : `- **${JOB_LABELS[set]}:** ${recommendation.reason}`);
+    lines.push(`- **${JOB_LABELS[set]} — today’s model: \`${CURRENT_MODELS[set]}\`.** ${recommendation.model ? `Recommend \`${recommendation.model}\` — ${recommendation.reason} Score ${percent(recommendation.score)}; ${money(recommendation.costPerCase)} per case.` : recommendation.reason}`);
   }
   lines.push(
     '',
-    '## Latest run per job and model',
+    '## Latest run per job, model and mode',
     '',
-    `${report.sourceRuns} runs read; ${report.supersededRuns} superseded runs omitted from this comparison. Their JSON and Markdown files remain available.`,
+    `${report.sourceRuns} runs read; ${report.supersededRuns} superseded runs omitted from this comparison. Their JSON and Markdown files remain available. “No live runs yet” means no complete live evidence supports a change.`,
     '',
-    '| Job | Model | Date | Mode | Judge | Cases | Score | Cost USD | USD / case | Thresholds | Eligible for recommendation |',
-    '| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |',
+    '| Job | Model | Date | Mode | Judge | Cases | Score | Model-only | Rule-decided | Model cost | Judge cost | USD / case | Difference vs today | Thresholds | Eligible for recommendation |',
+    '| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |',
   );
   for (const row of report.rows) {
-    const eligibility = !row.eligible
-      ? row.mode !== 'live' ? 'No — dry run' : `No — partial live (${row.cases}/${row.expectedCases})`
-      : 'Yes';
-    lines.push(`| ${JOB_LABELS[row.set]} | ${cell(row.model)} | ${cell(row.date)} | ${row.mode} | ${cell(row.judge ?? 'off')} | ${row.cases}/${row.expectedCases} | ${percent(row.score)} | ${money(row.costUsd)} | ${money(row.costPerCase)} | ${row.passed ? 'Pass' : 'Fail'} | ${eligibility} |`);
+    if (row.noRuns) {
+      lines.push(`| ${JOB_LABELS[row.set]} | ${cell(row.model)} (today) | — | no runs yet | — | 0/${row.expectedCases} | — | — | — | — | — | — | — | — | No |`);
+      continue;
+    }
+    const eligibility = row.set === 'files'
+      ? 'text-only — not eligible for a recommendation'
+      : !row.eligible
+        ? row.mode !== 'live' ? 'No — dry run' : `No — partial live (${row.cases}/${row.expectedCases})`
+        : 'Yes';
+    const cost = row.mode === 'dry-run' ? `$0 (estimate ${money(row.estimatedCostUsd)})` : money(row.costUsd);
+    const judge = row.mode === 'dry-run' ? `$0 (estimate ${money(row.estimatedJudgeCostUsd)})` : money(row.judgeCostUsd);
+    const perCase = row.mode === 'dry-run' ? `$0 (estimate ${money(row.estimatedCostPerCase)})` : money(row.costPerCase);
+    const difference = row.differencePerCase === null ? 'No live comparison' : `${signedMoney(row.differencePerCase)} / case (${row.differencePercent >= 0 ? '+' : ''}${row.differencePercent.toPrecision(4)}%)`;
+    lines.push(`| ${JOB_LABELS[row.set]} | ${cell(row.model)}${row.model === row.currentModel ? ' (today)' : ''} | ${cell(row.date)} | ${row.mode} | ${cell(row.judge ?? 'off')} | ${row.cases}/${row.expectedCases} | ${percent(row.score)} | ${row.modelOnlyScore === null ? '—' : percent(row.modelOnlyScore)} | ${row.ruleDecidedCases ?? '—'} | ${cost} | ${judge} | ${perCase} | ${difference} | ${row.passed ? 'Pass' : 'Fail'} | ${eligibility} |`);
   }
   lines.push('', '## Threshold findings', '');
-  const failed = report.rows.filter((row) => !row.passed);
-  if (!failed.length) lines.push('Every listed run passed its thresholds. Eligibility still requires a complete live run.');
+  const failed = report.rows.filter((row) => !row.noRuns && !row.passed);
+  if (!failed.length) lines.push('Every listed run passed its thresholds. Eligibility still requires a complete live run and consistent judge settings.');
   else {
     lines.push('| Job | Model | Findings |', '| --- | --- | --- |');
     for (const row of failed) {
@@ -182,8 +230,8 @@ export function writeOwnerReport({ inputPaths = [], outDir = join(AI_EVALS_DIR, 
   });
   const markdown = renderOwnerMarkdown(report);
   mkdirSync(outDir, { recursive: true });
-  const path = join(outDir, `owner-report-${report.date}.md`);
-  writeFileSync(path, markdown);
+  const path = join(outDir, `owner-report-${report.date}-${now.toISOString().replace(/[:.]/g, '-')}.md`);
+  writeFileSync(path, markdown, { flag: 'wx' });
   return { report, markdown, path };
 }
 

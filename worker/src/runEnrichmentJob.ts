@@ -31,6 +31,7 @@ import {
 } from './marketing/content/ffmpegMedia.js';
 import { transcribeAudioUrl } from './marketing/content/falTranscribe.js';
 import { withPrivateAudio } from './fileAi/privateAudio.js';
+import { buildEnrichmentRequest } from './fileAi/enrichmentRequest.js';
 
 export interface EnrichmentJob {
   id: string;
@@ -319,81 +320,9 @@ export async function runEnrichmentJob(
     if (blocks.length === 0 && !transcript) { console.log(`[enrich] job=${job.id} nothing to analyse — kind-default`); return noopDefault(kind); }
   }
 
-  // ── Ask the model ─────────────────────────────────────────────────────────
-  const menu = (rows: Array<{ value: string; label_ar: string }>) => rows.map((r) => `${r.value} (${r.label_ar})`).join('، ');
-  const subjectMenu = applicable.map((r) => `${r.value} (${r.label_ar})`).join('، ');
-  const props: Record<string, unknown> = {
-    description: { type: 'string', description: 'جملة أو جملتان بالعربية تصف محتوى الملف بدقة.' },
-    title: { type: 'string', description: 'عنوان عربي قصير ووصفي للملف (٣–٨ كلمات) بدل اسم الملف التقني.' },
-    // The ONE required primary "Document Type" — a CLOSED list. enum forces the
-    // model to pick the closest existing value; it can no longer invent new main
-    // types (that produced sprawl like "exam_paper" / "marketing_presentation").
-    primary_category: { type: 'string', enum: pcatValues, description: 'النوع الرئيسي الوحيد للملف — اختر أنسب قيمة من القائمة فقط. لا تخترع قيمة جديدة.' },
-    subjects: { type: 'array', items: { type: 'string', enum: subjectValues }, description: 'التصنيفات الفرعية المنطبقة — من القائمة فقط.' },
-    new_subjects: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          label_ar: { type: 'string' }, label_en: { type: 'string' },
-        },
-      },
-      description: 'تصنيفات فرعية جديدة غير موجودة في القائمة تريد إضافتها (اتركها فارغة عادةً).',
-    },
-    asset_nature: { type: 'string', enum: natureValues, description: 'طبيعة الأصل — من القائمة فقط.' },
-    tags: { type: 'array', items: { type: 'string' }, description: 'وسوم قصيرة بالعربية للسمات الظاهرة.' },
-    detected_names: {
-      type: 'array', items: { type: 'string' },
-      description: 'أسماء المشاريع العقارية أو المطوّرين الظاهرة نصياً في الملف، كما هي بالضبط (مثل «مينا 52»). اتركها فارغة إن لم يظهر اسم واضح — لا تخمّن.',
-    },
-  };
-  if (acqValues.length) props.acquisition_source = { type: 'string', enum: acqValues, description: 'مصدر الحصول — من القائمة فقط.' };
-  if (rightsValues.length) props.usage_rights = { type: 'string', enum: rightsValues, description: 'حقوق الاستخدام — من القائمة فقط.' };
-  if (stateValues.length) props.production_state = { type: 'string', enum: stateValues, description: 'حالة الإنتاج — من القائمة فقط.' };
-
-  // The three axes are REQUIRED best-guesses — the operator wants every field
-  // filled (they can override any). asset_nature/subjects/detected_names stay
-  // optional (asset_nature already fills; names must never be guessed).
-  const required = ['description', 'primary_category', 'asset_nature',
-    ...(acqValues.length ? ['acquisition_source'] : []),
-    ...(rightsValues.length ? ['usage_rights'] : []),
-    ...(stateValues.length ? ['production_state'] : [])];
-  const tool = {
-    name: 'propose_metadata',
-    description: 'Propose metadata for a real-estate file.',
-    input_schema: { type: 'object' as const, properties: props, required },
-  };
-  const pcatMenu = menu(pcatRows);
-  let prompt =
-    `أنت تصنّف ملفاً عقارياً لشركة تطوير عقاري. استدعِ الأداة propose_metadata واملأ كل الحقول.\n` +
-    // primary_category is the REQUIRED, most consequential field, and until
-    // 2026-09-15 it was the ONLY one handed to the model as a bare list of
-    // labels, while acquisition_source / production_state / usage_rights each
-    // carried an explicit «استدلّ: … → …» rule. With no rule the model read the
-    // label «تصميم / محتوى مصمّم» as "anything that looks designed" and filed
-    // clean 3D interior renders as design: 1,107 design+cgi_render against 68
-    // raw_photo+real across our uploads. The missing discriminator is RENDERED
-    // TEXT on the image, not how polished the picture is.
-    `- النوع الرئيسي primary_category (إلزامي — قيمة واحدة فقط من القائمة): ${pcatMenu}.\n` +
-    `  استدلّ بهذه القاعدة — الفيصل وجود نص أو شعار مركّب على الصورة، لا مدى إتقانها:\n` +
-    `  • صورة بلا نص أو شعار مركّب (لقطة كاميرا أو رندر ثلاثي الأبعاد لمبنى أو غرفة) → raw_photo. الرندر النظيف صورة خام صالحة لإعادة الاستخدام، وطبيعته تُسجَّل في asset_nature = cgi_render.\n` +
-    `  • صورة عليها عنوان أو شعار أو سعر أو دعوة للتواصل — إعلان مركّب جاهز للنشر → design.\n` +
-    `  • رسم هندسي فيه أبعاد أو أسماء غرف أو رقم وحدة/فيلا أو اسم دور → unit_plan.\n` +
-    `  • مستند أو كتيّب متعدد الصفحات → brochure. الصورة التي يتصدّر بها المشروع → hero_image.\n` +
-    `  لا تخترع قيمة جديدة خارج القائمة.\n` +
-    `- التصنيفات الفرعية المسموحة (استخدم القيمة الإنجليزية فقط): ${subjectMenu}.\n` +
-    // Same omission, same shape of error: 4,195 floor plans were stamped
-    // asset_nature='real'. «أصلي» means it came out of a camera; a drawing
-    // never did.
-    `- طبيعة الأصل asset_nature (إلزامي — القيمة الإنجليزية فقط): ${menu(natureRows)}.\n` +
-    `  استدلّ: لقطة كاميرا حقيقية → real؛ رسم هندسي أو مخطط أو إنفوجرافيك → graphic_design؛ تصور ثلاثي الأبعاد لمبنى أو حيّز → cgi_render؛ مولّد بالذكاء الاصطناعي → ai_generated؛ لقطة شاشة → screenshot. «أصلي» تعني خرجت من كاميرا — المخطط ليس صورة.\n` +
-    (acqValues.length ? `- مصدر الحصول (إلزامي — اختر الأقرب دائماً، لا تتركه فارغاً): ${menu(acqRows)}. استدلّ: تصميم/لقطة من أنظمتنا → internal؛ علامة أو شعار منافس → competitor؛ كتيّب أو رندر أو مخطط مطوّر → developer؛ صورة من عميل → client؛ مصدر عام/سوشيال بلا مالك واضح → public؛ إن لم يتّضح فاختر internal إن بدا من إنتاجنا وإلا unknown.\n` : '') +
-    (stateValues.length ? `- حالة الإنتاج (إلزامي — اختر الأقرب دائماً): ${menu(stateRows)}. لقطة شاشة أو ملف غير مصقول → raw؛ تصميم/مخطط مصقول جاهز → final؛ عليه آثار تعديل بيني → edited؛ إن لم يتّضح فاختر raw.\n` : '') +
-    (rightsValues.length ? `- حقوق الاستخدام (إلزامي — اختر الأقرب دائماً): ${menu(rightsRows)}. محتوى يبدو من إنتاجنا → approved؛ محتوى منافس أو عليه علامة طرف آخر → do_not_use؛ عند أي شكّ في الملكية → needs_review.\n` : '') +
-    `- في detected_names: ضع أسماء المشاريع العقارية أو المطوّرين الظاهرة نصياً داخل الملف كما هي بالضبط (مثل «مينا 52»)، دون تخمين أو إضافة.\n` +
-    `لا تخترع أي قيمة خارج القوائم. الحقول الإلزامية أعلاه يجب أن تحمل دائماً أقرب قيمة (لا تتركها فارغة). الوصف والعنوان والوسوم بالعربية.`;
-  if (transcript) prompt += `\n\nنص الكلام في الملف (منسوخ آلياً):\n${transcript}`;
-  if (kind === 'audio') prompt += `\n\n(هذا ملف صوتي — اعتمد على النص أعلاه.)`;
+  const { prompt, props, tool, required, messages } = buildEnrichmentRequest({
+    kind, applicable, natureRows, acqRows, rightsRows, stateRows, pcatRows, transcript, blocks,
+  });
 
   // ── enrich v2 routing (ADDITIVE 2026-09-02) ──────────────────────────────
   // Images only, only when creative_writer.asset_enrich_v2 is on AND
@@ -457,7 +386,7 @@ export async function runEnrichmentJob(
       max_tokens: 800,
       tools: [tool],
       tool_choice: { type: 'tool', name: 'propose_metadata' },
-      messages: [{ role: 'user', content: [...blocks, { type: 'text', text: prompt }] }],
+      messages,
     });
 
     const toolUse = msg.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');

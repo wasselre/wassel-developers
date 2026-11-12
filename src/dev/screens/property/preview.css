@@ -28,3 +28,9 @@ body {
 .property-preview--computer .property-preview__main {
   padding: var(--standard-space-24) var(--standard-space-32);
 }
+
+/* ?frame=app: the app's 280 px side menu plus the shell's and the workspace's margins, so the list gets the same
+   width as in the app (972 px at 1366). */
+.property-preview--computer.property-preview--app .property-preview__main {
+  padding-inline: calc(var(--standard-space-32) + 305px) calc(var(--standard-space-32) + 25px);
+}

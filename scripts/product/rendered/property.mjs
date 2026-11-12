@@ -21,7 +21,7 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-property-preview.html';
 const SOURCE = '/src/dev/screens/property/preview.tsx';
 const DANGER = 'rgb(142, 47, 34)';
-const PHONE = Number(process.env.PROPERTY_PHONE_WIDTH || 390);
+const PHONE = Number(process.env.PROPERTY_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
 const isPhone = (width) => width < 768;
 
 function browserExecutable() {
@@ -507,6 +507,34 @@ async function checkStatus(page, origin, width, status) {
   console.log(`ok ${label}: ${await checkBasics(page, label, width, STATES[status])}`);
 }
 
+/**
+ * UI-SI-12: in the app's room (?frame=app, 972 px at 1366) every state chip keeps its words inside its 28 px chip,
+ * on one line, and the table still fits without scrolling sideways.
+ */
+async function checkChipsInRoom(page, origin, lang) {
+  const label = `property-chips-app-1366-${lang}`;
+  await open(page, origin, 1366, `?frame=app${lang === 'en' ? '&lang=en' : ''}`);
+  await ready(page);
+  await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
+  await settle(page, label);
+  const room = await page.evaluate(() => {
+    const scroll = document.querySelector('.standard-data-list__table-scroll');
+    const chips = [...scroll.querySelectorAll('.standard-status-chip')];
+    const spill = chips.filter((chip) => {
+      const box = chip.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(chip);
+      const text = range.getBoundingClientRect();
+      return chip.scrollHeight > chip.clientHeight + 1 || chip.scrollWidth > chip.clientWidth + 1 || text.height > box.height + 1 || range.getClientRects().length > 1 && text.height > 24;
+    }).map((chip) => chip.textContent.trim());
+    return { scroll: scroll.scrollWidth, width: scroll.clientWidth, chips: chips.length, spill };
+  });
+  if (room.width > 980) throw new Error(`${label}: the preview did not give the list the app's room (${room.width} px)`);
+  if (!room.chips || room.spill.length) throw new Error(`${label}: chip text spills out of its chip: ${[...new Set(room.spill)].slice(0, 4).join(', ')}`);
+  if (room.scroll > room.width + 1) throw new Error(`${label}: the table scrolls sideways (${room.scroll}/${room.width})`);
+  console.log(`ok ${label}: ${room.chips} state chips on one line inside their chips, the table fits ${room.width} px (${room.scroll}/${room.width})`);
+}
+
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
@@ -535,6 +563,7 @@ async function main() {
       await checkForms(page, server.origin, width);
       for (const status of Object.keys(STATES)) await checkStatus(page, server.origin, width, status);
     }
+    for (const lang of ['ar', 'en']) await checkChipsInRoom(page, server.origin, lang);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok property preview: no request to another origin, /api or /rest');
     console.log('Properties rendered checks passed.');

@@ -32,6 +32,8 @@ const params = new URLSearchParams(window.location.search);
 const statuses: PropertyStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: PropertyStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
+/** ?frame=app: the room the app's side menu and workspace margins leave at this width (UI-SI-12). */
+const appFrame = params.get('frame') === 'app';
 
 const blocked = () => Promise.reject(new Error('The properties preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
@@ -77,7 +79,7 @@ function Preview() {
   }, [lang]);
   return (
     <BrowserRouter basename={BASE}>
-      <div className={`property-preview property-preview--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-status={status}>
+      <div className={`property-preview property-preview--${narrow ? 'phone' : 'computer'}${appFrame ? ' property-preview--app' : ''}`} dir={standardDirection(lang)} lang={lang} data-status={status}>
         <p className="property-preview__note">
           {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · لا اتصال بالشبكة' : 'Local preview · sample data · no network'}
         </p>

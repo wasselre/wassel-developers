@@ -158,3 +158,21 @@ describe('the Properties screen', () => {
     expect(unit.can).toEqual({ manage: true, states: true, marketing: true, ownership: true, history: true });
   });
 });
+
+describe('Today’s «الاتفاقيات والوحدات» (BW-SI1-6)', () => {
+  it('shows the units with no manager only to whoever sees every unit', async () => {
+    const { AgreementsAndUnits } = await import('@/pages/PropertyManagement/TodayPage');
+    useAppStore.setState({ language: 'ar' } as never);
+    const partial = renderToStaticMarkup(<AgreementsAndUnits agreementsEnding={2} unassigned={null} />);
+    expect(partial).toContain('اتفاقيات تنتهي قريباً');
+    expect(partial).not.toContain('وحدات بلا مسؤول');
+    const all = renderToStaticMarkup(<AgreementsAndUnits agreementsEnding={2} unassigned={1} />);
+    expect(all).toContain('وحدات بلا مسؤول');
+  });
+
+  it('decides it from the same scope the server counts with (pm.today.view = all)', async () => {
+    const source = (await import('node:fs')).readFileSync('src/pages/PropertyManagement/TodayPage.tsx', 'utf8');
+    expect(source).toMatch(/useCan\('property', 'pm\.today\.view'\) === 'all'/);
+    expect(source).toMatch(/unassigned=\{everyUnit \? count\('units_unassigned'\) : null\}/);
+  });
+});

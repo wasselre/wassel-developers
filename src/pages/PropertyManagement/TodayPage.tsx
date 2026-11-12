@@ -10,6 +10,7 @@ import { EJAR_STATE, REQUEST_STATUS, URGENCY, word } from '@/lib/propertyManagem
 import { Heading, Loading, Pill, Refusal, Section, usePmLoad, useIsAr, useT } from './parts';
 import { RequestPanel } from './MaintenancePage';
 import type { Row } from '@/lib/propertyManagement/api';
+import { useCan } from '@/lib/access/useAccess';
 
 type List = Row[];
 
@@ -20,6 +21,9 @@ export default function TodayPage() {
   const d = data as Record<string, unknown> | null;
   const list = (k: string) => ((d?.[k] as List | undefined) ?? []);
   const count = (k: string) => Number(d?.[k] ?? 0);
+  // BW-SI1-6: app_pm_today counts units with no manager only for whoever sees every unit; for anyone else it is
+  // always 0, so it is not shown to them.
+  const everyUnit = useCan('property', 'pm.today.view') === 'all';
   return <section className="space-y-4" aria-label={t('اليوم', 'Today')}>
     <Heading eyebrow={t('إدارة الأملاك', 'PROPERTY MANAGEMENT')} title={t('اليوم', 'Today')} text={t('ما يحتاج إلى شخص الآن، ضمن ما يخصك.', 'What needs a person now, within what you look after.')} onReload={() => void reload()} loading={loading} />
     <Refusal text={error} />
@@ -58,9 +62,7 @@ export default function TodayPage() {
       <Section title={t('استفسارات ومعاينات', 'Enquiries and viewings')}>
         <p className="text-sm">{t('استفسارات حان موعدها', 'Enquiries due')}: <strong>{list('enquiries_due').length}</strong> · {t('معاينات اليوم', 'Viewings today')}: <strong>{list('viewings_today').length}</strong></p>
       </Section>
-      <Section title={t('الاتفاقيات والوحدات', 'Agreements and units')}>
-        <p className="text-sm">{t('اتفاقيات تنتهي قريباً', 'Agreements ending soon')}: <strong>{list('agreements_ending').length}</strong> · {t('وحدات بلا مسؤول', 'Units with no manager')}: <strong>{count('units_unassigned')}</strong></p>
-      </Section>
+      <AgreementsAndUnits agreementsEnding={list('agreements_ending').length} unassigned={everyUnit ? count('units_unassigned') : null} />
       {d.rent_enabled ? <Section title={t('التحصيل والمالية', 'Rent and finance')} actions={<Link className="text-xs underline" to="/property-management/rent">{t('التحصيل', 'Rent')}</Link>}>
         <ul className="grid grid-cols-2 gap-1 text-sm">
           {'receipts_to_verify' in d && <li>{t('مقبوضات للتحقق', 'Receipts to verify')}: <strong>{count('receipts_to_verify')}</strong></li>}
@@ -75,6 +77,15 @@ export default function TodayPage() {
       </Section> : <Section title={t('التحصيل والمالية', 'Rent and finance')}><p className="text-xs text-charcoal/60">{t('متوقفة حتى يعتمد المحاسب القواعد.', 'Off until the accountant approves the rules.')}</p></Section>}
     </div>}
   </section>;
+}
+
+/** «الاتفاقيات والوحدات»: `unassigned` is null when the person does not see every unit (the count would always be 0). */
+export function AgreementsAndUnits({ agreementsEnding, unassigned }: { agreementsEnding: number; unassigned: number | null }) {
+  const t = useT();
+  return <Section title={t('الاتفاقيات والوحدات', 'Agreements and units')}>
+    <p className="text-sm">{t('اتفاقيات تنتهي قريباً', 'Agreements ending soon')}: <strong>{agreementsEnding}</strong>
+      {unassigned !== null && <> · {t('وحدات بلا مسؤول', 'Units with no manager')}: <strong>{unassigned}</strong></>}</p>
+  </Section>;
 }
 
 /** The repairs assigned to the signed-in person, to open and complete here (rule 2: an assignee works their step). */

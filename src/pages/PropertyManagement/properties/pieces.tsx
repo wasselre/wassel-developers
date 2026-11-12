@@ -35,7 +35,8 @@ export type Dimension = keyof typeof DIMENSIONS;
 /** One state as a chip, in the person's words. */
 export function StateChip({ dimension, code, prefix }: { dimension: Dimension; code: string; prefix?: string }) {
   const isAr = useIsAr();
-  return <StatusChip tone={stateTone(code)}>{prefix ? `${prefix}: ` : ''}{word(DIMENSIONS[dimension], code, isAr)}</StatusChip>;
+  // UI-SI-12: one line, so a longer state («يحتاج فحصاً», "Not authorised") never spills out of its 28 px chip (P11.1).
+  return <span className="pm-props__nowrap"><StatusChip tone={stateTone(code)}>{prefix ? `${prefix}: ` : ''}{word(DIMENSIONS[dimension], code, isAr)}</StatusChip></span>;
 }
 
 export function StatePills({ u }: { u: Pick<Unit, 'occupancy' | 'lease_state' | 'readiness' | 'marketing'> }) {

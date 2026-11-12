@@ -11,12 +11,14 @@ import { installAccessPreviewRpc } from '@/lib/access/client';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { setPreviewService } from '@/lib/services';
 import ClientDetailPage from '@/pages/Clients/ClientDetailPage';
+import FilesAiReviewPage from '@/pages/Files/FilesAiReviewPage';
+import { buildAiReviewApi } from './aiReviewSample';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import type { ClientPageStatus } from '../clientpage/fixture';
 import { aiActivitySample, buildClientTabsFixture, CLIENT_LATE_CALL, CLIENT_NO_NEXT, portalSample } from './fixture';
 import '@/index.css';
-import '@/lib/i18n';
+import i18n from '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
 import '../clientpage/preview.css';
 
@@ -30,6 +32,8 @@ if (!import.meta.env.DEV) throw new Error('The client tabs preview is developmen
  *   ?save=fail                  every save is refused, to show the refusal wording
  *   ?portals=refused|offline    the portal registrations read is refused by the server, or the network fails
  *   ?status=loading|empty|failed|no-access   the client page's own states
+ *   ?screen=ai-review           the Files «AI review» page (FilesAiReviewPage) on sample files;
+ *                               with ?review=refused|offline its queue read fails; ?access=view has no files.ai_review
  *   ?lang=en                    English
  * Nothing here reaches Supabase or any network: the two /api reads this page makes are answered here, in memory, and
  * every other request outside this page's own files is refused.
@@ -45,6 +49,7 @@ const refused = { status: 'conflict', kind: 'hard_stop', message: 'The preview r
 const startClient = params.get('client') === 'new' ? CLIENT_NO_NEXT : CLIENT_LATE_CALL;
 const startTab = params.get('tab') ?? 'profile';
 
+void i18n.changeLanguage(language);
 setPreviewService('/api/portal-registration', true);
 setPreviewService('/api/chat-ai-activity', true);
 
@@ -81,6 +86,11 @@ window.WebSocket = class {
 } as unknown as typeof WebSocket;
 
 const fixture = buildClientTabsFixture({ status, access: params.get('access') === 'view' ? 'view' : 'edit' });
+// The Files AI review page opens with files.ai_review (AI-21); a view-only person has only files.search.
+fixture.access.workspaces.push({
+  id: '00000000-0000-4000-8000-000000000031', kind: 'technical', name_en: 'Technical', name_ar: 'التقنية', member: true, can_configure: false,
+  permissions: params.get('access') === 'view' ? { 'files.search': 'all' } : { 'files.search': 'all', 'files.ai_review': 'all' },
+} as (typeof fixture.access.workspaces)[number]);
 installAccessPreviewRpc(async (name) => {
   if (name === 'app_access_me') return fixture.access;
   if (name === 'app_modules_me') return [];
@@ -114,8 +124,15 @@ useAppStore.setState({
   openChatComposer: () => undefined,
 } as never);
 
+const review = buildAiReviewApi({
+  fail: params.get('review') === 'refused' ? 'refused' : params.get('review') === 'offline' ? 'offline' : 'none',
+  projectModelId: fixture.models.find((m) => m.name === 'all_projects')!.id,
+  projectId: '00000000-0000-4000-8000-000000000101',
+});
+
 (window as typeof window & { clientTabsPreview?: unknown }).clientTabsPreview = {
   asked,
+  review: review.asked,
   option: (optionId: string) => {
     const state = useAppStore.getState();
     const optionsModel = state.models.find((m) => m.name === 'client_property_options');
@@ -157,7 +174,8 @@ function Preview() {
         <main className="client-preview__main">
           <Routes>
             <Route path="/model/clients/:recordId" element={<ClientDetailPage />} />
-            <Route path="/" element={<Navigate to={`/model/clients/${startClient}?${query.toString()}`} replace />} />
+            <Route path="/files/ai-review" element={<FilesAiReviewPage api={review.api} />} />
+            <Route path="/" element={<Navigate to={params.get('screen') === 'ai-review' ? `/files/ai-review${window.location.search}` : `/model/clients/${startClient}?${query.toString()}`} replace />} />
             <Route path="*" element={<Destination />} />
           </Routes>
         </main>

@@ -118,3 +118,9 @@ npm run test:backups:db
 node scripts/test-fleet-monitor-database.mjs
 npx vitest run src/pages/Settings/Backups/BackupsPage.test.tsx
 ```
+
+### Running the restore operator tool
+
+- Every statement `scripts/fleet/backups-restore.mjs` sends starts with `SET LOCAL ROLE service_role;`: the Management API and the connector run SQL as the database owner with no role set, and the operator functions admit only `service_role`. The role lasts for that one request.
+- Start the dashboard restore right after `--start`. `--finish --apply` needs `--restored-at`; a restore more than 15 minutes after the snapshot prints a warning, because wallet rows written in between are in neither the snapshot nor the restored database, so the owner also checks the ledger and Moyasar for that window.
+- The `--keep` file holds the company's wallet rows after the restore minute. Delete it once the owner has finished the reconciliation.

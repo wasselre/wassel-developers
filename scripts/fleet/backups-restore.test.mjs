@@ -161,7 +161,7 @@ describe('restore operator applies', () => {
     const db = harness();
     const kept = { ...snapshot(), slug: 'synthetic' };
     const logs = [];
-    const result = await main(args('--finish', ['--keep', 'operator-copy.json', '--note', 'restore complete', '--confirmation', 'written:synthetic', '--apply']), {
+    const result = await main(args('--finish', ['--keep', 'operator-copy.json', '--restored-at', '2026-11-12T08:50:00Z', '--note', 'restore complete', '--confirmation', 'written:synthetic', '--apply']), {
       registry, env: ENV, runSqlFor: db.runSqlFor, readFile: async () => JSON.stringify(kept), log: (line) => logs.push(line),
     });
     expect(result.changed).toBe(true);
@@ -173,6 +173,41 @@ describe('restore operator applies', () => {
     expect(result.reconciliation.filter((line) => line.includes('add-on request'))).toHaveLength(1);
     expect(logs.join('\n')).toContain('Moyasar id to read back synthetic-moyasar-id');
     expect(logs.join('\n')).not.toContain('synthetic-token');
+  });
+});
+
+describe('reviewed fixes (BW4-10, RV5-1, BW4-11)', () => {
+  it('sends every statement as service_role, after the read-only setting for reads', async () => {
+    const db = harness();
+    await main(args('--list'), { registry, runSqlFor: db.runSqlFor, now: NOW, log: () => {} });
+    await main(['--slug', 'synthetic', '--offer', 'on', '--apply'], { registry, env: ENV, runSqlFor: db.runSqlFor, now: NOW, log: () => {} });
+    expect(db.calls).toHaveLength(2);
+    expect(db.calls[0]).toMatch(/^SET LOCAL transaction_read_only = on;\nSET LOCAL ROLE service_role;\nSELECT app_private\.backups_restore_list\(\)/);
+    expect(db.calls[1]).toMatch(/^SET LOCAL ROLE service_role;\nSELECT app_private\.backups_offer_set\(true\)/);
+  });
+
+  it('refuses --finish --apply without --restored-at, before any SQL', async () => {
+    const db = harness();
+    const kept = { ...snapshot(), slug: 'synthetic' };
+    await expect(main(args('--finish', ['--keep', 'operator-copy.json', '--apply']), {
+      registry, env: ENV, runSqlFor: db.runSqlFor, readFile: async () => JSON.stringify(kept), log: () => {},
+    })).rejects.toThrow(/--restored-at/);
+    expect(db.calls).toHaveLength(0);
+  });
+
+  it('warns when the dashboard restore started more than 15 minutes after the snapshot', async () => {
+    const db = harness();
+    const kept = { ...snapshot(), slug: 'synthetic' };
+    const logs = [];
+    await main(args('--finish', ['--keep', 'operator-copy.json', '--restored-at', '2026-11-12T09:30:00Z']), {
+      registry, runSqlFor: db.runSqlFor, readFile: async () => JSON.stringify(kept), log: (line) => logs.push(line),
+    });
+    expect(logs.join('\n')).toMatch(/WARNING: the restore started 45 minutes after the snapshot/);
+    const quiet = [];
+    await main(args('--finish', ['--keep', 'operator-copy.json', '--restored-at', '2026-11-12T08:50:00Z']), {
+      registry, runSqlFor: db.runSqlFor, readFile: async () => JSON.stringify(kept), log: (line) => quiet.push(line),
+    });
+    expect(quiet.join('\n')).not.toMatch(/WARNING/);
   });
 });
 

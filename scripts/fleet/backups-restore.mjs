@@ -22,7 +22,7 @@ const HELP = `Usage:
   node scripts/fleet/backups-restore.mjs --slug s --offer on|off [--apply]
   node scripts/fleet/backups-restore.mjs --slug s --decide <id> done|refused|cancelled --note <text> --confirmation <ref> [--apply]
   node scripts/fleet/backups-restore.mjs --slug s --start <id> --keep <operator-file.json> [--apply]
-  node scripts/fleet/backups-restore.mjs --slug s --finish <id> --keep <operator-file.json> [--note <text>] [--confirmation <ref>] [--apply]
+  node scripts/fleet/backups-restore.mjs --slug s --finish <id> --keep <operator-file.json> --restored-at <ISO> [--note <text>] [--confirmation <ref>] [--apply]
 
 The --keep file must be outside .fleet, secrets, .env* and .kimi* paths. Dry-run writes neither
 the database nor a snapshot file. Reads still use the company's read-only Management API query.`;
@@ -41,8 +41,8 @@ export function parseArguments(args) {
     if (arg === '--help') return { help: true };
     if (arg === '--apply') { parsed.apply = true; continue; }
     if (arg === '--list') { parsed.list = true; actions.push('list'); continue; }
-    if (['--slug', '--note', '--confirmation', '--keep', '--offer'].includes(arg)) {
-      const key = arg.slice(2);
+    if (['--slug', '--note', '--confirmation', '--keep', '--offer', '--restored-at'].includes(arg)) {
+      const key = arg === '--restored-at' ? 'restoredAt' : arg.slice(2);
       parsed[key] = valueAfter(args, index, arg);
       index += 1;
       if (arg === '--offer') actions.push('offer');
@@ -161,6 +161,10 @@ function validSnapshot(snapshot, { id, slug }) {
   }
 }
 
+export const SERVICE_ROLE_SQL = 'SET LOCAL ROLE service_role;';
+/** A restore that starts long after the snapshot can miss wallet rows written in between (BW4-11). */
+export const SNAPSHOT_GAP_MINUTES = 15;
+
 export async function main(args = process.argv.slice(2), deps = {}) {
   const options = parseArguments(args);
   const log = deps.log ?? console.log;
@@ -174,9 +178,12 @@ export async function main(args = process.argv.slice(2), deps = {}) {
   const company = companyFrom(registry, options.slug);
   const run = deps.runSqlFor ?? ((target, sql) => runSql(target.ref, sql));
   const now = typeof deps.now === 'function' ? deps.now() : deps.now ?? new Date();
+  // The Management API and the connector run SQL as the database owner, with no role set, while every
+  // operator function admits only service_role (BW4-10, RV5-1). SET LOCAL ROLE lasts for this one request,
+  // which Postgres runs as a single transaction, the same way readOnly() relies on SET LOCAL.
   const call = async (sql, { read = false, purpose } = {}) => {
     const execute = read ? readOnly((query) => run(company, query)) : (query) => run(company, query);
-    try { return resultOf(await execute(sql)); }
+    try { return resultOf(await execute(`${SERVICE_ROLE_SQL}\n${sql}`)); }
     catch (error) {
       if (error?.message === 'The database returned no usable restore result.') throw error;
       throw new Error(`The ${purpose ?? 'restore'} database call failed for ${options.slug}; provider detail redacted.`);
@@ -238,6 +245,7 @@ export async function main(args = process.argv.slice(2), deps = {}) {
     await (deps.writeFile ?? writeFile)(kept, json, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
     const result = await call(`SELECT app_private.backups_restore_start(${literal(options.start)}::uuid) AS r`, { purpose: 'restore start' });
     log(`Saved ${kept} and marked restore ${options.start} in_progress. Act by ${formatRiyadh(deadline, now)}.`);
+    log(`Start the restore in the Supabase dashboard now. Wallet rows written after ${formatRiyadh(snapshot.exportedAt, now)} are not in this file; a restore more than ${SNAPSHOT_GAP_MINUTES} minutes later needs a fresh --start.`);
     return { action: 'start', changed: true, snapshot, result };
   }
 
@@ -246,6 +254,16 @@ export async function main(args = process.argv.slice(2), deps = {}) {
   try { snapshot = JSON.parse(await (deps.readFile ?? readFile)(kept, 'utf8')); }
   catch (error) { throw new Error(`Could not read the kept restore snapshot: ${error.message}`); }
   validSnapshot(snapshot, { id: options.finish, slug: options.slug });
+  if (options.apply && !options.restoredAt) throw new Error('--finish --apply requires --restored-at <ISO time the dashboard restore started>.');
+  if (options.restoredAt) {
+    const restoredAt = new Date(options.restoredAt);
+    if (Number.isNaN(restoredAt.getTime())) throw new Error('--restored-at must be an ISO date and time.');
+    const exportedAt = new Date(snapshot.exportedAt);
+    const gapMinutes = (restoredAt.getTime() - exportedAt.getTime()) / 60_000;
+    if (!(gapMinutes <= SNAPSHOT_GAP_MINUTES)) {
+      log(`WARNING: the restore started ${Math.round(gapMinutes)} minutes after the snapshot (${formatRiyadh(snapshot.exportedAt, now)}). Wallet rows written in between are in neither the snapshot nor the restored database: the owner checks the ledger and Moyasar for that window too.`);
+    }
+  }
   log('Wallet reconciliation for the owner (read-only; no money rows are changed):');
   for (const line of reconciliationLines(snapshot)) log(line);
   if (!options.apply) {

@@ -309,6 +309,21 @@ try {
   }
   console.log('ok anon cannot call any public, monitor or service restore function or read the request table');
 
+  // BW4-10 / RV5-1: the operator tool's exact statements, sent as the database owner (the Management API
+  // and the connector set no role), must reach the service-role functions; the same call without the
+  // role prefix is refused. Each block runs as one transaction, as one API request does.
+  const { SERVICE_ROLE_SQL } = await import('./fleet/backups-restore.mjs');
+  await db.exec('RESET ROLE');
+  await db.exec(`BEGIN; ${SERVICE_ROLE_SQL} SELECT app_private.backups_restore_list(); COMMIT;`);
+  await db.exec(`BEGIN; SET LOCAL transaction_read_only = on; ${SERVICE_ROLE_SQL} SELECT app_private.backups_restore_list(); COMMIT;`);
+  const ownerRole = await scalar('SELECT current_user');
+  assert.notEqual(ownerRole, 'service_role');
+  const ownerRefused = await sqlState(db.exec('BEGIN; SELECT app_private.backups_restore_list(); COMMIT;'));
+  await db.exec('ROLLBACK').catch(() => {});
+  assert.equal(ownerRefused, '42501', 'without SET LOCAL ROLE the owner is refused, as on a real company');
+  assert.equal(await scalar(`SELECT current_setting('role')`), 'none', 'SET LOCAL ROLE did not leak past its transaction');
+  console.log('ok the tool\'s service-role prefix reaches the operator functions as the database owner; without it the owner is refused');
+
   console.log('Backups PITR database checks passed.');
 } finally {
   await db.close();

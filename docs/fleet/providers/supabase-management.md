@@ -222,3 +222,6 @@ Source: https://supabase.com/docs/guides/database/connecting-to-postgres (read 1
 | Shared pooler, transaction mode | same user and host, port `6543` | For short-lived serverless connections. No prepared statements; session state (`SET`, advisory locks, `LISTEN`, temporary tables) is lost between transactions. Not for `pg_dump`. |
 
 `[POOLER-HOST]` is `aws-[INDEX]-[REGION].pooler.supabase.com`; the index is a pooler cluster index, not part of the region, so the host is copied from the project's Connect dialog rather than composed. The fleet stores it per company (`poolerHost`) and only falls back to `aws-0-<region>`.
+## Role of `POST /v1/projects/{ref}/database/query`
+
+The reference does not say which database role this endpoint runs as. In practice it runs as the database owner with no `SET ROLE`, so `current_setting('role')` is `none`. Fleet tools never depend on this: a statement that needs `service_role` starts with `SET LOCAL ROLE service_role;` in the same request. The request runs as one transaction, so the role does not outlive it. Not observed live.

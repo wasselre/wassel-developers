@@ -430,7 +430,9 @@ async function checkRolesAndBackend(page, origin, width) {
     await open(page, origin, width, `?fail=refused${role === 'viewer' ? '&role=viewer' : ''}`);
     await page.locator('.inventory-refused').waitFor({ state: 'visible' });
     const note = await page.locator('.inventory-refused').textContent();
-    if (!note.includes('للاطلاع فقط') || /تعذّر الوصول|أعد المحاولة/.test(note)) throw new Error(`${label}-refused-${role}: the refusal reads «${note}»`);
+    if (note.trim() !== 'للاطلاع فقط: يغيّر موظفو المخزون الحجوزات والعروض') throw new Error(`${label}-refused-${role}: the refusal reads «${note}»`);
+    // BW-FA-2: the note sits where Refresh would be, beside the held actions, not as a page-wide banner.
+    if (await page.locator('.inventory-refused').count() !== 1 || !await page.locator('.inventory-toolbar .inventory-refused').count()) throw new Error(`${label}-refused-${role}: the view-only note is not in the toolbar beside the actions, once`);
     if (await page.locator('.standard-failure-banner').count()) throw new Error(`${label}-refused-${role}: a refusal shows the "cannot be reached" banner`);
     if (await page.getByRole('button', { name: /إعادة المحاولة|^تحديث$/ }).count()) throw new Error(`${label}-refused-${role}: a refusal offers Try again or Refresh`);
     if (consoleErrors.length) throw new Error(`${label}-refused-${role}: a refusal was logged as an error: ${consoleErrors.slice(0, 3).join(' | ')}`);
@@ -440,10 +442,12 @@ async function checkRolesAndBackend(page, origin, width) {
   consoleErrors.length = 0;
   await open(page, origin, width, '?fail=refused&status=empty');
   await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
-  if (!(await page.locator('.standard-state--no-access').textContent()).includes('لا يتيح دورك عرض أرقام المخزون')) throw new Error(`${label}-refused-empty: the no-access state lacks the refusal words`);
+  const refusedState = await page.locator('.standard-state--no-access').textContent();
+  // BW-FA-2: the empty refusal names its next step.
+  if (!refusedState.includes('لا يتيح دورك عرض أرقام المخزون') || !refusedState.includes('اطلب من مديرك إضافة المشاريع والمخزون في الفريق والصلاحيات')) throw new Error(`${label}-refused-empty: the no-access state lacks the refusal words or its next step: «${refusedState}»`);
   if (await page.locator('.standard-state--failed').count() || await page.getByRole('button', { name: 'إعادة المحاولة' }).count()) throw new Error(`${label}-refused-empty: a refusal shows the failed state or a retry`);
   if (consoleErrors.length) throw new Error(`${label}-refused-empty: a refusal was logged as an error: ${consoleErrors.slice(0, 3).join(' | ')}`);
-  console.log(`ok ${label}: the viewer has no discount, add or edit and runs no hold expiry; backend down shows its plain banner over read-only records; a refusal is a view-only note or the no-access state, with no retry and no console error`);
+  console.log(`ok ${label}: the viewer has no discount, add or edit and runs no hold expiry; backend down shows its plain banner over read-only records; a refusal is a short view-only note in the toolbar or the no-access state with its next step, with no retry and no console error`);
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };

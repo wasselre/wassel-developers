@@ -8,10 +8,49 @@ export function installAccessPreviewRpc(fn: NonNullable<typeof previewRpc>) {
   previewRpc = fn;
 }
 
+/**
+ * How long the reads every route guard waits on may take (RV-FA-1). A request that is sent but never answered would
+ * otherwise leave the access store 'loading' and each guarded page waiting until the browser gives up. Past this the
+ * request is aborted and the read fails, so the guard offers a retry. Matches the boot's own 10 s allowance plus a
+ * margin. Saves are not bounded here: aborting one would not undo it on the server.
+ */
+export const ACCESS_READ_TIMEOUT_MS = 12_000;
+const BOUNDED_READS = new Set(['app_access_me', 'app_modules_me']);
+
+export class AccessTimeoutError extends Error {
+  constructor(name: string) {
+    super(`${name} did not answer within ${ACCESS_READ_TIMEOUT_MS / 1000} s`);
+    this.name = 'AccessTimeoutError';
+  }
+}
+
+function withDeadline<T>(name: string, work: (signal: AbortSignal) => PromiseLike<T>): Promise<T> {
+  const controller = new AbortController();
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(new AccessTimeoutError(name));
+    }, ACCESS_READ_TIMEOUT_MS);
+    Promise.resolve()
+      .then(() => work(controller.signal))
+      .then(
+        (value) => { clearTimeout(timer); resolve(value); },
+        (error: unknown) => { clearTimeout(timer); reject(error); },
+      );
+  });
+}
+
 export async function accessRpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (previewRpc) return await previewRpc(name, args) as T;
-  if (!supabase) throw new Error('Access backend is not configured.');
-  const { data, error } = await supabase.rpc(name, args);
+  const bounded = BOUNDED_READS.has(name);
+  if (previewRpc) {
+    const rpc = previewRpc;
+    return bounded ? await withDeadline(name, () => Promise.resolve(rpc(name, args) as T)) : await rpc(name, args) as T;
+  }
+  const client = supabase;
+  if (!client) throw new Error('Access backend is not configured.');
+  const { data, error } = bounded
+    ? await withDeadline(name, (signal) => client.rpc(name, args).abortSignal(signal))
+    : await client.rpc(name, args);
   if (error) throw new Error(error.message);
   return data as T;
 }

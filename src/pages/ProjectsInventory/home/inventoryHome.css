@@ -92,15 +92,12 @@
   font-size: var(--standard-text-14);
 }
 
-/* RV-SI-2: a view-only note for a role the server refuses the inventory's figures; no retry. */
+/* RV-SI-2, BW-FA-2: the view-only note sits where Refresh would be, beside the held actions; quiet text, no box. */
 .inventory-refused {
   margin: 0;
-  padding: var(--standard-space-12) var(--standard-space-16);
-  border: 1px solid var(--standard-border-14);
-  border-radius: var(--standard-radius-12);
-  background: var(--standard-sand);
   color: var(--standard-earth);
   font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
 }
 
 .inventory-nowrap {

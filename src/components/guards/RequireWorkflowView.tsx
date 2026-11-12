@@ -3,7 +3,8 @@ import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useCanViewWorkflows } from '@/hooks/usePermission';
-import { useGuardReady } from './useGuardReady';
+import { useGuardState } from './useGuardReady';
+import { GuardCheckFailed, GuardWaiting } from './GuardStates';
 
 /**
  * Gate for read-only workflow surfaces (the run-history pages): the workflow_runs
@@ -20,7 +21,7 @@ export default function RequireWorkflowView({ children }: { children: ReactNode 
   const configFromDevice = useAppStore((s) => s.configFromDevice);
   const initialized = storeReady && !configFromDevice;
   // Workflow access follows workspace roles too: a denial waits until they have settled (RV-SI-1).
-  const accessSettled = useGuardReady();
+  const { mayDeny: accessSettled, checkFailed } = useGuardState();
   const addToast = useAppStore((s) => s.addToast);
   const allowed = useCanViewWorkflows();
   const toastedRef = useRef(false);
@@ -33,7 +34,11 @@ export default function RequireWorkflowView({ children }: { children: ReactNode 
     addToast(t('access.access_denied'), 'error');
   }, [initialized, allowed, accessSettled, addToast, t]);
 
-  if (!initialized) return null;
-  if (!allowed) return accessSettled ? <Navigate to="/" replace /> : null;
+  if (!initialized) return <GuardWaiting />;
+  if (!allowed) {
+    // BW-FA-1: a failed access read offers a retry, never a denial.
+    if (checkFailed) return <GuardCheckFailed />;
+    return accessSettled ? <Navigate to="/" replace /> : <GuardWaiting />;
+  }
   return <>{children}</>;
 }

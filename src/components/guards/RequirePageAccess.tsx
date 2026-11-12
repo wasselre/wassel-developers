@@ -7,6 +7,7 @@ import { moduleClosed } from '@/lib/modules/state';
 import { moduleForPage } from '@/lib/modules/manifest';
 import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
 import { useGuardState } from './useGuardReady';
+import { GuardCheckFailed, GuardWaiting } from './GuardStates';
 
 /**
  * Gate for custom (non-model) pages whose access is controlled per-profile
@@ -22,8 +23,10 @@ import { useGuardState } from './useGuardReady';
  * Not allowed → access-denied toast + redirect home. Renders null until the
  * access data is ready (`useGuardState`) so we don't flash one path then redirect:
  * an allowed page shows once there is an access answer to judge by, and a denial
- * waits until the workspace access has settled (loaded or failed), so a member
- * opening or reloading the page directly is never sent home (RV-SI-1).
+ * waits until the workspace access has loaded, so a member opening or reloading
+ * the page directly is never sent home (RV-SI-1). While it waits it shows the
+ * standard loading state; if the access read fails it says so and offers a
+ * retry instead of denying (BW-FA-1).
  */
 export default function RequirePageAccess({
   pageId,
@@ -33,7 +36,7 @@ export default function RequirePageAccess({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { mayShow, mayDeny } = useGuardState();
+  const { mayShow, mayDeny, checkFailed } = useGuardState();
   // A denial also waits for the server's profiles and access when a reload is
   // still showing the device's saved config copy; an allowed page renders at once.
   const configFromDevice = useAppStore((s) => s.configFromDevice);
@@ -51,6 +54,8 @@ export default function RequirePageAccess({
   }, [closed, mayDeny, configFromDevice, allowed, addToast, t]);
 
   if (closed) return <NotInPlanPage moduleKey={moduleForPage(pageId)} />;
-  if (allowed) return mayShow ? <>{children}</> : null;
-  return mayDeny && !configFromDevice ? <Navigate to="/" replace /> : null;
+  if (allowed) return mayShow ? <>{children}</> : <GuardWaiting />;
+  // BW-FA-1: a failed or timed-out access read is never told "no access"; it can be read again.
+  if (checkFailed) return <GuardCheckFailed />;
+  return mayDeny && !configFromDevice ? <Navigate to="/" replace /> : <GuardWaiting />;
 }

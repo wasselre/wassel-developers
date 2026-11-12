@@ -196,7 +196,7 @@ export default function InventoryHome() {
           <ProjectFilter views={views} value={projectId} onChange={nav.setProject} language={language} />
         </div>
       )}
-      {!backend.refused && refreshButton}
+      {backend.refused ? refusedNote : refreshButton}
     </div>
   );
   const backendBanner = backend.error && (dataStatus === "ready" || active === "material") && bannerClosed !== backend.error ? (
@@ -206,9 +206,10 @@ export default function InventoryHome() {
       onRetry={refresh}
       onClose={() => setBannerClosed(backend.error)}
     />
-  ) : backend.refused && (dataStatus === "ready" || active === "material") ? (
-    <p className="inventory-refused" role="status">{t.refusedNote}</p>
   ) : null;
+  // BW-FA-2: a refusal is a short view-only note where Refresh would be, beside the actions it holds back — not a
+  // page-wide banner.
+  const refusedNote = <p className="inventory-refused">{t.refusedNote}</p>;
   const dataState = (content: ReactNode) => (
     <ScreenState
       status={dataStatus}
@@ -266,7 +267,7 @@ export default function InventoryHome() {
             backTo={(location.state as { openedFrom?: string } | null)?.openedFrom === "overview" ? "overview" : "projects"}
             onEdit={canEdit ? () => setEditRecord(detail.id) : undefined}
             editIsMain={!projectAddsUnit}
-            tools={backend.refused ? undefined : refreshButton}
+            tools={backend.refused ? refusedNote : refreshButton}
             nav={nav}
             language={language}
           />

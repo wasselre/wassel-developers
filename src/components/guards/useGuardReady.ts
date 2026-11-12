@@ -5,8 +5,13 @@ import { useAccessStore } from '@/lib/access/useAccess';
 export interface GuardState {
   /** The page may be shown when the person is allowed: there is an answer to judge by. */
   mayShow: boolean;
-  /** A denial may be decided: everything the decision reads has settled. */
+  /** A denial may be decided: the person's workspace access has loaded. */
   mayDeny: boolean;
+  /**
+   * The access read failed or did not answer in time (RV-FA-1): the guard cannot know, so it offers a retry instead
+   * of denying (BW-FA-1).
+   */
+  checkFailed: boolean;
 }
 
 /**
@@ -20,8 +25,11 @@ export interface GuardState {
  * first — a reload paints records from the device before that request ends —
  * so for a signed-in person a denial waits until the access store has settled
  * (RV-SI-1, BW-SI1-1): a guard that decided earlier bounced a workspace member
- * home with "no access" on a direct link or a reload. An access error counts
- * as settled (the decision falls back to the profile), as before.
+ * home with "no access" on a direct link or a reload. An access error is not
+ * a denial: the guard says the check failed and offers to read access again
+ * (BW-FA-1). The read itself gives up after ACCESS_READ_TIMEOUT_MS
+ * (src/lib/access/client.ts), so a stalled request ends in that error rather
+ * than an endless wait (RV-FA-1).
  *
  * An allowed page shows as soon as there is an access answer to judge by: the
  * server's, or the copy saved on this device while the server's is re-read
@@ -40,13 +48,17 @@ export function useGuardState(): GuardState {
   useEffect(() => {
     if (currentUserId && accessStatus === 'idle') void loadAccess();
   }, [currentUserId, accessStatus, loadAccess]);
-  if (!initialized && !criticalDataReady) return { mayShow: false, mayDeny: false };
-  if (!currentUserId) return { mayShow: true, mayDeny: true };
+  if (!initialized && !criticalDataReady) return { mayShow: false, mayDeny: false, checkFailed: false };
+  if (!currentUserId) return { mayShow: true, mayDeny: true, checkFailed: false };
   const settled = accessStatus === 'ready' || accessStatus === 'error';
-  return { mayShow: settled || hasAccess, mayDeny: settled };
+  return { mayShow: settled || hasAccess, mayDeny: accessStatus === 'ready', checkFailed: accessStatus === 'error' };
 }
 
-/** True once a guard may deny (see useGuardState). */
+/**
+ * True once the person's access has settled (loaded or failed), or nobody is signed in. Kept for guards outside this
+ * folder (RequireMarketingWorkspace) that decide on it; they still treat a failed read as settled.
+ */
 export function useGuardReady(): boolean {
-  return useGuardState().mayDeny;
+  const { mayDeny, checkFailed } = useGuardState();
+  return mayDeny || checkFailed;
 }

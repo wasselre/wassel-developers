@@ -15,8 +15,8 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-managerboard-preview.html';
 const SIZES = [[390, 844], [1366, 900]];
 const WORDS = {
-  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', person: 'فهد · نموذج', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب' },
-  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', person: 'Fahad · sample', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason' },
+  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', person: 'فهد · نموذج', other: 'هند · نموذج', all: 'كل الموظفين', rule: 'احكم', byPerson: 'حسب الموظف', pipeline: 'مسار البيع، بعملاء فريدين', everyone: 'كل من في نطاقي', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب' },
+  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', person: 'Fahad · sample', other: 'Hind · sample', all: 'All salespeople', rule: 'Rule', byPerson: 'By salesperson', pipeline: 'Pipeline, in unique clients', everyone: 'Everyone in my view', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason' },
 };
 
 function browserExecutable() {
@@ -106,6 +106,16 @@ async function checkBasics(page, label, width, expectedMain) {
   return { controls: controls.length, overflow, checked: contrast.checked };
 }
 
+/** MB-BW-1: the counters and the section's count add up to the items the list shows. */
+async function checkCountsAgree(page, label, attention) {
+  const counters = await page.locator('.board__counter-number').allTextContents();
+  const sum = counters.reduce((total, value) => total + Number(value), 0);
+  const items = await attention.count();
+  const meta = Number((await page.locator('section[aria-label] .board__section-head .board__meta').first().textContent().catch(() => '0')).replace(/\D/g, '') || 0);
+  if (sum !== items || (items && meta !== items)) throw new Error(`${label}: counters add to ${sum}, the count says ${meta}, the list shows ${items}`);
+  return items;
+}
+
 async function open(page, origin, width, height, query) {
   await page.setViewportSize({ width, height });
   await page.goto(`${origin}${previewPath}${query}`, { waitUntil: 'networkidle' });
@@ -138,6 +148,9 @@ async function checkReady(page, origin, width, height, lang) {
   if (!/(متأخرة|late)/.test(await attention.first().textContent())) throw new Error(`${label}: the first late item does not say how late`);
   const flags = await attention.evaluateAll((els) => els.map((el) => el.classList.contains('board__item--late')));
   if (flags.indexOf(false) !== -1 && flags.slice(flags.indexOf(false)).includes(true)) throw new Error(`${label}: a late item comes after one that is not late`);
+  // MB-UI-1: a late alarm's chip is in the late colours, whatever its urgency.
+  const lateTones = await attention.evaluateAll((els) => els.filter((el) => el.classList.contains('board__item--late')).map((el) => el.querySelector('.standard-status-chip')?.getAttribute('data-tone')));
+  if (lateTones.some((tone) => tone !== 'danger')) throw new Error(`${label}: a late item's chip is not in the late colours: ${lateTones.join(', ')}`);
   // L3.4: every item with an owner shows it (connection faults have none).
   const owners = await attention.evaluateAll((els, word) => els.filter((el) => !el.querySelector('.lucide-unplug')).map((el) => el.textContent.includes(word)), w.owner);
   if (owners.includes(false)) throw new Error(`${label}: an item does not show who owns it`);
@@ -159,6 +172,22 @@ async function checkReady(page, origin, width, height, lang) {
     const people = await attention.evaluateAll((els, who) => els.filter((el) => !el.querySelector('.lucide-unplug')).map((el) => el.textContent.includes(who)), w.person);
     if (!people.length || people.includes(false)) throw new Error(`${label}: the person chip did not filter the list`);
     await page.locator('.board__people').getByRole('button', { name: w.person, exact: true }).click();
+    await checkCountsAgree(page, `${label}-everyone`, attention);
+    await page.locator('.board__people').getByRole('button', { name: w.other, exact: true }).click();
+    await page.waitForTimeout(300);
+    await checkCountsAgree(page, `${label}-${w.other}`, attention);
+    if (!/(للجميع|for everyone)/.test(await page.locator('.board__counters').textContent())) throw new Error(`${label}: faults are not said to be for everyone`);
+    await page.locator('.board__people').getByRole('button', { name: w.everyone, exact: true }).click();
+    await page.locator('.board__figure').first().waitFor({ state: 'visible' });
+    // MB-BW-3: the figures come first and «حسب الموظف» last, with only the people late on service until «كل الموظفين».
+    const pipelineTop = (await page.getByRole('heading', { name: w.pipeline }).boundingBox()).y;
+    const peopleTop = (await page.getByRole('heading', { name: w.byPerson }).boundingBox()).y;
+    if (pipelineTop > peopleTop) throw new Error(`${label}: the people come before the pipeline`);
+    const shown = await page.locator('.board__metrics').count();
+    const allButton = page.getByRole('button', { name: new RegExp(`^${w.all} \\(17\\)$`) });
+    if (!shown || shown >= 17 || !await allButton.count()) throw new Error(`${label}: the phone does not trim the people to those late (${shown})`);
+    await allButton.click();
+    if (await page.locator('.board__metrics').count() !== 17) throw new Error(`${label}: «${w.all}» did not show everyone`);
     // A metric opens its list as a sheet with owners.
     await page.locator('.board__metrics .board__cell').first().click();
     const sheet = page.getByRole('dialog');
@@ -170,7 +199,12 @@ async function checkReady(page, origin, width, height, lang) {
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'detached' });
   } else {
-    // L3.3: the person × stage grid; a cell lists its items beside the grid, not in a pop-up.
+    await checkCountsAgree(page, `${label}-everyone`, attention);
+    // L3.3: the person × stage grid, after the figures; a cell lists its items beside the grid, not in a pop-up.
+    const pipelineTop = (await page.getByRole('heading', { name: w.pipeline }).boundingBox()).y;
+    const gridTop = (await page.locator('.board__grid').boundingBox()).y;
+    if (pipelineTop > gridTop) throw new Error(`${label}: the grid comes before the pipeline`);
+    await page.locator('.board__grid').scrollIntoViewIfNeeded();
     const cell = page.locator('.board__grid tbody .board__cell').first();
     await cell.click();
     if (await cell.getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the chosen cell is not marked`);
@@ -204,13 +238,21 @@ async function checkReady(page, origin, width, height, lang) {
   await checkBasics(page, `${label}-dialog`, width, total);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
+  // MB-UI-6: the ruling pop-up names the alarm and client and shows the dispute above the note.
+  await page.locator('section[aria-label="' + (lang === 'ar' ? 'ما يحتاجك الآن' : 'What needs you now') + '"] .board__item').filter({ hasText: /نموذج 6/ }).first().getByRole('button', { name: w.rule, exact: true }).click();
+  const ruling = page.getByRole('dialog');
+  await ruling.waitFor({ state: 'visible' });
+  const rulingText = await ruling.textContent();
+  if (!rulingText.includes('عميل نموذج 6') || !rulingText.includes('البنك طلب أسبوعاً إضافياً')) throw new Error(`${label}: the ruling pop-up does not show the alarm and the dispute`);
+  await page.keyboard.press('Escape');
+  await ruling.waitFor({ state: 'detached' });
   // The overdue task's alarm opens the task page.
   await page.locator('section[aria-label="' + w.alarms + '"] .board__item').filter({ hasText: /نموذج 3|sample 3|نموذج 3/ }).first().getByRole('button', { name: w.open, exact: true }).click();
   await page.locator('#destination-title').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: w.back, exact: true }).click();
   await page.locator('.board__counter').first().waitFor({ state: 'visible' });
   if (await page.getByRole('tab', { name: new RegExp(w.alarms) }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: back lost the alarms view`);
-  console.log(`ok ${label}: L3 order, ${await counters.count()} counters (red only late), late first with owners, counter filter, ${phone ? 'person chips and the sheet' : 'grid cell lists beside the grid'}, exception dialog, back keeps the view, one-main-button, tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.checked} text nodes)`);
+  console.log(`ok ${label}: L3 order, ${await counters.count()} counters (red only late), late first with owners, counter filter, ${phone ? 'person chips with matching counts, figures before the people, late people then «all», and the sheet' : 'matching counts, figures before the grid, grid cell lists beside it'}, exception and ruling pop-ups, back keeps the view, one-main-button, tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.checked} text nodes)`);
 }
 
 async function checkDeals(page, origin, width, height) {
@@ -220,9 +262,11 @@ async function checkDeals(page, origin, width, height) {
   await page.locator('.board__counter').first().waitFor({ state: 'visible' });
   if (await page.getByRole('tab', { name: new RegExp(w.deals) }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: ?view=deals did not open the deals`);
   if (new URL(page.url()).searchParams.get('deal') !== 'd1') throw new Error(`${label}: the deal link was dropped`);
+  // MB-BW-2: the board's person choice is not offered on the Deals tab, which has its own.
+  if (await page.getByText(w.everyone).count()) throw new Error(`${label}: the person control shows on the Deals tab`);
   await page.getByRole('tab', { name: new RegExp(w.performance) }).click();
   await page.waitForFunction(() => { const p = new URLSearchParams(window.location.search); return p.get('view') === 'performance' && !p.has('deal'); });
-  console.log(`ok ${label}: ?view=deals&deal= opens the deals view, and another view drops the deal`);
+  console.log(`ok ${label}: ?view=deals&deal= opens the deals view without the board's person control, and another view drops the deal`);
 }
 
 async function checkAgent(page, origin, width, height) {
@@ -232,6 +276,8 @@ async function checkAgent(page, origin, width, height) {
   await page.locator('.board__figure').first().waitFor({ state: 'visible' });
   if (await page.locator('.board__people, .board__grid').count()) throw new Error(`${label}: a salesperson sees the person filter or the team grid`);
   if (await page.getByRole('button', { name: WORDS.ar.settings }).count()) throw new Error(`${label}: a salesperson sees rules and targets`);
+  // MB-UI-2: no rulings counter without the ruling permission, no faults counter for one's own view.
+  if (await page.locator('.board__counter').count() !== 2) throw new Error(`${label}: a salesperson sees ${await page.locator('.board__counter').count()} counters, expected 2`);
   const basics = await checkBasics(page, label, width, 1);
   console.log(`ok ${label}: own view only (no people, grid or settings), one-main-button, tap-size (${basics.controls}), contrast (${basics.checked} text nodes)`);
 }

@@ -15,7 +15,8 @@ import { StatusChip } from '@/components/ui/standard/Chips';
 import { FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { HEALTH_LABELS } from '@/lib/levelZero/responses';
 import type { Attention, BoardAlarm, OverdueRow } from '@/lib/salesBoard/client';
-import { attentionCount, attentionState } from '@/lib/salesBoard/labels';
+import { attentionState } from '@/lib/salesBoard/labels';
+import { useHas } from '@/lib/access/useAccess';
 import AlarmRow from './AlarmRow';
 import { BoardItem, BoardSection, Counter, Notice, useBoardWords } from './BoardParts';
 import { n, when } from './boardFormat';
@@ -27,14 +28,34 @@ interface Props {
   timeZone: string; person: string | null; kind: AttentionKind | null; onKind: (k: AttentionKind | null) => void; onChanged: () => void;
 }
 
-export function AttentionCounters({ data, kind, onKind }: Pick<Props, 'data' | 'kind' | 'onKind'>) {
+/**
+ * What the list shows for the chosen person, so the counters, the count and the list agree (MB-BW-1). Faults have
+ * no owner: they stay in for everyone.
+ */
+export function attentionFor(data: Attention, person: string | null) {
+  const mine = (owner: { id: string } | null) => !person || owner?.id === person;
+  return {
+    escalations: data.escalations.filter((a) => mine(a.owner)),
+    overdue: data.overdue.filter((o) => mine(o.assignee)),
+    rulings: data.rulings.filter((a) => mine(a.owner)),
+    channels: data.faults.channels,
+    alerts: data.faults.alerts,
+  };
+}
+const shownCount = (v: ReturnType<typeof attentionFor>) => v.escalations.length + v.overdue.length + v.rulings.length + v.channels.length + v.alerts.length;
+
+export function AttentionCounters({ data, person, kind, onKind }: Pick<Props, 'data' | 'person' | 'kind' | 'onKind'>) {
   const { t } = useBoardWords();
+  const canRule = useHas('sales', 'board.alarms.rule');
   if (!data) return null;
+  const v = attentionFor(data, person);
+  const everyone = person ? t(' · for everyone', ' · للجميع') : '';
+  // Each counter means something to this person (MB-UI-2): rulings only for whoever may rule, faults only beyond their own view.
   const counters: Array<{ k: AttentionKind; value: number; label: string; late: boolean }> = [
-    { k: 'escalations', value: data.escalations.length, label: t('Escalated alarms', 'تنبيهات مصعّدة'), late: true },
-    { k: 'overdue', value: data.overdue.length, label: t('Tasks overdue past the line', 'مهام تأخرت عن الحد'), late: true },
-    { k: 'rulings', value: data.rulings.length, label: t('Waiting for your ruling', 'بانتظار حكمك'), late: false },
-    { k: 'faults', value: data.faults.channels.length + data.faults.alerts.length, label: t('Connection faults', 'أعطال الربط'), late: false },
+    { k: 'escalations', value: v.escalations.length, label: t('Escalated alarms', 'تنبيهات مصعّدة'), late: true },
+    { k: 'overdue', value: v.overdue.length, label: t('Tasks overdue past the line', 'مهام تأخرت عن الحد'), late: true },
+    ...(canRule ? [{ k: 'rulings' as const, value: v.rulings.length, label: t('Waiting for your ruling', 'بانتظار حكمك'), late: false }] : []),
+    ...(data.scope !== 'own' ? [{ k: 'faults' as const, value: v.channels.length + v.alerts.length, label: `${t('Connection faults', 'أعطال الربط')}${everyone}`, late: false }] : []),
   ];
   return (
     <div className="board__counters" role="group" aria-label={t('Counters', 'العدادات')}>
@@ -47,7 +68,7 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
   const { isAr, t } = useBoardWords();
   const navigate = useNavigate();
   const state = data ? attentionState(data, Date.now()) : null;
-  const mine = (owner: { id: string } | null) => !person || owner?.id === person;
+  const view = data ? attentionFor(data, person) : null;
   const show = (k: AttentionKind) => !kind || kind === k;
   const alarm = (a: BoardAlarm) => <AlarmRow key={a.id} alarm={a} timeZone={timeZone} answers={data!.answers_enabled} onChanged={onChanged} />;
   const overdue = (o: OverdueRow) => {
@@ -60,24 +81,24 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
       actions={<Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(`/model/followups/${o.task_id}`)}>{t('Open the task', 'افتح المهمة')}</Button>} />;
   };
   const items = data ? [
-    ...(show('escalations') ? data.escalations.filter((a) => mine(a.owner)).map(alarm) : []),
-    ...(show('overdue') ? data.overdue.filter((o) => mine(o.assignee)).map(overdue) : []),
-    ...(show('rulings') ? data.rulings.filter((a) => mine(a.owner)).map(alarm) : []),
+    ...(show('escalations') ? view!.escalations.map(alarm) : []),
+    ...(show('overdue') ? view!.overdue.map(overdue) : []),
+    ...(show('rulings') ? view!.rulings.map(alarm) : []),
     ...(show('faults') ? data.faults.channels.map((h) => <BoardItem key={`ch-${h.channel_key}`}
       chips={<StatusChip tone="danger">{HEALTH_LABELS[h.status][isAr ? 1 : 0]}</StatusChip>}
       title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{isAr ? h.label_ar : h.label_en}</span>}
       ownerLabel={t('Owner', 'المسؤول')}
-      facts={[...(h.last_ok_at ? [{ key: 'ok', label: <>{t('last good update', 'آخر تحديث')} <bdi>{when(h.last_ok_at, timeZone, isAr)}</bdi></> }] : []),
+      facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), ...(h.last_ok_at ? [{ key: 'ok', label: <>{t('last good update', 'آخر تحديث')} <bdi>{when(h.last_ok_at, timeZone, isAr)}</bdi></> }] : []),
         ...(h.error ? [{ key: 'err', label: <bdi dir="ltr">{h.error}</bdi> }] : [])]} />) : []),
     ...(show('faults') ? data.faults.alerts.map((a) => <BoardItem key={`al-${a.id}`}
       title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{t('System alert', 'تنبيه نظام')}</span>}
       ownerLabel={t('Owner', 'المسؤول')}
-      facts={[{ key: 'kind', label: <bdi dir="ltr">{a.kind}</bdi> }, { key: 'at', label: <bdi>{when(a.created_at, timeZone, isAr)}</bdi> }]} />) : []),
+      facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), { key: 'kind', label: <bdi dir="ltr">{a.kind}</bdi> }, { key: 'at', label: <bdi>{when(a.created_at, timeZone, isAr)}</bdi> }]} />) : []),
   ] : [];
 
   return (
     <BoardSection title={t('What needs you now', 'ما يحتاجك الآن')} label={t('What needs you now', 'ما يحتاجك الآن')}
-      meta={data && state === 'needs_you' ? t(`${n(attentionCount(data))} items`, `${n(attentionCount(data))} عنصر`) : undefined}>
+      meta={view && state === 'needs_you' ? t(`${n(shownCount(view))} items`, `${n(shownCount(view))} عنصر`) : undefined}>
       {failure && <FailedState message={failure.message} attempt={failure.attempt} onRetry={onRetry} />}
       {!data && !failure && <LoadingShapes variant="list" rows={3} label={t('Loading what needs you', 'جارٍ تحميل ما يحتاجك')} />}
       {data && !data.capture_enabled && <Notice>{t('Calls and messages are not being captured, so nothing here covers them.', 'تسجيل المكالمات والرسائل متوقف، فلا يشملها شيء هنا.')}</Notice>}

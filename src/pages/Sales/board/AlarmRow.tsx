@@ -19,6 +19,8 @@ import { alarmAction, type BoardAlarm } from '@/lib/salesBoard/client';
 import { alarmLink, awaitsRuling, closedLabel, escalationLabel, EXCEPTION_REASONS, exceptionLabel, ruleTitle, ruleWhy, urgencyLabel } from '@/lib/salesBoard/labels';
 import { BoardItem, useBoardWords, type Fact } from './BoardParts';
 import { when } from './boardFormat';
+import { addDays } from '@/components/ui/standard/dates';
+import { zonedDate } from '@/lib/levelZero/report';
 
 const URGENCY_TONE: Record<string, StatusTone> = { now: 'danger', today: 'sand', watch: 'quiet', system: 'quiet' };
 
@@ -27,7 +29,19 @@ export const alarmIsLate = (a: BoardAlarm) => a.status !== 'closed' && (!!a.esca
 
 type Dialog = 'exception' | 'dispute' | 'rule';
 
-export default function AlarmRow({ alarm, timeZone, answers, onChanged }: { alarm: BoardAlarm; timeZone: string; answers: boolean; onChanged: () => void }) {
+/**
+ * The review dates the server accepts (MB-RV-01): it saves <date>T12:00+03:00 only when that is after now and at
+ * most `maxDays` ahead, so before noon in Riyadh the window is today … today + maxDays − 1, after noon tomorrow …
+ * today + maxDays.
+ */
+export function exceptionWindow(now: Date, maxDays: number) {
+  const today = zonedDate(now, 'Asia/Riyadh');
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', hourCycle: 'h23' }).format(now));
+  const beforeNoon = hour < 12;
+  return { min: beforeNoon ? today : addDays(today, 1), max: addDays(today, beforeNoon ? maxDays - 1 : maxDays) };
+}
+
+export default function AlarmRow({ alarm, timeZone, answers, onChanged, maxDays = 31 }: { alarm: BoardAlarm; timeZone: string; answers: boolean; onChanged: () => void; maxDays?: number }) {
   const { isAr, t } = useBoardWords();
   const navigate = useNavigate();
   const answerScope = useCan('sales', 'board.alarms.answer');
@@ -74,7 +88,10 @@ export default function AlarmRow({ alarm, timeZone, answers, onChanged }: { alar
     {canRule && awaitsRuling(alarm) && <Button tone="secondary" icon={<Gavel aria-hidden="true" />} onClick={() => setDialog('rule')}>{t('Rule', 'احكم')}</Button>}
   </>;
 
-  const title = dialog === 'exception' ? t('Give an exception', 'تقديم استثناء') : dialog === 'dispute' ? t('This is not a problem', 'ليست مشكلة') : t('Your ruling', 'حكمك');
+  // MB-UI-6: the pop-up names the alarm and its client.
+  const base = dialog === 'exception' ? t('Give an exception', 'تقديم استثناء') : dialog === 'dispute' ? t('This is not a problem', 'ليست مشكلة') : t('Your ruling', 'حكمك');
+  const title = `${base}: ${ruleTitle(alarm.rule, isAr)} · ${name}`;
+  const reviewWindow = exceptionWindow(new Date(), maxDays);
   const disputed = alarm.status === 'disputed';
   const primary = dialog === 'exception'
     ? { label: t('Save', 'حفظ'), busy: busy === 'save', disabledReason: !reason ? t('Choose a reason', 'اختر السبب') : !until ? t('Choose the review date', 'اختر تاريخ المراجعة') : undefined, onClick: () => act('exception', { reason, note, until: `${until}T12:00:00+03:00` }, 'save') }
@@ -95,7 +112,7 @@ export default function AlarmRow({ alarm, timeZone, answers, onChanged }: { alar
         late={late}
         quiet={closed}
         chips={<>
-          <StatusChip tone={URGENCY_TONE[alarm.urgency] ?? 'quiet'} late={lateMs}>{urgencyLabel(alarm.urgency, isAr)}</StatusChip>
+          <StatusChip tone={late ? 'danger' : URGENCY_TONE[alarm.urgency] ?? 'quiet'} late={lateMs}>{urgencyLabel(alarm.urgency, isAr)}</StatusChip>
           {alarm.is_deal && <StatusChip tone="sand">{t('Deal', 'صفقة')}</StatusChip>}
         </>}
         title={<>{ruleTitle(alarm.rule, isAr)} · <span dir="auto">{name}</span></>}
@@ -108,9 +125,12 @@ export default function AlarmRow({ alarm, timeZone, answers, onChanged }: { alar
       <Overlay open={dialog !== null} onClose={close} title={title} primary={dialog ? primary : undefined} secondary={secondary}>
         <div className="board__dialog">
           {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
+          {dialog === 'rule' && (alarm.status === 'disputed' && alarm.dispute
+            ? <p className="board__item-reason"><strong>{t('Disputed', 'اعتراض')}</strong>: {alarm.dispute.reason}{alarm.dispute.by ? ` · ${isAr ? alarm.dispute.by.ar : alarm.dispute.by.en}` : ''}</p>
+            : alarm.exception && <p className="board__item-reason"><strong>{t('Exception', 'استثناء')}</strong>: {exceptionLabel(alarm.exception.reason, isAr)} · {t('until', 'حتى')} <bdi>{at(alarm.exception.until)}</bdi>{alarm.exception.note ? ` · ${alarm.exception.note}` : ''}{alarm.exception.by ? ` · ${isAr ? alarm.exception.by.ar : alarm.exception.by.en}` : ''}</p>)}
           {dialog === 'exception' && <>
             <ChoiceButtons label={t('Reason', 'السبب')} options={EXCEPTION_REASONS.map(([k, en, ar]) => ({ value: k, label: isAr ? ar : en }))} value={reason} onChange={setReason} />
-            <DatePicker label={t('Review on', 'المراجعة في')} value={until} onChange={setUntil} />
+            <DatePicker label={t('Review on', 'المراجعة في')} value={until} onChange={setUntil} min={reviewWindow.min} max={reviewWindow.max} />
           </>}
           <TextField textarea rows={3} maxLength={1000} label={dialog === 'dispute' ? t('Why', 'لماذا') : t('Note', 'ملاحظة')} value={note} onChange={(v) => setNote(v)} />
         </div>

@@ -112,6 +112,8 @@ export default function ManagerBoard() {
     );
   }
   const showsPeriod = view === 'performance' || view === 'alarms';
+  // MB-BW-2: the Deals tab has its own salesperson filter, so the board's person choice is neither shown nor applied there.
+  const attentionPerson = view === 'deals' ? null : person;
   const busy = loading || attentionLoading;
   const refresh = <Button icon={<RefreshCw aria-hidden="true" />} busy={busy} onClick={reload}>{t('Refresh', 'تحديث')}</Button>;
   const settingsButton = canSettings && <Button tone="secondary" icon={<Settings2 aria-hidden="true" />} onClick={() => setSettingsOpen(true)}>{t('Rules and targets', 'القواعد والأهداف')}</Button>;
@@ -157,9 +159,9 @@ export default function ManagerBoard() {
         action={narrow ? undefined : <span className="board__tools">{settingsButton}{refresh}</span>} />
       {narrow && <div className="board__tools">{refresh}{settingsButton}</div>}
 
-      {canAttention && <AttentionCounters data={attention} kind={kind} onKind={setKind} />}
-      {personControl}
-      {canAttention && <AttentionZone data={attention} failure={attentionFailure} onRetry={retryAttention} timeZone={timezone} person={person} kind={kind} onKind={setKind} onChanged={reload} />}
+      {canAttention && <AttentionCounters data={attention} person={attentionPerson} kind={kind} onKind={setKind} />}
+      {view !== 'deals' && personControl}
+      {canAttention && <AttentionZone data={attention} failure={attentionFailure} onRetry={retryAttention} timeZone={timezone} person={attentionPerson} kind={kind} onKind={setKind} onChanged={reload} />}
 
       {view && (views.length > 1
         ? <Tabs label={t('Board views', 'عروض اللوحة')} items={views.map(([k, label]) => ({ key: k, label, content: content(k) }))} selectedKey={view} onChange={(k) => setView(k as View)} />

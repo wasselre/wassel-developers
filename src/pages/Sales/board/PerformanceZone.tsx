@@ -48,6 +48,7 @@ export default function PerformanceZone({ from, to, person, version, onPickPerso
   const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [review, setReview] = useState<string | null>(null);
+  const [allPeople, setAllPeople] = useState(false);
   const failed = (e: unknown) => setFailure((f) => ({ message: t(`The figures did not load: ${message(e)}. Nothing changed. Press “Try again”.`, `لم تُحمّل الأرقام: ${message(e)}. لم يتغير شيء. اضغط «إعادة المحاولة».`), attempt: (f?.attempt ?? 0) + 1 }));
   useEffect(() => {
     let cancelled = false;
@@ -121,7 +122,9 @@ export default function PerformanceZone({ from, to, person, version, onPickPerso
   const lateLabel = t('Late on service', 'تأخر في الخدمة');
   const openPersonView = t('Opens this person\'s view, where each service card lists its cases', 'يفتح عرض هذا الموظف، وفيه حالات كل بطاقة خدمة');
   // L3.2: on a phone the people are one list, late on service first.
-  const people = narrow ? [...p.people].sort((x, y) => (y.service_misses > 0 ? 1 : 0) - (x.service_misses > 0 ? 1 : 0)) : p.people;
+  // L3.2 / MB-BW-3: on a phone, the people late on service first; the rest wait behind «كل الموظفين (N)».
+  const lateFirst = [...p.people].sort((x, y) => (y.service_misses > 0 ? 1 : 0) - (x.service_misses > 0 ? 1 : 0));
+  const people = narrow ? (allPeople ? lateFirst : lateFirst.filter((r) => r.service_misses > 0)) : p.people;
   const cellButton = (r: Performance['people'][number], key: string, label: string, m: Measure, pct = false) => (
     <button key={key} type="button" className="board__cell" aria-pressed={selectedId === `cell:${r.user.id}:${key}`}
       aria-label={`${label} · ${personName(r.user)}: ${m.value === null ? '—' : n(m.value)}${pct ? '%' : ''}${m.target !== null ? ` / ${n(m.target)}${pct ? '%' : ''}` : ''}`}
@@ -149,6 +152,7 @@ export default function PerformanceZone({ from, to, person, version, onPickPerso
           {r.tasks_on_time.value === null ? null : cellButton(r, 'tasks', tasksLabel, r.tasks_on_time, true)}
           {missesButton(r)}
         </div>} />)}</ul>
+      {!allPeople && people.length < p.people.length && <Button tone="secondary" fullWidth onClick={() => setAllPeople(true)}>{t(`All salespeople (${n(p.people.length)})`, `كل الموظفين (${n(p.people.length)})`)}</Button>}
     </BoardSection>
     : <BoardSection title={t('By salesperson', 'حسب الموظف')} label={t('By salesperson', 'حسب الموظف')} meta={t('Every cell opens its clients beside the grid.', 'كل خانة تعرض عملاءها بجانب الجدول.')}>
       <div className="board__grid-scroll">
@@ -169,7 +173,6 @@ export default function PerformanceZone({ from, to, person, version, onPickPerso
   const main = (
     <div className="board__main">
       {p.person && <Notice>{t(`Showing ${p.person.en}, against their own targets.`, `المعروض: ${p.person.ar}، مقابل أهدافه.`)}</Notice>}
-      {grid}
       <BoardSection title={t('Pipeline, in unique clients', 'مسار البيع، بعملاء فريدين')} label={t('Pipeline in unique clients', 'مسار البيع بعملاء فريدين')}>
         <div className="board__figures">
           {p.pipeline.map((s, i) => <div key={s.key} className="board__section">
@@ -188,6 +191,7 @@ export default function PerformanceZone({ from, to, person, version, onPickPerso
       </BoardSection>
       <LevelZeroMeasures report={p.report} selected={selection?.kind === 'service' ? selection.key : null} onReload={onReload}
         onOpen={(key, cardTitle) => setSelection((cur) => (cur?.id === `service:${key}` && !narrow ? null : { id: `service:${key}`, kind: 'service', key, title: cardTitle }))} />
+      {grid}
     </div>
   );
   const panel = (

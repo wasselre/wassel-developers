@@ -42,7 +42,7 @@ export default function AlarmsZone({ timeZone, from, to, person, version, onChan
   if (failure && !board) return <BoardSection title={title}><FailedState message={failure.message} attempt={failure.attempt} onRetry={reload} /></BoardSection>;
   if (!board) return <BoardSection title={title}><LoadingShapes variant="list" rows={4} label={t('Loading the alarms', 'جارٍ تحميل التنبيهات')} /></BoardSection>;
   const resolved = [...board.resolved, ...more];
-  const row = (a: BoardAlarm) => <AlarmRow key={a.id} alarm={a} timeZone={timeZone} answers={board.answers_enabled} onChanged={onChanged} />;
+  const row = (a: BoardAlarm) => <AlarmRow key={a.id} alarm={a} timeZone={timeZone} answers={board.answers_enabled} onChanged={onChanged} maxDays={board.exception_max_days} />;
   const lastCheck = board.last_sweep_at ? when(board.last_sweep_at, timeZone, isAr) : null;
   const showAnswers = board.answers_enabled || answered.length > 0;
   const tabs = [

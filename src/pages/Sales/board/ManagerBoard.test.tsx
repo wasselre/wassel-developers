@@ -7,6 +7,7 @@ import { buildBoardFixture, type BoardRole, type BoardStatus } from '@/dev/scree
 import type { Attention } from '@/lib/salesBoard/client';
 import AttentionZone, { AttentionCounters } from './AttentionZone';
 import ManagerBoard from './ManagerBoard';
+import { exceptionWindow } from './AlarmRow';
 import { day, latin, n, when } from './boardFormat';
 
 // Zustand's server snapshot is the initial (empty) store: read the current state instead, keeping the real setters.
@@ -24,7 +25,11 @@ vi.mock('@/lib/access/useAccess', async (importOriginal) => {
     const state = actual.useAccessStore.getState();
     return selector ? selector(state) : state;
   }, actual.useAccessStore);
-  return { ...actual, useAccessStore: hook };
+  // useCan reads the store inside its own module; read the current state here too.
+  const rank = { none: 0, own: 1, team: 2, all: 3 } as Record<string, number>;
+  const useCan = (kind: Parameters<typeof actual.scopeFor>[1], key: string) => actual.scopeFor(actual.useAccessStore.getState().me, kind, key);
+  const useHas = (kind: Parameters<typeof actual.scopeFor>[1], key: string, need = 'own') => (rank[useCan(kind, key)] ?? 0) >= (rank[need] ?? 1);
+  return { ...actual, useAccessStore: hook, useCan, useHas };
 });
 
 const originalApp = useAppStore.getState();
@@ -59,10 +64,38 @@ describe('the manager board on the design standard (L3)', () => {
     expect((html.match(/<h1/g) ?? []).length).toBe(1);
     expect(html).toContain('لوحة المدير');
     expect(mainButtons(html)).toBe(1);
+    expect(html).toContain('القواعد والأهداف');
+    // MB-BW-2: on the Deals tab the board's person choice is not offered.
+    expect(html).not.toContain('كل من في نطاقي');
     expect(html).toContain('role="tablist"');
     expect(html).toMatch(/aria-selected="true"[^>]*>[\s\S]{0,200}الصفقات/);
     expect(html).not.toContain('<select');
     expect(html).not.toContain('type="date"');
+  });
+
+  it('gives a salesperson only the counters they can act on (MB-UI-2)', () => {
+    const fixture = setUp('agent');
+    const html = renderToStaticMarkup(<AttentionCounters data={attention(fixture)} person={null} kind={null} onKind={() => undefined} />);
+    expect((html.match(/<button type="button" class="board__counter/g) ?? []).length).toBe(2);
+    expect(html).not.toContain('بانتظار حكمك');
+    expect(html).not.toContain('أعطال الربط');
+  });
+
+  it('counts the counters and the list from the same person-filtered items (MB-BW-1)', () => {
+    const fixture = setUp('manager');
+    const hindId = '00000000-0000-4000-8000-000000000003';
+    const counters = renderToStaticMarkup(<AttentionCounters data={attention(fixture)} person={hindId} kind={null} onKind={() => undefined} />);
+    const values = [...counters.matchAll(/board__counter-number">(\d+)</g)].map((m) => Number(m[1]));
+    const list = zone(fixture, { person: hindId });
+    expect(values.reduce((a, b) => a + b, 0)).toBe(list.split('<li class="board__item').length - 1);
+    expect(counters).toContain('للجميع');
+    expect(list).toContain('للجميع');
+  });
+
+  it('offers only review dates the server accepts (MB-RV-01)', () => {
+    expect(exceptionWindow(new Date('2026-11-12T06:00:00Z'), 31)).toEqual({ min: '2026-11-12', max: '2026-12-12' });
+    expect(exceptionWindow(new Date('2026-11-12T10:00:00Z'), 31)).toEqual({ min: '2026-11-13', max: '2026-12-13' });
+    expect(exceptionWindow(new Date('2026-11-12T10:00:00Z'), 7)).toEqual({ min: '2026-11-13', max: '2026-11-19' });
   });
 
   it('keeps rules and targets from someone without board.settings.manage', () => {
@@ -82,7 +115,7 @@ describe('the manager board on the design standard (L3)', () => {
 
   it('shows at most four counters, red only for late work', () => {
     const fixture = setUp('manager');
-    const html = renderToStaticMarkup(<AttentionCounters data={attention(fixture)} kind={null} onKind={() => undefined} />);
+    const html = renderToStaticMarkup(<AttentionCounters data={attention(fixture)} person={null} kind={null} onKind={() => undefined} />);
     expect((html.match(/<button type="button" class="board__counter/g) ?? []).length).toBe(4);
     expect((html.match(/board__counter--late/g) ?? []).length).toBe(2);
     expect(html).toContain('تنبيهات مصعّدة');

@@ -259,7 +259,7 @@
   gap: var(--standard-space-16);
 }
 
-.board__split > .board__main {
+.board__main {
   display: flex;
   min-width: 0;
   flex-direction: column;

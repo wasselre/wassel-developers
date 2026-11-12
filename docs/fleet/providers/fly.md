@@ -185,3 +185,12 @@ Rate limits: per action, per machine (scoped to a Machine ID or App ID): most ac
 - Whether Bearer or the `FlyV1` macaroon header is required for newer token types is not covered on the pages read; the Machines API page documents `Authorization: Bearer <token>`.
 - The statement that a deploy token cannot run `fly apps create` is inferred from token scopes, not stated directly.
 - Pagination of List Machines is not documented (it returns an array).
+
+## fly.toml `[[restart]]`, `[env]` and `auto_stop_machines = "off"` (read 2026-11-12)
+
+Source: https://docs.fly.io/reference/configuration (read 12 November 2026).
+
+- `[[restart]]` keys: `policy` (`always`, `never`, `on-failure`), `retries`, `processes`. `always` restarts whatever the exit code, `on-failure` only on a non-zero exit, and `never` does not restart. **The default is `on-failure`**, so a clean exit (code 0) is not restarted.
+- `[env]` holds non-secret string variables. Names are case-sensitive and cannot begin with `FLY_`. Secrets with the same name win.
+- `http_service.auto_stop_machines`: `"off"`, `"stop"` or `"suspend"`, default `"off"`. With `"off"`, "Fly Proxy will never stop Machines". `min_machines_running` (default 0) applies with `"stop"` or `"suspend"`.
+- The fleet accepts `"off"` only for a worker that stops itself. The template must set `AI_WORKER_IDLE_MS` in `[env]` and must not use `policy = "always"`.

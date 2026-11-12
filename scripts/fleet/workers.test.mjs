@@ -80,9 +80,13 @@ describe('worker names and sleeping templates', () => {
       .toThrow('worker template must keep no machine running when idle');
   });
 
-  it('accepts the self-exiting ai-worker template (auto_stop_machines "off", minimum zero)', () => {
-    const selfExiting = TEMPLATE.replace("auto_stop_machines = 'stop'", 'auto_stop_machines = "off"');
+  it('accepts a self-exiting template only with AI_WORKER_IDLE_MS and no restart of a clean exit (BW6-3)', () => {
+    const off = TEMPLATE.replace("auto_stop_machines = 'stop'", 'auto_stop_machines = "off"');
+    const selfExiting = `${off}\n[env]\n  AI_WORKER_IDLE_MS = "300000"\n`;
     expect(renderFlyToml(selfExiting, { slug: 'acme' })).toContain('app = "wd-acme-ai"');
+    expect(renderFlyToml(`${selfExiting}\n[[restart]]\n  policy = "on-failure"\n`, { slug: 'acme' })).toContain('wd-acme-ai');
+    expect(() => renderFlyToml(off, { slug: 'acme' })).toThrow(/AI_WORKER_IDLE_MS/);
+    expect(() => renderFlyToml(`${selfExiting}\n[[restart]]\n  policy = "always"\n`, { slug: 'acme' })).toThrow(/clean exit/);
     expect(renderFlyToml(TEMPLATE.replace("'stop'", "'suspend'"), { slug: 'acme' })).toContain('app = "wd-acme-ai"');
   });
 
@@ -181,7 +185,7 @@ describe('running a plan without exposing secrets', () => {
     steps[1].detail.secrets = { AI_WORKER_SECRET: WAKE };
     await runPlan(steps, { exec, dryRun: false, log: () => {} });
     expect(calls).toHaveLength(4);
-    expect(calls[1][1]).toEqual(['secrets', 'import', '-a', 'wd-acme-ai']);
+    expect(calls[1][1]).toEqual(['secrets', 'import', '-a', 'wd-acme-ai', '--stage']);
     expect(calls[1][1].join(' ')).not.toContain(WAKE);
     expect(calls[1][2].input).toBe(`AI_WORKER_SECRET=${WAKE}\n`);
     expect(calls[3][1]).toEqual(['scale', 'show', '-a', 'wd-acme-ai']);
@@ -221,5 +225,49 @@ describe('version reads and the CLI', () => {
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('provider writes are off tonight');
     expect(run.stdout).not.toContain('fly apps create');
+  });
+});
+
+
+describe('per-company worker secret and the template check (BW6-1, BW6-2, BW6-4)', () => {
+  it('refuses to deploy when infra/ai-worker is not in this release', async () => {
+    const { assertWorkerTemplate } = await import('./lib/workers.mjs');
+    expect(() => assertWorkerTemplate('infra/ai-worker/fly.toml', () => false)).toThrow(/is not in this release/);
+    expect(assertWorkerTemplate('x.toml', () => true)).toBe('x.toml');
+  });
+
+  it('makes one secret per company, stores it and writes the vault pair to that company only', async () => {
+    const { ensureWorkerSecret } = await import('./lib/deploy.mjs');
+    const stored = {};
+    const sent = [];
+    const deps = {
+      readSecrets: async (slug) => stored[slug] ?? {},
+      writeSecrets: async (slug, values) => { stored[slug] = { ...(stored[slug] ?? {}), ...values }; },
+      runCompanySql: async (company, sql) => { sent.push({ ref: company.ref, sql }); },
+    };
+    const first = await ensureWorkerSecret(COMPANY, deps);
+    const other = await ensureWorkerSecret({ slug: 'other', ref: OTHER_REF, origin: 'https://other.example.invalid' }, deps);
+    expect(first.created).toBe(true);
+    expect(first.secret).not.toBe(other.secret);
+    expect(first.secret.length).toBeGreaterThanOrEqual(43);
+    expect(stored.acme.AI_WORKER_SECRET).toBe(first.secret);
+    expect(sent.map((entry) => entry.ref)).toEqual([REF, OTHER_REF]);
+    expect(sent[0].sql).toContain('ai_worker_secret');
+    expect(sent[0].sql).toContain('https://wd-acme-ai.fly.dev');
+    expect(sent[0].sql).not.toContain(other.secret);
+    const again = await ensureWorkerSecret(COMPANY, deps);
+    expect(again).toEqual({ secret: first.secret, created: false });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('never uses a worker secret from the operator environment', async () => {
+    const { ensureWorkerSecret } = await import('./lib/deploy.mjs');
+    process.env.AI_WORKER_SECRET = 'shared-environment-secret';
+    try {
+      const result = await ensureWorkerSecret(COMPANY, {
+        readSecrets: async () => ({}), writeSecrets: async () => {}, runCompanySql: async () => {},
+      });
+      expect(result.secret).not.toBe('shared-environment-secret');
+    } finally { delete process.env.AI_WORKER_SECRET; }
   });
 });

@@ -8,9 +8,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api } from './supabase.mjs';
-import { readCompanySecretsAsync } from './secrets.mjs';
+import { readCompanySecretsAsync, writeCompanySecretsAsync } from './secrets.mjs';
 import { fetchStorageServiceKey } from './outsideBackup.mjs';
-import { DEFAULT_WORKER_TEMPLATE, planDeploy, renderFlyToml, runPlan, workerSecrets } from './workers.mjs';
+import { runSql } from './supabase.mjs';
+import {
+  DEFAULT_WORKER_TEMPLATE, assertWorkerTemplate, newWorkerSecret, planDeploy, renderFlyToml, runPlan, workerSecrets, workerVaultSql,
+} from './workers.mjs';
 
 export const SUPABASE_REMOTE_FLAG = '--remote';
 const DEFAULT_COMMAND_TIMEOUT_MS = 15 * 60_000;
@@ -147,14 +150,34 @@ export async function functionVersions(company, { apiImpl = api, env = process.e
 }
 
 /** Deploys the existing combined worker plan, including its sleeping-at-zero checks. */
+/**
+ * The company's own worker secret: reused when stored, otherwise made once, stored in the fleet secret
+ * store and written with the worker address into that company's Vault, so its wake trigger and its
+ * worker agree. Never taken from the operator's environment, so no two companies share one (BW6-2).
+ */
+export async function ensureWorkerSecret(company, {
+  readSecrets = readCompanySecretsAsync, writeSecrets = writeCompanySecretsAsync,
+  runCompanySql = (target, sql) => runSql(target.ref, sql), random,
+} = {}) {
+  const stored = await readSecrets(company.slug);
+  const existing = stored.AI_WORKER_SECRET ?? stored.AI_WORKER_WAKE_SECRET;
+  if (existing) return { secret: existing, created: false };
+  const secret = newWorkerSecret(random);
+  await writeSecrets(company.slug, { AI_WORKER_SECRET: secret });
+  try { await runCompanySql(company, workerVaultSql({ slug: company.slug, secret })); }
+  catch { throw new Error(`Could not store the worker secret in ${company.slug}'s vault; provider detail redacted.`); }
+  return { secret, created: true };
+}
+
 export async function deployWorker(company, image, {
-  exec = command, env = process.env, readSecrets = readCompanySecretsAsync, templatePath = DEFAULT_WORKER_TEMPLATE,
+  exec = command, env = process.env, readSecrets = readCompanySecretsAsync, writeSecrets = writeCompanySecretsAsync,
+  runCompanySql, templatePath = DEFAULT_WORKER_TEMPLATE, templateExists,
   fetchServiceKey = (target) => fetchStorageServiceKey(target, { apiImpl: api }),
 } = {}) {
   allowWrites(env);
+  assertWorkerTemplate(templatePath, templateExists);
   const plan = planDeploy({ company, lanesOn: ['release'], image });
-  const secrets = await readSecrets(company.slug);
-  const workerSecret = secrets.AI_WORKER_SECRET ?? secrets.AI_WORKER_WAKE_SECRET ?? secrets.wakeSecret ?? env.AI_WORKER_SECRET;
+  const { secret: workerSecret } = await ensureWorkerSecret(company, { readSecrets, writeSecrets, runCompanySql });
   // The service key can be read again from the Management API, so it is fetched here and never stored.
   const serviceRoleKey = await fetchServiceKey(company);
   const deployStep = plan.find((step) => step.kind === 'deploy_image');

@@ -3,6 +3,10 @@
  * by default; secrets travel to `fly secrets import` on stdin and are never written to the log.
  */
 // Shared provider keys (owner decision D14); the worker reads either Anthropic name.
+import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { literal } from './registry.mjs';
+
 export const SHARED_KEY_NAMES = ['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY'];
 export const DEFAULT_WORKER_TEMPLATE = 'infra/ai-worker/fly.toml';
 
@@ -28,6 +32,17 @@ export function renderFlyToml(template, { slug, region = 'bom' } = {}) {
     || !/^\s*auto_stop_machines\s*=\s*(['"])(stop|suspend|off)\1\s*$/m.test(template)
     || !/^\s*min_machines_running\s*=\s*0\s*$/m.test(template)) {
     throw new Error('worker template must keep no machine running when idle');
+  }
+  // With "off" the Fly proxy never stops the machine (docs/fleet/providers/fly.md), so only the worker's
+  // own exit stops it: the template must set AI_WORKER_IDLE_MS in [env], and its restart policy must not
+  // restart a clean exit ("always" would; the default "on-failure" and "never" do not).
+  if (/^\s*auto_stop_machines\s*=\s*(['"])off\1\s*$/m.test(template)) {
+    if (!/^\s*AI_WORKER_IDLE_MS\s*=\s*(['"])\d+\1\s*$/m.test(template)) {
+      throw new Error('a self-exiting worker template must set AI_WORKER_IDLE_MS in [env]');
+    }
+    if (/^\s*policy\s*=\s*(['"])always\1\s*$/m.test(template)) {
+      throw new Error('a self-exiting worker template must not restart a clean exit (restart policy "always")');
+    }
   }
   const appLine = /^(\s*app\s*=\s*)(['"])wd-SLUG-ai\2(\s*)$/m;
   if (!appLine.test(template)) throw new Error('Worker template app must be "wd-SLUG-ai".');
@@ -110,7 +125,8 @@ function commandFor(step) {
         if (typeof value !== 'string' || /[\r\n]/.test(value)) throw new Error(`Worker secret ${name} must be one line.`);
         return `${name}=${value}\n`;
       }).join('');
-      return { args: ['secrets', 'import', '-a', detail.name], input, secretCount: Object.keys(secrets).length };
+      // --stage sets the secrets without a release, so a redeploy starts only the new image (fly.md).
+      return { args: ['secrets', 'import', '-a', detail.name, '--stage'], input, secretCount: Object.keys(secrets).length };
     }
     case 'deploy_image':
       return { args: ['deploy', '-a', detail.name, '--image', detail.image, '--config', detail.config, '--strategy', 'immediate'] };
@@ -156,4 +172,41 @@ export async function readWorkerVersion(company, { fetchImpl } = {}) {
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+
+/** The template ships with build-ai's worker; until it is in this checkout no worker can be deployed. */
+export function assertWorkerTemplate(path = DEFAULT_WORKER_TEMPLATE, exists = existsSync) {
+  if (!exists(path)) {
+    throw new Error(`${path} is not in this release: build-ai's combined worker must reach main before a worker is deployed.`);
+  }
+  return path;
+}
+
+/** One random worker secret per company; never shared and never taken from the operator's environment. */
+export function newWorkerSecret(random = randomBytes) {
+  return random(32).toString('base64url');
+}
+
+export const workerUrl = (slug) => `https://${workerAppName(slug)}.fly.dev`;
+
+/**
+ * Stores the company's own worker secret and address in that company's Vault (ai_worker_secret,
+ * ai_worker_url), read by its wake trigger. Sent through runSql to that company's own ref only.
+ */
+export function workerVaultSql({ slug, secret }) {
+  if (typeof secret !== 'string' || secret.length < 32) throw new Error('A worker secret of at least 32 characters is required.');
+  const pairs = [['ai_worker_secret', secret], ['ai_worker_url', workerUrl(slug)]];
+  return `DO $fleet_worker$
+DECLARE
+  secret_id uuid;
+BEGIN
+${pairs.map(([name, value]) => `  SELECT s.id INTO secret_id FROM vault.decrypted_secrets s WHERE s.name = ${literal(name)} LIMIT 1;
+  IF secret_id IS NULL THEN
+    PERFORM vault.create_secret(${literal(value)}, ${literal(name)}, '');
+  ELSE
+    PERFORM vault.update_secret(secret_id, ${literal(value)});
+  END IF;`).join('\n')}
+END
+$fleet_worker$;`;
 }

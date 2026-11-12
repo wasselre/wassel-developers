@@ -19,7 +19,9 @@ import {
   renderFlyToml,
   runPlan,
   workerSecrets,
+  assertWorkerTemplate,
 } from './lib/workers.mjs';
+import { ensureWorkerSecret } from './lib/deploy.mjs';
 import { fetchStorageServiceKey } from './lib/outsideBackup.mjs';
 import { api } from './lib/supabase.mjs';
 
@@ -92,13 +94,15 @@ async function main() {
       });
       if (steps[0].kind !== 'skip') {
         const templatePath = option('template') ?? DEFAULT_WORKER_TEMPLATE;
-        const rendered = renderFlyToml(readFileSync(templatePath, 'utf8'), { slug, region: 'bom' });
+        assertWorkerTemplate(templatePath);
+        const rendered = renderFlyToml(readFileSync(templatePath, 'utf8'), { slug, region: company.flyRegion ?? 'bom' });
         temporaryDirectory = mkdtempSync(join(tmpdir(), 'fleet-ai-worker-'));
         const renderedPath = join(temporaryDirectory, 'fly.toml');
         writeFileSync(renderedPath, rendered);
         steps.find((step) => step.kind === 'deploy_image').detail.config = renderedPath;
 
-        const workerSecret = process.env.AI_WORKER_SECRET ?? (apply ? '' : 'dry-run-placeholder');
+        // The company's own secret (made once and written to its vault on a real apply); never the environment.
+        const workerSecret = apply ? (await ensureWorkerSecret(company)).secret : 'dry-run-placeholder';
         // The service key is read from the Management API only for a real apply; a dry run never asks.
         const serviceRoleKey = apply
           ? await fetchStorageServiceKey(company, { apiImpl: api })

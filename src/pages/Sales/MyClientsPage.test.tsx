@@ -97,7 +97,7 @@ describe('MyClientsPage on the design standard (L1)', () => {
     const firstRow = html.slice(html.indexOf('<tbody>'), html.indexOf('</tr>', html.indexOf('<tbody>')));
     expect(firstRow).toContain('standard-data-list__row--late');
     expect(firstRow).toMatch(/standard-data-list__late-reason">[^<]*متأخرة/);
-    expect(html).toMatch(/<bdi dir="ltr" class="whitespace-nowrap">050 000 \d{4}<\/bdi>/);
+    expect(html).toMatch(/<bdi dir="ltr" class="whitespace-nowrap text-sm font-medium">050 000 \d{4}<\/bdi>/);
     expect(html).toContain('standard-status-chip--sand');
     expect(html).toMatch(/ريال|ألف|مليون/);
   });
@@ -185,9 +185,11 @@ describe('MyClientsPage on the design standard (L1)', () => {
     // The first late client's next step is a booking call: «اتصال» first, then recording its result.
     expect(firstRow).toMatch(/standard-data-list__action standard-data-list__action--next" href="tel:\+9665\d{8}"/);
     expect(firstRow.indexOf('اتصال')).toBeLessThan(firstRow.indexOf('تسجيل النتيجة'));
-    expect(firstRow).toContain('<span>تسجيل النتيجة</span>');
-    // The rest are icons named by their label, as on the old row.
-    for (const action of ['واتساب', 'التمويل']) expect(firstRow).toContain(`aria-label="${action}" title="${action}"`);
+    // UI-7: only the next step keeps its words on a computer; the rest are icons named by their label.
+    expect(firstRow).toMatch(/standard-data-list__action--next"[^>]*>(?:(?!<\/a>).)*<span>اتصال<\/span>/);
+    for (const action of ['تسجيل النتيجة', 'واتساب', 'التمويل']) expect(firstRow).toContain(`aria-label="${action}" title="${action}"`);
+    // The low-value «آخر إجراء» column stays a card fact on a phone and leaves the computer table.
+    expect(table).not.toContain('>آخر إجراء<');
 
     const phone = render({ phone: true });
     const card = phone.slice(phone.indexOf('<article'), phone.indexOf('</article>'));
@@ -210,8 +212,7 @@ describe('MyClientsPage on the design standard (L1)', () => {
         </MemoryRouter>,
       );
     });
-    const record = renderer!.root.findAll((node) => node.type === 'button' && node.props.className?.startsWith?.('standard-data-list__action')
-      && node.findAll((child) => child.children.includes('تسجيل النتيجة')).length > 0)[0]!;
+    const record = renderer!.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === 'تسجيل النتيجة')[0]!;
     act(() => record.props.onClick());
     const opened = new URL(String(renderer!.root.findByType('p').props['data-opened']), 'https://app.invalid');
     expect(opened.pathname).toMatch(/^\/model\/followups\/0{8}-0000-4000-8000-0000000200\d\d$/);
@@ -255,5 +256,27 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(excluded).not.toContain(`>المشاريع: لا يشمل ${project}`);
     const chosen = render({ search: `?clients-x-projects=any:${project}` });
     expect(chosen).toMatch(/class="standard-filter-chip" aria-pressed="true"[^>]*>مشروع تجريبي أ</);
+  });
+
+  it('dials the same normalised number the card shows, as the rest of the app does (RV-3)', () => {
+    const callLinks = (stored: string) => {
+      setUp({ phone: true });
+      const state = useAppStore.getState();
+      const clients = state.models.find((model) => model.name === 'clients')!;
+      const records = state.records[clients.id]!.map((record, index) => (index === 7 ? { ...record, data: { ...record.data, phone_number: stored } } : record));
+      useAppStore.setState({ records: { ...state.records, [clients.id]: records } });
+      const html = renderToStaticMarkup(<MemoryRouter initialEntries={['/sales-workspace/clients']}><MyClientsPage /></MemoryRouter>);
+      // TEST-008 is the first, late card.
+      const card = html.slice(html.indexOf('<article'), html.indexOf('</article>'));
+      return {
+        href: card.match(/href="(tel:[^"]*)"/)?.[1] ?? null,
+        shown: card.match(/<bdi dir="ltr">([^<]*)<\/bdi>/)?.[1] ?? null,
+      };
+    };
+    for (const stored of ['0501234567', '966501234567', '+966501234567', '\u0660\u0665\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667']) {
+      expect(callLinks(stored)).toEqual({ href: 'tel:+966501234567', shown: '050 123 4567' });
+    }
+    // Nothing a phone can dial: no call action at all.
+    expect(callLinks('12').href).toBeNull();
   });
 });

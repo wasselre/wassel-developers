@@ -324,12 +324,20 @@
   gap: var(--standard-space-4);
 }
 
+/* UI-7: one worded next step and 40 px icons fit without pinning the column or widening the table. */
 .standard-data-list__table .standard-data-list__actions-cell {
-  min-width: 344px;
+  min-width: 0;
+  width: 1%;
+}
+
+.standard-data-list--computer .standard-data-list__row-actions {
+  flex-wrap: nowrap;
 }
 
 .standard-data-list--computer .standard-data-list__action--icon {
-  padding: var(--standard-space-4);
+  width: var(--standard-tap-computer);
+  height: var(--standard-tap-computer);
+  padding: 0;
 }
 
 .standard-data-list__action {
@@ -407,16 +415,4 @@
 .standard-data-list__row--quiet td:first-child {
   border-inline-start: 4px solid var(--standard-quiet);
   padding-inline-start: var(--standard-space-8);
-}
-
-/* The actions column stays in view at the table's end while its other columns scroll (K1). */
-.standard-data-list__table .standard-data-list__actions-cell {
-  position: sticky;
-  z-index: 2;
-  inset-inline-end: 0;
-  border-inline-start: 1px solid var(--standard-divider-10);
-}
-
-.standard-data-list__table th.standard-data-list__actions-cell {
-  z-index: 4;
 }

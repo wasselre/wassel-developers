@@ -16,6 +16,7 @@ import { getFollowUpTypeConfig, getOutcome, getSalesProcessConfig } from '@/lib/
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import { isRetiredClient } from '@/lib/clients/retirement';
 import { withReturnTo } from '@/lib/navigation/returnOrigin';
+import { normalizePhone, telUrl } from '@/lib/phone';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
@@ -27,7 +28,7 @@ import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { EmptyState, ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { stageFromClientStage, type StageStep } from '@/components/ui/standard/StageBar';
 import { formatFull, lateWords } from '@/components/ui/standard/dates';
-import { moneyShort, phone as formatPhone } from '@/components/ui/standard/format';
+import { latinDigits, moneyShort, phone as formatPhone } from '@/components/ui/standard/format';
 import { icons } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
@@ -200,7 +201,7 @@ const TEXT = {
     findValue: 'ابحث في القيم…',
     choose: (label: string) => `اختر ${label}`,
     remove: (label: string) => `إزالة ${label}`,
-    columns: { name: 'العميل', phone: 'الجوال', stage: 'المرحلة', next: 'الخطوة التالية', budget: 'الميزانية', latest: 'آخر إجراء', status: 'الحالة', owner: 'المستشار' },
+    columns: { name: 'العميل', stage: 'المرحلة', next: 'الخطوة التالية', budget: 'الميزانية', latest: 'آخر إجراء', status: 'الحالة', owner: 'المستشار' },
     unnamed: 'عميل بدون اسم',
     noRep: 'بدون مسؤول',
     lateFollowup: 'متابعة متأخرة',
@@ -249,7 +250,7 @@ const TEXT = {
     findValue: 'Find a value…',
     choose: (label: string) => `Choose ${label.toLowerCase()}`,
     remove: (label: string) => `Remove ${label}`,
-    columns: { name: 'Client', phone: 'Phone', stage: 'Stage', next: 'Next step', budget: 'Budget', latest: 'Latest', status: 'Status', owner: 'Sales rep' },
+    columns: { name: 'Client', stage: 'Stage', next: 'Next step', budget: 'Budget', latest: 'Latest', status: 'Status', owner: 'Sales rep' },
     unnamed: 'Unnamed client',
     noRep: 'No rep',
     lateFollowup: 'Late follow-up',
@@ -395,6 +396,18 @@ function toRow(sc: SalesClient, now: number, language: StandardLanguage): Client
     late: sc.followup.late ? [nextType ?? t.lateFollowup, lateness].filter(Boolean).join(' · ') : undefined,
     closed: v.lifecycleHealth === 'closed' || CLOSED_STAGES.has((v.stage ?? '').trim()),
   };
+}
+
+/**
+ * RV-3: the call link and the number a card shows come from one normalised value — telUrl, as the rest of the app
+ * dials — so '0501234567' and '966501234567' both dial +966501234567. Arabic-Indic digits are read as Latin first.
+ * No working number, no call action.
+ */
+function callTarget(raw: string | null): { href: string; shown: string } | null {
+  if (!raw) return null;
+  const normalised = normalizePhone(latinDigits(raw));
+  const href = telUrl(normalised);
+  return normalised && href ? { href, shown: formatPhone(normalised) } : null;
 }
 
 function budgetText(view: ClientView, language: StandardLanguage): string | null {
@@ -896,14 +909,14 @@ export default function MyClientsPage() {
     const nextType = row.sc.followup.next?.typeKey ?? v.nextActionType ?? null;
     const hasNext = Boolean(row.sc.followup.next || v.nextFollowupId);
     const channel = hasNext ? followupChannel(nextType) : null;
-    const shown = row.phone ? formatPhone(row.phone) : null;
-    const call: DataRowAction | null = row.phone && shown ? {
+    const target = callTarget(row.phone);
+    const call: DataRowAction | null = target ? {
       key: 'call',
-      label: t.callNumber(shown),
+      label: t.callNumber(target.shown),
       // A phone card shows the number itself as the link (the table has its own phone column).
-      text: narrow ? <bdi dir="ltr">{shown}</bdi> : t.call,
+      text: narrow ? <bdi dir="ltr">{target.shown}</bdi> : t.call,
       icon: <icons.phone />,
-      href: `tel:${row.phone.replace(/[^\d+]/g, '')}`,
+      href: target.href,
       next: channel === 'call',
     } : null;
     const whatsapp: DataRowAction | null = row.phone ? {
@@ -919,8 +932,6 @@ export default function MyClientsPage() {
       label: t.record,
       icon: <icons.tasks />,
       onClick: () => navigate(withReturnTo(`/model/followups/${v.nextFollowupId}`, returnTo)),
-      // Part of the next step, as the old «المتابعة التالية» button: it keeps its words on a computer too.
-      next: true,
     } : null;
     const financing: DataRowAction | null = canFinance ? {
       key: 'financing',
@@ -940,20 +951,15 @@ export default function MyClientsPage() {
       primary: true,
       phone: 'title',
       // The client's code under the name, as the old card showed it; the open button is still named by the name.
+      // UI-7: on a computer the phone sits under them too, so the row fits without its own column. On a phone card
+      // the number is the call link under the card instead.
       render: (row) => (
         <span className="flex flex-col">
           <span>{row.name}</span>
           {row.code && <Num className="text-sm font-medium text-brand-earth">{row.code}</Num>}
+          {!narrow && row.phone && <bdi dir="ltr" className="whitespace-nowrap text-sm font-medium">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
         </span>
       ),
-    },
-    {
-      key: 'phone',
-      label: t.columns.phone,
-      kind: 'text',
-      // On a phone card the number is the call link under the card, not a fact inside its open button.
-      phone: false,
-      render: (row) => (row.phone ? <bdi dir="ltr" className="whitespace-nowrap">{formatPhone(row.phone)}</bdi> : <span>—</span>),
     },
     {
       key: 'stage',
@@ -972,14 +978,14 @@ export default function MyClientsPage() {
       render: (row) => {
         const when = safeFull(row.nextAt, now, language);
         if (!row.nextText && !when) return <span>—</span>;
-        // K4 / UI-1: on a phone the date and the time are each kept whole and may wrap at the middle dot.
+        // K4 / UI-1, UI-7: the time is kept whole; the line may wrap at the middle dot.
         const at = when?.indexOf(' · ') ?? -1;
         return (
           <span className="flex flex-col">
             {row.nextText && <span>{row.nextText}</span>}
-            {when && (narrow && at > 0 ? (
+            {when && (at > 0 ? (
               <Num>
-                <span className="whitespace-nowrap">{when.slice(0, at + 2)}</span>{' '}
+                <span>{when.slice(0, at + 2)}</span>{' '}
                 <span className="whitespace-nowrap">{when.slice(at + 3)}</span>
               </Num>
             ) : <Num className="whitespace-nowrap">{when}</Num>)}
@@ -994,12 +1000,13 @@ export default function MyClientsPage() {
       phone: 'number',
       render: (row) => {
         const text = budgetText(row.sc.view, language);
-        return text ? <Num className={narrow ? undefined : 'whitespace-nowrap'}>{text}</Num> : <span>—</span>;
+        return text ? <Num>{text}</Num> : <span>—</span>;
       },
     },
-    { key: 'latest', label: t.columns.latest, kind: 'text', phone: showOwner ? false : 'fact' },
+    // UI-7: the latest action is a card fact on a phone; the computer table leaves it out so the row fits 1300 px.
+    ...(narrow ? [{ key: 'latest', label: t.columns.latest, kind: 'text' as const, phone: showOwner ? false as const : 'fact' as const }] : []),
     { key: 'status', label: t.columns.status, kind: 'text', phone: false },
-    ...(showOwner ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span className="whitespace-nowrap">{row.owner}</span> }] : []),
+    ...(showOwner ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span>{row.owner}</span> }] : []),
   ];
 
   const status: ScreenStatus = !initialized ? 'loading'

@@ -1259,6 +1259,38 @@ async function checkClientsReady(page, origin, width, height, role) {
   console.log(`ok ${label}: L1 order and count, ${phone ? 'cards and the bottom main button' : 'table, identifying column first and the title-row main button'}, late first with red edge and reason, phone as 050 000 1234, ${role === 'manager' ? 'manager chip and rep filter' : 'no manager controls'}, back keeps view, search${person ? ' and rep' : ''} (F5), one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
 }
 
+/** UI-7: at 1366 the table fits its box (no sideways scroll), no cell overlaps another and no header is cut off. */
+async function checkClientsTableFit(page, origin, role, lang) {
+  const label = `clients-1366-${role}-${lang}-table`;
+  await openClients(page, origin, 1366, 900, `?role=${role}${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.standard-data-list__table').waitFor({ state: 'visible' });
+  const fit = await page.evaluate(() => {
+    const box = document.querySelector('.standard-data-list__table-scroll');
+    const problems = [];
+    if (box.scrollWidth > box.clientWidth + 1) problems.push(`the table scrolls sideways: ${box.scrollWidth} > ${box.clientWidth}`);
+    const boxRect = box.getBoundingClientRect();
+    const rows = [...box.querySelectorAll('thead tr, tbody tr')].slice(0, 21);
+    for (const row of rows) {
+      const cells = [...row.children].map((cell) => ({ text: cell.textContent.trim().slice(0, 30), rect: cell.getBoundingClientRect() }));
+      for (const cell of cells) {
+        if (cell.rect.left < boxRect.left - 1 || cell.rect.right > boxRect.right + 1) problems.push(`«${cell.text}» is outside the table box`);
+      }
+      for (let i = 0; i < cells.length; i += 1) {
+        for (let j = i + 1; j < cells.length; j += 1) {
+          const overlap = Math.min(cells[i].rect.right, cells[j].rect.right) - Math.max(cells[i].rect.left, cells[j].rect.left);
+          if (overlap > 1) problems.push(`«${cells[i].text}» and «${cells[j].text}» overlap by ${Math.round(overlap)} px`);
+        }
+      }
+    }
+    for (const header of box.querySelectorAll('thead th, thead th button, tbody td > *')) {
+      if (header.scrollWidth > header.clientWidth + 1 && getComputedStyle(header).overflow !== 'visible') problems.push(`«${header.textContent.trim().slice(0, 30)}» is cut off`);
+    }
+    return { problems: [...new Set(problems)], width: box.scrollWidth, columns: box.querySelectorAll('thead th').length };
+  });
+  if (fit.problems.length) throw new Error(`${label}: ${fit.problems.slice(0, 6).join('; ')}`);
+  console.log(`ok ${label}: ${fit.columns} columns fit ${fit.width} px with no overlap and no sideways scroll`);
+}
+
 export async function checkClientsScreen(page, url) {
   const origin = new URL(url).origin;
   // The preview runs on sample data only: no request leaves this dev server or reaches the app's API.
@@ -1274,6 +1306,7 @@ export async function checkClientsScreen(page, url) {
       for (const role of ['agent', 'manager']) await checkClientsReady(page, origin, width, height, role);
       for (const status of Object.keys(CLIENT_STATUSES)) await checkClientsStatus(page, origin, width, height, status);
     }
+    for (const role of ['agent', 'manager']) for (const lang of ['ar', 'en']) await checkClientsTableFit(page, origin, role, lang);
   } finally {
     page.off('request', watch);
   }

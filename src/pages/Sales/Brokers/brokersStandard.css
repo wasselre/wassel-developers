@@ -480,3 +480,60 @@
 [role='dialog'] .brokers-facts {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+/* The deal's next step right after its header (L2.2). */
+.brokers-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  border-inline-start: 4px solid var(--standard-copper);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.brokers-screen .brokers-next__eyebrow {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+/* A flag chip that takes the person to its step. */
+.brokers-chip-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--standard-tap-computer);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.brokers-screen--phone .brokers-chip-link {
+  min-height: var(--standard-tap-phone);
+}
+
+.brokers-chip-link:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+  border-radius: var(--standard-radius-chip);
+}
+
+/* A phone number that calls. */
+.brokers-tel {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--standard-tap-computer);
+  color: var(--standard-shade);
+  font-weight: var(--standard-weight-bold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.brokers-screen--phone .brokers-tel {
+  min-height: var(--standard-tap-phone);
+}

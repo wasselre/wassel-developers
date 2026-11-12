@@ -31,6 +31,15 @@ import {
   type Broker, type BrokerInput, type BrokerStatus, type ClientHit, type Registration, type RegistrationList, type RegistrationState,
 } from '@/lib/commerce/brokers';
 import { commerceError } from '@/lib/commerce/errors';
+import { normalizePhone, telUrl } from '@/lib/phone';
+import { latinDigits, phone as phoneText } from '@/components/ui/standard/format';
+
+/** U6: a broker's phone calls, as on the client screens (wave 1 rule 5): the number on a phone, «اتصال» on a computer. */
+function callAction(raw: string | null, name: string, narrow: boolean, t: (ar: string, en: string) => string): DataRowAction[] {
+  const href = raw ? telUrl(normalizePhone(latinDigits(raw))) : null;
+  if (!href || !raw) return [];
+  return [{ key: 'call', label: `${t('اتصال', 'Call')} ${name}`, text: narrow ? <bdi dir="ltr">{phoneText(raw)}</bdi> : t('اتصال', 'Call'), icon: <icons.phone />, href, next: true }];
+}
 import { ReviewApiContext } from '@/lib/commerce/brokerPortal';
 import { BrokerRulesStandard } from './BrokerRules';
 import { PortalPanel } from './PortalPanel';
@@ -122,9 +131,10 @@ function Directory() {
     { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (r) => ({ label: BROKER_STATUS_LABEL[r.broker.status][isAr ? 0 : 1], tone: STATUS_TONE[r.broker.status] }),
       render: (r) => <StatusChip tone={STATUS_TONE[r.broker.status]}>{BROKER_STATUS_LABEL[r.broker.status][isAr ? 0 : 1]}</StatusChip> },
   ];
-  const rowActions = (r: BrokerRow): DataRowAction[] => (canManage
-    ? [{ key: 'edit', label: `${t('تعديل', 'Edit')} ${r.broker.name}`, text: t('تعديل', 'Edit'), icon: <icons.settings />, opensDialog: true, next: true, onClick: () => setEditing(r.broker) }]
-    : []);
+  const rowActions = (r: BrokerRow): DataRowAction[] => [
+    ...callAction(r.broker.phone, r.broker.name, narrow, t),
+    ...(canManage ? [{ key: 'edit', label: `${t('تعديل', 'Edit')} ${r.broker.name}`, text: t('تعديل', 'Edit'), icon: <icons.settings />, opensDialog: true, next: true, onClick: () => setEditing(r.broker) }] : []),
+  ];
   const add = canManage ? <Button icon={<icons.plus />} fullWidth={narrow} aria-haspopup="dialog" onClick={() => setEditing('new')}>{t('وسيط جديد', 'New broker')}</Button> : null;
 
   return (
@@ -158,7 +168,7 @@ function Directory() {
           <DataList
             rows={rows}
             columns={columns}
-            rowActions={canManage ? rowActions : undefined}
+            rowActions={rowActions}
             rowActionsLabel={t('إجراءات', 'Actions')}
             total={rows.length}
             filtered={list.filtered || Boolean(status)}
@@ -235,6 +245,7 @@ function Registrations() {
   const { data, failure, loading, reload } = useLoad(async () => { const next = await api.registrations(filters, 0); setPages([]); return next; },
     [api, filters.broker, filters.project, filters.state]);
   const [adding, setAdding] = useState(false);
+  const [done, setDone] = useState('');
   const [ending, setEnding] = useState<Registration | null>(null);
   const [closed, setClosed] = useState(0);
   const all = [...(data?.registrations ?? []), ...pages];
@@ -307,6 +318,7 @@ function Registrations() {
             onClearFilters={list.clear}
           />
           <ListTools busy={loading} onRefresh={() => { void reload().catch(() => undefined); }} action={add} />
+          {done && <p role="status" className="brokers-note brokers-note--success">{done}</p>}
           {all.length < total && <Note>{t(`البحث يشمل التسجيلات المحمّلة فقط (${all.length} من ${total}). حمّل المزيد أو اختر وسيطاً أو مشروعاً لتضييق العرض.`,
             `Search covers only the loaded registrations (${all.length} of ${total}). Load more, or choose a broker or project to narrow the view.`)}</Note>}
           {failure && data && failure.attempt !== closed && (
@@ -334,17 +346,17 @@ function Registrations() {
         </div>
       </ScreenState>
       {narrow && add && <MainAction>{add}</MainAction>}
-      {adding && data && <RegistrationSheet list={data} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void reload().catch(() => undefined); }} />}
+      {adding && data && <RegistrationSheet list={data} onClose={() => setAdding(false)} onSaved={(message) => { setAdding(false); setDone(message); void reload().catch(() => undefined); }} />}
       <ReasonSheet open={Boolean(ending)} title={`${t('إنهاء التسجيل', 'End the registration')} · ${ending?.client.name ?? ''}`}
         label={t('سبب إنهاء التسجيل', 'Why is this registration ending?')} action={t('إنهاء التسجيل', 'End the registration')}
         consequence={t('ينتهي هذا التسجيل الآن ولا يُعاد فتحه؛ يبقى في السجل مع السبب.', 'This registration ends now and cannot be reopened; it stays on record with the reason.')}
-        onSubmit={async (reason) => { if (!ending) return; await api.endRegistration(ending.id, reason); await reload().catch(() => undefined); }}
+        onSubmit={async (reason) => { if (!ending) return; await api.endRegistration(ending.id, reason); setDone(t('أُنهي التسجيل.', 'The registration was ended.')); await reload().catch(() => undefined); }}
         onClose={() => setEnding(null)} />
     </div>
   );
 }
 
-function RegistrationSheet({ list, onClose, onSaved }: { list: RegistrationList; onClose: () => void; onSaved: () => void }) {
+function RegistrationSheet({ list, onClose, onSaved }: { list: RegistrationList; onClose: () => void; onSaved: (message: string) => void }) {
   const { lang, isAr, t } = useWords();
   const api = useContext(BrokersApiContext);
   const reviewApi = useContext(ReviewApiContext);
@@ -373,7 +385,7 @@ function RegistrationSheet({ list, onClose, onSaved }: { list: RegistrationList;
     if (!broker || !project || busy) { setFailure((c) => nextFailure(c, t('اختر الوسيط والمشروع.', 'Choose the broker and the project.'))); return; }
     if (!form.check()) return;
     setBusy(true); setConflict(false);
-    try { await api.register({ broker_id: broker, client_id: client.id, project_id: project, note }); setFailure(null); onSaved(); }
+    try { await api.register({ broker_id: broker, client_id: client.id, project_id: project, note }); setFailure(null); onSaved(t('سُجّل العميل للوسيط.', 'The client was registered for the broker.')); }
     catch (error) {
       setFailure((c) => nextFailure(c, refusalText(error, isAr)));
       setConflict(error instanceof Error && error.message.startsWith('client_has_broker'));
@@ -391,20 +403,20 @@ function RegistrationSheet({ list, onClose, onSaved }: { list: RegistrationList;
           {conflict && client && <div className="brokers-toolbar">
             <Button tone="secondary" aria-haspopup="dialog" onClick={() => setConflictOpen(true)}>{t('إرسال التعارض للمراجعة', 'Send the conflict for review')}</Button>
           </div>}
-          <SearchPicker label={t('الوسيط', 'Broker')} value={broker} recentKey="sales-brokers-broker" onChange={(v) => setBroker(v)}
+          <SearchPicker label={t('الوسيط', 'Broker')} value={broker} recentKey="sales-brokers-broker" onChange={(v) => { setBroker(v); setConflict(false); }}
             options={list.brokers.map((b) => ({ value: b.id, label: [b.name, b.company].filter(Boolean).join(' · ') }))} placeholder={t('اختر الوسيط', 'Choose the broker')} />
-          <SearchPicker label={t('المشروع', 'Project')} value={project} recentKey="sales-brokers-project" onChange={(v) => setProject(v)}
+          <SearchPicker label={t('المشروع', 'Project')} value={project} recentKey="sales-brokers-project" onChange={(v) => { setProject(v); setConflict(false); }}
             options={list.projects.map((p) => ({ value: p.id, label: p.name ?? p.id }))} placeholder={t('اختر المشروع', 'Choose the project')} />
           <SearchPicker label={t('العميل', 'Client')} value={client?.id ?? ''} options={clientOptions} onSearch={search}
             placeholder={t('ابحث بالاسم أو الجوال', 'Search by name or phone')} searchPlaceholder={t('ابحث بالاسم أو الجوال', 'Search by name or phone')}
-            onChange={(v) => setClient(hits.find((h) => h.id === v) ?? client)} />
+            onChange={(v) => { setClient(hits.find((h) => h.id === v) ?? client); setConflict(false); }} />
           {asked.length >= 2 && hits.length === 0 && !client && <Note>{t('لا يوجد عميل مطابق ضمن عملائك.', 'No matching client among those you can register.')}</Note>}
           {hits.length >= CLIENT_SEARCH_LIMIT && <Note>{t(`يظهر أول ${CLIENT_SEARCH_LIMIT} عميلاً مطابقاً فقط؛ اكتب أكثر لتضييق البحث.`, `Only the first ${CLIENT_SEARCH_LIMIT} matching clients show; type more to narrow the search.`)}</Note>}
           <TextField label={t('ملاحظة', 'Note')} value={note} maxLength={500} onChange={setNote} dir="auto" />
           <Note>{t(`يبقى التسجيل سارياً ${daysWords(days, lang)}.`, `The registration stays valid for ${daysWords(days, lang)}.`)} {list.rules.multiple_brokers ? t('يمكن أن يكون للعميل أكثر من وسيط.', 'A client can have more than one broker.') : t('للعميل وسيط واحد فقط.', 'A client has one broker only.')}</Note>
         </StandardForm>
         <ConflictSheet open={conflictOpen && Boolean(client)} onClose={() => setConflictOpen(false)}
-          onSubmit={async (reason) => { if (!client) return; await reviewApi.requestAction('request_file', { broker_id: broker, client_id: client.id, project_id: project, reason }); onSaved(); }} />
+          onSubmit={async (reason) => { if (!client) return; await reviewApi.requestAction('request_file', { broker_id: broker, client_id: client.id, project_id: project, reason }); onSaved(t('أُرسل التعارض للمراجعة؛ يظهر في الطلبات حتى يقرر فيه مراجع.', 'The conflict was sent for review; it shows in Requests until a reviewer decides.')); }} />
       </Overlay>
     </>
   );

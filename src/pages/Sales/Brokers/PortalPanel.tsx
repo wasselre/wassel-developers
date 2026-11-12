@@ -35,6 +35,14 @@ import {
   restoreRowFocus, riyadhDayFrom, screenStatus, riyadhToday, useFocusTitle, useLoad, useRecordParam, useWords, type Failure,
 } from './brokersStandard';
 
+/** File kinds and categories in the person's words; an unknown word is shown as it came. */
+const FILE_WORDS: Record<string, [string, string]> = {
+  document: ['مستند', 'Document'], image: ['صورة', 'Image'], video: ['فيديو', 'Video'], audio: ['صوت', 'Audio'], other: ['ملف', 'File'],
+  brochure: ['كتيب', 'Brochure'], unit_plan: ['مخطط وحدة', 'Unit plan'], floor_plan: ['مخطط دور', 'Floor plan'], design: ['تصميم', 'Design'],
+  render: ['تصور', 'Render'], contract: ['عقد', 'Contract'], price_list: ['قائمة أسعار', 'Price list'], photo: ['صورة', 'Photo'],
+};
+const fileWord = (word: string | null, isAr: boolean) => (word ? FILE_WORDS[word]?.[isAr ? 0 : 1] ?? word : '');
+
 /** The broker's activity is read newest first, at most this many (app_broker_portal_admin LIMIT 200). */
 export const PORTAL_EVENTS_LIMIT = 200;
 
@@ -69,9 +77,9 @@ export function PortalPanel() {
   const columns: DataColumn<PortalRow>[] = [
     { key: 'name', label: t('الوسيط', 'Broker'), kind: 'text', primary: true, phone: 'title', value: (r) => [r.broker.name, r.broker.company].filter(Boolean).join(' · ') },
     { key: 'mandates', label: t('مشاريع مفوّضة', 'Mandated projects'), kind: 'text', phone: 'fact', value: (r) => r.broker.live_mandates,
-      render: (r) => <Num>{t(`مشاريع مفوّضة: ${r.broker.live_mandates}`, `${r.broker.live_mandates} mandated project(s)`)}</Num> },
+      render: (r) => <Num>{r.broker.live_mandates}</Num> },
     { key: 'links', label: t('روابط تعمل', 'Live links'), kind: 'text', phone: 'fact', value: (r) => r.broker.live_links,
-      render: (r) => <Num>{t(`روابط تعمل: ${r.broker.live_links}`, `${r.broker.live_links} live link(s)`)}</Num> },
+      render: (r) => <Num>{r.broker.live_links}</Num> },
     { key: 'opened', label: t('آخر فتح', 'Last opened'), kind: 'text', phone: 'fact', value: (r) => r.broker.last_opened_at,
       render: (r) => <Num>{r.broker.last_opened_at ? dayLabel(r.broker.last_opened_at, lang) : '—'}</Num> },
     { key: 'pending', label: t('الطلبات', 'Requests'), kind: 'status', phone: 'chip',
@@ -236,6 +244,8 @@ function BrokerPortal({ brokerId, overview, onChanged, onBack }: { brokerId: str
         onSubmit={async (reason) => {
           if (!ending) return;
           await api.portalAction(ending.kind === 'link' ? 'link_revoke' : 'mandate_revoke', { id: ending.id, reason });
+          // BW-5: a withdrawn link is never left on screen to copy.
+          if (ending.kind === 'link') { setIssued(null); setCopied(false); }
           await changed();
         }}
         onClose={() => setEnding(null)} />
@@ -347,7 +357,7 @@ function ProjectFiles({ projectId, projectName, onBack }: { projectId: string; p
             <div className="brokers-card__head">
               <div className="brokers-card__text">
                 <h3 className="brokers-card__title">{f.name}</h3>
-                <p className="brokers-card__meta">{[f.kind, f.linked_to === 'unit' ? t('ملف وحدة', 'a unit’s file') : t('ملف المشروع', 'the project’s file'), f.primary_category].filter(Boolean).join(' · ')}</p>
+                <p className="brokers-card__meta">{[fileWord(f.kind, isAr), f.linked_to === 'unit' ? t('ملف وحدة', 'a unit’s file') : t('ملف المشروع', 'the project’s file'), fileWord(f.primary_category, isAr)].filter(Boolean).join(' · ')}</p>
               </div>
               <div className="brokers-card__actions">
                 {!f.shareable && <StatusChip tone="quiet">{t('لا يُرسل', 'Not for sending')}</StatusChip>}

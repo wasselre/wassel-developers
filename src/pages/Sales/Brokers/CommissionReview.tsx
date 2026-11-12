@@ -7,6 +7,7 @@
  * Money input stays a plain number box (the standard MoneyField has an open issue); amounts are shown with format.ts.
  */
 import { useContext, useState } from 'react';
+import { number } from '@/components/ui/standard/format';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
 import { Overlay } from '@/components/ui/standard/Overlay';
@@ -25,7 +26,8 @@ export function BasisSheet({ commissionId, title, onDone, onClose }: { commissio
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const { data: basis, failure: loadFailure, reload } = useLoad(() => api.commissionBasis(commissionId), [api, commissionId]);
-  const valueText = value ?? (basis ? String(Number(basis.deal_value)) : '');
+  // The deal value is shown with thousands separators; readDecimal takes them out again.
+  const valueText = value ?? (basis ? number(Number(basis.deal_value)) : '');
   const pctText = pct ?? (basis ? String(Number(basis.percent)) : '');
   const valueRead = readDecimal(valueText, { min: 0, decimals: 2, isAr });
   const pctRead = readDecimal(pctText, { min: 0, max: 100, decimals: 3, isAr });
@@ -66,7 +68,8 @@ export function BasisSheet({ commissionId, title, onDone, onClose }: { commissio
             { label: t('العمولة الآن', 'Commission now'), value: <Num>{moneyText(basis.amount, lang)}</Num> },
           ]} />
           {basis.registered_after_reservation_request && <Note tone="warn">{t('سُجّل العميل لهذا الوسيط بعد طلب الحجز.', 'The client was registered for this broker after the reservation was requested.')}</Note>}
-          {basis.other_brokers_now.length > 0 && <Note tone="warn"><Num>{t(`للعميل تسجيلات سارية لدى ${basis.other_brokers_now.length} وسيط آخر.`, `The client has live registrations with ${basis.other_brokers_now.length} other broker(s).`)}</Num></Note>}
+          {basis.other_brokers_now.length > 0 && <Note tone="warn"><Num>{basis.other_brokers_now.length === 1 ? t('للعميل تسجيل سارٍ لدى وسيط آخر.', 'The client has a live registration with another broker.')
+            : t(`للعميل تسجيلات سارية لدى ${basis.other_brokers_now.length} وسطاء آخرين.`, `The client has live registrations with ${basis.other_brokers_now.length} other brokers.`)}</Num></Note>}
           <TextField label={t('قيمة الصفقة (ريال)', 'Deal value (SAR)')} inputMode="decimal" dir="ltr" value={valueText} required onChange={setValue} validate={() => valueRead.error} />
           <TextField label={t('النسبة (%)', 'Percent (%)')} inputMode="decimal" dir="ltr" value={pctText} required onChange={setPct} validate={() => pctRead.error} />
           <p className="brokers-sheet__consequence" role="status"><Num>{`${t('العمولة بعد المراجعة', 'Commission after review')}: ${amount === null ? '—' : moneyText(amount, lang)}`}</Num></p>

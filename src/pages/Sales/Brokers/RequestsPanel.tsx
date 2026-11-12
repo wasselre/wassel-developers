@@ -9,6 +9,7 @@
  * first request waiting has the screen's one main button. Approving opens a sheet with the choice and the reason.
  */
 import { useContext, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -37,8 +38,10 @@ export function RequestsPanel() {
   const [approving, setApproving] = useState<RegistrationRequest | null>(null);
   const [rejecting, setRejecting] = useState<RegistrationRequest | null>(null);
   const [closed, setClosed] = useState(0);
+  const [done, setDone] = useState('');
   const requests = data?.requests ?? [];
-  const firstPending = requests.find((r) => r.status === 'pending')?.id;
+  // BW-4: the main button goes to the first waiting request that can be approved (it has a matching client).
+  const firstPending = requests.find((r) => r.status === 'pending' && r.matches.some((m) => m.client))?.id;
   return (
     <div className="brokers-screen">
       <Note box>{t('الطلب لا يمنح الوسيط شيئاً حتى يعتمده شخص. عند الاعتماد يُحفظ ما رأيته وسببك، ويبدأ التسجيل من يوم الاعتماد.',
@@ -56,17 +59,18 @@ export function RequestsPanel() {
         {failure && data && failure.attempt !== closed && (
           <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />
         )}
+        {done && <p role="status" className="brokers-note brokers-note--success">{done}</p>}
         {requests.length === 0
           ? <EmptyState message={t('لا طلبات في هذا العرض.', 'No requests in this view.')} />
           : <ul className="brokers-list" aria-label={t('طلبات التسجيل', 'Registration requests')}>
             {requests.map((r) => <RequestCard key={r.id} r={r} main={r.id === firstPending} onApprove={() => setApproving(r)} onReject={() => setRejecting(r)} />)}
           </ul>}
       </ScreenState>
-      {approving && data && <ApproveSheet r={approving} rules={data.rules} onClose={() => setApproving(null)} onDone={() => { setApproving(null); void reload().catch(() => undefined); }} />}
+      {approving && data && <ApproveSheet r={approving} rules={data.rules} onClose={() => setApproving(null)} onDone={() => { setApproving(null); setDone(t('اعتُمد التسجيل.', 'The registration was approved.')); void reload().catch(() => undefined); }} />}
       <ReasonSheet open={Boolean(rejecting)} title={`${t('رفض الطلب', 'Reject the request')} · ${rejecting?.client_name ?? ''}`}
         label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض الطلب', 'Reject the request')}
         consequence={t('يُرفض الطلب ولا يُعاد فتحه، ولا يُسجَّل العميل لهذا الوسيط. يبقى الطلب في السجل مع السبب.', 'The request is rejected and cannot be reopened; the client is not registered for this broker. It stays on record with the reason.')}
-        onSubmit={async (why) => { if (!rejecting) return; await api.requestAction('request_reject', { id: rejecting.id, reason: why }); await reload().catch(() => undefined); }}
+        onSubmit={async (why) => { if (!rejecting) return; await api.requestAction('request_reject', { id: rejecting.id, reason: why }); setDone(t('رُفض الطلب.', 'The request was rejected.')); await reload().catch(() => undefined); }}
         onClose={() => setRejecting(null)} />
     </div>
   );
@@ -93,16 +97,23 @@ function Flags({ m }: { m: RequestMatch }) {
 function RequestCard({ r, main, onApprove, onReject }: { r: RegistrationRequest; main: boolean; onApprove: () => void; onReject: () => void }) {
   const { lang, t } = useWords();
   const narrow = useNarrowScreen();
+  const navigate = useNavigate();
+  const matched = r.matches.some((m) => m.client);
+  // BW-4 / U7: with no client to choose, the way forward is adding the client, not a sheet that cannot be approved.
+  const addClient = () => navigate(`/model/clients/new?${new URLSearchParams({ name: r.client_name, phone: r.client_phone }).toString()}`);
   return (
     <li className="brokers-card" aria-labelledby={`request-${r.id}-title`}>
       <div className="brokers-card__head">
         <div className="brokers-card__text">
-          <h3 id={`request-${r.id}-title`} className="brokers-card__title">{r.client_name} <PhoneText value={r.client_phone} /></h3>
+          <h3 id={`request-${r.id}-title`} className="brokers-card__title">{r.client_name}</h3>
+          <PhoneText value={r.client_phone} call />
           <p className="brokers-card__meta">{[r.project.name, r.broker.name, r.broker.company].filter(Boolean).join(' · ')}</p>
           <p className="brokers-card__meta"><Num>{`${r.origin === 'portal' ? t('من بوابة الوسيط', 'From the broker’s portal') : t(`أرسله ${r.created_by ?? 'زميل'} للمراجعة`, `Sent for review by ${r.created_by ?? 'a colleague'}`)} · ${dayLabel(r.created_at, lang)}`}</Num></p>
         </div>
         {r.status === 'pending' && <div className="brokers-card__actions">
-          <Button tone={main ? 'main' : 'secondary'} icon={<icons.check />} fullWidth={narrow} aria-haspopup="dialog" onClick={onApprove}>{t('اعتماد', 'Approve')}</Button>
+          {matched
+            ? <Button tone={main ? 'main' : 'secondary'} icon={<icons.check />} fullWidth={narrow} aria-haspopup="dialog" onClick={onApprove}>{t('اعتماد', 'Approve')}</Button>
+            : <Button tone="secondary" icon={<icons.plus />} fullWidth={narrow} onClick={addClient}>{t('إضافة العميل', 'Add the client')}</Button>}
           <Button tone="secondary" icon={<icons.close />} fullWidth={narrow} aria-haspopup="dialog" onClick={onReject}>{t('رفض', 'Reject')}</Button>
         </div>}
       </div>

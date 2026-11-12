@@ -251,7 +251,29 @@ async function checkRegistrations(page, origin, width) {
   await dialog(page).locator('button[data-tone="danger"]').click();
   await dialog(page).waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'إنهاء سارة القحطاني · نموذج', exact: true }).waitFor({ state: 'detached' });
-  console.log(`ok ${label}: total and loaded part, show more, ending a registration with its consequence`);
+  // BW-3: a refused combination offers the conflict review; changing a choice withdraws the offer; sending says where it went.
+  const pick = async (trigger, option, search) => {
+    await dialog(page).locator('[data-picker-trigger]', { hasText: trigger }).click();
+    if (search) await page.locator('.standard-search-picker__search input').last().fill(search);
+    await page.getByRole('option', { name: option }).first().click();
+  };
+  await visibleMain(page).first().click();
+  await dialog(page).waitFor({ state: 'visible' });
+  await pick('الوسيط', /سلمان الوسيط/);
+  await pick('المشروع', /مشروع نموذج الشمال/);
+  await pick('العميل', /فهد العتيبي/, 'فهد');
+  await dialog(page).getByRole('button', { name: 'تسجيل', exact: true }).click();
+  const offer = dialog(page).getByRole('button', { name: 'إرسال التعارض للمراجعة', exact: true });
+  await offer.waitFor({ state: 'visible' });
+  await pick('المشروع', /مشروع نموذج الواحة/);
+  await offer.waitFor({ state: 'detached' });
+  await pick('المشروع', /مشروع نموذج الشمال/);
+  await dialog(page).getByRole('button', { name: 'تسجيل', exact: true }).click();
+  await offer.click();
+  await dialog(page).getByLabel(/إن كان للوسيطين حق/).fill('العميل زار المعرض مع الوسيطين');
+  await dialog(page).getByRole('button', { name: 'إرسال للمراجعة', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: 'أُرسل التعارض للمراجعة؛ يظهر في الطلبات حتى يقرر فيه مراجع.' }).waitFor({ state: 'visible' });
+  console.log(`ok ${label}: total and loaded part, show more, ending a registration with its consequence, the conflict offer follows the choices`);
 }
 
 async function checkRequests(page, origin, width) {
@@ -273,7 +295,15 @@ async function checkRequests(page, origin, width) {
   await dialog(page).getByLabel('سبب الرفض').fill('مكرر');
   await dialog(page).locator('button[data-tone="danger"]').click();
   await page.locator('.brokers-card', { hasText: 'بدر الغامدي' }).waitFor({ state: 'detached' });
-  console.log(`ok ${label}: the first waiting request is the main button; approve asks for the conflict; reject with its consequence`);
+  await page.getByRole('status').filter({ hasText: 'رُفض الطلب.' }).waitFor({ state: 'visible' });
+  // BW-4 / U7: a request with no matching client offers «إضافة العميل» (the new-client form), never a sheet that cannot approve.
+  const lonely = page.locator('.brokers-card', { hasText: 'عميل جديد · نموذج' });
+  if (await lonely.getByRole('button', { name: 'اعتماد', exact: true }).count()) throw new Error(`${label}: a request with no client still offers «اعتماد»`);
+  if (await lonely.locator('button[data-tone="main"]').count()) throw new Error(`${label}: the main button went to a request that cannot be approved`);
+  if (!await lonely.locator('a[href^="tel:"]').count()) throw new Error(`${label}: the request's phone does not call`);
+  await lonely.getByRole('button', { name: 'إضافة العميل', exact: true }).click();
+  await page.waitForFunction(() => window.location.pathname.endsWith('/model/clients/new') && new URLSearchParams(window.location.search).get('phone') === '966550000303');
+  console.log(`ok ${label}: the first approvable request is the main button; approve asks for the conflict; reject says so; no client means «إضافة العميل»`);
 }
 
 async function checkPortal(page, origin, width) {
@@ -300,6 +330,12 @@ async function checkPortal(page, origin, width) {
   if (!(await page.locator('.brokers-issued').textContent()).includes('/brokers/sample-token-N3W9')) throw new Error(`${label}: the issued link is not shown`);
   await page.locator('.brokers-issued').getByRole('button', { name: 'نسخ', exact: true }).click();
   await page.locator('.brokers-issued').getByRole('button', { name: 'نُسخ', exact: true }).waitFor({ state: 'visible' });
+  // BW-5: withdrawing the link takes the copy panel away.
+  await page.getByRole('button', { name: 'سحب …N3W9', exact: true }).click();
+  await dialog(page).getByLabel('سبب سحب الرابط').fill('أُرسل لشخص آخر');
+  await dialog(page).locator('button[data-tone="danger"]').click();
+  await dialog(page).waitFor({ state: 'detached' });
+  await page.locator('.brokers-issued').waitFor({ state: 'detached' });
   // Back goes exactly where its label says.
   await page.getByRole('button', { name: 'كل الوسطاء', exact: true }).click();
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
@@ -345,7 +381,7 @@ async function checkCommissions(page, origin, width, lang) {
   await page.waitForFunction(() => document.querySelectorAll('.standard-data-list__row-open, .standard-data-list__card-open').length === 1);
   await page.locator('.brokers-total', { hasText: 'معتمدة' }).click();
   // Reviewing the basis: the evidence, a reason when it is flagged, then approval is offered.
-  await page.getByRole('button', { name: 'مراجعة الأساس · مكتب الوسيط الأول · نموذج', exact: true }).click();
+  await page.getByRole('button', { name: 'مراجعة الأساس · مكتب الوسيط الأول · نموذج · سارة القحطاني · نموذج', exact: true }).click();
   await dialog(page).locator('.brokers-facts').waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-basis`, width, 1);
   await dialog(page).getByLabel('النسبة (%)').fill('2.75');
@@ -355,9 +391,16 @@ async function checkCommissions(page, origin, width, lang) {
   await dialog(page).getByLabel('السبب (مطلوب)').fill('خصم متفق عليه');
   await dialog(page).getByRole('button', { name: 'اعتماد الأساس المصحح', exact: true }).click();
   await dialog(page).waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'اعتماد · مكتب الوسيط الأول · نموذج', exact: true }).waitFor({ state: 'visible' });
+  const approveRow = page.getByRole('button', { name: 'اعتماد · مكتب الوسيط الأول · نموذج · سارة القحطاني · نموذج', exact: true });
+  await approveRow.waitFor({ state: 'visible' });
+  // BW-6: a reviewed pending commission waits for approval.
+  if (!(await page.locator('.standard-data-list').textContent()).includes('ينتظر الاعتماد')) throw new Error(`${label}: «ما تنتظره» does not say it waits for approval`);
+  // U5: after «اعتماد» focus goes to the row's next action.
+  await approveRow.click();
+  await page.waitForFunction(() => (document.activeElement?.getAttribute('aria-label') ?? '') === 'تسجيل الصرف · مكتب الوسيط الأول · نموذج · سارة القحطاني · نموذج');
+  if (!(await body(page)).includes('اعتُمدت العمولة لـمكتب الوسيط الأول')) throw new Error(`${label}: the approval does not say which commission`);
   // Cancelling cannot be undone.
-  await page.getByRole('button', { name: 'إلغاء · سلمان الوسيط · نموذج', exact: true }).first().click();
+  await page.getByRole('button', { name: /^إلغاء · سلمان الوسيط · نموذج/ }).first().click();
   await checkDangerSheet(page, `${label}-cancel`, width, 'إلغاء العمولة');
   await closeSheet(page);
   console.log(`ok ${label}: ${basics}; totals filter; the basis review needs a reason when corrected; cancel with its consequence`);
@@ -374,7 +417,7 @@ async function checkRefusals(page, origin, width) {
   for (const [fail, words] of cases) {
     await open(page, origin, width, `?screen=commissions&fail=${fail}`);
     await page.locator('.standard-data-list').waitFor({ state: 'visible' });
-    await page.getByRole('button', { name: 'اعتماد · سلمان الوسيط · نموذج', exact: true }).click();
+    await page.getByRole('button', { name: 'اعتماد · سلمان الوسيط · نموذج · نورة الشهري · نموذج', exact: true }).click();
     const banner = page.locator('[data-failure-in-view]');
     await banner.waitFor({ state: 'visible' });
     const text = await banner.textContent();
@@ -395,25 +438,58 @@ async function checkDeal(page, origin, width) {
   await page.waitForFunction(() => document.activeElement?.hasAttribute('data-deal-title'));
   await page.locator('#deal-financing').waitFor({ state: 'visible' });
   await checkBasics(page, label, width, 1);
-  if ((await visibleMain(page).first().textContent()).trim() !== 'تسجيل الخطوة') throw new Error(`${label}: the financing step is not the main button`);
+  if ((await visibleMain(page).first().textContent()).trim() !== 'تسجيل: الموافقة') throw new Error(`${label}: the financing step is not the main button`);
   await page.goBack();
   await page.locator('[data-row-open]').first().waitFor({ state: 'visible' });
   await page.waitForFunction(() => (document.activeElement?.getAttribute('aria-label') ?? '').includes('خالد الدوسري'));
   // Back in the record goes to the deals, as it says.
   await page.locator('[data-row-open]', { hasText: 'خالد الدوسري' }).click();
   await page.locator('#deal-financing').waitFor({ state: 'visible' });
+  if ((await visibleMain(page).first().textContent()).trim() !== 'تسجيل: الموافقة') throw new Error(`${label}: the step button does not name its step`);
   await visibleMain(page).first().click();
-  await page.getByRole('status').filter({ hasText: 'سُجّلت خطوة التمويل.' }).waitFor({ state: 'visible' });
+  // The success line appears where the person acted, in view.
+  const ok = page.locator('#deal-financing [role="status"]', { hasText: 'سُجّلت خطوة التمويل.' });
+  await ok.waitFor({ state: 'visible' });
+  if (!await ok.evaluate((e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; })) throw new Error(`${label}: the success line is out of view`);
+  // U3: typed text survives Escape and reopening the deal.
+  const typed = `اتصل العميل يسأل عن البنك ${width}`;
+  await page.locator('#deal-notes textarea').fill(typed);
+  await page.locator('[data-deal-title]').click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-row-open]').first().waitFor({ state: 'visible' });
+  await page.locator('[data-row-open]', { hasText: 'خالد الدوسري' }).click();
+  await page.locator('#deal-notes textarea').waitFor({ state: 'visible' });
+  if (await page.locator('#deal-notes textarea').inputValue() !== typed) throw new Error(`${label}: the note draft was lost on Escape`);
   await page.getByRole('button', { name: 'الصفقات', exact: true }).click();
   await page.locator('[data-row-open]').first().waitFor({ state: 'visible' });
-  // The handover step: «تم تسليم المفاتيح» is the main button and needs who received the keys.
+  // U1: the next step follows the header; the flag chip and the card's button take the person to the step, focused.
   await open(page, origin, width, '?screen=deals&deal=d3');
   await page.locator('#deal-handover').waitFor({ state: 'visible' });
+  const card = page.locator('.brokers-next');
+  if (!(await card.textContent()).includes('حدد موعد التسليم')) throw new Error(`${label}: the next step does not say to set the handover date`);
+  const cardTop = await card.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  const firstSection = await page.locator('#deal-reservation').evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
+  if (cardTop > firstSection) throw new Error(`${label}: the next step is not before the sections`);
+  await page.locator('.brokers-chip-link', { hasText: 'حدد موعد التسليم' }).click();
+  await page.waitForFunction(() => document.activeElement?.id === 'deal-handover-title');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await card.getByRole('button', { name: 'انتقل إلى الخطوة', exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.id === 'deal-handover-title');
+  const inView = await page.locator('#deal-handover-title').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < window.innerHeight; });
+  if (!inView) throw new Error(`${label}: the step is not brought into view`);
+  // U4: the payment method says why it no longer changes.
+  if (!(await page.locator('#deal-method').textContent()).includes('لا تتغير طريقة الدفع بعد الإفراغ')) throw new Error(`${label}: the disabled payment method has no reason`);
+  // The handover step: «تم تسليم المفاتيح» is the main button and needs who received the keys.
   await checkBasics(page, `${label}-handover`, width, 1);
   await visibleMain(page).first().click();
   if (!(await page.locator('#deal-handover').textContent()).includes('اكتب اسم من استلم المفاتيح')) throw new Error(`${label}: the keys went without a name`);
-  // Cancelling the reservation cannot be undone.
+  // BW-2: the step that records the sale says so.
+  await open(page, origin, width, '?screen=deals&deal=d2');
+  await page.locator('#deal-transfer').waitFor({ state: 'visible' });
+  if ((await visibleMain(page).first().textContent()).trim() !== 'تسجيل الإفراغ والبيع') throw new Error(`${label}: the sale step is not named`);
+  // Cancelling the reservation cannot be undone: a quiet trigger on the record, red only inside the sheet (U2).
   await open(page, origin, width, '?screen=deals&deal=d4');
+  if (await page.locator('main button[data-tone="danger"]').count()) throw new Error(`${label}: a red button on the record itself`);
   await page.locator('#deal-reservation').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'إلغاء الحجز', exact: true }).click();
   await checkDangerSheet(page, `${label}-cancel`, width, 'تأكيد الإلغاء');

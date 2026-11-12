@@ -21,6 +21,7 @@ import { icons } from '@/components/ui/standard/icons';
 import { standardText, useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { canReturn } from '@/components/ui/standard/useBackWithState';
 import { commerceError } from '@/lib/commerce/errors';
+import { normalizePhone, telUrl } from '@/lib/phone';
 import '@/components/ui/standard/tokens.css';
 import '@/components/ui/standard/ListControls.css';
 import './brokersStandard.css';
@@ -240,8 +241,11 @@ export function Code({ children }: { children: ReactNode }) {
 }
 
 /** A phone number kept left to right. */
-export function PhoneText({ value }: { value: string | null | undefined }) {
+export function PhoneText({ value, call = false }: { value: string | null | undefined; call?: boolean }) {
   if (!value) return <span>—</span>;
+  // U6: where it is asked to, the number calls (telUrl(normalizePhone(latinDigits(x))), wave 1 rule 5).
+  const href = call ? telUrl(normalizePhone(latinDigits(value))) : null;
+  if (href) return <a href={href} dir="ltr" className="brokers-tel">{phoneText(value)}</a>;
   return <bdi dir="ltr" className="brokers-code">{phoneText(value)}</bdi>;
 }
 

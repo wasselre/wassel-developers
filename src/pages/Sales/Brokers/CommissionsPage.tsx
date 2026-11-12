@@ -8,7 +8,7 @@
  * On the design standard (SPEC L1): the title, the status totals as filters, the list with each commission's daily
  * actions on its row, and the decisions as sheets. Amounts are shown as SQL sends them; nothing is added up here.
  */
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { BadgeCheck, Banknote, ClipboardCheck, Scale } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
@@ -59,12 +59,26 @@ export default function CommissionsPage() {
   const [actFailure, setActFailure] = useState<Failure | null>(null);
   const [done, setDone] = useState('');
   const [closed, setClosed] = useState(0);
+  // U5: after «اعتماد» the row's next action takes focus, but only while focus is on the page itself (wave 2 lesson 1).
+  const focusAfter = useRef('');
+  useEffect(() => {
+    const name = focusAfter.current;
+    if (!name || !data) return;
+    focusAfter.current = '';
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) return;
+    [...document.querySelectorAll<HTMLElement>('.standard-data-list button, .standard-data-list a')].find((el) => el.getAttribute('aria-label') === name)?.focus();
+  }, [data]);
   const setStatus = (s: '' | CommissionStatus | 'recovery') => list.setExtra('status', filters.status === s ? '' : s);
   const changed = (words: string) => { setSheet(null); setDone(words); void reload().catch(() => undefined); };
   const approve = async (c: Commission) => {
     if (acting) return;
     setActing(c.id); setDone('');
-    try { await api.commissionAction('approve', c.id); setActFailure(null); changed(t('اعتُمدت العمولة.', 'The commission was approved.')); }
+    try {
+      await api.commissionAction('approve', c.id); setActFailure(null);
+      changed(t(`اعتُمدت العمولة لـ${c.broker.name}.`, `The commission for ${c.broker.name} was approved.`));
+      focusAfter.current = `${t('تسجيل الصرف', 'Mark paid')} · ${c.broker.name} · ${c.client.name ?? ''}`;
+    }
     catch (error) { setActFailure((f) => nextFailure(f, refusalText(error, isAr))); }
     finally { setActing(''); }
   };
@@ -83,10 +97,12 @@ export default function CommissionsPage() {
   /** The line a person needs on the row (C8): what it waits for, or how it ended. */
   const note = (c: Commission): string => {
     if (c.recovery_status === 'needed') return t('المبلغ المصروف ينتظر قراراً', 'The money paid waits for a decision');
-    if (c.status === 'pending' && !c.basis_reviewed_at) return t('لم يُراجع الأساس بعد', 'Basis not reviewed yet');
-    if (c.status === 'paid') return `${t('صُرفت في', 'Paid on')} ${dayLabel(c.paid_on, lang)}${c.payment_reference ? ` · ${c.payment_reference}` : ''}`;
+    // BW-6: what the commission waits for, in the order of its steps.
+    if (c.status === 'pending' && !c.basis_reviewed_at) return t('الاعتماد ينتظر مراجعة الأساس', 'Approval waits for the basis review');
+    if (c.status === 'pending') return t('ينتظر الاعتماد', 'Waits for approval');
+    if (c.status === 'approved') return t('ينتظر الصرف', 'Waits for payment');
+    if (c.status === 'paid') return `${t('صُرفت يوم', 'Paid on')} ${dayLabel(c.paid_on, lang)}${c.payment_reference ? ` · ${c.payment_reference}` : ''}`;
     if (c.status === 'cancelled' && c.cancel_reason) return `${t('سبب الإلغاء', 'Cancelled because')}: ${cancelReasonText(c.cancel_reason, isAr)}`;
-    if (c.basis_reviewed_at) return `${t('راجع الأساس', 'Basis reviewed by')} ${c.basis_reviewed_by ?? '—'}`;
     return '';
   };
   const columns: DataColumn<CommissionRow>[] = [
@@ -103,7 +119,7 @@ export default function CommissionsPage() {
   const rowActions = (r: CommissionRow): DataRowAction[] => {
     const c = r.c;
     const reviewed = !!c.basis_reviewed_at;
-    const name = c.broker.name;
+    const name = `${c.broker.name} · ${c.client.name ?? ''}`;
     const out: DataRowAction[] = [];
     if (c.status === 'pending' && canReview) out.push({ key: 'review', label: `${reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis')} · ${name}`, text: reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis'), icon: reviewed ? undefined : <ClipboardCheck aria-hidden="true" size={18} />, opensDialog: true, next: !reviewed, onClick: () => setSheet({ kind: 'review', c }) });
     if (c.status === 'pending' && canApprove && reviewed) out.push({ key: 'approve', label: `${t('اعتماد', 'Approve')} · ${name}`, text: acting === c.id ? t('جارٍ الاعتماد…', 'Approving…') : t('اعتماد', 'Approve'), icon: <BadgeCheck aria-hidden="true" size={18} />, next: true, onClick: () => { void approve(c); } });
@@ -125,7 +141,8 @@ export default function CommissionsPage() {
       >
         <div className="brokers-screen">
           <div className="brokers-totals" role="group" aria-label={t('حالات العمولة', 'Commission statuses')}>
-            {COMMISSION_STATUSES.map((s) => <button key={s} type="button" className="brokers-total" aria-pressed={filters.status === s} onClick={() => setStatus(s)}>
+            {COMMISSION_STATUSES.map((s) => <button key={s} type="button" className="brokers-total" aria-pressed={filters.status === s} onClick={() => setStatus(s)}
+              aria-label={`${COMMISSION_STATUS_LABEL[s][isAr ? 0 : 1]}: ${data?.totals[s]?.count ?? 0} · ${moneyText(data?.totals[s]?.amount ?? 0, lang)}`}>
               <span className="brokers-total__label"><Num>{`${COMMISSION_STATUS_LABEL[s][isAr ? 0 : 1]} · ${data?.totals[s]?.count ?? 0}`}</Num></span>
               <span className="brokers-total__amount"><Num>{moneyText(data?.totals[s]?.amount ?? 0, lang)}</Num></span>
             </button>)}
@@ -184,7 +201,7 @@ function DetailsSheet({ c, onClose }: { c: Commission; onClose: () => void }) {
       <div className="brokers-sheet">
         <p className="brokers-card__meta">{[c.client.name, c.project.name, c.unit.number && t(`وحدة ${c.unit.number}`, `Unit ${c.unit.number}`)].filter(Boolean).join(' · ')}</p>
         <p className="brokers-sheet__consequence"><Num>{`${moneyText(c.amount, lang)} · ${percentText(c.percent)} ${t('من', 'of')} ${moneyText(c.deal_value, lang)}`}</Num></p>
-        {c.status === 'paid' && <Note><Num>{`${t('صُرفت في', 'Paid on')} ${dayLabel(c.paid_on, lang)}${c.payment_reference ? ` · ${c.payment_reference}` : ''}`}</Num></Note>}
+        {c.status === 'paid' && <Note><Num>{`${t('صُرفت يوم', 'Paid on')} ${dayLabel(c.paid_on, lang)}${c.payment_reference ? ` · ${c.payment_reference}` : ''}`}</Num></Note>}
         {c.status === 'cancelled' && c.cancel_reason && <Note>{t('سبب الإلغاء', 'Cancelled because')}: {cancelReasonText(c.cancel_reason, isAr)}</Note>}
         {c.status === 'pending' && !reviewed && <Note tone="warn">{t('لم يُراجع أساس هذه العمولة بعد؛ الاعتماد ينتظر المراجعة.', 'This commission’s basis has not been reviewed yet; approval waits for it.')}</Note>}
         {reviewed && <Note><Num>{reviewLine}</Num></Note>}

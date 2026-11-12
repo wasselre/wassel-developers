@@ -12,7 +12,7 @@
  * (ProjectsInventory/ReservationGates) and the instalment schedule (Collections/DealSchedule) belong to other screens
  * and are shown as they are.
  */
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, CircleDashed, Globe2 } from 'lucide-react';
 import type { AppRecord } from '@/types';
 import { useAppStore } from '@/stores/appStore';
@@ -36,6 +36,7 @@ import { standardDirection } from '@/components/ui/standard/language';
 import { ScreenState } from '@/components/ui/standard/States';
 import { UserFacingError } from '@/components/ui/standard/UserFacingError';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useDraft } from '@/components/ui/standard/useDraft';
 import {
   Choice, Code, Facts, FailureInView, Note, Num, ReasonSheet, Section, dayLabel, latin, momentLabel, moneyText, nextFailure, readDecimal, refusalText,
   riyadhDayFrom, riyadhToday, useFocusTitle, useWords, type Failure,
@@ -47,6 +48,28 @@ export interface DealFiles { upload: (file: File, reservation: AppRecord) => Pro
 
 const words = (e: unknown, isAr: boolean) => dealError(e, isAr);
 const DANGER_FLAGS = new Set<DealFlag>(['unit_taken', 'hold_ended']);
+/** Where each thing a deal waits for is done on the record (U1): a flag chip takes the person there. */
+const FLAG_SECTION: Record<DealFlag, string> = {
+  unit_taken: 'deal-reservation', expiring: 'deal-reservation', hold_ended: 'deal-reservation', not_sent: 'deal-reservation', awaiting_confirmation: 'deal-reservation',
+  refund_pending: 'deal-reservation', choose_method: 'deal-method', financing_stale: 'deal-financing', financing_decision: 'deal-financing',
+  transfer_overdue: 'deal-transfer', handover_unplanned: 'deal-handover', handover_overdue: 'deal-handover',
+};
+
+/** Scrolls to a step's section and puts focus on its title, so the person lands on the step (U1). */
+export function goToSection(id: string) {
+  const section = document.getElementById(id);
+  if (!section) return;
+  section.scrollIntoView({ block: 'start' });
+  const title = document.getElementById(`${id}-title`);
+  if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+}
+
+/** A success line where the person acted, brought into view when it appears (U1). */
+function DoneLine({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest' }); }, [text]);
+  return <p ref={ref} role="status" className="brokers-note brokers-note--success">{text}</p>;
+}
 
 export default function DealPanel({ row, files, onClose, onChanged }: {
   row: DealRow; isAr: boolean; files: DealFiles; onClose: () => void; onChanged: () => void;
@@ -65,7 +88,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   const [state, setState] = useState<Awaited<ReturnType<typeof api.state>> | null>(null);
   const [loadFailure, setLoadFailure] = useState<Failure | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ text: string; at: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
@@ -88,9 +111,9 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
     return () => window.removeEventListener('keydown', esc);
   }, [onClose]);
 
-  const run = async (action: DealAction, payload: Record<string, unknown>, ok: string) => {
+  const run = async (action: DealAction, payload: Record<string, unknown>, ok: string, at: string) => {
     setBusy(true); setDone(null);
-    try { await api.action(action, row.id, payload); setFailure(null); setDone(ok); await reload().catch(() => undefined); onChanged(); return true; }
+    try { await api.action(action, row.id, payload); setFailure(null); setDone({ text: ok, at }); await reload().catch(() => undefined); onChanged(); return true; }
     catch (e) { setFailure((c) => nextFailure(c, refusalText(e, isAr, 'save', words))); return false; }
     finally { setBusy(false); }
   };
@@ -116,6 +139,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   const active = live.status === 'confirmed' || sold;
   const holdEnded = live.status === 'confirmed' && !!live.expires_at && new Date(live.expires_at).getTime() <= Date.now();
   const stepsDisabled = busy || !canWrite || holdEnded;
+  const doneHere = (id: string) => (done && !failure && done.at === id ? <DoneLine text={done.text} /> : null);
   const stepsReason = !canWrite ? t('لا تملك تعديل هذه الصفقة.', 'You cannot change this deal.') : holdEnded ? t('انتهت مدة الحجز؛ يمدّدها مدير المبيعات أولاً.', 'The hold has ended; a sales manager extends it first.') : undefined;
   // A request whose unit another reservation won (Nuzul audit I02).
   const unitTaken = live.status === 'draft' && (state?.unit_status === 'reserved' || state?.unit_status === 'sold');
@@ -133,6 +157,18 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
   const journey: DealStage[] = ['requested', 'confirmed', ...(live.payment_method === 'financing' || live.financing ? ['financing' as const] : []), 'transfer', 'handover', 'completed'];
   const reached = journey.indexOf(stage);
   const Back = backIcon(standardDirection(lang));
+  const plannedHandover = Boolean(r.handover_planned_date);
+  // U1 / BW-1: the next step right after the header: what to do, why, and a way to it.
+  const next: { title: string; section: string } | null = !state || stage === 'completed' || stage === 'closed' ? null
+    : unitTaken ? { title: t('ألغِ هذا الطلب أو احجز للعميل وحدة أخرى', 'Cancel this request or reserve another unit for the client'), section: 'deal-reservation' }
+      : stage === 'refund' ? { title: t('تابع استرداد المبلغ', 'Follow up the refund'), section: 'deal-reservation' }
+        : holdEnded ? { title: state.can_extend ? t('مدّد الحجز', 'Extend the hold') : t('اطلب تمديد الحجز من مدير المبيعات', 'Ask a sales manager to extend the hold'), section: 'deal-reservation' }
+          : stage === 'requested' ? { title: t('أكمل خطوات الحجز وأكّده', 'Finish the reservation steps and confirm it'), section: 'deal-reservation' }
+            : stage === 'confirmed' ? { title: t('اختر طريقة الدفع', 'Choose the payment method'), section: 'deal-method' }
+              : stage === 'financing' ? { title: t('سجّل خطوة التمويل التالية', 'Record the next financing step'), section: 'deal-financing' }
+                : stage === 'transfer' ? { title: t('سجّل خطوة الإفراغ التالية', 'Record the next transfer step'), section: 'deal-transfer' }
+                  : { title: plannedHandover ? t('سلّم المفاتيح وسجّل من استلمها', 'Hand over the keys and record who received them') : t('حدد موعد التسليم', 'Set the handover date'), section: 'deal-handover' };
+  const why = flags.length ? flags.map((f) => latin(FLAG_LABEL[f][isAr ? 0 : 1])).join(' · ') : `${t('المرحلة', 'Stage')}: ${STAGE_LABEL[stage][isAr ? 0 : 1]}`;
   const rep = isAr ? row.sales_rep.name_ar : row.sales_rep.name_en ?? row.sales_rep.name_ar;
 
   return (
@@ -145,7 +181,8 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
         <div className="brokers-chips">
           <StatusChip tone={stage === 'completed' ? 'success' : stage === 'closed' ? 'quiet' : 'sand'}>{STAGE_LABEL[stage][isAr ? 0 : 1]}</StatusChip>
           {r.source_request_id ? <StatusChip tone="quiet"><Globe2 aria-hidden="true" size={14} /> {t('طُلب من الموقع', 'Requested on the website')}</StatusChip> : null}
-          {flags.map((f) => <StatusChip key={f} tone={DANGER_FLAGS.has(f) ? 'danger' : 'sand'}>{latin(FLAG_LABEL[f][isAr ? 0 : 1])}</StatusChip>)}
+          {flags.map((f) => <button key={f} type="button" className="brokers-chip-link" onClick={() => goToSection(FLAG_SECTION[f])}>
+            <StatusChip tone={DANGER_FLAGS.has(f) ? 'danger' : 'sand'}>{latin(FLAG_LABEL[f][isAr ? 0 : 1])}</StatusChip></button>)}
         </div>
         <Facts items={[
           { label: t('السعر', 'Price'), value: <Num>{moneyText(row.agreed_price, lang)}</Num> },
@@ -159,7 +196,14 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
         </ol>}
       </div>
 
-      {done && !failure && <p role="status" className="brokers-note brokers-note--success">{done}</p>}
+      {next && <section className="brokers-next" aria-labelledby="deal-next-title">
+        <div className="brokers-card__text">
+          <h3 id="deal-next-title" className="brokers-next__eyebrow">{t('الخطوة التالية', 'Next step')}</h3>
+          <p className="brokers-card__title">{next.title}</p>
+          <p className="brokers-card__meta"><Num>{why}</Num></p>
+        </div>
+        <Button tone="secondary" fullWidth={narrow} onClick={() => goToSection(next.section)}>{t('انتقل إلى الخطوة', 'Go to the step')}</Button>
+      </section>}
       {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
 
       <ScreenState
@@ -179,19 +223,22 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
             </div>
             {live.status === 'confirmed' && <Hold until={live.expires_at} ended={holdEnded} canExtend={state.can_extend} busy={busy}
               extended={r.hold_extension_reason as string | undefined}
-              onExtend={(date, note) => run('extend_hold', { date, note }, t('تم تمديد الحجز.', 'The hold was extended.'))} />}
+              onExtend={(date, note) => run('extend_hold', { date, note }, t('تم تمديد الحجز.', 'The hold was extended.'), 'deal-reservation')} />}
+            {doneHere('deal-reservation')}
             {(live.status === 'draft' || live.status === 'confirmed') && (holdsManage || editsInventory) && <div className="brokers-toolbar">
-              <Button tone="danger" icon={<icons.close />} disabled={busy} aria-haspopup="dialog" onClick={() => setCancelling(true)}>{t('إلغاء الحجز', 'Cancel the reservation')}</Button>
+              <Button tone="secondary" icon={<icons.close />} disabled={busy} aria-haspopup="dialog" onClick={() => setCancelling(true)}>{t('إلغاء الحجز', 'Cancel the reservation')}</Button>
             </div>}
           </Section>
 
           {active && <Section id="deal-method" title={t('طريقة الدفع', 'Payment method')}>
             <Choice label={t('طريقة الدفع', 'Payment method')} value={live.payment_method ?? ''}
               disabled={stepsDisabled || live.transfer?.status === 'completed'}
-              onChange={(m) => { if (m !== live.payment_method) void run('set_method', { payment_method: m }, m === 'cash' ? t('الدفع نقداً.', 'Paying cash.') : t('الدفع بتمويل بنكي.', 'Paying with bank financing.')); }}
+              onChange={(m) => { if (m !== live.payment_method) void run('set_method', { payment_method: m }, m === 'cash' ? t('الدفع نقداً.', 'Paying cash.') : t('الدفع بتمويل بنكي.', 'Paying with bank financing.'), 'deal-method'); }}
               options={[{ value: 'cash', label: t('نقداً', 'Cash') }, { value: 'financing', label: t('تمويل بنكي', 'Bank financing') }]} />
             {!live.payment_method && <Note>{t('اختر كيف سيدفع العميل لتظهر الخطوة التالية.', 'Choose how the client pays to see the next step.')}</Note>}
-            {stepsReason && <Note>{stepsReason}</Note>}
+            {stepsReason ? <Note>{stepsReason}</Note>
+              : live.transfer?.status === 'completed' ? <Note>{t('لا تتغير طريقة الدفع بعد الإفراغ.', 'The payment method does not change after the title transfer.')}</Note> : null}
+            {doneHere('deal-method')}
           </Section>}
 
           {seesSchedule && live.status !== 'draft' && <div className="brokers-legacy" data-legacy="deal-schedule">
@@ -206,25 +253,29 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
               state.financing?.completion_reference ? { label: t('مرجع موافقة البنك', 'Bank approval reference'), value: <Code>{String(state.financing.completion_reference)}</Code> } : null,
             ]} />
             {state.financing?.completion_file_id ? <div className="brokers-toolbar"><Button tone="secondary" icon={<icons.fileText />} onClick={() => openFile(String(state.financing?.completion_file_id))}>{t('خطاب البنك', 'The bank letter')}</Button></div> : null}
-            {live.payment_method === 'financing' && live.financing?.status !== 'completed' && <FinancingForm disabled={stepsDisabled} disabledReason={stepsReason} main={stage === 'financing'} current={live.financing?.status}
+            {live.payment_method === 'financing' && live.financing?.status !== 'completed' && <FinancingForm dealId={row.id} version={row.updated_at} disabled={stepsDisabled} disabledReason={stepsReason} main={stage === 'financing'} current={live.financing?.status}
               bank={String(state.financing?.bank_name ?? '')} upload={upload}
-              onSave={(p) => run('financing_step', p, t('سُجّلت خطوة التمويل.', 'Financing step recorded.'))} />}
+              onSave={(p) => run('financing_step', p, t('سُجّلت خطوة التمويل.', 'Financing step recorded.'), 'deal-financing')} />}
+            {doneHere('deal-financing')}
           </Section>}
 
           {active && (live.payment_method === 'cash' || live.financing?.status === 'completed' || state.transfer) && <Section id="deal-transfer" title={t('الإفراغ', 'Title transfer (الإفراغ)')}>
             <Steps steps={state.transfer?.steps} label={(s) => TRANSFER_LABEL[s as keyof typeof TRANSFER_LABEL]?.[isAr ? 0 : 1] ?? s} />
             <Facts items={[state.transfer?.deed_number ? { label: t('رقم الصك أو عقد البيع', 'Deed or sale contract number'), value: <Code>{String(state.transfer.deed_number)}</Code> } : null]} />
             {state.transfer?.transfer_file_id ? <div className="brokers-toolbar"><Button tone="secondary" icon={<icons.fileText />} onClick={() => openFile(String(state.transfer?.transfer_file_id))}>{t('مستند الإفراغ', 'Transfer document')}</Button></div> : null}
-            {live.transfer?.status !== 'completed' && <TransferForm disabled={stepsDisabled} disabledReason={stepsReason} main={stage === 'transfer'} current={live.transfer?.status} upload={upload}
-              onSave={(p) => run('transfer_step', p, p.status === 'completed' ? t('تم الإفراغ وسُجّل البيع.', 'Title transferred and the sale recorded.') : t('سُجّلت خطوة الإفراغ.', 'Transfer step recorded.'))} />}
+            {live.transfer?.status !== 'completed' && <TransferForm dealId={row.id} version={row.updated_at} disabled={stepsDisabled} disabledReason={stepsReason} main={stage === 'transfer'} current={live.transfer?.status} upload={upload}
+              onSave={(p) => run('transfer_step', p, p.status === 'completed' ? t('تم الإفراغ وسُجّل البيع.', 'Title transferred and the sale recorded.') : t('سُجّلت خطوة الإفراغ.', 'Transfer step recorded.'), 'deal-transfer')} />}
+            {doneHere('deal-transfer')}
           </Section>}
 
           {live.transfer?.status === 'completed' && <Section id="deal-handover" title={t('التسليم', 'Handover')}>
-            <Handover r={r} disabled={busy || !canWrite} main={stage === 'handover'} onSave={(p, ok) => run('handover', p, ok)} upload={upload} open={openFile} />
+            <Handover dealId={row.id} version={row.updated_at} r={r} disabled={busy || !canWrite} main={stage === 'handover'} onSave={(p, ok) => run('handover', p, ok, 'deal-handover')} upload={upload} open={openFile} />
+            {doneHere('deal-handover')}
           </Section>}
 
           <Section id="deal-notes" title={t('ملاحظات فريق المبيعات', 'Sales team notes')} count={notes.length}>
-            <NoteBox disabled={busy || !canWrite} onAdd={(note) => run('note', { note }, t('أُضيفت الملاحظة.', 'Note added.'))} />
+            <NoteBox dealId={row.id} version={row.updated_at} disabled={busy || !canWrite} onAdd={(note) => run('note', { note }, t('أُضيفت الملاحظة.', 'Note added.'), 'deal-notes')} />
+            {doneHere('deal-notes')}
             <ul className="brokers-timeline">
               {notes.map((e, i) => <li key={i} className="brokers-timeline__item">
                 <span className="brokers-timeline__what brokers-pre">{String(e.details?.note ?? '')}</span>
@@ -250,7 +301,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
         consequence={t('إلغاء هذا الحجز؟ تعود الوحدة متاحة للبيع، ويبقى طريق استرداد المبلغ إن كان هناك إيصال.', 'Cancel this reservation? The unit goes back on sale; a refund stays available if there is a receipt.')}
         onSubmit={async (reason) => {
           setBusy(true); setDone(null);
-          try { await runInventory('cancel_reservation', row.id, { reason, notes: reason }); setFailure(null); setDone(t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.')); }
+          try { await runInventory('cancel_reservation', row.id, { reason, notes: reason }); setFailure(null); setDone({ text: t('أُلغي الحجز وعادت الوحدة متاحة للبيع.', 'The reservation was cancelled and the unit is back on sale.'), at: 'deal-reservation' }); }
           catch (e) { throw new UserFacingError(refusalText(e, isAr, 'save', words)); }
           finally { setBusy(false); }
         }}
@@ -280,8 +331,8 @@ function ChosenFile({ file, onRemove }: { file: File; onRemove: () => void }) {
     <Button tone="quiet" icon={<icons.close />} aria-label={`${t('إزالة', 'Remove')} ${file.name}`} onClick={onRemove}>{t('إزالة', 'Remove')}</Button></div>;
 }
 
-function FinancingForm({ disabled, disabledReason, main, current, bank, upload, onSave }: {
-  disabled: boolean; disabledReason?: string; main: boolean; current?: FinancingStatus; bank: string;
+function FinancingForm({ dealId, version, disabled, disabledReason, main, current, bank, upload, onSave }: {
+  dealId: string; version: string; disabled: boolean; disabledReason?: string; main: boolean; current?: FinancingStatus; bank: string;
   upload: (file: File) => Promise<string>; onSave: (p: Record<string, unknown>) => Promise<boolean>;
 }) {
   const { isAr, t } = useWords();
@@ -291,11 +342,14 @@ function FinancingForm({ disabled, disabledReason, main, current, bank, upload, 
   const at = current ? FINANCING_STEPS.indexOf(current) : -1;
   const next: FinancingStatus = at < 0 ? (current ? 'bank_submitted' : 'documents_required') : FINANCING_STEPS[Math.min(at + 1, FINANCING_STEPS.length - 1)]!;
   const [status, setStatus] = useState<FinancingStatus>(next);
-  const [bankName, setBankName] = useState(bank);
-  const [amount, setAmount] = useState('');
+  // U3: what was typed is kept per deal and version, so leaving and coming back does not lose it.
+  const [draft, setDraft, clearDraft] = useDraft(`sales-deal-${dealId}-financing`, { bankName: bank, amount: '', note: '', reference: '' }, { baseVersion: version });
+  const { bankName, amount, note, reference } = draft;
+  const setBankName = (v: string) => setDraft((d) => ({ ...d, bankName: v }));
+  const setAmount = (v: string) => setDraft((d) => ({ ...d, amount: v }));
+  const setNote = (v: string) => setDraft((d) => ({ ...d, note: v }));
+  const setReference = (v: string) => setDraft((d) => ({ ...d, reference: v }));
   const [date, setDate] = useState(riyadhToday());
-  const [note, setNote] = useState('');
-  const [reference, setReference] = useState('');
   const [letter, setLetter] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<Failure | null>(null);
@@ -308,7 +362,7 @@ function FinancingForm({ disabled, disabledReason, main, current, bank, upload, 
       let file_id: string | undefined;
       try { file_id = letter ? await upload(letter) : undefined; }
       catch (e) { console.error('The bank letter did not upload', e); setFailed((c) => nextFailure(c, refusalText(e, isAr, 'save', words))); return; }
-      if (await onSave({ status, bank_name: bankName, requested_amount: amountRead.value || undefined, date, note, reference: reference || undefined, file_id })) { setNote(''); setAmount(''); setReference(''); setLetter(null); }
+      if (await onSave({ status, bank_name: bankName, requested_amount: amountRead.value || undefined, date, note, reference: reference || undefined, file_id })) { clearDraft(); setLetter(null); }
     } finally { setSending(false); }
   };
   return <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void submit(); }}>
@@ -330,12 +384,12 @@ function FinancingForm({ disabled, disabledReason, main, current, bank, upload, 
     </>}
     {failed && <FailureInView failure={failed} onClose={() => setFailed(null)} />}
     {(status === 'rejected' || status === 'valuation_below_price') && <Note tone="warn">{t('بعدها: بنك آخر، أو التحويل للدفع نقداً، أو إلغاء الحجز.', 'Next: another bank, switch to cash, or cancel the reservation.')}</Note>}
-    <div className="brokers-toolbar"><Button tone={main ? 'main' : 'secondary'} fullWidth={narrow} busy={sending} disabledReason={disabled ? disabledReason : undefined} onClick={() => { void submit(); }}>{t('تسجيل الخطوة', 'Record step')}</Button></div>
+    <div className="brokers-toolbar"><Button tone={main ? 'main' : 'secondary'} fullWidth={narrow} busy={sending} disabledReason={disabled ? disabledReason : undefined} onClick={() => { void submit(); }}>{`${t('تسجيل', 'Record')}: ${FINANCING_LABEL[status][isAr ? 0 : 1]}`}</Button></div>
   </StandardForm>;
 }
 
-function TransferForm({ disabled, disabledReason, main, current, upload, onSave }: {
-  disabled: boolean; disabledReason?: string; main: boolean; current?: string; upload: (file: File) => Promise<string>; onSave: (p: Record<string, unknown>) => Promise<boolean>;
+function TransferForm({ dealId, version, disabled, disabledReason, main, current, upload, onSave }: {
+  dealId: string; version: string; disabled: boolean; disabledReason?: string; main: boolean; current?: string; upload: (file: File) => Promise<string>; onSave: (p: Record<string, unknown>) => Promise<boolean>;
 }) {
   const { isAr, t } = useWords();
   const narrow = useNarrowScreen();
@@ -343,8 +397,10 @@ function TransferForm({ disabled, disabledReason, main, current, upload, onSave 
   const idx = current ? TRANSFER_STEPS.indexOf(current as never) : -1;
   const [status, setStatus] = useState<string>(TRANSFER_STEPS[Math.min(idx + 1, 2)]!);
   const [date, setDate] = useState(riyadhToday());
-  const [deed, setDeed] = useState('');
-  const [note, setNote] = useState('');
+  const [draft, setDraft, clearDraft] = useDraft(`sales-deal-${dealId}-transfer`, { deed: '', note: '' }, { baseVersion: version });
+  const { deed, note } = draft;
+  const setDeed = (v: string) => setDraft((d) => ({ ...d, deed: v }));
+  const setNote = (v: string) => setDraft((d) => ({ ...d, note: v }));
   const [doc, setDoc] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<Failure | null>(null);
@@ -356,7 +412,7 @@ function TransferForm({ disabled, disabledReason, main, current, upload, onSave 
       let file_id: string | undefined;
       try { file_id = status === 'completed' && doc ? await upload(doc) : undefined; }
       catch (e) { console.error('The transfer document did not upload', e); setFailed((c) => nextFailure(c, refusalText(e, isAr, 'save', words))); return; }
-      if (await onSave({ status, date, deed_number: deed, note, file_id })) { setNote(''); setDoc(null); }
+      if (await onSave({ status, date, deed_number: deed, note, file_id })) { clearDraft(); setDoc(null); }
     } finally { setSending(false); }
   };
   return <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void submit(); }}>
@@ -372,20 +428,20 @@ function TransferForm({ disabled, disabledReason, main, current, upload, onSave 
     <TextField label={t('ملاحظة', 'Note')} value={note} onChange={setNote} maxLength={500} dir="auto" disabled={disabled} />
     {failed && <FailureInView failure={failed} onClose={() => setFailed(null)} />}
     {status === 'completed' && <Note>{t('تسجيل الإفراغ يسجّل البيع: يصبح الحجز «مباع» والوحدة «مباعة». يحتاج رقم الصك أو عقد البيع، أو المستند.', 'Recording the transfer records the sale: the reservation and the unit become sold. It needs the deed or sale contract number, or the document.')}</Note>}
-    <div className="brokers-toolbar"><Button tone={main ? 'main' : 'secondary'} fullWidth={narrow} busy={sending} disabledReason={disabled ? disabledReason : undefined} onClick={() => { void submit(); }}>{t('تسجيل الخطوة', 'Record step')}</Button></div>
+    <div className="brokers-toolbar"><Button tone={main ? 'main' : 'secondary'} fullWidth={narrow} busy={sending} disabledReason={disabled ? disabledReason : undefined} onClick={() => { void submit(); }}>{status === 'completed' ? t('تسجيل الإفراغ والبيع', 'Record the transfer and the sale') : `${t('تسجيل', 'Record')}: ${TRANSFER_LABEL[status as keyof typeof TRANSFER_LABEL][isAr ? 0 : 1]}`}</Button></div>
   </StandardForm>;
 }
 
-function Handover({ r, disabled, main, onSave, upload, open }: {
-  r: Record<string, unknown>; disabled: boolean; main: boolean;
+function Handover({ dealId, version, r, disabled, main, onSave, upload, open }: {
+  dealId: string; version: string; r: Record<string, unknown>; disabled: boolean; main: boolean;
   onSave: (p: Record<string, unknown>, ok: string) => Promise<boolean>; upload: (file: File) => Promise<string>; open: (id: string) => void;
 }) {
   const { lang, isAr, t } = useWords();
   const narrow = useNarrowScreen();
   const keysForm = useStandardForm();
   const [planned, setPlanned] = useState(String(r.handover_planned_date ?? '').slice(0, 10));
-  const [inspection, setInspection] = useState(String(r.handover_inspection_notes ?? ''));
-  const [receiver, setReceiver] = useState('');
+  const [inspection, setInspection, clearInspection] = useDraft(`sales-deal-${dealId}-inspection`, String(r.handover_inspection_notes ?? ''), { baseVersion: version });
+  const [receiver, setReceiver, clearReceiver] = useDraft(`sales-deal-${dealId}-keys`, '', { baseVersion: version });
   const [date, setDate] = useState(riyadhToday());
   const [uploading, setUploading] = useState(false);
   const [uploadFailure, setUploadFailure] = useState<Failure | null>(null);
@@ -415,7 +471,7 @@ function Handover({ r, disabled, main, onSave, upload, open }: {
     <div className="brokers-sheet">
       <TextField label={t('الفحص والملاحظات قبل التسليم', 'Inspection and snag notes')} textarea rows={3} value={inspection} onChange={setInspection} maxLength={2000} dir="auto" disabled={disabled} />
       <div className="brokers-toolbar"><Button tone="secondary" disabled={disabled}
-        onClick={() => { void onSave({ inspection_notes: inspection }, t('حُفظت ملاحظات الفحص.', 'Inspection notes saved.')); }}>{t('حفظ الملاحظات', 'Save notes')}</Button></div>
+        onClick={() => { void onSave({ inspection_notes: inspection }, t('حُفظت ملاحظات الفحص.', 'Inspection notes saved.')).then((ok) => { if (ok) clearInspection(); }); }}>{t('حفظ الملاحظات', 'Save notes')}</Button></div>
     </div>
     <div className="brokers-sheet">
       {r.handover_report_file_id ? <div className="brokers-toolbar"><Button tone="secondary" icon={<icons.fileText />} onClick={() => open(String(r.handover_report_file_id))}>{t('محضر التسليم المرفوع', 'Uploaded handover report')}</Button></div> : null}
@@ -426,12 +482,12 @@ function Handover({ r, disabled, main, onSave, upload, open }: {
         onAdd={(f) => { if (f[0]) attach(f[0]); }} />
       {uploadFailure && <FailureInView failure={uploadFailure} onClose={() => setUploadFailure(null)} />}
     </div>
-    <StandardForm form={keysForm} className="brokers-sheet" onSubmit={() => { void onSave({ keys_handed: true, received_by: receiver, date }, t('تم تسليم المفاتيح واكتملت الصفقة.', 'Keys handed over; the deal is complete.')); }}>
+    <StandardForm form={keysForm} className="brokers-sheet" onSubmit={() => { void onSave({ keys_handed: true, received_by: receiver, date }, t('تم تسليم المفاتيح واكتملت الصفقة.', 'Keys handed over; the deal is complete.')).then((ok) => { if (ok) clearReceiver(); }); }}>
       <TextField label={t('استلم المفاتيح', 'Received by')} value={receiver} onChange={setReceiver} maxLength={120} required placeholder={isAr ? 'اسم المستلم' : 'Name'} dir="auto" disabled={disabled}
         validate={(v) => (v.trim() ? undefined : t('اكتب اسم من استلم المفاتيح.', 'Write who received the keys.'))} />
       <DatePicker label={t('تاريخ التسليم', 'Handover date')} value={date} allowPast onChange={setDate} disabled={disabled} />
       <div className="brokers-toolbar"><Button tone={main ? 'main' : 'secondary'} fullWidth={narrow} icon={<icons.check />} disabled={disabled}
-        onClick={() => { if (keysForm.check()) void onSave({ keys_handed: true, received_by: receiver, date }, t('تم تسليم المفاتيح واكتملت الصفقة.', 'Keys handed over; the deal is complete.')); }}>{t('تم تسليم المفاتيح', 'Keys handed over')}</Button></div>
+        onClick={() => { if (keysForm.check()) void onSave({ keys_handed: true, received_by: receiver, date }, t('تم تسليم المفاتيح واكتملت الصفقة.', 'Keys handed over; the deal is complete.')).then((ok) => { if (ok) clearReceiver(); }); }}>{t('تم تسليم المفاتيح', 'Keys handed over')}</Button></div>
     </StandardForm>
   </div>;
 }
@@ -451,7 +507,7 @@ function Hold({ until, ended, canExtend, busy, extended, onExtend }: {
       : t(`الوحدة محجوزة حتى ${end}. سجّل الإفراغ قبلها، أو اطلب التمديد من مدير المبيعات.`, `The unit is held until ${end}. Record the transfer before then, or ask a sales manager to extend it.`)}</Num></p>
     {extended && <Note>{t('آخر تمديد', 'Last extension')}: {extended}</Note>}
     {canExtend && !open && <div className="brokers-toolbar"><Button tone="secondary" icon={<icons.appointment />} onClick={() => setOpen(true)}>{t('تمديد الحجز', 'Extend the hold')}</Button></div>}
-    {canExtend && open && <StandardForm form={form} className="brokers-sheet" onSubmit={() => undefined}>
+    {canExtend && open && <StandardForm form={form} className="brokers-sheet" onSubmit={() => { if (date) void onExtend(date, note).then((ok) => { if (ok) { setOpen(false); setNote(''); } }); }}>
       <DatePicker label={t('حتى نهاية يوم', 'Until the end of')} value={date} min={riyadhDayFrom(1)} onChange={setDate} />
       <TextField label={t('السبب', 'Reason')} value={note} onChange={setNote} required maxLength={500} dir="auto"
         validate={(v) => (v.trim() ? undefined : t('اكتب سبب التمديد.', 'Write why the hold is extended.'))} />
@@ -464,13 +520,13 @@ function Hold({ until, ended, canExtend, busy, extended, onExtend }: {
   </div>;
 }
 
-function NoteBox({ disabled, onAdd }: { disabled: boolean; onAdd: (note: string) => Promise<boolean> }) {
+function NoteBox({ dealId, version, disabled, onAdd }: { dealId: string; version: string; disabled: boolean; onAdd: (note: string) => Promise<boolean> }) {
   const { t } = useWords();
-  const [note, setNote] = useState('');
+  const [note, setNote, clearNote] = useDraft(`sales-deal-${dealId}-note`, '', { baseVersion: version });
   return <div className="brokers-sheet">
     <TextField label={t('ملاحظة', 'Note')} textarea rows={2} value={note} onChange={setNote} maxLength={1000} placeholder={t('أضف ملاحظة على الصفقة…', 'Add a note to the deal…')} dir="auto" disabled={disabled} />
     <div className="brokers-toolbar"><Button tone="secondary" disabledReason={!note.trim() ? t('اكتب الملاحظة أولاً.', 'Write the note first.') : undefined} disabled={disabled}
-      onClick={() => { void onAdd(note).then((ok) => { if (ok) setNote(''); }); }}>{t('إضافة', 'Add')}</Button></div>
+      onClick={() => { void onAdd(note).then((ok) => { if (ok) clearNote(); }); }}>{t('إضافة', 'Add')}</Button></div>
   </div>;
 }
 

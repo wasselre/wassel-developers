@@ -87,6 +87,7 @@ function Fields() {
       />
       <div className="app-toolbar">
         <input data-legacy-input aria-label={isAr ? 'بحث قديم' : 'Legacy search'} value={legacy} onChange={(event) => setLegacy(event.target.value)} />
+        {/* design-allow no-browser-dropdown: the legacy Sales select whose unchanged 13 px look shared.mjs asserts */}
         <select data-legacy-select aria-label={isAr ? 'تصفية قديمة' : 'Legacy filter'}><option>{isAr ? 'الكل' : 'All'}</option></select>
       </div>
     </div>

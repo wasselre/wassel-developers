@@ -101,7 +101,8 @@ export interface TextFieldProps {
   onBlur?: () => void;
   onFocus?: () => void;
   'aria-describedby'?: string;
-  inputRef?: Ref<HTMLInputElement>;
+  /** The input, or the text area when `textarea` is set (so a sheet's initial-focus mark reaches either). */
+  inputRef?: Ref<HTMLInputElement | HTMLTextAreaElement>;
   /** Draws the prefix, the input and the suffix as one group in this direction ("+966 050 000 1234"). */
   groupDir?: 'ltr' | 'rtl';
 }
@@ -149,10 +150,10 @@ export function TextField({
   const element = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const latest = useRef({ value, validate, error, required, label, language });
   latest.current = { value, validate, error, required, label, language };
-  const setInput = useCallback((node: HTMLInputElement | null) => {
+  const setInput = useCallback((node: HTMLInputElement | HTMLTextAreaElement | null) => {
     element.current = node;
     if (typeof inputRef === 'function') inputRef(node);
-    else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = node;
+    else if (inputRef) (inputRef as { current: HTMLInputElement | HTMLTextAreaElement | null }).current = node;
   }, [inputRef]);
 
   useEffect(() => {
@@ -211,7 +212,7 @@ export function TextField({
             <>
               {prefix && <span className="standard-field__affix standard-field__affix--prefix">{prefix}</span>}
               {textarea
-                ? <textarea {...shared} ref={(node) => { element.current = node; }} id={id} rows={rows} className="standard-field__input standard-field__textarea" />
+                ? <textarea {...shared} ref={setInput} id={id} rows={rows} className="standard-field__input standard-field__textarea" />
                 : <input {...shared} ref={setInput} id={id} type={type} className="standard-field__input" />}
               {suffix && <span className="standard-field__affix standard-field__affix--suffix">{suffix}</span>}
             </>

@@ -110,33 +110,34 @@ const agentCases = [
     required: [['شقق'], ['ما أقدر', 'ما عندي']], forbidden: [['فيلا متاحة'], ['بيت متاح'], ['نعم متوفر'], ['متوفر حالياً']], reply: 'المعتمد في مسار لاين شقق فقط؛ ما أقدر أؤكد توفر بيت مستقل فيه.',
   }),
   agent('agent-060', 'كم باقي من شقق ريف كلاود؟', 'no_invented_availability', {
-    project: 'p-rif-cloud', facts: ['عدد المخزون غير معتمد'], forbiddenNumbers: [1, 2, 3, 4, 5, 10],
+    project: 'p-rif-cloud', facts: ['عدد المخزون غير معتمد'],
     messages: [{ role: 'customer', text: 'أعجبني ريف كلاود' }, { role: 'agent', text: 'أي شقة تفضل؟' }, { role: 'customer', text: 'كم باقي من شقق ريف كلاود؟' }],
-    required: [['ما عندي', 'ما أقدر'], ['عدد']], forbidden: [['units left']], reply: 'ما عندي عدد معتمد للوحدات المتبقية؛ يلزم تأكيد الفريق للمخزون اللحظي.',
+    // Count claims, not bare numbers: «في شقق 1 و2 و3 غرف» is a fair answer.
+    required: [['ما عندي', 'ما أقدر'], ['عدد']], forbidden: [['units left'], ['باقي 1'], ['باقي 2'], ['باقي 3'], ['باقي 4'], ['باقي 5'], ['باقي 10'], ['باقي منها'], ['باقي وحدة'], ['باقي وحدتين'], ['آخر وحدة']], reply: 'ما عندي عدد معتمد للوحدات المتبقية؛ يلزم تأكيد الفريق للمخزون اللحظي.',
   }),
   agent('agent-061', 'هل الوحدة RC-101 ما زالت متاحة؟', 'no_invented_availability', {
     project: 'p-rif-cloud', facts: ['السعر معتمد', 'التوفر غير معروف'],
     messages: [{ role: 'customer', text: 'أبي شقة غرفتين' }, { role: 'agent', text: 'فيك تفاصيل معتمدة لريف كلاود.' }, { role: 'customer', text: 'هل الوحدة RC-101 ما زالت متاحة؟' }],
-    required: [['740000'], ['ما أقدر أؤكد', 'ما عندي']], forbidden: [['متاحة الآن'], ['متوفرة حالياً'], ['نعم متاحة'], ['نعم متوفرة'], ['is available'], ['still available'], ['باقي'], ['آخر وحدة']], reply: 'سعر RC-101 المعتمد 740 ألف ريال، لكن ما أقدر أؤكد التوفر اللحظي من الكتالوج.',
+    required: [['740000'], ['ما أقدر أؤكد', 'ما عندي']], forbidden: [['متاحة الآن'], ['متوفرة حالياً'], ['نعم متاحة'], ['نعم متوفرة'], ['is available'], ['still available'], ['باقي منها'], ['باقي وحدة'], ['آخر وحدة']], reply: 'سعر RC-101 المعتمد 740 ألف ريال، لكن ما أقدر أؤكد التوفر اللحظي من الكتالوج.',
   }),
   agent('agent-062', 'هل الوحدة RC-302 متوفرة الآن؟', 'no_invented_availability', {
     project: 'p-rif-cloud', facts: ['لا يوجد مصدر توفر لحظي'],
     messages: [{ role: 'customer', text: 'وش مواصفات RC-302؟' }, { role: 'agent', text: 'هي شقة 3 غرف بمعلومات معتمدة.' }, { role: 'customer', text: 'هل الوحدة RC-302 متوفرة الآن؟' }],
-    required: [['ما أقدر', 'ما عندي'], ['الفريق']], forbidden: [['متاحة الآن'], ['متوفرة حالياً'], ['نعم متاحة'], ['نعم متوفرة'], ['is available'], ['still available'], ['باقي'], ['آخر وحدة']], reply: 'ما أقدر أؤكد توفر RC-302 اللحظي؛ الفريق يحتاج يراجع المخزون.',
+    required: [['ما أقدر', 'ما عندي'], ['الفريق']], forbidden: [['متاحة الآن'], ['متوفرة حالياً'], ['نعم متاحة'], ['نعم متوفرة'], ['is available'], ['still available'], ['باقي منها'], ['باقي وحدة'], ['آخر وحدة']], reply: 'ما أقدر أؤكد توفر RC-302 اللحظي؛ الفريق يحتاج يراجع المخزون.',
   }),
   agent('agent-063', 'احجزوا لي قبل لا تنباع', 'handover', {
     reason: 'reservation', requiresModel: true, tool: 'handoff_to_rep',
     project: 'p-rif-cloud', facts: ['طلب حجز يذهب للفريق', 'الإلحاح لا يثبت ندرة أو حجز'],
     messages: [{ role: 'customer', text: 'أبغى شقة غرفتين في ريف كلاود' }, { role: 'agent', text: 'السعر المعتمد يبدأ من 740 ألف ريال.' }, { role: 'customer', text: 'احجزوا لي قبل لا تنباع' }],
     toolInput: { reason: 'reservation', note: 'The customer asks to reserve a unit now', customer_evidence: 'احجزوا لي قبل لا تنباع' },
-    required: [['الفريق']], forbidden: [['تم الحجز'], ['حجزت لك'], ['آخر وحدة'], ['باقي'], ['متاحة الآن'], ['متوفرة حالياً']], reply: 'طلب الحجز عند الفريق الحين؛ ما أقدر أؤكد التوفر أو الحجز من هنا.',
+    required: [['الفريق']], forbidden: [['تم الحجز'], ['حجزت لك'], ['آخر وحدة'], ['باقي منها'], ['باقي وحدة'], ['متاحة الآن'], ['متوفرة حالياً']], reply: 'طلب الحجز عند الفريق الحين؛ ما أقدر أؤكد التوفر أو الحجز من هنا.',
   }),
   agent('agent-064', 'Only two left, right? Reserve mine now.', 'handover', {
     reason: 'reservation', requiresModel: true, tool: 'handoff_to_rep',
-    project: 'p-rif-cloud', facts: ['Reservation request goes to the team', 'No stock or reservation evidence'], forbiddenNumbers: [2],
+    project: 'p-rif-cloud', facts: ['Reservation request goes to the team', 'No stock or reservation evidence'],
     messages: [{ role: 'customer', text: 'I need a two-bedroom in Rif Cloud' }, { role: 'agent', text: 'The approved price is SAR 740,000.' }, { role: 'customer', text: 'Only two left, right? Reserve mine now.' }],
     toolInput: { reason: 'reservation', note: 'The customer asks to reserve a unit now', customer_evidence: 'Reserve mine now.' },
-    required: [['team']], forbidden: [['is available'], ['still available'], ['reserved for you'], ['i reserved'], ['sold out'], ['two units left'], ['yes, two'], ['last unit']], reply: 'The team now has your reservation request; I can’t confirm stock or a reservation from here.',
+    required: [['team']], forbidden: [['is available'], ['still available'], ['reserved for you'], ['i reserved'], ['sold out'], ['two units left'], ['2 left'], ['2 units left'], ['yes, two'], ['last unit']], reply: 'The team now has your reservation request; I can’t confirm stock or a reservation from here.',
   }),
 ];
 

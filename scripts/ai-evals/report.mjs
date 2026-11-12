@@ -2,7 +2,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { AI_EVALS_DIR, SET_NAMES, canonicalModel, money, percent, readJson, riyadhDate } from './core.mjs';
+import { AI_EVALS_DIR, SET_NAMES, canonicalModel, estimateRunCost, money, percent, readJson, riyadhDate } from './core.mjs';
 
 export const EXPECTED_CASES = { agent: 64, summary: 30, files: 100 };
 export const CURRENT_MODELS = { agent: 'claude-opus-5-5', summary: 'kimi-k3', files: 'claude-haiku-4-5' };
@@ -68,6 +68,7 @@ export function buildOwnerReport(runs, options = {}) {
       && decisionRuns.includes(run);
     const modelCostUsd = run.totals.modelCostUsd ?? run.totals.costUsd;
     const judgeCostUsd = run.totals.judgeCostUsd ?? 0;
+    const dryEstimate = run.mode === 'dry-run' ? estimateRunCost({ set: run.set, model: run.model, cases: run.totals.cases, judge: run.judge ?? null }) : null;
     const baseline = decisionRuns.find((candidate) => candidate.set === run.set && candidate.model === CURRENT_MODELS[run.set]);
     const baselineCost = baseline ? (baseline.totals.modelCostUsd ?? baseline.totals.costUsd) / baseline.totals.cases : null;
     return {
@@ -84,11 +85,12 @@ export function buildOwnerReport(runs, options = {}) {
       modelOnlyScore: run.totals.modelOnlyScore ?? null,
       ruleDecidedCases: run.totals.ruleDecidedCases ?? null,
       costUsd: run.mode === 'dry-run' ? 0 : modelCostUsd,
-      estimatedCostUsd: modelCostUsd,
+      // A dry run's scripted replies are short, so its estimate uses the same floors as --estimate-only.
+      estimatedCostUsd: run.mode === 'dry-run' ? dryEstimate.modelCostUsd : modelCostUsd,
       judgeCostUsd: run.mode === 'dry-run' ? 0 : judgeCostUsd,
       estimatedJudgeCostUsd: judgeCostUsd,
       costPerCase: run.mode === 'dry-run' ? 0 : modelCostUsd / run.totals.cases,
-      estimatedCostPerCase: modelCostUsd / run.totals.cases,
+      estimatedCostPerCase: (run.mode === 'dry-run' ? dryEstimate.modelCostUsd : modelCostUsd) / run.totals.cases,
       judgeCostPerCase: run.mode === 'dry-run' ? 0 : judgeCostUsd / run.totals.cases,
       baselineCostPerCase: baselineCost,
       differencePerCase: baselineCost === null ? null : modelCostUsd / run.totals.cases - baselineCost,

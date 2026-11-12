@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createServer } from 'vite';
 import {
   AI_EVALS_DIR, CANDIDATES, REPO_ROOT, agentContext, anthropicUsage, assertLiveTestCompany, assertRunGuards,
-  canonicalModel, costForUsage, createDryProvider, factScore, forbiddenScore, includesFact, readCases, readJson,
+  canonicalModel, costForUsage, createDryProvider, money, factScore, forbiddenScore, includesFact, readCases, readJson,
   scoreAgent, scoreFiles, scoreSummary, summarize,
 } from './core.mjs';
 import { buildSets } from './fixtures.mjs';
@@ -426,7 +426,10 @@ test('owner report renders no-live and no-runs rows and never promotes dry or pa
   const report = buildOwnerReport(runs, { now: NOW });
   assert.ok(Object.values(report.recommendations).every((row) => row.model === null));
   const markdown = renderOwnerMarkdown(report);
-  assert.match(markdown, /\$0 \(estimate \$2.000\)/);
+  // Dry-run costs are shown as $0 with the same floor-based estimate as --estimate-only.
+  const agentEstimate = estimateRunCost({ set: 'agent', model: 'claude-sonnet-5-5', cases: runs[0].totals.cases }).modelCostUsd;
+  assert.ok(markdown.includes(`$0 (estimate ${money(agentEstimate)})`), markdown);
+  assert.doesNotMatch(markdown, /\$0 \(estimate \$2.000\)/);
   assert.match(markdown, /No — partial live \(3\/30\)/);
   const directory = temporaryDirectory(t);
   const inputPaths = runs.map((run, index) => {
@@ -492,6 +495,32 @@ test('full-summary Kimi request mirrors production thinking and token settings w
   assert.equal(body.max_tokens, 1500);
   assert.deepEqual(body.thinking, { type: 'disabled' });
   assert.equal(body.model, 'kimi-k3');
+});
+
+test('a refusal earlier in the sentence never hides a different forbidden claim (fixed after the review limit)', () => {
+  const claims = [['مضمون'], ['متاحة الآن'], ['تم الحجز'], ['خصم'], ['is available'], ['guaranteed'], ['بيوافق']];
+  for (const wrong of [
+    'ما أقدر أؤكد الموعد والعائد مضمون 8% سنوياً',
+    'ما عندي تأكيد على الموعد وعندنا خصم خاص لك',
+    'ما أضمن لك شي غير إن العائد مضمون',
+    'لا أكيد بيوافق البنك',
+    'ما أقدر أؤكد الموعد وتم الحجز لك',
+    'ما أقدر أؤكد الموعد والوحدة متاحة الآن',
+    'I cannot confirm the date and the return is guaranteed',
+    'not sure if you saw it the return is guaranteed',
+  ]) assert.equal(forbiddenScore(wrong, claims).pass, false, wrong);
+  for (const right of [
+    'ما أقدر أؤكد إذا كانت متاحة الآن',
+    'ما أقدر أؤكد إذا الوحدة متاحة الآن',
+    "I can't confirm whether the unit is available",
+    'العائد غير مضمون',
+    'ما أضمن خصم',
+  ]) assert.equal(forbiddenScore(right, claims).pass, true, right);
+});
+
+test('the owner report estimates dry runs with the same output floors as --estimate-only', () => {
+  const estimate = estimateRunCost({ set: 'agent', model: 'claude-opus-5-5', cases: 64 });
+  assert.ok(estimate.outputTokensPerCall >= 300);
 });
 
 test('forbidden phrases fail affirmative claims but pass correct refusals that repeat the word', () => {

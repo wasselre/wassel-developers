@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { createServer } from 'vite';
 import {
   AI_EVALS_DIR, REPO_ROOT, agentContext, assertLiveTestCompany, assertRunGuards, assertSetsReviewed,
-  canonicalModel, costForUsage, createDryProvider, failedCaseResult, judgeRequest, readCases, readJson,
+  canonicalModel, costForUsage, estimateRunCost, createDryProvider, failedCaseResult, judgeRequest, readCases, readJson,
   renderRunMarkdown, riyadhDate, safeModel, scoreAgent, scoreFiles, scoreSummary, summarize,
 } from './core.mjs';
 
@@ -73,16 +73,8 @@ function costRows(model, events) {
   return costs;
 }
 
-export function estimateRunCost({ set, model, cases, judge = null, evalRoot = AI_EVALS_DIR }) {
-  const assumptions = readJson(join(evalRoot, 'token-assumptions.json'))[set];
-  const count = typeof cases === 'number' ? cases : cases.length;
-  const calls = count * assumptions.modelCallsPerCase;
-  const outputPerCall = Math.max(assumptions.expectedOutputTokensPerCall, assumptions.outputTokenFloorPerCall ?? 0);
-  const events = [{ inputTokens: Math.ceil(calls * assumptions.meanModelInputTokens), outputTokens: Math.ceil(calls * outputPerCall) }];
-  const modelCostUsd = costForUsage(model, events);
-  const judgeCostUsd = judge ? costForUsage(judge, [{ inputTokens: Math.ceil(count * assumptions.meanJudgeInputTokens), outputTokens: count * 500 }]) : 0;
-  return { modelCostUsd, judgeCostUsd, costUsd: modelCostUsd + judgeCostUsd, cases: count, calls, outputTokensPerCall: outputPerCall, assumptions };
-}
+// Lives in core.mjs so the owner report uses the same estimate as --estimate-only.
+export { estimateRunCost };
 
 // Prints what a run would cost and returns without starting Vite or any provider.
 export function estimateOnly({ set, model, judge = null, limit = null, live = false, evalRoot = AI_EVALS_DIR }) {

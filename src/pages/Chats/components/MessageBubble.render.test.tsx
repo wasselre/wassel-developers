@@ -53,7 +53,8 @@ describe('chat bubble media', () => {
 
   it('names a document by its own file name, else by its type, never by its storage ref', () => {
     const named = renderToStaticMarkup(<MessageBubble message={message({ media_filename: 'مساكن لافندر · الملف التعريفي.pdf' })} isAr />);
-    expect(named).toContain('مساكن لافندر · الملف التعريفي.pdf');
+    // The name and its extension are isolated parts (B6.6), so the text is read without the markup.
+    expect(named.replace(/<[^>]+>/g, '')).toContain('مساكن لافندر · الملف التعريفي.pdf');
     const unnamed = renderToStaticMarkup(<MessageBubble message={message({})} isAr />);
     expect(unnamed).toContain('مستند PDF');
     expect(unnamed).not.toContain('wf_');

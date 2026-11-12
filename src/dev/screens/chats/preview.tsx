@@ -5,7 +5,11 @@ import { Button } from '@/components/ui/standard/Button';
 import { backIcon } from '@/components/ui/standard/icons';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { UndoProvider } from '@/components/ui/standard/UndoProvider';
+import { installAccessPreviewRpc } from '@/lib/access/client';
+import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
+import { buildClientPageFixture } from '../clientpage/fixture';
 import i18n from '@/lib/i18n';
 import ChatsSplitPage from '@/pages/Chats/ChatsSplitPage';
 import ChatTemplateFormPage from '@/pages/Chats/ChatTemplateFormPage';
@@ -111,6 +115,16 @@ window.WebSocket = class {
 } as unknown as typeof WebSocket;
 
 const fixture = buildChatsFixture({ status, origin: window.location.origin });
+// The client's page opened over a chat reads the person's access like the app does: the client page preview's
+// sample access, as the company owner so every sample workspace (our projects for the generator) is visible, answered
+// in the page.
+const access = { ...buildClientPageFixture().access, is_owner: true };
+installAccessPreviewRpc(async (name) => {
+  if (name === 'app_access_me') return access;
+  if (name === 'app_modules_me') return [];
+  throw new Error(`The design preview has no ${name}.`);
+});
+useAccessStore.setState({ me: access, status: 'ready', error: '' });
 const refused: SaveResult = { status: 'conflict', kind: 'hard_stop', message: 'invalid_fields: sample refusal' } as SaveResult;
 const chatsModelId = fixture.models.find((m) => m.name === 'chats')!.id;
 
@@ -233,6 +247,7 @@ function Preview() {
             : screen === 'generator' ? <PopupHost title={isAr ? 'القوالب' : 'Templates'} render={(close) => <ProjectMessageGeneratorModal onClose={close} />} />
               : <PopupHost title={isAr ? 'محادثة سارة' : 'Sara’s chat'} render={(close) => <RegisterLeadPortalModal clientId={id(201)} clientName="سارة القحطاني (تجريبي)" preferredProjectIds={[id(101)]} onClose={close} />} />;
   return (
+    <UndoProvider>
     <BrowserRouter basename={BASE}>
       <div className={`design-chats design-chats--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-status={status} data-screen={screen}>
         <p className="design-chats__note">
@@ -251,6 +266,7 @@ function Preview() {
         </main>
       </div>
     </BrowserRouter>
+    </UndoProvider>
   );
 }
 

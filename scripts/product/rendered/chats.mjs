@@ -204,6 +204,8 @@ async function checkInbox(page, origin, width, lang) {
   // Search covers names, phones and previews.
   await page.getByRole('searchbox', { name: 'بحث في المحادثات' }).fill('نورة');
   await until(page, () => document.querySelectorAll('[data-chat-row]').length === 1, undefined, `${label}: search did not narrow the list`);
+  // UI-C2: the searched count is said while searching.
+  if (!(await page.locator('.chats-list__found').textContent()).includes('محادثة واحدة')) throw new Error(`${label}: the searched count is not shown`);
   await page.getByRole('searchbox', { name: 'بحث في المحادثات' }).fill('');
   await until(page, () => document.querySelectorAll('[data-chat-row]').length === 5, undefined, `${label}: clearing the search did not bring the list back`);
 
@@ -247,6 +249,28 @@ async function checkInbox(page, origin, width, lang) {
   // The project message's actions: details, add to options and units, with the client linked.
   const strip = page.locator('.chats-bubble__actions').first();
   if (await strip.getByRole('button').count() !== 3) throw new Error(`${label}: the project message does not have its three actions`);
+
+  // UI-M1: on a phone the task bar is one row, and while the message box has focus the chips and the task bar fold.
+  if (phone) {
+    // The send left focus in the box (typing goes on); leave it first.
+    await page.locator('.chats-head__name').focus();
+    await page.locator('.chats-task').waitFor({ state: 'visible' });
+    const taskHeight = await page.locator('.chats-task').evaluate((e) => e.getBoundingClientRect().height);
+    if (taskHeight > 64) throw new Error(`${label}: the phone task bar is ${Math.round(taskHeight)} px, not one row`);
+    await box.focus();
+    await until(page, () => !document.querySelector('.chats-task') && !document.querySelector('.chats-prefs--row'), undefined, `${label}: the task bar and chips did not fold while typing`);
+    await page.locator('.chats-head__name').focus();
+    await page.locator('.chats-task').waitFor({ state: 'visible' });
+  } else {
+    // BW-CH-4: a tool chosen from «أدوات» opens with focus inside its own pop-up.
+    await page.getByRole('button', { name: 'أدوات', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /تسجيل تواصل/ }).click();
+    const tool = page.getByRole('dialog', { name: /تسجيل تواصل —/ });
+    await tool.waitFor({ state: 'visible' });
+    await until(page, () => !!document.activeElement?.closest('[role="dialog"]') && document.querySelector('[role="dialog"]')?.textContent?.includes('تسجيل تواصل —'), undefined, `${label}: focus is not inside the tool's pop-up`);
+    await page.keyboard.press('Escape');
+    await tool.waitFor({ state: 'detached' });
+  }
 
   // Status in the standard pop-up: archive, then active again.
   if (phone) await page.getByRole('button', { name: 'إجراءات العميل والمشاريع' }).click();
@@ -329,6 +353,49 @@ async function checkTemplatePage(page, origin, width, lang) {
   console.log(`ok ${label}: ${basics}; every error at once; a refusal in plain words, in view and focused with the typing kept; saved on the button then replaced; delete asks with what is lost`);
 }
 
+/**
+ * RV-1: a record page opened over a chat (the client's page on a phone, a project's page from a bubble) sits under the
+ * app's older dialogs, so a dialog it opens is the top element; Escape closes that dialog, not the page; the system
+ * back closes the page (C1) and focus returns to what opened it.
+ */
+async function checkLayers(page, origin, width) {
+  const label = `chats-layers-${width}`;
+  const topIsDialog = () => page.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.modal-overlay'));
+  const steps = [];
+  await open(page, origin, width, '?open=client');
+  if (isPhone(width)) {
+    await page.locator('.chats-head__name-button').click();
+    const layer = page.locator('.chats-layer');
+    await layer.locator('.client-page').waitFor({ state: 'visible' });
+    if (await layer.getByRole('button', { name: 'إغلاق', exact: true }).count()) throw new Error(`${label}: the layer draws a second way back`);
+    await layer.getByRole('button', { name: 'إضافة خيار' }).click();
+    await layer.getByRole('button', { name: 'لم نجد ما يناسبه' }).first().click();
+    await page.locator('.modal-overlay').waitFor({ state: 'visible' });
+    if (!await topIsDialog()) throw new Error(`${label}: the client page's dialog is not on top`);
+    await page.keyboard.press('Escape');
+    await page.locator('.modal-overlay').waitFor({ state: 'detached' });
+    if (!await layer.count()) throw new Error(`${label}: Escape on the dialog also closed the client's page`);
+    await page.goBack();
+    await layer.waitFor({ state: 'detached' });
+    await until(page, () => document.activeElement?.classList.contains('chats-head__name-button'), undefined, `${label}: focus did not return to the client's name`);
+    steps.push('the client page\'s old dialog on top, Escape closes only it, back closes the page with focus on the name');
+  }
+  await page.locator('.chats-bubble__actions').first().getByRole('button', { name: 'تفاصيل المشروع' }).click();
+  const layer = page.locator('.chats-layer');
+  await layer.getByRole('button', { name: 'تحرير المشروع' }).waitFor({ state: 'visible' });
+  await layer.getByRole('button', { name: 'تحرير المشروع' }).click();
+  await page.locator('.modal-overlay').waitFor({ state: 'visible' });
+  if (!await topIsDialog()) throw new Error(`${label}: «تحرير المشروع» opens under the project's page`);
+  await page.keyboard.press('Escape');
+  await page.locator('.modal-overlay').waitFor({ state: 'detached' });
+  if (!await layer.count()) throw new Error(`${label}: Escape on the dialog also closed the project's page`);
+  await page.goBack();
+  await layer.waitFor({ state: 'detached' });
+  await until(page, () => document.activeElement?.textContent?.includes('تفاصيل المشروع'), undefined, `${label}: focus did not return to «تفاصيل المشروع»`);
+  steps.push('«تحرير المشروع» on top of the project page, back closes it with focus on the bubble\'s button');
+  console.log(`ok ${label}: ${steps.join('; ')}`);
+}
+
 async function checkPopups(page, origin, width) {
   const label = `chats-popups-${width}`;
   // Log interaction: the outcome is asked for under its choices; one main button.
@@ -385,6 +452,9 @@ async function checkPopups(page, origin, width) {
   await portal.getByRole('textbox', { name: /اسم العميل/ }).fill('سارة القحطاني (تجريبي)');
   await portal.getByRole('button', { name: 'ابدأ التسجيل' }).click();
   await portal.getByRole('textbox', { name: 'الرمز' }).waitFor({ state: 'visible', timeout: 20000 });
+  // UI-C3: a run in progress is not closed by Escape or the close button; «إيقاف التسجيل» stops it.
+  await page.keyboard.press('Escape');
+  if (!await portal.isVisible()) throw new Error(`${label}: the portal pop-up closed during a run`);
   await portal.getByRole('textbox', { name: 'الرمز' }).fill('١٢٣٤');
   if (await portal.getByRole('textbox', { name: 'الرمز' }).inputValue() !== '1234') throw new Error(`${label}: Arabic-Indic digits in the code were not made Latin`);
   await portal.getByRole('button', { name: 'إرسال الرمز' }).click();
@@ -443,6 +513,7 @@ async function main() {
     for (const width of [PHONE_WIDTH, 1366]) {
       for (const lang of ['ar', 'en']) await checkInbox(page, server.origin, width, lang);
       for (const lang of ['ar', 'en']) await checkTemplatePage(page, server.origin, width, lang);
+      await checkLayers(page, server.origin, width);
       await checkPopups(page, server.origin, width);
       await checkStates(page, server.origin, width);
     }

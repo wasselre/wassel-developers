@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { useCompanyProfile } from '@/lib/companyProfile/client';
-import { ClipboardCheck, Sparkles } from 'lucide-react';
+import { ClipboardCheck, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
@@ -41,7 +42,10 @@ export default function ChatTaskBar({
   live,
   onRecordOutcome,
   onShowSuggestion,
+  compact = false,
 }: {
+  /** Phone (UI-M1): one row — the task, how late, the action — with the rest behind a tap on the task. */
+  compact?: boolean;
   task: AppRecord;
   /** The AI's suggestion for THIS task, or null. */
   live: ChatOutcomeSuggestion | null;
@@ -80,6 +84,58 @@ export default function ChatTaskBar({
   const fromCfg = fromType ? getFollowUpTypeConfig(fromType) : undefined;
   const fromLabel = fromCfg ? (isAr ? fromCfg.label_ar : fromCfg.label_en) : null;
 
+  const [open, setOpen] = useState(false);
+  const late = lateBy > 60_000 && <StatusChip tone="danger"><Num>{lateWords(lateBy, language)}</Num></StatusChip>;
+  const details = (
+    <>
+      {stateLabel && <StatusChip tone={waState === 'replied' ? 'success' : 'sand'}>{stateLabel}</StatusChip>}
+      {dueLabel && <span className="chats-task__meta"><Num>{t('chats.task.due', { when: dueLabel })}</Num></span>}
+      {fromLabel && <span className="chats-task__meta">{t('chats.task.picked_up_from', { type: fromLabel })}</span>}
+    </>
+  );
+  const reasonLine = reason && (
+    <p className="chats-task__reason">
+      {isAr ? 'السبب: ' : 'Why: '}{isAr ? reason.ar : reason.en}
+      {suggestion && <span className="chats-task__suggestion">{isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}{suggestion}</span>}
+    </p>
+  );
+  const action = (
+    <span className="chats-task__action">
+      {live ? (
+        <Button tone="secondary" icon={<Sparkles />} onClick={onShowSuggestion} title={t('chats.task.suggested_open')}>
+          {t('chats.task.suggested_chip', { outcome: outcomeLabel(live, isAr) })}
+        </Button>
+      ) : (
+        <Button tone="secondary" onClick={() => onRecordOutcome(null, false)}>
+          {t('chats.task.record_outcome')}
+        </Button>
+      )}
+    </span>
+  );
+
+  if (compact) {
+    const Chevron = open ? ChevronUp : ChevronDown;
+    return (
+      <div className="chats-task chats-task--compact" dir={isAr ? 'rtl' : 'ltr'}>
+        <div className="chats-task__row">
+          <button type="button" className="chats-task__toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            <Chevron aria-hidden="true" className="chats-task__icon" />
+            {/* The task's type alone fits the phone's one row; the full line is read out. */}
+            <span className="chats-task__title"><span className="standard-visually-hidden">{t('chats.task.current', { type: '' })}</span>{typeLabel}</span>
+          </button>
+          {late}
+          {action}
+        </div>
+        {open && (
+          <>
+            <div className="chats-task__details">{details}</div>
+            {reasonLine}
+          </>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="chats-task" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="chats-task__row">
@@ -87,28 +143,11 @@ export default function ChatTaskBar({
           <ClipboardCheck aria-hidden="true" className="chats-task__icon" />
           {t('chats.task.current', { type: typeLabel })}
         </span>
-        {lateBy > 60_000 && <StatusChip tone="danger"><Num>{lateWords(lateBy, language)}</Num></StatusChip>}
-        {stateLabel && <StatusChip tone={waState === 'replied' ? 'success' : 'sand'}>{stateLabel}</StatusChip>}
-        {dueLabel && <span className="chats-task__meta"><Num>{t('chats.task.due', { when: dueLabel })}</Num></span>}
-        {fromLabel && <span className="chats-task__meta">{t('chats.task.picked_up_from', { type: fromLabel })}</span>}
-        <span className="chats-task__action">
-          {live ? (
-            <Button tone="secondary" icon={<Sparkles />} onClick={onShowSuggestion} title={t('chats.task.suggested_open')}>
-              {t('chats.task.suggested_chip', { outcome: outcomeLabel(live, isAr) })}
-            </Button>
-          ) : (
-            <Button tone="secondary" onClick={() => onRecordOutcome(null, false)}>
-              {t('chats.task.record_outcome')}
-            </Button>
-          )}
-        </span>
+        {late}
+        {details}
+        {action}
       </div>
-      {reason && (
-        <p className="chats-task__reason">
-          {isAr ? 'السبب: ' : 'Why: '}{isAr ? reason.ar : reason.en}
-          {suggestion && <span className="chats-task__suggestion">{isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}{suggestion}</span>}
-        </p>
-      )}
+      {reasonLine}
     </div>
   );
 }

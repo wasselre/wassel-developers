@@ -52,6 +52,8 @@ interface GenItem {
   error?: string;
   /** Why the last save did not go through, in the person's words. */
   saveError?: string;
+  /** A save kept on this device, waiting for the connection. */
+  queuedNote?: string;
 }
 
 const MISSING_LABELS: Record<string, { ar: string; en: string }> = {
@@ -71,7 +73,6 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const saveRecord = useAppStore((s) => s.saveRecord);
-  const addToast = useAppStore((s) => s.addToast);
 
   const ourProjectsModel = useMemo(() => models.find((m) => m.name === 'our_projects'), [models]);
   const chatTemplatesModel = useMemo(() => models.find((m) => m.name === 'chat_templates'), [models]);
@@ -218,12 +219,12 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
         setSaveError(saveConflictText(result, isAr));
         return;
       }
-      if (result.status === 'queued') {
-        setSaveError(isAr ? 'لم يُحفظ بعد؛ سيُحفظ عند عودة الاتصال.' : 'Not saved yet; it saves when the connection is back.');
-        return;
-      }
-      setItems((prev) => prev.map((i) => (i.ourProjectId === ourProjectId ? { ...i, status: 'saved', saveError: undefined } : i)));
-      addToast(isAr ? `تم حفظ قالب: ${it.name}` : `Saved: ${it.name}`, 'success');
+      // Kept on this device and sent when the connection is back: the card says so instead of «محفوظ».
+      const queued = result.status === 'queued'
+        ? (isAr ? 'حُفظ على هذا الجهاز ويُرسل عند عودة الاتصال' : 'Saved on this device; it is sent when the connection is back')
+        : undefined;
+      // The card's «محفوظ» chip is the result (P5.5); no message over the screen.
+      setItems((prev) => prev.map((i) => (i.ourProjectId === ourProjectId ? { ...i, status: 'saved', saveError: undefined, queuedNote: queued } : i)));
     } catch (err) {
       setSaveError(saveConflictText({ message: err instanceof Error ? err.message : String(err) }, isAr));
     }
@@ -395,6 +396,7 @@ function ReviewCard({
       )}
 
       {item.saveError && <p className="chats-note chats-note--danger" role="alert">{item.saveError}</p>}
+      {item.queuedNote && <p className="chats-note chats-note--quiet" role="status">{item.queuedNote}</p>}
 
       {/* Per-card actions */}
       {!saved && !skipped && (

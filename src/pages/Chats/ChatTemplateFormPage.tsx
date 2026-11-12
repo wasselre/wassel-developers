@@ -24,6 +24,7 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useDraft } from '@/components/ui/standard/useDraft';
 import ProjectMessageGeneratorModal from './components/ProjectMessageGeneratorModal';
 import { fileSize } from './components/chatFormat';
+import FileName, { fileKindWords } from './components/FileName';
 import { failureWords } from './components/failureWords';
 import type { AppRecord } from '@/types';
 import '@/components/ui/standard/tokens.css';
@@ -571,8 +572,8 @@ export default function ChatTemplateFormPage() {
                 <div className="chats-file">
                   <span className="chats-file__icon" aria-hidden="true"><MediaIcon /></span>
                   <span className="chats-file__copy">
-                    <span className="chats-file__name" dir="auto">{draft.media.filename ?? t.attachmentFallback}</span>
-                    <span className="chats-file__meta"><bdi dir="ltr">{draft.media.mime ?? ''}</bdi>{draft.media.size ? <> · <Num>{fileSize(draft.media.size, language)}</Num></> : null}</span>
+                    <span className="chats-file__name"><FileName name={draft.media.filename ?? t.attachmentFallback} /></span>
+                    <span className="chats-file__meta">{fileKindWords(draft.media.kind, draft.media.mime, isAr)}{draft.media.size ? <> · <Num>{fileSize(draft.media.size, language)}</Num></> : null}</span>
                   </span>
                   <IconButton label={t.remove} icon={<X />} onClick={() => update('media', NO_MEDIA)} disabled={locked} />
                 </div>

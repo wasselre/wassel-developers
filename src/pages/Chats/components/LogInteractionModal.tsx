@@ -99,12 +99,15 @@ export default function LogInteractionModal({
   clientName,
   chatRecordId,
   onClose,
+  onRecorded,
 }: {
   clientId: string;
   clientName: string;
   /** When opened from a chat — stamped as completion evidence. */
   chatRecordId: string | null;
   onClose: () => void;
+  /** Says the result where the person returns (the conversation shows it above the message box, not a toast). */
+  onRecorded?: (text: string, tone: 'success' | 'info') => void;
 }) {
   const language = useStandardLanguage();
   const isAr = language === 'ar';
@@ -254,7 +257,8 @@ export default function LogInteractionModal({
       }
       setFailure(null);
       // The pop-up closes, so the result is said where the person returns.
-      addToast(result.queued ? t.queued : t.recorded, result.queued ? 'info' : 'success');
+      if (onRecorded) onRecorded(result.queued ? t.queued : t.recorded, result.queued ? 'info' : 'success');
+      else addToast(result.queued ? t.queued : t.recorded, result.queued ? 'info' : 'success');
       onClose();
       return true;
     } catch (error) {

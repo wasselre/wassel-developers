@@ -668,7 +668,9 @@ export default function RegisterLeadPortalModal({
       phonePresentation="full-screen"
       primary={primary}
       secondary={secondary}
-      closeBlocked={starting}
+      // A run in progress is stopped with «إيقاف التسجيل», not by closing the pop-up (UI-C3).
+      closeBlocked={starting || (!!job && !terminal)}
+      closeDisabledReason={job && !terminal ? (isAr ? 'أوقف التسجيل أولاً' : 'Stop the registration first') : undefined}
     >
       {job ? runView : setupView}
     </Overlay>

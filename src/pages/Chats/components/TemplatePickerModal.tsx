@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/standard/States';
 import { icons } from '@/components/ui/standard/icons';
 import { standardDirection } from '@/components/ui/standard/language';
 import { fileSize } from './chatFormat';
+import FileName, { fileKindWords } from './FileName';
 import './chats.css';
 
 /**
@@ -93,7 +94,6 @@ const TEXT = {
     attachmentFallback: 'مرفق',
     save: 'حفظ القالب',
     queued: 'لم يُحفظ القالب بعد؛ سيُحفظ عند عودة الاتصال. أعد المحاولة لاحقاً.',
-    created: 'تم إنشاء القالب',
     projectHint: 'مشاريع، أسعار، مواقع، بروشورات',
     contactHint: 'ترحيب، متابعة، تذكير بالمواعيد',
   },
@@ -134,7 +134,6 @@ const TEXT = {
     attachmentFallback: 'Attachment',
     save: 'Save template',
     queued: 'The template is not saved yet; it saves when the connection is back. Try again later.',
-    created: 'Template created',
     projectHint: 'Projects, prices, locations, brochures',
     contactHint: 'Greetings, follow-ups, reminders',
   },
@@ -200,7 +199,6 @@ export default function TemplatePickerModal({
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const saveRecord = useAppStore((s) => s.saveRecord);
-  const addToast = useAppStore((s) => s.addToast);
   const form = useStandardForm();
 
   const templatesModel = useMemo(() => models.find((m) => m.name === 'chat_templates'), [models]);
@@ -370,7 +368,6 @@ export default function TemplatePickerModal({
         return false;
       }
       setFailure(null);
-      addToast(t.created, 'success');
       // Back to the list — the new record is already in the store, and the
       // active tab follows its classification so it's visible right away.
       setCategoryFilter(newCategory);
@@ -450,8 +447,8 @@ export default function TemplatePickerModal({
             <div className="chats-file">
               <span className="chats-file__icon" aria-hidden="true"><NewMediaIcon /></span>
               <span className="chats-file__copy">
-                <span className="chats-file__name" dir="auto">{newMedia.filename ?? t.attachmentFallback}</span>
-                <span className="chats-file__meta"><Num>{fileSize(newMedia.size, currentLanguage)}</Num></span>
+                <span className="chats-file__name"><FileName name={newMedia.filename ?? t.attachmentFallback} /></span>
+                <span className="chats-file__meta">{fileKindWords(newMedia.kind, newMedia.mime, isAr)} · <Num>{fileSize(newMedia.size, currentLanguage)}</Num></span>
               </span>
               <IconButton label={t.remove} icon={<X />} onClick={() => setNewMedia(null)} />
             </div>

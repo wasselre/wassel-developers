@@ -86,6 +86,7 @@ const TEXT = {
     resolved: 'محلول',
     archived: 'مؤرشف',
     unread: (n: number) => `${n} رسائل غير مقروءة`,
+    found: (n: number) => (n === 1 ? 'محادثة واحدة تطابق البحث' : `${n} محادثات تطابق البحث`),
   },
   en: {
     title: 'Chats',
@@ -116,6 +117,7 @@ const TEXT = {
     resolved: 'Resolved',
     archived: 'Archived',
     unread: (n: number) => `${n} unread messages`,
+    found: (n: number) => (n === 1 ? '1 chat matches' : `${n} chats match`),
   },
 } as const;
 
@@ -519,6 +521,8 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
 
         <div className="chats-list__search">
           <TextField label={t.search} type="search" value={search} onChange={setSearch} autoComplete="off" />
+          {/* UI-C2: while searching, how many chats match in this tab (the whole inbox is loaded, so it is exact). */}
+          {search.trim() && <p className="chats-list__found" role="status"><Num>{t.found(visibleRows.length)}</Num></p>}
         </div>
 
         <div className="chats-list__tabs">

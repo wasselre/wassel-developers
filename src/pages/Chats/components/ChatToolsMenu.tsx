@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { Wrench, NotebookPen, CalendarPlus, MapPin, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { afterOverlayClose } from './afterClose';
 import './chats.css';
 
 export interface ChatToolsMenuProps {
@@ -46,7 +47,11 @@ export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onR
           <button
             type="button"
             className="chats-tools__item"
-            onClick={() => { setOpen(false); onSelect(); }}
+            onClick={() => {
+              if (inline) { onSelect(); return; }
+              setOpen(false);
+              afterOverlayClose(onSelect);
+            }}
           >
             <Icon aria-hidden="true" className="chats-tools__icon" />
             <span className="chats-tools__copy">

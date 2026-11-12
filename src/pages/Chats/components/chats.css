@@ -515,8 +515,30 @@ button.chats-template:focus-visible { outline: 2px solid var(--standard-copper);
 .chats-gallery__video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--standard-radius-12); background: var(--standard-shade); }
 .chats-gallery__remove.standard-button { position: absolute; top: 4px; inset-inline-end: 4px; background: var(--standard-white); border: 1px solid var(--standard-border-20); }
 
+/* The layer sits where the old host did (z-index 40): the app's older dialogs (50), toasts, the undo bar and call alerts
+   stay above the page it holds, and the standard Overlay (1000) above everything. */
 /* design-allow no-hand-made-popups: a whole record page over the conversation (FullScreenLayer.tsx), not a pop-up; it hosts that page's own standard pop-ups */
-.chats-layer { position: fixed; inset: 0; z-index: 900; overflow-y: auto; background: var(--standard-cream); color: var(--standard-shade); }
+.chats-layer { position: fixed; inset: 0; z-index: 40; overflow-y: auto; background: var(--standard-cream); color: var(--standard-shade); }
 .chats-layer:focus { outline: none; }
-.chats-layer__close { position: sticky; top: var(--standard-space-12); z-index: 1; display: flex; justify-content: flex-end; padding: 0 var(--standard-space-12); height: 0; overflow: visible; }
-.chats-layer__close .standard-button { background: var(--standard-white); border: 1px solid var(--standard-border-20); box-shadow: var(--standard-shadow); }
+
+/* An icon inside a chip sits on the chip's one line (P11.1: 28 px). */
+.standard-status-chip > span:has(> .chats-chip-icon) { display: inline-flex; align-items: center; gap: var(--standard-space-4); }
+
+/* A file name: its own direction, with the extension kept at its end (B6.6). */
+.chats-filename { unicode-bidi: isolate; }
+
+/* Phone: the task bar is one row; its details open on a tap. */
+.chats-task--compact .chats-task__row { flex-wrap: nowrap; }
+.chats-task--compact .chats-task__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.chats-task__details { display: flex; flex-wrap: wrap; align-items: center; gap: var(--standard-space-8); margin-top: var(--standard-space-8); }
+.chats-detail__notice { margin: 0 var(--standard-space-12) var(--standard-space-8); }
+@media (min-width: 768px) { .chats-detail__notice { margin: var(--standard-space-8) 0 0; } }
+.chats-list__found { margin: var(--standard-space-4) 0 0; font-size: var(--standard-text-14); color: var(--standard-earth); }
+.chats-bubble__reason--notice { font-weight: var(--standard-weight-bold); color: var(--standard-shade); }
+.chats-task__toggle {
+  display: inline-flex; align-items: center; gap: var(--standard-space-4); flex: 1; min-width: 0; min-height: 44px;
+  border: 0; padding: 0; background: none; color: var(--standard-shade); font: inherit; cursor: pointer; text-align: start;
+}
+.chats-task__toggle:focus-visible { outline: 2px solid var(--standard-copper); outline-offset: 2px; }
+.chats-task--compact .chats-task__action { margin-inline-start: 0; flex: none; }
+.chats-task--compact { padding-block: var(--standard-space-4); }

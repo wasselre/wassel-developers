@@ -23,6 +23,7 @@ import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { Num } from '@/components/ui/standard/Num';
 import { Overlay } from '@/components/ui/standard/Overlay';
 import { fileSize } from './chatFormat';
+import FileName from './FileName';
 import { failureWords } from './failureWords';
 import './chats.css';
 
@@ -1081,7 +1082,7 @@ function AttachmentChip({
     <div className="chats-file">
       <span className="chats-file__icon" aria-hidden="true"><Icon /></span>
       <span className="chats-file__copy">
-        <span className="chats-file__name" dir="auto">{name}</span>
+        <span className="chats-file__name"><FileName name={name} /></span>
         <span className="chats-file__meta">
           <Num>{fileSize(sizeBytes, isAr ? 'ar' : 'en')}</Num>
           {attachment.kind === 'template' && <span> · {isAr ? 'من قالب' : 'from template'}</span>}

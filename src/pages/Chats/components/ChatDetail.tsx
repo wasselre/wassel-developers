@@ -2,7 +2,7 @@ import { appLocalStorage } from '../../../lib/isolation/storage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useChatsBasePath } from '../chatsBasePath';
-import { Sparkles, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw } from 'lucide-react';
+import { Sparkles, X, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { setOpenChatLine } from '@/lib/chat/openLine';
 import type { AppRecord } from '@/types';
@@ -61,6 +61,9 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import FullScreenLayer from './FullScreenLayer';
 import { useHistoryLayer } from './historyLayer';
 import { whenText } from './chatFormat';
+import { afterOverlayClose } from './afterClose';
+import { failureWords } from './failureWords';
+import { saveConflictText } from '@/lib/parties/errors';
 import './chats.css';
 
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
@@ -92,6 +95,8 @@ const TEXT = {
     clientPage: 'ملف العميل',
     projectPage: 'تفاصيل المشروع',
     optionFailed: 'تعذّرت إضافة الخيار',
+    optionEliminated: 'مستبعد سابقًا من خيارات العميل — أعده من ملف العميل',
+    dismiss: 'إخفاء',
     project: 'المشروع',
     opening: 'جارٍ الفتح',
     loadingIdentity: 'جارٍ تجهيز المحادثة',
@@ -113,6 +118,8 @@ const TEXT = {
     clientPage: 'Client profile',
     projectPage: 'Project details',
     optionFailed: 'Could not add option',
+    optionEliminated: 'Eliminated earlier from the client’s options — bring it back from the client’s page',
+    dismiss: 'Dismiss',
     project: 'Project',
     opening: 'Opening',
     loadingIdentity: 'Preparing the conversation',
@@ -264,12 +271,13 @@ export default function ChatDetail({ recordId, line = null }: {
   // ChatDetail owns the handlers because it knows the linked client; MessageThread
   // just forwards them per message. Client-dependent buttons disable without a
   // linked client (operator choice, 2026-09-27).
-  const addToast = useAppStore((s) => s.addToast);
   const allProjectsModel = useMemo(() => models.find((m) => m.name === 'all_projects') ?? null, [models]);
   const [unitsProject, setUnitsProject] = useState<{ id: string; name: string } | null>(null);
   const [detailsProjectId, setDetailsProjectId] = useState<string | null>(null);
   const projectLayer = useHistoryLayer('project-details');
   const [savingOptionId, setSavingOptionId] = useState<string | null>(null);
+  // What the last «إضافة لخيارات العميل» said, per project, shown on that bubble's strip (UI-C5, BW-CH-3).
+  const [optionNotices, setOptionNotices] = useState<Record<string, string>>({});
   const chatPdf = useMemo(() => chatPdfFromClient(linkedClient), [linkedClient]);
 
   const resolveProjectName = useCallback(
@@ -286,6 +294,7 @@ export default function ChatDetail({ recordId, line = null }: {
       clientLinked: !!clientLinkId,
       saved: !optionsPending && preferredProjectIds.includes(projectId),
       saving: optionsPending || savingOptionId === projectId,
+      notice: optionNotices[projectId] || null,
       onDetails: () => { setDetailsProjectId(projectId); projectLayer.show(); },
       onUnits: () => setUnitsProject({ id: projectId, name: resolveProjectName(projectId) }),
       onAddOption: () => {
@@ -300,15 +309,21 @@ export default function ChatDetail({ recordId, line = null }: {
               sourceName: resolveProjectName(projectId),
               addedFrom: 'manual',
             });
-            // The button itself turns into «ضمن خيارات العميل» when it went through (P5.5); a failure is said.
-            if (!res.ok) addToast(t.optionFailed, 'error');
+            // The button itself turns into «ضمن خيارات العميل» when it went through (P5.5); anything else is said on
+            // the bubble's strip: a project eliminated earlier is not brought back here, and a refusal says why.
+            const notice = res.outcome === 'eliminated_exists'
+              ? t.optionEliminated
+              : !res.ok
+                ? `${t.optionFailed}: ${res.conflict ? saveConflictText(res.conflict, isAr) : failureWords(new Error(res.reason ?? ''), isAr)}`
+                : '';
+            setOptionNotices((current) => ({ ...current, [projectId]: notice }));
           } finally {
             setSavingOptionId(null);
           }
         })();
       },
     }),
-    [clientLinkId, preferredProjectIds, optionsPending, savingOptionId, resolveProjectName, addToast, t.optionFailed, projectLayer],
+    [clientLinkId, preferredProjectIds, optionsPending, savingOptionId, resolveProjectName, t.optionFailed, t.optionEliminated, projectLayer, optionNotices, isAr],
   );
 
 
@@ -454,6 +469,10 @@ export default function ChatDetail({ recordId, line = null }: {
   // The agent review pop-up (the task bar's chip and «مراجعة المساعد»). The standard pop-up handles Escape and
   // returns focus to what opened it.
   const [showAgentReview, setShowAgentReview] = useState(false);
+  // A result said in the conversation itself (a logged interaction), above the message box — never a toast over it.
+  const [detailNotice, setDetailNotice] = useState<{ text: string; tone: 'success' | 'info' } | null>(null);
+  // UI-M1: on a phone with the keyboard up, the chips and the task bar fold away so the thread keeps its height.
+  const [composerFocused, setComposerFocused] = useState(false);
 
   // Resolve-or-prompt: closing a chat with an active WhatsApp follow-up opens
   // the completion popup instead of silently resolving. Reopen / archive and
@@ -603,11 +622,13 @@ export default function ChatDetail({ recordId, line = null }: {
                 <button type="button" onClick={openClientProfile} className="chats-head__name-button" title={t.viewClient}>{name}</button>
               ) : name}
             </Title>
-            <StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>
+            {!narrow && <StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>}
           </div>
-          {phone && (
+          {(phone || narrow) && (
             <p className="chats-head__meta">
-              <bdi dir="ltr">{formatPhone(phone)}</bdi>
+              {/* Phone: the status and the number share one line (UI-M1). */}
+              {narrow && <><StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>{' '}</>}
+              {phone && <bdi dir="ltr">{formatPhone(phone)}</bdi>}
               {!collapsedHeader && !narrow && (
                 <>
                   <span aria-hidden="true"> · </span>{kindLabel(kind, isAr)}
@@ -651,7 +672,7 @@ export default function ChatDetail({ recordId, line = null }: {
         </div>
       )}
       {/* Phone: the preference picture in one row under the header, so a long list never pushes the thread down. */}
-      {narrow && prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} oneRow />}
+      {narrow && !composerFocused && prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} oneRow />}
 
       {/* The «توليد دراسة» study strip (StudyJobCard) was removed from the chat
           on 2026-09-30 (operator request). The component and the study
@@ -661,9 +682,10 @@ export default function ChatDetail({ recordId, line = null }: {
       {/* The client's open follow-up, where the rep works; a chip points to the
           AI's suggested outcome. Stays visible when the header is collapsed:
           recording the outcome is the one CRM step every conversation needs. */}
-      {clientLinkId && activeTask && (
+      {clientLinkId && activeTask && !(narrow && composerFocused) && (
         <ChatTaskBar
           key={clientLinkId}
+          compact={narrow}
           task={activeTask}
           live={outcomeSuggestion.live}
           onRecordOutcome={recordTaskOutcome}
@@ -680,7 +702,17 @@ export default function ChatDetail({ recordId, line = null }: {
           Until then the rep sees why, instead of an enabled box whose sends
           would be rejected on the way out (see conversationIdentity.ts).
           Edge-to-edge and pinned at the bottom on mobile; inset on desktop. */}
-      <div className="chats-detail__composer safe-bottom">
+      <div
+        className="chats-detail__composer safe-bottom"
+        onFocus={() => setComposerFocused(true)}
+        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setComposerFocused(false); }}
+      >
+        {detailNotice && (
+          <p className={`chats-composer__notice chats-composer__notice--${detailNotice.tone} chats-detail__notice`} role="status">
+            <span className="chats-composer__notice-text">{detailNotice.text}</span>
+            <IconButton label={t.dismiss} icon={<X />} onClick={() => setDetailNotice(null)} />
+          </p>
+        )}
         {identity.status === 'ready' && waDevices.find((d) => d.device_id === identity.deviceId)?.provider === 'meta_cloud' && (
           <OfficialChatBar chat={identity} lastMessageAt={lastMessageAt} />
         )}
@@ -708,7 +740,8 @@ export default function ChatDetail({ recordId, line = null }: {
                 value={statusOptions.includes(status as ChatStatus) ? status : 'active'}
                 onChange={(value) => {
                   setSheet(null);
-                  if (value !== status) void requestStatusChange(value as ChatStatus);
+                  // The completion pop-up (resolving with a WhatsApp task) opens once this one has closed.
+                  if (value !== status) afterOverlayClose(() => { void requestStatusChange(value as ChatStatus); });
                 }}
               />
             </div>
@@ -824,6 +857,7 @@ export default function ChatDetail({ recordId, line = null }: {
           clientName={linkedClientName ?? name}
           chatRecordId={recordId}
           onClose={() => setShowLogInteraction(false)}
+          onRecorded={(text, tone) => setDetailNotice({ text, tone })}
         />
       )}
 
@@ -984,8 +1018,10 @@ function CrmActions({
   const sheet = layout === 'sheet';
   // Every tap closes the sheet first (no-op on desktop), then runs the action.
   const run = (fn: () => void) => () => {
-    close?.();
-    fn();
+    if (!close) { fn(); return; }
+    // The sheet closes first; the action's own pop-up opens after it, so focus lands inside it (BW-CH-4).
+    close();
+    afterOverlayClose(fn);
   };
   const action = (key: string, icon: JSX.Element, label: string, onClick: () => void, title?: string) => (
     <Button key={key} tone="secondary" icon={icon} onClick={run(onClick)} title={title} fullWidth={sheet}>

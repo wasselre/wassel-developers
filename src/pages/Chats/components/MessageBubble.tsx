@@ -12,6 +12,7 @@ import type { ChatMessage, TrackedLinkEngagement } from '@/types';
 import { Button } from '@/components/ui/standard/Button';
 import { Num } from '@/components/ui/standard/Num';
 import { clockTime, fileSize } from './chatFormat';
+import FileName from './FileName';
 import './chats.css';
 
 /**
@@ -43,6 +44,8 @@ export interface MessageProjectActions {
   saved: boolean;
   /** An add is in flight. */
   saving: boolean;
+  /** What the last add said, on the strip itself (a refusal, or a project eliminated earlier); never a toast. */
+  notice?: string | null;
 }
 
 export default function MessageBubble({
@@ -200,6 +203,7 @@ function ProjectActionStrip({ actions, isAr }: { actions: MessageProjectActions;
         </Button>
       </div>
       {!actions.clientLinked && <p className="chats-bubble__reason">{noClientHint}</p>}
+      {actions.notice && <p className="chats-bubble__reason chats-bubble__reason--notice" role="status">{actions.notice}</p>}
     </div>
   );
 }
@@ -352,7 +356,7 @@ function DocumentChip({ message, isAr, media, caption }: {
             : <FileText />}
       </span>
       <span className="chats-doc__copy">
-        <span className="chats-doc__name" dir="auto">{name.label}</span>
+        <span className="chats-doc__name"><FileName name={name.label} /></span>
         <span className="chats-doc__meta">
           <Num>{fileSize(message.media_size, isAr ? 'ar' : 'en')}</Num>
           {status === 'error' && <span className="chats-doc__error"> · {error}</span>}

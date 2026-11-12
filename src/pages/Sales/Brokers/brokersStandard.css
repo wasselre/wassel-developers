@@ -1,0 +1,482 @@
+/* Sales brokers, commissions and the deal panel on the design standard: only the standard's tokens (B1–B4). */
+.brokers-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  width: 100%;
+  min-width: 0;
+  max-width: 1500px;
+  margin-inline: auto;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  line-height: var(--standard-line-interface);
+}
+
+.brokers-screen h2,
+.brokers-screen h3,
+.brokers-screen p,
+.brokers-screen dl,
+.brokers-screen dd,
+.brokers-screen ul,
+.brokers-screen ol {
+  margin: 0;
+}
+
+.brokers-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+.brokers-toolbar--end {
+  justify-content: flex-end;
+}
+
+.brokers-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.brokers-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.brokers-screen .brokers-section__head h2 {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-20);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.brokers-section__count {
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.brokers-section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+.brokers-note {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-paragraph);
+  overflow-wrap: anywhere;
+}
+
+.brokers-note--box {
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+}
+
+.brokers-note--warn {
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}
+
+.brokers-note--danger {
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-danger-surface);
+  color: var(--standard-danger);
+  font-weight: var(--standard-weight-bold);
+}
+
+.brokers-note--success {
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-success-surface);
+  color: var(--standard-success);
+}
+
+.brokers-code {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Facts of a record: label over value, one per row on a phone and three on a computer. */
+.brokers-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--standard-space-12) var(--standard-space-24);
+}
+
+.brokers-facts__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  min-width: 0;
+}
+
+.brokers-facts dt {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.brokers-facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+}
+
+@media (min-width: 768px) {
+  .brokers-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .brokers-facts__item--wide {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Choices: the label stays visible above the buttons (P7.1). */
+.brokers-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  min-width: 0;
+}
+
+.brokers-choice__label {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+/* A sheet's body: its fields, one after another. */
+.brokers-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  min-width: 0;
+}
+
+.brokers-sheet__consequence {
+  margin: 0;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-paragraph);
+}
+
+.brokers-failure {
+  outline: none;
+}
+
+/* Cards (L6.1): what it is, its facts, its actions. */
+.brokers-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brokers-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  min-width: 0;
+  padding: var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.brokers-card--quiet {
+  background: var(--standard-cream);
+}
+
+.brokers-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+  min-width: 0;
+}
+
+.brokers-card__text {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  min-width: 0;
+}
+
+.brokers-screen .brokers-card__title {
+  overflow-wrap: anywhere;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: var(--standard-line-interface);
+}
+
+.brokers-card__meta {
+  overflow-wrap: anywhere;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-medium);
+}
+
+.brokers-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+}
+
+.brokers-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
+/* L6.2: each status total is a number with what it means; pressing it filters the list. */
+.brokers-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--standard-space-8);
+}
+
+@media (min-width: 1024px) {
+  .brokers-totals {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.brokers-total {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  min-width: 0;
+  min-height: 72px;
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.brokers-total[aria-pressed='true'] {
+  border-color: var(--standard-copper);
+  outline: 1px solid var(--standard-copper);
+  background: var(--standard-sand);
+}
+
+.brokers-total:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.brokers-total__label {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.brokers-total[aria-pressed='true'] .brokers-total__label {
+  color: var(--standard-shade);
+}
+
+.brokers-total__amount {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.brokers-recovery {
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-8);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-danger);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-danger-surface);
+  color: var(--standard-danger);
+  font: inherit;
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  text-align: start;
+  cursor: pointer;
+}
+
+.brokers-recovery[aria-pressed='true'] {
+  outline: 2px solid var(--standard-danger);
+}
+
+.brokers-recovery:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+/* A row's main fact with its smaller second line. */
+.brokers-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.brokers-cell__sub {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+/* The issued portal link: shown once, with its copy button. */
+.brokers-issued {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border: 1px solid var(--standard-success);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-success-surface);
+  color: var(--standard-success);
+}
+
+.brokers-issued__link {
+  padding: var(--standard-space-8);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--standard-text-14);
+  overflow-wrap: anywhere;
+}
+
+/* What the broker did, newest first: a short timeline. */
+.brokers-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brokers-timeline__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline-start: var(--standard-space-12);
+  border-inline-start: 2px solid var(--standard-sand);
+}
+
+.brokers-timeline__what {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.brokers-timeline__when {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+/* The deal's journey at the top of its record. */
+.brokers-journey {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--standard-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+}
+
+.brokers-journey__step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--standard-space-4);
+  color: var(--standard-quiet-text, var(--standard-earth));
+}
+
+.brokers-journey__step[data-reached='true'] {
+  color: var(--standard-shade);
+}
+
+.brokers-journey__step[aria-current='step'] {
+  padding: 2px var(--standard-space-8);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-sand);
+}
+
+.brokers-journey__step svg {
+  flex: none;
+}
+
+/* A legacy part (owned by another screen) shown as it is inside this record. */
+.brokers-legacy {
+  min-width: 0;
+}
+
+.brokers-hidden-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.brokers-bottom-space {
+  height: 72px;
+}
+
+.brokers-screen .brokers-record-title {
+  color: var(--standard-shade);
+  font-size: var(--standard-text-24);
+  font-weight: var(--standard-weight-extra-bold);
+  line-height: var(--standard-line-interface);
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+.brokers-pre {
+  white-space: pre-wrap;
+}
+
+.brokers-toolbar--split {
+  justify-content: space-between;
+}
+
+[role='dialog'] .brokers-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

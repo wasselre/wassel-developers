@@ -6,8 +6,10 @@
  * exactly the list its chip shows under the other filters. Reservation requests from the company
  * website sit above, for whoever holds reservation_requests.view (docs/sales/lead-to-keys.md).
  */
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { canReturn } from '@/components/ui/standard/useBackWithState';
+import { restoreRowFocus } from '@/pages/Sales/Brokers/brokersStandard';
 import { AlertTriangle, Handshake, Loader2, RefreshCw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useHas } from '@/lib/access/useAccess';
@@ -52,8 +54,32 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
   const projects = useMemo(() => uniq(rows.map((d) => [d.project.id, d.project.name] as const)), [rows]);
   const agents = useMemo(() => uniq(rows.map((d) => [d.sales_rep.id, isAr ? d.sales_rep.name_ar : d.sales_rep.name_en ?? d.sales_rep.name_ar] as const)), [rows, isAr]);
   const open = rows.find((d) => d.id === openId) ?? null;
-  const setOpen = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('deal', id); else n.delete('deal'); return n; }, { replace: !id });
+  // C1: opening a deal adds a history entry, so the phone's back returns to the list; the in-page back goes back to
+  // that entry when this page pushed it, and otherwise (a deal opened from a link) opens the list directly.
+  const navigate = useNavigate();
+  const pushed = useRef(false);
+  const lastOpened = useRef('');
+  const setOpen = (id: string | null) => {
+    if (id) {
+      pushed.current = true;
+      lastOpened.current = rows.find((d) => d.id === id)?.client.name ?? '';
+      setParams((p) => { const n = new URLSearchParams(p); n.set('deal', id); return n; });
+      return;
+    }
+    if (pushed.current && canReturn()) { pushed.current = false; navigate(-1); return; }
+    pushed.current = false;
+    setParams((p) => { const n = new URLSearchParams(p); n.delete('deal'); return n; }, { replace: true });
+  };
+  // C2: back on the list puts focus on the deal that was open, unless the person already moved focus.
+  useEffect(() => {
+    if (openId || !lastOpened.current) return;
+    const name = lastOpened.current;
+    lastOpened.current = '';
+    restoreRowFocus(name);
+  }, [openId]);
   const set = (patch: Partial<DealFilters>) => setFilters((f) => ({ ...f, ...patch }));
+
+  if (open) return <DealPanel row={open} isAr={isAr} files={files} onClose={() => setOpen(null)} onChanged={() => void load()} />;
 
   return (
     <section className="space-y-4" aria-label={t('الصفقات', 'Deals')}>
@@ -107,7 +133,6 @@ export default function DealsPage({ files = defaultFiles }: { files?: DealFiles 
         {shown.map((d) => <DealCard key={d.id} d={d} isAr={isAr} now={now} showAgent={!!list?.can_manage} onOpen={() => setOpen(d.id)} />)}
       </ul>
 
-      {open && <DealPanel row={open} isAr={isAr} files={files} onClose={() => setOpen(null)} onChanged={() => void load()} />}
     </section>
   );
 }
@@ -119,7 +144,7 @@ function DealCard({ d, isAr, now, showAgent, onOpen }: { d: DealRow; isAr: boole
   const days = daysSince(lastMoveAt(d), now);
   const method = d.payment_method === 'cash' ? t('نقداً', 'Cash') : d.payment_method === 'financing' ? t('تمويل', 'Financing') : null;
   return <li>
-    <button type="button" onClick={onOpen} aria-label={`${d.client.name ?? t('عميل', 'Client')} · ${STAGE_LABEL[stage][isAr ? 0 : 1]}`} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#e8d9c066] bg-white p-3 text-start hover:border-[#b8734f]">
+    <button type="button" data-row-open onClick={onOpen} aria-label={`${d.client.name ?? t('عميل', 'Client')} · ${STAGE_LABEL[stage][isAr ? 0 : 1]}`} className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[#e8d9c066] bg-white p-3 text-start hover:border-[#b8734f]">
       <span className="min-w-[180px] flex-1">
         <strong className="block text-sm text-[#6b4226]">{d.client.name ?? t('عميل', 'Client')}</strong>
         <small className="block text-xs text-charcoal/60">{[d.project.name, d.unit.number && t(`وحدة ${d.unit.number}`, `Unit ${d.unit.number}`)].filter(Boolean).join(' · ')}</small>

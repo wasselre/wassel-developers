@@ -4,144 +4,223 @@
  * basis before anyone can approve; who approves and who marks paid are separate permissions;
  * a paid commission whose deal was cancelled waits for a recorded decision. The database
  * refuses the rest (app_commission_list, app_commission_action, app_commission_review_action).
+ *
+ * On the design standard (SPEC L1): the title, the status totals as filters, the list with each commission's daily
+ * actions on its row, and the decisions as sheets. Amounts are shown as SQL sends them; nothing is added up here.
  */
-import { useCallback, useContext, useEffect, useState } from 'react';
-import { AlertTriangle, BadgeCheck, Banknote, ClipboardCheck, Loader2, Percent, RefreshCw, Scale, XCircle } from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
+import { useContext, useState } from 'react';
+import { BadgeCheck, Banknote, ClipboardCheck, Scale } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { DataList, type DataColumn, type DataRow, type DataRowAction } from '@/components/ui/standard/DataList';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { icons } from '@/components/ui/standard/icons';
+import { standardDirection } from '@/components/ui/standard/language';
+import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { ScreenState } from '@/components/ui/standard/States';
+import { searchMatches } from '@/components/ui/standard/search';
+import { useListState } from '@/components/ui/standard/useListState';
 import { useHas } from '@/lib/access/useAccess';
 import {
   BrokersApiContext, cancelReasonText, COMMISSION_STATUSES, COMMISSION_STATUS_LABEL,
-  type Commission, type CommissionFilters, type CommissionList, type CommissionStatus,
+  type Commission, type CommissionStatus,
 } from '@/lib/commerce/brokers';
-import { commerceError } from '@/lib/commerce/errors';
-import { dayText, percent, sar } from '@/lib/commerce/format';
-import { riyadhDay } from '@/lib/deals/deals';
-import { ReasonForm } from './BrokersPage';
-import { BasisReview, RecoveryDecision } from './CommissionReview';
 import { RECOVERY_OUTCOME_LABEL } from '@/lib/commerce/brokerPortal';
+import { BasisSheet, RecoverySheet } from './CommissionReview';
+import {
+  FailureInView, Note, Num, ReasonSheet, dayLabel, moneyText, nextFailure, percentText, refusalText, riyadhToday, screenStatus, useLoad, useWords, type Failure,
+} from './brokersStandard';
 
-const TONE: Record<CommissionStatus, string> = {
-  pending: 'bg-amber-100 text-amber-800', approved: 'bg-[#f2eef9] text-[#6B4226]', paid: 'bg-emerald-100 text-emerald-800', cancelled: 'bg-slate-100 text-slate-700',
-};
+const TONE: Record<CommissionStatus, StatusTone> = { pending: 'sand', approved: 'sand', paid: 'success', cancelled: 'quiet' };
+type Sheet = { kind: 'review' | 'pay' | 'cancel' | 'recovery' | 'details'; c: Commission };
+
+interface CommissionRow extends DataRow { c: Commission }
 
 export default function CommissionsPage() {
-  const isAr = useAppStore((s) => s.language) === 'ar';
-  const t = (ar: string, en: string) => (isAr ? ar : en);
-  const api = useContext(BrokersApiContext);
-  const [filters, setFilters] = useState<CommissionFilters>({ status: '', project: '', broker: '' });
-  const [list, setList] = useState<CommissionList | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setList(await api.commissions(filters)); setError(''); } catch (e) { setError(commerceError(e, isAr)); }
-    finally { setLoading(false); }
-  }, [api, filters, isAr]);
-  useEffect(() => { void load(); }, [load]);
-  const set = (patch: Partial<CommissionFilters>) => setFilters((f) => ({ ...f, ...patch }));
-
-  return <section className="space-y-4" aria-label={t('العمولات', 'Commissions')}>
-    <div className="app-work-heading">
-      <div>
-        <p className="app-eyebrow">{t('عمولات الوسطاء', 'BROKER COMMISSIONS')}</p>
-        <h2>{t('العمولات', 'Commissions')}</h2>
-        <p>{t('تُنشأ عند تأكيد حجز عميل مسجّل، من قيمة الصفقة.', 'Created from the deal value when a reservation is confirmed for a registered client.')}</p>
-      </div>
-      <button type="button" className="app-secondary" onClick={() => void load()} disabled={loading}>{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>
-    </div>
-
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist" aria-label={t('حالات العمولة', 'Commission statuses')}>
-      {COMMISSION_STATUSES.map((s) => <button key={s} type="button" role="tab" aria-selected={filters.status === s} onClick={() => set({ status: filters.status === s ? '' : s })}
-        className={`rounded-xl border p-3 text-start ${filters.status === s ? 'border-[#6B4226] bg-[#6B4226] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>
-        <small className="block text-[11px] opacity-80">{COMMISSION_STATUS_LABEL[s][isAr ? 0 : 1]} · {list?.totals[s]?.count ?? 0}</small>
-        <strong className="block text-sm">{sar(list?.totals[s]?.amount ?? 0, isAr)}</strong>
-      </button>)}
-    </div>
-
-    {(list?.recovery_needed ?? 0) > 0 && <button type="button" onClick={() => set({ status: filters.status === 'recovery' ? '' : 'recovery' })} aria-pressed={filters.status === 'recovery'}
-      className={`flex w-full items-center gap-2 rounded-xl border p-3 text-start text-sm ${filters.status === 'recovery' ? 'border-amber-600 bg-amber-600 text-white' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
-      <Scale size={16} />{t(`${list?.recovery_needed} عمولة مصروفة أُلغيت صفقتها بانتظار قرار`, `${list?.recovery_needed} paid commission(s) on cancelled deals wait for a decision`)}
-    </button>}
-
-    <div className="app-toolbar flex-wrap">
-      <select value={filters.project} onChange={(e) => set({ project: e.target.value })} aria-label={t('المشروع', 'Project')}>
-        <option value="">{t('كل المشاريع', 'All projects')}</option>
-        {list?.projects.map((p) => <option key={p.id} value={p.id}>{p.name ?? p.id}</option>)}
-      </select>
-      <select value={filters.broker} onChange={(e) => set({ broker: e.target.value })} aria-label={t('الوسيط', 'Broker')}>
-        <option value="">{t('كل الوسطاء', 'All brokers')}</option>
-        {list?.brokers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-      </select>
-    </div>
-
-    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-    {!list && !error && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" />{t('جارٍ التحميل…', 'Loading…')}</p>}
-    {list && list.commissions.length === 0 && <div className="app-empty"><Percent size={28} /><p>{t('لا توجد عمولات في هذا العرض.', 'No commissions in this view.')}</p></div>}
-    <ul className="grid gap-2" aria-label={t('قائمة العمولات', 'Commissions list')}>
-      {list?.commissions.map((c) => <Row key={c.id} c={c} isAr={isAr} onChanged={() => void load()} />)}
-    </ul>
-  </section>;
-}
-
-function Row({ c, isAr, onChanged }: { c: Commission; isAr: boolean; onChanged: () => void }) {
-  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const { lang, isAr, t } = useWords();
+  const narrow = useNarrowScreen();
   const api = useContext(BrokersApiContext);
   const canApprove = useHas('sales', 'commissions.approve');
   const canPay = useHas('sales', 'commissions.pay');
   const canCancel = useHas('sales', 'commissions.cancel');
   const canReview = useHas('sales', 'commissions.review');
   const canRecover = useHas('sales', 'commissions.recovery');
-  const [open, setOpen] = useState<'pay' | 'cancel' | 'review' | 'recovery' | null>(null);
-  const [paidOn, setPaidOn] = useState(riyadhDay(new Date()));
+  const list = useListState('commissions', { extras: ['status', 'project', 'broker'], pageSize: 50 });
+  const filters = { status: (list.extras.status ?? '') as '' | CommissionStatus | 'recovery', project: list.extras.project ?? '', broker: list.extras.broker ?? '' };
+  const { data, failure, loading, reload } = useLoad(() => api.commissions(filters), [api, filters.status, filters.project, filters.broker]);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [acting, setActing] = useState('');
+  const [actFailure, setActFailure] = useState<Failure | null>(null);
+  const [done, setDone] = useState('');
+  const [closed, setClosed] = useState(0);
+  const setStatus = (s: '' | CommissionStatus | 'recovery') => list.setExtra('status', filters.status === s ? '' : s);
+  const changed = (words: string) => { setSheet(null); setDone(words); void reload().catch(() => undefined); };
+  const approve = async (c: Commission) => {
+    if (acting) return;
+    setActing(c.id); setDone('');
+    try { await api.commissionAction('approve', c.id); setActFailure(null); changed(t('اعتُمدت العمولة.', 'The commission was approved.')); }
+    catch (error) { setActFailure((f) => nextFailure(f, refusalText(error, isAr))); }
+    finally { setActing(''); }
+  };
+  const commissions = data?.commissions ?? [];
+  const rows: CommissionRow[] = commissions
+    .filter((c) => !list.search.trim() || searchMatches(list.search, c.broker.name, c.client.name ?? '', c.project.name ?? '', c.unit.number ?? ''))
+    .map((c) => ({ id: c.id, c }));
+  const brokerOptions = (data?.brokers ?? []).map((b) => ({ value: b.id, label: b.name }));
+  const projectOptions = (data?.projects ?? []).map((p) => ({ value: p.id, label: p.name ?? p.id }));
+  const extraFilters: ActiveFilter[] = [
+    filters.status && { key: 'status', label: filters.status === 'recovery' ? t('بانتظار قرار', 'Waiting for a decision') : COMMISSION_STATUS_LABEL[filters.status][isAr ? 0 : 1], onRemove: () => list.setExtra('status', '') },
+    filters.project && { key: 'project', label: `${t('المشروع', 'Project')}: ${projectOptions.find((p) => p.value === filters.project)?.label ?? ''}`, onRemove: () => list.setExtra('project', '') },
+    filters.broker && { key: 'broker', label: `${t('الوسيط', 'Broker')}: ${brokerOptions.find((b) => b.value === filters.broker)?.label ?? ''}`, onRemove: () => list.setExtra('broker', '') },
+  ].filter((f): f is ActiveFilter => Boolean(f));
+
+  /** The line a person needs on the row (C8): what it waits for, or how it ended. */
+  const note = (c: Commission): string => {
+    if (c.recovery_status === 'needed') return t('المبلغ المصروف ينتظر قراراً', 'The money paid waits for a decision');
+    if (c.status === 'pending' && !c.basis_reviewed_at) return t('لم يُراجع الأساس بعد', 'Basis not reviewed yet');
+    if (c.status === 'paid') return `${t('صُرفت في', 'Paid on')} ${dayLabel(c.paid_on, lang)}${c.payment_reference ? ` · ${c.payment_reference}` : ''}`;
+    if (c.status === 'cancelled' && c.cancel_reason) return `${t('سبب الإلغاء', 'Cancelled because')}: ${cancelReasonText(c.cancel_reason, isAr)}`;
+    if (c.basis_reviewed_at) return `${t('راجع الأساس', 'Basis reviewed by')} ${c.basis_reviewed_by ?? '—'}`;
+    return '';
+  };
+  const columns: DataColumn<CommissionRow>[] = [
+    { key: 'broker', label: t('الوسيط', 'Broker'), kind: 'text', primary: true, phone: 'title', value: (r) => r.c.broker.name,
+      render: (r) => <span className="brokers-cell"><span>{r.c.broker.name}</span>
+        <span className="brokers-cell__sub">{[r.c.client.name, r.c.project.name, r.c.unit.number && t(`وحدة ${r.c.unit.number}`, `Unit ${r.c.unit.number}`)].filter(Boolean).join(' · ')}</span></span> },
+    { key: 'amount', label: t('العمولة', 'Commission'), kind: 'text', phone: 'fact', value: (r) => moneyText(r.c.amount, lang),
+      render: (r) => <span className="brokers-cell"><Num>{moneyText(r.c.amount, lang)}</Num>
+        <span className="brokers-cell__sub"><Num>{`${percentText(r.c.percent)} ${t('من', 'of')} ${moneyText(r.c.deal_value, lang)}`}</Num></span></span> },
+    { key: 'note', label: t('ما تنتظره', 'What it waits for'), kind: 'text', phone: 'fact', value: (r) => note(r.c), render: (r) => <Num>{note(r.c) || '—'}</Num> },
+    { key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (r) => ({ label: COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1], tone: TONE[r.c.status] }),
+      render: (r) => <StatusChip tone={r.c.recovery_status === 'needed' ? 'danger' : TONE[r.c.status]}>{COMMISSION_STATUS_LABEL[r.c.status][isAr ? 0 : 1]}</StatusChip> },
+  ];
+  const rowActions = (r: CommissionRow): DataRowAction[] => {
+    const c = r.c;
+    const reviewed = !!c.basis_reviewed_at;
+    const name = c.broker.name;
+    const out: DataRowAction[] = [];
+    if (c.status === 'pending' && canReview) out.push({ key: 'review', label: `${reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis')} · ${name}`, text: reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis'), icon: reviewed ? undefined : <ClipboardCheck aria-hidden="true" size={18} />, opensDialog: true, next: !reviewed, onClick: () => setSheet({ kind: 'review', c }) });
+    if (c.status === 'pending' && canApprove && reviewed) out.push({ key: 'approve', label: `${t('اعتماد', 'Approve')} · ${name}`, text: acting === c.id ? t('جارٍ الاعتماد…', 'Approving…') : t('اعتماد', 'Approve'), icon: <BadgeCheck aria-hidden="true" size={18} />, next: true, onClick: () => { void approve(c); } });
+    if (c.status === 'approved' && canPay) out.push({ key: 'pay', label: `${t('تسجيل الصرف', 'Mark paid')} · ${name}`, text: t('تسجيل الصرف', 'Mark paid'), icon: <Banknote aria-hidden="true" size={18} />, opensDialog: true, next: true, onClick: () => setSheet({ kind: 'pay', c }) });
+    if (c.recovery_status === 'needed' && canRecover) out.push({ key: 'recovery', label: `${t('اتخاذ القرار', 'Decide')} · ${name}`, text: t('اتخاذ القرار', 'Decide'), icon: <Scale aria-hidden="true" size={18} />, opensDialog: true, next: true, onClick: () => setSheet({ kind: 'recovery', c }) });
+    if ((c.status === 'pending' || c.status === 'approved') && canCancel) out.push({ key: 'cancel', label: `${t('إلغاء', 'Cancel')} · ${name}`, text: t('إلغاء', 'Cancel'), opensDialog: true, onClick: () => setSheet({ kind: 'cancel', c }) });
+    return out;
+  };
+  const anyActions = canReview || canApprove || canPay || canCancel || canRecover;
+
+  return (
+    <div className={`brokers-screen${narrow ? ' brokers-screen--phone' : ''}`} dir={standardDirection(lang)} role="region" aria-label={t('العمولات', 'Commissions')}>
+      <PageTop title={t('العمولات', 'Commissions')} count={data ? commissions.length : undefined}
+        subtitle={t('تُنشأ عند تأكيد حجز عميل مسجّل، من قيمة الصفقة.', 'Created from the deal value when a reservation is confirmed for a registered client.')} phone={narrow} />
+      <ScreenState
+        status={screenStatus(data, failure)}
+        loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
+        failed={{ message: failure?.message ?? '', attempt: failure?.attempt ?? 1, onRetry: () => reload() }}
+      >
+        <div className="brokers-screen">
+          <div className="brokers-totals" role="group" aria-label={t('حالات العمولة', 'Commission statuses')}>
+            {COMMISSION_STATUSES.map((s) => <button key={s} type="button" className="brokers-total" aria-pressed={filters.status === s} onClick={() => setStatus(s)}>
+              <span className="brokers-total__label"><Num>{`${COMMISSION_STATUS_LABEL[s][isAr ? 0 : 1]} · ${data?.totals[s]?.count ?? 0}`}</Num></span>
+              <span className="brokers-total__amount"><Num>{moneyText(data?.totals[s]?.amount ?? 0, lang)}</Num></span>
+            </button>)}
+          </div>
+          {(data?.recovery_needed ?? 0) > 0 && <button type="button" className="brokers-recovery" aria-pressed={filters.status === 'recovery'} onClick={() => setStatus('recovery')}>
+            <Scale aria-hidden="true" size={18} /><Num>{t(`${data?.recovery_needed} عمولة مصروفة أُلغيت صفقتها بانتظار قرار`, `${data?.recovery_needed} paid commission(s) on cancelled deals wait for a decision`)}</Num>
+          </button>}
+          <ListControls views={[]} activeView="" onViewChange={() => undefined} search={list.search} onSearchChange={list.setSearch}
+            searchLabel={t('بحث في العمولات', 'Search commissions')} searchPlaceholder={t('الوسيط أو العميل أو المشروع أو الوحدة', 'Broker, client, project or unit')}
+            quickFilters={[]} activeFilters={list.filters} onActiveFiltersChange={list.setFilters} extraFilters={extraFilters}
+            moreFiltersLabel={t('المشروع والوسيط', 'Project and broker')}
+            moreFilters={<div className="brokers-sheet">
+              <SearchPicker label={t('المشروع', 'Project')} options={[{ value: '', label: t('كل المشاريع', 'All projects') }, ...projectOptions]} value={filters.project} recentKey="sales-brokers-project" onChange={(v) => list.setExtra('project', v)} />
+              <SearchPicker label={t('الوسيط', 'Broker')} options={[{ value: '', label: t('كل الوسطاء', 'All brokers') }, ...brokerOptions]} value={filters.broker} recentKey="sales-brokers-broker" onChange={(v) => list.setExtra('broker', v)} />
+            </div>}
+            resultCount={rows.length} onClearFilters={list.clear} />
+          <div className="brokers-toolbar">
+            <Button tone="quiet" icon={<icons.retry />} busy={loading} onClick={() => { void reload().catch(() => undefined); }}>{t('تحديث', 'Refresh')}</Button>
+          </div>
+          {done && !actFailure && <p role="status" className="brokers-note brokers-note--success">{done}</p>}
+          {actFailure && <FailureInView failure={actFailure} onClose={() => setActFailure(null)} />}
+          {failure && data && failure.attempt !== closed && (
+            <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />
+          )}
+          <DataList rows={rows} columns={columns} total={rows.length} filtered={list.filtered} resetKey={list.resetKey} limit={list.limit} onLimitChange={list.setLimit}
+            onOpen={(r) => setSheet({ kind: 'details', c: r.c })}
+            rowActions={anyActions ? rowActions : undefined} rowActionsLabel={t('إجراءات', 'Actions')}
+            quietRow={(r) => r.c.status === 'cancelled'}
+            empty={{ text: t('لا توجد عمولات في هذا العرض.', 'No commissions in this view.') }} />
+        </div>
+      </ScreenState>
+      {sheet?.kind === 'details' && <DetailsSheet c={sheet.c} onClose={() => setSheet(null)} />}
+      {sheet?.kind === 'review' && <BasisSheet commissionId={sheet.c.id} title={sheet.c.broker.name} onClose={() => setSheet(null)} onDone={() => changed(t('رُوجع أساس العمولة.', 'The commission’s basis was reviewed.'))} />}
+      {sheet?.kind === 'recovery' && <RecoverySheet commissionId={sheet.c.id} title={sheet.c.broker.name} onClose={() => setSheet(null)} onDone={() => changed(t('سُجّل القرار.', 'The decision was recorded.'))} />}
+      {sheet?.kind === 'pay' && <PaySheet c={sheet.c} onClose={() => setSheet(null)} onDone={() => changed(t('سُجّل الصرف.', 'The payment was recorded.'))} />}
+      <ReasonSheet open={sheet?.kind === 'cancel'} title={`${t('إلغاء العمولة', 'Cancel the commission')} · ${sheet?.c.broker.name ?? ''}`}
+        label={t('سبب إلغاء العمولة', 'Why is this commission cancelled?')} action={t('إلغاء العمولة', 'Cancel the commission')}
+        consequence={t('تُلغى هذه العمولة ولا يمكن إعادتها؛ تبقى في السجل مع السبب.', 'This commission is cancelled and cannot be brought back; it stays on record with the reason.')}
+        onSubmit={async (reason) => { if (!sheet) return; await api.commissionAction('cancel', sheet.c.id, { reason }); changed(t('أُلغيت العمولة.', 'The commission was cancelled.')); }}
+        onClose={() => setSheet(null)} />
+    </div>
+  );
+}
+
+/** Everything recorded on one commission (C8), as the old row's lines said it. */
+function DetailsSheet({ c, onClose }: { c: Commission; onClose: () => void }) {
+  const { lang, isAr, t } = useWords();
+  const reviewed = !!c.basis_reviewed_at;
+  const closedAfterPaying = c.status === 'paid' && (c.reservation_status === 'cancelled' || c.reservation_status === 'expired');
+  const reviewLine = reviewed ? `${t('راجع الأساس', 'Basis reviewed by')} ${c.basis_reviewed_by ?? '—'} ${t('في', 'on')} ${dayLabel(c.basis_reviewed_at, lang)}`
+    + `${c.original_percent !== null && c.original_percent !== undefined ? ` · ${t('صُحّحت النسبة من', 'percent corrected from')} ${percentText(c.original_percent)}` : ''}`
+    + `${c.original_deal_value !== null && c.original_deal_value !== undefined && Number(c.original_deal_value) !== Number(c.deal_value) ? ` · ${t('القيمة الأصلية', 'original value')} ${moneyText(c.original_deal_value, lang)}` : ''}`
+    + `${c.basis_review?.reason ? ` · ${c.basis_review.reason}` : ''}` : '';
+  return (
+    <Overlay open onClose={onClose} title={`${c.broker.name} · ${COMMISSION_STATUS_LABEL[c.status][isAr ? 0 : 1]}`} secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
+      <div className="brokers-sheet">
+        <p className="brokers-card__meta">{[c.client.name, c.project.name, c.unit.number && t(`وحدة ${c.unit.number}`, `Unit ${c.unit.number}`)].filter(Boolean).join(' · ')}</p>
+        <p className="brokers-sheet__consequence"><Num>{`${moneyText(c.amount, lang)} · ${percentText(c.percent)} ${t('من', 'of')} ${moneyText(c.deal_value, lang)}`}</Num></p>
+        {c.status === 'paid' && <Note><Num>{`${t('صُرفت في', 'Paid on')} ${dayLabel(c.paid_on, lang)}${c.payment_reference ? ` · ${c.payment_reference}` : ''}`}</Num></Note>}
+        {c.status === 'cancelled' && c.cancel_reason && <Note>{t('سبب الإلغاء', 'Cancelled because')}: {cancelReasonText(c.cancel_reason, isAr)}</Note>}
+        {c.status === 'pending' && !reviewed && <Note tone="warn">{t('لم يُراجع أساس هذه العمولة بعد؛ الاعتماد ينتظر المراجعة.', 'This commission’s basis has not been reviewed yet; approval waits for it.')}</Note>}
+        {reviewed && <Note><Num>{reviewLine}</Num></Note>}
+        {(c.approved_by || c.paid_by) && <Note>{[c.approved_by && `${t('اعتمدها', 'Approved by')} ${c.approved_by}`, c.paid_by && `${t('صرفها', 'paid by')} ${c.paid_by}`].filter(Boolean).join(' · ')}</Note>}
+        {c.recovery_status === 'needed' && <Note tone="danger">{t('أُلغي الحجز أو انتهى بعد صرف هذه العمولة. المبلغ المصروف ينتظر قراراً: يُسترد من الوسيط أو يبقى مصروفاً.', 'The reservation was cancelled or expired after this commission was paid. The money paid waits for a decision: recover it from the broker, or keep it paid.')}</Note>}
+        {c.recovery_status === 'resolved' && c.recovery_outcome && <Note><Num>{`${t('القرار', 'Decision')}: ${RECOVERY_OUTCOME_LABEL[c.recovery_outcome][isAr ? 0 : 1]} · ${c.recovery_reviewed_by ?? '—'} · ${dayLabel(c.recovery_reviewed_at, lang)}${c.recovery_note ? ` · ${c.recovery_note}` : ''}`}</Num></Note>}
+        {closedAfterPaying && !c.recovery_status && <Note tone="warn">{t('أُلغي الحجز أو انتهى بعد صرف هذه العمولة. راجعها مع الوسيط.', 'The reservation was cancelled or expired after this commission was paid. Review it with the broker.')}</Note>}
+      </div>
+    </Overlay>
+  );
+}
+
+function PaySheet({ c, onClose, onDone }: { c: Commission; onClose: () => void; onDone: () => void }) {
+  const { isAr, t } = useWords();
+  const api = useContext(BrokersApiContext);
+  const form = useStandardForm();
+  const [paidOn, setPaidOn] = useState(riyadhToday());
   const [reference, setReference] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const act = async (fn: () => Promise<void>) => {
-    setBusy(true); setError('');
-    try { await fn(); setOpen(null); onChanged(); } catch (e) { setError(commerceError(e, isAr)); } finally { setBusy(false); }
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const submit = async () => {
+    if (busy || !form.check()) return;
+    setBusy(true);
+    try { await api.commissionAction('pay', c.id, { paid_on: paidOn, reference }); setFailure(null); onDone(); }
+    catch (error) { setFailure((f) => nextFailure(f, refusalText(error, isAr))); }
+    finally { setBusy(false); }
   };
-  const closedAfterPaying = c.status === 'paid' && (c.reservation_status === 'cancelled' || c.reservation_status === 'expired');
-  const reviewed = !!c.basis_reviewed_at;
-  const done = () => { setOpen(null); onChanged(); };
-  return <li className="space-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3">
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <span className="min-w-[180px] flex-1">
-        <strong className="block text-sm text-[#6B4226]">{c.broker.name}</strong>
-        <small className="block text-xs text-charcoal/60">{[c.client.name, c.project.name, c.unit.number && t(`وحدة ${c.unit.number}`, `Unit ${c.unit.number}`)].filter(Boolean).join(' · ')}</small>
-      </span>
-      <span className="text-xs text-charcoal/70">{sar(c.amount, isAr)}
-        <small className="block text-[11px] text-charcoal/50">{percent(c.percent, isAr)} {t('من', 'of')} {sar(c.deal_value, isAr)}</small></span>
-      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[c.status]}`}>{COMMISSION_STATUS_LABEL[c.status][isAr ? 0 : 1]}</span>
-      {c.status === 'pending' && canReview && <button type="button" className="app-secondary" disabled={busy} onClick={() => setOpen(open === 'review' ? null : 'review')}><ClipboardCheck size={13} />{reviewed ? t('مراجعة مرة أخرى', 'Review again') : t('مراجعة الأساس', 'Review the basis')}</button>}
-      {c.status === 'pending' && canApprove && <button type="button" className="app-secondary" disabled={busy || !reviewed} title={reviewed ? undefined : t('راجع الأساس أولاً', 'Review the basis first')}
-        onClick={() => void act(() => api.commissionAction('approve', c.id))}><BadgeCheck size={13} />{t('اعتماد', 'Approve')}</button>}
-      {c.status === 'approved' && canPay && <button type="button" className="app-secondary" disabled={busy} onClick={() => setOpen(open === 'pay' ? null : 'pay')}><Banknote size={13} />{t('تسجيل الصرف', 'Mark paid')}</button>}
-      {(c.status === 'pending' || c.status === 'approved') && canCancel && <button type="button" className="app-secondary" disabled={busy} onClick={() => setOpen(open === 'cancel' ? null : 'cancel')}><XCircle size={13} />{t('إلغاء', 'Cancel')}</button>}
-    </div>
-    {c.status === 'paid' && <p className="text-xs text-charcoal/60">{t('صُرفت في', 'Paid on')} {dayText(c.paid_on, isAr)}{c.payment_reference ? ` · ${c.payment_reference}` : ''}</p>}
-    {c.status === 'cancelled' && c.cancel_reason && <p className="text-xs text-charcoal/60">{t('سبب الإلغاء', 'Cancelled because')}: {cancelReasonText(c.cancel_reason, isAr)}</p>}
-    {c.status === 'pending' && !reviewed && <p className="text-xs text-amber-800">{t('لم يُراجع أساس هذه العمولة بعد؛ الاعتماد ينتظر المراجعة.', 'This commission’s basis has not been reviewed yet; approval waits for it.')}</p>}
-    {reviewed && <p className="text-xs text-charcoal/60">{t('راجع الأساس', 'Basis reviewed by')} {c.basis_reviewed_by ?? '—'} {t('في', 'on')} {dayText(c.basis_reviewed_at ?? null, isAr)}
-      {c.original_percent !== null && c.original_percent !== undefined ? ` · ${t('صُحّحت النسبة من', 'percent corrected from')} ${percent(c.original_percent, isAr)}` : ''}
-      {c.original_deal_value !== null && c.original_deal_value !== undefined && Number(c.original_deal_value) !== Number(c.deal_value) ? ` · ${t('القيمة الأصلية', 'original value')} ${sar(c.original_deal_value, isAr)}` : ''}
-      {c.basis_review?.reason ? ` · ${c.basis_review.reason}` : ''}</p>}
-    {(c.approved_by || c.paid_by) && <p className="text-xs text-charcoal/60">{[c.approved_by && `${t('اعتمدها', 'Approved by')} ${c.approved_by}`, c.paid_by && `${t('صرفها', 'paid by')} ${c.paid_by}`].filter(Boolean).join(' · ')}</p>}
-    {c.recovery_status === 'needed' && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
-      <span className="flex items-start gap-1.5"><AlertTriangle size={14} className="mt-0.5 shrink-0" />{t('أُلغي الحجز أو انتهى بعد صرف هذه العمولة. المبلغ المصروف ينتظر قراراً: يُسترد من الوسيط أو يبقى مصروفاً.', 'The reservation was cancelled or expired after this commission was paid. The money paid waits for a decision: recover it from the broker, or keep it paid.')}</span>
-      {canRecover && <button type="button" className="app-secondary" onClick={() => setOpen(open === 'recovery' ? null : 'recovery')}><Scale size={13} />{t('اتخاذ القرار', 'Decide')}</button>}
-    </div>}
-    {c.recovery_status === 'resolved' && c.recovery_outcome && <p className="text-xs text-charcoal/60">{t('القرار', 'Decision')}: {RECOVERY_OUTCOME_LABEL[c.recovery_outcome][isAr ? 0 : 1]} · {c.recovery_reviewed_by ?? '—'} · {dayText(c.recovery_reviewed_at ?? null, isAr)}{c.recovery_note ? ` · ${c.recovery_note}` : ''}</p>}
-    {closedAfterPaying && !c.recovery_status && <p role="status" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{t('أُلغي الحجز أو انتهى بعد صرف هذه العمولة. راجعها مع الوسيط.', 'The reservation was cancelled or expired after this commission was paid. Review it with the broker.')}</p>}
-    {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
-    {open === 'pay' && <form className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2" onSubmit={(e) => { e.preventDefault(); void act(() => api.commissionAction('pay', c.id, { paid_on: paidOn, reference })); }}>
-      <label className="grid gap-1 text-xs">{t('تاريخ الصرف', 'Paid on')}<input type="date" className="form-input text-xs" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} required /></label>
-      <label className="grid min-w-[160px] flex-1 gap-1 text-xs">{t('المرجع', 'Reference')}<input className="form-input w-full text-xs" value={reference} maxLength={120} onChange={(e) => setReference(e.target.value)} /></label>
-      <button type="submit" className="app-secondary" disabled={busy}>{t('تأكيد الصرف', 'Confirm payment')}</button>
-    </form>}
-    {open === 'review' && <BasisReview commissionId={c.id} isAr={isAr} onDone={done} onClose={() => setOpen(null)} />}
-    {open === 'recovery' && <RecoveryDecision commissionId={c.id} isAr={isAr} onDone={done} onClose={() => setOpen(null)} />}
-    {open === 'cancel' && <ReasonForm isAr={isAr} label={t('سبب إلغاء العمولة', 'Why is this commission cancelled?')} action={t('إلغاء العمولة', 'Cancel the commission')}
-      onSubmit={async (reason) => { await api.commissionAction('cancel', c.id, { reason }); setOpen(null); onChanged(); }} onClose={() => setOpen(null)} />}
-  </li>;
+  return (
+    <Overlay open onClose={() => { if (!busy) onClose(); }} title={`${t('تسجيل الصرف', 'Mark paid')} · ${c.broker.name}`} closeBlocked={busy}
+      primary={{ label: t('تأكيد الصرف', 'Confirm payment'), busy, onClick: () => submit() }}
+      secondary={{ label: t('إلغاء', 'Cancel'), onClick: () => { if (!busy) onClose(); } }}>
+      <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void submit(); }}>
+        {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
+        <DatePicker label={t('تاريخ الصرف', 'Paid on')} value={paidOn} allowPast max={riyadhToday()} onChange={setPaidOn} />
+        <TextField label={t('المرجع', 'Reference')} value={reference} maxLength={120} onChange={setReference} dir="auto" />
+      </StandardForm>
+    </Overlay>
+  );
 }

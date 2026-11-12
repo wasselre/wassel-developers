@@ -4,14 +4,23 @@
  * holding brokers.registrations.review turns one into a registration; the database shows what
  * they decide on (the client known before, the phone, other brokers) and keeps it
  * (app_broker_review_list, app_broker_review_action).
+ *
+ * On the design standard: the views by status, each request as a card with what was found, and its two answers; the
+ * first request waiting has the screen's one main button. Approving opens a sheet with the choice and the reason.
  */
-import { useCallback, useContext, useEffect, useState } from 'react';
-import { AlertTriangle, BadgeCheck, Inbox, Loader2, RefreshCw, XCircle } from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { StandardForm, TextField, Tick, useStandardForm } from '@/components/ui/standard/Field';
+import { icons } from '@/components/ui/standard/icons';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { EmptyState, ScreenState } from '@/components/ui/standard/States';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ReviewApiContext, type RegistrationRequest, type RequestMatch, type RequestStatus } from '@/lib/commerce/brokerPortal';
 import type { BrokerRules } from '@/lib/commerce/brokers';
-import { commerceError } from '@/lib/commerce/errors';
-import { dayText } from '@/lib/commerce/format';
-import { ReasonForm } from './BrokersPage';
+import { FailureInView, Note, Num, PhoneText, ReasonSheet, SavedViews, dayLabel, nextFailure, refusalText, screenStatus, useLoad, useWords, type Failure } from './brokersStandard';
+import { useListState } from '@/components/ui/standard/useListState';
 
 const STATUSES: Array<{ key: RequestStatus; ar: string; en: string }> = [
   { key: 'pending', ar: 'بانتظار المراجعة', en: 'Waiting for review' },
@@ -19,105 +28,145 @@ const STATUSES: Array<{ key: RequestStatus; ar: string; en: string }> = [
   { key: 'rejected', ar: 'مرفوضة', en: 'Rejected' },
 ];
 
-export function RequestsPanel({ isAr }: { isAr: boolean }) {
-  const t = (ar: string, en: string) => (isAr ? ar : en);
+export function RequestsPanel() {
+  const { isAr, t } = useWords();
   const api = useContext(ReviewApiContext);
-  const [status, setStatus] = useState<RequestStatus>('pending');
-  const [list, setList] = useState<{ requests: RegistrationRequest[]; rules: BrokerRules } | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setList(await api.requests(status)); setError(''); } catch (e) { setError(commerceError(e, isAr)); }
-    finally { setLoading(false); }
-  }, [api, status, isAr]);
-  useEffect(() => { void load(); }, [load]);
-
-  return <div className="space-y-3">
-    <p className="rounded-xl border border-[#e3ccb866] bg-white p-3 text-xs leading-6 text-charcoal/70">
-      {t('الطلب لا يمنح الوسيط شيئاً حتى يعتمده شخص. عند الاعتماد يُحفظ ما رأيته وسببك، ويبدأ التسجيل من يوم الاعتماد.',
-        'A request gives the broker nothing until a person approves it. When you approve, what you saw and your reason are kept, and the registration starts on the day you approve.')}
-    </p>
-    <div className="app-toolbar flex-wrap">
-      {STATUSES.map((s) => <button key={s.key} type="button" aria-pressed={status === s.key} onClick={() => setStatus(s.key)}
-        className={`rounded-xl border px-3 py-2 text-xs ${status === s.key ? 'border-[#6B4226] bg-[#6B4226] text-white' : 'border-[#e3ccb8aa] bg-white text-charcoal'}`}>{isAr ? s.ar : s.en}</button>)}
-      <button type="button" className="app-secondary" onClick={() => void load()} disabled={loading}>{loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}{t('تحديث', 'Refresh')}</button>
+  const list = useListState('broker-requests', { view: 'pending' });
+  const status = (STATUSES.find((s) => s.key === list.view)?.key ?? 'pending') as RequestStatus;
+  const { data, failure, loading, reload } = useLoad(() => api.requests(status), [api, status]);
+  const [approving, setApproving] = useState<RegistrationRequest | null>(null);
+  const [rejecting, setRejecting] = useState<RegistrationRequest | null>(null);
+  const [closed, setClosed] = useState(0);
+  const requests = data?.requests ?? [];
+  const firstPending = requests.find((r) => r.status === 'pending')?.id;
+  return (
+    <div className="brokers-screen">
+      <Note box>{t('الطلب لا يمنح الوسيط شيئاً حتى يعتمده شخص. عند الاعتماد يُحفظ ما رأيته وسببك، ويبدأ التسجيل من يوم الاعتماد.',
+        'A request gives the broker nothing until a person approves it. When you approve, what you saw and your reason are kept, and the registration starts on the day you approve.')}</Note>
+      <SavedViews active={status} onChange={list.setView}
+        views={STATUSES.map((s) => ({ key: s.key, label: isAr ? s.ar : s.en, count: s.key === status && data ? String(requests.length) : null }))} />
+      <div className="brokers-toolbar">
+        <Button tone="quiet" icon={<icons.retry />} busy={loading} onClick={() => { void reload().catch(() => undefined); }}>{t('تحديث', 'Refresh')}</Button>
+      </div>
+      <ScreenState
+        status={screenStatus(data, failure)}
+        loading={{ variant: 'cards', label: t('جارٍ التحميل…', 'Loading…') }}
+        failed={{ message: failure?.message ?? '', attempt: failure?.attempt ?? 1, onRetry: () => reload() }}
+      >
+        {failure && data && failure.attempt !== closed && (
+          <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={() => reload()} onClose={() => setClosed(failure.attempt)} />
+        )}
+        {requests.length === 0
+          ? <EmptyState message={t('لا طلبات في هذا العرض.', 'No requests in this view.')} />
+          : <ul className="brokers-list" aria-label={t('طلبات التسجيل', 'Registration requests')}>
+            {requests.map((r) => <RequestCard key={r.id} r={r} main={r.id === firstPending} onApprove={() => setApproving(r)} onReject={() => setRejecting(r)} />)}
+          </ul>}
+      </ScreenState>
+      {approving && data && <ApproveSheet r={approving} rules={data.rules} onClose={() => setApproving(null)} onDone={() => { setApproving(null); void reload().catch(() => undefined); }} />}
+      <ReasonSheet open={Boolean(rejecting)} title={`${t('رفض الطلب', 'Reject the request')} · ${rejecting?.client_name ?? ''}`}
+        label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض الطلب', 'Reject the request')}
+        consequence={t('يُرفض الطلب ولا يُعاد فتحه، ولا يُسجَّل العميل لهذا الوسيط. يبقى الطلب في السجل مع السبب.', 'The request is rejected and cannot be reopened; the client is not registered for this broker. It stays on record with the reason.')}
+        onSubmit={async (why) => { if (!rejecting) return; await api.requestAction('request_reject', { id: rejecting.id, reason: why }); await reload().catch(() => undefined); }}
+        onClose={() => setRejecting(null)} />
     </div>
-    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-    {!list && !error && <p className="flex items-center gap-2 text-sm text-charcoal/60"><Loader2 size={16} className="animate-spin" />{t('جارٍ التحميل…', 'Loading…')}</p>}
-    {list && list.requests.length === 0 && <div className="app-empty"><Inbox size={28} /><p>{t('لا طلبات في هذا العرض.', 'No requests in this view.')}</p></div>}
-    <ul className="grid gap-2" aria-label={t('طلبات التسجيل', 'Registration requests')}>
-      {list?.requests.map((r) => <Request key={r.id} r={r} rules={list.rules} isAr={isAr} onChanged={() => void load()} />)}
-    </ul>
-  </div>;
+  );
 }
 
-function Flags({ m, isAr }: { m: RequestMatch; isAr: boolean }) {
-  const t = (ar: string, en: string) => (isAr ? ar : en);
-  return <ul className="space-y-1">
-    {m.client_known_before && <li className="flex items-start gap-1 text-amber-800"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
-      {t(`العميل موجود قبل الطلب (منذ ${dayText(m.client?.created_at ?? null, true)})${m.client?.owner ? ` ومسؤوله ${m.client.owner}` : ''}.`, `The client existed before the request (since ${dayText(m.client?.created_at ?? null, false)})${m.client?.owner ? `, owned by ${m.client.owner}` : ''}.`)}</li>}
-    {!m.phone_matches && <li className="flex items-start gap-1 text-amber-800"><AlertTriangle size={13} className="mt-0.5 shrink-0" />{t('رقم العميل المختار لا يطابق رقم الطلب.', 'The chosen client’s phone does not match the request.')}</li>}
-    {m.other_brokers.map((o) => <li key={o.registration_id} className="flex items-start gap-1 text-amber-800"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
-      {t(`مسجّل لدى ${o.broker.name} لمشروع ${o.project.name ?? ''} حتى ${dayText(o.expires_at, true)}.`, `Registered with ${o.broker.name} for ${o.project.name ?? 'a project'} until ${dayText(o.expires_at, false)}.`)}</li>)}
-    {m.already_registered && <li className="text-red-700">{t('هذا الوسيط سجّل هذا العميل لهذا المشروع من قبل.', 'This broker already has this client for this project.')}</li>}
-    {!m.client_known_before && m.phone_matches && m.other_brokers.length === 0 && !m.already_registered && <li className="text-emerald-800">{t('لا تعارض.', 'No conflict.')}</li>}
-  </ul>;
+/** What was found for one candidate client (Q6). */
+function Flags({ m }: { m: RequestMatch }) {
+  const { lang, t } = useWords();
+  const lines: Array<{ key: string; text: string; tone: 'warn' | 'danger' | 'success' }> = [];
+  if (m.client_known_before) {
+    lines.push({ key: 'known', tone: 'warn', text: t(`العميل موجود قبل الطلب (منذ ${dayLabel(m.client?.created_at, lang)})${m.client?.owner ? ` ومسؤوله ${m.client.owner}` : ''}.`,
+      `The client existed before the request (since ${dayLabel(m.client?.created_at, lang)})${m.client?.owner ? `, owned by ${m.client.owner}` : ''}.`) });
+  }
+  if (!m.phone_matches) lines.push({ key: 'phone', tone: 'warn', text: t('رقم العميل المختار لا يطابق رقم الطلب.', 'The chosen client’s phone does not match the request.') });
+  for (const o of m.other_brokers) {
+    lines.push({ key: o.registration_id, tone: 'warn', text: t(`مسجّل لدى ${o.broker.name} لمشروع ${o.project.name ?? ''} حتى ${dayLabel(o.expires_at, lang)}.`,
+      `Registered with ${o.broker.name} for ${o.project.name ?? 'a project'} until ${dayLabel(o.expires_at, lang)}.`) });
+  }
+  if (m.already_registered) lines.push({ key: 'already', tone: 'danger', text: t('هذا الوسيط سجّل هذا العميل لهذا المشروع من قبل.', 'This broker already has this client for this project.') });
+  if (!lines.length) lines.push({ key: 'none', tone: 'success', text: t('لا تعارض.', 'No conflict.') });
+  return <ul className="brokers-list">{lines.map((l) => <li key={l.key}><Note tone={l.tone}><Num>{l.text}</Num></Note></li>)}</ul>;
 }
 
-function Request({ r, rules, isAr, onChanged }: { r: RegistrationRequest; rules: BrokerRules; isAr: boolean; onChanged: () => void }) {
-  const t = (ar: string, en: string) => (isAr ? ar : en);
+function RequestCard({ r, main, onApprove, onReject }: { r: RegistrationRequest; main: boolean; onApprove: () => void; onReject: () => void }) {
+  const { lang, t } = useWords();
+  const narrow = useNarrowScreen();
+  return (
+    <li className="brokers-card" aria-labelledby={`request-${r.id}-title`}>
+      <div className="brokers-card__head">
+        <div className="brokers-card__text">
+          <h3 id={`request-${r.id}-title`} className="brokers-card__title">{r.client_name} <PhoneText value={r.client_phone} /></h3>
+          <p className="brokers-card__meta">{[r.project.name, r.broker.name, r.broker.company].filter(Boolean).join(' · ')}</p>
+          <p className="brokers-card__meta"><Num>{`${r.origin === 'portal' ? t('من بوابة الوسيط', 'From the broker’s portal') : t(`أرسله ${r.created_by ?? 'زميل'} للمراجعة`, `Sent for review by ${r.created_by ?? 'a colleague'}`)} · ${dayLabel(r.created_at, lang)}`}</Num></p>
+        </div>
+        {r.status === 'pending' && <div className="brokers-card__actions">
+          <Button tone={main ? 'main' : 'secondary'} icon={<icons.check />} fullWidth={narrow} aria-haspopup="dialog" onClick={onApprove}>{t('اعتماد', 'Approve')}</Button>
+          <Button tone="secondary" icon={<icons.close />} fullWidth={narrow} aria-haspopup="dialog" onClick={onReject}>{t('رفض', 'Reject')}</Button>
+        </div>}
+      </div>
+      {r.note && <Note>{t('ملاحظة', 'Note')}: {r.note}</Note>}
+      {r.status !== 'pending' && <Note><Num>{`${r.status === 'approved' ? t('اعتمده', 'Approved by') : t('رفضه', 'Rejected by')} ${r.reviewed_by ?? '—'} · ${dayLabel(r.reviewed_at, lang)}${r.decision_reason ? ` · ${r.decision_reason}` : ''}${r.review?.resolution === 'replace' ? ` · ${t('استُبدل تسجيل الوسيط السابق', 'the earlier broker’s registration was replaced')}` : ''}`}</Num></Note>}
+      {r.status === 'pending' && r.matches.length === 0 && <Note tone="warn">{t('لا يوجد عميل بهذا الرقم بعد. أضف العميل أولاً من العملاء، ثم ارجع لاعتماد الطلب.', 'No client has this number yet. Add the client first from Clients, then come back to approve.')}</Note>}
+      {r.status === 'pending' && r.matches.map((m) => m.client && (
+        <div key={m.client.id} className="brokers-sheet">
+          <p className="brokers-card__meta"><strong>{m.client.name ?? t('عميل', 'Client')}</strong></p>
+          <Flags m={m} />
+        </div>
+      ))}
+    </li>
+  );
+}
+
+function ApproveSheet({ r, rules, onClose, onDone }: { r: RegistrationRequest; rules: BrokerRules; onClose: () => void; onDone: () => void }) {
+  const { isAr, t } = useWords();
   const api = useContext(ReviewApiContext);
-  const [open, setOpen] = useState<'approve' | 'reject' | null>(null);
+  const form = useStandardForm();
   const [client, setClient] = useState(r.matches[0]?.client?.id ?? '');
   const [replace, setReplace] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<Failure | null>(null);
+  useEffect(() => { setReplace(false); }, [client]);
   const match = r.matches.find((m) => m.client?.id === client) ?? null;
   const flagged = !!match && (match.client_known_before || !match.phone_matches || match.other_brokers.length > 0);
   const needsReplace = !!match && match.other_brokers.length > 0 && !rules.multiple_brokers;
+  const blocked = !client ? t('اختر العميل.', 'Choose the client.')
+    : needsReplace && !replace ? t('للعميل وسيط واحد فقط: اختر إنهاء تسجيل الوسيط السابق.', 'A client has one broker only: choose to end the earlier broker’s registration.')
+      : undefined;
   const approve = async () => {
-    setBusy(true); setError('');
+    if (blocked || busy || !form.check()) return;
+    setBusy(true);
     try {
       await api.requestAction('request_approve', { id: r.id, client_id: client, reason, resolution: needsReplace && replace ? 'replace' : null });
-      setOpen(null); onChanged();
-    } catch (e) { setError(commerceError(e, isAr)); setBusy(false); }
+      setFailure(null);
+      onDone();
+    } catch (error) {
+      setFailure((c) => nextFailure(c, refusalText(error, isAr)));
+    } finally { setBusy(false); }
   };
-  return <li className="space-y-2 rounded-xl border border-[#e3ccb866] bg-white p-3 text-xs">
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className="min-w-[180px] flex-1">
-        <strong className="block text-sm text-[#6B4226]">{r.client_name} <bdi dir="ltr" className="text-xs font-normal text-charcoal/60">{r.client_phone}</bdi></strong>
-        <small className="block text-charcoal/60">{[r.project.name, r.broker.name, r.broker.company].filter(Boolean).join(' · ')}</small>
-      </span>
-      <span className="text-charcoal/70">{r.origin === 'portal' ? t('من بوابة الوسيط', 'From the broker’s portal') : t(`أرسله ${r.created_by ?? 'زميل'} للمراجعة`, `Sent for review by ${r.created_by ?? 'a colleague'}`)} · {dayText(r.created_at, isAr)}</span>
-      {r.status === 'pending' && <>
-        <button type="button" className="app-secondary" onClick={() => setOpen(open === 'approve' ? null : 'approve')}><BadgeCheck size={13} />{t('اعتماد', 'Approve')}</button>
-        <button type="button" className="app-secondary" onClick={() => setOpen(open === 'reject' ? null : 'reject')}><XCircle size={13} />{t('رفض', 'Reject')}</button>
-      </>}
-    </div>
-    {r.note && <p className="text-charcoal/70">{t('ملاحظة', 'Note')}: {r.note}</p>}
-    {r.status !== 'pending' && <p className="text-charcoal/60">{r.status === 'approved' ? t('اعتمده', 'Approved by') : t('رفضه', 'Rejected by')} {r.reviewed_by ?? '—'} · {dayText(r.reviewed_at, isAr)}{r.decision_reason ? ` · ${r.decision_reason}` : ''}
-      {r.review?.resolution === 'replace' ? ` · ${t('استُبدل تسجيل الوسيط السابق', 'the earlier broker’s registration was replaced')}` : ''}</p>}
-    {r.status === 'pending' && r.matches.length === 0 && <p className="rounded-lg bg-cream/40 p-2 text-charcoal/70">{t('لا يوجد عميل بهذا الرقم بعد. أضف العميل أولاً من العملاء، ثم ارجع لاعتماد الطلب.', 'No client has this number yet. Add the client first from Clients, then come back to approve.')}</p>}
-    {r.status === 'pending' && r.matches.length > 0 && <div className="space-y-2 rounded-lg bg-cream/40 p-2">
-      {r.matches.map((m) => m.client && <label key={m.client.id} className="flex items-start gap-2">
-        <input type="radio" name={`req-${r.id}`} checked={client === m.client.id} onChange={() => setClient(m.client!.id)} className="mt-1" />
-        <span className="flex-1"><strong>{m.client.name ?? t('عميل', 'Client')}</strong><Flags m={m} isAr={isAr} /></span>
-      </label>)}
-    </div>}
-    {open === 'approve' && <form className="space-y-2 rounded-lg border border-sand/60 p-2" onSubmit={(e) => { e.preventDefault(); void approve(); }}>
-      {needsReplace && <label className="flex items-center gap-2 text-amber-900"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-        {t('للعميل وسيط واحد فقط: إنهاء تسجيل الوسيط السابق واعتماد هذا الطلب.', 'A client has one broker only: end the earlier broker’s registration and approve this request.')}</label>}
-      <label className="grid gap-1">{flagged ? t('سبب الاعتماد (مطلوب)', 'Reason for approving (required)') : t('ملاحظة (اختيارية)', 'Note (optional)')}
-        <input className="form-input w-full text-xs" value={reason} maxLength={500} required={flagged} onChange={(e) => setReason(e.target.value)} /></label>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
-      <div className="flex gap-2">
-        <button type="submit" className="app-secondary" disabled={busy || !client || (flagged && !reason.trim()) || (needsReplace && !replace)}>{t('اعتماد التسجيل', 'Approve the registration')}</button>
-        <button type="button" className="app-secondary" onClick={() => setOpen(null)}>{t('تراجع', 'Back')}</button>
-      </div>
-    </form>}
-    {open === 'reject' && <ReasonForm isAr={isAr} label={t('سبب الرفض', 'Why is it rejected?')} action={t('رفض الطلب', 'Reject the request')}
-      onSubmit={async (why) => { await api.requestAction('request_reject', { id: r.id, reason: why }); setOpen(null); onChanged(); }} onClose={() => setOpen(null)} />}
-  </li>;
+  const options = r.matches.flatMap((m) => (m.client ? [{ value: m.client.id, label: m.client.name ?? t('عميل', 'Client') }] : []));
+  return (
+    <Overlay open onClose={() => { if (!busy) onClose(); }} title={`${t('اعتماد التسجيل', 'Approve the registration')} · ${r.client_name}`} closeBlocked={busy}
+      phonePresentation="full-screen"
+      primary={{ label: t('اعتماد التسجيل', 'Approve the registration'), busy, disabledReason: blocked, onClick: () => approve() }}
+      secondary={{ label: t('تراجع', 'Back'), onClick: () => { if (!busy) onClose(); } }}>
+      <StandardForm form={form} className="brokers-sheet" onSubmit={() => { void approve(); }}>
+        {failure && <FailureInView failure={failure} onClose={() => setFailure(null)} />}
+        {options.length === 0
+          ? <Note tone="warn">{t('لا يوجد عميل بهذا الرقم بعد. أضف العميل أولاً من العملاء، ثم ارجع لاعتماد الطلب.', 'No client has this number yet. Add the client first from Clients, then come back to approve.')}</Note>
+          : <div className="brokers-choice">
+            <span className="brokers-choice__label" aria-hidden="true">{t('العميل', 'Client')}</span>
+            <ChoiceButtons label={t('العميل', 'Client')} options={options} value={client} onChange={setClient} />
+          </div>}
+        {match && <Flags m={match} />}
+        {needsReplace && <Tick checked={replace} onChange={setReplace}
+          label={t('للعميل وسيط واحد فقط: إنهاء تسجيل الوسيط السابق واعتماد هذا الطلب.', 'A client has one broker only: end the earlier broker’s registration and approve this request.')} />}
+        <TextField label={flagged ? t('سبب الاعتماد (مطلوب)', 'Reason for approving (required)') : t('ملاحظة (اختيارية)', 'Note (optional)')}
+          value={reason} maxLength={500} required={flagged} onChange={setReason} dir="auto"
+          validate={(v) => (flagged && !v.trim() ? t('اكتب سبب الاعتماد.', 'Write the reason for approving.') : undefined)} />
+      </StandardForm>
+    </Overlay>
+  );
 }

@@ -10,11 +10,15 @@ export function StudioNav() {
   const s = useStudio();
   const canLibrary = useHas("marketing", "assets.library");
   const canDesigner = useHas("marketing", "designer.view");
+  const canBrochureMake = useHas("marketing", "studio.brochure_make");
+  const canBrochureRelease = useHas("marketing", "studio.brochure_release");
+  const canBrochures = canBrochureMake || canBrochureRelease;
   const items: [string, string][] = [
     ["/m/studio", s.text("الكاتب", "Writer")],
     ["/m/studio/profiles", s.text("ملفات الكتابة", "Writing profiles")],
     ["/m/studio/brand", s.text("الهوية", "Brand")],
     ...(canDesigner ? [["/m/studio/designer", s.text("المصمم", "Designer")] as [string, string]] : []),
+    ...(canBrochures ? [["/m/studio/brochures", s.text("البروشورات", "Brochures")] as [string, string]] : []),
   ];
   return (
     <nav className="sec-nav" aria-label={s.text("أقسام الاستوديو", "Studio sections")}>

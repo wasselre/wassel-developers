@@ -107,6 +107,7 @@ const DesignerHome = lazy(() => import('@/pages/Marketing/studio/designer/Design
 const DesignPage = lazy(() => import('@/pages/Marketing/studio/designer/DesignPage').then((m) => ({ default: m.DesignPage })));
 const DesignProfilesPage = lazy(() => import('@/pages/Marketing/studio/designer/DesignProfilesPage').then((m) => ({ default: m.DesignProfilesPage })));
 const DesignProfilePage = lazy(() => import('@/pages/Marketing/studio/designer/DesignProfilesPage').then((m) => ({ default: m.DesignProfilePage })));
+const BrochuresPage = lazy(() => import('@/pages/Marketing/studio/brochures/BrochuresPage').then((m) => ({ default: m.BrochuresPage })));
 const DesignLearnPage = lazy(() => import('@/pages/Marketing/studio/designer/DesignLearnPage').then((m) => ({ default: m.DesignLearnPage })));
 const ProjectFinderPage = lazy(() => import('@/pages/ProjectFinder/ProjectFinderPage'));
 const GeoReviewPage = lazy(() => import('@/pages/GeoReview/GeoReviewPage'));
@@ -616,6 +617,9 @@ export default function App() {
               <Route path="/m/studio/profiles/:profileId" element={<WritingProfilePage />} />
               <Route path="/m/studio/learn" element={<WriterLearnPage />} />
               <Route path="/m/studio/brand" element={<StudioBrandPage />} />
+            </Route>
+            <Route element={<RequirePageAccess pageId="marketing_brochures"><Outlet /></RequirePageAccess>}>
+              <Route path="/m/studio/brochures" element={<BrochuresPage />} />
             </Route>
             <Route element={<RequirePageAccess pageId="marketing_designer"><Outlet /></RequirePageAccess>}>
               <Route path="/m/studio/designer" element={<DesignerHome />} />

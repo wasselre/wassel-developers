@@ -38,6 +38,8 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_social: { kind: 'marketing', key: 'content.view', or: [['marketing', 'publishing.schedule']] },
   marketing_studio: { kind: 'marketing', key: 'studio.view' },
   marketing_designer: { kind: 'marketing', key: 'designer.view' },
+  // The brochure designer (AI-24): makers, and the people who release brochures to be sent.
+  marketing_brochures: { kind: 'marketing', key: 'studio.brochure_make', or: [['marketing', 'studio.brochure_release']] },
   marketing_library: { kind: 'marketing', key: 'assets.library' },
   marketing_results: { kind: 'marketing', key: 'performance.view' },
   // The workspace around the developer's journey (src/pages/Marketing/workspace/nav.ts).
@@ -45,7 +47,7 @@ export const PAGE_GRANTS: Record<string, PageGrant> = {
   marketing_readiness: { kind: 'marketing', key: 'overview.view' },
   marketing_projects: { kind: 'marketing', key: 'facts.view' },
   // The Studio tab: the requests (content.view), the writer and brand (studio.view) or the designer (designer.view).
-  marketing_make: { kind: 'marketing', key: 'content.view', or: [['marketing', 'studio.view'], ['marketing', 'designer.view']] },
+  marketing_make: { kind: 'marketing', key: 'content.view', or: [['marketing', 'studio.view'], ['marketing', 'designer.view'], ['marketing', 'studio.brochure_make'], ['marketing', 'studio.brochure_release']] },
   marketing_rules: { kind: 'marketing', key: 'rules.view' },
   settings_marketing: { kind: 'marketing', key: 'workspace.settings.view' },
   sales_workspace: { kind: 'sales' },

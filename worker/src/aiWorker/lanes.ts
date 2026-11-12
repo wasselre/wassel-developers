@@ -20,6 +20,8 @@ import { runOne as runDesignerOne, sweep as sweepDesigner } from '../studioDesig
 import { validateWriterEnvironment, writerAllows } from '../studioWriter/capability.js';
 import { transcriptionAllows, validateTranscriptionEnvironment } from '../transcription/capability.js';
 import { runTranscriptionOne, sweepTranscription } from '../transcription/lane.js';
+import { brochuresAllows, validateBrochuresEnvironment } from '../brochures/capability.js';
+import { runOne as runBrochureOne, sweep as sweepBrochures } from '../brochures/runner.js';
 import { runOne as runWriterOne, sweep as sweepWriter } from '../studioWriter/runner.js';
 
 export type LaneKey = 'fileAi' | 'transcription' | 'studioDesigner' | 'brochures' | 'writerBackup';
@@ -55,9 +57,7 @@ export interface AiLane {
   start(deps: LaneDeps): LaneRun;
 }
 
-const never = () => false;
 const ANTHROPIC = ['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY'] as const;
-const notBuilt = (key: string) => () => { throw new Error(`The ${key} lane is not built yet`); };
 
 export const LANES: readonly AiLane[] = [
   {
@@ -82,8 +82,10 @@ export const LANES: readonly AiLane[] = [
   },
   {
     // The brochure designer, ported from Marketers (plan AI-24).
-    key: 'brochures', feature: 'brochure_design', config: null, pending: 'AI-24', providerKeys: [],
-    validate: notBuilt('brochures'), allows: never, start: notBuilt('brochures'),
+    key: 'brochures', feature: 'brochure_design', config: 'studio-brochures.json', providerKeys: [ANTHROPIC],
+    validate: (env, profile, isolation) => { validateBrochuresEnvironment(env, profile as Parameters<typeof validateBrochuresEnvironment>[1], isolation as { application: string }); },
+    allows: brochuresAllows,
+    start: ({ sb, workerId }) => ({ runOne: () => runBrochureOne({ sb, workerId }), sweep: async () => { await sweepBrochures(sb); } }),
   },
   {
     // The writer's backup: only jobs moved to lane 'worker' after two Vercel timeouts (AI-12).

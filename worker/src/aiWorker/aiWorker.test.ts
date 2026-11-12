@@ -207,19 +207,19 @@ describe('egress', () => {
     expect(passes(`${origin}/rest/v1/files`)).toBe(true);
   });
 
-  it('lanes not built yet allow nothing and cannot start', () => {
-    for (const k of ['brochures']) {
-      expect(lane(k).config).toBeNull();
-      expect(lane(k).allows(new URL('https://api.anthropic.com/'), origin)).toBe(false);
-      expect(() => lane(k).start({ sb: {} as SupabaseClient, workerId: 'w' })).toThrow(/not built/);
-    }
+  it('every lane is built: each has its own capability file, and the new lanes reach only their own providers', () => {
+    for (const l of LANES) expect(l.config).toMatch(/\.json$/);
+    expect(lane('transcription').allows(new URL('https://api.anthropic.com/'), origin)).toBe(false);
+    expect(lane('transcription').allows(new URL('https://queue.fal.run/fal-ai/wizper'), origin)).toBe(true);
+    expect(lane('brochures').allows(new URL('https://queue.fal.run/'), origin)).toBe(false);
+    expect(lane('brochures').allows(new URL('https://api.anthropic.com/v1/messages'), origin)).toBe(true);
   });
 });
 
 describe('lane switches', () => {
   const configs = (over: Record<string, boolean>) => (name: string) => {
     if (name === 'isolation.json') return { application: 'wassel-developers' };
-    const scope = { 'file-ai.json': 'file-enrichment-only', 'studio-designer.json': 'designer-only', 'studio-writer.json': 'writer-only', 'transcription.json': 'transcription-only' }[name]!;
+    const scope = { 'file-ai.json': 'file-enrichment-only', 'studio-designer.json': 'designer-only', 'studio-writer.json': 'writer-only', 'transcription.json': 'transcription-only', 'studio-brochures.json': 'brochures-only' }[name]!;
     return { application: 'wassel-developers', activation: { enabled: over[name] ?? false, scope }, credentials: { providerKey: 'ANTHROPIC_API_KEY' } };
   };
   const all = { 'file-ai.json': true, 'studio-designer.json': true, 'studio-writer.json': true };

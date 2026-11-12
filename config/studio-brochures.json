@@ -1,0 +1,26 @@
+{
+  "application": "wassel-developers",
+  "purpose": "The Studio's brochure designer (plan AI-24): brochure profiles learned from the company's library of other brochures, and printed project brochures made from approved facts in the company's brand. A lane of the combined AI worker; the generic worker stays off.",
+  "apiPaths": [
+    "/api/marketing-studio"
+  ],
+  "activation": {
+    "enabled": false,
+    "scope": "brochures-only"
+  },
+  "credentials": {
+    "providerKey": "ANTHROPIC_API_KEY"
+  },
+  "feature": "brochure_design",
+  "models": {
+    "reader": "claude-sonnet-5-5",
+    "writer": "claude-opus-5-5"
+  },
+  "queue": {
+    "table": "mos_brochure_jobs",
+    "settingsTable": "mos_brochure_settings"
+  },
+  "egress": [
+    "https://api.anthropic.com"
+  ]
+}

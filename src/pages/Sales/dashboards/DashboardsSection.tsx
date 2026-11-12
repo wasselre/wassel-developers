@@ -6,6 +6,8 @@
  * client opens their timeline.
  */
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import './dashboardsStandard.css';
 import { useNavigate } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Check, Copy, Filter as FilterIcon, LayoutGrid, Loader2, Pencil, Plus, RefreshCw, Share2, Trash2, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -22,8 +24,8 @@ import { BlockEditor, BlockPicker, SettingsForm, useAdCampaigns } from './BlockL
 import CreateDashboard from './CreateDashboard';
 import { costPer, metaInsightsApi, type MetaSpend } from '@/lib/metaInsights/client';
 
-const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
-const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
+const num = (n: number, isAr: boolean) => n.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US');
+const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', {
   timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -170,8 +172,8 @@ function AdCosts({ card, res }: { card: CardSpec; res: CardResult }) {
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!spend?.covered || !spend.updated_at) return null;
   let fmt: Intl.NumberFormat;
-  try { fmt = new Intl.NumberFormat(isAr ? 'ar-SA' : 'en-US', { style: 'currency', currency: spend.currency || 'SAR', maximumFractionDigits: 2 }); }
-  catch { fmt = new Intl.NumberFormat(isAr ? 'ar-SA' : 'en-US', { maximumFractionDigits: 2 }); }
+  try { fmt = new Intl.NumberFormat(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { style: 'currency', currency: spend.currency || 'SAR', maximumFractionDigits: 2 }); }
+  catch { fmt = new Intl.NumberFormat(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: 2 }); }
   const money = (v: number | null) => (v == null ? '—' : fmt.format(v));
   const step = (k: string) => res.rows.find((r) => r.key === k)?.clients;
   const items: [string, string][] = [
@@ -295,7 +297,7 @@ function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec;
   return <section className="card p-4 space-y-4 border-2 border-copper/30">
     <label className="grid gap-1 text-xs font-semibold text-charcoal/70">{t('Card title', 'عنوان البطاقة')}
       <input className="form-input" maxLength={80} value={c.title} onChange={(e) => set({ title: e.target.value })} placeholder={t('What happened to last week’s new clients', 'ماذا حدث للعملاء الجدد الأسبوع الماضي')} /></label>
-    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('1. Which clients', '١. أي عملاء')}</legend>
+    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('1. Which clients', '1. أي عملاء')}</legend>
       <div className="flex flex-wrap gap-1.5">{(Object.keys(GROUPS) as GroupKind[]).map((k) => <button key={k} type="button" className={chip(c.group.kind === k)} onClick={() => set({ group: { ...c.group, kind: k } })}>{pair(GROUPS[k])}</button>)}</div>
       {c.group.kind === 'new_arrivals' && <div className="flex flex-wrap gap-1.5 text-xs">{(['any', 'whatsapp', 'call', 'created'] as const).map((ch) => <button key={ch} type="button" className={chip((c.group.channel ?? 'any') === ch)}
         onClick={() => set({ group: { ...c.group, channel: ch } })}>{{ any: t('Any first contact', 'أي تواصل أول'), whatsapp: t('First WhatsApp', 'أول واتساب'), call: t('First call', 'أول اتصال'), created: t('Added in the app', 'أضيف في النظام') }[ch]}</button>)}</div>}
@@ -317,16 +319,17 @@ function CardEditor({ initial, options, onSave, onCancel }: { initial: CardSpec;
         <div className="flex flex-wrap gap-1.5 mt-1">{options.owners.map((o) => <button key={o.id} type="button" className={chip(!!c.filters?.owners?.includes(o.id))}
           onClick={() => set({ filters: { ...c.filters, owners: toggle(c.filters?.owners, o.id) } })}>{o.name}</button>)}</div></details>}
     </fieldset>
-    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('2. When', '٢. متى')}</legend>
+    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('2. When', '2. متى')}</legend>
       <div className="flex flex-wrap items-center gap-1.5">{(['7d', '30d', '90d', 'custom'] as const).map((p) => <button key={p} type="button" className={chip(c.period.preset === p)} onClick={() => set({ period: { ...c.period, preset: p } })}>
-        {{ '7d': t('Last 7 days', 'آخر ٧ أيام'), '30d': t('Last 30 days', 'آخر ٣٠ يوماً'), '90d': t('Last 90 days', 'آخر ٩٠ يوماً'), custom: t('Dates…', 'تواريخ…') }[p]}</button>)}
-        {c.period.preset === 'custom' && <><input type="date" className="form-input w-auto" value={c.period.from?.slice(0, 10) ?? ''} onChange={(e) => set({ period: { ...c.period, from: e.target.value ? `${e.target.value}T00:00:00+03:00` : undefined } })} />
-          <input type="date" className="form-input w-auto" value={c.period.to?.slice(0, 10) ?? ''} onChange={(e) => set({ period: { ...c.period, to: e.target.value ? `${e.target.value}T23:59:59+03:00` : undefined } })} /></>}
+        {{ '7d': t('Last 7 days', 'آخر 7 أيام'), '30d': t('Last 30 days', 'آخر 30 يوماً'), '90d': t('Last 90 days', 'آخر 90 يوماً'), custom: t('Dates…', 'تواريخ…') }[p]}</button>)}
+        {c.period.preset === 'custom' && <span className="dash-std__dates">
+          <DatePicker label={t('From', 'من')} allowPast optional clearable value={c.period.from?.slice(0, 10) ?? ''} onChange={(v) => set({ period: { ...c.period, from: v ? `${v}T00:00:00+03:00` : undefined } })} />
+          <DatePicker label={t('To (included)', 'إلى (شامل)')} allowPast optional clearable value={c.period.to?.slice(0, 10) ?? ''} onChange={(v) => set({ period: { ...c.period, to: v ? `${v}T23:59:59+03:00` : undefined } })} /></span>}
       </div>
       <p className="text-[11px] text-charcoal/55">{c.group.kind === 'all' ? t('Activity in this period.', 'النشاط في هذه الفترة.')
         : t('Clients who joined the group in this period; their activity counts from the moment each one joined.', 'العملاء الذين انضموا للمجموعة في هذه الفترة؛ ويُحسب نشاط كل عميل من لحظة انضمامه.')}</p>
     </fieldset>
-    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('3. What to see', '٣. ماذا تريد أن ترى')}</legend>
+    <fieldset className="space-y-2"><legend className="text-xs font-semibold text-charcoal/70">{t('3. What to see', '3. ماذا تريد أن ترى')}</legend>
       <div className="flex flex-wrap gap-1.5">{(Object.keys(MEASURES) as Measure[]).map((m) => <button key={m} type="button" className={chip(c.measure === m)} onClick={() => setMeasure(m)}>{pair(MEASURES[m])}</button>)}</div>
       {BREAKDOWNS_FOR[c.measure].length > 1 && <div className="flex flex-wrap items-center gap-1.5 text-xs"><span className="text-charcoal/60">{t('By', 'حسب')}</span>
         {BREAKDOWNS_FOR[c.measure].map((b: Breakdown) => <button key={b} type="button" className={chip(c.breakdown === b)} onClick={() => set({ breakdown: b })}>{pair(BREAKDOWNS[b])}</button>)}</div>}
@@ -486,7 +489,7 @@ function ReadyDashboard({ d, period, api, slots, controls }: { d: CatalogDashboa
 
 // ------------------------------------------------------------------ the page
 const PERIODS: { key: PresetPeriod; en: string; ar: string }[] = [
-  { key: 'today', en: 'Today', ar: 'اليوم' }, { key: '7d', en: '7 days', ar: '٧ أيام' }, { key: '30d', en: '30 days', ar: '٣٠ يوماً' }, { key: '90d', en: '90 days', ar: '٩٠ يوماً' },
+  { key: 'today', en: 'Today', ar: 'اليوم' }, { key: '7d', en: '7 days', ar: '7 أيام' }, { key: '30d', en: '30 days', ar: '30 يوماً' }, { key: '90d', en: '90 days', ar: '90 يوماً' },
 ];
 const readLocal = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
   try { const v = localStorage.getItem(key) as T | null; return v && ok.includes(v) ? v : fallback; } catch { return fallback; }
@@ -593,10 +596,9 @@ export default function DashboardTabs({ api = dashboardsApi, slots = {} }: { api
       if (!p) { setRangeError(rangeFrom > rangeTo ? t('The start must be on or before the end.', 'يجب أن تكون البداية قبل النهاية أو في يومها.') : t(`Choose both days, at most ${MAX_RANGE_DAYS} days apart.`, `اختر اليومين، وبينهما ${MAX_RANGE_DAYS} يوم كحد أقصى.`)); return; }
       setPeriod(p); setRangeOpen(false);
     }}>
-      <label className="grid gap-1"><span className="text-charcoal/60">{t('From', 'من')}</span>
-        <input type="date" className="form-input w-auto" value={rangeFrom} max={rangeTo || undefined} onChange={(e) => { setRangeFrom(e.target.value); setRangeError(''); }} required /></label>
-      <label className="grid gap-1"><span className="text-charcoal/60">{t('To (included)', 'إلى (شامل)')}</span>
-        <input type="date" className="form-input w-auto" value={rangeTo} min={rangeFrom || undefined} onChange={(e) => { setRangeTo(e.target.value); setRangeError(''); }} required /></label>
+      <span className="dash-std__dates">
+        <DatePicker label={t('From', 'من')} allowPast value={rangeFrom} max={rangeTo || undefined} onChange={(v) => { setRangeFrom(v); setRangeError(''); }} />
+        <DatePicker label={t('To (included)', 'إلى (شامل)')} allowPast value={rangeTo} min={rangeFrom || undefined} onChange={(v) => { setRangeTo(v); setRangeError(''); }} /></span>
       <button type="submit" className="rounded-xl px-4 py-2 bg-copper text-white font-semibold">{t('Show', 'عرض')}</button>
       <button type="button" className="rounded-xl px-3 py-2 border border-sand" onClick={() => setRangeOpen(false)}>{t('Cancel', 'إلغاء')}</button>
       {rangeError && <span role="alert" className="text-red-700 basis-full">{rangeError}</span>}

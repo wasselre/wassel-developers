@@ -1,0 +1,4 @@
+/* The standard date pickers and choice pickers inside the dashboards (P2, P4): each keeps a readable width. */
+.dash-std__dates { display: grid; flex-basis: 100%; gap: var(--standard-space-8); min-width: 0; }
+@media (min-width: 768px) { .dash-std__dates { grid-template-columns: repeat(2, minmax(0, 280px)); } }
+.dash-std__pick { display: block; flex-basis: 100%; min-width: 0; max-width: 100%; font-size: var(--standard-text-16); }

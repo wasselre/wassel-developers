@@ -15,8 +15,8 @@ import { periodDays, type TabPeriod } from '@/lib/dashboards/catalog';
 
 const useAr = () => useAppStore((s) => s.language) === 'ar';
 const num = (n: number | null | undefined, isAr: boolean, digits = 0) => (n === null || n === undefined || !Number.isFinite(n) ? '—'
-  : n.toLocaleString(isAr ? 'ar-SA' : 'en-US', { maximumFractionDigits: digits }));
-const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
+  : n.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US', { maximumFractionDigits: digits }));
+const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', {
   timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const Loading = () => <p className="text-sm text-charcoal/60 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /></p>;
@@ -62,7 +62,7 @@ export function OrganicSummary() {
   if (!rows) return <Loading />;
   if (!rows.length) return <p className="text-sm text-charcoal/55">{t('No social accounts connected.', 'لا حسابات متصلة.')}</p>;
   return <div className="space-y-2"><div className="overflow-x-auto"><table className="w-full text-sm">
-    <thead><tr className="text-xs text-charcoal/55">{[t('Account', 'الحساب'), t('Followers', 'المتابعون'), t('This week', 'هذا الأسبوع'), t('Reach, 30 days', 'الوصول ٣٠ يوماً'), t('Views, 30 days', 'المشاهدات ٣٠ يوماً')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
+    <thead><tr className="text-xs text-charcoal/55">{[t('Account', 'الحساب'), t('Followers', 'المتابعون'), t('This week', 'هذا الأسبوع'), t('Reach, 30 days', 'الوصول 30 يوماً'), t('Views, 30 days', 'المشاهدات 30 يوماً')].map((h) => <th key={h} className="text-start font-semibold py-1 px-1">{h}</th>)}</tr></thead>
     <tbody>{rows.map((a) => <tr key={a.account_id} className="border-t border-sand/40">
       <td className="py-1.5 px-1"><span className="font-semibold text-chocolate">{isAr ? a.label_ar : a.label_en}</span><span className="block text-[11px] text-charcoal/50" dir="ltr">{a.platform}{a.handle ? ` · @${a.handle}` : ''}</span></td>
       <td className="px-1 tabular-nums">{num(a.followers, isAr)}</td>

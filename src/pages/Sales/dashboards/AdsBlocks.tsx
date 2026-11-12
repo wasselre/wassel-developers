@@ -33,7 +33,7 @@ export function useAds(api: DashboardsApi, period: TabPeriod, campaign: string |
 
 export function useFmt() {
   const isAr = useAppStore((s) => s.language) === 'ar';
-  const loc = isAr ? 'ar-SA' : 'en-US';
+  const loc = isAr ? 'ar-SA-u-nu-latn' : 'en-US';
   const num = (n: number | null | undefined, d = 0) => (n == null || !Number.isFinite(n) ? '—' : n.toLocaleString(loc, { maximumFractionDigits: d }));
   const money = (n: number | null | undefined, currency: string | null) => {
     if (n == null || !Number.isFinite(n)) return '—';
@@ -103,7 +103,7 @@ export function AdsOverview({ period, api = dashboardsApi, campaign = null }: { 
         {!d.campaigns.length && <p className="text-sm text-charcoal/55">{t('No campaign spent in this period.', 'لا حملة صرفت في هذه الفترة.')}</p>}</div>
       <p className="text-[11px] text-charcoal/50">{t(
         `Meta's numbers updated ${d.updated_at ? new Date(d.updated_at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' }) : '—'}; days ${d.from} to ${d.to}, compared with ${d.before_from} to ${d.before_to}. Conversations are Meta's count; leads are the people the app recorded from the ad on WhatsApp.`,
-        `آخر تحديث لأرقام Meta ${d.updated_at ? new Date(d.updated_at).toLocaleString('ar-SA', { timeZone: 'Asia/Riyadh' }) : '—'}؛ الأيام ${d.from} إلى ${d.to} مقارنة بـ ${d.before_from} إلى ${d.before_to}. المحادثات من عدّ Meta؛ والعملاء هم من سجلهم التطبيق من الإعلان على واتساب.`)}</p>
+        `آخر تحديث لأرقام Meta ${d.updated_at ? new Date(d.updated_at).toLocaleString('ar-SA-u-nu-latn', { timeZone: 'Asia/Riyadh' }) : '—'}؛ الأيام ${d.from} إلى ${d.to} مقارنة بـ ${d.before_from} إلى ${d.before_to}. المحادثات من عدّ Meta؛ والعملاء هم من سجلهم التطبيق من الإعلان على واتساب.`)}</p>
     </div>;
   }}</Shell>;
 }
@@ -129,7 +129,7 @@ export function AdsPerAd({ period, api = dashboardsApi, campaign = null }: { per
         <td className="px-1 tabular-nums">{money(per(a.spend, a.leads), cur)}</td><td className="px-1 tabular-nums">{num(a.booked)}</td>
       </tr>)}</tbody></table></div>
       {!d.ads.length && <p className="text-sm text-charcoal/55">{t('No ad spent in this period.', 'لا إعلان صرف في هذه الفترة.')}</p>}
-      <p className="text-[11px] text-charcoal/50">{t('Green: the lowest cost per lead. Amber: spent 20 or more with no conversation or lead.', 'الأخضر: أقل تكلفة لكل عميل. الأصفر: صرف ٢٠ أو أكثر بلا محادثة ولا عميل.')}</p></div>;
+      <p className="text-[11px] text-charcoal/50">{t('Green: the lowest cost per lead. Amber: spent 20 or more with no conversation or lead.', 'الأخضر: أقل تكلفة لكل عميل. الأصفر: صرف 20 أو أكثر بلا محادثة ولا عميل.')}</p></div>;
   }}</Shell>;
 }
 
@@ -144,7 +144,7 @@ export function AdsDaily({ period, api = dashboardsApi, campaign = null }: { per
       return <p className="text-sm">{money(x.spend, d.currency)} · {num(x.conversations)} {t('conversations', 'محادثة')} · {num(x.leads)} {t('leads', 'عميل')}</p>;
     }
     return <div className="space-y-1.5">{d.daily.map((x) => <div key={x.day} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-2 text-sm">
-      <span className="text-xs text-charcoal/60">{new Date(`${x.day}T12:00:00+03:00`).toLocaleDateString(isAr ? 'ar-SA' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+      <span className="text-xs text-charcoal/60">{new Date(`${x.day}T12:00:00+03:00`).toLocaleDateString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
       <span className="h-2.5 rounded-full bg-sand/40 overflow-hidden"><span className="block h-full bg-copper" style={{ width: `${Math.round((x.spend / max) * 100)}%` }} /></span>
       <span className="text-xs tabular-nums whitespace-nowrap"><b>{money(x.spend, d.currency)}</b> · {num(x.conversations)} {t('conv.', 'محادثة')} · {num(x.leads)} {t('leads', 'عميل')}</span>
     </div>)}</div>;

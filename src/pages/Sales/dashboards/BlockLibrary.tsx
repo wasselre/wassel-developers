@@ -5,6 +5,9 @@
  * added later, and for one block's own filter on a mixed dashboard.
  */
 import { useEffect, useState } from 'react';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { Pick } from '@/pages/Sales/Collections/collectionsStandard';
+import './dashboardsStandard.css';
 import { Check, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AdCampaign, DashboardOptions, DashboardsApi, Measure } from '@/lib/dashboards/client';
@@ -63,7 +66,7 @@ export function BlockPicker({ type, selected, onToggle, available, full }: {
       })}</div>
     </section>;
   })}
-    {full && <p className="text-xs text-charcoal/55">{t('A dashboard holds up to 24 blocks.', 'اللوحة تتسع لـ ٢٤ بطاقة كحد أقصى.')}</p>}
+    {full && <p className="text-xs text-charcoal/55">{t('A dashboard holds up to 24 blocks.', 'اللوحة تتسع لـ 24 بطاقة كحد أقصى.')}</p>}
   </div>;
 }
 
@@ -82,7 +85,7 @@ export function useAdCampaigns(api: DashboardsApi, enabled: boolean) {
 }
 
 const PERIODS: { key: PresetPeriod; en: string; ar: string }[] = [
-  { key: 'today', en: 'Today', ar: 'اليوم' }, { key: '7d', en: '7 days', ar: '٧ أيام' }, { key: '30d', en: '30 days', ar: '٣٠ يوماً' }, { key: '90d', en: '90 days', ar: '٩٠ يوماً' },
+  { key: 'today', en: 'Today', ar: 'اليوم' }, { key: '7d', en: '7 days', ar: '7 أيام' }, { key: '30d', en: '30 days', ar: '30 يوماً' }, { key: '90d', en: '90 days', ar: '90 يوماً' },
 ];
 
 function PeriodChoice({ value, onChange }: { value: TabPeriod; onChange: (p: TabPeriod) => void }) {
@@ -101,9 +104,9 @@ function PeriodChoice({ value, onChange }: { value: TabPeriod; onChange: (p: Tab
     <button type="button" aria-expanded={open} className={chip(value.startsWith('range:'))} onClick={() => { const d = periodDays(value); setFrom(d.from); setTo(d.to); setError(''); setOpen((v) => !v); }}>
       {value.startsWith('range:') ? <span dir="ltr">{periodDays(value).from} → {periodDays(value).to}</span> : t('Dates…', 'تواريخ…')}</button>
     {open && <span className="flex flex-wrap items-center gap-1.5 basis-full">
-      <input type="date" aria-label={t('From', 'من')} className="form-input w-auto text-xs" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setError(''); }} />
-      <span className="text-charcoal/50">→</span>
-      <input type="date" aria-label={t('To (included)', 'إلى (شامل)')} className="form-input w-auto text-xs" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setError(''); }} />
+      <span className="dash-std__dates">
+        <DatePicker label={t('From', 'من')} allowPast value={from} max={to || undefined} onChange={(v) => { setFrom(v); setError(''); }} />
+        <DatePicker label={t('To (included)', 'إلى (شامل)')} allowPast value={to} min={from || undefined} onChange={(v) => { setTo(v); setError(''); }} /></span>
       <button type="button" className="rounded-lg px-3 py-1 bg-copper text-white text-xs font-semibold" onClick={apply}>{t('Apply', 'تطبيق')}</button>
       {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
     </span>}
@@ -137,11 +140,10 @@ export function SettingsForm({ settings, onChange, filters, options, campaigns, 
       {owners.map((o) => <button key={o.id} type="button" className={chip(!!settings.owners?.includes(o.id))} onClick={() => set({ owners: toggle(settings.owners, o.id) })}>{o.name}</button>)}
       {!options && <span className="text-charcoal/50">{t('Loading…', 'جارٍ التحميل…')}</span>}</span>)}
     {filters.includes('campaign') && row('campaign', ['Which Meta campaign?', 'أي حملة في Meta؟'], ['Campaign', 'الحملة'], <span className="flex flex-wrap items-center gap-1.5">
-      <select className="form-input w-auto text-xs" value={settings.campaign ?? ''} aria-label={t('Campaign', 'الحملة')} onChange={(e) => pickCampaign(e.target.value)}>
-        <option value="">{t('Every campaign', 'كل الحملات')}</option>
-        {settings.campaign && !chosen && <option value={settings.campaign}>{settings.campaign_name ?? settings.campaign}</option>}
-        {(campaigns ?? []).map((c) => <option key={c.meta_id} value={c.meta_id}>{c.name ?? c.meta_id}{c.status === 'ACTIVE' ? '' : ` (${t('stopped', 'متوقفة')})`}</option>)}
-      </select>
+      <span className="dash-std__pick"><Pick label={t('Campaign', 'الحملة')} recentKey="dashboard-campaign" value={settings.campaign ?? ''} onChange={pickCampaign} searchPlaceholder={t('Campaign name', 'اسم الحملة')}
+        options={[{ value: '', label: t('Every campaign', 'كل الحملات') },
+          ...(settings.campaign && !chosen ? [{ value: settings.campaign, label: settings.campaign_name ?? settings.campaign }] : []),
+          ...(campaigns ?? []).map((c) => ({ value: c.meta_id, label: `${c.name ?? c.meta_id}${c.status === 'ACTIVE' ? '' : ` (${t('stopped', 'متوقفة')})`}` }))]} /></span>
       {campaigns === null && <span className="text-charcoal/50">{t('Loading campaigns…', 'جارٍ تحميل الحملات…')}</span>}
       {settings.campaign && <span className="text-[11px] text-charcoal/55">{(settings.campaign_tags?.length ?? 0)
         ? t(`${settings.campaign_tags!.length} linked ads count its people`, `${settings.campaign_tags!.length} إعلانات مربوطة تحسب عملاءها`)

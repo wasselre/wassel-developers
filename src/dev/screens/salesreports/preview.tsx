@@ -5,6 +5,10 @@ import { CollectionsApiContext } from '@/lib/commerce/collections';
 import { useAccessStore } from '@/lib/access/useAccess';
 import CollectionsPage from '@/pages/Sales/Collections/CollectionsPage';
 import LogRequestFlow from '@/pages/Sales/requests/LogRequestFlow';
+import DashboardTabs, { type Slots } from '@/pages/Sales/dashboards/DashboardsSection';
+import { AdsDaily, AdsOverview, AdsPerAd } from '@/pages/Sales/dashboards/AdsBlocks';
+import { KeyMarketing, KeySales, KeyService } from '@/pages/Sales/dashboards/KeyBlocks';
+import { recordingDashboardsApi } from './dashboardsFixture';
 import { SalesReportPanel } from '@/pages/Sales/salesReports/SalesReports';
 import type { SalesData } from '@/pages/Sales/salesReports/metrics';
 import { useAppStore } from '@/stores/appStore';
@@ -21,7 +25,8 @@ if (!import.meta.env.DEV) throw new Error('The Sales collections and reports des
 /*
  * The real Sales «التحصيل» (CollectionsPage) on labelled sample data.
  *   ?screen=collections|log-request              «التحصيل» (default), the Sales tools «تسجيل طلب غير مجاب» client step,
- *                                                sales-results = the home page's «نتائج المبيعات» (SalesReportPanel)
+ *                                                sales-results = the home page's «نتائج المبيعات» (SalesReportPanel),
+ *                                                dashboards = the home page's dashboard tabs (DashboardTabs) with sample blocks
  *   ?status=loading|empty|failed|no-access       the other states (S1–S4)
  *   ?role=manager|agent|viewer|rules             what the person may do (manager by default):
  *                                                agent = own instalments, records payments, no deals;
@@ -67,6 +72,14 @@ useAppStore.setState({
 } as never);
 
 const sales = sampleSalesData();
+const dashApi = recordingDashboardsApi(calls);
+const placeholder = (label: string) => () => <p className="salesreports-preview__note">{label} · {'بيانات تجريبية'}</p>;
+const slots: Slots = {
+  sales_results: () => <SalesResults isAr={params.get('lang') !== 'en'} />, calls: placeholder('تقرير المكالمات'), whatsapp: placeholder('تقرير واتساب'), waiting: placeholder('ينتظر رداً'),
+  key_service: (p) => <KeyService period={p} api={dashApi} />, key_sales: (p) => <KeySales period={p} api={dashApi} />, key_marketing: (p) => <KeyMarketing period={p} api={dashApi} />,
+  ads_overview: (p, o) => <AdsOverview period={p} api={dashApi} campaign={o?.campaign ?? null} />, ads_per_ad: (p, o) => <AdsPerAd period={p} api={dashApi} campaign={o?.campaign ?? null} />,
+  ads_daily: (p, o) => <AdsDaily period={p} api={dashApi} campaign={o?.campaign ?? null} />,
+};
 function SalesResults({ isAr }: { isAr: boolean }) {
   return <SalesReportPanel data={sales.data as unknown as SalesData} isAr={isAr} names={sales.names} projects={sales.projects} />;
 }
@@ -83,6 +96,7 @@ function Preview() {
             <Route path="*" element={screen === 'log-request'
               ? <LogRequestFlow onClose={() => calls.push({ name: 'close', args: [] })} />
               : screen === 'sales-results' ? <SalesResults isAr={isAr} />
+                : screen === 'dashboards' ? <DashboardTabs api={dashApi} slots={slots} />
                 : <CollectionsPage />} />
           </Routes>
         </BrowserRouter>

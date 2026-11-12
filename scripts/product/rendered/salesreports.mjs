@@ -9,7 +9,8 @@
  * the windows as saved views kept in the address, search over the loaded rows and its note, project filter, recording
  * a payment through its pop-up with Arabic-Indic digits and a receipt, the pinned line after it, refusals in plain
  * words, «عرض المزيد» from the server, roles, the reminders line and the five states; the client step's search
- * picker; the sales results' counters, filters, date pickers and drill-down pop-up). Exits 1 on failure.
+ * picker; the sales results' counters, filters, date pickers and drill-down pop-up; the dashboard tabs' new date
+ * pickers and choices). Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -436,6 +437,45 @@ async function checkSalesResults(page, origin, width, lang) {
   console.log(`ok ${label}: ${phone ? 'cards' : 'table'} for people, ${basics}; counters, riyals, a rep filter recounts and clearing restores, the standard date picker, the drill-down pop-up (50 a page, next page, search) and a record opening its page`);
 }
 
+/*
+ * The home page's dashboard tabs: this pass replaced their browser date boxes and dropdowns and their Arabic-Indic
+ * digits; the rest of the dashboard builder's look is later work, so only those, sideways scroll and the flows run
+ * through the new controls are checked here (not tap sizes or contrast of the untouched builder).
+ */
+async function checkDashboards(page, origin, width) {
+  const label = `salesreports-dashboards-${width}`;
+  await open(page, origin, width, '?screen=dashboards');
+  await page.getByText('العملاء المهتمون').first().waitFor({ state: 'visible' });
+  await settle(page, label);
+  const clean = async (step) => {
+    if (await page.locator('select, input[type="date"], input[type="datetime-local"], input[type="time"]').count()) throw new Error(`${step}: a browser dropdown or date box is on the screen`);
+    if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${step}: Arabic-Indic digits on screen`);
+    const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+    if (overflow.page > overflow.viewport) throw new Error(`${step}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+  };
+  await clean(label);
+  // The tab's «تواريخ…» opens two standard date pickers; «عرض» reads the numbers for exactly those days.
+  // A chosen range is remembered on the device, so the button shows either «تواريخ…» or the range.
+  await page.locator('button[aria-expanded]').filter({ hasText: /تواريخ…|→/ }).first().click();
+  const pickers = page.locator('.dash-std__dates .standard-date-picker');
+  await pickers.first().waitFor({ state: 'visible' });
+  if (await pickers.count() !== 2) throw new Error(`${label}: the period has ${await pickers.count()} date pickers, not 2`);
+  await pickers.nth(1).locator('.standard-picker-trigger').click();
+  const today = page.locator('.standard-date-choices__quick button').filter({ hasText: /^اليوم$/ }).first();
+  await today.waitFor({ state: 'visible' });
+  await today.click();
+  await today.waitFor({ state: 'detached' });
+  await clean(`${label}-range`);
+  await page.getByRole('button', { name: 'عرض', exact: true }).click();
+  await waitForCall(page, 'dashboards.keyNumbers', label, (c) => /T00:00:00\+03:00$/.test(c.args[0]) && /T23:59:59\+03:00$/.test(c.args[1]));
+  await page.locator('.dash-std__dates').waitFor({ state: 'detached' });
+  // The interested clients' project is now a standard choice; picking one reads that project's clients from page 1.
+  await page.getByRole('radio', { name: /مشروع تجريبي الأول/ }).or(page.getByRole('button', { name: /^مشروع تجريبي الأول/ })).first().click();
+  await waitForCall(page, 'dashboards.interested', label, (c) => c.args[0] === 0 && c.args[1] === 'p1');
+  await clean(`${label}-project`);
+  console.log(`ok ${label}: no browser date box or dropdown, Latin digits, no sideways scroll; the period's dates through the standard pickers (keyNumbers for whole Riyadh days), the interested clients' project through the standard choice (interested p1 from page 1)`);
+}
+
 const STATES = ['loading', 'empty', 'failed', 'no-access'];
 async function checkStatus(page, origin, width, status) {
   const label = `salesreports-collections-${width}-${status}`;
@@ -490,6 +530,7 @@ async function main() {
       for (const status of STATES) await checkStatus(page, server.origin, width, status);
       for (const lang of ['ar', 'en']) await checkLogRequest(page, server.origin, width, lang);
       for (const lang of ['ar', 'en']) await checkSalesResults(page, server.origin, width, lang);
+      await checkDashboards(page, server.origin, width);
     }
     if (errors.length) throw new Error(`the page threw: ${errors.slice(0, 3).join(' | ')}`);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

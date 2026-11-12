@@ -58,7 +58,7 @@ export default function CreateDashboard({ api, options, available, renderBlock, 
     try { await onCreate(name.trim(), chosen, settings); } finally { setBusy(false); }
   };
   const count = step === 4 ? items.length : picked.size;
-  const createLabel = busy ? t('Creating…', 'جارٍ الإنشاء…') : t(`Create (${count} blocks)`, `إنشاء اللوحة (${count.toLocaleString('ar-SA')} بطاقة)`);
+  const createLabel = busy ? t('Creating…', 'جارٍ الإنشاء…') : t(`Create (${count} blocks)`, `إنشاء اللوحة (${count.toLocaleString('ar-SA-u-nu-latn')} بطاقة)`);
   const reviewFilters = filtersOf(items);
   return <section className="rounded-2xl border-2 border-copper/30 bg-white p-4 sm:p-5 space-y-4" aria-label={t('New dashboard', 'لوحة جديدة')}>
     <div className="flex items-center gap-3">

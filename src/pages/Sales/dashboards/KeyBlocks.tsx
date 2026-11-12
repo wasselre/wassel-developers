@@ -5,6 +5,8 @@
  * chats open in the app's chat pop-up. Test numbers are never counted (docs/sales/ignored-clients.md).
  */
 import { useEffect, useState, type ReactNode } from 'react';
+import { Pick } from '@/pages/Sales/Collections/collectionsStandard';
+import './dashboardsStandard.css';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, RefreshCw, X } from 'lucide-react';
 import { dashboardsApi, type DashboardsApi, type DrillKey, type DrillRow, type InterestedActivity, type InterestedPage, type KeyNumbers, type KeyWindow } from '@/lib/dashboards/client';
@@ -16,7 +18,7 @@ import { AdsPerAd, useAds, useFmt } from './AdsBlocks';
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const pct = (a: number, b: number) => (b ? (a / b) * 100 : null);
-const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', {
+const when = (iso: string | null | undefined, isAr: boolean) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', {
   timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 const RECORD_STATUS: Record<string, [string, string]> = {
   scheduled: ['Booked', 'مجدول'], confirmed: ['Confirmed', 'مؤكد'], rescheduled: ['Rescheduled', 'معاد جدولته'], completed: ['Done', 'منتهي'],
@@ -189,8 +191,8 @@ export function KeyService({ period, api = dashboardsApi }: { period: TabPeriod;
 
 // ------------------------------------------------------------------ sales
 const ACTIVITY: { key: InterestedActivity; en: string; ar: string }[] = [
-  { key: 'any', en: 'Any time', ar: 'أي وقت' }, { key: '24h', en: 'Last 24 hours', ar: 'آخر ٢٤ ساعة' }, { key: '7d', en: 'Last 7 days', ar: 'آخر ٧ أيام' },
-  { key: '30d', en: 'Last 30 days', ar: 'آخر ٣٠ يوماً' }, { key: 'older', en: 'Over 30 days ago', ar: 'أقدم من ٣٠ يوماً' }, { key: 'none', en: 'No activity', ar: 'بلا نشاط' },
+  { key: 'any', en: 'Any time', ar: 'أي وقت' }, { key: '24h', en: 'Last 24 hours', ar: 'آخر 24 ساعة' }, { key: '7d', en: 'Last 7 days', ar: 'آخر 7 أيام' },
+  { key: '30d', en: 'Last 30 days', ar: 'آخر 30 يوماً' }, { key: 'older', en: 'Over 30 days ago', ar: 'أقدم من 30 يوماً' }, { key: 'none', en: 'No activity', ar: 'بلا نشاط' },
 ];
 const NEXT: Record<string, [string, string]> = { call: ['Call', 'اتصال'], whatsapp: ['WhatsApp', 'واتساب'], visit: ['Visit', 'زيارة'], meeting: ['Meeting', 'اجتماع'], email: ['Email', 'بريد'] };
 
@@ -214,11 +216,9 @@ function InterestedList({ api }: { api: DashboardsApi }) {
   return <div className="rounded-xl bg-white border border-sand/50 p-3 space-y-2">
     <b className="text-sm text-chocolate">{t(`Interested clients (${data.total} of ${data.all})`, `العملاء المهتمون (${num(data.total)} من ${num(data.all)})`)}</b>
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <label className="flex items-center gap-1.5"><span className="text-charcoal/60">{t('Project', 'المشروع')}</span>
-        <select className="form-input w-auto py-1 text-xs" value={project ?? ''} onChange={(e) => { setProject(e.target.value || null); setPage(1); }}>
-          <option value="">{t('All projects', 'كل المشاريع')}</option>
-          {options.map((o) => <option key={o.id} value={o.id}>{o.name} ({num(o.clients)})</option>)}
-        </select></label>
+      <span className="dash-std__pick basis-full"><Pick label={t('Project', 'المشروع')} recentKey="dashboard-interested-project" value={project ?? ''} onChange={(v) => { setProject(v || null); setPage(1); }}
+        searchPlaceholder={t('Project name', 'اسم المشروع')}
+        options={[{ value: '', label: t('All projects', 'كل المشاريع') }, ...options.map((o) => ({ value: o.id, label: `${o.name} (${num(o.clients)})` }))]} /></span>
       <span className="text-charcoal/60">{t('Last activity', 'آخر نشاط')}</span>
       {ACTIVITY.map((a) => <button key={a.key} type="button" onClick={() => { setActivity(a.key); setPage(1); }}
         className={`rounded-full px-2.5 py-1 border ${activity === a.key ? 'bg-chocolate text-white border-chocolate' : 'bg-white border-sand'}`}>{isAr ? a.ar : a.en}</button>)}
@@ -256,7 +256,7 @@ export function KeySales({ period, api = dashboardsApi }: { period: TabPeriod; a
     { label: t('Appointments', 'مواعيد'), value: num(n.booked), change: <Change now={n.booked} before={b.booked} kind="percent" />, sub: t(`before: ${b.booked}`, `قبلها: ${num(b.booked)}`), open: { initial: 'booked', keys: results } },
     { label: t('Visits', 'زيارات'), value: num(n.visited), change: <Change now={n.visited} before={b.visited} kind="percent" />, sub: t(`before: ${b.visited}`, `قبلها: ${num(b.visited)}`), open: { initial: 'visited', keys: results } },
     { label: t('Reservations', 'حجوزات'), value: num(n.reserved), change: <Change now={n.reserved} before={b.reserved} kind="percent" />, sub: t(`before: ${b.reserved}`, `قبلها: ${num(b.reserved)}`), open: { initial: 'reserved', keys: results } },
-    { label: t('Closed won', 'مغلق ناجح'), value: num(n.closed), change: <Change now={n.closed} before={b.closed} kind="percent" />, sub: t('stage changes since 16 Oct', 'تغيّرات المرحلة منذ ١٦ أكتوبر'), open: { initial: 'closed', keys: results } },
+    { label: t('Closed won', 'مغلق ناجح'), value: num(n.closed), change: <Change now={n.closed} before={b.closed} kind="percent" />, sub: t('stage changes since 16 Oct', 'تغيّرات المرحلة منذ 16 أكتوبر'), open: { initial: 'closed', keys: results } },
   ];
   return <div className="space-y-3">
     <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">{tiles.map((x) => <Tile key={x.label} label={x.label} value={x.value} change={x.change} sub={x.sub}
@@ -280,11 +280,8 @@ export function KeyMarketing({ period, api = dashboardsApi }: { period: TabPerio
   const best = (ranked(2).length ? ranked(2) : ranked(1)).slice(0, 3);
   const flip = (k: 'leads' | 'ads') => setOpen((x) => (x === k ? null : k));
   return <div className="space-y-3">
-    <label className="flex items-center gap-2 text-xs"><span className="text-charcoal/60">{t('Campaign', 'الحملة')}</span>
-      <select className="form-input w-auto py-1 text-xs" value={campaign ?? ''} onChange={(e) => setCampaign(e.target.value || null)}>
-        <option value="">{t('All campaigns', 'كل الحملات')}</option>
-        {(data.campaign_options ?? []).map((c) => <option key={c.meta_id} value={c.meta_id}>{c.name ?? c.meta_id}{c.status === 'ACTIVE' ? '' : ` (${t('paused', 'متوقفة')})`}</option>)}
-      </select></label>
+    <span className="dash-std__pick"><Pick label={t('Campaign', 'الحملة')} recentKey="dashboard-ads-campaign" value={campaign ?? ''} onChange={(v) => setCampaign(v || null)} searchPlaceholder={t('Campaign name', 'اسم الحملة')}
+      options={[{ value: '', label: t('All campaigns', 'كل الحملات') }, ...(data.campaign_options ?? []).map((c) => ({ value: c.meta_id, label: `${c.name ?? c.meta_id}${c.status === 'ACTIVE' ? '' : ` (${t('paused', 'متوقفة')})`}` }))]} /></span>
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
       <Tile label={t('Leads from ads', 'العملاء من الإعلانات')} value={num(n.leads)} change={<Change now={n.leads} before={b.leads} kind="percent" />} sub={t(`${n.new_clients} new`, `${num(n.new_clients)} جدد`)}
         active={open === 'leads'} onOpen={() => flip('leads')} />

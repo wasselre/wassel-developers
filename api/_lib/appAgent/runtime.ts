@@ -179,13 +179,28 @@ export async function deliverAgentOnce(svc: SupabaseClient): Promise<{
 }
 
 /**
- * One round of the database timer (app-wa-agent-tick, migration 20261112500004), which replaces the
- * retired Fly polling worker (worker/src/appWhatsAppAgent). Turns first: claim and run them until
- * the turn budget is spent, then due follow-up rounds become deliveries, then deliveries go out
- * one at a time until none is ready or one has to wait. Whatever is left waits for the next tick,
- * which the timer sends only while app_wa_agent_due() says there is work.
+ * The tick's clock (agent-turn's maxDuration is 120 s). Everything is measured from the request's
+ * start: a turn is claimed only while a whole turn (config deadlineMs) plus a margin still fits
+ * before TICK_DEADLINE_MS, and a delivery is started only with DELIVERY_MIN_MS left, so the tick
+ * never starts work the function would be cut off in.
  */
-export async function runAgentTick(svc: SupabaseClient, options: { turnBudgetMs?: number; deliveryBudgetMs?: number; now?: () => number; runTurn?: typeof runClaimedAgent; deliver?: typeof deliverAgentOnce } = {}): Promise<{
+export const TICK_DEADLINE_MS = 100_000;
+export const TURN_MARGIN_MS = 5_000;
+export const DELIVERY_MIN_MS = 30_000;
+/** While sending is switched off, the timer is told not to post for deliveries or follow-ups this long. */
+export const SENDING_REST_SECONDS = 300;
+
+/**
+ * One round of the database timer (app-wa-agent-tick, migration 20261112500004), which replaces the
+ * retired Fly polling worker (worker/src/appWhatsAppAgent). With sending on, due follow-up rounds
+ * become deliveries and the replies already waiting go out first; then one turn at a time, each
+ * followed at once by a delivery round, so a reply is sent as soon as its turn commits and never
+ * waits behind other chats' turns. A delivery round sends until none is ready or one has to wait.
+ * With sending off, turns still run and the database is told to rest the delivery and follow-up
+ * part of app_wa_agent_due() (app_wa_agent_tick_rest), so the timer does not post every 5 seconds
+ * for work this deployment will not do. Whatever is left waits for the next tick.
+ */
+export async function runAgentTick(svc: SupabaseClient, options: { startedAt?: number; deadlineMs?: number; turnMs?: number; now?: () => number; runTurn?: typeof runClaimedAgent; deliver?: typeof deliverAgentOnce } = {}): Promise<{
     turns: number;
     failed: number;
     delivered: number;
@@ -195,9 +210,31 @@ export async function runAgentTick(svc: SupabaseClient, options: { turnBudgetMs?
     const now = options.now ?? Date.now;
     const runTurn = options.runTurn ?? runClaimedAgent;
     const deliver = options.deliver ?? deliverAgentOnce;
-    const turnsUntil = now() + (options.turnBudgetMs ?? 45_000);
+    const endsAt = (options.startedAt ?? now()) + (options.deadlineMs ?? TICK_DEADLINE_MS);
+    const turnNeeds = (options.turnMs ?? config.deadlineMs) + TURN_MARGIN_MS;
+    const left = () => endsAt - now();
+    const sending = config.sendingEnabled && whatsapp.sendingEnabled;
     let turns = 0, failed = 0, delivered = 0;
-    while (now() < turnsUntil) {
+    let stopped: string | undefined;
+    const deliveries = async (): Promise<string> => {
+        for (;;) {
+            if (left() < DELIVERY_MIN_MS)
+                return 'time_budget';
+            const result = await deliver(svc);
+            if (!result.sent)
+                return result.reason ?? 'no_delivery';
+            delivered += 1;
+        }
+    };
+    if (sending) {
+        await rpc(svc, 'app_wa_agent_followup_tick');
+        stopped = await deliveries();
+    }
+    for (;;) {
+        if (left() < turnNeeds) {
+            stopped = stopped === undefined || stopped === 'no_delivery' ? 'time_budget' : stopped;
+            break;
+        }
         const job = await rpc<{ id: string; token: string } | null>(svc, 'app_wa_agent_claim');
         if (!job)
             break;
@@ -211,18 +248,15 @@ export async function runAgentTick(svc: SupabaseClient, options: { turnBudgetMs?
             console.error('[appAgent] tick turn failed:', error instanceof Error ? error.message : String(error));
             await rpc(svc, 'app_wa_agent_fail', { p_job: job.id, p_token: job.token }).catch(() => { });
         }
+        if (sending)
+            stopped = await deliveries();
     }
-    if (!config.sendingEnabled || !whatsapp.sendingEnabled)
+    if (!sending) {
+        // Older databases lack the rest: then the timer keeps posting, as before, and nothing else changes.
+        await rpc(svc, 'app_wa_agent_tick_rest', { p_seconds: SENDING_REST_SECONDS }).catch(() => { });
         return { turns, failed, delivered, stopped: 'sending_inactive' };
-    await rpc(svc, 'app_wa_agent_followup_tick');
-    const deliveriesUntil = now() + (options.deliveryBudgetMs ?? 45_000);
-    while (now() < deliveriesUntil) {
-        const result = await deliver(svc);
-        if (!result.sent)
-            return { turns, failed, delivered, stopped: result.reason };
-        delivered += 1;
     }
-    return { turns, failed, delivered, stopped: 'time_budget' };
+    return { turns, failed, delivered, stopped };
 }
 
 /** What the Try it panel shows. Nothing here is a message: no row of this reaches a chat. */

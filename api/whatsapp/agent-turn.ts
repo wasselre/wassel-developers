@@ -18,6 +18,8 @@ import { authorized, bodyOf, respond, tickAuthorized, uuid } from '../_lib/appAg
  */
 export const config = { runtime: 'nodejs', maxDuration: 120 };
 async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // The tick's time budget counts from here, not from when its work begins.
+    const startedAt = Date.now();
     if (req.method !== 'POST')
         return respond(res, 405, { error: 'Method not allowed' });
     const runner = authorized(req);
@@ -45,7 +47,7 @@ async function handler(req: IncomingMessage, res: ServerResponse): Promise<void>
     const svc = getServiceSupabase();
     try {
         if (body.action === 'tick')
-            return respond(res, 200, await runAgentTick(svc));
+            return respond(res, 200, await runAgentTick(svc, { startedAt }));
         return respond(res, 200, body.action === 'deliver' ? await deliverAgentOnce(svc) : await runClaimedAgent(svc, { id: body.job_id as string, token: body.token as string }));
     }
     catch {

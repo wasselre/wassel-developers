@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { Button } from './Button';
 import { StatusChip, type StatusTone } from './Chips';
 import { Tick } from './Field';
@@ -8,6 +8,7 @@ import { formatDate } from './dates';
 import { money, number } from './format';
 import { standardDirection, useStandardLanguage } from './language';
 import { useNarrowScreen } from './responsive';
+import { EmptyState, type StateAction } from './States';
 import './tokens.css';
 import './DataList.css';
 
@@ -28,6 +29,9 @@ export interface DataColumn<T extends DataRow = DataRow> {
   kind: 'text' | 'number' | 'money' | 'date' | 'status';
   primary?: boolean;
   phone?: 'title' | 'number' | 'fact' | 'chip' | false;
+  /** Reads the value for display, sorting and names, for rows whose data is nested ({id, data: {...}}). */
+  value?: (row: T) => unknown;
+  /** Display only; sorting and names still use value(). */
   render?: (row: T) => ReactNode;
 }
 
@@ -56,7 +60,16 @@ export interface DataListProps<T extends DataRow = DataRow> {
   pageSize?: number;
   sort?: DataSort;
   onSortChange?: (sort: DataSort) => void;
-  emptyMessage?: string;
+  /** S1 / W6: what will appear here and the first action, when the list is empty with no search or filter on. */
+  empty?: { text: string; action?: StateAction };
+  /** True while a search or filter is on: ListControls then owns the "no results" message and DataList stays quiet. */
+  filtered?: boolean;
+  /** The loaded count goes back to the first page only when this changes (view, search, filters), not on every update. */
+  resetKey?: string;
+}
+
+function sortable(column: { kind: DataColumn['kind'] }) {
+  return column.kind === 'number' || column.kind === 'money' || column.kind === 'date';
 }
 
 function statusValue(value: unknown): DataStatus | null {
@@ -79,7 +92,9 @@ export function DataList<T extends DataRow>({
   pageSize = 50,
   sort,
   onSortChange,
-  emptyMessage,
+  empty,
+  filtered = false,
+  resetKey = '',
 }: DataListProps<T>) {
   const language = useStandardLanguage();
   const narrow = useNarrowScreen();
@@ -91,7 +106,8 @@ export function DataList<T extends DataRow>({
   const selection = selectedKeys ?? internalSelection;
   const selectionSet = new Set(selection);
   const rowKey = (row: T) => row.id;
-  const valueOf = (row: T, column: DataColumn<T>) => row[column.key];
+  const valueOf = (row: T, column: DataColumn<T>) => (column.value ? column.value(row) : row[column.key]);
+  const selectable = selectionActions.length > 0;
   const identifying = columns.find((column) => column.primary) ?? columns[0];
   const tableColumns = identifying ? [identifying, ...columns.filter((column) => column !== identifying)] : columns;
   const titleColumn = columns.find((column) => column.phone === 'title') ?? identifying;
@@ -105,10 +121,21 @@ export function DataList<T extends DataRow>({
     if (actualSort) {
       const column = columns.find((candidate) => candidate.key === actualSort.key);
       if (column && (column.kind === 'number' || column.kind === 'money')) {
-        const leftValue = Number(left.row[column.key]);
-        const rightValue = Number(right.row[column.key]);
+        const leftValue = Number(valueOf(left.row, column));
+        const rightValue = Number(valueOf(right.row, column));
         const difference = (Number.isFinite(leftValue) ? leftValue : 0) - (Number.isFinite(rightValue) ? rightValue : 0);
         if (difference) return actualSort.direction === 'ascending' ? difference : -difference;
+      }
+      if (column?.kind === 'date') {
+        // ISO dates sort as text; an empty date goes last either way.
+        const leftValue = String(valueOf(left.row, column) ?? '');
+        const rightValue = String(valueOf(right.row, column) ?? '');
+        if (leftValue !== rightValue) {
+          if (!leftValue) return 1;
+          if (!rightValue) return -1;
+          const difference = leftValue < rightValue ? -1 : 1;
+          return actualSort.direction === 'ascending' ? difference : -difference;
+        }
       }
     }
     return left.index - right.index;
@@ -116,7 +143,15 @@ export function DataList<T extends DataRow>({
 
   const visibleRows = orderedRows.slice(0, limit);
   const hasMore = visibleRows.length < orderedRows.length;
-  useEffect(() => setLimit(pageSize), [pageSize, rows]);
+  // R1-05 / BW-4: realtime updates and re-renders keep the rows already loaded; a new view, search or filter starts over.
+  const firstReset = useRef(true);
+  useEffect(() => {
+    if (firstReset.current) {
+      firstReset.current = false;
+      return;
+    }
+    setLimit(pageSize);
+  }, [pageSize, resetKey]);
   useEffect(() => {
     if (!hasMore || !sentinel.current || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
@@ -124,7 +159,7 @@ export function DataList<T extends DataRow>({
     }, { root: narrow ? null : sentinel.current.closest('.standard-data-list__table-scroll'), rootMargin: '120px' });
     observer.observe(sentinel.current);
     return () => observer.disconnect();
-  }, [hasMore, narrow, pageSize, rows.length]);
+  }, [hasMore, limit, narrow, pageSize, rows.length]);
 
   const updateSelection = (next: string[]) => {
     if (selectedKeys === undefined) setInternalSelection(next);
@@ -135,6 +170,22 @@ export function DataList<T extends DataRow>({
     updateSelection(checked ? [...selection.filter((selected) => selected !== key), key] : selection.filter((selected) => selected !== key));
   };
   const selectedRows = rows.filter((row) => selectionSet.has(rowKey(row)));
+  // R1-02: a selected row that leaves the list (filtered out, deleted) leaves the selection too.
+  const rowKeys = rows.map(rowKey).join('\u0000');
+  useEffect(() => {
+    const present = new Set(rows.map(rowKey));
+    const pruned = selection.filter((key) => present.has(key));
+    if (pruned.length !== selection.length) updateSelection(pruned);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowKeys]);
+  const selecting = selectable && selectedRows.length > 0;
+  // While rows are selected on a phone, the selection bar takes the bottom main button's place (P10.4).
+  useLayoutEffect(() => {
+    if (!selecting || !narrow || typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.setAttribute('data-standard-selection', '');
+    return () => root.removeAttribute('data-standard-selection');
+  }, [narrow, selecting]);
 
   const renderValue = (row: T, column: DataColumn<T>): ReactNode => {
     if (column.render) return column.render(row);
@@ -166,7 +217,7 @@ export function DataList<T extends DataRow>({
     if (getHref) return <a className={className} href={getHref(row)} aria-label={label} onClick={() => onOpen?.(row)}>{children}</a>;
     return <button type="button" className={className} aria-label={label} onClick={() => onOpen?.(row)}>{children}</button>;
   };
-  const rowTick = (row: T) => (
+  const rowTick = (row: T) => selectable && (
     <Tick
       className="standard-data-list__tick"
       label={language === 'ar' ? `اختيار ${textOf(row, titleColumn)}` : `Select ${textOf(row, titleColumn)}`}
@@ -175,7 +226,7 @@ export function DataList<T extends DataRow>({
     />
   );
   const sortControl = (column: DataColumn<T>) => {
-    if (column.kind !== 'number' && column.kind !== 'money') return column.label;
+    if (!sortable(column)) return column.label;
     const active = actualSort?.key === column.key;
     const direction = active ? actualSort.direction : 'ascending';
     return (
@@ -190,14 +241,16 @@ export function DataList<T extends DataRow>({
         }}
       >
         <span>{column.label}</span>
-        {active && (direction === 'ascending' ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />)}
+        {active
+          ? (direction === 'ascending' ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />)
+          : <ArrowUpDown className="standard-data-list__sort-idle" aria-hidden="true" />}
       </button>
     );
   };
 
-  const selectionBar = selection.length > 0 && (
-    <div className="standard-data-list__selection" aria-label={language === 'ar' ? 'إجراءات المحدد' : 'Selection actions'}>
-      <span role="status" aria-live="polite">{language === 'ar' ? 'تم اختيار' : 'Selected'} <Num>{selection.length}</Num></span>
+  const selectionBar = selecting && (
+    <div className={`standard-data-list__selection standard-data-list__selection--${narrow ? 'phone' : 'computer'}`} role="region" aria-label={language === 'ar' ? 'إجراءات المحدد' : 'Selection actions'}>
+      <span role="status" aria-live="polite">{language === 'ar' ? 'تم اختيار' : 'Selected'} <Num>{selectedRows.length}</Num></span>
       <div className="standard-data-list__selection-actions">
         {selectionActions.map((action) => (
           <Button key={action.key} tone={action.tone ?? 'secondary'} onClick={() => action.onClick(selectedRows)}>{action.label}</Button>
@@ -214,7 +267,14 @@ export function DataList<T extends DataRow>({
   );
 
   if (!rows.length) {
-    return <div className="standard-data-list__empty" dir={standardDirection(language)}>{emptyMessage ?? (language === 'ar' ? 'لا توجد صفوف لعرضها.' : 'There are no rows to show.')}</div>;
+    // One component owns the empty state: ListControls when a search or filter is on, otherwise this empty state.
+    if (filtered) return null;
+    return (
+      <EmptyState
+        message={empty?.text ?? (language === 'ar' ? 'ستظهر العناصر هنا عند إضافتها.' : 'Items will appear here once they are added.')}
+        action={empty?.action}
+      />
+    );
   }
 
   if (narrow) {
@@ -223,7 +283,7 @@ export function DataList<T extends DataRow>({
         {selectionBar}
         <div className="standard-data-list__cards">
           {visibleRows.map(({ row, late }) => (
-            <article key={rowKey(row)} className={`standard-data-list__card${late ? ' standard-data-list__card--late' : ''}`}>
+            <article key={rowKey(row)} className={`standard-data-list__card${late ? ' standard-data-list__card--late' : ''}${selectable ? ' standard-data-list__card--selectable' : ''}`}>
               {rowTick(row)}
               {openControl(row, 'standard-data-list__card-open', <>
                 {titleColumn && <span className="standard-data-list__card-title">{renderValue(row, titleColumn)}</span>}
@@ -259,7 +319,7 @@ export function DataList<T extends DataRow>({
           <thead>
             <tr>
               {tableColumns.map((column) => (
-                <th key={column.key} scope="col" aria-sort={actualSort?.key === column.key ? actualSort.direction : undefined} className={column === identifying ? 'standard-data-list__identifying' : undefined}>
+                <th key={column.key} scope="col" aria-sort={actualSort?.key === column.key ? actualSort.direction : sortable(column) ? 'none' : undefined} className={column === identifying ? 'standard-data-list__identifying' : undefined}>
                   {sortControl(column)}
                 </th>
               ))}

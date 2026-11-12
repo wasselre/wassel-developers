@@ -180,6 +180,7 @@ describe('StandardFrame', () => {
     act(() => renderer!.unmount());
     renderer = null;
     expect(style.removeProperty).toHaveBeenCalledWith('--standard-frame-bottom');
+    expect(style.removeProperty).toHaveBeenCalledWith('--standard-selection-bottom');
   });
 
   it('follows English direction', () => {

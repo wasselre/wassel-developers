@@ -75,4 +75,77 @@ describe('DataList', () => {
     expect(html).toContain('عرض المزيد');
     expect(html).toContain('55');
   });
+
+  it('shows ticks and the selection bar only when there are actions for a selection (BW-7)', () => {
+    const plain = renderToStaticMarkup(<DataList rows={rows} columns={columns} />);
+    expect(plain).not.toContain('type="checkbox"');
+    const selectable = renderToStaticMarkup(<DataList rows={rows} columns={columns} selectionActions={[{ key: 'assign', label: 'إسناد', onClick: () => undefined }]} />);
+    expect(selectable.match(/type="checkbox"/g)).toHaveLength(2);
+  });
+
+  it('reads nested record data through value() for display, sorting and names (BW-8)', () => {
+    type Record = DataRow & { data: { client_name: string; budget: number } };
+    const nested: Record[] = [
+      { id: 'a', data: { client_name: 'نورة', budget: 2_000_000 } },
+      { id: 'b', data: { client_name: 'فهد', budget: 500_000 } },
+    ];
+    const nestedColumns: DataColumn<Record>[] = [
+      { key: 'name', label: 'العميل', kind: 'text', primary: true, value: (row) => row.data.client_name },
+      { key: 'budget', label: 'الميزانية', kind: 'money', value: (row) => row.data.budget },
+    ];
+    act(() => { renderer = create(<DataList rows={nested} columns={nestedColumns} />); });
+    expect(renderer!.root.findByProps({ 'aria-label': 'فتح نورة' })).toBeTruthy();
+    act(() => renderer!.root.findByProps({ 'aria-label': 'ترتيب حسب الميزانية' }).props.onClick());
+    const names = renderer!.root.findAll((node) => node.props.className === 'standard-data-list__row-open').map((node) => node.props['aria-label']);
+    expect(names).toEqual(['فتح فهد', 'فتح نورة']);
+  });
+
+  it('sorts date columns, marks sortable headers and leaves late rows first (BW-9, UI-B3-14)', () => {
+    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} />);
+    expect(html.match(/aria-sort="none"/g)).toHaveLength(3);
+    expect(html).toContain('standard-data-list__sort-idle');
+    const dated = [
+      { ...rows[0]!, id: 'one', name: 'متأخر', date: '2026-11-20' },
+      { ...rows[0]!, id: 'two', name: 'الأول', date: '2026-11-18' },
+      { ...rows[0]!, id: 'three', name: 'الأخير', date: '2026-11-25' },
+    ];
+    act(() => { renderer = create(<DataList rows={dated} columns={columns} lateReason={(row) => row.id === 'one' ? 'متأخر' : undefined} />); });
+    act(() => renderer!.root.findByProps({ 'aria-label': 'ترتيب حسب الموعد' }).props.onClick());
+    act(() => renderer!.root.findByProps({ 'aria-label': 'ترتيب حسب الموعد' }).props.onClick());
+    const order = renderer!.root.findAll((node) => node.props.className === 'standard-data-list__row-open').map((node) => node.props['aria-label']);
+    expect(order).toEqual(['فتح متأخر', 'فتح الأخير', 'فتح الأول']);
+  });
+
+  it('drops selected rows that leave the list and counts only what the action receives (R1-02)', () => {
+    const onSelectionChange = vi.fn();
+    const action = vi.fn();
+    const actions = [{ key: 'assign', label: 'إسناد', onClick: action }];
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} onSelectionChange={onSelectionChange} selectionActions={actions} />); });
+    act(() => renderer!.root.findAllByProps({ type: 'checkbox' })[0]!.props.onChange({ target: { checked: true } }));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['ordinary']);
+    act(() => renderer!.update(<DataList rows={[rows[1]!]} columns={columns} onSelectionChange={onSelectionChange} selectionActions={actions} />));
+    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    expect(renderer!.root.findAll((node) => node.props.className?.startsWith?.('standard-data-list__selection '))).toHaveLength(0);
+  });
+
+  it('keeps the loaded rows on updates and starts over only when resetKey changes (R1-05, BW-4)', () => {
+    const many = (count: number) => Array.from({ length: count }, (_, index) => ({ ...rows[0]!, id: String(index), name: `عميل ${index}` }));
+    const rowCount = () => renderer!.root.findAllByType('tr').length - 1;
+    act(() => { renderer = create(<DataList rows={many(120)} columns={columns} resetKey="all" />); });
+    act(() => renderer!.root.findAll((node) => node.type === 'button' && node.props['data-tone'] === 'secondary')[0]!.props.onClick({ preventDefault() {} }));
+    expect(rowCount()).toBe(100);
+    act(() => renderer!.update(<DataList rows={many(121)} columns={columns} resetKey="all" />));
+    expect(rowCount()).toBe(100);
+    act(() => renderer!.update(<DataList rows={many(121)} columns={columns} resetKey="late" />));
+    expect(rowCount()).toBe(50);
+  });
+
+  it('owns the empty state with caller text and action, and stays quiet while filtered (BW-5, UI-B3-12)', () => {
+    const empty = renderToStaticMarkup(<DataList rows={[]} columns={columns} empty={{ text: 'سيظهر عملاؤك هنا عندما يُسند إليك أول عميل.', action: { label: 'إضافة عميل', onClick: () => undefined } }} />);
+    expect(empty).toContain('سيظهر عملاؤك هنا');
+    expect(empty).toContain('إضافة عميل');
+    expect(empty).not.toContain('صفوف');
+    expect(renderToStaticMarkup(<DataList rows={[]} columns={columns} filtered />)).toBe('');
+    expect(renderToStaticMarkup(<DataList rows={[]} columns={columns} />)).not.toContain('صفوف');
+  });
 });

@@ -28,6 +28,12 @@
   z-index: 2;
   inset-block-start: var(--standard-space-4);
   inset-inline-end: var(--standard-space-4);
+  box-sizing: border-box;
+  justify-content: center;
+  width: var(--standard-tap-phone);
+  min-width: var(--standard-tap-phone);
+  height: var(--standard-tap-phone);
+  min-height: var(--standard-tap-phone);
 }
 
 .standard-data-list__tick .standard-tick__copy {
@@ -48,7 +54,6 @@
   align-items: flex-start;
   gap: var(--standard-space-8);
   padding: var(--standard-space-16);
-  padding-inline-end: 56px;
   border: 0;
   border-radius: var(--standard-radius-16);
   background: var(--standard-white);
@@ -57,6 +62,10 @@
   text-align: start;
   text-decoration: none;
   cursor: pointer;
+}
+
+.standard-data-list__card--selectable .standard-data-list__card-open {
+  padding-inline-end: 56px;
 }
 
 .standard-data-list__card-open:focus-visible,
@@ -226,7 +235,14 @@
   color: var(--standard-copper);
 }
 
+/* A quiet up/down mark says the column can be sorted before it is (UI-B3-14). */
+.standard-data-list__sort .standard-data-list__sort-idle {
+  opacity: 0.55;
+}
+
 .standard-data-list__selection {
+  z-index: 55;
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -239,6 +255,26 @@
   background: var(--standard-sand);
   font-size: var(--standard-text-16);
   font-weight: var(--standard-weight-bold);
+}
+
+/* Computer: stays in view at the top while the list scrolls. */
+.standard-data-list__selection--computer {
+  position: sticky;
+  inset-block-start: var(--standard-space-8);
+  box-shadow: var(--standard-shadow);
+}
+
+/* Phone: fixed at the bottom in place of the bottom main button, above the menu when there is one. */
+.standard-data-list__selection--phone {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(var(--standard-selection-bottom, 0px) + env(safe-area-inset-bottom, 0px));
+  margin: 0;
+  min-height: 72px;
+  padding: var(--standard-space-12) var(--standard-space-16);
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: var(--standard-shadow);
 }
 
 .standard-data-list__selection-actions {
@@ -269,13 +305,7 @@
   margin-top: var(--standard-space-12);
 }
 
-.standard-data-list__empty {
-  padding: var(--standard-space-24);
-  border: 1px solid var(--standard-border-14);
-  border-radius: var(--standard-radius-16);
-  background: var(--standard-white);
-  color: var(--standard-earth);
-  font-family: var(--standard-font-family);
-  font-size: var(--standard-text-16);
-  text-align: center;
+/* While rows are selected on a phone, a page's own bottom main button steps aside for the selection bar. */
+:root[data-standard-selection] .standard-frame__phone-action {
+  visibility: hidden;
 }

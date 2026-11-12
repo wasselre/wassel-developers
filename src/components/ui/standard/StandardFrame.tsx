@@ -62,8 +62,13 @@ export function StandardFrame({
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
     root.style.setProperty('--standard-frame-bottom', `${bottom}px`);
-    return () => { root.style.removeProperty('--standard-frame-bottom'); };
-  }, [bottom]);
+    // A list's selection bar takes the bottom main button's place, just above the menu.
+    root.style.setProperty('--standard-selection-bottom', `${narrow ? PHONE_BAR : 0}px`);
+    return () => {
+      root.style.removeProperty('--standard-frame-bottom');
+      root.style.removeProperty('--standard-selection-bottom');
+    };
+  }, [bottom, narrow]);
 
   const style = { '--standard-frame-bottom': `${bottom}px` } as CSSProperties;
 

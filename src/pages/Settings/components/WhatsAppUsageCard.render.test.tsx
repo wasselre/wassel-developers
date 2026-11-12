@@ -9,8 +9,8 @@ import WhatsAppUsageCard from './WhatsAppUsageCard';
 const month = {
   month: '2026-11-01',
   lines: [
-    { line: 'Sales line', kind: 'official' as const, proxy_gb: 0, meta_marketing: 1200, meta_utility: 40, meta_authentication: 3, meta_service: 250 },
-    { line: 'Rep line', kind: 'wassel' as const, proxy_gb: 2.46, meta_marketing: 0, meta_utility: 0, meta_authentication: 0, meta_service: 0 },
+    { line: 'app_sales_official', label_en: 'Sales line', label_ar: 'خط المبيعات', phone: '+966555000111', kind: 'official' as const, proxy_gb: 0, meta_marketing: 1200, meta_utility: 40, meta_authentication: 3, meta_service: 250 },
+    { line: 'app_rep_ahmed', label_en: 'Rep line', label_ar: 'خط المندوب', phone: null, kind: 'wassel' as const, proxy_gb: 2.46, meta_marketing: 0, meta_utility: 0, meta_authentication: 0, meta_service: 0 },
   ],
 };
 
@@ -20,6 +20,10 @@ describe('WhatsApp use this month', () => {
     expect(out).toContain('Marketing 1,200');
     expect(out).toContain('Replies 250');
     expect(out).toContain('Cloud-phone data 2.5 of 5 GB included');
+    expect(out).toContain('Sales line');
+    expect(out).toContain('055 500 0111');
+    expect(out).not.toContain('app_sales_official');
+    expect(out).not.toContain('app_rep_ahmed');
   });
 
   it('uses Latin digits inside Arabic text', () => {

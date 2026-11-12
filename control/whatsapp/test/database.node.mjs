@@ -251,15 +251,49 @@ test('operator outcomes report PIN, code, ban and help states', async () => {
   }
 });
 
+test('a wrong or expired code loops back to a new code, and outcomes can repeat', async () => {
+  const [{ id: controlOrderId }] = await q(
+    `INSERT INTO public.wa_line_service_orders(company, company_order_id, kind, phone_e164, state, checklist)
+     VALUES ('alpha', '33333333-3333-4333-8333-333333333333', 'wassel', '+966551234567', 'waiting_for_code', $1::jsonb) RETURNING id`,
+    [JSON.stringify(assistedChecklist())],
+  );
+  const states = [];
+  const step = async name => {
+    const result = await as('whatsapp.ops.lines', () => completeOperatorStep({
+      db, orderId: controlOrderId, step: name, actor: 'tester',
+      advanceOrder: async (_order, state) => { states.push(state); return { ok: true, state }; },
+    }));
+    // The real advance() records the new state; the stub leaves that to the test.
+    await q('UPDATE public.wa_line_service_orders SET state=$2 WHERE id=$1', [controlOrderId, result.nextState]);
+  };
+  await step('report_wrong_code');
+  await step('retry_code');
+  await step('report_wrong_code');
+  await step('retry_code');
+  assert.deepEqual(states, ['wrong_code', 'waiting_for_code', 'wrong_code', 'waiting_for_code']);
+  await q('UPDATE public.wa_line_service_orders SET state=$2 WHERE id=$1', [controlOrderId, 'number_sent']);
+  await as('whatsapp.ops.lines', () => assert.rejects(
+    completeOperatorStep({ db, orderId: controlOrderId, step: 'retry_code', actor: 'tester', advanceOrder: async () => ({ ok: true }) }),
+    /out of sequence/,
+  ));
+});
+
 test('pending-order import enters the assisted queue idempotently and imports cancellation', async () => {
   const companyOrderId = '11111111-1111-4111-8111-111111111111';
   const pending = [{
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', order_id: companyOrderId, action: 'create',
     payload: { order_id: companyOrderId, kind: 'wassel', phone_e164: '+966551234567', company_slug: 'alpha', requester_display_name: 'Requester' },
   }];
-  const companySql = async () => ({ rows: pending });
+  const sqlCalls = [];
+  const companySql = async (sql, params) => { sqlCalls.push([sql, params]); return { rows: sql.includes('outbox_attempt') ? [{ marked: true }] : pending }; };
   const result = await runOps({ argv: ['pending-orders', '--slug', 'alpha', '--import'], db, companySql, company, output: () => {} });
   assert.equal(result.imported[0].queue, 'assisted');
+  // The company row is marked delivered once imported, so it stops showing as pending.
+  assert.deepEqual(sqlCalls.at(-1), ['SELECT public.app_whatsapp_line_order_outbox_attempt($1, true, NULL) AS marked', [pending[0].id]]);
+  const all = await runOps({ argv: ['pending-orders', '--all'], companies: [{ slug: 'alpha', companySql }], output: () => {} });
+  assert.deepEqual(all.map(entry => entry.slug), ['alpha']);
+  const dryAll = await runOps({ argv: ['pending-orders', '--all'], output: () => {} });
+  assert.equal(dryAll.dryRun, true);
   const orders = await q('SELECT state,queue,checklist FROM public.wa_line_service_orders WHERE company_order_id=$1', [companyOrderId]);
   assert.equal(orders.length, 1);
   assert.equal(orders[0].state, 'ordered');

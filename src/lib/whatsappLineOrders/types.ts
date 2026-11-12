@@ -19,6 +19,8 @@ export interface WhatsAppLineOrder {
   attempts: number;
   failure_reason: string | null;
   last_event_id: string | null;
+  /** Who types the WhatsApp code: a Wassel person on a call, or the client in the app. */
+  code_entry?: 'person' | 'app';
   created_at: string;
   updated_at: string;
 }

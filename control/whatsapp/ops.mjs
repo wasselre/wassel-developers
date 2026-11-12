@@ -8,6 +8,8 @@ const PENDING_ORDERS_SQL = `SELECT id, order_id, action, payload, created_at, at
 FROM public.app_whatsapp_line_order_outbox
 WHERE delivered_at IS NULL AND payload->>'company_slug' = $1
 ORDER BY created_at, id`;
+// After an import the company row is marked delivered, so it stops showing as pending.
+const MARK_IMPORTED_SQL = `SELECT public.app_whatsapp_line_order_outbox_attempt($1, true, NULL) AS marked`;
 const SLUG = /^[a-z][a-z0-9-]{1,30}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -66,18 +68,38 @@ async function pendingOrders({ slug, importRows, db, companySql, output, company
     return imported;
   };
   const imported = typeof db.transaction === 'function' ? await db.transaction(importIntoControl) : await importIntoControl(db);
+  // Only after the control rows are committed: a failed mark leaves the row pending, and a
+  // repeated import is harmless (ON CONFLICT above).
+  for (const row of rows) await companySql(MARK_IMPORTED_SQL, [row.id]);
   const result = { slug, imported };
   output(JSON.stringify(redact(result)));
   return result;
 }
 
-export async function runOps({ argv, db, companySql, output = line => console.log(line), actor = 'operator', advanceOrder, advanceOptions, company } = {}) {
+export async function runOps({ argv, db, companySql, output = line => console.log(line), actor = 'operator', advanceOrder, advanceOptions, company, companies } = {}) {
   const [command, id, stepWord, stepName, doneWord] = argv;
   if (command === 'pending-orders') {
-    const slugIndex = argv.indexOf('--slug');
     const importRows = argv.includes('--import');
+    if (argv.includes('--all')) {
+      // Every company with ordering switched on (scripts/fleet/whatsapp-ordering.mjs keeps that list).
+      const validAll = argv.every((arg, index) => index === 0 || arg === '--import' || arg === '--all');
+      if (!validAll) throw new Error('Use pending-orders --all [--import]');
+      if (!Array.isArray(companies)) {
+        const result = { dryRun: true, all: true, import: importRows, query: PENDING_ORDERS_SQL };
+        output(JSON.stringify(result));
+        return result;
+      }
+      const results = [];
+      for (const entry of companies) {
+        const slug = typeof entry === 'string' ? entry : entry?.slug;
+        const sql = typeof entry === 'object' && typeof entry?.companySql === 'function' ? entry.companySql : companySql;
+        results.push({ slug, rows: await pendingOrders({ slug, importRows, db, companySql: sql, output, company: typeof entry === 'object' ? entry : company }) });
+      }
+      return results;
+    }
+    const slugIndex = argv.indexOf('--slug');
     const validFlags = argv.every((arg, index) => index === 0 || arg === '--import' || arg === '--slug' || index === slugIndex + 1);
-    if (slugIndex < 1 || !argv[slugIndex + 1] || !validFlags) throw new Error('Use pending-orders --slug <slug> [--import]');
+    if (slugIndex < 1 || !argv[slugIndex + 1] || !validFlags) throw new Error('Use pending-orders --slug <slug> [--import] | pending-orders --all [--import]');
     return pendingOrders({ slug: argv[slugIndex + 1], importRows, db, companySql, output, company });
   }
   const reads = {
@@ -105,7 +127,7 @@ export async function runOps({ argv, db, companySql, output = line => console.lo
     output(JSON.stringify(redact(result)));
     return result;
   }
-  throw new Error('Use orders | lines | gateways | pending-orders --slug <slug> [--import] | order <id> step <name> done');
+  throw new Error('Use orders | lines | gateways | pending-orders --slug <slug> [--import] | pending-orders --all [--import] | order <id> step <name> done');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

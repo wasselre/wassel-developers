@@ -162,7 +162,9 @@ export async function advance(order, state, detail = {}, options = {}) {
     );
     if (replay.rows.length > 0) return { ok: true, replay: true, eventId };
   }
-  const body = { event_id: eventId, order_id: order.company_order_id, state, detail: redact(assertObject(detail, 'detail')) };
+  // Tell the company who takes the WhatsApp code: the app only when this order runs on automation.
+  const codeEntry = order.queue === 'automation' ? 'app' : 'person';
+  const body = { event_id: eventId, order_id: order.company_order_id, state, detail: { code_entry: codeEntry, ...redact(assertObject(detail, 'detail')) } };
   const request = signedJsonRequest({
     url: companyCallbackUrl(company.callback_origin, '/api/whatsapp/line-order-callback'),
     secret, body, now: options.now,

@@ -24,7 +24,7 @@ import WhatsAppAddLinePanel from './WhatsAppAddLinePanel';
 const id = '123e4567-e89b-42d3-a456-426614174000';
 const api = f.api as LineOrderApi;
 const order = (state: WhatsAppLineOrderState = 'ordered', attempts = 0): WhatsAppLineOrder => ({
-  id, kind: 'wassel', state, phone_e164: '+966555000111', connection_session: null,
+  id, kind: 'wassel', state, phone_e164: '+966555000111', connection_session: null, code_entry: 'app',
   wallet_subscription_ref: null, requested_by: null, risk_notice_accepted_at: '2026-11-11T00:00:00Z',
   attempts, failure_reason: null, last_event_id: null,
   created_at: '2026-11-11T00:00:00Z', updated_at: '2026-11-11T00:00:00Z',
@@ -274,6 +274,18 @@ describe('review round 1 corrections', () => {
     const text = JSON.stringify(view.toJSON());
     expect(text).toContain('Line orders could not be loaded. Nothing changed.');
     expect(text).toContain('Try again');
+  });
+
+  it('shows no code box for an order a Wassel person is setting up, even when the line service is connected', () => {
+    const personOrder = { ...order('waiting_for_code'), code_entry: 'person' as const };
+    const out = html(personOrder, data(personOrder, true, true));
+    expect(out).toContain('A Wassel person will call you for the code.');
+    expect(out).not.toContain('aria-label="WhatsApp code"');
+  });
+
+  it('keeps one main button while the app asks for a code', () => {
+    const out = html(order('waiting_for_code'));
+    expect(out.match(/background:#6B4226/g)).toHaveLength(1);
   });
 
   it('hides the Wassel card when the company plan has no WhatsApp line module', () => {

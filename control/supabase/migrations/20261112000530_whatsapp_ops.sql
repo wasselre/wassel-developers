@@ -141,7 +141,8 @@ BEGIN
     FROM jsonb_array_elements(v_order.checklist) WITH ORDINALITY
    WHERE value ->> 'name' = p_step;
   IF v_step IS NULL THEN RAISE EXCEPTION 'Unknown checklist step' USING ERRCODE = 'WS422'; END IF;
-  IF coalesce(v_step ->> 'status', 'pending') <> 'pending' THEN
+  -- A setup step is done once; an outcome (wrong code, new code, PIN asked …) can repeat.
+  IF coalesce(v_step ->> 'kind', 'step') = 'step' AND coalesce(v_step ->> 'status', 'pending') <> 'pending' THEN
     RAISE EXCEPTION 'Checklist step is already done' USING ERRCODE = 'WS409';
   END IF;
   v_expected := CASE p_step
@@ -155,8 +156,9 @@ BEGIN
     WHEN 'open_linked_devices' THEN ARRAY['registered', 'needs_help']
     WHEN 'type_gateway_pairing_code' THEN ARRAY['linking', 'needs_help']
     WHEN 'confirm_number' THEN ARRAY['checking_number', 'needs_help']
-    WHEN 'report_pin_needed' THEN ARRAY['code_checking']
-    WHEN 'report_wrong_code' THEN ARRAY['code_checking']
+    WHEN 'report_pin_needed' THEN ARRAY['waiting_for_code', 'code_checking']
+    WHEN 'report_wrong_code' THEN ARRAY['waiting_for_code', 'code_checking']
+    WHEN 'retry_code' THEN ARRAY['wrong_code', 'code_expired']
     WHEN 'report_code_expired' THEN ARRAY['waiting_for_code', 'code_checking', 'pin_needed']
     WHEN 'report_number_banned' THEN ARRAY['ordered', 'phone_ready', 'number_sent', 'waiting_for_code', 'code_checking', 'pin_needed', 'registered', 'linking', 'checking_number', 'wrong_code', 'code_expired', 'needs_help']
     WHEN 'report_needs_help' THEN ARRAY['ordered', 'phone_ready', 'number_sent', 'waiting_for_code', 'code_checking', 'pin_needed', 'registered', 'linking', 'checking_number', 'wrong_code', 'code_expired']

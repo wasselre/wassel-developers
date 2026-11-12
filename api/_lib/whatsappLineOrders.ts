@@ -151,7 +151,7 @@ async function sendSecret(req: Request, input: Record<string, unknown>, kind: 'c
   if (!order) return failure(404, 'Line order not found.', 'not_found');
   const expected = kind === 'code' ? 'waiting_for_code' : 'pin_needed';
   if (order.state !== expected) return failure(409, `This order is not waiting for a ${kind}.`, 'order_conflict');
-  if (!lineServiceConfigured()) return failure(409, 'A Wassel person will call you for the code; never share it with anyone else.', 'assisted_setup');
+  if (!lineServiceConfigured() || order.code_entry !== 'app') return failure(409, 'A Wassel person will call you for the code; never share it with anyone else.', 'assisted_setup');
   try {
     await forward(order.id, kind, { [kind]: secret });
     return jsonOk({ ok: true, order });

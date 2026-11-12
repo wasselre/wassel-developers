@@ -20,6 +20,7 @@ const steps = [
   ['report_code_expired', 'Report that the code expired', 'code_expired', false, 'outcome'],
   ['report_number_banned', 'Report that WhatsApp banned the number', 'number_banned', false, 'outcome'],
   ['report_needs_help', 'Ask another Wassel operator for help', 'needs_help', false, 'outcome'],
+  ['retry_code', 'Ask the client for a new code and wait for it', 'waiting_for_code', false, 'outcome'],
 ];
 
 export function assistedChecklist() {

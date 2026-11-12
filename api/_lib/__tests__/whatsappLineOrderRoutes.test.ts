@@ -34,8 +34,8 @@ const id = '123e4567-e89b-42d3-a456-426614174000';
 const outboxId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const key = 'synthetic-line-service-key';
 const secret = '123456';
-const order = (state: WhatsAppLineOrderState = 'ordered'): WhatsAppLineOrder => ({
-  id, kind: 'wassel', state, phone_e164: '+966551234567', connection_session: null,
+const order = (state: WhatsAppLineOrderState = 'ordered', codeEntry: 'person' | 'app' = 'app'): WhatsAppLineOrder => ({
+  id, kind: 'wassel', state, phone_e164: '+966551234567', connection_session: null, code_entry: codeEntry,
   wallet_subscription_ref: null, requested_by: null, risk_notice_accepted_at: '2026-11-11T00:00:00Z',
   attempts: 0, failure_reason: null, last_event_id: null,
   created_at: '2026-11-11T00:00:00Z', updated_at: '2026-11-11T00:00:00Z',
@@ -293,6 +293,16 @@ describe('code and PIN handling', () => {
     expect(await codeResponse.text()).not.toContain(secret);
     expect(await pinResponse.text()).not.toContain(secret);
     expect(f.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a code in the app when a Wassel person takes it, even with the line service connected', async () => {
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_URL', 'https://lines.example.com');
+    vi.stubEnv('APP_WHATSAPP_LINE_SERVICE_KEY', key);
+    f.scopedRpc.mockResolvedValue({ data: listData(order('waiting_for_code', 'person')), error: null });
+    const response = await orderHandler(request({ action: 'send_code', order_id: id, code: secret }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'assisted_setup' });
+    expect(f.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/code'), expect.anything());
   });
 });
 

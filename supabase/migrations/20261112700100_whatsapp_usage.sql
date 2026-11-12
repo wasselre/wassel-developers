@@ -68,6 +68,22 @@ BEGIN
   RETURN to_jsonb(v_usage);
 END $$;
 
+-- A usage row's line as people know it: its label and number. The line is a session name, or an
+-- official line's id once official lines carry one.
+CREATE FUNCTION app_private.wa_usage_line_name(p_line text, OUT label_ar text, OUT label_en text, OUT phone text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE v_session text := p_line;
+BEGIN
+  IF to_regclass('public.app_whatsapp_cloud_lines') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'app_whatsapp_cloud_lines' AND column_name = 'id') THEN
+    EXECUTE 'SELECT session_name FROM public.app_whatsapp_cloud_lines WHERE id::text = $1' INTO v_session USING p_line;
+    v_session := coalesce(v_session, p_line);
+  END IF;
+  SELECT c.label_ar, c.label_en, coalesce(c.paired_phone, c.expected_phone) INTO label_ar, label_en, phone
+    FROM public.app_whatsapp_connections c WHERE c.session_name = v_session;
+END $$;
+REVOKE ALL ON FUNCTION app_private.wa_usage_line_name(text) FROM PUBLIC, anon, authenticated;
+
 CREATE FUNCTION public.app_whatsapp_usage_month(p_month date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $$
 DECLARE v_month date;
@@ -82,6 +98,8 @@ BEGIN
     'lines', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
         'line', u.line, 'kind', u.kind, 'proxy_gb', u.proxy_gb,
+        -- People see the line's own name and number, never its internal id.
+        'label_ar', n.label_ar, 'label_en', n.label_en, 'phone', n.phone,
         'meta_marketing', u.meta_marketing, 'meta_utility', u.meta_utility,
         'meta_authentication', u.meta_authentication, 'meta_service', u.meta_service,
         'billable_count', u.billable_count, 'cost', u.cost
@@ -94,6 +112,7 @@ BEGIN
          WHERE day >= v_month AND day < (v_month + interval '1 month')::date
          GROUP BY line
       ) u
+      LEFT JOIN LATERAL app_private.wa_usage_line_name(u.line) n ON true
     ), '[]'::jsonb),
     'totals', coalesce((
       SELECT jsonb_build_object(

@@ -29,7 +29,7 @@ test('advance posts the documented callback body and a fresh valid signature', a
   });
   assert.equal(result.ok, true);
   assert.equal(calls[0].url, 'https://alpha.example.test/api/whatsapp/line-order-callback');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { event_id: 'event-1', order_id: orderId, state: 'phone_ready', detail: {} });
+  assert.deepEqual(JSON.parse(calls[0].init.body), { event_id: 'event-1', order_id: orderId, state: 'phone_ready', detail: { code_entry: 'person' } });
   assert.equal(verifyWasselSignature({ rawBody: calls[0].init.body, timestamp: calls[0].init.headers['x-wassel-timestamp'], signature: calls[0].init.headers['x-wassel-signature'], secret: key, now }), true);
 });
 

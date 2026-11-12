@@ -311,12 +311,35 @@ describe('WhatsApp line orders on the real migrations', () => {
     expect((await walletCalls()).filter(row => row.action !== 'can_spend')).toEqual([]);
   });
 
-  it('closes billing and queues cancellation when a live connection closes', async () => {
+  it('keeps the order, its phone and its fee when a live line is only paused in Settings, and resumes it on reopen', async () => {
     await installWallet();
     const order = await toLiveChecklist(await create());
     await observeWorking(order);
     await q('update app_whatsapp_connections set pairing_enabled=false,inbound_enabled=false where session_name=$1', [order.connection_session]);
-    expect((await list()).orders[0].state).toBe('cancelled');
+    expect((await list()).orders[0].state).toBe('live');
+    expect((await walletCalls()).filter(row => row.action === 'end')).toHaveLength(0);
+    expect((await outbox(order)).map(row => row.action)).toEqual(['create']);
+    await q('update app_whatsapp_connections set pairing_enabled=true where session_name=$1', [order.connection_session]);
+    expect((await list()).orders[0].state).toBe('live');
+  });
+
+  it('lets the app take the code only when the line service says its automation does', async () => {
+    const order = await create();
+    expect(order).toMatchObject({ code_entry: 'person' });
+    const ready = await advance(order, 'phone_ready', 'e-ready', { code_entry: 'person' });
+    expect(ready).toMatchObject({ code_entry: 'person' });
+    const sent = await advance(ready, 'number_sent', 'e-sent', { code_entry: 'app' });
+    expect(sent).toMatchObject({ code_entry: 'app' });
+    const ignored = await advance(sent, 'waiting_for_code', 'e-wait', { code_entry: 'robot' });
+    expect(ignored).toMatchObject({ code_entry: 'app' });
+  });
+
+  it('closes billing and queues cancellation when a live connection is deleted', async () => {
+    await installWallet();
+    const order = await toLiveChecklist(await create());
+    await observeWorking(order);
+    await q('delete from app_whatsapp_connections where session_name=$1', [order.connection_session]);
+    expect((await list()).orders[0]).toMatchObject({ state: 'cancelled', failure_reason: 'connection_deleted' });
     expect((await walletCalls()).filter(row => row.action === 'end')).toHaveLength(1);
     expect((await outbox(order)).map(row => row.action).sort()).toEqual(['cancel', 'create']);
   });
@@ -358,6 +381,10 @@ describe('WhatsApp line orders on the real migrations', () => {
     expect(month.month).toBe('2026-11-01');
     expect(month.lines).toHaveLength(2);
     expect(month.lines.find(row => row.line === 'app_sales')).toMatchObject({ proxy_gb: 0.75, billable_count: 0, cost: 5 });
+    // The card shows the line's own name, never the session id.
+    const sales = month.lines.find(row => row.line === 'app_sales') as unknown as { label_en: string | null; label_ar: string | null };
+    const named = (await q<{ label_en: string; label_ar: string }>('select label_en, label_ar from app_whatsapp_connections where session_name=$1', ['app_sales']))[0];
+    expect(sales).toMatchObject({ label_en: named?.label_en ?? null, label_ar: named?.label_ar ?? null });
     expect(month.lines.find(row => row.line === 'cloud-line')).toMatchObject({ billable_count: 14, cost: 6.5 });
     expect(month.totals).toMatchObject({ proxy_gb: 0.75, billable_count: 14, cost: 11.5 });
     await expect(as(PEOPLE.other, () => call('app_whatsapp_usage_record', 'app_sales', 'wassel', '2026-11-03'))).rejects.toThrow(/permission denied/);

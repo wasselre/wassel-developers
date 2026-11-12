@@ -49,6 +49,9 @@ CREATE TABLE public.app_whatsapp_line_orders (
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   failure_reason text,
   last_event_id text,
+  -- Who types the WhatsApp code: 'person' (a Wassel person calls the client; the app shows no
+  -- code box) unless the line service says its automation takes the code in the app.
+  code_entry text NOT NULL DEFAULT 'person' CHECK (code_entry IN ('person', 'app')),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT app_whatsapp_line_order_risk_notice
@@ -83,6 +86,7 @@ CREATE TABLE public.app_whatsapp_line_order_outbox (
   payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
   created_at timestamptz NOT NULL DEFAULT now(),
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  attempted_at timestamptz,
   last_error text,
   delivered_at timestamptz,
   UNIQUE(order_id, action)
@@ -120,12 +124,18 @@ BEGIN
     'requester_display_name', coalesce(v_requester, 'Company requester'),
     'item', CASE v_order.kind WHEN 'wassel' THEN 'whatsapp_line_unofficial' ELSE 'whatsapp_line_official' END
   ))) ON CONFLICT (order_id, action) DO NOTHING;
+  -- The company is told its order is with Wassel; Wassel's operator reads the outbox itself
+  -- (control/whatsapp/ops.mjs pending-orders --all). The person who ordered is told, or the
+  -- company's owners when that person is gone.
   IF p_action = 'create' AND to_regprocedure('app_private.lz_notify(uuid,text,text,text,text,text,text,text,timestamptz)') IS NOT NULL THEN
-    FOR v_person IN SELECT user_id FROM public.app_system_owners LOOP
+    FOR v_person IN
+      SELECT v_order.requested_by WHERE v_order.requested_by IS NOT NULL
+      UNION SELECT user_id FROM public.app_system_owners WHERE v_order.requested_by IS NULL
+    LOOP
       PERFORM app_private.lz_notify(v_person, 'whatsapp_line_order',
-        'WhatsApp line order needs Wassel setup', 'طلب خط واتساب يحتاج إعداد وصل',
-        'Open the assisted order queue for ' || v_order.phone_e164 || '. The company expects Wassel to contact it about setup.',
-        'افتح قائمة طلبات الإعداد المساعد للرقم ' || v_order.phone_e164 || '. تتوقع الشركة أن تتواصل وصل معها بشأن الإعداد.',
+        'Your WhatsApp line order is with Wassel', 'طلب خط واتساب لدى وصل',
+        'Wassel will contact you to set up the number. You do not need to do anything now.',
+        'سيتواصل معك فريق وصل لإعداد الرقم. لا تحتاج إلى فعل شيء الآن.',
         '/settings/whatsapp?tab=add-line', 'whatsapp_line_order:' || v_order.id::text || ':' || v_person::text, now());
     END LOOP;
   END IF;
@@ -193,7 +203,9 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     WHEN p_from = 'ordered' THEN p_to IN ('phone_ready', 'needs_help')
     WHEN p_from = 'phone_ready' THEN p_to IN ('number_sent', 'needs_help')
     WHEN p_from = 'number_sent' THEN p_to IN ('waiting_for_code', 'needs_help')
-    WHEN p_from = 'waiting_for_code' THEN p_to IN ('code_checking', 'code_expired', 'needs_help')
+    -- A Wassel person types the code on the phone: WhatsApp accepts it (registered), asks for
+    -- the PIN, or refuses it, with no separate checking step in between.
+    WHEN p_from = 'waiting_for_code' THEN p_to IN ('code_checking', 'registered', 'pin_needed', 'wrong_code', 'code_expired', 'needs_help')
     WHEN p_from = 'code_checking' THEN p_to IN ('pin_needed', 'registered', 'wrong_code', 'code_expired', 'needs_help')
     WHEN p_from = 'pin_needed' THEN p_to IN ('code_checking', 'registered', 'code_expired', 'needs_help')
     WHEN p_from = 'wrong_code' THEN p_to IN ('waiting_for_code', 'needs_help')
@@ -302,20 +314,19 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_priv
 DECLARE v_order uuid;
 BEGIN
   IF pg_trigger_depth() > 1 OR coalesce(NEW.provider, OLD.provider) <> 'waha' THEN RETURN coalesce(NEW, OLD); END IF;
-  IF TG_OP <> 'DELETE' AND (NEW.pairing_enabled OR NEW.inbound_enabled) THEN RETURN NEW; END IF;
+  -- Only deleting the connection closes the order. Pausing it (to edit its label, say) is
+  -- reversible: the order, its phone and its fee stay; "Stop this line" is the order's cancel.
+  IF TG_OP <> 'DELETE' THEN RETURN NEW; END IF;
   SELECT id INTO v_order FROM public.app_whatsapp_line_orders
    WHERE connection_session = OLD.session_name AND state NOT IN ('cancelled', 'number_banned')
    ORDER BY created_at DESC LIMIT 1;
   IF v_order IS NOT NULL THEN
-    PERFORM app_private.wa_line_order_close(v_order,
-      CASE WHEN TG_OP = 'DELETE' THEN 'connection_deleted' ELSE 'connection_closed' END, TG_OP <> 'DELETE');
+    PERFORM app_private.wa_line_order_close(v_order, 'connection_deleted', false);
   END IF;
   RETURN coalesce(NEW, OLD);
 END $$;
 DROP TRIGGER IF EXISTS app_whatsapp_line_order_connection_close ON public.app_whatsapp_connections;
 DROP TRIGGER IF EXISTS app_whatsapp_line_order_connection_delete ON public.app_whatsapp_connections;
-CREATE TRIGGER app_whatsapp_line_order_connection_close AFTER UPDATE OF pairing_enabled, inbound_enabled
-ON public.app_whatsapp_connections FOR EACH ROW EXECUTE FUNCTION app_private.wa_line_order_connection_closed();
 CREATE TRIGGER app_whatsapp_line_order_connection_delete BEFORE DELETE
 ON public.app_whatsapp_connections FOR EACH ROW EXECUTE FUNCTION app_private.wa_line_order_connection_closed();
 
@@ -369,7 +380,7 @@ BEGIN
     RETURN to_jsonb(v_order);
   END IF;
   v_attempts := v_order.attempts;
-  IF v_order.state = 'code_checking' AND v_state = 'wrong_code' THEN
+  IF v_order.state IN ('code_checking', 'waiting_for_code') AND v_state = 'wrong_code' THEN
     v_attempts := v_order.attempts + 1;
     IF v_attempts >= 3 THEN v_state := 'needs_help'; END IF;
   END IF;
@@ -386,7 +397,8 @@ BEGIN
   IF p_detail ? 'connection_session' THEN v_connection := nullif(p_detail ->> 'connection_session', ''); END IF;
   INSERT INTO public.app_whatsapp_line_order_events(order_id, event_id, state) VALUES (p_order, p_event_id, v_state);
   UPDATE public.app_whatsapp_line_orders SET state = v_state, attempts = v_attempts, failure_reason = v_reason,
-    connection_session = v_connection, last_event_id = p_event_id, updated_at = now()
+    connection_session = v_connection, last_event_id = p_event_id, updated_at = now(),
+    code_entry = CASE WHEN p_detail ->> 'code_entry' IN ('person', 'app') THEN p_detail ->> 'code_entry' ELSE code_entry END
    WHERE id = p_order RETURNING * INTO v_order;
   IF v_state IN ('registered', 'linking') THEN
     v_connection := app_private.wa_line_order_prepare_connection(p_order, nullif(p_detail ->> 'session_prefix', ''));
@@ -434,6 +446,8 @@ RETURNS SETOF public.app_whatsapp_line_order_outbox
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT * FROM public.app_whatsapp_line_order_outbox
    WHERE delivered_at IS NULL AND (p_order IS NULL OR order_id = p_order)
+     -- Back off: 1, 2, 4 … minutes after each failed try, at most an hour apart.
+     AND (attempted_at IS NULL OR attempted_at < now() - make_interval(mins => least(60, power(2, least(attempts, 6))::int)))
    ORDER BY created_at, id
 $$;
 
@@ -441,7 +455,7 @@ CREATE FUNCTION public.app_whatsapp_line_order_outbox_attempt(p_id uuid, p_deliv
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   UPDATE public.app_whatsapp_line_order_outbox
-     SET attempts = attempts + 1,
+     SET attempts = attempts + 1, attempted_at = now(),
          delivered_at = CASE WHEN p_delivered THEN now() ELSE NULL END,
          last_error = CASE WHEN p_delivered THEN NULL ELSE left(coalesce(nullif(p_error, ''), 'delivery_failed'), 500) END
    WHERE id = p_id AND delivered_at IS NULL;

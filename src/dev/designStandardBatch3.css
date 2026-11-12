@@ -143,10 +143,21 @@ html:has(.design-standard-page) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  /* Stacked and narrow on the computer too, so the switch sits beside its own label, never next to the tick (UI-B3-15). */
   .design-standard-inline-settings {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--standard-space-16);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--standard-space-12);
+    max-width: 360px;
+  }
+
+  /* The switch follows its words instead of the row's far edge. */
+  .design-standard-inline-settings .standard-switch {
+    justify-content: flex-start;
+  }
+
+  .design-standard-inline-settings .standard-switch__copy {
+    flex: 0 1 auto;
   }
 
   .design-standard-page__header {

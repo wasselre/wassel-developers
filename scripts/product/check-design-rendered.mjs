@@ -628,12 +628,22 @@ async function checkFormPage(page, state) {
     });
     if (covered) throw new Error('phone-form: the last control is under the fixed save bar');
   }
+  // The reminder switch sits beside its own label and is never level with the tick (UI-B3-15).
+  const settings = await page.locator('.design-standard-inline-settings').first().evaluate((group) => {
+    const box = (selector) => group.querySelector(selector).getBoundingClientRect();
+    const label = box('.standard-switch__copy label');
+    const control = box('.standard-switch__control');
+    const tick = box('.standard-tick');
+    const gap = Math.max(control.left - label.right, label.left - control.right, 0);
+    return { gap, level: tick.top < control.bottom && tick.bottom > control.top };
+  });
+  if (settings.gap > (state === 'phone-form' ? 240 : 160) || settings.level) throw new Error(`${state}: the reminder switch is not beside its label ${JSON.stringify(settings)}`);
   const position = await page.locator('.design-standard-page__action').evaluate((element) => getComputedStyle(element).position);
   if (position !== (state === 'phone-form' ? 'fixed' : 'static')) throw new Error(`${state}: save action position is ${position}`);
   const save = page.getByRole('button', { name: 'حفظ العميل', exact: true });
   await save.click();
   await page.waitForFunction(() => document.querySelector('.design-standard-page__action button')?.getAttribute('data-result') === 'saved');
-  console.log(`ok ${state}: save-time errors and focus, blur errors, phone/money input with caret and decimals, choices, switch, draft restore, uncovered last control and one save action`);
+  console.log(`ok ${state}: save-time errors and focus, blur errors, phone/money input with caret and decimals, choices, switch beside its label (${Math.round(settings.gap)}px), draft restore, uncovered last control and one save action`);
 }
 
 async function checkFilesSection(page, state) {

@@ -98,7 +98,7 @@ describe('WhatsApp settings panels', () => {
     expect(text(view.root.find((node) => node.props['data-testid'] === 'search-picker'))).toBe('8');
   });
 
-  it('names the language in Arabic and words a non-approved template's consequence for its current state', async () => {
+  it('names the language in Arabic and words the consequence of a non-approved template for its current state', async () => {
     f.language = 'ar';
     f.loadTemplates.mockResolvedValue([template, { ...template, template_id: 'x2', name: 'draft_one', status: 'REJECTED' }]);
     const view = await mount(<TemplatesPanel />);

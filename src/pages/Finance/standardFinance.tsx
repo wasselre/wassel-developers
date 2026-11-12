@@ -3,7 +3,7 @@
  * L5). The other Finance sections still use ./parts; nothing here changes what is read, saved or allowed: the
  * database decides, these only draw it.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Paperclip } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { type StatusTone } from '@/components/ui/standard/Chips';
@@ -116,9 +116,37 @@ export function AmountParts({ amount }: { amount: Pick<Amount, 'before_vat' | 'v
 }
 
 /** A refusal from the database, in the person's words, above what it is about (P5.3). */
-export function Refused({ text, attempt, onClose, onRetry }: { text: string; attempt: number; onClose: () => void; onRetry?: () => Promise<void> }) {
+export function Refused({ text, attempt, onClose, onRetry, reveal = false }: { text: string; attempt: number; onClose: () => void; onRetry?: () => Promise<void>; reveal?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  // C3: on a long form the save sits far below; a new failure is scrolled into view and focused so it is seen.
+  useEffect(() => {
+    if (!reveal || !text || !box.current) return;
+    box.current.scrollIntoView?.({ block: 'center' });
+    box.current.focus({ preventScroll: true });
+  }, [reveal, text, attempt]);
   if (!text) return null;
-  return <FailureBanner message={text} attempt={attempt} onClose={onClose} onRetry={onRetry} />;
+  return <div ref={box} tabIndex={-1} className="fin-std__failure"><FailureBanner message={text} attempt={attempt} onClose={onClose} onRetry={onRetry} /></div>;
+}
+
+/** C2: a record or form opened inside the section puts focus on its page title. */
+export function useFocusTitle(ready: boolean) {
+  useEffect(() => {
+    if (!ready || typeof document === 'undefined') return;
+    const title = document.querySelector<HTMLElement>('.fin-std .standard-page-top h1');
+    if (!title) return;
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+  }, [ready]);
+}
+
+/** The value once it has stayed the same for `ms` (a server search waits for typing to pause). */
+export function useSettled<T>(value: T, ms = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
 }
 
 /** Runs one database action and keeps its refusal (with a count, so the same refusal is announced again). */

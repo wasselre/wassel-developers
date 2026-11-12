@@ -123,6 +123,10 @@ describe('Finance payments on the design standard', () => {
     expect(textOf(actionsOf('PR-00002')!)).not.toContain('اعتماد');
     expect(textOf(actionsOf('PR-00003')!)).not.toContain('تسجيل الإثبات');
     expect(textOf(actionsOf('PR-00004')!)).toContain('تسجيل الإثبات');
+    // F-5: the own request says on its row why it has no approval; FIN-UI-5: «رفض» keeps its word.
+    const own = opens.find((b) => b.props['aria-label'] === 'فتح PR-00002')!;
+    expect(textOf(own)).toContain('طلبتَ هذا السداد بنفسك، فيعتمده زميل.');
+    expect(textOf(actionsOf('PR-00001')!)).toContain('رفض');
     expect(hostAll(root, 'select')).toHaveLength(0);
   });
 

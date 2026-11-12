@@ -24,6 +24,7 @@ if (!import.meta.env.DEV) throw new Error('The Finance design-standard preview i
  *   ?role=manager|ap|treasury               what the database lets the person do (manager by default)
  *   ?procurement=off                        Procurement switched off (manual bills)
  *   ?refuse=1                               every write is refused with the database's words
+ *   ?many=1                                 the bills call returns the server's full 200 rows
  *   ?lang=en                                English
  *   ?bill=<id>, ?register=1                 the bill page and the register form, as the sections use them
  * Nothing reaches Supabase or any network: every request outside this dev server's module files is refused.
@@ -49,7 +50,7 @@ window.WebSocket = class {
 
 const calls: Array<{ name: string; args: unknown[] }> = [];
 (window as unknown as { __financePreviewCalls: typeof calls }).__financePreviewCalls = calls;
-const { api } = buildFinanceFixture({ role, status, procurementLive: params.get('procurement') !== 'off', refuseWrites: params.get('refuse') === '1', calls });
+const { api } = buildFinanceFixture({ role, status, procurementLive: params.get('procurement') !== 'off', refuseWrites: params.get('refuse') === '1', manyBills: params.get('many') === '1', calls });
 
 useAccessStore.setState({ me: { user_id: ME, is_owner: false, kinds: [], model_grants: [], workspaces: [] } as never, status: 'ready', error: '' });
 useAppStore.setState({ initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar' } as never);

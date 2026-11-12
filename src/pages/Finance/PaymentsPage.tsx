@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Check, FileText, RefreshCw, Send, X } from 'lucide-react';
-import { Button } from '@/components/ui/standard/Button';
+import { Button, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
 import { DataList, type DataColumn, type DataRow, type DataRowAction } from '@/components/ui/standard/DataList';
@@ -29,7 +29,7 @@ import { nameOf, personName, useFinApi, useFinLoad } from './parts';
 import { BILL_TONE, costLine, Facts, FileBox, NoteLine, PAYMENT_TONE, ReasonDialog, Refused, amountNumber, dayLine, isNoAccess, riyadhDay, sar, useAction, useLang } from './standardFinance';
 
 type Can = Payments['can'];
-type Dialog = { kind: 'details' | 'approve' | 'reject' | 'record' | 'cancel'; id: string } | { kind: 'request'; id: string } | null;
+type Dialog = { kind: 'details' | 'approve' | 'reject' | 'record' | 'cancel'; id: string } | { kind: 'request' | 'bill'; id: string } | null;
 type View = 'pay' | 'open' | 'history';
 
 const isOpen = (r: PaymentRequest) => r.status === 'requested' || r.status === 'approved';
@@ -104,7 +104,7 @@ function RequestDetails({ r, can, onAct }: { r: PaymentRequest; can: Can; onAct:
   </div>;
 }
 
-function RequestDialog({ bill, open, onClose, onDone }: { bill: PayableBill | null; open: boolean; onClose: () => void; onDone: () => Promise<void> }) {
+function RequestDialog({ bill, open, onClose, onDone }: { bill: PayableBill | null; open: boolean; onClose: () => void; onDone: (amount: string) => Promise<void> }) {
   const api = useFinApi(); const { lang, isAr, t } = useLang();
   const form = useStandardForm();
   const [amount, setAmount] = useState('');
@@ -115,7 +115,7 @@ function RequestDialog({ bill, open, onClose, onDone }: { bill: PayableBill | nu
   if (!bill) return null;
   const submit = async () => {
     if (busy || !form.check()) return;
-    if (await run(() => api.requestPayment(bill.id, amount, note || null, key))) await onDone();
+    if (await run(() => api.requestPayment(bill.id, amount, note || null, key))) await onDone(amount);
   };
   const cost = costLine(bill, lang);
   return <Overlay open={open} onClose={onClose} title={`${t('طلب السداد', 'Request payment')} · ${bill.ref}`} closeBlocked={busy}
@@ -123,14 +123,14 @@ function RequestDialog({ bill, open, onClose, onDone }: { bill: PayableBill | nu
     <StandardForm form={form} className="fin-std__dialog" onSubmit={() => { void submit(); }}>
       <p className="fin-std__body">{nameOf(bill.supplier, isAr)} · {t('المتبقي', 'Outstanding')} <strong><Num>{sar(bill.outstanding, lang)}</Num></strong></p>
       <Refused text={failure.text} attempt={failure.attempt} onClose={clear} />
-      <TextField label={t('المبلغ (ر.س)', 'Amount (SAR)')} value={amount} onChange={setAmount} dir="ltr" inputMode="decimal" required
+      <TextField label={t('المبلغ (ريال)', 'Amount (SAR)')} value={amount} onChange={setAmount} dir="ltr" inputMode="decimal" required
         hint={<>{t('يمكن طلب', 'Can be asked for')}: <Num>{sar(bill.askable, lang)}</Num>{cost?.below && <> · {t('تكلفة الصيانة المعتمدة', 'approved repair cost')}: <Num>{sar(bill.repair_cost_now, lang)}</Num></>}</>} />
       <TextField label={t('ملاحظة', 'Note')} value={note} onChange={setNote} maxLength={500} />
     </StandardForm>
   </Overlay>;
 }
 
-function RecordDialog({ request, open, onClose, onDone }: { request: PaymentRequest | null; open: boolean; onClose: () => void; onDone: () => Promise<void> }) {
+function RecordDialog({ request, open, onClose, onDone }: { request: PaymentRequest | null; open: boolean; onClose: () => void; onDone: (reference: string) => Promise<void> }) {
   const api = useFinApi(); const { lang, t } = useLang();
   const form = useStandardForm();
   const [paidOn, setPaidOn] = useState(riyadhDay());
@@ -141,7 +141,7 @@ function RecordDialog({ request, open, onClose, onDone }: { request: PaymentRequ
   if (!request) return null;
   const submit = async () => {
     if (busy || !form.check() || !paidOn) return;
-    if (await run(() => api.recordPayment(request.id, paidOn, reference, file))) await onDone();
+    if (await run(() => api.recordPayment(request.id, paidOn, reference, file))) await onDone(reference.trim());
   };
   return <Overlay open={open} onClose={onClose} title={`${t('تسجيل الإثبات', 'Record the evidence')} · ${request.ref}`} closeBlocked={busy}
     primary={{ label: t('تسجيل السداد', 'Record the payment'), busy, onClick: submit }} secondary={{ label: t('إغلاق', 'Close'), onClick: onClose }}>
@@ -196,7 +196,10 @@ export default function PaymentsPage() {
 
   const requestColumns: DataColumn<RequestRow>[] = [
     { key: 'ref', label: t('الطلب', 'Request'), kind: 'text', primary: true, phone: 'title', value: (row) => row.r.ref,
-      render: (row) => <span className="fin-std__cell"><Num>{row.r.ref}</Num><span className="fin-std__meta"><Num>{row.r.bill.ref}</Num></span></span> },
+      render: (row) => <span className="fin-std__cell"><Num>{row.r.ref}</Num><span className="fin-std__meta"><Num>{row.r.bill.ref}</Num></span>
+        {/* F-5: why an approver sees no «اعتماد» on their own request. */}
+        {can && can.on && row.r.status === 'requested' && can.approve && row.r.requested_by?.id === can.me
+          && <span className="fin-std__meta">{t('طلبتَ هذا السداد بنفسك، فيعتمده زميل.', 'You asked for this payment, so a colleague approves it.')}</span>}</span> },
     { key: 'amount', label: t('المبلغ', 'Amount'), kind: 'money', phone: 'number', value: (row) => amountNumber(row.r.amount), render: (row) => <Num>{sar(row.r.amount, lang)}</Num> },
     { key: 'supplier', label: t('المورد', 'Supplier'), kind: 'text', phone: 'fact', value: (row) => nameOf(row.r.bill.supplier, isAr) },
     { key: 'bank', label: t('الحساب', 'Account'), kind: 'text', phone: 'fact', value: (row) => row.r.bank?.account_name ?? '—',
@@ -224,7 +227,8 @@ export default function PaymentsPage() {
     const out: DataRowAction[] = [];
     if (a.approve && !a.blocked) out.push({ key: 'approve', label: t('اعتماد', 'Approve'), icon: <Check />, next: true, opensDialog: true, onClick: () => setDialog({ kind: 'approve', id: row.id }) });
     if (a.record && !a.blocked) out.push({ key: 'record', label: t('تسجيل الإثبات', 'Record the evidence'), next: true, opensDialog: true, onClick: () => setDialog({ kind: 'record', id: row.id }) });
-    if (a.reject) out.push({ key: 'reject', label: t('رفض', 'Reject'), icon: <X />, opensDialog: true, onClick: () => setDialog({ kind: 'reject', id: row.id }) });
+    // FIN-UI-5: «رفض» keeps its word on a computer; a bare × reads as «close».
+    if (a.reject) out.push({ key: 'reject', label: t('رفض', 'Reject'), opensDialog: true, onClick: () => setDialog({ kind: 'reject', id: row.id }) });
     if (a.cancel) out.push({ key: 'cancel', label: t('إلغاء الطلب', 'Cancel request'), opensDialog: true, onClick: () => setDialog({ kind: 'cancel', id: row.id }) });
     if (row.r.payment?.evidence_file_id) out.push({ key: 'evidence', label: t('الإثبات', 'Evidence'), icon: <FileText />, onClick: () => void api.openFile(row.r.payment!.evidence_file_id!) });
     return out;
@@ -237,10 +241,12 @@ export default function PaymentsPage() {
   };
 
   const status: ScreenStatus = !data ? (isNoAccess(error) ? 'no-access' : error ? 'failed' : 'loading') : payable.length + requests.length === 0 ? 'empty' : 'ready';
-  const current = dialog && dialog.kind !== 'request' ? requests.find((r) => r.id === dialog.id) ?? null : null;
-  const currentBill = dialog?.kind === 'request' ? payable.find((b) => b.id === dialog.id) ?? null : null;
+  const current = dialog && dialog.kind !== 'request' && dialog.kind !== 'bill' ? requests.find((r) => r.id === dialog.id) ?? null : null;
+  const currentBill = dialog?.kind === 'request' || dialog?.kind === 'bill' ? payable.find((b) => b.id === dialog.id) ?? null : null;
   const close = () => setDialog(null);
-  const done = async () => { setDialog(null); await reload(); };
+  // F-4: after each step, a pinned line says what happened and who acts next (no toast over the bottom bar).
+  const [notice, setNotice] = useState('');
+  const done = async (text?: string) => { setDialog(null); if (text) setNotice(text); await reload(); };
   const filtered = list.filtered;
 
   return <div className="fin-std" dir={standardDirection(lang)}>
@@ -249,6 +255,8 @@ export default function PaymentsPage() {
     <div className="fin-std__row">
       <Button tone="quiet" icon={<RefreshCw />} busy={loading && Boolean(data)} onClick={() => reload()}>{t('تحديث', 'Refresh')}</Button>
     </div>
+    {notice && <div className="fin-std__notice" role="status"><p>{notice}</p>
+      <IconButton label={t('إغلاق', 'Close')} icon={<X />} onClick={() => setNotice('')} /></div>}
     {data && !data.can.on && <NoteLine>{t('المالية متوقفة الآن.', 'Finance is switched off for now.')}</NoteLine>}
     <ScreenState status={status}
       loading={{ variant: 'list', label: t('جارٍ تحميل المدفوعات', 'Loading payments') }}
@@ -273,7 +281,7 @@ export default function PaymentsPage() {
         {view === 'pay'
           ? <DataList rows={billRows} columns={billColumns} lateReason={(row) => billBlocked(row.b, isAr)} rowActions={billRowActions} rowActionsLabel={t('إجراءات', 'Actions')}
               filtered={filtered} resetKey={`pay|${list.resetKey}`} limit={list.limit} onLimitChange={list.setLimit} sort={list.sort} onSortChange={list.setSort}
-              onOpen={(row) => { if (billRowActions(row).length) setDialog({ kind: 'request', id: row.id }); }} empty={{ text: viewEmpty.pay }} />
+              onOpen={(row) => setDialog({ kind: billRowActions(row).length ? 'request' : 'bill', id: row.id })} empty={{ text: viewEmpty.pay }} />
           : <DataList rows={requestRows} columns={requestColumns} lateReason={(row) => requestBlocked(row.r, isAr)} rowActions={requestRowActions} rowActionsLabel={t('إجراءات', 'Actions')}
               quietRow={(row) => row.r.status === 'cancelled' || row.r.status === 'rejected'}
               filtered={filtered} resetKey={`${view}|${list.resetKey}`} limit={list.limit} onLimitChange={list.setLimit} sort={list.sort} onSortChange={list.setSort}
@@ -288,16 +296,37 @@ export default function PaymentsPage() {
         ? `اعتماد سداد ${sar(current.amount, lang)} إلى ${current.bank ? `${current.bank.account_name} · ${ibanForDisplay(current.bank.iban)}` : '—'}. لا يُسحب الاعتماد؛ يبقى إلغاء الطلب بسبب ممكناً حتى يُسجَّل السداد.`
         : `Approve paying ${sar(current.amount, lang)} to ${current.bank ? `${current.bank.account_name} · ${ibanForDisplay(current.bank.iban)}` : '—'}. An approval is not withdrawn; the request can still be cancelled with a reason until the payment is recorded.`}
       actionLabel={t('نعم، اعتمد السداد', 'Yes, approve the payment')}
-      onConfirm={async () => { await approve.must(() => api.decidePayment(current.id, 'approve', null, current.version)); await reload(); }} />}
+      onConfirm={async () => {
+        await approve.must(() => api.decidePayment(current.id, 'approve', null, current.version));
+        await done(isAr ? `اعتُمد سداد ${sar(current.amount, lang)} للطلب ${current.ref}. التالي: يُدفع من البنك، ثم يسجّل الإثبات من لديه صلاحية التسجيل.`
+          : `Approved paying ${sar(current.amount, lang)} on ${current.ref}. Next: it is paid from the bank, then someone who records payments records the evidence.`);
+      }} />}
     <ReasonDialog open={dialog?.kind === 'reject' && Boolean(current)} onClose={close} title={`${t('رفض طلب السداد', 'Reject the payment request')} · ${current?.ref ?? ''}`}
       label={t('سبب الرفض', 'Why it is rejected')} actionLabel={t('رفض', 'Reject')}
       consequence={t('يُرفض الطلب ولا يعود إلى الانتظار؛ يُطلب السداد من جديد إن لزم.', 'The request is rejected and does not come back; payment is asked for again if needed.')}
-      onSubmit={async (why) => { if (!current) return; await api.decidePayment(current.id, 'reject', why, current.version); await done(); }} />
+      onSubmit={async (why) => { if (!current) return; await api.decidePayment(current.id, 'reject', why, current.version);
+        await done(isAr ? `رُفض الطلب ${current.ref}. التالي: من طلب السداد يطلبه من جديد إن لزم.` : `Rejected ${current.ref}. Next: whoever asked may request payment again if needed.`); }} />
     <ReasonDialog open={dialog?.kind === 'cancel' && Boolean(current)} onClose={close} title={`${t('إلغاء الطلب', 'Cancel request')} · ${current?.ref ?? ''}`}
       label={t('سبب الإلغاء', 'Why it is cancelled')} actionLabel={t('إلغاء الطلب', 'Cancel request')}
       consequence={t('يُلغى الطلب ولا يعود؛ يُطلب السداد من جديد إن لزم.', 'The request is cancelled and does not come back; payment is asked for again if needed.')}
-      onSubmit={async (why) => { if (!current) return; await api.cancelPayment(current.id, why); await done(); }} />
-    <RecordDialog request={dialog?.kind === 'record' ? current : null} open={dialog?.kind === 'record'} onClose={close} onDone={done} />
-    <RequestDialog bill={currentBill} open={dialog?.kind === 'request'} onClose={close} onDone={done} />
+      onSubmit={async (why) => { if (!current) return; await api.cancelPayment(current.id, why);
+        await done(isAr ? `أُلغي الطلب ${current.ref}. التالي: يُطلب السداد من جديد إن لزم.` : `Cancelled ${current.ref}. Next: payment is requested again if needed.`); }} />
+    <RecordDialog request={dialog?.kind === 'record' ? current : null} open={dialog?.kind === 'record'} onClose={close}
+      onDone={(reference) => done(current ? (isAr ? `سُجّل سداد ${current.ref} بمرجع ${reference}. اكتمل الطلب، ويظهر في «السجل».` : `Recorded the payment of ${current.ref} with reference ${reference}. The request is complete and moves to History.`) : undefined)} />
+    <RequestDialog bill={dialog?.kind === 'request' ? currentBill : null} open={dialog?.kind === 'request'} onClose={close}
+      onDone={(amount) => done(currentBill ? (isAr ? `طُلب سداد ${sar(amount, lang)} للفاتورة ${currentBill.ref}. التالي: ينتظر اعتماد زميل في «طلبات قيد العمل».`
+        : `Requested ${sar(amount, lang)} for ${currentBill.ref}. Next: it waits for a colleague's approval under Requests in progress.`) : undefined)} />
+    {currentBill && <Overlay open={dialog?.kind === 'bill'} onClose={close} title={`${currentBill.ref} · ${nameOf(currentBill.supplier, isAr)}`}>
+      <div className="fin-std__dialog">
+        <Facts items={[
+          [t('المتبقي', 'Outstanding'), <strong key="o"><Num>{sar(currentBill.outstanding, lang)}</Num></strong>],
+          [t('يمكن طلب', 'Can be asked for'), <Num key="a">{sar(currentBill.askable, lang)}</Num>],
+          [t('يستحق', 'Due'), currentBill.due_date ? dayLine(currentBill.due_date, lang) : '—'],
+          [t('الحالة', 'Status'), word(BILL_STATUS, currentBill.status, isAr)],
+        ]} />
+        {billBlocked(currentBill, isAr) && <NoteLine tone="danger">{billBlocked(currentBill, isAr)}</NoteLine>}
+        {!billBlocked(currentBill, isAr) && !(Number(currentBill.askable) > 0) && <p className="fin-std__meta">{t('لا مبلغ متبقٍ يمكن طلبه الآن.', 'Nothing is left to ask for now.')}</p>}
+      </div>
+    </Overlay>}
   </div>;
 }

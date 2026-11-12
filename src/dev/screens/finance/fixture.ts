@@ -14,6 +14,8 @@ export interface FinanceFixtureOptions {
   role?: FinanceRole;
   status?: FinanceStatus;
   procurementLive?: boolean;
+  /** The bills call returns its full 200 rows (the server's cap), for the «200+» line. */
+  manyBills?: boolean;
   /** Every write is refused with the database's words. */
   refuseWrites?: boolean;
   /** Each call by name, for the rendered check and the tests. */
@@ -57,6 +59,7 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
     billRow('b3', 'FB-000003', 'approved', amt('500.00', '15.00', '75.00', '575.00'), { source: 'repair', order_id: null, order_number: null, due_date: day(-3), repair_cost_now: '690.00', repair_cost_below: false }),
     billRow('b4', 'FB-000004', 'part_paid', amt('4000.00', '0.00', '0.00', '4000.00'), { paid: '2000.00', manual: true, source: 'manual', order_id: null, order_number: null }),
     billRow('b5', 'FB-000005', 'paid', amt('1000.00', '15.00', '150.00', '1150.00'), { paid: '1150.00' }),
+    ...(options.manyBills ? Array.from({ length: 195 }, (_, i) => billRow(`m${i}`, `FB-1${String(i).padStart(5, '0')}`, 'paid', amt('100.00', '15.00', '15.00', '115.00'), { paid: '115.00' })) : []),
   ];
   const can = {
     register: role !== 'treasury', approve: role !== 'ap', resolve: role !== 'treasury', take: role !== 'treasury', legal: role !== 'treasury',
@@ -160,7 +163,9 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
     billInbox: () => read('billInbox', () => (status === 'empty' ? { can: { take: can.take, legal: can.legal }, receipts: [], repairs: [], legal_holds: [] } : { can: { take: can.take, legal: can.legal },
       receipts: [{ ...handoff('h-d1', 'proc_receipt', { order_number: 'PO-0001', lines: [{ order_line_id: 'L1', accepted_qty: '40' }] }), files: [{ file_id: 'f7', name: 'delivery-note.pdf', can_open: true }],
         lines: [{ order_line_id: 'L1', accepted_qty: '40', line_no: 1, description: 'ألواح الواجهة', unit: 'panel' }], order_known: true, bills: [] },
-        { ...handoff('h-d2', 'proc_receipt', { order_number: 'PO-0002' }, { opened_by: me, can: { record_evidence: false, answer: false } }), files: [], lines: [], order_known: false, bills: [] }],
+        { ...handoff('h-d2', 'proc_receipt', { order_number: 'PO-0002' }, { opened_by: me, can: { record_evidence: false, answer: false } }), files: [], lines: [], order_known: false, bills: [] },
+        { ...handoff('h-d3', 'proc_receipt', { order_number: 'PO-0001' }, { status: 'accepted' }), files: [], lines: [{ order_line_id: 'L1', accepted_qty: '60', line_no: 1, description: 'ألواح الواجهة', unit: 'panel' }],
+          order_known: true, bills: [] }],
       repairs: [{ ...handoff('h-r1', 'pm_repair_cost', { amount: amt('2000.00', '15.00', '300.00', '2300.00') }, { from_kind: 'property' }), files: [], contractor: label(S2), project, bill: null },
         { ...handoff('h-r2', 'pm_repair_cost', { amount: amt('4400.00', '15.00', '660.00', '5060.00'), quote_version: 2 }, { from_kind: 'property' }), files: [], contractor: label(S2), project,
           bill: { id: 'b2', ref: 'FB-000002', status: 'ready', this_version: false } }],
@@ -189,7 +194,8 @@ export function buildFinanceFixture(options: FinanceFixtureOptions = {}) {
       addBank: (...a) => write('addBank', a, {} as never), verifyBank: (...a) => write('verifyBank', a, {} as never), retireBank: (...a) => write('retireBank', a, {} as never),
     },
     switches: () => read('switches', () => [{ kind: 'procurement', enabled: procurementLive, reason: null, changed_at: null }]),
-    upload: (file) => write('upload', [file.name], `file-${file.name}`),
+    // A refused write is the database's; the file upload still works, so a refused save keeps its file.
+    upload: async (file) => { calls.push({ name: 'upload', args: [file.name] }); return `file-${file.name}`; },
     openFile: async (id) => { calls.push({ name: 'openFile', args: [id] }); },
   };
   return { api, calls };

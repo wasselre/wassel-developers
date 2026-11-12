@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { useCanViewWorkflows } from '@/hooks/usePermission';
+import { useGuardReady } from './useGuardReady';
 
 /**
  * Gate for read-only workflow surfaces (the run-history pages): the workflow_runs
@@ -18,19 +19,21 @@ export default function RequireWorkflowView({ children }: { children: ReactNode 
   const storeReady = useAppStore((s) => s.initialized);
   const configFromDevice = useAppStore((s) => s.configFromDevice);
   const initialized = storeReady && !configFromDevice;
+  // Workflow access follows workspace roles too: a denial waits until they have settled (RV-SI-1).
+  const accessSettled = useGuardReady();
   const addToast = useAppStore((s) => s.addToast);
   const allowed = useCanViewWorkflows();
   const toastedRef = useRef(false);
 
   useEffect(() => {
     if (!initialized) return;
-    if (allowed) return;
+    if (allowed || !accessSettled) return;
     if (toastedRef.current) return;
     toastedRef.current = true;
     addToast(t('access.access_denied'), 'error');
-  }, [initialized, allowed, addToast, t]);
+  }, [initialized, allowed, accessSettled, addToast, t]);
 
   if (!initialized) return null;
-  if (!allowed) return <Navigate to="/" replace />;
+  if (!allowed) return accessSettled ? <Navigate to="/" replace /> : null;
   return <>{children}</>;
 }

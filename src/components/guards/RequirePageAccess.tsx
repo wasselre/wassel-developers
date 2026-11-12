@@ -6,7 +6,7 @@ import { useCanAccessPage } from '@/hooks/usePermission';
 import { moduleClosed } from '@/lib/modules/state';
 import { moduleForPage } from '@/lib/modules/manifest';
 import NotInPlanPage from '@/pages/NotInPlan/NotInPlanPage';
-import { useGuardReady } from './useGuardReady';
+import { useGuardState } from './useGuardReady';
 
 /**
  * Gate for custom (non-model) pages whose access is controlled per-profile
@@ -20,7 +20,10 @@ import { useGuardReady } from './useGuardReady';
  * navigation/UX gate only.
  *
  * Not allowed → access-denied toast + redirect home. Renders null until the
- * access data is ready (`useGuardReady`) so we don't flash one path then redirect.
+ * access data is ready (`useGuardState`) so we don't flash one path then redirect:
+ * an allowed page shows once there is an access answer to judge by, and a denial
+ * waits until the workspace access has settled (loaded or failed), so a member
+ * opening or reloading the page directly is never sent home (RV-SI-1).
  */
 export default function RequirePageAccess({
   pageId,
@@ -30,8 +33,8 @@ export default function RequirePageAccess({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const initialized = useGuardReady();
-  // A denial waits for the server's profiles and access when a reload is
+  const { mayShow, mayDeny } = useGuardState();
+  // A denial also waits for the server's profiles and access when a reload is
   // still showing the device's saved config copy; an allowed page renders at once.
   const configFromDevice = useAppStore((s) => s.configFromDevice);
   const addToast = useAppStore((s) => s.addToast);
@@ -40,15 +43,14 @@ export default function RequirePageAccess({
   const toastedRef = useRef(false);
 
   useEffect(() => {
-    if (closed || !initialized || configFromDevice) return;
+    if (closed || !mayDeny || configFromDevice) return;
     if (allowed) return;
     if (toastedRef.current) return;
     toastedRef.current = true;
     addToast(t('access.access_denied'), 'error');
-  }, [closed, initialized, configFromDevice, allowed, addToast, t]);
+  }, [closed, mayDeny, configFromDevice, allowed, addToast, t]);
 
   if (closed) return <NotInPlanPage moduleKey={moduleForPage(pageId)} />;
-  if (!initialized) return null;
-  if (!allowed) return configFromDevice ? null : <Navigate to="/" replace />;
-  return <>{children}</>;
+  if (allowed) return mayShow ? <>{children}</> : null;
+  return mayDeny && !configFromDevice ? <Navigate to="/" replace /> : null;
 }

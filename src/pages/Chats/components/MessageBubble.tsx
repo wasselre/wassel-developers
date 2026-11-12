@@ -1,21 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Image as ImageIcon, Mic, Video, MapPin, Sticker, Download, Loader2, AlertCircle, MessageSquare, ListChecks, User, RotateCcw, Building2, BookmarkPlus, Check, LayoutGrid } from 'lucide-react';
+import {
+  FileText, Image as ImageIcon, Mic, Video, MapPin, Sticker, Download, Loader2, AlertCircle, MessageSquare, ListChecks,
+  User, RotateCcw, Building2, BookmarkPlus, Check, LayoutGrid, Phone, Lock, Ban, Bell, type LucideIcon,
+} from 'lucide-react';
 import AckIndicator from './AckIndicator';
 import LinkEngagementChip from './LinkEngagementChip';
 import { initialMediaState, loadMedia, type MediaState } from '@/lib/chat/mediaBlobs';
 import { deviceIdString } from '@/lib/haberchat/normalize';
 import { useAppStore } from '@/stores/appStore';
 import type { ChatMessage, TrackedLinkEngagement } from '@/types';
+import { Button } from '@/components/ui/standard/Button';
+import { Num } from '@/components/ui/standard/Num';
+import { clockTime, fileSize } from './chatFormat';
+import './chats.css';
 
 /**
- * One message bubble. Outbound on the right (copper), inbound on the left
- * (warm sand). Alignment is keyed off `flow`, not document direction — an
- * Arabic message from "you" still appears on the right in RTL mode.
+ * One message bubble. Outbound on the end side (sand), inbound on the start side (white with a hairline).
+ * Alignment is keyed off `flow`, not document direction — an Arabic message from "you" still appears on the
+ * outbound side in RTL mode.
  *
  * Renders inline media via an authenticated blob fetch (see
  * useMediaBlob). Download URLs never leave the server; <img src> would
  * bypass the auth header and can't access the Haberchat token anyway.
  * Documents download only when tapped (see DocumentChip).
+ *
+ * Design standard: named colours only (B1), 16 px text with 14 px earth meta (B2.2, B1.7), Latin digits and Riyadh
+ * time (B6.1, C4), lucide icons hidden from screen readers instead of emoji (B5), a failed send in words with
+ * «إعادة المحاولة» as a real button (W4), and the project actions as standard buttons with one reason line when
+ * they need a linked client (W7).
  */
 /** Finder-style actions for a PROJECT message, resolved by the thread's owner
  *  (ChatDetail) which knows the linked client. Rendered as a button strip under
@@ -59,87 +71,67 @@ export default function MessageBubble({
 }) {
   const isOut = message.flow === 'out';
   const failed = isOut && message.ack === 'failed';
+  const dir = isAr ? 'rtl' : 'ltr';
 
   // WhatsApp system events (privacy notices, call logs, E2E notices, deleted
   // messages…) aren't conversational messages — Haberchat delivers them
   // without a text body. Render a centered, muted notice instead of an empty
   // left/right bubble that would otherwise show a bare `[kind]` placeholder.
-  const notice = systemNoticeText(message, isAr);
+  const notice = systemNotice(message, isAr);
   if (notice) {
+    const NoticeIcon = notice.icon;
     return (
-      <div className="flex justify-center w-full">
-        <span
-          dir={isAr ? 'rtl' : 'ltr'}
-          className="max-w-[85%] text-center text-[11px] text-charcoal/55 bg-charcoal/5 rounded-full px-3 py-1"
-        >
-          {notice}
+      <div className="chats-notice-row">
+        <span dir={dir} className="chats-notice">
+          {NoticeIcon && <NoticeIcon aria-hidden="true" className="chats-notice__icon" />}
+          <span dir="auto">{notice.text}</span>
         </span>
       </div>
     );
   }
 
   return (
-    <div className={`flex ${isOut ? 'justify-end' : 'justify-start'} w-full`}>
+    <div className={`chats-bubble-row chats-bubble-row--${isOut ? 'out' : 'in'}`}>
       {/* Column wrapper so any reaction badge hangs off the bubble's bottom
           edge on the same side, instead of becoming its own bubble. */}
-      <div className={`flex flex-col max-w-[75%] sm:max-w-[65%] ${isOut ? 'items-end' : 'items-start'}`}>
-      <div
-        dir={isAr ? 'rtl' : 'ltr'}
-        className={`max-w-full rounded-2xl px-3.5 py-2 shadow-xs ${
-          isOut
-            ? 'bg-copper/10 text-charcoal rounded-br-md'
-            : 'bg-sand/20 text-charcoal rounded-bl-md'
-        } ${failed ? 'border border-red-300' : ''}`}
-      >
-        {senderLabel && (
-          <div className="mb-0.5 text-[11px] font-semibold text-copper" dir="auto">{senderLabel}</div>
-        )}
+      <div className="chats-bubble-column">
+        <div dir={dir} className={`chats-bubble chats-bubble--${isOut ? 'out' : 'in'}${failed ? ' chats-bubble--failed' : ''}`}>
+          {senderLabel && <div className="chats-bubble__sender" dir="auto">{senderLabel}</div>}
 
-        {message.quoted && (
-          <div className="mb-1.5 pl-2 border-s-2 border-copper/40 text-xs text-charcoal/60">
-            <div className="font-medium opacity-80">
-              {isAr ? 'ردًّا على:' : 'Replying to:'}
+          {message.quoted && (
+            <div className="chats-bubble__quote">
+              <div className="chats-bubble__quote-label">{isAr ? 'ردًّا على:' : 'Replying to:'}</div>
+              <div className="chats-bubble__quote-text" dir="auto">{message.quoted.body ?? `[${message.quoted.kind}]`}</div>
             </div>
-            <div className="truncate">
-              {message.quoted.body ?? `[${message.quoted.kind}]`}
+          )}
+
+          <MessageBody message={message} isAr={isAr} />
+
+          {projectActions && <ProjectActionStrip actions={projectActions} isAr={isAr} />}
+
+          {linkEngagement !== undefined && <LinkEngagementChip engagement={linkEngagement} isAr={isAr} />}
+
+          {/* A failed send is stated in words, not just a tick colour, and stays
+              one click from going out again. The text is never discarded — the
+              bubble IS the copy of it. */}
+          {failed && (
+            <div className="chats-bubble__failed" role="status">
+              <span className="chats-bubble__failed-title">{isAr ? 'لم تُرسل' : 'Not sent'}</span>
+              {message.send_error && <span>{sendErrorText(message.send_error, isAr)}</span>}
+              {onRetry && (
+                <Button tone="secondary" icon={<RotateCcw />} onClick={onRetry}>
+                  {isAr ? 'إعادة المحاولة' : 'Retry'}
+                </Button>
+              )}
             </div>
+          )}
+
+          <div className="chats-bubble__meta">
+            <Num>{clockTime(message.date, isAr ? 'ar' : 'en')}</Num>
+            <AckIndicator message={message} isAr={isAr} />
           </div>
-        )}
-
-        <MessageBody message={message} isAr={isAr} />
-
-        {projectActions && <ProjectActionStrip actions={projectActions} isAr={isAr} />}
-
-        {linkEngagement !== undefined && <LinkEngagementChip engagement={linkEngagement} isAr={isAr} />}
-
-        {/* A failed send is stated in words, not just a tick colour, and stays
-            one click from going out again. The text is never discarded — the
-            bubble IS the copy of it. */}
-        {failed && (
-          <div className="mt-1.5 flex items-center gap-2 border-t border-red-200 pt-1.5 text-[11px] text-red-700">
-            <span className="font-medium">{isAr ? 'لم تُرسل' : 'Not sent'}</span>
-            {message.send_error && <span>{sendErrorText(message.send_error, isAr)}</span>}
-            {onRetry && (
-              <button
-                onClick={onRetry}
-                className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-1.5 py-0.5 font-medium transition-colors hover:bg-red-50"
-                type="button"
-              >
-                <RotateCcw size={11} />
-                {isAr ? 'إعادة المحاولة' : 'Retry'}
-              </button>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center gap-1.5 mt-1 text-[10px] text-charcoal/50 justify-end">
-          <span>{formatTime(message.date, isAr)}</span>
-          <AckIndicator message={message} />
         </div>
-      </div>
-      {reactions && reactions.length > 0 && (
-        <ReactionBadge reactions={reactions} isAr={isAr} />
-      )}
+        {reactions && reactions.length > 0 && <ReactionBadge reactions={reactions} isAr={isAr} />}
       </div>
     </div>
   );
@@ -148,6 +140,7 @@ export default function MessageBubble({
 /**
  * WhatsApp-style reaction pill hanging off the bubble's bottom edge. Identical
  * emojis are aggregated with a count (several people can send the same one).
+ * The emoji are the customer's own message content, not interface icons.
  */
 function ReactionBadge({ reactions, isAr }: { reactions: ChatMessage[]; isAr: boolean }) {
   const counts = new Map<string, number>();
@@ -162,12 +155,12 @@ function ReactionBadge({ reactions, isAr }: { reactions: ChatMessage[]; isAr: bo
     <div
       dir={isAr ? 'rtl' : 'ltr'}
       title={isAr ? `${total} تفاعل` : `${total} reaction${total > 1 ? 's' : ''}`}
-      className="-mt-1.5 flex items-center gap-1 rounded-full bg-white border border-sand/60 shadow-xs px-1.5 py-0.5"
+      className="chats-reactions"
     >
       {[...counts.entries()].map(([emoji, n]) => (
-        <span key={emoji} className="text-[13px] leading-none">
+        <span key={emoji} className="chats-reactions__item">
           {emoji}
-          {n > 1 && <span className="ms-0.5 text-[10px] align-middle text-charcoal/60">{n}</span>}
+          {n > 1 && <Num className="chats-reactions__count">{n}</Num>}
         </span>
       ))}
     </div>
@@ -180,48 +173,33 @@ function ReactionBadge({ reactions, isAr }: { reactions: ChatMessage[]; isAr: bo
  * Finder-style quick actions under a project message, so the rep can act on the
  * project without leaving the chat: open its details, add it to the client's
  * options, or browse/send its units. Add-option and Units need a linked client —
- * disabled with a hint otherwise (per operator choice, 2026-09-27).
+ * disabled with one reason line otherwise (per operator choice, 2026-09-27; W7).
  */
 function ProjectActionStrip({ actions, isAr }: { actions: MessageProjectActions; isAr: boolean }) {
   const noClientHint = isAr ? 'اربط عميلاً بالمحادثة أولاً' : 'Link a client to this chat first';
-  const btn =
-    'inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 md:px-2 md:py-1 text-[11px] font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed';
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-copper/15 pt-2">
-      <button
-        type="button"
-        onClick={actions.onDetails}
-        className={`${btn} border-copper/30 text-copper hover:bg-copper/10`}
-      >
-        <Building2 size={12} />
-        {isAr ? 'تفاصيل المشروع' : 'Project details'}
-      </button>
-      <button
-        type="button"
-        onClick={actions.onAddOption}
-        disabled={!actions.clientLinked || actions.saved || actions.saving}
-        title={!actions.clientLinked ? noClientHint : undefined}
-        className={`${btn} ${
-          actions.saved
-            ? 'border-emerald-300 text-emerald-700 bg-emerald-50'
-            : 'border-copper/30 text-copper hover:bg-copper/10'
-        }`}
-      >
-        {actions.saving ? <Loader2 size={12} className="animate-spin" /> : actions.saved ? <Check size={12} /> : <BookmarkPlus size={12} />}
-        {actions.saved
-          ? (isAr ? 'ضمن خيارات العميل' : 'In client options')
-          : (isAr ? 'إضافة لخيارات العميل' : 'Add to client options')}
-      </button>
-      <button
-        type="button"
-        onClick={actions.onUnits}
-        disabled={!actions.clientLinked}
-        title={!actions.clientLinked ? noClientHint : undefined}
-        className={`${btn} border-copper/30 text-copper hover:bg-copper/10`}
-      >
-        <LayoutGrid size={12} />
-        {isAr ? 'الوحدات' : 'Units'}
-      </button>
+    <div className="chats-bubble__actions">
+      <div className="chats-bubble__action-row">
+        <Button tone="secondary" icon={<Building2 />} onClick={actions.onDetails}>
+          {isAr ? 'تفاصيل المشروع' : 'Project details'}
+        </Button>
+        <Button
+          tone="secondary"
+          icon={actions.saved ? <Check /> : <BookmarkPlus />}
+          busy={actions.saving}
+          onClick={actions.onAddOption}
+          disabled={!actions.clientLinked || actions.saved}
+          className={actions.saved ? 'chats-bubble__saved' : undefined}
+        >
+          {actions.saved
+            ? (isAr ? 'ضمن خيارات العميل' : 'In client options')
+            : (isAr ? 'إضافة لخيارات العميل' : 'Add to client options')}
+        </Button>
+        <Button tone="secondary" icon={<LayoutGrid />} onClick={actions.onUnits} disabled={!actions.clientLinked}>
+          {isAr ? 'الوحدات' : 'Units'}
+        </Button>
+      </div>
+      {!actions.clientLinked && <p className="chats-bubble__reason">{noClientHint}</p>}
     </div>
   );
 }
@@ -236,30 +214,25 @@ function MessageBody({ message, isAr }: { message: ChatMessage; isAr: boolean })
   }
 
   if (message.body) {
-    return (
-      <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-break-word">
-        {message.body}
-      </p>
-    );
+    return <p className="chats-bubble__text" dir="auto">{message.body}</p>;
   }
 
   // No body, no media — non-text kinds without an attachment (location,
   // sticker, system event, etc.). Show a generic icon chip.
-  const kind = message.kind;
-  const { Icon, labelAr, labelEn } = iconFor(kind);
+  const { Icon, labelAr, labelEn } = iconFor(message.kind);
   return (
-    <div className="flex items-center gap-2 text-charcoal/70">
-      <div className="w-9 h-9 rounded-lg bg-charcoal/5 flex items-center justify-center">
-        <Icon size={18} />
-      </div>
-      <div className="min-w-0">
-        <div className="text-sm font-medium">{isAr ? labelAr : labelEn}</div>
-      </div>
+    <div className="chats-kind">
+      <span className="chats-kind__icon" aria-hidden="true"><Icon /></span>
+      <span className="chats-kind__label">{isAr ? labelAr : labelEn}</span>
     </div>
   );
 }
 
 // ─── Media renderer ─────────────────────────────────────────────────
+
+function Caption({ text }: { text: string | null }) {
+  return text ? <p className="chats-bubble__text chats-bubble__caption" dir="auto">{text}</p> : null;
+}
 
 function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean }) {
   // Message media lives in Haberchat's DEVICE-scoped namespace (separate
@@ -289,26 +262,25 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
   const { url, status, error } = media;
   const caption = message.media_caption ?? message.body ?? null;
 
+  const states = (compact = false) => (
+    <>
+      {status === 'loading' && <MediaLoadingSkeleton compact={compact} isAr={isAr} />}
+      {status === 'error' && <MediaErrorRow message={error} isAr={isAr} />}
+      {status === 'unavailable' && <MediaUnavailableRow isAr={isAr} />}
+    </>
+  );
+
   // Image
   if (isImage) {
     return (
-      <div className="-mx-1">
-        {status === 'loading' && <MediaLoadingSkeleton />}
-        {status === 'error' && <MediaErrorRow message={error} isAr={isAr} />}
-        {status === 'unavailable' && <MediaUnavailableRow isAr={isAr} />}
+      <div className="chats-media">
+        {states()}
         {status === 'ready' && url && (
-          <a href={url} target="_blank" rel="noreferrer">
-            <img
-              src={url}
-              alt={caption ?? ''}
-              className="rounded-xl max-w-full max-h-80 object-cover"
-              loading="lazy"
-            />
+          <a href={url} target="_blank" rel="noreferrer" className="chats-media__link">
+            <img src={url} alt={caption ?? (isAr ? 'صورة' : 'Image')} className="chats-media__image" loading="lazy" />
           </a>
         )}
-        {caption && (
-          <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
-        )}
+        <Caption text={caption} />
       </div>
     );
   }
@@ -316,16 +288,10 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
   // Video
   if (isVideo) {
     return (
-      <div className="-mx-1">
-        {status === 'loading' && <MediaLoadingSkeleton />}
-        {status === 'error' && <MediaErrorRow message={error} isAr={isAr} />}
-        {status === 'unavailable' && <MediaUnavailableRow isAr={isAr} />}
-        {status === 'ready' && url && (
-          <video src={url} controls className="rounded-xl max-w-full max-h-80 bg-black" />
-        )}
-        {caption && (
-          <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
-        )}
+      <div className="chats-media">
+        {states()}
+        {status === 'ready' && url && <video src={url} controls className="chats-media__video" />}
+        <Caption text={caption} />
       </div>
     );
   }
@@ -333,21 +299,17 @@ function MediaRenderer({ message, isAr }: { message: ChatMessage; isAr: boolean 
   // Audio — compact inline player + voice-note transcription (fal wizper).
   if (isAudio) {
     return (
-      <div>
-        {status === 'loading' && <MediaLoadingSkeleton compact />}
-        {status === 'error' && <MediaErrorRow message={error} isAr={isAr} />}
-        {status === 'unavailable' && <MediaUnavailableRow isAr={isAr} />}
+      <div className="chats-media">
+        {states(true)}
         {status === 'ready' && url && (
           // Definite width, NOT w-full: the bubble sizes to its content, so a
           // percentage width on the only child is circular and collapsed the
           // player to ~27px (voice notes looked broken though the audio itself
           // decoded fine — readyState 4, real duration). Reported live 2026-07-19.
-          <audio src={url} controls className="w-[260px] max-w-full" />
+          <audio src={url} controls className="chats-media__audio" aria-label={isAr ? 'رسالة صوتية' : 'Voice note'} />
         )}
         <AudioTranscript message={message} isAr={isAr} />
-        {caption && (
-          <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
-        )}
+        <Caption text={caption} />
       </div>
     );
   }
@@ -382,40 +344,32 @@ function DocumentChip({ message, isAr, media, caption }: {
 
   const chip = (
     <>
-      <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center shrink-0">
+      <span className={`chats-doc__icon${status === 'error' ? ' chats-doc__icon--failed' : ''}`} aria-hidden="true">
         {status === 'loading'
-          ? <Loader2 size={18} className="animate-spin text-charcoal/60" />
+          ? <Loader2 className="animate-spin" />
           : status === 'error'
-            ? <AlertCircle size={18} className="text-red-500" />
-            : <FileText size={18} className="text-charcoal/70" />}
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium truncate" dir="auto">{name.label}</div>
-        <div className="text-[10px] text-charcoal/50">
-          {formatFileSize(message.media_size, isAr)}
-          {status === 'error' && <span className="ms-1 text-red-600">· {error}</span>}
-          {status === 'unavailable' && <span className="ms-1">· {isAr ? 'لم يعد الملف محفوظًا على واتساب' : 'No longer stored on WhatsApp'}</span>}
-        </div>
-      </div>
-      {status !== 'loading' && status !== 'unavailable' && <Download size={14} className="text-charcoal/40 shrink-0" />}
+            ? <AlertCircle />
+            : <FileText />}
+      </span>
+      <span className="chats-doc__copy">
+        <span className="chats-doc__name" dir="auto">{name.label}</span>
+        <span className="chats-doc__meta">
+          <Num>{fileSize(message.media_size, isAr ? 'ar' : 'en')}</Num>
+          {status === 'error' && <span className="chats-doc__error"> · {error}</span>}
+          {status === 'unavailable' && <span> · {isAr ? 'لم يعد الملف محفوظًا على واتساب' : 'No longer stored on WhatsApp'}</span>}
+        </span>
+      </span>
+      {status !== 'loading' && status !== 'unavailable' && <Download aria-hidden="true" className="chats-doc__download-icon" />}
     </>
   );
-  const chipClass = 'flex w-full items-center gap-2.5 rounded-xl bg-charcoal/5 px-3 py-2 text-start transition-colors';
 
   return (
-    <div>
+    <div className="chats-media">
       {status === 'ready' && url ? (
         // Always `download`, never a new tab: the first click is ours, made
         // when the bytes arrive, maybe seconds after the tap, and browsers
         // block a late new tab but let a download through.
-        <a
-          ref={link}
-          href={url}
-          download={name.saveAs}
-          target="_blank"
-          rel="noreferrer"
-          className={`${chipClass} hover:bg-charcoal/10`}
-        >
+        <a ref={link} href={url} download={name.saveAs} target="_blank" rel="noreferrer" className="chats-doc">
           {chip}
         </a>
       ) : (
@@ -427,16 +381,12 @@ function DocumentChip({ message, isAr, media, caption }: {
           }}
           disabled={status === 'loading' || status === 'unavailable'}
           aria-busy={status === 'loading'}
-          className={`${chipClass} cursor-pointer enabled:hover:bg-charcoal/10 disabled:cursor-default ${
-            status === 'unavailable' ? 'opacity-70' : ''
-          }`}
+          className="chats-doc"
         >
           {chip}
         </button>
       )}
-      {caption && (
-        <p className="text-sm mt-1.5 whitespace-pre-wrap wrap-break-word">{caption}</p>
-      )}
+      <Caption text={caption} />
     </div>
   );
 }
@@ -455,8 +405,8 @@ function AudioTranscript({ message, isAr }: { message: ChatMessage; isAr: boolea
 
   if (status === 'pending') {
     return (
-      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-charcoal/50">
-        <Loader2 size={12} className="animate-spin" />
+      <div className="chats-transcript-note" role="status">
+        <Loader2 aria-hidden="true" className="animate-spin chats-transcript-note__icon" />
         <span>{isAr ? 'جارٍ تحويل الرسالة الصوتية إلى نص…' : 'Transcribing voice note…'}</span>
       </div>
     );
@@ -467,33 +417,23 @@ function AudioTranscript({ message, isAr }: { message: ChatMessage; isAr: boolea
     // an English UI still reads an Arabic voice note right-to-left.
     const dir = message.transcript_lang === 'en' ? 'ltr' : message.transcript_lang === 'ar' ? 'rtl' : (isAr ? 'rtl' : 'ltr');
     return (
-      <div className="mt-1.5 rounded-lg bg-charcoal/4 border-s-2 border-copper/40 px-2.5 py-1.5">
-        <div className="flex items-center gap-1 text-[10px] font-medium text-charcoal/45 mb-0.5">
-          <Mic size={10} />
+      <div className="chats-transcript">
+        <div className="chats-transcript__label">
+          <Mic aria-hidden="true" className="chats-transcript-note__icon" />
           <span>{isAr ? 'النص' : 'Transcript'}</span>
         </div>
-        <p dir={dir} className="text-[13px] leading-relaxed text-charcoal/80 whitespace-pre-wrap wrap-break-word">
-          {text}
-        </p>
+        <p dir={dir} className="chats-transcript__text">{text}</p>
       </div>
     );
   }
 
   // Not a failure: the company's plan does not include transcription (AI-22 r1).
   if (status === 'not_offered') {
-    return (
-      <div className="mt-1.5 text-[11px] text-charcoal/40">
-        {isAr ? 'تحويل الصوت إلى نص ليس ضمن باقتك' : 'Not in your plan'}
-      </div>
-    );
+    return <div className="chats-transcript-note">{isAr ? 'تحويل الصوت إلى نص ليس ضمن باقتك' : 'Not in your plan'}</div>;
   }
 
   if (status === 'failed') {
-    return (
-      <div className="mt-1.5 text-[11px] text-charcoal/40">
-        {isAr ? 'تعذّر تحويل الصوت إلى نص' : 'Could not transcribe audio'}
-      </div>
-    );
+    return <div className="chats-transcript-note">{isAr ? 'تعذّر تحويل الصوت إلى نص' : 'Could not transcribe audio'}</div>;
   }
 
   return null;
@@ -536,14 +476,11 @@ function useMediaBlob(fileId: string | null, deviceId: string | undefined, chatW
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
-function MediaLoadingSkeleton({ compact = false }: { compact?: boolean }) {
+function MediaLoadingSkeleton({ compact = false, isAr }: { compact?: boolean; isAr: boolean }) {
   return (
-    <div
-      className={`rounded-xl bg-charcoal/5 flex items-center justify-center ${
-        compact ? 'h-10 w-40' : 'h-40 w-full min-w-[240px]'
-      }`}
-    >
-      <Loader2 size={20} className="animate-spin text-charcoal/40" />
+    <div className={`chats-media__loading${compact ? ' chats-media__loading--compact' : ''}`} role="status">
+      <Loader2 aria-hidden="true" className="animate-spin" />
+      <span className="standard-visually-hidden">{isAr ? 'جارٍ تحميل الملف' : 'Loading the file'}</span>
     </div>
   );
 }
@@ -556,17 +493,11 @@ function MediaLoadingSkeleton({ compact = false }: { compact?: boolean }) {
  */
 function MediaUnavailableRow({ isAr }: { isAr: boolean }) {
   return (
-    <div className="rounded-xl bg-charcoal/5 border border-sand/50 px-3 py-2 text-xs text-charcoal/60 flex items-center gap-2">
-      <FileText size={14} />
-      <div className="flex-1">
-        <div className="font-medium">
-          {isAr ? 'مرفق قديم غير متاح' : 'Older attachment unavailable'}
-        </div>
-        <div className="text-[11px] text-charcoal/45 mt-0.5">
-          {isAr
-            ? 'لم يعد الملف محفوظًا على واتساب'
-            : 'The file is no longer stored on WhatsApp'}
-        </div>
+    <div className="chats-media__state">
+      <FileText aria-hidden="true" className="chats-media__state-icon" />
+      <div>
+        <div className="chats-media__state-title">{isAr ? 'مرفق قديم غير متاح' : 'Older attachment unavailable'}</div>
+        <div>{isAr ? 'لم يعد الملف محفوظًا على واتساب' : 'The file is no longer stored on WhatsApp'}</div>
       </div>
     </div>
   );
@@ -574,17 +505,17 @@ function MediaUnavailableRow({ isAr }: { isAr: boolean }) {
 
 function MediaErrorRow({ message, isAr }: { message: string | null; isAr: boolean }) {
   return (
-    <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 flex items-center gap-2">
-      <AlertCircle size={14} />
-      <div className="flex-1">
-        <div className="font-medium">{isAr ? 'تعذّر تحميل الملف' : 'Could not load file'}</div>
-        {message && <div className="text-[11px] text-red-600/80 mt-0.5 truncate">{message}</div>}
+    <div className="chats-media__state chats-media__state--failed" role="alert">
+      <AlertCircle aria-hidden="true" className="chats-media__state-icon" />
+      <div>
+        <div className="chats-media__state-title">{isAr ? 'تعذّر تحميل الملف' : 'Could not load file'}</div>
+        {message && <div className="chats-media__state-detail">{message}</div>}
       </div>
     </div>
   );
 }
 
-function iconFor(kind: string): { Icon: typeof FileText; labelAr: string; labelEn: string } {
+function iconFor(kind: string): { Icon: LucideIcon; labelAr: string; labelEn: string } {
   switch (kind) {
     case 'image': return { Icon: ImageIcon, labelAr: 'صورة', labelEn: 'Image' };
     case 'video': return { Icon: Video, labelAr: 'فيديو', labelEn: 'Video' };
@@ -619,38 +550,38 @@ const SYSTEM_KINDS = new Set([
   'revoked',
 ]);
 
-function systemNoticeText(message: ChatMessage, isAr: boolean): string | null {
+/** A system notice's words and its icon (B5.3: an icon, never an emoji). */
+function systemNotice(message: ChatMessage, isAr: boolean): { text: string; icon: LucideIcon | null } | null {
   if (!SYSTEM_KINDS.has(message.kind)) return null;
   // If a system message unexpectedly carries a real body, prefer showing it.
-  if (message.body && message.body.trim()) return message.body;
+  if (message.body && message.body.trim()) return { text: message.body, icon: null };
 
   const sub = (message.subtype ?? '').toLowerCase();
 
   if (message.kind === 'call_log') {
     const video = sub.includes('video');
-    if (isAr) return video ? '📹 مكالمة فيديو' : '📞 مكالمة صوتية';
-    return video ? '📹 Video call' : '📞 Voice call';
+    if (isAr) return { text: video ? 'مكالمة فيديو' : 'مكالمة صوتية', icon: video ? Video : Phone };
+    return { text: video ? 'Video call' : 'Voice call', icon: video ? Video : Phone };
   }
 
   // Business "another company manages this chat" privacy notices.
   if (sub.startsWith('biz_privacy_mode')) {
-    return isAr
-      ? '🔒 يعمل هذا النشاط التجاري مع شركة أخرى لإدارة هذه المحادثة.'
-      : '🔒 This business works with another company to manage this chat.';
+    return {
+      text: isAr ? 'يعمل هذا النشاط التجاري مع شركة أخرى لإدارة هذه المحادثة.' : 'This business works with another company to manage this chat.',
+      icon: Lock,
+    };
   }
 
   if (message.kind === 'e2e_notification' || sub.includes('e2e') || sub.includes('encrypt')) {
-    return isAr
-      ? '🔒 الرسائل مشفّرة تمامًا من طرف إلى طرف.'
-      : '🔒 Messages are end-to-end encrypted.';
+    return { text: isAr ? 'الرسائل مشفّرة تمامًا من طرف إلى طرف.' : 'Messages are end-to-end encrypted.', icon: Lock };
   }
 
   if (message.kind === 'revoked') {
-    return isAr ? '🚫 تم حذف هذه الرسالة' : '🚫 This message was deleted';
+    return { text: isAr ? 'تم حذف هذه الرسالة' : 'This message was deleted', icon: Ban };
   }
 
   // Generic WhatsApp system notification (unknown subtype).
-  return isAr ? 'إشعار من واتساب' : 'WhatsApp notification';
+  return { text: isAr ? 'إشعار من واتساب' : 'WhatsApp notification', icon: Bell };
 }
 
 /**
@@ -678,30 +609,11 @@ function documentExtension(message: ChatMessage): string | null {
   return subtype && /^[a-z0-9]{1,5}$/.test(subtype) ? subtype : null;
 }
 
-function formatFileSize(bytes: number | null, isAr: boolean): string {
-  if (bytes == null) return '';
-  if (bytes < 1024) return `${bytes} ${isAr ? 'ب' : 'B'}`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} ${isAr ? 'ك.ب' : 'KB'}`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} ${isAr ? 'م.ب' : 'MB'}`;
-}
-
-function formatTime(iso: string, isAr: boolean): string {
-  try {
-    const d = new Date(iso);
-    return new Intl.DateTimeFormat(isAr ? 'ar-SA' : 'en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(d);
-  } catch {
-    return '';
-  }
-}
-
 /** Meta's reason for refusing a message on an official line, in the person's words. */
 function sendErrorText(error: NonNullable<ChatMessage['send_error']>, isAr: boolean): string {
   switch (error.code) {
     case 131047:
-      return isAr ? 'مضى أكثر من ٢٤ ساعة على آخر رسالة من العميل؛ أرسل قالباً معتمداً.' : 'More than 24 hours since the customer wrote; send an approved template.';
+      return isAr ? 'مضى أكثر من 24 ساعة على آخر رسالة من العميل؛ أرسل قالباً معتمداً.' : 'More than 24 hours since the customer wrote; send an approved template.';
     case 131026:
       return isAr ? 'تعذر توصيل الرسالة لهذا الرقم.' : 'WhatsApp could not deliver to this number.';
     case 131049:
@@ -709,6 +621,7 @@ function sendErrorText(error: NonNullable<ChatMessage['send_error']>, isAr: bool
     case 131050:
       return isAr ? 'أوقف العميل رسائل التسويق.' : 'The customer stopped marketing messages.';
     default:
-      return error.details ?? error.title ?? (error.code !== null ? `Meta ${error.code}` : '');
+      // A code with no words of ours: Meta's own sentence when it gave one, else that Meta refused it (W5: no codes).
+      return error.details ?? error.title ?? (isAr ? 'رفضت ميتا إرسال الرسالة.' : 'Meta refused to send the message.');
   }
 }

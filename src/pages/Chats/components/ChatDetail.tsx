@@ -1,9 +1,8 @@
 import { appLocalStorage } from '../../../lib/isolation/storage';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useChatsBasePath } from '../chatsBasePath';
-import { ArrowLeft, ArrowRight, MessageCircle, Sparkles, Phone, Hash, Star, User, UserPlus, UserCheck, Check, CheckCheck, RotateCcw, Loader2, Megaphone, Contact, MoreVertical, LayoutGrid, X, ChevronUp, ChevronDown } from 'lucide-react';
+import { Sparkles, User, UserPlus, UserCheck, Megaphone, Contact, MoreVertical, LayoutGrid, ChevronUp, ChevronDown, CheckCheck, RotateCcw } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { setOpenChatLine } from '@/lib/chat/openLine';
 import type { AppRecord } from '@/types';
@@ -49,18 +48,25 @@ import { resolveChatDisplayName } from '../lib/chatDisplayName';
 import { isRetiredModel } from '@/lib/featureFlags';
 import { resolveConversationIdentity, conversationIdentityMessage } from '../lib/conversationIdentity';
 import { chatLineRows, isOperationsChat, lineMessageFilter, switcherLines } from '../lib/chatLines';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
+import { phone as formatPhone } from '@/components/ui/standard/format';
+import { backIcon, icons } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import FullScreenLayer from './FullScreenLayer';
+import { useHistoryLayer } from './historyLayer';
+import { whenText } from './chatFormat';
+import './chats.css';
 
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
 const CLIENT_OPTIONS_MODELS = ['client_property_options'];
 
-/** Full-screen spinner shown while a lazy overlay chunk loads. */
-function OverlayFallback() {
-  return (
-    <div className="fixed inset-0 z-55 flex items-center justify-center bg-charcoal/20">
-      <Loader2 size={24} className="animate-spin text-copper" />
-    </div>
-  );
-}
+type ChatStatus = 'active' | 'resolved' | 'archived';
 
 /** First id from a scalar or array id field. */
 function firstId(v: unknown): string | null {
@@ -68,10 +74,61 @@ function firstId(v: unknown): string | null {
   return typeof v === 'string' && v ? v : null;
 }
 
+const TEXT = {
+  ar: {
+    notFound: 'المحادثة غير موجودة. قد تكون قد حُذفت أو لم تتم مزامنتها بعد.',
+    backToChats: 'المحادثات',
+    back: 'رجوع',
+    viewClient: 'عرض ملف العميل',
+    actions: 'إجراءات العميل والمشاريع',
+    status: 'حالة المحادثة',
+    more: 'حالة المحادثة',
+    showTop: 'إظهار معلومات العميل والإجراءات',
+    hideTop: 'إخفاء القسم العلوي لعرض المحادثة فقط',
+    last: 'آخر رسالة: ',
+    done: 'إنهاء المحادثة',
+    reopen: 'إعادة فتح',
+    agentReview: 'مراجعة مساعد المشاريع',
+    clientPage: 'ملف العميل',
+    projectPage: 'تفاصيل المشروع',
+    optionFailed: 'تعذّرت إضافة الخيار',
+    project: 'المشروع',
+    opening: 'جارٍ الفتح',
+    loadingIdentity: 'جارٍ تجهيز المحادثة',
+  },
+  en: {
+    notFound: 'Conversation not found. It may have been removed or not synced yet.',
+    backToChats: 'Chats',
+    back: 'Back',
+    viewClient: 'View client profile',
+    actions: 'Client & project actions',
+    status: 'Conversation status',
+    more: 'Conversation status',
+    showTop: 'Show client info & actions',
+    hideTop: 'Hide the top section — show only the chat',
+    last: 'Last: ',
+    done: 'Done',
+    reopen: 'Reopen',
+    agentReview: 'Project agent review',
+    clientPage: 'Client profile',
+    projectPage: 'Project details',
+    optionFailed: 'Could not add option',
+    project: 'Project',
+    opening: 'Opening',
+    loadingIdentity: 'Preparing the conversation',
+  },
+} as const;
+
 /**
  * Right-pane conversation detail. Embedded inside ChatsSplitPage.
  * Renders the conversation header, scrolling thread, and composer in a
  * full-height flex column so the thread scrolls independently.
+ *
+ * Drawn with the design standard (SPEC §8, own layout): the header is the conversation's identity (name, status chip,
+ * phone as «050 000 1234», last message in Riyadh time); the CRM actions are standard buttons (inline on a computer,
+ * in one actions sheet on a phone, P3.6); the status is changed in the standard pop-up with its three choices (P4.1);
+ * the composer's send is the one main button (P1.2). A record opened over the chat is a history entry (C1) and the
+ * title takes focus when a conversation opens (C2).
  */
 export default function ChatDetail({ recordId, line = null }: {
   recordId: string;
@@ -82,12 +139,16 @@ export default function ChatDetail({ recordId, line = null }: {
   const navigate = useNavigate();
   const chatsBase = useChatsBasePath();
   const isMobile = useIsMobile();
-  const isAr = useAppStore((s) => s.language === 'ar');
+  const narrow = useNarrowScreen();
+  const language = useStandardLanguage();
+  const isAr = language === 'ar';
+  const t = TEXT[language];
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const markChatAsRead = useAppStore((s) => s.markChatAsRead);
   const patchChat = useAppStore((s) => s.patchChat);
   const currentUserId = useAppStore((s) => s.currentUserId);
+  const initialized = useAppStore((s) => s.initialized);
 
   const chatsModel = useMemo(() => models.find((m) => m.name === 'chats'), [models]);
   const record = useMemo(() => {
@@ -207,6 +268,7 @@ export default function ChatDetail({ recordId, line = null }: {
   const allProjectsModel = useMemo(() => models.find((m) => m.name === 'all_projects') ?? null, [models]);
   const [unitsProject, setUnitsProject] = useState<{ id: string; name: string } | null>(null);
   const [detailsProjectId, setDetailsProjectId] = useState<string | null>(null);
+  const projectLayer = useHistoryLayer('project-details');
   const [savingOptionId, setSavingOptionId] = useState<string | null>(null);
   const chatPdf = useMemo(() => chatPdfFromClient(linkedClient), [linkedClient]);
 
@@ -214,9 +276,9 @@ export default function ChatDetail({ recordId, line = null }: {
     (projectId: string): string => {
       const rec = allProjectsModel ? (records[allProjectsModel.id] ?? []).find((r) => r.id === projectId) : null;
       const d = rec?.data as Record<string, unknown> | undefined;
-      return (d?.project_name as string) || (d?.name as string) || (isAr ? 'المشروع' : 'Project');
+      return (d?.project_name as string) || (d?.name as string) || t.project;
     },
-    [allProjectsModel, records, isAr],
+    [allProjectsModel, records, t.project],
   );
 
   const renderProjectActions = useCallback(
@@ -224,7 +286,7 @@ export default function ChatDetail({ recordId, line = null }: {
       clientLinked: !!clientLinkId,
       saved: !optionsPending && preferredProjectIds.includes(projectId),
       saving: optionsPending || savingOptionId === projectId,
-      onDetails: () => setDetailsProjectId(projectId),
+      onDetails: () => { setDetailsProjectId(projectId); projectLayer.show(); },
       onUnits: () => setUnitsProject({ id: projectId, name: resolveProjectName(projectId) }),
       onAddOption: () => {
         if (!clientLinkId) return;
@@ -238,19 +300,15 @@ export default function ChatDetail({ recordId, line = null }: {
               sourceName: resolveProjectName(projectId),
               addedFrom: 'manual',
             });
-            addToast(
-              res.ok
-                ? (isAr ? 'أُضيف إلى خيارات العميل' : 'Added to client options')
-                : (isAr ? 'تعذّرت إضافة الخيار' : 'Could not add option'),
-              res.ok ? 'success' : 'error',
-            );
+            // The button itself turns into «ضمن خيارات العميل» when it went through (P5.5); a failure is said.
+            if (!res.ok) addToast(t.optionFailed, 'error');
           } finally {
             setSavingOptionId(null);
           }
         })();
       },
     }),
-    [clientLinkId, preferredProjectIds, optionsPending, savingOptionId, resolveProjectName, addToast, isAr],
+    [clientLinkId, preferredProjectIds, optionsPending, savingOptionId, resolveProjectName, addToast, t.optionFailed, projectLayer],
   );
 
 
@@ -317,11 +375,9 @@ export default function ChatDetail({ recordId, line = null }: {
       }
       return next;
     });
-  // Mobile-only: the CRM actions live in a bottom sheet (keeps the header
-  // compact so the thread owns the screen), and conversation-state actions
-  // (status / Done / Reopen) live in a ⋯ overflow menu.
-  const [showCrmSheet, setShowCrmSheet] = useState(false);
-  const [showOverflow, setShowOverflow] = useState(false);
+  // Phone: the CRM actions and the conversation's status live in ONE actions sheet (keeps the header compact so the
+  // thread owns the screen; P3.6 one pop-up). Computer: the status in the same sheet, opened from «حالة المحادثة».
+  const [sheet, setSheet] = useState<'actions' | 'status' | null>(null);
   // "Complete WhatsApp Follow-Up" popup (shown when Done/Resolve is clicked and
   // an active WhatsApp follow-up exists for the linked client).
   const [showCompleteFollowup, setShowCompleteFollowup] = useState(false);
@@ -343,9 +399,9 @@ export default function ChatDetail({ recordId, line = null }: {
   const [recordPopup, setRecordPopup] = useState<
     { modelId: string; recordId: string; href: string } | null
   >(null);
-  // The linked CLIENT opens the full 360 cockpit as an overlay over the chat
-  // (the purpose-built page, not the generic form).
-  const [showClient360, setShowClient360] = useState(false);
+  // The linked CLIENT opens the full 360 cockpit over the chat (the purpose-built page, not the generic form), as a
+  // history entry of its own (C1): the phone's back returns to the conversation.
+  const clientLayer = useHistoryLayer('client');
   // Projects & Units browser — its overlay lives HERE (not inside the sheet), so
   // closing the mobile action sheet can't unmount it before it opens.
   const [showProjectsBrowser, setShowProjectsBrowser] = useState(false);
@@ -395,20 +451,14 @@ export default function ChatDetail({ recordId, line = null }: {
   // The AI's suggested outcome for activeTask — loaded ONCE here and shared by
   // the AI card's «النتائج» tab and the task bar's chip (one subscription).
   const outcomeSuggestion = useChatOutcomeSuggestion(clientLinkId, activeTask ?? null);
-  // A pending "show this tab" request for the AI card (the task bar's chip).
+  // The agent review pop-up (the task bar's chip and «مراجعة المساعد»). The standard pop-up handles Escape and
+  // returns focus to what opened it.
   const [showAgentReview, setShowAgentReview] = useState(false);
-  useEffect(() => {
-    if (!showAgentReview) return;
-    const previous = document.activeElement as HTMLElement | null;
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowAgentReview(false); };
-    document.addEventListener('keydown', close);
-    return () => { document.removeEventListener('keydown', close); previous?.focus(); };
-  }, [showAgentReview]);
 
   // Resolve-or-prompt: closing a chat with an active WhatsApp follow-up opens
   // the completion popup instead of silently resolving. Reopen / archive and
   // chats with no active follow-up take the direct patchChat path.
-  const requestStatusChange = async (next: 'active' | 'resolved' | 'archived') => {
+  const requestStatusChange = async (next: ChatStatus) => {
     if (next === 'resolved' && activeWaFollowup) {
       setShowCompleteFollowup(true);
       return;
@@ -423,7 +473,7 @@ export default function ChatDetail({ recordId, line = null }: {
     }
   };
 
-  const BackIcon = isAr ? ArrowRight : ArrowLeft;
+  const Back = backIcon(standardDirection(language));
 
   // Zero out unread_count whenever we open this chat — and again whenever a
   // new message lands while it stays open (the Realtime bump increments the
@@ -441,20 +491,29 @@ export default function ChatDetail({ recordId, line = null }: {
     if (chatWid) markChatAsRead(chatWid, openLineDevices ? openLineDevices.split(',') : undefined);
   }, [chatWid, newestMessageId, markChatAsRead, openLineDevices]);
 
+  // C2: the conversation's title takes focus when it opens — unless the person is already somewhere else (a box),
+  // so focus is never taken from typing (wave 2 lesson 1). The row that opened it counts as "nowhere else".
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (focused.current || !record || !titleRef.current) return;
+    focused.current = true;
+    const active = document.activeElement;
+    if (active && active !== document.body && !(active instanceof HTMLElement && active.closest('[data-chat-row]'))) return;
+    titleRef.current.focus({ preventScroll: true });
+  }, [record]);
+
   if (!record) {
+    if (!initialized) {
+      return <div className="chats-detail chats-detail--state"><LoadingShapes variant="record" label={t.opening} /></div>;
+    }
     return (
-      <div className="flex items-center justify-center flex-1 text-charcoal/50">
-        <div className="text-center">
-          <MessageCircle size={32} className="mx-auto mb-3 opacity-30" />
-          <p className="font-medium">
-            {isAr ? 'المحادثة غير موجودة' : 'Conversation not found'}
-          </p>
-          <p className="text-xs text-charcoal/40 mt-1">
-            {isAr
-              ? 'قد تكون قد حُذفت أو لم تتم مزامنتها بعد.'
-              : 'It may have been removed or not synced yet.'}
-          </p>
-        </div>
+      <div className="chats-detail chats-detail--state" dir={standardDirection(language)}>
+        <EmptyState
+          icon={icons.whatsapp}
+          message={t.notFound}
+          action={narrow ? { label: t.backToChats, icon: <Back />, onClick: () => navigate(chatsBase) } : undefined}
+        />
       </div>
     );
   }
@@ -467,7 +526,7 @@ export default function ChatDetail({ recordId, line = null }: {
   // unchanged from before.
   const openClientProfile = clientLinkId
     ? isMobile
-      ? () => setShowClient360(true)
+      ? () => clientLayer.show()
       : () => window.open(`/model/clients/${clientLinkId}`, '_blank', 'noopener')
     : null;
   const openContactRecord =
@@ -490,7 +549,7 @@ export default function ChatDetail({ recordId, line = null }: {
       : null;
 
   // Props shared by the CRM-actions cluster, rendered inline on desktop and
-  // inside the mobile bottom sheet — ONE source of truth, no duplicated markup.
+  // inside the mobile actions sheet — ONE source of truth, no duplicated markup.
   const crmActionProps = {
     isAr,
     phone,
@@ -518,167 +577,81 @@ export default function ChatDetail({ recordId, line = null }: {
   // already a slim bar with the CRM actions in a sheet), so a choice made on a
   // laptop can't blank the mobile header via the shared appLocalStorage flag.
   const collapsedHeader = headerCollapsed && !isMobile;
+  const closed = status === 'resolved' || status === 'archived';
+  const Title = narrow ? 'h1' : 'h2';
+  const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
+  const statusOptions: ChatStatus[] = ['active', 'resolved', 'archived'];
 
   return (
-    <div className="flex h-full min-h-0 bg-white">
-    {/* Conversation and reply stay available while reviewing client work. */}
-    <div className="flex flex-1 min-w-0 flex-col h-full min-h-0">
-      {/* Header — compact messaging-style bar. On mobile the heavy CRM stack and
-          the Done button move OUT of the bar (into the ⋯ menu + the CRM sheet)
-          so the thread owns the screen; desktop keeps the full inline header. */}
-      <div className="safe-top px-3 py-2 md:px-4 md:py-3 border-b border-sand/20 shrink-0 flex items-start gap-2.5 md:gap-3">
-        {/* Back (mobile only — desktop shows split view) */}
-        <button
-          onClick={() => navigate(chatsBase)}
-          className="md:hidden -ms-1 mt-0.5 p-1.5 rounded-lg text-charcoal/60 hover:text-copper hover:bg-cream transition-colors"
-          aria-label={isAr ? 'رجوع' : 'Back'}
-        >
-          <BackIcon size={20} />
-        </button>
+    <div className="chats-detail" dir={standardDirection(language)} lang={language}>
+      {/* Header — compact messaging-style bar. On a phone the CRM stack and the status move OUT of the bar (into
+          the actions sheet) so the thread owns the screen; a computer keeps the full inline header. */}
+      <header className="chats-head safe-top">
+        {/* Back (phone only — a computer shows the split view) */}
+        {narrow && <IconButton label={`${t.back}: ${t.backToChats}`} icon={<Back />} onClick={() => navigate(chatsBase)} />}
         {openClientProfile ? (
-          <button
-            onClick={openClientProfile}
-            className="w-10 h-10 rounded-full bg-copper/10 text-copper flex items-center justify-center shrink-0 font-semibold hover:bg-copper/20 transition-colors"
-            title={isAr ? 'عرض ملف العميل' : 'View client profile'}
-          >
-            {(name.trim().charAt(0) || '#').toUpperCase()}
+          <button type="button" onClick={openClientProfile} className="chats-avatar chats-avatar--head chats-avatar--button" aria-label={t.viewClient}>
+            <span aria-hidden="true">{avatarLetter}</span>
           </button>
         ) : (
-          <div className="w-10 h-10 rounded-full bg-copper/10 text-copper flex items-center justify-center shrink-0 font-semibold">
-            {(name.trim().charAt(0) || '#').toUpperCase()}
-          </div>
+          <span className="chats-avatar chats-avatar--head" aria-hidden="true">{avatarLetter}</span>
         )}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            {openClientProfile ? (
-              <button
-                onClick={openClientProfile}
-                className="text-base font-bold text-chocolate truncate hover:text-copper transition-colors text-start"
-                title={isAr ? 'عرض ملف العميل' : 'View client profile'}
-              >
-                {name}
-              </button>
-            ) : (
-              <h1 className="text-base font-bold text-chocolate truncate">{name}</h1>
-            )}
-            <StatusPicker
-              chatWid={chatWid}
-              status={status}
-              isAr={isAr}
-              onChange={requestStatusChange}
-            />
+        <div className="chats-head__main">
+          <div className="chats-head__title-row">
+            <Title ref={titleRef} tabIndex={-1} className="chats-head__name" dir="auto">
+              {openClientProfile ? (
+                <button type="button" onClick={openClientProfile} className="chats-head__name-button" title={t.viewClient}>{name}</button>
+              ) : name}
+            </Title>
+            <StatusChip tone={statusTone(status)}>{statusLabel(status, isAr)}</StatusChip>
           </div>
           {phone && (
-            <p className="text-xs text-charcoal/60 mt-0.5 font-mono" dir="ltr">
-              <Phone size={10} className="inline me-1" />
-              {phone}
+            <p className="chats-head__meta">
+              <bdi dir="ltr">{formatPhone(phone)}</bdi>
+              {!collapsedHeader && !narrow && (
+                <>
+                  <span aria-hidden="true"> · </span>{kindLabel(kind, isAr)}
+                  {headerLastAt && <><span aria-hidden="true"> · </span>{t.last}<Num>{whenText(headerLastAt, language)}</Num></>}
+                </>
+              )}
             </p>
           )}
-          {/* Kind / last-message meta — desktop only; it's noise on a phone.
-              Hidden when the header is collapsed to focus the chat. */}
-          {!collapsedHeader && (
-            <div className="hidden md:flex items-center gap-3 mt-1 text-[11px] text-charcoal/50 flex-wrap">
-              <span className="inline-flex items-center gap-1">
-                <Hash size={10} />
-                {kindLabel(kind, isAr)}
-              </span>
-              {headerLastAt && (
-                <span>
-                  {isAr ? 'آخر رسالة: ' : 'Last: '}
-                  {formatDateTime(headerLastAt, isAr)}
-                </span>
-              )}
-            </div>
-          )}
-          {/* CRM actions inline — DESKTOP ONLY. On mobile these live in the
-              bottom sheet opened from the header's grid button. Hidden when the
-              header is collapsed (re-clicking the chevron brings them back). */}
-          {!collapsedHeader && (
-            <CrmActions
-              {...crmActionProps}
-              layout="inline"
-              className="hidden md:flex items-center gap-2 mt-1.5 text-xs flex-wrap"
+        </div>
+
+        {/* Computer: collapse the client section, the status, Done / Reopen. */}
+        {!narrow && (
+          <div className="chats-head__tools">
+            <IconButton
+              label={collapsedHeader ? t.showTop : t.hideTop}
+              icon={collapsedHeader ? <ChevronDown /> : <ChevronUp />}
+              onClick={toggleHeaderCollapsed}
+              aria-pressed={collapsedHeader}
             />
-          )}
-          {/* Client preference chips — the full preference picture (unit type,
-              budget, bedrooms, area, location, direction, amenities, notes…).
-              On mobile: a single horizontally-scrollable row so a long list never
-              pushes the thread down. Desktop: wraps as before. */}
-          {prefChips.length > 0 && !collapsedHeader && (
-            <div className="flex items-center gap-1 mt-2 flex-nowrap overflow-x-auto md:flex-wrap scrollbar-none [&::-webkit-scrollbar]:hidden">
-              {prefChips.map((chip) => (
-                <span
-                  key={chip.key}
-                  className={`shrink-0 md:shrink text-[10px] font-medium px-1.5 py-0.5 rounded-sm truncate max-w-[240px] ${DETAIL_CHIP_STYLES[chip.kind]}`}
-                  title={chip.title ?? chip.text}
-                >
-                  {chip.text}
-                </span>
-              ))}
-            </div>
-          )}
-          {!isMobile && linkedClient && !collapsedHeader && <div className="mt-2 text-xs [&_select]:border [&_select]:border-sand [&_select]:rounded-lg [&_select]:p-1.5 [&_select]:mx-2"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
-        </div>
-
-        {/* Desktop-only: collapse the header's client section so the thread
-            gets the height (handy in split view). */}
-        <button
-          onClick={toggleHeaderCollapsed}
-          className="hidden md:inline-flex self-start shrink-0 items-center justify-center rounded-lg p-1.5 text-charcoal/50 hover:text-copper hover:bg-cream transition-colors"
-          title={
-            collapsedHeader
-              ? (isAr ? 'إظهار معلومات العميل والإجراءات' : 'Show client info & actions')
-              : (isAr ? 'إخفاء القسم العلوي لعرض المحادثة فقط' : 'Hide the top section — show only the chat')
-          }
-          aria-pressed={collapsedHeader}
-        >
-          {collapsedHeader ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-        </button>
-
-        {/* Desktop trailing action: Done / Reopen. */}
-        {!isMobile && <DoneButton
-          chatWid={chatWid}
-          status={status}
-          isAr={isAr}
-          onChange={requestStatusChange}
-          className="hidden md:inline-flex"
-        />}
-
-        {/* Mobile trailing cluster: call · CRM sheet · ⋯ overflow. */}
-        <div className="md:hidden flex items-center gap-0.5 shrink-0 self-center">
-          {phone && (
-            <MaqsamCallButton phone={phone} isAr={isAr} compact className="p-2 rounded-full text-charcoal/60 hover:text-copper hover:bg-cream" />
-          )}
-          <button
-            onClick={() => setShowCrmSheet(true)}
-            className="p-2 rounded-full text-charcoal/60 hover:text-copper hover:bg-cream transition-colors"
-            aria-label={isAr ? 'إجراءات العميل' : 'CRM actions'}
-            title={isAr ? 'إجراءات العميل والمشاريع' : 'Client & project actions'}
-          >
-            <LayoutGrid size={18} />
-          </button>
-          <div className="relative">
-            <button
-              onClick={() => setShowOverflow((v) => !v)}
-              className="p-2 rounded-full text-charcoal/60 hover:text-copper hover:bg-cream transition-colors"
-              aria-label={isAr ? 'المزيد' : 'More'}
-              aria-haspopup="menu"
-              aria-expanded={showOverflow}
-            >
-              <MoreVertical size={18} />
-            </button>
-            {showOverflow && (
-              <OverflowMenu
-                isAr={isAr}
-                status={status}
-                chatWid={chatWid}
-                onStatusChange={requestStatusChange}
-                onClose={() => setShowOverflow(false)}
-              />
-            )}
+            <IconButton label={t.more} icon={<MoreVertical />} onClick={() => setSheet('status')} aria-haspopup="dialog" disabled={!chatWid} />
+            <DoneButton chatWid={chatWid} closed={closed} isAr={isAr} onChange={requestStatusChange} />
           </div>
+        )}
+
+        {/* Phone trailing cluster: call · actions sheet. */}
+        {narrow && (
+          <div className="chats-head__tools">
+            {phone && <MaqsamCallButton phone={phone} isAr={isAr} compact className="chats-icon-link" />}
+            <IconButton label={t.actions} icon={<LayoutGrid />} onClick={() => setSheet('actions')} aria-haspopup="dialog" />
+          </div>
+        )}
+      </header>
+
+      {/* CRM actions inline, the preference chips and the main project — COMPUTER ONLY and not when the header is
+          collapsed (re-clicking the chevron brings them back). */}
+      {!narrow && !collapsedHeader && (
+        <div className="chats-head__extra">
+          <CrmActions {...crmActionProps} layout="inline" />
+          {prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} />}
+          {linkedClient && <div className="chats-head__interest"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
         </div>
-      </div>
+      )}
+      {/* Phone: the preference picture in one row under the header, so a long list never pushes the thread down. */}
+      {narrow && prefChips.length > 0 && <PrefChips chips={prefChips} isAr={isAr} oneRow />}
 
       {/* The «توليد دراسة» study strip (StudyJobCard) was removed from the chat
           on 2026-09-30 (operator request). The component and the study
@@ -686,9 +659,8 @@ export default function ChatDetail({ recordId, line = null }: {
           session (/client-study) instead. */}
 
       {/* The client's open follow-up, where the rep works; a chip points to the
-          AI's suggested outcome in the card above. Stays visible when the
-          header is collapsed: recording the outcome is the one CRM step every
-          conversation needs. */}
+          AI's suggested outcome. Stays visible when the header is collapsed:
+          recording the outcome is the one CRM step every conversation needs. */}
       {clientLinkId && activeTask && (
         <ChatTaskBar
           key={clientLinkId}
@@ -699,9 +671,8 @@ export default function ChatDetail({ recordId, line = null }: {
         />
       )}
 
-      {/* Thread — full-bleed scroll area on mobile, framed card on desktop
-          (MessageThread drops its own card chrome below md). */}
-      <div className="flex-1 min-h-0 overflow-hidden px-0 pt-0 md:px-3 md:pt-3">
+      {/* Thread — full-bleed scroll area on mobile, framed card on desktop. */}
+      <div className="chats-detail__thread">
         <MessageThread chatWid={chatWid ?? ''} line={threadLine} renderProjectActions={renderProjectActions} />
       </div>
 
@@ -709,93 +680,89 @@ export default function ChatDetail({ recordId, line = null }: {
           Until then the rep sees why, instead of an enabled box whose sends
           would be rejected on the way out (see conversationIdentity.ts).
           Edge-to-edge and pinned at the bottom on mobile; inset on desktop. */}
-      <div className="px-0 pb-0 md:px-3 md:pb-3 shrink-0 safe-bottom md:pb-3">
+      <div className="chats-detail__composer safe-bottom">
         {identity.status === 'ready' && waDevices.find((d) => d.device_id === identity.deviceId)?.provider === 'meta_cloud' && (
           <OfficialChatBar chat={identity} lastMessageAt={lastMessageAt} />
         )}
         {identity.status === 'ready' ? <Composer identity={identity} /> : !whatsappReadiness.sendingEnabled && chatWid && kind === 'user' ? <OfflineChatDraft key={chatWid} chatWid={chatWid} isAr={isAr} /> : (
-          <div className="flex items-center justify-center gap-2 p-4 text-xs text-charcoal/60 border-t border-sand/20 md:border md:rounded-2xl md:mt-3">
-            {identity.status === 'loading' && (
-              <Loader2 size={14} className="animate-spin text-charcoal/40" />
-            )}
-            <span className="text-center">{conversationIdentityMessage(identity, isAr)}</span>
+          <div className="chats-composer chats-composer--waiting" role="status" aria-busy={identity.status === 'loading' || undefined}>
+            {identity.status === 'loading' && <span className="standard-visually-hidden">{t.loadingIdentity}</span>}
+            <span>{conversationIdentityMessage(identity, isAr)}</span>
           </div>
         )}
       </div>
 
-      {showAgentReview && clientLinkId && createPortal(
-        <div className="fixed inset-0 z-55 bg-charcoal/30 flex justify-end" onMouseDown={e => { if (e.target === e.currentTarget) setShowAgentReview(false); }}>
-          <section role="dialog" aria-modal="true" aria-label={isAr ? 'مراجعة مساعد المشاريع' : 'Project agent review'} className="w-full max-w-xl bg-cream h-full overflow-y-auto p-4" dir={isAr ? 'rtl' : 'ltr'}>
-            <button autoFocus className="mb-4 flex gap-2 items-center text-copper p-2" onClick={() => setShowAgentReview(false)}><X size={18}/>{isAr ? 'إغلاق' : 'Close'}</button>
-            <ClientAgentReview key={clientLinkId} clientId={clientLinkId} isAr={isAr}/>
-          </section>
-        </div>, document.body)}
+      {/* The phone's actions sheet (CRM actions, the main project, the status) and the computer's status sheet. */}
+      <Overlay
+        open={sheet !== null}
+        onClose={() => setSheet(null)}
+        title={sheet === 'status' ? t.status : t.actions}
+      >
+        <div className="chats-form">
+          {chatWid && (
+            <div className="chats-form__group">
+              <span className="chats-form__label">{t.status}</span>
+              <ChoiceButtons
+                label={t.status}
+                options={statusOptions.map((value) => ({ value, label: statusLabel(value, isAr) }))}
+                value={statusOptions.includes(status as ChatStatus) ? status : 'active'}
+                onChange={(value) => {
+                  setSheet(null);
+                  if (value !== status) void requestStatusChange(value as ChatStatus);
+                }}
+              />
+            </div>
+          )}
+          {sheet === 'actions' && (
+            <>
+              {linkedClient && <div className="chats-head__interest chats-head__interest--sheet"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
+              <CrmActions {...crmActionProps} layout="sheet" close={() => setSheet(null)} />
+            </>
+          )}
+        </div>
+      </Overlay>
 
-      {/* Mobile CRM actions bottom sheet — the same CrmActions cluster, tucked
-          out of the header. Tapping any action closes the sheet first. */}
-      {showCrmSheet && (
-        <MobileActionSheet
-          title={isAr ? 'إجراءات العميل والمشاريع' : 'Client & project actions'}
-          isAr={isAr}
-          onClose={() => setShowCrmSheet(false)}
-        >
-          {linkedClient && <div className="mb-4 text-sm [&_label]:block [&_select]:w-full [&_select]:border [&_select]:border-sand [&_select]:rounded-lg [&_select]:p-3 [&_select]:my-2"><MainProjectInterest client={linkedClient} canEdit={canEditClient} /></div>}
-          <CrmActions
-            {...crmActionProps}
-            layout="sheet"
-            close={() => setShowCrmSheet(false)}
-            className="flex flex-wrap gap-2"
-          />
-        </MobileActionSheet>
+      <Overlay
+        open={showAgentReview && !!clientLinkId}
+        onClose={() => setShowAgentReview(false)}
+        title={t.agentReview}
+        phonePresentation="full-screen"
+      >
+        {clientLinkId && <ClientAgentReview key={clientLinkId} clientId={clientLinkId} isAr={isAr} />}
+      </Overlay>
+
+      {/* Linked CLIENT → the full 360 cockpit over the chat (never a page nav), as its own history entry. */}
+      {clientLayer.open && clientLinkId && (
+        <FullScreenLayer label={t.clientPage} onClose={clientLayer.hide}>
+          <ClientDetailPage clientId={clientLinkId} onClose={clientLayer.hide} />
+        </FullScreenLayer>
       )}
 
-      {/* Linked CLIENT → the full 360 cockpit as an overlay over the chat (never
-          a page nav). Rendered below the Modal tier (z-40) so its own create
-          follow-up / appointment modals (z-50) stack above it. */}
-      {showClient360 && clientLinkId &&
-        createPortal(
-          <div className="fixed inset-0 z-40 overflow-y-auto bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
-            <button
-              onClick={() => setShowClient360(false)}
-              className="fixed inset-e-3 top-3 z-41 rounded-full bg-white/90 p-2 text-charcoal/70 shadow-md transition-colors hover:text-copper"
-              aria-label={isAr ? 'إغلاق' : 'Close'}
-            >
-              <X size={18} />
-            </button>
-            <Suspense fallback={<div className="flex items-center justify-center py-24"><Loader2 size={24} className="animate-spin text-copper" /></div>}>
-              <ClientDetailPage clientId={clientLinkId} onClose={() => setShowClient360(false)} />
-            </Suspense>
-          </div>,
-          document.body,
-        )}
-
-      {/* Projects & Units browser — its own fixed overlay, mounted here so the
-          mobile action sheet closing can never unmount it mid-open. */}
+      {/* Projects & Units browser — its own overlay, mounted here so the
+          actions sheet closing can never unmount it mid-open. */}
       {showProjectsBrowser && (
-        <Suspense fallback={<OverlayFallback />}>
+        <Suspense fallback={<LoadingShapes variant="cards" label={t.opening} />}>
           <ProjectsUnitsBrowser clientId={clientLinkId} chatWid={chatWid} onClose={() => setShowProjectsBrowser(false)} />
         </Suspense>
       )}
 
-      {/* Project-message "Details" button → the rich project page as an in-chat
-          overlay (embedded mode: recordId + onClose), NOT a route change — the
-          conversation stays mounted underneath. Same as the finder's source view. */}
-      {detailsProjectId && (
-        <Suspense fallback={<OverlayFallback />}>
-          <div className="fixed inset-0 z-60 overflow-y-auto bg-cream" dir={isAr ? 'rtl' : 'ltr'}>
-            <ProjectDetailPage
-              recordId={detailsProjectId}
-              modelName="all_projects"
-              onClose={() => setDetailsProjectId(null)}
-            />
-          </div>
-        </Suspense>
+      {/* Project-message "Details" button → the rich project page over the chat
+          (embedded mode: recordId + onClose), NOT a route change — the
+          conversation stays mounted underneath; back closes it (C1). */}
+      {projectLayer.open && detailsProjectId && (
+        <FullScreenLayer label={t.projectPage} onClose={projectLayer.hide}>
+          <ProjectDetailPage
+            recordId={detailsProjectId}
+            modelName="all_projects"
+            onClose={projectLayer.hide}
+          />
+        </FullScreenLayer>
       )}
 
       {/* Project-message "Units" button → the finder's units modal for that
           project (browse + send unit PDFs into this chat when a client is linked). */}
       {unitsProject && (
-        <Suspense fallback={<OverlayFallback />}>
+        <Suspense fallback={<LoadingShapes variant="cards" label={t.opening} />}>
           <ProjectUnitsModal
             item={{ source: 'all_projects', project_id: unitsProject.id, project_name: unitsProject.name } as unknown as FinderMatch}
             isAr={isAr}
@@ -809,7 +776,7 @@ export default function ChatDetail({ recordId, line = null }: {
       {/* In-chat record popup — a matched CONTACT / ADVERTISER (no bespoke page)
           opened as an overlay, with an "Open full page" escape hatch. */}
       {recordPopup && (
-        <Suspense fallback={<OverlayFallback />}>
+        <Suspense fallback={<LoadingShapes variant="form" label={t.opening} />}>
           <RecordFormModal
             modelId={recordPopup.modelId}
             recordId={recordPopup.recordId}
@@ -923,36 +890,48 @@ export default function ChatDetail({ recordId, line = null }: {
           onClose={() => setTaskOutcome(null)}
         />
       )}
-    </div>{/* /conversation column */}
-
     </div>
   );
+
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
-/** Chip tint per preference kind — same palette family as the list-pane chips. */
-const DETAIL_CHIP_STYLES: Record<ClientPrefDetailChip['kind'], string> = {
-  unit_type: 'bg-copper/10 text-copper',
-  budget: 'bg-gold/20 text-chocolate',
-  bedrooms: 'bg-copper/10 text-copper',
-  area: 'bg-gold/20 text-chocolate',
-  location: 'bg-charcoal/5 text-charcoal/70',
-  distance: 'bg-charcoal/5 text-charcoal/70',
-  amenities: 'bg-copper/10 text-copper',
-  objective: 'bg-gold/20 text-chocolate',
-  setting: 'bg-charcoal/5 text-charcoal/70',
-  notes: 'bg-cream text-charcoal/70',
+/** Chip tone per preference kind — sand for what the client wants, quiet for where and how (B1.3). */
+const DETAIL_CHIP_TONES: Record<ClientPrefDetailChip['kind'], StatusTone> = {
+  unit_type: 'sand',
+  budget: 'sand',
+  bedrooms: 'sand',
+  area: 'sand',
+  location: 'quiet',
+  distance: 'quiet',
+  amenities: 'quiet',
+  objective: 'sand',
+  setting: 'quiet',
+  notes: 'quiet',
 };
+
+/** The linked client's preference picture as chips (one row on a phone, wrapping on a computer). */
+function PrefChips({ chips, isAr, oneRow = false }: { chips: ClientPrefDetailChip[]; isAr: boolean; oneRow?: boolean }) {
+  return (
+    <ul className={`chats-prefs${oneRow ? ' chats-prefs--row' : ''}`} aria-label={isAr ? 'ما يبحث عنه العميل' : 'What the client looks for'}>
+      {chips.map((chip) => (
+        <li key={chip.key} title={chip.title ?? chip.text}>
+          <StatusChip tone={DETAIL_CHIP_TONES[chip.kind]} className="chats-chip--clip">{chip.text}</StatusChip>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
  * The CRM action cluster for a conversation — Projects/Units browser, the
  * linked-client / advertiser / contact links, Client options, Log interaction,
  * agent review, and (for an unlinked chat) Add-as-client / Add-contact.
  *
- * ONE definition, two placements: rendered inline in the header on desktop
- * (`layout="inline"`) and inside the mobile bottom sheet (`layout="sheet"`,
- * roomier tap targets). `close` is passed only in the sheet, so tapping an
+ * ONE definition, two placements: rendered inline under the header on desktop
+ * (`layout="inline"`) and inside the phone's actions sheet (`layout="sheet"`,
+ * full-width rows). `close` is passed only in the sheet, so tapping an
  * action dismisses the sheet before its modal/drawer/nav takes over.
  */
 function CrmActions({
@@ -976,7 +955,6 @@ function CrmActions({
   onContactIntake,
   onOfficerIntake,
   layout,
-  className = '',
   close,
 }: {
   isAr: boolean;
@@ -1000,377 +978,108 @@ function CrmActions({
   onContactIntake: () => void;
   onOfficerIntake: () => void;
   layout: 'inline' | 'sheet';
-  className?: string;
+  clientId?: string | null;
   close?: () => void;
 }) {
-  const big = layout === 'sheet';
-  const pad = big ? 'px-3 py-1.5 text-sm' : 'px-2 py-0.5';
+  const sheet = layout === 'sheet';
   // Every tap closes the sheet first (no-op on desktop), then runs the action.
   const run = (fn: () => void) => () => {
     close?.();
     fn();
   };
+  const action = (key: string, icon: JSX.Element, label: string, onClick: () => void, title?: string) => (
+    <Button key={key} tone="secondary" icon={icon} onClick={run(onClick)} title={title} fullWidth={sheet}>
+      <span className="chats-action__label">{label}</span>
+    </Button>
+  );
 
   return (
-    <div className={className}>
-      <MaqsamCallButton phone={phone} isAr={isAr} className={`inline-flex items-center gap-1 rounded-full border border-sand ${pad}`} />
+    <div className={`chats-actions chats-actions--${layout}`}>
+      {/* The call is a real tel: link (the calling session's PhoneCallButton). Not in the phone sheet: the phone
+          header has it already. */}
+      {!sheet && <MaqsamCallButton phone={phone} isAr={isAr} className="standard-button standard-button--secondary chats-link-button" />}
       {/* Projects & Units — the browser overlay lives in ChatDetail (not here),
-          so tapping this closes the sheet first, then opens it. (Rendering the
-          overlay inside the sheet meant the sheet-close unmounted it before it
-          could appear — the "nothing happens" bug.) */}
-      <button
-        onClick={run(onOpenProjectsBrowser)}
-        className={`inline-flex items-center gap-1 rounded-full border border-copper/30 bg-copper/5 ${pad} font-medium text-copper transition-colors hover:bg-copper/10`}
-        title={isAr ? 'تصفح المشاريع والوحدات دون مغادرة المحادثة' : 'Browse projects & units without leaving the conversation'}
-      >
-        <LayoutGrid size={12} />
-        {isAr ? 'المشاريع والوحدات' : 'Projects & units'}
-      </button>
-      {matchedContact && onOpenContact && (
-        <button
-          onClick={run(onOpenContact)}
-          className={`inline-flex items-center gap-1.5 rounded-full bg-charcoal/8 ${pad} font-medium text-charcoal transition-colors hover:bg-charcoal/15`}
-          title={isAr ? 'عرض بطاقة جهة الاتصال' : 'View contact record'}
-        >
-          <Contact size={12} />
-          {isAr ? 'جهة اتصال' : 'Contact'}
-        </button>
-      )}
-      {matchedAdvertiser && onOpenAdvertiser && (
-        <button
-          onClick={run(onOpenAdvertiser)}
-          className={`inline-flex items-center gap-1.5 rounded-full bg-gold/20 ${pad} font-medium text-chocolate transition-colors hover:bg-gold/30`}
-          title={isAr ? 'عرض بطاقة المعلن' : 'View advertiser record'}
-        >
-          <Megaphone size={12} />
-          <span className="truncate max-w-[220px]">
-            {isAr ? 'معلن: ' : 'Advertiser: '}
-            {matchedAdvertiserName ?? (isAr ? 'عرض البطاقة' : 'open record')}
-          </span>
-        </button>
-      )}
-      {matchedOfficer && onOpenOfficer && (
-        <button
-          onClick={run(onOpenOfficer)}
-          className={`inline-flex items-center gap-1.5 rounded-full bg-copper/10 ${pad} font-medium text-copper transition-colors hover:bg-copper/20`}
-          title={isAr ? 'عرض بطاقة مسؤول المشروع' : 'View project officer record'}
-        >
-          <UserCheck size={12} />
-          <span className="truncate max-w-[220px]">
-            {isAr ? 'مسؤول مشروع: ' : 'Project officer: '}
-            {matchedOfficerName ?? (isAr ? 'عرض البطاقة' : 'open record')}
-          </span>
-        </button>
-      )}
+          so tapping this closes the sheet first, then opens it. */}
+      {action('projects', <LayoutGrid />, isAr ? 'المشاريع والوحدات' : 'Projects & units', onOpenProjectsBrowser,
+        isAr ? 'تصفح المشاريع والوحدات دون مغادرة المحادثة' : 'Browse projects & units without leaving the conversation')}
+      {matchedContact && onOpenContact && action('contact', <Contact />, isAr ? 'جهة اتصال' : 'Contact', onOpenContact,
+        isAr ? 'عرض بطاقة جهة الاتصال' : 'View contact record')}
+      {matchedAdvertiser && onOpenAdvertiser && action('advertiser', <Megaphone />,
+        `${isAr ? 'معلن: ' : 'Advertiser: '}${matchedAdvertiserName ?? (isAr ? 'عرض البطاقة' : 'open record')}`, onOpenAdvertiser,
+        isAr ? 'عرض بطاقة المعلن' : 'View advertiser record')}
+      {matchedOfficer && onOpenOfficer && action('officer', <UserCheck />,
+        `${isAr ? 'مسؤول مشروع: ' : 'Project officer: '}${matchedOfficerName ?? (isAr ? 'عرض البطاقة' : 'open record')}`, onOpenOfficer,
+        isAr ? 'عرض بطاقة مسؤول المشروع' : 'View project officer record')}
       {onOpenClient ? (
         <>
-          <button
-            onClick={run(onOpenClient)}
-            className={`inline-flex items-center gap-1.5 font-medium text-copper hover:text-terracotta ${big ? 'rounded-full bg-copper/5 ' + pad : ''}`}
-            title={isAr ? 'عرض ملف العميل' : 'View client profile'}
-          >
-            <User size={12} />
-            {isAr ? 'ملف العميل' : 'Client profile'}
-          </button>
+          {action('client', <User />, isAr ? 'ملف العميل' : 'Client profile', onOpenClient, isAr ? 'عرض ملف العميل' : 'View client profile')}
           {/* Log interaction / book appointment / record visit live in ONE
-              «أدوات» pop-up (operator request 2026-09-27) to keep the header short. */}
+              «أدوات» pop-up (operator request 2026-09-27) to keep the header short; listed in place in the sheet. */}
           <ChatToolsMenu
+            inline={sheet}
             onLogInteraction={run(onLogInteraction)}
             onBookAppointment={run(onBookAppointment)}
             onRecordVisit={run(onRecordVisit)}
-            padClass={pad}
-            big={big}
           />
-          <button onClick={run(onAgentReview)} className={`inline-flex items-center gap-1 rounded-full border border-copper/30 ${pad} font-medium text-copper hover:bg-copper/10`}>
-            <Sparkles size={12} />{isAr ? 'مراجعة المساعد' : 'Agent review'}
-          </button>
+          {action('agent', <Sparkles />, isAr ? 'مراجعة المساعد' : 'Agent review', onAgentReview)}
         </>
       ) : (
         <>
-          {onLeadIntake && <button
-            onClick={run(onLeadIntake)}
-            className={`inline-flex items-center gap-1.5 rounded-full border border-copper/40 bg-copper/10 ${pad} font-medium text-copper transition-colors hover:bg-copper/20`}
-            title={isAr ? 'إنشاء عميل من هذا الرقم وبدء المتابعة' : 'Create a client from this phone and start the follow-up'}
-          >
-            <UserPlus size={12} />
-            {isAr ? 'إضافة كعميل' : 'Add as a client'}
-          </button>}
-          {!matchedContact && (
-            <button
-              onClick={run(onContactIntake)}
-              className={`inline-flex items-center gap-1.5 rounded-full border border-charcoal/25 bg-charcoal/5 ${pad} font-medium text-charcoal transition-colors hover:bg-charcoal/10`}
-              title={
-                isAr
-                  ? 'حفظ الاسم والرقم فقط — بدون إنشاء عميل أو مهمة متابعة'
-                  : 'Save just the name and number — no client, no follow-up task'
-              }
-            >
-              <Contact size={12} />
-              {isAr ? 'إضافة جهة اتصال جديدة' : 'Add a new contact'}
-            </button>
-          )}
-          {!matchedOfficer && (
-            <button
-              onClick={run(onOfficerIntake)}
-              className={`inline-flex items-center gap-1.5 rounded-full border border-copper/30 bg-copper/5 ${pad} font-medium text-copper transition-colors hover:bg-copper/10`}
-              title={
-                isAr
-                  ? 'حفظ الرقم كمسؤول مشروع (من مطوّر أو مسوّق) ننسّق معه الزيارات'
-                  : 'Save this number as a developer/marketer project officer we coordinate visits with'
-              }
-            >
-              <UserCheck size={12} />
-              {isAr ? 'إضافة كمسؤول مشروع' : 'Add as project officer'}
-            </button>
-          )}
+          {onLeadIntake && action('lead', <UserPlus />, isAr ? 'إضافة كعميل' : 'Add as a client', onLeadIntake,
+            isAr ? 'إنشاء عميل من هذا الرقم وبدء المتابعة' : 'Create a client from this phone and start the follow-up')}
+          {!matchedContact && action('add-contact', <Contact />, isAr ? 'إضافة جهة اتصال جديدة' : 'Add a new contact', onContactIntake,
+            isAr ? 'حفظ الاسم والرقم فقط — بدون إنشاء عميل أو مهمة متابعة' : 'Save just the name and number — no client, no follow-up task')}
+          {!matchedOfficer && action('add-officer', <UserCheck />, isAr ? 'إضافة كمسؤول مشروع' : 'Add as project officer', onOfficerIntake,
+            isAr ? 'حفظ الرقم كمسؤول مشروع (من مطوّر أو مسوّق) ننسّق معه الزيارات' : 'Save this number as a developer/marketer project officer we coordinate visits with')}
         </>
       )}
     </div>
-  );
-}
-
-/**
- * Mobile-only bottom sheet. Slides up from the bottom edge; closes on backdrop
- * tap (the `e.target === e.currentTarget` check, same as ClientOptionsModal) or
- * Escape. Portalled to <body> so it escapes the chat's overflow-hidden column.
- */
-function MobileActionSheet({
-  title,
-  isAr,
-  onClose,
-  children,
-}: {
-  title: string;
-  isAr: boolean;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-55 flex items-end bg-charcoal/40 md:hidden"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      dir={isAr ? 'rtl' : 'ltr'}
-    >
-      <div className="w-full max-h-[85vh] overflow-y-auto rounded-t-2xl bg-white shadow-2xl safe-bottom animate-[slideIn_0.16s_ease-out]">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-sand/30 bg-white px-4 py-3">
-          <h3 className="text-sm font-bold text-chocolate">{title}</h3>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-charcoal/50 hover:text-copper hover:bg-cream transition-colors"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="p-4">{children}</div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-/**
- * Mobile ⋯ overflow menu — the conversation-STATE actions that used to be the
- * permanent «إنهاء المحادثة» button: Done / Reopen, plus Archive. Reuses the
- * detail's `requestStatusChange`, so a resolve with an active WhatsApp follow-up
- * still routes through the completion popup.
- */
-function OverflowMenu({
-  isAr,
-  status,
-  chatWid,
-  onStatusChange,
-  onClose,
-}: {
-  isAr: boolean;
-  status: string;
-  chatWid: string | null;
-  onStatusChange: (status: 'active' | 'resolved' | 'archived') => Promise<void>;
-  onClose: () => void;
-}) {
-  const closed = status === 'resolved' || status === 'archived';
-  const pick = (next: 'active' | 'resolved' | 'archived') => () => {
-    onClose();
-    void onStatusChange(next);
-  };
-  const rowCls =
-    'w-full px-3 py-2 text-start text-xs flex items-center gap-2 transition-colors hover:bg-cream/60 disabled:opacity-50';
-
-  return (
-    <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div className="absolute inset-e-0 top-full mt-1 z-50 min-w-[190px] rounded-xl border border-sand/30 bg-white py-1 shadow-lg">
-        <button onClick={pick(closed ? 'active' : 'resolved')} disabled={!chatWid} className={rowCls}>
-          {closed ? <RotateCcw size={13} className="text-charcoal/50" /> : <CheckCheck size={13} className="text-copper" />}
-          {closed ? (isAr ? 'إعادة فتح المحادثة' : 'Reopen conversation') : (isAr ? 'إنهاء المحادثة' : 'End conversation')}
-        </button>
-        {status !== 'archived' && (
-          <button onClick={pick('archived')} disabled={!chatWid} className={rowCls}>
-            <Check size={13} className="text-charcoal/40" />
-            {isAr ? 'أرشفة' : 'Archive'}
-          </button>
-        )}
-      </div>
-    </>
   );
 }
 
 /**
  * One-click close for a finished conversation. Sets status 'resolved'
  * (what the list's Open/Closed filter reads); on an already-closed chat
- * it flips to a subtle Reopen. Same optimistic patchChat path as the
- * status pill — the store toasts + reverts on failure.
+ * it flips to Reopen. Same optimistic patchChat path as the status
+ * choices — the store reverts and says why on failure. A secondary button: the composer's send is the main one.
  */
 function DoneButton({
   chatWid,
-  status,
+  closed,
   isAr,
   onChange,
-  className = '',
 }: {
   chatWid: string | null;
-  status: string;
+  closed: boolean;
   isAr: boolean;
-  onChange: (status: 'active' | 'resolved') => Promise<void>;
-  className?: string;
+  onChange: (status: ChatStatus) => Promise<void>;
 }) {
-  const [saving, setSaving] = useState(false);
-  const closed = status === 'resolved' || status === 'archived';
-
-  const act = async () => {
-    if (!chatWid || saving) return;
-    setSaving(true);
-    try {
-      await onChange(closed ? 'active' : 'resolved');
-    } catch {
-      // store toasts + reverts; nothing more to do here.
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
-    <button
-      onClick={() => void act()}
-      disabled={!chatWid || saving}
-      className={`self-start shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 ${className} ${
-        closed
-          ? 'border border-sand text-charcoal/60 hover:text-copper hover:border-copper/40 bg-white'
-          : 'bg-copper text-white hover:bg-terracotta'
-      }`}
+    <Button
+      tone="secondary"
+      icon={closed ? <RotateCcw /> : <CheckCheck />}
+      disabled={!chatWid}
+      onClick={async () => {
+        if (!chatWid) return;
+        try {
+          await onChange(closed ? 'active' : 'resolved');
+        } catch {
+          // the store says why and reverts; nothing more to do here.
+        }
+      }}
       title={
         closed
           ? (isAr ? 'إعادة فتح المحادثة' : 'Reopen this conversation')
           : (isAr ? 'إغلاق المحادثة — تظهر ضمن «مغلقة»' : 'Close this conversation — moves to “Closed”')
       }
     >
-      {saving ? (
-        <Loader2 size={13} className="animate-spin" />
-      ) : closed ? (
-        <RotateCcw size={13} />
-      ) : (
-        <CheckCheck size={13} />
-      )}
       {closed ? (isAr ? 'إعادة فتح' : 'Reopen') : (isAr ? 'إنهاء المحادثة' : 'Done')}
-    </button>
+    </Button>
   );
 }
 
-/** Editable status pill — click to cycle through active / resolved /
- *  archived via a small menu. Optimistic; toasts + reverts on failure. */
-function StatusPicker({
-  chatWid,
-  status,
-  isAr,
-  onChange,
-}: {
-  chatWid: string | null;
-  status: string;
-  isAr: boolean;
-  onChange: (status: 'active' | 'resolved' | 'archived') => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState<'active' | 'resolved' | 'archived' | null>(null);
-  const color = statusColor(status);
-  const options: Array<'active' | 'resolved' | 'archived'> = ['active', 'resolved', 'archived'];
-
-  const pick = async (next: 'active' | 'resolved' | 'archived') => {
-    if (!chatWid || next === status || saving) return;
-    setSaving(next);
-    try {
-      await onChange(next);
-    } catch {
-      // store toasts + reverts; we just close the menu.
-    } finally {
-      setSaving(null);
-      setOpen(false);
-    }
-  };
-
-  return (
-    <div className="relative">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        disabled={!chatWid || saving != null}
-        className="relative inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full hover:brightness-95 disabled:opacity-60 after:absolute after:-inset-2 after:content-[''] md:after:hidden"
-        style={{ backgroundColor: `${color}14`, color }}
-      >
-        {saving ? <Loader2 size={10} className="animate-spin" /> : null}
-        {statusLabel(status, isAr)}
-      </button>
-      {open && (
-        <>
-          {/* Click-outside overlay */}
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute top-full inset-s-0 mt-1 z-50 bg-white rounded-lg shadow-lg border border-sand/20 py-1 min-w-[140px]">
-            {options.map((opt) => {
-              const c = statusColor(opt);
-              const isCurrent = opt === status;
-              return (
-                <button
-                  key={opt}
-                  onClick={() => pick(opt)}
-                  disabled={isCurrent || saving != null}
-                  className={`w-full px-3 py-2.5 md:py-1.5 text-start text-xs flex items-center gap-2 transition-colors ${
-                    isCurrent ? 'bg-charcoal/5' : 'hover:bg-cream/60'
-                  }`}
-                >
-                  <span
-                    className="inline-block w-2 h-2 rounded-full"
-                    style={{ backgroundColor: c }}
-                  />
-                  <span className="flex-1">{statusLabel(opt, isAr)}</span>
-                  {isCurrent && <Check size={12} className="text-charcoal/40" />}
-                  {saving === opt && <Loader2 size={12} className="animate-spin text-charcoal/40" />}
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function statusColor(status: string): string {
-  switch (status) {
-    case 'active': return '#22c55e';
-    case 'resolved': return '#6b7280';
-    case 'archived': return '#9ca3af';
-    default: return '#6b7280';
-  }
+function statusTone(status: string): StatusTone {
+  return status === 'active' ? 'success' : 'quiet';
 }
 
 function statusLabel(status: string, isAr: boolean): string {
@@ -1395,32 +1104,14 @@ function kindLabel(kind: string, isAr: boolean): string {
   return isAr ? entry.ar : entry.en;
 }
 
-function formatDateTime(iso: string, isAr: boolean): string {
-  try {
-    const d = new Date(iso);
-    return new Intl.DateTimeFormat(isAr ? 'ar-SA' : 'en-US', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(d);
-  } catch {
-    return iso;
-  }
-}
-
 // Used by ChatsSplitPage for the no-selection placeholder pane.
 export function ChatDetailEmptyPane({ isAr }: { isAr: boolean }) {
   return (
-    <div className="flex-1 flex items-center justify-center text-charcoal/40">
-      <div className="text-center">
-        <MessageCircle size={40} className="mx-auto mb-3 opacity-30" />
-        <p className="font-medium">
-          {isAr ? 'اختر محادثة من القائمة' : 'Select a conversation'}
-        </p>
-        <p className="text-xs text-charcoal/40 mt-1">
-          <Star size={12} className="inline me-1 opacity-40" />
-          {isAr ? 'الرسائل الواردة تظهر فوراً دون تحديث.' : 'New messages arrive live without refresh.'}
-        </p>
-      </div>
+    <div className="chats-detail chats-detail--state" dir={isAr ? 'rtl' : 'ltr'}>
+      <EmptyState
+        icon={icons.whatsapp}
+        message={isAr ? 'اختر محادثة من القائمة. الرسائل الواردة تظهر فوراً دون تحديث.' : 'Select a conversation. New messages arrive live without refresh.'}
+      />
     </div>
   );
 }

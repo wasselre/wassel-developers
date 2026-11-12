@@ -1,10 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { MessageCircle, Loader2, ChevronUp } from 'lucide-react';
+import { ChevronUp } from 'lucide-react';
 import { useAppStore, type ChatLineFilter } from '@/stores/appStore';
 import { messageInLine } from '../lib/chatLines';
 import MessageBubble, { type MessageProjectActions } from './MessageBubble';
 import type { ChatMessage } from '@/types';
 import { trackedTokenIn } from '@/lib/trackedLinks/text';
+import { Button } from '@/components/ui/standard/Button';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
+import { icons } from '@/components/ui/standard/icons';
+import { dayLabel, riyadhDay } from './chatFormat';
+import './chats.css';
 
 const PROJECT_LINK_RE = /\/project\?id=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
@@ -19,8 +25,12 @@ function projectIdFromBody(body: string | null | undefined): string | null {
  * the latest page, then scrolls to the bottom. "Load older" button at the
  * top fetches the previous page using `before=<oldest.date>` as cursor.
  *
- * Day separators (Today / Yesterday / dd-MMM-yyyy) group bubbles into
- * chunks — cheap visual anchor when scrolling history.
+ * Day separators (Today / Yesterday / weekday day month) group bubbles into
+ * chunks — cheap visual anchor when scrolling history. Days are Riyadh calendar
+ * days (C4) with Latin digits (B6.1).
+ *
+ * Design standard: the loading shapes (S2), a failure banner with «إعادة المحاولة» that keeps the thread (S3, W4),
+ * an empty line that says what will appear (S1/W6) and «تحميل الرسائل الأقدم» as a secondary button.
  */
 export default function MessageThread({
   chatWid,
@@ -84,7 +94,16 @@ export default function MessageThread({
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; attempt: number } | null>(null);
+  const failed = (err: unknown) => {
+    console.error('[MessageThread] load failed:', err);
+    // Never the raw error (W5): what happened, what is safe, what to do (W4).
+    setError((current) => ({
+      message: isAr ? 'تعذّر تحميل الرسائل. ما يظهر هنا محفوظ؛ أعد المحاولة.' : 'Could not load the messages. What shows here is kept; try again.',
+      attempt: (current?.attempt ?? 0) + 1,
+    }));
+  };
+  const [reloadKey, setReloadKey] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -122,13 +141,13 @@ export default function MessageThread({
         const res = await p;
         setHasMore(res.hasMore);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        failed(err);
       } finally {
         setLoading(false);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `line` is tracked through lineKey
-  }, [chatWid, lineKey, loadMessagesForChat, loadMessageProjects, loadLinkEngagement]);
+  }, [chatWid, lineKey, loadMessagesForChat, loadMessageProjects, loadLinkEngagement, reloadKey]);
 
   // Tracked links: the engagement numbers move while the thread is open (the
   // customer is looking at the page right now), and a message sent a moment
@@ -227,7 +246,7 @@ export default function MessageThread({
       const res = await loadMessagesForChat(chatWid, { before: oldest.date, beforeId: oldest.id, size: 50, line });
       setHasMore(res.hasMore);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      failed(err);
     } finally {
       setLoadingOlder(false);
     }
@@ -255,7 +274,7 @@ export default function MessageThread({
     return { conversational: rest, reactionsByTarget: byTarget };
   }, [messages]);
 
-  const grouped = useMemo(() => groupByDay(conversational, isAr), [conversational, isAr]);
+  const grouped = useMemo(() => groupByDay(conversational, isAr ? 'ar' : 'en'), [conversational, isAr]);
 
   return (
     // h-full: fill whatever the parent allocates. ChatDetail wraps this in a
@@ -268,7 +287,7 @@ export default function MessageThread({
     // show").
     // Mobile: a plain full-bleed scroll area (the thread IS the screen).
     // Desktop (md+): the framed card, matching the rest of the split view.
-    <div className="bg-white overflow-hidden flex flex-col h-full min-h-0 md:rounded-2xl md:border md:border-sand/20 md:shadow-xs">
+    <div className="chats-thread">
       {/* Scrollable region. The inner div exists so the ResizeObserver can
           watch content height — observing the scroll container itself only
           reports its border box. overflow-anchor:none disables the
@@ -279,83 +298,76 @@ export default function MessageThread({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto"
+        className="chats-thread__scroll"
         style={{ overflowAnchor: 'none' }}
+        role="log"
+        aria-label={isAr ? 'رسائل المحادثة' : 'Conversation messages'}
       >
-        <div ref={contentRef} className="px-4 py-3 space-y-3">
-        {/* Head: loading or load-older */}
-        {loading && (
-          <div className="flex items-center justify-center py-8 text-charcoal/50">
-            <Loader2 size={18} className="animate-spin me-2" />
-            {isAr ? 'جارٍ تحميل الرسائل...' : 'Loading messages…'}
-          </div>
-        )}
-        {!loading && hasMore && (
-          <div className="flex justify-center py-2">
-            <button
-              onClick={loadOlder}
-              disabled={loadingOlder}
-              className="inline-flex items-center gap-1.5 text-xs text-charcoal/60 hover:text-copper px-3 py-1.5 rounded-full bg-charcoal/5 disabled:opacity-50"
-            >
-              {loadingOlder ? <Loader2 size={12} className="animate-spin" /> : <ChevronUp size={12} />}
-              {isAr ? 'تحميل الرسائل الأقدم' : 'Load older messages'}
-            </button>
-          </div>
-        )}
+        <div ref={contentRef} className="chats-thread__content">
+          {/* Head: loading or load-older */}
+          {loading && <LoadingShapes variant="list" rows={4} label={isAr ? 'جارٍ تحميل الرسائل...' : 'Loading messages…'} />}
+          {!loading && hasMore && (
+            <div className="chats-thread__older">
+              <Button tone="secondary" icon={<ChevronUp />} busy={loadingOlder} onClick={loadOlder}>
+                {isAr ? 'تحميل الرسائل الأقدم' : 'Load older messages'}
+              </Button>
+            </div>
+          )}
 
-        {error && (
-          <div className="card p-3 text-center text-xs text-red-700 bg-red-50 border-red-200">
-            {error}
-          </div>
-        )}
+          {error && (
+            <FailureBanner
+              message={error.message}
+              attempt={error.attempt}
+              onRetry={() => { setError(null); setReloadKey((k) => k + 1); }}
+              onClose={() => setError(null)}
+            />
+          )}
 
-        {!loading && !error && messages.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-12 text-charcoal/40">
-            <MessageCircle size={32} className="mb-2 opacity-40" />
-            <p className="text-sm">
-              {isAr ? 'لا توجد رسائل في هذه المحادثة بعد' : 'No messages in this conversation yet'}
-            </p>
-          </div>
-        )}
+          {!loading && !error && messages.length === 0 && (
+            <EmptyState
+              icon={icons.whatsapp}
+              message={isAr ? 'لا توجد رسائل في هذه المحادثة بعد. تظهر هنا الرسائل المرسلة والواردة.' : 'No messages in this conversation yet. Sent and received messages appear here.'}
+            />
+          )}
 
-        {/* Grouped bubbles */}
-        {grouped.map((group) => (
-          <div key={group.key} className="space-y-2">
-            <DaySeparator label={group.label} />
-            {group.messages.map((m) => {
-              // Project buttons ride on the TEXT bubble of a project message —
-              // project id from the optimistic send (m.project_id), the
-              // chat_message_projects link (messageProjects[wid]), or the
-              // project link every project card carries in its body. The last
-              // one covers a card that arrives LIVE: its link row is written a
-              // moment after the message, so the per-chat link load (on open)
-              // never saw it — the bot's cards showed no buttons until a reload.
-              // A tracked message no longer carries the website link — its token
-              // resolves the project instead.
-              const token = m.kind === 'text' && m.flow === 'out' ? trackedTokenIn(m.body) : null;
-              const tracked = token ? (linkEngagement[token] ?? null) : undefined;
-              const projectId = m.kind === 'text'
-                ? (m.project_id ?? messageProjects[m.id] ?? tracked?.project_id ?? (m.flow === 'out' ? projectIdFromBody(m.body) : null))
-                : null;
-              const projectActions =
-                projectId && renderProjectActions ? renderProjectActions(projectId) : null;
-              return (
-                <MessageBubble
-                  key={m.id}
-                  message={m}
-                  isAr={isAr}
-                  reactions={reactionsByTarget.get(m.id)}
-                  // Bound to THIS conversation's wid, so a retry can never land
-                  // in a chat the user has since switched to.
-                  onRetry={m.flow === 'out' ? () => void retryChatMessage(chatWid, m.id) : undefined}
-                  projectActions={projectActions}
-                  linkEngagement={tracked}
-                  senderLabel={senderOf(m)}
-                />
-              );
-            })}
-          </div>
-        ))}
+          {/* Grouped bubbles */}
+          {grouped.map((group) => (
+            <div key={group.key} className="chats-thread__day">
+              <DaySeparator label={group.label} />
+              {group.messages.map((m) => {
+                // Project buttons ride on the TEXT bubble of a project message —
+                // project id from the optimistic send (m.project_id), the
+                // chat_message_projects link (messageProjects[wid]), or the
+                // project link every project card carries in its body. The last
+                // one covers a card that arrives LIVE: its link row is written a
+                // moment after the message, so the per-chat link load (on open)
+                // never saw it — the bot's cards showed no buttons until a reload.
+                // A tracked message no longer carries the website link — its token
+                // resolves the project instead.
+                const token = m.kind === 'text' && m.flow === 'out' ? trackedTokenIn(m.body) : null;
+                const tracked = token ? (linkEngagement[token] ?? null) : undefined;
+                const projectId = m.kind === 'text'
+                  ? (m.project_id ?? messageProjects[m.id] ?? tracked?.project_id ?? (m.flow === 'out' ? projectIdFromBody(m.body) : null))
+                  : null;
+                const projectActions =
+                  projectId && renderProjectActions ? renderProjectActions(projectId) : null;
+                return (
+                  <MessageBubble
+                    key={m.id}
+                    message={m}
+                    isAr={isAr}
+                    reactions={reactionsByTarget.get(m.id)}
+                    // Bound to THIS conversation's wid, so a retry can never land
+                    // in a chat the user has since switched to.
+                    onRetry={m.flow === 'out' ? () => void retryChatMessage(chatWid, m.id) : undefined}
+                    projectActions={projectActions}
+                    linkEngagement={tracked}
+                    senderLabel={senderOf(m)}
+                  />
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -364,10 +376,8 @@ export default function MessageThread({
 
 function DaySeparator({ label }: { label: string }) {
   return (
-    <div className="flex items-center justify-center my-2">
-      <span className="text-[11px] font-medium text-charcoal/50 bg-cream/80 px-3 py-0.5 rounded-full">
-        {label}
-      </span>
+    <div className="chats-day-row">
+      <span className="chats-day">{label}</span>
     </div>
   );
 }
@@ -378,41 +388,25 @@ interface DayGroup {
   messages: ChatMessage[];
 }
 
-function groupByDay(messages: ChatMessage[], isAr: boolean): DayGroup[] {
+/** Riyadh calendar days (C4): a message at 1 am Riyadh time belongs to that day, wherever the browser is. */
+function groupByDay(messages: ChatMessage[], language: 'ar' | 'en'): DayGroup[] {
   const groups: DayGroup[] = [];
-  const today = startOfDay(new Date());
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-
+  const now = new Date();
   for (const m of messages) {
-    const d = startOfDay(new Date(m.date));
-    const key = d.toISOString().slice(0, 10);
-    let label: string;
-    if (d.getTime() === today.getTime()) {
-      label = isAr ? 'اليوم' : 'Today';
-    } else if (d.getTime() === yesterday.getTime()) {
-      label = isAr ? 'أمس' : 'Yesterday';
-    } else {
-      label = new Intl.DateTimeFormat(isAr ? 'ar-SA' : 'en-US', {
-        day: 'numeric',
-        month: 'short',
-        year: d.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
-      }).format(d);
+    let key: string;
+    try {
+      key = riyadhDay(m.date);
+    } catch {
+      key = 'unknown';
     }
     const last = groups[groups.length - 1];
     if (last && last.key === key) {
       last.messages.push(m);
     } else {
-      groups.push({ key, label, messages: [m] });
+      groups.push({ key, label: key === 'unknown' ? '' : dayLabel(key, language, now), messages: [m] });
     }
   }
   return groups;
-}
-
-function startOfDay(d: Date): Date {
-  const out = new Date(d);
-  out.setHours(0, 0, 0, 0);
-  return out;
 }
 
 // Stable empty-array reference so selector returns the same identity when

@@ -8,6 +8,13 @@ import type { ChatOutcomeSuggestion } from '@/lib/chatSuggestions/client';
 import { outcomeLabel, taskTypeLabel } from '../lib/useChatOutcomeSuggestion';
 import { followupReason } from '@/lib/salesProcess/followupReason';
 import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { Num } from '@/components/ui/standard/Num';
+import { lateWords } from '@/components/ui/standard/dates';
+import { useStandardLanguage } from '@/components/ui/standard/language';
+import { whenText } from './chatFormat';
+import './chats.css';
 
 /**
  * ChatTaskBar — the client's open follow-up, shown where the rep actually works.
@@ -22,9 +29,12 @@ import { useLiveSalesProcess } from '@/lib/levelZero/liveCatalog';
  *
  * Since 2026-09-29 the AI's suggested outcome (chat_outcome_suggestions) lives
  * in the «النتائج» tab of the «اقتراحات الذكاء الاصطناعي» card; this bar only
- * shows a compact chip «✨ نتيجة مقترحة: …» that opens that tab. The
+ * shows a compact chip «نتيجة مقترحة: …» that opens that tab. The
  * suggestion is loaded ONCE per chat (useChatOutcomeSuggestion in ChatDetail)
  * and passed in; `live` is already filtered to THIS task.
+ *
+ * Design standard: the due time in Riyadh time with Latin digits (B6.3, B6.8), a late task says how late in words
+ * (P11.2), the state as a chip (P11.1) and the action as a secondary button (the composer's send is the main one).
  */
 export default function ChatTaskBar({
   task,
@@ -40,7 +50,8 @@ export default function ChatTaskBar({
   /** Bring the AI card's «النتائج» tab into view. */
   onShowSuggestion: () => void;
 }) {
-  const isAr = useAppStore((s) => s.language === 'ar');
+  const language = useStandardLanguage();
+  const isAr = language === 'ar';
   const { t } = useTranslation();
   const salesProcess = useLiveSalesProcess();
   const company = useCompanyProfile();
@@ -61,60 +72,41 @@ export default function ChatTaskBar({
         : null;
 
   const due = typeof d.scheduled_datetime === 'string' ? new Date(d.scheduled_datetime) : null;
-  const dueLabel = due && !Number.isNaN(due.getTime())
-    ? due.toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-    : null;
+  const dueValid = due && !Number.isNaN(due.getTime());
+  const dueLabel = dueValid ? whenText(d.scheduled_datetime as string, language) : null;
+  const lateBy = dueValid ? Date.now() - due.getTime() : 0;
 
   const fromType = typeof d.handed_over_from_type === 'string' ? d.handed_over_from_type : null;
   const fromCfg = fromType ? getFollowUpTypeConfig(fromType) : undefined;
   const fromLabel = fromCfg ? (isAr ? fromCfg.label_ar : fromCfg.label_en) : null;
 
   return (
-    <div className="shrink-0 border-b border-sand/30 bg-cream/40 px-3 py-2 md:px-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-chocolate">
-          <ClipboardCheck size={14} className="text-copper" />
+    <div className="chats-task" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="chats-task__row">
+        <span className="chats-task__title">
+          <ClipboardCheck aria-hidden="true" className="chats-task__icon" />
           {t('chats.task.current', { type: typeLabel })}
         </span>
-        {stateLabel && (
-          <span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${waState === 'replied' ? 'bg-[#10B981]/15 text-[#0F7A55]' : 'bg-sand/50 text-charcoal/70'}`}>
-            {stateLabel}
-          </span>
-        )}
-        {dueLabel && (
-          <span className="text-[11px] text-charcoal/60">
-            {t('chats.task.due', { when: dueLabel })}
-          </span>
-        )}
-        {fromLabel && (
-          <span className="text-[11px] text-charcoal/60">
-            {t('chats.task.picked_up_from', { type: fromLabel })}
-          </span>
-        )}
-        {live ? (
-          <button
-            type="button"
-            onClick={onShowSuggestion}
-            className="ms-auto inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-copper/60 bg-white px-2.5 py-1 text-xs font-semibold text-copper hover:bg-copper/10"
-            title={t('chats.task.suggested_open')}
-          >
-            <Sparkles size={12} className="shrink-0" />
-            <span className="truncate">{t('chats.task.suggested_chip', { outcome: outcomeLabel(live, isAr) })}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onRecordOutcome(null, false)}
-            className="ms-auto rounded-lg border border-copper/50 px-2.5 py-1 text-xs font-semibold text-copper hover:bg-copper/10"
-          >
-            {t('chats.task.record_outcome')}
-          </button>
-        )}
+        {lateBy > 60_000 && <StatusChip tone="danger"><Num>{lateWords(lateBy, language)}</Num></StatusChip>}
+        {stateLabel && <StatusChip tone={waState === 'replied' ? 'success' : 'sand'}>{stateLabel}</StatusChip>}
+        {dueLabel && <span className="chats-task__meta"><Num>{t('chats.task.due', { when: dueLabel })}</Num></span>}
+        {fromLabel && <span className="chats-task__meta">{t('chats.task.picked_up_from', { type: fromLabel })}</span>}
+        <span className="chats-task__action">
+          {live ? (
+            <Button tone="secondary" icon={<Sparkles />} onClick={onShowSuggestion} title={t('chats.task.suggested_open')}>
+              {t('chats.task.suggested_chip', { outcome: outcomeLabel(live, isAr) })}
+            </Button>
+          ) : (
+            <Button tone="secondary" onClick={() => onRecordOutcome(null, false)}>
+              {t('chats.task.record_outcome')}
+            </Button>
+          )}
+        </span>
       </div>
       {reason && (
-        <p className="mt-1.5 text-xs font-semibold text-[#6B4226]">
+        <p className="chats-task__reason">
           {isAr ? 'السبب: ' : 'Why: '}{isAr ? reason.ar : reason.en}
-          {suggestion && <span className="block font-normal text-charcoal/60">{isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}<span className="italic">{suggestion}</span></span>}
+          {suggestion && <span className="chats-task__suggestion">{isAr ? 'رسالة مقترحة: ' : 'Suggested message: '}{suggestion}</span>}
         </p>
       )}
     </div>

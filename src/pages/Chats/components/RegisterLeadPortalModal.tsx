@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  X, Loader2, Search, Building2, Globe, KeyRound, ExternalLink, Eye, EyeOff,
-  CheckCircle2, AlertTriangle, Send, RefreshCw, Ban, History, Info,
-} from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Ban, History, Info, KeyRound, ExternalLink, Eye, EyeOff, Building2 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import Button from '@/components/ui/Button';
 import type { AppRecord } from '@/types';
 import {
   loadPortalOptions,
@@ -20,6 +16,32 @@ import {
   type PortalHistoryItem,
   type PortalJob,
 } from '@/lib/portalRegistration/client';
+import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { latinDigits } from '@/components/ui/standard/format';
+import { standardDirection } from '@/components/ui/standard/language';
+import { whenText } from './chatFormat';
+import { failureWords } from './failureWords';
+import './chats.css';
+
+/** Up to seven choices are buttons; more open a search picker (P4.1, P4.2). */
+const MAX_BUTTONS = 7;
+
+/** A failure in the person's words; the one refusal with its own words here is a second registration. */
+function portalFailure(error: unknown, isAr: boolean): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  if (raw.includes('already_registered_by_us')) {
+    return isAr ? 'هذا العميل مسجّل لدينا في هذه البوابة مسبقاً — لم تبدأ محاولة جديدة.' : 'This client is already registered by us in this portal — no new run was started.';
+  }
+  return failureWords(error, isAr);
+}
 
 /**
  * "Register in portal" — register this chat's client in the broker portal of
@@ -32,6 +54,11 @@ import {
  * Realtime (+ a poll fallback): phase labels, the live browser view, and —
  * when the portal asks for an OTP — an input box. The rep types the code, the
  * worker continues, the final screenshot is the proof.
+ *
+ * Drawn with the design standard: the standard pop-up (full screen on a phone) with one main button per state
+ * («ابدأ التسجيل», «إرسال الرمز», «إغلاق»), the project in the search picker (P4.2), the portal fields in standard
+ * boxes with choices as buttons (P7, P4.1), Latin digits (also when typed in Arabic-Indic, wave 2 lesson 5), statuses
+ * as chips (P11.1) and failures in a banner inside the pop-up (P5.3) instead of a message over the screen.
  */
 export default function RegisterLeadPortalModal({
   clientId,
@@ -45,9 +72,12 @@ export default function RegisterLeadPortalModal({
   onClose: () => void;
 }) {
   const isAr = useAppStore((s) => s.language === 'ar');
+  const language = isAr ? 'ar' : 'en';
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
-  const addToast = useAppStore((s) => s.addToast);
+  const form = useStandardForm();
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const fail = useCallback((error: unknown) => setFailure((current) => ({ message: portalFailure(error, isAr), attempt: (current?.attempt ?? 0) + 1 })), [isAr]);
 
   const projectsModel = useMemo(() => models.find((m) => m.name === 'all_projects') ?? null, [models]);
   const projects = useMemo<AppRecord[]>(
@@ -61,7 +91,6 @@ export default function RegisterLeadPortalModal({
   }, []);
 
   // ── Step 1: project ────────────────────────────────────────────────────
-  const [query, setQuery] = useState('');
   const [projectId, setProjectId] = useState<string | null>(null);
   useEffect(() => {
     if (projectId || !preferredProjectIds || preferredProjectIds.length !== 1) return;
@@ -69,11 +98,7 @@ export default function RegisterLeadPortalModal({
     if (p) setProjectId(p.id);
   }, [preferredProjectIds, projects, projectId]);
   const selectedProject = useMemo(() => projects.find((r) => r.id === projectId) ?? null, [projects, projectId]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const base = q ? projects.filter((r) => projectName(r).toLowerCase().includes(q)) : projects;
-    return base.slice(0, 40);
-  }, [projects, query, projectName]);
+  const projectOptions = useMemo(() => projects.map((r) => ({ value: r.id, label: projectName(r) })), [projects, projectName]);
 
   // ── Step 2: portals covering the project ───────────────────────────────
   const [loadingPortals, setLoadingPortals] = useState(false);
@@ -81,6 +106,7 @@ export default function RegisterLeadPortalModal({
   const [history, setHistory] = useState<PortalHistoryItem[]>([]);
   const [registrations, setRegistrations] = useState<ClientPortalStatus[]>([]);
   const [portalId, setPortalId] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
   useEffect(() => {
     if (!projectId) {
       setPortals(null);
@@ -103,7 +129,7 @@ export default function RegisterLeadPortalModal({
       .catch((err) => {
         if (cancelled) return;
         setPortals([]);
-        addToast(err instanceof Error ? err.message : String(err), 'error');
+        fail(err);
       })
       .finally(() => {
         if (!cancelled) setLoadingPortals(false);
@@ -111,7 +137,7 @@ export default function RegisterLeadPortalModal({
     return () => {
       cancelled = true;
     };
-  }, [projectId, clientId, addToast]);
+  }, [projectId, clientId, fail, loadKey]);
   const portal = useMemo(() => portals?.find((p) => p.id === portalId) ?? null, [portals, portalId]);
 
   // ── Step 3: the customer fields the portal needs ───────────────────────
@@ -140,6 +166,7 @@ export default function RegisterLeadPortalModal({
     () => (portal ? history.find((h) => h.portal_record_id === portal.id && h.status === 'already_registered') ?? null : null),
     [portal, history],
   );
+  const [showHistory, setShowHistory] = useState(false);
 
   // ── Step 4: the run ────────────────────────────────────────────────────
   const [starting, setStarting] = useState(false);
@@ -170,13 +197,13 @@ export default function RegisterLeadPortalModal({
       }
     };
     void poll();
-    const t = window.setInterval(() => {
+    const timer = window.setInterval(() => {
       void poll();
     }, 4000);
     return () => {
       disposed = true;
       unsub();
-      window.clearInterval(t);
+      window.clearInterval(timer);
     };
   }, [job?.id]);
 
@@ -189,7 +216,7 @@ export default function RegisterLeadPortalModal({
   }, [terminal]);
 
   const start = async () => {
-    if (!portal || !projectId) return;
+    if (!portal || !projectId || starting) return;
     setStarting(true);
     try {
       const { jobId } = await startPortalRegistration({
@@ -199,6 +226,7 @@ export default function RegisterLeadPortalModal({
         lead: { ...lead, project_name: projectName(selectedProject) },
         loginPhone: loginPhone.trim() || null,
       });
+      setFailure(null);
       jobIdRef.current = jobId;
       setOtp('');
       setInputSentFor(null);
@@ -214,39 +242,35 @@ export default function RegisterLeadPortalModal({
         created_at: new Date().toISOString(), started_at: null, finished_at: null,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      addToast(
-        msg.includes('already_registered_by_us')
-          ? (isAr ? 'هذا العميل مسجّل لدينا في هذه البوابة مسبقاً — لم تبدأ محاولة جديدة.' : 'This client is already registered by us in this portal — no new run was started.')
-          : msg,
-        'error',
-      );
+      fail(err);
     } finally {
       setStarting(false);
     }
   };
 
   const sendInput = async () => {
-    if (!job || !otp.trim()) return;
+    if (!job || !otp.trim() || submittingInput) return;
     setSubmittingInput(true);
     try {
       await submitPortalInput(job.id, otp.trim());
+      setFailure(null);
       setInputSentFor(job.input_request?.key ?? 'otp');
       setOtp('');
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      fail(err);
     } finally {
       setSubmittingInput(false);
     }
   };
 
   const cancel = async () => {
-    if (!job) return;
+    if (!job || cancelling) return;
     setCancelling(true);
     try {
       await cancelPortalRegistration(job.id);
+      setFailure(null);
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      fail(err);
     } finally {
       setCancelling(false);
     }
@@ -257,6 +281,7 @@ export default function RegisterLeadPortalModal({
     setJob(null);
     setOtp('');
     setInputSentFor(null);
+    setFailure(null);
   };
 
   const coverageLabel = (c: PortalOption['coverage']) =>
@@ -274,454 +299,378 @@ export default function RegisterLeadPortalModal({
     : s === 'already_registered' ? (isAr ? 'مسجّل لدى وسيط آخر' : 'Another broker’s client')
     : (isAr ? 'أُلغي' : 'Cancelled');
 
-  const fmtDate = (iso: string) => {
-    try {
-      return new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-    } catch {
-      return iso;
-    }
-  };
+  const statusTone = (s: PortalJob['status']): StatusTone =>
+    s === 'done' ? 'success' : s === 'failed' ? 'danger' : s === 'already_registered' || s === 'awaiting_input' ? 'sand' : 'quiet';
+
+  const fmtDate = (iso: string) => whenText(iso, language) || iso;
 
   const awaiting = job?.status === 'awaiting_input' && !!job.input_request;
   const inputConsumed = awaiting && inputSentFor === job?.input_request?.key;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={terminal || !job ? onClose : undefined}>
-      <div
-        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Globe size={18} className="text-copper" />
-            <h2 className="text-lg font-bold text-chocolate">
-              {isAr ? 'تسجيل العميل في بوابة الجهة' : 'Register the client in the partner portal'}
-            </h2>
-          </div>
-          <button onClick={onClose} className="rounded-lg p-1 text-charcoal/50 hover:bg-charcoal/5" aria-label="close">
-            <X size={18} />
-          </button>
-        </div>
+  const startReason = !portal ? (isAr ? 'اختر البوابة' : 'Choose the portal')
+    : !portal.recipe_ok ? (isAr ? 'هذه البوابة بلا خطوات أتمتة بعد' : 'This portal has no runnable recipe yet')
+      : registeredHere ? (isAr ? 'العميل مسجّل في هذه البوابة' : 'The client is already registered in this portal')
+        : missing.length > 0
+          ? `${missing.some((f) => f.hidden)
+            ? (isAr ? 'ناقص في بطاقة العميل (أكمله هناك أولاً): ' : 'Missing on the client record (fill it there first): ')
+            : (isAr ? 'أكمل الحقول المطلوبة: ' : 'Fill the required fields: ')}${missing.map((f) => (isAr ? f.label_ar : f.label_en)).join(isAr ? '، ' : ', ')}`
+          : undefined;
 
-        {!job ? (
-          <>
-            <p className="mb-3 text-xs text-charcoal/50">
-              {isAr
-                ? `اختر المشروع، وسنعرض بوابات المطور/المسوّق/المسؤول المرتبطة به. يُسجَّل العميل${clientName ? ` (${clientName})` : ''} تلقائياً في متصفح آمن؛ إذا طلبت البوابة رمز تحقق ستكتبه هنا.`
-                : `Pick the project — we list the developer/marketer/officer portals behind it. The client${clientName ? ` (${clientName})` : ''} is registered by an automated browser; if the portal asks for a code you type it here.`}
-            </p>
+  const setField = (key: string, value: string) => setLead((cur) => ({ ...cur, [key]: value }));
 
-            {/* Project picker */}
-            {!projectId ? (
-              <div>
-                <label className="mb-1 block text-sm font-medium text-charcoal">{isAr ? 'المشروع' : 'Project'}</label>
-                <div className="relative mb-2">
-                  <Search size={14} className="absolute top-2.5 ltr:left-2.5 rtl:right-2.5 text-charcoal/40" />
-                  <input
-                    autoFocus
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={isAr ? 'ابحث عن مشروع…' : 'Search a project…'}
-                    className="input w-full ltr:pl-8 rtl:pr-8 text-sm"
-                  />
-                </div>
-                <div className="max-h-56 overflow-y-auto rounded-xl border border-sand">
-                  {filtered.length === 0 ? (
-                    <p className="p-3 text-center text-xs text-charcoal/40">{isAr ? 'لا توجد مشاريع مطابقة' : 'No matching projects'}</p>
-                  ) : (
-                    filtered.map((r) => (
-                      <button
-                        key={r.id}
-                        onClick={() => setProjectId(r.id)}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-cream/60"
-                      >
-                        <Building2 size={13} className="shrink-0 text-charcoal/40" />
-                        <span className="truncate">{projectName(r)}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="mb-3 flex items-center justify-between rounded-xl bg-cream/60 px-3 py-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Building2 size={14} className="shrink-0 text-copper" />
-                    <span className="truncate text-sm font-medium text-charcoal">{projectName(selectedProject)}</span>
-                  </div>
-                  <button
-                    onClick={() => { setProjectId(null); setQuery(''); }}
-                    className="text-xs font-medium text-copper hover:text-terracotta"
-                  >
-                    {isAr ? 'تغيير' : 'Change'}
-                  </button>
-                </div>
+  const banner = failure && (
+    <FailureBanner
+      message={failure.message}
+      attempt={failure.attempt}
+      onClose={() => setFailure(null)}
+      onRetry={!job && projectId && portals?.length === 0 ? async () => { setFailure(null); setLoadKey((k) => k + 1); } : undefined}
+    />
+  );
 
-                {/* Portals */}
-                {loadingPortals ? (
-                  <div className="mb-3 flex items-center gap-2 text-sm text-charcoal/50">
-                    <Loader2 size={14} className="animate-spin" />
-                    {isAr ? 'جارٍ البحث عن البوابات…' : 'Finding portals…'}
-                  </div>
-                ) : portals && portals.length === 0 ? (
-                  <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-                    {isAr
-                      ? 'لا توجد بوابة تسجيل مرتبطة بهذا المشروع أو بمطوّره/مسوّقه. أضِف بوابة في «بوابات تسجيل العملاء» (الإعدادات).'
-                      : 'No lead portal is linked to this project or its developer/marketer. Add one under Settings → Lead portals.'}
-                  </div>
-                ) : portals && portals.length > 0 ? (
-                  <div className="mb-3">
-                    <label className="mb-1 block text-sm font-medium text-charcoal">{isAr ? 'البوابة' : 'Portal'}</label>
-                    <div className="space-y-1.5">
-                      {portals.map((p) => (
-                        <label
-                          key={p.id}
-                          className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${
-                            portalId === p.id ? 'border-copper bg-copper/5' : 'border-sand hover:bg-cream/50'
-                          } ${p.recipe_ok ? '' : 'opacity-70'}`}
-                          title={p.recipe_ok ? p.login_url : (p.recipe_error ?? '')}
-                        >
-                          <input type="radio" name="portal" checked={portalId === p.id} onChange={() => setPortalId(p.id)} className="accent-copper" />
-                          <span className="font-medium text-charcoal">{p.name}</span>
-                          <span className="truncate text-xs text-charcoal/50" dir="ltr">{p.login_url.replace(/^https?:\/\//, '')}</span>
-                          <span className="ms-auto rounded-full bg-gold/20 px-2 py-0.5 text-[10px] text-[#8a6a2f]">{coverageLabel(p.coverage)}</span>
-                          {!p.recipe_ok && (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-800">
-                              {isAr ? 'بدون أتمتة' : 'no recipe'}
-                            </span>
-                          )}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
+  const setupView = (
+    <StandardForm form={form} className="chats-form" onSubmit={() => { void start(); }}>
+      <div className="chats-form" dir={standardDirection(language)}>
+        {banner}
+        <p className="chats-form__note">
+          {isAr
+            ? `اختر المشروع، وسنعرض بوابات المطور/المسوّق/المسؤول المرتبطة به. يُسجَّل العميل${clientName ? ` (${clientName})` : ''} تلقائياً في متصفح آمن؛ إذا طلبت البوابة رمز تحقق ستكتبه هنا.`
+            : `Pick the project — we list the developer/marketer/officer portals behind it. The client${clientName ? ` (${clientName})` : ''} is registered by an automated browser; if the portal asks for a code you type it here.`}
+        </p>
 
-                {/* Already registered by us → blocked */}
-                {registeredHere && portal && (
-                  <div className="mb-3 flex items-start gap-2 rounded-xl border border-green-300 bg-green-50 p-3 text-xs text-green-900">
-                    <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
-                    <span>
-                      {registeredHere.our_status === 'registered'
-                        ? (isAr
-                          ? `هذا العميل مسجّل لدينا في «${portal.name}»${registeredHere.registered_at ? ` منذ ${fmtDate(registeredHere.registered_at)}` : ''}${registeredHere.portal_status ? ` — حالته في البوابة: «${registeredHere.portal_status}»` : ''}. لن يُسجَّل مرة أخرى.`
-                          : `This client is already registered by us in "${portal.name}"${registeredHere.registered_at ? ` since ${fmtDate(registeredHere.registered_at)}` : ''}${registeredHere.portal_status ? ` — portal status: "${registeredHere.portal_status}"` : ''}. It will not be registered again.`)
-                        : (isAr
-                          ? `أفادت «${portal.name}» أن هذا العميل مسجّل لدى وسيط آخر. لن يُسجَّل مرة أخرى.`
-                          : `"${portal.name}" said this client is already another broker's. It will not be registered again.`)}
-                      {' '}
-                      {isAr
-                        ? 'إن كانت هذه المعلومة خاطئة فعدّل «حالتنا» من تبويب «البوابات» في ملف العميل ثم أعد المحاولة.'
-                        : 'If this is wrong, change "our status" in the client’s Portals tab, then try again.'}
-                    </span>
-                  </div>
-                )}
+        <SearchPicker
+          label={isAr ? 'المشروع' : 'Project'}
+          options={projectOptions}
+          value={projectId ?? ''}
+          onChange={(value) => { setFailure(null); setProjectId(value || null); }}
+          recentKey="portal-registration-project"
+          searchPlaceholder={isAr ? 'ابحث عن مشروع…' : 'Search a project…'}
+        />
 
-                {/* Prior registration warning */}
-                {!registeredHere && priorTaken && !priorDone && (
-                  <div className="mb-3 flex items-start gap-2 rounded-xl border border-sky-300 bg-sky-50 p-3 text-xs text-sky-900">
-                    <Info size={14} className="mt-0.5 shrink-0" />
-                    <span>
-                      {isAr
-                        ? `أفادت «${priorTaken.portal_name}» بتاريخ ${fmtDate(priorTaken.finished_at ?? priorTaken.created_at)} أن هذا العميل مسجّل لدى وسيط آخر. المحاولة مرة أخرى ستُرفض غالباً.`
-                        : `On ${fmtDate(priorTaken.finished_at ?? priorTaken.created_at)} "${priorTaken.portal_name}" said this client is already another broker's. Trying again will most likely be refused.`}
-                    </span>
-                  </div>
-                )}
-                {!registeredHere && priorDone && (
-                  <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
-                    <History size={14} className="mt-0.5 shrink-0" />
-                    <span>
-                      {isAr
-                        ? `سبق تسجيل هذا العميل في «${priorDone.portal_name}» بتاريخ ${fmtDate(priorDone.finished_at ?? priorDone.created_at)}. التسجيل مرة أخرى قد يُرفض من البوابة.`
-                        : `This client was already registered in "${priorDone.portal_name}" on ${fmtDate(priorDone.finished_at ?? priorDone.created_at)}. Registering again may be rejected by the portal.`}
-                    </span>
-                  </div>
-                )}
-
-                {/* Customer fields */}
-                {portal && (
-                  <div className="mb-4 rounded-xl border border-sand p-3">
-                    <div className="mb-2 text-sm font-medium text-charcoal">{isAr ? 'بيانات العميل المطلوبة' : 'Customer details the portal needs'}</div>
-                    {!portal.recipe_ok && (
-                      <div className="mb-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
-                        {isAr ? 'هذه البوابة بلا خطوات أتمتة صالحة بعد: ' : 'This portal has no runnable recipe yet: '}
-                        <span dir="ltr">{portal.recipe_error}</span>
-                      </div>
-                    )}
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {portal.fields.filter((f) => !f.hidden).map((f) => {
-                        const label = isAr ? f.label_ar : f.label_en;
-                        const value = lead[f.key] ?? '';
-                        const set = (v: string) => setLead((cur) => ({ ...cur, [f.key]: v }));
-                        const full = f.type === 'textarea';
-                        return (
-                          <div key={f.key} className={full ? 'sm:col-span-2' : ''}>
-                            <label className="mb-1 block text-xs font-medium text-charcoal/70">
-                              {label}{f.required !== false && <span className="text-terracotta"> *</span>}
-                            </label>
-                            {f.type === 'select' && f.options ? (
-                              <select value={value} onChange={(e) => set(e.target.value)} className="input w-full text-sm">
-                                <option value="">—</option>
-                                {f.options.map((o) => (
-                                  <option key={o.value} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
-                                ))}
-                              </select>
-                            ) : full ? (
-                              <textarea value={value} onChange={(e) => set(e.target.value)} rows={3} className="input w-full text-sm" placeholder={f.placeholder} />
-                            ) : (
-                              <input
-                                value={value}
-                                onChange={(e) => set(e.target.value)}
-                                type={f.type === 'number' ? 'number' : f.type === 'email' ? 'email' : 'text'}
-                                dir={f.type === 'phone' || f.type === 'email' || f.type === 'number' ? 'ltr' : undefined}
-                                className="input w-full text-sm"
-                                placeholder={f.placeholder}
-                              />
-                            )}
-                          </div>
-                        );
-                      })}
-                      {/* Only portals that sign in by phone + OTP have a sign-in phone to confirm. */}
-                      {portal.login_phone && (
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-charcoal/70">
-                            {isAr ? 'رقم الدخول للبوابة (يصله رمز التحقق)' : 'Portal sign-in phone (receives the code)'}
-                          </label>
-                          <input value={loginPhone} onChange={(e) => setLoginPhone(e.target.value)} dir="ltr" className="input w-full text-sm" placeholder="+9665XXXXXXXX" />
-                        </div>
-                      )}
-                    </div>
-                    {portal.fields.some((f) => f.hidden) && (
-                      <p className="mt-2 text-[11px] text-charcoal/50">
-                        {isAr
-                          ? `يُرسل تلقائياً من بطاقة العميل: ${portal.fields.filter((f) => f.hidden && (lead[f.key] ?? '').trim()).map((f) => f.label_ar).join('، ')}`
-                          : `Sent automatically from the client record: ${portal.fields.filter((f) => f.hidden && (lead[f.key] ?? '').trim()).map((f) => f.label_en).join(', ')}`}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* History */}
-                {history.length > 0 && (
-                  <details className="mb-4 rounded-xl border border-sand p-3 text-xs">
-                    <summary className="cursor-pointer font-medium text-charcoal/70">
-                      {isAr ? `تسجيلات سابقة لهذا العميل (${history.length})` : `Earlier registrations for this client (${history.length})`}
-                    </summary>
-                    <ul className="mt-2 space-y-1">
-                      {history.map((h) => (
-                        <li key={h.id} className="flex items-center gap-2" title={h.error_message ?? undefined}>
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] ${h.status === 'done' ? 'bg-green-100 text-green-800' : h.status === 'failed' ? 'bg-red-100 text-red-800' : h.status === 'already_registered' ? 'bg-sky-100 text-sky-800' : 'bg-charcoal/10 text-charcoal/70'}`}>
-                            {statusLabel(h.status)}
-                          </span>
-                          <span className="font-medium">{h.portal_name}</span>
-                          {h.origin === 'auto' && (
-                            <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[10px] text-chocolate">
-                              {isAr ? 'تلقائي من الإعلان' : 'Auto from ad'}
-                            </span>
-                          )}
-                          <span className="text-charcoal/50">{fmtDate(h.finished_at ?? h.created_at)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-
-                <div className="flex justify-end gap-2">
-                  <Button variant="secondary" onClick={onClose} disabled={starting}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
-                  <Button onClick={start} disabled={!portal || !portal.recipe_ok || !!registeredHere || missing.length > 0 || starting}>
-                    {starting ? <Loader2 size={15} className="animate-spin" /> : <Globe size={15} />}
-                    {isAr ? 'ابدأ التسجيل' : 'Start registration'}
-                  </Button>
-                </div>
-                {portal && missing.length > 0 && (
-                  <p className="mt-2 text-end text-[11px] text-terracotta">
-                    {missing.some((f) => f.hidden)
-                      ? (isAr ? 'ناقص في بطاقة العميل (أكمله هناك أولاً): ' : 'Missing on the client record (fill it there first): ')
-                      : (isAr ? 'أكمل الحقول المطلوبة: ' : 'Fill the required fields: ')}
-                    {missing.map((f) => (isAr ? f.label_ar : f.label_en)).join('، ')}
-                  </p>
-                )}
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            {/* ── Run view ─────────────────────────────────────────────── */}
-            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-cream/60 px-3 py-2 text-sm">
-              <Building2 size={14} className="shrink-0 text-copper" />
-              <span className="truncate font-medium text-charcoal">{projectName(selectedProject)}</span>
-              <span className="text-charcoal/40">·</span>
-              <span className="truncate text-charcoal">{portal?.name ?? '—'}</span>
-              <span
-                className={`ms-auto rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                  job.status === 'done' ? 'bg-green-100 text-green-800'
-                  : job.status === 'failed' ? 'bg-red-100 text-red-800'
-                  : job.status === 'already_registered' ? 'bg-sky-100 text-sky-800'
-                  : job.status === 'cancelled' ? 'bg-charcoal/10 text-charcoal/70'
-                  : job.status === 'awaiting_input' ? 'bg-amber-100 text-amber-800'
-                  : 'bg-copper/10 text-copper'
-                }`}
-              >
-                {statusLabel(job.status)}
+        {projectId && (
+          loadingPortals ? (
+            <LoadingShapes variant="list" rows={2} label={isAr ? 'جارٍ البحث عن البوابات…' : 'Finding portals…'} />
+          ) : portals && portals.length === 0 && !failure ? (
+            <p className="chats-note chats-note--sand">
+              <Info aria-hidden="true" className="chats-note__icon" />
+              <span>
+                {isAr
+                  ? 'لا توجد بوابة تسجيل مرتبطة بهذا المشروع أو بمطوّره/مسوّقه. أضِف بوابة في «بوابات تسجيل العملاء» (الإعدادات).'
+                  : 'No lead portal is linked to this project or its developer/marketer. Add one under Settings → Lead portals.'}
               </span>
-            </div>
-
-            {/* Phase */}
-            {!terminal && (
-              <div className="mb-3 flex items-center gap-2 text-sm text-charcoal/70">
-                <Loader2 size={14} className="animate-spin text-copper" />
-                <span>
-                  {job.status === 'queued'
-                    ? (isAr ? 'بانتظار العامل…' : 'Waiting for the worker…')
-                    : (isAr ? job.phase_ar : job.phase_en) || (isAr ? 'جارٍ العمل…' : 'Working…')}
-                </span>
-              </div>
-            )}
-
-            {/* OTP / input request */}
-            {awaiting && job.input_request && (
-              <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3">
-                <div className="mb-2 flex items-center gap-2 text-sm font-medium text-amber-900">
-                  <KeyRound size={15} />
-                  {isAr ? job.input_request.prompt_ar : job.input_request.prompt_en}
-                </div>
-                {job.input_request.otp_channel && job.input_request.otp_channel !== 'none' && (
-                  <p className="mb-2 text-xs text-amber-800">
-                    {isAr
-                      ? `يصل الرمز عبر ${job.input_request.otp_channel === 'sms' ? 'رسالة نصية' : job.input_request.otp_channel === 'whatsapp' ? 'واتساب' : 'البريد الإلكتروني'} إلى رقم الدخول.`
-                      : `The code arrives by ${job.input_request.otp_channel === 'sms' ? 'SMS' : job.input_request.otp_channel === 'whatsapp' ? 'WhatsApp' : 'email'} on the sign-in number.`}
-                  </p>
-                )}
-                {inputConsumed ? (
-                  <div className="flex items-center gap-2 text-xs text-amber-800">
-                    <Loader2 size={12} className="animate-spin" />
-                    {isAr ? 'تم إرسال الرمز — جارٍ المتابعة…' : 'Code sent — continuing…'}
-                  </div>
-                ) : (
-                  <div className="flex gap-2">
-                    <input
-                      autoFocus
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') void sendInput(); }}
-                      inputMode={job.input_request.kind === 'otp' ? 'numeric' : 'text'}
-                      dir="ltr"
-                      maxLength={job.input_request.kind === 'otp' ? (job.input_request.length ?? 8) : undefined}
-                      className="input w-40 text-center text-lg tracking-[0.3em]"
-                      placeholder={job.input_request.kind === 'otp' ? '••••' : ''}
-                    />
-                    <Button onClick={sendInput} disabled={!otp.trim() || submittingInput}>
-                      {submittingInput ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
-                      {isAr ? 'إرسال الرمز' : 'Send code'}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Live browser view */}
-            {job.live_view_url && !terminal && (
-              <div className="mb-3">
-                <div className="mb-1 flex items-center justify-between text-xs text-charcoal/60">
-                  <span className="flex items-center gap-1">
-                    <Eye size={12} />
-                    {isAr ? 'المتصفح مباشرة — يمكنك التدخل إذا لزم' : 'Live browser — you can step in if needed'}
+            </p>
+          ) : portals && portals.length > 0 ? (
+            <fieldset className="chats-radio-group">
+              <legend className="chats-form__label">{isAr ? 'البوابة' : 'Portal'}</legend>
+              {portals.map((p) => (
+                <label key={p.id} className="chats-radio">
+                  <input type="radio" name="portal" checked={portalId === p.id} onChange={() => setPortalId(p.id)} />
+                  <span className="chats-radio__copy">
+                    <span className="chats-radio__title">{p.name}</span>
+                    <bdi className="chats-radio__meta" dir="ltr">{p.login_url.replace(/^https?:\/\//, '')}</bdi>
+                    <span className="chats-radio__chips">
+                      <StatusChip tone="sand">{coverageLabel(p.coverage)}</StatusChip>
+                      {!p.recipe_ok && <StatusChip tone="quiet">{isAr ? 'بدون أتمتة' : 'no recipe'}</StatusChip>}
+                    </span>
                   </span>
-                  <span className="flex items-center gap-2">
-                    <a href={job.live_view_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-copper hover:text-terracotta">
-                      <ExternalLink size={12} />
-                      {isAr ? 'فتح في نافذة' : 'Open in a window'}
-                    </a>
-                    <button onClick={() => setShowLive((v) => !v)} className="flex items-center gap-1 text-copper hover:text-terracotta">
-                      {showLive ? <EyeOff size={12} /> : <Eye size={12} />}
-                      {showLive ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض' : 'Show')}
-                    </button>
-                  </span>
-                </div>
-                {showLive && (
-                  <div className="overflow-hidden rounded-xl border border-sand bg-charcoal/5" style={{ aspectRatio: '16 / 10' }}>
-                    <iframe
-                      src={job.live_view_url}
-                      title="live browser"
-                      className="h-full w-full"
-                      sandbox="allow-same-origin allow-scripts allow-forms allow-pointer-lock allow-popups"
-                      allow="clipboard-read; clipboard-write"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
+                </label>
+              ))}
+            </fieldset>
+          ) : null
+        )}
 
-            {/* Outcome */}
-            {job.status === 'done' && (
-              <div className="mb-3 flex items-start gap-2 rounded-xl border border-green-300 bg-green-50 p-3 text-sm text-green-900">
-                <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
-                <span>
-                  {isAr
-                    ? `تم تسجيل العميل${clientName ? ` «${clientName}»` : ''} في بوابة «${portal?.name ?? ''}» بنجاح.`
-                    : `Client${clientName ? ` "${clientName}"` : ''} registered in "${portal?.name ?? ''}" successfully.`}
-                </span>
-              </div>
-            )}
-            {job.status === 'failed' && (
-              <div className="mb-3 flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
-                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-                <span>{pickErrorLine(job.error_message, isAr) || (isAr ? 'فشل التسجيل.' : 'Registration failed.')}</span>
-              </div>
-            )}
-            {job.status === 'already_registered' && (
-              <div className="mb-3 flex items-start gap-2 rounded-xl border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900">
-                <Info size={16} className="mt-0.5 shrink-0" />
-                <span>
-                  {isAr
-                    ? `أفادت بوابة «${portal?.name ?? ''}» أن العميل${clientName ? ` «${clientName}»` : ''} مسجّل مسبقاً لدى وسيط آخر. سُجّلت المعلومة في ملف العميل ولن تُعاد المحاولة تلقائياً.`
-                    : `"${portal?.name ?? ''}" says${clientName ? ` "${clientName}"` : ' this client'} is already registered by another broker. This is saved on the client and will not be retried automatically.`}
-                </span>
-              </div>
-            )}
-            {job.status === 'cancelled' && (
-              <div className="mb-3 flex items-start gap-2 rounded-xl border border-sand bg-cream/60 p-3 text-sm text-charcoal">
-                <Ban size={16} className="mt-0.5 shrink-0" />
-                <span>{isAr ? 'أُلغي التسجيل وأُغلق المتصفح.' : 'The registration was cancelled and the browser closed.'}</span>
-              </div>
-            )}
+        {/* Already registered by us → blocked */}
+        {registeredHere && portal && (
+          <p className="chats-note chats-note--success">
+            <CheckCircle2 aria-hidden="true" className="chats-note__icon" />
+            <span>
+              {registeredHere.our_status === 'registered'
+                ? (isAr
+                  ? `هذا العميل مسجّل لدينا في «${portal.name}»${registeredHere.registered_at ? ` منذ ${fmtDate(registeredHere.registered_at)}` : ''}${registeredHere.portal_status ? ` — حالته في البوابة: «${registeredHere.portal_status}»` : ''}. لن يُسجَّل مرة أخرى.`
+                  : `This client is already registered by us in "${portal.name}"${registeredHere.registered_at ? ` since ${fmtDate(registeredHere.registered_at)}` : ''}${registeredHere.portal_status ? ` — portal status: "${registeredHere.portal_status}"` : ''}. It will not be registered again.`)
+                : (isAr
+                  ? `أفادت «${portal.name}» أن هذا العميل مسجّل لدى وسيط آخر. لن يُسجَّل مرة أخرى.`
+                  : `"${portal.name}" said this client is already another broker's. It will not be registered again.`)}
+              {' '}
+              {isAr
+                ? 'إن كانت هذه المعلومة خاطئة فعدّل «حالتنا» من تبويب «البوابات» في ملف العميل ثم أعد المحاولة.'
+                : 'If this is wrong, change "our status" in the client’s Portals tab, then try again.'}
+            </span>
+          </p>
+        )}
 
-            {/* Screenshots (evidence) */}
-            {job.screenshot_urls && job.screenshot_urls.length > 0 && (
-              <div className="mb-3">
-                <div className="mb-1 text-xs text-charcoal/60">{isAr ? 'لقطات من التسجيل' : 'Screenshots from the run'}</div>
-                <div className="flex gap-2 overflow-x-auto">
-                  {job.screenshot_urls.map((s) => (
-                    <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="shrink-0" title={s.label}>
-                      <img src={s.url} alt={s.label} className="h-24 rounded-lg border border-sand object-cover" />
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
+        {/* Prior registration warning */}
+        {!registeredHere && priorTaken && !priorDone && (
+          <p className="chats-note chats-note--sand">
+            <Info aria-hidden="true" className="chats-note__icon" />
+            <span>
+              {isAr
+                ? `أفادت «${priorTaken.portal_name}» بتاريخ ${fmtDate(priorTaken.finished_at ?? priorTaken.created_at)} أن هذا العميل مسجّل لدى وسيط آخر. المحاولة مرة أخرى ستُرفض غالباً.`
+                : `On ${fmtDate(priorTaken.finished_at ?? priorTaken.created_at)} "${priorTaken.portal_name}" said this client is already another broker's. Trying again will most likely be refused.`}
+            </span>
+          </p>
+        )}
+        {!registeredHere && priorDone && (
+          <p className="chats-note chats-note--sand">
+            <History aria-hidden="true" className="chats-note__icon" />
+            <span>
+              {isAr
+                ? `سبق تسجيل هذا العميل في «${priorDone.portal_name}» بتاريخ ${fmtDate(priorDone.finished_at ?? priorDone.created_at)}. التسجيل مرة أخرى قد يُرفض من البوابة.`
+                : `This client was already registered in "${priorDone.portal_name}" on ${fmtDate(priorDone.finished_at ?? priorDone.created_at)}. Registering again may be rejected by the portal.`}
+            </span>
+          </p>
+        )}
 
-            <div className="flex justify-end gap-2">
-              {!terminal ? (
-                <Button variant="secondary" onClick={cancel} disabled={cancelling}>
-                  {cancelling ? <Loader2 size={15} className="animate-spin" /> : <Ban size={15} />}
-                  {isAr ? 'إيقاف التسجيل' : 'Stop the registration'}
-                </Button>
-              ) : (
-                <>
-                  {job.status !== 'done' && job.status !== 'already_registered' && (
-                    <Button variant="secondary" onClick={retry}>
-                      <RefreshCw size={15} />
-                      {isAr ? 'حاول مرة أخرى' : 'Try again'}
-                    </Button>
-                  )}
-                  <Button onClick={onClose}>{isAr ? 'إغلاق' : 'Close'}</Button>
-                </>
+        {/* Customer fields */}
+        {portal && (
+          <section className="chats-card" aria-labelledby="portal-fields-title">
+            <h3 id="portal-fields-title" className="chats-card__title">{isAr ? 'بيانات العميل المطلوبة' : 'Customer details the portal needs'}</h3>
+            {!portal.recipe_ok && (
+              <p className="chats-note chats-note--sand">
+                <AlertTriangle aria-hidden="true" className="chats-note__icon" />
+                <span>{isAr ? 'هذه البوابة بلا خطوات أتمتة صالحة بعد: ' : 'This portal has no runnable recipe yet: '}<bdi dir="ltr">{portal.recipe_error}</bdi></span>
+              </p>
+            )}
+            <div className="chats-form">
+              {portal.fields.filter((f) => !f.hidden).map((f) => {
+                const label = isAr ? f.label_ar : f.label_en;
+                const value = lead[f.key] ?? '';
+                const required = f.required !== false;
+                if (f.type === 'select' && f.options) {
+                  const options = f.options.map((o) => ({ value: o.value, label: isAr ? o.label_ar : o.label_en }));
+                  return options.length > MAX_BUTTONS ? (
+                    // A customer's own details: no recent choices are kept (wave 2 lesson 4).
+                    <SearchPicker key={f.key} label={`${label}${required ? ' *' : ''}`} options={options} value={value} onChange={(v) => setField(f.key, v)} noRecent />
+                  ) : (
+                    <div key={f.key} className="chats-form__group">
+                      <span className="chats-form__label">{label}{required && <span aria-hidden="true"> *</span>}</span>
+                      <ChoiceButtons label={label} options={options} value={value} onChange={(v) => setField(f.key, v)} />
+                    </div>
+                  );
+                }
+                const latin = f.type === 'number' || f.type === 'phone';
+                return (
+                  <TextField
+                    key={f.key}
+                    label={label}
+                    value={value}
+                    onChange={(v) => setField(f.key, latin ? latinDigits(v) : v)}
+                    textarea={f.type === 'textarea'}
+                    rows={3}
+                    type={f.type === 'email' ? 'email' : f.type === 'phone' ? 'tel' : 'text'}
+                    inputMode={f.type === 'number' ? 'decimal' : f.type === 'phone' ? 'tel' : undefined}
+                    dir={f.type === 'phone' || f.type === 'email' || f.type === 'number' ? 'ltr' : undefined}
+                    hint={f.placeholder}
+                    required={required}
+                  />
+                );
+              })}
+              {/* Only portals that sign in by phone + OTP have a sign-in phone to confirm. */}
+              {portal.login_phone && (
+                <TextField
+                  label={isAr ? 'رقم الدخول للبوابة (يصله رمز التحقق)' : 'Portal sign-in phone (receives the code)'}
+                  value={loginPhone}
+                  onChange={(v) => setLoginPhone(latinDigits(v))}
+                  type="tel"
+                  inputMode="tel"
+                  dir="ltr"
+                  hint="+9665XXXXXXXX"
+                />
               )}
             </div>
-          </>
+            {portal.fields.some((f) => f.hidden) && (
+              <p className="chats-form__note">
+                {isAr
+                  ? `يُرسل تلقائياً من بطاقة العميل: ${portal.fields.filter((f) => f.hidden && (lead[f.key] ?? '').trim()).map((f) => f.label_ar).join('، ')}`
+                  : `Sent automatically from the client record: ${portal.fields.filter((f) => f.hidden && (lead[f.key] ?? '').trim()).map((f) => f.label_en).join(', ')}`}
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* History */}
+        {history.length > 0 && (
+          <div className="chats-form__group">
+            <div>
+              <Button tone="quiet" icon={<History />} aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>
+                <Num>{isAr ? `تسجيلات سابقة لهذا العميل (${history.length})` : `Earlier registrations for this client (${history.length})`}</Num>
+              </Button>
+            </div>
+            {showHistory && (
+              <ul className="chats-history">
+                {history.map((h) => (
+                  <li key={h.id} className="chats-history__row" title={h.error_message ?? undefined}>
+                    <StatusChip tone={statusTone(h.status)}>{statusLabel(h.status)}</StatusChip>
+                    <span className="chats-history__name">{h.portal_name}</span>
+                    {h.origin === 'auto' && <StatusChip tone="sand">{isAr ? 'تلقائي من الإعلان' : 'Auto from ad'}</StatusChip>}
+                    <span className="chats-history__date"><Num>{fmtDate(h.finished_at ?? h.created_at)}</Num></span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </div>
-    </div>
+    </StandardForm>
+  );
+
+  const runView = job && (
+    <StandardForm form={form} className="chats-form" onSubmit={() => { void sendInput(); }}>
+      <div className="chats-form" dir={standardDirection(language)}>
+        {banner}
+        <div className="chats-run__head">
+          <Building2 aria-hidden="true" className="chats-note__icon" />
+          <span className="chats-run__title">{projectName(selectedProject)} · {portal?.name ?? '—'}</span>
+          <StatusChip tone={statusTone(job.status)}>{statusLabel(job.status)}</StatusChip>
+        </div>
+
+        {/* Phase */}
+        {!terminal && (
+          <p className="chats-form__note" role="status">
+            {job.status === 'queued'
+              ? (isAr ? 'بانتظار العامل…' : 'Waiting for the worker…')
+              : (isAr ? job.phase_ar : job.phase_en) || (isAr ? 'جارٍ العمل…' : 'Working…')}
+          </p>
+        )}
+
+        {/* OTP / input request */}
+        {awaiting && job.input_request && (
+          <section className="chats-card" aria-labelledby="portal-code-title">
+            <h3 id="portal-code-title" className="chats-card__title chats-card__title--icon">
+              <KeyRound aria-hidden="true" className="chats-note__icon" />
+              {isAr ? job.input_request.prompt_ar : job.input_request.prompt_en}
+            </h3>
+            {job.input_request.otp_channel && job.input_request.otp_channel !== 'none' && (
+              <p className="chats-form__note">
+                {isAr
+                  ? `يصل الرمز عبر ${job.input_request.otp_channel === 'sms' ? 'رسالة نصية' : job.input_request.otp_channel === 'whatsapp' ? 'واتساب' : 'البريد الإلكتروني'} إلى رقم الدخول.`
+                  : `The code arrives by ${job.input_request.otp_channel === 'sms' ? 'SMS' : job.input_request.otp_channel === 'whatsapp' ? 'WhatsApp' : 'email'} on the sign-in number.`}
+              </p>
+            )}
+            {inputConsumed ? (
+              <p className="chats-form__note" role="status">{isAr ? 'تم إرسال الرمز — جارٍ المتابعة…' : 'Code sent — continuing…'}</p>
+            ) : (
+              <TextField
+                label={isAr ? 'الرمز' : 'Code'}
+                value={otp}
+                onChange={(v) => setOtp(latinDigits(v))}
+                inputMode={job.input_request.kind === 'otp' ? 'numeric' : 'text'}
+                dir="ltr"
+                maxLength={job.input_request.kind === 'otp' ? (job.input_request.length ?? 8) : undefined}
+                autoComplete="one-time-code"
+              />
+            )}
+          </section>
+        )}
+
+        {/* Live browser view */}
+        {job.live_view_url && !terminal && (
+          <section className="chats-card" aria-labelledby="portal-live-title">
+            <div className="chats-card__head">
+              <h3 id="portal-live-title" className="chats-card__title chats-card__title--icon">
+                <Eye aria-hidden="true" className="chats-note__icon" />
+                {isAr ? 'المتصفح مباشرة — يمكنك التدخل إذا لزم' : 'Live browser — you can step in if needed'}
+              </h3>
+            </div>
+            <div className="chats-card__actions">
+              <a href={job.live_view_url} target="_blank" rel="noreferrer" className="standard-button standard-button--secondary chats-link-button">
+                <ExternalLink aria-hidden="true" className="chats-link-button__icon" />
+                {isAr ? 'فتح في نافذة' : 'Open in a window'}
+              </a>
+              <Button tone="quiet" icon={showLive ? <EyeOff /> : <Eye />} onClick={() => setShowLive((v) => !v)}>
+                {showLive ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض' : 'Show')}
+              </Button>
+            </div>
+            {showLive && (
+              <div className="chats-live">
+                <iframe
+                  src={job.live_view_url}
+                  title={isAr ? 'المتصفح مباشرة' : 'Live browser'}
+                  sandbox="allow-same-origin allow-scripts allow-forms allow-pointer-lock allow-popups"
+                  allow="clipboard-read; clipboard-write"
+                />
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Outcome */}
+        {job.status === 'done' && (
+          <p className="chats-note chats-note--success" role="status">
+            <CheckCircle2 aria-hidden="true" className="chats-note__icon" />
+            <span>
+              {isAr
+                ? `تم تسجيل العميل${clientName ? ` «${clientName}»` : ''} في بوابة «${portal?.name ?? ''}» بنجاح.`
+                : `Client${clientName ? ` "${clientName}"` : ''} registered in "${portal?.name ?? ''}" successfully.`}
+            </span>
+          </p>
+        )}
+        {job.status === 'failed' && (
+          <p className="chats-note chats-note--danger" role="alert">
+            <AlertTriangle aria-hidden="true" className="chats-note__icon" />
+            <span>{pickErrorLine(job.error_message, isAr) || (isAr ? 'فشل التسجيل.' : 'Registration failed.')}</span>
+          </p>
+        )}
+        {job.status === 'already_registered' && (
+          <p className="chats-note chats-note--sand" role="status">
+            <Info aria-hidden="true" className="chats-note__icon" />
+            <span>
+              {isAr
+                ? `أفادت بوابة «${portal?.name ?? ''}» أن العميل${clientName ? ` «${clientName}»` : ''} مسجّل مسبقاً لدى وسيط آخر. سُجّلت المعلومة في ملف العميل ولن تُعاد المحاولة تلقائياً.`
+                : `"${portal?.name ?? ''}" says${clientName ? ` "${clientName}"` : ' this client'} is already registered by another broker. This is saved on the client and will not be retried automatically.`}
+            </span>
+          </p>
+        )}
+        {job.status === 'cancelled' && (
+          <p className="chats-note chats-note--quiet" role="status">
+            <Ban aria-hidden="true" className="chats-note__icon" />
+            <span>{isAr ? 'أُلغي التسجيل وأُغلق المتصفح.' : 'The registration was cancelled and the browser closed.'}</span>
+          </p>
+        )}
+
+        {/* Screenshots (evidence) */}
+        {job.screenshot_urls && job.screenshot_urls.length > 0 && (
+          <div className="chats-form__group">
+            <span className="chats-form__label">{isAr ? 'لقطات من التسجيل' : 'Screenshots from the run'}</span>
+            <div className="chats-shots">
+              {job.screenshot_urls.map((s) => (
+                <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="chats-shots__item" title={s.label}>
+                  <img src={s.url} alt={s.label} />
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </StandardForm>
+  );
+
+  // One main button per state: start; send the code; close once the run is over.
+  const primary = !job
+    ? (projectId ? { label: isAr ? 'ابدأ التسجيل' : 'Start registration', busy: starting, disabledReason: startReason, onClick: async () => { await start(); } } : undefined)
+    : terminal
+      ? { label: isAr ? 'إغلاق' : 'Close', onClick: onClose }
+      : awaiting && !inputConsumed
+        ? { label: isAr ? 'إرسال الرمز' : 'Send code', busy: submittingInput, disabledReason: otp.trim() ? undefined : (isAr ? 'اكتب الرمز' : 'Type the code'), onClick: async () => { await sendInput(); } }
+        : undefined;
+  const secondary = !job
+    ? { label: isAr ? 'إلغاء' : 'Cancel', onClick: () => { if (!starting) onClose(); } }
+    : !terminal
+      ? { label: isAr ? 'إيقاف التسجيل' : 'Stop the registration', busy: cancelling, onClick: async () => { await cancel(); } }
+      : job.status !== 'done' && job.status !== 'already_registered'
+        ? { label: isAr ? 'حاول مرة أخرى' : 'Try again', onClick: retry }
+        : undefined;
+
+  return (
+    <Overlay
+      open
+      onClose={onClose}
+      title={isAr ? 'تسجيل العميل في بوابة الجهة' : 'Register the client in the partner portal'}
+      phonePresentation="full-screen"
+      primary={primary}
+      secondary={secondary}
+      closeBlocked={starting}
+    >
+      {job ? runView : setupView}
+    </Overlay>
   );
 }

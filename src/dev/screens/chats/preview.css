@@ -1,0 +1,52 @@
+/* The page around the real screens: the app's ground and the B3.4 padding, nothing else. */
+body {
+  margin: 0;
+  background: var(--standard-cream);
+}
+
+.design-chats {
+  min-height: 100vh;
+  background: var(--standard-cream);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  overflow-x: hidden;
+}
+
+.design-chats__note {
+  margin: 0;
+  padding: var(--standard-space-8) var(--standard-space-16);
+  border-bottom: 1px solid var(--standard-border-14);
+  background: var(--standard-white);
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+/* AppLayout's own padding, which the inbox cancels on a phone (ChatsSplitPage's -mx-4 -mt-6). */
+.design-chats__main {
+  padding: var(--standard-space-24) var(--standard-space-16) 0;
+}
+
+.design-chats--computer .design-chats__main {
+  padding: var(--standard-space-24) var(--standard-space-32);
+}
+
+.design-chats__destination,
+.design-chats__host {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-16);
+}
+
+.design-chats__destination h1,
+.design-chats__host h1 {
+  margin: 0;
+  font-size: var(--standard-text-28);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.design-chats__destination p {
+  margin: 0;
+  font-size: var(--standard-text-18);
+}

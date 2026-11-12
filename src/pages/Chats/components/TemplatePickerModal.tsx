@@ -1,13 +1,26 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  X, Search, MessageSquare, Image as ImageIcon, Video, Mic, FileText,
-  Paperclip, Globe, Plus, Loader2, Save, Building2, UserRound,
+  ArrowLeft, ArrowRight, Image as ImageIcon, Video, Mic, FileText, MessageSquare, Plus, Building2, UserRound, X,
 } from 'lucide-react';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
 import { uploadFile } from '@/lib/haberchat/client';
 import { resolveTemplateCategory, templateCategoryLabel, type TemplateCategory } from '@/lib/chatTemplates';
+import { saveConflictText } from '@/lib/parties/errors';
 import type { AppRecord } from '@/types';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { ChoiceCards, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { FileAdder } from '@/components/ui/standard/FileAdder';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { EmptyState } from '@/components/ui/standard/States';
+import { icons } from '@/components/ui/standard/icons';
+import { standardDirection } from '@/components/ui/standard/language';
+import { fileSize } from './chatFormat';
+import './chats.css';
 
 /**
  * Every image a template sends as its own WhatsApp image message after the
@@ -39,6 +52,107 @@ function templateImageSends(d: Record<string, unknown>): string[] {
   return [...projectIds, ...listingUrls, ...videoUrls];
 }
 
+const MAX_TEMPLATE_FILE = 10 * 1024 * 1024;
+const ACCEPT = 'image/*,video/*,audio/*,.pdf,.docx,.xlsx,.pptx,.zip,.txt';
+
+const TEXT = {
+  ar: {
+    pick: 'اختر قالبًا',
+    create: 'قالب جديد',
+    add: 'إضافة قالب جديد',
+    category: 'نوع القالب',
+    all: 'الكل',
+    search: 'ابحث في القوالب',
+    languages: 'لغة القالب',
+    allLanguages: 'كل اللغات',
+    arabic: 'العربية',
+    english: 'الإنجليزية',
+    both: 'الاثنان',
+    tags: 'الوسوم',
+    allTags: 'كل الوسوم',
+    none: 'لا توجد قوالب بعد.',
+    noMatches: 'لا توجد نتائج',
+    unnamed: '(بدون اسم)',
+    twoLanguages: 'لغتان',
+    images: (n: number) => `${n} صور`,
+    chooseLanguage: 'اختر اللغة المراد إدراجها:',
+    back: 'رجوع',
+    name: 'اسم القالب',
+    nameHint: 'مثال: ترحيب بعميل جديد',
+    nameError: 'الاسم مطلوب',
+    language: 'اللغة',
+    bodyAr: 'النص العربي',
+    bodyEn: 'النص الإنجليزي',
+    bodyRequired: 'يجب إدخال نص أو مرفق على الأقل',
+    attachment: 'المرفق (اختياري)',
+    attachmentHint: 'صورة أو فيديو أو صوت أو مستند · حتى 10 ميغابايت',
+    uploading: 'جارٍ الرفع…',
+    tooBig: 'حجم الملف أكبر من 10 ميغابايت',
+    uploadFailed: 'لم يُرفع الملف. تحقّق من الاتصال ثم أعد المحاولة.',
+    remove: 'إزالة المرفق',
+    attachmentFallback: 'مرفق',
+    save: 'حفظ القالب',
+    queued: 'لم يُحفظ القالب بعد؛ سيُحفظ عند عودة الاتصال. أعد المحاولة لاحقاً.',
+    created: 'تم إنشاء القالب',
+    projectHint: 'مشاريع، أسعار، مواقع، بروشورات',
+    contactHint: 'ترحيب، متابعة، تذكير بالمواعيد',
+  },
+  en: {
+    pick: 'Pick a template',
+    create: 'New template',
+    add: 'Create new template',
+    category: 'Template type',
+    all: 'All',
+    search: 'Search templates',
+    languages: 'Template language',
+    allLanguages: 'All',
+    arabic: 'Arabic',
+    english: 'English',
+    both: 'Both',
+    tags: 'Tags',
+    allTags: 'All tags',
+    none: 'No templates yet.',
+    noMatches: 'No matches',
+    unnamed: '(unnamed)',
+    twoLanguages: 'AR · EN',
+    images: (n: number) => `${n} images`,
+    chooseLanguage: 'Choose the language to insert:',
+    back: 'Back',
+    name: 'Template name',
+    nameHint: 'e.g. New client welcome',
+    nameError: 'Name is required',
+    language: 'Language',
+    bodyAr: 'Arabic body',
+    bodyEn: 'English body',
+    bodyRequired: 'Add at least a body or an attachment',
+    attachment: 'Attachment (optional)',
+    attachmentHint: 'Image, video, audio or document · up to 10 MB',
+    uploading: 'Uploading…',
+    tooBig: 'File is larger than 10 MB',
+    uploadFailed: 'The file was not uploaded. Check the connection and try again.',
+    remove: 'Remove attachment',
+    attachmentFallback: 'Attachment',
+    save: 'Save template',
+    queued: 'The template is not saved yet; it saves when the connection is back. Try again later.',
+    created: 'Template created',
+    projectHint: 'Projects, prices, locations, brochures',
+    contactHint: 'Greetings, follow-ups, reminders',
+  },
+} as const;
+
+/** A template's attachment kind in words (W5: never the stored key). */
+function mediaKindLabel(kind: string, isAr: boolean) {
+  const words: Record<string, [string, string]> = {
+    image: ['صورة', 'Image'], video: ['فيديو', 'Video'], audio: ['صوت', 'Audio'], document: ['مستند', 'Document'],
+  };
+  const entry = words[kind] ?? ['مرفق', 'Attachment'];
+  return isAr ? entry[0] : entry[1];
+}
+
+function mediaIcon(kind: string | null | undefined) {
+  return kind === 'image' ? ImageIcon : kind === 'video' ? Video : kind === 'audio' ? Mic : FileText;
+}
+
 /**
  * Template picker shown from the Composer. Lists every chat template
  * the user has created, filters by classification (project / contact
@@ -52,6 +166,10 @@ function templateImageSends(d: Record<string, unknown>): string[] {
  *
  * No "send directly" option — always stages into the composer so the
  * user sees exactly what's about to go out.
+ *
+ * Drawn with the design standard: the standard pop-up (full screen on a phone), filter chips (P8.2), a labelled
+ * search box, choice cards and buttons instead of a dropdown (P7.3, P4.1), the standard file adder (P9.2), and a
+ * refusal in a banner inside the pop-up (P5.3).
  */
 export default function TemplatePickerModal({
   onPick,
@@ -78,13 +196,15 @@ export default function TemplatePickerModal({
   currentLanguage: 'ar' | 'en';
 }) {
   const isAr = currentLanguage === 'ar';
+  const t = TEXT[currentLanguage];
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const saveRecord = useAppStore((s) => s.saveRecord);
   const addToast = useAppStore((s) => s.addToast);
+  const form = useStandardForm();
 
   const templatesModel = useMemo(() => models.find((m) => m.name === 'chat_templates'), [models]);
-  const templates = templatesModel ? (records[templatesModel.id] ?? []) : [];
+  const templates = useMemo(() => (templatesModel ? (records[templatesModel.id] ?? []) : []), [templatesModel, records]);
 
   const [view, setView] = useState<'list' | 'create'>('list');
   const [search, setSearch] = useState('');
@@ -106,20 +226,24 @@ export default function TemplatePickerModal({
   } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [bodyError, setBodyError] = useState<string>();
+  const [fileError, setFileError] = useState<string>();
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
 
   const openCreate = () => {
     // Default the new template's classification to the active tab so
     // "filter to project → create" pre-selects Project messages.
     setNewCategory(categoryFilter === 'project' ? 'project' : 'contact');
+    setFailure(null);
     setView('create');
   };
 
   // Derive the tag universe so we can render a filter row.
   const allTags = useMemo(() => {
     const set = new Set<string>();
-    for (const t of templates) {
-      const tags = (t.data as Record<string, unknown>).tags;
+    for (const tpl of templates) {
+      const tags = (tpl.data as Record<string, unknown>).tags;
       if (Array.isArray(tags)) for (const tag of tags as string[]) if (tag) set.add(tag);
     }
     return [...set].sort();
@@ -127,8 +251,8 @@ export default function TemplatePickerModal({
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return templates.filter((t) => {
-      const d = t.data as Record<string, unknown>;
+    return templates.filter((tpl) => {
+      const d = tpl.data as Record<string, unknown>;
       const name = (d.name as string | null) ?? '';
       const lang = (d.language as string | null) ?? '';
       const bodyAr = (d.body_ar as string | null) ?? '';
@@ -143,14 +267,14 @@ export default function TemplatePickerModal({
         name.toLowerCase().includes(q) ||
         bodyAr.toLowerCase().includes(q) ||
         bodyEn.toLowerCase().includes(q) ||
-        tags.some((t) => t.toLowerCase().includes(q))
+        tags.some((tag) => tag.toLowerCase().includes(q))
       );
     });
   }, [templates, search, categoryFilter, tagFilter, langFilter]);
 
   // Emit the pick with a specific body (media carried along).
-  const pickWithBody = (t: AppRecord, body: string) => {
-    const d = t.data as Record<string, unknown>;
+  const pickWithBody = (tpl: AppRecord, body: string) => {
+    const d = tpl.data as Record<string, unknown>;
     onPick({
       body,
       mediaFileId: (d.media_file_id as string | null) || null,
@@ -163,28 +287,28 @@ export default function TemplatePickerModal({
     });
   };
 
-  const handlePick = (t: AppRecord) => {
-    const d = t.data as Record<string, unknown>;
+  const handlePick = (tpl: AppRecord) => {
+    const d = tpl.data as Record<string, unknown>;
     const ar = ((d.body_ar as string | null) ?? '').trim();
     const en = ((d.body_en as string | null) ?? '').trim();
     // Both languages present → ask which one to insert (the row expands to a
     // language chooser). Single-language templates insert directly.
     if (ar && en) {
-      setLangChoiceId(t.id);
+      setLangChoiceId(tpl.id);
       return;
     }
-    pickWithBody(t, ar || en);
+    pickWithBody(tpl, ar || en);
   };
 
   // ── Inline create handlers ──────────────────────────────────────────────
-  const handleFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+  const handleFilePicked = async (files: File[]) => {
+    const f = files[0];
     if (!f) return;
-    if (f.size > 10 * 1024 * 1024) {
-      addToast(isAr ? 'حجم الملف أكبر من 10 ميغابايت' : 'File is larger than 10 MB', 'error');
-      if (fileInputRef.current) fileInputRef.current.value = '';
+    if (f.size > MAX_TEMPLATE_FILE) {
+      setFileError(t.tooBig);
       return;
     }
+    setFileError(undefined);
     setUploading(true);
     try {
       // Same posture as ChatTemplateFormPage: upload to Haberchat once at
@@ -201,24 +325,22 @@ export default function TemplatePickerModal({
           : f.type.startsWith('audio/') ? 'audio'
           : 'document',
       });
+      setBodyError(undefined);
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      console.error('[template picker] upload failed:', err);
+      setFileError(t.uploadFailed);
     } finally {
       setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleCreate = async () => {
-    if (!templatesModel) return;
-    if (!newName.trim()) {
-      addToast(isAr ? 'الاسم مطلوب' : 'Name is required', 'error');
-      return;
-    }
-    if (!newBodyAr.trim() && !newBodyEn.trim() && !newMedia) {
-      addToast(isAr ? 'يجب إدخال نص أو مرفق على الأقل' : 'Add at least a body or an attachment', 'error');
-      return;
-    }
+  /** True when the template was created; false when a box or the save stopped it. */
+  const handleCreate = async (): Promise<boolean> => {
+    if (!templatesModel || saving) return false;
+    const boxesValid = form.check();
+    const noContent = !newBodyAr.trim() && !newBodyEn.trim() && !newMedia;
+    setBodyError(noContent ? t.bodyRequired : undefined);
+    if (!boxesValid || noContent) return false;
     setSaving(true);
     try {
       const now = new Date().toISOString();
@@ -243,10 +365,12 @@ export default function TemplatePickerModal({
       };
       const result = await saveRecord(record);
       if (result.status !== 'saved') {
-        setSaving(false);
-        return; // store already toasted the conflict / failure
+        // Not saved: the form stays as typed and says why (a refusal) or that it waits (no connection).
+        fail(result.status === 'conflict' ? saveConflictText(result, isAr) : t.queued);
+        return false;
       }
-      addToast(isAr ? 'تم إنشاء القالب' : 'Template created', 'success');
+      setFailure(null);
+      addToast(t.created, 'success');
       // Back to the list — the new record is already in the store, and the
       // active tab follows its classification so it's visible right away.
       setCategoryFilter(newCategory);
@@ -258,454 +382,200 @@ export default function TemplatePickerModal({
       setNewBodyEn('');
       setNewMedia(null);
       setView('list');
+      return true;
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      fail(saveConflictText({ message: err instanceof Error ? err.message : String(err) }, isAr));
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  const NewMediaIcon =
-    newMedia?.kind === 'image' ? ImageIcon
-    : newMedia?.kind === 'video' ? Video
-    : newMedia?.kind === 'audio' ? Mic
-    : FileText;
+  const Back = isAr ? ArrowRight : ArrowLeft;
+  const NewMediaIcon = mediaIcon(newMedia?.kind);
+  const languageOptions = [
+    { value: 'ar', label: t.arabic },
+    { value: 'en', label: t.english },
+    { value: 'both', label: t.both },
+  ];
+
+  const createView = (
+    <StandardForm form={form} className="chats-form" onSubmit={() => { void handleCreate(); }}>
+      <div className="chats-form" dir={standardDirection(currentLanguage)}>
+        <div>
+          <Button tone="quiet" icon={<Back />} onClick={() => { if (!saving) setView('list'); }}>{t.back}</Button>
+        </div>
+        {failure && (
+          <FailureBanner
+            message={failure.message}
+            attempt={failure.attempt}
+            onRetry={async () => { if (!await handleCreate()) throw new Error(failure.message); }}
+            onClose={() => setFailure(null)}
+          />
+        )}
+        <ChoiceCards
+          label={t.category}
+          options={(['project', 'contact'] as const).map((c) => ({
+            value: c,
+            label: templateCategoryLabel(c, isAr),
+            description: c === 'project' ? t.projectHint : t.contactHint,
+          }))}
+          value={newCategory}
+          onChange={(value) => setNewCategory(value as TemplateCategory)}
+        />
+        <TextField
+          label={t.name}
+          value={newName}
+          onChange={setNewName}
+          hint={t.nameHint}
+          validate={(value) => (value.trim() ? undefined : t.nameError)}
+          required
+          dir="auto"
+        />
+        <div className="chats-form__group">
+          <span className="chats-form__label">{t.language}</span>
+          <ChoiceButtons label={t.language} options={languageOptions} value={newLanguage} onChange={setNewLanguage} />
+        </div>
+        {(newLanguage === 'ar' || newLanguage === 'both') && (
+          <TextField label={t.bodyAr} value={newBodyAr} onChange={(value) => { setNewBodyAr(value); setBodyError(undefined); }} textarea rows={4} dir="rtl" />
+        )}
+        {(newLanguage === 'en' || newLanguage === 'both') && (
+          <TextField label={t.bodyEn} value={newBodyEn} onChange={(value) => { setNewBodyEn(value); setBodyError(undefined); }} textarea rows={4} dir="ltr" />
+        )}
+        {bodyError && <p className="standard-field__error" role="alert">{bodyError}</p>}
+
+        <div className="chats-form__group">
+          <span className="chats-form__label">{t.attachment}</span>
+          {newMedia ? (
+            <div className="chats-file">
+              <span className="chats-file__icon" aria-hidden="true"><NewMediaIcon /></span>
+              <span className="chats-file__copy">
+                <span className="chats-file__name" dir="auto">{newMedia.filename ?? t.attachmentFallback}</span>
+                <span className="chats-file__meta"><Num>{fileSize(newMedia.size, currentLanguage)}</Num></span>
+              </span>
+              <IconButton label={t.remove} icon={<X />} onClick={() => setNewMedia(null)} />
+            </div>
+          ) : uploading ? (
+            <p className="chats-form__note" role="status">{t.uploading}</p>
+          ) : (
+            <FileAdder onAdd={(files) => { void handleFilePicked(files); }} accept={ACCEPT} hint={t.attachmentHint} label={t.attachment} />
+          )}
+          {fileError && <p className="standard-field__error" role="alert">{fileError}</p>}
+        </div>
+      </div>
+    </StandardForm>
+  );
+
+  const listView = (
+    <div className="chats-form" dir={standardDirection(currentLanguage)}>
+      <div>
+        <Button tone="secondary" icon={<Plus />} onClick={openCreate}>{t.add}</Button>
+      </div>
+      <div className="chats-chip-row" role="group" aria-label={t.category}>
+        {(['all', 'project', 'contact'] as const).map((c) => (
+          <FilterChip key={c} pressed={categoryFilter === c} onChange={() => setCategoryFilter(c)}>
+            {c === 'all' ? t.all : templateCategoryLabel(c, isAr)}
+          </FilterChip>
+        ))}
+      </div>
+      <TextField label={t.search} type="search" value={search} onChange={setSearch} autoComplete="off" />
+      <div className="chats-chip-row" role="group" aria-label={t.languages}>
+        {(['all', 'ar', 'en', 'both'] as const).map((l) => (
+          <FilterChip key={l} pressed={langFilter === l} onChange={() => setLangFilter(l)}>
+            {l === 'all' ? t.allLanguages : l === 'ar' ? t.arabic : l === 'en' ? t.english : t.both}
+          </FilterChip>
+        ))}
+      </div>
+      {allTags.length > 0 && (
+        <div className="chats-chip-row" role="group" aria-label={t.tags}>
+          <FilterChip pressed={tagFilter === null} onChange={() => setTagFilter(null)}>{t.allTags}</FilterChip>
+          {allTags.map((tag) => (
+            <FilterChip key={tag} pressed={tagFilter === tag} onChange={() => setTagFilter(tag)}>{tag}</FilterChip>
+          ))}
+        </div>
+      )}
+
+      {visible.length === 0 ? (
+        <EmptyState
+          icon={icons.whatsapp}
+          message={templates.length === 0 ? t.none : t.noMatches}
+          action={{ label: t.add, icon: <Plus />, onClick: openCreate }}
+        />
+      ) : (
+        <ul className="chats-templates">
+          {visible.map((tpl) => {
+            const d = tpl.data as Record<string, unknown>;
+            const name = (d.name as string | null) ?? '';
+            const bodyAr = ((d.body_ar as string | null) ?? '').trim();
+            const bodyEn = ((d.body_en as string | null) ?? '').trim();
+            const preview = isAr ? (bodyAr || bodyEn) : (bodyEn || bodyAr);
+            const tags = Array.isArray(d.tags) ? (d.tags as string[]) : [];
+            const category = resolveTemplateCategory(d);
+            const imageSendCount = templateImageSends(d).length;
+            const mediaKind = (d.media_kind as string | null) ?? '';
+            const hasMedia = !!d.media_file_id;
+            const MediaIcon = hasMedia ? mediaIcon(mediaKind) : MessageSquare;
+
+            // Both bodies present + this row chosen → show the language picker
+            // instead of the normal row (the user selects ar/en to insert).
+            if (langChoiceId === tpl.id && bodyAr && bodyEn) {
+              return (
+                <li key={tpl.id} className="chats-template chats-template--choosing">
+                  <div className="chats-template__head">
+                    <span className="chats-template__name" dir="auto">{name || t.unnamed}</span>
+                    <IconButton label={t.back} icon={<X />} onClick={() => setLangChoiceId(null)} />
+                  </div>
+                  <p className="chats-form__note">{t.chooseLanguage}</p>
+                  <div className="chats-template__choices">
+                    <Button tone="secondary" onClick={() => pickWithBody(tpl, bodyAr)}>{t.arabic}</Button>
+                    <Button tone="secondary" onClick={() => pickWithBody(tpl, bodyEn)}>{t.english}</Button>
+                  </div>
+                </li>
+              );
+            }
+
+            return (
+              <li key={tpl.id}>
+                <button type="button" onClick={() => handlePick(tpl)} className="chats-template">
+                  <span className="chats-template__icon" aria-hidden="true"><MediaIcon /></span>
+                  <span className="chats-template__body">
+                    <span className="chats-template__name" dir="auto">{name || t.unnamed}</span>
+                    <span className="chats-template__chips">
+                      <StatusChip tone={category === 'project' ? 'sand' : 'quiet'}>
+                        {category === 'project' ? <Building2 aria-hidden="true" className="chats-chip-icon" /> : <UserRound aria-hidden="true" className="chats-chip-icon" />}
+                        {templateCategoryLabel(category, isAr)}
+                      </StatusChip>
+                      {bodyAr && bodyEn && <StatusChip tone="quiet">{t.twoLanguages}</StatusChip>}
+                      {hasMedia && <StatusChip tone="quiet">{mediaKindLabel(mediaKind, isAr)}</StatusChip>}
+                      {imageSendCount > 0 && <StatusChip tone="quiet"><Num>{t.images(imageSendCount)}</Num></StatusChip>}
+                      {tags.slice(0, 3).map((tag) => <StatusChip key={tag} tone="quiet">{tag}</StatusChip>)}
+                    </span>
+                    {preview && <span className="chats-template__preview" dir="auto">{preview}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-charcoal/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <Overlay
+      open
+      onClose={onClose}
+      title={view === 'create' ? t.create : t.pick}
+      phonePresentation="full-screen"
+      primary={view === 'create' ? {
+        label: t.save,
+        busy: saving,
+        disabledReason: uploading ? t.uploading : undefined,
+        onClick: async () => { await handleCreate(); },
+      } : undefined}
+      closeBlocked={saving}
     >
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[80vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex items-center gap-3 px-5 py-3 border-b border-sand/20 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-green-500/10 text-green-700 flex items-center justify-center shrink-0">
-            <MessageSquare size={16} />
-          </div>
-          <h2 className="text-base font-bold text-chocolate flex-1">
-            {view === 'create'
-              ? (isAr ? 'قالب جديد' : 'New template')
-              : (isAr ? 'اختر قالبًا' : 'Pick a template')}
-          </h2>
-          {view === 'list' && (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-copper bg-copper/10 hover:bg-copper/20 border border-copper/20 rounded-lg px-2.5 py-1.5 transition-colors"
-            >
-              <Plus size={13} />
-              {isAr ? 'إضافة قالب جديد' : 'Create new template'}
-            </button>
-          )}
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-charcoal/50 hover:text-charcoal hover:bg-cream transition-colors"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {view === 'create' ? (
-          /* ── Inline create form ──────────────────────────────────────── */
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-            {/* Classification */}
-            <div>
-              <label className="block text-xs font-bold text-charcoal/40 mb-1.5">
-                {isAr ? 'نوع القالب *' : 'Template type *'}
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                {(['project', 'contact'] as const).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setNewCategory(c)}
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm transition-colors text-start ${
-                      newCategory === c
-                        ? 'bg-copper/10 border-copper/50 text-copper font-bold'
-                        : 'bg-white border-sand/40 text-charcoal/70 hover:bg-cream/40'
-                    }`}
-                  >
-                    {c === 'project' ? <Building2 size={15} className="shrink-0" /> : <UserRound size={15} className="shrink-0" />}
-                    <span className="flex-1 min-w-0">
-                      <span className="block">{templateCategoryLabel(c, isAr)}</span>
-                      <span className="block text-[10px] font-normal text-charcoal/50">
-                        {c === 'project'
-                          ? (isAr ? 'مشاريع، أسعار، مواقع، بروشورات' : 'Projects, prices, locations, brochures')
-                          : (isAr ? 'ترحيب، متابعة، تذكير بالمواعيد' : 'Greetings, follow-ups, reminders')}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Name + language */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-charcoal/40 mb-1">
-                  {isAr ? 'اسم القالب *' : 'Template name *'}
-                </label>
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-                  placeholder={isAr ? 'مثال: ترحيب بعميل جديد' : 'e.g. New client welcome'}
-                  dir="auto"
-                  autoFocus
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-charcoal/40 mb-1">
-                  {isAr ? 'اللغة' : 'Language'}
-                </label>
-                <select
-                  value={newLanguage}
-                  onChange={(e) => setNewLanguage(e.target.value)}
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-                >
-                  <option value="ar">{isAr ? 'العربية' : 'Arabic'}</option>
-                  <option value="en">{isAr ? 'الإنجليزية' : 'English'}</option>
-                  <option value="both">{isAr ? 'الاثنان' : 'Both'}</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Bodies */}
-            {(newLanguage === 'ar' || newLanguage === 'both') && (
-              <div>
-                <label className="block text-xs font-bold text-charcoal/40 mb-1">
-                  {isAr ? 'النص العربي' : 'Arabic body'}
-                </label>
-                <textarea
-                  value={newBodyAr}
-                  onChange={(e) => setNewBodyAr(e.target.value)}
-                  rows={4}
-                  dir="rtl"
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-                  placeholder={isAr ? 'اكتب النص الذي سيظهر في الرسالة...' : 'Arabic message text…'}
-                />
-              </div>
-            )}
-            {(newLanguage === 'en' || newLanguage === 'both') && (
-              <div>
-                <label className="block text-xs font-bold text-charcoal/40 mb-1">
-                  {isAr ? 'النص الإنجليزي' : 'English body'}
-                </label>
-                <textarea
-                  value={newBodyEn}
-                  onChange={(e) => setNewBodyEn(e.target.value)}
-                  rows={4}
-                  dir="ltr"
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 px-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-                  placeholder="English message text…"
-                />
-              </div>
-            )}
-
-            {/* Attachment (optional) */}
-            <div>
-              <label className="block text-xs font-bold text-charcoal/40 mb-1.5">
-                {isAr ? 'المرفق (اختياري)' : 'Attachment (optional)'}
-              </label>
-              {newMedia ? (
-                <div className="flex items-center gap-2.5 bg-cream/50 rounded-lg px-3 py-2">
-                  <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shrink-0">
-                    <NewMediaIcon size={16} className="text-charcoal/70" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-charcoal truncate">
-                      {newMedia.filename ?? (isAr ? 'مرفق' : 'Attachment')}
-                    </div>
-                    <div className="text-[10px] text-charcoal/50">
-                      {newMedia.mime ?? ''}
-                      {newMedia.size ? ` · ${(newMedia.size / 1024).toFixed(0)} KB` : ''}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setNewMedia(null)}
-                    type="button"
-                    className="p-1.5 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
-                    aria-label={isAr ? 'إزالة' : 'Remove'}
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
-                  type="button"
-                  className="w-full border border-dashed border-sand/60 hover:border-copper/50 rounded-lg px-4 py-4 text-xs text-charcoal/60 hover:text-copper hover:bg-cream/30 transition-colors flex items-center justify-center gap-2"
-                >
-                  {uploading ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" />
-                      {isAr ? 'جارٍ الرفع...' : 'Uploading…'}
-                    </>
-                  ) : (
-                    <>
-                      <Paperclip size={14} />
-                      {isAr ? 'اضغط لاختيار ملف (حتى 10 ميغابايت)' : 'Pick a file (up to 10 MB)'}
-                    </>
-                  )}
-                </button>
-              )}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*,video/*,audio/*,.pdf,.docx,.xlsx,.pptx,.zip,.txt"
-                className="hidden"
-                onChange={handleFilePicked}
-              />
-            </div>
-
-            {/* Footer actions */}
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setView('list')}
-                disabled={saving}
-                className="text-sm text-charcoal/60 hover:text-charcoal px-3 py-2 rounded-lg hover:bg-cream transition-colors disabled:opacity-50"
-              >
-                {isAr ? 'رجوع' : 'Back'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCreate}
-                disabled={saving || uploading}
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-white bg-copper hover:bg-terracotta rounded-lg px-4 py-2 transition-colors disabled:opacity-50"
-              >
-                {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                {isAr ? 'حفظ القالب' : 'Save template'}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Search + filters */}
-            <div className="px-5 py-3 border-b border-sand/10 shrink-0 space-y-2">
-              {/* Classification tabs */}
-              <div className="grid grid-cols-3 gap-1 bg-cream/60 rounded-lg p-1 text-xs">
-                {(['all', 'project', 'contact'] as const).map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => setCategoryFilter(c)}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 transition-colors ${
-                      categoryFilter === c
-                        ? 'bg-white text-copper font-bold shadow-xs'
-                        : 'text-charcoal/60 hover:text-charcoal'
-                    }`}
-                  >
-                    {c === 'project' ? <Building2 size={12} /> : c === 'contact' ? <UserRound size={12} /> : null}
-                    {c === 'all' ? (isAr ? 'الكل' : 'All') : templateCategoryLabel(c, isAr)}
-                  </button>
-                ))}
-              </div>
-              <div className="relative">
-                <Search size={14} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={isAr ? 'ابحث في القوالب...' : 'Search templates…'}
-                  className="w-full bg-cream/50 border-0 rounded-lg text-sm py-2 ps-9 pe-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-                  autoFocus
-                />
-              </div>
-              <div className="flex items-center gap-2 flex-wrap text-xs">
-                {/* Language pills */}
-                {(['all', 'ar', 'en', 'both'] as const).map((l) => (
-                  <button
-                    key={l}
-                    onClick={() => setLangFilter(l)}
-                    className={`px-2 py-1 rounded-full border transition-colors ${
-                      langFilter === l
-                        ? 'bg-copper/10 border-copper/40 text-copper font-bold'
-                        : 'bg-white border-sand/30 text-charcoal/60 hover:bg-cream/60'
-                    }`}
-                  >
-                    {l === 'all' ? (isAr ? 'كل اللغات' : 'All')
-                      : l === 'ar' ? (isAr ? 'العربية' : 'Arabic')
-                      : l === 'en' ? (isAr ? 'الإنجليزية' : 'English')
-                      : (isAr ? 'الاثنان' : 'Both')}
-                  </button>
-                ))}
-                {allTags.length > 0 && (
-                  <>
-                    <span className="text-charcoal/20 mx-1">·</span>
-                    <button
-                      onClick={() => setTagFilter(null)}
-                      className={`px-2 py-1 rounded-full border transition-colors ${
-                        tagFilter === null
-                          ? 'bg-copper/10 border-copper/40 text-copper font-bold'
-                          : 'bg-white border-sand/30 text-charcoal/60 hover:bg-cream/60'
-                      }`}
-                    >
-                      {isAr ? 'كل الوسوم' : 'All tags'}
-                    </button>
-                    {allTags.map((t) => (
-                      <button
-                        key={t}
-                        onClick={() => setTagFilter(t)}
-                        className={`px-2 py-1 rounded-full border transition-colors ${
-                          tagFilter === t
-                            ? 'bg-copper/10 border-copper/40 text-copper font-bold'
-                            : 'bg-white border-sand/30 text-charcoal/60 hover:bg-cream/60'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* List */}
-            <div className="flex-1 overflow-y-auto px-5 py-3">
-              {visible.length === 0 && (
-                <div className="py-10 text-center text-sm text-charcoal/40 space-y-3">
-                  <p>
-                    {templates.length === 0
-                      ? (isAr ? 'لا توجد قوالب بعد.' : 'No templates yet.')
-                      : (isAr ? 'لا توجد نتائج' : 'No matches')}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={openCreate}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-copper bg-copper/10 hover:bg-copper/20 border border-copper/20 rounded-lg px-3 py-2 transition-colors"
-                  >
-                    <Plus size={13} />
-                    {isAr ? 'إضافة قالب جديد' : 'Create new template'}
-                  </button>
-                </div>
-              )}
-              <div className="space-y-2">
-                {visible.map((t) => {
-                  const d = t.data as Record<string, unknown>;
-                  const name = (d.name as string | null) ?? '';
-                  const bodyAr = ((d.body_ar as string | null) ?? '').trim();
-                  const bodyEn = ((d.body_en as string | null) ?? '').trim();
-                  const preview = isAr
-                    ? (bodyAr || bodyEn)
-                    : (bodyEn || bodyAr);
-                  const tags = Array.isArray(d.tags) ? (d.tags as string[]) : [];
-                  const category = resolveTemplateCategory(d);
-                  const imageSendCount = templateImageSends(d).length;
-                  const mediaKind = (d.media_kind as string | null) ?? '';
-                  const hasMedia = !!d.media_file_id;
-                  const MediaIcon =
-                    mediaKind === 'image' ? ImageIcon
-                    : mediaKind === 'video' ? Video
-                    : mediaKind === 'audio' ? Mic
-                    : FileText;
-
-                  // Both bodies present + this row chosen → show the language picker
-                  // instead of the normal row (the user selects ar/en to insert).
-                  if (langChoiceId === t.id && bodyAr && bodyEn) {
-                    return (
-                      <div key={t.id} className="rounded-lg border border-copper/40 bg-copper/5 p-3">
-                        <div className="flex items-center gap-2 mb-2">
-                          <Globe size={14} className="text-copper shrink-0" />
-                          <span className="font-bold text-sm text-charcoal flex-1 truncate">{name || (isAr ? '(بدون اسم)' : '(unnamed)')}</span>
-                          <button
-                            type="button"
-                            onClick={() => setLangChoiceId(null)}
-                            className="text-charcoal/40 hover:text-charcoal"
-                            aria-label={isAr ? 'رجوع' : 'Back'}
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                        <p className="text-xs text-charcoal/60 mb-2">
-                          {isAr ? 'اختر اللغة المراد إدراجها:' : 'Choose the language to insert:'}
-                        </p>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => pickWithBody(t, bodyAr)}
-                            className="flex-1 rounded-lg border border-sand/40 hover:border-copper/50 hover:bg-white px-3 py-2 text-sm font-medium text-charcoal transition-colors"
-                          >
-                            {isAr ? 'العربية' : 'Arabic'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => pickWithBody(t, bodyEn)}
-                            className="flex-1 rounded-lg border border-sand/40 hover:border-copper/50 hover:bg-white px-3 py-2 text-sm font-medium text-charcoal transition-colors"
-                          >
-                            {isAr ? 'الإنجليزية' : 'English'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <button
-                      key={t.id}
-                      onClick={() => handlePick(t)}
-                      className="w-full text-start rounded-lg border border-sand/30 hover:border-copper/40 hover:bg-cream/30 transition-colors p-3 flex items-start gap-3"
-                    >
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                        hasMedia ? 'bg-copper/10 text-copper' : 'bg-charcoal/5 text-charcoal/60'
-                      }`}>
-                        {hasMedia ? <MediaIcon size={14} /> : <MessageSquare size={14} />}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-sm text-charcoal">{name || (isAr ? '(بدون اسم)' : '(unnamed)')}</span>
-                          <span className={`inline-flex items-center gap-1 text-[10px] rounded-full px-1.5 py-0.5 ${
-                            category === 'project'
-                              ? 'text-copper bg-copper/10'
-                              : 'text-gold bg-gold/10'
-                          }`}>
-                            {category === 'project' ? <Building2 size={9} /> : <UserRound size={9} />}
-                            {templateCategoryLabel(category, isAr)}
-                          </span>
-                          {bodyAr && bodyEn && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-copper bg-copper/10 rounded-full px-1.5 py-0.5">
-                              <Globe size={9} />
-                              {isAr ? 'لغتان' : 'AR · EN'}
-                            </span>
-                          )}
-                          {hasMedia && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-copper bg-copper/10 rounded-full px-1.5 py-0.5">
-                              <Paperclip size={9} />
-                              {mediaKind}
-                            </span>
-                          )}
-                          {imageSendCount > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-copper bg-copper/10 rounded-full px-1.5 py-0.5">
-                              <ImageIcon size={9} />
-                              {isAr ? `${imageSendCount} صور` : `${imageSendCount} images`}
-                            </span>
-                          )}
-                          {tags.slice(0, 3).map((tag) => (
-                            <span key={tag} className="text-[10px] text-charcoal/60 bg-charcoal/5 rounded-full px-1.5 py-0.5">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                        {preview && (
-                          <p className="text-xs text-charcoal/60 mt-1 line-clamp-2 whitespace-pre-wrap wrap-break-word" dir="auto">
-                            {preview}
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+      {view === 'create' ? createView : listView}
+    </Overlay>
   );
 }

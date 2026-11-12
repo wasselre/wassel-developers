@@ -1,29 +1,24 @@
 /**
- * «أدوات» — the chat header's Tools pop-up: log an interaction, book an
- * appointment, record a visit. These three used to be separate header pills;
- * they are grouped so the header keeps only the actions reps reach for every
- * time (client profile, client options, notify officer, portal).
+ * «أدوات» — the chat header's Tools: log an interaction, book an appointment, record a visit. These three used to be
+ * separate header pills; they are grouped so the header keeps only the actions reps reach for every time.
  *
- * The menu is PORTALED with fixed positioning, measured from the button, so no
- * `overflow` on the chat header (or the mobile bottom sheet) can clip it.
- * Closes on outside click, Escape, scroll/resize, or after choosing an item.
- * Opens UPWARD when there is no room below — in the phone's bottom sheet the
- * button sits at the screen's bottom edge, and opening down put «حجز موعد» and
- * «تسجيل زيارة» off-screen where they could not be tapped (2026-10-05).
+ * Design standard (P3.5, P3.6): on a computer the button opens a pop-up with the three tools; inside the phone's
+ * actions sheet (`inline`) the three tools are listed in place, so no second pop-up opens on top of the sheet.
+ * Choosing a tool closes the pop-up first, then opens that tool's own pop-up.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Wrench, ChevronDown, NotebookPen, CalendarPlus, MapPin, type LucideIcon } from 'lucide-react';
+import { Wrench, NotebookPen, CalendarPlus, MapPin, type LucideIcon } from 'lucide-react';
+import { Button } from '@/components/ui/standard/Button';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import './chats.css';
 
 export interface ChatToolsMenuProps {
   onLogInteraction: () => void;
   onBookAppointment: () => void;
   onRecordVisit: () => void;
-  /** Tailwind padding/size classes for the trigger, matching its neighbours. */
-  padClass: string;
-  /** Larger rows in the mobile sheet. */
-  big?: boolean;
+  /** List the three tools in place (inside the phone's actions sheet) instead of a button that opens them. */
+  inline?: boolean;
 }
 
 interface Item {
@@ -34,58 +29,9 @@ interface Item {
   onSelect: () => void;
 }
 
-const MENU_WIDTH = 224;
-
-export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onRecordVisit, padClass, big = false }: ChatToolsMenuProps) {
-  const { t, i18n } = useTranslation();
-  const isRtl = i18n.language === 'ar';
+export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onRecordVisit, inline = false }: ChatToolsMenuProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const place = useCallback(() => {
-    const r = btnRef.current?.getBoundingClientRect();
-    if (!r) return;
-    // Align the menu's START edge with the button's start edge, kept on screen.
-    const rawLeft = isRtl ? r.right - MENU_WIDTH : r.left;
-    const left = Math.max(8, Math.min(rawLeft, window.innerWidth - MENU_WIDTH - 8));
-    setPos({ top: r.bottom + 6, left });
-  }, [isRtl]);
-
-  // Once the menu has a real height: if it runs past the bottom of the screen,
-  // put it above the button instead (or pin it to the top edge if neither fits).
-  useLayoutEffect(() => {
-    if (!open || !pos) return;
-    const menuH = menuRef.current?.getBoundingClientRect().height ?? 0;
-    const r = btnRef.current?.getBoundingClientRect();
-    if (!menuH || !r) return;
-    if (pos.top + menuH <= window.innerHeight - 8) return;
-    const above = Math.max(8, r.top - 6 - menuH);
-    if (above !== pos.top) setPos({ ...pos, top: above });
-  }, [open, pos]);
-
-  useEffect(() => {
-    if (!open) return;
-    place();
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    const onMove = () => setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onMove);
-    window.addEventListener('scroll', onMove, true);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onMove);
-      window.removeEventListener('scroll', onMove, true);
-    };
-  }, [open, place]);
 
   const items: Item[] = [
     { key: 'log', icon: NotebookPen, label: t('chats.tools.log_interaction'), hint: t('chats.tools.log_interaction_hint'), onSelect: onLogInteraction },
@@ -93,48 +39,36 @@ export default function ChatToolsMenu({ onLogInteraction, onBookAppointment, onR
     { key: 'visit', icon: MapPin, label: t('chats.tools.record_visit'), hint: t('chats.tools.record_visit_hint'), onSelect: onRecordVisit },
   ];
 
-  let menu: ReactNode = null;
-  if (open && pos) {
-    menu = createPortal(
-      <div
-        ref={menuRef}
-        role="menu"
-        dir={isRtl ? 'rtl' : 'ltr'}
-        style={{ position: 'fixed', top: pos.top, left: pos.left, width: MENU_WIDTH }}
-        className="z-70 rounded-xl border border-sand/60 bg-white py-1 shadow-lg"
-      >
-        {items.map(({ key, icon: Icon, label, hint, onSelect }) => (
+  const list = (
+    <ul className="chats-tools" aria-label={t('chats.tools.title')}>
+      {items.map(({ key, icon: Icon, label, hint, onSelect }) => (
+        <li key={key}>
           <button
-            key={key}
-            role="menuitem"
-            title={hint}
+            type="button"
+            className="chats-tools__item"
             onClick={() => { setOpen(false); onSelect(); }}
-            className={`flex w-full items-center gap-2.5 px-3 text-start text-charcoal hover:bg-cream ${big ? 'py-3 text-sm' : 'py-2 text-[13px]'}`}
           >
-            <Icon size={15} className="shrink-0 text-copper" />
-            {label}
+            <Icon aria-hidden="true" className="chats-tools__icon" />
+            <span className="chats-tools__copy">
+              <span className="chats-tools__label">{label}</span>
+              <span className="chats-tools__hint">{hint}</span>
+            </span>
           </button>
-        ))}
-      </div>,
-      document.body,
-    );
-  }
+        </li>
+      ))}
+    </ul>
+  );
+
+  if (inline) return list;
 
   return (
     <>
-      <button
-        ref={btnRef}
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        className={`inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold/10 ${padClass} font-medium text-[#8a6a2f] transition-colors hover:bg-gold/20`}
-        title={t('chats.tools.title')}
-      >
-        <Wrench size={12} />
+      <Button tone="secondary" icon={<Wrench />} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
         {t('chats.tools.button')}
-        <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-      {menu}
+      </Button>
+      <Overlay open={open} onClose={() => setOpen(false)} title={t('chats.tools.button')}>
+        {list}
+      </Overlay>
     </>
   );
 }

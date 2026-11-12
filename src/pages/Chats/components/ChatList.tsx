@@ -1,10 +1,10 @@
 import { useCollectionPagination } from '@/lib/records/useCollectionPagination';
 import CollectionPager from '@/components/ui/CollectionPager';
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { chatPath, useChatsBasePath } from '../chatsBasePath';
-import { MessageCircle, RefreshCw, Search, Plus } from 'lucide-react';
+import { RefreshCw, Plus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import StartChatModal from './StartChatModal';
 import { buildClientPrefChips, buildGeoNameMap, isClosedChat, type ClientPrefChip } from '../lib/prefChips';
@@ -14,6 +14,16 @@ import { isRetiredModel } from '@/lib/featureFlags';
 import { chatLineRows, isOperationsChat, lineLabel, switcherLines, type ChatLineRow } from '../lib/chatLines';
 import { useChatLineFilter } from '../lib/lineFilter';
 import type { AppRecord } from '@/types';
+import { IconButton } from '@/components/ui/standard/Button';
+import { FilterChip, StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { TextField } from '@/components/ui/standard/Field';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { Num } from '@/components/ui/standard/Num';
+import { icons } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { listTime } from './chatFormat';
+import './chats.css';
 
 /**
  * Left-pane conversation list. Embedded inside ChatsSplitPage.
@@ -28,6 +38,10 @@ import type { AppRecord } from '@/types';
  * Closed filter (a chat is closed by the Done button in the detail header,
  * or archived) and each client row carries preference chips
  * (unit type · area · location).
+ *
+ * Drawn with the design standard: the standard tabs (P6), filter chips (P11.3), a labelled search box (P7.7),
+ * Latin digits and Riyadh days (B6.1, C4), and the empty and loading states (S1, S2). The list is every chat the
+ * person can see (the store reads them all), so the search covers the whole inbox and no count is a lower bound.
  */
 
 type ChatTab = 'all' | 'clients' | 'advertisers' | 'operations' | 'other';
@@ -38,18 +52,88 @@ type ClientFilter = 'open' | 'waiting' | 'closed';
 // module scope so the list doesn't snap back to "All / Open" on every click.
 let lastTab: ChatTab = 'all';
 let lastClientFilter: ClientFilter = 'open';
+// And the search, so back from a conversation keeps what was typed (F5), and the row it was opened from (C2).
+let lastSearch = '';
+let lastOpenedRow: string | null = null;
+
+const TEXT = {
+  ar: {
+    title: 'المحادثات',
+    newChat: 'محادثة جديدة',
+    refresh: 'تحديث',
+    refreshing: 'جارٍ التحديث',
+    lines: 'رقم الواتساب',
+    allLines: 'كل الأرقام',
+    search: 'بحث في المحادثات',
+    tabs: 'نوع المحادثات',
+    all: 'الكل',
+    clients: 'العملاء',
+    advertisers: 'المعلنون',
+    operations: 'العمليات',
+    other: 'أخرى',
+    filter: 'حالة محادثات العملاء',
+    open: 'مفتوحة',
+    waiting: 'بانتظار الرد',
+    closed: 'مغلقة',
+    noMatches: 'لا توجد نتائج',
+    noMatchesHint: 'لا توجد محادثة تطابق البحث أو هذا التبويب.',
+    clearSearch: 'مسح البحث',
+    none: 'لا توجد محادثات بعد. تظهر هنا رسائل العملاء فور وصولها.',
+    loading: 'جارٍ تحميل المحادثات',
+    contact: 'جهة اتصال',
+    officer: 'مسؤول مشروع',
+    advertiser: 'معلن · ',
+    resolved: 'محلول',
+    archived: 'مؤرشف',
+    unread: (n: number) => `${n} رسائل غير مقروءة`,
+  },
+  en: {
+    title: 'Chats',
+    newChat: 'New chat',
+    refresh: 'Refresh',
+    refreshing: 'Refreshing',
+    lines: 'WhatsApp number',
+    allLines: 'All numbers',
+    search: 'Search chats',
+    tabs: 'Kind of chat',
+    all: 'All',
+    clients: 'Clients',
+    advertisers: 'Advertisers',
+    operations: 'Operations',
+    other: 'Other',
+    filter: 'Client chat status',
+    open: 'Open',
+    waiting: 'Waiting for reply',
+    closed: 'Closed',
+    noMatches: 'No matches',
+    noMatchesHint: 'No chat matches the search or this tab.',
+    clearSearch: 'Clear search',
+    none: 'No conversations yet. Client messages appear here as soon as they arrive.',
+    loading: 'Loading chats',
+    contact: 'Contact',
+    officer: 'Project officer',
+    advertiser: 'Advertiser · ',
+    resolved: 'Resolved',
+    archived: 'Archived',
+    unread: (n: number) => `${n} unread messages`,
+  },
+} as const;
 
 export default function ChatList({ selectedRecordId }: { selectedRecordId: string | null }) {
   const navigate = useNavigate();
   const chatsBase = useChatsBasePath();
-  const isAr = useAppStore((s) => s.language === 'ar');
+  const language = useStandardLanguage();
+  const isAr = language === 'ar';
+  const t = TEXT[language];
+  const initialized = useAppStore((s) => s.initialized);
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const waDevices = useAppStore((s) => s.waDevices);
   const loadChatsFromHaberchat = useAppStore((s) => s.loadChatsFromHaberchat);
 
   const [refreshing, setRefreshing] = useState(false);
-  const [search, setSearch] = useState('');
+  const [search, setSearchState] = useState(lastSearch);
+  const setSearch = (value: string) => { lastSearch = value; setSearchState(value); };
   const [showStartModal, setShowStartModal] = useState(false);
   // Number switcher (All / Sales / Operations / …). Kept in a shared store so
   // the open conversation replies from the same number.
@@ -57,7 +141,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   const setSelectedLine = useChatLineFilter((s) => s.setLine);
   const [tab, setTabState] = useState<ChatTab>(lastTab);
   const [clientFilter, setClientFilterState] = useState<ClientFilter>(lastClientFilter);
-  const setTab = (t: ChatTab) => { lastTab = t; setTabState(t); };
+  const setTab = (next: ChatTab) => { lastTab = next; setTabState(next); };
   const setClientFilter = (f: ClientFilter) => { lastClientFilter = f; setClientFilterState(f); };
 
   const chatsModel = useMemo(() => models.find((m) => m.name === 'chats'), [models]);
@@ -69,11 +153,11 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   );
   const contactsModel = useMemo(() => models.find((m) => m.name === 'contacts') ?? null, [models]);
   const officersModel = useMemo(() => models.find((m) => m.name === 'project_officers') ?? null, [models]);
-  const chatRecords = chatsModel ? (records[chatsModel.id] ?? []) : [];
-  const clientRecords = clientsModel ? (records[clientsModel.id] ?? []) : [];
-  const advertiserRecords = advertisersModel ? (records[advertisersModel.id] ?? []) : [];
-  const contactRecords = contactsModel ? (records[contactsModel.id] ?? []) : [];
-  const officerRecords = officersModel ? (records[officersModel.id] ?? []) : [];
+  const chatRecords = useMemo(() => (chatsModel ? (records[chatsModel.id] ?? []) : []), [chatsModel, records]);
+  const clientRecords = useMemo(() => (clientsModel ? (records[clientsModel.id] ?? []) : []), [clientsModel, records]);
+  const advertiserRecords = useMemo(() => (advertisersModel ? (records[advertisersModel.id] ?? []) : []), [advertisersModel, records]);
+  const contactRecords = useMemo(() => (contactsModel ? (records[contactsModel.id] ?? []) : []), [contactsModel, records]);
+  const officerRecords = useMemo(() => (officersModel ? (records[officersModel.id] ?? []) : []), [officersModel, records]);
 
   // One chat PER NUMBER: a contact who talked to two of our numbers is two
   // rows, each with its own preview, unread and thread (chatLineRows). Only
@@ -110,26 +194,23 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   );
   const lineLabels = useMemo(() => new Map(lines.map((d) => [d.device_id, lineLabel(d, isAr)])), [lines, isAr]);
 
-  useEffect(() => {
+  const refresh = useCallback(async () => {
     if (!whatsappReadiness.inboundEnabled) return;
-    void (async () => {
-      setRefreshing(true);
-      try {
-        await loadChatsFromHaberchat();
-      } finally {
-        setRefreshing(false);
-      }
-    })();
-  }, [loadChatsFromHaberchat]);
-
-  const handleRefresh = async () => {
-    if (refreshing || !whatsappReadiness.inboundEnabled) return;
     setRefreshing(true);
     try {
       await loadChatsFromHaberchat();
     } finally {
       setRefreshing(false);
     }
+  }, [loadChatsFromHaberchat]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const handleRefresh = () => {
+    if (refreshing || !whatsappReadiness.inboundEnabled) return;
+    void refresh();
   };
 
   const clientsById = useMemo(() => {
@@ -171,71 +252,28 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     return clientByChatId.get(chat.id) ?? null;
   }, [clientsById, clientByChatId, waDevices]);
 
-  // chat id → matched advertiser record, computed live by phone (same
-  // digits-suffix match as the client linker). Nothing is stored on the
-  // chat, so a freshly-created advertiser (REGA lookup) links instantly
-  // and a deleted one unlinks on its own.
-  const advertiserByChatId = useMemo(() => {
+  // chat id → matched record of another kind, computed live by phone (same
+  // digits-suffix match as the client linker). Nothing is stored on the chat,
+  // so a freshly-created advertiser (REGA lookup), contact or officer links
+  // instantly and a deleted one unlinks on its own. A contact or an officer
+  // does NOT move the chat out of "Other"; its chip says what kind of number it is.
+  const matchByChat = useCallback((model: typeof clientsModel, list: AppRecord[]) => {
     const map = new Map<string, AppRecord>();
-    const slugs = phoneFieldSlugs(advertisersModel);
-    if (advertiserRecords.length === 0 || slugs.length === 0) return map;
+    const slugs = phoneFieldSlugs(model);
+    if (list.length === 0 || slugs.length === 0) return map;
     for (const chat of chatRecords) {
       const phone = (chat.data as Record<string, unknown>).phone as string | null | undefined;
-      const match = matchRecordByPhone(phone, advertiserRecords, slugs);
+      const match = matchRecordByPhone(phone, list, slugs);
       if (match) map.set(chat.id, match);
     }
     return map;
-  }, [chatRecords, advertiserRecords, advertisersModel]);
-
-  /** The advertiser whose phone matches this chat's phone (or null). */
-  const advertiserOf = useCallback(
-    (chat: AppRecord): AppRecord | null => advertiserByChatId.get(chat.id) ?? null,
-    [advertiserByChatId],
-  );
-
-  // chat id → matched address-book contact, same live phone match as the
-  // advertisers above. A contact does NOT move the chat out of "Other": it is
-  // still neither a client nor an advertiser — the chip just tells the rep the
-  // number is already saved and who it belongs to.
-  const contactByChatId = useMemo(() => {
-    const map = new Map<string, AppRecord>();
-    const slugs = phoneFieldSlugs(contactsModel);
-    if (contactRecords.length === 0 || slugs.length === 0) return map;
-    for (const chat of chatRecords) {
-      const phone = (chat.data as Record<string, unknown>).phone as string | null | undefined;
-      const match = matchRecordByPhone(phone, contactRecords, slugs);
-      if (match) map.set(chat.id, match);
-    }
-    return map;
-  }, [chatRecords, contactRecords, contactsModel]);
-
-  /** The address-book contact whose phone matches this chat's phone (or null). */
-  const contactOf = useCallback(
-    (chat: AppRecord): AppRecord | null => contactByChatId.get(chat.id) ?? null,
-    [contactByChatId],
-  );
-
-  // chat id → matched project officer, same live phone match as the advertisers
-  // / contacts above. Like a contact, an officer does NOT move the chat out of
-  // "Other" — the chip just tells the rep this number is a developer's/marketer's
-  // coordinator (whom we notify about visits), and the row shows the saved name.
-  const officerByChatId = useMemo(() => {
-    const map = new Map<string, AppRecord>();
-    const slugs = phoneFieldSlugs(officersModel);
-    if (officerRecords.length === 0 || slugs.length === 0) return map;
-    for (const chat of chatRecords) {
-      const phone = (chat.data as Record<string, unknown>).phone as string | null | undefined;
-      const match = matchRecordByPhone(phone, officerRecords, slugs);
-      if (match) map.set(chat.id, match);
-    }
-    return map;
-  }, [chatRecords, officerRecords, officersModel]);
-
-  /** The project officer whose phone matches this chat's phone (or null). */
-  const officerOf = useCallback(
-    (chat: AppRecord): AppRecord | null => officerByChatId.get(chat.id) ?? null,
-    [officerByChatId],
-  );
+  }, [chatRecords]);
+  const advertiserByChatId = useMemo(() => matchByChat(advertisersModel, advertiserRecords), [matchByChat, advertisersModel, advertiserRecords]);
+  const contactByChatId = useMemo(() => matchByChat(contactsModel, contactRecords), [matchByChat, contactsModel, contactRecords]);
+  const officerByChatId = useMemo(() => matchByChat(officersModel, officerRecords), [matchByChat, officersModel, officerRecords]);
+  const advertiserOf = useCallback((chat: AppRecord) => advertiserByChatId.get(chat.id) ?? null, [advertiserByChatId]);
+  const contactOf = useCallback((chat: AppRecord) => contactByChatId.get(chat.id) ?? null, [contactByChatId]);
+  const officerOf = useCallback((chat: AppRecord) => officerByChatId.get(chat.id) ?? null, [officerByChatId]);
 
   // id → display name for districts + cities (location-chip resolution).
   const geoNames = useMemo(() => buildGeoNameMap(models, records), [models, records]);
@@ -244,29 +282,19 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   // are computed on this set so the numbers always match what's listed.
   const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const nameOf = (r: AppRecord | null, key: string) => (r ? String((r.data as Record<string, unknown>)[key] ?? '') : '');
     const filtered = q
       ? lineChats.filter((r) => {
           const d = r.data as Record<string, unknown>;
-          const name = (d.name as string | null) ?? '';
-          const phone = (d.phone as string | null) ?? '';
-          const preview = (d.last_message_preview as string | null) ?? '';
-          const client = clientOf(r);
-          const clientName = client ? String((client.data as Record<string, unknown>).client_name ?? '') : '';
-          const advertiser = advertiserOf(r);
-          const advertiserName = advertiser ? String((advertiser.data as Record<string, unknown>).name ?? '') : '';
-          const contact = contactOf(r);
-          const contactName = contact ? String((contact.data as Record<string, unknown>).name ?? '') : '';
-          const officer = officerOf(r);
-          const officerName = officer ? String((officer.data as Record<string, unknown>).name ?? '') : '';
-          return (
-            name.toLowerCase().includes(q) ||
-            phone.toLowerCase().includes(q) ||
-            preview.toLowerCase().includes(q) ||
-            clientName.toLowerCase().includes(q) ||
-            advertiserName.toLowerCase().includes(q) ||
-            contactName.toLowerCase().includes(q) ||
-            officerName.toLowerCase().includes(q)
-          );
+          return [
+            (d.name as string | null) ?? '',
+            (d.phone as string | null) ?? '',
+            (d.last_message_preview as string | null) ?? '',
+            nameOf(clientOf(r), 'client_name'),
+            nameOf(advertiserOf(r), 'name'),
+            nameOf(contactOf(r), 'name'),
+            nameOf(officerOf(r), 'name'),
+          ].some((value) => value.toLowerCase().includes(q));
         })
       : lineChats;
     return [...filtered].sort((a, b) => {
@@ -307,10 +335,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     const client = clientOf(chat);
     return client !== null && waitingClientIds.has(client.id);
   }, [clientOf, waitingClientIds]);
-  const advertiserChats = useMemo(
-    () => searched.filter((r) => advertiserOf(r) !== null),
-    [searched, advertiserOf],
-  );
+  const advertiserChats = useMemo(() => searched.filter((r) => advertiserOf(r) !== null), [searched, advertiserOf]);
   // Internal operations-line conversations get their own tab.
   const hasOperationsLine = useMemo(() => waDevices.some((d) => d.is_active && d.is_operations), [waDevices]);
   const operationsChats = useMemo(
@@ -334,7 +359,7 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     if (clientFilter === 'waiting') return clientChats.filter((r) => isWaitingChat(r));
     // Open = needs us: not closed and not parked with the customer.
     return clientChats.filter((r) => !isClosedChat(r.data as Record<string, unknown>) && !isWaitingChat(r));
-  }, [searched, clientChats, advertiserChats, otherChats, operationsChats, tab, clientFilter, isWaitingChat]);
+  }, [searched, clientChats, advertiserChats, otherChats, operationsChats, tab, clientFilter, isWaitingChat, advertisersModel]);
 
   // The rows actually shown: each conversation once per number, newest first.
   const visibleRows = useMemo(() => {
@@ -357,14 +382,6 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
   }, [waDevices, isAr]);
   const showDeviceBadges = waDevices.filter((d) => d.is_active).length > 1;
 
-  const tabs: { id: ChatTab; label: string; count: number }[] = [
-    { id: 'all', label: isAr ? 'الكل' : 'All', count: countRows(searched) },
-    { id: 'clients', label: isAr ? 'العملاء' : 'Clients', count: countRows(clientChats) },
-    ...(advertisersModel ? [{ id: 'advertisers' as const, label: isAr ? 'المعلنون' : 'Advertisers', count: countRows(advertiserChats) }] : []),
-    ...(hasOperationsLine ? [{ id: 'operations' as const, label: isAr ? 'العمليات' : 'Operations', count: countRows(operationsChats) }] : []),
-    { id: 'other', label: isAr ? 'أخرى' : 'Other', count: countRows(otherChats) },
-  ];
-
   const closedCount = useMemo(
     () => countRows(clientChats.filter((r) => isClosedChat(r.data as Record<string, unknown>))),
     [clientChats, countRows],
@@ -374,214 +391,180 @@ export default function ChatList({ selectedRecordId }: { selectedRecordId: strin
     [clientChats, isWaitingChat, countRows],
   );
   const clientFilters: { id: ClientFilter; label: string; count: number }[] = [
-    { id: 'open', label: isAr ? 'مفتوحة' : 'Open', count: countRows(clientChats) - closedCount - waitingCount },
-    { id: 'waiting', label: isAr ? 'بانتظار الرد' : 'Waiting for reply', count: waitingCount },
-    { id: 'closed', label: isAr ? 'مغلقة' : 'Closed', count: closedCount },
+    { id: 'open', label: t.open, count: countRows(clientChats) - closedCount - waitingCount },
+    { id: 'waiting', label: t.waiting, count: waitingCount },
+    { id: 'closed', label: t.closed, count: closedCount },
+  ];
+
+  // C2: back from a conversation puts focus on the row it was opened from — only when nothing else has it, so a
+  // person who already tapped into the search box keeps their typing (wave 2 lesson 1). The list remounts on every
+  // route change, so the row is remembered at module scope.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selectedRecordId || !lastOpenedRow) return;
+    const key = lastOpenedRow;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const row = listRef.current?.querySelector<HTMLElement>(`[data-chat-row="${CSS.escape(key)}"]`);
+      if (!row) return;
+      lastOpenedRow = null;
+      row.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedRecordId, visibleRows.length]);
+
+  const loading = !initialized || (chatRecords.length === 0 && refreshing);
+
+  const rows = (
+    <div ref={listRef} className="chats-list__rows">
+      {visibleRows.length > 50 && <div className="chats-list__pager"><CollectionPager pagination={resultPage} isAr={isAr} /></div>}
+      {loading ? (
+        <LoadingShapes variant="list" label={t.loading} rows={6} />
+      ) : visibleRows.length === 0 ? (
+        search || tab !== 'all' ? (
+          <EmptyState
+            icon={icons.search}
+            message={`${t.noMatches}. ${t.noMatchesHint}`}
+            action={search ? { label: t.clearSearch, onClick: () => setSearch('') } : undefined}
+          />
+        ) : (
+          <EmptyState icon={icons.whatsapp} message={t.none} action={{ label: t.newChat, icon: <Plus />, onClick: () => setShowStartModal(true) }} />
+        )
+      ) : (
+        <ul className="chats-list__items">
+          {resultPage.items.map(({ record, line }) => {
+            const client = clientOf(record);
+            const advertiser = advertiserOf(record);
+            const officer = officerOf(record);
+            const contact = contactOf(record);
+            const rowKey = line ? `${record.id}:${line.group}` : record.id;
+            // A link without ?line= (a notification, an old bookmark) highlights
+            // the contact's newest per-number chat.
+            const selected = record.id === selectedRecordId
+              && (!line || (urlLine ? line.group === urlLine : rowsOf(record)[0]?.group === line.group));
+            return (
+              <li key={rowKey}>
+                <ChatRow
+                  rowKey={rowKey}
+                  record={record}
+                  line={line}
+                  selected={selected}
+                  advertiserName={advertiser ? ((advertiser.data as Record<string, unknown>).name as string | null) ?? null : null}
+                  officerName={officer ? ((officer.data as Record<string, unknown>).name as string | null) ?? null : null}
+                  displayName={resolveChatDisplayName(record.data as Record<string, unknown>, contact, client, officer)}
+                  isContact={contact !== null}
+                  prefChips={client ? buildClientPrefChips(client.data as Record<string, unknown>, clientsModel, geoNames, isAr) : []}
+                  deviceLabel={
+                    !showDeviceBadges
+                      ? null
+                      : line
+                        ? lineLabels.get(line.group) ?? null
+                        : deviceLabels.get((record.data as Record<string, unknown>).device_id as string) ?? null
+                  }
+                  onClick={() => {
+                    lastOpenedRow = rowKey;
+                    navigate(chatPath(chatsBase, record.id, line?.group));
+                  }}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+
+  const tabs: { key: ChatTab; label: string; count: number }[] = [
+    { key: 'all', label: t.all, count: countRows(searched) },
+    { key: 'clients', label: t.clients, count: countRows(clientChats) },
+    ...(advertisersModel ? [{ key: 'advertisers' as const, label: t.advertisers, count: countRows(advertiserChats) }] : []),
+    ...(hasOperationsLine ? [{ key: 'operations' as const, label: t.operations, count: countRows(operationsChats) }] : []),
+    { key: 'other', label: t.other, count: countRows(otherChats) },
   ];
 
   return (
     <>
-    {showStartModal && <StartChatModal onClose={() => setShowStartModal(false)} />}
-    <div className="flex flex-col h-full min-h-0">
-      {/* Header — compact on mobile (safe-top clears the notch when installed to
-          the Home Screen), a touch roomier on desktop. */}
-      <div className="safe-top flex items-center gap-2 px-4 pt-2.5 pb-2 md:pt-4 md:pb-3 border-b border-sand/20 shrink-0">
-        <MessageCircle size={18} className="text-copper" />
-        <h2 className="font-bold text-chocolate flex-1">
-          {isAr ? 'المحادثات' : 'Chats'}
-          {lineChats.length > 0 && (
-            <span className="ms-2 text-xs font-normal text-charcoal/50">
-              {countRows(lineChats)}
-            </span>
-          )}
-        </h2>
-        <button
-          onClick={() => setShowStartModal(true)}
-          className="p-2.5 md:p-1.5 rounded-lg text-charcoal/50 hover:text-copper hover:bg-cream transition-colors"
-          aria-label={isAr ? 'محادثة جديدة' : 'New chat'}
-          title={isAr ? 'محادثة جديدة' : 'New chat'}
-        >
-          <Plus size={16} />
-        </button>
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing || !whatsappReadiness.inboundEnabled}
-          className="p-2.5 md:p-1.5 rounded-lg text-charcoal/50 hover:text-copper hover:bg-cream transition-colors"
-          aria-label={isAr ? 'تحديث' : 'Refresh'}
-          title={isAr ? 'تحديث' : 'Refresh'}
-        >
-          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-        </button>
-      </div>
-
-      {/* Number switcher — all numbers, or one (Sales / Operations / Client
-          requests…). Only shown when more than one number is active. */}
-      {lines.length > 1 && (
-        <div
-          className="tab-row items-center gap-1.5 px-3 pt-2 pb-1 shrink-0"
-          role="tablist"
-          aria-label={isAr ? 'رقم الواتساب' : 'WhatsApp number'}
-        >
-          {[
-            { id: null as string | null, label: isAr ? 'كل الأرقام' : 'All numbers', count: totalRows },
-            ...lines.map((d) => ({
-              id: d.device_id as string | null,
-              label: lineLabel(d, isAr),
-              count: lineCounts.get(d.device_id) ?? 0,
-            })),
-          ].map((opt) => {
-            const on = activeLine === opt.id;
-            return (
-              <button
-                key={opt.id ?? 'all'}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                onClick={() => setSelectedLine(opt.id)}
-                className={`shrink-0 whitespace-nowrap text-xs font-semibold rounded-full py-2 md:py-1 px-3 border transition-colors ${
-                  on
-                    ? 'bg-chocolate text-white border-chocolate'
-                    : 'bg-white text-charcoal/70 border-sand/40 hover:border-copper hover:text-copper'
-                }`}
-              >
-                {opt.label}
-                <span className={`ms-1 text-[10px] font-normal ${on ? 'text-white/80' : 'text-charcoal/40'}`}>
-                  {opt.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Search */}
-      <div className="px-3 py-2 shrink-0 border-b border-sand/10">
-        <div className="relative">
-          <Search size={14} className="absolute top-1/2 -translate-y-1/2 inset-s-3 text-charcoal/40" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={isAr ? 'بحث...' : 'Search…'}
-            className="w-full bg-cream/60 border-0 rounded-lg text-sm py-1.5 ps-8 pe-3 focus:outline-hidden focus:ring-2 focus:ring-copper/30"
-            dir={isAr ? 'rtl' : 'ltr'}
+      {showStartModal && <StartChatModal onClose={() => setShowStartModal(false)} />}
+      <section className="chats-list" aria-labelledby="chats-list-title" dir={standardDirection(language)}>
+        {/* Header — compact on mobile (safe-top clears the notch when installed to the Home Screen). */}
+        <div className="chats-list__head safe-top">
+          <h1 id="chats-list-title" className="chats-list__title">
+            {t.title}
+            {lineChats.length > 0 && <>{' '}<Num className="chats-list__count">{countRows(lineChats)}</Num></>}
+          </h1>
+          <IconButton label={t.newChat} icon={<Plus />} onClick={() => setShowStartModal(true)} />
+          <IconButton
+            label={refreshing ? t.refreshing : t.refresh}
+            icon={<RefreshCw className={refreshing ? 'animate-spin' : ''} />}
+            onClick={handleRefresh}
+            disabled={refreshing || !whatsappReadiness.inboundEnabled}
+            aria-busy={refreshing || undefined}
           />
         </div>
-      </div>
 
-      {/* Tabs: All / Clients / Advertisers / Other */}
-      <div className="flex items-center gap-1 px-3 py-2 shrink-0 border-b border-sand/10">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 text-xs font-semibold rounded-lg py-2 md:py-1.5 px-2 transition-colors ${
-              tab === t.id
-                ? 'bg-copper text-white'
-                : 'bg-cream/60 text-charcoal/60 hover:bg-cream hover:text-charcoal'
-            }`}
-          >
-            {t.label}
-            <span className={`ms-1 text-[10px] font-normal ${tab === t.id ? 'text-white/80' : 'text-charcoal/40'}`}>
-              {t.count}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {/* Open / Closed filter (Clients tab only) */}
-      {tab === 'clients' && (
-        <div className="flex items-center gap-1 px-3 py-1.5 shrink-0 border-b border-sand/10">
-          {clientFilters.map((f) => (
-            <button
-              key={f.id}
-              onClick={() => setClientFilter(f.id)}
-              className={`text-[11px] font-medium rounded-full px-2.5 py-2 md:py-1 whitespace-nowrap transition-colors ${
-                clientFilter === f.id
-                  ? 'bg-copper/15 text-copper font-semibold'
-                  : 'text-charcoal/50 hover:bg-cream hover:text-charcoal'
-              }`}
-            >
-              {f.label}
-              <span className={`ms-1 text-[10px] font-normal ${clientFilter === f.id ? 'text-copper/70' : 'text-charcoal/40'}`}>
-                {f.count}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {visibleRows.length > 50 && <div className="p-2"><CollectionPager pagination={resultPage} isAr={isAr} /></div>}
-      {/* List (scrollable) */}
-      <div className="flex-1 overflow-y-auto min-h-0">
-        {visibleRows.length === 0 && (
-          <div className="p-8 text-center text-xs text-charcoal/40">
-            {search || tab !== 'all'
-              ? (isAr ? 'لا توجد نتائج' : 'No matches')
-              : (isAr ? 'لا توجد محادثات بعد' : 'No conversations yet')}
+        {/* Number switcher — all numbers, or one (Sales / Operations / Client requests…). Only with more than one
+            active number. */}
+        {lines.length > 1 && (
+          <div className="chats-list__lines" role="group" aria-label={t.lines}>
+            {[
+              { id: null as string | null, label: t.allLines, count: totalRows },
+              ...lines.map((d) => ({ id: d.device_id as string | null, label: lineLabel(d, isAr), count: lineCounts.get(d.device_id) ?? 0 })),
+            ].map((opt) => (
+              <FilterChip key={opt.id ?? 'all'} pressed={activeLine === opt.id} onChange={() => setSelectedLine(opt.id)}>
+                {opt.label} <Num>{opt.count}</Num>
+              </FilterChip>
+            ))}
           </div>
         )}
-        {resultPage.items.map(({ record, line }) => {
-          const client = clientOf(record);
-          const advertiser = advertiserOf(record);
-          const officer = officerOf(record);
-          // A link without ?line= (a notification, an old bookmark) highlights
-          // the contact's newest per-number chat.
-          const selected = record.id === selectedRecordId
-            && (!line || (urlLine ? line.group === urlLine : rowsOf(record)[0]?.group === line.group));
-          return (
-            <ChatRow
-              key={line ? `${record.id}:${line.group}` : record.id}
-              record={record}
-              line={line}
-              isAr={isAr}
-              selected={selected}
-              advertiserName={
-                advertiser
-                  ? ((advertiser.data as Record<string, unknown>).name as string | null) ?? null
-                  : null
-              }
-              officerName={
-                officer
-                  ? ((officer.data as Record<string, unknown>).name as string | null) ?? null
-                  : null
-              }
-              displayName={resolveChatDisplayName(record.data as Record<string, unknown>, contactOf(record), client, officer)}
-              isContact={contactOf(record) !== null}
-              prefChips={
-                client
-                  ? buildClientPrefChips(client.data as Record<string, unknown>, clientsModel, geoNames, isAr)
-                  : []
-              }
-              deviceLabel={
-                !showDeviceBadges
-                  ? null
-                  : line
-                    ? lineLabels.get(line.group) ?? null
-                    : deviceLabels.get((record.data as Record<string, unknown>).device_id as string) ?? null
-              }
-              onClick={() => navigate(chatPath(chatsBase, record.id, line?.group))}
-            />
-          );
-        })}
-      </div>
-    </div>
+
+        <div className="chats-list__search">
+          <TextField label={t.search} type="search" value={search} onChange={setSearch} autoComplete="off" />
+        </div>
+
+        <div className="chats-list__tabs">
+          <Tabs
+            label={t.tabs}
+            selectedKey={tab}
+            onChange={(key) => setTab(key as ChatTab)}
+            items={tabs.map((item) => ({
+              key: item.key,
+              label: item.label,
+              count: item.count,
+              content: item.key === tab ? (
+                <>
+                  {/* Open / Waiting / Closed (Clients tab only) */}
+                  {tab === 'clients' && (
+                    <div className="chats-list__filters" role="group" aria-label={t.filter}>
+                      {clientFilters.map((f) => (
+                        <FilterChip key={f.id} pressed={clientFilter === f.id} onChange={() => setClientFilter(f.id)}>
+                          {f.label} <Num>{f.count}</Num>
+                        </FilterChip>
+                      ))}
+                    </div>
+                  )}
+                  {rows}
+                </>
+              ) : null,
+            }))}
+          />
+        </div>
+      </section>
     </>
   );
 }
 
 // ─── Row ───────────────────────────────────────────────────────────
 
-const CHIP_STYLES: Record<ClientPrefChip['kind'], string> = {
-  unit_type: 'bg-copper/10 text-copper',
-  area: 'bg-gold/20 text-chocolate',
-  location: 'bg-charcoal/5 text-charcoal/70',
+const CHIP_TONES: Record<ClientPrefChip['kind'], StatusTone> = {
+  unit_type: 'sand',
+  area: 'sand',
+  location: 'quiet',
 };
 
 function ChatRow({
+  rowKey,
   record,
   line,
-  isAr,
   selected,
   deviceLabel,
   advertiserName,
@@ -591,10 +574,10 @@ function ChatRow({
   prefChips,
   onClick,
 }: {
+  rowKey: string;
   record: AppRecord;
   /** This row's number when the list shows one chat per number. */
   line: ChatLineRow | null;
-  isAr: boolean;
   selected: boolean;
   deviceLabel: string | null;
   advertiserName: string | null;
@@ -604,6 +587,8 @@ function ChatRow({
   prefChips: ClientPrefChip[];
   onClick: () => void;
 }) {
+  const language = useStandardLanguage();
+  const t = TEXT[language];
   const data = record.data as Record<string, unknown>;
   // A saved contact's name is the label — the push name is only the fallback.
   const name = displayName;
@@ -613,136 +598,47 @@ function ChatRow({
   const lastAt = line ? line.last_message_at : ((data.last_message_at as string | null) ?? null);
   const unread = line ? line.unread_count : (typeof data.unread_count === 'number' ? data.unread_count : 0);
   const status = (data.status as string | null) ?? 'active';
-
   const avatarLetter = (name.trim().charAt(0) || '#').toUpperCase();
+  const chips = status === 'resolved' || status === 'archived' || deviceLabel || advertiserName || officerName || isContact || prefChips.length > 0;
 
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`w-full px-3 py-2.5 flex items-start gap-2.5 text-start transition-colors border-b border-sand/10 ${
-        selected
-          ? 'bg-copper/10'
-          : unread > 0
-            ? 'bg-cream/40 hover:bg-cream'
-            : 'hover:bg-cream/50'
-      }`}
+      data-chat-row={rowKey}
+      aria-current={selected ? 'true' : undefined}
+      className={`chats-row${unread > 0 ? ' chats-row--unread' : ''}`}
     >
-      {/* Avatar */}
-      <div
-        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-white font-semibold text-sm ${
-          unread > 0 ? 'bg-copper' : 'bg-charcoal/30'
-        }`}
-      >
-        {avatarLetter}
-      </div>
-
-      {/* Main */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-baseline gap-2">
-          <h3
-            className={`truncate text-sm ${
-              unread > 0 ? 'font-bold text-chocolate' : 'font-semibold text-charcoal'
-            }`}
-          >
-            {name}
-          </h3>
-          <span className="ms-auto text-[10px] text-charcoal/50 shrink-0" dir="ltr">
-            {lastAt ? formatRelative(lastAt, isAr) : ''}
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5 mt-0.5">
-          <p
-            className={`text-xs truncate flex-1 ${
-              unread > 0 ? 'text-charcoal font-medium' : 'text-charcoal/55'
-            }`}
-          >
-            {preview ?? (phone && phone !== name ? phone : '')}
-          </p>
+      <span className={`chats-avatar${unread > 0 ? ' chats-avatar--unread' : ''}`} aria-hidden="true">{avatarLetter}</span>
+      <span className="chats-row__main">
+        <span className="chats-row__top">
+          <span className="chats-row__name" dir="auto">{name}</span>
+          <span className="chats-row__time"><Num>{lastAt ? listTime(lastAt, language) : ''}</Num></span>
+        </span>
+        <span className="chats-row__bottom">
+          <span className="chats-row__preview" dir="auto">{preview ?? (phone && phone !== name ? phone : '')}</span>
           {unread > 0 && (
-            <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-copper text-white text-[10px] font-bold px-1.5 shrink-0">
-              {unread > 99 ? '99+' : unread}
+            <span className="chats-row__unread">
+              <span className="standard-visually-hidden">{t.unread(unread)}</span>
+              <bdi dir="ltr">{unread > 99 ? '99+' : unread}</bdi>
             </span>
           )}
-        </div>
-        {(status === 'resolved' || status === 'archived' || deviceLabel || advertiserName || officerName || isContact || prefChips.length > 0) && (
-          <div className="flex items-center gap-1 mt-1 flex-wrap">
-            {isContact && (
-              <span className="text-[9px] font-medium px-1.5 py-0.5 rounded-sm bg-charcoal/8 text-charcoal/70">
-                {/* The contact's name is the row title now — this only says
-                    what kind of number it is. */}
-                {isAr ? 'جهة اتصال' : 'Contact'}
-              </span>
-            )}
-            {officerName && (
-              <span
-                className="text-[9px] font-medium px-1.5 py-0.5 rounded-sm bg-copper/10 text-copper truncate max-w-[180px]"
-                title={officerName}
-              >
-                {/* The officer's name is the row title now — this says what kind
-                    of number it is (a project coordinator we notify). */}
-                {isAr ? 'مسؤول مشروع' : 'Project officer'}
-              </span>
-            )}
-            {advertiserName && (
-              <span
-                className="text-[9px] font-medium px-1.5 py-0.5 rounded-sm bg-gold/20 text-chocolate truncate max-w-[180px]"
-                title={advertiserName}
-              >
-                {isAr ? 'معلن · ' : 'Advertiser · '}
-                {advertiserName}
-              </span>
-            )}
-            {status === 'resolved' && (
-              <span className="text-[9px] font-medium text-charcoal/50 px-1.5 py-0.5 rounded-sm bg-charcoal/5">
-                {isAr ? 'محلول' : 'Resolved'}
-              </span>
-            )}
-            {status === 'archived' && (
-              <span className="text-[9px] font-medium text-charcoal/50 px-1.5 py-0.5 rounded-sm bg-charcoal/5">
-                {isAr ? 'مؤرشف' : 'Archived'}
-              </span>
-            )}
+        </span>
+        {chips && (
+          <span className="chats-row__chips">
+            {/* The contact's or officer's name is the row title now — these only say what kind of number it is. */}
+            {isContact && <StatusChip tone="quiet">{t.contact}</StatusChip>}
+            {officerName && <StatusChip tone="sand">{t.officer}</StatusChip>}
+            {advertiserName && <StatusChip tone="sand" className="chats-chip--clip">{t.advertiser}{advertiserName}</StatusChip>}
+            {status === 'resolved' && <StatusChip tone="quiet">{t.resolved}</StatusChip>}
+            {status === 'archived' && <StatusChip tone="quiet">{t.archived}</StatusChip>}
             {prefChips.map((chip) => (
-              <span
-                key={chip.key}
-                className={`text-[9px] font-medium px-1.5 py-0.5 rounded-sm truncate max-w-[160px] ${CHIP_STYLES[chip.kind]}`}
-                title={chip.text}
-              >
-                {chip.text}
-              </span>
+              <StatusChip key={chip.key} tone={CHIP_TONES[chip.kind]} className="chats-chip--clip">{chip.text}</StatusChip>
             ))}
-            {deviceLabel && (
-              <span className="text-[9px] font-medium text-copper/80 px-1.5 py-0.5 rounded-sm bg-copper/10 truncate max-w-[100px]">
-                {deviceLabel}
-              </span>
-            )}
-          </div>
+            {deviceLabel && <StatusChip tone="quiet" className="chats-chip--clip">{deviceLabel}</StatusChip>}
+          </span>
         )}
-      </div>
+      </span>
     </button>
   );
-}
-
-function formatRelative(iso: string, isAr: boolean): string {
-  try {
-    const d = new Date(iso);
-    const now = new Date();
-    const sameDay = d.toDateString() === now.toDateString();
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    const isYesterday = d.toDateString() === yesterday.toDateString();
-    if (sameDay) {
-      return new Intl.DateTimeFormat(isAr ? 'ar-SA' : 'en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-      }).format(d);
-    }
-    if (isYesterday) return isAr ? 'أمس' : 'Yest';
-    return new Intl.DateTimeFormat(isAr ? 'ar-SA' : 'en-US', {
-      day: 'numeric',
-      month: 'short',
-    }).format(d);
-  } catch {
-    return '';
-  }
 }

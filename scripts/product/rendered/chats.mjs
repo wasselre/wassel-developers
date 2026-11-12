@@ -1,0 +1,463 @@
+#!/usr/bin/env node
+/*
+ * Rendered check for the WhatsApp inbox (Chats) on the design standard, on sample data only. Starts its own Vite on a
+ * free port bound to 127.0.0.1, opens design-standard-chats-preview.html at 390×844 and 1366×900 in Arabic and
+ * English, and checks: one main button per state, tap sizes (44 on a phone, 40 on a computer), no sideways scroll,
+ * contrast and text sizes, no cut-off text, no browser dropdown or date box, Latin digits, no request to another
+ * origin, /api or /rest, and the key flows: the list's tabs, search and client filter; opening a conversation (its
+ * title takes focus, C2) and back to the list (system back, C1, focus on the row); sending a message; a failed send in
+ * words with its retry; the conversation's status in the standard pop-up; the template page's errors, refusal (C3)
+ * and save (the saved form replaces its entry, C1); log interaction; schedule; the template picker; the project
+ * message generator; register in portal (start, code, done); and the states. Exits 1 on failure.
+ * CHATS_PHONE_WIDTH (or DESIGN_PHONE_WIDTH) tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=6 slows the CPU as
+ * a slow CI machine would.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const PREVIEW = '/design-standard-chats-preview.html';
+const SOURCE = '/src/dev/screens/chats/preview.tsx';
+const PHONE_WIDTH = Number(process.env.CHATS_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
+const isPhone = (width) => width < 768;
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ].find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') { server.close(); reject(new Error('Could not allocate a port')); return; }
+      server.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(SOURCE);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (spawnError) { child.kill('SIGTERM'); throw spawnError; }
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    if (await servesPreview(`${origin}${PREVIEW}`)) return { child, origin };
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the Chats preview within 30 seconds');
+}
+
+async function open(page, origin, width, query = '') {
+  await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast, no cut-off text, no browser boxes and Latin digits. */
+async function checkBasics(page, label, width, expectedMain) {
+  await settle(page, label);
+  // P1.2: one main button per screen state; an open pop-up is its own state (the page under it is dimmed).
+  const dialog = page.locator('[role="dialog"][aria-modal="true"]');
+  const scope = await dialog.count() ? dialog.last() : page;
+  const mainCount = await scope.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const phone = isPhone(width);
+  const controls = await page.locator('button, a[href], label.standard-file-input').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    if (element.closest('.design-chats__note')) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 40) || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (phone ? 44 : 0) || c.height < (phone ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll ${overflow.page} > ${overflow.viewport}`);
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => {
+      const n = value.match(/[\d.]+/g)?.map(Number) || [];
+      return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 };
+    };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => {
+      const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+    };
+    const visible = (element) => {
+      for (let e = element; e; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+      }
+      return true;
+    };
+    const backgroundFor = (element) => {
+      const layers = [];
+      for (let e = element; e; e = e.parentElement) layers.push(parse(getComputedStyle(e).backgroundColor));
+      let background = { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+      return background;
+    };
+    // Only what is on top: text under an open pop-up's dimmed backdrop is not read.
+    const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(dialog ?? document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim();
+      const element = node.parentElement;
+      if (!text || !element || !visible(element) || element.closest('script, style, noscript, option')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(element);
+      let opacity = 1;
+      for (let e = element; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+      const background = backgroundFor(element);
+      const fg = parse(style.color);
+      fg.a *= opacity;
+      const a = lum(over(fg, background));
+      const b = lum(background);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize);
+      const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5;
+      checked += 1;
+      if (size < 13) failures.push({ text: text.slice(0, 40), size });
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  // C6: each chip and button is measured against its own box.
+  const cut = await page.locator('.standard-button, .standard-status-chip:not(.chats-chip--clip), .standard-filter-chip, .standard-tabs__tab, .chats-day')
+    .evaluateAll((elements) => elements.filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && element.scrollWidth > element.clientWidth + 1;
+    }).map((element) => element.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: cut-off text ${[...new Set(cut)].slice(0, 5).join(' | ')}`);
+  // Sales' MainProjectInterest (not this screen's file) still draws its own select; listed as later work.
+  if (await page.locator('select:not(.app-project-interest select), input[type="date"], input[type="datetime-local"], input[type="time"]').count()) {
+    throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  }
+  if (/[٠-٩۰-۹]/.test(await page.locator('body').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return `one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked})`;
+}
+
+const rowsCount = (page) => page.locator('[data-chat-row]:visible').count();
+const until = (page, fn, arg, label) => page.waitForFunction(fn, arg, { timeout: 15000 }).catch(() => { throw new Error(label); });
+
+/** The list: tabs, search, the clients' filter, then a conversation and back (C1, C2), sending, a failed send, status. */
+async function checkInbox(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const phone = isPhone(width);
+  const label = `chats-inbox-${width}-${lang}`;
+  await open(page, origin, width, ar ? '' : '?lang=en');
+  await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  if (await page.locator('h1:visible').count() !== 1) throw new Error(`${label}: expected one visible h1`);
+  if (await page.locator('.chats-split').getAttribute('dir') !== (ar ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
+  if (await rowsCount(page) !== 5) throw new Error(`${label}: expected 5 chats, found ${await rowsCount(page)}`);
+  const basics = await checkBasics(page, label, width, 0);
+  if (!ar) {
+    for (const text of ['Chats', 'Search chats', 'All', 'Clients', 'Other']) {
+      if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
+    }
+    console.log(`ok ${label}: English, LTR, ${basics}`);
+    return;
+  }
+  // Latin digits and the overflowing unread count reads «99+», never reversed.
+  if (!(await page.locator('.chats-row__unread').last().textContent()).includes('99+')) throw new Error(`${label}: the unread count does not read 99+`);
+
+  // Search covers names, phones and previews.
+  await page.getByRole('searchbox', { name: 'بحث في المحادثات' }).fill('نورة');
+  await until(page, () => document.querySelectorAll('[data-chat-row]').length === 1, undefined, `${label}: search did not narrow the list`);
+  await page.getByRole('searchbox', { name: 'بحث في المحادثات' }).fill('');
+  await until(page, () => document.querySelectorAll('[data-chat-row]').length === 5, undefined, `${label}: clearing the search did not bring the list back`);
+
+  // Tabs: Clients, then «بانتظار الرد» holds the client whose task waits on the customer.
+  await page.getByRole('tab', { name: /العملاء/ }).click();
+  await page.getByRole('button', { name: /بانتظار الرد/ }).click();
+  await until(page, () => document.querySelectorAll('[data-chat-row]').length === 1 && document.querySelector('[data-chat-row]').textContent.includes('نورة'), undefined, `${label}: «بانتظار الرد» does not show Noura only`);
+  await page.getByRole('button', { name: /مغلقة/ }).click();
+  await until(page, () => document.querySelectorAll('[data-chat-row]').length === 1 && document.querySelector('[data-chat-row]').textContent.includes('عبدالله'), undefined, `${label}: «مغلقة» does not show the resolved chat`);
+  await page.getByRole('button', { name: /مفتوحة/ }).click();
+  await page.getByRole('tab', { name: /الكل/ }).click().catch(async () => {
+    // On a phone «الكل» may sit in «المزيد».
+    await page.getByRole('button', { name: /المزيد/ }).click();
+    await page.getByRole('dialog').getByRole('tab', { name: /الكل/ }).click();
+  });
+  await until(page, () => document.querySelectorAll('[data-chat-row]').length === 5, undefined, `${label}: «الكل» does not list every chat`);
+
+  // Open Sara's conversation: the title takes focus (C2).
+  await page.locator('[data-chat-row]', { hasText: 'سارة' }).click();
+  await page.locator('.chats-head__name').waitFor({ state: 'visible' });
+  await until(page, () => document.activeElement?.classList.contains('chats-head__name'), undefined, `${label}: the conversation title did not take focus`);
+  const convo = await checkBasics(page, `${label}-conversation`, width, 1);
+  if (await page.locator('h1:visible').count() !== 1) throw new Error(`${label}: the conversation has more than one visible h1`);
+  if (!(await page.locator('.chats-head__meta').textContent()).includes('050 000 0001')) throw new Error(`${label}: the phone is not written as 050 000 0001`);
+  if (!(await page.locator('.chats-task').textContent()).match(/متأخرة/)) throw new Error(`${label}: the late task does not say how late`);
+  if (!(await page.locator('.chats-day').first().textContent()).includes('أمس')) throw new Error(`${label}: the first day is not «أمس»`);
+
+  // A failed send says why in words and goes out again on «إعادة المحاولة».
+  const failed = page.locator('.chats-bubble--failed');
+  if (!(await failed.textContent()).includes('مضى أكثر من 24 ساعة')) throw new Error(`${label}: the failed send does not say why`);
+  await failed.getByRole('button', { name: 'إعادة المحاولة' }).click();
+  await failed.waitFor({ state: 'detached' });
+
+  // Sending: the box clears at once and the message is in the thread.
+  const box = page.getByRole('textbox', { name: 'نص الرسالة' });
+  await box.fill('رسالة تجريبية من الفحص');
+  await page.getByRole('button', { name: 'إرسال', exact: true }).click();
+  await page.locator('.chats-bubble--out', { hasText: 'رسالة تجريبية من الفحص' }).waitFor({ state: 'visible' });
+  if (await box.inputValue() !== '') throw new Error(`${label}: the box was not cleared after sending`);
+
+  // The project message's actions: details, add to options and units, with the client linked.
+  const strip = page.locator('.chats-bubble__actions').first();
+  if (await strip.getByRole('button').count() !== 3) throw new Error(`${label}: the project message does not have its three actions`);
+
+  // Status in the standard pop-up: archive, then active again.
+  if (phone) await page.getByRole('button', { name: 'إجراءات العميل والمشاريع' }).click();
+  else await page.getByRole('button', { name: 'حالة المحادثة' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-sheet`, width, 0);
+  await sheet.getByRole('radio', { name: 'مؤرشف' }).click();
+  await sheet.waitFor({ state: 'detached' });
+  await page.locator('.chats-head .standard-status-chip', { hasText: 'مؤرشف' }).waitFor({ state: 'visible' });
+  if (phone) await page.getByRole('button', { name: 'إجراءات العميل والمشاريع' }).click();
+  else await page.getByRole('button', { name: 'حالة المحادثة' }).click();
+  await page.getByRole('dialog').getByRole('radio', { name: 'نشط' }).click();
+  await page.locator('.chats-head .standard-status-chip', { hasText: 'نشط' }).waitFor({ state: 'visible' });
+
+  // C1: the system back returns to the list (phone: the list shows again); C2: focus goes back to the row.
+  await page.goBack();
+  await until(page, () => /\/model\/chats$/.test(window.location.pathname), undefined, `${label}: back did not return to the list`);
+  await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  await until(page, () => !!document.activeElement?.closest('[data-chat-row]') && document.activeElement.textContent.includes('سارة'), undefined, `${label}: focus did not return to Sara's row`);
+  if (phone) {
+    // The in-page back says where it goes and goes there.
+    await page.locator('[data-chat-row]', { hasText: 'نورة' }).click();
+    await page.getByRole('button', { name: 'رجوع: المحادثات' }).click();
+    await page.locator('[data-chat-row]').first().waitFor({ state: 'visible' });
+  }
+  console.log(`ok ${label}: ${basics}; tabs, search and client filter; the conversation's title takes focus and back returns to the row; sending; a failed send in words with retry; status in the pop-up; ${convo}`);
+}
+
+/** The template page: errors under their boxes, a refusal in view (C3), the save replaces the page (C1). */
+async function checkTemplatePage(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const label = `chats-template-${width}-${lang}`;
+  await open(page, origin, width, `?screen=template&record=project${ar ? '' : '&lang=en'}`);
+  await page.locator('h1', { hasText: 'واحة النرجس' }).first().waitFor({ state: 'visible' });
+  const basics = await checkBasics(page, label, width, 1);
+  if (!ar) {
+    for (const text of ['Template name', 'Arabic body', 'English body', 'Message images (sent after the text)', 'Generate project messages']) {
+      if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
+    }
+    console.log(`ok ${label}: English, LTR, ${basics}`);
+    return;
+  }
+  if (await page.locator('.chats-gallery__image').count() !== 2) throw new Error(`${label}: the project template's two images are not shown`);
+  // A new template: an empty save shows every error at once.
+  await open(page, origin, width, '?screen=template');
+  await page.getByRole('textbox', { name: /اسم القالب/ }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'حفظ', exact: true }).click();
+  await page.locator('.standard-field__error', { hasText: 'الاسم مطلوب' }).waitFor({ state: 'visible' });
+  await page.locator('.standard-field__error', { hasText: 'يجب إدخال نص أو مرفق على الأقل' }).waitFor({ state: 'visible' });
+  // A refused save: the banner is in view and focused, the typing stays (C3).
+  await open(page, origin, width, '?screen=template&fail=save');
+  await page.getByRole('textbox', { name: /اسم القالب/ }).fill('قالب الفحص');
+  await page.getByRole('textbox', { name: 'النص العربي' }).fill('نص الفحص');
+  await page.getByRole('button', { name: 'حفظ', exact: true }).click();
+  const banner = page.locator('.standard-failure-banner');
+  await banner.waitFor({ state: 'visible' });
+  if (!(await banner.textContent()).includes('البيانات المرسلة غير صحيحة')) throw new Error(`${label}: the refusal is not in plain words`);
+  await until(page, () => !!document.activeElement?.closest('.chats-page__failure'), undefined, `${label}: the refusal did not take focus`);
+  const inView = await banner.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+  if (!inView) throw new Error(`${label}: the refusal is not in view`);
+  if (await page.getByRole('textbox', { name: /اسم القالب/ }).inputValue() !== 'قالب الفحص') throw new Error(`${label}: the refusal lost the typing`);
+  // A saved template: «تم الحفظ» on the button, then the templates page replaces this one (C1).
+  await open(page, origin, width, '?screen=template');
+  const before = await page.evaluate(() => history.length);
+  await page.getByRole('textbox', { name: /اسم القالب/ }).fill('قالب الفحص');
+  await page.getByRole('textbox', { name: 'النص العربي' }).fill('نص الفحص');
+  await page.getByRole('button', { name: 'حفظ', exact: true }).click();
+  await page.locator('[data-result="saved"]').first().waitFor({ state: 'attached' });
+  await until(page, () => !window.location.pathname.includes('/model/chat_templates/'), undefined, `${label}: the saved form did not leave`);
+  if (await page.evaluate(() => history.length) !== before) throw new Error(`${label}: the saved form added a history entry instead of replacing its own`);
+  // Delete asks first and says what is lost (P3.2), never the browser's box.
+  await open(page, origin, width, '?screen=template&record=contact');
+  await page.getByRole('button', { name: 'حذف', exact: true }).click();
+  const confirm = page.getByRole('dialog');
+  await confirm.waitFor({ state: 'visible' });
+  if (!(await confirm.textContent()).includes('ولن يظهر في اختيار القوالب')) throw new Error(`${label}: delete does not say what is lost`);
+  await confirm.getByRole('button', { name: 'حذف القالب' }).click();
+  await until(page, () => !window.location.pathname.includes('/model/chat_templates/'), undefined, `${label}: delete did not leave the page`);
+  console.log(`ok ${label}: ${basics}; every error at once; a refusal in plain words, in view and focused with the typing kept; saved on the button then replaced; delete asks with what is lost`);
+}
+
+async function checkPopups(page, origin, width) {
+  const label = `chats-popups-${width}`;
+  // Log interaction: the outcome is asked for under its choices; one main button.
+  await open(page, origin, width, '?screen=log');
+  const log = page.getByRole('dialog');
+  await log.waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-log`, width, 1);
+  await log.getByRole('button', { name: 'تسجيل وتحريك العميل' }).click();
+  await log.locator('.standard-field__error', { hasText: 'اختر نتيجة التواصل' }).waitFor({ state: 'visible' });
+
+  // Schedule: a quick time confirms a moment in the future; the custom time is the standard picker.
+  await open(page, origin, width, '?screen=schedule');
+  const schedule = page.getByRole('dialog');
+  await schedule.waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-schedule`, width, 1);
+  await schedule.getByRole('button', { name: /بعد ساعة/ }).click();
+  const scheduled = await page.evaluate(() => window.__scheduled);
+  if (!scheduled || new Date(scheduled).getTime() < Date.now() + 50 * 60_000) throw new Error(`${label}: «بعد ساعة» did not schedule an hour ahead (${scheduled})`);
+
+  // The template picker: a two-language template asks which language, then inserts it.
+  await open(page, origin, width, '?screen=picker');
+  const picker = page.getByRole('dialog');
+  await picker.waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-picker`, width, 0);
+  await picker.getByRole('button', { name: /واحة النرجس/ }).click();
+  await picker.locator('.chats-template--choosing').getByRole('button', { name: 'العربية', exact: true }).click();
+  const picked = await page.evaluate(() => window.__picked);
+  if (!picked?.body?.includes('واحة النرجس') || picked.imageFileIds?.length !== 2) throw new Error(`${label}: the picked template did not carry its body and images`);
+  await open(page, origin, width, '?screen=picker');
+  await page.getByRole('dialog').getByRole('button', { name: 'إضافة قالب جديد' }).click();
+  await checkBasics(page, `${label}-picker-new`, width, 1);
+  await page.getByRole('dialog').getByRole('button', { name: 'حفظ القالب' }).click();
+  await page.getByRole('dialog').locator('.standard-field__error', { hasText: 'الاسم مطلوب' }).waitFor({ state: 'visible' });
+
+  // The project message generator: pick, generate, save one.
+  await open(page, origin, width, '?screen=generator');
+  const generator = page.getByRole('dialog');
+  await generator.waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-generator`, width, 1);
+  await generator.getByRole('checkbox', { name: /واحة النرجس/ }).check();
+  await generator.getByRole('button', { name: 'توليد (1)' }).click();
+  const card = generator.locator('.chats-card').first();
+  await until(page, () => (document.querySelector('[role="dialog"] .chats-card textarea')?.value ?? '').length > 0, undefined, `${label}: the message was not composed`);
+  await card.getByRole('button', { name: 'حفظ', exact: true }).click();
+  await card.locator('.standard-status-chip', { hasText: 'محفوظ' }).waitFor({ state: 'visible' });
+
+  // Register in portal: start, the portal asks for a code, the code is sent, the run is done.
+  await open(page, origin, width, '?screen=portal');
+  const portal = page.getByRole('dialog');
+  await portal.getByRole('radio', { name: /بوابة المطور/ }).waitFor({ state: 'visible' });
+  await checkBasics(page, `${label}-portal`, width, 1);
+  await portal.getByRole('textbox', { name: /اسم العميل/ }).fill('');
+  if (!(await portal.textContent()).includes('أكمل الحقول المطلوبة: اسم العميل')) throw new Error(`${label}: start does not say which field is missing`);
+  await portal.getByRole('textbox', { name: /اسم العميل/ }).fill('سارة القحطاني (تجريبي)');
+  await portal.getByRole('button', { name: 'ابدأ التسجيل' }).click();
+  await portal.getByRole('textbox', { name: 'الرمز' }).waitFor({ state: 'visible', timeout: 20000 });
+  await portal.getByRole('textbox', { name: 'الرمز' }).fill('١٢٣٤');
+  if (await portal.getByRole('textbox', { name: 'الرمز' }).inputValue() !== '1234') throw new Error(`${label}: Arabic-Indic digits in the code were not made Latin`);
+  await portal.getByRole('button', { name: 'إرسال الرمز' }).click();
+  await portal.locator('.standard-status-chip', { hasText: 'تم التسجيل' }).waitFor({ state: 'visible', timeout: 20000 });
+  await checkBasics(page, `${label}-portal-done`, width, 1);
+  // A refusal is not a connection error (wave 2 lesson 3).
+  await open(page, origin, width, '?screen=portal&fail=act');
+  const refusal = page.getByRole('dialog').locator('.standard-failure-banner');
+  await refusal.waitFor({ state: 'visible' });
+  if (!(await refusal.textContent()).includes('ليست لديك صلاحية')) throw new Error(`${label}: the portal's refusal is not in its own words`);
+  console.log(`ok ${label}: log interaction asks for the outcome; schedule an hour ahead; the picker asks the language and carries images; a new template's errors; the generator saves; the portal run with a code to done; a refusal in its own words`);
+}
+
+const STATES = [
+  { query: '?status=loading', main: 0, ready: (page) => page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' }) },
+  { query: '?status=empty', main: 1, ready: (page) => page.locator('.standard-state--empty').first().waitFor({ state: 'visible' }) },
+  { query: '?status=failed&open=client', main: 1, ready: (page) => page.locator('.chats-thread .standard-failure-banner').waitFor({ state: 'visible' }) },
+  { query: '?screen=template&status=loading', main: 0, ready: (page) => page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'attached' }) },
+  { query: '?screen=template&status=failed', main: 0, ready: (page) => page.locator('.standard-state--failed').waitFor({ state: 'visible' }) },
+];
+
+async function checkStates(page, origin, width) {
+  for (const state of STATES) {
+    const label = `chats-state-${width}-${state.query}`;
+    await open(page, origin, width, state.query);
+    await state.ready(page);
+    if (state.query === '?status=empty' && !(await page.locator('button[data-tone="main"]:visible').textContent()).includes('محادثة جديدة')) {
+      throw new Error(`${label}: the empty list does not offer «محادثة جديدة»`);
+    }
+    console.log(`ok ${label}: ${await checkBasics(page, label, width, state.main)}`);
+  }
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED Chats rendered checks: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let child = null;
+  let browser = null;
+  try {
+    const server = await startServer();
+    child = server.child;
+    browser = await chromium.launch({ executablePath, headless: true });
+    // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
+    const { page } = await openSteadyPage(browser);
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    for (const width of [PHONE_WIDTH, 1366]) {
+      for (const lang of ['ar', 'en']) await checkInbox(page, server.origin, width, lang);
+      for (const lang of ['ar', 'en']) await checkTemplatePage(page, server.origin, width, lang);
+      await checkPopups(page, server.origin, width);
+      await checkStates(page, server.origin, width);
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok chats preview: no request to another origin, /api or /rest');
+    console.log('Chats rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (child) child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL Chats rendered checks: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

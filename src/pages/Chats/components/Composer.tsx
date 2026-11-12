@@ -1,6 +1,6 @@
 import { whatsappReadiness } from '@/lib/whatsappReadiness';
 import { useState, useRef, useEffect, useMemo, useCallback, type KeyboardEvent } from 'react';
-import { Send, Loader2, Paperclip, X, Image as ImageIcon, FileText, Video, Mic, MessageSquare, Clock, Play, ChevronLeft, ChevronRight, AlertCircle, RotateCcw } from 'lucide-react';
+import { Send, Paperclip, X, Image as ImageIcon, FileText, Video, Mic, MessageSquare, Clock, Play, ChevronLeft, ChevronRight } from 'lucide-react';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
 import { uploadLocalFile, listScheduledMessages, cancelScheduledMessage } from '@/lib/haberchat/client';
@@ -18,6 +18,51 @@ import TemplatePickerModal from './TemplatePickerModal';
 import SchedulePopover, { formatScheduleTime } from './SchedulePopover';
 import type { ResolvedConversationIdentity } from '../lib/conversationIdentity';
 import type { ChatMessage, ScheduledChatMessage } from '@/types';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { fileSize } from './chatFormat';
+import { failureWords } from './failureWords';
+import './chats.css';
+
+type NoticeTone = 'success' | 'error' | 'info';
+interface Notice { id: number; text: string; tone: NoticeTone }
+
+/**
+ * Results of the composer's own actions are said in a line inside the composer, not a message over the screen: on a
+ * phone a toast covers the composer itself (wave 2 rule 6). A result that lands after the person left the chat
+ * (a background send) still reaches them through the app's message instead.
+ */
+function useComposerNotice() {
+  const addToast = useAppStore((s) => s.addToast);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const mounted = useRef(true);
+  const next = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const notify = useCallback((text: string, tone: NoticeTone) => {
+    if (mounted.current) setNotice({ id: ++next.current, text, tone });
+    else addToast(text, tone);
+  }, [addToast]);
+  return { notice, notify, clear: () => setNotice(null) };
+}
+
+function NoticeLine({ notice, isAr, onClose }: { notice: Notice | null; isAr: boolean; onClose: () => void }) {
+  // The line is always there for screen readers (role=status announces each new text).
+  return (
+    <div className="chats-composer__notice-slot" role="status" aria-live="polite">
+      {notice && notice.tone !== 'error' && (
+        <p key={notice.id} className={`chats-composer__notice chats-composer__notice--${notice.tone}`}>
+          <span className="chats-composer__notice-text"><Num>{notice.text}</Num></span>
+          <IconButton label={isAr ? 'إخفاء' : 'Dismiss'} icon={<X />} onClick={onClose} />
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * Composer — textarea + attach + templates + send. Supports two kinds
@@ -41,6 +86,11 @@ import type { ChatMessage, ScheduledChatMessage } from '@/types';
  *    conversation on screen. Each dispatch CAPTURES that identity, so a
  *    resolution (or a chat switch) landing later can never re-target a send
  *    that is already on its way.
+ *
+ * Design standard: the send button is the conversation's one main button (P1.2) and stays live while earlier sends
+ * travel (its busy state is per message, in the thread); attach, templates and schedule are icon buttons with names
+ * (B5.2); the box has a label (P7.7); results are said inline (useComposerNotice); a failure that never reached the
+ * thread is a red banner with «استعادة» in plain words (P5.3, W4).
  */
 
 type LocalAttachment = { kind: 'local'; file: File };
@@ -83,7 +133,7 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
   const chatWid = identity.chatWid;
   const isAr = useAppStore((s) => s.language === 'ar');
   const sendChatMessage = useAppStore((s) => s.sendChatMessage);
-  const addToast = useAppStore((s) => s.addToast);
+  const { notice, notify: addToast, clear: clearNotice } = useComposerNotice();
 
   // Draft restore is SYNCHRONOUS for text (lazy initial state) so a saved draft
   // paints on first render — no flash of an empty box before it appears.
@@ -399,11 +449,10 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
         setScheduledRefreshKey((k) => k + 1);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
       console.error('[composer] send failed:', err);
       if (!reachedThread) {
-        addToast(msg, 'error');
-        parkUnsent(snapshot, msg);
+        // The parked banner says it; no second message (P5.3).
+        parkUnsent(snapshot, failureWords(err, isAr));
       }
     }
   };
@@ -514,54 +563,44 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
           onPick={handleTemplatePicked}
         />
       )}
+      {showSchedule && (
+        <SchedulePopover
+          isAr={isAr}
+          onClose={() => setShowSchedule(false)}
+          onConfirm={(iso) => doSend(iso)}
+        />
+      )}
 
       {/* Mobile: edge-to-edge composer pinned at the bottom with a top hairline;
           desktop (md+): the framed, inset card as before. */}
-      <div className="bg-white p-3 flex flex-col gap-2 border-t border-sand/20 md:mt-3 md:rounded-2xl md:border md:shadow-xs">
-        {/* Scheduled messages waiting in Haberchat's queue for THIS chat. */}
+      <div className="chats-composer" dir={isAr ? 'rtl' : 'ltr'}>
+        {/* Scheduled messages waiting in the delivery queue for THIS chat. */}
         {whatsappReadiness.scheduledSendingEnabled && <ScheduledStrip
           deviceId={deviceId}
           phone={chatPhone}
           refreshKey={scheduledRefreshKey}
           isAr={isAr}
+          notify={addToast}
         />}
 
-        {!whatsappReadiness.sendingEnabled && <p className="text-xs text-charcoal/60" role="status">{isAr ? 'الإرسال ينتظر ربط النظام. يمكنك كتابة مسودة؛ لن تُرسل الآن.' : 'Sending awaits the CRM connection. You can write a draft; it will not be sent now.'}</p>}
+        {!whatsappReadiness.sendingEnabled && <p className="chats-composer__off" role="status">{isAr ? 'الإرسال ينتظر ربط النظام. يمكنك كتابة مسودة؛ لن تُرسل الآن.' : 'Sending awaits the CRM connection. You can write a draft; it will not be sent now.'}</p>}
         {/* Composed messages that never reached the thread. Loud, and one
             click from being back in the box — nothing typed is ever lost. */}
-        {unsentDrafts.map((draft) => (
-          <div
+        {unsentDrafts.map((draft, index) => (
+          <FailureBanner
             key={draft.id}
-            className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1.5"
-          >
-            <AlertCircle size={14} className="mt-0.5 shrink-0 text-red-600" />
-            <div className="min-w-0 flex-1 text-xs text-red-800">
-              <div className="font-medium">
-                {isAr ? 'لم تُرسل الرسالة' : 'Message not sent'}
-              </div>
-              <div className="truncate opacity-80">{draft.error}</div>
-              {draft.text && (
-                <div className="mt-0.5 truncate text-charcoal/60" dir="auto">{draft.text}</div>
-              )}
-            </div>
-            <button
-              onClick={() => restoreUnsent(draft)}
-              className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-red-300 px-2 py-1 text-[11px] font-medium text-red-700 transition-colors hover:bg-red-100"
-              type="button"
-            >
-              <RotateCcw size={12} />
-              {isAr ? 'استعادة' : 'Restore'}
-            </button>
-            <button
-              onClick={() => setUnsentDrafts((prev) => prev.filter((d) => d.id !== draft.id))}
-              className="shrink-0 rounded-sm p-1 text-red-500 transition-colors hover:bg-red-100"
-              aria-label={isAr ? 'تجاهل' : 'Dismiss'}
-              type="button"
-            >
-              <X size={12} />
-            </button>
-          </div>
+            message={`${isAr ? 'لم تُرسل الرسالة' : 'Message not sent'}: ${draft.error}${draft.text ? ` — «${draft.text.slice(0, 80)}»` : ''}`}
+            attempt={index + 1}
+            retryLabel={isAr ? 'استعادة' : 'Restore'}
+            closeLabel={isAr ? 'تجاهل' : 'Dismiss'}
+            onRetry={() => restoreUnsent(draft)}
+            onClose={() => setUnsentDrafts((prev) => prev.filter((d) => d.id !== draft.id))}
+          />
         ))}
+        {notice?.tone === 'error' && (
+          <FailureBanner message={notice.text} attempt={notice.id} onClose={clearNotice} />
+        )}
+        <NoticeLine notice={notice} isAr={isAr} onClose={clearNotice} />
 
         {templateAtt && (
           <AttachmentChip attachment={templateAtt} isAr={isAr} onRemove={() => setTemplateAtt(null)} />
@@ -575,54 +614,37 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
         )}
 
         {projectImageFileIds.length > 0 && (
-          <div className="flex items-center gap-2 bg-copper/5 border border-copper/20 rounded-lg px-2 py-1.5">
-            <div className="w-7 h-7 rounded-lg bg-copper/10 flex items-center justify-center shrink-0">
-              <ImageIcon size={14} className="text-copper" />
-            </div>
-            <div className="flex-1 min-w-0 text-xs text-charcoal/70">
-              {isAr
-                ? `سترسل ${projectImageFileIds.length} صورة بعد الرسالة`
-                : `${projectImageFileIds.length} image${projectImageFileIds.length === 1 ? '' : 's'} will be sent after the message`}
-            </div>
-            <button
+          <div className="chats-file chats-file--sand">
+            <span className="chats-file__icon" aria-hidden="true"><ImageIcon /></span>
+            <span className="chats-file__copy">
+              <span className="chats-file__meta">
+                <Num>{isAr
+                  ? `سترسل ${projectImageFileIds.length} صورة بعد الرسالة`
+                  : `${projectImageFileIds.length} image${projectImageFileIds.length === 1 ? '' : 's'} will be sent after the message`}</Num>
+              </span>
+            </span>
+            <IconButton
+              label={isAr ? 'إزالة الصور' : 'Remove images'}
+              icon={<X />}
               onClick={() => { setProjectImageFileIds([]); setProjectId(null); }}
-              className="p-1 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
-              aria-label={isAr ? 'إزالة الصور' : 'Remove images'}
-              type="button"
-            >
-              <X size={14} />
-            </button>
+            />
           </div>
         )}
 
-        <div className="flex items-end gap-2">
+        <div className="chats-composer__row">
           {/* Attach file */}
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="shrink-0 w-9 h-9 rounded-full text-charcoal/60 hover:text-copper hover:bg-cream disabled:text-charcoal/20 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-            aria-label={isAr ? 'إرفاق ملف' : 'Attach file'}
-            title={isAr ? 'إرفاق ملف' : 'Attach file'}
-            type="button"
-          >
-            <Paperclip size={16} />
-          </button>
+          <IconButton label={isAr ? 'إرفاق ملف' : 'Attach file'} icon={<Paperclip />} onClick={() => fileInputRef.current?.click()} />
 
           {/* Templates */}
-          <button
-            onClick={() => setShowPicker(true)}
-            className="shrink-0 w-9 h-9 rounded-full text-charcoal/60 hover:text-copper hover:bg-cream disabled:text-charcoal/20 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-            aria-label={isAr ? 'قوالب' : 'Templates'}
-            title={isAr ? 'قوالب الرسائل' : 'Message templates'}
-            type="button"
-          >
-            <MessageSquare size={16} />
-          </button>
+          <IconButton label={isAr ? 'قوالب الرسائل' : 'Message templates'} icon={<MessageSquare />} onClick={() => setShowPicker(true)} />
 
           <input
             ref={fileInputRef}
             type="file"
             multiple
             className="hidden"
+            aria-label={isAr ? 'إرفاق ملف' : 'Attach file'}
+            tabIndex={-1}
             accept="image/*,video/*,audio/*,.pdf,.docx,.xlsx,.pptx,.zip,.txt"
             onChange={onFilePicked}
           />
@@ -632,50 +654,46 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
+            aria-label={
+              localFiles.length > 0 || templateAtt
+                ? (isAr ? 'تعليق على المرفق (اختياري)' : 'Caption (optional)')
+                : (isAr ? 'نص الرسالة' : 'Message')
+            }
             placeholder={
               localFiles.length > 0 || templateAtt
                 ? (isAr ? 'أضف تعليقًا (اختياري)...' : 'Add a caption (optional)…')
                 : (isAr ? 'اكتب رسالتك...' : 'Type a message…')
             }
             rows={1}
-            className="flex-1 resize-none border-0 bg-transparent px-2 py-2 text-sm text-charcoal placeholder:text-charcoal/40 focus:outline-hidden leading-relaxed"
+            className="chats-composer__input"
             dir="auto"
           />
           {/* Schedule — hand the composed message (incl. any gallery, which
-              is staggered after the text) to Haberchat's delivery queue. */}
-          <div className="relative shrink-0">
-            <button
-              onClick={() => setShowSchedule((v) => !v)}
-              disabled={!canSend || !whatsappReadiness.scheduledSendingEnabled}
-              className="w-9 h-9 rounded-full text-charcoal/60 hover:text-copper hover:bg-cream disabled:text-charcoal/20 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-              aria-label={isAr ? 'جدولة الرسالة' : 'Schedule message'}
-              title={isAr ? 'جدولة الإرسال لوقت لاحق' : 'Schedule for later'}
-              type="button"
-            >
-              <Clock size={16} />
-            </button>
-            {showSchedule && (
-              <SchedulePopover
-                isAr={isAr}
-                onClose={() => setShowSchedule(false)}
-                onConfirm={(iso) => doSend(iso)}
-              />
-            )}
-          </div>
+              is staggered after the text) to the delivery queue. */}
+          {whatsappReadiness.scheduledSendingEnabled && (
+            <IconButton
+              label={isAr ? 'جدولة الرسالة' : 'Schedule message'}
+              icon={<Clock />}
+              onClick={() => setShowSchedule(true)}
+              disabled={!canSend}
+              aria-haspopup="dialog"
+            />
+          )}
 
-          <button
+          {/* No busy spinner here on purpose: in-flight sends are shown
+              per-message in the thread (clock → tick → red warning), and the
+              button must stay live so the next message can go out at once. */}
+          <Button
+            tone="main"
+            className="chats-composer__send"
+            icon={<Send className={isAr ? 'chats-flip' : undefined} />}
             onClick={() => doSend()}
             disabled={!canSend}
-            className="shrink-0 w-10 h-10 rounded-full bg-copper text-white hover:bg-terracotta disabled:bg-charcoal/20 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
-            aria-label={isAr ? 'إرسال' : 'Send'}
             title={isAr ? 'إرسال (Enter)' : 'Send (Enter)'}
-            type="button"
+            aria-label={isAr ? 'إرسال' : 'Send'}
           >
-            {/* No busy spinner here on purpose: in-flight sends are shown
-                per-message in the thread (clock → tick → red warning), and the
-                button must stay live so the next message can go out at once. */}
-            <Send size={16} className={isAr ? 'rotate-180' : ''} />
-          </button>
+            {isAr ? 'إرسال' : 'Send'}
+          </Button>
         </div>
       </div>
     </>
@@ -687,17 +705,35 @@ export default function Composer({ identity }: { identity: ResolvedConversationI
 /** Preserve text drafts even before a send-from device has been linked. */
 export function OfflineChatDraft({ chatWid, isAr }: { chatWid: string; isAr: boolean }) {
   const [text, setText] = useState(() => loadDraftText(chatWid));
-  return <div className="bg-white p-3 border-t border-sand/20 md:rounded-2xl md:border space-y-2">
-    <p className="text-xs text-charcoal/60" role="status">{isAr ? 'الإرسال ينتظر ربط النظام. المسودة محفوظة على هذا الجهاز.' : 'Sending awaits the CRM connection. Your draft is saved on this device.'}</p>
-    <div className="flex items-end gap-2">
-      <textarea aria-label={isAr ? 'مسودة الرسالة' : 'Message draft'} dir="auto" className="form-input flex-1 resize-none" rows={2} value={text} placeholder={isAr ? 'اكتب مسودة…' : 'Write a draft…'} onChange={e => { setText(e.target.value); saveDraftText(chatWid, e.target.value); }} />
-      <button disabled className="h-10 w-10 rounded-full bg-charcoal/20 text-white flex items-center justify-center" aria-label={isAr ? 'إرسال' : 'Send'}><Send size={16} /></button>
+  return (
+    <div className="chats-composer" dir={isAr ? 'rtl' : 'ltr'}>
+      <p className="chats-composer__off" role="status">{isAr ? 'الإرسال ينتظر ربط النظام. المسودة محفوظة على هذا الجهاز.' : 'Sending awaits the CRM connection. Your draft is saved on this device.'}</p>
+      <div className="chats-composer__row">
+        <textarea
+          aria-label={isAr ? 'مسودة الرسالة' : 'Message draft'}
+          dir="auto"
+          className="chats-composer__input"
+          rows={2}
+          value={text}
+          placeholder={isAr ? 'اكتب مسودة…' : 'Write a draft…'}
+          onChange={(e) => { setText(e.target.value); saveDraftText(chatWid, e.target.value); }}
+        />
+        <Button
+          tone="main"
+          className="chats-composer__send"
+          icon={<Send className={isAr ? 'chats-flip' : undefined} />}
+          disabled
+          aria-label={isAr ? 'إرسال' : 'Send'}
+        >
+          {isAr ? 'إرسال' : 'Send'}
+        </Button>
+      </div>
     </div>
-  </div>;
+  );
 }
 
 /**
- * Chips for scheduled messages waiting in Haberchat's queue for this chat.
+ * Chips for scheduled messages waiting in the delivery queue for this chat.
  * Hidden when empty. Each chip shows the delivery time + body preview and
  * cancels with one click (DELETE while still queued).
  */
@@ -706,13 +742,14 @@ function ScheduledStrip({
   phone,
   refreshKey,
   isAr,
+  notify,
 }: {
   deviceId: string | null;
   phone: string | null;
   refreshKey: number;
   isAr: boolean;
+  notify: (text: string, tone: NoticeTone) => void;
 }) {
-  const addToast = useAppStore((s) => s.addToast);
   const [items, setItems] = useState<ScheduledChatMessage[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
@@ -729,7 +766,7 @@ function ScheduledStrip({
         setLoadFailed(false);
       }
     } catch (err) {
-      // Inline (not toast) — this fires on every chat open; a flaky queue
+      // Inline (not a message over the screen) — this fires on every chat open; a flaky queue
       // read shouldn't spam. Still visible + logged, never silent.
       console.error('[ScheduledStrip] failed to load scheduled messages', err);
       if (!signal.cancelled) setLoadFailed(true);
@@ -750,10 +787,9 @@ function ScheduledStrip({
     try {
       await cancelScheduledMessage(id);
       setItems((prev) => prev.filter((m) => m.id !== id));
-      addToast(isAr ? 'أُلغيت الرسالة المجدولة' : 'Scheduled message canceled', 'success');
+      notify(isAr ? 'أُلغيت الرسالة المجدولة' : 'Scheduled message canceled', 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      addToast(msg, 'error');
+      notify(failureWords(err, isAr), 'error');
       // The queue may have already delivered it — re-sync.
       setLocalRefresh((k) => k + 1);
     } finally {
@@ -775,69 +811,55 @@ function ScheduledStrip({
     }
     setCancelingAll(false);
     if (failed > 0) {
-      addToast(
+      notify(
         isAr ? `تعذّر إلغاء ${failed} من الرسائل المجدولة` : `Couldn't cancel ${failed} scheduled message(s)`,
         'error',
       );
       // Some may have already delivered — re-sync with the queue.
       setLocalRefresh((k) => k + 1);
     } else {
-      addToast(isAr ? 'أُلغيت كل الرسائل المجدولة' : 'All scheduled messages canceled', 'success');
+      notify(isAr ? 'أُلغيت كل الرسائل المجدولة' : 'All scheduled messages canceled', 'success');
     }
   };
 
   if (loadFailed) {
     return (
-      <div className="flex items-center gap-2 text-[11px] text-charcoal/50 bg-cream/50 rounded-lg px-2 py-1.5">
-        <Clock size={12} className="shrink-0" />
-        <span className="flex-1">
-          {isAr ? 'تعذر تحميل الرسائل المجدولة' : 'Couldn’t load scheduled messages'}
-        </span>
-        <button
-          onClick={() => setLocalRefresh((k) => k + 1)}
-          className="font-medium text-copper hover:text-terracotta"
-          type="button"
-        >
-          {isAr ? 'إعادة المحاولة' : 'Retry'}
-        </button>
-      </div>
+      <FailureBanner
+        message={isAr ? 'تعذر تحميل الرسائل المجدولة' : 'Couldn’t load scheduled messages'}
+        attempt={localRefresh + 1}
+        onRetry={() => setLocalRefresh((k) => k + 1)}
+        onClose={() => setLoadFailed(false)}
+      />
     );
   }
 
   if (items.length === 0) return null;
 
   const chip = (m: ScheduledChatMessage) => (
-    <div
-      key={m.id}
-      className="flex items-center gap-2 bg-gold/10 border border-gold/30 rounded-lg px-2 py-1.5"
-    >
-      <div className="w-7 h-7 rounded-lg bg-gold/20 flex items-center justify-center shrink-0">
-        <Clock size={13} className="text-chocolate" />
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="text-[11px] font-bold text-chocolate">
+    <div key={m.id} className="chats-file chats-file--sand">
+      <span className="chats-file__icon" aria-hidden="true"><Clock /></span>
+      <span className="chats-file__copy">
+        <span className="chats-file__name">
           {isAr ? 'مجدولة — ' : 'Scheduled — '}
-          {m.deliverAt ? formatScheduleTime(m.deliverAt, isAr) : (isAr ? 'قريبًا' : 'soon')}
-        </div>
-        <div className="text-xs text-charcoal/70 truncate">
+          <Num>{m.deliverAt ? formatScheduleTime(m.deliverAt, isAr) : (isAr ? 'قريبًا' : 'soon')}</Num>
+        </span>
+        <span className="chats-file__meta" dir="auto">
           {m.hasMedia && (
-            <span className="text-charcoal/50 me-1">
-              {isAr ? '📎 مرفق' : '📎 attachment'}
+            <span className="chats-file__tag">
+              <Paperclip aria-hidden="true" className="chats-chip-icon" />
+              {isAr ? 'مرفق' : 'attachment'}
             </span>
           )}
           {m.body ?? ''}
-        </div>
-      </div>
-      <button
+        </span>
+      </span>
+      <IconButton
+        label={isAr ? 'إلغاء الرسالة المجدولة' : 'Cancel scheduled message'}
+        icon={<X />}
         onClick={() => void cancel(m.id)}
         disabled={cancelingId === m.id || cancelingAll}
-        className="p-1 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors shrink-0"
-        aria-label={isAr ? 'إلغاء الرسالة المجدولة' : 'Cancel scheduled message'}
-        title={isAr ? 'إلغاء الجدولة' : 'Cancel'}
-        type="button"
-      >
-        {cancelingId === m.id ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
-      </button>
+        aria-busy={cancelingId === m.id || undefined}
+      />
     </div>
   );
 
@@ -846,52 +868,34 @@ function ScheduledStrip({
   // summary row so the thread stays usable — expandable to a scrollable
   // list, with a cancel-all.
   if (items.length <= 2) {
-    return <div className="flex flex-col gap-1">{items.map(chip)}</div>;
+    return <div className="chats-scheduled">{items.map(chip)}</div>;
   }
 
   const mediaCount = items.filter((m) => m.hasMedia).length;
   const firstAt = items[0]?.deliverAt ?? null;
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2 bg-gold/10 border border-gold/30 rounded-lg px-2 py-1.5">
-        <div className="w-7 h-7 rounded-lg bg-gold/20 flex items-center justify-center shrink-0">
-          <Clock size={13} className="text-chocolate" />
-        </div>
-        <button
-          onClick={() => setExpanded((v) => !v)}
-          className="flex-1 min-w-0 text-start"
-          type="button"
-        >
-          <div className="text-[11px] font-bold text-chocolate">
-            {isAr ? `${items.length} رسائل مجدولة` : `${items.length} scheduled messages`}
-            {mediaCount > 0 && (
-              <span className="text-charcoal/50 font-normal ms-1">
-                {isAr ? `(منها ${mediaCount} مرفق)` : `(${mediaCount} with media)`}
-              </span>
-            )}
-          </div>
-          <div className="text-xs text-charcoal/70 truncate">
+    <div className="chats-scheduled">
+      <div className="chats-file chats-file--sand">
+        <span className="chats-file__icon" aria-hidden="true"><Clock /></span>
+        <span className="chats-file__copy">
+          <span className="chats-file__name">
+            <Num>{isAr ? `${items.length} رسائل مجدولة` : `${items.length} scheduled messages`}</Num>
+            {mediaCount > 0 && <Num> {isAr ? `(منها ${mediaCount} مرفق)` : `(${mediaCount} with media)`}</Num>}
+          </span>
+          <span className="chats-file__meta">
             {isAr ? 'أولها ' : 'First '}
-            {firstAt ? formatScheduleTime(firstAt, isAr) : (isAr ? 'قريبًا' : 'soon')}
-            <span className="text-copper ms-1">{expanded ? (isAr ? '· إخفاء' : '· hide') : (isAr ? '· عرض الكل' : '· show all')}</span>
-          </div>
-        </button>
-        <button
-          onClick={() => void cancelAll()}
-          disabled={cancelingAll}
-          className="shrink-0 text-[11px] font-medium text-charcoal/60 hover:text-red-600 hover:bg-red-50 rounded-sm px-2 py-1 disabled:opacity-50 transition-colors inline-flex items-center gap-1"
-          type="button"
-        >
-          {cancelingAll ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
+            <Num>{firstAt ? formatScheduleTime(firstAt, isAr) : (isAr ? 'قريبًا' : 'soon')}</Num>
+          </span>
+        </span>
+        <Button tone="quiet" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+          {expanded ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض الكل' : 'Show all')}
+        </Button>
+        <Button tone="quiet" icon={<X />} busy={cancelingAll} onClick={() => void cancelAll()}>
           {isAr ? 'إلغاء الكل' : 'Cancel all'}
-        </button>
+        </Button>
       </div>
-      {expanded && (
-        <div className="flex flex-col gap-1 max-h-44 overflow-y-auto pe-0.5">
-          {items.map(chip)}
-        </div>
-      )}
+      {expanded && <div className="chats-scheduled__list">{items.map(chip)}</div>}
     </div>
   );
 }
@@ -899,7 +903,7 @@ function ScheduledStrip({
 /**
  * Compact WhatsApp-style attachment tray: local files render as a row of small
  * square thumbnails side by side (not one big card each). Clicking a thumbnail
- * opens a full preview lightbox; the little × on each removes just that file.
+ * opens a full preview (P9.4: over the page, never leaving it); the × on each removes just that file.
  */
 function AttachmentTray({
   files,
@@ -925,47 +929,41 @@ function AttachmentTray({
   };
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="chats-tray">
       {files.map((f, i) => {
         const kind = tileKind(f);
         const previewable = kind === 'image' || kind === 'video' || kind === 'audio';
         return (
-          <div key={`${f.name}-${f.size}-${i}`} className="relative group">
+          <div key={`${f.name}-${f.size}-${i}`} className="chats-tray__item">
             <button
               type="button"
               onClick={() => previewable && setLightboxIndex(i)}
-              className={`w-16 h-16 rounded-lg border border-sand/50 overflow-hidden bg-charcoal/5 flex items-center justify-center ${previewable ? 'cursor-zoom-in' : 'cursor-default'}`}
+              className="chats-tray__tile"
               title={f.name}
-              aria-label={f.name}
+              aria-label={previewable ? (isAr ? `معاينة ${f.name}` : `Preview ${f.name}`) : f.name}
             >
-              {kind === 'image' && (
-                <img src={urls[i]} alt={f.name} className="w-full h-full object-cover" />
-              )}
+              {kind === 'image' && <img src={urls[i]} alt="" className="chats-tray__media" />}
               {kind === 'video' && (
-                <div className="relative w-full h-full">
+                <span className="chats-tray__video">
                   {/* muted video acts as a poster frame; the icon marks it playable */}
-                  <video src={urls[i]} muted className="w-full h-full object-cover" />
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/25">
-                    <Play size={18} className="text-white" fill="currentColor" />
-                  </div>
-                </div>
+                  <video src={urls[i]} muted className="chats-tray__media" />
+                  <span className="chats-tray__play" aria-hidden="true"><Play fill="currentColor" /></span>
+                </span>
               )}
-              {kind === 'audio' && <Mic size={20} className="text-charcoal/60" />}
+              {kind === 'audio' && <Mic aria-hidden="true" className="chats-tray__icon" />}
               {kind === 'document' && (
-                <div className="flex flex-col items-center gap-0.5 px-1">
-                  <FileText size={18} className="text-charcoal/60" />
-                  <span className="text-[8px] text-charcoal/50 truncate max-w-[56px]">{f.name}</span>
-                </div>
+                <span className="chats-tray__doc">
+                  <FileText aria-hidden="true" className="chats-tray__icon" />
+                  <span className="chats-tray__doc-name">{f.name}</span>
+                </span>
               )}
             </button>
-            <button
-              type="button"
+            <IconButton
+              className="chats-tray__remove"
+              label={isAr ? `إزالة ${f.name}` : `Remove ${f.name}`}
+              icon={<X />}
               onClick={() => onRemove(i)}
-              className="absolute -top-1.5 -inset-e-1.5 w-5 h-5 rounded-full bg-charcoal text-white shadow-sm flex items-center justify-center opacity-90 hover:bg-red-600 transition-colors"
-              aria-label={isAr ? `إزالة ${f.name}` : `Remove ${f.name}`}
-            >
-              <X size={11} />
-            </button>
+            />
           </div>
         );
       })}
@@ -984,7 +982,7 @@ function AttachmentTray({
   );
 }
 
-/** Full-screen preview of one attachment, with prev/next across the set. */
+/** Full-screen preview of one attachment, with prev/next across the set (the standard pop-up, full screen on a phone). */
 function AttachmentLightbox({
   files,
   urls,
@@ -1005,70 +1003,41 @@ function AttachmentLightbox({
   const many = files.length > 1;
 
   useEffect(() => {
+    if (!many) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight') onIndex((index + 1) % files.length);
+      if (e.key === 'ArrowRight') onIndex((index + 1) % files.length);
       else if (e.key === 'ArrowLeft') onIndex((index - 1 + files.length) % files.length);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [index, files.length, onIndex, onClose]);
+  }, [index, files.length, onIndex, many]);
 
   if (!f || !url) return null;
   const kind = f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : f.type.startsWith('audio/') ? 'audio' : 'document';
+  const Previous = isAr ? ChevronRight : ChevronLeft;
+  const Next = isAr ? ChevronLeft : ChevronRight;
 
   return (
-    <div
-      className="fixed inset-0 z-100 bg-black/80 flex items-center justify-center p-4"
-      onClick={onClose}
-      dir={isAr ? 'rtl' : 'ltr'}
-    >
-      <button
-        type="button"
-        onClick={onClose}
-        className="absolute top-4 inset-e-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
-        aria-label={isAr ? 'إغلاق' : 'Close'}
-      >
-        <X size={20} />
-      </button>
-
-      {many && (
-        <>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onIndex((index - 1 + files.length) % files.length); }}
-            className="absolute inset-s-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
-            aria-label={isAr ? 'السابق' : 'Previous'}
-          >
-            <ChevronLeft size={22} />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onIndex((index + 1) % files.length); }}
-            className="absolute inset-e-16 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
-            aria-label={isAr ? 'التالي' : 'Next'}
-          >
-            <ChevronRight size={22} />
-          </button>
-        </>
-      )}
-
-      <div className="max-w-[90vw] max-h-[85vh] flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
-        {kind === 'image' && <img src={url} alt={f.name} className="max-w-[90vw] max-h-[80vh] object-contain rounded-lg" />}
-        {kind === 'video' && <video src={url} controls autoPlay className="max-w-[90vw] max-h-[80vh] rounded-lg bg-black" />}
-        {kind === 'audio' && <audio src={url} controls autoPlay className="w-[80vw] max-w-md" />}
+    <Overlay open onClose={onClose} title={f.name} phonePresentation="full-screen">
+      <div className="chats-lightbox">
+        {kind === 'image' && <img src={url} alt={f.name} className="chats-lightbox__media" />}
+        {kind === 'video' && <video src={url} controls autoPlay className="chats-lightbox__media" />}
+        {kind === 'audio' && <audio src={url} controls autoPlay className="chats-media__audio" aria-label={f.name} />}
         {kind === 'document' && (
-          <div className="bg-white rounded-lg p-8 flex flex-col items-center gap-2">
-            <FileText size={40} className="text-charcoal/60" />
-            <span className="text-sm text-charcoal">{f.name}</span>
+          <div className="chats-lightbox__doc">
+            <FileText aria-hidden="true" />
+            <span>{f.name}</span>
           </div>
         )}
-        <div className="text-white/70 text-xs">
-          {f.name}
-          {many && <span className="ms-2">· {index + 1}/{files.length}</span>}
-        </div>
+        {many && (
+          <div className="chats-lightbox__nav">
+            <IconButton label={isAr ? 'السابق' : 'Previous'} icon={<Previous />} onClick={() => onIndex((index - 1 + files.length) % files.length)} />
+            <Num className="chats-lightbox__count">{`${index + 1}/${files.length}`}</Num>
+            <IconButton label={isAr ? 'التالي' : 'Next'} icon={<Next />} onClick={() => onIndex((index + 1) % files.length)} />
+          </div>
+        )}
       </div>
-    </div>
+    </Overlay>
   );
 }
 
@@ -1108,58 +1077,24 @@ function AttachmentChip({
     return () => URL.revokeObjectURL(url);
   }, [localFile]);
 
-  const sizeLabel = sizeBytes != null
-    ? sizeBytes >= 1024 * 1024
-      ? `${(sizeBytes / 1024 / 1024).toFixed(1)} MB`
-      : `${(sizeBytes / 1024).toFixed(0)} KB`
-    : '';
-
   return (
-    <div className="bg-cream/60 rounded-lg p-2">
-      <div className="flex items-center gap-2">
-        <div className="w-7 h-7 rounded-lg bg-charcoal/5 flex items-center justify-center shrink-0">
-          <Icon size={14} className="text-charcoal/60" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="text-xs font-medium text-charcoal truncate">{name}</div>
-          <div className="text-[10px] text-charcoal/50">
-            {sizeLabel}
-            {attachment.kind === 'template' && (
-              <span className="ms-1 text-copper">· {isAr ? 'من قالب' : 'from template'}</span>
-            )}
-          </div>
-        </div>
-        <button
-          onClick={onRemove}
-          className="p-1 rounded-sm text-charcoal/50 hover:text-red-600 hover:bg-red-50 transition-colors"
-          aria-label={isAr ? 'إزالة المرفق' : 'Remove attachment'}
-          type="button"
-        >
-          <X size={14} />
-        </button>
-      </div>
-
-      {previewUrl && localFile && (
-        <div className="mt-2">
-          {localFile.type.startsWith('image/') && (
-            <img
-              src={previewUrl}
-              alt={name}
-              className="max-h-40 w-auto max-w-full rounded-lg border border-sand/40 object-contain"
-            />
-          )}
-          {localFile.type.startsWith('video/') && (
-            <video
-              src={previewUrl}
-              controls
-              className="max-h-40 w-[260px] max-w-full rounded-lg border border-sand/40 bg-black"
-            />
-          )}
-          {localFile.type.startsWith('audio/') && (
-            <audio src={previewUrl} controls className="w-[260px] max-w-full" />
-          )}
-        </div>
-      )}
+    <div className="chats-file">
+      <span className="chats-file__icon" aria-hidden="true"><Icon /></span>
+      <span className="chats-file__copy">
+        <span className="chats-file__name" dir="auto">{name}</span>
+        <span className="chats-file__meta">
+          <Num>{fileSize(sizeBytes, isAr ? 'ar' : 'en')}</Num>
+          {attachment.kind === 'template' && <span> · {isAr ? 'من قالب' : 'from template'}</span>}
+        </span>
+        {previewUrl && localFile && (
+          <span className="chats-file__preview">
+            {localFile.type.startsWith('image/') && <img src={previewUrl} alt={name} />}
+            {localFile.type.startsWith('video/') && <video src={previewUrl} controls />}
+            {localFile.type.startsWith('audio/') && <audio src={previewUrl} controls className="chats-media__audio" aria-label={name} />}
+          </span>
+        )}
+      </span>
+      <IconButton label={isAr ? 'إزالة المرفق' : 'Remove attachment'} icon={<X />} onClick={onRemove} />
     </div>
   );
 }

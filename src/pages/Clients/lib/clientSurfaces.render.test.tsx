@@ -99,7 +99,8 @@ describe('all client surfaces at import scale', () => {
       useAppStore.setState({ ...fixture, initialized: true, language: 'en' });
       const chatHtml = renderToStaticMarkup(<MemoryRouter><ChatList selectedRecordId={null} /></MemoryRouter>);
       expect(chatHtml).toContain('Showing 1–50 of 11257');
-      expect((chatHtml.match(/<h3/g) ?? []).length).toBe(50);
+      // One row per conversation (the design-standard rows are buttons marked data-chat-row).
+      expect((chatHtml.match(/data-chat-row=/g) ?? []).length).toBe(50);
       const pickerHtml = renderToStaticMarkup(<ClientPicker onPick={() => {}} />);
       expect(pickerHtml).toContain('Showing 1–30 of 11257');
       expect((pickerHtml.match(/class="font-semibold text-sm text-charcoal truncate"/g) ?? []).length).toBe(30);

@@ -1,7 +1,6 @@
 import { completeLoggedInteraction } from '../lib/logInteractionCompletion';
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import { X, Loader2, PhoneIncoming, PhoneOutgoing, MessageCircle, Building2, NotebookPen } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord } from '@/types';
 import { saveConflictText } from '@/lib/parties/errors';
@@ -9,9 +8,71 @@ import {
   getFollowUpTypeConfig, getOutcome, requiredFieldSlugs, buildFieldLabels,
 } from '@/lib/salesProcess';
 import { readFollowupType } from '@/pages/Followups/lib/followupContext';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { connectionFailed } from './failureWords';
+import './chats.css';
 
 type Direction = 'outbound_call' | 'inbound_call' | 'whatsapp' | 'in_person';
 type TaskAction = 'complete' | 'keep' | 'cancel';
+
+/** Up to seven choices are buttons; more open a search picker (P4.1, P4.2). */
+const MAX_BUTTONS = 7;
+
+const TEXT = {
+  ar: {
+    title: (name: string) => `تسجيل تواصل — ${name}`,
+    channel: 'نوع التواصل',
+    directions: { outbound_call: 'اتصلنا به', inbound_call: 'اتصل بنا', whatsapp: 'واتساب', in_person: 'زيارة مكتب' },
+    openTask: 'المهمة المفتوحة الحالية',
+    taskActions: { complete: 'أكملها بهذه النتيجة (مستحسن)', keep: 'أبقها مفتوحة', cancel: 'ألغِها' },
+    outcome: 'النتيجة',
+    outcomeSearch: 'ابحث عن نتيجة',
+    pickOutcome: 'اختر نتيجة التواصل',
+    noOutcomes: 'لا توجد نتائج متاحة لهذا النوع.',
+    required: (label: string) => `أدخل ${label}`,
+    confirmTime: 'تأكيد الموعد',
+    notes: 'ملاحظات',
+    notesHint: 'ماذا قال العميل؟ (15 حرفًا على الأقل يحفظ الجودة)',
+    save: 'تسجيل وتحريك العميل',
+    cancel: 'إلغاء',
+    pending: 'حفظ المهمة معلق؛ زامن ثم أعد تسجيل النتيجة.',
+    stale: 'حدّث المهمة قبل تسجيل التواصل؛ لم تُحفظ النتيجة.',
+    failed: 'لم تُسجَّل النتيجة: تعذّر الاتصال. ما كتبته ما زال هنا.',
+    queued: 'حُفظت النتيجة محلياً؛ تقدم العميل ينتظر المزامنة.',
+    recorded: 'تم تسجيل التواصل والنتيجة',
+  },
+  en: {
+    title: (name: string) => `Log interaction — ${name}`,
+    channel: 'Channel',
+    directions: { outbound_call: 'We called', inbound_call: 'They called', whatsapp: 'WhatsApp', in_person: 'Walk-in' },
+    openTask: 'Current open task',
+    taskActions: { complete: 'Complete it with this result (recommended)', keep: 'Keep it open', cancel: 'Cancel it' },
+    outcome: 'Outcome',
+    outcomeSearch: 'Search an outcome',
+    pickOutcome: 'Pick an outcome',
+    noOutcomes: 'No outcomes available for this type.',
+    required: (label: string) => `Enter ${label}`,
+    confirmTime: 'Confirm time',
+    notes: 'Notes',
+    notesHint: 'What did the client say?',
+    save: 'Log & move the client',
+    cancel: 'Cancel',
+    pending: 'Task save is pending; sync before recording the outcome.',
+    stale: 'Refresh the task before logging this interaction; the outcome was not saved.',
+    failed: 'The outcome was not recorded: could not connect. What you wrote is still here.',
+    queued: 'Outcome saved locally; client progression awaits sync.',
+    recorded: 'Interaction and outcome recorded',
+  },
+} as const;
+
+const DIRECTIONS: Direction[] = ['outbound_call', 'inbound_call', 'whatsapp', 'in_person'];
+const TASK_ACTIONS: TaskAction[] = ['complete', 'keep', 'cancel'];
 
 /**
  * "Log an interaction" (2026-07-21 — sales-process improvement plan,
@@ -28,6 +89,10 @@ type TaskAction = 'complete' | 'keep' | 'cancel';
  *
  * Outcomes requiring record LINKAGE (an existing appointment/visit) are not
  * offered here — those flows need the full Follow-up Workspace.
+ *
+ * Drawn with the design standard (L5, P3): a bottom sheet on a phone, a centred card on a computer, one main button,
+ * choices as buttons (P4.1), the outcome's own boxes with their error under them (P7.4), the date in the standard
+ * picker in Riyadh time (P2), and a refusal in a banner inside the pop-up that keeps what was typed (P5.3).
  */
 export default function LogInteractionModal({
   clientId,
@@ -41,12 +106,15 @@ export default function LogInteractionModal({
   chatRecordId: string | null;
   onClose: () => void;
 }) {
-  const isAr = useAppStore((s) => s.language === 'ar');
+  const language = useStandardLanguage();
+  const isAr = language === 'ar';
+  const t = TEXT[language];
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const saveRecord = useAppStore((s) => s.saveRecord);
   const addToast = useAppStore((s) => s.addToast);
   const currentUserId = useAppStore((s) => s.currentUserId);
+  const form = useStandardForm();
 
   const followupsModel = models.find((m) => m.name === 'followups');
   const clientsModel = models.find((m) => m.name === 'clients');
@@ -54,10 +122,14 @@ export default function LogInteractionModal({
   const interactionId = useMemo(() => uuid(), []);
   const [direction, setDirection] = useState<Direction>('outbound_call');
   const [outcome, setOutcome] = useState('');
+  const [outcomeError, setOutcomeError] = useState<string>();
   const [notes, setNotes] = useState('');
   const [extra, setExtra] = useState<Record<string, string>>({});
+  const [extraErrors, setExtraErrors] = useState<Record<string, string>>({});
   const [taskAction, setTaskAction] = useState<TaskAction>('complete');
   const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
 
   // The client's current open task (earliest scheduled first).
   const openTask: AppRecord | null = useMemo(() => {
@@ -108,13 +180,19 @@ export default function LogInteractionModal({
     const lbl = fieldLabels[slug];
     return lbl ? (isAr ? lbl.label_ar : lbl.label_en) || slug : slug;
   };
+  const isDateSlug = (slug: string) => slug.endsWith('_datetime') || slug.endsWith('_date');
 
-  const save = async () => {
-    if (!followupsModel) return;
-    if (!outcome) {
-      addToast(isAr ? 'اختر نتيجة التواصل' : 'Pick an outcome', 'error');
-      return;
-    }
+  const save = async (): Promise<boolean> => {
+    if (!followupsModel || saving) return false;
+    const missingOutcome = !outcome;
+    setOutcomeError(missingOutcome ? t.pickOutcome : undefined);
+    // Every box shows its error at once; a date picker's missing value says so under it.
+    const dateErrors: Record<string, string> = {};
+    for (const slug of requiredExtras) if (isDateSlug(slug) && !(extra[slug] ?? '').trim()) dateErrors[slug] = t.required(extraLabel(slug));
+    setExtraErrors(dateErrors);
+    const boxesValid = form.check();
+    if (missingOutcome || !boxesValid || Object.keys(dateErrors).length > 0) return false;
+
     const nowISO = new Date().toISOString();
     const clientData = clientsModel ? (records[clientsModel.id] ?? []).find((r) => r.id === clientId)?.data as Record<string, unknown> | undefined : undefined;
 
@@ -132,11 +210,12 @@ export default function LogInteractionModal({
     const extraValues: Record<string, string> = {};
     for (const [key, value] of Object.entries(extra)) {
       if (!value.trim()) continue;
-      if (key.endsWith('_datetime') || key.endsWith('_date')) {
+      // The picker's value is Riyadh wall time; it is saved as that moment (unchanged from before).
+      if (isDateSlug(key)) {
         const date = new Date(value + '+03:00');
         if (!Number.isFinite(date.getTime())) {
-          addToast(isAr ? 'أدخل موعداً صحيحاً بتوقيت الرياض.' : 'Enter a valid date and time in Riyadh time.', 'error');
-          return;
+          setExtraErrors((current) => ({ ...current, [key]: t.required(extraLabel(key)) }));
+          return false;
         }
         extraValues[key] = date.toISOString();
       } else extraValues[key] = value;
@@ -161,165 +240,138 @@ export default function LogInteractionModal({
       const result = await completeLoggedInteraction({ openTask, taskAction,
         newTask: { id: interactionId, model_id: followupsModel.id, created_at: nowISO, updated_at: nowISO,
           data: { client_id: clientId, sales_rep: assignedRep, followup_type: [effectiveType], followup_status: 'open', followup_number: 1, scheduled_datetime: nowISO, creation_source: 'logged_interaction' } },
-        readTask: id => (useAppStore.getState().records[followupsModel.id] ?? []).find(r => r.id === id),
+        readTask: (id) => (useAppStore.getState().records[followupsModel.id] ?? []).find((r) => r.id === id),
         model: followupsModel, draft: completion, outcomeKey: outcome, typeKey: effectiveType,
         currentUserId, clientData, clientStage: typeof clientData?.client_stage === 'string' ? clientData.client_stage : null,
         clientStatus: typeof clientData?.client_status === 'string' ? clientData.client_status : null, saveRecord });
       if (!result.ok) {
-        addToast(result.reason === 'validation' ? (isAr ? result.message_ar : result.message_en)
-          : result.reason === 'pending' ? (isAr ? 'حفظ المهمة معلق؛ زامن ثم أعد تسجيل النتيجة.' : 'Task save is pending; sync before recording the outcome.')
-          : result.reason === 'conflict' && result.conflict.kind !== 'version_mismatch' ? saveConflictText(result.conflict, isAr)
-          : (isAr ? 'حدّث المهمة قبل تسجيل التواصل؛ لم تُحفظ النتيجة.' : 'Refresh the task before logging this interaction; the outcome was not saved.'), result.reason === 'pending' ? 'info' : 'error');
-        return;
+        // A refusal says why in the person's words; only a lost connection says so (wave 2 lesson 3).
+        fail(result.reason === 'validation' ? (isAr ? result.message_ar : result.message_en)
+          : result.reason === 'pending' ? t.pending
+            : result.reason === 'conflict' && result.conflict.kind !== 'version_mismatch' ? saveConflictText(result.conflict, isAr)
+              : t.stale);
+        return false;
       }
-      addToast(result.queued ? (isAr ? 'حُفظت النتيجة محلياً؛ تقدم العميل ينتظر المزامنة.' : 'Outcome saved locally; client progression awaits sync.') : (isAr ? 'تم تسجيل التواصل والنتيجة' : 'Interaction and outcome recorded'), result.queued ? 'info' : 'success');
+      setFailure(null);
+      // The pop-up closes, so the result is said where the person returns.
+      addToast(result.queued ? t.queued : t.recorded, result.queued ? 'info' : 'success');
       onClose();
-    } catch (error) { addToast(error instanceof Error ? error.message : String(error), 'error'); }
-    finally { setSaving(false); }
-
+      return true;
+    } catch (error) {
+      fail(connectionFailed(error) ? t.failed : saveConflictText({ message: error instanceof Error ? error.message : String(error) }, isAr));
+      return false;
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const DIRECTIONS: { id: Direction; label: { ar: string; en: string }; icon: React.ReactNode }[] = [
-    { id: 'outbound_call', label: { ar: 'اتصلنا به', en: 'We called' }, icon: <PhoneOutgoing size={14} /> },
-    { id: 'inbound_call', label: { ar: 'اتصل بنا', en: 'They called' }, icon: <PhoneIncoming size={14} /> },
-    { id: 'whatsapp', label: { ar: 'واتساب', en: 'WhatsApp' }, icon: <MessageCircle size={14} /> },
-    { id: 'in_person', label: { ar: 'زيارة مكتب', en: 'Walk-in' }, icon: <Building2 size={14} /> },
-  ];
-
   const openTaskType = openTask ? getFollowUpTypeConfig(readFollowupType(openTask.data)) : null;
+  const outcomeOptions = outcomes.map((o) => {
+    const label = getOutcome(o.value);
+    return { value: o.value, label: label ? (isAr ? label.label_ar : label.label_en) : o.value };
+  });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-chocolate">
-            <NotebookPen size={18} className="text-copper" />
-            {isAr ? `تسجيل تواصل — ${clientName}` : `Log interaction — ${clientName}`}
-          </h2>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-charcoal/50 hover:bg-cream hover:text-charcoal">
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Direction */}
-        <div className="mb-4">
-          <span className="mb-1.5 block text-xs font-bold text-charcoal/70">{isAr ? 'نوع التواصل' : 'Channel'}</span>
-          <div className="flex flex-wrap gap-2">
-            {DIRECTIONS.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => setDirection(d.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition ${
-                  direction === d.id ? 'bg-copper text-white' : 'bg-cream text-charcoal/70 hover:bg-sand/40'
-                }`}
-              >
-                {d.icon} {isAr ? d.label.ar : d.label.en}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Current open task */}
-        {openTask && (
-          <div className="mb-4 rounded-xl border border-sand bg-cream/40 p-3">
-            <span className="mb-1.5 block text-xs font-bold text-charcoal/70">
-              {isAr ? 'المهمة المفتوحة الحالية: ' : 'Current open task: '}
-              <span className="text-copper">{openTaskType ? (isAr ? openTaskType.label_ar : openTaskType.label_en) : ''}</span>
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {([
-                { id: 'complete', ar: 'أكملها بهذه النتيجة (مستحسن)', en: 'Complete it with this result (recommended)' },
-                { id: 'keep', ar: 'أبقها مفتوحة', en: 'Keep it open' },
-                { id: 'cancel', ar: 'ألغِها', en: 'Cancel it' },
-              ] as { id: TaskAction; ar: string; en: string }[]).map((o) => (
-                <label key={o.id} className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-charcoal/80">
-                  <input
-                    type="radio"
-                    name="taskAction"
-                    checked={taskAction === o.id}
-                    onChange={() => setTaskAction(o.id)}
-                    className="accent-copper"
-                  />
-                  {isAr ? o.ar : o.en}
-                </label>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Outcome */}
-        <div className="mb-4">
-          <span className="mb-1.5 block text-xs font-bold text-charcoal/70">{isAr ? 'النتيجة' : 'Outcome'}</span>
-          <div className="flex flex-wrap gap-2">
-            {outcomes.map((o) => {
-              const label = getOutcome(o.value);
-              return (
-                <button
-                  key={o.value}
-                  type="button"
-                  onClick={() => setOutcome(o.value)}
-                  className={`rounded-lg px-3 py-1.5 text-sm font-bold transition ${
-                    outcome === o.value ? 'bg-chocolate text-white' : 'bg-cream text-charcoal/70 hover:bg-sand/40'
-                  }`}
-                >
-                  {label ? (isAr ? label.label_ar : label.label_en) : o.value}
-                </button>
-              );
-            })}
-          </div>
-          {outcomes.length === 0 && (
-            <p className="text-xs text-charcoal/50">{isAr ? 'لا توجد نتائج متاحة لهذا النوع.' : 'No outcomes available for this type.'}</p>
+    <Overlay
+      open
+      onClose={onClose}
+      title={t.title(clientName)}
+      primary={{ label: t.save, busy: saving, onClick: async () => { await save(); } }}
+      secondary={{ label: t.cancel, onClick: () => { if (!saving) onClose(); } }}
+      closeBlocked={saving}
+    >
+      <StandardForm form={form} className="chats-form" onSubmit={() => { void save(); }}>
+        <div className="chats-form" dir={standardDirection(language)}>
+          {failure && (
+            <FailureBanner
+              message={failure.message}
+              attempt={failure.attempt}
+              onRetry={async () => { if (!await save()) throw new Error(failure.message); }}
+              onClose={() => setFailure(null)}
+            />
           )}
-        </div>
+          <div className="chats-form__group">
+            <span className="chats-form__label">{t.channel}</span>
+            <ChoiceButtons
+              label={t.channel}
+              options={DIRECTIONS.map((value) => ({ value, label: t.directions[value] }))}
+              value={direction}
+              onChange={(value) => setDirection(value as Direction)}
+            />
+          </div>
 
-        {/* Outcome-required extras (e.g. new appointment time, lost reason) */}
-        {requiredExtras.map((slug) => (
-          <label key={slug} className="mb-3 block">
-            <span className="mb-1 block text-xs font-bold text-charcoal/70">{extraLabel(slug)} *</span>
-            {slug.endsWith('_datetime') || slug.endsWith('_date') ? (
-              <input
-                type="datetime-local"
-                value={extra[slug] ?? ''}
-                onChange={(e) => setExtra((x) => ({ ...x, [slug]: e.target.value }))}
-                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
+          {openTask && (
+            <div className="chats-form__group">
+              <span className="chats-form__label">
+                {t.openTask}{openTaskType ? `: ${isAr ? openTaskType.label_ar : openTaskType.label_en}` : ''}
+              </span>
+              <ChoiceButtons
+                label={t.openTask}
+                options={TASK_ACTIONS.map((value) => ({ value, label: t.taskActions[value] }))}
+                value={taskAction}
+                onChange={(value) => setTaskAction(value as TaskAction)}
+              />
+            </div>
+          )}
+
+          <div className="chats-form__group">
+            {outcomeOptions.length > MAX_BUTTONS ? (
+              <SearchPicker
+                label={t.outcome}
+                options={outcomeOptions}
+                value={outcome}
+                onChange={(value) => { setOutcome(value); setOutcomeError(undefined); }}
+                recentKey={`log-interaction-outcome-${effectiveType}`}
+                searchPlaceholder={t.outcomeSearch}
               />
             ) : (
-              <input
-                value={extra[slug] ?? ''}
-                onChange={(e) => setExtra((x) => ({ ...x, [slug]: e.target.value }))}
-                className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
-              />
+              <>
+                <span className="chats-form__label">{t.outcome}</span>
+                {outcomeOptions.length > 0 ? (
+                  <ChoiceButtons
+                    label={t.outcome}
+                    options={outcomeOptions}
+                    value={outcome}
+                    onChange={(value) => { setOutcome(value); setOutcomeError(undefined); }}
+                  />
+                ) : (
+                  <p className="chats-form__note">{t.noOutcomes}</p>
+                )}
+              </>
             )}
-          </label>
-        ))}
+            {outcomeError && <p className="standard-field__error" role="alert">{outcomeError}</p>}
+          </div>
 
-        {/* Notes */}
-        <label className="mb-4 block">
-          <span className="mb-1 block text-xs font-bold text-charcoal/70">{isAr ? 'ملاحظات' : 'Notes'}</span>
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            rows={3}
-            className="w-full rounded-lg border border-sand bg-cream/40 px-3 py-2 text-sm focus:border-copper focus:outline-hidden"
-            placeholder={isAr ? 'ماذا قال العميل؟ (١٥ حرفًا على الأقل يحفظ الجودة)' : 'What did the client say?'}
-          />
-        </label>
+          {/* Outcome-required extras (e.g. new appointment time, lost reason) */}
+          {requiredExtras.map((slug) => (isDateSlug(slug) ? (
+            <div key={slug} className="chats-form__group">
+              <DateTimePicker
+                label={extraLabel(slug)}
+                value={extra[slug] ?? ''}
+                onChange={(value) => { setExtra((x) => ({ ...x, [slug]: value })); setExtraErrors((x) => ({ ...x, [slug]: '' })); }}
+                // Any day, as the old box allowed; the outcome's own rules check it on save.
+                allowPast
+                from="07:00"
+                to="23:30"
+                step={15}
+                confirmLabel={t.confirmTime}
+              />
+              {extraErrors[slug] && <p className="standard-field__error" role="alert">{extraErrors[slug]}</p>}
+            </div>
+          ) : (
+            <TextField
+              key={slug}
+              label={extraLabel(slug)}
+              value={extra[slug] ?? ''}
+              onChange={(value) => setExtra((x) => ({ ...x, [slug]: value }))}
+              validate={(value) => (value.trim() ? undefined : t.required(extraLabel(slug)))}
+              required
+            />
+          )))}
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={save}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-copper px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-terracotta disabled:opacity-60"
-        >
-          {saving && <Loader2 size={15} className="animate-spin" />}
-          {isAr ? 'تسجيل وتحريك العميل' : 'Log & move the client'}
-        </button>
-      </div>
-    </div>
+          <TextField label={t.notes} value={notes} onChange={setNotes} textarea rows={3} hint={t.notesHint} />
+        </div>
+      </StandardForm>
+    </Overlay>
   );
 }

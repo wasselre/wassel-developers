@@ -2,18 +2,24 @@ import { useCompanyProfile } from '@/lib/companyProfile/client';
 import { companyWebsiteUrl } from '@/lib/companyProfile/format';
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import {
-  X, Search, Sparkles, Loader2, RefreshCw, Save, SkipForward, Check,
-  AlertTriangle, Building2, ArrowRight, ArrowLeft,
-} from 'lucide-react';
+import { RefreshCw, SkipForward, Check, AlertTriangle, ArrowRight, ArrowLeft } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useApplyViewScope } from '@/hooks/usePermission';
 import { normalizeForSearch } from '@/lib/recordSearch';
 import { resolveProjectFacts, composeProjectMessage, type ProjectMessageFacts } from '@/lib/projectMessageFacts';
 import { detectInputLanguage } from '@/lib/translateLabel';
 import { transliterateName } from '@/lib/transliterateName';
-import Button from '@/components/ui/Button';
+import { saveConflictText } from '@/lib/parties/errors';
 import type { AppRecord } from '@/types';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { TextField, Tick } from '@/components/ui/standard/Field';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { EmptyState, LoadingShapes } from '@/components/ui/standard/States';
+import { icons } from '@/components/ui/standard/icons';
+import { standardDirection } from '@/components/ui/standard/language';
+import './chats.css';
 
 /**
  * AI Project Message generator for the chat_templates editor. Flow:
@@ -28,17 +34,24 @@ import type { AppRecord } from '@/types';
  * All facts are resolved client-side (see projectMessageFacts.ts) so the model
  * never invents data — missing fields show a warning + a "not available"
  * placeholder in the message.
+ *
+ * Drawn with the design standard: the standard pop-up (full screen on a phone), a labelled search box, tick boxes
+ * for the projects, the bodies in standard boxes, one main button per step («توليد» then «حفظ الكل»), and a save
+ * the database refused said on its card in plain words (wave 2 lesson 3); nothing is reported saved unless it was.
  */
 
 interface GenItem {
   ourProjectId: string;
+  templateId: string;
   allProjectId: string | null;
   name: string;
   facts: ProjectMessageFacts;
-  status: 'idle' | 'generating' | 'done' | 'error' | 'saved' | 'skipped';
+  status: 'idle' | 'generating' | 'done' | 'error' | 'saved' | 'skipped' | 'saving';
   bodyAr: string;
   bodyEn: string;
   error?: string;
+  /** Why the last save did not go through, in the person's words. */
+  saveError?: string;
 }
 
 const MISSING_LABELS: Record<string, { ar: string; en: string }> = {
@@ -150,6 +163,8 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
         status: 'generating' as const,
         bodyAr: '',
         bodyEn: '',
+        // One id per project for this review, so a retried save never makes a second template.
+        templateId: uuid(),
       };
     });
     setItems(its);
@@ -158,19 +173,21 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
   };
 
   const saveItem = async (ourProjectId: string) => {
-    if (!chatTemplatesModel) {
-      addToast(isAr ? 'نموذج القوالب غير متوفر' : 'Templates model unavailable', 'error');
-      return;
-    }
     const it = items.find((i) => i.ourProjectId === ourProjectId);
     if (!it) return;
+    const setSaveError = (saveError: string | undefined, status: GenItem['status'] = 'done') =>
+      setItems((prev) => prev.map((i) => (i.ourProjectId === ourProjectId ? { ...i, status, saveError } : i)));
+    if (!chatTemplatesModel) {
+      setSaveError(isAr ? 'نموذج القوالب غير متوفر' : 'Templates model unavailable');
+      return;
+    }
     if (!it.bodyAr.trim() && !it.bodyEn.trim()) {
-      addToast(isAr ? 'الرسالة فارغة' : 'Message is empty', 'error');
+      setSaveError(isAr ? 'الرسالة فارغة' : 'Message is empty');
       return;
     }
     const now = new Date().toISOString();
     const record: AppRecord = {
-      id: uuid(),
+      id: it.templateId,
       model_id: chatTemplatesModel.id,
       data: {
         name: it.name,
@@ -193,12 +210,22 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
       created_at: now,
       updated_at: now,
     };
+    setSaveError(undefined, 'saving');
     try {
-      await saveRecord(record);
-      setItems((prev) => prev.map((i) => (i.ourProjectId === ourProjectId ? { ...i, status: 'saved' } : i)));
+      const result = await saveRecord(record);
+      // Only a saved template is reported saved: a refusal says why, a queued one says it waits.
+      if (result.status === 'conflict') {
+        setSaveError(saveConflictText(result, isAr));
+        return;
+      }
+      if (result.status === 'queued') {
+        setSaveError(isAr ? 'لم يُحفظ بعد؛ سيُحفظ عند عودة الاتصال.' : 'Not saved yet; it saves when the connection is back.');
+        return;
+      }
+      setItems((prev) => prev.map((i) => (i.ourProjectId === ourProjectId ? { ...i, status: 'saved', saveError: undefined } : i)));
       addToast(isAr ? `تم حفظ قالب: ${it.name}` : `Saved: ${it.name}`, 'success');
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      setSaveError(saveConflictText({ message: err instanceof Error ? err.message : String(err) }, isAr));
     }
   };
 
@@ -223,167 +250,95 @@ export default function ProjectMessageGeneratorModal({ onClose }: { onClose: () 
   const BackIcon = isAr ? ArrowRight : ArrowLeft;
   const savedCount = items.filter((i) => i.status === 'saved').length;
   const pendingSavable = items.filter((i) => i.status === 'done').length;
+  const language = isAr ? 'ar' : 'en';
+
+  const selectStep = (
+    <div className="chats-form" dir={standardDirection(language)}>
+      <p className="chats-form__note">{isAr ? 'اختر مشروعًا أو أكثر من «مشاريعنا»' : 'Pick one or more projects from Our Projects'}</p>
+      <TextField
+        label={isAr ? 'بحث في المشاريع' : 'Search projects'}
+        type="search"
+        value={query}
+        onChange={setQuery}
+        hint={isAr ? 'بالاسم أو المدينة أو الحي أو السعر' : 'By name, city, district or price'}
+        autoComplete="off"
+        dir="auto"
+      />
+      {!ourProjectsModel ? (
+        <EmptyState icon={icons.projects} message={isAr ? 'نموذج «مشاريعنا» غير متوفر' : 'Our Projects model unavailable'} />
+      ) : results.length === 0 ? (
+        <EmptyState
+          icon={icons.projects}
+          message={scopedProjects.length === 0 ? (isAr ? 'لا توجد مشاريع' : 'No projects') : (isAr ? 'لا توجد نتائج' : 'No matches')}
+          action={query ? { label: isAr ? 'مسح البحث' : 'Clear search', onClick: () => setQuery('') } : undefined}
+        />
+      ) : (
+        <ul className="chats-picklist">
+          {results.map((r) => {
+            const f = factsByRecord.get(r.id);
+            const sub = [f?.city ? (isAr ? f.city.ar : f.city.en) : null, f?.district ? (isAr ? f.district.ar : f.district.en) : null, f?.minPrice ? (isAr ? f.minPrice.ar : f.minPrice.en) : null]
+              .filter(Boolean)
+              .join(' · ');
+            const missing = f?.missing.length ?? 0;
+            return (
+              <li key={r.id} className="chats-picklist__row">
+                <Tick
+                  label={nameOf(r)}
+                  description={[sub, missing > 0 ? (isAr ? `${missing} حقول غير متوفرة` : `${missing} fields missing`) : ''].filter(Boolean).join(' · ') || undefined}
+                  checked={selectedIds.includes(r.id)}
+                  onChange={() => toggle(r.id)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="chats-form__note" role="status"><Num>{isAr ? `${selectedIds.length} محدد` : `${selectedIds.length} selected`}</Num></p>
+    </div>
+  );
+
+  const reviewStep = (
+    <div className="chats-form" dir={standardDirection(language)}>
+      <div className="chats-form__bar">
+        <Button tone="quiet" icon={<BackIcon />} onClick={() => setStep('select')}>{isAr ? 'تعديل الاختيار' : 'Change selection'}</Button>
+        {savedCount > 0 && <StatusChip tone="success"><Num>{isAr ? `${savedCount} محفوظ` : `${savedCount} saved`}</Num></StatusChip>}
+      </div>
+      <p className="chats-form__note">{isAr ? 'راجع كل رسالة قبل الحفظ' : 'Review each message before saving'}</p>
+      {items.map((it) => (
+        <ReviewCard
+          key={it.ourProjectId}
+          item={it}
+          isAr={isAr}
+          onRegenerate={() => generateOne(it.ourProjectId)}
+          onSave={() => saveItem(it.ourProjectId)}
+          onSkip={() => skipItem(it.ourProjectId)}
+          onEdit={(lang, v) => editBody(it.ourProjectId, lang, v)}
+        />
+      ))}
+    </div>
+  );
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-charcoal/40 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <Overlay
+      open
+      onClose={onClose}
+      title={isAr ? 'توليد رسائل المشاريع' : 'Generate project messages'}
+      phonePresentation="full-screen"
+      primary={step === 'select'
+        ? {
+          label: isAr ? `توليد (${selectedIds.length})` : `Generate (${selectedIds.length})`,
+          disabledReason: selectedIds.length === 0 ? (isAr ? 'اختر مشروعًا واحدًا على الأقل' : 'Pick at least one project') : undefined,
+          onClick: startReview,
+        }
+        : pendingSavable > 0
+          ? { label: isAr ? `حفظ الكل (${pendingSavable})` : `Save all (${pendingSavable})`, onClick: saveAll }
+          : { label: isAr ? 'تم' : 'Done', onClick: onClose }}
+      secondary={step === 'select'
+        ? { label: isAr ? 'إلغاء' : 'Cancel', onClick: onClose }
+        : pendingSavable > 0 ? { label: isAr ? 'تم' : 'Done', onClick: onClose } : undefined}
     >
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex items-center gap-3 px-5 py-3 border-b border-sand/20 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-copper/10 text-copper flex items-center justify-center shrink-0">
-            <Sparkles size={16} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h2 className="text-base font-bold text-chocolate">
-              {isAr ? 'توليد رسائل المشاريع' : 'Generate project messages'}
-            </h2>
-            <p className="text-xs text-charcoal/50">
-              {step === 'select'
-                ? (isAr ? 'اختر مشروعًا أو أكثر من «مشاريعنا»' : 'Pick one or more projects from Our Projects')
-                : (isAr ? 'راجع كل رسالة قبل الحفظ' : 'Review each message before saving')}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-charcoal/50 hover:text-charcoal hover:bg-cream transition-colors"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* ── SELECT step ── */}
-        {step === 'select' && (
-          <>
-            <div className="px-5 py-3 border-b border-sand/10 shrink-0">
-              <div className="relative">
-                <Search size={14} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={isAr ? 'ابحث بالاسم أو المدينة أو الحي أو السعر…' : 'Search by name, city, district, price…'}
-                  className="form-input ps-8 text-sm w-full"
-                  autoFocus
-                  dir="auto"
-                />
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-5 py-2 min-h-[200px]">
-              {!ourProjectsModel ? (
-                <p className="text-sm text-charcoal/50 py-6 text-center">
-                  {isAr ? 'نموذج «مشاريعنا» غير متوفر' : 'Our Projects model unavailable'}
-                </p>
-              ) : results.length === 0 ? (
-                <p className="text-sm text-charcoal/40 py-6 text-center">
-                  {scopedProjects.length === 0
-                    ? (isAr ? 'لا توجد مشاريع' : 'No projects')
-                    : (isAr ? 'لا توجد نتائج' : 'No matches')}
-                </p>
-              ) : (
-                <div className="divide-y divide-sand/15">
-                  {results.map((r) => {
-                    const f = factsByRecord.get(r.id);
-                    const checked = selectedIds.includes(r.id);
-                    const sub = [f?.city ? (isAr ? f.city.ar : f.city.en) : null, f?.district ? (isAr ? f.district.ar : f.district.en) : null, f?.minPrice ? (isAr ? f.minPrice.ar : f.minPrice.en) : null]
-                      .filter(Boolean)
-                      .join(' · ');
-                    return (
-                      <label key={r.id} className="flex items-center gap-3 py-2 cursor-pointer hover:bg-cream/40 px-2 rounded-lg">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggle(r.id)}
-                          className="w-4 h-4 accent-copper shrink-0"
-                        />
-                        <div className="w-8 h-8 rounded-lg bg-copper/10 text-copper flex items-center justify-center shrink-0">
-                          <Building2 size={15} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="font-semibold text-sm text-charcoal truncate">{nameOf(r)}</div>
-                          {sub && <div className="text-xs text-charcoal/50 truncate">{sub}</div>}
-                        </div>
-                        {(f?.missing.length ?? 0) > 0 && (
-                          <span
-                            className="inline-flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-1.5 py-0.5 shrink-0"
-                            title={isAr ? 'بعض الحقول غير متوفرة' : 'Some fields missing'}
-                          >
-                            <AlertTriangle size={10} />
-                            {f!.missing.length}
-                          </span>
-                        )}
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-sand/20 shrink-0">
-              <span className="text-sm text-charcoal/60">
-                {isAr ? `${selectedIds.length} محدد` : `${selectedIds.length} selected`}
-              </span>
-              <div className="flex gap-2">
-                <Button variant="secondary" onClick={onClose}>
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </Button>
-                <Button variant="primary" onClick={startReview} disabled={selectedIds.length === 0}>
-                  <Sparkles size={14} />
-                  {isAr ? `توليد (${selectedIds.length})` : `Generate (${selectedIds.length})`}
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* ── REVIEW step ── */}
-        {step === 'review' && (
-          <>
-            <div className="flex-1 overflow-y-auto px-5 py-3 space-y-3">
-              {items.map((it) => (
-                <ReviewCard
-                  key={it.ourProjectId}
-                  item={it}
-                  isAr={isAr}
-                  onRegenerate={() => generateOne(it.ourProjectId)}
-                  onSave={() => saveItem(it.ourProjectId)}
-                  onSkip={() => skipItem(it.ourProjectId)}
-                  onEdit={(lang, v) => editBody(it.ourProjectId, lang, v)}
-                />
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-sand/20 shrink-0">
-              <button onClick={() => setStep('select')} className="inline-flex items-center gap-1.5 text-sm text-charcoal/60 hover:text-copper">
-                <BackIcon size={14} />
-                {isAr ? 'تعديل الاختيار' : 'Change selection'}
-              </button>
-              <div className="flex items-center gap-3">
-                {savedCount > 0 && (
-                  <span className="text-xs text-green-700">
-                    {isAr ? `${savedCount} محفوظ` : `${savedCount} saved`}
-                  </span>
-                )}
-                <Button variant="secondary" onClick={saveAll} disabled={pendingSavable === 0}>
-                  <Save size={14} />
-                  {isAr ? `حفظ الكل (${pendingSavable})` : `Save all (${pendingSavable})`}
-                </Button>
-                <Button variant="primary" onClick={onClose}>
-                  {isAr ? 'تم' : 'Done'}
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+      {step === 'select' ? selectStep : reviewStep}
+    </Overlay>
   );
 }
 
@@ -400,104 +355,63 @@ function ReviewCard({
   item: GenItem;
   isAr: boolean;
   onRegenerate: () => void;
-  onSave: () => void;
+  onSave: () => void | Promise<void>;
   onSkip: () => void;
   onEdit: (lang: 'ar' | 'en', value: string) => void;
 }) {
   const saved = item.status === 'saved';
   const skipped = item.status === 'skipped';
   const generating = item.status === 'generating';
+  const saving = item.status === 'saving';
 
   return (
-    <div className={`card p-4 ${saved ? 'border-green-300 bg-green-50/40' : skipped ? 'opacity-50' : ''}`}>
-      <div className="flex items-center gap-2 mb-2">
-        <Building2 size={15} className="text-copper shrink-0" />
-        <h3 className="font-bold text-sm text-charcoal flex-1 truncate">{item.name}</h3>
-        {saved && (
-          <span className="inline-flex items-center gap-1 text-xs text-green-700 font-medium">
-            <Check size={13} /> {isAr ? 'محفوظ' : 'Saved'}
-          </span>
-        )}
-        {skipped && <span className="text-xs text-charcoal/50">{isAr ? 'تم التخطي' : 'Skipped'}</span>}
+    <section className={`chats-card${skipped ? ' chats-card--muted' : ''}`} aria-label={item.name}>
+      <div className="chats-card__head">
+        <h3 className="chats-card__title" dir="auto">{item.name}</h3>
+        {saved && <StatusChip tone="success"><Check aria-hidden="true" className="chats-chip-icon" />{isAr ? 'محفوظ' : 'Saved'}</StatusChip>}
+        {skipped && <StatusChip tone="quiet">{isAr ? 'تم التخطي' : 'Skipped'}</StatusChip>}
       </div>
 
       {/* Missing-field warning */}
       {item.facts.missing.length > 0 && (
-        <div className="flex items-start gap-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">
-          <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+        <p className="chats-note chats-note--sand">
+          <AlertTriangle aria-hidden="true" className="chats-note__icon" />
           <span>
             {isAr ? 'حقول غير متوفرة (ستظهر «غير متوفر»): ' : 'Missing (shown as “Not available”): '}
             {item.facts.missing.map((k) => (isAr ? MISSING_LABELS[k]?.ar : MISSING_LABELS[k]?.en) ?? k).join(isAr ? '، ' : ', ')}
           </span>
-        </div>
+        </p>
       )}
 
       {generating ? (
-        <div className="flex items-center justify-center gap-2 py-8 text-charcoal/50 text-sm">
-          <Loader2 size={16} className="animate-spin" />
-          {isAr ? 'جارٍ التوليد…' : 'Generating…'}
-        </div>
+        <LoadingShapes variant="form" label={isAr ? 'جارٍ التوليد…' : 'Generating…'} rows={2} />
       ) : item.status === 'error' ? (
-        <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-2">
-          {item.error ?? (isAr ? 'فشل التوليد' : 'Generation failed')}
-        </div>
+        <p className="chats-note chats-note--danger" role="alert">{item.error ?? (isAr ? 'فشل التوليد' : 'Generation failed')}</p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-[11px] font-bold text-charcoal/40 mb-1">{isAr ? 'النص العربي' : 'Arabic'}</label>
-            <textarea
-              value={item.bodyAr}
-              onChange={(e) => onEdit('ar', e.target.value)}
-              rows={8}
-              dir="rtl"
-              disabled={saved || skipped}
-              className="form-input w-full text-sm resize-none leading-relaxed"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-charcoal/40 mb-1">{isAr ? 'النص الإنجليزي' : 'English'}</label>
-            <textarea
-              value={item.bodyEn}
-              onChange={(e) => onEdit('en', e.target.value)}
-              rows={8}
-              dir="ltr"
-              disabled={saved || skipped}
-              className="form-input w-full text-sm resize-none leading-relaxed"
-            />
-          </div>
+        <div className="chats-card__bodies">
+          <TextField label={isAr ? 'النص العربي' : 'Arabic'} value={item.bodyAr} onChange={(v) => onEdit('ar', v)} textarea rows={8} dir="rtl" disabled={saved || skipped} />
+          <TextField label={isAr ? 'النص الإنجليزي' : 'English'} value={item.bodyEn} onChange={(v) => onEdit('en', v)} textarea rows={8} dir="ltr" disabled={saved || skipped} />
         </div>
       )}
 
+      {item.saveError && <p className="chats-note chats-note--danger" role="alert">{item.saveError}</p>}
+
       {/* Per-card actions */}
       {!saved && !skipped && (
-        <div className="flex items-center justify-end gap-2 mt-3">
-          <button
-            onClick={onRegenerate}
-            disabled={generating}
-            className="inline-flex items-center gap-1 text-xs text-charcoal/60 hover:text-copper px-2 py-1 rounded-md hover:bg-cream disabled:opacity-50"
-          >
-            <RefreshCw size={13} className={generating ? 'animate-spin' : ''} />
-            {isAr ? 'إعادة التوليد' : 'Regenerate'}
-          </button>
-          <button
-            onClick={onSkip}
-            disabled={generating}
-            className="inline-flex items-center gap-1 text-xs text-charcoal/60 hover:text-charcoal px-2 py-1 rounded-md hover:bg-cream disabled:opacity-50"
-          >
-            <SkipForward size={13} />
-            {isAr ? 'تخطٍ' : 'Skip'}
-          </button>
+        <div className="chats-card__actions">
+          <Button tone="quiet" icon={<RefreshCw />} onClick={onRegenerate} disabled={generating || saving}>{isAr ? 'إعادة التوليد' : 'Regenerate'}</Button>
+          <Button tone="quiet" icon={<SkipForward />} onClick={onSkip} disabled={generating || saving}>{isAr ? 'تخطٍ' : 'Skip'}</Button>
           <Button
-            variant="primary"
+            tone="secondary"
+            busy={saving}
             onClick={onSave}
-            disabled={generating || item.status === 'error' || (!item.bodyAr.trim() && !item.bodyEn.trim())}
-            className="py-1! px-3! text-xs!"
+            disabledReason={!generating && item.status !== 'error' && !item.bodyAr.trim() && !item.bodyEn.trim() ? (isAr ? 'الرسالة فارغة' : 'Message is empty') : undefined}
+            disabled={generating || item.status === 'error'}
           >
-            <Save size={13} />
             {isAr ? 'حفظ' : 'Save'}
           </Button>
         </div>
       )}
-    </div>
+    </section>
   );
 }

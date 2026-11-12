@@ -554,8 +554,11 @@ export default function MyClientsPage() {
   const currentUserId = useAppStore((s) => s.currentUserId);
   const initialized = useAppStore((s) => s.initialized);
   const isManager = useCanAccessPage('sw_overview');
-  // RV-2: the route's own key (RequirePageAccess pageId="my_clients") decides the no-access state.
-  const canOpenPage = useCanAccessPage('my_clients');
+  // RV-2 / DC-1: the page renders behind two guards — its own route (my_clients) and the Sales workspace's Clients
+  // tab (sw_clients) — so either key opens it. Both hooks always run (rules of hooks); this grants nothing new.
+  const canOpenRoute = useCanAccessPage('my_clients');
+  const canOpenTab = useCanAccessPage('sw_clients');
+  const canOpenPage = canOpenRoute || canOpenTab;
   // The same check as ClientQuickActions: the calculator reads salary and debt data.
   const canFinance = useCanAccessPage('financing_calculator');
   const language = useStandardLanguage();

@@ -24,6 +24,18 @@ vi.mock('@/lib/access/useAccess', async (importOriginal) => {
   }, actual.useAccessStore);
   return { ...actual, useAccessStore: hook };
 });
+// DC-1: lets a test give the page keys an older-style profile can hold apart (my_clients and sw_clients).
+const pageAccess = vi.hoisted(() => ({ override: null as Record<string, boolean> | null }));
+vi.mock('@/hooks/usePermission', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/usePermission')>();
+  return {
+    ...actual,
+    useCanAccessPage: (pageId: string) => {
+      const real = actual.useCanAccessPage(pageId);
+      return pageAccess.override && pageId in pageAccess.override ? pageAccess.override[pageId]! : real;
+    },
+  };
+});
 vi.mock('@/lib/recordTranslation/store', () => ({ useRecordTranslationVersion: () => 0, getEntityFieldText: () => null }));
 
 const originalApp = useAppStore.getState();
@@ -71,6 +83,7 @@ const count = (html: string, pattern: RegExp) => (html.match(pattern) ?? []).len
 const mainButtons = (html: string) => count(html, /data-tone="main"/g);
 
 afterEach(() => {
+  pageAccess.override = null;
   vi.unstubAllGlobals();
   useAppStore.setState(originalApp);
   useAccessStore.setState(originalAccess);
@@ -278,5 +291,19 @@ describe('MyClientsPage on the design standard (L1)', () => {
     }
     // Nothing a phone can dial: no call action at all.
     expect(callLinks('12').href).toBeNull();
+  });
+
+  it('opens for either guard it renders behind — its route (my_clients) or the Clients tab (sw_clients) (DC-1)', () => {
+    const noAccess = (html: string) => html.includes('standard-state--no-access');
+    pageAccess.override = { my_clients: false, sw_clients: true };
+    const tabOnly = render();
+    expect(noAccess(tabOnly)).toBe(false);
+    expect(tabOnly).toContain('<table');
+    pageAccess.override = { my_clients: true, sw_clients: false };
+    expect(noAccess(render())).toBe(false);
+    pageAccess.override = { my_clients: false, sw_clients: false };
+    const neither = render();
+    expect(noAccess(neither)).toBe(true);
+    expect(neither).not.toContain('<table');
   });
 });

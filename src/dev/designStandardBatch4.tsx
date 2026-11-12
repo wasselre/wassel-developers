@@ -520,7 +520,7 @@ export function RecordPagePreview({ phone, status: initialStatus }: { phone: boo
       <StageBar stage="appointment" />
       <ScreenState
         status={status}
-        loading={{ variant: 'record', label: t.recordLoading }}
+        loading={{ variant: 'record-body', label: t.recordLoading }}
         empty={{ message: t.recordEmpty, action: { label: t.call, icon: <icons.phone />, onClick: () => setMessage(t.calling) } }}
         failed={{ message: t.recordFailed, onRetry: async () => { await wait(200); setStatus('ready'); } }}
         noAccess={{ message: t.recordNoAccess }}

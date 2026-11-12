@@ -102,6 +102,7 @@
 .standard-loading__list,
 .standard-loading__cards,
 .standard-loading__record,
+.standard-loading__record-body,
 .standard-loading__form {
   display: flex;
   flex-direction: column;

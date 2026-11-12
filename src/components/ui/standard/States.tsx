@@ -55,7 +55,11 @@ export function EmptyState({ message, action, icon: Icon = icons.empty }: EmptyS
   );
 }
 
-export type LoadingVariant = 'list' | 'cards' | 'record' | 'form';
+/**
+ * 'record' draws a whole record page (identity, stage and body) for when nothing of it is shown yet; 'record-body'
+ * draws only the body for when the identity and stage are already on screen, so they are not drawn twice.
+ */
+export type LoadingVariant = 'list' | 'cards' | 'record' | 'record-body' | 'form';
 
 export interface LoadingShapesProps {
   variant: LoadingVariant;
@@ -95,7 +99,17 @@ function Shapes({ variant, rows }: { variant: LoadingVariant; rows: number }) {
       </div>
     );
   }
-  if (variant === 'record') {
+  if (variant === 'record' || variant === 'record-body') {
+    const body = (
+      <>
+        <div className="standard-loading__card">
+          <Line width="30%" /><Line width="75%" tall /><Line width="60%" />
+          <span className="standard-loading__button" />
+        </div>
+        <div className="standard-loading__card"><Line width="85%" /><Line width="65%" /></div>
+      </>
+    );
+    if (variant === 'record-body') return <div className="standard-loading__record-body">{body}</div>;
     return (
       <div className="standard-loading__record">
         <div className="standard-loading__identity">
@@ -103,11 +117,7 @@ function Shapes({ variant, rows }: { variant: LoadingVariant; rows: number }) {
           <span className="standard-loading__stack"><Line width="50%" tall /><Line width="70%" /></span>
         </div>
         <span className="standard-loading__stage" />
-        <div className="standard-loading__card">
-          <Line width="30%" /><Line width="75%" tall /><Line width="60%" />
-          <span className="standard-loading__button" />
-        </div>
-        <div className="standard-loading__card"><Line width="85%" /><Line width="65%" /></div>
+        {body}
       </div>
     );
   }

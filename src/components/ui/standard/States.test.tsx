@@ -80,6 +80,16 @@ describe('the five states', () => {
     }
   });
 
+  it('draws only the record body below an identity already on screen', () => {
+    act(() => { renderer = create(<LoadingShapes variant="record-body" delay={0} />); });
+    act(() => { vi.runOnlyPendingTimers(); });
+    const has = (name: string) => renderer!.root.findAll((node) => node.props.className === name).length;
+    expect(has('standard-loading__record-body')).toBe(1);
+    expect(has('standard-loading__avatar')).toBe(0);
+    expect(has('standard-loading__stage')).toBe(0);
+    expect(has('standard-loading__identity')).toBe(0);
+  });
+
   it('says who gives access, offers the request, and confirms it in the past tense', async () => {
     const onRequest = vi.fn(async () => undefined);
     await act(async () => { renderer = create(<NoAccessState grantedBy="ماجد (المدير)" onRequest={onRequest} />); });

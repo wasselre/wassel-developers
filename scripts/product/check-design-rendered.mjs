@@ -793,7 +793,9 @@ async function checkScreenStatus(page, state) {
   if (status === 'loading') {
     const region = page.locator('.standard-loading');
     if (await region.getAttribute('aria-busy') !== 'true') throw new Error(`${state}: loading region is not busy`);
-    await page.locator(record ? '.standard-loading__record' : '.standard-loading__list').waitFor({ state: 'visible' });
+    await page.locator(record ? '.standard-loading__record-body' : '.standard-loading__list').waitFor({ state: 'visible' });
+    // The identity and stage are already on the record page, so the loading shapes must not draw them again (S2).
+    if (record && await page.locator('.standard-loading__avatar, .standard-loading__stage').count()) throw new Error(`${state}: loading draws a second identity or stage`);
     if (await page.locator('.standard-button__spinner, [class*="spinner"]').count()) throw new Error(`${state}: loading shows a spinner`);
   } else if (status === 'empty') {
     const main = page.locator('button[data-tone="main"]:visible');

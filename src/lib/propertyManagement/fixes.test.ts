@@ -3,7 +3,7 @@
 // and history actions are worded in both languages.
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HISTORY_ACTIONS, LEGAL_OUTCOME, MATCH_WHY, REPAIR_OUTCOME, historyWord, pmError, storedText, word } from './labels';
+import { HISTORY_ACTIONS, LEGAL_OUTCOME, MATCH_WHY, REPAIR_OUTCOME, hasWords, historyWord, pmError, storedText, word } from './labels';
 
 const migration = (): string => {
   const dir = 'supabase/migrations/';
@@ -14,26 +14,27 @@ const migration = (): string => {
 
 describe('property management fixes: words', () => {
   it('every refusal these screens can reach is worded in Arabic and in English', () => {
-    // The fixes' migration, the portfolio and maintenance doors it replaces or calls, and the bill
-    // step of the money migration that a repair's bill goes through.
+    // Every property management migration (PROP-RV-2): a new refusal code without words fails here.
     const dir = 'supabase/migrations/';
-    const sources = readdirSync(dir).filter((n) => /_property_management_(portfolio|maintenance)\.sql$|_pm_fixes_intake\.sql$|_pm_routing\.sql$|_pm_fixes_r21\.sql$|_pm_fixes_r24\.sql$/.test(n))
-      .map((n) => readFileSync(dir + n, 'utf8'));
-    const money = readFileSync(dir + (readdirSync(dir).find((n) => n.endsWith('_property_management_money.sql')) ?? ''), 'utf8');
-    const billStep = money.slice(money.indexOf("IF p_action = 'bill_save' THEN"), money.indexOf("ELSIF p_action = 'settlement_propose' THEN"));
-    const codes = new Set([...sources, billStep].flatMap((sql) => [...sql.matchAll(/RAISE EXCEPTION '([a-z_]+):/g)].map((m) => m[1] ?? '')));
+    const sources = readdirSync(dir).filter((n) => /property_management|_pm_/.test(n)).map((n) => readFileSync(dir + n, 'utf8'));
+    expect(sources.length).toBeGreaterThanOrEqual(12);
+    const codes = new Set(sources.flatMap((sql) => [...sql.matchAll(/RAISE EXCEPTION '([a-z_]+):/g)].map((m) => m[1] ?? '')));
     // Raised while the migration itself runs, never to a person.
     codes.delete('pm_fixes_open_bills');
-    expect(codes.size).toBeGreaterThan(95);
+    expect(codes.size).toBeGreaterThan(230);
+    for (const code of ['lease_dates', 'lease_duplicate', 'receipt_over_allocated', 'period_not_over', 'inspection_results', 'ejar_state', 'import_size']) expect(codes.has(code), code).toBe(true);
     for (const code of ['not_company_paid', 'contractor_not_linked', 'warranty_claim_open', 'legal_review_open', 'evidence_recorder',
       'route_acted_on', 'route_outside', 'route_withdraw_key', 'legal_review_refused', 'route_committed']) expect(codes.has(code), code).toBe(true);
     for (const code of codes) {
       // A blocked state and a completion carry their own codes after the colon, which have words too;
       // a phone match carries the name of the person on file, which is shown as it is.
       const detail = code === 'state_blocked' ? 'not_vacant' : code === 'completion_evidence' ? 'note'
-        : code.startsWith('buyer_phone_') ? 'Omar has this phone' : 'raw text';
+        : code.startsWith('buyer_phone_') ? 'Omar has this phone'
+          // An incomplete inspection lists its missing items after its words (shown by the inspection panel).
+          : code === 'inspection_incomplete' ? '' : 'raw text';
       const ar = pmError(new Error(`${code}: ${detail}`), true);
       const en = pmError(new Error(`${code}: ${detail}`), false);
+      expect(hasWords(code), code).toBe(true);
       expect(ar, code).not.toContain('raw text');
       expect(en, code).not.toContain('raw text');
       expect(ar, code).toMatch(/[؀-ۿ]/);
@@ -81,7 +82,11 @@ describe('property management fixes: words', () => {
     expect(pmError(new Error('charge_over: The charge is more than the repair was billed (150.00)'), false)).toContain('(billed 150.00 SAR)');
     // A handoff refusal from the shared groundwork is worded there, not shown raw.
     expect(pmError(new Error('evidence_by_sender: The sender cannot record evidence'), true)).toMatch(/[؀-ۿ]/);
-    expect(pmError(new Error('something_else: raw'), false)).toBe('Could not reach the server. Nothing changed. Try again.');
+    expect(pmError(new Error('something_else: raw'), false)).toBe('The database refused this change; nothing was saved.');
+    expect(pmError(new Error('something_else: raw'), true)).toBe('رفضت قاعدة البيانات هذا التغيير؛ لم يُحفظ شيء.');
+    // RentPage reads «المحاسب» / "accountant" from the rent_off refusal to show how to switch rent on.
+    expect(pmError(new Error('rent_off: Rent and owner money stay off'), true)).toContain('المحاسب');
+    expect(pmError(new Error('rent_off: Rent and owner money stay off'), false)).toContain('accountant');
     // Actions logged through an expression, which the scan above cannot read.
     for (const action of ['sent_for_buying', 'sent_to_finance', 'warranty_accepted', 'warranty_refused', 'shared_party_linked', 'shared_party_unlinked']) {
       expect(word(HISTORY_ACTIONS, action, true), action).toMatch(/[؀-ۿ]/);

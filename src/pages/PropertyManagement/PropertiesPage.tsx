@@ -178,11 +178,10 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
       .map((d) => ({ key: d, label: `${dimensionLabel[d]}: ${word(DIMENSIONS[d], list.extras[d], isAr)}`, onRemove: () => list.setExtra(d, '') })),
     ...(list.extras.building ? [{ key: 'building', label: `${t('المبنى', 'Building')}: ${building ? buildingName(building, isAr) : '…'}`, onRemove: () => list.setExtra('building', '') }] : []),
   ];
+  // Two chips share the readiness filter: the chip just tapped wins (PROP-RV-4); a chip turned off clears its state.
   const setQuick = (keys: string[]) => {
-    for (const q of QUICK) {
-      if (keys.includes(q.key)) list.setExtra(q.dimension, q.value);
-      else if (list.extras[q.dimension] === q.value) list.setExtra(q.dimension, '');
-    }
+    for (const q of QUICK) if (activeQuick.includes(q.key) && !keys.includes(q.key) && list.extras[q.dimension] === q.value) list.setExtra(q.dimension, '');
+    for (const q of QUICK) if (keys.includes(q.key) && !activeQuick.includes(q.key)) list.setExtra(q.dimension, q.value);
   };
   const choice = (d: Exclude<Extra, 'building'>) => {
     const present = Object.entries(counts?.[d] ?? {});

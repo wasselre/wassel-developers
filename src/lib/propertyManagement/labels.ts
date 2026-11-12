@@ -422,17 +422,107 @@ export function word(words: Words, code: string | null | undefined, isAr: boolea
 }
 
 /** A database refusal in the person's words; codes after the colon (blockers, missing items) are named too. */
+/**
+ * The refusals of the leasing, money, Ejar and portal functions and the history guards (property management
+ * migrations), worded so no refusal reaches a person as the database wrote it (PROP-RV-2).
+ */
+const MORE_ERRORS: Words = {
+  pm_log_immutable: ['سجل التغييرات لا يُعدَّل.', 'The change history cannot be changed.'],
+  journal_immutable: ['القيد المرحَّل لا يُعدَّل؛ يُصحَّح بقيد جديد.', 'A posted entry is corrected by a new entry, never changed.'],
+  lease_dates: ['اختر تاريخ البداية وتاريخ النهاية.', 'Choose the start and end dates.'],
+  lease_rent: ['اكتب الإيجار السنوي بالريال، بخانتين عشريتين على الأكثر.', 'Write the yearly rent in SAR, with at most two decimals.'],
+  lease_cycle: ['اختر كم مرة يُدفع الإيجار.', 'Choose how often rent is paid.'],
+  lease_amounts: ['اكتب المبالغ بالريال، بخانتين عشريتين على الأكثر.', 'Write the amounts in SAR, with at most two decimals.'],
+  lease_duplicate: ['عقد آخر يحمل هذا الرقم.', 'Another lease has this number.'],
+  enquiry_source: ['اختر من أين جاء الاستفسار.', 'Choose where the enquiry came from.'],
+  enquiry_not_found: ['هذا الاستفسار غير متاح.', 'This enquiry is not available.'],
+  enquiry_status: ['اختر: تم التواصل أو فُقد.', 'Choose contacted or lost.'],
+  viewing_time: ['اختر الوقت.', 'Choose the time.'],
+  viewing_not_found: ['هذه المعاينة غير متاحة.', 'This viewing is not available.'],
+  viewing_status: ['اختر ما حدث.', 'Choose what happened.'],
+  viewing_state: ['سُجّلت هذه المعاينة من قبل.', 'This viewing was already recorded.'],
+  application_not_found: ['هذا الطلب غير متاح.', 'This application is not available.'],
+  application_state: ['قُرّر في هذا الطلب من قبل.', 'This application was already decided.'],
+  application_decision: ['اختر: اعتماد أو رفض أو سحب.', 'Choose approve, reject or withdraw.'],
+  lease_number: ['اكتب رقم العقد.', 'Write the lease number.'],
+  application_used: ['لهذا الطلب عقد من قبل.', 'This application already has a lease.'],
+  lease_state: ['لا يسمح وضع هذا العقد بهذه الخطوة.', 'This lease is not in a state that allows this step.'],
+  version_state: ['لا توجد مسودة لإرسالها.', 'There is no draft to submit.'],
+  ejar_duplicate: ['عقد آخر يحمل رقم إيجار هذا.', 'Another lease has this Ejar number.'],
+  lease_too_early: ['يبدأ العقد بعد أكثر من 30 يوماً من اليوم.', 'The lease starts more than 30 days from now.'],
+  move_in_done: ['سُجّل دخول المستأجر من قبل.', 'The move-in was already recorded.'],
+  move_out_done: ['سُجّل خروج المستأجر من قبل.', 'The move-out was already recorded.'],
+  lease_party_role: ['اختر الشخص ودوره في العقد.', 'Choose the person and their role on the lease.'],
+  inspection_not_found: ['هذا الفحص غير متاح.', 'This inspection is not available.'],
+  inspection_kind: ['اختر نوع الفحص.', 'Choose the kind of inspection.'],
+  inspection_exists: ['لهذا العقد هذا الفحص من قبل.', 'This lease already has this inspection.'],
+  template_missing: ['لا توجد قائمة فحص لهذا النوع.', 'There is no checklist for this kind of inspection.'],
+  template_items: ['لكل بند مفتاحه واسم بالعربية وآخر بالإنجليزية.', 'Each item needs its own key and an Arabic and an English name.'],
+  inspection_state: ['هذا الفحص مغلق.', 'This inspection is closed.'],
+  inspection_results: ['في الفحص نتيجة غير معروفة؛ اختر من النتائج المعروضة.', 'The inspection has an unknown result; choose one of the results shown.'],
+  inspection_outcome: ['اختر ما تحتاجه الوحدة بعد الفحص.', 'Choose what the unit needs next.'],
+  import_size: ['الاستيراد من صف واحد إلى 2000 صف.', 'An import has 1 to 2000 rows.'],
+  import_name: ['اكتب اسم الملف.', 'Name the file.'],
+  import_not_found: ['هذا الاستيراد غير متاح.', 'This import is not available.'],
+  import_state: ['طُبّق هذا الاستيراد أو أُلغي من قبل.', 'This import was already applied or reverted.'],
+  receipt_over_allocated: ['ما وُزّع أكثر من مبلغ الإيصال.', 'More was allocated than the receipt covers.'],
+  due_over_allocated: ['ما وُزّع على الاستحقاق أكثر من مبلغه.', 'More was allocated than the due is.'],
+  unknown_account: ['الحساب غير معروف في دليل الحسابات.', 'The account is not in the chart of accounts.'],
+  no_owner_on_date: ['لا يوجد مالك مسجّل لهذه الوحدة في ذلك اليوم.', 'No owner is recorded for this unit on that day.'],
+  due_not_found: ['أحد الاستحقاقات المختارة ليس على هذا العقد.', 'One of the chosen dues is not on this lease.'],
+  allocation_amount: ['راجع المبالغ الموزعة.', 'Check the amounts allocated.'],
+  receipt_not_found: ['هذا الإيصال غير متاح.', 'This receipt is not available.'],
+  payment_date: ['اختر يوم الاستلام؛ لا يكون في المستقبل.', 'Choose the day it was received; it cannot be in the future.'],
+  payment_method: ['اختر طريقة الدفع.', 'Choose how it was paid.'],
+  receipt_state: ['لا يُتحقق إلا من إيصال ينتظر التحقق.', 'Only a receipt waiting for verification can be verified.'],
+  nothing_due: ['لا شيء مستحق على هذا العقد.', 'Nothing is open on this lease.'],
+  promise_fields: ['اكتب المبلغ واليوم الموعود.', 'Write the amount and the day promised.'],
+  promise_state: ['هذا الوعد ليس مفتوحاً.', 'This promise is not open.'],
+  promise_status: ['اختر: وُفي أو أُخلف أو أُلغي.', 'Choose kept, broken or cancelled.'],
+  dispute_fields: ['اكتب المبلغ وما يعترض عليه المستأجر.', 'Write the amount and what the tenant disputes.'],
+  dispute_state: ['هذا الاعتراض ليس مفتوحاً.', 'This dispute is not open.'],
+  settlement_over: ['المبلغ أكبر مما يمكن دفعه للمالك الآن.', 'The amount is more than the owner can be paid now.'],
+  settlement_not_found: ['هذه التسوية غير متاحة.', 'This settlement is not available.'],
+  settlement_state: ['لا تُعتمد إلا تسوية مقترحة.', 'Only a proposed settlement can be approved.'],
+  opening_fields: ['اكتب المبلغ واليوم الذي كان فيه.', 'Write the amount and the day it stood.'],
+  opening_kind: ['اختر نوع الرصيد.', 'Choose the kind of balance.'],
+  opening_state: ['هذا الرصيد لا ينتظر الاعتماد.', 'This balance is not waiting for sign-off.'],
+  period_value: ['اختر شهراً.', 'Choose a month.'],
+  period_not_over: ['يُقفل الشهر بعد انتهائه.', 'A month closes after it ends.'],
+  dues_not_accrued: ['أدخل استحقاقات الإيجار لهذا الشهر في الدفاتر أولاً.', 'Put the rent due in this month into the books first.'],
+  period_state: ['هذا الشهر غير مقفل.', 'This month is not closed.'],
+  capability_status: ['اختر الحالة.', 'Choose the status.'],
+  capability_source: ['اذكر من أين جاءت هذه الإجابة (إيجار أو غيره).', 'Say where this answer comes from (Ejar or elsewhere).'],
+  capability_not_found: ['عملية غير معروفة.', 'Unknown operation.'],
+  ejar_operation: ['اختر خطوة إيجار.', 'Choose the Ejar step.'],
+  ejar_operation_not_found: ['خطوة إيجار هذه غير متاحة.', 'This Ejar step is not available.'],
+  ejar_state: ['لا تُسجّل خطوة مُرسلة إلا لخطوة مطلوبة.', 'Only a requested step can be marked as submitted.'],
+  ejar_outcome: ['اختر ما يظهر في إيجار.', 'Choose what Ejar shows.'],
+  user_not_found: ['ادعُ الشخص أولاً.', 'Invite the person first.'],
+  portal_audience: ['اختر: مالك أو مستأجر أو مقاول.', 'Choose owner, tenant or contractor.'],
+  portal_linked: ['هذا الدخول مرتبط بشخص آخر.', 'This sign-in is linked to another person.'],
+  portal_not_linked: ['لا يملك هذا الشخص دخولاً للبوابة.', 'This person has no portal sign-in.'],
+  quote_fields: ['اكتب المبلغ وما يشمله العمل.', 'Write the amount and what the work covers.'],
+};
+
 /** What any refusal without its own words says: what went wrong, what is safe, what to do. */
 export const UNKNOWN_ERROR: [string, string] = ['تعذّر الاتصال. بياناتك لم تتغير. حاول مرة أخرى.', 'Could not reach the server. Nothing changed. Try again.'];
+/** A coded refusal ("<code>: …") that has no words of its own yet: the database said no, and nothing was saved. */
+export const REFUSED_ERROR: [string, string] = ['رفضت قاعدة البيانات هذا التغيير؛ لم يُحفظ شيء.', 'The database refused this change; nothing was saved.'];
+
+/** Whether a refusal code has words of its own (the test that every migration code is worded reads this). */
+export function hasWords(code: string): boolean {
+  return Boolean(ERRORS[code] ?? MORE_ERRORS[code] ?? GROUNDWORK_ERRORS[code]);
+}
 
 export function pmError(e: unknown, isAr: boolean): string {
   const raw = e instanceof Error ? e.message : String(e);
   const code = raw.split(':')[0]?.trim() ?? '';
   const rest = raw.slice(raw.indexOf(':') + 1).trim();
-  const known = ERRORS[code];
-  // A handoff or party refusal from the shared groundwork has its words there.
-  // Anything without words of its own (a lost connection, an unexpected refusal) is never shown raw (W4, W5).
-  if (!known) return GROUNDWORK_ERRORS[code] ? groundworkError(e, isAr) : UNKNOWN_ERROR[isAr ? 0 : 1];
+  const known = ERRORS[code] ?? MORE_ERRORS[code];
+  // A handoff or party refusal from the shared groundwork has its words there. Nothing is shown raw (W4, W5): a coded
+  // refusal without words says the database refused it; anything else (a lost connection) says so and to try again.
+  if (!known) return GROUNDWORK_ERRORS[code] ? groundworkError(e, isAr) : /^[a-z][a-z0-9_]*:/.test(raw) ? REFUSED_ERROR[isAr ? 0 : 1] : UNKNOWN_ERROR[isAr ? 0 : 1];
   const detail = ERROR_DETAILS[code]?.[rest];
   if (detail) return detail[isAr ? 0 : 1];
   if (code === 'state_blocked') return `${known[isAr ? 0 : 1]} ${rest.split(',').map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ')}`;

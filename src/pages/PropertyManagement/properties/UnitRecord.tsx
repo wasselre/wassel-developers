@@ -28,7 +28,7 @@ import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/
 import { riyadhToday, text, useIsAr, useT } from '../parts';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
-  cleanShare, dayWords, isDuplicateRefusal, shareIsValid, personName, salesStatus, useLatestLoad, type BuyerChoice, type PickOption,
+  cleanShare, dayWords, isDuplicateRefusal, roundShare, shareIsValid, personName, salesStatus, useLatestLoad, type BuyerChoice, type PickOption,
 } from './pieces';
 
 const NONE = '-';
@@ -57,7 +57,7 @@ export interface UnitNext {
 
 /** Where the work that clears a blocker is done (pm_state_blockers' codes). */
 const GO_FOR: Record<string, GoSection> = {
-  move_out_open: 'leasing', move_out_inspection_missing: 'leasing', lease_running: 'leasing', lease_active: 'leasing', keys_not_returned: 'leasing',
+  move_out_open: 'leasing', move_out_inspection_missing: 'leasing', lease_running: 'leasing', lease_active: 'leasing',
   repair_open: 'maintenance', no_agreement: 'agreements', no_marketing_authority: 'agreements',
 };
 
@@ -101,12 +101,19 @@ export function unitPlan(d: UnitDetail, isAr: boolean, buyerOffer = false): { st
     if (can.ownership && d.owners.length === 0) return { key: 'owner', kind: 'owner', label: t('إضافة حصة ملكية', 'Add an ownership share'), why: t('لم يُسجّل مالك لهذه الوحدة.', 'No owner is recorded for this unit.') };
     if (can.states && d.occupancy === 'unknown') return { key: 'occupancy', kind: 'occupancy', label: t('تسجيل الإشغال', 'Record the occupancy'), why: t('الإشغال غير معروف: سجّل هل الوحدة شاغرة أم مشغولة.', 'The occupancy is unknown: record whether the unit is vacant or occupied.') };
     if (ready) {
-      const only = d.blockers.ready.length === 1 && d.blockers.ready[0] === 'keys_not_returned';
+      const moveOut = d.blockers.ready.some((b) => b === 'move_out_open' || b === 'move_out_inspection_missing');
       if (!occupied && d.blockers.ready.length === 0) return { key: ready.key, kind: 'step', step: ready, label: t('تسجيلها جاهزة', 'Mark it ready'), why: `${t('الجاهزية الآن', 'Readiness now')}: ${word(READINESS, d.readiness, isAr)}` };
-      if (!occupied && only && keys) return { key: keys.key, kind: 'step', step: keys, label: t('تسجيل المفاتيح لدى المكتب', 'Record the keys with the office'), why: `${t('ما يمنع الجاهزية', 'What stops "ready"')}: ${blockerWords('ready')}` };
-      if (d.blockers.ready.length > 0) blocked.push(blockedBy('ready', t('ما يمنع الجاهزية', 'What stops "ready"')));
+      // A vacant unit whose keys are not back: recording them is a step the database takes; anything else that stops
+      // ready is linked to where it is done.
+      if (!occupied && keys && d.blockers.ready.includes('keys_not_returned')) {
+        return { key: keys.key, kind: 'step', step: keys, label: t('تسجيل المفاتيح لدى المكتب', 'Record the keys with the office'),
+          why: `${t('ما يمنع الجاهزية', 'What stops "ready"')}: ${blockerWords('ready')}`, go: d.blockers.ready.map((b) => GO_FOR[b]).find(Boolean) };
+      }
+      // An occupied unit is let as usual and needs nothing, unless its tenant's move-out is still open.
+      if (d.blockers.ready.length > 0 && (!occupied || moveOut)) blocked.push(blockedBy('ready', t('ما يمنع الجاهزية', 'What stops "ready"')));
     }
-    if (approve) {
+    // A let unit is not put forward for marketing as its next step (the state buttons still offer it).
+    if (approve && !occupied) {
       if (d.blockers.approve.length === 0) return { key: approve.key, kind: 'step', step: approve, label: approve.label, why: t('الوحدة غير معتمدة للتسويق.', 'The unit is not approved for marketing.') };
       blocked.push(blockedBy('approve', t('ما يمنع الاعتماد', 'What stops approval')));
     }
@@ -453,8 +460,9 @@ function OwnershipSheet({ unit, free, onClose, onDone }: { unit: string; free: n
   const [people, setPeople] = useState<Row[]>([]);
   const [party, setParty] = useState('');
   const [partyError, setPartyError] = useState('');
-  // What is still free (100 less the current owners' shares), so a second owner does not start over 100.
-  const [share, setShare] = useState(String(free > 0 ? free : 100));
+  // What is still free (100 less the current owners' shares, to 4 decimals), so a second owner does not start over 100.
+  // With nothing free the box starts empty and says so.
+  const [share, setShare] = useState(free > 0 ? String(roundShare(free)) : '');
   const [since, setSince] = useState(riyadhToday());
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -486,7 +494,8 @@ function OwnershipSheet({ unit, free, onClose, onDone }: { unit: string; free: n
         {partyError && <p className="standard-field__error" role="alert">{partyError}</p>}
       </div>
       <TextField label={t('الحصة %', 'Share %')} value={share} inputMode="decimal" dir="ltr" required onChange={setShare}
-        validate={(v) => (shareIsValid(v) ? undefined : t('اكتب حصة أكبر من صفر وحتى 100.', 'Write a share above 0 and up to 100.'))} />
+        hint={free <= 0 ? t('لا توجد حصة متاحة: حصص الملاك الحاليين 100%. أنهِ حصة قبل إضافة مالك جديد، أو اكتب الحصة إن كانت تبدأ بعد انتهاء غيرها.', 'Nothing is free: the current owners hold 100%. End a share before adding an owner, or write the share if it starts after another ends.') : undefined}
+        validate={(v) => (shareIsValid(v) ? undefined : t('اكتب حصة أكبر من صفر وحتى 100، بأربع خانات عشرية على الأكثر.', 'Write a share above 0 and up to 100, with at most 4 decimals.'))} />
       <DatePicker label={t('منذ', 'Since')} value={since} allowPast onChange={setSince} />
     </StandardForm>
   </Overlay>;

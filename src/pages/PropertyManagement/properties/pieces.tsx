@@ -216,16 +216,25 @@ export interface BuyerChoice { share: string; from: string; phoneMatch: '' | 'sa
 export function buyerChoice(buyer: SoldBuyer | null | undefined): BuyerChoice {
   const owned = (buyer?.owners ?? []).length > 0;
   const free = Number(buyer?.free_share ?? 100);
-  return { share: String(free > 0 ? free : 100), from: buyer?.from ?? riyadhToday(), phoneMatch: '', endCurrent: owned && free <= 0 };
+  return { share: String(free > 0 ? roundShare(free) : 100), from: buyer?.from ?? riyadhToday(), phoneMatch: '', endCurrent: owned && free <= 0 };
 }
-/** A share as typed («٣٣٫٥», «33.5», «1,00») made plain for the database: Latin digits, '.' for the decimal mark, no separators. */
+/**
+ * A share as typed («٣٣٫٥», «2,5», «٢،٥», «33.5») made plain for the database: Latin digits and '.' for the decimal
+ * mark. A share is at most 100, so ',', '،' and '٫' are decimal marks, never thousands; only spaces and '٬' go.
+ */
 export function cleanShare(value: string): string {
-  return latinDigits(value).replace(/[٫]/g, '.').replace(/[,،٬\s]/g, '');
+  return latinDigits(value).replace(/[\s٬]/g, '').replace(/[,،٫]/g, '.');
 }
+/** Above 0, at most 100, one decimal mark and at most 4 decimals (the column is numeric(7,4)). */
 export function shareIsValid(value: string): boolean {
   const cleaned = cleanShare(value);
+  if (!/^\d*(\.\d{1,4})?$/.test(cleaned) || !/\d/.test(cleaned)) return false;
   const n = Number(cleaned);
-  return cleaned !== '' && Number.isFinite(n) && n > 0 && n <= 100;
+  return Number.isFinite(n) && n > 0 && n <= 100;
+}
+/** A share worked out from others (100 less the owners'), rounded to the 4 decimals the database keeps. */
+export function roundShare(value: number): number {
+  return Math.round(value * 10000) / 10000;
 }
 export function buyerPayload(c: BuyerChoice): Row {
   return { share: cleanShare(c.share), effective_from: c.from, ...(c.phoneMatch ? { phone_match: c.phoneMatch } : {}), ...(c.endCurrent ? { end_current: true } : {}) };
@@ -274,7 +283,7 @@ export function BuyerFields({ buyer, value, onChange, showMissing }: { buyer: So
     </div>}
     <div className="pm-props__row">
       <TextField label={t('حصة المشتري %', 'The buyer\'s share %')} value={value.share} inputMode="decimal" dir="ltr" required onChange={(v) => set({ share: v })}
-        validate={(v) => (shareIsValid(v) ? undefined : t('اكتب حصة أكبر من صفر وحتى 100.', 'Write a share above 0 and up to 100.'))} />
+        validate={(v) => (shareIsValid(v) ? undefined : t('اكتب حصة أكبر من صفر وحتى 100، بأربع خانات عشرية على الأكثر.', 'Write a share above 0 and up to 100, with at most 4 decimals.'))} />
       <DatePicker label={t('من تاريخ', 'From')} value={value.from} allowPast max={riyadhToday()} onChange={(v) => set({ from: v })} />
     </div>
   </div>;

@@ -102,7 +102,8 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
 
   const property = async (action: string, payload: Row): Promise<Row> => {
     asked.property.push({ action, payload: structuredClone(payload) });
-    if (saveFails) return refuse('The preview refused this save.');
+    // A coded refusal without words of its own, as a database rule nobody worded yet would answer.
+    if (saveFails) return refuse('preview_refused: The preview refused this save.');
     const u = payload.pm_unit_id ? find(String(payload.pm_unit_id)) : undefined;
     // The database refuses a state its blockers stop (pm_state_change → pm_state_blockers).
     const gate = u && action === 'state_set' && payload.field === 'readiness' && payload.value === 'ready' ? blockersOf(u).ready

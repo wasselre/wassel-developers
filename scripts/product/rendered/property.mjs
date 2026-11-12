@@ -235,6 +235,18 @@ async function checkList(page, origin, width, lang) {
   // UI-PROP-2: the quick chips are the states to act on, each with its count.
   const chips = await page.locator('.standard-list-controls__quick .standard-filter-chip').allTextContents();
   if (chips.join('|') !== 'تحتاج فحصاً · 2|تحتاج صيانة · 0|معتمدة ولم تُنشر · 1') throw new Error(`${label}: the quick chips read ${chips.join('|')}`);
+  // PROP-RV-4: two chips share the readiness filter; the one just tapped wins, either way round.
+  const readiness = () => page.evaluate(() => new URLSearchParams(window.location.search).get('pm-units-x-readiness'));
+  await page.getByRole('button', { name: 'تحتاج فحصاً · 2', exact: true }).click();
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-x-readiness') === 'inspection_required');
+  await page.getByRole('button', { name: 'تحتاج صيانة · 0', exact: true }).click();
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-x-readiness') === 'repair');
+  if (await page.getByRole('button', { name: 'تحتاج فحصاً · 2', exact: true }).getAttribute('aria-pressed') !== 'false') throw new Error(`${label}: two readiness chips are on at once`);
+  await page.getByRole('button', { name: 'تحتاج فحصاً · 2', exact: true }).click();
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-x-readiness') === 'inspection_required');
+  await page.getByRole('button', { name: 'تحتاج فحصاً · 2', exact: true }).click();
+  await page.waitForFunction(() => !new URLSearchParams(window.location.search).get('pm-units-x-readiness'), null, { timeout: 5000 })
+    .catch(async () => { throw new Error(`${label}: turning the chip off left the readiness filter at ${await readiness()}`); });
   await page.getByRole('button', { name: 'معتمدة ولم تُنشر · 1', exact: true }).click();
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('pm-units-x-marketing') === 'approved');
   await page.getByRole('searchbox', { name: 'بحث في الوحدات', exact: true }).fill('تجريبية 9');
@@ -395,12 +407,12 @@ async function checkRecord(page, origin, width) {
   const added = (await asked(page)).find((a) => a.action === 'buyer_owner_add');
   if (!added || added.payload.phone_match !== 'different' || !String(added.payload.request_key).startsWith('pm-')) throw new Error(`${label}: buyer_owner_add saved ${JSON.stringify(added)}`);
 
-  // A refused at-once step says why beside it in the person's words (UI-PROP-5), with «إعادة المحاولة».
+  // A refused at-once step says beside it, in the person's words, that the database refused it (PROP-RV-2), with «إعادة المحاولة».
   await open(page, origin, width, '?unit=u5&save=fail');
   await page.getByRole('button', { name: 'نشر', exact: true }).click();
   const banner = card(page, 'pm-unit-next').locator('.standard-failure-banner');
   await banner.waitFor({ state: 'visible' });
-  if (!(await banner.textContent()).includes('تعذّر الاتصال. بياناتك لم تتغير. حاول مرة أخرى.') || /preview/i.test(await banner.textContent())) throw new Error(`${label}: the refusal is not in the person's words`);
+  if (!(await banner.textContent()).includes('رفضت قاعدة البيانات هذا التغيير؛ لم يُحفظ شيء.') || /preview|تعذّر الاتصال/i.test(await banner.textContent())) throw new Error(`${label}: the refusal is not in the person's words: «${await banner.textContent()}»`);
   await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).first().waitFor({ state: 'visible' });
 
   // View only: no step, no main button, no change buttons.

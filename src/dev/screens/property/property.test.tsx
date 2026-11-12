@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PmApiContext, type UnitDetail } from '@/lib/propertyManagement/api';
 import PropertiesPage, { HistoryList, StatePills } from '@/pages/PropertyManagement/PropertiesPage';
-import { buyerChoice, buyerPayload, cleanShare, shareIsValid, stateTone } from '@/pages/PropertyManagement/properties/pieces';
+import { buyerChoice, buyerPayload, cleanShare, roundShare, shareIsValid, stateTone } from '@/pages/PropertyManagement/properties/pieces';
 import { unitPlan } from '@/pages/PropertyManagement/properties/UnitRecord';
 import { useAppStore } from '@/stores/appStore';
 import { buildPropertyApi } from './fixture';
@@ -57,13 +57,24 @@ describe('the unit record’s steps (L2.2)', () => {
     expect(unitPlan(keysBack, true).next).toMatchObject({ kind: 'step', key: 'readiness:ready', label: 'تسجيلها جاهزة' });
   });
 
-  it('skips ready and publish on an occupied unit, and publishes an approved vacant one', async () => {
-    const occupied = { ...await detail('u5'), occupancy: 'occupied' as const, readiness: 'inspection_required' as const, blockers: blockers({ ready: ['not_vacant'], publish: ['not_vacant', 'not_ready'] }) };
-    const next = unitPlan(occupied, true).next;
-    expect(next?.kind).toBe('blocked');
-    expect(next?.step).toBeUndefined();
+  it('asks nothing of a unit let as usual, and points an open move-out to Leasing (BW-PROP-1)', async () => {
+    const let_ = { ...await detail('u2'), owners: [{ ownership_id: 'o', party_id: 'p', name: 'x', share: 100, since: '2026-01-01', until: null }], alerts: [],
+      readiness: 'inspection_required' as const, blockers: blockers({ ready: ['not_vacant', 'keys_not_returned'], publish: ['not_approved_for_marketing', 'not_vacant', 'not_ready'] }) };
+    expect(unitPlan(let_, true).next).toBeNull();
+    const movingOut = { ...let_, blockers: blockers({ ready: ['not_vacant', 'keys_not_returned', 'move_out_open', 'move_out_inspection_missing'] }) };
+    expect(unitPlan(movingOut, true).next).toMatchObject({ kind: 'blocked', go: 'leasing' });
     expect(unitPlan(await detail('u5'), false).next).toMatchObject({ key: 'marketing:published', label: 'Publish' });
     expect(unitPlan(await detail('u4'), true).next).toBeNull();
+  });
+
+  it('offers the keys on a vacant unit whenever they are not back, linking what else stops ready (BW-PROP-1b)', async () => {
+    const vacant = { ...await detail('u4'), keys_with: 'tenant' as const, readiness: 'inspection_required' as const, marketing: 'not_authorised' as const,
+      blockers: blockers({ ready: ['keys_not_returned', 'repair_open'] }) };
+    expect(unitPlan(vacant, true).next).toMatchObject({ kind: 'step', key: 'keys_with:office', go: 'maintenance' });
+    const onlyKeys = { ...vacant, blockers: blockers({ ready: ['keys_not_returned'] }) };
+    const next = unitPlan(onlyKeys, true).next;
+    expect(next).toMatchObject({ kind: 'step', key: 'keys_with:office' });
+    expect(next?.go).toBeUndefined();
   });
 
   it('offers the old panel’s steps, each hidden when the unit is already there, and none without permission', async () => {
@@ -77,14 +88,22 @@ describe('the unit record’s steps (L2.2)', () => {
 });
 
 describe('the ownership share', () => {
-  it('accepts the Arabic decimal mark and separators, and sends the cleaned value', () => {
+  it('reads every decimal mark as one (a share is at most 100), with at most 4 decimals', () => {
     expect(cleanShare('٣٣٫٥')).toBe('33.5');
+    expect(cleanShare('2,5')).toBe('2.5');
+    expect(cleanShare('0,5')).toBe('0.5');
+    expect(cleanShare('٢،٥')).toBe('2.5');
     expect(cleanShare(' 50 ')).toBe('50');
-    expect(shareIsValid('٣٣٫٥')).toBe(true);
-    expect(shareIsValid('33,5')).toBe(false); // 335: a comma is a separator, so it is over 100
-    expect(shareIsValid('0')).toBe(false);
-    expect(shareIsValid('')).toBe(false);
+    expect(cleanShare('1٬5')).toBe('15');
+    for (const ok of ['٣٣٫٥', '2,5', '0,5', '٢،٥', '100', '29.8500', '.5']) expect(shareIsValid(ok), ok).toBe(true);
+    for (const bad of ['1,2,3', '1.2.3', '33.12345', '0', '100.5', '', ',', 'abc']) expect(shareIsValid(bad), bad).toBe(false);
     expect(buyerPayload({ share: '٢٥٫٥', from: '2026-10-01', phoneMatch: '', endCurrent: false })).toEqual({ share: '25.5', effective_from: '2026-10-01' });
+  });
+
+  it('starts from what is still free, to 4 decimals (PROP-RV-3)', () => {
+    expect(roundShare(100 - 70.15)).toBe(29.85);
+    expect(roundShare(100 / 3)).toBe(33.3333);
+    expect(buyerChoice({ found: true, free_share: 100 - 70.15, owners: [], from: '2026-10-01' }).share).toBe('29.85');
   });
 });
 

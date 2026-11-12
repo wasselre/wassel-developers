@@ -20,7 +20,6 @@ describe('company alert rules', () => {
     ['monitor_unreachable', 'today', { ...HEALTHY, monitorOk: false, monitorError: 'monitor_unavailable' }],
     ['company_down', 'today', { ...HEALTHY, public: { down: true } }],
     ['line_down', 'today', { ...HEALTHY, whatsapp: { downSince: ['2026-11-12T11:29:59Z'] } }],
-    ['release_stopped', 'today', HEALTHY, { releaseStopped: true }],
     ['backup_failed', 'today', { ...HEALTHY, backup: { lastOk: false } }],
     ['wallet_empty', 'today', { ...HEALTHY, wallet: { daysLeft: 0 } }],
     ['role_check_failed', 'urgent', { ...HEALTHY, roles: { failed: 1 } }],
@@ -56,9 +55,9 @@ describe('company alert rules', () => {
     }
   });
 
-  it('returns all nine company rules', () => {
+  it('returns all eight company rules, with release state handled at fleet level', () => {
     expect(evaluate({}, OPTIONS).map((result) => result.rule)).toEqual([
-      'monitor_unreachable', 'company_down', 'line_down', 'release_stopped', 'backup_failed',
+      'monitor_unreachable', 'company_down', 'line_down', 'backup_failed',
       'wallet_empty', 'role_check_failed', 'blocked_items', 'disk_high',
     ]);
   });

@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { compareRecordedCounts, monthlyRestorePick, restoreOutsideAndCompare } from './lib/backup.mjs';
 import {
   copyStorageToTar, decrypt, dumpCommand, dumpEnvironment, encrypt, fetchStorageServiceKey,
-  missingBackupEnv, nightlyPlan, retention, runNightly, sha256, signAwsRequest, storageCopyPlan, uploadMultipart, uploadTo,
+  missingBackupEnv, nightlyPlan, protectedOffboardingSlugs, retention, runNightly, sha256, signAwsRequest, storageCopyPlan, uploadMultipart, uploadTo,
 } from './lib/outsideBackup.mjs';
 
 const ref = 'fakeabcdefghijklmnop1';
@@ -52,17 +52,18 @@ describe('outside backup plans', () => {
     });
   });
 
-  it('dumps custom format with auth but no Vault or password in argv', () => {
-    const argv = dumpCommand({ ref });
+  it('dumps the exported snapshot in custom format with auth but no Vault or password in argv', () => {
+    const argv = dumpCommand({ ref, snapshot: 'synthetic-exported-snapshot' });
     const text = argv.join(' ');
     expect(argv[0]).toBe('pg_dump');
     expect(argv).toContain('-Fc');
+    expect(argv).toContain('--snapshot=synthetic-exported-snapshot');
     expect(text).toContain(`postgres.${ref}@`);
     expect(text).toContain('--exclude-schema=vault');
     expect(text).not.toContain('--exclude-schema=auth');
     expect(text).not.toContain('PGPASSWORD');
     expect(text).not.toContain('synthetic-password');
-    expect(dumpCommand({ ref, includeAuth: false }).join(' ')).toContain('--exclude-schema=auth');
+    expect(dumpCommand({ ref, includeAuth: false, snapshot: 'synthetic-exported-snapshot' }).join(' ')).toContain('--exclude-schema=auth');
     expect(dumpEnvironment('synthetic-password')).toEqual({ PGPASSWORD: 'synthetic-password' });
     expect(storageCopyPlan(['company-files'])[0]).toMatchObject({ bucket: 'company-files', list: { operation: 'list' }, download: { operation: 'download' } });
   });
@@ -161,7 +162,10 @@ describe('encryption and S3 contract', () => {
     ];
     const target = multipartTarget(async (url, init) => {
       const parsed = new URL(url);
-      requests.push({ url: parsed, init });
+      requests.push({
+        url: parsed,
+        init: { ...init, body: init.body === undefined ? undefined : Buffer.from(init.body) },
+      });
       if (init.method === 'POST' && parsed.searchParams.has('uploads')) {
         return { ok: true, status: 200, headers: new Map(), text: async () => documentedCreateResponse };
       }
@@ -263,22 +267,35 @@ describe('retention and isolated nightly runs', () => {
       { key: 'alpha/2026-11-10/db.dump.enc', lastModified: '2026-11-10T02:00:00Z' },
       { key: 'alpha/2026-11-10/files.tar.enc', lastModified: '2026-11-10T02:01:00Z' },
       { key: 'beta/2026-08-01/db.dump.enc', lastModified: '2026-08-01T02:00:00Z' },
+      { key: 'beta/2026-11-10/db.dump.enc', lastModified: '2026-11-10T02:00:00Z' },
     ];
     expect(retention(objects, { now: new Date('2026-11-11T02:00:00Z') })).toEqual([
-      'alpha/2026-09-01/db.dump.enc', 'alpha/2026-10-01/db.dump.enc',
+      'alpha/2026-09-01/db.dump.enc', 'alpha/2026-10-01/db.dump.enc', 'beta/2026-08-01/db.dump.enc',
     ]);
+    expect(retention(objects, {
+      now: new Date('2026-11-11T02:00:00Z'), protectedSlugs: ['alpha'],
+    })).toEqual(['beta/2026-08-01/db.dump.enc']);
+    expect(protectedOffboardingSlugs([
+      { slug: 'alpha', steps: { remove: { state: 'waiting' } } },
+      { slug: 'beta', steps: { remove: { state: 'done' } } },
+      { slug: 'suspended', steps: {} },
+    ])).toEqual(['alpha', 'suspended']);
   });
 
   it('records and returns one company failure while every later company still runs', async () => {
     const records = [];
     const uploads = [];
+    const closed = [];
     const result = await runNightly({
       registry: { companies: { alpha: registry().companies.alpha, beta: registry().companies.beta } },
       now: new Date('2026-11-11T01:00:00Z'), publicKey,
       readSecrets: async () => ({ dbPassword: 'synthetic-db-password' }),
       fetchServiceKey: async () => 'synthetic-service-key',
       listBuckets: async () => ['company-files'],
-      countDatabase: async () => ({ public: { records: 3 }, auth: { users: 2 } }),
+      openDumpSnapshot: async ({ company }) => ({
+        id: 'synthetic-snapshot', counts: { public: { records: 3 }, auth: { users: 2 } },
+        close: async () => { closed.push(company.slug); },
+      }),
       dump: async ({ company }) => {
         if (company.slug === 'alpha') throw new Error('synthetic secret must not reach the record');
         return Readable.from('synthetic pg dump');
@@ -295,9 +312,50 @@ describe('retention and isolated nightly runs', () => {
     expect(records.map((record) => [record.slug, record.ok])).toEqual([['alpha', false], ['beta', true]]);
     expect(records[0].detail.error).not.toContain('synthetic secret');
     expect(records[1].detail.counts).toEqual({ public: { records: 3 }, auth: { users: 2 } });
+    expect(closed).toEqual(['alpha', 'beta']);
     expect(result.failures).toHaveLength(1);
     expect(result.alerts[0].message).toContain('today');
     expect(result.ok).toBe(false);
+  });
+
+  it('passes the exported snapshot to pg_dump and closes its session only after dump completion', async () => {
+    const events = [];
+    let dumpArgv;
+    let finishDump;
+    const completion = new Promise((resolve) => {
+      finishDump = () => { events.push('dump-complete'); resolve(); };
+    });
+    const result = await runNightly({
+      registry: { companies: { alpha: registry().companies.alpha } },
+      now: new Date('2026-11-11T01:00:00Z'), publicKey,
+      readSecrets: async () => ({ dbPassword: 'synthetic-db-password' }),
+      listBuckets: async () => [],
+      openDumpSnapshot: async () => {
+        events.push('snapshot');
+        return {
+          id: 'synthetic-exported-snapshot', counts: { auth: { users: 1 } },
+          close: async () => { events.push('snapshot-close'); },
+        };
+      },
+      dump: async ({ argv }) => {
+        events.push('dump');
+        dumpArgv = argv;
+        return { stream: Readable.from('synthetic pg dump'), completion };
+      },
+      copyStorage: async () => { events.push('copy-files'); return Readable.from('synthetic tar'); },
+      upload: async (target, object) => {
+        const database = object.key.endsWith('db.dump.enc');
+        events.push(database ? 'upload-database' : 'upload-files');
+        if (database) finishDump();
+        return { key: object.key, location: `s3://synthetic/${object.key}`, sizeBytes: 1, checksum: 'synthetic-checksum' };
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(dumpArgv).toContain('--snapshot=synthetic-exported-snapshot');
+    expect(events).toEqual([
+      'snapshot', 'dump', 'upload-database', 'dump-complete', 'snapshot-close', 'copy-files', 'upload-files',
+    ]);
+    expect(result.results[0].detail.counts).toEqual({ auth: { users: 1 } });
   });
 
   it('lists only the company prefix and never deletes another company objects', async () => {
@@ -305,9 +363,11 @@ describe('retention and isolated nightly runs', () => {
     const listOptions = [];
     const result = await runNightly({
       registry: { companies: { alpha: registry().companies.alpha } },
+      offboardingRecords: [],
       now: new Date('2026-11-11T01:00:00Z'), publicKey,
       readSecrets: async () => ({ dbPassword: 'synthetic-db-password' }),
-      listBuckets: async () => [], countDatabase: async () => ({ auth: { users: 1 } }),
+      listBuckets: async () => [],
+      openDumpSnapshot: async () => ({ id: 'synthetic-snapshot', counts: { auth: { users: 1 } }, close: async () => {} }),
       dump: async () => Readable.from('synthetic pg dump'), copyStorage: async () => Readable.from('synthetic tar'),
       upload: async (target, object) => ({
         key: object.key, location: `s3://synthetic/${object.key}`, sizeBytes: 1, checksum: 'synthetic-checksum',
@@ -325,6 +385,39 @@ describe('retention and isolated nightly runs', () => {
     expect(result.ok).toBe(true);
     expect(listOptions).toEqual([{ prefix: 'alpha/' }]);
     expect(deleted).toEqual(['alpha/2026-09-01/db.dump.enc']);
+  });
+
+  it('protects unfinished offboarding and defers all deletion when its records are unavailable', async () => {
+    const deleted = [];
+    const input = {
+      registry: { companies: { alpha: registry().companies.alpha } },
+      now: new Date('2026-11-11T01:00:00Z'), publicKey,
+      readSecrets: async () => ({ dbPassword: 'synthetic-db-password' }),
+      listBuckets: async () => [],
+      openDumpSnapshot: async () => ({ id: 'synthetic-snapshot', counts: { auth: { users: 1 } }, close: async () => {} }),
+      dump: async () => Readable.from('synthetic pg dump'),
+      copyStorage: async () => Readable.from('synthetic tar'),
+      upload: async (target, object) => ({
+        key: object.key, location: `s3://synthetic/${object.key}`, sizeBytes: 1, checksum: 'synthetic-checksum',
+      }),
+      listObjects: async () => [
+        { key: 'alpha/2026-09-01/db.dump.enc', lastModified: '2026-09-01T02:00:00Z' },
+        { key: 'alpha/2026-11-10/db.dump.enc', lastModified: '2026-11-10T02:00:00Z' },
+      ],
+      deleteObject: async (target, key) => { deleted.push(key); },
+    };
+    const result = await runNightly({
+      ...input,
+      offboardingRecords: [{ slug: 'alpha', steps: { remove: { state: 'waiting' } } }],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.results[0].detail).toMatchObject({ retentionDeleted: 0, retentionDeferred: false });
+    expect(deleted).toEqual([]);
+
+    const deferred = await runNightly(input);
+    expect(deferred.ok).toBe(true);
+    expect(deferred.results[0].detail).toMatchObject({ retentionDeleted: 0, retentionDeferred: true });
+    expect(deleted).toEqual([]);
   });
 });
 
@@ -407,8 +500,11 @@ describe('off by default and manual workflow', () => {
     expect(text).not.toMatch(/^  schedule:/m);
     expect(text).toContain('# schedule:');
     expect(text).toContain('switch on after the owner chooses the bucket and region');
-    expect(text).toContain("if: vars.FLEET_BACKUPS_ENABLED == 'true'");
+    expect(text).toContain("if: vars.FLEET_BACKUPS_ENABLED == 'true' && github.ref == 'refs/heads/main'");
     expect(text).toContain('vars.FLEET_ALLOWED_ACTOR');
+    expect(text).toContain('apt.postgresql.org.sh -y');
+    expect(text).toContain('apt-get install --yes postgresql-client-17');
+    expect(text).toContain('pg_dump --version');
     expect(text).not.toContain('actions/upload-artifact');
     expect(text).not.toMatch(/\bcat\b/);
   });

@@ -1,9 +1,9 @@
 /**
- * Offline checks for the fleet routine scheduler and its workflow, using synthetic jobs and fakes.
+ * Offline checks for the two fleet report slots and their workflow, using synthetic jobs and fakes.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { JOB_TABLE, jobsForSlot, parseOpsArguments, runOpsSchedule } from './ops-schedule.mjs';
+import { JOB_TABLE, SLOTS, jobsForSlot, parseOpsArguments, runOpsSchedule } from './ops-schedule.mjs';
 
 const syntheticJob = (name, slot = 'daily') => ({
   slot,
@@ -14,53 +14,29 @@ const syntheticJob = (name, slot = 'daily') => ({
 });
 
 describe('routine job table', () => {
-  it('assigns the six commands to their slots and names their script paths and environment needs', () => {
-    expect(JOB_TABLE.map(({ slot, name, command, exists }) => ({ slot, name, command, exists }))).toEqual([
-      {
-        slot: 'hourly', name: 'ai-report',
-        command: ['node', 'scripts/fleet/ai-report.mjs', '--alert', '--send'],
-        exists: 'scripts/fleet/ai-report.mjs',
-      },
+  it('keeps only the daily billing report and weekly defaults report', () => {
+    expect(SLOTS).toEqual(['daily', 'weekly']);
+    expect(JOB_TABLE.map(({ slot, name, command, exists, needs }) => ({ slot, name, command, exists, needs }))).toEqual([
       {
         slot: 'daily', name: 'billing-report', command: ['node', 'scripts/fleet/billing-report.mjs'],
-        exists: 'scripts/fleet/billing-report.mjs',
-      },
-      {
-        slot: 'daily', name: 'backup-nightly', command: ['node', 'scripts/fleet/backup-nightly.mjs', '--apply'],
-        exists: 'scripts/fleet/backup-nightly.mjs',
+        exists: 'scripts/fleet/billing-report.mjs', needs: ['SUPABASE_ACCESS_TOKEN'],
       },
       {
         slot: 'weekly', name: 'defaults-report', command: ['node', 'scripts/fleet/defaults-report.mjs'],
-        exists: 'scripts/fleet/defaults-report.mjs',
-      },
-      {
-        slot: 'monthly', name: 'inventory', command: ['node', 'scripts/fleet/inventory.mjs', '--out', '<tmp>'],
-        exists: 'scripts/fleet/inventory.mjs',
-      },
-      {
-        slot: 'monthly', name: 'costs', command: ['node', 'scripts/fleet/costs.mjs', '--month', '<previous month>'],
-        exists: 'scripts/fleet/costs.mjs',
+        exists: 'scripts/fleet/defaults-report.mjs', needs: ['SUPABASE_ACCESS_TOKEN'],
       },
     ]);
-    for (const job of JOB_TABLE) expect(Array.isArray(job.needs)).toBe(true);
-    expect(JOB_TABLE[0].needs).toEqual(['SUPABASE_ACCESS_TOKEN', 'RESEND_API_KEY', 'FLEET_ONCALL_EMAIL']);
-    expect(JOB_TABLE.find((job) => job.name === 'backup-nightly').needs).toContain('FLEET_BACKUPS_ENABLED');
+    expect(jobsForSlot('daily').map((job) => job.name)).toEqual(['billing-report']);
+    expect(jobsForSlot('weekly').map((job) => job.name)).toEqual(['defaults-report']);
+    expect(jobsForSlot('hourly')).toEqual([]);
+    expect(jobsForSlot('monthly')).toEqual([]);
   });
 
-  it('fills the monthly temporary output and previous UTC month across a year boundary', () => {
-    const jobs = jobsForSlot('monthly', {
-      now: new Date('2026-01-01T00:30:00Z'),
-      inventoryOut: '/tmp/fleet-ops-synthetic/inventory.md',
-    });
-    expect(jobs[0].command).toEqual([
-      'node', 'scripts/fleet/inventory.mjs', '--out', '/tmp/fleet-ops-synthetic/inventory.md',
-    ]);
-    expect(jobs[1].command).toEqual(['node', 'scripts/fleet/costs.mjs', '--month', '2025-12']);
-  });
-
-  it('accepts only a named slot and the dry-run flag', () => {
+  it('accepts only daily or weekly and the dry-run flag', () => {
     expect(parseOpsArguments(['--slot', 'weekly', '--dry-run'])).toEqual({ slot: 'weekly', dryRun: true, help: false });
-    expect(() => parseOpsArguments(['--slot', 'yearly'])).toThrow('Usage:');
+    for (const slot of ['hourly', 'monthly', 'yearly']) {
+      expect(() => parseOpsArguments(['--slot', slot])).toThrow('Usage:');
+    }
     expect(() => parseOpsArguments(['--slot'])).toThrow('Usage:');
   });
 });
@@ -102,18 +78,17 @@ describe('routine job execution', () => {
     expect(lines.at(-1)).toBe('Failed jobs: failing');
   });
 
-  it('dry-runs available commands without executing them and leaves a disabled backup out', async () => {
+  it('dry-runs available commands without executing them', async () => {
     const exec = vi.fn();
     const lines = [];
     const status = await runOpsSchedule({
-      slot: 'daily', dryRun: true, env: { FLEET_BACKUPS_ENABLED: '0' }, exec,
+      slot: 'daily', dryRun: true, env: {}, exec,
       fileExists: () => true, log: (line) => lines.push(line),
     });
     expect(status).toBe(0);
     expect(exec).not.toHaveBeenCalled();
     expect(lines.join('\n')).toContain('DRY RUN billing-report: node scripts/fleet/billing-report.mjs');
-    expect(lines.join('\n')).toContain('backup-nightly: skipped (FLEET_BACKUPS_ENABLED is not 1)');
-    expect(lines.join('\n')).not.toContain('DRY RUN backup-nightly:');
+    expect(lines.join('\n')).not.toContain('backup-nightly');
   });
 
   it('reports missing environment names without printing their values and continues', async () => {
@@ -136,8 +111,8 @@ describe('routine job execution', () => {
 describe('fleet ops workflow', () => {
   const text = readFileSync('.github/workflows/fleet-ops-schedule.yml', 'utf8');
 
-  it('is off at job level until the owner enables the repository variable', () => {
-    expect(text).toMatch(/jobs:\n  routine:\n    if: vars\.FLEET_OPS_SCHEDULE_ENABLED == 'true'/);
+  it('is gated by both the owner variable and the main branch', () => {
+    expect(text).toContain("if: vars.FLEET_OPS_SCHEDULE_ENABLED == 'true' && github.ref == 'refs/heads/main'");
     expect(text).toContain('permissions:\n  contents: read');
     expect(text).not.toContain('upload-artifact');
   });
@@ -151,22 +126,27 @@ describe('fleet ops workflow', () => {
     expect(text).toContain('only the allowed person may run releases');
   });
 
-  it('maps every cron to its slot and serializes that slot without cancellation', () => {
-    for (const cron of ['7 * * * *', '15 2 * * *', '0 5 * * 0', '0 6 1 * *']) {
+  it('schedules only daily and weekly slots and serializes each without cancellation', () => {
+    for (const cron of ['15 2 * * *', '0 5 * * 0']) {
       expect(text).toContain(`- cron: '${cron}'`);
       expect(text).toContain(`github.event.schedule == '${cron}'`);
     }
-    for (const slot of ['hourly', 'daily', 'weekly', 'monthly']) expect(text).toContain(`- ${slot}`);
+    expect(text).not.toContain('7 * * * *');
+    expect(text).not.toContain('0 6 1 * *');
+    for (const removed of ['hourly', 'monthly', 'ai-report', 'backup-nightly', 'inventory', 'costs']) {
+      expect(text).not.toContain(removed);
+    }
     expect(text).toContain('group: fleet-ops-${{');
     expect(text).toContain('cancel-in-progress: false');
     expect(text).toContain('run: node scripts/fleet/ops-schedule.mjs --slot "$FLEET_OPS_SLOT"');
   });
 
-  it('passes the named repository secrets only through step environment variables', () => {
+  it('passes only the report credential through the step environment', () => {
     const topLevel = text.split(/^jobs:/m)[0];
-    for (const name of ['SUPABASE_ACCESS_TOKEN', 'RESEND_API_KEY', 'FLEET_CONTROL_REF', 'FLEET_ONCALL_EMAIL']) {
-      expect(text).toContain(`${name}: \${{ secrets.${name} }}`);
-      expect(topLevel).not.toContain(name);
+    expect(text).toContain('SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}');
+    expect(topLevel).not.toContain('SUPABASE_ACCESS_TOKEN');
+    for (const name of ['RESEND_API_KEY', 'FLEET_ONCALL_EMAIL', 'FLEET_BACKUP_S3_BUCKET', 'FLEET_BACKUP_PUBLIC_KEY']) {
+      expect(text).not.toContain(name);
     }
   });
 });

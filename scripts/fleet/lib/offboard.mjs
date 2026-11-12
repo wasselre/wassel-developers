@@ -1,16 +1,18 @@
 /**
- * Resumable company offboarding: registry, wallet, export, hand-over, a 30-day wait,
- * approved removals and a bilingual certificate. Every external operation is injected;
- * dry-run is the default and provider writes require explicit owner switches.
+ * Resumable company offboarding: notice, owner-settled billing, export, hand-over,
+ * a 30-day wait, incrementally approved removals and a bilingual certificate.
+ * External operations are injected; dry-run is the default and provider writes are gated.
  */
 import { createHash } from 'node:crypto';
-import { planDestroy } from './workers.mjs';
+import { nightlyPlan } from './outsideBackup.mjs';
+import { planDestroy, runPlan } from './workers.mjs';
 
 export const OFFBOARDING_STEPS = Object.freeze([
   'notice', 'close_month', 'export', 'hand_over', 'wait', 'remove', 'certificate',
 ]);
 export const OFFBOARDING_WAIT_DAYS = 30;
 export const EXPORT_LINK_DAYS = 14;
+export const EXPORT_EARLIEST_DAYS = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PART_SPECS = Object.freeze([
@@ -54,17 +56,27 @@ export function listHash(list) {
   return createHash('sha256').update(canonicalJson(list)).digest('hex');
 }
 
-function defaultParts(company) {
+function defaultParts(company, options = {}) {
   if (!company?.slug || !company?.ref) throw publicError('A company with slug and ref is required.');
   const domain = company.domain ?? (company.origin ? new URL(company.origin).hostname : null);
   if (!domain) throw publicError('The company origin or domain is required for the Vercel removal list.');
+  const removeWorker = typeof options.workerExec === 'function' || typeof options.runWorkerPlan === 'function'
+    ? async (targetCompany) => (options.runWorkerPlan ?? runPlan)(planDestroy({ company: targetCompany }), {
+      exec: options.workerExec,
+      dryRun: false,
+      log: options.log ?? console.log,
+    })
+    : undefined;
   return {
     supabase: { id: company.ref },
     vercel: [
       { kind: 'project', id: company.hosting ?? `wd-${company.slug}` },
       { kind: 'domain', id: domain },
     ],
-    fly: planDestroy({ company }),
+    fly: {
+      items: planDestroy({ company }),
+      remove: removeWorker,
+    },
     cloudPhone: { id: null, name: 'none recorded', recorded: false },
     gateway: { id: null, name: 'none recorded', recorded: false },
     adAccounts: [],
@@ -125,8 +137,8 @@ export function removalList(company, parts) {
 }
 
 /** Collectors run serially in list order and only after the 30-day wait. */
-export async function collectRemovalParts(company, { collectors = {}, parts = {} } = {}) {
-  const defaults = defaultParts(company);
+export async function collectRemovalParts(company, { collectors = {}, parts = {}, ...options } = {}) {
+  const defaults = defaultParts(company, options);
   const collected = {};
   for (const [category] of PART_SPECS) {
     if (typeof collectors[category] === 'function') {
@@ -157,6 +169,21 @@ function validDate(value) {
   const date = new Date(`${value}T00:00:00.000Z`);
   if (date.toISOString().slice(0, 10) !== value) throw publicError('--end-date must be a real YYYY-MM-DD date.');
   return value;
+}
+
+export function riyadhCalendarDate(value) {
+  const date = value instanceof Date ? value : new Date(value ?? Date.now());
+  if (!Number.isFinite(date.getTime())) throw publicError('The offboarding clock returned an invalid date.');
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const part = (type) => parts.find((entry) => entry.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+export function shiftCalendarDate(value, days) {
+  const date = validDate(value);
+  return new Date(Date.parse(`${date}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
 function freshRecord(company, at) {
@@ -206,10 +233,36 @@ export function deletionCertificate(record) {
   ].join('\n');
 }
 
-function printRemovalList(list, hash, log) {
-  log('Removal list:');
+function printRemovalList(list, hash, log, title = 'Removal list:') {
+  log(title);
   log(JSON.stringify(list, null, 2));
   log(`Removal list SHA-256: ${hash}`);
+}
+
+function statementAmount(statement) {
+  const value = statement?.closingSar ?? statement?.closing_sar;
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** Money movement remains an owner command; this runner never executes it. */
+export function ownerSettlementCommands(company, statement = {}) {
+  const closing = statementAmount(statement);
+  const amount = statement.amount ?? (closing === null ? '<n>' : Math.abs(closing).toFixed(2));
+  if (statement.kind === 'invoice' || (statement.kind === undefined && closing !== null && closing < 0)) {
+    return [statement.invoiceCommand
+      ?? `Owner invoice command not available yet; issue the final invoice for SAR ${amount} through the reviewed owner billing process.`];
+  }
+  const to = statement.to ?? 'card|transfer';
+  const creditNote = statement.creditNote ?? statement.credit_note ?? '<ref>';
+  return [statement.refundCommand
+    ?? `node scripts/fleet/billing.mjs refund --slug ${company.slug} --amount ${amount} --to ${to} --credit-note ${creditNote}`];
+}
+
+function finalCompanyPlan(company, at) {
+  const registry = { companies: { [company.slug]: { ...company, status: 'active' } } };
+  return { registry, plan: nightlyPlan(registry, { now: at }) };
 }
 
 /** Runs the seven ordered steps, returning at each wait and resuming after each saved item. */
@@ -230,17 +283,19 @@ export async function runOffboarding(options) {
   if (apply && env.FLEET_ALLOW_PROVIDER_WRITES !== '1') {
     throw publicError('provider writes are off tonight; --apply requires FLEET_ALLOW_PROVIDER_WRITES=1.');
   }
+  if (apply && !options.endDate) throw publicError('--end-date is required with --apply.');
 
   const at = iso(now);
-  let endDate = validDate(options.endDate ?? options.record?.endDate ?? at.slice(0, 10));
+  const today = riyadhCalendarDate(at);
+  let endDate = validDate(options.endDate ?? options.record?.endDate ?? today);
   if (!apply) {
     log(`DRY-RUN: offboarding ${company.slug}; no provider, registry or record write is called.`);
-    log(`notice: would set status=offboarding and end_date=${endDate}; sign-ins stay enabled.`);
-    log('close_month: would close the wallet through the injected wallet adapter.');
-    log(`export: would make a full export with a ${EXPORT_LINK_DAYS}-day link; delivery stays off unless enabled.`);
-    log('hand_over: would wait for --confirm-received, then set the company read-only.');
+    log(`notice: would record end_date=${endDate}; registry status and normal operations stay unchanged.`);
+    log(`close_month: would wait until the Riyadh date is after ${endDate}, close the final statement, then wait for owner settlement.`);
+    log(`export: would run no earlier than ${shiftCalendarDate(endDate, -EXPORT_EARLIEST_DAYS)} with a ${EXPORT_LINK_DAYS}-day link.`);
+    log(`hand_over: would wait until after ${endDate}, take one final company-only outside copy, then set read-only and status=offboarding.`);
     log(`wait: would retain every resource and outside backup for ${OFFBOARDING_WAIT_DAYS} days after hand-over.`);
-    log('remove: would print the deterministic list and require its owner-approved hash before any removal.');
+    log('remove: would resume the stored approved list and print only newly discovered items for a new owner approval.');
     log('certificate: would record and print the Arabic then English deletion note.');
     return { dryRun: true, changed: false, waiting: false, step: 'notice', endDate, record: options.record ?? null };
   }
@@ -251,9 +306,9 @@ export async function runOffboarding(options) {
   } catch (error) {
     throw safeFailure(error, 'The offboarding record could not be read; provider detail redacted.');
   }
-  endDate = validDate(options.endDate ?? loaded?.endDate ?? options.record?.endDate ?? at.slice(0, 10));
+  endDate = validDate(options.endDate);
   const record = normalizeRecord(loaded, company, at);
-  if (record.endDate && options.endDate && record.endDate !== endDate) {
+  if (record.endDate && record.endDate !== endDate) {
     throw publicError('The recorded end_date cannot be changed during offboarding.');
   }
   record.endDate = endDate;
@@ -269,10 +324,11 @@ export async function runOffboarding(options) {
 
   async function mark(key, state, detail) {
     const previous = record.steps[key];
-    const changed = record.step !== key || previous?.state !== state || !sameDetail(previous?.detail, detail);
+    const savedDetail = structuredClone(detail);
+    const changed = record.step !== key || previous?.state !== state || !sameDetail(previous?.detail, savedDetail);
     record.step = key;
     if (!changed) return false;
-    record.steps[key] = { state, at: previous?.at && previous.state === state ? previous.at : iso(now), detail };
+    record.steps[key] = { state, at: previous?.at && previous.state === state ? previous.at : iso(now), detail: savedDetail };
     await persist();
     return true;
   }
@@ -288,6 +344,13 @@ export async function runOffboarding(options) {
     try { return await operation(...args); } catch (error) { throw safeFailure(error, fallback); }
   }
 
+  async function waitForEndDate(key) {
+    if (today > endDate) return false;
+    await mark(key, 'waiting', { endDate, timeZone: 'Asia/Riyadh', reason: 'subscription end date has not passed' });
+    log(`${key}: waiting until the Asia/Riyadh calendar date is after ${endDate}.`);
+    return true;
+  }
+
   if (!loaded || loaded.startedAt !== record.startedAt || loaded.endDate !== endDate || !loaded.steps) {
     await persist();
   }
@@ -297,27 +360,52 @@ export async function runOffboarding(options) {
     record.step = key;
 
     if (key === 'notice') {
-      const setStatus = options.setCompanyStatus ?? options.setStatus;
-      if (typeof setStatus !== 'function') return failing(key, publicError('setCompanyStatus is required for notice.'));
-      await call(setStatus, 'Notice failed; provider detail redacted.', company.slug, 'offboarding');
-      await mark(key, 'done', { status: 'offboarding', endDate, signIns: 'unchanged' });
-      log(`notice: ${company.slug} is offboarding with end_date=${endDate}; sign-ins keep working.`);
+      await mark(key, 'done', { endDate, registryStatus: 'unchanged', signIns: 'unchanged' });
+      log(`notice: recorded end_date=${endDate}; ${company.slug} keeps its registry status and runs normally until hand-over.`);
       continue;
     }
 
     if (key === 'close_month') {
-      if (typeof options.closeWallet !== 'function') {
-        await mark(key, 'waiting', { reason: 'wallet close not available yet' });
-        log('close_month: wallet close not available yet.');
+      if (await waitForEndDate(key)) return { changed: true, waiting: true, step: key, record };
+      const month = endDate.slice(0, 7);
+      let detail = record.steps.close_month?.detail ?? { month };
+      if (!detail.statementClosed) {
+        if (typeof options.closeMonth !== 'function') {
+          await mark(key, 'waiting', { month, reason: 'final statement not available yet' });
+          log('close_month: final statement not available yet.');
+          return { changed: true, waiting: true, step: key, record };
+        }
+        const statement = await call(options.closeMonth, 'Final statement failed; provider detail redacted.', company, { month });
+        detail = {
+          month,
+          statementClosed: true,
+          closingSar: statementAmount(statement),
+          kind: statement?.kind,
+          amount: statement?.amount,
+          to: statement?.to,
+          creditNote: statement?.creditNote ?? statement?.credit_note,
+          invoiceCommand: statement?.invoiceCommand,
+          refundCommand: statement?.refundCommand,
+        };
+      }
+      if (!options.walletSettledByOwner) {
+        await mark(key, 'waiting', { ...detail, reason: 'waiting for --wallet-settled-by-owner <ref>' });
+        for (const command of ownerSettlementCommands(company, detail)) log(`close_month: owner settlement: ${command}`);
+        log('close_month: waiting for --wallet-settled-by-owner <ref>; this command never moves money itself.');
         return { changed: true, waiting: true, step: key, record };
       }
-      await call(options.closeWallet, 'Wallet close failed; provider detail redacted.', company);
-      await mark(key, 'done', { wallet: 'closed' });
-      log('close_month: wallet close completed.');
+      await mark(key, 'done', { month, walletSettledByOwner: options.walletSettledByOwner });
+      log(`close_month: final statement ${month} closed; owner settlement recorded as ${options.walletSettledByOwner}.`);
       continue;
     }
 
     if (key === 'export') {
+      const availableOn = shiftCalendarDate(endDate, -EXPORT_EARLIEST_DAYS);
+      if (today < availableOn) {
+        await mark(key, 'waiting', { availableOn, timeZone: 'Asia/Riyadh', reason: 'export opens three days before the end date' });
+        log(`export: waiting until ${availableOn} (Asia/Riyadh), three days before end_date=${endDate}.`);
+        return { changed: true, waiting: true, step: key, record };
+      }
       if (typeof options.makeExport !== 'function') return failing(key, publicError('makeExport is required for a full export.'));
       const expectedExpiry = new Date(new Date(at).getTime() + EXPORT_LINK_DAYS * DAY_MS).toISOString();
       const exported = await call(options.makeExport, 'Export failed; provider detail redacted.', company);
@@ -349,15 +437,36 @@ export async function runOffboarding(options) {
     }
 
     if (key === 'hand_over') {
+      if (await waitForEndDate(key)) return { changed: true, waiting: true, step: key, record };
       if (options.confirmReceived !== true) {
         await mark(key, 'waiting', { reason: 'waiting for --confirm-received' });
         log('hand_over: waiting for --confirm-received; the company is not read-only yet.');
         return { changed: true, waiting: true, step: key, record };
       }
-      if (typeof options.setReadOnly !== 'function') return failing(key, publicError('setReadOnly is required after receipt is confirmed.'));
+      if (typeof options.runNightly !== 'function') {
+        await mark(key, 'waiting', { reason: 'final outside copy not available yet' });
+        log('hand_over: final outside copy not available yet; registry status and write access are unchanged.');
+        return { changed: true, waiting: true, step: key, record };
+      }
+      const scoped = finalCompanyPlan(company, at);
+      const report = await call(options.runNightly, 'Final outside copy failed; provider detail redacted.', {
+        ...(options.nightlyDependencies ?? {}),
+        ...scoped,
+        now: () => new Date(at),
+        protectedSlugs: [company.slug],
+      });
+      if (report?.ok !== true || report.results?.length !== 1 || report.results[0]?.slug !== company.slug || !report.results[0]?.ok) {
+        return failing(key, publicError('The final outside copy did not record one successful company-only result.'));
+      }
+      if (typeof options.setReadOnly !== 'function') return failing(key, publicError('setReadOnly is required after the final outside copy.'));
       await call(options.setReadOnly, 'Read-only hand-over failed; provider detail redacted.', company);
-      await mark(key, 'done', { receivedConfirmed: true, readOnly: true });
-      log('hand_over: receipt confirmed; the company is now read-only.');
+      const setStatus = options.setCompanyStatus ?? options.setStatus;
+      if (typeof setStatus !== 'function') return failing(key, publicError('setCompanyStatus is required at hand-over.'));
+      await call(setStatus, 'The registry could not be marked offboarding; provider detail redacted.', company.slug, 'offboarding');
+      await mark(key, 'done', {
+        receivedConfirmed: true, readOnly: true, status: 'offboarding', finalOutsideCopyDate: scoped.plan[0].date,
+      });
+      log('hand_over: final outside copy succeeded; the company is read-only and its registry status is offboarding.');
       continue;
     }
 
@@ -381,39 +490,81 @@ export async function runOffboarding(options) {
       let resolved;
       let plan;
       try {
-        resolved = await collectRemovalParts(company, { collectors, parts });
+        resolved = await collectRemovalParts(company, {
+          collectors, parts, workerExec: options.workerExec, runWorkerPlan: options.runWorkerPlan, log,
+        });
         plan = planRemovals(company, resolved);
       } catch (error) {
         return failing(key, error);
       }
-      const hash = listHash(plan.list);
-      printRemovalList(plan.list, hash, log);
-      if (record.approvedListHash && record.approvedListHash !== hash) {
-        return failing(key, publicError('The removal list changed after its one owner approval; refusing to remove anything.'));
+      const previousDetail = record.steps.remove?.detail ?? {};
+      let approvals = structuredClone(previousDetail.approvals ?? []);
+      if (!approvals.length && record.approvedListHash && previousDetail.list) {
+        approvals = [{ hash: record.approvedListHash, list: previousDetail.list, approvedBy: record.approvedBy ?? 'owner' }];
       }
-      const previousItems = record.steps.remove?.detail?.items ?? [];
-      if (!options.approve) {
-        await mark(key, 'waiting', { hash, list: plan.list, items: previousItems, reason: 'owner approval required' });
-        log(`remove: stopped before removal. Re-run with --apply --approve ${hash} after owner review.`);
-        return { changed: true, waiting: true, step: key, record, list: plan.list, hash };
+      let approvedList = structuredClone(previousDetail.approvedList ?? approvals.flatMap((approval) => approval.list));
+      const previousItems = previousDetail.items ?? [];
+
+      if (!approvedList.length && !approvals.length) {
+        const hash = listHash(plan.list);
+        printRemovalList(plan.list, hash, log);
+        if (options.approve && options.approve !== hash) {
+          return failing(key, publicError('The --approve hash does not match the printed removal list.', 'OFFBOARD_APPROVAL_MISMATCH'));
+        }
+        if (options.approve === hash) {
+          approvals = [{ hash, list: plan.list, approvedBy: options.approvedBy ?? 'owner', at }];
+          approvedList = structuredClone(plan.list);
+          record.approvedListHash = hash;
+          record.approvedBy = options.approvedBy ?? 'owner';
+        } else {
+          await mark(key, 'waiting', {
+            hash, list: plan.list, approvedList: [], approvals: [], items: previousItems, reason: 'owner approval required',
+          });
+          log(`remove: stopped before removal. Re-run with --apply --end-date ${endDate} --approve ${hash} after owner review.`);
+          return { changed: true, waiting: true, step: key, record, list: plan.list, hash };
+        }
       }
-      if (options.approve !== hash) {
-        return failing(key, publicError('The --approve hash does not match the printed removal list.', 'OFFBOARD_APPROVAL_MISMATCH'));
-      }
-      if (!record.approvedListHash) {
-        record.approvedListHash = hash;
+
+      const approvedKeys = new Set(approvedList.map((item) => item.key));
+      const pendingActions = plan.actions.filter((action) => !approvedKeys.has(action.item.key));
+      let pendingList = pendingActions.map((action) => action.item);
+      let pendingHash = pendingList.length ? listHash(pendingList) : null;
+      if (pendingList.length) printRemovalList(pendingList, pendingHash, log, 'New removal items requiring a new owner approval:');
+
+      const knownHashes = new Set(approvals.map((approval) => approval.hash));
+      if (options.approve && pendingHash && options.approve === pendingHash) {
+        approvals.push({ hash: pendingHash, list: pendingList, approvedBy: options.approvedBy ?? 'owner', at });
+        approvedList = [...approvedList, ...structuredClone(pendingList)];
+        record.approvedListHash = pendingHash;
         record.approvedBy = options.approvedBy ?? 'owner';
+        pendingActions.length = 0;
+        pendingList = [];
+        pendingHash = null;
+      } else if (options.approve && !knownHashes.has(options.approve)) {
+        return failing(key, publicError('The --approve hash does not match a stored approval or the printed new-item list.', 'OFFBOARD_APPROVAL_MISMATCH'));
       }
 
+      const currentActions = new Map(plan.actions.map((action) => [action.item.key, action]));
+      const actions = approvedList.map((item) => ({ ...(currentActions.get(item.key) ?? {}), item }));
       const previous = new Map(previousItems.map((item) => [item.key, item]));
-      const items = plan.list.map((item) => previous.get(item.key) ?? { key: item.key, state: 'waiting', at, detail: 'not attempted' });
-      const missing = plan.actions.filter((action) => action.item.recorded && typeof action.remove !== 'function');
+      const items = approvedList.map((item) => previous.get(item.key) ?? { key: item.key, state: 'waiting', at, detail: 'not attempted' });
+      const missing = actions.filter((action, index) => action.item.recorded && items[index].state !== 'done' && typeof action.remove !== 'function');
       if (missing.length) {
-        return failing(key, publicError(`No injected remove() is available for ${missing[0].item.key}; nothing was removed.`));
+        return failing(key, publicError(`No injected remove() is available for ${missing[0].item.key}; no approved item was removed.`));
       }
-      await mark(key, 'waiting', { hash, list: plan.list, items, reason: 'approved removal in progress' });
+      const savedDetail = () => ({
+        hash: record.approvedListHash,
+        list: approvedList,
+        approvedList,
+        approvals,
+        items,
+        pendingList,
+        pendingHash,
+        reason: pendingList.length ? 'approved items may resume; new items need owner approval' : 'approved removal in progress',
+      });
+      await mark(key, 'waiting', savedDetail());
 
-      for (const [index, action] of plan.actions.entries()) {
+      for (const [index, action] of actions.entries()) {
         if (items[index].state === 'done') continue;
         const item = action.item;
         if (!item.recorded) {
@@ -423,19 +574,25 @@ export async function runOffboarding(options) {
             await action.remove(company, item);
           } catch {
             items[index] = { key: item.key, state: 'failed', at: iso(now), detail: 'removal failed; provider detail redacted' };
-            await mark(key, 'failed', { hash, list: plan.list, items, error: `Removal failed for ${item.key}; provider detail redacted.` });
+            await mark(key, 'failed', { ...savedDetail(), error: `Removal failed for ${item.key}; provider detail redacted.` });
             throw publicError(`Removal failed for ${item.key}; provider detail redacted.`);
           }
           items[index] = { key: item.key, state: 'done', at: iso(now), detail: 'removed' };
         }
         log(`remove: ${item.key} — ${items[index].detail}.`);
-        await mark(key, 'waiting', { hash, list: plan.list, items, reason: 'approved removal in progress' });
+        await mark(key, 'waiting', savedDetail());
+      }
+
+      if (pendingList.length) {
+        await mark(key, 'waiting', savedDetail());
+        log(`remove: approved items resumed; the new items still require --approve ${pendingHash}.`);
+        return { changed: true, waiting: true, step: key, record, list: pendingList, hash: pendingHash, approvedList };
       }
 
       const setStatus = options.setCompanyStatus ?? options.setStatus;
       if (typeof setStatus !== 'function') return failing(key, publicError('setCompanyStatus is required to mark the company removed.'));
       await call(setStatus, 'The registry could not be marked removed; provider detail redacted.', company.slug, 'removed');
-      await mark(key, 'done', { hash, list: plan.list, items });
+      await mark(key, 'done', { ...savedDetail(), reason: 'all approved removals completed' });
       continue;
     }
 

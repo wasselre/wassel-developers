@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * Runs or inspects one company's resumable offboarding. The default is a no-call dry-run;
- * applied steps need the provider-write switch and removals also need the printed owner hash.
+ * Runs one company's resumable offboarding with dry-run defaults, durable control records,
+ * owner-confirmed money settlement and explicit approval for each new removal batch.
  */
-import { pathToFileURL } from 'node:url';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   controlRunner,
   literal,
@@ -13,15 +15,18 @@ import {
 } from './lib/registry.mjs';
 import { runOffboarding } from './lib/offboard.mjs';
 
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const HELP = `Usage: node scripts/fleet/offboard.mjs --slug <slug> [options]
 
 The default is dry-run: no provider call, registry write or offboarding-record write.
 An applied run uses fleet_offboardings in the control project and resumes from its record.
 
 Options:
-  --end-date YYYY-MM-DD   Subscription end date (default: the record's date or today)
+  --end-date YYYY-MM-DD   Subscription end date; required with --apply
+  --wallet-settled-by-owner <ref>
+                         Owner's refund/invoice settlement reference
   --confirm-received     Confirm that the system owner received the export
-  --approve <sha256>     Approve exactly the printed removal list
+  --approve <sha256>     Approve exactly the printed initial or new-item removal list
   --apply                Write records and perform injected operations; also needs
                          FLEET_ALLOW_PROVIDER_WRITES=1
   --status               Print the registry entry and saved offboarding record; read-only
@@ -30,7 +35,7 @@ Options:
   --help                 Show this help
 
 Export-link delivery is off unless FLEET_OFFBOARD_SEND_EXPORT_LINK=1 and an adapter exists.
-No provider remover is configured by this command tonight.
+The owner runs the printed refund command; this command never moves money itself.
 `;
 
 function cliError(message) {
@@ -49,6 +54,7 @@ export function parseOffboardArguments(args) {
   const options = {
     slug: null,
     endDate: undefined,
+    walletSettledByOwner: undefined,
     confirmReceived: false,
     approve: undefined,
     apply: false,
@@ -66,12 +72,14 @@ export function parseOffboardArguments(args) {
     else if (flag === '--confirm-received') options.confirmReceived = true;
     else if (flag === '--slug') { options.slug = optionValue(args, index, flag); index += 1; }
     else if (flag === '--end-date') { options.endDate = optionValue(args, index, flag); index += 1; }
+    else if (flag === '--wallet-settled-by-owner') { options.walletSettledByOwner = optionValue(args, index, flag); index += 1; }
     else if (flag === '--approve') { options.approve = optionValue(args, index, flag); index += 1; }
     else if (flag === '--registry') { options.registry = optionValue(args, index, flag); index += 1; }
     else throw cliError('Unknown option. Use --help to list the accepted options.');
   }
   if (!options.help && !options.slug) throw cliError('Pass --slug <slug>.');
-  if (options.status && (options.apply || options.confirmReceived || options.approve || options.endDate)) {
+  if (options.apply && !options.endDate) throw cliError('--end-date is required with --apply.');
+  if (options.status && (options.apply || options.confirmReceived || options.approve || options.endDate || options.walletSettledByOwner)) {
     throw cliError('--status is read-only and cannot be combined with an offboarding action.');
   }
   return options;
@@ -130,6 +138,49 @@ function companyFrom(registry, slug) {
   return company;
 }
 
+function runNodeScript(script, args, { exec, env }) {
+  return new Promise((resolve, reject) => {
+    const done = (error, stdout = '') => {
+      if (error) reject(cliError(`${script} failed; provider detail redacted.`));
+      else resolve(String(stdout));
+    };
+    try {
+      exec('node', [`scripts/fleet/${script}`, ...args], {
+        cwd: ROOT, env, shell: false, encoding: 'utf8', maxBuffer: 1024 * 1024,
+      }, done);
+    } catch {
+      done(new Error('command could not start'));
+    }
+  });
+}
+
+function closingFromStatement(text) {
+  const match = /closing SAR\s+(-?\d+(?:\.\d+)?)/i.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+function available(script, fileExists) {
+  return fileExists(fileURLToPath(new URL(`./${script}`, import.meta.url)));
+}
+
+function adAccountCollector(deps, env) {
+  const exec = deps.execFile ?? execFile;
+  const fileExists = deps.fileExists ?? existsSync;
+  return async (company) => {
+    if (!available('ads-accounts.mjs', fileExists)) throw cliError('ad account removal is not available yet.');
+    return {
+      items: [{
+        kind: 'ad_account_set',
+        id: `company:${company.slug}`,
+        name: 'every ad account registered to this company',
+      }],
+      remove: async () => {
+        await runNodeScript('ads-accounts.mjs', ['remove', '--company', company.slug], { exec, env });
+      },
+    };
+  };
+}
+
 export async function main(args = process.argv.slice(2), deps = {}) {
   const options = parseOffboardArguments(args);
   const log = deps.log ?? console.log;
@@ -172,11 +223,24 @@ export async function main(args = process.argv.slice(2), deps = {}) {
     return 0;
   }
 
+  const fileExists = deps.fileExists ?? existsSync;
+  const closeMonth = deps.closeMonth ?? (available('billing-close.mjs', fileExists)
+    ? async (target, { month }) => {
+      const stdout = await runNodeScript('billing-close.mjs', ['--month', month, '--slug', target.slug, '--apply'], {
+        exec: deps.execFile ?? execFile, env,
+      });
+      return { month, closingSar: closingFromStatement(stdout) };
+    }
+    : undefined);
+  const collectors = { ...deps.collectors };
+  if (!collectors.adAccounts && !deps.parts?.adAccounts) collectors.adAccounts = adAccountCollector(deps, env);
+
   await runOffboarding({
     company,
     apply: options.apply,
     env,
     endDate: options.endDate,
+    walletSettledByOwner: options.walletSettledByOwner,
     confirmReceived: options.confirmReceived,
     approve: options.approve,
     allowTest: options.allowTest,
@@ -189,13 +253,17 @@ export async function main(args = process.argv.slice(2), deps = {}) {
       file,
       run: source === 'control' ? control() : undefined,
     })),
-    closeWallet: deps.closeWallet,
+    closeMonth,
     makeExport: deps.makeExport,
     sendExportLink: deps.sendExportLink,
     sendExportLinkEnabled: deps.sendExportLinkEnabled ?? env.FLEET_OFFBOARD_SEND_EXPORT_LINK === '1',
+    runNightly: deps.runNightly,
+    nightlyDependencies: deps.nightlyDependencies,
     setReadOnly: deps.setReadOnly,
-    collectors: deps.collectors,
+    collectors,
     parts: deps.parts,
+    workerExec: deps.workerExec,
+    runWorkerPlan: deps.runWorkerPlan,
     now: deps.now,
     log,
   });

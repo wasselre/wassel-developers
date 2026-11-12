@@ -15,6 +15,20 @@ const instant = (now) => {
   return value instanceof Date ? value : new Date(value ?? Date.now());
 };
 
+export function publicHealth(path, origin, { status, body, location } = {}) {
+  if (path === '/api/version') {
+    return status === 200 && typeof body?.sha === 'string' && body.sha.trim().length > 0;
+  }
+  if (path !== '/') return false;
+  if (status >= 200 && status < 300) return true;
+  if (status < 300 || status >= 400 || !location) return false;
+  try {
+    return new URL(location, origin).origin === new URL(origin).origin;
+  } catch {
+    return false;
+  }
+}
+
 export async function runMonitor({
   registry,
   fetchMonitor,
@@ -26,6 +40,7 @@ export async function runMonitor({
   resolve,
   deliver,
   markSent = async () => {},
+  recordFailure = async () => {},
   now = () => new Date(),
 }) {
   const at = instant(now);
@@ -49,6 +64,33 @@ export async function runMonitor({
       return { ok: result?.ok === true, status: result?.status ?? null };
     } catch {
       return { ok: false, status: null };
+    }
+  }
+
+  async function processRule(slug, rule, detail) {
+    if (rule.ok) {
+      await attempt(slug, 'resolve', rule.rule, () => resolve(slug, rule.rule));
+      return;
+    }
+    const alert = {
+      slug, rule: rule.rule, level: rule.level, detail, at: at.toISOString(),
+    };
+    if (rule.level === 'weekly') weekly.push(alert);
+    const raised = await attempt(slug, 'raise', rule.rule, () => raise(slug, rule.rule, rule.level, detail));
+    const alertId = raised && typeof raised === 'object' ? raised.id : null;
+    if (raised !== true && raised?.sendDue !== true) return;
+
+    const savedDetail = raised && typeof raised.detail === 'object' && !Array.isArray(raised.detail)
+      ? { ...detail, ...raised.detail }
+      : detail;
+    const delivery = await attempt(slug, 'deliver', rule.rule, () => deliver({ ...alert, id: alertId, detail: savedDetail }));
+    for (const error of delivery?.errors ?? []) errors.push({ slug, stage: 'deliver', rule: rule.rule, error });
+    if (alertId === null || !delivery || delivery.held === true) return;
+    const failedChannels = Array.isArray(delivery.failedChannels) ? delivery.failedChannels : [];
+    if (delivery.sent === true) {
+      await attempt(slug, 'mark_sent', rule.rule, () => markSent(alertId, failedChannels));
+    } else if (failedChannels.length) {
+      await attempt(slug, 'record_failure', rule.rule, () => recordFailure(alertId, failedChannels));
     }
   }
 
@@ -91,59 +133,17 @@ export async function runMonitor({
     readings.push({ slug, active, reading });
 
     await attempt(slug, 'record', null, () => record(slug, 'monitor', reading.ok, reading));
-    const rules = evaluate(reading, {
-      slug, now: at, releaseStopped: companyContext.releaseStopped === true,
-    });
-
-    for (const rule of rules) {
-      if (rule.ok) {
-        await attempt(slug, 'resolve', rule.rule, () => resolve(slug, rule.rule));
-        continue;
-      }
-
-      const alert = {
-        slug,
-        rule: rule.rule,
-        level: rule.level,
-        detail: rule.detail,
-        at: at.toISOString(),
-      };
-      if (rule.level === 'weekly') weekly.push(alert);
-      const raised = await attempt(slug, 'raise', rule.rule, () => raise(slug, rule.rule, rule.level, rule.detail));
-      const alertId = raised && typeof raised === 'object' ? raised.id : null;
-      const due = raised === true || raised?.sendDue === true;
-      if (due) {
-        const delivery = await attempt(slug, 'deliver', rule.rule, () => deliver({ ...alert, id: alertId }));
-        for (const error of delivery?.errors ?? []) errors.push({ slug, stage: 'deliver', rule: rule.rule, error });
-        if (alertId !== null && delivery?.sent === true && delivery?.complete !== false) {
-          await attempt(slug, 'mark_sent', rule.rule, () => markSent(alertId));
-        }
-      }
+    for (const rule of evaluate(reading, { slug, now: at })) {
+      await processRule(slug, rule, rule.detail);
     }
   }
 
-  const fleetRule = fleetWide(readings.map(({ active, reading }) => ({ active, ...reading })));
-  if (fleetRule.ok) {
-    await attempt(null, 'resolve', fleetRule.rule, () => resolve(null, fleetRule.rule));
-  } else {
-    const detail = { companies: readings.filter((entry) => entry.active).length };
-    const raised = await attempt(null, 'raise', fleetRule.rule, () => raise(null, fleetRule.rule, fleetRule.level, detail));
-    const alertId = raised && typeof raised === 'object' ? raised.id : null;
-    if (raised === true || raised?.sendDue === true) {
-      const delivery = await attempt(null, 'deliver', fleetRule.rule, () => deliver({
-        id: alertId,
-        slug: null,
-        rule: fleetRule.rule,
-        level: fleetRule.level,
-        detail,
-        at: at.toISOString(),
-      }));
-      for (const error of delivery?.errors ?? []) errors.push({ slug: null, stage: 'deliver', rule: fleetRule.rule, error });
-      if (alertId !== null && delivery?.sent === true && delivery?.complete !== false) {
-        await attempt(null, 'mark_sent', fleetRule.rule, () => markSent(alertId));
-      }
-    }
-  }
+  await processRule(null, fleetWide(readings.map(({ active, reading }) => ({ active, ...reading }))), {
+    companies: readings.filter((entry) => entry.active).length,
+  });
+  await processRule(null, {
+    rule: 'release_stopped', level: 'today', ok: suppliedContext.releaseStopped !== true,
+  }, { source: 'latest_release_record' });
 
   return { at: at.toISOString(), readings, weekly, errors };
 }

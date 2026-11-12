@@ -145,9 +145,9 @@ describe('control database', () => {
     expect(unsent.rows[0].last_sent_at).toBeNull();
 
     const retry = (await queryAs('service_role', null, raise, args))[0].value;
-    expect(retry).toEqual({ id: first.id, sendDue: true });
+    expect(retry).toMatchObject({ id: first.id, sendDue: true, detail: { synthetic: true } });
     await queryAs('service_role', null, 'SELECT control_private.alert_mark_sent($1)', [first.id]);
-    expect((await queryAs('service_role', null, raise, args))[0].value).toEqual({ id: first.id, sendDue: false });
+    expect((await queryAs('service_role', null, raise, args))[0].value).toMatchObject({ id: first.id, sendDue: false });
 
     await db.query(`UPDATE fleet_alerts SET last_sent_at = now() - interval '4 hours 1 second' WHERE id = $1`, [first.id]);
     expect((await queryAs('service_role', null, raise, args))[0].value.sendDue).toBe(true);
@@ -155,6 +155,29 @@ describe('control database', () => {
     const reopened = (await queryAs('service_role', null, raise, args))[0].value;
     expect(reopened.sendDue).toBe(true);
     expect(reopened.id).not.toBe(first.id);
+  });
+
+  it('persists failed channels, marks partial success, and clears channels after a full retry', async () => {
+    const raise = 'SELECT control_private.alert_raise($1, $2, $3, $4::jsonb) AS value';
+    const args = [COMPANY.slug, 'role_check_failed', 'urgent', JSON.stringify({ failed: 1 })];
+    const first = (await queryAs('service_role', null, raise, args))[0].value;
+    await queryAs('service_role', null, 'SELECT control_private.alert_delivery_failed($1, $2::jsonb)', [first.id, '["email"]']);
+    let saved = (await db.query('SELECT last_sent_at, detail FROM fleet_alerts WHERE id = $1', [first.id])).rows[0];
+    expect(saved.last_sent_at).toBeNull();
+    expect(saved.detail.failedChannels).toEqual(['email']);
+    expect((await queryAs('service_role', null, raise, args))[0].value.detail.failedChannels).toEqual(['email']);
+
+    await queryAs('service_role', null, 'SELECT control_private.alert_mark_sent($1, $2::jsonb)', [first.id, '["whatsApp"]']);
+    saved = (await db.query('SELECT last_sent_at, detail FROM fleet_alerts WHERE id = $1', [first.id])).rows[0];
+    expect(saved.last_sent_at).not.toBeNull();
+    expect(saved.detail.failedChannels).toEqual(['whatsApp']);
+    const repeated = (await queryAs('service_role', null, raise, args))[0].value;
+    expect(repeated).toMatchObject({ sendDue: false, detail: { failed: 1, failedChannels: ['whatsApp'] } });
+
+    await queryAs('service_role', null, 'SELECT control_private.alert_mark_sent($1, $2::jsonb)', [first.id, '[]']);
+    saved = (await db.query('SELECT detail FROM fleet_alerts WHERE id = $1', [first.id])).rows[0];
+    expect(saved.detail).toEqual({ failed: 1 });
+    expect(await refusal(queryAs('anon', null, 'SELECT control_private.alert_delivery_failed($1, $2::jsonb)', [first.id, '["email"]']))).toBe('42501');
   });
 
   it('upserts public fleet_costs through the service-role costs_record function', async () => {
@@ -172,23 +195,26 @@ describe('control database', () => {
     expect(await refusal(queryAs('anon', null, 'SELECT control_private.costs_record($1::jsonb)', ['[]']))).toBe('42501');
   });
 
-  it('reads latest release and nightly backup state in monitor_context', async () => {
+  it('reads one fleet release flag and per-company nightly backup state in monitor_context', async () => {
     await db.query(`INSERT INTO fleet_releases(id, stage, record) VALUES ('zz-synthetic-stopped', 'stopped', '{}')`);
     await db.query(`UPDATE fleet_backups SET started_at = now() - interval '27 hours', finished_at = NULL
       WHERE slug = $1 AND kind = 'nightly'`, [COMPANY.slug]);
     let context = (await queryAs('service_role', null, 'SELECT control_private.monitor_context() AS value'))[0].value;
-    expect(context[COMPANY.slug]).toMatchObject({ releaseStopped: true, backupLastOk: true });
+    expect(context.releaseStopped).toBe(true);
+    expect(context.companies[COMPANY.slug]).toEqual({ backupLastOk: true, backupLastAt: expect.any(String) });
+    expect(context.companies[COMPANY.slug].releaseStopped).toBeUndefined();
 
     await db.query(`INSERT INTO public.control_settings(key, value) VALUES ('backups_enabled', 'on')`);
     context = (await queryAs('service_role', null, 'SELECT control_private.monitor_context() AS value'))[0].value;
-    expect(context[COMPANY.slug].backupLastOk).toBe(false);
+    expect(context.companies[COMPANY.slug].backupLastOk).toBe(false);
 
     await db.query(`INSERT INTO fleet_backups(slug, kind, started_at, finished_at, ok)
       VALUES ($1, 'nightly', now(), now(), false)`, [COMPANY.slug]);
     await db.query(`UPDATE public.control_settings SET value = 'off' WHERE key = 'backups_enabled'`);
     await db.query(`INSERT INTO fleet_releases(id, stage, record) VALUES ('zzz-synthetic-released', 'released', '{}')`);
     context = (await queryAs('service_role', null, 'SELECT control_private.monitor_context() AS value'))[0].value;
-    expect(context[COMPANY.slug]).toMatchObject({ releaseStopped: false, backupLastOk: false });
+    expect(context.releaseStopped).toBe(false);
+    expect(context.companies[COMPANY.slug].backupLastOk).toBe(false);
   });
 
   it('weekly_context collects open weekly alerts, month costs, unknown inventory and old restores', async () => {

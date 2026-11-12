@@ -43,17 +43,17 @@ It never returns a person's or company's name, an email address, a phone number,
 
 ## Control monitor job
 
-`control/supabase/functions/fleet-monitor` holds only the control project's own URL and service-role key. **It does not hold the master `SUPABASE_ACCESS_TOKEN` and makes no Supabase project-status call.** Instead, without credentials, it reads each company's public `/api/version` (using `versionOrigin`, falling back to `origin`) and `/` sign-in page. Only a company whose two endpoints are both unreachable or answer 5xx is `company_down`. A non-5xx HTTP response means the app answered. `all_down` applies that same test to every active company.
+`control/supabase/functions/fleet-monitor` holds only the control project's own URL and service-role key. **It does not hold the master `SUPABASE_ACCESS_TOKEN` and makes no Supabase project-status call.** Instead, without credentials, it reads each company's public `/api/version` (using `versionOrigin`, falling back to `origin`) and `/` sign-in page. The version endpoint is healthy only for HTTP 200 with a non-empty string `sha` in its JSON body. The sign-in page is healthy only for a 2xx response, or a 3xx redirect whose `Location` stays on its own origin; redirects are not followed automatically. In particular, 402 and 404 are down. Both endpoints must fail their tests for `company_down`, and `all_down` applies that same test to every active company.
 
 A missing monitor token, 401, 503, invalid response or timeout raises `monitor_unreachable`, not `company_down`. Public app health and monitor health are recorded separately.
 
-`control_private.monitor_context()` supplies per-company state from control records:
+`control_private.monitor_context()` supplies a top-level `releaseStopped` flag and a `companies` object from control records:
 
-- `releaseStopped` follows the latest `fleet_releases` row: `stopped` raises; `released`, `closed` and other stages resolve.
+- `releaseStopped` follows the latest `fleet_releases` row: `stopped` raises one fleet-level alert with a null slug; `released`, `closed` and other stages resolve it. Per-company entries do not carry release state.
 - `backupLastOk` is false for a failed latest nightly row, or a latest nightly older than 26 hours while `control_settings.backups_enabled` is `on`.
 - `backupLastAt` is that row's finish time, or start time when unfinished.
 
-`control_private.alert_raise` returns `{ id, sendDue }` and never changes `last_sent_at`. A send is due for a new open alert, an alert never sent, or one last sent more than four hours ago. `control_private.alert_mark_sent(id)` runs only after every requested delivery channel succeeded. A failure or a held alert therefore remains due and is retried on the next 15-minute pass.
+`control_private.alert_raise` returns `{ id, sendDue, detail }` and never changes `last_sent_at`. A send is due for a new open alert, an alert never sent, or one last sent more than four hours ago. At least one successful channel calls `control_private.alert_mark_sent(id, failedChannels)` and records any failed channels in `detail.failedChannels`. On a later due pass only those channels are retried; a complete retry clears the list. If every channel fails, `control_private.alert_delivery_failed` records the failures without marking the alert sent, so the next 15-minute pass tries again. A held alert also remains due. The one-argument `alert_mark_sent(id)` remains available and records a completely successful delivery.
 
 ## Schedules and weekly summary
 
@@ -72,7 +72,7 @@ The weekly mode collects open weekly alerts, this month's cost per company, inve
 - **Today, Sunday–Thursday 08:00–18:00 Asia/Riyadh:** monitor unreachable, one company publicly down, a WhatsApp line down for more than 30 minutes, backup failed, release stopped, negative known margin, or wallet empty. Outside that exact window the alert is held and not marked sent; a later scheduled pass delivers it at the next window. Email may deliver this level; WhatsApp is not used.
 - **Weekly summary:** blocked items, high disk usage, costs, provider accounts unknown to the registry, and overdue restore tests. Individual weekly alerts are collected rather than sent immediately.
 
-Arabic alert text uses the brand name **وصل** and Western digits. A configured WhatsApp sender is mandatory: if it is absent, delivery logs `WhatsApp sender not available`, returns `whatsApp: false`, and is not marked complete.
+Arabic alert text uses the brand name **وصل** and Western digits. A configured WhatsApp sender is mandatory: if it is absent while `alert_whatsapp_enabled=on`, delivery refuses that channel, logs `WhatsApp sender not available` once per monitor run, returns `whatsApp: false`, and records `whatsApp` as failed. A successful email in the same delivery is still marked sent; it is not repeated just because WhatsApp is unavailable.
 
 ## Who watches the monitor
 
@@ -80,17 +80,21 @@ Arabic alert text uses the brand name **وصل** and Western digits. A configure
 
 ## Routine checks
 
-`.github/workflows/fleet-ops-schedule.yml` collects the fleet's routine commands in one workflow. It is **built and OFF**: every run, including a manual one, skips until the owner sets the repository variable `FLEET_OPS_SCHEDULE_ENABLED` to `true`. A manual run also requires both the triggering and current actor to equal `FLEET_ALLOWED_ACTOR`. Scheduled slots are hourly at minute 7, daily at 02:15 UTC, weekly on Sunday at 05:00 UTC, and monthly on the first day at 06:00 UTC. Each slot has its own non-cancelling concurrency group.
-
-The workflow passes repository secrets as environment variables, gives the job only `contents: read`, and uploads no artifacts. `scripts/fleet/ops-schedule.mjs` prints environment variable names when one is missing, never values.
+`.github/workflows/fleet-ops-schedule.yml` has only two scheduled slots: daily billing at 02:15 UTC and weekly defaults on Sunday at 05:00 UTC. It is **built and OFF**: the job requires both `FLEET_OPS_SCHEDULE_ENABLED=true` and `github.ref == 'refs/heads/main'`. A manual run also requires both the triggering and current actor to equal `FLEET_ALLOWED_ACTOR`. Each slot has its own non-cancelling concurrency group.
 
 | Slot | Routine command |
 | --- | --- |
-| Hourly | `node scripts/fleet/ai-report.mjs --alert --send` |
 | Daily | `node scripts/fleet/billing-report.mjs` |
-| Daily | `node scripts/fleet/backup-nightly.mjs --apply`, only when `FLEET_BACKUPS_ENABLED=1` |
 | Weekly | `node scripts/fleet/defaults-report.mjs` |
-| Monthly | inventory and previous-month cost reports |
+
+The hourly AI report is not scheduled. Each company app already shows its own AI alerts; a future fleet-level AI alert must use the control project's alert path rather than a separate email sender in this workflow. Monthly inventory and costs jobs are also absent until the control project can receive their results. Until then the owner runs them by hand each month:
+
+```sh
+node scripts/fleet/inventory.mjs --live --out <file>
+node scripts/fleet/costs.mjs --month <m>
+```
+
+Nightly backup is not a second daily job here: `.github/workflows/backup-nightly.yml` is the one outside-backup path. The report workflow passes only the needed report credential through its step environment, has `contents: read`, and uploads no artifacts. `scripts/fleet/ops-schedule.mjs` prints missing environment variable names, never values.
 
 Inspect a slot locally with `node scripts/fleet/ops-schedule.mjs --slot daily --dry-run`. Enabling a workflow does not change any company's feature, integration, worker, or database-cron capability.
 

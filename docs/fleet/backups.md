@@ -15,9 +15,9 @@ One object set per active or suspended company per day:
 - `<slug>/<YYYY-MM-DD>/db.dump.enc`: a `pg_dump -Fc` custom-format dump through the project's pooler. It includes the company's schemas, `storage` metadata and `auth`, so login identities and their existing password hashes travel. The database password is read from the fleet secret store at run time and passed only as `PGPASSWORD`, never in command arguments.
 - `<slug>/<YYYY-MM-DD>/files.tar.enc`: every object in every storage bucket, listed and downloaded through the Storage API with the company's `service_role` key fetched from the Management API at run time, then packed as a tar stream.
 
-`offboarding` and `removed` companies are skipped. No bucket is created by the code.
+`offboarding` and `removed` companies are skipped. Notice does not set `offboarding`: that status starts only after the final hand-over copy and read-only transition, so ordinary nightly coverage continues until then. No bucket is created by the code. `.github/workflows/backup-nightly.yml` is the only scheduled outside-backup path; the routine report workflow does not duplicate it. The workflow installs `postgresql-client-17` from the PostgreSQL apt repository and prints `pg_dump --version`, so the client major matches at least the PostgreSQL 17 server.
 
-At dump time a read-only catalog query records every included table's row count in the nightly result's `detail.counts`, grouped by schema and table. This includes `auth.users`; auth rows themselves are not added to the JSON rehearsal export. A backup cannot be recorded successful without these counts.
+At dump time one `psql` session opens a `REPEATABLE READ READ ONLY` transaction, calls `pg_export_snapshot()`, and counts every included table through that same session. `pg_dump --snapshot=<id>` uses the exported snapshot, and the session stays open until the dump finishes; it is closed on failure too. The counts are recorded in the nightly result's `detail.counts`, grouped by schema and table, so a concurrent write cannot make the counts and dump disagree. This includes `auth.users`; auth rows themselves are not added to the JSON rehearsal export. A backup cannot be recorded successful without these counts. The database password remains in `PGPASSWORD`, never in command arguments.
 
 Platform-owned schemas that a plain restore cannot recreate are excluded: `_realtime`, `cron`, `extensions`, `graphql`, `graphql_public`, `net`, `pgbouncer`, `pgsodium`, `pgsodium_masks`, `realtime`, `supabase_functions`, `supabase_migrations` and `vault`. PostgreSQL's own system catalogs are already omitted by `pg_dump`.
 
@@ -37,6 +37,8 @@ Client data must never become a GitHub artifact, step summary, workflow log or c
 
 The default retention is **30 days**. After a successful company run, the job calls its list adapter with `{ prefix: "<slug>/" }`, also filters returned keys to that prefix, and deletes only old objects from that company's sets. Every object in that company's newest daily set is retained even if clocks or timestamps are unusual. A company's only old backup is therefore never deleted, and another company's objects are never selected.
 
+Every company with an offboarding record whose `remove` step is not done is fully protected, including its old daily sets. `runNightly` combines `offboardingRecords` (or registry `offboardings`) with explicit `protectedSlugs` and passes them into `retention`; applied nightly callers must supply the unfinished control records. If neither input is available, retention fails closed: it protects the current company, deletes nothing and records `detail.retentionDeferred: true`. Hand-over uses the same runner with a one-company plan and protects that slug for its final copy. Only the approved offboarding remove step deletes the retained prefix after the 30-day wait.
+
 ## Dry-run and switching on
 
 ```sh
@@ -46,7 +48,7 @@ node scripts/fleet/backup-nightly.mjs --restore-test
 
 These print the plan without reading company secrets or calling a provider. `--apply` refuses and prints missing **variable names only** unless all required backup, S3, control and registry settings are present. `FLEET_BACKUP_S3_PATH_STYLE` selects path-style addressing unless it is `0` or `false`. Endpoints must use HTTPS. Management API key retrieval follows `providers/supabase-management.md`.
 
-Before switching on, the owner must decide the bucket provider and region, generate and protect the RSA key pair, configure least-privilege credentials, and review a dry-run and owner-approved manual apply. The GitHub workflow remains `workflow_dispatch` only and gated by its existing switches.
+Before switching on, the owner must decide the bucket provider and region, generate and protect the RSA key pair, configure least-privilege credentials, and review a dry-run and owner-approved manual apply. The GitHub workflow remains `workflow_dispatch` only and requires the backup variable, durable control records and the `main` branch.
 
 ## Monthly restore test
 

@@ -7,25 +7,21 @@ on:
         required: true
         type: choice
         options:
-          - hourly
           - daily
           - weekly
-          - monthly
   schedule:
-    - cron: '7 * * * *'
     - cron: '15 2 * * *'
     - cron: '0 5 * * 0'
-    - cron: '0 6 1 * *'
 permissions:
   contents: read
 concurrency:
-  group: fleet-ops-${{ github.event_name == 'workflow_dispatch' && inputs.slot || github.event.schedule == '7 * * * *' && 'hourly' || github.event.schedule == '15 2 * * *' && 'daily' || github.event.schedule == '0 5 * * 0' && 'weekly' || github.event.schedule == '0 6 1 * *' && 'monthly' || 'unknown' }}
+  group: fleet-ops-${{ github.event_name == 'workflow_dispatch' && inputs.slot || github.event.schedule == '15 2 * * *' && 'daily' || github.event.schedule == '0 5 * * 0' && 'weekly' || 'unknown' }}
   cancel-in-progress: false
 env:
-  FLEET_OPS_SLOT: ${{ github.event_name == 'workflow_dispatch' && inputs.slot || github.event.schedule == '7 * * * *' && 'hourly' || github.event.schedule == '15 2 * * *' && 'daily' || github.event.schedule == '0 5 * * 0' && 'weekly' || github.event.schedule == '0 6 1 * *' && 'monthly' || 'unknown' }}
+  FLEET_OPS_SLOT: ${{ github.event_name == 'workflow_dispatch' && inputs.slot || github.event.schedule == '15 2 * * *' && 'daily' || github.event.schedule == '0 5 * * 0' && 'weekly' || 'unknown' }}
 jobs:
   routine:
-    if: vars.FLEET_OPS_SCHEDULE_ENABLED == 'true'
+    if: vars.FLEET_OPS_SCHEDULE_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check release operator
@@ -49,18 +45,4 @@ jobs:
       - name: Run routine checks
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          FLEET_CONTROL_REF: ${{ secrets.FLEET_CONTROL_REF }}
-          FLEET_ONCALL_EMAIL: ${{ secrets.FLEET_ONCALL_EMAIL }}
-          FLEET_BACKUPS_ENABLED: ${{ vars.FLEET_BACKUPS_ENABLED == 'true' && '1' || '0' }}
-          FLEET_REGISTRY: control
-          FLEET_SECRETS: control
-          FLEET_BACKUP_PUBLIC_KEY: ${{ secrets.FLEET_BACKUP_PUBLIC_KEY }}
-          FLEET_BACKUP_S3_ENDPOINT: ${{ vars.FLEET_BACKUP_S3_ENDPOINT }}
-          FLEET_BACKUP_S3_BUCKET: ${{ vars.FLEET_BACKUP_S3_BUCKET }}
-          FLEET_BACKUP_S3_REGION: ${{ vars.FLEET_BACKUP_S3_REGION }}
-          FLEET_BACKUP_S3_PATH_STYLE: ${{ vars.FLEET_BACKUP_S3_PATH_STYLE }}
-          FLEET_BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.FLEET_BACKUP_S3_ACCESS_KEY_ID }}
-          FLEET_BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.FLEET_BACKUP_S3_SECRET_ACCESS_KEY }}
-          FLEET_BACKUP_S3_SESSION_TOKEN: ${{ secrets.FLEET_BACKUP_S3_SESSION_TOKEN }}
         run: node scripts/fleet/ops-schedule.mjs --slot "$FLEET_OPS_SLOT"

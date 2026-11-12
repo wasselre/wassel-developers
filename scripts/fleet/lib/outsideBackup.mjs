@@ -45,10 +45,11 @@ export function dumpEnvironment(password) {
 }
 
 /** pg_dump writes its custom-format stream to stdout. No password or dump path appears in argv. */
-export function dumpCommand({ ref, includeAuth = true, region = 'ap-south-1' }) {
+export function dumpCommand({ ref, includeAuth = true, region = 'ap-south-1', snapshot }) {
   const excluded = includeAuth ? SUPABASE_INTERNAL_SCHEMAS : [...SUPABASE_INTERNAL_SCHEMAS, 'auth'];
+  if (typeof snapshot !== 'string' || !snapshot) throw new Error('A pg_dump snapshot is required.');
   return [
-    'pg_dump', '-Fc', '--no-owner', '--no-acl',
+    'pg_dump', '-Fc', '--no-owner', '--no-acl', `--snapshot=${snapshot}`,
     ...excluded.map((schema) => `--exclude-schema=${schema}`),
     '--dbname', poolerUrl(ref, region),
   ];
@@ -264,19 +265,20 @@ export async function uploadMultipart(target, object, partSize = MULTIPART_PART_
 
     const parts = [];
     const hash = createHash('sha256');
-    let pending = Buffer.alloc(0);
+    const pending = Buffer.allocUnsafe(partSize);
+    let pendingLength = 0;
     let sizeBytes = 0;
 
     async function uploadPart() {
       if (parts.length >= MAX_MULTIPART_PARTS) throw multipartLimitError(partSize);
       const partNumber = parts.length + 1;
       const response = await s3Send(target, {
-        method: 'PUT', key: object.key, query: { partNumber, uploadId }, body: pending,
+        method: 'PUT', key: object.key, query: { partNumber, uploadId }, body: pending.subarray(0, pendingLength),
       });
       const etag = etagOf(response);
       if (!etag) throw new Error(`S3 UploadPart ${partNumber} returned no ETag.`);
       parts.push({ partNumber, etag });
-      pending = Buffer.alloc(0);
+      pendingLength = 0;
     }
 
     for await (const chunk of input ?? []) {
@@ -286,14 +288,14 @@ export async function uploadMultipart(target, object, partSize = MULTIPART_PART_
       sizeBytes += data.length;
       let offset = 0;
       while (offset < data.length) {
-        const take = Math.min(partSize - pending.length, data.length - offset);
-        const next = data.subarray(offset, offset + take);
-        pending = pending.length ? Buffer.concat([pending, next]) : next;
+        const take = Math.min(partSize - pendingLength, data.length - offset);
+        data.copy(pending, pendingLength, offset, offset + take);
+        pendingLength += take;
         offset += take;
-        if (pending.length === partSize) await uploadPart();
+        if (pendingLength === partSize) await uploadPart();
       }
     }
-    if (pending.length || !parts.length) await uploadPart();
+    if (pendingLength || !parts.length) await uploadPart();
     const checksum = hash.digest('hex');
     if (object.checksum && object.checksum !== checksum) throw new Error('The encrypted backup checksum changed before upload.');
 
@@ -367,9 +369,18 @@ export async function downloadS3Object(target, key) {
   return { stream: Readable.from(body), body, key, sizeBytes: body.length, checksum: sha256(body), location: `s3://${s3Config(target).bucket}/${key}` };
 }
 
-/** Old daily sets are removed, but every object in a company's newest daily set is retained. */
-export function retention(objects, { days = DEFAULT_RETENTION_DAYS, now = new Date() } = {}) {
+/** Every offboarding record protects its company's objects until remove is completely done. */
+export function protectedOffboardingSlugs(records) {
+  const values = Array.isArray(records) ? records : Object.values(records ?? {});
+  return [...new Set(values.map((row) => row?.record ?? row)
+    .filter((record) => record?.slug && record.steps?.remove?.state !== 'done')
+    .map((record) => record.slug))].sort();
+}
+
+/** Protected companies lose nothing; every other company keeps its newest complete daily set. */
+export function retention(objects, { days = DEFAULT_RETENTION_DAYS, now = new Date(), protectedSlugs = [] } = {}) {
   if (!Number.isFinite(days) || days < 0) throw new Error('Retention days must be a non-negative number.');
+  const protectedCompanies = new Set(protectedSlugs);
   const cutoff = new Date(now).getTime() - days * DAY_MS;
   const byCompany = new Map();
   for (const object of objects) {
@@ -385,7 +396,8 @@ export function retention(objects, { days = DEFAULT_RETENTION_DAYS, now = new Da
     byCompany.get(slug).push({ key, time, prefix: /^\d{4}-\d{2}-\d{2}$/.test(day) ? `${slug}/${day}/` : null });
   }
   const remove = [];
-  for (const entries of byCompany.values()) {
+  for (const [slug, entries] of byCompany) {
+    if (protectedCompanies.has(slug)) continue;
     entries.sort((a, b) => b.time - a.time || b.key.localeCompare(a.key));
     const newest = entries[0];
     for (const entry of entries) {
@@ -511,18 +523,26 @@ export async function runNightly(deps) {
     try {
       const secrets = await deps.readSecrets(company.slug);
       const password = secrets.dbPassword ?? secrets.db_password;
-      const argv = dumpCommand({ ref: company.ref, region: company.region });
       const serviceKey = deps.fetchServiceKey ? await deps.fetchServiceKey(company) : undefined;
       const buckets = deps.listBuckets ? await deps.listBuckets(company) : company.buckets;
       const plans = storageCopyPlan(buckets);
       stage = 'database';
-      const counts = await deps.countDatabase?.(company);
-      if (!counts || typeof counts !== 'object' || Array.isArray(counts)) throw new Error('Database table counts are unavailable.');
-      const dumped = await deps.dump({ company, argv, env: dumpEnvironment(password) });
-      const database = await (deps.upload ?? uploadTo)(deps.target, {
-        key: company.databaseKey, stream: encrypt(dumped.stream ?? dumped.body ?? dumped, deps.publicKey ?? deps.target?.env?.FLEET_BACKUP_PUBLIC_KEY),
-      });
-      if (dumped.completion) await dumped.completion;
+      const snapshot = await deps.openDumpSnapshot({ company, password });
+      let counts;
+      let database;
+      try {
+        if (typeof snapshot?.id !== 'string' || !snapshot.id) throw new Error('The database snapshot is unavailable.');
+        counts = snapshot.counts;
+        if (!counts || typeof counts !== 'object' || Array.isArray(counts)) throw new Error('Database table counts are unavailable.');
+        const argv = dumpCommand({ ref: company.ref, region: company.region, snapshot: snapshot.id });
+        const dumped = await deps.dump({ company, argv, env: dumpEnvironment(password) });
+        database = await (deps.upload ?? uploadTo)(deps.target, {
+          key: company.databaseKey, stream: encrypt(dumped.stream ?? dumped.body ?? dumped, deps.publicKey ?? deps.target?.env?.FLEET_BACKUP_PUBLIC_KEY),
+        });
+        if (dumped.completion) await dumped.completion;
+      } finally {
+        await snapshot.close();
+      }
       stage = 'files';
       const copied = await deps.copyStorage({ company, plans, serviceKey });
       const files = await (deps.upload ?? uploadTo)(deps.target, {
@@ -530,17 +550,24 @@ export async function runNightly(deps) {
       });
       stage = 'retention';
       let deleted = 0;
+      let retentionDeferred = false;
       if (deps.listObjects && deps.deleteObject) {
         const prefix = `${company.slug}/`;
         const listed = await deps.listObjects(deps.target, { prefix });
         const objects = listed.filter((object) => (object.key ?? object.Key)?.startsWith(prefix));
-        const keys = retention(objects, { days: deps.retentionDays, now: now() });
+        const offboardingRecords = deps.offboardingRecords ?? deps.registry?.offboardingRecords ?? deps.registry?.offboardings;
+        retentionDeferred = offboardingRecords === undefined && deps.protectedSlugs === undefined;
+        const protectedSlugs = retentionDeferred ? [company.slug] : [
+          ...protectedOffboardingSlugs(offboardingRecords),
+          ...(deps.protectedSlugs ?? []),
+        ];
+        const keys = retention(objects, { days: deps.retentionDays, now: now(), protectedSlugs });
         for (const key of keys) { await deps.deleteObject(deps.target, key); deleted += 1; }
       }
       result = {
         slug: company.slug, kind: 'nightly', ok: true,
         sizeBytes: database.sizeBytes + files.sizeBytes, checksum: combinedChecksum(database, files),
-        location: backupLocation(database), detail: { database, files, counts, retentionDeleted: deleted },
+        location: backupLocation(database), detail: { database, files, counts, retentionDeleted: deleted, retentionDeferred },
       };
     } catch {
       result = {

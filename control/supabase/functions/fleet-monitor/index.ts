@@ -3,7 +3,7 @@
  * No master provider token is held: public app endpoints replace Supabase project-status calls.
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.103.3';
-import { runMonitor, runWeekly } from './run.mjs';
+import { publicHealth, runMonitor, runWeekly } from './run.mjs';
 import { createResendSender, deliver } from './deliver.mjs';
 
 const reply = (status: number, body: unknown) => Response.json(body, {
@@ -60,10 +60,17 @@ Deno.serve(async (request) => {
     const mode = body?.mode ?? 'monitor';
     if (mode !== 'monitor' && mode !== 'weekly') return reply(400, { error: 'invalid mode' });
 
+    const missingSenderWarnings = new Set<string>();
     const delivery = (alert: unknown) => deliver(alert, {
       settings,
       sendEmail: createResendSender({ apiKey: Deno.env.get('RESEND_API_KEY') }),
-      log: (message) => console.error(message),
+      log: (message) => {
+        if (message === 'WhatsApp sender not available') {
+          if (missingSenderWarnings.has(message)) return;
+          missingSenderWarnings.add(message);
+        }
+        console.error(message);
+      },
     });
 
     if (mode === 'weekly') {
@@ -115,8 +122,17 @@ Deno.serve(async (request) => {
           method: 'GET',
           headers: { 'Cache-Control': 'no-store' },
           signal: AbortSignal.timeout(10_000),
+          redirect: 'manual',
         });
-        return { ok: response.status < 500, status: response.status };
+        const body = publicPath === '/api/version' && response.status === 200
+          ? await response.json().catch(() => null)
+          : null;
+        return {
+          ok: publicHealth(publicPath, publicUrl.origin, {
+            status: response.status, body, location: response.headers.get('location'),
+          }),
+          status: response.status,
+        };
       },
       record: (slug, source, ok, reading) => rpc('health_record', {
         p_slug: slug, p_source: source, p_ok: ok, p_reading: reading,
@@ -124,7 +140,8 @@ Deno.serve(async (request) => {
       raise: (slug, rule, level, detail) => rpc('alert_raise', {
         p_slug: slug, p_rule: rule, p_level: level, p_detail: detail,
       }),
-      markSent: (id) => rpc('alert_mark_sent', { p_id: id }),
+      markSent: (id, failedChannels) => rpc('alert_mark_sent', { p_id: id, p_failed_channels: failedChannels }),
+      recordFailure: (id, failedChannels) => rpc('alert_delivery_failed', { p_id: id, p_failed_channels: failedChannels }),
       resolve: (slug, rule) => rpc('alert_resolve', { p_slug: slug, p_rule: rule }),
       deliver: delivery,
     });

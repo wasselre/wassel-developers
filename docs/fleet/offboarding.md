@@ -1,8 +1,8 @@
 # Company offboarding
 
-`scripts/fleet/offboard.mjs` runs one company's offboarding as seven ordered, resumable steps. Its record is the company's row in `public.fleet_offboardings` in the control project; `steps` stores each step's `state`, `at` and `detail`. The registry status changes through the existing `control_private.company_set_status` function.
+`scripts/fleet/offboard.mjs` runs one company's offboarding as seven ordered, resumable steps. Its record is the company's row in `public.fleet_offboardings` in the control project; `steps` stores each step's `state`, `at` and `detail`. The registry status changes through the existing `control_private.company_set_status` function only at hand-over and final removal.
 
-**Nothing is removed tonight.** The command has no live export, email or provider-removal adapter wired in. Every outside operation is injected, the default is dry-run, and an applied removal needs all three owner controls described below. Tests use synthetic companies and fakes only.
+The default is dry-run. Every provider operation is injected, tests use synthetic companies and fakes, and an applied run requires both `--apply` and `FLEET_ALLOW_PROVIDER_WRITES=1`. The billing-close and worker removals use their existing fleet tools. The ad-account removal remains **not available yet** until `scripts/fleet/ads-accounts.mjs` exists. Other provider collectors and removers still need reviewed adapters.
 
 ## Commands
 
@@ -18,57 +18,66 @@ Inspect the registry entry and saved record without changing anything:
 FLEET_REGISTRY=control node scripts/fleet/offboard.mjs --slug <slug> --status
 ```
 
-An applied run uses the control registry and record, and requires the provider-write environment switch:
+An applied run uses the control registry and record. `--end-date` is required on every applied invocation; after notice it must equal the recorded date:
 
 ```sh
 FLEET_REGISTRY=control FLEET_ALLOW_PROVIDER_WRITES=1 \
   node scripts/fleet/offboard.mjs --slug <slug> --end-date YYYY-MM-DD --apply
 ```
 
-File-registry mode supports dry-run. Apply refuses file-only operation because otherwise the step and per-item resume evidence would not be durable. Test code can inject an in-memory record store instead.
+File-registry mode supports dry-run. Apply refuses file-only operation because otherwise the step and per-item resume evidence would not be durable. Test code can inject an in-memory record store instead. The slug `test` and every company whose ring is `test` additionally require `--allow-test`, including for dry-run.
 
-The slug `test` and every company whose ring is `test` additionally require `--allow-test`, including for dry-run. This is the explicit gate for a later acceptance run on a throwaway company.
-
-After hand-over, receipt and the wait, an applied run prints the removal list and its SHA-256, then stops. Review that exact list once for the company and rerun with:
-
-```sh
-FLEET_REGISTRY=control FLEET_ALLOW_PROVIDER_WRITES=1 \
-  node scripts/fleet/offboard.mjs --slug <slug> --apply --approve <printed-sha256>
-```
-
-A missing hash stops normally before removal. A wrong hash refuses the run. The approved hash is stored once; a later list with a different hash is refused rather than silently replacing the owner's approval. `--apply` and `FLEET_ALLOW_PROVIDER_WRITES=1` are required for every applied deletion path, and `--approve` is additionally required at `remove` even on a resumed run.
+Dates in the date gates are **Asia/Riyadh calendar dates**, not UTC dates and not rolling 24-hour periods. The recorded subscription `end_date` cannot be changed later.
 
 ## The seven steps
 
-A step already marked `done` is skipped. A `waiting` step stops the run without advancing any later step. A `failed` step is retried on the next run. The recorded subscription `end_date` cannot be changed by a later invocation.
+A step already marked `done` is skipped. A `waiting` step stops the run without advancing any later step. A `failed` step is retried on the next run. Step details and per-item results are cloned before every save so an interrupted removal resumes from the last persisted item.
 
 ### 1. `notice`
 
-Sets the registry status to `offboarding` and records the supplied `end_date`. Without `--end-date`, the first run uses the current date; later runs retain the recorded date. Sign-ins keep working. This step does not suspend logins, make the application read-only or delete data.
+Records the supplied `end_date` and creates or updates the offboarding record. It does **not** change registry status, suspend logins, make the application read-only or delete data. The company keeps running normally, so releases, monitoring and nightly backups continue until hand-over.
 
 ### 2. `close_month`
 
-Calls the injected `closeWallet(company)` after the wallet area has supplied it. The adapter must finish the company's final wallet month and be safe to call again after an uncertain result. Until that adapter exists, the step remains `waiting` with **“wallet close not available yet”**; export and every later step stay blocked.
+Waits until the Riyadh date is **after** `end_date`; on or before that date it remains `waiting` and prints the end date. It then closes only the final statement for the end date's month through the sibling command, using `execFile` with no shell:
+
+```sh
+node scripts/fleet/billing-close.mjs --month <YYYY-MM> --slug <slug> --apply
+```
+
+The statement is closed once and its result is stored for resumption. Money movement stays with the owner. For a positive closing balance the command prints:
+
+```sh
+node scripts/fleet/billing.mjs refund --slug <slug> --amount <n> --to card|transfer --credit-note <ref>
+```
+
+When the statement supplies an amount or closing balance, the printed command uses its absolute value. A negative balance uses the statement adapter's reviewed `invoiceCommand`; if no invoice command is available, the run says **not available yet** rather than inventing one. A zero or unspecified balance still needs owner confirmation.
+
+The step stays `waiting` until the operator passes `--wallet-settled-by-owner <ref>`. The reference is stored in the step detail. Offboarding never executes the refund or invoice command itself.
 
 ### 3. `export`
 
-Calls `makeExport(company)`, which must return `{ location, expiresAt, checksum }`. This is a full offboarding export, not the narrower restore-test JSON export:
+May run as early as **three Riyadh calendar days before** `end_date`; earlier runs remain `waiting` and print the eligible date. `makeExport(company)` must return `{ location, expiresAt, checksum }`. This is a full offboarding export, not the narrower restore-test JSON export:
 
 - the complete database, including login identities needed to restore access;
 - every stored file and its bytes, not only file metadata;
 - a readable export for each main record type, so the owner can read the data without running Wassel.
 
-The link expires exactly **14 days** after export creation; the runner rejects a different expiry. The location, checksum and expiry are recorded. If `sendExportLink` is injected, library callers enable delivery by default and can explicitly disable it with `sendExportLinkEnabled: false`. The CLI keeps delivery off unless `FLEET_OFFBOARD_SEND_EXPORT_LINK=1` and an adapter is supplied. When enabled, `sendExportLink(company, export)` delivers the link only to that company's system owner. No recipient address, file content or credential is logged.
+The link expires exactly **14 days** after export creation; the runner rejects a different expiry. The location, checksum and expiry are recorded. If `sendExportLink` is injected, library callers enable delivery by default and can explicitly disable it with `sendExportLinkEnabled: false`. The CLI keeps delivery off unless `FLEET_OFFBOARD_SEND_EXPORT_LINK=1` and an adapter is supplied. When enabled, delivery goes only to that company's system owner. No recipient address, file content or credential is logged.
 
-The client-facing authorization rule is the **`company.export` permission held by the client's system owner**. The catalog/role seed, server enforcement and an in-app download screen are a follow-up in the company application; this fleet task does not add that permission, a company migration or a download screen. Until then the export adapter and its delivery path are fleet-injected, not a public endpoint.
+The client-facing authorization rule remains the **`company.export` permission held by the client's system owner**. The catalog/role seed, server enforcement and in-app download screen are a company-application follow-up, not a public endpoint added by this fleet command.
 
 ### 4. `hand_over`
 
-Waits for the operator to pass `--confirm-received`, meaning the system owner has confirmed receipt of the export. Only then does it call `setReadOnly(company)` and mark hand-over done. Confirming without that adapter fails the step rather than pretending the company is read-only. The hand-over completion timestamp starts the retention wait.
+Waits until the Riyadh date is after `end_date`, then waits for `--confirm-received`, meaning the system owner confirmed receipt of the export. Before access changes, the injected nightly runner takes **one final outside copy for this company only**. Its plan and registry contain only this slug, and its retention receives that slug as protected. The hand-over fails closed unless the runner records exactly one successful result for the company.
+
+Only after that copy succeeds does the command call `setReadOnly(company)` and set registry status to `offboarding`. Thus a failed copy or read-only adapter never prematurely removes the company from release, monitor or nightly-backup coverage. The hand-over completion timestamp starts the retention wait.
 
 ### 5. `wait`
 
-Waits exactly **30 days after hand-over**. While the current time is before the recorded eligibility timestamp, the step remains `waiting`, prints that date and stops. The application stays read-only, no removal collector runs, and outside backups are retained. At the exact timestamp or later the wait is marked done and the next run can print the removal list.
+Waits exactly **30 days after hand-over**. While the current time is before the recorded eligibility timestamp, the step remains `waiting`, prints that timestamp and stops. The application stays read-only, no removal collector runs, and outside backups are retained. At the exact timestamp or later the wait is marked done.
+
+Nightly retention also protects every slug with an offboarding record whose `remove` step is not done. `runNightly` accepts those records as `offboardingRecords` (or registry `offboardings`) and explicit `protectedSlugs`, and passes the combined set into `retention`; applied callers must supply the unfinished control records. If neither input exists, it deletes nothing and records `retentionDeferred` rather than guessing that no offboarding exists. The offboarding remove step, not nightly retention, is the only path that deletes the retained prefix after the wait.
 
 ### 6. `remove`
 
@@ -76,7 +85,7 @@ Builds a deterministic list in this order:
 
 1. Supabase project, identified by the registry `ref`;
 2. Vercel project and its domain;
-3. Fly worker app, using the existing `planDestroy({ company })` plan;
+3. Fly worker app, using `planDestroy({ company })` through `runPlan` and an injected executor;
 4. WhatsApp cloud phone;
 5. WhatsApp gateway project;
 6. marketing ad accounts;
@@ -84,36 +93,43 @@ Builds a deterministic list in this order:
 8. secrets entries, identified by entry name only, never by value;
 9. the company's outside-backup prefix, included only now that the 30-day wait has ended.
 
-The WhatsApp session has not supplied its collectors yet, so cloud phone and gateway default to **`none recorded`** placeholders. Those entries document the absence and require no remover; they are never treated as evidence that a real resource was deleted.
+The WhatsApp session has not supplied its collectors yet, so cloud phone and gateway default to **`none recorded`** placeholders. These are not evidence that a real resource was deleted. When the ad-account sibling exists, its one company-scoped removal action runs `node scripts/fleet/ads-accounts.mjs remove --company <slug>` with `execFile` and no shell. When it does not exist, removal stops with **not available yet** before deleting any approved resource.
 
-`removalList(company, parts)` emits serializable descriptors with stable keys. `listHash(list)` is SHA-256 over canonical JSON: object keys are sorted, arrays retain the fixed provider/item order, and functions never enter the hash or record. Printing and hashing happen before approval is checked.
+`removalList(company, parts)` emits serializable descriptors with stable keys. `listHash(list)` is SHA-256 over canonical JSON: object keys are sorted, arrays retain their order, and functions never enter the hash or record.
 
-Every recorded resource must have an injected `remove(company, item)` function. If even one is missing, the run stops before the first deletion. Each successful item is saved immediately. A failed item stops the sequence and is marked failed; later items are not attempted. A rerun with the same approved list skips earlier `done` items, retries the failed item and resumes in order. When all items finish, the registry status becomes `removed`; if that registry write fails, the completed item states remain saved so resources are not removed twice.
+The first run prints the full list and its SHA-256, then stops before removal. Review that exact list and rerun with the same end date and printed hash:
 
-Outside-backup deletion belongs only here. Neither nightly retention nor an earlier offboarding step may use this command to remove the company's last retained copy during the hand-over wait.
+```sh
+FLEET_REGISTRY=control FLEET_ALLOW_PROVIDER_WRITES=1 \
+  node scripts/fleet/offboard.mjs --slug <slug> --end-date YYYY-MM-DD --apply --approve <printed-sha256>
+```
+
+The approved descriptors, approval hash and per-item states are stored. Later invocations resume approved items without asking for the old hash again. Collectors run only to discover **new keys**. New items are printed separately with a new hash; they do not block already approved items from resuming, but they are not removed and the company is not marked `removed` until their separate approval and removal finish. Approval history is retained in the step detail, and the latest approved batch hash is stored in `approved_list_hash`.
+
+A wrong hash refuses the run before removal. Every recorded resource must have an injected remover. Each successful item is saved immediately; a failed item stops the sequence and is retried from its saved state. When every approved and newly discovered item is done, registry status becomes `removed`.
 
 ### 7. `certificate`
 
 Writes and prints a short deletion note **in Arabic first, then English**. It includes the company slug, offboarding start, subscription end, hand-over/read-only and deletion-completion dates. The note is stored in `steps.certificate.detail`, and `finished_at` is set. Repeating a completed run does not regenerate the certificate or rewrite the record.
 
-## What sibling areas must provide
+## Adapter contracts
 
-All provider implementations must be injected and built only from `docs/fleet/providers/`. Request and response fields must come from those specs, with contract fixtures taken from the documented examples. A provider module's top comment must say **“built to the published spec, not observed live”**. No provider implementation is hidden in `offboard.mjs`.
+All provider implementations must be injected and built only from `docs/fleet/providers/`. Request and response fields must come from those specs, with contract fixtures taken from documented examples. A provider module's top comment must say **“built to the published spec, not observed live”**. No secret values belong in descriptors, logs, errors or records.
 
 | Area | Required adapter or collector contract |
 | --- | --- |
-| Wallet | `closeWallet(company)`: close the final month, report failure, and tolerate a safe retry. |
-| Export and owner delivery | `makeExport(company)`: the complete 14-day export above; `sendExportLink(company, export)`: owner-only delivery. The application follow-up adds `company.export` and the system-owner download screen. |
+| Final statement | `closeMonth(company, { month })`; the CLI wires the sibling billing-close script when present. It may return `closingSar`, `amount`, `to`, `creditNote`, `refundCommand` or `invoiceCommand`. |
+| Export and owner delivery | `makeExport(company)`: the complete 14-day export; `sendExportLink(company, export)`: owner-only delivery. |
+| Final outside copy | `runNightly(deps)` with the one-company plan supplied by hand-over; other nightly dependencies remain injected through `nightlyDependencies`. |
 | Application access | `setReadOnly(company)`: block writes while preserving sign-in and read access. |
 | Supabase and Vercel | Collectors/removers for the exact registry ref, hosting project and origin domain; refuse any identifier that does not match this company. |
-| Fly worker | Keep the app identity from `planDestroy`; inject its reviewed executor rather than spawning a provider command in the state machine. |
-| WhatsApp | `cloudPhone` and `gateway` collectors with each resource's id and idempotent remover. Until supplied, both say `none recorded`. |
-| Marketing | `adAccounts` collector and remover for every ad account belonging to the company; no account id is invented from the slug. |
-| Calling | `telephony` collector and remover for the company's telephony link and any provider-side association owned by that link. |
-| Secrets | A `secrets` collector/remover for the company's entry names. Do not return secret values in descriptors, logs, errors or records. |
-| Outside backups | An `outsideBackups` collector/remover covering every object under the company's prefix, invoked only after the wait. |
+| Fly worker | The existing `planDestroy` and `runPlan`; inject the reviewed executor as `workerExec`. |
+| WhatsApp | `cloudPhone` and `gateway` collectors with each resource's id and idempotent remover. |
+| Marketing | The sibling ad-account removal when available, or an `adAccounts` collector/remover in tests and reviewed adapters. |
+| Calling | `telephony` collector/remover for the company's telephony link and provider-side association. |
+| Secrets and outside backups | Collectors/removers for entry names and the company prefix, never secret values. |
 
-A collector is called as `collector(company)`. It may return one descriptor, an array, or `{ items, remove }` to share a remover. A descriptor accepts `id`, optional `provider`, `kind`, `name`, `key`, `recorded` and `remove`. `recorded: false` with `id: null` is the explicit `none recorded` form. Collectors run serially in the list order above, only after the wait. Their returned functions are used for execution but are excluded from the printable list and approval hash.
+A collector is called as `collector(company)`. It may return one descriptor, an array, or `{ items, remove }` to share a remover. A descriptor accepts `id`, optional `provider`, `kind`, `name`, `key`, `recorded` and `remove`. Collectors run serially in provider order, only after the wait.
 
 ## Verification
 
@@ -121,4 +137,4 @@ A collector is called as `collector(company)`. It may return one descriptor, an 
 npx vitest run scripts/fleet/offboard.test.mjs
 ```
 
-The suite covers the full fake-company sequence, unchanged repeated runs, missing and wrong approval hashes, resume after a failed item, the 30-day gate, missing wallet support, test-ring protection, control-record mapping, and a dry-run in which no injected operation, collector or remover is called.
+The suite covers Riyadh date gates, unchanged status at notice, the company-only final copy and its ordering, owner-only settlement, full and incremental approvals, per-item persistence and resume, missing sibling tools, no-shell command wiring, the 30-day wait, test-ring protection, control-record mapping and a no-call dry-run.

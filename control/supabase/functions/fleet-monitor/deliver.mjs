@@ -182,8 +182,13 @@ export async function deliver(alert, {
     return { sent: false, complete: false, held: true, email: false, whatsApp: false, weekly: null, ...message };
   }
 
-  const emailRequested = settings.alert_email_enabled === 'on';
-  const whatsAppRequested = !digest && alert.level === 'urgent' && settings.alert_whatsapp_enabled === 'on';
+  const failedChannels = Array.isArray(alert.detail?.failedChannels)
+    ? alert.detail.failedChannels.filter((channel) => ['email', 'whatsApp'].includes(channel))
+    : [];
+  const retryOnly = failedChannels.length > 0;
+  const emailRequested = settings.alert_email_enabled === 'on' && (!retryOnly || failedChannels.includes('email'));
+  const whatsAppRequested = !digest && alert.level === 'urgent' && settings.alert_whatsapp_enabled === 'on'
+    && (!retryOnly || failedChannels.includes('whatsApp'));
   const operations = [];
 
   if (emailRequested) {
@@ -213,6 +218,7 @@ export async function deliver(alert, {
     whatsApp: succeeded('whatsApp'),
     weekly: digest ? message.text : null,
     errors,
+    failedChannels: results.filter((result) => !result.ok).map((result) => result.channel),
     ...(errors.length ? { error: errors[0] } : {}),
     ...message,
   };

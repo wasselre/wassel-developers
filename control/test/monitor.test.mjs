@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { runMonitor, runWeekly } from '../supabase/functions/fleet-monitor/run.mjs';
+import { publicHealth, runMonitor, runWeekly } from '../supabase/functions/fleet-monitor/run.mjs';
 import {
   createResendSender, deliver, formatAlert, todayDeliveryOpen, weeklySummary,
 } from '../supabase/functions/fleet-monitor/deliver.mjs';
@@ -37,11 +37,20 @@ function harness() {
     public: Object.fromEntries(Object.keys(COMPANIES).map((key) => [COMPANIES[key].slug, {
       '/api/version': { ok: true, status: 200 }, '/': { ok: true, status: 200 },
     }])),
-    context: Object.fromEntries(Object.values(COMPANIES).map((company) => [company.slug, {
-      releaseStopped: false, backupLastOk: true, backupLastAt: '2026-11-12T01:00:00Z',
-    }])),
+    context: {
+      releaseStopped: false,
+      companies: Object.fromEntries(Object.values(COMPANIES).map((company) => [company.slug, {
+        backupLastOk: true, backupLastAt: '2026-11-12T01:00:00Z',
+      }])),
+    },
     alerts: new Map(), nextId: 1,
-    raised: [], resolved: [], delivered: [], records: [], marked: [],
+    raised: [], resolved: [], delivered: [], records: [], marked: [], failed: [],
+  };
+  const updateChannels = (alert, channels) => {
+    const detail = { ...alert.detail };
+    if (channels.length) detail.failedChannels = [...channels];
+    else delete detail.failedChannels;
+    return { ...alert, detail };
   };
   const deps = {
     registry: REGISTRY,
@@ -57,17 +66,27 @@ function harness() {
       const previous = state.alerts.get(key);
       const id = previous?.id ?? state.nextId++;
       const due = !previous?.lastSentAt || state.now.getTime() - previous.lastSentAt >= 4 * 60 * 60 * 1000;
-      state.alerts.set(key, { id, lastSentAt: previous?.lastSentAt ?? null });
-      return { id, sendDue: due };
+      const savedDetail = {
+        ...detail,
+        ...(previous?.detail?.failedChannels ? { failedChannels: previous.detail.failedChannels } : {}),
+      };
+      state.alerts.set(key, { id, lastSentAt: previous?.lastSentAt ?? null, detail: savedDetail });
+      return { id, sendDue: due, detail: savedDetail };
     }),
     resolve: vi.fn(async (slug, rule) => {
       state.resolved.push({ slug, rule });
       state.alerts.delete(`${slug ?? '*'}:${rule}`);
     }),
-    deliver: vi.fn(async (alert) => { state.delivered.push(alert); return { sent: true, complete: true }; }),
-    markSent: vi.fn(async (id) => {
+    deliver: vi.fn(async (alert) => { state.delivered.push(alert); return { sent: true, complete: true, failedChannels: [] }; }),
+    markSent: vi.fn(async (id, failedChannels = []) => {
       state.marked.push(id);
-      for (const [key, alert] of state.alerts) if (alert.id === id) state.alerts.set(key, { ...alert, lastSentAt: state.now.getTime() });
+      for (const [key, alert] of state.alerts) {
+        if (alert.id === id) state.alerts.set(key, updateChannels({ ...alert, lastSentAt: state.now.getTime() }, failedChannels));
+      }
+    }),
+    recordFailure: vi.fn(async (id, failedChannels) => {
+      state.failed.push({ id, failedChannels });
+      for (const [key, alert] of state.alerts) if (alert.id === id) state.alerts.set(key, updateChannels(alert, failedChannels));
     }),
   };
   return { state, deps, run: () => runMonitor(deps) };
@@ -85,36 +104,53 @@ describe('fleet monitor run', () => {
     expect(state.delivered.map((entry) => entry.rule)).toEqual(['monitor_unreachable', 'monitor_unreachable']);
   });
 
-  it('company_down requires both public endpoints to fail; a reachable non-5xx response is healthy', async () => {
+  it('requires a version SHA and a successful sign-in response, never merely a non-5xx status', () => {
+    const origin = 'https://synthetic-one.example.test';
+    expect(publicHealth('/api/version', origin, { status: 200, body: { sha: 'abc123' } })).toBe(true);
+    expect(publicHealth('/api/version', origin, { status: 200, body: { sha: ' ' } })).toBe(false);
+    expect(publicHealth('/api/version', origin, { status: 200, body: {} })).toBe(false);
+    expect(publicHealth('/api/version', origin, { status: 402, body: { sha: 'abc123' } })).toBe(false);
+    expect(publicHealth('/api/version', origin, { status: 404, body: { sha: 'abc123' } })).toBe(false);
+    expect(publicHealth('/', origin, { status: 204 })).toBe(true);
+    expect(publicHealth('/', origin, { status: 402 })).toBe(false);
+    expect(publicHealth('/', origin, { status: 404 })).toBe(false);
+    expect(publicHealth('/', origin, { status: 302, location: '/auth/sign-in' })).toBe(true);
+    expect(publicHealth('/', origin, { status: 302, location: 'https://other.example.test/' })).toBe(false);
+    expect(publicHealth('/', origin, { status: 302 })).toBe(false);
+  });
+
+  it('company_down requires both public endpoints to fail', async () => {
     const { state, run } = harness();
     state.public['synthetic-one']['/api/version'] = { ok: false, status: 503 };
-    state.public['synthetic-one']['/'] = { ok: true, status: 404 };
+    state.public['synthetic-one']['/'] = { ok: true, status: 200 };
     await run();
     expect(state.raised.some((entry) => entry.rule === 'company_down')).toBe(false);
 
-    state.public['synthetic-one']['/'] = { ok: false, status: 502 };
+    state.public['synthetic-one']['/'] = { ok: false, status: 404 };
     await run();
     expect(state.raised).toContainEqual(expect.objectContaining({ slug: 'synthetic-one', rule: 'company_down' }));
   });
 
-  it('raises urgent all_down from public checks even when monitors answer', async () => {
+  it('raises urgent all_down when every company answers 402 even when monitors answer', async () => {
     const { state, run } = harness();
     for (const company of Object.values(COMPANIES)) {
-      state.public[company.slug]['/api/version'] = { ok: false, status: 503 };
-      state.public[company.slug]['/'] = { ok: false, status: 503 };
+      state.public[company.slug]['/api/version'] = { ok: false, status: 402 };
+      state.public[company.slug]['/'] = { ok: false, status: 402 };
     }
     await run();
     expect(state.raised).toContainEqual(expect.objectContaining({ slug: null, rule: 'all_down', level: 'urgent' }));
     expect(state.delivered).toContainEqual(expect.objectContaining({ slug: null, rule: 'all_down', level: 'urgent' }));
   });
 
-  it('uses release and nightly-backup context instead of monitor fields', async () => {
+  it('raises one fleet release alert and uses per-company nightly-backup context', async () => {
     const { state, run } = harness();
-    state.context['synthetic-one'].releaseStopped = true;
-    state.context['synthetic-one'].backupLastOk = false;
+    state.context.releaseStopped = true;
+    state.context.companies['synthetic-one'].backupLastOk = false;
     state.readings['synthetic-one'].backup = { lastOk: true };
     await run();
-    expect(state.raised).toContainEqual(expect.objectContaining({ slug: 'synthetic-one', rule: 'release_stopped' }));
+    expect(state.raised.filter((entry) => entry.rule === 'release_stopped')).toEqual([
+      expect.objectContaining({ slug: null, rule: 'release_stopped' }),
+    ]);
     expect(state.raised).toContainEqual(expect.objectContaining({ slug: 'synthetic-one', rule: 'backup_failed' }));
   });
 
@@ -145,10 +181,46 @@ describe('fleet monitor run', () => {
     });
     await run();
     expect(state.marked).toHaveLength(0);
+    expect(state.failed[0].failedChannels).toEqual(['email']);
     state.now = new Date('2026-11-12T12:15:00Z');
     await run();
     expect(sendEmail).toHaveBeenCalledTimes(2);
     expect(state.marked).toHaveLength(1);
+  });
+
+  it('marks email success with WhatsApp failed and retries only WhatsApp after four hours', async () => {
+    const { state, deps, run } = harness();
+    state.readings['synthetic-one'].roles.failed = 1;
+    const sendEmail = vi.fn(async () => ({ id: 'synthetic-id' }));
+    let sendWhatsApp = null;
+    deps.deliver.mockImplementation(async (alert) => {
+      state.delivered.push(alert);
+      return deliver(alert, {
+        sendEmail, sendWhatsApp,
+        settings: {
+          alert_email_enabled: 'on', alert_email_from: 'fleet@example.test', alert_email_to: 'ops@example.test',
+          alert_whatsapp_enabled: 'on',
+        },
+        now: () => state.now,
+        log: () => {},
+      });
+    });
+    for (const time of ['2026-11-12T12:00:00Z', '2026-11-12T12:15:00Z', '2026-11-12T12:30:00Z']) {
+      state.now = new Date(time);
+      await run();
+    }
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(state.delivered.filter((entry) => entry.rule === 'role_check_failed')).toHaveLength(1);
+    expect(state.marked).toHaveLength(1);
+    expect(state.alerts.get('synthetic-one:role_check_failed').detail.failedChannels).toEqual(['whatsApp']);
+
+    sendWhatsApp = vi.fn(async () => {});
+    state.now = new Date('2026-11-12T16:01:00Z');
+    await run();
+    expect(sendWhatsApp).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(state.delivered.at(-1).detail.failedChannels).toEqual(['whatsApp']);
+    expect(state.alerts.get('synthetic-one:role_check_failed').detail.failedChannels).toBeUndefined();
   });
 
   it('a held alert remains due and is not marked sent', async () => {
@@ -202,7 +274,10 @@ describe('alert delivery', () => {
     expect(sendEmail).toHaveBeenCalledOnce();
     expect(sendWhatsApp).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith('WhatsApp sender not available');
-    expect(result).toMatchObject({ sent: true, complete: false, email: true, whatsApp: false, error: 'WhatsApp sender not available' });
+    expect(result).toMatchObject({
+      sent: true, complete: false, email: true, whatsApp: false,
+      failedChannels: ['whatsApp'], error: 'WhatsApp sender not available',
+    });
 
     const alone = await deliver({ ...alert, level: 'urgent' }, {
       settings: { alert_email_enabled: 'off', alert_whatsapp_enabled: 'on' }, log,
@@ -323,6 +398,7 @@ describe('monitor schedule migration on PGlite', () => {
     for (const file of [
       '20261112000000_control_core.sql', '20261112000300_control_monitor_schedule.sql',
       '20261112000310_control_release_closed.sql', '20261112000320_control_monitor_fixes.sql',
+      '20261112000330_control_monitor_fixes_2.sql',
     ]) {
       await db.exec(readFileSync(fileURLToPath(new URL(`../supabase/migrations/${file}`, import.meta.url)), 'utf8'));
     }

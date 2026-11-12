@@ -5,7 +5,7 @@
  * Built to the published spec, not observed live. No client data or credential is printed or uploaded to GitHub.
  */
 import { spawn } from 'node:child_process';
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { createWriteStream, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,8 +16,9 @@ import { readOnly } from './lib/apply.mjs';
 import { countDumpTables, exportCompany, monthlyRestorePick, restoreOutsideAndCompare } from './lib/backup.mjs';
 import { command } from './lib/deploy.mjs';
 import {
-  copyStorageToTar, DEFAULT_RETENTION_DAYS, downloadS3Object, fetchStorageServiceKey, listS3Objects,
-  deleteS3Object, missingBackupEnv, nightlyPlan, runNightly, uploadTo,
+  copyStorageToTar, DEFAULT_RETENTION_DAYS, downloadS3Object, dumpCommand, dumpEnvironment,
+  fetchStorageServiceKey, listS3Objects, deleteS3Object, missingBackupEnv, nightlyPlan, poolerUrl,
+  runNightly, uploadTo,
 } from './lib/outsideBackup.mjs';
 import { controlRunner, literal, readRegistry, REGISTRY_FILE } from './lib/registry.mjs';
 import { readCompanySecretsAsync } from './lib/secrets.mjs';
@@ -46,6 +47,79 @@ export function runDump({ argv, env, spawnImpl = spawn, baseEnv = process.env })
     child.stdout.destroy(error);
   });
   return { stream: child.stdout, completion };
+}
+
+/** One psql session holds the exported snapshot while its own connection supplies every table count. */
+export async function openCompanyDumpSnapshot({ company, password, spawnImpl = spawn, baseEnv = process.env }) {
+  const marker = `wassel-snapshot-${randomBytes(12).toString('hex')}:`;
+  const child = spawnImpl('psql', [
+    '--dbname', poolerUrl(company.ref, company.region), '--no-psqlrc', '--tuples-only', '--no-align',
+    '--quiet', '--set=ON_ERROR_STOP=1', '--set=VERBOSITY=terse',
+  ], {
+    env: { ...baseEnv, ...dumpEnvironment(password) }, shell: false, stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const pending = [];
+  let input = '';
+  let ended = false;
+  let finishExit;
+  let closeRequested = false;
+  const exited = new Promise((resolve) => { finishExit = resolve; });
+  const error = () => new Error('The database snapshot session failed; provider detail redacted.');
+  const stop = () => {
+    if (ended) return;
+    ended = true;
+    while (pending.length) pending.shift().reject(error());
+  };
+
+  child.stderr.on('data', () => {});
+  child.stdin.on('error', stop);
+  child.once('error', () => { stop(); finishExit(); });
+  child.once('close', () => { stop(); finishExit(); });
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    input += chunk;
+    let newline;
+    while ((newline = input.indexOf('\n')) !== -1) {
+      const line = input.slice(0, newline).trim();
+      input = input.slice(newline + 1);
+      if (!line.startsWith(marker)) continue;
+      const next = pending.shift();
+      if (!next) continue;
+      try { next.resolve(JSON.parse(line.slice(marker.length))); } catch { stop(); }
+    }
+  });
+
+  function read(sql, begin = false) {
+    return new Promise((resolve, reject) => {
+      if (ended) { reject(error()); return; }
+      pending.push({ resolve, reject });
+      const statement = sql.trim().replace(/;$/, '');
+      const wrapped = `SELECT '${marker}' || coalesce(json_agg(fleet_rows)::text, '[]') FROM (\n${statement}\n) fleet_rows;`;
+      try {
+        child.stdin.write(`${begin ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n' : ''}${wrapped}\n`);
+      } catch { stop(); }
+    });
+  }
+
+  async function close() {
+    const clean = !ended;
+    stop();
+    if (!closeRequested) {
+      closeRequested = true;
+      try { child.stdin.end(clean ? 'ROLLBACK;\n' : undefined); } catch { /* The process may already have exited. */ }
+    }
+    await exited;
+  }
+
+  try {
+    const [snapshot] = await read('SELECT pg_export_snapshot() AS id', true);
+    if (typeof snapshot?.id !== 'string' || !snapshot.id) throw error();
+    const counts = await countDumpTables(read);
+    return { id: snapshot.id, counts, close };
+  } catch {
+    await close();
+    throw error();
+  }
 }
 
 function storageClient(company, serviceKey, createClientImpl) {
@@ -101,10 +175,6 @@ async function recordControl(run, record) {
 async function listBuckets(company) {
   const rows = await readOnly((sql) => runSql(company.ref, sql))('SELECT id AS bucket FROM storage.buckets ORDER BY id');
   return rows.map((row) => row.bucket);
-}
-
-function readCompanyCounts(company) {
-  return countDumpTables(readOnly((sql) => runSql(company.ref, sql)));
 }
 
 /**
@@ -203,7 +273,7 @@ export async function main(args = process.argv.slice(2), deps = {}) {
     readSecrets: deps.readSecrets ?? ((slug) => readCompanySecretsAsync(slug, { source: 'control', run: runControl })),
     fetchServiceKey: deps.fetchServiceKey ?? ((company) => fetchStorageServiceKey(company, { apiImpl: deps.apiImpl ?? api })),
     listBuckets: deps.listBuckets ?? listBuckets,
-    countDatabase: deps.countDatabase ?? readCompanyCounts,
+    openDumpSnapshot: deps.openDumpSnapshot ?? openCompanyDumpSnapshot,
     dump: deps.dump ?? runDump,
     copyStorage: deps.copyStorage ?? ((input) => copyCompanyStorage(input, deps.createClient ?? createClient)),
     upload: deps.upload ?? uploadTo,

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   backup:
-    if: vars.FLEET_BACKUPS_ENABLED == 'true'
+    if: vars.FLEET_BACKUPS_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check backup operator
@@ -35,10 +35,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: Install the Postgres client
+      - name: Install the PostgreSQL 17 client
         run: |
           sudo apt-get update
-          sudo apt-get install --yes postgresql-client
+          sudo apt-get install --yes ca-certificates postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install --yes postgresql-client-17
+          pg_dump --version
       - name: Run encrypted nightly copies
         env:
           FLEET_BACKUPS_ENABLED: ${{ vars.FLEET_BACKUPS_ENABLED == 'true' && '1' || '0' }}

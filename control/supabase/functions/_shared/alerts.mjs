@@ -11,7 +11,7 @@ const companyDown = (reading) => reading?.public?.down === true || reading?.publ
 const numberAtLeast = (value, minimum) => typeof value === 'number'
   && Number.isFinite(value) && value >= minimum;
 
-export function evaluate(reading, { slug, now, releaseStopped = false }) {
+export function evaluate(reading, { slug, now }) {
   const current = now instanceof Date ? now.getTime() : new Date(now).getTime();
   const downSince = Array.isArray(reading?.whatsapp?.downSince)
     ? reading.whatsapp.downSince.filter((value) => {
@@ -37,10 +37,6 @@ export function evaluate(reading, { slug, now, releaseStopped = false }) {
     {
       rule: 'line_down', level: 'today', ok: downSince.length === 0,
       detail: { slug, lines: downSince.length, downSince },
-    },
-    {
-      rule: 'release_stopped', level: 'today', ok: releaseStopped !== true,
-      detail: { slug, source: 'latest_release_record' },
     },
     {
       rule: 'backup_failed', level: 'today', ok: reading?.backup?.lastOk !== false,

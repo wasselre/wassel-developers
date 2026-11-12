@@ -33,9 +33,9 @@ export const DIMENSIONS = {
 export type Dimension = keyof typeof DIMENSIONS;
 
 /** One state as a chip, in the person's words. */
-export function StateChip({ dimension, code }: { dimension: Dimension; code: string }) {
+export function StateChip({ dimension, code, prefix }: { dimension: Dimension; code: string; prefix?: string }) {
   const isAr = useIsAr();
-  return <StatusChip tone={stateTone(code)}>{word(DIMENSIONS[dimension], code, isAr)}</StatusChip>;
+  return <StatusChip tone={stateTone(code)}>{prefix ? `${prefix}: ` : ''}{word(DIMENSIONS[dimension], code, isAr)}</StatusChip>;
 }
 
 export function StatePills({ u }: { u: Pick<Unit, 'occupancy' | 'lease_state' | 'readiness' | 'marketing'> }) {
@@ -218,8 +218,17 @@ export function buyerChoice(buyer: SoldBuyer | null | undefined): BuyerChoice {
   const free = Number(buyer?.free_share ?? 100);
   return { share: String(free > 0 ? free : 100), from: buyer?.from ?? riyadhToday(), phoneMatch: '', endCurrent: owned && free <= 0 };
 }
+/** A share as typed («٣٣٫٥», «33.5», «1,00») made plain for the database: Latin digits, '.' for the decimal mark, no separators. */
+export function cleanShare(value: string): string {
+  return latinDigits(value).replace(/[٫]/g, '.').replace(/[,،٬\s]/g, '');
+}
+export function shareIsValid(value: string): boolean {
+  const cleaned = cleanShare(value);
+  const n = Number(cleaned);
+  return cleaned !== '' && Number.isFinite(n) && n > 0 && n <= 100;
+}
 export function buyerPayload(c: BuyerChoice): Row {
-  return { share: c.share, effective_from: c.from, ...(c.phoneMatch ? { phone_match: c.phoneMatch } : {}), ...(c.endCurrent ? { end_current: true } : {}) };
+  return { share: cleanShare(c.share), effective_from: c.from, ...(c.phoneMatch ? { phone_match: c.phoneMatch } : {}), ...(c.endCurrent ? { end_current: true } : {}) };
 }
 /** Whether the person still has to say who has the buyer's phone. */
 export function buyerMissing(buyer: SoldBuyer, c: BuyerChoice): boolean {
@@ -230,7 +239,7 @@ export function BuyerLine({ buyer }: { buyer: SoldBuyer }) {
   const isAr = useIsAr();
   const t = useT();
   return <p className="pm-props__buyer-line">{t('المشتري في المبيعات', 'Buyer in Sales')}: <strong><bdi>{text(buyer.client?.name)}</bdi></strong>
-    {buyer.client?.phone ? <> · <bdi dir="ltr">{formatPhone(latinDigits(buyer.client.phone))}</bdi></> : null}
+    {buyer.client?.phone ? <> · <bdi dir="ltr" className="pm-props__nowrap">{formatPhone(latinDigits(buyer.client.phone))}</bdi></> : null}
     {buyer.sold_on ? ` · ${t('بيعت في', 'sold on')} ${dayWords(buyer.sold_on, isAr)}` : ` · ${t('لا يذكر الحجز تاريخ البيع', 'the reservation gives no sale date')}`}
     {buyer.party ? ` · ${t('له سجل في الأشخاص', 'already in People')}` : ''}</p>;
 }
@@ -265,7 +274,7 @@ export function BuyerFields({ buyer, value, onChange, showMissing }: { buyer: So
     </div>}
     <div className="pm-props__row">
       <TextField label={t('حصة المشتري %', 'The buyer\'s share %')} value={value.share} inputMode="decimal" dir="ltr" required onChange={(v) => set({ share: v })}
-        validate={(v) => { const n = Number(latinDigits(v)); return n > 0 && n <= 100 ? undefined : t('اكتب حصة أكبر من صفر وحتى 100.', 'Write a share above 0 and up to 100.'); }} />
+        validate={(v) => (shareIsValid(v) ? undefined : t('اكتب حصة أكبر من صفر وحتى 100.', 'Write a share above 0 and up to 100.'))} />
       <DatePicker label={t('من تاريخ', 'From')} value={value.from} allowPast max={riyadhToday()} onChange={(v) => set({ from: v })} />
     </div>
   </div>;

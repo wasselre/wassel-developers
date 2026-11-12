@@ -3,10 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { installAccessPreviewRpc } from '@/lib/access/client';
+import type { GrantScope, MyAccess } from '@/lib/access/types';
+import { useAccessStore } from '@/lib/access/useAccess';
 import { PmApiContext } from '@/lib/propertyManagement/api';
 import PropertiesPage from '@/pages/PropertyManagement/PropertiesPage';
 import { useAppStore } from '@/stores/appStore';
-import { buildPropertyApi, type PropertyStatus } from './fixture';
+import { ME, buildPropertyApi, type PropertyStatus } from './fixture';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -47,7 +50,22 @@ window.WebSocket = class {
 const { api, asked } = buildPropertyApi({
   status, access: params.get('access') === 'view' ? 'view' : 'manage', saveFails: params.get('save') === 'fail', manyBuildings: params.get('buildings') === 'many',
 });
-useAppStore.setState({ language } as never);
+// The person may open Leasing, Maintenance and Agreements, so a blocked step links to where it is cleared.
+const SECTION_KEYS = ['pm.properties.view', 'pm.leasing.view', 'pm.maintenance.view', 'pm.agreements.view'];
+const access = {
+  user_id: ME.id, is_owner: false, kinds: [], model_grants: [],
+  workspaces: [{ id: 'sample-pm', kind: 'property', name_en: 'Property management', name_ar: 'إدارة الأملاك', member: true, can_configure: false,
+    permissions: Object.fromEntries(SECTION_KEYS.map((k) => [k, 'all' as GrantScope])) }],
+} as MyAccess;
+installAccessPreviewRpc(async (name) => {
+  if (name === 'app_access_me') return access;
+  if (name === 'app_modules_me') return [];
+  throw new Error(`The properties preview has no ${name}.`);
+});
+useAccessStore.setState({ me: access, status: 'ready', error: '' });
+useAppStore.setState({ language, initialized: true, currentUserId: ME.id,
+  users: [{ id: ME.id, name_ar: ME.name, name_en: ME.name_en, profile_id: 'sample', is_active: true }],
+  profiles: [{ id: 'sample', name: 'Sample', is_admin: false, permissions: {} }] } as never);
 (window as typeof window & { propertyPreview?: unknown }).propertyPreview = { asked };
 
 function Preview() {

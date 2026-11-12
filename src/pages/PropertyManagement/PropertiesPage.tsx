@@ -9,7 +9,7 @@
  * correction by hand needs a reason, and the database names what blocks it. Every permission is the database's
  * (`can` in its answers); this screen adds none.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Building2, History, RefreshCw, X } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
@@ -39,11 +39,11 @@ const URL_KEY = 'pm-units';
 /** The filters that are not the saved view (occupancy), kept in the URL by name. */
 const EXTRAS = ['readiness', 'marketing', 'lease_state', 'building'] as const;
 type Extra = (typeof EXTRAS)[number];
-/** Quick chips: one state of one dimension each, the ones a property manager reaches for daily. */
+/** Quick chips: the states a property manager has to act on, one state of one dimension each (UI-PROP-2). */
 const QUICK: Array<{ key: string; dimension: Exclude<Extra, 'building'>; value: string }> = [
-  { key: 'ready', dimension: 'readiness', value: 'ready' },
-  { key: 'let', dimension: 'lease_state', value: 'active' },
-  { key: 'published', dimension: 'marketing', value: 'published' },
+  { key: 'inspection', dimension: 'readiness', value: 'inspection_required' },
+  { key: 'repair', dimension: 'readiness', value: 'repair' },
+  { key: 'approved', dimension: 'marketing', value: 'approved' },
 ];
 const VIEWS = ['all', 'vacant', 'occupied', 'unknown'] as const;
 const ALL = 'all';
@@ -72,6 +72,8 @@ export default function PropertiesPage() {
   const portfolio = useLatestLoad<Portfolio>((api) => api.portfolio(filters), JSON.stringify(filters));
   const staff = useLatestLoad((api) => api.staff(), 'staff');
   const [notice, setNotice] = useState<{ text: string; warn: boolean } | null>(null);
+  // C2: the unit last opened from the list, whose open button takes focus again on the way back.
+  const [lastOpened, setLastOpened] = useState<string | null>(null);
 
   const listHref = useCallback(() => {
     // The list's own filters are written with replaceState, so the address bar is the latest word on them.
@@ -83,6 +85,7 @@ export default function PropertiesPage() {
   }, [location.pathname, location.search]);
   const open = (name: 'unit' | 'add', value: string) => {
     setNotice(null);
+    if (name === 'unit') setLastOpened(value);
     const next = new URLSearchParams(window.location.search);
     next.delete('unit');
     next.delete('add');
@@ -99,23 +102,40 @@ export default function PropertiesPage() {
 
   if (openUnit) {
     return <UnitRecord key={openUnit} id={openUnit} buildings={data?.buildings ?? []} staff={staff.data ?? []} fallbackHref={fallbackHref} backLabel={backLabel}
-      onChanged={() => void portfolio.reload()} />;
+      onChanged={() => void portfolio.reload()} notice={notice && <NoticeLine notice={notice} onClose={() => setNotice(null)} />} />;
   }
   if (adding === 'building' || adding === 'unit') {
     const frame = {
       status: status === 'ready' && !data?.can.manage ? 'no-access' as const : status,
       failed, buildings: data?.buildings ?? [], staff: staff.data ?? [], fallbackHref, backLabel,
       onSaved: (text: string, warn = false) => { setNotice({ text, warn }); void portfolio.reload(); },
+      // A new unit opens as its record in place of the form, so its next step guides the person; back goes to the list.
+      onOpenUnit: (id: string) => {
+        setLastOpened(id);
+        const next = new URLSearchParams(window.location.search);
+        next.delete('add');
+        next.set('unit', id);
+        navigate(`${location.pathname}?${next.toString()}`, { replace: true });
+      },
     };
     return adding === 'building' ? <BuildingForm {...frame} /> : <UnitForm {...frame} canOwnership={Boolean(data?.can.ownership)} />;
   }
   return <UnitList list={list} view={view} data={data} status={status} failed={failed} loading={portfolio.loading} fallbackHref={fallbackHref}
     refreshFailure={data && portfolio.error ? { message: portfolio.error, attempt: portfolio.attempt } : null}
-    onReload={() => portfolio.reload()} notice={notice} onNotice={() => setNotice(null)}
+    onReload={() => portfolio.reload()} notice={notice} onNotice={() => setNotice(null)} focusUnit={lastOpened}
     onOpen={(id) => open('unit', id)} onAdd={(kind) => open('add', kind)} />;
 }
 
-function UnitList({ list, view, data, status, failed, loading, fallbackHref, refreshFailure, onReload, notice, onNotice, onOpen, onAdd }: {
+function NoticeLine({ notice, onClose }: { notice: { text: string; warn: boolean }; onClose: () => void }) {
+  const t = useT();
+  return <div className={`pm-props__notice${notice.warn ? ' pm-props__notice--warn' : ''}`} role="status">
+    <p>{notice.text}</p>
+    <IconButton label={t('إغلاق الرسالة', 'Close the message')} icon={<X />} onClick={onClose} />
+  </div>;
+}
+
+function UnitList({ list, view, data, status, failed, loading, fallbackHref, refreshFailure, onReload, notice, onNotice, onOpen, onAdd, focusUnit }: {
+  focusUnit: string | null;
   list: ReturnType<typeof useListState>; view: string; data: Portfolio | null; status: ScreenStatus; fallbackHref: string;
   failed: { message: string; onRetry: () => Promise<void> }; loading: boolean; refreshFailure: { message: string; attempt: number } | null;
   onReload: () => Promise<boolean>; notice: { text: string; warn: boolean } | null; onNotice: () => void;
@@ -130,10 +150,26 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   const [dismissed, setDismissed] = useState(0);
   // F5: the list's scroll is kept on its history entry and comes back with it once the units have loaded.
   useBackWithState({ fallbackHref, navigate, ready: Boolean(data) });
+  // C2: back from a unit puts the focus on that unit's open button again (without moving the kept scroll). Only the
+  // unit known when the list (re)appears counts, not one opened while the list is still on screen.
+  const [returning] = useState(focusUnit);
+  const refocused = useRef(false);
+  useEffect(() => {
+    if (refocused.current || !data || !returning) return;
+    refocused.current = true;
+    const unit = data.units.find((u) => u.id === returning);
+    const name = unit ? `${isAr ? 'فتح' : 'Open'} ${unit.label}` : '';
+    const target = [...document.querySelectorAll<HTMLElement>('.standard-data-list__row-open, .standard-data-list__card-open')].find((b) => b.getAttribute('aria-label') === name);
+    target?.focus({ preventScroll: true });
+  }, [data, returning, isAr]);
   const counts = data?.counts;
   const canManage = Boolean(data?.can.manage);
   const dimensionLabel: Record<Exclude<Extra, 'building'>, string> = { readiness: t('الجاهزية', 'Readiness'), marketing: t('التسويق', 'Marketing'), lease_state: t('العقد', 'Lease') };
-  const quickLabel = (q: (typeof QUICK)[number]) => word(DIMENSIONS[q.dimension], q.value, isAr);
+  // Each chip says how many units are in that state, from the database's counts (over every unit this person sees).
+  const quickLabel = (q: (typeof QUICK)[number]) => {
+    const name = q.value === 'approved' ? t('معتمدة ولم تُنشر', 'Approved, not published') : word(DIMENSIONS[q.dimension], q.value, isAr);
+    return counts ? `${name} · ${counts[q.dimension]?.[q.value] ?? 0}` : name;
+  };
   const activeQuick = QUICK.filter((q) => list.extras[q.dimension] === q.value).map((q) => q.key);
   const building = data?.buildings.find((b) => String(b.id) === list.extras.building);
   const extraFilters: ActiveFilter[] = [
@@ -176,7 +212,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
         {context(r.unit) && <span className="pm-props__unit-context"><bdi>{context(r.unit)}</bdi></span>}
         {narrow && <span className="pm-props__unit-context">{managerText(r.unit)}</span>}
       </span> },
-    { key: 'occupancy', label: t('الإشغال', 'Occupancy'), kind: 'status', phone: 'chip', value: (r) => word(DIMENSIONS.occupancy, r.unit.occupancy, isAr), render: (r) => <StateChip dimension="occupancy" code={r.unit.occupancy} /> },
+    { key: 'occupancy', label: t('الإشغال', 'Occupancy'), kind: 'status', phone: 'chip', value: (r) => word(DIMENSIONS.occupancy, r.unit.occupancy, isAr), render: (r) => <StateChip dimension="occupancy" code={r.unit.occupancy} prefix={narrow ? t('الإشغال', 'Occupancy') : undefined} /> },
     { key: 'lease', label: t('العقد', 'Lease'), kind: 'status', phone: 'fact', value: (r) => word(DIMENSIONS.lease_state, r.unit.lease_state, isAr), render: (r) => <StateChip dimension="lease_state" code={r.unit.lease_state} /> },
     { key: 'readiness', label: t('الجاهزية', 'Readiness'), kind: 'status', phone: 'fact', value: (r) => word(DIMENSIONS.readiness, r.unit.readiness, isAr), render: (r) => <StateChip dimension="readiness" code={r.unit.readiness} /> },
     { key: 'marketing', label: t('التسويق', 'Marketing'), kind: 'status', phone: 'fact', value: (r) => word(DIMENSIONS.marketing, r.unit.marketing, isAr), render: (r) => <StateChip dimension="marketing" code={r.unit.marketing} /> },
@@ -199,14 +235,11 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
   const viewLabel: Record<string, string> = { all: t('كل الوحدات', 'All units'), vacant: word(DIMENSIONS.occupancy, 'vacant', isAr), occupied: word(DIMENSIONS.occupancy, 'occupied', isAr), unknown: t('الإشغال غير معروف', 'Occupancy unknown') };
 
   return <div className="pm-props" dir={standardDirection(language)}>
-    <PageTop title={t('الأملاك', 'Properties')} count={data ? data.total : undefined} phone={narrow}
+    <PageTop title={t('الأملاك', 'Properties')} count={data ? data.counts.total : undefined} phone={narrow}
       subtitle={t('الوحدات التي تديرها الشركة، بحالاتها الأربع: الإشغال والعقد والجاهزية والتسويق.', 'The units the company manages, with their four states: occupancy, lease, readiness and marketing.')}
       action={status === 'ready' ? tools : undefined} />
     {narrow && status === 'ready' && tools}
-    {notice && <div className={`pm-props__notice${notice.warn ? ' pm-props__notice--warn' : ''}`} role="status">
-      <p>{notice.text}</p>
-      <IconButton label={t('إغلاق الرسالة', 'Close the message')} icon={<X />} onClick={onNotice} />
-    </div>}
+    {notice && <NoticeLine notice={notice} onClose={onNotice} />}
     <ScreenState
       status={screen}
       loading={{ variant: 'list', label: t('جارٍ التحميل…', 'Loading…') }}
@@ -216,7 +249,7 @@ function UnitList({ list, view, data, status, failed, loading, fallbackHref, ref
         action: canManage ? { label: t('إضافة وحدة', 'Add a unit'), icon: <icons.plus />, onClick: () => onAdd('unit') } : undefined,
       }}
       failed={failed}
-      noAccess={{ message: failed.message }}
+      noAccess={{ message: t('لا تملك صلاحية عرض الأملاك.', 'You do not have access to the properties.') }}
     >
       <div className="pm-props__list">
         <ListControls

@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PmApiContext, type UnitDetail } from '@/lib/propertyManagement/api';
 import PropertiesPage, { HistoryList, StatePills } from '@/pages/PropertyManagement/PropertiesPage';
-import { buyerChoice, buyerPayload, stateTone } from '@/pages/PropertyManagement/properties/pieces';
+import { buyerChoice, buyerPayload, cleanShare, shareIsValid, stateTone } from '@/pages/PropertyManagement/properties/pieces';
 import { unitPlan } from '@/pages/PropertyManagement/properties/UnitRecord';
 import { useAppStore } from '@/stores/appStore';
 import { buildPropertyApi } from './fixture';
@@ -26,12 +26,42 @@ async function detail(id: string, access: 'manage' | 'view' = 'manage') {
 }
 
 describe('the unit record’s steps (L2.2)', () => {
-  it('asks for someone in charge first, then an owner, then ready, then marketing forward', async () => {
+  const blockers = (b: Partial<UnitDetail['blockers']>) => ({ ready: [], approve: [], publish: [], ...b });
+
+  it('asks for someone in charge first, then the Sales buyer, then an owner', async () => {
     expect(unitPlan(await detail('u3'), true).next).toMatchObject({ kind: 'assign', label: 'تعيين المسؤول' });
+    expect(unitPlan(await detail('u2'), true, true).next).toMatchObject({ kind: 'buyer', label: 'إضافة المشتري مالكاً' });
     expect(unitPlan(await detail('u2'), true).next).toMatchObject({ kind: 'owner', label: 'إضافة حصة ملكية' });
+  });
+
+  it('never offers a step the database would refuse: a blocked unit says why and where, with no main step', async () => {
+    // u1: occupied, keys with the tenant, the move-out open, and an agreement that does not allow marketing.
     const u1 = unitPlan(await detail('u1'), true).next;
-    expect(u1).toMatchObject({ kind: 'step', key: 'readiness:ready', label: 'تسجيلها جاهزة' });
-    expect(u1?.why).toBe('ما يمنع الجاهزية: الوحدة ليست شاغرة، المفاتيح لم تُسلّم للمكتب، خروج المستأجر لم يُسجّل');
+    expect(u1).toMatchObject({ kind: 'blocked', go: 'leasing' });
+    expect(u1?.step).toBeUndefined();
+    expect(u1?.why).toBe('ما يمنع الجاهزية: الوحدة ليست شاغرة، المفاتيح لم تُسلّم للمكتب، خروج المستأجر لم يُسجّل، فحص التسليم لم يكتمل');
+    const repair = { ...await detail('u4'), readiness: 'repair' as const, blockers: blockers({ ready: ['repair_open'], publish: ['not_ready', 'repair_open'] }) };
+    expect(unitPlan(repair, false).next).toMatchObject({ kind: 'blocked', go: 'maintenance', why: 'What stops "ready": An open repair blocks letting' });
+    const noAgreement = { ...await detail('u4'), marketing: 'not_authorised' as const, blockers: blockers({ approve: ['no_agreement'] }) };
+    expect(unitPlan(noAgreement, true).next).toMatchObject({ kind: 'blocked', go: 'agreements' });
+  });
+
+  it('asks a new unit its occupancy first, then its keys when they are all that stops ready', async () => {
+    // A new unit after its manager and owner: occupancy and keys unknown (foundations defaults).
+    const fresh = { ...await detail('u4'), occupancy: 'unknown' as const, keys_with: 'unknown' as const, readiness: 'inspection_required' as const, marketing: 'not_authorised' as const,
+      alerts: ['occupancy_unknown'], blockers: blockers({ ready: ['not_vacant', 'keys_not_returned'], publish: ['not_approved_for_marketing', 'not_vacant', 'not_ready'] }) };
+    expect(unitPlan(fresh, true).next).toMatchObject({ kind: 'occupancy', label: 'تسجيل الإشغال' });
+    const vacant = { ...fresh, occupancy: 'vacant' as const, alerts: [], blockers: blockers({ ready: ['keys_not_returned'] }) };
+    expect(unitPlan(vacant, true).next).toMatchObject({ kind: 'step', key: 'keys_with:office', label: 'تسجيل المفاتيح لدى المكتب' });
+    const keysBack = { ...vacant, keys_with: 'office' as const, blockers: blockers({}) };
+    expect(unitPlan(keysBack, true).next).toMatchObject({ kind: 'step', key: 'readiness:ready', label: 'تسجيلها جاهزة' });
+  });
+
+  it('skips ready and publish on an occupied unit, and publishes an approved vacant one', async () => {
+    const occupied = { ...await detail('u5'), occupancy: 'occupied' as const, readiness: 'inspection_required' as const, blockers: blockers({ ready: ['not_vacant'], publish: ['not_vacant', 'not_ready'] }) };
+    const next = unitPlan(occupied, true).next;
+    expect(next?.kind).toBe('blocked');
+    expect(next?.step).toBeUndefined();
     expect(unitPlan(await detail('u5'), false).next).toMatchObject({ key: 'marketing:published', label: 'Publish' });
     expect(unitPlan(await detail('u4'), true).next).toBeNull();
   });
@@ -40,9 +70,21 @@ describe('the unit record’s steps (L2.2)', () => {
     const u4 = unitPlan(await detail('u4'), true).steps.map((s) => s.key);
     // Vacant, keys with the office, ready and published already: those steps are not offered.
     expect(u4).toEqual(['occupancy:occupied', 'readiness:repair', 'readiness:blocked', 'marketing:paused', 'marketing:withdrawn']);
-    const reasons = unitPlan(await detail('u1'), true).steps.filter((s) => !s.reason).map((s) => s.key);
-    expect(reasons).toEqual(['marketing:approved']);
-    expect(unitPlan(await detail('u1', 'view'), true)).toEqual({ steps: [], next: null, ready: undefined, forward: undefined });
+    const atOnce = unitPlan(await detail('u1'), true).steps.filter((s) => !s.reason).map((s) => s.key);
+    expect(atOnce).toEqual(['marketing:approved']);
+    expect(unitPlan(await detail('u1', 'view'), true)).toEqual({ steps: [], next: null });
+  });
+});
+
+describe('the ownership share', () => {
+  it('accepts the Arabic decimal mark and separators, and sends the cleaned value', () => {
+    expect(cleanShare('٣٣٫٥')).toBe('33.5');
+    expect(cleanShare(' 50 ')).toBe('50');
+    expect(shareIsValid('٣٣٫٥')).toBe(true);
+    expect(shareIsValid('33,5')).toBe(false); // 335: a comma is a separator, so it is over 100
+    expect(shareIsValid('0')).toBe(false);
+    expect(shareIsValid('')).toBe(false);
+    expect(buyerPayload({ share: '٢٥٫٥', from: '2026-10-01', phoneMatch: '', endCurrent: false })).toEqual({ share: '25.5', effective_from: '2026-10-01' });
   });
 });
 

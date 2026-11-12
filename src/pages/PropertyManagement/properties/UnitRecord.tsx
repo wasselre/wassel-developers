@@ -4,10 +4,12 @@
  * its owners and its change history. Every change is the same database call the old panel made (app_pm_unit,
  * app_pm_property); the database names what blocks a change, and its refusal is shown in the person's words.
  */
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { History, UserCheck, Users } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { useCanAccessPage } from '@/hooks/usePermission';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
@@ -21,12 +23,12 @@ import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
 import { useBackWithState } from '@/components/ui/standard/useBackWithState';
-import { PmApiContext, requestKey, type Person, type PropertyMatch, type Row, type UnitDetail, type UnitViewers } from '@/lib/propertyManagement/api';
+import { PmApiContext, requestKey, type Person, type PropertyMatch, type Row, type SoldBuyer, type UnitDetail, type UnitViewers } from '@/lib/propertyManagement/api';
 import { ALERTS, BLOCKERS, KEYS, READINESS, pmError, storedText, word } from '@/lib/propertyManagement/labels';
 import { riyadhToday, text, useIsAr, useT } from '../parts';
 import {
   BuyerFields, BuyerLine, Card, HistoryList, MatchList, NoManagerNotice, Pick, StatePills, Warn, buildingName, buyerChoice, buyerMissing, buyerPayload,
-  dayWords, isDuplicateRefusal, personName, salesStatus, useLatestLoad, type BuyerChoice, type PickOption,
+  cleanShare, dayWords, isDuplicateRefusal, shareIsValid, personName, salesStatus, useLatestLoad, type BuyerChoice, type PickOption,
 } from './pieces';
 
 const NONE = '-';
@@ -34,6 +36,7 @@ const NONE = '-';
 export interface Step { key: string; field: 'occupancy' | 'keys_with' | 'readiness' | 'marketing'; value: string; label: string; reason: boolean }
 type Sheet =
   | { kind: 'reason'; step: Step }
+  | { kind: 'occupancy'; choices: Step[] }
   | { kind: 'assign' }
   | { kind: 'owner' }
   | { kind: 'buyer' }
@@ -41,13 +44,31 @@ type Sheet =
 interface Failure { message: string; attempt: number }
 interface StepFailure extends Failure { step: Step }
 
-export interface UnitNext { key: string; kind: 'assign' | 'owner' | 'step'; step?: Step; label: string; why: string }
+export type GoSection = 'leasing' | 'maintenance' | 'agreements';
+export interface UnitNext {
+  key: string;
+  kind: 'assign' | 'buyer' | 'owner' | 'occupancy' | 'step' | 'blocked';
+  step?: Step;
+  label: string;
+  why: string;
+  /** A blocked step: the section whose work unblocks it (no main button then). */
+  go?: GoSection;
+}
+
+/** Where the work that clears a blocker is done (pm_state_blockers' codes). */
+const GO_FOR: Record<string, GoSection> = {
+  move_out_open: 'leasing', move_out_inspection_missing: 'leasing', lease_running: 'leasing', lease_active: 'leasing', keys_not_returned: 'leasing',
+  repair_open: 'maintenance', no_agreement: 'agreements', no_marketing_authority: 'agreements',
+};
 
 /**
  * The steps this person may take on a unit, each hidden when the unit is already there (as the old panel), and the one
- * next step (L2.2) in the order a unit needs it: someone in charge, an owner, ready, then marketing forward.
+ * next step (L2.2). A step is offered as next only when the database names nothing that blocks it, in the order a
+ * unit needs it: someone in charge, the Sales buyer as owner, an owner, its occupancy, ready (or the keys when they are
+ * all that stops ready), approve, publish. An occupied unit is not asked to be ready or published. When only blocked
+ * steps remain, the first one says what blocks it and where that is done, with no main button.
  */
-export function unitPlan(d: UnitDetail, isAr: boolean): { steps: Step[]; next: UnitNext | null; ready?: Step; forward?: Step } {
+export function unitPlan(d: UnitDetail, isAr: boolean, buyerOffer = false): { steps: Step[]; next: UnitNext | null } {
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const can = d.can;
   const all: Array<Step & { show: boolean }> = [
@@ -63,24 +84,51 @@ export function unitPlan(d: UnitDetail, isAr: boolean): { steps: Step[]; next: U
     { key: 'marketing:withdrawn', field: 'marketing', value: 'withdrawn', label: t('سحب', 'Withdraw'), reason: true, show: Boolean(can.marketing) && !['not_authorised', 'withdrawn'].includes(d.marketing) },
   ];
   const steps: Step[] = all.filter((s) => s.show).map(({ show: _show, ...s }) => s);
+  const find = (key: string) => steps.find((s) => s.key === key);
   const blockerWords = (k: 'ready' | 'approve' | 'publish') => d.blockers[k].map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ');
-  const ready = steps.find((s) => s.key === 'readiness:ready');
-  const forward = steps.find((s) => s.field === 'marketing' && !s.reason);
-  const next: UnitNext | null =
-    can.manage && d.alerts.includes('no_manager') ? { key: 'assign', kind: 'assign', label: t('تعيين المسؤول', 'Set who is in charge'), why: t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.') }
-      : can.ownership && d.owners.length === 0 ? { key: 'owner', kind: 'owner', label: t('إضافة حصة ملكية', 'Add an ownership share'), why: t('لم يُسجّل مالك لهذه الوحدة.', 'No owner is recorded for this unit.') }
-        : ready ? { key: ready.key, kind: 'step', step: ready, label: t('تسجيلها جاهزة', 'Mark it ready'),
-          why: d.blockers.ready.length ? `${t('ما يمنع الجاهزية', 'What stops "ready"')}: ${blockerWords('ready')}` : `${t('الجاهزية الآن', 'Readiness now')}: ${word(READINESS, d.readiness, isAr)}` }
-          : forward ? { key: forward.key, kind: 'step', step: forward, label: forward.label,
-            why: forward.value === 'published'
-              ? (d.blockers.publish.length ? `${t('ما يمنع النشر', 'What stops publishing')}: ${blockerWords('publish')}` : t('الوحدة معتمدة للتسويق ولم تُنشر بعد.', 'The unit is approved for marketing and not published yet.'))
-              : (d.blockers.approve.length ? `${t('ما يمنع الاعتماد', 'What stops approval')}: ${blockerWords('approve')}` : t('الوحدة غير معتمدة للتسويق.', 'The unit is not approved for marketing.')) }
-            : null;
-  return { steps, next, ready, forward };
+  const blockedBy = (k: 'ready' | 'approve' | 'publish', title: string): UnitNext => ({
+    key: `blocked:${k}`, kind: 'blocked', label: '', why: `${title}: ${blockerWords(k)}`, go: d.blockers[k].map((b) => GO_FOR[b]).find(Boolean),
+  });
+  const occupied = d.occupancy === 'occupied';
+  const ready = find('readiness:ready');
+  const keys = find('keys_with:office');
+  const approve = find('marketing:approved');
+  const publish = find('marketing:published');
+  const blocked: UnitNext[] = [];
+  const pick = (): UnitNext | null => {
+    if (can.manage && d.alerts.includes('no_manager')) return { key: 'assign', kind: 'assign', label: t('تعيين المسؤول', 'Set who is in charge'), why: t('لا أحد مسؤول عن هذه الوحدة.', 'Nobody is in charge of this unit.') };
+    if (can.ownership && buyerOffer) return { key: 'buyer', kind: 'buyer', label: t('إضافة المشتري مالكاً', 'Add the buyer as owner'), why: t('بيعت الوحدة، ومشتريها في المبيعات لم يُسجّل مالكاً بعد.', 'The unit is sold, and its buyer in Sales is not recorded as its owner yet.') };
+    if (can.ownership && d.owners.length === 0) return { key: 'owner', kind: 'owner', label: t('إضافة حصة ملكية', 'Add an ownership share'), why: t('لم يُسجّل مالك لهذه الوحدة.', 'No owner is recorded for this unit.') };
+    if (can.states && d.occupancy === 'unknown') return { key: 'occupancy', kind: 'occupancy', label: t('تسجيل الإشغال', 'Record the occupancy'), why: t('الإشغال غير معروف: سجّل هل الوحدة شاغرة أم مشغولة.', 'The occupancy is unknown: record whether the unit is vacant or occupied.') };
+    if (ready) {
+      const only = d.blockers.ready.length === 1 && d.blockers.ready[0] === 'keys_not_returned';
+      if (!occupied && d.blockers.ready.length === 0) return { key: ready.key, kind: 'step', step: ready, label: t('تسجيلها جاهزة', 'Mark it ready'), why: `${t('الجاهزية الآن', 'Readiness now')}: ${word(READINESS, d.readiness, isAr)}` };
+      if (!occupied && only && keys) return { key: keys.key, kind: 'step', step: keys, label: t('تسجيل المفاتيح لدى المكتب', 'Record the keys with the office'), why: `${t('ما يمنع الجاهزية', 'What stops "ready"')}: ${blockerWords('ready')}` };
+      if (d.blockers.ready.length > 0) blocked.push(blockedBy('ready', t('ما يمنع الجاهزية', 'What stops "ready"')));
+    }
+    if (approve) {
+      if (d.blockers.approve.length === 0) return { key: approve.key, kind: 'step', step: approve, label: approve.label, why: t('الوحدة غير معتمدة للتسويق.', 'The unit is not approved for marketing.') };
+      blocked.push(blockedBy('approve', t('ما يمنع الاعتماد', 'What stops approval')));
+    }
+    if (publish && !occupied) {
+      if (d.blockers.publish.length === 0) return { key: publish.key, kind: 'step', step: publish, label: publish.label, why: t('الوحدة معتمدة للتسويق ولم تُنشر بعد.', 'The unit is approved for marketing and not published yet.') };
+      blocked.push(blockedBy('publish', t('ما يمنع النشر', 'What stops publishing')));
+    }
+    return blocked[0] ?? null;
+  };
+  return { steps, next: pick() };
 }
 
-export default function UnitRecord({ id, buildings, staff, fallbackHref, backLabel, onChanged }: {
+const GO_PAGES: Record<GoSection, { page: string; ar: string; en: string }> = {
+  leasing: { page: 'pm_leasing', ar: 'التأجير والعقود', en: 'Leasing' },
+  maintenance: { page: 'pm_maintenance', ar: 'الصيانة', en: 'Maintenance' },
+  agreements: { page: 'pm_agreements', ar: 'اتفاقيات الإدارة', en: 'Agreements' },
+};
+
+export default function UnitRecord({ id, buildings, staff, fallbackHref, backLabel, onChanged, notice }: {
   id: string; buildings: Row[]; staff: Person[]; fallbackHref: string; backLabel: string; onChanged: () => void;
+  /** A message left by the add form that opened this unit (a unit saved without its owner). */
+  notice?: ReactNode;
 }) {
   const isAr = useIsAr();
   const t = useT();
@@ -96,6 +144,24 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   const navigate = useNavigate();
   // F5: back returns to the list as it was left, its filters and scroll kept; a shared link goes to the list.
   const { back: onBack } = useBackWithState({ fallbackHref, navigate, ready: Boolean(unit.data) || Boolean(unit.error) });
+  const canGo: Record<GoSection, boolean> = {
+    leasing: useCanAccessPage('pm_leasing'), maintenance: useCanAccessPage('pm_maintenance'), agreements: useCanAccessPage('pm_agreements'),
+  };
+  const loaded = unit.data as UnitDetail | null;
+  // The Sales buyer of a sold developer's unit, loaded once: the next step when they are not its owner yet.
+  const sold = loaded?.inventory?.sales_status === 'sold' && Boolean(loaded.can.ownership);
+  const buyer = useLatestLoad((a) => (sold && loaded?.inventory ? a.soldBuyer(loaded.inventory.id) : Promise.resolve(null)),
+    `${loaded?.inventory?.id ?? ''}|${sold}|${loaded?.version ?? ''}|${(loaded?.ownership_history as Row[] | undefined)?.length ?? 0}`);
+  const offer = buyer.data?.found && !buyer.data.owner ? buyer.data : null;
+  // C2: the record's title takes focus when it opens, so a screen reader starts at what was opened.
+  const heading = useRef<HTMLDivElement>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!loaded || focused.current) return;
+    focused.current = true;
+    const h1 = heading.current?.querySelector('h1');
+    if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
+  }, [loaded]);
   const done = async () => { await unit.reload(); onChanged(); };
   const close = () => setSheet(null);
 
@@ -128,13 +194,20 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
   let mainOnPhone = null;
   if (d) {
     const can = d.can;
-    const plan = unitPlan(d, isAr);
-    const run = (kind: UnitNext['kind']) => (kind === 'assign' ? () => setSheet({ kind: 'assign' }) : kind === 'owner' ? () => setSheet({ kind: 'owner' }) : undefined);
-    const next = plan.next ? { ...plan.next, run: run(plan.next.kind) ?? (() => start(plan.next!.step!)) } : null;
+    const plan = unitPlan(d, isAr, Boolean(offer?.visible && offer.can?.add));
+    const occupancyChoices = plan.steps.filter((s) => s.field === 'occupancy');
+    const run = (n: UnitNext): (() => void) | null => (n.kind === 'assign' ? () => setSheet({ kind: 'assign' })
+      : n.kind === 'owner' ? () => setSheet({ kind: 'owner' })
+        : n.kind === 'buyer' ? () => setSheet({ kind: 'buyer' })
+          : n.kind === 'occupancy' ? () => setSheet({ kind: 'occupancy', choices: occupancyChoices })
+            : n.kind === 'step' && n.step ? () => start(n.step!) : null);
+    const next = plan.next ? { ...plan.next, run: run(plan.next) } : null;
+    const go = next?.go && canGo[next.go] ? GO_PAGES[next.go] : null;
     const blockerWords = (k: 'ready' | 'approve' | 'publish') => d.blockers[k].map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ');
-    const otherSteps = plan.steps.filter((s) => s.key !== next?.key);
+    // The next step is not repeated among the state buttons; recording the occupancy covers both of its buttons.
+    const otherSteps = plan.steps.filter((s) => s.key !== next?.key && !(next?.kind === 'occupancy' && s.field === 'occupancy'));
     const alerts = d.alerts.filter((a) => a !== 'no_manager');
-    const mainButton = next && <Button fullWidth={narrow} busy={busy === next.key} onClick={next.run} aria-haspopup={next.key === 'marketing:approved' || next.key === 'marketing:published' ? undefined : 'dialog'}>{next.label}</Button>;
+    const mainButton = next?.run && <Button fullWidth={narrow} busy={busy === next.key} onClick={next.run} aria-haspopup={next.step && !next.step.reason ? undefined : 'dialog'}>{next.label}</Button>;
     mainOnPhone = narrow ? mainButton : null;
     // P5.3: an at-once step that failed says why beside where it was pressed, with «إعادة المحاولة».
     const failureBanner = failure && <FailureBanner message={failure.message} attempt={failure.attempt}
@@ -157,7 +230,8 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       <Card title={t('الخطوة التالية', 'Next step')} id="pm-unit-next" tone="next">
         {next ? <>
           <p className="pm-props__next-why">{next.why}</p>
-          {!narrow && <div>{mainButton}</div>}
+          {!narrow && mainButton && <div>{mainButton}</div>}
+          {go && <div><Button tone="secondary" onClick={() => navigate(`/property-management/${next.go}`)}>{t(`افتح «${go.ar}»`, `Open ${go.en}`)}</Button></div>}
         </> : <p>{t('لا ينقص هذه الوحدة شيء تستطيع فعله الآن.', 'Nothing this unit needs is yours to do now.')}</p>}
         {failure && failure.step.key === next?.key && failureBanner}
       </Card>
@@ -185,7 +259,7 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
           d.blockers[k].length > 0 && <p key={k} className="pm-props__blocker">{label}: {blockerWords(k)}</p>)}
       </Card>
 
-      <OwnersCard unit={d} onOwner={() => setSheet({ kind: 'owner' })} onBuyer={() => setSheet({ kind: 'buyer' })} onEnd={(o) => setSheet({ kind: 'end', ownership: o })} hideAdd={next?.key === 'owner'} />
+      <OwnersCard unit={d} offer={next?.kind === 'buyer' ? null : offer} onOwner={() => setSheet({ kind: 'owner' })} onBuyer={() => setSheet({ kind: 'buyer' })} onEnd={(o) => setSheet({ kind: 'end', ownership: o })} hideAdd={next?.key === 'owner'} />
 
       {can.history && <Card title={t('سجل التغييرات', 'Change history')} id="pm-unit-history"
         actions={<Button tone="quiet" icon={<History aria-hidden="true" />} aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? t('إخفاء', 'Hide') : t('عرض', 'Show')}</Button>}>
@@ -196,15 +270,16 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
 
   return <div className="pm-props pm-props--record" dir={standardDirection(language)}>
     <div><Button tone="quiet" icon={<Back />} onClick={onBack}>{backLabel}</Button></div>
-    <PageTop title={d ? d.label : t('الوحدة', 'Unit')} phone={narrow}
-      subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined} />
+    {notice}
+    <div ref={heading}><PageTop title={d ? d.label : t('الوحدة', 'Unit')} phone={narrow}
+      subtitle={d ? [d.building ? buildingName(d.building as Row, isAr) : '', d.project?.name, d.owners.map((o) => o.name).join(isAr ? '، ' : ', ')].filter(Boolean).join(' · ') || undefined : undefined} /></div>
     {identity}
     <ScreenState
       status={status}
       loading={{ variant: 'record-body', label: t('جارٍ التحميل…', 'Loading…') }}
       empty={{ message: unit.error || t('هذه الوحدة غير متاحة.', 'This unit is not available.'), action: { label: backLabel, icon: <Back />, onClick: onBack } }}
       failed={{ message: unit.error, onRetry: async () => { if (!await unit.reload()) throw new Error(unit.error); } }}
-      noAccess={{ message: unit.error }}
+      noAccess={{ message: t('لا تملك صلاحية عرض هذه الوحدة.', 'You do not have access to this unit.') }}
     >
       {body}
     </ScreenState>
@@ -213,20 +288,20 @@ export default function UnitRecord({ id, buildings, staff, fallbackHref, backLab
       <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{mainOnPhone}</div></div>
     </>}
 
-    {d && sheet?.kind === 'reason' && <ReasonSheet unit={d} step={sheet.step} onClose={close} onDone={async () => { close(); await done(); }} />}
+    {d && sheet?.kind === 'reason' && <ReasonSheet unit={d} choices={[sheet.step]} onClose={close} onDone={async () => { close(); await done(); }} />}
+    {d && sheet?.kind === 'occupancy' && <ReasonSheet unit={d} choices={sheet.choices} onClose={close} onDone={async () => { close(); await done(); }} />}
     {d && sheet?.kind === 'assign' && <AssignSheet unit={d} staff={staff} buildings={buildings} onClose={close} onDone={async () => { close(); await done(); }} />}
-    {d && sheet?.kind === 'owner' && <OwnershipSheet unit={d.id} onClose={close} onDone={async () => { close(); await done(); }} />}
+    {d && sheet?.kind === 'owner' && <OwnershipSheet unit={d.id} free={Math.max(0, 100 - d.owners.reduce((sum, o) => sum + Number(o.share || 0), 0))} onClose={close} onDone={async () => { close(); await done(); }} />}
     {d && sheet?.kind === 'buyer' && d.inventory && <BuyerSheet unit={d.id} inventory={d.inventory.id} onClose={close} onDone={async () => { close(); await done(); }} />}
     {d && sheet?.kind === 'end' && <EndOwnershipSheet unit={d.id} ownership={sheet.ownership} onClose={close} onDone={async () => { close(); await done(); }} />}
   </div>;
 }
 
-function OwnersCard({ unit: d, onOwner, onBuyer, onEnd, hideAdd }: { unit: UnitDetail; onOwner: () => void; onBuyer: () => void; onEnd: (o: Row) => void; hideAdd: boolean }) {
+function OwnersCard({ unit: d, offer, onOwner, onBuyer, onEnd, hideAdd }: {
+  unit: UnitDetail; offer: SoldBuyer | null; onOwner: () => void; onBuyer: () => void; onEnd: (o: Row) => void; hideAdd: boolean;
+}) {
   const isAr = useIsAr();
   const t = useT();
-  const sold = d.inventory?.sales_status === 'sold' && Boolean(d.can.ownership);
-  const buyer = useLatestLoad((a) => (sold && d.inventory ? a.soldBuyer(d.inventory.id) : Promise.resolve(null)), `${d.inventory?.id ?? ''}|${sold}|${d.version}|${(d.ownership_history as Row[]).length}`);
-  const offer = buyer.data?.found && !buyer.data.owner ? buyer.data : null;
   return <Card title={t('الملاك', 'Owners')} id="pm-unit-owners"
     actions={d.can.ownership && !hideAdd && <Button tone="secondary" icon={<icons.plus />} aria-haspopup="dialog" onClick={onOwner}>{t('حصة ملكية', 'Ownership share')}</Button>}>
     {d.owners.length === 0 && <p className="pm-props__strong">{t('لم يُسجّل مالك لهذه الوحدة.', 'No owner is recorded for this unit.')}</p>}
@@ -249,20 +324,26 @@ function OwnersCard({ unit: d, onOwner, onBuyer, onEnd, hideAdd }: { unit: UnitD
 }
 
 /** A state step that asks a reason first (kept in the history), as before. */
-function ReasonSheet({ unit, step, onClose, onDone }: { unit: UnitDetail; step: Step; onClose: () => void; onDone: () => Promise<void> }) {
+function ReasonSheet({ unit, choices, onClose, onDone }: { unit: UnitDetail; choices: Step[]; onClose: () => void; onDone: () => Promise<void> }) {
   const t = useT();
   const isAr = useIsAr();
   const api = useContext(PmApiContext);
   const form = useStandardForm();
   const [reason, setReason] = useState('');
+  const [picked, setPicked] = useState(choices.length === 1 ? choices[0]!.key : '');
+  const [pickError, setPickError] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const step = choices.find((c) => c.key === picked) ?? choices[0]!;
+  const many = choices.length > 1;
   const marketing = step.field === 'marketing';
   const action = marketing
     ? (step.value === 'paused' ? t('إيقاف التسويق مؤقتاً', 'Pause marketing') : t('سحب من التسويق', 'Withdraw from marketing'))
     : `${t('تسجيل', 'Record')} «${step.label}»`;
   const submit = async (): Promise<boolean> => {
-    if (busy || !form.check()) return false;
+    const valid = form.check();
+    setPickError(picked ? '' : t('اختر هل الوحدة شاغرة أم مشغولة.', 'Choose whether the unit is vacant or occupied.'));
+    if (busy || !valid || !picked) return false;
     setBusy(true);
     try {
       if (marketing) await api.property('marketing_set', { pm_unit_id: unit.id, value: step.value, reason });
@@ -276,10 +357,15 @@ function ReasonSheet({ unit, step, onClose, onDone }: { unit: UnitDetail; step: 
       setBusy(false);
     }
   };
-  return <Overlay open onClose={onClose} title={marketing ? action : `${t('تغيير الحالة', 'Change the state')}: ${step.label}`}
-    primary={{ label: action, busy, onClick: () => { void submit(); } }} secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
+  return <Overlay open onClose={onClose} title={many ? t('تسجيل الإشغال', 'Record the occupancy') : marketing ? action : `${t('تغيير الحالة', 'Change the state')}: ${step.label}`}
+    primary={{ label: many && !picked ? t('تسجيل الإشغال', 'Record the occupancy') : action, busy, onClick: () => { void submit(); } }} secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
     <StandardForm form={form} className="pm-props__stack" onSubmit={() => { void submit(); }}>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await submit()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
+      {many && <div className="pm-props__pick">
+        <span className="pm-props__pick-label">{t('الإشغال', 'Occupancy')}</span>
+        <ChoiceButtons label={t('الإشغال', 'Occupancy')} options={choices.map((c) => ({ value: c.key, label: c.label }))} value={picked} onChange={(v) => { setPicked(v); setPickError(''); }} />
+        {pickError && <p className="standard-field__error" role="alert">{pickError}</p>}
+      </div>}
       <TextField label={t('السبب (يُحفظ في السجل)', 'Reason (kept in the history)')} value={reason} maxLength={500} required onChange={setReason}
         validate={(v) => (v.trim() ? undefined : t('اكتب السبب.', 'Write the reason.'))} />
     </StandardForm>
@@ -346,7 +432,7 @@ function AssignSheet({ unit, staff, buildings, onClose, onDone }: { unit: UnitDe
   ];
   const waiting = Boolean(viewers) && !inCharge && !confirmed;
   return <Overlay open onClose={onClose} title={t('تغيير المسؤول أو المبنى', 'Change the manager or building')}
-    primary={{ label: t('حفظ', 'Save'), busy, disabledReason: waiting ? t('اختر مسؤولاً، أو ضع علامة على «أحفظها بلا مسؤول».', 'Choose a manager, or tick “Save it with nobody in charge”.') : undefined, onClick: () => { void save(); } }}
+    primary={{ label: t('حفظ المسؤول', 'Save who is in charge'), busy, disabledReason: waiting ? t('اختر مسؤولاً، أو ضع علامة على «أحفظها بلا مسؤول».', 'Choose a manager, or tick “Save it with nobody in charge”.') : undefined, onClick: () => { void save(); } }}
     secondary={{ label: t('إلغاء', 'Close'), onClick: onClose }}>
     <StandardForm form={form} className="pm-props__stack" onSubmit={() => { void save(); }}>
       {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
@@ -359,7 +445,7 @@ function AssignSheet({ unit, staff, buildings, onClose, onDone }: { unit: UnitDe
   </Overlay>;
 }
 
-function OwnershipSheet({ unit, onClose, onDone }: { unit: string; onClose: () => void; onDone: () => Promise<void> }) {
+function OwnershipSheet({ unit, free, onClose, onDone }: { unit: string; free: number; onClose: () => void; onDone: () => Promise<void> }) {
   const t = useT();
   const isAr = useIsAr();
   const api = useContext(PmApiContext);
@@ -367,7 +453,8 @@ function OwnershipSheet({ unit, onClose, onDone }: { unit: string; onClose: () =
   const [people, setPeople] = useState<Row[]>([]);
   const [party, setParty] = useState('');
   const [partyError, setPartyError] = useState('');
-  const [share, setShare] = useState('100');
+  // What is still free (100 less the current owners' shares), so a second owner does not start over 100.
+  const [share, setShare] = useState(String(free > 0 ? free : 100));
   const [since, setSince] = useState(riyadhToday());
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -377,7 +464,7 @@ function OwnershipSheet({ unit, onClose, onDone }: { unit: string; onClose: () =
     if (busy || !valid || !party) return false;
     setBusy(true);
     try {
-      await api.property('ownership_add', { pm_unit_id: unit, party_id: party, share, effective_from: since });
+      await api.property('ownership_add', { pm_unit_id: unit, party_id: party, share: cleanShare(share), effective_from: since });
       await onDone();
       return true;
     } catch (e) {
@@ -399,7 +486,7 @@ function OwnershipSheet({ unit, onClose, onDone }: { unit: string; onClose: () =
         {partyError && <p className="standard-field__error" role="alert">{partyError}</p>}
       </div>
       <TextField label={t('الحصة %', 'Share %')} value={share} inputMode="decimal" dir="ltr" required onChange={setShare}
-        validate={(v) => { const n = Number(latinDigits(v)); return n > 0 && n <= 100 ? undefined : t('اكتب حصة أكبر من صفر وحتى 100.', 'Write a share above 0 and up to 100.'); }} />
+        validate={(v) => (shareIsValid(v) ? undefined : t('اكتب حصة أكبر من صفر وحتى 100.', 'Write a share above 0 and up to 100.'))} />
       <DatePicker label={t('منذ', 'Since')} value={since} allowPast onChange={setSince} />
     </StandardForm>
   </Overlay>;

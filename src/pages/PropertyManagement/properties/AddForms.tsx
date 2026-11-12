@@ -5,7 +5,7 @@
  * will see it (app_pm_unit_viewers). A sold developer's unit offers its buyer in Sales as the owner. Every save
  * carries a request key, so a repeat after a dropped connection saves nothing twice. Typing is kept as a draft (L4.4).
  */
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
@@ -40,6 +40,8 @@ export interface FormFrameProps {
   backLabel: string;
   /** After a save: the list's message (a warning when part of it did not happen). The form then goes back. */
   onSaved: (message: string, warn?: boolean) => void;
+  /** Opens a newly saved unit as its record, in place of the form. */
+  onOpenUnit: (id: string) => void;
 }
 
 /** The form page around both forms: back, title, the five states, the save at the end or fixed at the bottom (L4.3). */
@@ -62,6 +64,19 @@ function FormPage({ title, frame, onBack, save, children }: { title: string; fra
       <div className="standard-frame__bottom"><div className="standard-frame__phone-action">{save}</div></div>
     </>}
   </div>;
+}
+
+/**
+ * C3: a failed save on a long form is brought into view and focused, so a person who pressed the fixed save at the
+ * bottom of a phone sees why at once.
+ */
+function FailureInView({ attempt, children }: { attempt: number; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'center' });
+    box.current?.focus({ preventScroll: true });
+  }, [attempt]);
+  return <div ref={box} tabIndex={-1} className="pm-props__failure">{children}</div>;
 }
 
 interface BuildingDraft { name_ar: string; name_en: string; building_number: string; city: string; district: string; address: string; manager_user_id: string; areas: string }
@@ -120,7 +135,7 @@ export function BuildingForm(frame: FormFrameProps) {
     validate={required ? (v) => (v.trim() ? undefined : t('اكتب اسم المبنى.', 'Write the building\'s name.')) : undefined} />;
   return <FormPage title={t('مبنى جديد', 'New building')} frame={frame} onBack={back} save={saveButton}>
     <StandardForm form={form} className="pm-props__form" onSubmit={() => { void save(); }}>
-      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
+      {failure && <FailureInView attempt={failure.attempt}><FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} /></FailureInView>}
       <FormRow>{box('name_ar', t('الاسم بالعربية', 'Name in Arabic'))}{box('name_en', t('الاسم بالإنجليزية', 'Name in English'))}</FormRow>
       <FormRow>{box('building_number', t('رقم المبنى', 'Building number'))}{box('city', t('المدينة', 'City'))}</FormRow>
       <FormRow>{box('district', t('الحي', 'District'))}{box('address', t('العنوان', 'Address'))}</FormRow>
@@ -215,7 +230,8 @@ export function UnitForm({ canOwnership, ...frame }: FormFrameProps & { canOwner
       }
       clearDraft();
       frame.onSaved(message, warn);
-      back();
+      if (saved.id) frame.onOpenUnit(String(saved.id));
+      else back();
       return true;
     } catch (e) {
       setFailure((x) => ({ message: pmError(e, isAr), attempt: (x?.attempt ?? 0) + 1 }));
@@ -239,7 +255,7 @@ export function UnitForm({ canOwnership, ...frame }: FormFrameProps & { canOwner
     validate={required ? (v) => (v.trim() ? undefined : t('اكتب اسم الوحدة.', 'Write the unit\'s name.')) : undefined} />;
   return <FormPage title={t('وحدة جديدة', 'New unit')} frame={frame} onBack={back} save={saveButton}>
     <StandardForm form={form} className="pm-props__form" onSubmit={() => { void save(); }}>
-      {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} />}
+      {failure && <FailureInView attempt={failure.attempt}><FailureBanner message={failure.message} attempt={failure.attempt} onRetry={async () => { if (!await save()) throw new Error(failure.message); }} onClose={() => setFailure(null)} /></FailureInView>}
       <ChoiceCards label={t('نوع الوحدة', 'Kind of unit')} value={mode} onChange={(v) => setMode(v === 'own' ? 'own' : 'inventory')}
         options={[{ value: 'inventory', label: t('وحدة من مخزون المطور', 'A developer\'s unit') }, { value: 'own', label: t('وحدة خارج المخزون', 'A unit in no inventory') }]} />
       {mode === 'inventory' ? <>

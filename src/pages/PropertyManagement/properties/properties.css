@@ -301,3 +301,20 @@
 .pm-props__bottom-space {
   height: 72px;
 }
+
+.pm-props__nowrap {
+  white-space: nowrap;
+}
+
+.pm-props__failure {
+  scroll-margin: var(--standard-space-24) 0 96px;
+}
+
+.pm-props__failure:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.pm-props h1[tabindex="-1"]:focus {
+  outline: none;
+}

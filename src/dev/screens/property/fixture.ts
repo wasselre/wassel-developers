@@ -38,6 +38,19 @@ function seedUnits(): Unit[] {
   ];
 }
 
+/** What stops ready, approve and publish, as pm_state_blockers names it (maintenance migration). u1's move-out is open. */
+function blockersOf(u: Unit): UnitDetail['blockers'] {
+  const moveOut = u.id === 'u1';
+  const canMarket = u.agreement !== null && u.id !== 'u1';
+  return {
+    ready: [...(u.occupancy !== 'vacant' ? ['not_vacant'] : []), ...(['office', 'owner'].includes(u.keys_with) ? [] : ['keys_not_returned']),
+      ...(moveOut ? ['move_out_open', 'move_out_inspection_missing'] : [])],
+    approve: u.agreement === null ? ['no_agreement'] : canMarket ? [] : ['no_marketing_authority'],
+    publish: [...(['approved', 'paused'].includes(u.marketing) ? [] : ['not_approved_for_marketing']), ...(u.occupancy !== 'vacant' ? ['not_vacant'] : []),
+      ...(u.readiness !== 'ready' ? ['not_ready'] : []), ...(moveOut ? ['move_out_open'] : []), ...(canMarket ? [] : ['no_marketing_authority'])],
+  };
+}
+
 const ALL_CAN = { manage: true, states: true, marketing: true, ownership: true, history: true };
 const NO_CAN = { manage: false, states: false, marketing: false, ownership: false, history: false };
 
@@ -82,7 +95,7 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
     return structuredClone({
       ...u, building_id: u.building?.id ?? null, own_manager_id: u.manager?.id ?? null,
       ownership_history: ownership[id] ?? [], agreements: [], files: [],
-      blockers: { ready: id === 'u1' ? ['not_vacant', 'keys_not_returned', 'move_out_open'] : [], approve: id === 'u3' ? ['no_agreement'] : [], publish: id === 'u1' ? ['not_vacant', 'not_ready'] : [] },
+      blockers: blockersOf(u),
       can,
     } as UnitDetail);
   };
@@ -91,6 +104,13 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
     asked.property.push({ action, payload: structuredClone(payload) });
     if (saveFails) return refuse('The preview refused this save.');
     const u = payload.pm_unit_id ? find(String(payload.pm_unit_id)) : undefined;
+    // The database refuses a state its blockers stop (pm_state_change → pm_state_blockers).
+    const gate = u && action === 'state_set' && payload.field === 'readiness' && payload.value === 'ready' ? blockersOf(u).ready
+      : u && action === 'marketing_set' && payload.value === 'approved' ? blockersOf(u).approve
+        : u && action === 'marketing_set' && payload.value === 'published' ? blockersOf(u).publish : [];
+    if (gate.length) return refuse(`state_blocked: ${gate.join(',')}`);
+    if (action === 'state_set' && u && payload.field === 'occupancy') u.alerts = u.alerts.filter((a) => a !== 'occupancy_unknown');
+    if (action === 'state_set' && u && payload.field === 'keys_with') u.keys_with = payload.value as Unit['keys_with'];
     if (action === 'state_set' && u) Object.assign(u, { [String(payload.field)]: payload.value });
     if (action === 'marketing_set' && u) u.marketing = payload.value as Unit['marketing'];
     if (action === 'unit_assign' && u) {
@@ -113,7 +133,11 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
     if (action === 'unit_save') {
       const label = payload.inventory_unit_id ? 'NT-109' : String(payload.label);
       const id = `u${units.length + 1}`;
-      units.push(unit(id, label, { building: payload.building_id === 'b2' ? B2 : payload.building_id === 'b1' ? B1 : null, manager: payload.manager_user_id === ME.id ? ME : null, owners: [], alerts: ['no_owner'] }));
+      // A new unit starts as the database makes it: occupancy and keys unknown, needing inspection, not authorised.
+      const manager = payload.manager_user_id === ME.id ? ME : null;
+      units.push(unit(id, label, { building: payload.building_id === 'b2' ? B2 : payload.building_id === 'b1' ? B1 : null, manager, owners: [], agreement: null,
+        occupancy: 'unknown', keys_with: 'unknown', readiness: 'inspection_required', marketing: 'not_authorised',
+        alerts: [...(manager ? [] : ['no_manager']), 'no_owner', 'no_agreement', 'occupancy_unknown'] }));
       ownership[id] = [];
       return { id };
     }
@@ -133,7 +157,7 @@ export function buildPropertyApi({ status = 'ready', access = 'manage', saveFail
     { ...ME, system_owner: false }, { id: 'sample-owner', name: 'مالك النظام التجريبي', name_en: 'Sample system owner', system_owner: true }] });
 
   const soldBuyer = async (inv: string): Promise<SoldBuyer> => (inv === 'inv2' || inv === 'inv9'
-    ? { found: true, visible: true, client: { id: 'c1', name: 'مشترية تجريبية', phone: '0550000102' }, sold_on: '2026-10-01', from: '2026-10-01', party: null, owner: false,
+    ? { found: true, visible: true, client: { id: 'c1', name: 'مشترية تجريبية', phone: '0550000102' }, sold_on: '2026-10-01', from: '2026-10-01', party: null, owner: units.some((u) => u.inventory?.id === inv && u.owners.length > 0),
       phone_match: inv === 'inv2' ? { id: 'pt', name: 'شخص تجريبي', linked_elsewhere: false } : null, owners: [], free_share: 100, can: { add: true } }
     : { found: false });
 

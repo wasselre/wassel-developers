@@ -257,6 +257,14 @@ async function checkReady(page, origin, width, lang) {
   if (!query(page, 'project') || (!phone && query(page, 'status') !== 'sold')) throw new Error(`${label}: the comparison lost its project or status: ${page.url()}`);
   await page.goBack();
   await page.locator('#inventory-comparison-title').waitFor({ state: 'visible' });
+  // UI-INV-04: a project opened from the comparison says back goes to the overview, and it does.
+  await page.locator('#inventory-comparison-title ~ .standard-data-list .standard-data-list__row-open, #inventory-comparison-title ~ .standard-data-list .standard-data-list__card-open').first().click();
+  await page.locator('#inventory-project-title').waitFor({ state: 'visible' });
+  const backToOverview = page.getByRole('button', { name: 'العودة إلى نظرة عامة', exact: true });
+  if (!await backToOverview.count() || await page.getByRole('button', { name: 'العودة للمشاريع', exact: true }).count()) throw new Error(`${label}: back from a comparison project is not labelled «العودة إلى نظرة عامة»`);
+  await backToOverview.click();
+  await page.locator('#inventory-comparison-title').waitFor({ state: 'visible' });
+  if (!page.url().includes('/projects-inventory/overview')) throw new Error(`${label}: «العودة إلى نظرة عامة» went to ${page.url()}`);
   console.log(`ok ${label}: L6 order (follow-up, expiring, offers, units, counters, comparison), soonest reservation first with the main button, four counters 12/3/6/2, value in ريال, Latin digits, ${basics}; counters, rows and the comparison open their filtered units`);
 }
 

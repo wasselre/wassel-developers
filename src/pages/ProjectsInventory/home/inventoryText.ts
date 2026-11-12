@@ -84,6 +84,7 @@ const ar = {
   noMatch: 'لا توجد مشاريع مطابقة.',
   // Project page
   back: 'العودة للمشاريع',
+  backOverview: 'العودة إلى نظرة عامة',
   edit: 'تعديل المشروع',
   projectSections: 'أقسام المشروع',
   projectTabs: { overview: 'نظرة عامة', units: 'الوحدات', files: 'الملفات' },
@@ -169,6 +170,7 @@ const en: InventoryText = {
   noProjects: 'Projects will appear here once they are added.',
   noMatch: 'No matching projects.',
   back: 'Back to projects',
+  backOverview: 'Back to overview',
   edit: 'Edit Project',
   projectSections: 'Project sections',
   projectTabs: { overview: 'Overview', units: 'Units', files: 'Files' },

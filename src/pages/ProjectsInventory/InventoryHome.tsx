@@ -130,13 +130,13 @@ export default function InventoryHome() {
     openProject: (id, fromList) => {
       setReturnFocus(views.find((v) => v.id === id)?.name ?? null);
       if (!fromList) {
-        navigate(`/projects-inventory/projects?detail=${id}`, { state: { inventoryOpened: true } });
+        navigate(`/projects-inventory/projects?detail=${id}`, { state: { inventoryOpened: true, openedFrom: "overview" } });
         return;
       }
       const next = currentParams();
       next.set("detail", id);
       next.delete("tab");
-      setParams(next, { state: { inventoryOpened: true } });
+      setParams(next, { state: { inventoryOpened: true, openedFrom: "projects" } });
     },
     openUnit: (id) => navigate(`/projects-inventory/units?unit=${id}`),
     setProject: (id) => {
@@ -256,6 +256,8 @@ export default function InventoryHome() {
               next.delete("tab");
               setParams(next);
             }}
+            // UI-INV-04: back names the place it returns to.
+            backTo={(location.state as { openedFrom?: string } | null)?.openedFrom === "overview" ? "overview" : "projects"}
             onEdit={canEdit ? () => setEditRecord(detail.id) : undefined}
             editIsMain={!projectAddsUnit}
             tools={refreshButton}

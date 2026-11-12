@@ -47,13 +47,15 @@ function dateText(raw: unknown, language: StandardLanguage) {
  * amenities, location link, the inventory summary whose rows open the filtered units, payment plans), its units and
  * its files. The licence card, payment plans, units and files are the shared pieces, unchanged.
  */
-export function ProjectPage({ project, model, units, tab, onTab, onBack, onEdit, editIsMain = true, tools, nav, language }: {
+export function ProjectPage({ project, model, units, tab, onTab, onBack, backTo = 'projects', onEdit, editIsMain = true, tools, nav, language }: {
   project: ProjectView;
   model: AppModel | undefined;
   units: AppRecord[];
   tab: ProjectTab;
   onTab: (tab: ProjectTab) => void;
   onBack: () => void;
+  /** Where back returns: the overview when the project was opened from its comparison. */
+  backTo?: 'projects' | 'overview';
   onEdit?: () => void;
   /** False while the units tab's «إضافة وحدة» is the state's main button (P1.2). */
   editIsMain?: boolean;
@@ -128,7 +130,7 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, onEdit,
   return (
     <section className="inventory-section" aria-labelledby="inventory-project-title">
       <div className="inventory-project-head">
-        <Button tone="quiet" icon={<Back />} onClick={onBack}>{t.back}</Button>
+        <Button tone="quiet" icon={<Back />} onClick={onBack}>{backTo === 'overview' ? t.backOverview : t.back}</Button>
         <div className="inventory-project-head__tools">
           {tools}
           {onEdit && <Button tone={editIsMain ? 'main' : 'secondary'} onClick={onEdit}>{t.edit}</Button>}

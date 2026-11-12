@@ -2,7 +2,7 @@
 
 Each company has at most one combined AI worker on Fly, named `wd-<slug>-ai`. File AI, transcription, designer and brochure work are lanes in that worker, not separate Fly apps. The worker is bound to its own company's `APP_PROJECT_REF` and `APP_ORIGIN`; it cannot use another company's project ref.
 
-The worker sleeps when it has no work. Its Fly template must set `auto_stop_machines = 'stop'` and `min_machines_running = 0`; `scripts/fleet/lib/workers.mjs` refuses an always-on template. The worker process also exits after five idle minutes. There is no `fly scale count 0` deployment step: sleep behavior comes from the template, while `fly scale show` is the post-deployment check.
+The worker keeps no machine running when it has no work. Its Fly template must set `min_machines_running = 0`, and `auto_stop_machines` to `'stop'` or `'suspend'` (the proxy stops it) or `'off'` (the process exits by itself). `infra/ai-worker` uses `'off'`: the worker exits after `AI_WORKER_IDLE_MS` (5 minutes), so the proxy cannot stop it mid-drain. `scripts/fleet/lib/workers.mjs` refuses an always-on template. There is no `fly scale count 0` deployment step: sleep behavior comes from the template, while `fly scale show` is the post-deployment check.
 
 ## Waking for a job
 
@@ -16,7 +16,7 @@ A later sweep finds queued work whose wake was missed or whose worker went away 
 
 The release integration will build one reviewed worker image and deploy that same image to each company as it reaches its release wave. It renders the sleeping template for the company, imports the secrets through standard input, deploys with `--strategy immediate`, and checks the app's scale and `/version` response. A later wave receives no image before the earlier wave's checks pass. This integration is not wired into `rollout.mjs` yet.
 
-Secrets are never command-line arguments or log output. The worker receives only `APP_PROJECT_REF`, `APP_ORIGIN`, `AI_WORKER_WAKE_SECRET`, and the explicitly shared `APP_ANTHROPIC_API_KEY` and `FAL_KEY` values supplied by the operator's environment. The dry-run logs only the number of secrets.
+Secrets are never command-line arguments or log output. The worker receives only its own company's `APP_PROJECT_REF`, `APP_ORIGIN`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (fetched from the Management API at deploy time, never stored), `AI_WORKER_SECRET` (also kept in the company's vault as `ai_worker_secret`, with `ai_worker_url`), and the explicitly shared `APP_ANTHROPIC_API_KEY` / `ANTHROPIC_API_KEY` and `FAL_KEY` values from the operator's environment. The dry-run logs only the number of secrets.
 
 Preview a deployment or later offboarding removal:
 

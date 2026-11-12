@@ -52,7 +52,7 @@ function providerEnv(extra = {}) {
     ...process.env,
     FLEET_REGISTRY: 'file',
     FLEET_ALLOW_PROVIDER_WRITES: '0',
-    AI_WORKER_WAKE_SECRET: WAKE,
+    AI_WORKER_SECRET: WAKE,
     APP_ANTHROPIC_API_KEY: 'synthetic-anthropic-value',
     FAL_KEY: 'synthetic-fal-value',
     ...extra,
@@ -71,11 +71,19 @@ describe('worker names and sleeping templates', () => {
     expect(() => workerAppName(slug)).toThrow(/slug/i);
   });
 
-  it('refuses a template that does not stop machines and keep the minimum at zero', () => {
-    expect(() => renderFlyToml(TEMPLATE.replace("'stop'", "'off'"), { slug: 'acme' }))
-      .toThrow('worker template must sleep when idle');
+  it('refuses a template that keeps a machine running when idle', () => {
     expect(() => renderFlyToml(TEMPLATE.replace('min_machines_running = 0', 'min_machines_running = 1'), { slug: 'acme' }))
-      .toThrow('worker template must sleep when idle');
+      .toThrow('worker template must keep no machine running when idle');
+    expect(() => renderFlyToml(TEMPLATE.replace("  auto_stop_machines = 'stop'\n", ''), { slug: 'acme' }))
+      .toThrow('worker template must keep no machine running when idle');
+    expect(() => renderFlyToml(TEMPLATE.replace("'stop'", "'always'"), { slug: 'acme' }))
+      .toThrow('worker template must keep no machine running when idle');
+  });
+
+  it('accepts the self-exiting ai-worker template (auto_stop_machines "off", minimum zero)', () => {
+    const selfExiting = TEMPLATE.replace("auto_stop_machines = 'stop'", 'auto_stop_machines = "off"');
+    expect(renderFlyToml(selfExiting, { slug: 'acme' })).toContain('app = "wd-acme-ai"');
+    expect(renderFlyToml(TEMPLATE.replace("'stop'", "'suspend'"), { slug: 'acme' })).toContain('app = "wd-acme-ai"');
   });
 
   it('substitutes the one company app name and region', () => {
@@ -94,12 +102,14 @@ describe('company binding and plans', () => {
       APP_PROJECT_REF: OTHER_REF,
       UNRELATED_SECRET: 'must-not-pass-through',
     };
-    const secrets = workerSecrets({ ...COMPANY, wakeSecret: WAKE, env }, COMPANY);
-    expect(SHARED_KEY_NAMES).toEqual(['APP_ANTHROPIC_API_KEY', 'FAL_KEY']);
+    const secrets = workerSecrets({ ...COMPANY, workerSecret: WAKE, serviceRoleKey: 'synthetic-service-key', env }, COMPANY);
+    expect(SHARED_KEY_NAMES).toEqual(['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY']);
     expect(secrets).toEqual({
       APP_PROJECT_REF: REF,
       APP_ORIGIN: COMPANY.origin,
-      AI_WORKER_WAKE_SECRET: WAKE,
+      SUPABASE_URL: `https://${REF}.supabase.co`,
+      SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-key',
+      AI_WORKER_SECRET: WAKE,
       APP_ANTHROPIC_API_KEY: env.APP_ANTHROPIC_API_KEY,
       FAL_KEY: env.FAL_KEY,
     });
@@ -108,10 +118,16 @@ describe('company binding and plans', () => {
   });
 
   it('refuses a ref or origin belonging to another company', () => {
-    expect(() => workerSecrets({ ...COMPANY, ref: OTHER_REF, wakeSecret: WAKE, env: {} }, COMPANY))
+    expect(() => workerSecrets({ ...COMPANY, ref: OTHER_REF, workerSecret: WAKE, serviceRoleKey: 'k', env: {} }, COMPANY))
       .toThrow(/does not match this company/);
-    expect(() => workerSecrets({ ...COMPANY, origin: 'https://other.example.invalid', wakeSecret: WAKE, env: {} }, COMPANY))
+    expect(() => workerSecrets({ ...COMPANY, origin: 'https://other.example.invalid', workerSecret: WAKE, serviceRoleKey: 'k', env: {} }, COMPANY))
       .toThrow(/origin does not match/);
+  });
+
+  it('requires the worker secret and the company service key, and still accepts the old wakeSecret name', () => {
+    expect(() => workerSecrets({ ...COMPANY, serviceRoleKey: 'k', env: {} }, COMPANY)).toThrow('AI_WORKER_SECRET is required.');
+    expect(() => workerSecrets({ ...COMPANY, workerSecret: WAKE, env: {} }, COMPANY)).toThrow(/service key is required/);
+    expect(workerSecrets({ ...COMPANY, wakeSecret: WAKE, serviceRoleKey: 'k', env: {} }, COMPANY).AI_WORKER_SECRET).toBe(WAKE);
   });
 
   it('skips the worker when no lane is on', () => {
@@ -142,7 +158,8 @@ describe('running a plan without exposing secrets', () => {
     const steps = planDeploy({ company: COMPANY, lanesOn: ['fileAi'], image: 'registry.example.invalid/worker:fake1', config: '/tmp/rendered-fly.toml' });
     steps[1].detail.secrets = workerSecrets({
       ...COMPANY,
-      wakeSecret: WAKE,
+      workerSecret: WAKE,
+      serviceRoleKey: 'synthetic-service-key',
       env: { APP_ANTHROPIC_API_KEY: 'synthetic-anthropic-value', FAL_KEY: 'synthetic-fal-value' },
     }, COMPANY);
     await runPlan(steps, { exec, log: (line) => lines.push(line) });
@@ -150,23 +167,23 @@ describe('running a plan without exposing secrets', () => {
     expect(exec).not.toHaveBeenCalled();
     expect(output).toContain('DRY-RUN fly apps create wd-acme-ai --org wassel');
     expect(output).toContain('DRY-RUN fly secrets import -a wd-acme-ai');
-    expect(output).toContain('5 secrets');
+    expect(output).toContain('7 secrets');
     expect(output).toContain('DRY-RUN fly deploy -a wd-acme-ai --image registry.example.invalid/worker:fake1 --config /tmp/rendered-fly.toml --strategy immediate');
     expect(output).toContain('DRY-RUN fly scale show -a wd-acme-ai');
     expect(output).not.toContain('scale count');
-    for (const secret of [WAKE, 'synthetic-anthropic-value', 'synthetic-fal-value']) expect(output).not.toContain(secret);
+    for (const secret of [WAKE, 'synthetic-anthropic-value', 'synthetic-fal-value', 'synthetic-service-key']) expect(output).not.toContain(secret);
   });
 
   it('apply uses injected exec and sends secret values only in stdin', async () => {
     const calls = [];
     const exec = vi.fn(async (...args) => { calls.push(args); });
     const steps = planDeploy({ company: COMPANY, lanesOn: ['fileAi'] });
-    steps[1].detail.secrets = { AI_WORKER_WAKE_SECRET: WAKE };
+    steps[1].detail.secrets = { AI_WORKER_SECRET: WAKE };
     await runPlan(steps, { exec, dryRun: false, log: () => {} });
     expect(calls).toHaveLength(4);
     expect(calls[1][1]).toEqual(['secrets', 'import', '-a', 'wd-acme-ai']);
     expect(calls[1][1].join(' ')).not.toContain(WAKE);
-    expect(calls[1][2].input).toBe(`AI_WORKER_WAKE_SECRET=${WAKE}\n`);
+    expect(calls[1][2].input).toBe(`AI_WORKER_SECRET=${WAKE}\n`);
     expect(calls[3][1]).toEqual(['scale', 'show', '-a', 'wd-acme-ai']);
   });
 });

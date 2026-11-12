@@ -20,6 +20,8 @@ import {
   runPlan,
   workerSecrets,
 } from './lib/workers.mjs';
+import { fetchStorageServiceKey } from './lib/outsideBackup.mjs';
+import { api } from './lib/supabase.mjs';
 
 const args = process.argv.slice(2);
 
@@ -96,12 +98,17 @@ async function main() {
         writeFileSync(renderedPath, rendered);
         steps.find((step) => step.kind === 'deploy_image').detail.config = renderedPath;
 
-        const wakeSecret = process.env.AI_WORKER_WAKE_SECRET ?? (apply ? '' : 'dry-run-placeholder');
+        const workerSecret = process.env.AI_WORKER_SECRET ?? (apply ? '' : 'dry-run-placeholder');
+        // The service key is read from the Management API only for a real apply; a dry run never asks.
+        const serviceRoleKey = apply
+          ? await fetchStorageServiceKey(company, { apiImpl: api })
+          : 'dry-run-placeholder';
         const secrets = workerSecrets({
           slug,
           ref: company.ref,
           origin: company.origin,
-          wakeSecret,
+          workerSecret,
+          serviceRoleKey,
           env: process.env,
         }, company);
         steps.find((step) => step.kind === 'set_secrets').detail.secrets = secrets;

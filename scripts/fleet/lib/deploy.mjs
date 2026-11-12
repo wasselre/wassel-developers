@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api } from './supabase.mjs';
 import { readCompanySecretsAsync } from './secrets.mjs';
+import { fetchStorageServiceKey } from './outsideBackup.mjs';
 import { DEFAULT_WORKER_TEMPLATE, planDeploy, renderFlyToml, runPlan, workerSecrets } from './workers.mjs';
 
 export const SUPABASE_REMOTE_FLAG = '--remote';
@@ -146,14 +147,19 @@ export async function functionVersions(company, { apiImpl = api, env = process.e
 }
 
 /** Deploys the existing combined worker plan, including its sleeping-at-zero checks. */
-export async function deployWorker(company, image, { exec = command, env = process.env, readSecrets = readCompanySecretsAsync, templatePath = DEFAULT_WORKER_TEMPLATE } = {}) {
+export async function deployWorker(company, image, {
+  exec = command, env = process.env, readSecrets = readCompanySecretsAsync, templatePath = DEFAULT_WORKER_TEMPLATE,
+  fetchServiceKey = (target) => fetchStorageServiceKey(target, { apiImpl: api }),
+} = {}) {
   allowWrites(env);
   const plan = planDeploy({ company, lanesOn: ['release'], image });
   const secrets = await readSecrets(company.slug);
-  const wakeSecret = secrets.AI_WORKER_WAKE_SECRET ?? secrets.wakeSecret ?? env.AI_WORKER_WAKE_SECRET;
+  const workerSecret = secrets.AI_WORKER_SECRET ?? secrets.AI_WORKER_WAKE_SECRET ?? secrets.wakeSecret ?? env.AI_WORKER_SECRET;
+  // The service key can be read again from the Management API, so it is fetched here and never stored.
+  const serviceRoleKey = await fetchServiceKey(company);
   const deployStep = plan.find((step) => step.kind === 'deploy_image');
   plan.find((step) => step.kind === 'set_secrets').detail.secrets = workerSecrets({
-    slug: company.slug, ref: company.ref, origin: company.origin, wakeSecret, env,
+    slug: company.slug, ref: company.ref, origin: company.origin, workerSecret, serviceRoleKey, env,
   }, company);
   let temporaryDirectory;
   try {

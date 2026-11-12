@@ -2,7 +2,8 @@
  * Plans one sleeping combined AI worker per company. Provider commands are injectable and dry-run
  * by default; secrets travel to `fly secrets import` on stdin and are never written to the log.
  */
-export const SHARED_KEY_NAMES = ['APP_ANTHROPIC_API_KEY', 'FAL_KEY'];
+// Shared provider keys (owner decision D14); the worker reads either Anthropic name.
+export const SHARED_KEY_NAMES = ['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY'];
 export const DEFAULT_WORKER_TEMPLATE = 'infra/ai-worker/fly.toml';
 
 const REF_PATTERN = /^[a-z0-9]{20}$/;
@@ -14,14 +15,19 @@ export function workerAppName(slug) {
   return `wd-${slug}-ai`;
 }
 
-/** Renders only the sleeping combined-worker template; always-on templates are not accepted. */
+/**
+ * Renders only a combined-worker template that keeps no machine running when idle: min_machines_running
+ * must be 0, and auto_stop_machines may be 'stop' or 'suspend' (the proxy stops it), or 'off' when the
+ * process exits by itself after its idle time (infra/ai-worker exits after AI_WORKER_IDLE_MS, so the
+ * proxy cannot stop it mid-drain). Always-on templates are not accepted.
+ */
 export function renderFlyToml(template, { slug, region = 'bom' } = {}) {
   const name = workerAppName(slug);
   if (typeof region !== 'string' || !/^[a-z0-9-]+$/.test(region)) throw new Error('Worker region is not valid.');
   if (typeof template !== 'string'
-    || !/^\s*auto_stop_machines\s*=\s*(['"])stop\1\s*$/m.test(template)
+    || !/^\s*auto_stop_machines\s*=\s*(['"])(stop|suspend|off)\1\s*$/m.test(template)
     || !/^\s*min_machines_running\s*=\s*0\s*$/m.test(template)) {
-    throw new Error('worker template must sleep when idle');
+    throw new Error('worker template must keep no machine running when idle');
   }
   const appLine = /^(\s*app\s*=\s*)(['"])wd-SLUG-ai\2(\s*)$/m;
   if (!appLine.test(template)) throw new Error('Worker template app must be "wd-SLUG-ai".');
@@ -38,7 +44,9 @@ export function renderFlyToml(template, { slug, region = 'bom' } = {}) {
  * the single-argument form also works when its fields came straight from the registry.
  */
 export function workerSecrets(options, registryEntry) {
-  const { slug, ref, origin, wakeSecret, env = process.env } = options ?? {};
+  const { slug, ref, origin, env = process.env, serviceRoleKey } = options ?? {};
+  // AI_WORKER_SECRET is the infra/ai-worker name; `wakeSecret` stays accepted from older callers.
+  const workerSecret = options?.workerSecret ?? options?.wakeSecret;
   const company = registryEntry ?? options?.company ?? options?.registryEntry;
   workerAppName(slug);
   if (!REF_PATTERN.test(ref ?? '')) throw new Error('Worker APP_PROJECT_REF is not a valid project ref.');
@@ -48,14 +56,19 @@ export function workerSecrets(options, registryEntry) {
   if (company?.origin && new URL(origin).origin !== new URL(company.origin).origin) {
     throw new Error('Worker origin does not match this company\'s registry entry.');
   }
-  if (typeof wakeSecret !== 'string' || !wakeSecret.trim()) throw new Error('AI_WORKER_WAKE_SECRET is required.');
+  if (typeof workerSecret !== 'string' || !workerSecret.trim()) throw new Error('AI_WORKER_SECRET is required.');
+  if (typeof serviceRoleKey !== 'string' || !serviceRoleKey.trim()) {
+    throw new Error('The company service key is required; it is fetched at deploy time, never stored.');
+  }
   const parsedOrigin = new URL(origin);
   if (parsedOrigin.protocol !== 'https:') throw new Error('Worker APP_ORIGIN must use HTTPS.');
 
   const secrets = {
     APP_PROJECT_REF: ref,
     APP_ORIGIN: parsedOrigin.origin,
-    AI_WORKER_WAKE_SECRET: wakeSecret,
+    SUPABASE_URL: `https://${ref}.supabase.co`,
+    SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
+    AI_WORKER_SECRET: workerSecret,
   };
   for (const name of SHARED_KEY_NAMES) {
     if (env[name] !== undefined && env[name] !== '') secrets[name] = env[name];

@@ -36,6 +36,8 @@ const role: BoardRole = params.get('role') === 'agent' ? 'agent' : 'manager';
 const statuses: BoardStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: BoardStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
+/** ?frame=app: the room the app's side menu and workspace margins leave at this width (UI-SI-06). */
+const appFrame = params.get('frame') === 'app';
 
 const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
 const originalFetch = window.fetch.bind(window);
@@ -112,7 +114,7 @@ function Preview() {
   return (
     <BrowserRouter basename={BASE}>
       <DealsApiContext.Provider value={dealsApi}>
-        <div className={`board-preview board-preview--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-role={role} data-status={status}>
+        <div className={`board-preview board-preview--${narrow ? 'phone' : 'computer'}${appFrame ? ' board-preview--app' : ''}`} dir={standardDirection(lang)} lang={lang} data-role={role} data-status={status}>
           <p className="board-preview__note">
             {lang === 'ar'
               ? `معاينة محلية · بيانات نموذجية · ${role === 'manager' ? 'مدير' : 'موظف مبيعات'} · لا اتصال بالشبكة`

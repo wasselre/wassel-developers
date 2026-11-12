@@ -51,7 +51,7 @@ export function buildBoardFixture({ role, status, now = Date.now() }: { role: Bo
     outside_hours: { measured, backlog_total: 6, backlog_on_time: 5, backlog_late: 1, backlog_pending: 0, callbacks_total: 1, callbacks_on_time: 1, callbacks_late: 0, callbacks_pending: 0, items: [] },
     invariant: { count: empty ? 0 : 3, past_grace: empty ? 0 : 2, grace_minutes: 60, target: 0, items: [] },
     overdue: { count: empty ? 0 : 6, escalated: empty ? 0 : 2, assignee_notified: empty ? 0 : 4, recorded: 0, notify_minutes: 30, escalate_minutes: 240, by_assignee: [], items: [] },
-    health: { channels: [{ channel_key: 'whatsapp', label_en: 'WhatsApp line', label_ar: 'خط واتساب', enabled: true, last_ok_at: ago(0.1), error: null, status: 'ok' }], alerts: [] },
+    health: { channels: [{ channel_key: 'whatsapp', label_en: 'WhatsApp line', label_ar: 'خط واتساب', enabled: true, last_ok_at: ago(0.1), error: null, status: 'ok' }], alerts: empty ? [] : [{ id: 903, kind: 'level_zero_tick_failed', severity: 'error', created_at: ago(1), detail: {} }] as LevelZeroReport['health']['alerts'] },
     quality: { required: empty ? 0 : 8, done: empty ? 0 : 5, open_corrections: empty ? 0 : 1, pending: [], corrections: [] }, outbox: null, service_rules: [],
   });
   const none = { new_leads: 0, leads_called: 0, appointments: 0, appointments_cancelled: 0, visits: 0, attendance: { due: 0, attended: 0, no_show: 0, awaiting: 0, decided: 0, pct: null }, reservations_requested: 0, reservations: 0, sales: 0, tasks: { due: 0, on_time: 0, late: 0, not_done: 0, pending: 0, counted: 0, pct: null } };
@@ -74,7 +74,12 @@ export function buildBoardFixture({ role, status, now = Date.now() }: { role: Bo
     generated_at: ago(0), last_sweep_at: ago(0.05), answers_enabled: true, capture_enabled: !empty, escalation_mode: 'log_only', scope: role === 'manager' ? 'all' : 'own',
     rulings: empty || role !== 'manager' ? [] : active.filter((a) => a.status !== 'open'), escalations: empty ? [] : active.filter((a) => a.escalated_at && mine(a)),
     overdue: empty ? [] : [{ task_id: 't9', client_id: 'c9', client_name: 'عميل نموذج 9', type: 'whatsapp_follow_up', due_at: ago(7), age_minutes: 420, assignee: fahad }],
-    faults: { channels: empty || role !== 'manager' ? [] : [{ channel_key: 'wa', label_en: 'WhatsApp line 2', label_ar: 'خط واتساب 2', status: 'error', last_ok_at: ago(4), error: 'session stopped' }], alerts: [] },
+    faults: { channels: empty || role !== 'manager' ? [] : [{ channel_key: 'wa', label_en: 'WhatsApp line 2', label_ar: 'خط واتساب 2', status: 'error', last_ok_at: ago(4), error: 'session stopped' }],
+      // UI-SI-07: a known kind and one the app has no words for; neither code may reach the screen.
+      alerts: empty || role !== 'manager' ? [] : [
+        { id: 901, kind: 'level_zero_tick_failed', severity: 'error', created_at: ago(1), detail: { step: 'health' } },
+        { id: 902, kind: 'sample_unknown_job_failed', severity: 'error', created_at: ago(2), detail: {} },
+      ] },
   });
   const alarms = (): AlarmBoard => ({ generated_at: ago(0), scope: role === 'manager' ? 'all' : 'own', last_sweep_at: ago(0.05), answers_enabled: true, exception_max_days: 31,
     active: empty ? [] : active.filter(mine), resolved: empty ? [] : [alarm('8', 'missed_call', 'now', { status: 'closed', closed_at: ago(2), closed_kind: 'cleared' })], resolved_total: empty ? 0 : 1, opened_in_period: 9, offset: 0 });

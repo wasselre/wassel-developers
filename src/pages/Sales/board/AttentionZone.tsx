@@ -18,6 +18,7 @@ import type { Attention, BoardAlarm, OverdueRow } from '@/lib/salesBoard/client'
 import { attentionState } from '@/lib/salesBoard/labels';
 import { useHas } from '@/lib/access/useAccess';
 import AlarmRow from './AlarmRow';
+import { alertWords } from './alertWords';
 import { BoardItem, BoardSection, Counter, Notice, useBoardWords } from './BoardParts';
 import { n, when } from './boardFormat';
 
@@ -90,10 +91,12 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
       ownerLabel={t('Owner', 'المسؤول')}
       facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), ...(h.last_ok_at ? [{ key: 'ok', label: <>{t('last good update', 'آخر تحديث')} <bdi>{when(h.last_ok_at, timeZone, isAr)}</bdi></> }] : []),
         ...(h.error ? [{ key: 'err', label: <bdi dir="ltr">{h.error}</bdi> }] : [])]} />) : []),
-    ...(show('faults') ? data.faults.alerts.map((a) => <BoardItem key={`al-${a.id}`}
+    // UI-SI-07: the alert in plain words and what to do, never its code (an unknown kind gets a general sentence).
+    ...(show('faults') ? data.faults.alerts.map((a) => { const words = alertWords(a.kind, isAr); return <BoardItem key={`al-${a.id}`}
       title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{t('System alert', 'تنبيه نظام')}</span>}
+      reason={<>{words.what} {words.todo}</>}
       ownerLabel={t('Owner', 'المسؤول')}
-      facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), { key: 'kind', label: <bdi dir="ltr">{a.kind}</bdi> }, { key: 'at', label: <bdi>{when(a.created_at, timeZone, isAr)}</bdi> }]} />) : []),
+      facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), { key: 'at', label: <bdi>{when(a.created_at, timeZone, isAr)}</bdi> }]} />; }) : []),
   ] : [];
 
   return (

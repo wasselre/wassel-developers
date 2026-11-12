@@ -259,6 +259,11 @@
   gap: var(--standard-space-16);
 }
 
+/* UI-SI-06: nothing chosen, so the grid takes the whole width (the list opens beside it on a choice). */
+.board__split--full {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .board__main {
   display: flex;
   min-width: 0;

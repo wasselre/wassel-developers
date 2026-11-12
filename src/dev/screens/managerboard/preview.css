@@ -29,6 +29,12 @@ body {
   padding: var(--standard-space-24) var(--standard-space-32);
 }
 
+/* ?frame=app: the app's 280 px side menu plus the shell's and the workspace's margins, so the board gets the same
+   width as in the app (972 px at 1366). */
+.board-preview--computer.board-preview--app .board-preview__main {
+  padding-inline: calc(var(--standard-space-32) + 305px) calc(var(--standard-space-32) + 25px);
+}
+
 .board-preview__destination {
   display: flex;
   flex-direction: column;

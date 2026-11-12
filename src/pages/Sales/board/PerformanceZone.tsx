@@ -204,7 +204,8 @@ export default function PerformanceZone({ from, to, person, version, onPickPerso
   );
   return (
     <>
-      {narrow ? <>{main}{panel}</> : <div className="board__split">{main}{panel}</div>}
+      {/* UI-SI-06: on a computer the grid has the full width; the list opens beside it only once a cell or figure is chosen. */}
+      {narrow ? <>{main}{panel}</> : <div className={`board__split${selection ? '' : ' board__split--full'}`}>{main}{selection && panel}</div>}
       {review && <QualityReviewForm assignmentId={review} isAr={isAr} timeZone={p.report.timezone} onClose={() => setReview(null)} onSaved={onReload} />}
     </>
   );

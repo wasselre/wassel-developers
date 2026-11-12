@@ -16,13 +16,13 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-managerboard-preview.html';
 // MANAGERBOARD_PHONE_WIDTH tries a narrower phone (e.g. 360); MANAGERBOARD_FALLBACK_FONT=1 forces a wide fallback
 // font, as on CI machines without Tajawal, so a tab that moves under «المزيد» is still reached (CI fix after b4200077).
-const PHONE_WIDTH = Number(process.env.MANAGERBOARD_PHONE_WIDTH || 390);
+const PHONE_WIDTH = Number(process.env.MANAGERBOARD_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
 const SIZES = [[PHONE_WIDTH, 844], [1366, 900]];
 const FALLBACK_FONT_CSS = "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; letter-spacing: 0.5px }";
 const isPhone = (width) => width < 768;
 const WORDS = {
-  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', views: 'عروض اللوحة', person: 'فهد · نموذج', other: 'هند · نموذج', all: 'كل الموظفين', rule: 'احكم', byPerson: 'حسب الموظف', pipeline: 'مسار البيع، بعملاء فريدين', everyone: 'كل من في نطاقي', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب' },
-  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', views: 'Board views', person: 'Fahad · sample', other: 'Hind · sample', all: 'All salespeople', rule: 'Rule', byPerson: 'By salesperson', pipeline: 'Pipeline, in unique clients', everyone: 'Everyone in my view', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason' },
+  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', views: 'عروض اللوحة', person: 'فهد · نموذج', other: 'هند · نموذج', all: 'كل الموظفين', rule: 'احكم', byPerson: 'حسب الموظف', pipeline: 'مسار البيع، بعملاء فريدين', everyone: 'كل من في نطاقي', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب', tick: 'توقّف الفحص الدوري للمكالمات والردود والخطوات التالية', general: 'تعذّر على جزء من النظام إكمال عمله' },
+  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', views: 'Board views', person: 'Fahad · sample', other: 'Hind · sample', all: 'All salespeople', rule: 'Rule', byPerson: 'By salesperson', pipeline: 'Pipeline, in unique clients', everyone: 'Everyone in my view', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason', tick: 'The regular check of calls, replies and next steps stopped partway', general: 'Part of the system could not finish its work' },
 };
 
 function browserExecutable() {
@@ -188,6 +188,12 @@ async function checkReady(page, origin, width, height, lang) {
   const owners = await attention.evaluateAll((els, word) => els.filter((el) => !el.querySelector('.lucide-unplug')).map((el) => el.textContent.includes(word)), w.owner);
   if (owners.includes(false)) throw new Error(`${label}: an item does not show who owns it`);
 
+  // UI-SI-07: system alerts say in plain words what went wrong and what to do; no alert code reaches the screen.
+  const attentionText = await page.locator('section[aria-label="' + (lang === 'ar' ? 'ما يحتاجك الآن' : 'What needs you now') + '"]').textContent();
+  if (!attentionText.includes(w.tick) || !attentionText.includes(w.general)) throw new Error(`${label}: a system alert is not in plain words`);
+  const codes = (await page.locator('.board').first().textContent()).match(/\b[a-z]+(?:_[a-z]+)+\b/g);
+  if (codes) throw new Error(`${label}: a code shows on the board: ${[...new Set(codes)].slice(0, 3).join(', ')}`);
+
   const basics = await checkBasics(page, label, width, 1);
 
   // Counter filters the list to its kind.
@@ -288,6 +294,35 @@ async function checkReady(page, origin, width, height, lang) {
   console.log(`ok ${label}: L3 order, ${await counters.count()} counters (red only late), late first with owners, counter filter, ${phone ? 'person chips with matching counts, figures before the people, late people then «all», and the sheet' : 'matching counts, figures before the grid, grid cell lists beside it'}, exception and ruling pop-ups, back keeps the view, one-main-button, tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.checked} text nodes)`);
 }
 
+/**
+ * UI-SI-06: in the app's room (?frame=app, 972 px at 1366) the person × stage grid has the whole width while nothing
+ * is chosen, so it does not scroll; a chosen cell opens its list beside it.
+ */
+async function checkGridRoom(page, origin, lang) {
+  const w = WORDS[lang];
+  const label = `managerboard-grid-app-1366-${lang}`;
+  await open(page, origin, 1366, 900, `?role=manager&frame=app${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.board__grid').waitFor({ state: 'visible' });
+  await settle(page, label);
+  if (await page.locator('aside.board__panel').count()) throw new Error(`${label}: an empty side panel takes room before anything is chosen`);
+  const room = await page.evaluate(() => {
+    const grid = document.querySelector('.board__grid-scroll');
+    const main = document.querySelector('.board-preview__main');
+    const style = getComputedStyle(main);
+    return { scroll: grid.scrollWidth, width: grid.clientWidth, content: main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) };
+  });
+  if (room.content > 980) throw new Error(`${label}: the preview did not give the board the app's room (${room.content} px)`);
+  if (room.width < room.content - 2) throw new Error(`${label}: the grid gets ${room.width} of ${room.content} px`);
+  if (room.scroll > room.width + 1) throw new Error(`${label}: the grid scrolls sideways (${room.scroll}/${room.width})`);
+  await page.locator('.board__grid tbody .board__cell').first().click();
+  const panel = page.locator('aside.board__panel');
+  await panel.locator('.board__item').first().waitFor({ state: 'visible' });
+  await settle(page, `${label}-panel`);
+  if (!(await panel.locator('.board__item').first().textContent()).includes(w.owner)) throw new Error(`${label}: a listed client has no owner`);
+  await checkBasics(page, `${label}-panel`, 1366, 1);
+  console.log(`ok ${label}: the grid has the whole ${room.content} px (${room.scroll}/${room.width}, no sideways scroll) with no empty panel, and a cell opens its list beside it`);
+}
+
 async function checkDeals(page, origin, width, height) {
   const w = WORDS.ar;
   const label = `managerboard-${width}-deals`;
@@ -373,6 +408,7 @@ async function main() {
       await checkDeals(page, server.origin, width, height);
       for (const status of Object.keys(STATUSES)) await checkStatus(page, server.origin, width, height, status);
     }
+    for (const lang of ['ar', 'en']) await checkGridRoom(page, server.origin, lang);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok managerboard preview: no request to another origin, /api or /rest');
     if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);

@@ -986,15 +986,10 @@ async function checkRecord(page, state) {
   console.log(`ok ${state}: L2 order, contact bar in place of the menu, undo bar above it`);
 }
 
-async function checkState(page, state, width, height, url) {
-  await page.setViewportSize({ width, height });
-  await page.goto(`${url}?state=${state}`, { waitUntil: 'networkidle' });
-  await page.evaluate(() => document.fonts.ready);
-
-  if (frameState(state)?.status === 'loading') await page.locator('.standard-loading[data-shown]').waitFor({ state: 'attached' });
+/** The checks every rendered state passes: one main button, tap sizes, no sideways scroll and contrast. */
+async function checkBasics(page, state, width, expectedMain) {
   const mainButtons = page.locator('button[data-tone="main"]:visible');
   const mainCount = await mainButtons.count();
-  const expectedMain = expectedMainButtons(state);
   if (mainCount !== expectedMain) throw new Error(`${state}: one-main-button found ${mainCount}, expected ${expectedMain}`);
 
   const controls = await page.locator('button, a[href], label:has(> input[type="file"])').evaluateAll((elements) => elements.flatMap((element) => {
@@ -1085,6 +1080,17 @@ async function checkState(page, state, width, height, url) {
     return { checked, failures };
   });
   if (contrast.failures.length) throw new Error(`${state}: contrast ${JSON.stringify(contrast.failures)}`);
+  return { controls, overflow, contrast };
+}
+
+async function checkState(page, state, width, height, url) {
+  await page.setViewportSize({ width, height });
+  await page.goto(`${url}?state=${state}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+
+  if (frameState(state)?.status === 'loading') await page.locator('.standard-loading[data-shown]').waitFor({ state: 'attached' });
+  const expectedMain = expectedMainButtons(state);
+  const { controls, overflow, contrast } = await checkBasics(page, state, width, expectedMain);
 
   if (width === 390 && await page.locator('.standard-files-checklist').count()) {
     const papers = await checkPaperRows(page, state);
@@ -1116,6 +1122,119 @@ async function checkState(page, state, width, height, url) {
     else await checkRecord(page, state);
   }
   console.log(`ok ${state}: one-main-button (${expectedMain}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
+}
+
+// ---- Phase 2 screens: the real Sales clients list (MyClientsPage) on sample data -------------------------------
+const screensPath = '/design-standard-screens-preview.html';
+const CLIENT_STATUSES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
+
+async function openClients(page, origin, width, height, query) {
+  await page.setViewportSize({ width, height });
+  await page.goto(`${origin}${screensPath}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function checkClientsStatus(page, origin, width, height, status) {
+  const label = `clients-${width}-${status}`;
+  await openClients(page, origin, width, height, `?status=${status}`);
+  if (status === 'loading') {
+    await page.locator('.standard-loading[data-shown] .standard-loading__list').waitFor({ state: 'visible' });
+    if (await page.locator('.standard-loading').getAttribute('aria-busy') !== 'true') throw new Error(`${label}: loading region is not busy`);
+  } else if (status === 'empty') {
+    await page.locator('.standard-state--empty').waitFor({ state: 'visible' });
+    if (!(await page.locator('button[data-tone="main"]:visible').textContent()).includes('إضافة عميل')) throw new Error(`${label}: the empty state's first action is not «إضافة عميل»`);
+  } else if (status === 'failed') {
+    await page.locator('.standard-failure-banner').waitFor({ state: 'visible' });
+    if (!await page.getByRole('button', { name: 'إعادة المحاولة', exact: true }).isVisible()) throw new Error(`${label}: failed state has no retry`);
+  } else {
+    await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+    if (!(await page.locator('.standard-state--no-access').textContent()).includes('يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار')) throw new Error(`${label}: no-access does not give the general line`);
+  }
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  const { controls, overflow, contrast } = await checkBasics(page, label, width, CLIENT_STATUSES[status]);
+  console.log(`ok ${label}: ${status} state, one-main-button (${CLIENT_STATUSES[status]}), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
+}
+
+async function checkClientsReady(page, origin, width, height, role) {
+  const phone = width === 390;
+  const label = `clients-${width}-${role}`;
+  await openClients(page, origin, width, height, `?role=${role}`);
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"]').count()) throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  // L1.1 order: the title with its count, saved views, search and chips, then the list.
+  const order = await page.evaluate(() => ['.standard-page-top h1', '.standard-list-controls__views', '.standard-list-controls__search', '.standard-list-controls__quick', '.standard-data-list']
+    .map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1));
+  if (order.some((top) => top < 0) || order.some((top, index) => index > 0 && top < order[index - 1])) throw new Error(`${label}: L1 order is wrong: ${order.join(', ')}`);
+  if (!/\d/.test(await page.locator('.standard-page-top__count').textContent())) throw new Error(`${label}: the title has no count`);
+
+  if (phone) {
+    if (await page.locator('.standard-data-list__table').count() || !await page.locator('.standard-data-list__card').count()) throw new Error(`${label}: a phone must show cards, not a table`);
+    const card = page.locator('.standard-data-list__card').first();
+    if (!(await card.getAttribute('class')).includes('--late') || !(await card.locator('.standard-data-list__late-reason').textContent()).includes('متأخرة')) throw new Error(`${label}: the first card is not late with its reason`);
+    const button = page.locator('.standard-frame__phone-action button[data-tone="main"]');
+    const placement = await button.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return { bottom: rect.bottom, viewport: window.innerHeight, height: rect.height, covered: !hit || !element.contains(hit) };
+    });
+    if (placement.covered || placement.viewport - placement.bottom > 24 || placement.height < 48) throw new Error(`${label}: the bottom «إضافة عميل» is not a full bottom button: ${JSON.stringify(placement)}`);
+    if (await page.locator('.standard-page-top__action').count()) throw new Error(`${label}: the phone keeps the title-row button as well`);
+  } else {
+    if (!await page.locator('.standard-data-list__table').count() || await page.locator('.standard-data-list__card').count()) throw new Error(`${label}: a computer must show a table, not cards`);
+    const first = page.locator('.standard-data-list__table tbody tr').first();
+    if (!(await first.getAttribute('class'))?.includes('standard-data-list__row--late')) throw new Error(`${label}: late clients are not first`);
+    const edge = await first.locator('td').first().evaluate((element) => getComputedStyle(element).borderInlineStartColor);
+    if (edge !== 'rgb(142, 47, 34)') throw new Error(`${label}: the late edge is ${edge}`);
+    if (!(await page.locator('.standard-data-list__table thead th').first().textContent()).includes('العميل')) throw new Error(`${label}: the identifying column is not first`);
+    if (!(await page.locator('.standard-page-top__action').textContent()).includes('إضافة عميل')) throw new Error(`${label}: «إضافة عميل» is not in the title row`);
+  }
+  const phoneText = await page.locator('.standard-data-list bdi[dir="ltr"]').first().textContent();
+  if (!/^05\d \d{3} \d{4}$/.test(phoneText)) throw new Error(`${label}: a phone reads ${phoneText}`);
+  const mine = page.getByRole('button', { name: 'عملائي', exact: true });
+  if (role === 'manager' ? !await mine.count() : await mine.count()) throw new Error(`${label}: the «عملائي» chip is ${role === 'manager' ? 'missing for the manager' : 'shown to a rep'}`);
+
+  const { controls, overflow, contrast } = await checkBasics(page, label, width, 1);
+
+  // F5: choose a view, a search and (for the manager) a rep in the sheet; open a client; back keeps them.
+  await page.getByRole('button', { name: /^المتأخرون/ }).click();
+  await page.getByRole('searchbox', { name: 'بحث بالاسم أو رقم الجوال', exact: true }).fill('عميل');
+  let person = '';
+  if (role === 'manager') {
+    await page.getByRole('button', { name: 'المزيد من التصفية', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'المزيد من التصفية', exact: true });
+    await sheet.waitFor({ state: 'visible' });
+    await sheet.getByRole('radio', { name: 'مستشار تجريبي 1', exact: true }).click();
+    await sheet.getByRole('button', { name: 'إغلاق', exact: true }).first().click();
+    await sheet.waitFor({ state: 'detached' });
+    person = new URL(page.url()).searchParams.get('clients-x-person') ?? '';
+    if (!person) throw new Error(`${label}: the rep filter is not kept in the URL`);
+  }
+  await page.waitForFunction(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('clients-view') === 'late' && params.get('clients-q') === 'عميل';
+  }, null, { timeout: 5000 }).catch(() => { throw new Error(`${label}: the view and search are not kept in the URL: ${page.url()}`); });
+  const opener = phone ? page.locator('.standard-data-list__card-open').first() : page.locator('.standard-data-list__row-open').first();
+  const name = (await opener.getAttribute('aria-label')).replace(/^فتح /, '');
+  await opener.click();
+  await page.locator('#destination-title').waitFor({ state: 'visible' });
+  if (await page.locator('#destination-title').textContent() !== name) throw new Error(`${label}: opened ${await page.locator('#destination-title').textContent()} instead of ${name}`);
+  await page.getByRole('button', { name: 'رجوع إلى عملائي', exact: true }).click();
+  await page.locator('.standard-data-list').waitFor({ state: 'visible' });
+  if (await page.getByRole('button', { name: /^المتأخرون/ }).getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: back lost the saved view`);
+  if (await page.getByRole('searchbox', { name: 'بحث بالاسم أو رقم الجوال', exact: true }).inputValue() !== 'عميل') throw new Error(`${label}: back lost the search`);
+  if (person && !await page.getByText('مسؤول المبيعات: مستشار تجريبي 1', { exact: true }).count()) throw new Error(`${label}: back lost the rep filter`);
+  const rows = await page.locator(phone ? '.standard-data-list__card' : '.standard-data-list__table tbody tr').evaluateAll((elements) => elements.map((element) => element.className));
+  if (!rows.length || rows.some((className) => !className.includes('late'))) throw new Error(`${label}: after back the list is not the late view`);
+  console.log(`ok ${label}: L1 order and count, ${phone ? 'cards and the bottom main button' : 'table, identifying column first and the title-row main button'}, late first with red edge and reason, phone as 050 000 1234, ${role === 'manager' ? 'manager chip and rep filter' : 'no manager controls'}, back keeps view, search${person ? ' and rep' : ''} (F5), one-main-button (1), tap-size (${controls.length}), no-sideways-scroll (${overflow.page}/${overflow.viewport}), contrast (${contrast.checked} text nodes)`);
+}
+
+export async function checkClientsScreen(page, url) {
+  const origin = new URL(url).origin;
+  for (const [width, height] of [[390, 844], [1366, 900]]) {
+    for (const role of ['agent', 'manager']) await checkClientsReady(page, origin, width, height, role);
+    for (const status of Object.keys(CLIENT_STATUSES)) await checkClientsStatus(page, origin, width, height, status);
+  }
 }
 
 async function checkEnglish(page, url) {
@@ -1201,6 +1320,7 @@ async function main() {
       await checkState(page, `computer-${state}`, 1366, 900, server.url);
     }
     await checkEnglish(page, server.url);
+    await checkClientsScreen(page, server.url);
     console.log('Design rendered checks passed.');
   } finally {
     if (browser) await browser.close();

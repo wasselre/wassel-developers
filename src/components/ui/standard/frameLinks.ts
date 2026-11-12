@@ -9,14 +9,16 @@ export interface FrameLink {
   icon?: StandardIcon;
   /**
    * A path prefix ("/sales") that makes this item current on any page under it, so the marked item follows the
-   * route (nested pages included) without the caller working out the key.
+   * route (nested pages included) without the caller working out the key. "/" matches only the home page itself,
+   * so a page that belongs to no workspace marks nothing.
    */
   match?: string;
 }
 
 function underPrefix(path: string, prefix: string) {
-  const clean = prefix.length > 1 ? prefix.replace(/\/+$/, '') : prefix;
-  return path === clean || path.startsWith(clean === '/' ? '/' : `${clean}/`);
+  const clean = prefix.replace(/\/+$/, '') || '/';
+  if (clean === '/') return path === '/';
+  return path === clean || path.startsWith(`${clean}/`);
 }
 
 /**

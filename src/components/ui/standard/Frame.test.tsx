@@ -98,7 +98,9 @@ describe('currentLinkKey', () => {
   it('follows the route through the longest matching prefix, and a given key wins', () => {
     expect(currentLinkKey(routed, undefined, '/sales/clients/42')).toBe('sales');
     expect(currentLinkKey(routed, undefined, '/sales/deals/7?tab=files')).toBe('deals');
-    expect(currentLinkKey(routed, undefined, '/salesforce')).toBe('home');
+    expect(currentLinkKey(routed, undefined, '/salesforce')).toBeUndefined();
+    expect(currentLinkKey(routed, undefined, '/files')).toBeUndefined();
+    expect(currentLinkKey(routed, undefined, '/?tab=late')).toBe('home');
     expect(currentLinkKey(routed, 'deals', '/')).toBe('deals');
     expect(currentLinkKey(routed.slice(1), undefined, '/marketing')).toBeUndefined();
   });

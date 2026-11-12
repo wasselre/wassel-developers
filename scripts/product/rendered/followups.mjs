@@ -86,7 +86,9 @@ async function startServer() {
 
 async function open(page, origin, width, query = '') {
   await page.setViewportSize({ width, height: isPhone(width) ? 844 : 900 });
-  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'networkidle' });
+  // Waits on the page's own readiness (each step then waits for its content), never on network quiet: a throttled CI
+  // machine can take long to fetch Vite's modules.
+  await page.goto(`${origin}${PREVIEW}${query}`, { waitUntil: 'load', timeout: 120000 });
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -384,6 +386,8 @@ async function main() {
     browser = await chromium.launch({ executablePath, headless: true });
     // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
     const { page } = await openSteadyPage(browser);
+    // A slowed CPU (DESIGN_CPU_THROTTLE) needs more time per condition; every wait still waits on a condition.
+    page.setDefaultTimeout(60000);
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());

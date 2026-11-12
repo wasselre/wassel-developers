@@ -85,6 +85,12 @@ interface DynamicFieldProps {
    * box must thread this; everywhere else it's optional and unused.
    */
   onPatch?: (patch: Record<string, unknown>) => void;
+  /**
+   * RV-5: whether this box may add a new choice to the field for everyone. Adding choices is a record-form action;
+   * compact and inline uses (table cells, other screens' boxes) only pick from the existing choices. Defaults to
+   * true on the form and false when `compact`.
+   */
+  allowCreateOption?: boolean;
 }
 
 /** True when a URL points at a playable audio file (used to render a player). */
@@ -98,7 +104,7 @@ function isAudioUrl(url: string): boolean {
 }
 
 export default function DynamicField({
-  field, value, onChange, recordData, compact, modelId, recordId, onPatch, hideMatchingConstraints = false,
+  field, value, onChange, recordData, compact, modelId, recordId, onPatch, hideMatchingConstraints = false, allowCreateOption,
 }: DynamicFieldProps) {
   const { t } = useTranslation();
   // Narrow selectors — DynamicField renders once per form field; a whole-store
@@ -211,6 +217,7 @@ export default function DynamicField({
   // In compact mode the column header already shows the field title — strip
   // placeholders so empty cells don't echo the same label on every row.
   const placeholder = compact ? '' : label;
+  const canCreateOption = allowCreateOption ?? !compact;
   const labelId = useLabelId();
 
   // Bilingual W3b: existing translatable fields on saved records edit through
@@ -453,7 +460,7 @@ export default function DynamicField({
               options={(field.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.value }))}
               value={current}
               onChange={(next) => onChange(next)}
-              onCreate={createOptionOnField}
+              onCreate={canCreateOption ? createOptionOnField : undefined}
             />
           );
         }
@@ -477,11 +484,11 @@ export default function DynamicField({
             onChange={(next) => onChange(next)}
             recentKey={`record-field-${field.id}`}
             searchPlaceholder={isAr ? `ابحث في ${label}` : `Search ${label}`}
-            onCreate={(typed) => {
+            onCreate={canCreateOption ? (typed) => {
               const created = createOptionOnField(typed);
               if (!created) throw new Error(isAr ? 'تعذّر إضافة الخيار' : 'Could not add the option');
               return { value: created, label: typed };
-            }}
+            } : undefined}
           />
         );
       }
@@ -496,7 +503,7 @@ export default function DynamicField({
               options={(field.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.value }))}
               value={chosen}
               onChange={(next) => onChange(next)}
-              onCreate={createOptionOnField}
+              onCreate={canCreateOption ? createOptionOnField : undefined}
             />
           );
         }
@@ -509,7 +516,7 @@ export default function DynamicField({
             value={chosen}
             onChange={onChange}
             placeholder={placeholder}
-            onCreateOption={createOptionOnField}
+            onCreateOption={canCreateOption ? createOptionOnField : undefined}
           />
         );
       }
@@ -949,7 +956,8 @@ export default function DynamicField({
 type ShortChoicesProps = {
   label: string;
   options: Array<{ value: string; label: string }>;
-  onCreate: (label: string) => string;
+  /** Leave out where only existing choices may be picked (RV-5). */
+  onCreate?: (label: string) => string;
 } & (
   | { multiple?: false; value: string; onChange: (value: string) => void }
   | { multiple: true; value: string[]; onChange: (value: string[]) => void }
@@ -967,6 +975,7 @@ function ShortChoices(props: ShortChoicesProps) {
   const add = () => {
     const name = typed.trim();
     if (!name) { setProblem(isAr ? 'اكتب اسم الخيار' : 'Type the choice'); return; }
+    if (!props.onCreate) return;
     const created = props.onCreate(name);
     if (!created) { setProblem(isAr ? 'لم يُضف الخيار. أعد المحاولة.' : 'The choice was not added. Try again.'); return; }
     if (props.multiple) props.onChange(props.value.includes(created) ? props.value : [...props.value, created]);
@@ -980,10 +989,17 @@ function ShortChoices(props: ShortChoicesProps) {
       {props.multiple
         ? <ChoiceButtons multiple label={props.label} options={props.options} value={props.value} onChange={props.onChange} />
         : <ChoiceButtons label={props.label} options={props.options} value={props.value} onChange={props.onChange} />}
-      {adding ? (
-        <div className="records-add-choice">
+      {!props.onCreate ? null : adding ? (
+        <div
+          className="records-add-choice"
+          onKeyDown={(event) => {
+            // Enter in the box adds, as «إضافة» does (it never submits the record form).
+            if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') { event.preventDefault(); add(); }
+          }}
+        >
           <TextField
             label={isAr ? `خيار جديد في «${props.label}»` : `New choice in “${props.label}”`}
+            inputRef={(node) => { if (node && document.activeElement !== node && !node.dataset.focused) { node.dataset.focused = '1'; node.focus(); } }}
             value={typed}
             onChange={(next) => { setTyped(next); setProblem(undefined); }}
             error={problem}
@@ -1008,7 +1024,7 @@ const NO_ASSIGNEE = '__no_assignee';
 
 /** Field types drawn by a standard piece that carries its own label (TextField, PhoneField, pickers, Switch). */
 const STANDARD_LABELLED = new Set<string>([
-  'text', 'textarea', 'number', 'email', 'phone', 'date', 'datetime', 'url', 'checkbox', 'dropdown',
+  'text', 'textarea', 'number', 'currency', 'email', 'phone', 'date', 'datetime', 'url', 'checkbox', 'dropdown',
   'assignee', 'default', 'section_mirror',
 ]);
 

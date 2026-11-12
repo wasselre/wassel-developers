@@ -252,6 +252,8 @@ async function checkOpenAndBack(page, origin, width) {
       throw new Error(`${label}: the table field is not cards on a phone`);
     }
   }
+  // UI-REC-9: the money box's label is said once (inside the box).
+  if (await page.locator('[data-field-type="currency"] .records-label').count()) throw new Error(`${label}: «السعر» is labelled twice`);
   // BW-3: the money box reads Arabic-Indic digits.
   const price = page.getByRole('textbox', { name: /السعر/ });
   await price.fill('\u0669\u0660\u0660\u0660\u0660\u0660');
@@ -305,7 +307,42 @@ async function checkRefusals(page, origin, width) {
   await page.locator(`[data-record-row="${RECORD(2)}"][data-editing]`).waitFor({ state: 'visible' });
   await page.locator(`[data-record-row="${RECORD(2)}"]`).getByRole('button', { name: /حفظ تعديل/ }).click();
   await page.locator(`[data-record-row="${RECORD(2)}"] [role="alert"]`, { hasText: 'لم يُحفظ السجل' }).waitFor({ state: 'visible' });
-  console.log(`ok ${label}: a refused save is in view, in words, with the typing kept; a missing required field is said in the banner; a refused inline save stays open and says why`);
+  // RV-5: inline editing only picks from the existing choices; adding a choice is a record-form action.
+  if (await page.locator(`[data-record-row="${RECORD(2)}"]`).getByRole('button', { name: 'إضافة خيار' }).count()) {
+    throw new Error(`${label}: an inline table cell offers «إضافة خيار»`);
+  }
+  console.log(`ok ${label}: a refused save is in view, in words, with the typing kept; a missing required field is said in the banner; a refused inline save stays open and says why and offers no «إضافة خيار»`);
+}
+
+/** BW-4: deleting from the form returns to the list with its search, as the one list entry in history. */
+async function checkDeleteFromForm(page, origin, width) {
+  const label = `records-form-delete-${width}`;
+  // A fresh tab, so its history holds only this flow.
+  const tab = await page.context().newPage();
+  try {
+    await open(tab, origin, width);
+    await listShown(tab);
+    await tab.getByRole('searchbox', { name: 'بحث في السجلات', exact: true }).fill('مباع');
+    await tab.waitForFunction(() => document.querySelectorAll('[data-record-open]').length === 20);
+    const id = await tab.locator('[data-record-open]').first().getAttribute('data-record-open');
+    await tab.locator(`[data-record-open="${id}"]`).click();
+    await formShown(tab);
+    const historyAtRecord = await tab.evaluate(() => window.history.length);
+    await tab.getByRole('button', { name: 'حذف', exact: true }).click();
+    const confirm = tab.getByRole('dialog', { name: 'حذف السجل' });
+    await confirm.getByRole('button', { name: 'حذف السجل نهائياً', exact: true }).click();
+    await listShown(tab);
+    if (await tab.getByRole('searchbox', { name: 'بحث في السجلات', exact: true }).inputValue() !== 'مباع') throw new Error(`${label}: the delete lost the list's search`);
+    await tab.waitForFunction(() => document.querySelectorAll('[data-record-open]').length === 19);
+    if (await tab.locator(`[data-record-open="${id}"]`).count()) throw new Error(`${label}: the deleted record is still listed`);
+    if (await tab.evaluate(() => window.history.length) > historyAtRecord) throw new Error(`${label}: the delete pushed another history entry`);
+    // One Back leaves the list (no second list entry behind it).
+    await tab.goBack();
+    await tab.waitForFunction(() => !document.querySelector('[data-model="sample_listings"]'));
+    console.log(`ok ${label}: deleting from the form returns to the list with «مباع» kept and the record gone; one Back leaves`);
+  } finally {
+    await tab.close();
+  }
 }
 
 /** Deleting cannot be undone, so it asks and says so; the view editor; selection. */
@@ -436,6 +473,7 @@ async function main() {
       for (const lang of ['ar', 'en']) await checkList(page, server.origin, width, lang);
       await checkOpenAndBack(page, server.origin, width);
       await checkRefusals(page, server.origin, width);
+      await checkDeleteFromForm(page, server.origin, width);
       await checkDeleteAndViews(page, server.origin, width);
       await checkPanels(page, server.origin, width);
       await checkViewOnly(page, server.origin, width);

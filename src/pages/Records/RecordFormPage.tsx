@@ -1425,8 +1425,9 @@ function GenericRecordFormPage() {
       addToast(t('toast.deleted'), 'success');
     }
     setShowDelete(false);
-    // The deleted record's page is gone: it is replaced, so it never stays behind in the history.
-    navigate(exitTarget, { replace: true });
+    // BW-4: back to the list with its search (history.back() when the list opened this record), else the record's
+    // page is replaced — never a second list entry.
+    leave({ replace: true });
   };
 
   // `site_settings` is a settings-only singleton reached from the Settings

@@ -68,7 +68,7 @@ export default function TableField({
       </Button>
       <span>
         {rows.length}
-        {maxRows > 0 ? ` / ${maxRows}` : ''} {isAr ? 'صف' : 'rows'}
+        {maxRows > 0 ? ` / ${maxRows}` : ''} {isAr ? 'صف' : rows.length === 1 && maxRows === 0 ? 'row' : 'rows'}
       </span>
     </div>
   );

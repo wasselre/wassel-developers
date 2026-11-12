@@ -9,7 +9,8 @@ retired. Tonight no Fly app exists and nothing is deployed.
 - **Lanes** (`worker/src/aiWorker/lanes.ts`): `fileAi`, `studioDesigner`, `writerBackup` (writer jobs in
   lane `worker` only), and the stubs `transcription` (AI-22) and `brochures` (AI-24). A lane starts only
   when its own config file says `activation.enabled: true` (`config/file-ai.json`,
-  `config/studio-designer.json`, `config/studio-writer.json`) and runs only while its AI feature is in the
+  `config/studio-designer.json`, `config/studio-writer.json`, `config/transcription.json`,
+  `config/studio-brochures.json`) and runs only while its AI feature is in the
   company's plan (`public.ai_worker_features_in_plan`). At start the worker checks its database binding
   first (`APP_PROJECT_REF`, `SUPABASE_URL` exactly that project, a service credential of that project): a
   wrong project or credential stops the whole worker, it fails closed. Then it asks the plan, and only lanes

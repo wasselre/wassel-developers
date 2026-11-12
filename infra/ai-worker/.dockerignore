@@ -1,0 +1,23 @@
+# The build context is the repository root (scripts/fleet/lib/deploy.mjs), so this is an allowlist:
+# everything is left out, then only what infra/ai-worker/Dockerfile copies comes back. No .env*, .fleet,
+# secrets or .kimi* file ever reaches Fly's builder (scripts/ai-worker-dockerignore.test.mjs checks it).
+**
+!worker/package.json
+!worker/package-lock.json
+!worker/tsconfig.json
+!worker/src
+!worker/src/**
+!config/isolation.json
+!config/whatsapp-agent.json
+!config/file-ai.json
+!config/studio-designer.json
+!config/studio-writer.json
+!config/transcription.json
+!config/studio-brochures.json
+!infra/ai-worker/Dockerfile
+!infra/ai-worker/.dockerignore
+# Left out again even inside an allowed folder.
+**/.env*
+**/.fleet*
+**/secrets
+**/.kimi*

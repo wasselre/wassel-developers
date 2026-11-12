@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-forms-preview.html';
@@ -89,8 +90,9 @@ async function startServer() {
   }
 }
 
-// ---- The shared checks, as in scripts/product/check-design-rendered.mjs ------------------------------------------
+// ---- The shared checks, as in scripts/product/check-design-rendered.mjs, once nothing moves -----------------------
 async function checkBasics(page, state, width, expectedMain) {
+  await settle(page, state);
   const mainButtons = page.locator('button[data-tone="main"]:visible');
   const mainCount = await mainButtons.count();
   if (mainCount !== expectedMain) throw new Error(`${state}: one-main-button found ${mainCount}, expected ${expectedMain}`);
@@ -221,8 +223,8 @@ const outside = [];
 let origin = '';
 
 async function openPage(browser, width, height, query) {
-  const context = await browser.newContext({ viewport: { width, height } });
-  const page = await context.newPage();
+  // Reduced motion and the optional CPU throttle (DESIGN_CPU_THROTTLE); checkBasics waits until nothing moves.
+  const { context, page } = await openSteadyPage(browser, { viewport: { width, height } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (request) => {
@@ -435,6 +437,8 @@ async function checkClientMore(browser) {
 async function checkVisitBasics(page, label, width, t) {
   const surface = page.locator('.standard-overlay__surface');
   await expectVisible(surface, `${label}: the pop-up did not open`);
+  // The sheet's height below is measured too, so wait until it has finished opening before any measuring.
+  await settle(page, label);
   const kind = width === 390 ? 'sheet' : 'dialog';
   if (!await page.locator(`.standard-overlay--${kind}`).count()) throw new Error(`${label}: not a ${kind}`);
   if (!(await surface.locator('h2').first().textContent()).includes(t.visitTitle)) throw new Error(`${label}: the title does not name the task`);
@@ -623,7 +627,9 @@ async function checkVisitChat(browser) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await page.locator('.standard-overlay__surface').getByRole('button', { name: t.saveVisit, exact: true }).click();
     await page.waitForFunction((count) => window.__formsPreviewSaves.length >= count, attempt + 1);
-    await page.waitForTimeout(300);
+    // The queued save ends: the save button is no longer busy, so the next tap is not ignored, and nothing moves.
+    await page.waitForFunction(() => document.querySelector('.standard-overlay__surface') && !document.querySelector('.standard-overlay__surface [aria-busy="true"]'));
+    await settle(page, `visit-queued-${attempt + 1}`);
   }
   const queued = await saves(page);
   if (queued.length !== 2 || queued[0].id !== queued[1].id) throw new Error(`visit-queued: retried walk-in ids ${queued.map((record) => record.id).join(', ')}`);

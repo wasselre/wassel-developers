@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-managerboard-preview.html';
@@ -62,8 +63,9 @@ async function startServer() {
   throw new Error('Vite did not serve the manager board preview within 30 seconds');
 }
 
-/** One main button, tap sizes, no sideways scroll, contrast and no cut-off text, as the shared rendered check does. */
+/** One main button, tap sizes, no sideways scroll, contrast and no cut-off text, as the shared rendered check does, once nothing moves. */
 async function checkBasics(page, label, width, expectedMain) {
+  await settle(page, label);
   const mainCount = await page.locator('button[data-tone="main"]:visible').count();
   if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
   const controls = await page.locator('button, a[href]').evaluateAll((elements) => elements.flatMap((element) => {
@@ -225,7 +227,6 @@ async function checkReady(page, origin, width, height, lang) {
     await sheet.waitFor({ state: 'visible' });
     await sheet.locator('.board__item').first().waitFor({ state: 'visible' });
     if (!(await sheet.locator('.board__item').first().textContent()).includes(w.owner)) throw new Error(`${label}: a listed client has no owner`);
-    await page.waitForTimeout(400);
     await checkBasics(page, `${label}-sheet`, width, 1);
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'detached' });
@@ -261,7 +262,8 @@ async function checkReady(page, origin, width, height, lang) {
   await dialog.waitFor({ state: 'visible' });
   if (!await dialog.getByRole('radio').count() || !await dialog.locator('.standard-date-picker').count()) throw new Error(`${label}: the exception dialog lost its reason or date`);
   if (!(await dialog.textContent()).includes(w.choose)) throw new Error(`${label}: the disabled save has no reason`);
-  await page.waitForTimeout(400);
+  // The main-button counts below read visibility, so they too wait until the dialog has finished opening.
+  await settle(page, `${label}-dialog`);
   // P1.2: the pop-up has its own one main button; the page behind keeps at most its one.
   const inside = await dialog.locator('button[data-tone="main"]:visible').count();
   const total = await page.locator('button[data-tone="main"]:visible').count();
@@ -348,7 +350,8 @@ async function main() {
   try {
     server = await startServer();
     browser = await chromium.launch({ executablePath, headless: true });
-    const page = await browser.newPage();
+    // Reduced motion, the optional CPU throttle (DESIGN_CPU_THROTTLE), and checkBasics waits until nothing moves.
+    const { page } = await openSteadyPage(browser);
     if (process.env.MANAGERBOARD_FALLBACK_FONT === '1') {
       // Added as soon as <head> exists, before the board first measures its tabs.
       await page.addInitScript((css) => {

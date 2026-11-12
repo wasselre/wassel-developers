@@ -44,6 +44,84 @@ export function freePort() {
   });
 }
 
+// ---- Steady pages: every rendered check measures only once nothing is moving --------------------------------------
+// CI's slower Linux machine measured a sheet while it faded in (contrast 1.29, acaf735c). Each rendered check opens
+// its pages through openSteadyPage and its checkBasics calls settle first.
+
+export const SETTLE_TIMEOUT_MS = 10000;
+// The standard's entrances, exits and state changes last 120-250 ms. A longer animation is a timer, such as the undo
+// bar's 5 s countdown, which measuring must not wait out (the undo would expire), and an endless one is a spinner.
+const MOTION_MAX_MS = 1000;
+let throttleShown = false;
+
+/**
+ * A new browser context and page that prefer reduced motion. DESIGN_CPU_THROTTLE=<rate> (e.g. 6) slows the page's
+ * CPU through CDP Emulation.setCPUThrottlingRate, as a slow CI machine would (Chromium only), to prove the waits hold.
+ * `options` go to browser.newContext (viewport and so on); the caller closes the context.
+ */
+export async function openSteadyPage(browser, options = {}) {
+  const context = await browser.newContext({ ...options, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const setting = process.env.DESIGN_CPU_THROTTLE;
+  if (setting) {
+    const rate = Number(setting);
+    if (!Number.isFinite(rate) || rate < 1) throw new Error(`DESIGN_CPU_THROTTLE must be a number of at least 1, not ${JSON.stringify(setting)}`);
+    if (rate > 1) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      if (!throttleShown) console.log(`CPU throttled ${rate}x`);
+      throttleShown = true;
+    }
+  }
+  return { context, page };
+}
+
+/**
+ * Runs in the page. What is still moving: a running animation or transition of at most `maxMs` (not a timer or an
+ * endless spinner, see MOTION_MAX_MS), and an open sheet or dialog not yet fully shown (opacity 1, no transform).
+ * Returns the list when `describe` is true, else whether nothing moves.
+ */
+function movingParts({ describe, maxMs }) {
+  const moving = [];
+  for (const animation of document.getAnimations()) {
+    if (animation.playState !== 'running' || !((animation.effect?.getComputedTiming().activeDuration ?? Infinity) <= maxMs)) continue;
+    const target = animation.effect?.target;
+    moving.push(`${animation.animationName || animation.transitionProperty || 'animation'} on ${target?.className || target?.tagName || '?'}`);
+  }
+  for (const element of document.querySelectorAll('.standard-overlay, .standard-overlay__surface')) {
+    const style = getComputedStyle(element);
+    if (style.opacity !== '1' || (style.transform !== 'none' && style.transform !== 'matrix(1, 0, 0, 1, 0, 0)')) {
+      moving.push(`${element.className} at opacity ${style.opacity}, transform ${style.transform}`);
+    }
+  }
+  return describe ? moving : moving.length === 0;
+}
+
+/**
+ * Waits until nothing on the page is moving (movingParts). A sheet fades and slides in over 200 ms (F6); measuring
+ * during that blends its text into the backdrop. Each wait is bounded by `timeout`: the first awaits only running
+ * motion (a paused animation would never finish), raced against a timer; the second fails with what still moves.
+ */
+export async function settle(page, label = 'page', timeout = SETTLE_TIMEOUT_MS) {
+  await page.evaluate(async ({ limit, maxMs }) => {
+    const running = document.getAnimations()
+      .filter((animation) => animation.playState === 'running' && (animation.effect?.getComputedTiming().activeDuration ?? Infinity) <= maxMs);
+    let timer = null;
+    await Promise.race([
+      Promise.all(running.map((animation) => animation.finished.catch(() => undefined))),
+      new Promise((resolve) => { timer = setTimeout(resolve, limit); }),
+    ]);
+    clearTimeout(timer);
+  }, { limit: timeout, maxMs: MOTION_MAX_MS });
+  try {
+    await page.waitForFunction(movingParts, { describe: false, maxMs: MOTION_MAX_MS }, { timeout });
+  } catch (error) {
+    if (error?.name !== 'TimeoutError') throw error;
+    const moving = await page.evaluate(movingParts, { describe: true, maxMs: MOTION_MAX_MS }).catch(() => []);
+    throw new Error(`${label}: still moving after ${timeout / 1000} s: ${moving.join('; ') || 'unknown'}`);
+  }
+}
+
 export function decodeRawModule(text) {
   const match = /^\s*export\s+default\s+([\s\S]*?);?\s*$/.exec(text);
   if (!match) throw new Error('Vite did not return a raw source module');
@@ -986,8 +1064,9 @@ async function checkRecord(page, state) {
   console.log(`ok ${state}: L2 order, contact bar in place of the menu, undo bar above it`);
 }
 
-/** The checks every rendered state passes: one main button, tap sizes, no sideways scroll and contrast. */
+/** The checks every rendered state passes, once nothing moves: one main button, tap sizes, no sideways scroll and contrast. */
 async function checkBasics(page, state, width, expectedMain) {
+  await settle(page, state);
   const mainButtons = page.locator('button[data-tone="main"]:visible');
   const mainCount = await mainButtons.count();
   if (mainCount !== expectedMain) throw new Error(`${state}: one-main-button found ${mainCount}, expected ${expectedMain}`);
@@ -1381,7 +1460,8 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    const page = await browser.newPage();
+    // Reduced motion, the optional CPU throttle, and checkBasics waits until nothing moves (settle).
+    const { page } = await openSteadyPage(browser);
     await checkState(page, 'phone', 390, 844, server.url);
     await checkState(page, 'computer', 1366, 900, server.url);
     await checkState(page, 'undo', 390, 844, server.url);

@@ -14,6 +14,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-legal-preview.html';
@@ -83,26 +84,9 @@ async function open(page, origin, width, query = '') {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/**
- * Waits until nothing on the page is moving: every CSS animation and transition with an end has finished and every
- * open sheet or dialog is fully shown (opacity 1, transform none). Copied from mywork.mjs (wave 1 rule 1).
- */
-async function settle(page) {
-  await page.evaluate(async () => {
-    const finite = document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity));
-    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
-  });
-  await page.waitForFunction(() => document.getAnimations()
-    .every((animation) => animation.playState !== 'running' || !Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
-    && [...document.querySelectorAll('.standard-overlay, .standard-overlay__surface')].every((element) => {
-      const style = getComputedStyle(element);
-      return style.opacity === '1' && (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)');
-    }), null, { timeout: 10000 });
-}
-
 /** One main button, tap sizes, no sideways scroll, contrast, no cut-off text and no browser boxes. */
 async function checkBasics(page, label, width, expectedMain) {
-  await settle(page);
+  await settle(page, label);
   const mainCount = await page.locator('button[data-tone="main"]:visible').count();
   if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
   const phone = isPhone(width);
@@ -451,15 +435,8 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    // Reduced motion for the whole context, and checkBasics still waits for every animation to finish (settle).
-    const context = await browser.newContext({ reducedMotion: 'reduce' });
-    const page = await context.newPage();
-    const throttle = Number(process.env.DESIGN_CPU_THROTTLE);
-    if (Number.isFinite(throttle) && throttle > 1) {
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
-      console.log(`CPU throttled ${throttle}x`);
-    }
+    // Reduced motion and DESIGN_CPU_THROTTLE come from the shared openSteadyPage; checkBasics settles before measuring.
+    const { page } = await openSteadyPage(browser);
     const outside = [];
     page.on('request', (request) => {
       const target = new URL(request.url());

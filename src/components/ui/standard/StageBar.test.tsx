@@ -20,11 +20,27 @@ describe('stageFromClientStage', () => {
 
   it('puts the active stages on the five steps', () => {
     expect(stageFromClientStage('جديد')).toEqual({ kind: 'step', step: 'new' });
-    expect(stageFromClientStage('الاتصال لحجز موعد')).toEqual({ kind: 'step', step: 'interested' });
-    expect(stageFromClientStage('موعد زيارة')).toEqual({ kind: 'step', step: 'appointment' });
-    expect(stageFromClientStage('متابعة بعد الزيارة')).toEqual({ kind: 'step', step: 'visit' });
-    expect(stageFromClientStage('عرض سعر')).toEqual({ kind: 'step', step: 'visit' });
-    expect(stageFromClientStage('طلب حجز')).toEqual({ kind: 'step', step: 'booking' });
+    expect(stageFromClientStage('الاتصال لحجز موعد')).toEqual({ kind: 'step', step: 'interested', caption: 'الاتصال لحجز موعد' });
+    expect(stageFromClientStage('موعد زيارة')).toEqual({ kind: 'step', step: 'appointment', caption: 'موعد زيارة' });
+    expect(stageFromClientStage('متابعة بعد الزيارة')).toEqual({ kind: 'step', step: 'visit', caption: 'متابعة بعد الزيارة' });
+    expect(stageFromClientStage('عرض سعر')).toEqual({ kind: 'step', step: 'visit', caption: 'عرض سعر' });
+    expect(stageFromClientStage('طلب حجز')).toEqual({ kind: 'step', step: 'booking', caption: 'طلب حجز' });
+    expect(stageFromClientStage('حجز')).toEqual({ kind: 'step', step: 'booking' });
+    expect(stageFromClientStage('زيارة')).toEqual({ kind: 'step', step: 'visit' });
+    expect(stageFromClientStage('طلب حجز', 'en')).toEqual({ kind: 'step', step: 'booking', caption: 'Booking request' });
+  });
+
+  it('shows the stored stage under the current step when it is more specific (BW-12)', () => {
+    const booking = renderToStaticMarkup(<StageBar stage="طلب حجز" />);
+    expect(booking).toMatch(/aria-current="step">.*حجز<\/span><span class="standard-stage-bar__caption">طلب حجز<\/span>/);
+    expect(booking.match(/standard-stage-bar__caption/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<StageBar stage="عرض سعر" />)).toMatch(/زيارة<\/span><span class="standard-stage-bar__caption">عرض سعر</);
+    expect(renderToStaticMarkup(<StageBar stage="حجز" />)).not.toContain('standard-stage-bar__caption');
+  });
+
+  it('shows an unanswered request as a sand chip, not a dead lead', () => {
+    expect(stageFromClientStage('طلب غير مجاب')).toMatchObject({ kind: 'chip', tone: 'sand' });
+    expect(renderToStaticMarkup(<StageBar stage="طلب غير مجاب" />)).toContain('standard-status-chip--sand');
   });
 
   it('keeps green for a won close only; transfer and financing are sand', () => {

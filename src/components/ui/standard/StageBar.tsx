@@ -14,21 +14,24 @@ const LABELS = {
 } as const;
 
 export type StageView =
-  | { kind: 'step'; step: StageStep }
+  /** `caption` is the stored stage when it says more than the step ("طلب حجز" on حجز), shown under the current step. */
+  | { kind: 'step'; step: StageStep; caption?: string }
   | { kind: 'chip'; tone: StatusTone; label: string };
 
 type ChipStage = { tone: StatusTone; en: string };
+/** A stored stage more specific than its step: it keeps its own words as a caption, so a request is never shown as done. */
+type CaptionedStep = { step: StageStep; en: string };
 
 /** Every stored client_stage (arabicEnums.generated.ts) on the five steps, or as a chip after or outside them (G4). */
-const CLIENT_STAGES: Record<ClientStageValue, StageStep | ChipStage> = {
+const CLIENT_STAGES: Record<ClientStageValue, StageStep | CaptionedStep | ChipStage> = {
   'جديد': 'new',
   'مهتم': 'interested',
-  'الاتصال لحجز موعد': 'interested',
-  'موعد زيارة': 'appointment',
+  'الاتصال لحجز موعد': { step: 'interested', en: 'Call to book an appointment' },
+  'موعد زيارة': { step: 'appointment', en: 'Visit appointment' },
   'زيارة': 'visit',
-  'متابعة بعد الزيارة': 'visit',
-  'عرض سعر': 'visit',
-  'طلب حجز': 'booking',
+  'متابعة بعد الزيارة': { step: 'visit', en: 'Follow-up after the visit' },
+  'عرض سعر': { step: 'visit', en: 'Price quote' },
+  'طلب حجز': { step: 'booking', en: 'Booking request' },
   'حجز': 'booking',
   'تمويل': { tone: 'sand', en: 'Financing' },
   // A stage in progress, not "done": sand, not green (B1.6).
@@ -37,7 +40,8 @@ const CLIENT_STAGES: Record<ClientStageValue, StageStep | ChipStage> = {
   'خاسر': { tone: 'quiet', en: 'Lost' },
   'غير مؤهل': { tone: 'quiet', en: 'Not qualified' },
   'يريد إيجار': { tone: 'quiet', en: 'Wants to rent' },
-  'طلب غير مجاب': { tone: 'quiet', en: 'Unanswered request' },
+  // Still waiting for us, not a dead lead: sand, not quiet.
+  'طلب غير مجاب': { tone: 'sand', en: 'Unanswered request' },
 };
 
 const KEY_CHIPS: Record<Exclude<StageKey, StageStep>, StatusTone> = { financing: 'sand', transfer: 'sand', closed: 'success' };
@@ -57,6 +61,7 @@ export function stageFromClientStage(value: string, language: StandardLanguage =
   if (isClientStage(stored)) {
     const mapped = CLIENT_STAGES[stored];
     if (typeof mapped === 'string') return { kind: 'step', step: mapped };
+    if ('step' in mapped) return { kind: 'step', step: mapped.step, caption: language === 'ar' ? stored : mapped.en };
     return { kind: 'chip', tone: mapped.tone, label: language === 'ar' ? stored : mapped.en };
   }
   return { kind: 'chip', tone: 'quiet', label: stored };
@@ -77,6 +82,7 @@ export function StageBar({ stage, className = '' }: { stage: StageKey | ClientSt
         <li key={key} className={`standard-stage-bar__step${index < current ? ' standard-stage-bar__step--done' : ''}${index === current ? ' standard-stage-bar__step--current' : ''}`} aria-current={index === current ? 'step' : undefined}>
           <span className="standard-stage-bar__marker" aria-hidden="true"><Num>{index + 1}</Num></span>
           <span className="standard-stage-bar__label">{labels[key]}</span>
+          {index === current && view.caption && <span className="standard-stage-bar__caption">{view.caption}</span>}
         </li>
       ))}
     </ol>

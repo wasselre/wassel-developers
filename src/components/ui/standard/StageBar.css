@@ -70,3 +70,12 @@
   color: var(--standard-shade);
   font-weight: var(--standard-weight-extra-bold);
 }
+
+/* The stored stage when it says more than the step ("طلب حجز" under حجز, BW-12). */
+.standard-stage-bar__caption {
+  max-width: 100%;
+  color: var(--standard-earth);
+  font-size: var(--standard-text-13);
+  font-weight: var(--standard-weight-medium);
+  overflow-wrap: anywhere;
+}

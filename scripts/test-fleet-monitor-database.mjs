@@ -49,6 +49,9 @@ try {
   await db.exec(healthSql);
   await db.exec(vaultSql);
   await db.exec(monitorSql);
+  for (const file of ['20261112600100_backups_pitr.sql', '20261112600200_backups_restore_ops.sql']) {
+    await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
+  }
 
   assert.equal(await sqlState(monitor(db)), '28000', 'an empty Vault refuses every token');
   console.log('ok missing Vault secret answers SQLSTATE 28000');
@@ -79,7 +82,7 @@ try {
 
   const summary = await monitor(db);
   assert.deepEqual(Object.keys(summary).sort(), [
-    'ai', 'backup', 'blocked', 'disk', 'jobs', 'ok', 'pendingMigrations', 'roles', 'version', 'wallet', 'whatsapp',
+    'ai', 'backup', 'blocked', 'disk', 'jobs', 'ok', 'pendingMigrations', 'restores', 'roles', 'version', 'wallet', 'whatsapp',
   ]);
   assert.equal(summary.ok, true);
   assert.equal(summary.version, 'synthetic-release-sha');
@@ -88,6 +91,7 @@ try {
   assert.deepEqual(summary.jobs.map((job) => ({ name: job.name, lastOk: job.lastOk })), [{ name: 'app-monitor-synthetic', lastOk: true }]);
   assert.ok(summary.whatsapp.byState.STOPPED >= 1);
   assert.ok(summary.whatsapp.downSince.some((at) => at.startsWith('2026-11-10T01:02:03')));
+  assert.deepEqual(summary.restores, { open: 0, oldestRequestedAt: null });
   assert.equal(summary.ai, null);
   assert.equal(summary.wallet, null);
   assert.equal(summary.roles, null);

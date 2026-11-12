@@ -9,6 +9,7 @@ const HEALTHY = {
   whatsapp: { byState: { WORKING: 1 }, downSince: [] },
   wallet: { balance: 50, daysLeft: 5 }, disk: { usedPct: 50 },
   roles: { failed: 0 }, backup: { lastOk: true, lastAt: '2026-11-12T01:00:00Z' },
+  restores: { open: 0, oldestRequestedAt: null },
 };
 
 const byRule = (reading, options = {}) => Object.fromEntries(
@@ -22,6 +23,7 @@ describe('company alert rules', () => {
     ['line_down', 'today', { ...HEALTHY, whatsapp: { downSince: ['2026-11-12T11:29:59Z'] } }],
     ['backup_failed', 'today', { ...HEALTHY, backup: { lastOk: false } }],
     ['wallet_empty', 'today', { ...HEALTHY, wallet: { daysLeft: 0 } }],
+    ['restore_waiting', 'today', { ...HEALTHY, restores: { open: 2, oldestRequestedAt: '2026-11-12T10:00:00Z' } }],
     ['role_check_failed', 'urgent', { ...HEALTHY, roles: { failed: 1 } }],
     ['blocked_items', 'weekly', { ...HEALTHY, blocked: 1 }],
     ['disk_high', 'weekly', { ...HEALTHY, disk: { usedPct: 80 } }],
@@ -55,11 +57,18 @@ describe('company alert rules', () => {
     }
   });
 
-  it('returns all eight company rules, with release state handled at fleet level', () => {
+  it('returns all nine company rules, with release state handled at fleet level', () => {
     expect(evaluate({}, OPTIONS).map((result) => result.rule)).toEqual([
       'monitor_unreachable', 'company_down', 'line_down', 'backup_failed',
-      'wallet_empty', 'role_check_failed', 'blocked_items', 'disk_high',
+      'wallet_empty', 'restore_waiting', 'role_check_failed', 'blocked_items', 'disk_high',
     ]);
+  });
+
+  it('includes the waiting count and oldest request in restore_waiting detail', () => {
+    const oldestRequestedAt = '2026-11-12T10:00:00Z';
+    expect(byRule({ ...HEALTHY, restores: { open: 1, oldestRequestedAt } }).restore_waiting)
+      .toMatchObject({ ok: false, detail: { open: 1, oldestRequestedAt } });
+    expect(byRule({ ...HEALTHY, restores: { open: 0, oldestRequestedAt: null } }).restore_waiting.ok).toBe(true);
   });
 });
 

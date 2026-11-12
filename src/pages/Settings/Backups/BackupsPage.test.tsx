@@ -27,11 +27,12 @@ import { backupsApi, type BackupsApi, type BackupsStatus } from './client';
 const NOW = new Date('2026-11-12T09:00:00.000Z');
 const DEFAULT_RESTORE = '2026-11-12T08:00:00.000Z';
 const baseStatus: BackupsStatus = {
-  addon: 'off', dailyBackupsDays: 7, monthlyPriceSar: null, addonRequestAvailable: true, requests: [],
+  addon: 'off', dailyBackupsDays: 7, monthlyPriceSar: null, subscriptionId: null, addonRequestAvailable: true, requests: [],
 };
 const fakeApi = (status: BackupsStatus = baseStatus): BackupsApi => ({
   status: vi.fn(async () => status),
   requestAddon: vi.fn(async () => ({})),
+  cancelAddon: vi.fn(async () => ({})),
   requestRestore: vi.fn(async () => ({})),
 });
 const page = (api: BackupsApi, status: BackupsStatus = baseStatus) =>
@@ -65,16 +66,17 @@ afterEach(() => {
 });
 
 describe('backups database client', () => {
-  it('maps subscription changes to the mocked wallet RPC with quantities 1 and 0', async () => {
+  it('uses the wallet activation and subscription-cancellation RPCs', async () => {
     rpc.mockResolvedValue({ data: { ok: true }, error: null });
-    await backupsApi.requestAddon(1);
-    await backupsApi.requestAddon(0);
+    await backupsApi.requestAddon();
+    await backupsApi.cancelAddon('11111111-1111-4111-8111-111111111111');
     expect(rpc).toHaveBeenNthCalledWith(1, 'app_addon_request', { p_item: 'pitr', p_quantity: 1 });
-    expect(rpc).toHaveBeenNthCalledWith(2, 'app_addon_request', { p_item: 'pitr', p_quantity: 0 });
+    expect(rpc).toHaveBeenNthCalledWith(2, 'app_subscription_cancel', { p_id: '11111111-1111-4111-8111-111111111111' });
     await backupsApi.requestRestore(DEFAULT_RESTORE, 'synthetic');
     expect(rpc).toHaveBeenNthCalledWith(3, 'app_backups_request', {
       p_action: 'restore', p_restore_to: DEFAULT_RESTORE, p_note: 'synthetic',
     });
+    expect(rpc).not.toHaveBeenCalledWith('app_addon_request', { p_item: 'pitr', p_quantity: 0 });
   });
 });
 
@@ -92,7 +94,8 @@ describe('Settings → Backups', () => {
     expect(html.match(/dir="rtl"/g)).toHaveLength(1);
     expect(html.match(/dir="ltr"/g)).toHaveLength(1);
     expect(html).toContain('تستبدل الاستعادة قاعدة البيانات كاملة بحالتها في تلك الدقيقة.');
-    expect(html).toContain('A restore replaces the whole database with its state at that minute. Everything after it is lost. Wassel carries it out only after you confirm in writing.');
+    expect(html).toContain('A restore replaces the whole database with its state at that minute. Everything after it is lost. Wassel carries it out only after you confirm in writing. Wallet history after that minute is reconciled by Wassel.');
+    expect(html).toContain('تتولى واصل تسوية سجل المحفظة بعد تلك الدقيقة.');
     expect(html).toContain('لم يُحدد السعر بعد');
     expect(html).not.toContain('Price not set yet');
     expect(html).not.toMatch(new RegExp('[\\u0660-\\u0669\\u06F0-\\u06F9]'));
@@ -172,26 +175,29 @@ describe('Settings → Backups', () => {
     await act(async () => { renderer!.unmount(); });
   });
 
-  it('files enable and disable through the wallet with quantities 1 and 0', async () => {
+  it('files activation and period-end cancellation through their wallet RPCs', async () => {
     capability.enabled = true;
-    const activeStatus: BackupsStatus = { ...baseStatus, addon: 'on', monthlyPriceSar: 130 };
+    const subscriptionId = '11111111-1111-4111-8111-111111111111';
+    const activeStatus: BackupsStatus = { ...baseStatus, addon: 'on', monthlyPriceSar: 130, subscriptionId };
     const api = fakeApi(activeStatus);
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(page(api, activeStatus)); });
-    await act(async () => { buttonNamed(renderer!, 'طلب إيقاف الخدمة').props.onClick(); });
-    expect(api.requestAddon).toHaveBeenNthCalledWith(1, 0);
+    await act(async () => { buttonNamed(renderer!, 'إيقاف الخدمة عند نهاية المدة').props.onClick(); });
+    expect(api.cancelAddon).toHaveBeenCalledWith(subscriptionId);
+    expect(api.requestAddon).not.toHaveBeenCalled();
 
     const offApi = fakeApi({ ...baseStatus, monthlyPriceSar: 130 });
     await act(async () => { renderer!.unmount(); });
     await act(async () => { renderer = create(page(offApi, { ...baseStatus, monthlyPriceSar: 130 })); });
     await act(async () => { buttonNamed(renderer!, 'طلب تفعيل الخدمة').props.onClick(); });
-    expect(offApi.requestAddon).toHaveBeenCalledWith(1);
+    expect(offApi.requestAddon).toHaveBeenCalledWith();
+    expect(offApi.cancelAddon).not.toHaveBeenCalled();
     await act(async () => { renderer!.unmount(); });
   });
 
   it('submits only a restore request to the backups RPC', async () => {
     capability.enabled = true;
-    const activeStatus: BackupsStatus = { ...baseStatus, addon: 'on', monthlyPriceSar: 130 };
+    const activeStatus: BackupsStatus = { ...baseStatus, addon: 'on', monthlyPriceSar: 130, subscriptionId: '11111111-1111-4111-8111-111111111111' };
     const api = fakeApi(activeStatus);
     let renderer: ReactTestRenderer;
     await act(async () => { renderer = create(page(api, activeStatus)); });
@@ -201,6 +207,41 @@ describe('Settings → Backups', () => {
     expect(renderer!.root.findAllByType('input')).toHaveLength(0);
     expect(renderer!.root.findAllByType('select')).toHaveLength(0);
     await act(async () => { renderer!.unmount(); });
+  });
+
+  it('shows the in-progress phase and its act-by time in B6.3 format', () => {
+    capability.enabled = true;
+    appStore.language = 'en';
+    const status: BackupsStatus = {
+      ...baseStatus, addon: 'on', subscriptionId: '11111111-1111-4111-8111-111111111111',
+      requests: [{
+        id: '22222222-2222-4222-8222-222222222222', action: 'restore', restore_to: DEFAULT_RESTORE,
+        requested_at: '2026-11-12T08:30:00.000Z', requested_by_name: 'owner', state: 'requested',
+        progress: 'in_progress', decided_at: null, decided_note: null,
+      }],
+    };
+    const html = renderToStaticMarkup(page(fakeApi(status), status));
+    expect(html).toContain('In progress');
+    expect(html).toContain('Act by <bdi>Thursday 19 November · 11:00 AM</bdi>');
+  });
+
+  it('shows operator reasons under refused and cancelled requests', () => {
+    capability.enabled = true;
+    appStore.language = 'en';
+    const common = {
+      action: 'restore' as const, restore_to: DEFAULT_RESTORE, requested_at: '2026-11-12T08:30:00.000Z',
+      requested_by_name: 'owner', progress: null, decided_at: '2026-11-12T08:45:00.000Z',
+    };
+    const status: BackupsStatus = {
+      ...baseStatus,
+      requests: [
+        { ...common, id: '22222222-2222-4222-8222-222222222222', state: 'refused', decided_note: 'Synthetic refusal reason' },
+        { ...common, id: '33333333-3333-4333-8333-333333333333', state: 'cancelled', decided_note: 'PITR subscription ended' },
+      ],
+    };
+    const html = renderToStaticMarkup(page(fakeApi(status), status));
+    expect(html).toContain('Reason:</span> Synthetic refusal reason');
+    expect(html).toContain('Reason:</span> Point-in-time recovery ended before this restore was carried out.');
   });
 });
 

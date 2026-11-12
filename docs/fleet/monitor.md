@@ -35,7 +35,27 @@ Each company has a different random monitor token. The fleet makes it; the compa
 
 `public.fleet_monitor` hashes the bearer with the chain's pgcrypto `extensions.digest(..., 'sha256')`, then compares all 32 hash bytes by aggregating their differences rather than using early-exit text equality. The plaintext token is not stored by this migration or logged by the endpoint.
 
-The fleet provisioning helper `scripts/fleet/lib/monitor.mjs` installs the token in control and its hash in the company through injected writers. Dry-run is the default.
+The fleet provisioning helper `scripts/fleet/lib/monitor.mjs` installs the token in control and its hash in the company through injected writers. Dry-run is the default. The CLI reads the selected registry source: `--registry file|control` overrides `FLEET_REGISTRY`, which otherwise selects `control` or defaults to `file`. A control-registry read does not silently fall back to the file.
+
+```sh
+# Plan only: no token, provider write or verification request.
+node scripts/fleet/monitor-token.mjs --slug <slug>
+
+# Install directly, then verify the new token.
+node scripts/fleet/monitor-token.mjs --slug <slug> --registry control --apply --verify
+
+# Test ring only: store the token locally and emit the company's hash write for a SQL connector.
+node scripts/fleet/monitor-token.mjs --slug <test-slug> --emit-hash-sql --token-out <private-file>
+
+# Test ring, once control can hold the token: store it there and emit the same hash write.
+node scripts/fleet/monitor-token.mjs --slug <test-slug> --registry control --emit-hash-sql --apply
+```
+
+`--apply` requires `FLEET_ALLOW_PROVIDER_WRITES=1`. `--verify` follows a direct installation with GET `<versionOrigin or origin>/api/fleet/monitor`, using the new bearer token and requiring HTTP 200 and a JSON object with `ok: true`. It logs only the response's top-level keys, never the token or response values. A failed verification does not undo an installation that already completed.
+
+For a test-ring company, `--emit-hash-sql` prints the connector JSON shape `{ ref, steps: [one statement] }`. That one statement creates or updates only the lowercase SHA-256 hash in the company's Vault. It refuses an unbound database or one whose `fleet.identity` contains another ref; run `apply-chain.mjs --emit-bind` separately first, after independently checking the connector's project ref. Emission does not execute the statement or verify the monitor.
+
+Until the control project's secret store exists, `--token-out` writes the plaintext token to the named file atomically with mode `0600`; an existing file is replaced and its permissions are tightened. The path must not be under `.fleet`, and the token is never printed. Keep this interim file private for later import into control; the control monitor does not read it directly. Connector emission requires either this explicit file destination or `--apply` for a control write, so it cannot emit an unusable hash whose token was discarded. Non-test companies are refused before any token or SQL is produced.
 
 ## What it never answers
 

@@ -72,15 +72,49 @@ Point-in-time recovery (PITR) is a separate Supabase add-on; it is not enabled o
 
 The monthly price is read through `app_private.price_for('pitr', date)`. The wallet's price-list row holds the provider cost and margin as data, and the wallet charges the resulting price monthly. There is no price in this feature's code or migration. If the row or wallet function is absent, the page says the price is not set and disables the request.
 
-Enable and disable requests belong to the wallet, not to `app_backup_addon_requests`. The signed-in person calls `public.app_addon_request('pitr', 1)` to request activation and `public.app_addon_request('pitr', 0)` to request cancellation; the wallet checks `billing.subscriptions_manage`. The page shows these controls only to someone holding that permission. Never insert into `app_addon_requests` directly.
+Enable and cancellation requests belong to the wallet, not to `app_backup_addon_requests`. The signed-in person calls `public.app_addon_request('pitr', 1)` to request activation. To cancel, the page reads the active PITR `subscriptionId` from `app_backups_status` and calls `public.app_subscription_cancel(p_id => subscriptionId)`; a zero-quantity add-on request is not a cancellation. Both wallet operations check `billing.subscriptions_manage`, and the page shows these controls only to someone holding that permission. Never insert into `app_addon_requests` directly.
 
-A Wassel operator reviews each subscription change, performs it with the Supabase API using Wassel's own credentials, and confirms it through the wallet's operator flow. The company and its browser never hold a Supabase management token. `app_backups_status` reads subscription and open-request state from the wallet tables only when they exist, and reports `unknown` when they do not.
+A Wassel operator reviews each subscription change, performs it with the Supabase API using Wassel's own credentials, and confirms it through the wallet's operator flow. The company and its browser never hold a Supabase management token. `app_backups_status` reads subscription and open-request state from the wallet tables only when they exist, and reports `unknown` when they do not. Pausing or cancelling the PITR subscription automatically cancels its open restore request.
 
-A restore is a separate request requiring `backups.manage`, an active PITR subscription and a minute within the last 7 days. Only one restore request may be open. **A restore replaces the whole database with its state at that minute; everything after it is lost.** Wassel performs it only after the client confirms in writing. The operator then records `done`, `refused` or `cancelled` through `app_private.backups_request_decide`, which is executable by `service_role` alone. Request history exposes no note or requester UUID, only the requester's display name.
+A restore is a separate request requiring `backups.manage`, an active PITR subscription and a minute within the last 7 days. Only one restore request may be open. **A restore replaces the whole database with its state at that minute; everything after it is lost.** Wassel performs it only after the client confirms in writing. The page shows the act-by time, which is the requested restore minute plus 7 days, in the same Riyadh date format as the other recovery times. Request history includes the operator's reason under refused and cancelled requests but no requester UUID, only the requester's display name.
 
-The local PGlite script uses synthetic wallet tables and fake functions, and makes no provider calls:
+### Restore operator loop
+
+Use `scripts/fleet/backups-restore.mjs`. It calls only service-role SQL functions; the company and its browser still receive no management token. `--offer` changes the Technical workspace's `backups.pitr_offered` setting independently of the wallet subscription:
+
+```sh
+node scripts/fleet/backups-restore.mjs --slug s --offer on
+node scripts/fleet/backups-restore.mjs --slug s --offer off
+node scripts/fleet/backups-restore.mjs --slug s --list
+node scripts/fleet/backups-restore.mjs --slug s --decide <id> done|refused|cancelled --note <text> --confirmation <ref>
+```
+
+Every action is a dry-run until `--apply` is passed. Applied writes require both `FLEET_ALLOW_PROVIDER_WRITES=1` and `SUPABASE_ACCESS_TOKEN`; the token goes through `runSql` and is never printed. A dry-run writes neither the database nor a snapshot file. `--list` and `--start` use the read-only Management API query path. `--decide` records the note, written-confirmation reference and confirmation time through `backups_request_decide_v2`; the original decision function remains available for compatibility.
+
+Starting a restore first reads and prints the request and a read-only wallet export, then saves them to the explicit operator working file and only then marks progress:
+
+```sh
+node scripts/fleet/backups-restore.mjs --slug s --start <id> --keep <operator-file.json>
+```
+
+The tool and the database both refuse a start after the act-by time. Keep the JSON in the operator's working folder, outside the repository and never under `.fleet`, `secrets`, `.env*` or `.kimi*`; it is not a fleet secret or a Git artifact. The write is exclusive so an existing snapshot is not overwritten. The database uses `progress = 'in_progress'` while retaining `state = 'requested'`: adding another state would change the applied state CHECK and the partial index that permits only one open request. The new nullable column preserves both without editing the applied migration.
+
+After the owner performs the restore in the Supabase dashboard, finish from that same kept snapshot:
+
+```sh
+node scripts/fleet/backups-restore.mjs --slug s --finish <id> --keep <operator-file.json> --note <text> --confirmation <ref>
+```
+
+If the dashboard restore removed the new functions, first reapply the reviewed company migration chain, including `20261112600200_backups_restore_ops.sql`, so that `--finish` can run. Finish re-inserts the original request with the same id when the restore removed it, or updates the surviving request. It records `done`, the decision time, and the supplied or saved note and confirmation. It writes only this restore request.
+
+The start export includes wallet ledger entries, subscription renewals, top-ups and add-on requests from the restore minute onward, guarded to whichever wallet tables exist. Finish prints these as the owner's reconciliation list, including each card top-up's Moyasar id to read back. It never inserts, updates or deletes a money row; lost payments and charges are reconciled by Wassel with the owner, not automatically recreated by the tool. The page warns about this reconciliation before a restore request.
+
+The monitor summary retains its existing keys and adds `restores: { open, oldestRequestedAt }`, with zero counts when the request table is absent. One open request raises the today-level `restore_waiting` control alert; zero open requests resolves it.
+
+The local PGlite scripts use synthetic wallet tables and fake functions, and make no provider calls:
 
 ```sh
 npm run test:backups:db
+node scripts/test-fleet-monitor-database.mjs
 npx vitest run src/pages/Settings/Backups/BackupsPage.test.tsx
 ```

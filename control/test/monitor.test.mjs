@@ -1,25 +1,27 @@
 // Offline monitor, delivery, token and schedule checks with synthetic companies and fake refs only.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { publicHealth, runMonitor, runWeekly } from '../supabase/functions/fleet-monitor/run.mjs';
 import {
   createResendSender, deliver, formatAlert, todayDeliveryOpen, weeklySummary,
 } from '../supabase/functions/fleet-monitor/deliver.mjs';
 import {
-  makeMonitorToken, monitorTokenHash, provisionMonitorToken,
+  makeMonitorToken, monitorHashSql, monitorTokenHash, provisionMonitorToken, verifyMonitorToken,
 } from '../../scripts/fleet/lib/monitor.mjs';
 import { main as monitorTokenCli } from '../../scripts/fleet/monitor-token.mjs';
 
 const NOW = new Date('2026-11-12T12:00:00Z');
 const COMPANIES = {
   one: {
-    slug: 'synthetic-one', ref: 'fakeabcdefghijklmnop1', status: 'active',
+    slug: 'synthetic-one', ref: 'fakeabcdefghijklmnop1', status: 'active', ring: 'test',
     origin: 'https://synthetic-one.example.test', versionOrigin: 'https://version-one.example.test',
   },
   two: {
-    slug: 'synthetic-two', ref: 'fakeqrstuvwxyzabcdef2', status: 'active',
+    slug: 'synthetic-two', ref: 'fakeqrstuvwxyzabcdef2', status: 'active', ring: 'rest',
     origin: 'https://synthetic-two.example.test',
   },
 };
@@ -371,6 +373,27 @@ describe('alert delivery', () => {
 });
 
 describe('monitor token tool', () => {
+  async function boundVaultDb(ref = COMPANIES.one.ref) {
+    const db = new PGlite();
+    await db.exec(`
+      CREATE SCHEMA fleet;
+      CREATE TABLE fleet.identity(ref text PRIMARY KEY, bound_at timestamptz DEFAULT now());
+      INSERT INTO fleet.identity(ref) VALUES ('${ref}');
+      CREATE SCHEMA vault;
+      CREATE TABLE vault.secrets(
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE, secret text NOT NULL
+      );
+      CREATE VIEW vault.decrypted_secrets AS SELECT id, name FROM vault.secrets;
+      CREATE FUNCTION vault.create_secret(text, text, text) RETURNS uuid LANGUAGE sql AS $$
+        INSERT INTO vault.secrets(name, secret) VALUES ($2, $1) RETURNING id
+      $$;
+      CREATE FUNCTION vault.update_secret(uuid, text) RETURNS void LANGUAGE sql AS $$
+        UPDATE vault.secrets SET secret = $2 WHERE id = $1
+      $$;
+    `);
+    return db;
+  }
+
   it('writes nothing and prints neither token nor hash in dry-run', async () => {
     const random = () => Buffer.alloc(32, 7);
     const token = makeMonitorToken(random);
@@ -407,6 +430,165 @@ describe('monitor token tool', () => {
     expect(company.hash).toBe(monitorTokenHash(control.token));
     expect(company).not.toHaveProperty('token');
     expect(lines.join('\n')).not.toContain(control.token);
+  });
+
+  it('uses the explicitly selected or environment-selected registry source', async () => {
+    const readRegistry = vi.fn(async () => REGISTRY);
+    const registryRun = vi.fn();
+    const options = {
+      env: {}, readRegistry, registryRun, random: () => Buffer.alloc(32, 7), log: () => {},
+    };
+    await monitorTokenCli(['--slug', 'synthetic-one', '--registry', 'control'], options);
+    expect(readRegistry).toHaveBeenLastCalledWith(expect.objectContaining({
+      source: 'control', run: registryRun, allowFileFallback: false,
+    }));
+    options.env = { FLEET_REGISTRY: 'control' };
+    await monitorTokenCli(['--slug', 'synthetic-one'], options);
+    expect(readRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'control' }));
+    expect(readRegistry).toHaveBeenCalledTimes(2);
+  });
+
+  it('verifies an installed token at versionOrigin without logging the token or response values', async () => {
+    const random = () => Buffer.alloc(32, 7);
+    const token = makeMonitorToken(random);
+    const writeControl = vi.fn();
+    const writeCompany = vi.fn();
+    const lines = [];
+    const fetchImpl = vi.fn(async () => Response.json({
+      ok: true, version: 'synthetic-version', detail: { secret: 'response-body-secret' },
+    }));
+    const result = await monitorTokenCli(['--slug', 'synthetic-one', '--apply', '--verify'], {
+      registry: REGISTRY, env: { FLEET_ALLOW_PROVIDER_WRITES: '1' }, random,
+      writeControl, writeCompany, fetchImpl, log: (line) => lines.push(line),
+    });
+    expect(result).toMatchObject({ slug: 'synthetic-one', changed: true, verified: true });
+    expect(result.responseKeys).toEqual(['ok', 'version', 'detail']);
+    expect(fetchImpl).toHaveBeenCalledWith('https://version-one.example.test/api/fleet/monitor', expect.objectContaining({
+      method: 'GET', headers: expect.objectContaining({ Authorization: `Bearer ${token}` }),
+    }));
+    expect(lines.join('\n')).toContain('response keys: ok, version, detail');
+    expect(lines.join('\n')).not.toContain(token);
+    expect(lines.join('\n')).not.toContain('synthetic-version');
+    expect(lines.join('\n')).not.toContain('response-body-secret');
+  });
+
+  it('rejects a non-200 or invalid verification answer without exposing its body', async () => {
+    const input = { company: COMPANIES.two, token: 'synthetic-monitor-token' };
+    const statusError = await verifyMonitorToken({
+      ...input, fetchImpl: async () => Response.json({ error: 'provider-body-secret' }, { status: 503 }),
+    }).catch((error) => error);
+    expect(statusError.message).toContain('HTTP 503');
+    expect(statusError.message).not.toContain('provider-body-secret');
+    const shapeError = await verifyMonitorToken({
+      ...input, fetchImpl: async () => Response.json({ ok: false, detail: 'provider-body-secret' }),
+    }).catch((error) => error);
+    expect(shapeError.message).toContain('ok=true');
+    expect(shapeError.message).not.toContain('provider-body-secret');
+  });
+
+  it('emits one guarded hash statement and writes only the mode-0600 token file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'monitor-token-test-'));
+    const db = await boundVaultDb();
+    const random = () => Buffer.alloc(32, 7);
+    const token = makeMonitorToken(random);
+    const hash = monitorTokenHash(token);
+    const tokenOut = join(dir, 'monitor-token');
+    const writeControl = vi.fn();
+    const writeCompany = vi.fn();
+    const lines = [];
+    try {
+      const result = await monitorTokenCli([
+        '--slug', 'synthetic-one', '--emit-hash-sql', '--token-out', tokenOut,
+      ], {
+        registry: REGISTRY, env: {}, random, writeControl, writeCompany, log: (line) => lines.push(line),
+      });
+      expect(result).toEqual({ slug: 'synthetic-one', changed: true, emitted: true });
+      expect(writeControl).not.toHaveBeenCalled();
+      expect(writeCompany).not.toHaveBeenCalled();
+      expect(readFileSync(tokenOut, 'utf8')).toBe(token);
+      expect(statSync(tokenOut).mode & 0o777).toBe(0o600);
+      expect(lines).toHaveLength(1);
+      const plan = JSON.parse(lines[0]);
+      expect(plan.ref).toBe(COMPANIES.one.ref);
+      expect(plan.steps).toHaveLength(1);
+      expect(plan.steps[0].sql).toContain('fleet.identity');
+      expect(plan.steps[0].sql).toContain(COMPANIES.one.ref);
+      expect(plan.steps[0].sql).toContain(hash);
+      expect(plan.steps[0].sql).not.toContain(token);
+
+      await db.exec(plan.steps[0].sql);
+      expect((await db.query('SELECT name, secret FROM vault.secrets')).rows).toEqual([
+        { name: 'fleet_monitor_token_sha256', secret: hash },
+      ]);
+      const replacement = '0'.repeat(64);
+      await db.exec(monitorHashSql({ company: COMPANIES.one, hash: replacement }));
+      expect((await db.query('SELECT count(*)::int AS count, min(secret) AS secret FROM vault.secrets')).rows).toEqual([
+        { count: 1, secret: replacement },
+      ]);
+      expect(lines.join('\n')).not.toContain(token);
+    } finally {
+      await db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('can emit the hash while storing the plaintext only through the control writer', async () => {
+    const writeControl = vi.fn();
+    const writeCompany = vi.fn();
+    const lines = [];
+    await monitorTokenCli(['--slug', 'synthetic-one', '--emit-hash-sql', '--apply'], {
+      registry: REGISTRY, env: { FLEET_ALLOW_PROVIDER_WRITES: '1' }, random: () => Buffer.alloc(32, 7),
+      writeControl, writeCompany, log: (line) => lines.push(line),
+    });
+    expect(writeControl).toHaveBeenCalledOnce();
+    expect(writeCompany).not.toHaveBeenCalled();
+    const control = writeControl.mock.calls[0][0];
+    const plan = JSON.parse(lines[0]);
+    expect(plan.steps[0].sql).toContain(monitorTokenHash(control.token));
+    expect(lines.join('\n')).not.toContain(control.token);
+  });
+
+  it('refuses customer companies, unsafe token paths and emission without a token destination', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'monitor-token-refusal-'));
+    const writeControl = vi.fn();
+    const writeCompany = vi.fn();
+    const writeToken = vi.fn();
+    const options = {
+      registry: REGISTRY, env: {}, random: () => Buffer.alloc(32, 7),
+      writeControl, writeCompany, writeToken, log: () => {},
+    };
+    try {
+      await expect(monitorTokenCli([
+        '--slug', 'synthetic-two', '--emit-hash-sql', '--token-out', join(dir, 'customer-token'),
+      ], options)).rejects.toThrow('only targets a test company');
+      await expect(monitorTokenCli([
+        '--slug', 'synthetic-one', '--emit-hash-sql', '--token-out', join(dir, '.fleet', 'token'),
+      ], options)).rejects.toThrow('must not be under .fleet');
+      await expect(monitorTokenCli([
+        '--slug', 'synthetic-one', '--emit-hash-sql',
+      ], options)).rejects.toThrow('needs --token-out');
+      expect(writeControl).not.toHaveBeenCalled();
+      expect(writeCompany).not.toHaveBeenCalled();
+      expect(writeToken).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses the emitted hash write on an unbound or wrong-project database', async () => {
+    const db = new PGlite();
+    const sql = monitorHashSql({ company: COMPANIES.one, hash: monitorTokenHash('synthetic-token') });
+    try {
+      await expect(db.exec(sql)).rejects.toThrow('fleet-plan-wrong-project');
+      await db.exec(`
+        CREATE SCHEMA fleet;
+        CREATE TABLE fleet.identity(ref text PRIMARY KEY);
+        INSERT INTO fleet.identity VALUES ('${COMPANIES.two.ref}');
+      `);
+      await expect(db.exec(sql)).rejects.toThrow('fleet-plan-wrong-project');
+    } finally {
+      await db.close();
+    }
   });
 });
 

@@ -48,6 +48,14 @@ export function evaluate(reading, { slug, now }) {
       detail: { slug, daysLeft: reading?.wallet?.daysLeft ?? null },
     },
     {
+      rule: 'restore_waiting', level: 'today', ok: !numberAtLeast(reading?.restores?.open, 1),
+      detail: {
+        slug,
+        open: reading?.restores?.open ?? null,
+        oldestRequestedAt: reading?.restores?.oldestRequestedAt ?? null,
+      },
+    },
+    {
       rule: 'role_check_failed', level: 'urgent', ok: !numberAtLeast(reading?.roles?.failed, 1),
       detail: { slug, failed: reading?.roles?.failed ?? null, message: 'possible data leak' },
     },

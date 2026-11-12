@@ -4,8 +4,9 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { CollectionsApiContext } from '@/lib/commerce/collections';
 import { useAccessStore } from '@/lib/access/useAccess';
 import CollectionsPage from '@/pages/Sales/Collections/CollectionsPage';
+import LogRequestFlow from '@/pages/Sales/requests/LogRequestFlow';
 import { useAppStore } from '@/stores/appStore';
-import { ME, buildCollectionsFixture, previewAccess, type CollectionsRole, type CollectionsStatus, type ReminderCase } from './fixture';
+import { ME, buildCollectionsFixture, sampleClientsStore, previewAccess, type CollectionsRole, type CollectionsStatus, type ReminderCase } from './fixture';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -17,7 +18,7 @@ if (!import.meta.env.DEV) throw new Error('The Sales collections and reports des
 
 /*
  * The real Sales «التحصيل» (CollectionsPage) on labelled sample data.
- *   ?screen=collections                          the section (the only one so far)
+ *   ?screen=collections|log-request              «التحصيل» (default) or the Sales tools «تسجيل طلب غير مجاب» client step
  *   ?status=loading|empty|failed|no-access       the other states (S1–S4)
  *   ?role=manager|agent|viewer|rules             what the person may do (manager by default):
  *                                                agent = own instalments, records payments, no deals;
@@ -30,6 +31,7 @@ if (!import.meta.env.DEV) throw new Error('The Sales collections and reports des
  * Each call is kept in window.__salesreportsPreviewCalls for the rendered check.
  */
 const params = new URLSearchParams(window.location.search);
+const screen = params.get('screen') ?? 'collections';
 const status = (['loading', 'empty', 'failed', 'no-access'] as const).find((s) => s === params.get('status')) ?? 'ready' as CollectionsStatus;
 const role = (['manager', 'agent', 'viewer', 'rules'] as const).find((r) => r === params.get('role')) ?? 'manager' as CollectionsRole;
 const refuse = (['stale', 'unknown'] as const).find((r) => r === params.get('refuse')) ?? null;
@@ -57,6 +59,7 @@ useAccessStore.setState({ me: previewAccess(role), status: 'ready', error: '' })
 useAppStore.setState({
   initialized: true, currentUserId: ME, language: params.get('lang') === 'en' ? 'en' : 'ar',
   users: [{ id: ME, name_ar: 'يوسف (تجربة)', name_en: 'Yousef (sample)', profile_id: 'preview-profile', is_active: true }],
+  ...sampleClientsStore(),
   profiles: [{ id: 'preview-profile', name: 'Preview', is_admin: false, permissions: {}, page_access: { sw_deals: role === 'manager' } }],
 } as never);
 
@@ -69,7 +72,9 @@ function Preview() {
       <CollectionsApiContext.Provider value={api}>
         <BrowserRouter>
           <Routes>
-            <Route path="*" element={<CollectionsPage />} />
+            <Route path="*" element={screen === 'log-request'
+              ? <LogRequestFlow onClose={() => calls.push({ name: 'close', args: [] })} />
+              : <CollectionsPage />} />
           </Routes>
         </BrowserRouter>
       </CollectionsApiContext.Provider>

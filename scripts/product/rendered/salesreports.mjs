@@ -356,6 +356,29 @@ async function checkReminders(page, origin, width) {
   console.log(`ok ${label}: failing in red with 13 reminders in Latin digits, tick off in sand`);
 }
 
+async function checkLogRequest(page, origin, width, lang) {
+  const ar = lang === 'ar';
+  const label = `salesreports-log-request-${width}-${lang}`;
+  await open(page, origin, width, `?screen=log-request${ar ? '' : '&lang=en'}`);
+  await dialog(page).first().waitFor({ state: 'visible' });
+  const title = ar ? 'تسجيل طلب غير مجاب — اختر العميل' : 'Log an unanswered request — pick the client';
+  if (!(await dialog(page).first().textContent()).includes(title)) throw new Error(`${label}: the pop-up is not titled «${title}»`);
+  await checkBasics(page, label, width, 0);
+  if (!ar) { console.log(`ok ${label}: English, the standard pop-up`); return; }
+  // P4.2: the client is found by a phone typed with the local zero, in the search picker.
+  await dialog(page).getByRole('button', { name: /العميل/ }).first().click();
+  const search = page.getByRole('combobox', { name: 'ابحث في العميل' });
+  await search.waitFor({ state: 'visible' });
+  await search.fill('0550000204');
+  await page.getByRole('option', { name: /خالد الدوسري/ }).waitFor({ state: 'visible' });
+  if (await page.getByRole('option').count() !== 1) throw new Error(`${label}: the phone search found ${await page.getByRole('option').count()} clients`);
+  await checkBasics(page, `${label}-picker`, width, 0);
+  await page.getByRole('option', { name: /خالد الدوسري/ }).click();
+  // The chosen client opens the existing request form (LogUnansweredRequestModal), which is not part of this check.
+  await page.getByText(title).waitFor({ state: 'detached' });
+  console.log(`ok ${label}: the client step is a standard pop-up with the search picker; a phone with the local zero finds the client, who opens the request form`);
+}
+
 const STATES = ['loading', 'empty', 'failed', 'no-access'];
 async function checkStatus(page, origin, width, status) {
   const label = `salesreports-collections-${width}-${status}`;
@@ -408,6 +431,7 @@ async function main() {
       await checkRoles(page, server.origin, width);
       await checkReminders(page, server.origin, width);
       for (const status of STATES) await checkStatus(page, server.origin, width, status);
+      for (const lang of ['ar', 'en']) await checkLogRequest(page, server.origin, width, lang);
     }
     if (errors.length) throw new Error(`the page threw: ${errors.slice(0, 3).join(' | ')}`);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);

@@ -172,3 +172,24 @@ export function buildCollectionsFixture(options: CollectionsFixtureOptions = {})
   };
   return { api, calls, people };
 }
+
+/** The clients the Sales tools «تسجيل طلب غير مجاب» picks from (sample names and numbers only). */
+export function sampleClientsStore() {
+  const model = {
+    id: 'model-clients', name: 'clients', label_ar: 'العملاء', label_en: 'Clients',
+    schema: { sections: [{ id: 's1', title_ar: 'العميل', title_en: 'Client', fields: [
+      { id: 'f1', name: 'client_name', type: 'text', label_ar: 'الاسم', label_en: 'Name' },
+      { id: 'f2', name: 'phone_number', type: 'phone', label_ar: 'الجوال', label_en: 'Phone' },
+    ] }] },
+  };
+  const client = (id: string, name: string, phone: string) => ({ id, model_id: model.id, created_at: '2026-11-01T09:00:00Z', updated_at: '2026-11-01T09:00:00Z', version: 1,
+    data: { client_name: name, phone_number: phone } });
+  return {
+    models: [model],
+    records: { [model.id]: [
+      client('c1', 'سارة القحطاني (تجربة)', '+966550000201'),
+      client('c3', 'نورة الشهري (تجربة)', '+966550000203'),
+      client('c4', 'خالد الدوسري (تجربة)', '+966550000204'),
+    ] },
+  };
+}

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Clock3, Search, X } from 'lucide-react';
+import { useAppStore } from '@/stores/appStore';
 import { Button, IconButton } from './Button';
+import { purgeLegacyRecentChoices, readRecentChoices, recentStorageKey, rememberRecentChoice } from './drafts';
 import { FailureBanner } from './FailureBanner';
 import { standardDirection, useStandardLanguage } from './language';
 import { PickerPanel, PickerTrigger } from './PickerPanel';
@@ -21,7 +23,13 @@ export interface SearchPickerProps {
   options: SearchOption[];
   value: string;
   onChange: (value: string, option: SearchOption) => void;
-  recentKey: string;
+  /**
+   * Turns on "Recent choices" under this key, kept per company and per signed-in person and wiped at sign-out.
+   * Leave it out (or set noRecent) where the choices themselves are sensitive.
+   */
+  recentKey?: string;
+  /** Never shows or stores recent choices, even when recentKey is set. */
+  noRecent?: boolean;
   valueLabel?: string;
   placeholder?: string;
   searchPlaceholder?: string;
@@ -43,24 +51,13 @@ interface SearchFailure {
 
 const ROW_LIMIT = 50;
 
-function readRecent(recentKey: string) {
-  try {
-    const stored = window.localStorage.getItem(`standard-search:${recentKey}`);
-    const parsed: unknown = stored ? JSON.parse(stored) : [];
-    return Array.isArray(parsed)
-      ? [...new Set(parsed.filter((value): value is string => typeof value === 'string'))].slice(0, 5)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 export function SearchPicker({
   label,
   options,
   value,
   onChange,
   recentKey,
+  noRecent = false,
   valueLabel,
   placeholder,
   searchPlaceholder,
@@ -69,6 +66,9 @@ export function SearchPicker({
   onCreate,
 }: SearchPickerProps) {
   const language = useStandardLanguage();
+  // Keyed on the signed-in auth user, as drafts are: nothing is kept for a signed-out device or shown to another person.
+  const userId = useAppStore((state) => state.authUid);
+  const recentStorage = noRecent || !recentKey ? null : recentStorageKey(userId, recentKey);
   const id = useId();
   const listboxId = `${id}-listbox`;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -132,6 +132,10 @@ export function SearchPicker({
   }, [language, open, query, searchVersion, serverSearch]);
 
   useEffect(() => {
+    purgeLegacyRecentChoices();
+  }, []);
+
+  useEffect(() => {
     const active = activeRow?.id;
     if (!active || typeof document === 'undefined') return;
     document.getElementById(active)?.scrollIntoView({ block: 'nearest' });
@@ -139,20 +143,15 @@ export function SearchPicker({
 
   const openPicker = () => {
     setQuery('');
-    setRecent(readRecent(recentKey));
+    setRecent(readRecentChoices(recentStorage));
     setActiveId('');
     setCreateFailure(null);
     setSearchFailure(null);
     setOpen(true);
   };
   const remember = (optionValue: string) => {
-    const next = [optionValue, ...recent.filter((item) => item !== optionValue)].slice(0, 5);
-    setRecent(next);
-    try {
-      window.localStorage.setItem(`standard-search:${recentKey}`, JSON.stringify(next));
-    } catch {
-      return;
-    }
+    if (!recentStorage) return;
+    setRecent(rememberRecentChoice(recentStorage, recent, optionValue));
   };
   const choose = (option: SearchOption) => {
     onChange(option.value, option);

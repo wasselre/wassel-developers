@@ -1,17 +1,36 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearAllStandardDrafts, recentStorageKey, resetLegacyRecentPurgeForTests } from './drafts';
 import { PickerTrigger } from './PickerPanel';
 import { SearchPicker, type SearchOption } from './SearchPicker';
 
+const user = vi.hoisted(() => ({ id: 'user-1' as string | null }));
 vi.mock('@/stores/appStore', () => ({
-  useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: 'ar' }),
+  useAppStore: (selector: (state: { language: string; authUid: string | null }) => unknown) => selector({ language: 'ar', authUid: user.id }),
 }));
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    values,
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
+    removeItem: (key: string) => { values.delete(key); },
+    key: (index: number) => [...values.keys()][index] ?? null,
+    get length() { return values.size; },
+  };
+}
+
+const optionIds = () => renderer!.root.findAllByProps({ role: 'option' }).map((node) => String(node.props.id));
+const openPanel = () => act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
+const chooseOption = (index: number) => act(async () => { renderer!.root.findAllByProps({ role: 'option' })[index]!.props.onClick(); });
 
 let renderer: ReactTestRenderer | null = null;
 const options: SearchOption[] = Array.from({ length: 55 }, (_, index) => ({ value: `${index}`, label: `مشروع ${index}` }));
 
 beforeEach(() => {
+  user.id = 'user-1';
   vi.stubGlobal('window', {
     ...globalThis,
     matchMedia: () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }),
@@ -49,8 +68,8 @@ describe('SearchPicker', () => {
   });
 
   it('deduplicates stored recent choices and their ordinary rows', async () => {
-    const storage = new Map([['standard-search:recent', JSON.stringify(['1', '1', '2'])]]);
-    Object.assign(window, { localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } });
+    const storage = memoryStorage({ [recentStorageKey('user-1', 'recent')!]: JSON.stringify(['1', '1', '2']) });
+    Object.assign(window, { localStorage: storage });
     await act(async () => { renderer = create(<SearchPicker label="المشروع" options={options.slice(0, 3)} value="" onChange={() => undefined} recentKey="recent" />); });
     await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
     const markup = JSON.stringify(renderer!.toJSON());
@@ -93,5 +112,75 @@ describe('SearchPicker', () => {
     expect(renderer!.root.findByProps({ className: 'standard-failure-banner' }).props.role).toBe('alert');
     expect(input().props.value).toBe('مشروع جديد');
     expect(JSON.stringify(renderer!.toJSON())).not.toContain('private details');
+  });
+
+  describe('recent choices', () => {
+    beforeEach(() => resetLegacyRecentPurgeForTests());
+
+    it('keeps them per company and person, so another person sees none', async () => {
+      const storage = memoryStorage();
+      Object.assign(window, { localStorage: storage });
+      await act(async () => { renderer = create(<SearchPicker label="نوع الإجازة" options={options.slice(0, 3)} value="" onChange={() => undefined} recentKey="leave-type" />); });
+      await openPanel();
+      await chooseOption(2);
+      expect(recentStorageKey('user-1', 'leave-type')).toMatch(/^wassel-developers:[^:]+:user-1:standard-recent:leave-type$/);
+      expect(JSON.parse(storage.values.get(recentStorageKey('user-1', 'leave-type')!)!)).toEqual(['2']);
+      expect([...storage.values.keys()].some((key) => key.startsWith('standard-search:'))).toBe(false);
+      act(() => renderer!.unmount());
+
+      user.id = 'user-2';
+      await act(async () => { renderer = create(<SearchPicker label="نوع الإجازة" options={options.slice(0, 3)} value="" onChange={() => undefined} recentKey="leave-type" />); });
+      await openPanel();
+      expect(JSON.stringify(renderer!.toJSON())).not.toContain('آخر ما اخترت');
+      expect(optionIds().some((id) => id.includes('-recent-'))).toBe(false);
+    });
+
+    it('keeps nothing while nobody is signed in', async () => {
+      user.id = null;
+      const storage = memoryStorage();
+      Object.assign(window, { localStorage: storage });
+      await act(async () => { renderer = create(<SearchPicker label="المشروع" options={options.slice(0, 3)} value="" onChange={() => undefined} recentKey="signed-out" />); });
+      await openPanel();
+      await chooseOption(1);
+      expect(storage.setItem).not.toHaveBeenCalled();
+    });
+
+    it('are cleared at sign-out with the drafts', async () => {
+      const storage = memoryStorage({
+        [recentStorageKey('user-1', 'leave-type')!]: JSON.stringify(['1']),
+        [recentStorageKey('user-2', 'quick-visit-client')!]: JSON.stringify(['2']),
+        'wassel-developers:other:keep': 'kept',
+      });
+      Object.assign(window, { localStorage: storage });
+      clearAllStandardDrafts();
+      expect([...storage.values.keys()]).toEqual(['wassel-developers:other:keep']);
+    });
+
+    it('writes and shows nothing with noRecent, or without a recentKey', async () => {
+      const storage = memoryStorage({ [recentStorageKey('user-1', 'leave-type')!]: JSON.stringify(['1']) });
+      Object.assign(window, { localStorage: storage });
+      await act(async () => { renderer = create(<SearchPicker label="نوع الإجازة" options={options.slice(0, 3)} value="" onChange={() => undefined} recentKey="leave-type" noRecent />); });
+      await openPanel();
+      expect(JSON.stringify(renderer!.toJSON())).not.toContain('آخر ما اخترت');
+      await chooseOption(2);
+      act(() => renderer!.unmount());
+      await act(async () => { renderer = create(<SearchPicker label="نوع الإجازة" options={options.slice(0, 3)} value="" onChange={() => undefined} />); });
+      await openPanel();
+      await chooseOption(0);
+      expect(storage.setItem).not.toHaveBeenCalled();
+      expect(JSON.parse(storage.values.get(recentStorageKey('user-1', 'leave-type')!)!)).toEqual(['1']);
+    });
+
+    it('removes the old unscoped keys on first load', async () => {
+      const scoped = recentStorageKey('user-1', 'leave-type')!;
+      const storage = memoryStorage({
+        'standard-search:quick-visit-client': JSON.stringify(['client-id']),
+        'standard-search:hr-leave-type': JSON.stringify(['sick']),
+        [scoped]: JSON.stringify(['1']),
+      });
+      Object.assign(window, { localStorage: storage });
+      await act(async () => { renderer = create(<SearchPicker label="المشروع" options={options.slice(0, 3)} value="" onChange={() => undefined} recentKey="leave-type" />); });
+      expect([...storage.values.keys()]).toEqual([scoped]);
+    });
   });
 });

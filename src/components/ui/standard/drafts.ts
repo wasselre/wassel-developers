@@ -6,6 +6,10 @@ export const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MARKER = ':standard-draft:';
 /** Drafts written before keys were scoped (batch 3, round 0). */
 const LEGACY_PREFIX = 'standard-draft:';
+const RECENT_MARKER = ':standard-recent:';
+/** SearchPicker recent choices written before they were scoped to the person (shared fixes, 2026-11-12). */
+const LEGACY_RECENT_PREFIX = 'standard-search:';
+const RECENT_LIMIT = 5;
 
 export interface StoredDraft<T> {
   savedAt: number;
@@ -80,18 +84,73 @@ export function writeDraft<T>(storageKey: string, value: T, baseVersion: string 
   }
 }
 
-/** Removes every standard draft on this device; called at sign-out so a shared device keeps no client data. */
-export function clearAllStandardDrafts() {
+function removeKeys(matches: (key: string) => boolean) {
   const store = storage();
   if (!store) return;
   try {
     const keys: string[] = [];
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index);
-      if (key && (key.includes(MARKER) || key.startsWith(LEGACY_PREFIX))) keys.push(key);
+      if (key && matches(key)) keys.push(key);
     }
     keys.forEach((key) => store.removeItem(key));
   } catch {
     return;
   }
+}
+
+/**
+ * `wassel-developers:<company project ref>:<userId>:standard-recent:<key>`, the same per-company, per-person namespace
+ * as drafts. Null while nobody is signed in: recent choices are never kept for a signed-out device.
+ */
+export function recentStorageKey(userId: string | null | undefined, key: string) {
+  return userId ? `${CACHE_NAMESPACE}${userId}${RECENT_MARKER}${key}` : null;
+}
+
+export function readRecentChoices(storageKey: string | null): string[] {
+  if (!storageKey) return [];
+  try {
+    const stored = storage()?.getItem(storageKey);
+    const parsed: unknown = stored ? JSON.parse(stored) : [];
+    return Array.isArray(parsed)
+      ? [...new Set(parsed.filter((value): value is string => typeof value === 'string'))].slice(0, RECENT_LIMIT)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Puts value first in the person's recent choices and returns the new list; writes nothing without a key. */
+export function rememberRecentChoice(storageKey: string | null, current: string[], value: string) {
+  const next = [value, ...current.filter((item) => item !== value)].slice(0, RECENT_LIMIT);
+  if (!storageKey) return next;
+  try {
+    storage()?.setItem(storageKey, JSON.stringify(next));
+  } catch {
+    return next;
+  }
+  return next;
+}
+
+let legacyRecentsPurged = false;
+
+/** Once per page load: drops the unscoped `standard-search:*` recent choices older builds left on the device. */
+export function purgeLegacyRecentChoices() {
+  if (legacyRecentsPurged) return;
+  legacyRecentsPurged = true;
+  removeKeys((key) => key.startsWith(LEGACY_RECENT_PREFIX));
+}
+
+/** Test hook: lets the once-per-load purge run again. */
+export function resetLegacyRecentPurgeForTests() {
+  legacyRecentsPurged = false;
+}
+
+/**
+ * Removes every standard draft and recent choice on this device; called at sign-out and when the session ends, so a
+ * shared device keeps no client data or choices.
+ */
+export function clearAllStandardDrafts() {
+  removeKeys((key) => key.includes(MARKER) || key.startsWith(LEGACY_PREFIX)
+    || key.includes(RECENT_MARKER) || key.startsWith(LEGACY_RECENT_PREFIX));
 }

@@ -118,6 +118,7 @@ describe('MyClientsPage on the design standard (L1)', () => {
   it('keeps a rep to their own book: no «عملائي» chip, no person filter, no rep column', () => {
     const html = render();
     expect(html).not.toContain('>المستشار<');
+    expect(html).not.toContain('المستشار: ');
     expect(html).not.toMatch(/aria-pressed="false"[^>]*>عملائي</);
   });
 
@@ -125,7 +126,11 @@ describe('MyClientsPage on the design standard (L1)', () => {
     const html = render({ role: 'manager' });
     expect(html).toMatch(/<h1>عملائي <bdi[^>]*>90<\/bdi><\/h1>/);
     expect(html).toMatch(/aria-pressed="false"[^>]*>عملائي</);
-    expect(html).toContain('>المستشار<');
+    // UI-SI-05: on a computer the rep is named under the client, not in a column of its own, and the status sits under
+    // the stage, so the row's actions fit beside the side menu.
+    expect(html).toContain('المستشار: ');
+    expect(html).not.toContain('>المستشار<');
+    expect(html).not.toContain('>الحالة<');
   });
 
   it('reads the view, the chips and the sheet filters back from the URL (F5)', () => {

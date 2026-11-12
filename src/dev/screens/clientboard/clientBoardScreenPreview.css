@@ -29,6 +29,12 @@ body {
   padding: var(--standard-space-24) var(--standard-space-32);
 }
 
+/* ?frame=app: the app's 280 px side menu plus the shell's and the workspace's margins, so the page gets the same
+   width as in the app (972 px at 1366). */
+.design-board--computer.design-board--app .design-board__main {
+  padding-inline: calc(var(--standard-space-32) + 305px) calc(var(--standard-space-32) + 25px);
+}
+
 .design-board__destination {
   display: flex;
   flex-direction: column;

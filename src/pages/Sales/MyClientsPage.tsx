@@ -322,7 +322,7 @@ interface ClientRow extends DataRow {
   name: string;
   code: string | null;
   phone: string | null;
-  stage: DataStatus | null;
+  stage: StageName | null;
   nextAt: string | null;
   nextText: string | null;
   budget: number | null;
@@ -347,14 +347,25 @@ function outcomeLabel(result: string | null, isAr: boolean): string | null {
   return o ? (isAr ? o.label_ar : o.label_en) : result;
 }
 
-/** P12 as a chip: the step's name (or the stored stage when it says more), or the chip past the bar. */
-function stageStatus(view: ClientView, language: StandardLanguage): DataStatus | null {
-  if (!view.stage) return null;
-  const stage = stageFromClientStage(view.stage, language);
-  if (stage.kind === 'step') return { label: stage.caption ?? STEP_LABELS[language][stage.step], tone: 'sand' };
+/** A stage as the list shows it: its name, its tone, and (for a stored stage more specific than its step) the step. */
+type StageName = DataStatus & { step?: string };
+
+/**
+ * P12 as a chip: the step's name (or the stored stage when it says more), or the chip past the bar. RV-SI-4: the one
+ * source of a stage's name for the list and the board, so both layouts say the same words.
+ */
+export function stageName(stored: string | null | undefined, language: StandardLanguage, workspaceLabel?: string | null): StageName | null {
+  const value = (stored ?? '').trim();
+  if (!value) return null;
+  const stage = stageFromClientStage(value, language);
+  if (stage.kind === 'step') return { label: stage.caption ?? STEP_LABELS[language][stage.step], tone: 'sand', step: stage.caption ? STEP_LABELS[language][stage.step] : undefined };
   // A stage the standard does not know keeps the workspace's own label in the UI language.
-  if (stage.tone === 'quiet' && stage.label === view.stage.trim()) return { label: view.stageLabel ?? stage.label, tone: 'quiet' };
+  if (stage.tone === 'quiet' && stage.label === value) return { label: workspaceLabel ?? stage.label, tone: 'quiet' };
   return { label: stage.label, tone: stage.tone };
+}
+
+function stageStatus(view: ClientView, language: StandardLanguage): StageName | null {
+  return stageName(view.stage, language, view.stageLabel);
 }
 
 function budgetOf(view: ClientView): number | null {
@@ -697,19 +708,24 @@ export default function MyClientsPage() {
     // any other schema option is a leftover, shown only while someone is in it.
     const processStages = getSalesProcessConfig().stages;
     const processValues = new Set<string>(processStages.map((s) => s.value));
+    // RV-SI-4: a stage's name comes from stageName(), as in the list, for the columns and for the card's fact alike.
+    const named = (value: string, fallback: string) => stageName(value, language, fallback)?.label ?? fallback;
     const stageOptions = [
-      ...processStages.map((s) => ({ value: s.value as string, label: isAr ? s.label_ar : s.label_en })),
-      ...toOpts('client_stage').filter((o) => !processValues.has(o.value)).map((o) => ({ ...o, optional: true })),
+      ...processStages.map((s) => ({ value: s.value as string, label: named(s.value, isAr ? s.label_ar : s.label_en) })),
+      ...toOpts('client_stage').filter((o) => !processValues.has(o.value)).map((o) => ({ ...o, label: named(o.value, o.label), optional: true })),
     ];
+    const rows = visible.map((sc) => (sc.view.stage
+      ? { ...sc, view: { ...sc.view, stageLabel: named(sc.view.stage, sc.view.stageLabel ?? sc.view.stage) } }
+      : sc));
     return buildBoard(grouping, {
-      rows: visible,
+      rows,
       stageOptions,
       sourceOptions: toOpts('client_sources'),
       ...boardFacts,
       now,
       isAr,
     });
-  }, [layout, clientsModel, grouping, visible, boardFacts, now, isAr]);
+  }, [layout, clientsModel, grouping, visible, boardFacts, now, isAr, language]);
 
   // Project and unit names straight from their records (BW-4): a chip never shows an id, even when the scope
   // no longer holds a client with that project.
@@ -961,6 +977,8 @@ export default function MyClientsPage() {
           <span>{row.name}</span>
           {row.code && <Num className="text-sm font-medium text-brand-earth">{row.code}</Num>}
           {!narrow && row.phone && <bdi dir="ltr" className="whitespace-nowrap text-sm font-medium">{callTarget(row.phone)?.shown ?? formatPhone(row.phone)}</bdi>}
+          {/* UI-SI-05: a manager's computer table names the rep here rather than in its own column, so the actions fit. */}
+          {!narrow && showOwner && <span className="text-sm font-medium text-brand-earth">{t.columns.owner}: {row.owner}</span>}
         </span>
       ),
     },
@@ -969,8 +987,17 @@ export default function MyClientsPage() {
       label: t.columns.stage,
       kind: 'status',
       phone: 'chip',
-      // One line, so a longer stage name ("Visit appointment") never breaks out of its chip.
-      render: (row) => (row.stage ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{row.stage.label}</StatusChip></span> : <span>—</span>),
+      // One line, so a longer stage name ("Visit appointment") never breaks out of its chip. UI-SI-05: on a computer the
+      // status sits under it, so the row's actions fit beside the side menu at 1366.
+      // On a computer a stored stage more specific than its step shows the step as the chip and its own name under it,
+      // as the stage bar does (P12), so the longest English name never widens the table past the side menu.
+      render: (row) => (
+        <span className="flex flex-col items-start gap-1">
+          {row.stage ? <span className="whitespace-nowrap"><StatusChip tone={row.stage.tone}>{!narrow && row.stage.step ? row.stage.step : row.stage.label}</StatusChip></span> : <span>—</span>}
+          {!narrow && row.stage?.step && <span className="text-sm font-bold text-brand-shade">{row.stage.label}</span>}
+          {!narrow && row.status && <span className="text-sm font-medium text-brand-earth">{row.status}</span>}
+        </span>
+      ),
     },
     {
       key: 'next',
@@ -1008,8 +1035,8 @@ export default function MyClientsPage() {
     },
     // UI-7: the latest action is a card fact on a phone; the computer table leaves it out so the row fits 1300 px.
     ...(narrow ? [{ key: 'latest', label: t.columns.latest, kind: 'text' as const, phone: showOwner ? false as const : 'fact' as const }] : []),
-    { key: 'status', label: t.columns.status, kind: 'text', phone: false },
-    ...(showOwner ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span>{row.owner}</span> }] : []),
+    ...(narrow ? [{ key: 'status', label: t.columns.status, kind: 'text' as const, phone: false as const }] : []),
+    ...(showOwner && narrow ? [{ key: 'owner', label: t.columns.owner, kind: 'text' as const, phone: 'fact' as const, render: (row: ClientRow) => <span>{row.owner}</span> }] : []),
   ];
 
   const status: ScreenStatus = !initialized ? 'loading'

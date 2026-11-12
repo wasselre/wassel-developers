@@ -11,7 +11,11 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
-import { freePort } from '../check-design-rendered.mjs';
+import { freePort, openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+// DESIGN_PHONE_WIDTH tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=<rate> slows the page (openSteadyPage).
+const PHONE_WIDTH = Number(process.env.DESIGN_PHONE_WIDTH || 390);
+const isPhone = (width) => width < 768;
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-clientboard-preview.html';
@@ -75,6 +79,7 @@ async function open(page, origin, width, height, query) {
   await page.setViewportSize({ width, height });
   await page.goto(`${origin}${previewPath}${query}`, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
+  await settle(page, query);
 }
 
 /** One main button, tap sizes, no sideways scroll, contrast and no cut-off text, over the whole page. */
@@ -82,14 +87,14 @@ async function checkBasics(page, label, width, expectedMain) {
   const main = await page.locator('button[data-tone="main"]:visible').count();
   if (main !== expectedMain) throw new Error(`${label}: one-main-button found ${main}, expected ${expectedMain}`);
 
-  const minimum = width === 390 ? 44 : 40;
+  const minimum = isPhone(width) ? 44 : 40;
   const controls = await page.locator('button, a[href]').evaluateAll((elements) => elements.flatMap((element) => {
     const style = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
     if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
     return [{ label: element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName, width: rect.width, height: rect.height }];
   }));
-  const small = controls.filter((control) => control.height < minimum || (width === 390 && control.width < minimum));
+  const small = controls.filter((control) => control.height < minimum || (isPhone(width) && control.width < minimum));
   if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
 
   const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
@@ -217,7 +222,7 @@ async function checkBoardLook(page, label, lang, owner) {
 }
 
 async function checkReady(page, origin, width, height, role, lang) {
-  const phone = width === 390;
+  const phone = isPhone(width);
   const label = `clientboard-${width}-${role}-${lang}`;
   const words = WORDS[lang];
   await open(page, origin, width, height, `?role=${role}${lang === 'en' ? '&lang=en' : ''}`);
@@ -245,6 +250,62 @@ async function checkReady(page, origin, width, height, role, lang) {
   const groups = await page.locator('.client-board__actions').evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')));
   if (!groups.length || groups.some((name) => !name)) throw new Error(`${label}: card actions are not a named group`);
   console.log(`ok ${label}: ${look.columns} columns, ${look.cards} cards each with next step, owner ${role === 'manager' ? 'on every card' : 'left off (own board)'}, late column first with words, text ≥ 13 px (${look.texts} text nodes) and B1 colours on the board, one-main-button (1), tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.contrast} text nodes)`);
+}
+
+/**
+ * UI-SI-05: in the app a computer's list sits beside the 280 px side menu (972 px at 1366, ?frame=app). The table
+ * fits that room without sideways scrolling, and every row action is inside the table's box.
+ */
+async function checkListFits(page, origin, role, lang) {
+  const label = `clientboard-list-app-1366-${role}-${lang}`;
+  await open(page, origin, 1366, 900, `?role=${role}&layout=list&frame=app${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
+  const fit = await page.evaluate(() => {
+    const scroll = document.querySelector('.standard-data-list__table-scroll');
+    const box = scroll.getBoundingClientRect();
+    const outside = [...scroll.querySelectorAll('.standard-data-list__action')]
+      .map((action) => ({ name: action.getAttribute('aria-label') || action.textContent.trim(), rect: action.getBoundingClientRect() }))
+      .filter(({ rect }) => rect.width > 0 && (rect.left < box.left - 1 || rect.right > box.right + 1))
+      .map(({ name }) => name);
+    return { scroll: scroll.scrollWidth, room: scroll.clientWidth, width: Math.round(box.width), actions: scroll.querySelectorAll('.standard-data-list__action').length, outside };
+  });
+  if (fit.width > 980) throw new Error(`${label}: the preview did not give the list the app's room (${fit.width} px)`);
+  if (fit.scroll > fit.room + 1) throw new Error(`${label}: the table scrolls sideways (${fit.scroll}/${fit.room})`);
+  if (!fit.actions || fit.outside.length) throw new Error(`${label}: row actions past the table's edge: ${[...new Set(fit.outside)].slice(0, 4).join(', ')}`);
+  const basics = await checkBasics(page, label, 1366, 1);
+  console.log(`ok ${label}: the table fits ${fit.room} px beside the side menu (${fit.scroll}/${fit.room}), all ${fit.actions} row actions inside it, tap-size (${basics.controls}), contrast (${basics.contrast} text nodes)`);
+}
+
+/** RV-SI-4: the list and the board name each client's stage in the same words (one source, stageName). */
+async function checkStageNames(page, origin, lang) {
+  const label = `clientboard-stage-names-${lang}`;
+  const query = `?role=manager${lang === 'en' ? '&lang=en' : ''}`;
+  await open(page, origin, 1366, 900, `${query}&layout=list`);
+  await page.locator('.standard-data-list__table tbody tr').first().waitFor({ state: 'visible' });
+  // The list's stage cell: the stored stage's own name under its step, or the chip alone.
+  const list = await page.locator('.standard-data-list__table tbody tr').evaluateAll((rows) => Object.fromEntries(rows.map((row) => {
+    const name = row.querySelector('.standard-data-list__row-open span span')?.textContent.trim() ?? '';
+    const cell = row.children[1];
+    const own = cell.querySelector('.font-bold');
+    return [name, (own ?? cell.querySelector('.standard-status-chip'))?.textContent.trim() ?? '—'];
+  })));
+  await open(page, origin, 1366, 900, `${query}&layout=board&group=action`);
+  await page.locator('.client-board__card').first().waitFor({ state: 'visible' });
+  const board = await page.locator('.client-board__card').evaluateAll((cards) => cards.map((card) => {
+    const facts = [...card.querySelectorAll('.client-board__fact')].map((el) => el.textContent.trim());
+    return [card.querySelector('.client-board__open')?.textContent.trim() ?? '', facts];
+  }));
+  let compared = 0;
+  const differ = [];
+  for (const [name, facts] of board) {
+    const stage = list[name];
+    if (!stage || stage === '—') continue;
+    compared += 1;
+    if (!facts.some((fact) => fact === stage || fact.startsWith(`${stage} · `))) differ.push(`${name}: list «${stage}», board «${facts.join(' | ')}»`);
+  }
+  if (compared < 5) throw new Error(`${label}: only ${compared} clients compared between the list and the board`);
+  if (differ.length) throw new Error(`${label}: the stage names differ: ${differ.slice(0, 3).join('; ')}`);
+  console.log(`ok ${label}: ${compared} clients carry the same stage name in the list and on the board`);
 }
 
 const cardNamed = (page, name) => page.locator('.client-board__card').filter({ has: page.locator('.client-board__open', { hasText: new RegExp(`^${name}$`) }) });
@@ -394,13 +455,14 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    const page = await browser.newPage();
+    // Reduced motion and the optional CPU throttle (DESIGN_CPU_THROTTLE); open() waits until nothing moves.
+    const { page } = await openSteadyPage(browser);
     page.on('request', (request) => {
       const target = new URL(request.url());
       if (!['http:', 'https:'].includes(target.protocol)) return;
       if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
     });
-    for (const [width, height] of [[390, 844], [1366, 900]]) {
+    for (const [width, height] of [[PHONE_WIDTH, 844], [1366, 900]]) {
       for (const lang of ['ar', 'en']) {
         for (const role of ['agent', 'manager']) await checkReady(page, server.origin, width, height, role, lang);
         for (const status of Object.keys(STATUSES)) await checkStatus(page, server.origin, width, height, status, lang);
@@ -409,6 +471,8 @@ async function main() {
     for (const lang of ['ar', 'en']) {
       await checkFlows(page, server.origin, lang);
       await checkColumns(page, server.origin, lang);
+      for (const role of ['agent', 'manager']) await checkListFits(page, server.origin, role, lang);
+      await checkStageNames(page, server.origin, lang);
     }
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok clients board preview: no request to another origin, /api or /rest');

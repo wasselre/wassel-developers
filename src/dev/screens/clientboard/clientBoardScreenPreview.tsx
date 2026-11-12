@@ -33,6 +33,9 @@ const role: ScreenRole = params.get('role') === 'manager' ? 'manager' : 'agent';
 const statuses: ScreenFixtureStatus[] = ['loading', 'empty', 'failed', 'no-access'];
 const status: ScreenFixtureStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
+/** ?layout=list: the list layout instead of the board; ?frame=app: the room the app's side menu leaves (UI-SI-05). */
+const layout = params.get('layout') === 'list' ? 'list' : 'board';
+const appFrame = params.get('frame') === 'app';
 const groups = ['action', 'stage', 'project', 'rep', 'source', 'budget', 'age'];
 const group = groups.find((value) => value === params.get('group')) ?? 'action';
 
@@ -52,7 +55,7 @@ window.WebSocket = class {
 
 // The page's own remembered choices (MyClientsPage LAYOUT_KEY, GROUPING_KEY): the board, grouped as asked.
 try {
-  window.localStorage.setItem('sales_clients_layout', 'board');
+  window.localStorage.setItem('sales_clients_layout', layout);
   window.localStorage.setItem('sales_clients_board_grouping', group);
 } catch {
   /* storage blocked: the page falls back to the list */
@@ -122,7 +125,7 @@ function Preview() {
   }, [lang]);
   return (
     <BrowserRouter basename={BASE}>
-      <div className={`design-board design-board--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-role={role} data-status={status}>
+      <div className={`design-board design-board--${narrow ? 'phone' : 'computer'}${appFrame ? ' design-board--app' : ''}`} dir={standardDirection(lang)} lang={lang} data-role={role} data-status={status}>
         <p className="design-board__note">
           {lang === 'ar'
             ? `معاينة محلية · بيانات تجريبية · ${role === 'manager' ? 'مدير' : 'مستشار'} · لا اتصال بالشبكة`

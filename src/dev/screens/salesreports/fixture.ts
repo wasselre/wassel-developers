@@ -193,3 +193,35 @@ export function sampleClientsStore() {
     ] },
   };
 }
+
+/** Sample records for «نتائج المبيعات» (SalesReportPanel): made-up clients, follow-ups, appointments, visits, sales. */
+export function sampleSalesData(now = new Date()) {
+  const at = (days: number) => new Date(now.getTime() + days * 86_400_000).toISOString();
+  const row = (id: string, data: Record<string, unknown>) => ({ id, model_id: 'sample', created_at: '', updated_at: '', data });
+  const stages = ['جديد', 'مهتم', 'موعد', 'زيارة', 'خاسر', 'غير مؤهل', 'طلب غير مجاب'];
+  const clients = Array.from({ length: 140 }, (_, i) => row(`c${i}`, {
+    client_name: `عميل تجريبي ${i + 1}`, client_stage: stages[i % stages.length], client_sources: [i % 2 ? 'واتساب' : 'إعلان'],
+    client_owner: i % 5 === 0 ? null : i % 2 ? 'rep-a' : 'rep-b', lost_reason: i % 7 === 4 ? 'السعر' : null, client_status: i % 7 === 5 ? 'لا يملك ميزانية' : null,
+  }));
+  return {
+    names: { 'rep-a': 'منى (تجربة)', 'rep-b': 'فيصل (تجربة)' } as Record<string, string>,
+    projects: { p1: 'مشروع تجريبي الأول', p2: 'مشروع تجريبي الثاني' } as Record<string, string>,
+    data: {
+      clients,
+      followups: [
+        row('f1', { client_id: 'c1', sales_rep: 'rep-a', followup_status: 'completed', scheduled_datetime: at(-6), actual_datetime: at(-6.5) }),
+        row('f2', { client_id: 'c2', sales_rep: 'rep-b', followup_status: 'completed', scheduled_datetime: at(-5), actual_datetime: at(-3) }),
+        row('f3', { client_id: 'c3', sales_rep: 'rep-a', followup_status: 'pending', scheduled_datetime: at(-2) }),
+      ],
+      appointments: [row('a1', { client_id: 'c2', appointment_status: 'confirmed', appointment_date: at(2), project_id: 'p1', sales_rep: 'rep-b' })],
+      visits: [
+        row('v1', { client_id: 'c3', scheduled_datetime: at(-4), sales_representative: 'rep-a', visit_result: 'interested', project_id: 'p1' }),
+        row('v2', { client_id: 'c4', scheduled_datetime: at(-1), sales_representative: 'rep-b', visit_result: 'considering', project_id: 'p2' }),
+      ],
+      reservations: [
+        row('r1', { client_id: 'c3', reservation_status: 'sold', sold_at: at(-3), agreed_price: 1_340_000, sales_rep: 'rep-a', project_id: 'p1' }),
+        row('r2', { client_id: 'c4', reservation_status: 'confirmed', confirmed_at: at(-1), expires_at: at(10), sales_rep: 'rep-b', project_id: 'p2' }),
+      ],
+    },
+  };
+}

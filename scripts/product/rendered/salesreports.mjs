@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /*
- * Rendered check for Sales «التحصيل» (CollectionsPage) on the design standard, on sample data only. Starts its own
+ * Rendered check for Sales «التحصيل» (CollectionsPage), the Sales tools «تسجيل طلب غير مجاب» client step and the
+ * home page's «نتائج المبيعات» (SalesReportPanel) on the design standard, on sample data only. Starts its own
  * Vite on a free port bound to 127.0.0.1, opens design-standard-salesreports-preview.html at 390×844 and 1366×900
  * (DESIGN_WIDTHS overrides, e.g. "360") in Arabic and English, and checks: one main button per state, tap sizes (44 on
  * a phone, 40 on a computer), no sideways scroll, contrast, no cut-off text, no browser dropdown or date box, no
  * Arabic-Indic digits, no request to another origin, /api or /rest, and the key flows (overdue first with how late,
  * the windows as saved views kept in the address, search over the loaded rows and its note, project filter, recording
  * a payment through its pop-up with Arabic-Indic digits and a receipt, the pinned line after it, refusals in plain
- * words, «عرض المزيد» from the server, roles, the reminders line and the five states). Exits 1 on failure.
+ * words, «عرض المزيد» from the server, roles, the reminders line and the five states; the client step's search
+ * picker; the sales results' counters, filters, date pickers and drill-down pop-up). Exits 1 on failure.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -157,12 +159,12 @@ async function checkBasics(page, label, width, expectedMain) {
     return { checked, failures };
   });
   if (contrast.failures.length) throw new Error(`${label}: contrast or size ${JSON.stringify(contrast.failures.slice(0, 5))}`);
-  const cut = await page.locator('.standard-status-chip, .standard-button, .coll-std__counter-value, .coll-std__counter-label, .standard-data-list__card-title, .standard-data-list__card-fact, .standard-page-top h1').evaluateAll((elements) => elements
+  const cut = await page.locator('.standard-status-chip, .standard-button, .coll-std__counter-value, .coll-std__counter-label, .sr-std__counter-value, .sr-std__figure, .standard-data-list__card-title, .standard-data-list__card-fact, .standard-page-top h1').evaluateAll((elements) => elements
     .filter((element) => {
       const rect = element.getBoundingClientRect();
       if (rect.width === 0) return false;
       // C6: a chip or fact is measured against its own cell (a fact, a table cell), not the whole card.
-      const box = (element.parentElement?.closest('.standard-data-list__card-fact, td, .coll-std__counter, .standard-data-list__card, .standard-overlay__surface') ?? document.body).getBoundingClientRect();
+      const box = (element.parentElement?.closest('.standard-data-list__card-fact, td, .coll-std__counter, .sr-std__counter, .sr-std__line, .sr-std__stage, .standard-data-list__card, .standard-overlay__surface') ?? document.body).getBoundingClientRect();
       return element.scrollWidth > element.clientWidth + 1 || rect.left < box.left - 1 || rect.right > box.right + 1;
     })
     .map((element) => element.textContent.trim().slice(0, 40)));
@@ -379,6 +381,61 @@ async function checkLogRequest(page, origin, width, lang) {
   console.log(`ok ${label}: the client step is a standard pop-up with the search picker; a phone with the local zero finds the client, who opens the request form`);
 }
 
+async function checkSalesResults(page, origin, width, lang) {
+  const phone = width < 768;
+  const ar = lang === 'ar';
+  const label = `salesreports-sales-results-${width}-${lang}`;
+  await open(page, origin, width, `?screen=sales-results${ar ? '' : '&lang=en'}`);
+  await page.locator('.sr-std__counters').waitFor({ state: 'visible' });
+  const basics = await checkBasics(page, label, width, 0);
+  if (phone ? !await page.locator('.sr-std__rep-card').count() : !await page.locator('.sr-std__table').count()) throw new Error(`${label}: the people are not ${phone ? 'cards' : 'a table'}`);
+  if (!ar) {
+    for (const text of ['Sales outcomes & client progress', 'Active clients', 'Salesperson performance', 'SAR 1,340,000', 'All time · Clear filters']) {
+      if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
+    }
+    console.log(`ok ${label}: English, ${basics}`);
+    return;
+  }
+  const counter = (name) => page.locator('.sr-std__counter').filter({ hasText: name });
+  if (!(await counter('عملاء نشطون').textContent()).includes('100')) throw new Error(`${label}: active clients is not 100`);
+  if (!(await page.locator('body').textContent()).includes('1,340,000 ريال')) throw new Error(`${label}: the sales value is not written in riyals`);
+  // A rep filter from the buttons recounts the figures.
+  await page.getByRole('radio', { name: 'منى (تجربة)' }).or(page.getByRole('button', { name: 'منى (تجربة)', exact: true })).first().click();
+  await page.waitForFunction(() => document.querySelector('.sr-std__counter .sr-std__counter-value')?.textContent?.trim() === '40');
+  await page.getByRole('button', { name: 'كل الفترات · مسح المرشحات', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.sr-std__counter .sr-std__counter-value')?.textContent?.trim() === '100');
+  // The date filter is the standard picker: «اليوم» at both ends keeps only today's events (no visit today).
+  for (const end of ['من', 'إلى']) {
+    await page.locator('.standard-date-picker').filter({ hasText: end }).first().locator('.standard-picker-trigger').click();
+    const today = page.locator('.standard-date-choices__quick button').filter({ hasText: /^اليوم$/ }).first();
+    await today.waitFor({ state: 'visible' });
+    await today.click();
+    await today.waitFor({ state: 'detached' });
+  }
+  await page.waitForFunction(() => [...document.querySelectorAll('.sr-std__counter')].find((c) => c.textContent.includes('زيارات مسجلة'))?.querySelector('.sr-std__counter-value')?.textContent?.trim() === '0');
+  await checkBasics(page, `${label}-dated`, width, 0);
+  await page.getByRole('button', { name: 'كل الفترات · مسح المرشحات', exact: true }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.sr-std__counter')].find((c) => c.textContent.includes('زيارات مسجلة'))?.querySelector('.sr-std__counter-value')?.textContent?.trim() === '2');
+  // Drill-down: a counter opens its records in the standard pop-up, searchable and paged by 50.
+  await counter('عملاء نشطون').click();
+  await dialog(page).waitFor({ state: 'visible' });
+  if (!(await dialog(page).textContent()).includes('عملاء نشطون · 100')) throw new Error(`${label}: the drill-down title`);
+  if (await dialog(page).locator('.sr-std__drill-row').count() !== 50) throw new Error(`${label}: the first page is not 50 rows`);
+  await checkBasics(page, `${label}-drill`, width, 0);
+  await dialog(page).getByRole('button', { name: 'التالي', exact: true }).click();
+  await dialog(page).getByText('2 / 2').waitFor({ state: 'visible' });
+  await dialog(page).getByLabel('بحث في كل النتائج').fill('عميل تجريبي 13');
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] .sr-std__drill-row').length >= 1 && document.querySelectorAll('[role="dialog"] .sr-std__drill-row').length <= 11);
+  await dialog(page).getByRole('button', { name: 'إغلاق', exact: true }).first().click();
+  await dialog(page).waitFor({ state: 'detached' });
+  // A figure in a section opens its records, and a record opens its page.
+  await page.getByRole('button', { name: 'زيارات مسجلة: 2' }).or(counter('زيارات مسجلة')).first().click();
+  await dialog(page).locator('.sr-std__drill-row').first().waitFor({ state: 'visible' });
+  await dialog(page).locator('.sr-std__drill-row').filter({ hasText: 'عميل تجريبي 5' }).click();
+  await page.waitForFunction(() => window.location.pathname === '/model/visits/v2');
+  console.log(`ok ${label}: ${phone ? 'cards' : 'table'} for people, ${basics}; counters, riyals, a rep filter recounts and clearing restores, the standard date picker, the drill-down pop-up (50 a page, next page, search) and a record opening its page`);
+}
+
 const STATES = ['loading', 'empty', 'failed', 'no-access'];
 async function checkStatus(page, origin, width, status) {
   const label = `salesreports-collections-${width}-${status}`;
@@ -402,7 +459,7 @@ async function checkStatus(page, origin, width, status) {
 async function main() {
   const executablePath = browserExecutable();
   if (!executablePath) {
-    const message = 'SKIPPED Sales collections rendered checks: no installed Chromium or Edge browser found';
+    const message = 'SKIPPED Sales collections and reports rendered checks: no installed Chromium or Edge browser found';
     if (process.env.CI) throw new Error(message);
     console.log(message);
     return;
@@ -432,11 +489,12 @@ async function main() {
       await checkReminders(page, server.origin, width);
       for (const status of STATES) await checkStatus(page, server.origin, width, status);
       for (const lang of ['ar', 'en']) await checkLogRequest(page, server.origin, width, lang);
+      for (const lang of ['ar', 'en']) await checkSalesResults(page, server.origin, width, lang);
     }
     if (errors.length) throw new Error(`the page threw: ${errors.slice(0, 3).join(' | ')}`);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok salesreports preview: no request to another origin, /api or /rest');
-    console.log('Sales collections rendered checks passed.');
+    console.log('Sales collections and reports rendered checks passed.');
   } finally {
     if (browser) await browser.close();
     if (child) child.kill('SIGTERM');
@@ -445,7 +503,7 @@ async function main() {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   main().catch((error) => {
-    console.error(`FAIL Sales collections rendered checks: ${error.stack || error.message}`);
+    console.error(`FAIL Sales collections and reports rendered checks: ${error.stack || error.message}`);
     process.exitCode = 1;
   });
 }

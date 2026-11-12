@@ -5,8 +5,10 @@ import { CollectionsApiContext } from '@/lib/commerce/collections';
 import { useAccessStore } from '@/lib/access/useAccess';
 import CollectionsPage from '@/pages/Sales/Collections/CollectionsPage';
 import LogRequestFlow from '@/pages/Sales/requests/LogRequestFlow';
+import { SalesReportPanel } from '@/pages/Sales/salesReports/SalesReports';
+import type { SalesData } from '@/pages/Sales/salesReports/metrics';
 import { useAppStore } from '@/stores/appStore';
-import { ME, buildCollectionsFixture, sampleClientsStore, previewAccess, type CollectionsRole, type CollectionsStatus, type ReminderCase } from './fixture';
+import { ME, buildCollectionsFixture, sampleClientsStore, sampleSalesData, previewAccess, type CollectionsRole, type CollectionsStatus, type ReminderCase } from './fixture';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/components/ui/standard/tokens.css';
@@ -18,7 +20,8 @@ if (!import.meta.env.DEV) throw new Error('The Sales collections and reports des
 
 /*
  * The real Sales «التحصيل» (CollectionsPage) on labelled sample data.
- *   ?screen=collections|log-request              «التحصيل» (default) or the Sales tools «تسجيل طلب غير مجاب» client step
+ *   ?screen=collections|log-request              «التحصيل» (default), the Sales tools «تسجيل طلب غير مجاب» client step,
+ *                                                sales-results = the home page's «نتائج المبيعات» (SalesReportPanel)
  *   ?status=loading|empty|failed|no-access       the other states (S1–S4)
  *   ?role=manager|agent|viewer|rules             what the person may do (manager by default):
  *                                                agent = own instalments, records payments, no deals;
@@ -63,6 +66,11 @@ useAppStore.setState({
   profiles: [{ id: 'preview-profile', name: 'Preview', is_admin: false, permissions: {}, page_access: { sw_deals: role === 'manager' } }],
 } as never);
 
+const sales = sampleSalesData();
+function SalesResults({ isAr }: { isAr: boolean }) {
+  return <SalesReportPanel data={sales.data as unknown as SalesData} isAr={isAr} names={sales.names} projects={sales.projects} />;
+}
+
 function Preview() {
   const language = useAppStore((s) => s.language) === 'en' ? 'en' : 'ar';
   const isAr = language === 'ar';
@@ -74,7 +82,8 @@ function Preview() {
           <Routes>
             <Route path="*" element={screen === 'log-request'
               ? <LogRequestFlow onClose={() => calls.push({ name: 'close', args: [] })} />
-              : <CollectionsPage />} />
+              : screen === 'sales-results' ? <SalesResults isAr={isAr} />
+                : <CollectionsPage />} />
           </Routes>
         </BrowserRouter>
       </CollectionsApiContext.Provider>

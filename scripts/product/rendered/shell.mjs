@@ -1,0 +1,442 @@
+#!/usr/bin/env node
+/**
+ * Rendered check of the app shell on the standard frame (UI-SI-01..04, 08, 09, 11, 15; SPEC F2, F3, P6, B2.4, B3.2,
+ * A1, A4, F7) on design-standard-shell-preview.html: the real Header, Sidebar and the shared workspace section bar
+ * (WorkspaceFrame) with each workspace's real section list. Starts its own Vite on a free port bound to 127.0.0.1 (or
+ * uses DESIGN_PREVIEW_URL) and checks, at 390×844 (DESIGN_PHONE_WIDTH tries a narrower phone) and 1366×900, in
+ * Arabic and English:
+ *   - one h1 per screen, 28 px on a computer and 24 on a phone; the shell draws none on a page on the standard and
+ *     shows a 14 px breadcrumb instead on a computer; an older page keeps its title in the bar;
+ *   - the phone bar is 56 px with the menu (or back, on a record page, named for where it goes) and at most two icons;
+ *     sign out and language are not in it but in the account sheet, which works;
+ *   - the section bar never scrolls sideways: every tab shows on a computer, at most three plus «المزيد» on a phone,
+ *     the open one always shown and marked; «المزيد» opens the rest and a pick opens that section;
+ *   - every control in the bar and the section bar is at least 44×44 on a phone and 40 px tall on a computer; text
+ *     contrast is at least 4.5:1 (3:1 at 24 px); nothing in them is cut off; the page never scrolls sideways;
+ *   - the Sales simple view says when it leaves a section out and offers the full view (UI-SI-11);
+ *   - no request leaves the preview, and the page throws no error.
+ * Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { openSteadyPage, settle } from '../check-design-rendered.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const previewPath = '/design-standard-shell-preview.html';
+const previewSource = '/src/dev/screens/shell/preview.tsx';
+const PHONE_WIDTH = Number(process.env.DESIGN_PHONE_WIDTH || 390);
+const SIZES = [[PHONE_WIDTH, 844], [1366, 900]];
+const LANGS = ['ar', 'en'];
+const TIMEOUT = 15000;
+
+/** Each place in the preview: whether its page draws its own title (framed) and how many sections its bar has. */
+const SCREENS = [
+  { screen: 'sales', framed: true, tabs: 11, active: 'clients' },
+  { screen: 'simple', framed: true, tabs: 3, active: 'work-queue' },
+  { screen: 'hr', framed: true, tabs: 9, active: 'today' },
+  { screen: 'property', framed: true, tabs: 12, active: 'properties' },
+  { screen: 'legal', framed: true, tabs: 8, active: 'requests' },
+  { screen: 'finance', framed: true, tabs: 7, active: 'bills' },
+  { screen: 'client', framed: true, record: true },
+  { screen: 'new-client', framed: true, record: true },
+  { screen: 'inventory', framed: true },
+  { screen: 'settings', framed: false },
+];
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  const candidates = [
+    chromium.executablePath(),
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+  ];
+  return candidates.find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close();
+        reject(new Error('Could not allocate a preview port'));
+        return;
+      }
+      const { port } = address;
+      server.close((error) => error ? reject(error) : resolve(port));
+    });
+  });
+}
+
+async function servesPreview(url) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.text()).includes(previewSource);
+  } catch {
+    return false;
+  }
+}
+
+async function startServer() {
+  const configured = process.env.DESIGN_PREVIEW_URL?.trim();
+  if (configured) {
+    const origin = new URL(configured).origin;
+    if (!await servesPreview(`${origin}${previewPath}`)) throw new Error('DESIGN_PREVIEW_URL does not serve the shell preview');
+    return { child: null, origin };
+  }
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  let spawnError = null;
+  child.once('error', (error) => { spawnError = error; });
+  try {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+      if (await servesPreview(`${origin}${previewPath}`)) return { child, origin };
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error('Vite did not serve the shell preview within 30 seconds');
+  } catch (error) {
+    child.kill('SIGTERM');
+    throw error;
+  }
+}
+
+const outside = [];
+let origin = '';
+
+/** The phone section bar settles once three (or fewer) tabs fit; wait for that, never for a fixed time. */
+async function barSettled(page) {
+  await page.waitForFunction(() => {
+    const list = document.querySelector('.shell-tabs__list');
+    return !list || list.scrollWidth <= list.clientWidth + 1;
+  }, undefined, { timeout: TIMEOUT });
+}
+
+async function openPage(browser, width, height, query) {
+  const { context, page } = await openSteadyPage(browser, { viewport: { width, height } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    const target = new URL(request.url());
+    if (!['http:', 'https:'].includes(target.protocol)) return;
+    if (target.origin !== origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+  });
+  await page.goto(`${origin}${previewPath}?${query}`, { waitUntil: 'networkidle' });
+  await page.locator('[data-ready="true"]').waitFor({ state: 'attached', timeout: TIMEOUT });
+  await page.locator('.shell-bar').waitFor({ state: 'visible', timeout: TIMEOUT });
+  await page.locator('main h1, .shell-bar h1').first().waitFor({ state: 'attached', timeout: TIMEOUT });
+  await page.evaluate(() => document.fonts.ready);
+  await barSettled(page);
+  await settle(page, query);
+  return { page, context, errors };
+}
+
+async function close({ context, errors }, label) {
+  await context.close();
+  if (errors.length) throw new Error(`${label}: page errors ${errors.slice(0, 3).join(' | ')}`);
+}
+
+/** Tap sizes of every visible control inside `selector` (B3.2). */
+async function tapSizes(page, selector, phone, label) {
+  const minimum = phone ? 44 : 40;
+  const small = await page.evaluate(({ selector, minimum, phone }) => {
+    const found = [];
+    for (const scope of document.querySelectorAll(selector)) {
+      for (const element of scope.querySelectorAll('button, a[href], select, [role="tab"]')) {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        if (rect.width === 0 || rect.height === 0 || style.visibility === 'hidden') continue;
+        if (rect.height + 0.5 < minimum || (phone && rect.width + 0.5 < minimum)) {
+          found.push(`${element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 24) || element.tagName} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+        }
+      }
+    }
+    return found;
+  }, { selector, minimum, phone });
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).join(', ')}`);
+}
+
+/** Text contrast inside `selector` (A1): 4.5:1, or 3:1 from 24 px (18.66 px bold). */
+async function contrast(page, selector, label) {
+  const failures = await page.evaluate((selector) => {
+    // Any CSS colour (rgb, oklab from Tailwind's /80 shades, …) read back as sRGB through a 1×1 canvas.
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const paint = canvas.getContext('2d', { willReadFrequently: true });
+    const parse = (value) => {
+      paint.clearRect(0, 0, 1, 1);
+      paint.fillStyle = 'rgba(0, 0, 0, 0)';
+      paint.fillStyle = value;
+      paint.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = paint.getImageData(0, 0, 1, 1).data;
+      return { r, g, b, a: a / 255 };
+    };
+    const over = (top, bottom) => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
+    const luminance = ({ r, g, b }) => {
+      const channel = (value) => { const n = value / 255; return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+    const found = [];
+    for (const scope of document.querySelectorAll(selector)) {
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.nodeValue?.trim();
+        const element = node.parentElement;
+        if (!text || !element) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rect = range.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        const style = getComputedStyle(element);
+        if (style.visibility === 'hidden') continue;
+        let opacity = 1;
+        const layers = [];
+        for (let current = element; current; current = current.parentElement) {
+          opacity *= Number(getComputedStyle(current).opacity);
+          layers.push(parse(getComputedStyle(current).backgroundColor));
+        }
+        // The page ground is cream (B1.1) under every translucent layer.
+        let background = { r: 248, g: 245, b: 233, a: 1 };
+        for (const layer of layers.reverse()) if (layer.a > 0) background = over(layer, background);
+        const fg = parse(style.color);
+        fg.a *= opacity;
+        const a = luminance(over(fg, background));
+        const b = luminance(background);
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        const size = parseFloat(style.fontSize);
+        const required = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5;
+        if (ratio + 0.001 < required) found.push(`${text.slice(0, 30)} ${ratio.toFixed(2)}`);
+      }
+    }
+    return found;
+  }, selector);
+  if (failures.length) throw new Error(`${label}: contrast ${failures.slice(0, 5).join(', ')}`);
+}
+
+/** Nothing in the bars is cut off (A4, P6.3). */
+async function nothingCut(page, selector, label) {
+  const cut = await page.evaluate((selector) => {
+    const found = [];
+    for (const scope of document.querySelectorAll(selector)) {
+      for (const element of scope.querySelectorAll('a, button, span, p, h1, li')) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).overflow !== 'visible') {
+          found.push(element.textContent?.trim().slice(0, 30));
+        }
+        // Inside the viewport, sideways.
+        if (rect.left < -1 || rect.right > window.innerWidth + 1) found.push(`${element.textContent?.trim().slice(0, 30)} off screen`);
+      }
+    }
+    return found;
+  }, selector);
+  if (cut.length) throw new Error(`${label}: cut-off ${cut.slice(0, 5).join(', ')}`);
+}
+
+async function checkScreen(browser, { screen, framed, record, tabs, active }, [width, height], lang) {
+  const phone = width < 768;
+  const label = `${screen} ${width}x${height} ${lang}`;
+  const opened = await openPage(browser, width, height, `screen=${screen}${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  try {
+    const facts = await page.evaluate(() => {
+      const h1s = [...document.querySelectorAll('h1')].filter((h) => !h.closest('[hidden]'));
+      const bar = document.querySelector('.shell-bar');
+      const row = document.querySelector('.shell-bar__row');
+      const crumb = document.querySelector('.shell-bar__breadcrumb');
+      return {
+        h1: h1s.map((h) => ({ text: h.textContent?.trim(), size: parseFloat(getComputedStyle(h).fontSize), inBar: Boolean(h.closest('.shell-bar')) })),
+        rowHeight: row?.getBoundingClientRect().height ?? 0,
+        crumbSize: crumb ? parseFloat(getComputedStyle(crumb.querySelector('ol')).fontSize) : null,
+        barText: bar?.querySelector('.shell-bar__row')?.textContent ?? '',
+        tools: [...(bar?.querySelectorAll('.shell-bar__tools > *') ?? [])].flatMap((element) => [...element.matches('button, a') ? [element] : element.querySelectorAll('button, a')])
+          .filter((element) => element.getBoundingClientRect().width > 0).map((element) => element.getAttribute('aria-label') || element.textContent?.trim()),
+        menu: Boolean(bar?.querySelector('[aria-label="فتح القائمة"], [aria-label="Open menu"]')),
+        back: bar?.querySelector('.shell-bar__back')?.getAttribute('aria-label') ?? null,
+        page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+        viewport: window.innerWidth,
+      };
+    });
+    if (facts.page > facts.viewport) throw new Error(`${label}: no-sideways-scroll ${facts.page} > ${facts.viewport}`);
+    // B2.4: one h1; F2: never in the bar on a page on the standard; B2.2: 28 px on a computer, 24 on a phone.
+    if (facts.h1.length !== 1) throw new Error(`${label}: one-h1 found ${facts.h1.length}: ${facts.h1.map((h) => h.text).join(' | ')}`);
+    if (framed) {
+      if (facts.h1[0].inBar) throw new Error(`${label}: the bar draws the page title on a page on the standard`);
+      const size = phone ? 24 : 28;
+      if (Math.abs(facts.h1[0].size - size) > 0.5) throw new Error(`${label}: page title ${facts.h1[0].size}px, expected ${size}px`);
+      if (!phone && facts.crumbSize !== 14) throw new Error(`${label}: breadcrumb ${facts.crumbSize}px, expected 14px (F2)`);
+    } else if (!facts.h1[0].inBar) {
+      throw new Error(`${label}: an older page lost its bar title`);
+    }
+    if (/Edit Record|تعديل السجل|New Record|سجل جديد/.test(facts.barText + facts.h1[0].text)) throw new Error(`${label}: the title says "Edit Record" (UI-SI-09)`);
+    if (screen === 'inventory' && /Home|الرئيسية/.test(facts.barText)) throw new Error(`${label}: Projects & Inventory is called Home (UI-SI-15)`);
+
+    if (phone) {
+      // F3: 56 px, back on a record page or the menu elsewhere, at most two icons; sign out and language in the sheet.
+      if (Math.abs(facts.rowHeight - 56) > 0.5) throw new Error(`${label}: phone bar ${facts.rowHeight}px, expected 56`);
+      if (facts.tools.length > 2) throw new Error(`${label}: phone bar has ${facts.tools.length} icons: ${facts.tools.join(', ')}`);
+      if (facts.tools.some((name) => /Sign out|تسجيل الخروج|^EN$|^AR$|English|العربية/.test(name || ''))) throw new Error(`${label}: sign out or language in the phone bar`);
+      if (record) {
+        const expected = lang === 'ar' ? 'رجوع إلى العملاء' : 'Back to Clients';
+        if (facts.back !== expected) throw new Error(`${label}: back in the bar says ${JSON.stringify(facts.back)}, expected ${expected}`);
+        if (facts.menu) throw new Error(`${label}: a record page shows the menu instead of back`);
+      } else if (!facts.menu || facts.back) {
+        throw new Error(`${label}: the phone bar should open the menu`);
+      }
+    } else if (facts.rowHeight > 72) {
+      throw new Error(`${label}: computer bar ${facts.rowHeight}px tall, one row expected`);
+    }
+
+    await tapSizes(page, '.shell-bar, .shell-tabs, .shell-view-notice', phone, label);
+    await contrast(page, '.shell-bar, .shell-tabs, main h1', label);
+    await nothingCut(page, '.shell-bar__row, .shell-tabs', label);
+
+    if (tabs) {
+      const bar = await page.evaluate(() => {
+        const list = document.querySelector('.shell-tabs__list');
+        const shown = [...document.querySelectorAll('.shell-tabs__tab')];
+        const listRect = list.getBoundingClientRect();
+        return {
+          scroll: list.scrollWidth - list.clientWidth,
+          shown: shown.length,
+          current: shown.filter((tab) => tab.getAttribute('aria-current') === 'page').map((tab) => tab.getAttribute('href')),
+          outside: shown.filter((tab) => { const r = tab.getBoundingClientRect(); return r.left < listRect.left - 1 || r.right > listRect.right + 1; }).map((tab) => tab.textContent),
+          more: Boolean(document.querySelector('.shell-tabs__more')),
+        };
+      });
+      if (bar.scroll > 1) throw new Error(`${label}: the section bar scrolls sideways by ${bar.scroll}px (P6.2/P6.3)`);
+      if (bar.outside.length) throw new Error(`${label}: tabs outside the bar: ${bar.outside.join(', ')}`);
+      const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'property' ? 'property-management' : screen}/${active}`;
+      if (bar.current.length !== 1 || bar.current[0] !== href) throw new Error(`${label}: open tab ${JSON.stringify(bar.current)}, expected ${href}`);
+      if (phone) {
+        if (bar.shown > 3) throw new Error(`${label}: ${bar.shown} tabs on a phone, at most 3 (P6.1)`);
+        if (tabs > bar.shown !== bar.more) throw new Error(`${label}: «المزيد» ${bar.more ? 'shown' : 'missing'} for ${tabs} sections and ${bar.shown} shown`);
+      } else {
+        if (bar.shown !== tabs) throw new Error(`${label}: ${bar.shown} of ${tabs} tabs shown on a computer (P6.2)`);
+        if (bar.more) throw new Error(`${label}: «المزيد» on a computer`);
+      }
+    }
+    await close(opened, label);
+  } catch (error) {
+    await opened.context.close();
+    throw error;
+  }
+  return label;
+}
+
+/** «المزيد» opens the rest of the sections and a pick opens that section (P6.1). */
+async function checkMoreSheet(browser, lang) {
+  const label = `more sheet ${PHONE_WIDTH} ${lang}`;
+  const opened = await openPage(browser, PHONE_WIDTH, 844, `screen=hr${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const shown = await page.locator('.shell-tabs__tab').count();
+  await page.locator('.shell-tabs__more').click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+  await settle(page, label);
+  const items = sheet.locator('.shell-tabs__sheet-item');
+  const count = await items.count();
+  if (count + shown !== 9) throw new Error(`${label}: ${count} sections in the sheet and ${shown} in the bar, expected 9 in all`);
+  await tapSizes(page, '[role="dialog"]', true, label);
+  await contrast(page, '[role="dialog"] .shell-tabs__sheet', label);
+  const last = items.last();
+  const target = await last.getAttribute('href');
+  await last.click();
+  await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
+  await page.waitForFunction((href) => document.querySelector('.shell-tabs__tab[aria-current="page"]')?.getAttribute('href') === href, target, { timeout: TIMEOUT });
+  await barSettled(page);
+  const shownAfter = await page.locator('.shell-tabs__tab').count();
+  if (shownAfter > 3) throw new Error(`${label}: ${shownAfter} tabs after picking from the sheet`);
+  await close(opened, label);
+  return label;
+}
+
+/** The account sheet holds account, preview, language and sign out on a phone (UI-SI-03). */
+async function checkAccountSheet(browser, lang) {
+  const label = `account sheet ${PHONE_WIDTH} ${lang}`;
+  const opened = await openPage(browser, PHONE_WIDTH, 844, `screen=sales&preview=1${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  await tapSizes(page, '.shell-bar', true, `${label} (preview banner)`);
+  await page.locator('.shell-bar__tools button[aria-haspopup="dialog"]').click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+  await settle(page, label);
+  await tapSizes(page, '[role="dialog"]', true, label);
+  await contrast(page, '[role="dialog"] .shell-account', label);
+  const text = await sheet.textContent();
+  for (const word of lang === 'ar' ? ['ملفي الشخصي', 'English', 'تسجيل الخروج', 'معاينة'] : ['My profile', 'العربية', 'Sign out', 'Preview']) {
+    if (!text?.includes(word)) throw new Error(`${label}: the sheet has no «${word}»`);
+  }
+  await sheet.getByRole('button', { name: lang === 'ar' ? 'تسجيل الخروج' : 'Sign out' }).click();
+  await page.waitForFunction(() => document.body.dataset.signedOut === 'true', undefined, { timeout: TIMEOUT });
+  await sheet.getByRole('button', { name: lang === 'ar' ? 'English' : 'العربية' }).click();
+  const next = lang === 'ar' ? 'en' : 'ar';
+  await page.waitForFunction((want) => document.documentElement.lang === want, next, { timeout: TIMEOUT });
+  await close(opened, label);
+  return label;
+}
+
+/** UI-SI-11: a section the simple view leaves out is named, with one main button to the full view. */
+async function checkSimpleViewNotice(browser, [width, height], lang) {
+  const label = `simple view notice ${width} ${lang}`;
+  const opened = await openPage(browser, width, height, `screen=simple-hidden${lang === 'en' ? '&lang=en' : ''}`);
+  const { page } = opened;
+  const notice = page.locator('.shell-view-notice');
+  await notice.waitFor({ state: 'visible', timeout: TIMEOUT });
+  const main = page.locator('main .standard-button--main');
+  if (await main.count() !== 1) throw new Error(`${label}: ${await main.count()} main buttons, expected 1 (P1.2)`);
+  const words = await notice.textContent();
+  if (!(lang === 'ar' ? /لوحة المدير/ : /Manager board/).test(words || '')) throw new Error(`${label}: the notice does not name the section`);
+  await tapSizes(page, '.shell-view-notice', width < 768, label);
+  await contrast(page, '.shell-view-notice', label);
+  await main.click();
+  await page.waitForFunction(() => document.body.dataset.fullView === 'true', undefined, { timeout: TIMEOUT });
+  await close(opened, label);
+  return label;
+}
+
+let server = null;
+let browser = null;
+const passed = [];
+try {
+  const executablePath = browserExecutable();
+  if (!executablePath) throw new Error('No Chromium-family browser found; set DESIGN_BROWSER_EXE');
+  server = await startServer();
+  origin = server.origin;
+  browser = await chromium.launch({ executablePath, headless: true });
+  for (const item of SCREENS) {
+    for (const size of SIZES) {
+      for (const lang of LANGS) passed.push(await checkScreen(browser, item, size, lang));
+    }
+  }
+  for (const lang of LANGS) {
+    passed.push(await checkMoreSheet(browser, lang));
+    passed.push(await checkAccountSheet(browser, lang));
+    for (const size of SIZES) passed.push(await checkSimpleViewNotice(browser, size, lang));
+  }
+  if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+  console.log(`Shell rendered check passed (${passed.length} checks at ${PHONE_WIDTH} and 1366, ar and en).`);
+} catch (error) {
+  console.error(`FAIL shell rendered check: ${error instanceof Error ? error.message : error}`);
+  process.exitCode = 1;
+} finally {
+  await browser?.close().catch(() => undefined);
+  server?.child?.kill('SIGTERM');
+}

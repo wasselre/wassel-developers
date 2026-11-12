@@ -2,12 +2,13 @@
  * The Legal workspace (docs/legal.md): one section bar, each section opened by its own
  * permission (PAGE_GRANTS legal_*), the database deciding every row and action inside.
  */
-import { lazy, Suspense, useEffect, useRef } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { Navigate, useParams } from 'react-router-dom';
 import { useCanAccessPage } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { Notice, useIsAr, useLegalLoad, useT } from './parts';
-import { LEGAL_SECTIONS, type LegalSection } from './sections';
+import { WorkspaceFrame } from '@/components/layout/WorkspaceFrame';
+import { LEGAL_SECTIONS } from './sections';
 // The workspace look (headings, buttons, colours) is the Sales workspace's, as Property
 // management's is, loaded here so a person who opens Legal first gets it too.
 import '../Sales/sales.css';
@@ -22,23 +23,11 @@ const MattersPage = lazy(() => import('./MattersPage'));
 const StandardTermsPage = lazy(() => import('./StandardTermsPage'));
 const SettingsPage = lazy(() => import('./SettingsPage'));
 
-function SectionBar({ sections, active, onPick, isAr }: { sections: readonly LegalSection[]; active: string | undefined; onPick: (k: string) => void; isAr: boolean }) {
-  const navRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [active]);
-  return <div className="app-section-bar shrink-0" dir={isAr ? 'rtl' : 'ltr'}>
-    <nav ref={navRef} aria-label={isAr ? 'أقسام الشؤون القانونية' : 'Legal sections'}>
-      {sections.map((s) => <button type="button" key={s.id} aria-current={active === s.id ? 'page' : undefined} className={active === s.id ? 'active' : ''} onClick={() => onPick(s.id)}>
-        <s.icon size={17} aria-hidden="true" /><span>{isAr ? s.label_ar : s.label_en}</span>
-      </button>)}
-    </nav>
-  </div>;
-}
+/** Sections that draw their own standard page title (PageTop); the shared bar draws the others' (B2.4). */
+const OWN_TITLE = new Set(['requests', 'review']);
 
 export default function LegalWorkspace() {
   const { section } = useParams();
-  const navigate = useNavigate();
   const isAr = useIsAr();
   const t = useT();
   const access: Record<string, boolean> = {
@@ -56,11 +45,14 @@ export default function LegalWorkspace() {
   if (!waiting && active && section !== active) return <Navigate to={`/legal/${active}`} replace />;
 
   return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
-    <div className="app-sales-head shrink-0"><div className="app-sales-brand"><img src="/brand/wassel-symbol-earth.svg" alt="" /><div>
-      <p className="app-eyebrow">{isAr ? 'وصل' : 'WASSEL'}</p><h1>{t('الشؤون القانونية', 'Legal')}</h1></div></div></div>
-    <SectionBar sections={visible} active={active} isAr={isAr} onPick={(k) => navigate(`/legal/${k}`)} />
-    {/* Ruling 6: the app's own wording promises no legal privilege. */}
-    <p className="mt-2 text-[11px] text-charcoal/60">{t('ملفات الشؤون القانونية وملاحظاتها لا تظهر إلا لمن يحق له، ومالكو النظام يستطيعون فتح كل شيء في التطبيق؛ لا يضمن التطبيق سرية المراسلات القانونية.',
+    <WorkspaceFrame
+      label={isAr ? 'أقسام الشؤون القانونية' : 'Legal sections'}
+      tabs={visible.map((s) => ({ key: s.id, label: isAr ? s.label_ar : s.label_en, href: `/legal/${s.id}`, icon: s.icon }))}
+      active={active}
+      title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}
+    >
+    {/* Ruling 6: the app's own wording promises no legal privilege. 14 px meta text (B2.2, UI-SI-10). */}
+    <p className="mb-2 text-sm leading-6 text-brand-earth">{t('ملفات الشؤون القانونية وملاحظاتها لا تظهر إلا لمن يحق له، ومالكو النظام يستطيعون فتح كل شيء في التطبيق؛ لا يضمن التطبيق سرية المراسلات القانونية.',
       'Legal\'s files and notes open only to the people they are for, and system owners can open everything in the app; the app does not guarantee legal privilege.')}</p>
     {legalOff && <div className="mt-2"><Notice tone="warn">{t('الشؤون القانونية متوقفة من إعداداتها، فلا يتغير فيها شيء الآن؛ ما يصلها من مساحات العمل الأخرى يُسجَّل بإثبات مؤرخ لدى الجهة المرسِلة.',
       'Legal is switched off in its settings, so nothing changes in it now; what other workspaces send it is settled by dated evidence on the sending side.')}</Notice></div>}
@@ -77,5 +69,6 @@ export default function LegalWorkspace() {
       </Suspense>
       {!active && !waiting && <p>{t('لا توجد أقسام متاحة لهذا الحساب.', 'No Legal sections are available for this account.')}</p>}
     </div>
+    </WorkspaceFrame>
   </div>;
 }

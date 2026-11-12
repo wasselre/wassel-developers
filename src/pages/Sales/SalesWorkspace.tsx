@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
+import { useParams, useLocation, Navigate } from 'react-router-dom';
 import { BarChart3, UserCheck, ListChecks, Settings2, MessageCircle, Users, Percent, Wallet, Workflow, Megaphone, FolderOpen } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
@@ -7,7 +7,10 @@ import { useAccessStore, useHas } from '@/lib/access/useAccess';
 import MyClientsPage from './MyClientsPage';
 import AppMyWork from './AppMyWork';
 import SalesSettingsPage from './SalesSettingsPage';
-import SalesSectionBar, { type SalesSection } from './components/SalesSectionBar';
+import { SalesFrame, type SalesSection } from './components/SalesSectionBar';
+import { Button } from '@/components/ui/standard/Button';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useSalesView } from '@/lib/access/fieldRep';
 import MaqsamWorkspacePanel from '@/components/MaqsamWorkspacePanel';
 import WhatsAppLineBanner from '@/components/chat/WhatsAppLineBanner';
@@ -21,7 +24,7 @@ const CollectionsPage = lazy(() => import('./Collections/CollectionsPage'));
 const FlowsPage = lazy(() => import('@/pages/WhatsAppCloud/flows/FlowsPage'));
 const BroadcastsPage = lazy(() => import('@/pages/WhatsAppCloud/BroadcastsPage'));
 const SalesKit = lazy(() => import('./SalesKit'));
-const sections: readonly SalesSection[] = [
+export const sections: readonly SalesSection[] = [
     { key: 'work-queue', page: 'sw_work_queue', icon: ListChecks, ar: 'عملي', en: 'My Work' },
     { key: 'clients', page: 'sw_clients', icon: UserCheck, ar: 'العملاء', en: 'Clients' },
     // The sales kit: what may go to clients, by project (docs/library.md).
@@ -41,30 +44,60 @@ const sections: readonly SalesSection[] = [
 /** The simple view's sections (owner, 2026-10-19 and 2026-11-10; docs/sales/field-rep-view.md). */
 const FIELD_SECTIONS = ['work-queue', 'kit', 'whatsapp'];
 /** Keep Sales typography outside the inbox, whose dimensions follow Wassel. */
-export function SalesWhatsAppFrame({ children, isAr, visible = sections, field = false }: { children: ReactNode; isAr: boolean; visible?: readonly SalesSection[]; field?: boolean }) {
-    const navigate = useNavigate();
+export function SalesWhatsAppFrame({ children, isAr, visible = sections }: { children: ReactNode; isAr: boolean; visible?: readonly SalesSection[]; field?: boolean }) {
     const frameRef = useRef<HTMLDivElement>(null);
     const { pathname } = useLocation();
-    // Where the section starts on the page (under the header and its notch inset),
-    // so the inbox fills exactly the rest of the screen (salesNav.css).
+    // Where the section starts on the page (under the header and its notch inset) and how tall the section bar is,
+    // so the inbox fills exactly the rest of the screen (salesNav.css). The bar wraps or changes height with the
+    // width and the language, so it is measured, not assumed.
     useLayoutEffect(() => {
         const el = frameRef.current;
         if (!el) return;
-        const place = () => el.style.setProperty('--app-wa-top', `${Math.round(el.getBoundingClientRect().top + window.scrollY)}px`);
+        const place = () => {
+            el.style.setProperty('--app-wa-top', `${Math.round(el.getBoundingClientRect().top + window.scrollY)}px`);
+            const bar = el.querySelector<HTMLElement>('.shell-tabs');
+            if (bar) {
+                const gap = parseFloat(getComputedStyle(bar).marginBottom) || 0;
+                el.style.setProperty('--app-wa-bar', `${Math.round(bar.getBoundingClientRect().height + gap)}px`);
+            }
+        };
         place();
+        const bar = el.querySelector<HTMLElement>('.shell-tabs');
+        const observer = typeof ResizeObserver === 'undefined' || !bar ? null : new ResizeObserver(place);
+        if (bar) observer?.observe(bar);
         window.addEventListener('resize', place);
         window.visualViewport?.addEventListener('resize', place);
-        return () => { window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place); };
+        return () => { observer?.disconnect(); window.removeEventListener('resize', place); window.visualViewport?.removeEventListener('resize', place); };
     }, [pathname]); // an open conversation hides the header on a phone; back at the list it returns
     return <div ref={frameRef} className="app-sales-whatsapp flex flex-col min-h-0" dir={isAr ? 'rtl' : 'ltr'}>
-        <SalesSectionBar sections={visible} active="whatsapp" isAr={isAr} field={field} onPick={key => navigate(`/sales-workspace/${key}`)}/>
-        {children}
+        <SalesFrame sections={visible} active="whatsapp" isAr={isAr} title="hidden">{children}</SalesFrame>
+    </div>;
+}
+/** Sections that draw their own standard page title (PageTop); the bar draws the others' (B2.4). */
+const OWN_TITLE = new Set(['work-queue', 'clients', 'overview']);
+/**
+ * The section the simple view leaves out although the person may open it in the full view, or null (UI-SI-11).
+ */
+export function hiddenBySimpleViewKey(requested: string | undefined, simple: boolean, access: Record<string, boolean>, fullAccess: Record<string, boolean>): string | null {
+    return simple && requested && !access[requested] && fullAccess[requested] ? requested : null;
+}
+/**
+ * UI-SI-11: the simple view on this device leaves this section out, but the person may open it. Say so and offer the
+ * full view instead of sending them elsewhere without a word (F5).
+ */
+export function SimpleViewNotice({ isAr, section, onFull }: { isAr: boolean; section: SalesSection; onFull: () => void }) {
+    const name = isAr ? section.ar : section.en;
+    return <div className="shell-view-notice" role="status">
+        <p>{isAr
+            ? `«${name}» في العرض الكامل. العرض المبسّط على هذا الجهاز يعرض عملي وحقيبة المبيعات وواتساب فقط.`
+            : `“${name}” is in the full view. The simple view on this device shows only My Work, Sales kit and WhatsApp.`}</p>
+        <div><Button onClick={onFull}>{isAr ? 'التبديل إلى العرض الكامل' : 'Switch to the full view'}</Button></div>
     </div>;
 }
 export default function SalesWorkspace() {
     const params = useParams();
-    const navigate = useNavigate();
     const { search } = useLocation();
+    const narrow = useNarrowScreen();
     const isAr = useAppStore(s => s.language) === 'ar';
     const canWork = useCanAccessPage('sw_work_queue');
     const canClients = useCanAccessPage('sw_clients');
@@ -105,8 +138,11 @@ export default function SalesWorkspace() {
     // A direct link to Settings waits for the permissions instead of bouncing to another section.
     const settingsPending = !me && (accessStatus === 'idle' || accessStatus === 'loading') && params.section === 'settings';
     // The simple view: a field rep, or Sales staff on a phone, unless this device chose otherwise.
-    const { simple: fieldRep } = useSalesView();
+    const salesView = useSalesView();
+    const fieldRep = salesView.simple;
     const access: Record<string, boolean> = { 'work-queue': canWork, clients: canClients, kit: canKit, brokers: canBrokers, commissions: canCommissions, collections: canCollections, whatsapp: canWhatsApp, flows: canFlows, broadcasts: canBroadcasts, overview: canOverview, settings: canSettings || settingsPending };
+    // What the person may open in the full view, before the simple view hides anything.
+    const fullAccess: Record<string, boolean> = { ...access, settings: canSettings };
     // The simple view shows My Work, Sales kit and WhatsApp; access is unchanged.
     if (fieldRep) for (const key of Object.keys(access)) if (!FIELD_SECTIONS.includes(key)) access[key] = false;
     const visible = useMemo(() => sections.filter(s => s.key === 'settings' ? canSettings && !fieldRep : access[s.key]), [canWork, canClients, canKit, canDeals, canBrokers, canCommissions, canCollections, canWhatsApp, canFlows, canBroadcasts, canOverview, canSettings, fieldRep]);
@@ -119,15 +155,25 @@ export default function SalesWorkspace() {
         const deal = new URLSearchParams(search).get('deal');
         return <Navigate to={`/sales-workspace/overview?view=deals${deal ? `&deal=${encodeURIComponent(deal)}` : ''}`} replace/>;
     }
+    // A section the simple view leaves out but the person may open: a notice with the switch, not a redirect.
+    const hiddenKey = hiddenBySimpleViewKey(requested, fieldRep, access, fullAccess);
+    const hiddenBySimpleView = hiddenKey ? sections.find(s => s.key === hiddenKey) : undefined;
+    if (hiddenBySimpleView) return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
+ <SalesFrame sections={visible} active={undefined} isAr={isAr}>
+  <PageTop title={isAr ? hiddenBySimpleView.ar : hiddenBySimpleView.en} phone={narrow}/>
+  <SimpleViewNotice isAr={isAr} section={hiddenBySimpleView} onFull={() => salesView.setMode('full')}/>
+ </SalesFrame>
+ </div>;
     const active = requested && access[requested] ? requested : visible[0]?.key;
     if (active && requested !== active)
         return <Navigate to={`/sales-workspace/${active}`} replace/>;
     if (active === 'whatsapp') return <SalesWhatsAppFrame isAr={isAr} visible={visible} field={fieldRep}><ChatsBasePathContext.Provider value={SALES_CHATS_BASE}><Suspense fallback={null}><ChatsSplitPage embedded /></Suspense></ChatsBasePathContext.Provider></SalesWhatsAppFrame>;
-    return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}><div className="app-sales-head shrink-0"><div className="app-sales-brand"><img src="/brand/wassel-symbol-earth.svg" alt=""/><div><p className="app-eyebrow">{isAr ? 'وصل' : 'WASSEL'}</p><h1>{isAr ? 'المبيعات' : 'Sales'}</h1></div></div></div>
- <SalesSectionBar className="shrink-0" sections={visible} active={active} isAr={isAr} field={fieldRep} onPick={key => navigate(`/sales-workspace/${key}`)}/>
+    return <div className="app-sales app-sales-workspace" dir={isAr ? 'rtl' : 'ltr'}>
+ <SalesFrame sections={visible} active={active} isAr={isAr} title={active && OWN_TITLE.has(active) ? 'own' : 'shown'}>
  <WhatsAppLineBanner className="rounded-xl my-3"/>
  {active && active !== 'whatsapp' && <MaqsamWorkspacePanel/>}
  {active === 'work-queue' && <AppMyWork simple={fieldRep} />}{active === 'clients' && <MyClientsPage />}{active === 'kit' && <Suspense fallback={null}><SalesKit /></Suspense>}{active === 'brokers' && <Suspense fallback={null}><BrokersPage /></Suspense>}{active === 'commissions' && <Suspense fallback={null}><CommissionsPage /></Suspense>}{active === 'collections' && <Suspense fallback={null}><CollectionsPage /></Suspense>}{active === 'flows' && <Suspense fallback={null}><FlowsPage /></Suspense>}{active === 'broadcasts' && <Suspense fallback={null}><BroadcastsPage /></Suspense>}{active === 'overview' && <Suspense fallback={null}><ManagerBoard /></Suspense>}{active === 'settings' && <SalesSettingsPage />}
  {!active && <p>{isAr ? 'لا توجد أقسام متاحة لهذا الحساب.' : 'No sales sections available for this account.'}</p>}
+ </SalesFrame>
  </div>;
 }

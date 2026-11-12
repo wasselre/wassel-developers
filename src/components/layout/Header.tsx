@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAppStore } from '@/stores/appStore';
@@ -15,6 +15,13 @@ import { FINANCE_HEADER } from '@/lib/finance/navigation';
 import { LEGAL_HEADER } from '@/lib/legal/navigation';
 import { HR_HEADER } from '@/lib/hr/navigation';
 import { Languages, Menu, User, LogOut, Loader2, Eye, X } from 'lucide-react';
+import { backIcon } from '@/components/ui/standard/icons';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
+import { PROJECTS_INVENTORY, placeName, shellPlace, useSectionNames } from './shellTrail';
+import '@/components/ui/standard/tokens.css';
+import './shell.css';
 
 const WORKSPACE_HEADERS = [PROCUREMENT_HEADER, FINANCE_HEADER, LEGAL_HEADER, HR_HEADER];
 
@@ -23,9 +30,11 @@ interface HeaderProps {
   /** Hide the bar on phones (an open conversation owns the whole screen and
    *  has its own back arrow). Desktop always shows it. */
   hideOnPhone?: boolean;
+  /** Whether sign-in is on; the app's own setting by default (the shell preview turns it on with no network). */
+  authAvailable?: boolean;
 }
 
-export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps = {}) {
+export default function Header({ onMenuClick, hideOnPhone = false, authAvailable }: HeaderProps = {}) {
   const { t } = useTranslation();
   // Narrow selectors: the Header is ALWAYS mounted; a whole-store
   // `useAppStore()` re-rendered it on every store write app-wide. (2026-08
@@ -46,8 +55,9 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
   const navigate = useNavigate();
   const isAr = language === 'ar';
   const [signingOut, setSigningOut] = useState(false);
+  const narrow = useNarrowScreen();
 
-  const authOn = isAuthAvailable();
+  const authOn = authAvailable ?? isAuthAvailable();
   const currentUser = users.find((u) => u.id === currentUserId) ?? null;
   const displayName = currentUser
     ? (isAr ? currentUser.name_ar : currentUser.name_en)
@@ -104,6 +114,8 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
     if (path === '/sales-workspace' || path.startsWith('/sales-workspace/')) return isAr ? 'المبيعات' : 'Sales';
     if (path === '/property-management' || path.startsWith('/property-management/')) return isAr ? 'إدارة الأملاك' : 'Property management';
     if (path === '/property-portal') return isAr ? 'بوابتي' : 'My portal';
+    // UI-SI-15: Projects & Inventory is named, never "Home".
+    if (path === PROJECTS_INVENTORY.route || path.startsWith(`${PROJECTS_INVENTORY.route}/`)) return isAr ? PROJECTS_INVENTORY.ar : PROJECTS_INVENTORY.en;
     for (const h of WORKSPACE_HEADERS) {
       if (path === h.route || path.startsWith(`${h.route}/`)) return isAr ? h.ar : h.en;
     }
@@ -125,115 +137,263 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
     return t('nav.home');
   };
 
+  // ── Profile-preview banner ── always visible while previewing, so the
+  // user can never get "stuck" inside a restricted profile (the exit
+  // button doesn't depend on any previewed permission).
+  const previewBanner = previewProfile && (
+    <div className="flex items-center justify-between gap-3 px-4 md:px-8 py-2 bg-gold/25 border-y border-gold/40">
+      <span className="flex items-center gap-2 text-sm text-chocolate min-w-0">
+        <Eye size={15} aria-hidden="true" className="text-terracotta shrink-0" />
+        <span>
+          {isAr ? (
+            <>وضع المعاينة: أنت ترى التطبيق بصلاحيات «<b>{previewProfile.label_ar}</b>» — العرض فقط، وتبقى صلاحيات البيانات الفعلية كما هي.</>
+          ) : (
+            <>Preview mode: you are viewing the app as “<b>{previewProfile.label_en}</b>” — UI only; your real data access is unchanged.</>
+          )}
+        </span>
+      </span>
+      <button
+        type="button"
+        onClick={() => setPreviewProfile(null)}
+        className="flex items-center gap-1 min-h-11 md:min-h-10 text-sm font-bold text-terracotta hover:text-chocolate shrink-0"
+      >
+        <X size={14} aria-hidden="true" />
+        {isAr ? 'إنهاء المعاينة' : 'Exit preview'}
+      </button>
+    </div>
+  );
+
+  // ── Where the person is (shellTrail.ts) ─────────────────────────────
+  // Routes on the standard frame draw their own page title, so the bar shows
+  // the breadcrumb there (F2, B2.4) and never a second h1; every other route
+  // keeps its title here until its screen moves to the standard.
+  const lang = isAr ? 'ar' : 'en';
+  const sectionNames = useSectionNames(lang);
+  const place = shellPlace(location.pathname, lang, sectionNames);
+  // A record page's back goes where its own Back goes (useReturnTarget), named
+  // for that page (F3, F5).
+  const backTarget = useReturnTarget('clients');
+  const backName = placeName(backTarget, lang, sectionNames) ?? (isAr ? 'رجوع' : 'Back');
+  const Back = backIcon(isAr ? 'rtl' : 'ltr');
+  const [accountOpen, setAccountOpen] = useState(false);
+  useEffect(() => { setAccountOpen(false); }, [location.pathname]);
+
+  const previewSwitcher = canPreview && previewOptions.length > 0 && (
+    <select
+      value={previewProfileId ?? ''}
+      onChange={(e) => setPreviewProfile(e.target.value || null)}
+      className={narrow ? '' : 'bg-transparent border-0 text-sm font-bold text-charcoal focus:ring-0 focus:outline-hidden cursor-pointer pe-5 appearance-none max-w-38 truncate'}
+      style={narrow ? undefined : { backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234A4E54' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: isAr ? '4px center' : 'calc(100% - 4px) center' }}
+      aria-label={isAr ? 'معاينة كملف شخصي' : 'Preview as profile'}
+    >
+      <option value="">{isAr ? 'صلاحياتي' : 'My profile'}</option>
+      {previewOptions.map((p) => (
+        <option key={p.id} value={p.id}>
+          {isAr ? p.label_ar : p.label_en}
+        </option>
+      ))}
+    </select>
+  );
+
+  /* Dev / local mode: the user switcher stays for testing. */
+  const devUserSwitcher = !authOn && users.length > 0 && (
+    <select
+      value={currentUserId ?? users[0]?.id ?? ''}
+      onChange={(e) => {
+        if (e.target.value) setCurrentUser(e.target.value);
+      }}
+      aria-label={isAr ? 'المستخدم' : 'User'}
+      className={narrow ? '' : 'bg-transparent border-0 text-sm font-bold text-charcoal focus:ring-0 focus:outline-hidden cursor-pointer pe-5 appearance-none'}
+      style={narrow ? undefined : { backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234A4E54' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: isAr ? '4px center' : 'calc(100% - 4px) center' }}
+    >
+      {users.map((u) => (
+        <option key={u.id} value={u.id}>
+          {isAr ? u.name_ar : u.name_en}
+        </option>
+      ))}
+    </select>
+  );
+
+  const signOutLabel = isAr ? 'تسجيل الخروج' : 'Sign out';
+  const languageLabel = language === 'ar' ? 'English' : 'العربية';
+
+  /* The notices other features raise; each renders nothing while it has nothing to say. */
+  const notices = (
+    <>
+      {/* ── A dead WhatsApp line, for the people chosen in Settings ── */}
+      <WhatsAppLineNotices />
+      {/* ── AI ceiling, paused features and invoices, for the people AI alerts reach ── */}
+      <AiBillingNotices />
+      <BillingNotices />
+      <WalletBadge />
+    </>
+  );
+
+  const title = (
+    <h1 className="shell-bar__name">{getPageTitle()}</h1>
+  );
+
+  const breadcrumb = place && (
+    <nav className="shell-bar__breadcrumb" aria-label={isAr ? 'المسار' : 'Breadcrumb'}>
+      <ol>
+        {place.trail.map((crumb, index) => (
+          <Fragment key={`${crumb.label}-${index}`}>
+            {index > 0 && <li aria-hidden="true">·</li>}
+            <li>
+              {crumb.href
+                ? <a href={crumb.href} onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  navigate(crumb.href!);
+                }}>{crumb.label}</a>
+                : <span aria-current="page">{crumb.label}</span>}
+            </li>
+          </Fragment>
+        ))}
+      </ol>
+    </nav>
+  );
+
+  if (narrow) {
+    // F3: 56 px, back on a record page or the menu elsewhere, and two icons:
+    // clients waiting and the account sheet (account, preview, language, sign out).
+    return (
+      <header className={`shell-bar shell-bar--phone safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md ${hideOnPhone ? 'hidden' : ''}`} dir={isAr ? 'rtl' : 'ltr'}>
+        <div className="shell-bar__row">
+          <div className="shell-bar__start">
+            {place?.record ? (
+              <a
+                className="shell-bar__back"
+                href={backTarget}
+                aria-label={isAr ? `رجوع إلى ${backName}` : `Back to ${backName}`}
+                onClick={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  navigate(backTarget);
+                }}
+              >
+                <Back aria-hidden="true" />
+                <span>{backName}</span>
+              </a>
+            ) : (
+              <>
+                {onMenuClick && (
+                  <button type="button" onClick={onMenuClick} className="shell-bar__icon" aria-label={isAr ? 'فتح القائمة' : 'Open menu'}>
+                    <Menu aria-hidden="true" />
+                  </button>
+                )}
+                {place ? <p className="shell-bar__name">{place.name}</p> : title}
+              </>
+            )}
+          </div>
+          <div className="shell-bar__tools">
+            {/* ── Clients-waiting bell (owner WhatsApp inbox) ── */}
+            <WhatsAppOwnerBell />
+            <button
+              type="button"
+              className="shell-bar__icon"
+              aria-haspopup="dialog"
+              aria-expanded={accountOpen}
+              aria-label={isAr ? 'الحساب واللغة' : 'Account and language'}
+              onClick={() => setAccountOpen(true)}
+            >
+              {previewProfile ? <Eye aria-hidden="true" /> : <User aria-hidden="true" />}
+            </button>
+          </div>
+        </div>
+        <div className="shell-bar__notices">{notices}</div>
+        <Overlay open={accountOpen} onClose={() => setAccountOpen(false)} title={isAr ? 'الحساب' : 'Account'} phonePresentation="sheet">
+          <div className="shell-account" dir={isAr ? 'rtl' : 'ltr'}>
+            <p className="shell-account__who">{displayName}</p>
+            {authOn && authEmail && (
+              <button type="button" className="shell-account__item" onClick={() => { setAccountOpen(false); navigate('/profile'); }}>
+                <User aria-hidden="true" />
+                <span>{isAr ? 'ملفي الشخصي' : 'My profile'}</span>
+              </button>
+            )}
+            {devUserSwitcher && <label className="shell-account__preview"><span>{isAr ? 'المستخدم' : 'User'}</span>{devUserSwitcher}</label>}
+            {previewSwitcher && <label className="shell-account__preview"><span>{isAr ? 'معاينة التطبيق بصلاحيات ملف شخصي آخر' : 'Preview the app as another profile'}</span>{previewSwitcher}</label>}
+            <button type="button" className="shell-account__item" lang={language === 'ar' ? 'en' : 'ar'} onClick={toggleLanguage}>
+              <Languages aria-hidden="true" />
+              <span>{languageLabel}</span>
+            </button>
+            {authOn && authEmail && (
+              <button type="button" className="shell-account__item" disabled={signingOut} onClick={() => void handleSignOut()}>
+                {signingOut ? <Loader2 aria-hidden="true" className="animate-spin" /> : <LogOut aria-hidden="true" />}
+                <span>{signOutLabel}</span>
+              </button>
+            )}
+          </div>
+        </Overlay>
+        <CallingHealthBanner />
+        {previewBanner}
+      </header>
+    );
+  }
+
   return (
     // `safe-top` keeps the header's contents clear of the notch when the app
     // runs standalone from the Home Screen; the translucent background still
     // extends up behind the status bar. Inert in a normal browser tab.
-    <header className={`safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md ${hideOnPhone ? 'hidden md:block' : ''}`}>
-      <div className="flex items-center justify-between gap-3 px-4 md:px-8 py-4">
-        <div className="flex items-center gap-3 min-w-0">
-          {onMenuClick && (
-            <button
-              onClick={onMenuClick}
-              className="md:hidden p-2 -ms-1 rounded-lg hover:bg-white/60 text-charcoal/70 transition-colors"
-              aria-label={isAr ? 'فتح القائمة' : 'Open menu'}
-            >
-              <Menu size={20} />
-            </button>
-          )}
-          <h1 className="text-lg md:text-xl font-bold text-chocolate truncate">
-            {getPageTitle()}
-          </h1>
+    <header className="shell-bar shell-bar--computer safe-top sticky top-0 z-30 bg-cream-light/80 backdrop-blur-md" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="shell-bar__row">
+        <div className="shell-bar__start">
+          {place ? breadcrumb : title}
         </div>
-        <div className="flex items-center gap-1.5 md:gap-3 shrink-0">
+        <div className="shell-bar__tools">
           {/* ── Profile preview switcher (explicit per-user grant only) ── */}
-          {canPreview && previewOptions.length > 0 && (
+          {previewSwitcher && (
             <div
-              className={`hidden md:flex items-center gap-1.5 pill ${previewProfile ? 'bg-gold/20 ring-1 ring-gold/50' : ''}`}
+              className={`flex items-center gap-1.5 pill ${previewProfile ? 'bg-gold/20 ring-1 ring-gold/50' : ''}`}
               title={isAr ? 'معاينة التطبيق بصلاحيات ملف شخصي آخر' : 'Preview the app as another profile'}
             >
-              <Eye size={14} className={previewProfile ? 'text-terracotta' : 'text-charcoal/40'} />
-              <select
-                value={previewProfileId ?? ''}
-                onChange={(e) => setPreviewProfile(e.target.value || null)}
-                className="bg-transparent border-0 text-sm font-bold text-charcoal focus:ring-0 focus:outline-hidden cursor-pointer pe-5 appearance-none max-w-38 truncate"
-                style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234A4E54' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: isAr ? '4px center' : 'calc(100% - 4px) center' }}
-                aria-label={isAr ? 'معاينة كملف شخصي' : 'Preview as profile'}
-              >
-                <option value="">{isAr ? 'صلاحياتي' : 'My profile'}</option>
-                {previewOptions.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {isAr ? p.label_ar : p.label_en}
-                  </option>
-                ))}
-              </select>
+              <Eye size={14} aria-hidden="true" className={previewProfile ? 'text-terracotta' : 'text-charcoal/40'} />
+              {previewSwitcher}
             </div>
           )}
 
-          {/* ── Current user ──────────────────────────────────────── */}
-          {authOn ? (
-            /* Production: clickable pill that takes the user to /profile. */
-            authEmail && (
-              <button
-                onClick={() => navigate('/profile')}
-                className="flex items-center justify-center gap-2 pill hover:bg-white/80 transition-colors min-h-9 min-w-9"
-                title={authEmail}
-                aria-label={displayName}
-              >
-                <User size={14} className="text-charcoal/40" />
-                <span className="hidden sm:inline text-sm font-bold text-charcoal">{displayName}</span>
-              </button>
-            )
-          ) : (
-            /* Dev / local mode: keep the user-switcher dropdown for testing. */
-            users.length > 0 && (
-              <div className="flex items-center gap-2 pill">
-                <User size={14} className="text-charcoal/40" />
-                <select
-                  value={currentUserId ?? users[0]?.id ?? ''}
-                  onChange={(e) => {
-                    if (e.target.value) setCurrentUser(e.target.value);
-                  }}
-                  className="bg-transparent border-0 text-sm font-bold text-charcoal focus:ring-0 focus:outline-hidden cursor-pointer pe-5 appearance-none"
-                  style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234A4E54' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: isAr ? '4px center' : 'calc(100% - 4px) center' }}
-                >
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {isAr ? u.name_ar : u.name_en}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )
+          {/* ── Current user: with sign-in, a pill to /profile ── */}
+          {authOn && authEmail && (
+            <button
+              type="button"
+              onClick={() => navigate('/profile')}
+              className="flex items-center justify-center gap-2 pill hover:bg-white/80 transition-colors"
+              title={authEmail}
+              aria-label={displayName}
+            >
+              <User size={14} aria-hidden="true" className="text-charcoal/40" />
+              <span className="text-sm font-bold text-charcoal">{displayName}</span>
+            </button>
+          )}
+          {devUserSwitcher && (
+            <div className="flex items-center gap-2 pill">
+              <User size={14} aria-hidden="true" className="text-charcoal/40" />
+              {devUserSwitcher}
+            </div>
           )}
 
           {/* ── Sign out (only when auth is available and signed in) ─ */}
           {authOn && authEmail && (
             <button
+              type="button"
               onClick={() => void handleSignOut()}
               disabled={signingOut}
-              className="pill justify-center hover:bg-white/60 transition-colors disabled:opacity-40 min-h-9 min-w-9"
-              title={isAr ? 'تسجيل الخروج' : 'Sign out'}
-              aria-label={isAr ? 'تسجيل الخروج' : 'Sign out'}
+              className="pill justify-center hover:bg-white/60 transition-colors disabled:opacity-40"
+              title={signOutLabel}
+              aria-label={signOutLabel}
             >
-              {signingOut ? <Loader2 size={15} className="animate-spin" /> : <LogOut size={15} />}
+              {signingOut ? <Loader2 size={15} aria-hidden="true" className="animate-spin" /> : <LogOut size={15} aria-hidden="true" />}
             </button>
           )}
 
-          {/* ── A dead WhatsApp line, for the people chosen in Settings ── */}
-          <WhatsAppLineNotices />
-
-          {/* ── AI ceiling, paused features and invoices, for the people AI alerts reach ── */}
-          <AiBillingNotices />
-          <BillingNotices />
-          <WalletBadge />
+          {notices}
 
           {/* ── Clients-waiting bell (owner WhatsApp inbox) ───────── */}
           <WhatsAppOwnerBell />
 
           {/* ── Language toggle ───────────────────────────────────── */}
-          <button onClick={toggleLanguage} className="pill justify-center min-h-9">
-            <Languages size={15} />
+          <button type="button" onClick={toggleLanguage} className="pill justify-center" aria-label={languageLabel}>
+            <Languages size={15} aria-hidden="true" />
             {language === 'ar' ? 'EN' : 'AR'}
           </button>
         </div>
@@ -241,30 +401,7 @@ export default function Header({ onMenuClick, hideOnPhone = false }: HeaderProps
 
       <CallingHealthBanner />
 
-      {/* ── Profile-preview banner — always visible while previewing, so
-             the user can never get "stuck" inside a restricted profile
-             (the exit button doesn't depend on any previewed permission). */}
-      {previewProfile && (
-        <div className="flex items-center justify-between gap-3 px-4 md:px-8 py-2 bg-gold/25 border-y border-gold/40">
-          <span className="flex items-center gap-2 text-sm text-chocolate min-w-0">
-            <Eye size={15} className="text-terracotta shrink-0" />
-            <span className="truncate">
-              {isAr ? (
-                <>وضع المعاينة: أنت ترى التطبيق بصلاحيات «<b>{previewProfile.label_ar}</b>» — العرض فقط، وتبقى صلاحيات البيانات الفعلية كما هي.</>
-              ) : (
-                <>Preview mode: you are viewing the app as “<b>{previewProfile.label_en}</b>” — UI only; your real data access is unchanged.</>
-              )}
-            </span>
-          </span>
-          <button
-            onClick={() => setPreviewProfile(null)}
-            className="flex items-center gap-1 text-sm font-bold text-terracotta hover:text-chocolate shrink-0"
-          >
-            <X size={14} />
-            {isAr ? 'إنهاء المعاينة' : 'Exit preview'}
-          </button>
-        </div>
-      )}
+      {previewBanner}
     </header>
   );
 }

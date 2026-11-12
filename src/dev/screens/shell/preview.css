@@ -1,0 +1,27 @@
+/* The page around the real shell: the app's ground, nothing else. */
+body {
+  margin: 0;
+  background: var(--standard-cream);
+}
+
+.design-shell__note {
+  margin: 0;
+  padding: var(--standard-space-8) var(--standard-space-16);
+  border-bottom: 1px solid var(--standard-border-14);
+  background: var(--standard-white);
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+}
+
+.design-shell__sample {
+  margin: 0;
+  padding: var(--standard-space-24);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+}

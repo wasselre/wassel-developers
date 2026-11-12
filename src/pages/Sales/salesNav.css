@@ -1,4 +1,6 @@
-/* The Sales tab row (SalesSectionBar): the same height and place in every section. */
+/* The old section row, still used by Procurement until its workspace moves to the shared bar
+   (src/components/layout/WorkspaceFrame.tsx, shell.css). Sales, HR, Property management, Legal and Finance use the
+   shared bar. */
 .app-section-bar{--app-bar-h:48px;display:flex;align-items:center;gap:10px;height:var(--app-bar-h);border-bottom:1px solid #e8d9c080;margin-bottom:22px}
 .app-section-bar>nav{flex:1;min-width:0;height:100%;display:flex;align-items:stretch;gap:4px;overflow-x:auto;scrollbar-width:none}
 .app-section-bar>nav::-webkit-scrollbar{display:none}
@@ -6,34 +8,23 @@
 .app-section-bar>nav>button.active{border-color:#6b4226;color:#6b4226}
 .app-section-bar>nav>button:focus-visible{outline:2px solid #b8734f;outline-offset:-2px}
 .app-section-tools{flex-shrink:0}
-/* A field rep's two tabs: one switch across the row. */
-.app-section-bar.field{border-bottom:0}
-.app-section-bar.field>nav{height:44px;align-self:center;gap:4px;padding:4px;background:#f0e7d7;border-radius:12px;overflow:visible}
-.app-section-bar.field>nav>button{flex:1;justify-content:center;border:0;border-radius:9px;padding:0 10px;color:#6b4226bb;font-size:15px}
-.app-section-bar.field>nav>button.active{background:#6b4226;color:white;box-shadow:0 1px 3px #6b422640}
-/* WhatsApp: the tab row sits directly above the inbox. */
-.app-sales-whatsapp>.app-section-bar{margin-bottom:8px}
+/* WhatsApp: the section bar sits directly above the inbox. */
+.app-sales-whatsapp .shell-tabs{margin-bottom:8px}
 @media(max-width:767.98px){
   .app-section-bar{gap:8px;margin-bottom:16px}
   .app-section-bar>nav>button{padding:0 11px;font-size:13px;gap:6px}
-  /* Three field tabs and Tools fit a 360px phone: labels only, and Tools keeps just its icon. */
-  .app-section-bar.field>nav>button{flex:1 1 auto;font-size:14px;min-width:0;padding:0 6px}
-  .app-section-bar.field>nav>button>svg{display:none}
-  .app-section-bar.field>nav>button>span{overflow:hidden;text-overflow:ellipsis}
-  .app-section-bar.field .app-tools-label,.app-section-bar.field .app-tools-chevron{display:none}
-  /* The brand row is decoration; on a phone the tabs come first, at the same
-     place and width as above the WhatsApp inbox (the page already has side padding). */
+  /* On a phone the workspace has no side padding of its own (the page already has it). */
   .app-sales-workspace>.app-sales-head{display:none}
   .app-sales.app-sales-workspace{padding:0 0 15px}
 }
-/* The inbox fills exactly what is left of the screen under the tab row.
-   --app-wa-top is where the section starts (measured: header, its notch inset
-   and the page padding). Any extra height made the page itself scroll on a
-   phone, sliding the tabs up under the header and the Tools button. */
+/* The inbox fills exactly what is left of the screen under the section bar.
+   --app-wa-top is where the section starts and --app-wa-bar the section bar's measured height with its gap
+   (SalesWhatsAppFrame). Any extra height made the page itself scroll on a phone, sliding the tabs up under the
+   header and the Tools button. */
 @media(max-width:767.98px){
-  .app-sales-whatsapp .chats-split:not(.fixed){height:calc(var(--app-height) - var(--app-wa-top, 5.75rem) - 56px - env(safe-area-inset-bottom))}
+  .app-sales-whatsapp .chats-split:not(.fixed){height:calc(var(--app-height) - var(--app-wa-top, 5.75rem) - var(--app-wa-bar, 62px) - env(safe-area-inset-bottom))}
 }
 @media(min-width:768px){
   .app-sales-whatsapp{height:calc(var(--app-height) - var(--app-wa-top, 5.75rem))}
-  .app-sales-whatsapp .chats-split{height:calc(var(--app-height) - var(--app-wa-top, 5.75rem) - 56px)}
+  .app-sales-whatsapp .chats-split{height:calc(var(--app-height) - var(--app-wa-top, 5.75rem) - var(--app-wa-bar, 56px))}
 }

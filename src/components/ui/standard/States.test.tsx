@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EmptyState, LoadingShapes, NoAccessState, ScreenState, type ScreenStateProps } from './States';
+import { EmptyState, FailedState, LoadingShapes, NoAccessState, ScreenState, type ScreenStateProps } from './States';
 import { useDelayedFlag } from './useDelayedFlag';
 
 const language = vi.hoisted(() => ({ value: 'ar' }));
@@ -106,6 +106,32 @@ describe('the five states', () => {
     const html = renderToStaticMarkup(<NoAccessState grantedBy="Majed (manager)" onRequest={() => undefined} />);
     expect(html).toContain('dir="ltr"');
     expect(html).toContain('Request access');
+  });
+});
+
+describe('FailedState', () => {
+  it('can be retried again after a retry that resolved while the screen stayed failed', async () => {
+    const onRetry = vi.fn(async () => undefined);
+    await act(async () => { renderer = create(<FailedState message="تعذّر التحميل." onRetry={onRetry} />); });
+    const retry = () => renderer!.root.findByType('button');
+    await act(async () => { retry().props.onClick({ preventDefault() {} }); await Promise.resolve(); });
+    expect(retry().props['aria-busy']).toBeUndefined();
+    await act(async () => { retry().props.onClick({ preventDefault() {} }); await Promise.resolve(); });
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a rejected retry as failed', async () => {
+    await act(async () => { renderer = create(<FailedState message="تعذّر التحميل." onRetry={() => Promise.reject(new Error('x'))} />); });
+    await act(async () => { renderer!.root.findByType('button').props.onClick({ preventDefault() {} }); await Promise.resolve(); await Promise.resolve(); });
+    expect(JSON.stringify(renderer!.toJSON())).toContain('لم تنجح إعادة المحاولة');
+  });
+
+  it('announces the same message again for a new attempt', async () => {
+    await act(async () => { renderer = create(<FailedState message="تعذّر التحميل." attempt={1} onRetry={() => undefined} />); });
+    const message = () => renderer!.root.findByProps({ className: 'standard-failure-banner__content' }).children[0];
+    const first = message();
+    await act(async () => { renderer!.update(<FailedState message="تعذّر التحميل." attempt={2} onRetry={() => undefined} />); });
+    expect(message()).not.toBe(first);
   });
 });
 

@@ -143,4 +143,48 @@ describe('FailureBanner', () => {
     act(() => { vi.runOnlyPendingTimers(); });
     expect(focus).toHaveBeenCalledTimes(1);
   });
+  it('keeps onClose required for an ordinary banner', () => {
+    // @ts-expect-error An ordinary banner must let the caller close it (D7).
+    const banner = <FailureBanner message="لم يُحفظ" attempt={1} onRetry={() => {}} />;
+    // @ts-expect-error The in-place banner has nothing to close to.
+    const inPlace = <FailureBanner placement="in-place" message="لم يُحفظ" attempt={1} onClose={() => {}} />;
+    expect(banner && inPlace).toBeTruthy();
+  });
+
+  it('in place, returns to idle after a resolved retry without moving focus, so it can be pressed again', async () => {
+    const onRetry = vi.fn(async () => undefined);
+    const focus = vi.fn();
+    const target = { focus, isConnected: true } as unknown as HTMLElement;
+    await act(async () => {
+      renderer = create(withProvider(
+        <FailureBanner placement="in-place" message="تعذّر التحميل." attempt={1} onRetry={onRetry} returnFocusRef={{ current: target }} />,
+      ));
+    });
+    const retry = () => renderer!.root.findAllByType('button')[0];
+    expect(renderer!.root.findAllByType('button')).toHaveLength(1);
+
+    await act(async () => { retry().props.onClick({ preventDefault() {} }); await Promise.resolve(); });
+    expect(retry().props['aria-busy']).toBeUndefined();
+    await act(async () => { retry().props.onClick({ preventDefault() {} }); await Promise.resolve(); });
+    expect(onRetry).toHaveBeenCalledTimes(2);
+    act(() => { vi.runOnlyPendingTimers(); });
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('in place, says when the retry failed and stays', async () => {
+    const onRetry = vi.fn(async () => { throw new Error('offline'); });
+    await act(async () => {
+      renderer = create(withProvider(
+        <FailureBanner placement="in-place" message="تعذّر التحميل." attempt={1} onRetry={onRetry} />,
+      ));
+    });
+    await act(async () => {
+      renderer!.root.findAllByType('button')[0].props.onClick({ preventDefault() {} });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(renderer!.root.findByProps({ className: 'standard-failure-banner__retry-failure' }).children)
+      .toContain('لم تنجح إعادة المحاولة. بياناتك ما زالت هنا.');
+    expect(renderer!.root.findAllByType('button')[0].props['aria-busy']).toBeUndefined();
+  });
 });

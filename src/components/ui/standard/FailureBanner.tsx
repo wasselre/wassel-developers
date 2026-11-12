@@ -6,17 +6,30 @@ import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './FailureBanner.css';
 
-export interface FailureBannerProps {
+interface FailureBannerBaseProps {
   message: string;
+  /** Raise it for each new failure so the same message is announced again (D7). */
   attempt: number;
+  /**
+   * Tries again. It must reject (throw) when the retry fails, so the banner says so and stays; a retry that resolves
+   * counts as done.
+   */
   onRetry?: () => void | Promise<void>;
-  /** Leave out when the banner stands in place of content (S3) and cannot be closed. */
-  onClose?: () => void;
   retryLabel?: string;
   closeLabel?: string;
   retryFailedMessage?: string;
   returnFocusRef?: RefObject<HTMLElement | null>;
 }
+
+/**
+ * An ordinary banner: the caller controls when it goes, so `onClose` is required (D7).
+ * `placement: 'in-place'` is only for the failed state (S3), where the banner stands in place of the content and has
+ * nothing to close to; the caller's status decides when it goes.
+ */
+export type FailureBannerProps = FailureBannerBaseProps & (
+  | { placement?: 'banner'; onClose: () => void }
+  | { placement: 'in-place'; onClose?: never }
+);
 
 function failureText(reason: unknown, fallback: string) {
   return userFacingMessage(reason, fallback);
@@ -27,6 +40,7 @@ export function FailureBanner({
   attempt,
   onRetry,
   onClose,
+  placement = 'banner',
   retryLabel,
   closeLabel,
   retryFailedMessage,
@@ -78,6 +92,11 @@ export function FailureBanner({
     try {
       await callbacks.current.onRetry?.();
       if (operation.current !== id) return;
+      if (placement === 'in-place') {
+        // The caller's status decides whether the banner goes; if it is still here, it can be pressed again.
+        setBusy(false);
+        return;
+      }
       close();
     } catch (reason) {
       if (operation.current !== id) return;
@@ -88,7 +107,7 @@ export function FailureBanner({
   };
 
   return (
-    <div className="standard-failure-banner" dir={standardDirection(language)} role="alert" aria-atomic="true">
+    <div className="standard-failure-banner" data-placement={placement} dir={standardDirection(language)} role="alert" aria-atomic="true">
       <CircleAlert className="standard-failure-banner__icon" aria-hidden="true" />
       <div className="standard-failure-banner__content">
         <div key={`${attempt}:${retryFailure?.id ?? 0}`}>
@@ -97,7 +116,7 @@ export function FailureBanner({
         </div>
         {onRetry && <Button ref={retryButton} tone="secondary" busy={busy} onClick={() => { void retry(); }}>{retryText}</Button>}
       </div>
-      {onClose && (
+      {placement !== 'in-place' && onClose && (
         <IconButton
           label={closeText}
           icon={<X />}

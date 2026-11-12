@@ -146,15 +146,21 @@ export function LoadingShapes({ variant, label, delay = 300, rows }: LoadingShap
 export interface FailedStateProps {
   /** What went wrong, what is safe, what to do (W4). */
   message: string;
+  /**
+   * Loads again. It must reject (throw) when loading fails again, so the banner says the retry failed; when it
+   * resolves, the screen's status decides what shows next.
+   */
   onRetry: () => void | Promise<void>;
+  /** Raise it for each new failure (a count of failed loads), so the same message is announced again (D7). */
+  attempt?: number;
 }
 
 /** S3: the failure banner in place of the content, with "إعادة المحاولة". */
-export function FailedState({ message, onRetry }: FailedStateProps) {
+export function FailedState({ message, onRetry, attempt = 1 }: FailedStateProps) {
   const language = useStandardLanguage();
   return (
     <div className="standard-state standard-state--failed" dir={standardDirection(language)}>
-      <FailureBanner message={message} attempt={1} onRetry={onRetry} />
+      <FailureBanner placement="in-place" message={message} attempt={attempt} onRetry={onRetry} />
     </div>
   );
 }

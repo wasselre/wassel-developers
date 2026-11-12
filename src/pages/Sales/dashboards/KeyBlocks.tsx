@@ -65,7 +65,7 @@ function Change({ now, before, kind, lowerIsBetter = false }: { now: number | nu
 function Tile({ label, value, sub, change, active, onOpen }: { label: string; value: string; sub?: ReactNode; change?: ReactNode; active?: boolean; onOpen?: () => void }) {
   const body = <>
     <div className="text-xs text-charcoal/60">{label}</div>
-    <div className="flex items-baseline gap-2"><span className="text-2xl font-bold text-chocolate tabular-nums">{value}</span>{change}</div>
+    <div className="flex flex-wrap items-baseline gap-x-2 min-w-0"><span className="text-2xl font-bold text-chocolate tabular-nums">{value}</span>{change}</div>
     {sub && <div className="text-[11px] text-charcoal/55">{sub}</div>}
   </>;
   const cls = `rounded-xl bg-white border p-3 min-w-0 text-start ${active ? 'border-copper ring-2 ring-copper/30' : 'border-sand/50'}`;

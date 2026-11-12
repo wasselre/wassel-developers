@@ -17,6 +17,7 @@ import { HR_HEADER } from '@/lib/hr/navigation';
 import { Languages, Menu, User, LogOut, Loader2, Eye, X } from 'lucide-react';
 import { backIcon } from '@/components/ui/standard/icons';
 import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { PROJECTS_INVENTORY, placeName, shellPlace, useSectionNames } from './shellTrail';
@@ -178,7 +179,24 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
   const [accountOpen, setAccountOpen] = useState(false);
   useEffect(() => { setAccountOpen(false); }, [location.pathname]);
 
-  const previewSwitcher = canPreview && previewOptions.length > 0 && (
+  // The first choice is the person's own access, worded apart from the "My profile" row (SHELL-R1-02).
+  const ownAccessLabel = isAr ? 'صلاحياتي' : 'My own access';
+  const OWN_ACCESS = '__own__';
+  /* Phone: the standard picker in the account sheet, never a browser dropdown (P4, SHELL-R1-02). Access levels are not
+     remembered as recent choices. */
+  const previewPicker = canPreview && previewOptions.length > 0 && (
+    <SearchPicker
+      label={isAr ? 'معاينة التطبيق بصلاحيات ملف شخصي آخر' : 'Preview the app as another profile'}
+      options={[
+        { value: OWN_ACCESS, label: ownAccessLabel },
+        ...previewOptions.map((p) => ({ value: p.id, label: isAr ? p.label_ar : p.label_en })),
+      ]}
+      value={previewProfileId ?? OWN_ACCESS}
+      onChange={(value) => setPreviewProfile(value === OWN_ACCESS ? null : value)}
+      noRecent
+    />
+  );
+  const previewSwitcher = !narrow && canPreview && previewOptions.length > 0 && (
     <select
       value={previewProfileId ?? ''}
       onChange={(e) => setPreviewProfile(e.target.value || null)}
@@ -186,7 +204,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
       style={narrow ? undefined : { backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234A4E54' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")", backgroundRepeat: 'no-repeat', backgroundPosition: isAr ? '4px center' : 'calc(100% - 4px) center' }}
       aria-label={isAr ? 'معاينة كملف شخصي' : 'Preview as profile'}
     >
-      <option value="">{isAr ? 'صلاحياتي' : 'My profile'}</option>
+      <option value="">{ownAccessLabel}</option>
       {previewOptions.map((p) => (
         <option key={p.id} value={p.id}>
           {isAr ? p.label_ar : p.label_en}
@@ -305,6 +323,13 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
         <Overlay open={accountOpen} onClose={() => setAccountOpen(false)} title={isAr ? 'الحساب' : 'Account'} phonePresentation="sheet">
           <div className="shell-account" dir={isAr ? 'rtl' : 'ltr'}>
             <p className="shell-account__who">{displayName}</p>
+            {/* A record page's bar carries back, not the menu (F3); the menu stays one step away here (BW-SH-2). */}
+            {place?.record && onMenuClick && (
+              <button type="button" className="shell-account__item" onClick={() => { setAccountOpen(false); onMenuClick(); }}>
+                <Menu aria-hidden="true" />
+                <span>{isAr ? 'القائمة' : 'Menu'}</span>
+              </button>
+            )}
             {authOn && authEmail && (
               <button type="button" className="shell-account__item" onClick={() => { setAccountOpen(false); navigate('/profile'); }}>
                 <User aria-hidden="true" />
@@ -312,7 +337,7 @@ export default function Header({ onMenuClick, hideOnPhone = false, authAvailable
               </button>
             )}
             {devUserSwitcher && <label className="shell-account__preview"><span>{isAr ? 'المستخدم' : 'User'}</span>{devUserSwitcher}</label>}
-            {previewSwitcher && <label className="shell-account__preview"><span>{isAr ? 'معاينة التطبيق بصلاحيات ملف شخصي آخر' : 'Preview the app as another profile'}</span>{previewSwitcher}</label>}
+            {previewPicker && <div className="shell-account__picker">{previewPicker}</div>}
             <button type="button" className="shell-account__item" lang={language === 'ar' ? 'en' : 'ar'} onClick={toggleLanguage}>
               <Languages aria-hidden="true" />
               <span>{languageLabel}</span>

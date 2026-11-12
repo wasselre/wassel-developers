@@ -125,7 +125,12 @@ function Body() {
       );
     }
     // Every section here draws no title of its own, so the frame draws it: one h1 under the bar.
-    return <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active={active} tools={workspace.tools}>{sample}</WorkspaceFrame>;
+    // data-tabs: the section names in order, so the rendered check can tell whether one more would have fit.
+    return (
+      <div data-tabs={JSON.stringify(workspace.tabs.map((tab) => tab.label))}>
+        <WorkspaceFrame label={workspace.label} tabs={workspace.tabs} active={active} tools={workspace.tools}>{sample}</WorkspaceFrame>
+      </div>
+    );
   }
   if (pathname.startsWith('/model/clients/new')) return <><PageTop title={ar ? 'عميل جديد' : 'New client'} phone={narrow} />{sample}</>;
   if (pathname.startsWith('/model/clients/')) return <><PageTop title={ar ? 'عميل تجريبي باسم طويل' : 'A sample client with a long name'} phone={narrow} />{sample}</>;
@@ -150,9 +155,10 @@ function Shell() {
         </p>
         <Header onMenuClick={() => setMenuOpen(true)} authAvailable />
         <main className="safe-bottom px-4 md:px-8 py-6">
-          <div className="app-sales app-sales-workspace" dir={standardDirection(lang)}>
-            <Body />
-          </div>
+          {/* The workspaces sit in the Sales look's wrapper, as in the app; record pages and other pages do not. */}
+          {['sales-workspace', 'hr', 'property-management', 'legal', 'finance'].includes(PATHS[screen].split('/')[1]!)
+            ? <div className="app-sales app-sales-workspace" dir={standardDirection(lang)}><Body /></div>
+            : <Body />}
         </main>
       </div>
     </div>

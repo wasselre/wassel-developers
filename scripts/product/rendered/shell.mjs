@@ -313,21 +313,53 @@ async function checkScreen(browser, { screen, framed, record, tabs, active }, [w
         const list = document.querySelector('.shell-tabs__list');
         const shown = [...document.querySelectorAll('.shell-tabs__tab')];
         const listRect = list.getBoundingClientRect();
+        const more = document.querySelector('.shell-tabs__more');
+        // Whether the next section would have fit beside the shown ones and «المزيد» (SHELL-R1-01): measure every tab
+        // at its natural width, and the next one as a copy of a shown tab, without letting the page re-render.
+        let nextWouldFit = false;
+        const names = JSON.parse(document.querySelector('[data-tabs]')?.getAttribute('data-tabs') || '[]');
+        if (more && shown.length < 3 && names[shown.length]) {
+          const frame = document.querySelector('.shell-tabs');
+          frame.classList.add('shell-tabs--measuring');
+          const probe = list.lastElementChild.cloneNode(true);
+          probe.querySelector('a').classList.remove('shell-tabs__tab--current');
+          probe.querySelector('span').textContent = names[shown.length];
+          list.appendChild(probe);
+          const style = getComputedStyle(list);
+          const chrome = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, side) => sum + parseFloat(style[side]), 0);
+          const gap = parseFloat(style.columnGap) || 0;
+          const widths = [...list.children].map((item) => item.getBoundingClientRect().width);
+          const nav = list.parentElement;
+          const need = widths.reduce((sum, value) => sum + value, 0) + gap * (widths.length - 1) + chrome
+            + more.getBoundingClientRect().width + (parseFloat(getComputedStyle(nav).columnGap) || 0);
+          nextWouldFit = need <= nav.clientWidth;
+          probe.remove();
+          frame.classList.remove('shell-tabs--measuring');
+        }
         return {
           scroll: list.scrollWidth - list.clientWidth,
           shown: shown.length,
           current: shown.filter((tab) => tab.getAttribute('aria-current') === 'page').map((tab) => tab.getAttribute('href')),
+          moreCurrent: more?.getAttribute('aria-current') === 'page',
           outside: shown.filter((tab) => { const r = tab.getBoundingClientRect(); return r.left < listRect.left - 1 || r.right > listRect.right + 1; }).map((tab) => tab.textContent),
-          more: Boolean(document.querySelector('.shell-tabs__more')),
+          ellipsis: shown.filter((tab) => { const span = tab.querySelector('span'); return span && span.scrollWidth > span.clientWidth + 1; }).map((tab) => tab.textContent),
+          more: Boolean(more),
+          nextWouldFit,
         };
       });
       if (bar.scroll > 1) throw new Error(`${label}: the section bar scrolls sideways by ${bar.scroll}px (P6.2/P6.3)`);
       if (bar.outside.length) throw new Error(`${label}: tabs outside the bar: ${bar.outside.join(', ')}`);
+      if (bar.ellipsis.length) throw new Error(`${label}: tab names cut: ${bar.ellipsis.join(', ')}`);
       const href = `/${screen === 'sales' || screen === 'simple' ? 'sales-workspace' : screen === 'property' ? 'property-management' : screen}/${active}`;
-      if (bar.current.length !== 1 || bar.current[0] !== href) throw new Error(`${label}: open tab ${JSON.stringify(bar.current)}, expected ${href}`);
+      // The open section is marked once: its tab, or «المزيد» when it sits in the sheet (the order never changes).
+      const marked = bar.current.length === 1 ? bar.current[0] === href && !bar.moreCurrent : bar.current.length === 0 && phone && bar.moreCurrent;
+      if (!marked) throw new Error(`${label}: open tab ${JSON.stringify(bar.current)}${bar.moreCurrent ? ' and «المزيد»' : ''}, expected ${href}`);
       if (phone) {
         if (bar.shown > 3) throw new Error(`${label}: ${bar.shown} tabs on a phone, at most 3 (P6.1)`);
         if (tabs > bar.shown !== bar.more) throw new Error(`${label}: «المزيد» ${bar.more ? 'shown' : 'missing'} for ${tabs} sections and ${bar.shown} shown`);
+        // The simple view's three sections always show together, with no «المزيد» (owner, 2026-11-10).
+        if (screen === 'simple' && (bar.shown !== 3 || bar.more)) throw new Error(`${label}: the simple view shows ${bar.shown} tabs${bar.more ? ' and «المزيد»' : ''}, expected all 3`);
+        if (bar.nextWouldFit) throw new Error(`${label}: ${bar.shown} tabs shown but one more fits beside «المزيد»`);
       } else {
         if (bar.shown !== tabs) throw new Error(`${label}: ${bar.shown} of ${tabs} tabs shown on a computer (P6.2)`);
         if (bar.more) throw new Error(`${label}: «المزيد» on a computer`);
@@ -356,39 +388,86 @@ async function checkMoreSheet(browser, lang) {
   if (count + shown !== 9) throw new Error(`${label}: ${count} sections in the sheet and ${shown} in the bar, expected 9 in all`);
   await tapSizes(page, '[role="dialog"]', true, label);
   await contrast(page, '[role="dialog"] .shell-tabs__sheet', label);
+  const order = await page.locator('.shell-tabs__tab').allTextContents();
   const last = items.last();
-  const target = await last.getAttribute('href');
+  const picked = (await last.textContent())?.trim();
   await last.click();
   await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
-  await page.waitForFunction((href) => document.querySelector('.shell-tabs__tab[aria-current="page"]')?.getAttribute('href') === href, target, { timeout: TIMEOUT });
+  // The section opens (its title), «المزيد» carries the mark and the row keeps its order (SHELL-R1-01).
+  await page.waitForFunction((name) => document.querySelector('main h1')?.textContent?.trim() === name, picked, { timeout: TIMEOUT });
+  await page.waitForFunction(() => document.querySelector('.shell-tabs__more')?.getAttribute('aria-current') === 'page', undefined, { timeout: TIMEOUT });
   await barSettled(page);
-  const shownAfter = await page.locator('.shell-tabs__tab').count();
-  if (shownAfter > 3) throw new Error(`${label}: ${shownAfter} tabs after picking from the sheet`);
+  const after = await page.locator('.shell-tabs__tab').allTextContents();
+  if (after.join('|') !== order.join('|')) throw new Error(`${label}: the row changed order after a pick: ${order.join(', ')} -> ${after.join(', ')}`);
+  await page.locator('.shell-tabs__more').click();
+  await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+  const marked = await sheet.locator('.shell-tabs__sheet-item[aria-current="page"]').allTextContents();
+  if (marked.length !== 1 || marked[0].trim() !== picked) throw new Error(`${label}: the sheet marks ${JSON.stringify(marked)}, expected ${picked}`);
   await close(opened, label);
   return label;
 }
 
-/** The account sheet holds account, preview, language and sign out on a phone (UI-SI-03). */
+/**
+ * The account sheet holds account, the preview picker, language and sign out on a phone (UI-SI-03); on a record page it
+ * also opens the menu (BW-SH-2). The preview choice is the standard picker, never a browser dropdown (SHELL-R1-02).
+ */
 async function checkAccountSheet(browser, lang) {
   const label = `account sheet ${PHONE_WIDTH} ${lang}`;
-  const opened = await openPage(browser, PHONE_WIDTH, 844, `screen=sales&preview=1${lang === 'en' ? '&lang=en' : ''}`);
+  const opened = await openPage(browser, PHONE_WIDTH, 844, `screen=client&preview=1${lang === 'en' ? '&lang=en' : ''}`);
   const { page } = opened;
   await tapSizes(page, '.shell-bar', true, `${label} (preview banner)`);
-  await page.locator('.shell-bar__tools button[aria-haspopup="dialog"]').click();
-  const sheet = page.getByRole('dialog');
-  await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
-  await settle(page, label);
+  const openSheet = async () => {
+    await page.locator('.shell-bar__tools button[aria-haspopup="dialog"]').click();
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+    await settle(page, label);
+    return sheet;
+  };
+  const sheet = await openSheet();
   await tapSizes(page, '[role="dialog"]', true, label);
   await contrast(page, '[role="dialog"] .shell-account', label);
   const text = await sheet.textContent();
-  for (const word of lang === 'ar' ? ['ملفي الشخصي', 'English', 'تسجيل الخروج', 'معاينة'] : ['My profile', 'العربية', 'Sign out', 'Preview']) {
+  for (const word of lang === 'ar' ? ['القائمة', 'ملفي الشخصي', 'English', 'تسجيل الخروج', 'معاينة', 'مندوب تجريبي'] : ['Menu', 'My profile', 'العربية', 'Sign out', 'Preview', 'Sample agent']) {
     if (!text?.includes(word)) throw new Error(`${label}: the sheet has no «${word}»`);
   }
+  if (await sheet.locator('select').count()) throw new Error(`${label}: a browser dropdown in the sheet (P4, SHELL-R1-02)`);
+
+  // The preview picker: its first choice is the person's own access, and choosing it ends the preview.
+  await sheet.locator('.standard-picker-trigger').click();
+  const own = page.getByRole('option', { name: lang === 'ar' ? 'صلاحياتي' : 'My own access' });
+  await own.waitFor({ state: 'visible', timeout: TIMEOUT });
+  await settle(page, label);
+  await tapSizes(page, '[role="dialog"]', true, `${label} (picker)`);
+  await own.click();
+  await page.locator('.shell-bar').getByRole('button', { name: lang === 'ar' ? 'إنهاء المعاينة' : 'Exit preview' })
+    .waitFor({ state: 'detached', timeout: TIMEOUT });
+
   await sheet.getByRole('button', { name: lang === 'ar' ? 'تسجيل الخروج' : 'Sign out' }).click();
   await page.waitForFunction(() => document.body.dataset.signedOut === 'true', undefined, { timeout: TIMEOUT });
-  await sheet.getByRole('button', { name: lang === 'ar' ? 'English' : 'العربية' }).click();
+
+  // On a record page the bar carries back, so the sheet opens the side menu.
+  await sheet.getByRole('button', { name: lang === 'ar' ? 'القائمة' : 'Menu', exact: true }).click();
+  await sheet.waitFor({ state: 'detached', timeout: TIMEOUT });
+  await page.locator('.sidebar.is-open').waitFor({ state: 'attached', timeout: TIMEOUT });
+  await page.getByRole('button', { name: lang === 'ar' ? 'إغلاق القائمة' : 'Close menu' }).click();
+
+  const again = await openSheet();
+  await again.getByRole('button', { name: lang === 'ar' ? 'English' : 'العربية' }).click();
   const next = lang === 'ar' ? 'en' : 'ar';
   await page.waitForFunction((want) => document.documentElement.lang === want, next, { timeout: TIMEOUT });
+  await close(opened, label);
+  return label;
+}
+
+/** Away from a record page the bar has the menu, so the sheet does not repeat it. */
+async function checkNoMenuRow(browser) {
+  const label = `account sheet menu row ${PHONE_WIDTH}`;
+  const opened = await openPage(browser, PHONE_WIDTH, 844, 'screen=sales');
+  const { page } = opened;
+  await page.locator('.shell-bar__tools button[aria-haspopup="dialog"]').click();
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor({ state: 'visible', timeout: TIMEOUT });
+  if (await sheet.getByRole('button', { name: 'القائمة', exact: true }).count()) throw new Error(`${label}: «القائمة» repeated in the sheet beside the bar's menu`);
   await close(opened, label);
   return label;
 }
@@ -431,10 +510,12 @@ try {
     passed.push(await checkAccountSheet(browser, lang));
     for (const size of SIZES) passed.push(await checkSimpleViewNotice(browser, size, lang));
   }
+  passed.push(await checkNoMenuRow(browser));
   if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
   console.log(`Shell rendered check passed (${passed.length} checks at ${PHONE_WIDTH} and 1366, ar and en).`);
 } catch (error) {
   console.error(`FAIL shell rendered check: ${error instanceof Error ? error.message : error}`);
+  if (process.env.DESIGN_DEBUG) console.error(error);
   process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => undefined);

@@ -158,6 +158,43 @@
   min-height: calc(var(--standard-tap-phone) + 2 * var(--standard-space-4) + 2px);
 }
 
+/* While the row is measured (before paint), every tab keeps its natural width. */
+.shell-tabs--measuring .shell-tabs__slot,
+.shell-tabs--measuring .shell-tabs__tab {
+  flex: 0 0 auto;
+}
+
+/* Three sections or fewer that do not fit at 16 px: the simple view's narrow switch (14 px, 6 px padding), with an
+   ellipsis only as the last resort (SHELL-R1-01). */
+.shell-tabs--tight .shell-tabs__slot {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.shell-tabs--tight .shell-tabs__tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 6px;
+  font-size: var(--standard-text-14);
+}
+
+.shell-tabs--tight .shell-tabs__tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The open section is in the «المزيد» sheet: the button carries the mark (the order of the tabs never changes). */
+.shell-tabs--phone .shell-tabs__more--current {
+  background: var(--standard-sand);
+  box-shadow: inset 0 0 0 1.5px var(--standard-earth);
+  color: var(--standard-shade);
+}
+
+.shell-tabs__sheet-item--current {
+  background: var(--standard-sand);
+  color: var(--standard-shade);
+}
+
 /* The Sales Tools button keeps only its icon on a phone, so three sections fit beside it. */
 .shell-tabs--phone .shell-tabs__tools :is(.app-tools-label, .app-tools-chevron) {
   display: none;
@@ -322,6 +359,13 @@
   background: var(--standard-white);
 }
 
+/* The phone bar's two icons look alike: the clients-waiting pill (another file) and the account button (optional fix). */
+.shell-bar--phone .shell-bar__tools :is(.pill, .shell-bar__icon) {
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-chip);
+  background: var(--standard-white);
+}
+
 .shell-bar__back {
   min-width: 0;
   max-width: 100%;
@@ -439,14 +483,19 @@
   margin: 0;
 }
 
+/* The shell frame wraps a workspace's bar, title and section without adding a box. */
+.shell-frame {
+  display: contents;
+}
+
 /* The workspace's page title is the standard one (B2.2: 28 px on a computer, 24 on a phone, Tajawal, shade), above
    the older workspace look's own h1 size and colour (.app-sales h1). */
-.app-sales-workspace .standard-page-top h1 {
+.shell-frame .standard-page-top h1 {
   color: var(--standard-shade);
   font-family: var(--standard-font-family);
   font-size: var(--standard-text-28);
 }
 
-.app-sales-workspace .standard-page-top--phone h1 {
+.shell-frame .standard-page-top--phone h1 {
   font-size: var(--standard-text-24);
 }

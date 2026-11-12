@@ -45,6 +45,22 @@ const TEXT = {
 /** P6.1: three sections plus «المزيد» at most. */
 const PHONE_SLOTS = 3;
 
+/**
+ * How many phone tabs show (SHELL-R1-01): `widths` are every tab's natural width in order, `gap` and `chrome` the
+ * list's gap and its padding plus border, `room` the width the bar may use, `more` the «المزيد» button with its gap.
+ */
+export function phoneFit({ widths, gap, chrome, room, more }: { widths: number[]; gap: number; chrome: number; room: number; more: number }) {
+  const row = (count: number) => widths.slice(0, count).reduce((sum, value) => sum + value, 0) + gap * Math.max(0, count - 1) + chrome;
+  const fits = (width: number) => width <= room + 0.5;
+  // Three or fewer always show together, tighter when they must; never with «المزيد».
+  if (widths.length <= PHONE_SLOTS) return { slots: widths.length, tight: !fits(row(widths.length)) };
+  // More than three: at most three beside «المزيد» (P6.1), as many of the first ones as fit once its width is taken.
+  for (let count = PHONE_SLOTS; count >= 1; count -= 1) {
+    if (fits(row(count) + more)) return { slots: count, tight: false };
+  }
+  return { slots: 1, tight: true };
+}
+
 function follow(href: string, navigate: (href: string) => void) {
   return (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -66,8 +82,10 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   const narrow = useNarrowScreen();
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [fitState, setFitState] = useState({ key: '', fit: PHONE_SLOTS });
+  const [layout, setLayout] = useState<{ key: string; slots: number; tight: boolean } | null>(null);
+  const navRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
 
   // The shell's breadcrumb and the phone back control name sections from here.
   const names = tabs.map((tab) => `${tab.href}\u0000${tab.label}`).join('\u0001');
@@ -76,32 +94,46 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [language, names]);
 
-  // On a phone, show three, or fewer when three do not fit; try three again when the width, the tabs, the open one
-  // or the language change.
+  // Phone fit (P6.1, SHELL-R1-01). The row is measured whenever the width, the language, the tabs or the loaded fonts
+  // change: every tab at its natural width, with «المزيد» beside them when there are more than three sections.
+  //  - Three sections or fewer always show together and never get «المزيد»; when they do not fit at 16 px they are
+  //    drawn tighter (14 px, 6 px padding, an ellipsis as the last resort), as the simple view's switch always was.
+  //  - More than three: as many of the first three as fit beside «المزيد» (P6.1), whose width is taken off the row
+  //    first. The order never changes; when the open section is in the
+  //    sheet, «المزيد» is marked as the current place.
   const [width, setWidth] = useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth));
-  const fitFor = [narrow, width, language, active, tabs.map((tab) => tab.key).join(',')].join('|');
-  const fit = fitState.key === fitFor ? fitState.fit : PHONE_SLOTS;
+  const [fonts, setFonts] = useState(0);
+  const fitFor = [width, fonts, language, names].join('|');
+  const measuring = narrow && layout?.key !== fitFor;
   useEffect(() => {
     if (!narrow || typeof window === 'undefined') return;
     const retry = () => setWidth(window.innerWidth);
     window.addEventListener('resize', retry);
-    return () => window.removeEventListener('resize', retry);
+    let live = true;
+    void document.fonts?.ready.then(() => { if (live) setFonts((value) => value + 1); });
+    return () => { live = false; window.removeEventListener('resize', retry); };
   }, [narrow]);
   useLayoutEffect(() => {
+    const nav = navRef.current;
     const list = listRef.current;
-    if (!narrow || !list) return;
-    if (fit > 1 && list.scrollWidth > list.clientWidth + 1) setFitState({ key: fitFor, fit: fit - 1 });
+    if (!measuring || !nav || !list) return;
+    const listStyle = getComputedStyle(list);
+    const chrome = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']
+      .reduce((sum, side) => sum + (parseFloat(listStyle[side as 'paddingLeft']) || 0), 0);
+    const gap = parseFloat(listStyle.columnGap) || 0;
+    const navGap = parseFloat(getComputedStyle(nav).columnGap) || 0;
+    const widths = [...list.children].map((item) => item.getBoundingClientRect().width);
+    const more = moreRef.current ? moreRef.current.getBoundingClientRect().width + navGap : 0;
+    const { slots, tight } = phoneFit({ widths, gap, chrome, room: nav.clientWidth, more });
+    setLayout({ key: fitFor, slots, tight });
   });
 
-  const slots = Math.min(fit, PHONE_SLOTS);
-  const needsMore = narrow && tabs.length > slots;
-  const leading = tabs.slice(0, slots);
-  const shown = !needsMore
-    ? tabs
-    : leading.some((tab) => tab.key === active)
-      ? leading
-      : [...tabs.slice(0, slots - 1), ...tabs.filter((tab) => tab.key === active)];
-  const rest = needsMore ? tabs.filter((tab) => !shown.includes(tab)) : [];
+  const slots = !narrow ? tabs.length : measuring ? tabs.length : layout!.slots;
+  const tight = narrow && !measuring && layout!.tight;
+  const needsMore = narrow && (measuring ? tabs.length > PHONE_SLOTS : slots < tabs.length);
+  const shown = tabs.slice(0, slots);
+  const rest = narrow && !measuring ? tabs.slice(slots) : [];
+  const currentInMore = rest.some((tab) => tab.key === active);
 
   const go = (href: string) => {
     setMoreOpen(false);
@@ -109,8 +141,11 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
   };
 
   return (
-    <div className={`shell-tabs ${narrow ? 'shell-tabs--phone' : 'shell-tabs--computer'}`} dir={standardDirection(language)}>
-      <nav className="shell-tabs__nav" aria-label={label}>
+    <div
+      className={`shell-tabs ${narrow ? 'shell-tabs--phone' : 'shell-tabs--computer'}${measuring ? ' shell-tabs--measuring' : ''}${tight ? ' shell-tabs--tight' : ''}`}
+      dir={standardDirection(language)}
+    >
+      <nav ref={navRef} className="shell-tabs__nav" aria-label={label}>
         <ul ref={listRef} className="shell-tabs__list">
           {shown.map((tab) => {
             const current = tab.key === active;
@@ -132,8 +167,10 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
         </ul>
         {needsMore && (
           <button
+            ref={moreRef}
             type="button"
-            className="shell-tabs__more"
+            className={`shell-tabs__more${currentInMore ? ' shell-tabs__more--current' : ''}`}
+            aria-current={currentInMore ? 'page' : undefined}
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
             aria-label={text.moreCount(rest.length)}
@@ -145,14 +182,19 @@ export function WorkspaceSectionBar({ label, tabs, active, tools }: {
         )}
       </nav>
       {tools && <div className="shell-tabs__tools">{tools}</div>}
-      {needsMore && (
+      {rest.length > 0 && (
         <Overlay open={moreOpen} onClose={() => setMoreOpen(false)} title={text.moreSections} phonePresentation="sheet">
           <ul className="shell-tabs__sheet" dir={standardDirection(language)} aria-label={label}>
             {rest.map((tab) => {
               const Icon = tab.icon;
               return (
                 <li key={tab.key}>
-                  <a className="shell-tabs__sheet-item" href={tab.href} onClick={follow(tab.href, go)}>
+                  <a
+                    className={`shell-tabs__sheet-item${tab.key === active ? ' shell-tabs__sheet-item--current' : ''}`}
+                    href={tab.href}
+                    aria-current={tab.key === active ? 'page' : undefined}
+                    onClick={follow(tab.href, go)}
+                  >
                     {Icon && <Icon size={20} className="shell-tabs__icon" aria-hidden="true" />}
                     <span>{tab.label}</span>
                   </a>
@@ -180,12 +222,13 @@ export function WorkspaceFrame({ label, tabs, active, tools, title = 'shown', ch
 }) {
   const narrow = useNarrowScreen();
   const open = tabs.find((tab) => tab.key === active);
+  // `shell-frame` scopes the standard title size to the workspaces on this frame (SH-1), not to Procurement's.
   return (
-    <>
+    <div className="shell-frame">
       <WorkspaceSectionBar label={label} tabs={tabs} active={active} tools={tools} />
       {open && title === 'shown' && <PageTop title={open.label} phone={narrow} />}
       {open && title === 'hidden' && <h1 className="standard-visually-hidden">{open.label}</h1>}
       {children}
-    </>
+    </div>
   );
 }

@@ -148,4 +148,60 @@ describe('DataList', () => {
     expect(renderToStaticMarkup(<DataList rows={[]} columns={columns} filtered />)).toBe('');
     expect(renderToStaticMarkup(<DataList rows={[]} columns={columns} />)).not.toContain('صفوف');
   });
+
+  it('draws row actions outside the open button: a row under each phone card, a column on a computer (K1)', () => {
+    const onClick = vi.fn();
+    const rowActions = (row: DataRow) => [
+      { key: 'call', label: `اتصال ${row.name}`, text: '050 000 1234', href: 'tel:0500001234', next: true },
+      { key: 'whatsapp', label: 'واتساب', onClick, opensDialog: true },
+    ];
+    const computer = renderToStaticMarkup(<DataList rows={rows} columns={columns} rowActions={rowActions} rowActionsLabel="إجراءات" />);
+    expect(computer).toContain('<th scope="col" class="standard-data-list__actions-cell">إجراءات</th>');
+    expect(computer.match(/class="standard-data-list__row-actions" role="group" aria-label="إجراءات /g)).toHaveLength(2);
+    expect(computer).toContain('href="tel:0500001234"');
+    // Never inside the open button.
+    expect(computer).not.toMatch(/standard-data-list__row-open"[^>]*>(?:(?!<\/button>).)*standard-data-list__action/);
+
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} rowActions={rowActions} />); });
+    const card = renderer!.root.findAll((node) => node.type === 'article')[0]!;
+    const open = card.findByProps({ className: 'standard-data-list__card-open' });
+    expect(open.findAll((node) => node.props.className?.startsWith?.('standard-data-list__action'))).toHaveLength(0);
+    const actions = card.findByProps({ className: 'standard-data-list__card-actions' });
+    expect(actions.findByType('a').props['aria-label']).toBe('اتصال سارة');
+    act(() => actions.findByType('button').props.onClick());
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('describes the open button by its late reason and stage instead of a bare name (UI-6)', () => {
+    act(() => { renderer = create(<DataList rows={rows} columns={columns} lateReason={(row) => row.id === 'late' ? 'تأخر الرد على الموعد' : undefined} />); });
+    const open = renderer!.root.findByProps({ 'aria-label': 'فتح خالد' });
+    const ids = String(open.props['aria-describedby']).split(' ');
+    expect(ids).toHaveLength(2);
+    type Node = { children: Array<Node | string> };
+    const words = (node: Node): string => node.children.map((child) => (typeof child === 'string' ? child : words(child))).join('');
+    const text = (id: string) => words(renderer!.root.findByProps({ id }) as unknown as Node);
+    expect(text(ids[0]!)).toContain('تأخر الرد على الموعد');
+    expect(text(ids[1]!)).toContain('لم يُرد');
+    expect(renderer!.root.findByProps({ 'aria-label': 'فتح سارة' }).props['aria-describedby'].split(' ')).toHaveLength(1);
+  });
+
+  it('draws finished rows quieter, but a late one stays late', () => {
+    const html = renderToStaticMarkup(<DataList rows={rows} columns={columns} quietRow={() => true} lateReason={(row) => row.id === 'late' ? 'متأخر' : undefined} />);
+    expect(html).toContain('<tr class="standard-data-list__row--late">');
+    expect(html).toContain('<tr class="standard-data-list__row--quiet">');
+  });
+
+  it('takes the loaded count from the caller and reports more loaded or a reset (BW-6)', () => {
+    const many = Array.from({ length: 120 }, (_, index) => ({ ...rows[0]!, id: String(index), name: `عميل ${index}` }));
+    const onLimitChange = vi.fn();
+    const rowCount = () => renderer!.root.findAllByType('tr').length - 1;
+    act(() => { renderer = create(<DataList rows={many} columns={columns} limit={100} onLimitChange={onLimitChange} resetKey="all" />); });
+    expect(rowCount()).toBe(100);
+    expect(onLimitChange).not.toHaveBeenCalled();
+    act(() => renderer!.root.findAll((node) => node.type === 'button' && node.props['data-tone'] === 'secondary')[0]!.props.onClick({ preventDefault() {} }));
+    expect(onLimitChange).toHaveBeenLastCalledWith(120);
+    act(() => renderer!.update(<DataList rows={many} columns={columns} limit={120} onLimitChange={onLimitChange} resetKey="late" />));
+    expect(onLimitChange).toHaveBeenLastCalledWith(50);
+  });
 });

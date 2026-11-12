@@ -186,7 +186,13 @@ export function ListControls({
         </div>
       )}
       {moreFilters && (
-        <Overlay open={moreOpen} onClose={() => setMoreOpen(false)} title={moreLabel}>
+        <Overlay
+          open={moreOpen}
+          onClose={() => setMoreOpen(false)}
+          title={moreLabel}
+          // UI-5 / P8.2: the sheet covers the list, so its closing button carries the live result count.
+          primary={{ label: language === 'ar' ? `عرض النتائج (${resultCount})` : `Show results (${resultCount})`, onClick: () => setMoreOpen(false) }}
+        >
           {moreFilters}
         </Overlay>
       )}

@@ -309,3 +309,114 @@
 :root[data-standard-selection] .standard-frame__phone-action {
   visibility: hidden;
 }
+
+/* K1: a row's actions, outside its open button — a row of buttons under a phone card, a column on a computer. */
+.standard-data-list__card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-8);
+  padding: 0 var(--standard-space-16) var(--standard-space-16);
+}
+
+.standard-data-list__row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--standard-space-4);
+}
+
+.standard-data-list__table .standard-data-list__actions-cell {
+  min-width: 344px;
+}
+
+.standard-data-list--computer .standard-data-list__action--icon {
+  padding: var(--standard-space-4);
+}
+
+.standard-data-list__action {
+  box-sizing: border-box;
+  display: inline-flex;
+  min-width: var(--standard-tap-phone);
+  min-height: var(--standard-tap-phone);
+  align-items: center;
+  justify-content: center;
+  gap: var(--standard-space-4);
+  padding: var(--standard-space-8) var(--standard-space-12);
+  border: 1px solid transparent;
+  border-radius: var(--standard-radius-12);
+  background: transparent;
+  color: var(--standard-earth);
+  font-family: var(--standard-font-family);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.standard-data-list--computer .standard-data-list__action {
+  min-width: var(--standard-tap-computer);
+  min-height: var(--standard-tap-computer);
+  padding: var(--standard-space-4) var(--standard-space-8);
+  font-size: var(--standard-text-14);
+}
+
+.standard-data-list__action--next {
+  border-color: var(--standard-border-30);
+  background: var(--standard-white);
+}
+
+.standard-data-list__action:hover {
+  background: var(--standard-cream);
+}
+
+.standard-data-list__action:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-data-list__action-icon {
+  display: inline-flex;
+}
+
+.standard-data-list__action-icon svg {
+  width: var(--standard-text-18);
+  height: var(--standard-text-18);
+}
+
+/* A finished client (closed, lost): quieter than the rows still being worked, as the old card's muted edge. */
+.standard-data-list__card--quiet {
+  border-inline-start: 4px solid var(--standard-quiet);
+  background: var(--standard-cream);
+}
+
+.standard-data-list__card--quiet .standard-data-list__card-open {
+  background: var(--standard-cream);
+}
+
+.standard-data-list__card--quiet .standard-data-list__card-title,
+.standard-data-list__card--quiet .standard-data-list__card-fact strong,
+.standard-data-list__row--quiet .standard-data-list__row-open {
+  color: var(--standard-earth);
+}
+
+.standard-data-list__row--quiet td {
+  background: var(--standard-cream);
+}
+
+.standard-data-list__row--quiet td:first-child {
+  border-inline-start: 4px solid var(--standard-quiet);
+  padding-inline-start: var(--standard-space-8);
+}
+
+/* The actions column stays in view at the table's end while its other columns scroll (K1). */
+.standard-data-list__table .standard-data-list__actions-cell {
+  position: sticky;
+  z-index: 2;
+  inset-inline-end: 0;
+  border-inline-start: 1px solid var(--standard-divider-10);
+}
+
+.standard-data-list__table th.standard-data-list__actions-cell {
+  z-index: 4;
+}

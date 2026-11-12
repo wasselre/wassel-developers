@@ -74,4 +74,22 @@ describe('useListState', () => {
     expect(new URLSearchParams(location.search).get('clients-x-advisor')).toBeNull();
     expect(state!.filtered).toBe(false);
   });
+
+  it('keeps the loaded count and the sort, and gives the query a return address needs (BW-6, BW-7)', () => {
+    const { location } = stubLocation('?other=1&clients-n=120&clients-sort=budget.descending');
+    function Paged() {
+      state = useListState('clients', { view: 'all', pageSize: 50 });
+      return null;
+    }
+    act(() => { renderer = create(<Paged />); });
+    expect(state).toMatchObject({ limit: 120, sort: { key: 'budget', direction: 'descending' } });
+    act(() => state!.setView('late'));
+    expect(Object.fromEntries(new URLSearchParams(state!.query))).toEqual({ other: '1', 'clients-view': 'late', 'clients-n': '120', 'clients-sort': 'budget.descending' });
+    act(() => state!.setLimit(50));
+    act(() => state!.setSort(undefined));
+    const params = new URLSearchParams(location.search);
+    expect(params.get('clients-n')).toBeNull();
+    expect(params.get('clients-sort')).toBeNull();
+    expect(state!.query).toBe('?other=1&clients-view=late');
+  });
 });

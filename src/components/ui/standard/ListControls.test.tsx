@@ -94,4 +94,14 @@ describe('ListControls', () => {
     expect(onSearchChange).toHaveBeenCalledWith('');
     expect(renderToStaticMarkup(<ListControls {...props} />)).not.toContain('مسح البحث');
   });
+
+  it('closes the more-filters sheet with a button that carries the result count (UI-5)', async () => {
+    const { Overlay } = await import('./Overlay');
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    act(() => { renderer = create(<ListControls {...props} moreFilters={<p>اختر المستشار</p>} />); });
+    const overlay = renderer!.root.findByType(Overlay);
+    expect(overlay.props.primary.label).toBe('عرض النتائج (12)');
+    act(() => overlay.props.primary.onClick());
+    expect(renderer!.root.findByType(Overlay).props.open).toBe(false);
+  });
 });

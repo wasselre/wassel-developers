@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { Button } from './Button';
 import { StatusChip, type StatusTone } from './Chips';
@@ -47,6 +47,22 @@ export interface DataSelectionAction<T extends DataRow = DataRow> {
   onClick: (rows: T[]) => void;
 }
 
+/**
+ * One action on a row, drawn outside the row's open button (K1): a link (a tel: number, a page) or a button.
+ * `label` is its accessible name; `text` is what shows when that differs (a phone number for «اتصال»).
+ */
+export interface DataRowAction {
+  key: string;
+  label: string;
+  text?: ReactNode;
+  icon?: ReactNode;
+  href?: string;
+  onClick?: () => void;
+  opensDialog?: boolean;
+  /** The row's next step: drawn with a border, the rest quiet. Never a main button (P1.2). */
+  next?: boolean;
+}
+
 export interface DataListProps<T extends DataRow = DataRow> {
   rows: T[];
   columns: DataColumn<T>[];
@@ -66,6 +82,15 @@ export interface DataListProps<T extends DataRow = DataRow> {
   filtered?: boolean;
   /** The loaded count goes back to the first page only when this changes (view, search, filters), not on every update. */
   resetKey?: string;
+  /** How many rows are loaded, kept by the caller (useListState) so back brings it back (BW-6); otherwise kept here. */
+  limit?: number;
+  onLimitChange?: (limit: number) => void;
+  /** Actions per row, outside the open button: a row of buttons under each phone card, an actions column on a computer. */
+  rowActions?: (row: T) => DataRowAction[];
+  /** The actions column's heading. */
+  rowActionsLabel?: string;
+  /** A finished row (closed, lost) is drawn quieter, behind the rows still being worked. */
+  quietRow?: (row: T) => boolean;
 }
 
 function sortable(column: { kind: DataColumn['kind'] }) {
@@ -95,10 +120,21 @@ export function DataList<T extends DataRow>({
   empty,
   filtered = false,
   resetKey = '',
+  limit: limitProp,
+  onLimitChange,
+  rowActions,
+  rowActionsLabel,
+  quietRow,
 }: DataListProps<T>) {
   const language = useStandardLanguage();
   const narrow = useNarrowScreen();
-  const [limit, setLimit] = useState(pageSize);
+  const idPrefix = useId();
+  const [internalLimit, setInternalLimit] = useState(pageSize);
+  const limit = Math.max(limitProp ?? internalLimit, pageSize);
+  const setLimit = (next: number) => {
+    if (limitProp === undefined) setInternalLimit(next);
+    onLimitChange?.(next);
+  };
   const [internalSort, setInternalSort] = useState<DataSort>();
   const [internalSelection, setInternalSelection] = useState<string[]>([]);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -144,21 +180,24 @@ export function DataList<T extends DataRow>({
   const visibleRows = orderedRows.slice(0, limit);
   const hasMore = visibleRows.length < orderedRows.length;
   // R1-05 / BW-4: realtime updates and re-renders keep the rows already loaded; a new view, search or filter starts over.
-  const firstReset = useRef(true);
+  // Compared with the last key rather than skipping the first run, so a count restored from the URL survives a remount.
+  const lastReset = useRef(`${pageSize}|${resetKey}`);
   useEffect(() => {
-    if (firstReset.current) {
-      firstReset.current = false;
-      return;
-    }
+    const key = `${pageSize}|${resetKey}`;
+    if (lastReset.current === key) return;
+    lastReset.current = key;
     setLimit(pageSize);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageSize, resetKey]);
+  const loadMore = () => setLimit(Math.min(limit + pageSize, Math.max(rows.length, pageSize)));
   useEffect(() => {
     if (!hasMore || !sentinel.current || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setLimit((current) => Math.min(current + pageSize, rows.length));
+      if (entries.some((entry) => entry.isIntersecting)) loadMore();
     }, { root: narrow ? null : sentinel.current.closest('.standard-data-list__table-scroll'), rootMargin: '120px' });
     observer.observe(sentinel.current);
     return () => observer.disconnect();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasMore, limit, narrow, pageSize, rows.length]);
 
   const updateSelection = (next: string[]) => {
@@ -212,10 +251,51 @@ export function DataList<T extends DataRow>({
     const status = statusValue(value);
     return status?.label ?? String(value ?? '');
   };
-  const openControl = (row: T, className: string, children: ReactNode) => {
+  // UI-6: the open button is named by the row's name and described by its late reason and stage, so a screen reader
+  // hears why a row is first, not only «فتح …».
+  const openControl = (row: T, className: string, children: ReactNode, describedBy?: string) => {
     const label = language === 'ar' ? `فتح ${textOf(row, titleColumn)}` : `Open ${textOf(row, titleColumn)}`;
-    if (getHref) return <a className={className} href={getHref(row)} aria-label={label} onClick={() => onOpen?.(row)}>{children}</a>;
-    return <button type="button" className={className} aria-label={label} onClick={() => onOpen?.(row)}>{children}</button>;
+    if (getHref) return <a className={className} href={getHref(row)} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</a>;
+    return <button type="button" className={className} aria-label={label} aria-describedby={describedBy} onClick={() => onOpen?.(row)}>{children}</button>;
+  };
+  const ids = (index: number) => ({ late: `${idPrefix}-${index}-late`, chip: `${idPrefix}-${index}-chip` });
+  const describedBy = (index: number, late: string | undefined, row: T) => {
+    const { late: lateId, chip } = ids(index);
+    // On a computer the chip is its own cell, which has an id only when it is not the open button's cell.
+    const hasChip = chipColumn && (narrow || chipColumn !== identifying) && textOf(row, chipColumn);
+    return [late && lateId, hasChip && chip].filter(Boolean).join(' ') || undefined;
+  };
+  const actionsOf = (row: T) => rowActions?.(row) ?? [];
+  const hasActions = Boolean(rowActions) && rows.some((row) => actionsOf(row).length > 0);
+  const actionsLabel = rowActionsLabel ?? (language === 'ar' ? 'إجراءات' : 'Actions');
+  const renderActions = (row: T, className: string) => {
+    const actions = actionsOf(row);
+    if (!actions.length) return null;
+    const name = textOf(row, titleColumn);
+    return (
+      <div className={className} role="group" aria-label={language === 'ar' ? `إجراءات ${name}` : `Actions for ${name}`}>
+        {actions.map((action) => {
+          // On a computer only the next step keeps its words; the others are icons named by their label, as the old row.
+          const iconOnly = !narrow && Boolean(action.icon) && !action.next;
+          const classes = `standard-data-list__action${action.next ? ' standard-data-list__action--next' : ''}${iconOnly ? ' standard-data-list__action--icon' : ''}`;
+          const content = (
+            <>
+              {action.icon && <span className="standard-data-list__action-icon" aria-hidden="true">{action.icon}</span>}
+              {!iconOnly && <span>{action.text ?? action.label}</span>}
+            </>
+          );
+          const named = iconOnly || action.text !== undefined ? action.label : undefined;
+          const title = iconOnly ? action.label : undefined;
+          return action.href !== undefined
+            ? <a key={action.key} className={classes} href={action.href} aria-label={named} title={title} onClick={() => action.onClick?.()}>{content}</a>
+            : (
+              <button key={action.key} type="button" className={classes} aria-label={named} title={title} aria-haspopup={action.opensDialog ? 'dialog' : undefined} onClick={() => action.onClick?.()}>
+                {content}
+              </button>
+            );
+        })}
+      </div>
+    );
   };
   const rowTick = (row: T) => selectable && (
     <Tick
@@ -282,8 +362,8 @@ export function DataList<T extends DataRow>({
       <div className="standard-data-list standard-data-list--phone" dir={standardDirection(language)}>
         {selectionBar}
         <div className="standard-data-list__cards">
-          {visibleRows.map(({ row, late }) => (
-            <article key={rowKey(row)} className={`standard-data-list__card${late ? ' standard-data-list__card--late' : ''}${selectable ? ' standard-data-list__card--selectable' : ''}`}>
+          {visibleRows.map(({ row, late }, index) => (
+            <article key={rowKey(row)} className={`standard-data-list__card${late ? ' standard-data-list__card--late' : ''}${!late && quietRow?.(row) ? ' standard-data-list__card--quiet' : ''}${selectable ? ' standard-data-list__card--selectable' : ''}`}>
               {rowTick(row)}
               {openControl(row, 'standard-data-list__card-open', <>
                 {titleColumn && <span className="standard-data-list__card-title">{renderValue(row, titleColumn)}</span>}
@@ -298,14 +378,15 @@ export function DataList<T extends DataRow>({
                     ))}
                   </span>
                 )}
-                {chipColumn && <span className="standard-data-list__card-chip">{renderValue(row, chipColumn)}</span>}
-                {late && <span className="standard-data-list__late-reason">{late}</span>}
-              </>)}
+                {chipColumn && <span id={ids(index).chip} className="standard-data-list__card-chip">{renderValue(row, chipColumn)}</span>}
+                {late && <span id={ids(index).late} className="standard-data-list__late-reason">{late}</span>}
+              </>, describedBy(index, late, row))}
+              {renderActions(row, 'standard-data-list__card-actions')}
             </article>
           ))}
         </div>
         <div ref={sentinel} className="standard-data-list__sentinel" aria-hidden="true" />
-        {hasMore && <Button tone="secondary" fullWidth onClick={() => setLimit((current) => current + pageSize)}>{language === 'ar' ? 'عرض المزيد' : 'Show more'}</Button>}
+        {hasMore && <Button tone="secondary" fullWidth onClick={loadMore}>{language === 'ar' ? 'عرض المزيد' : 'Show more'}</Button>}
         {totalLine}
       </div>
     );
@@ -323,31 +404,33 @@ export function DataList<T extends DataRow>({
                   {sortControl(column)}
                 </th>
               ))}
+              {hasActions && <th scope="col" className="standard-data-list__actions-cell">{actionsLabel}</th>}
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map(({ row, late }) => (
-              <tr key={rowKey(row)} className={late ? 'standard-data-list__row--late' : undefined}>
+            {visibleRows.map(({ row, late }, index) => (
+              <tr key={rowKey(row)} className={late ? 'standard-data-list__row--late' : quietRow?.(row) ? 'standard-data-list__row--quiet' : undefined}>
                 {tableColumns.map((column) => (
-                  <td key={column.key} className={column === identifying ? 'standard-data-list__identifying' : undefined}>
+                  <td key={column.key} id={column === chipColumn && column !== identifying ? ids(index).chip : undefined} className={column === identifying ? 'standard-data-list__identifying' : undefined}>
                     {column === identifying ? (
                       <div className="standard-data-list__id-cell">
                         {rowTick(row)}
                         <div className="standard-data-list__id-value">
-                          {openControl(row, 'standard-data-list__row-open', renderValue(row, column))}
-                          {late && <span className="standard-data-list__late-reason">{late}</span>}
+                          {openControl(row, 'standard-data-list__row-open', renderValue(row, column), describedBy(index, late, row))}
+                          {late && <span id={ids(index).late} className="standard-data-list__late-reason">{late}</span>}
                         </div>
                       </div>
                     ) : renderValue(row, column)}
                   </td>
                 ))}
+                {hasActions && <td className="standard-data-list__actions-cell">{renderActions(row, 'standard-data-list__row-actions')}</td>}
               </tr>
             ))}
           </tbody>
         </table>
         <div ref={sentinel} className="standard-data-list__sentinel" aria-hidden="true" />
       </div>
-      {hasMore && <Button tone="secondary" onClick={() => setLimit((current) => current + pageSize)}>{language === 'ar' ? 'عرض المزيد' : 'Show more'}</Button>}
+      {hasMore && <Button tone="secondary" onClick={loadMore}>{language === 'ar' ? 'عرض المزيد' : 'Show more'}</Button>}
       {totalLine}
     </div>
   );

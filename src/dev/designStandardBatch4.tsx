@@ -132,16 +132,18 @@ function useSimulatedUploads(t: Copy) {
     added.forEach((file) => upload(file.id));
   };
 
-  return { papers, addPaper, files, upload, addFiles, remove: (id: string) => setFiles((current) => current.filter((file) => file.id !== id)) };
+  const remove = (id: string) => setFiles((current) => current.filter((file) => file.id !== id));
+  const restore = (file: StandardFile) => setFiles((current) => (current.some((item) => item.id === file.id) ? current : [...current, file]));
+  return { papers, addPaper, files, upload, addFiles, remove, restore };
 }
 
 function FilesCard({ t }: { t: Copy }) {
   const uploads = useSimulatedUploads(t);
   return (
     <>
-      <FilesChecklist title={t.papers} context={t.papersContext} items={uploads.papers} onAdd={(key) => uploads.addPaper(key)} />
+      <FilesChecklist title={t.papers} context={t.papersContext} items={uploads.papers} onAdd={(key) => uploads.addPaper(key)} onRetry={(key) => uploads.addPaper(key)} />
       <h3>{t.otherFiles}</h3>
-      <FileList label={t.fileListLabel} files={uploads.files} onRetry={uploads.upload} onRemove={uploads.remove} />
+      <FileList label={t.fileListLabel} files={uploads.files} onRetry={uploads.upload} onRemove={uploads.remove} onRestore={uploads.restore} />
       <FileAdder onAdd={uploads.addFiles} hint={`${t.filesNote}`} />
     </>
   );

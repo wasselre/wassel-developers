@@ -376,6 +376,17 @@ button.standard-file-row__open:focus-visible {
   line-height: var(--standard-line-interface);
 }
 
+.standard-files-checklist__count {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-medium);
+  line-height: var(--standard-line-interface);
+}
+
+.standard-files-checklist__files {
+  margin-block-start: var(--standard-space-4);
+}
+
 .standard-files-checklist__add {
   flex: 0 0 auto;
 }
@@ -405,6 +416,26 @@ button.standard-file-row__open:focus-visible {
   min-height: 60dvh;
   border: 1px solid var(--standard-border-14);
   border-radius: var(--standard-radius-12);
+}
+
+.standard-file-preview__pdf--reader {
+  display: flex;
+  flex-direction: column;
+  height: 70dvh;
+  overflow: hidden;
+}
+
+.standard-file-preview__pdf--reader > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.standard-file-preview__failure {
+  margin: 0;
+  color: var(--standard-danger);
+  font-size: var(--standard-text-14);
+  font-weight: var(--standard-weight-bold);
+  line-height: var(--standard-line-interface);
 }
 
 .standard-file-preview__other {

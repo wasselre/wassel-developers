@@ -12,12 +12,27 @@ import './tokens.css';
 import './Frame.css';
 
 export interface StandardFrameProps {
-  /** The workspaces: all of them in the computer side menu. */
+  /** The workspaces the person may open (filtered by the caller's permissions): all of them in the side menu. */
   menu: FrameLink[];
-  currentKey: string;
-  /** The phone bottom menu (at most five); the first five workspaces by default. */
+  /** The current workspace; leave out and pass `currentPath` to follow the route through each item's `match`. */
+  currentKey?: string;
+  /** The route's path ("/sales/clients/42"), matched against each item's `match`. */
+  currentPath?: string;
+  /**
+   * The phone bottom menu; the workspaces by default. Past the fifth slot, and for the tools and account below, the
+   * fifth slot becomes «المزيد» with a sheet of the rest (F4).
+   */
   phoneMenu?: FrameLink[];
   phoneCurrentKey?: string;
+  /** Settings, Logs, the builder: the side menu's foot on a computer, the «المزيد» sheet on a phone. */
+  menuFooter?: FrameLink[];
+  /** The account section (language, profile, logout): the side menu's foot, or the «المزيد» sheet on a phone. */
+  account?: ReactNode;
+  /**
+   * 'none' hides the menus and bars for a full-screen page (an open WhatsApp conversation); the page draws its own
+   * way out. 'full' by default.
+   */
+  chrome?: 'full' | 'none';
   logo?: ReactNode;
   /** The page top: breadcrumb, title and the title row's main button. On a phone the button moves to the bottom. */
   top?: PageTopProps;
@@ -42,8 +57,12 @@ const PHONE_ACTION = 72;
 export function StandardFrame({
   menu,
   currentKey,
+  currentPath,
   phoneMenu,
   phoneCurrentKey,
+  menuFooter,
+  account,
+  chrome = 'full',
   logo,
   top,
   phoneTitle = true,
@@ -55,27 +74,44 @@ export function StandardFrame({
   const language = useStandardLanguage();
   const narrow = useNarrowScreen();
   const direction = standardDirection(language);
-  const phoneAction = narrow ? top?.action : undefined;
-  const bottom = narrow ? PHONE_BAR + (phoneAction ? PHONE_ACTION : 0) : 0;
+  const bare = chrome === 'none';
+  const phoneAction = narrow && !bare ? top?.action : undefined;
+  const bottom = narrow && !bare ? PHONE_BAR + (phoneAction ? PHONE_ACTION : 0) : 0;
 
   useLayoutEffect(() => {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
     root.style.setProperty('--standard-frame-bottom', `${bottom}px`);
     // A list's selection bar takes the bottom main button's place, just above the menu.
-    root.style.setProperty('--standard-selection-bottom', `${narrow ? PHONE_BAR : 0}px`);
+    root.style.setProperty('--standard-selection-bottom', `${narrow && !bare ? PHONE_BAR : 0}px`);
     return () => {
       root.style.removeProperty('--standard-frame-bottom');
       root.style.removeProperty('--standard-selection-bottom');
     };
-  }, [bottom, narrow]);
+  }, [bottom, narrow, bare]);
 
   const style = { '--standard-frame-bottom': `${bottom}px` } as CSSProperties;
+
+  if (bare) {
+    return (
+      <div className={`standard-frame standard-frame--bare standard-frame--${narrow ? 'phone' : 'computer'}`} dir={direction} lang={language} style={style} data-chrome="none">
+        <main className="standard-frame__main standard-frame__main--bare">{children}</main>
+      </div>
+    );
+  }
 
   if (!narrow) {
     return (
       <div className="standard-frame standard-frame--computer" dir={direction} lang={language} style={style}>
-        <SideMenu items={menu} currentKey={currentKey} logo={logo} onNavigate={onNavigate} />
+        <SideMenu
+          items={menu}
+          currentKey={currentKey}
+          currentPath={currentPath}
+          logo={logo}
+          menuFooter={menuFooter}
+          account={account}
+          onNavigate={onNavigate}
+        />
         <main className="standard-frame__main">
           {top && <PageTop {...top} onNavigate={top.onNavigate ?? onNavigate} />}
           {children}
@@ -100,7 +136,16 @@ export function StandardFrame({
         {phoneAction && <div className="standard-frame__phone-action">{phoneAction}</div>}
         {contactBar
           ? <RecordContactBar {...contactBar} placement="bar" />
-          : <PhoneMenu items={phoneMenu ?? menu.slice(0, 5)} currentKey={phoneCurrentKey ?? currentKey} onNavigate={onNavigate} />}
+          : (
+            <PhoneMenu
+              items={phoneMenu ?? menu}
+              currentKey={phoneCurrentKey ?? currentKey}
+              currentPath={currentPath}
+              menuFooter={menuFooter}
+              account={account}
+              onNavigate={onNavigate}
+            />
+          )}
       </div>
     </div>
   );

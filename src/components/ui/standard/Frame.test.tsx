@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button } from './Button';
 import type { FrameLink } from './frameLinks';
+import { currentLinkKey } from './frameLinks';
 import { icons } from './icons';
 import { PageTop } from './PageTop';
 import { PhoneMenu } from './PhoneMenu';
@@ -14,6 +15,11 @@ import { StandardFrame } from './StandardFrame';
 const language = vi.hoisted(() => ({ value: 'ar' }));
 vi.mock('@/stores/appStore', () => ({
   useAppStore: (selector: (state: { language: string }) => unknown) => selector({ language: language.value }),
+}));
+
+vi.mock('react-dom', async (original) => ({
+  ...await original<typeof import('react-dom')>(),
+  createPortal: (children: unknown) => children,
 }));
 
 let renderer: ReactTestRenderer | null = null;
@@ -82,6 +88,27 @@ describe('SideMenu', () => {
   });
 });
 
+describe('currentLinkKey', () => {
+  const routed: FrameLink[] = [
+    { key: 'home', label: 'الرئيسية', href: '/', match: '/' },
+    { key: 'sales', label: 'المبيعات', href: '/sales', match: '/sales' },
+    { key: 'deals', label: 'الصفقات', href: '/sales/deals', match: '/sales/deals' },
+  ];
+
+  it('follows the route through the longest matching prefix, and a given key wins', () => {
+    expect(currentLinkKey(routed, undefined, '/sales/clients/42')).toBe('sales');
+    expect(currentLinkKey(routed, undefined, '/sales/deals/7?tab=files')).toBe('deals');
+    expect(currentLinkKey(routed, undefined, '/salesforce')).toBe('home');
+    expect(currentLinkKey(routed, 'deals', '/')).toBe('deals');
+    expect(currentLinkKey(routed.slice(1), undefined, '/marketing')).toBeUndefined();
+  });
+
+  it('marks the side menu item from the path', () => {
+    const html = renderToStaticMarkup(<SideMenu items={[...menu.slice(0, 1), { ...menu[1]!, match: '/sales' }]} currentPath="/sales/clients/42" />);
+    expect(html).toMatch(/href="\/sales" aria-current="page"/);
+  });
+});
+
 describe('PageTop', () => {
   it('draws the breadcrumb, one h1 with its count and the title-row main button', () => {
     const html = renderToStaticMarkup(
@@ -92,6 +119,20 @@ describe('PageTop', () => {
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain('48');
     expect(html).toContain('data-tone="main"');
+  });
+
+  it('puts the utilities beside the breadcrumb and lets a crumb go back with its kept state', () => {
+    const back = vi.fn();
+    act(() => {
+      renderer = create(
+        <PageTop breadcrumb={[{ label: 'اليوم', href: '/today', onClick: back }, { label: 'سارة' }]} title="سارة" utilities={<button type="button" aria-label="التنبيهات">!</button>} />,
+      );
+    });
+    expect(renderer!.root.findByProps({ className: 'standard-page-top__utilities' })).toBeTruthy();
+    const event = { button: 0, defaultPrevented: false, preventDefault: vi.fn() };
+    act(() => renderer!.root.findByType('a').props.onClick(event));
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(back).toHaveBeenCalledTimes(1);
   });
 
   it('keeps only the title on a phone', () => {
@@ -123,11 +164,46 @@ describe('PhoneTopBar', () => {
 });
 
 describe('PhoneMenu and RecordContactBar', () => {
-  it('shows at most five menu items with the current one marked', () => {
+  it('shows at most five slots with the current one marked, the fifth opening «المزيد»', () => {
     const html = renderToStaticMarkup(<PhoneMenu items={menu} currentKey="home" />);
     expect(html.match(/<li>/g)).toHaveLength(5);
+    expect(html.match(/<a /g)).toHaveLength(4);
+    expect(html).toContain('المزيد');
+    expect(html).toContain('aria-haspopup="dialog"');
     expect(html).not.toContain('المهام');
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    const five = renderToStaticMarkup(<PhoneMenu items={menu.slice(0, 5)} currentKey="home" />);
+    expect(five.match(/<a /g)).toHaveLength(5);
+    expect(five).not.toContain('المزيد');
+  });
+
+  it('opens a sheet with the rest of the workspaces, the tools and the account section', () => {
+    vi.stubGlobal('HTMLElement', class {});
+    vi.stubGlobal('document', { documentElement: { style }, activeElement: null, body: { style: {} } });
+    const onNavigate = vi.fn();
+    act(() => {
+      renderer = create(
+        <PhoneMenu
+          items={menu}
+          currentKey="tasks"
+          menuFooter={[{ key: 'settings', label: 'الإعدادات', href: '/settings' }]}
+          account={<button type="button">تسجيل الخروج</button>}
+          onNavigate={onNavigate}
+        />,
+      );
+    });
+    const more = renderer!.root.findByProps({ 'aria-haspopup': 'dialog' });
+    expect(more.props['aria-current']).toBe('page');
+    act(() => more.props.onClick());
+    const tree = JSON.stringify(renderer!.toJSON());
+    expect(tree).toContain('المهام');
+    expect(tree).toContain('الإعدادات');
+    expect(tree).toContain('تسجيل الخروج');
+    const tasks = renderer!.root.findAll((node) => node.type === 'a' && node.props.href === '/tasks')[0]!;
+    expect(tasks.props['aria-current']).toBe('page');
+    act(() => tasks.props.onClick({ button: 0, defaultPrevented: false, preventDefault: vi.fn() }));
+    expect(onNavigate).toHaveBeenCalledWith('/tasks');
+    expect(renderer!.root.findAll((node) => node.type === 'a' && node.props.href === '/tasks')).toHaveLength(0);
   });
 
   it('offers the five contact actions in order with a tel: link', () => {
@@ -181,6 +257,30 @@ describe('StandardFrame', () => {
     renderer = null;
     expect(style.removeProperty).toHaveBeenCalledWith('--standard-frame-bottom');
     expect(style.removeProperty).toHaveBeenCalledWith('--standard-selection-bottom');
+  });
+
+  it('puts the tools and account at the foot of the side menu', () => {
+    const html = renderToStaticMarkup(
+      <StandardFrame menu={menu} currentKey="home" menuFooter={[{ key: 'settings', label: 'الإعدادات', href: '/settings' }]} account={<span>حسابي</span>}>
+        <p>المحتوى</p>
+      </StandardFrame>,
+    );
+    expect(html).toContain('standard-side-menu__foot');
+    expect(html).toContain('الإعدادات');
+    expect(html).toContain('حسابي');
+  });
+
+  it('hides the menus and bars for a full-screen page', () => {
+    screen(true);
+    act(() => {
+      renderer = create(<StandardFrame menu={menu} currentKey="home" chrome="none" top={{ title: 'محادثة', action: <Button>إرسال</Button> }}><p>المحادثة</p></StandardFrame>);
+    });
+    const tree = JSON.stringify(renderer!.toJSON());
+    expect(tree).toContain('المحادثة');
+    expect(tree).not.toContain('standard-phone-menu');
+    expect(tree).not.toContain('standard-phone-top');
+    expect(tree).not.toContain('standard-side-menu');
+    expect(style.setProperty).toHaveBeenCalledWith('--standard-frame-bottom', '0px');
   });
 
   it('follows English direction', () => {

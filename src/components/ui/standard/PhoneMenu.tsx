@@ -1,34 +1,86 @@
-import { navigateOnClick, warnOnce, type FrameLink } from './frameLinks';
+import { useState, type MouseEvent, type ReactNode } from 'react';
+import { currentLinkKey, navigateOnClick, type FrameLink } from './frameLinks';
+import { icons } from './icons';
 import { standardDirection, useStandardLanguage } from './language';
+import { Overlay } from './Overlay';
 import type { Navigate } from './useBackWithState';
 import './tokens.css';
 import './Frame.css';
 
 export interface PhoneMenuProps {
-  /** At most five workspaces (F4). */
+  /** Every workspace the person may open; past the fifth slot they move into «المزيد» (F4). */
   items: FrameLink[];
-  currentKey: string;
+  /** The current workspace; leave out and pass `currentPath` to follow the route through each item's `match`. */
+  currentKey?: string;
+  currentPath?: string;
+  /** Entries for the «المزيد» sheet after the workspaces: Settings, Logs, the builder. */
+  menuFooter?: FrameLink[];
+  /** The account section of the «المزيد» sheet: language, profile, logout. */
+  account?: ReactNode;
   label?: string;
   onNavigate?: Navigate;
 }
 
-const TEXT = { ar: { label: 'القائمة' }, en: { label: 'Menu' } } as const;
+const TEXT = {
+  ar: { label: 'القائمة', more: 'المزيد', workspaces: 'مساحات العمل', tools: 'الإعدادات والأدوات', account: 'الحساب' },
+  en: { label: 'Menu', more: 'More', workspaces: 'Workspaces', tools: 'Settings and tools', account: 'Account' },
+} as const;
 
-/** F4: the phone bottom bar of at most five items with the current one marked. */
-export function PhoneMenu({ items, currentKey, label, onNavigate }: PhoneMenuProps) {
-  const language = useStandardLanguage();
-  warnOnce(items.length > 5, 'PhoneMenu: at most five items (F4); the rest are not shown.');
+/** The bar has five slots (F4). */
+const SLOTS = 5;
+
+function SheetList({ items, current, label, onPick }: { items: FrameLink[]; current?: string; label: string; onPick: (href: string) => (event: MouseEvent<HTMLAnchorElement>) => void }) {
   return (
-    <nav className="standard-phone-menu" dir={standardDirection(language)} aria-label={label ?? TEXT[language].label}>
+    <nav aria-label={label}>
+      <ul className="standard-phone-more__list">
+        {items.map(({ key, label: itemLabel, href, icon: Icon }) => (
+          <li key={key}>
+            <a
+              className={`standard-phone-more__item${key === current ? ' standard-phone-more__item--current' : ''}`}
+              href={href}
+              aria-current={key === current ? 'page' : undefined}
+              onClick={onPick(href)}
+            >
+              {Icon && <Icon className="standard-phone-more__icon" />}
+              <span>{itemLabel}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/**
+ * F4: the phone bottom bar of at most five slots with the current one marked. When there are more workspaces than
+ * fit, or tools or an account section to reach, the fifth slot is «المزيد», which opens a sheet with the rest.
+ */
+export function PhoneMenu({ items, currentKey, currentPath, menuFooter = [], account, label, onNavigate }: PhoneMenuProps) {
+  const language = useStandardLanguage();
+  const text = TEXT[language];
+  const [moreOpen, setMoreOpen] = useState(false);
+  const needsMore = items.length > SLOTS || menuFooter.length > 0 || Boolean(account);
+  const shown = needsMore ? items.slice(0, SLOTS - 1) : items;
+  const rest = items.slice(shown.length);
+  const current = currentLinkKey([...items, ...menuFooter], currentKey, currentPath);
+  const currentInMore = Boolean(current) && !shown.some((item) => item.key === current);
+
+  const pick = (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+    setMoreOpen(false);
+    navigateOnClick(href, onNavigate)(event);
+  };
+
+  return (
+    <nav className="standard-phone-menu" dir={standardDirection(language)} aria-label={label ?? text.label}>
       <ul className="standard-phone-menu__list">
-        {items.slice(0, 5).map(({ key, label: itemLabel, href, icon: Icon }) => {
-          const current = key === currentKey;
+        {shown.map(({ key, label: itemLabel, href, icon: Icon }) => {
+          const isCurrent = key === current;
           return (
             <li key={key}>
               <a
-                className={`standard-phone-menu__item${current ? ' standard-phone-menu__item--current' : ''}`}
+                className={`standard-phone-menu__item${isCurrent ? ' standard-phone-menu__item--current' : ''}`}
                 href={href}
-                aria-current={current ? 'page' : undefined}
+                aria-current={isCurrent ? 'page' : undefined}
                 onClick={navigateOnClick(href, onNavigate)}
               >
                 <span className="standard-phone-menu__icon">{Icon && <Icon />}</span>
@@ -37,7 +89,35 @@ export function PhoneMenu({ items, currentKey, label, onNavigate }: PhoneMenuPro
             </li>
           );
         })}
+        {needsMore && (
+          <li>
+            <button
+              type="button"
+              className={`standard-phone-menu__item${currentInMore ? ' standard-phone-menu__item--current' : ''}`}
+              aria-haspopup="dialog"
+              aria-expanded={moreOpen}
+              aria-current={currentInMore ? 'page' : undefined}
+              onClick={() => setMoreOpen(true)}
+            >
+              <span className="standard-phone-menu__icon"><icons.more /></span>
+              <span className="standard-phone-menu__label">{text.more}</span>
+            </button>
+          </li>
+        )}
       </ul>
+      {needsMore && (
+        <Overlay open={moreOpen} onClose={() => setMoreOpen(false)} title={text.more} phonePresentation="sheet">
+          <div className="standard-phone-more" dir={standardDirection(language)}>
+            {rest.length > 0 && <SheetList items={rest} current={current} label={text.workspaces} onPick={pick} />}
+            {menuFooter.length > 0 && <SheetList items={menuFooter} current={current} label={text.tools} onPick={pick} />}
+            {account && (
+              <section className="standard-phone-more__account" aria-label={text.account}>
+                {account}
+              </section>
+            )}
+          </div>
+        </Overlay>
+      )}
     </nav>
   );
 }

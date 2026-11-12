@@ -32,6 +32,16 @@
   padding: 0 var(--standard-space-16) calc(var(--standard-frame-bottom, 64px) + 88px + env(safe-area-inset-bottom, 0px));
 }
 
+/* chrome 'none': a full-screen page, the page fills the screen and draws its own way out. */
+.standard-frame--bare {
+  display: block;
+}
+
+.standard-frame--bare .standard-frame__main--bare {
+  min-height: 100dvh;
+  padding: 0;
+}
+
 /* SideMenu */
 .standard-side-menu {
   position: sticky;
@@ -106,7 +116,43 @@
   outline-offset: 2px;
 }
 
+/* SideMenu foot: tools and the account section */
+.standard-side-menu {
+  display: flex;
+  flex-direction: column;
+}
+
+.standard-side-menu__main {
+  flex: 1 0 auto;
+}
+
+.standard-side-menu__foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  margin-top: var(--standard-space-16);
+  padding-top: var(--standard-space-12);
+  border-top: 1px solid var(--standard-divider-10);
+}
+
+.standard-side-menu__account {
+  padding: 0 var(--standard-space-12);
+}
+
 /* PageTop */
+.standard-page-top__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-12);
+}
+
+.standard-page-top__utilities {
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-8);
+}
+
 .standard-page-top {
   display: flex;
   flex-direction: column;
@@ -248,6 +294,61 @@
   padding: var(--standard-space-12) var(--standard-space-16);
   border-top: 1px solid var(--standard-border-20);
   background: var(--standard-cream);
+}
+
+/* The «المزيد» sheet */
+.standard-phone-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-16);
+  font-family: var(--standard-font-family);
+}
+
+.standard-phone-more__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.standard-phone-more__item {
+  display: flex;
+  align-items: center;
+  gap: var(--standard-space-12);
+  min-height: 48px;
+  padding: 0 var(--standard-space-12);
+  border-radius: var(--standard-radius-12);
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+  font-weight: var(--standard-weight-bold);
+  text-decoration: none;
+}
+
+.standard-phone-more__item:hover {
+  background: var(--standard-cream);
+}
+
+.standard-phone-more__item:focus-visible {
+  outline: 2px solid var(--standard-copper);
+  outline-offset: 2px;
+}
+
+.standard-phone-more__item--current,
+.standard-phone-more__item--current:hover {
+  background: var(--standard-sand);
+  font-weight: var(--standard-weight-extra-bold);
+}
+
+.standard-phone-more__icon {
+  flex: 0 0 20px;
+  color: var(--standard-copper);
+}
+
+.standard-phone-more__account {
+  padding-top: var(--standard-space-12);
+  border-top: 1px solid var(--standard-divider-10);
 }
 
 /* PhoneMenu and RecordContactBar share the bar's shape. */

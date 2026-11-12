@@ -7,6 +7,32 @@ export interface FrameLink {
   label: string;
   href: string;
   icon?: StandardIcon;
+  /**
+   * A path prefix ("/sales") that makes this item current on any page under it, so the marked item follows the
+   * route (nested pages included) without the caller working out the key.
+   */
+  match?: string;
+}
+
+function underPrefix(path: string, prefix: string) {
+  const clean = prefix.length > 1 ? prefix.replace(/\/+$/, '') : prefix;
+  return path === clean || path.startsWith(clean === '/' ? '/' : `${clean}/`);
+}
+
+/**
+ * The current item's key: `currentKey` when it names an item, otherwise the item whose `match` is the longest prefix
+ * of `currentPath`, so exactly one item is marked.
+ */
+export function currentLinkKey(items: FrameLink[], currentKey?: string, currentPath?: string) {
+  if (currentKey && items.some((item) => item.key === currentKey)) return currentKey;
+  if (!currentPath) return undefined;
+  const path = currentPath.split(/[?#]/)[0] || '/';
+  let best: FrameLink | undefined;
+  for (const item of items) {
+    if (!item.match || !underPrefix(path, item.match)) continue;
+    if (!best || item.match.length > (best.match?.length ?? 0)) best = item;
+  }
+  return best?.key;
 }
 
 /**

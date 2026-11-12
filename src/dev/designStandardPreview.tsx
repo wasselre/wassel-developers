@@ -21,6 +21,10 @@ import './designStandardPreview.css';
 
 if (!import.meta.env.DEV) throw new Error('Design standard preview is development-only.');
 
+// SearchPicker keeps recent choices only for a signed-in person, in that person's own namespace; the preview stands in
+// for one so its «آخر ما اخترت» shows.
+useAppStore.setState({ authUid: 'design-preview-person' });
+
 const wait = (duration: number) => new Promise<void>((resolve) => { window.setTimeout(resolve, duration); });
 const previewNow = new Date('2026-11-16T13:30:00Z');
 const visitSlots = async (_date: string) => {

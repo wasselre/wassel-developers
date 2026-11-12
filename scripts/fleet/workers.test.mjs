@@ -213,6 +213,15 @@ describe('version reads and the CLI', () => {
     expect(run.stdout).not.toContain('synthetic-fal-value');
   });
 
+  it('a dry run with --image shows no RELEASE_SHA, as the apply sets none', () => {
+    const { dir, registry, template } = fixture();
+    const run = spawnSync(process.execPath, [CLI, '--company', 'acme', '--deploy', '--lanes', 'fileAi', '--registry', registry,
+      '--template', template, '--image', 'registry.example.invalid/worker:fake1'], { cwd: dir, env: providerEnv(), encoding: 'utf8' });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('--image registry.example.invalid/worker:fake1');
+    expect(run.stdout).not.toContain('RELEASE_SHA');
+  });
+
   it('--destroy --apply refuses without --confirm naming the app, before any provider call', () => {
     const { dir, registry } = fixture();
     const run = spawnSync(process.execPath, [CLI, '--company', 'acme', '--destroy', '--apply', '--registry', registry],
@@ -438,6 +447,26 @@ describe('the infra/ai-worker deploy contract', () => {
     expect(replaced).toContain('ignorefile = "/r/infra/ai-worker/.dockerignore"');
     expect(replaced.indexOf('ignorefile')).toBeLessThan(replaced.indexOf('[env]'));
     expect(replaced).toContain("[env]\n  A = '1'");
+  });
+
+  it('pins the build paths in the real infra/ai-worker template as its own lines, and refuses a malformed render', async () => {
+    const { assertFlyTomlShape, pinBuildPaths } = await import('./lib/workers.mjs');
+    const real = readFileSync(fileURLToPath(new URL('../../infra/ai-worker/fly.toml', import.meta.url)), 'utf8');
+    const pinned = pinBuildPaths(renderFlyToml(real, { slug: 'acme' }), { dockerfile: '/r/D', ignorefile: '/r/I' });
+    expect(pinned).toMatch(/\n\[build\]\n {2}dockerfile = "\/r\/D"\n {2}ignorefile = "\/r\/I"\n\n\[env\]\n/);
+    expect(pinned.match(/^\s*(dockerfile|ignorefile)\s*=/gm)).toHaveLength(2);
+    expect(assertFlyTomlShape(pinned)).toBe(pinned);
+    expect(() => assertFlyTomlShape('[build]  dockerfile = "/r/D"\n')).toThrow(/malformed at line 1/);
+    expect(() => assertFlyTomlShape("[env]\n  A = ['x',\n")).toThrow(/unclosed array/);
+    expect(assertFlyTomlShape("[env]\n  A = [\n    'x',\n  ]\n")).toContain('[env]');
+  });
+
+  it('stops before any write when the rendered config is malformed', async () => {
+    const { deployWorker } = await import('./lib/deploy.mjs');
+    const { deps, record } = deployHarness({ template: `${SELF_EXITING}\n[build]  dockerfile = 'Dockerfile'\n` });
+    await expect(deployWorker(COMPANY, undefined, deps)).rejects.toThrow(/rendered worker config is malformed/);
+    expect(record.events).toEqual(['sql:plan']);
+    expect(record.stored).toEqual({});
   });
 
   it('keeps the stored secret on a redeploy and replaces it on both sides with --rotate-secret', async () => {

@@ -92,7 +92,7 @@ function dryRun({ company, destroy, image, org }) {
     inPlan = Object.fromEntries(WORKER_LANES.filter((lane) => keys.includes(lane.key)).map((lane) => [lane.feature, true]));
   }
   const expected = expectedLanes({ switchedOn, inPlan });
-  const steps = planDeploy({ company, lanesOn: expected.start, image, org, sha: headSha() });
+  const steps = planDeploy({ company, lanesOn: expected.start, image, org, sha: image ? null : headSha() });
   if (steps[0].kind === 'skip') return runPlan(steps, { dryRun: true, log });
   const templatePath = option('template') ?? DEFAULT_WORKER_TEMPLATE;
   assertWorkerTemplate(templatePath);

@@ -15,7 +15,7 @@ import { readCompanySecretsAsync, writeCompanySecretsAsync } from './secrets.mjs
 import { fetchStorageServiceKey } from './outsideBackup.mjs';
 import { runSql } from './supabase.mjs';
 import {
-  DEFAULT_WORKER_TEMPLATE, WORKER_DOCKERFILE, WORKER_IGNOREFILE, assertBuildIgnore, assertWorkerTemplate, pinBuildPaths, checkWorkerHealth, clearWorkerVaultSql, enableFileTaggingSql,
+  DEFAULT_WORKER_TEMPLATE, WORKER_DOCKERFILE, WORKER_IGNOREFILE, assertBuildIgnore, assertFlyTomlShape, assertWorkerTemplate, pinBuildPaths, checkWorkerHealth, clearWorkerVaultSql, enableFileTaggingSql,
   expectedLanes, featuresInPlanSql, lanesSwitchedOn, missingLaneKeys, newWorkerSecret, parseFeaturesInPlan, planDeploy, planDestroy, renderFlyToml,
   runPlan, workerAppName, workerSecrets, workerUrl, workerVaultSql, workerWakeStatusSql,
 } from './workers.mjs';
@@ -269,6 +269,10 @@ export async function deployWorker(company, image, {
   if (missingKeys.length) throw new Error(`Provider keys missing for the lanes ${expected.start.join(', ')}: ${missingKeys.join('; ')}. Nothing was changed.`);
   const slug = company.slug;
   const name = workerAppName(slug);
+  // Rendered (and shape-checked) before anything is written anywhere.
+  const rendered = renderFlyToml(readFileSync(templatePath, 'utf8'), { slug, region: company.flyRegion ?? 'bom' });
+  const configText = image ? assertFlyTomlShape(rendered)
+    : pinBuildPaths(rendered, { dockerfile: join(root, WORKER_DOCKERFILE), ignorefile: join(root, WORKER_IGNOREFILE) });
   const { secret, previous, changed } = await chooseWorkerSecret(company, { readSecrets, writeSecrets, rotate: rotateSecret, random });
   // The service key can be read again from the Management API, so it is fetched here and never stored.
   const serviceRoleKey = await fetchServiceKey(company);
@@ -318,9 +322,7 @@ export async function deployWorker(company, image, {
   // The rendered config sits beside the template, so its relative build paths keep their meaning.
   const config = join(root, 'infra', 'ai-worker', `.fleet-${slug}-${randomBytes(4).toString('hex')}.toml`);
   try {
-    const rendered = renderFlyToml(readFileSync(templatePath, 'utf8'), { slug, region: company.flyRegion ?? 'bom' });
-    writeFileSync(config, image ? rendered
-      : pinBuildPaths(rendered, { dockerfile: join(root, WORKER_DOCKERFILE), ignorefile: join(root, WORKER_IGNOREFILE) }));
+    writeFileSync(config, configText);
     deployStep.detail.config = config;
     await run([createStep, secretsStep]); // --stage: nothing goes live before the deploy
     try { await runCompanySql(company, workerVaultSql({ slug, secret })); }

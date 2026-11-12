@@ -281,15 +281,44 @@ export const WORKER_IGNOREFILE = 'infra/ai-worker/.dockerignore';
  * document what a relative one is relative to (docs/fleet/providers/fly.md). Adds [build] when missing.
  */
 export function pinBuildPaths(rendered, { dockerfile, ignorefile }) {
-  const line = (key, value) => `  ${key} = ${JSON.stringify(value)}`;
-  const section = /^\s*\[build\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(rendered);
-  if (!section) return `${rendered.replace(/\s*$/, '\n')}\n[build]\n${line('dockerfile', dockerfile)}\n${line('ignorefile', ignorefile)}\n`;
-  let body = section[1];
-  for (const [key, value] of [['dockerfile', dockerfile], ['ignorefile', ignorefile]]) {
-    const pattern = new RegExp(`^\\s*${key}\\s*=.*$`, 'm');
-    body = pattern.test(body) ? body.replace(pattern, line(key, value)) : `\n${line(key, value)}${body}`;
+  const wanted = { dockerfile, ignorefile };
+  const pin = (key) => `  ${key} = ${JSON.stringify(wanted[key])}`;
+  const lines = rendered.split('\n');
+  const start = lines.findIndex((text) => /^[ \t]*\[build\][ \t]*(#.*)?$/.test(text));
+  if (start === -1) {
+    while (lines.length && lines.at(-1).trim() === '') lines.pop();
+    return assertFlyTomlShape(`${lines.join('\n')}\n\n[build]\n${pin('dockerfile')}\n${pin('ignorefile')}\n`);
   }
-  return rendered.slice(0, section.index) + section[0].replace(section[1], body) + rendered.slice(section.index + section[0].length);
+  let end = lines.findIndex((text, index) => index > start && /^[ \t]*\[/.test(text));
+  if (end === -1) end = lines.length;
+  const seen = new Set();
+  for (let index = start + 1; index < end; index += 1) {
+    const key = /^[ \t]*(dockerfile|ignorefile)[ \t]*=/.exec(lines[index])?.[1];
+    if (key) { lines[index] = pin(key); seen.add(key); }
+  }
+  lines.splice(start + 1, 0, ...['dockerfile', 'ignorefile'].filter((key) => !seen.has(key)).map(pin));
+  return assertFlyTomlShape(lines.join('\n'));
+}
+
+/**
+ * A line-level shape check of a rendered fly.toml, run before any provider write: every line is blank,
+ * a comment, a table header alone on its line, a `key = value`, or the continuation of a multi-line
+ * array. It is not a TOML parser; it catches a header and a key run together on one line.
+ */
+export function assertFlyTomlShape(text) {
+  let depth = 0;
+  text.split('\n').forEach((raw, index) => {
+    const line = raw.trim();
+    const ok = depth > 0 || line === '' || line.startsWith('#')
+      || /^\[\[?[A-Za-z0-9_.-]+\]\]?(\s*#.*)?$/.test(line)
+      || /^[A-Za-z0-9_.-]+\s*=\s*\S/.test(line);
+    if (!ok) throw new Error(`The rendered worker config is malformed at line ${index + 1}.`);
+    const body = line.startsWith('#') ? '' : line.replace(/(["'])(?:\\.|(?!\1).)*\1/g, '');
+    depth += (body.match(/\[/g) ?? []).length - (body.match(/\]/g) ?? []).length;
+    if (depth < 0) throw new Error(`The rendered worker config is malformed at line ${index + 1}.`);
+  });
+  if (depth !== 0) throw new Error('The rendered worker config has an unclosed array.');
+  return text;
 }
 
 /**

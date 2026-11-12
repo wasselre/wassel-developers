@@ -1172,6 +1172,26 @@ async function checkClientsReady(page, origin, width, height, role) {
     if (await page.locator('.standard-data-list__table').count() || !await page.locator('.standard-data-list__card').count()) throw new Error(`${label}: a phone must show cards, not a table`);
     const card = page.locator('.standard-data-list__card').first();
     if (!(await card.getAttribute('class')).includes('--late') || !(await card.locator('.standard-data-list__late-reason').textContent()).includes('متأخرة')) throw new Error(`${label}: the first card is not late with its reason`);
+    // K4 / UI-1: nothing on a card is cut off or runs past its edge (the next step's date and time wrap at the dot).
+    const cut = await page.locator('.standard-data-list__card').evaluateAll((cards) => cards.flatMap((card) => {
+      const box = card.getBoundingClientRect();
+      const name = card.querySelector('.standard-data-list__card-title')?.textContent ?? '';
+      const blocks = [...card.querySelectorAll('.standard-data-list__card-title, .standard-data-list__card-number, .standard-data-list__card-fact strong, .standard-data-list__action')];
+      const parts = [...card.querySelectorAll('.standard-data-list__card-fact strong *, .standard-data-list__card-number *, .standard-data-list__action *')];
+      return [
+        ...blocks.filter((element) => element.scrollWidth > element.clientWidth + 1),
+        ...[...blocks, ...parts].filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && (rect.left < box.left - 1 || rect.right > box.right + 1);
+        }),
+      ].map((element) => `${name}: «${element.textContent}»`);
+    }));
+    if (cut.length) throw new Error(`${label}: card text is cut off: ${[...new Set(cut)].slice(0, 5).join('; ')}`);
+    const fact = (await page.locator('.standard-data-list__card').first().locator('.standard-data-list__card-fact strong').first().textContent()) ?? '';
+    if (!/·\s*\d{1,2}:\d{2}\s*(ص|م)/.test(fact)) throw new Error(`${label}: the first card's next step lost its time: «${fact}»`);
+    // K1: the number is a tel: link under the card, outside its open button, with the row's other actions.
+    const actions = page.locator('.standard-data-list__card').first().locator('.standard-data-list__card-actions');
+    if (!await actions.locator('a[href^="tel:"]').count() || await page.locator('.standard-data-list__card-open .standard-data-list__action').count()) throw new Error(`${label}: the card has no call link outside its open button`);
     const button = page.locator('.standard-frame__phone-action button[data-tone="main"]');
     const placement = await button.evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -1188,6 +1208,9 @@ async function checkClientsReady(page, origin, width, height, role) {
     if (edge !== 'rgb(142, 47, 34)') throw new Error(`${label}: the late edge is ${edge}`);
     if (!(await page.locator('.standard-data-list__table thead th').first().textContent()).includes('العميل')) throw new Error(`${label}: the identifying column is not first`);
     if (!(await page.locator('.standard-page-top__action').textContent()).includes('إضافة عميل')) throw new Error(`${label}: «إضافة عميل» is not in the title row`);
+    // K1: the actions column, after the client's own cells.
+    if (!(await page.locator('.standard-data-list__table thead th').last().textContent()).includes('إجراءات')) throw new Error(`${label}: the table has no actions column`);
+    if (!await first.locator('.standard-data-list__row-actions a[href^="tel:"]').count()) throw new Error(`${label}: the late row has no call action`);
   }
   const phoneText = await page.locator('.standard-data-list bdi[dir="ltr"]').first().textContent();
   if (!/^05\d \d{3} \d{4}$/.test(phoneText)) throw new Error(`${label}: a phone reads ${phoneText}`);
@@ -1204,8 +1227,15 @@ async function checkClientsReady(page, origin, width, height, role) {
     await page.getByRole('button', { name: 'المزيد من التصفية', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'المزيد من التصفية', exact: true });
     await sheet.waitFor({ state: 'visible' });
+    // K3: values first, matching «يشمل أياً» by default, the method behind one control per field, no logic words.
+    const sheetText = await sheet.textContent();
+    if (/\((أو|و|ليس)\)/.test(sheetText)) throw new Error(`${label}: the sheet still shows bracketed logic words`);
+    if (await sheet.getByRole('radio', { name: 'يشمل أياً', exact: true }).count()) throw new Error(`${label}: the matching methods show before they are asked for`);
+    const titles = await sheet.locator('h3').allTextContents();
+    if (titles.slice(0, 3).join('|') !== 'المشاريع|المرحلة|الإجراء التالي') throw new Error(`${label}: the sheet starts with ${titles.slice(0, 3).join(', ')}`);
     await sheet.getByRole('radio', { name: 'مستشار تجريبي 1', exact: true }).click();
-    await sheet.getByRole('button', { name: 'إغلاق', exact: true }).first().click();
+    // UI-5: the sheet closes through a button that carries the live count.
+    await sheet.getByRole('button', { name: /^عرض النتائج \(\d+\)$/ }).click();
     await sheet.waitFor({ state: 'detached' });
     person = new URL(page.url()).searchParams.get('clients-x-person') ?? '';
     if (!person) throw new Error(`${label}: the rep filter is not kept in the URL`);
@@ -1231,10 +1261,24 @@ async function checkClientsReady(page, origin, width, height, role) {
 
 export async function checkClientsScreen(page, url) {
   const origin = new URL(url).origin;
-  for (const [width, height] of [[390, 844], [1366, 900]]) {
-    for (const role of ['agent', 'manager']) await checkClientsReady(page, origin, width, height, role);
-    for (const status of Object.keys(CLIENT_STATUSES)) await checkClientsStatus(page, origin, width, height, status);
+  // The preview runs on sample data only: no request leaves this dev server or reaches the app's API.
+  const outside = [];
+  const watch = (request) => {
+    const target = new URL(request.url());
+    if (!['http:', 'https:'].includes(target.protocol)) return;
+    if (target.origin !== origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+  };
+  page.on('request', watch);
+  try {
+    for (const [width, height] of [[390, 844], [1366, 900]]) {
+      for (const role of ['agent', 'manager']) await checkClientsReady(page, origin, width, height, role);
+      for (const status of Object.keys(CLIENT_STATUSES)) await checkClientsStatus(page, origin, width, height, status);
+    }
+  } finally {
+    page.off('request', watch);
   }
+  if (outside.length) throw new Error(`clients preview: requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+  console.log('ok clients preview: no request to another origin, /api or /rest');
 }
 
 async function checkEnglish(page, url) {

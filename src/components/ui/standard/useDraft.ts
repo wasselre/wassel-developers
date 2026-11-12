@@ -1,38 +1,59 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useAppStore } from '@/stores/appStore';
+import { draftStorageKey, readDraft, removeDraft, writeDraft } from './drafts';
 
-function storageKey(key: string) {
-  return `standard-draft:${key}`;
+export { clearAllStandardDrafts } from './drafts';
+
+export interface DraftOptions {
+  /** The record's updated_at on an edit form. A draft written against an older version is dropped. */
+  baseVersion?: string | null;
 }
 
-function readDraft<T>(key: string, initialValue: T): T {
+function same(left: unknown, right: unknown) {
   try {
-    const stored = window.localStorage.getItem(storageKey(key));
-    return stored === null ? initialValue : JSON.parse(stored) as T;
+    return JSON.stringify(left) === JSON.stringify(right);
   } catch {
-    return initialValue;
+    return left === right;
   }
 }
 
-export function useDraft<T>(key: string, initialValue: T): [T, Dispatch<SetStateAction<T>>] {
-  const [draft, setDraft] = useState<T>(() => readDraft(key, initialValue));
-  const previousKey = useRef(key);
+/**
+ * L4.4: keeps a form's typing as a draft for this person in this company. Nothing is written until the first real
+ * change; drafts expire after seven days or when the record changed since; clearDraft() is for a successful save.
+ */
+export function useDraft<T>(key: string, initialValue: T, options: DraftOptions = {}): [T, Dispatch<SetStateAction<T>>, () => void] {
+  const userId = useAppStore((state) => state.currentUserId);
+  const storageKey = useMemo(() => draftStorageKey(userId, key), [key, userId]);
+  const baseVersion = options.baseVersion ?? null;
+  const initialRef = useRef(initialValue);
+  initialRef.current = initialValue;
+  const [state, setState] = useState(() => {
+    const stored = readDraft<T>(storageKey, baseVersion);
+    return { key: storageKey, value: stored ? stored.value : initialValue, changed: false };
+  });
+
+  // A different person, record or key reads its own draft.
+  if (state.key !== storageKey) {
+    const stored = readDraft<T>(storageKey, baseVersion);
+    setState({ key: storageKey, value: stored ? stored.value : initialRef.current, changed: false });
+  }
 
   useEffect(() => {
-    if (previousKey.current === key) return;
-    setDraft(readDraft(key, initialValue));
-  }, [initialValue, key]);
+    if (state.changed && state.key === storageKey) writeDraft(storageKey, state.value, baseVersion);
+  }, [baseVersion, state, storageKey]);
 
-  useEffect(() => {
-    if (previousKey.current !== key) {
-      previousKey.current = key;
-      return;
-    }
-    try {
-      window.localStorage.setItem(storageKey(key), JSON.stringify(draft));
-    } catch {
-      return;
-    }
-  }, [draft, key]);
+  const setDraft = useCallback<Dispatch<SetStateAction<T>>>((next) => {
+    setState((current) => {
+      const value = typeof next === 'function' ? (next as (previous: T) => T)(current.value) : next;
+      if (same(value, current.value)) return current;
+      return { ...current, value, changed: true };
+    });
+  }, []);
 
-  return [draft, setDraft];
+  const clearDraft = useCallback(() => {
+    removeDraft(storageKey);
+    setState({ key: storageKey, value: initialRef.current, changed: false });
+  }, [storageKey]);
+
+  return [state.value, setDraft, clearDraft];
 }

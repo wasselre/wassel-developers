@@ -109,6 +109,7 @@ import type {
   SaveResult,
 } from '@/types';
 import { activityLogger } from '@/lib/activityLogger';
+import { clearAllStandardDrafts } from '@/components/ui/standard/drafts';
 import { openChatLine } from '@/lib/chat/openLine';
 import {
   buildProcessOverlayResolver,
@@ -5991,6 +5992,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     initializeGeneration += 1;
     setDeviceConfigState('server');
     await Promise.all([recordCacheSignOut(), configCacheSignOut()]);
+    clearAllStandardDrafts();
     await authSignOut();
     // authEmail is cleared by the onAuthChange callback in bindAuth, but we
     // also do it synchronously here so the UI updates without waiting for the

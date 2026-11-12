@@ -278,7 +278,7 @@ const initialDraft: ClientDraft = { name: '', phone: '', budget: null, notes: ''
 export function FormPagePreview({ phone: phoneLayout }: { phone: boolean }) {
   const language = useStandardLanguage();
   const t = copy[language];
-  const [draft, setDraft] = useDraft<ClientDraft>('design-preview-client-form', initialDraft);
+  const [draft, setDraft, clearDraft] = useDraft<ClientDraft>('design-preview-client-form', initialDraft);
   const [message, setMessage] = useState('');
   const update = <K extends keyof ClientDraft>(key: K, value: ClientDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   return (
@@ -291,7 +291,7 @@ export function FormPagePreview({ phone: phoneLayout }: { phone: boolean }) {
             savable
             icon={<Save />}
             disabledReason={!draft.confirmed ? t.reviewReason : undefined}
-            onClick={async () => { await wait(200); setMessage(t.saved); }}
+            onClick={async () => { await wait(200); clearDraft(); setMessage(t.saved); }}
           >
             {t.saveClient}
           </Button>

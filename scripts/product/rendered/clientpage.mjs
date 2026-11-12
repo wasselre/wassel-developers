@@ -7,15 +7,19 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
-import { freePort } from '../check-design-rendered.mjs';
+import { freePort, openSteadyPage, settle } from '../check-design-rendered.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const previewPath = '/design-standard-clientpage-preview.html';
 const previewSource = '/src/dev/screens/clientpage/preview.tsx';
-const SIZES = [[390, 844], [1366, 900]];
+// DESIGN_PHONE_WIDTH tries a narrower phone (e.g. 360); DESIGN_CPU_THROTTLE=<rate> slows the page (openSteadyPage).
+const PHONE_WIDTH = Number(process.env.DESIGN_PHONE_WIDTH || 390);
+const SIZES = [[PHONE_WIDTH, 844], [1366, 900]];
+const isPhone = (width) => width < 768;
 const LATE = '00000000-0000-4000-8000-000000000201';
 const NEW = '00000000-0000-4000-8000-000000000202';
 const RETIRED = '00000000-0000-4000-8000-000000000204';
+const VISIT_DUE = '00000000-0000-4000-8000-000000000203';
 
 function browserExecutable() {
   const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
@@ -71,6 +75,7 @@ async function open(page, origin, width, height, query = '') {
   await page.setViewportSize({ width, height });
   await page.goto(`${origin}${previewPath}${query}`, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
+  await settle(page, query);
 }
 
 /** One main button, tap sizes, no sideways scroll, contrast and no cut-off text: what every rendered state passes. */
@@ -84,7 +89,7 @@ async function checkBasics(page, label, width, expectedMain) {
     if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
     return [{ label: element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName, width: rect.width, height: rect.height }];
   }));
-  const phone = width === 390;
+  const phone = isPhone(width);
   const small = controls.filter((control) => control.height < (phone ? 44 : 40) || (phone && control.width < 44));
   if (small.length) throw new Error(`${label}: tap-size ${small.map((c) => `${c.label} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
 
@@ -167,13 +172,13 @@ async function checkBasics(page, label, width, expectedMain) {
 }
 
 const T = {
-  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعة واحدة مفتوحة', cancels: 'تُلغى', retiredToast: 'أخفينا', cancel: 'إلغاء', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ' },
-  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'one open follow-up will be cancelled', cancels: 'cancelled', retiredToast: 'Client retired', cancel: 'Cancel', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ' },
+  ar: { overview: 'نظرة عامة', activity: 'النشاط', profile: 'ملف العميل', contact: ['اتصال', 'واتساب', 'موعد', 'النشاط', 'الملف'], late: 'متأخرة ساعتين', call: 'اتصل الآن', record: 'سجّل نتيجة المكالمة', tools: 'الأدوات', retire: 'تقاعد', undo: 'تراجع', retired: 'متقاعد', newFollowup: 'متابعة جديدة', noPhone: 'لا يوجد رقم جوال لهذا العميل.', noEdit: 'تحتاج صلاحية تعديل هذا العميل.', wants: 'تبحث عن', sent: 'ما أرسلناه وما تم', next: 'الخطوة التالية', fullFile: 'الملف الكامل', retireAction: 'تقاعد العميل', unretire: 'إعادة تنشيط', consequence: 'وتُلغى متابعة واحدة مفتوحة', cancels: 'تُلغى', retiredToast: 'أخفينا', cancel: 'إلغاء', upcoming: 'موعد قادم', addOption: 'إضافة خيار', yesterday: 'أمس ', visit: 'تسجيل زيارة', pickClient: 'اختر العميل أولاً' },
+  en: { overview: 'Overview', activity: 'Activity', profile: 'Profile', contact: ['Call', 'WhatsApp', 'Appointment', 'Activity', 'File'], late: '2 hours late', call: 'Call now', record: 'Record the call result', tools: 'Tools', retire: 'Retire', undo: 'Undo', retired: 'Retired', newFollowup: 'New follow-up', noPhone: 'This client has no mobile number.', noEdit: 'You need permission to edit this client.', wants: 'Looking for', sent: 'What was sent or done', next: 'Next step', fullFile: 'Full file', retireAction: 'Retire the client', unretire: 'Un-retire', consequence: 'one open follow-up will be cancelled', cancels: 'cancelled', retiredToast: 'Client retired', cancel: 'Cancel', upcoming: 'Upcoming appointment', addOption: 'Add an option', yesterday: 'Yesterday ', visit: 'Record a visit', pickClient: 'Pick the client first' },
 };
 
 /** The ready page: L2 order, the next step card, the contact actions in their place, tabs, tools and retire with undo. */
 async function checkReady(page, origin, width, height, lang) {
-  const phone = width === 390;
+  const phone = isPhone(width);
   const t = T[lang];
   const label = `clientpage-${width}-${lang}`;
   const q = lang === 'en' ? '&lang=en' : '';
@@ -268,7 +273,7 @@ async function checkVariants(page, origin, width, height, lang) {
   await page.getByRole('dialog').getByRole('button', { name: t.cancel, exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   // WhatsApp with no conversation yet opens the composer for this client (the existing launcher).
-  const bar = page.locator(width === 390 ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
+  const bar = page.locator(isPhone(width) ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
   await bar.getByRole('button', { name: t.contact[1] }).click();
   await page.waitForFunction(() => window.clientPagePreview.asked.composer.length === 1);
   const composer = await page.evaluate(() => window.clientPagePreview.asked.composer[0]);
@@ -283,7 +288,7 @@ async function checkVariants(page, origin, width, height, lang) {
   await page.locator('.client-page__next').waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-no-phone`, width, 1);
   if (!(await page.locator('.client-page__next').textContent()).includes(t.noPhone)) throw new Error(`${label}-no-phone: the WhatsApp step does not say why it cannot send`);
-  const noPhoneBar = page.locator(width === 390 ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
+  const noPhoneBar = page.locator(isPhone(width) ? '.standard-contact-bar--bar' : 'aside .standard-contact-bar--column');
   await noPhoneBar.getByRole('button', { name: t.contact[0] }).click();
   const notice = page.locator('.client-page__notice');
   if ((await notice.textContent()).trim() !== t.noPhone) throw new Error(`${label}-no-phone: call without a phone does not say why`);
@@ -308,7 +313,7 @@ async function checkVariants(page, origin, width, height, lang) {
   const undo = page.locator('.standard-undo-bar');
   await undo.waitFor({ state: 'visible' });
   if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, RETIRED) !== false) throw new Error(`${label}: un-retire did not change the client`);
-  if (width === 390) {
+  if (isPhone(width)) {
     const gap = await page.evaluate(() => document.querySelector('.standard-contact-bar--bar').getBoundingClientRect().top - document.querySelector('.standard-undo-bar').getBoundingClientRect().bottom);
     if (gap < 0) throw new Error(`${label}: the undo bar covers the contact bar by ${-gap}px`);
   }
@@ -328,6 +333,54 @@ async function checkVariants(page, origin, width, height, lang) {
   await page.locator('[role="dialog"] .standard-failure-banner').waitFor({ state: 'visible' });
   if (await page.evaluate((id) => window.clientPagePreview.client(id).data.is_retired, LATE)) throw new Error(`${label}: a refused retire changed the client`);
   if ((await page.locator('.client-page').textContent()).includes(t.retiredToast)) throw new Error(`${label}: a refused retire said it was done`);
+}
+
+/**
+ * BW-SI1-3: «تسجيل زيارة» is in the client's tools (first when the visit is booked) and opens the visit pop-up with
+ * this client already filled in; a person who may not record one does not get it.
+ */
+async function checkVisitTool(page, origin, width, height, lang) {
+  const t = T[lang];
+  const label = `clientpage-${width}-${lang}-visit`;
+  const q = lang === 'en' ? '&lang=en' : '';
+  const toolNames = async () => {
+    await page.getByRole('button', { name: t.tools }).click();
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor({ state: 'visible' });
+    await settle(page, label);
+    return (await sheet.locator('.client-page__tools > *').allTextContents()).map((text) => text.trim());
+  };
+  await open(page, origin, width, height, `?client=whatsapp${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  const due = await toolNames();
+  if (due[0] !== t.visit) throw new Error(`${label}: «${t.visit}» is not first for a client whose visit is booked (${due.join(', ')})`);
+  await page.getByRole('dialog').getByRole('button', { name: t.visit, exact: true }).click();
+  const visit = page.getByRole('dialog', { name: t.visit });
+  await visit.waitFor({ state: 'visible' });
+  await settle(page, `${label}-dialog`);
+  if (await visit.getByText(t.pickClient).count()) throw new Error(`${label}: the visit pop-up asks for the client again`);
+  // P1.2: the pop-up has its own one main button; the page behind keeps its one.
+  if (await visit.locator('button[data-tone="main"]:visible').count() !== 1) throw new Error(`${label}: the visit pop-up does not have exactly one main button`);
+  await checkBasics(page, `${label}-dialog`, width, 2);
+  const saved = await page.evaluate(() => window.clientPagePreview.asked.saves.length);
+  await visit.locator('button[data-tone="main"]').click();
+  await visit.waitFor({ state: 'detached' });
+  const record = await page.evaluate((n) => window.clientPagePreview.asked.saves[n], saved);
+  if (record?.client_id !== VISIT_DUE || !record?.name) throw new Error(`${label}: the visit was not saved on this client (${JSON.stringify(record)})`);
+
+  await open(page, origin, width, height, `?client=late${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  const other = await toolNames();
+  if (!other.includes(t.visit) || other[0] === t.visit) throw new Error(`${label}: «${t.visit}» should be in the tools, not first, before the visit is booked (${other.join(', ')})`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+  await open(page, origin, width, height, `?client=whatsapp&access=view${q}`);
+  await page.locator('.client-page__next').waitFor({ state: 'visible' });
+  if ((await toolNames()).includes(t.visit)) throw new Error(`${label}: a view-only person is offered «${t.visit}»`);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  return 'first in the tools when the visit is booked, opens with the client filled in and saves on this client, later in the list otherwise, not offered to a view-only person';
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0, 'no-access': 0 };
@@ -363,7 +416,8 @@ async function main() {
     const server = await startServer();
     child = server.child;
     browser = await chromium.launch({ executablePath, headless: true });
-    const page = await browser.newPage();
+    // Reduced motion and the optional CPU throttle (DESIGN_CPU_THROTTLE); open() waits until nothing moves.
+    const { page } = await openSteadyPage(browser);
     // The preview runs on sample data only: no request leaves this dev server or reaches the app's API.
     const outside = [];
     page.on('request', (request) => {
@@ -376,6 +430,7 @@ async function main() {
         console.log(`ok clientpage-${width}-${lang}: ${await checkReady(page, server.origin, width, height, lang)}; L2 order, next step, contact actions, tabs, B6.8 times, options shortcut, retire asks first`);
         await checkVariants(page, server.origin, width, height, lang);
         console.log(`ok clientpage-${width}-${lang}: no next step, view-only and no-phone reasons on screen, WhatsApp composer, upcoming appointment, un-retire undo restores, refused retire`);
+        console.log(`ok clientpage-${width}-${lang}-visit: ${await checkVisitTool(page, server.origin, width, height, lang)}`);
         for (const status of Object.keys(STATES)) console.log(`ok clientpage-${width}-${lang}-${status}: ${await checkStatus(page, server.origin, width, height, lang, status)}`);
       }
     }

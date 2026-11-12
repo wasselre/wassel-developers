@@ -30,7 +30,8 @@ function access(status: ClientPageStatus, level: ClientPageAccess): MyAccess {
     user_id: CLIENT_PAGE_REP_ID,
     is_owner: false,
     kinds: [],
-    model_grants: [{ model: 'clients', kind: 'sales', view: 'clients.view', edit: 'clients.edit', delete: 'clients.delete', hidden: false, guarded: {} }],
+    // Visits follow the clients keys, as app_model_grants seeds them (BW-SI1-3: «تسجيل زيارة» from the client's tools).
+    model_grants: ['clients', 'visits'].map((model) => ({ model, kind: 'sales' as const, view: 'clients.view', edit: 'clients.edit', delete: 'clients.delete', hidden: false, guarded: {} })),
     workspaces: [{ id: id(30), kind: 'sales', name_en: 'Sales', name_ar: 'المبيعات', member: true, can_configure: false, permissions }],
   };
 }

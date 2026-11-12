@@ -2,9 +2,9 @@ import '@/pages/Sales/sales.css';
 import './ClientDetailPage.css';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams, useLocation, useNavigate } from 'react-router-dom';
-import { Archive, ArchiveRestore, Calculator, Compass } from 'lucide-react';
+import { Archive, ArchiveRestore, Calculator, Compass, MapPin } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { useCanAccessPage, useCanViewRecord, useCanEditRecord } from '@/hooks/usePermission';
+import { useCanAccessPage, useCanViewRecord, useCanEditRecord, usePermission } from '@/hooks/usePermission';
 import { phoneFieldSlugs } from '@/lib/haberchat/normalize';
 import { telUrl } from '@/lib/phone';
 import { serviceOn } from '@/lib/services';
@@ -29,6 +29,7 @@ import { useUndoableAction } from '@/components/ui/standard/useUndoableAction';
 // The generic form (?generic=1) is ~550 KB; the client workspace rarely opens it.
 const RecordFormPage = lazy(() => import('@/pages/Records/RecordFormPage'));
 import RecordFormModal from '@/pages/Records/components/RecordFormModal';
+import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
 import { resolveClientView, isGenericMode, allFields, nonEmptyString, type ClientViewCtx } from './lib/clientView';
 import { profileDestination, type ProfileTabKey } from './lib/profileNavigation';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
@@ -62,6 +63,7 @@ const TEXT = {
     noFollowup: 'لا توجد متابعة مفتوحة.',
     financing: 'حاسبة التمويل',
     findProjects: 'الباحث عن المشاريع',
+    visit: 'تسجيل زيارة',
     followup: 'متابعة جديدة',
     appointment: 'موعد جديد',
     advanced: 'العرض المتقدم',
@@ -104,6 +106,7 @@ const TEXT = {
     noFollowup: 'No open follow-up.',
     financing: 'Financing',
     findProjects: 'Find projects',
+    visit: 'Record a visit',
     followup: 'Follow-up',
     appointment: 'Appointment',
     advanced: 'Advanced view',
@@ -136,6 +139,9 @@ function clientLookupSlug(modelId: string | undefined, models: ClientViewCtx['mo
   if (!m) return null;
   return allFields(m).find((f) => f.type === 'lookup' && f.lookup_model_id === clientsModelId)?.name ?? null;
 }
+
+/** The stored stage of a client whose visit is booked: «تسجيل زيارة» comes first in their tools. */
+const VISIT_STAGE = 'موعد زيارة';
 
 /** Follow-up states the database cancels when a client is retired (trigger records_cancel_followups_on_retire). */
 const OPEN_FOLLOWUP = new Set(['open', 'in_progress', 'scheduled']);
@@ -212,6 +218,10 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
   const canEdit = useCanEditRecord(clientsModel ?? undefined, client ?? undefined);
   // The financing calculator reads salary and debt data: only for profiles granted its page (as the old quick actions).
   const canFinance = useCanAccessPage('financing_calculator');
+  // BW-SI1-3: recording a visit from the client, with the client filled in, for whoever may record one (as Sales tools).
+  const visitsModelId = models.find((m) => m.name === 'visits')?.id ?? '';
+  const canVisit = usePermission(visitsModelId, 'create') && Boolean(visitsModelId);
+  const [showVisit, setShowVisit] = useState(false);
 
   const translationVersion = useRecordTranslationVersion();
   const ctx: ClientViewCtx = useMemo(
@@ -426,6 +436,9 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
 
   const showSide = !narrow;
   const bottomBar = contactBarAtBottom;
+  const visitTool = ready && (
+    <Button tone="secondary" fullWidth icon={<MapPin aria-hidden="true" />} aria-haspopup="dialog" onClick={fromTools(() => setShowVisit(true))}>{t.visit}</Button>
+  );
 
   return (
     <div className={`client-page${embedded ? ' client-page--embedded' : ''}${narrow ? ' client-page--phone' : ' client-page--computer'}`} dir={direction}>
@@ -491,9 +504,12 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
       {ready && (
         <Overlay open={toolsOpen} onClose={() => setToolsOpen(false)} title={t.toolsTitle}>
           <div className="client-page__tools">
+            {/* First when the client is due for their visit. */}
+            {canVisit && view.stage === VISIT_STAGE && visitTool}
             <Button tone="secondary" fullWidth icon={<icons.tasks />} disabledReason={view.nextFollowupId ? undefined : t.noFollowup} onClick={fromTools(openNextFollowup)}>{t.nextFollowup}</Button>
             <Button tone="secondary" fullWidth icon={<icons.plus />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(newFollowup)}>{t.followup}</Button>
             <Button tone="secondary" fullWidth icon={<icons.appointment />} disabledReason={canEdit ? undefined : t.noEdit} onClick={fromTools(() => setShowApptModal(true))}>{t.appointment}</Button>
+            {canVisit && view.stage !== VISIT_STAGE && visitTool}
             {serviceOn('/api/project-finder') && (
               <Button tone="secondary" fullWidth icon={<Compass aria-hidden="true" />} onClick={fromTools(() => navigate(`/model/clients/${view.id}/projects`))}>{t.findProjects}</Button>
             )}
@@ -534,6 +550,18 @@ export default function ClientDetailPage({ clientId, onClose }: { clientId?: str
             setShowFollowupModal(false);
             addToast(t.followupCreated, 'success');
           }}
+        />
+      )}
+
+      {/* Record a visit, with this client filled in (BW-SI1-3) */}
+      {ready && showVisit && (
+        <QuickVisitModal
+          clientId={client.id}
+          clientName={view.name}
+          phone={phones[0] ?? view.phone ?? null}
+          salesRep={view.ownerId ?? currentUserId ?? null}
+          followupId={null}
+          onClose={() => setShowVisit(false)}
         />
       )}
 

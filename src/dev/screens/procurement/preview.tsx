@@ -1,0 +1,83 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { installAccessPreviewRpc } from '@/lib/access/client';
+import { useAccessStore } from '@/lib/access/useAccess';
+import { ProcApiContext } from '@/lib/procurement/api';
+import OrdersPage from '@/pages/Procurement/OrdersPage';
+import RequestsPage from '@/pages/Procurement/RequestsPage';
+import { useAppStore } from '@/stores/appStore';
+import { buildProcFixture, type ProcRole, type ProcStatus } from './fixture';
+import '@/index.css';
+import '@/components/ui/standard/tokens.css';
+import './preview.css';
+
+if (!import.meta.env.DEV) throw new Error('The Procurement design preview is development-only.');
+
+/*
+ * The real Procurement requests page (RequestsPage) and orders page (OrdersPage) on labelled sample data.
+ *   ?screen=requests|orders                   which screen (requests by default)
+ *   ?status=loading|failed|empty              the other states (S1–S3); no access is the route guard's (S4)
+ *   ?role=manager|buyer|approver|requester|inspector
+ *   ?fail=1                                   every action is refused, to show the failure banners
+ *   ?lang=en                                  English
+ * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
+ * Each action is kept in window.__procPreview.calls for the rendered check.
+ */
+const params = new URLSearchParams(window.location.search);
+const screen = params.get('screen') === 'orders' ? 'orders' : 'requests';
+const statuses: ProcStatus[] = ['loading', 'failed', 'empty'];
+const status: ProcStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
+const roles: ProcRole[] = ['manager', 'buyer', 'approver', 'requester', 'inspector'];
+const role: ProcRole = roles.find((value) => value === params.get('role')) ?? 'manager';
+const language = params.get('lang') === 'en' ? 'en' : 'ar';
+
+const blocked = () => Promise.reject(new Error('The Procurement preview makes no network requests.'));
+const originalFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
+  // Only this dev server's own module files load; the app's API and every other origin are refused.
+  if (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return blocked();
+  return originalFetch(input, init);
+};
+window.WebSocket = class {
+  constructor() {
+    throw new Error('The Procurement preview opens no sockets.');
+  }
+} as unknown as typeof WebSocket;
+window.open = () => null;
+
+const fixture = buildProcFixture({ status, role, fail: params.get('fail') === '1' });
+installAccessPreviewRpc(async (name) => {
+  if (name === 'app_access_me') return fixture.access;
+  if (name === 'app_modules_me') return [];
+  throw new Error(`The Procurement preview has no ${name}.`);
+});
+useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
+useAppStore.setState({ initialized: true, currentUserId: fixture.me.id, authUid: fixture.me.id, language,
+  users: [{ id: fixture.me.id, name_ar: fixture.me.name, name_en: fixture.me.name_en, profile_id: 'qa', is_active: true }] } as never);
+(window as unknown as { __procPreview: unknown }).__procPreview = { calls: fixture.calls };
+
+function Preview() {
+  const lang = useStandardLanguage();
+  const narrow = useNarrowScreen();
+  React.useEffect(() => {
+    document.documentElement.dir = standardDirection(lang);
+    document.documentElement.lang = lang;
+  }, [lang]);
+  return (
+    <div className={`proc-preview proc-preview--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-screen={screen} data-status={status}>
+      <p className="proc-preview__note">
+        {lang === 'ar' ? `معاينة محلية · بيانات تجريبية · الدور: ${role} · لا اتصال بالشبكة` : `Local preview · sample data · role: ${role} · no network`}
+      </p>
+      <main className="proc-preview__main">
+        <ProcApiContext.Provider value={fixture.api}>
+          {screen === 'orders' ? <OrdersPage /> : <RequestsPage />}
+        </ProcApiContext.Provider>
+      </main>
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview /></React.StrictMode>);

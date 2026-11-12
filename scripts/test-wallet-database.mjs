@@ -350,6 +350,48 @@ await check('a final settle at the same total as the last daily settle closes th
   await balanceInvariant();
 });
 
+await check('a final call always closes a hold: below the last total, after a release, and over the hold through meters', async () => {
+  await resetWallet(1000);
+  // BW-H1 (ads): a final below the last daily total charges nothing more, closes and reports the difference.
+  await server('app_wallet_hold_open', 'ads_spend', 130, 'hold-below', null, {});
+  await server('app_wallet_hold_settle', 'hold-below', 52, false, {});
+  assert.equal((await server('app_wallet_hold_settle', 'hold-below', 40, false, {})).reason, 'settlement_regresses');
+  const below = await server('app_wallet_hold_settle', 'hold-below', 40, true, {});
+  assert.equal(below.ok, true); near(below.settled_sar, 0); near(below.released_sar, 78); near(below.below_previous_sar, 12);
+  near((await wallet()).balance_sar, 948); near((await wallet()).held_sar, 0);
+  assert.equal((await one(`select state from app_wallet_holds where ref='hold-below'`)).state, 'settled');
+  // BW-H2: a retried close on a closed hold that owes nothing more is a duplicate.
+  const retry = await server('app_wallet_hold_settle', 'hold-below', 40, true, {});
+  assert.equal(retry.ok, true); assert.equal(retry.already, true); assert.equal(retry.closed_state, 'settled');
+  assert.equal((await server('app_wallet_hold_settle', 'hold-below', 60, true, {})).reason, 'hold_closed');
+  await server('app_wallet_hold_open', 'ads_spend', 50, 'hold-released', null, {});
+  await server('app_wallet_hold_settle', 'hold-released', 20, false, {});
+  near((await server('app_wallet_hold_release', 'hold-released', 'campaign_final')).released_sar, 30);
+  const afterRelease = await server('app_wallet_hold_settle', 'hold-released', 20, true, {});
+  assert.equal(afterRelease.already, true); assert.equal(afterRelease.closed_state, 'released');
+  near((await wallet()).balance_sar, 928); near((await wallet()).held_sar, 0);
+  // BW-H1 + BW-H3 (WhatsApp): 5 messages on a 3-message hold; the final at the sum of charges closes it,
+  // and the whole over-hold (2 messages) is reported.
+  const price = Number(await privateCall('price_for', 'whatsapp_official_marketing', null));
+  const overBefore = Number((await privateCall('wallet_over_hold_month', month)).over_hold_sar);
+  await server('app_wallet_hold_open', 'whatsapp_official_marketing', price * 3, 'wa_bcast:over', null, {});
+  let charged = 0;
+  for (const n of [1, 2, 3, 4, 5]) {
+    const meter = await server('app_meter_record', 'whatsapp_official_marketing', 1, `wa-msg-over-${n}`, {}, 'wa_bcast:over');
+    assert.equal(meter.ok, true);
+    charged += Number(meter.charged_sar);
+  }
+  near(charged, price * 3);
+  const overHold = await one(`select settled_sar, meta from app_wallet_holds where ref='wa_bcast:over'`);
+  near(overHold.meta.requested_settled_sar, price * 5); near(overHold.meta.over_hold_sar, price * 2);
+  const waFinal = await server('app_wallet_hold_settle', 'wa_bcast:over', charged, true, {});
+  assert.equal(waFinal.ok, true); near(waFinal.below_previous_sar, price * 2);
+  assert.equal((await one(`select state from app_wallet_holds where ref='wa_bcast:over'`)).state, 'settled');
+  near((await wallet()).balance_sar, 928 - price * 3); near((await wallet()).held_sar, 0);
+  near(Number((await privateCall('wallet_over_hold_month', month)).over_hold_sar) - overBefore, price * 2);
+  await balanceInvariant();
+});
+
 await check('prices use the rate, factor, margin and discount; missing prices refuse meters', async () => {
   await resetWallet(1000);
   near(await privateCall('price_for', 'x_post', null), 0.0731);

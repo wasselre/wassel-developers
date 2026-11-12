@@ -103,7 +103,7 @@ The optional first-run item is `whatsapp_line`, in the Technical workspace at so
 
 ## Checks
 
-- `node --test scripts/fleet/lib/whatsappOnboarding.test.mjs` checks tenant naming, name-only dry runs, rerun idempotency and missing fleet configuration. It also applies the setup migration to disposable PGlite and checks both line kinds and blank-database guards.
+- `node --test scripts/fleet/lib/whatsappOnboarding.node.mjs` checks tenant naming, name-only dry runs, rerun idempotency and missing fleet configuration. It also applies the setup migration to disposable PGlite and checks both line kinds and blank-database guards.
 - `npx vitest run api/_lib/whatsappLineOrderDatabase.test.ts` applies both real migrations to disposable PGlite and checks permissions, transitions, replay, wallet absence/shadow/refusal, subscription activation/end, risk acceptance, phone uniqueness, editions and usage.
 - `npx vitest run api/_lib/__tests__/whatsappLineOrderRoutes.test.ts` checks route permissions, callback authentication and replay, assisted setup, and code/PIN redaction with all I/O mocked.
 - `npx vitest run src/lib/isolation/whatsappLineService.test.ts` checks the route and exact egress allowlists.

@@ -32,7 +32,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, app_p
 $$;
 
 ALTER TABLE public.app_whatsapp_cloud_lines ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid();
-UPDATE public.app_whatsapp_cloud_lines SET id = gen_random_uuid() WHERE id IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS app_whatsapp_cloud_lines_id ON public.app_whatsapp_cloud_lines(id);
 ALTER TABLE public.app_whatsapp_cloud_lines ADD COLUMN IF NOT EXISTS token_secret_name text;
 ALTER TABLE public.app_whatsapp_cloud_lines ADD COLUMN IF NOT EXISTS pin_secret_name text;

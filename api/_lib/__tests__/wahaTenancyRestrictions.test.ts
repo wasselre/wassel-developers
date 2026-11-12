@@ -136,11 +136,21 @@ describe('new-contact send refusal', () => {
     expect(f.fetch).toHaveBeenCalledOnce();
   });
 
-  it('does not invent a restriction when its state cannot be read', async () => {
+  it('refuses, without contacting the gateway, when the restriction state cannot be read', async () => {
     f.rpc.mockResolvedValue({ data: null, error: { message: 'database down' } });
-    f.fetch.mockResolvedValue(Response.json({ id: 'true_966500000001@c.us_3EB0' }));
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await expect(sendMessage(input)).resolves.toMatchObject({ status: 'sent' });
-    expect(f.fetch).toHaveBeenCalledOnce();
+    const error = await sendMessage(input).catch((err: unknown) => err) as { status?: number };
+    expect(error.status).toBe(503);
+    expect(f.fetch).not.toHaveBeenCalled();
+  });
+
+  it('says until when a restricted line is restricted', async () => {
+    f.rpc.mockImplementation(async (name: string) => ({
+      data: name === 'app_whatsapp_new_contact_send_blocked' ? true
+        : name === 'app_whatsapp_new_contact_send_restriction' ? { restricted_until: '2026-11-13T09:00:00Z' } : null,
+      error: null,
+    }));
+    const error = await sendMessage(input).catch((err: unknown) => err) as WahaError;
+    expect(error.status).toBe(409);
+    expect(error.body).toMatchObject({ code: 'NEW_CONTACT_SEND_BLOCKED', restricted_until: '2026-11-13T09:00:00Z' });
   });
 });

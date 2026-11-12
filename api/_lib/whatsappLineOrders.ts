@@ -29,7 +29,7 @@ function failure(status: number, error: string, code: string, extra: Record<stri
 
 function databaseFailure(error: DbError): Response {
   const message = error.message ?? '';
-  const reason = message.split(':', 1)[0];
+  const reason = message.split(':', 1)[0] ?? '';
   if (error.code === 'WS402' || reason === 'wallet_refused' || message.includes('insufficient_funds')) {
     return failure(409, 'The wallet cannot cover this line order.', 'wallet_refused', { reason: message.includes('insufficient_funds') ? 'insufficient_funds' : 'wallet_refused' });
   }

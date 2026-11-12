@@ -151,7 +151,7 @@ describe('an automated send', () => {
   });
   it('returns the database wait reason before any provider call', async () => {
     f.rpc.mockImplementation(async (name: string) => ({ data: name === 'app_wa_agent_block' ? 'new_contact_cap' : null, error: null }));
-    await expect(sendOnLine(input)).resolves.toEqual({ status: 'waiting', reason: 'new_contact_cap' });
+    await expect(sendOnLine(input)).resolves.toEqual({ status: 'waiting', reason: 'new_contact_cap', wid: null, reference: null });
     expect(f.rpc).toHaveBeenCalledWith('app_wa_agent_block', { p_session: 'app_sales', p_chat: '966500000001@c.us' });
     expect(f.cloudLine).not.toHaveBeenCalled();
     expect(f.send).not.toHaveBeenCalled();

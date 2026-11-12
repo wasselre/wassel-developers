@@ -177,6 +177,16 @@ SELECT pg_temp.fn_patch('app_private.channel_health(timestamptz)',
         'failure_kind', s.failure_kind,
         'banned_until', CASE WHEN s.failure_kind = 'banned' THEN (s.failure_detail->>'expires_at')::timestamptz END)$p$);
 
+-- A moment in a person's words, in Arabic: "الخميس 12 نوفمبر، 04:29" (Latin digits).
+CREATE OR REPLACE FUNCTION app_private.wa_when_ar(p_at timestamp) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN p_at IS NULL THEN NULL ELSE
+    (ARRAY['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'])[extract(dow FROM p_at)::int + 1]
+    || ' ' || extract(day FROM p_at)::int || ' '
+    || (ARRAY['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'])[extract(month FROM p_at)::int]
+    || '، ' || to_char(p_at, 'HH24:MI') END
+$$;
+
 -- Notifications carry the same reason as the banner and never advise re-linking a ban or an
 -- outdated client. The generic restart and logged-out wording remains unchanged.
 CREATE OR REPLACE FUNCTION app_private.whatsapp_line_told(p_ws uuid, p_alert bigint, p_label_en text, p_label_ar text, p_detail jsonb, p_now timestamptz) RETURNS integer
@@ -185,8 +195,12 @@ AS $$
 DECLARE who uuid[] := app_private.whatsapp_line_recipients(p_ws); person uuid; told integer := 0;
   relink boolean := coalesce((p_detail->>'needs_relink')::boolean, false);
   failure text := p_detail->>'failure_kind';
-  banned_until text := to_char(nullif(p_detail->>'banned_until', '')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws), 'FMDay FMMonth FMDD, HH24:MI');
-  at_text text := to_char((p_detail->>'down_since')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws), 'FMDay FMMonth FMDD, HH24:MI');
+  banned_local timestamp := nullif(p_detail->>'banned_until', '')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws);
+  at_local timestamp := (p_detail->>'down_since')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws);
+  banned_until text := to_char(banned_local, 'FMDay FMMonth FMDD, HH24:MI');
+  banned_until_ar text := app_private.wa_when_ar(banned_local);
+  at_text text := to_char(at_local, 'FMDay FMMonth FMDD, HH24:MI');
+  at_text_ar text := app_private.wa_when_ar(at_local);
   body_en text; body_ar text;
 BEGIN
   IF cardinality(who) = 0 THEN RAISE WARNING 'whatsapp_line_told: alert % has nobody to tell', p_alert; END IF;
@@ -196,7 +210,7 @@ BEGIN
     WHEN relink THEN 'A restart cannot bring it back: re-link it from the company phone in Settings > WhatsApp.'
     ELSE 'Restart it from Settings > WhatsApp. If it asks for a code, re-link it from the company phone.' END;
   body_ar := CASE
-    WHEN failure = 'banned' THEN 'حظر واتساب هذا الرقم'||coalesce(' حتى '||banned_until, '')||'. لا تعد ربطه أو تشغيله: ذلك لا يرفع الحظر.'
+    WHEN failure = 'banned' THEN 'حظر واتساب هذا الرقم'||coalesce(' حتى '||banned_until_ar, '')||'. لا تعد ربطه أو تشغيله: ذلك لا يرفع الحظر.'
     WHEN failure = 'outdated' THEN 'تحتاج وصل إلى تحديث الاتصال؛ وقد أُبلغ الفريق بذلك.'
     WHEN relink THEN 'لا يرجع بإعادة التشغيل: أعد ربطه من جوال الشركة في الإعدادات > واتساب.'
     ELSE 'أعد تشغيله من الإعدادات > واتساب، وإن طلب رمزاً فأعد ربطه من جوال الشركة.' END;
@@ -205,7 +219,7 @@ BEGIN
       'WhatsApp line "'||p_label_en||'" is down',
       'خط واتساب «'||p_label_ar||'» مقطوع',
       'Since '||at_text||'. Nothing goes out or comes in on this line, and the assistant''s messages wait until it is back. '||body_en,
-      'منذ '||at_text||'. لا تُرسل منه رسائل ولا تصل، ورسائل المساعد تنتظر عودته. '||body_ar,
+      'منذ '||at_text_ar||'. لا تُرسل منه رسائل ولا تصل، ورسائل المساعد تنتظر عودته. '||body_ar,
       '/settings/whatsapp?tab=numbers', 'whatsapp_line_down:'||p_alert||':'||person, p_now) THEN told := told + 1; END IF;
   END LOOP;
   RETURN told;

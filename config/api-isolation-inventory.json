@@ -36,6 +36,7 @@
     "api/whatsapp/cloud-tick.ts",
     "api/whatsapp/line-order.ts",
     "api/whatsapp/line-order-callback.ts",
+    "api/whatsapp/line-probe.ts",
     "api/whatsapp/session.ts",
     "api/whatsapp/send-project.ts",
     "api/whatsapp/upload-url.ts",

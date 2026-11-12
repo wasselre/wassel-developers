@@ -31,7 +31,7 @@ import { gatewayTransport, assertSendingEnabled, registeredSessions } from './wh
 import { buildWhatsAppSessionConfig } from './whatsappSessionConfig.js';
 import { assertNewTenantSession, tenantPrefix, whatsappTenant } from './whatsappTenant.js';
 import { permitsTenantSession } from '../../src/lib/isolation/whatsapp.js';
-import { newContactSendRestriction, NEW_CONTACT_SEND_BLOCKED_CODE } from './whatsappLine.js';
+import { isNewContactSendBlocked, newContactSendRestriction, NEW_CONTACT_SEND_BLOCKED_CODE } from './whatsappLine.js';
 import { pairingPhone, safePairingCode } from '../../src/lib/whatsappSetup/pairing.js';
 import { outgoingFileName } from './whatsappMediaFacts.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
@@ -764,10 +764,12 @@ export async function sendMessage(input: {
 
   const chatId = toChatId(target, Boolean(input.group), Boolean(input.channel));
   const session = input.deviceId;
-  const restricted = await isNewContactSendBlocked(svc(), session, chatId);
-  if (restricted) {
+  // A failed lookup throws (503): treating it as "not blocked" could repeat the sends WhatsApp restricted.
+  if (await isNewContactSendBlocked(svc(), session, chatId)) {
+    // Until when is extra detail for the person; the refusal stands without it.
+    const until = await newContactSendRestriction(svc(), session, chatId).then((r) => r?.restricted_until ?? null, () => null);
     throw new WahaError(409, 'WhatsApp is restricting new-contact sends from this line; existing customer replies are still allowed.', {
-      code: NEW_CONTACT_SEND_BLOCKED_CODE, session, chatId,
+      code: NEW_CONTACT_SEND_BLOCKED_CODE, session, chatId, restricted_until: until,
     });
   }
   const reply_to = input.quotedWid || undefined;

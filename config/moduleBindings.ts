@@ -751,35 +751,39 @@ export const modulesConfig = {
       "sale": "addon",
       "requires": [],
       "alwaysOn": false,
-      "pages": [],
+      "pages": [
+        "settings_whatsapp_add_line"
+      ],
       "apiPrefixes": [
         "/api/haberchat/",
         "/api/webhook/waha",
         "/api/whatsapp/send-project",
         "/api/whatsapp/session",
-        "/api/whatsapp/upload-url"
+        "/api/whatsapp/upload-url",
+        "/api/whatsapp/line-order",
+        "/api/whatsapp/line-probe"
       ],
-      "permissionPrefixes": [],
+      "permissionPrefixes": [
+        {
+          "kind": "technical",
+          "prefix": "whatsapp.lines."
+        },
+        {
+          "kind": "technical",
+          "prefix": "whatsapp.usage."
+        }
+      ],
       "configs": [
         "config/whatsapp-cloud-phone.json",
-        "config/whatsapp.json"
+        "config/whatsapp.json",
+        "config/whatsapp-line-service.json"
       ],
       "workerLanes": [
         "inboundMediaPollLoop",
         "scheduledWhatsappPollLoop",
         "unitPdfPollLoop"
       ],
-      "cronJobs": [],
-      "planned": {
-        "apiPrefixes": [
-          "/api/whatsapp/line-order",
-          "/api/whatsapp/line-order-callback",
-          "/api/whatsapp/line-probe"
-        ],
-        "configs": [
-          "config/whatsapp-line-service.json"
-        ]
-      }
+      "cronJobs": []
     },
     {
       "key": "whatsapp_official",
@@ -795,7 +799,12 @@ export const modulesConfig = {
         "/api/webhook/whatsapp-cloud",
         "/api/whatsapp/cloud-"
       ],
-      "permissionPrefixes": [],
+      "permissionPrefixes": [
+        {
+          "kind": "technical",
+          "prefix": "whatsapp.official."
+        }
+      ],
       "configs": [],
       "workerLanes": [],
       "cronJobs": [

@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
 import { ExternalLink, Fingerprint, Calculator, X, Plus } from 'lucide-react';
-import DropdownSelect from './DropdownSelect';
 import MultiSelect from './MultiSelect';
 import LookupCombobox from './LookupCombobox';
 import { lookupFilterPredicate, lookupFilterDefaults } from '@/lib/lookupFilter';
@@ -11,14 +10,11 @@ import LocationCascadeField from './LocationCascadeField';
 import ClientLocationField from './ClientLocationField';
 import UnitPickerField from './UnitPickerField';
 import { ProjectUnitsPickerField, BROWSER_UNIT_PICKER_MODELS } from './ProjectUnitsPicker';
-import PhoneInput from './PhoneInput';
 import DynamicCell from './DynamicCell';
-import AutoGrowTextarea from './AutoGrowTextarea';
 import NotesField from './NotesField';
 import ScrapedExtrasField from './ScrapedExtrasField';
 import RangeField from './RangeField';
 import TableField from './TableField';
-import DateTimePicker from './DateTimePicker';
 import TemplateVariablesField from './TemplateVariablesField';
 import TemplatesPickerModal from './TemplatesPickerModal';
 import GenerationsGallery, { GENERATION_STATUS_LABELS, GenerationStatusBadge } from './GenerationsGallery';
@@ -43,13 +39,21 @@ import { CONSTRAINT_BY_SLUG, type RequirementConstraints } from '@/lib/matching/
 import type { AttachmentRef, FieldOption, ModelField } from '@/types';
 import { componentsWithCounts } from '@/lib/projects/unitComponentCounts';
 import { useDisplayFieldPending } from '@/lib/recordHydration';
+import { IconButton, Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { PhoneField, Switch, TextField } from '@/components/ui/standard/Field';
+import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
+import { latinDigits } from '@/components/ui/standard/format';
+import '../records.css';
 
 // Rotating palette used when the user inline-creates a new dropdown /
 // multiselect option from the record form. Matches the palette the Builder's
 // OptionsEditor uses when adding options manually.
+// The standard's named colours (B1) — no Tailwind defaults.
 const INLINE_OPTION_COLORS = [
-  '#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899',
-  '#06B6D4', '#84CC16', '#F97316', '#6366F1',
+  '#B8734F', '#6B4226', '#2F5634', '#8E2F22', '#302820', '#8A7A6C',
 ];
 
 interface DynamicFieldProps {
@@ -207,6 +211,7 @@ export default function DynamicField({
   // In compact mode the column header already shows the field title — strip
   // placeholders so empty cells don't echo the same label on every row.
   const placeholder = compact ? '' : label;
+  const labelId = useLabelId();
 
   // Bilingual W3b: existing translatable fields on saved records edit through
   // the ONE-input contract (translation shown in the user's language; edits
@@ -221,10 +226,15 @@ export default function DynamicField({
   // server keeps what a save leaves out and only adds to clients' notes.)
   const displayPending = useDisplayFieldPending(field.name, modelId, recordId);
 
-  const renderInput = () => {
+  /** Pieces that draw their own label (the standard boxes and pickers); the rest get the label above them. */
+  const ownLabel = !displayPending && STANDARD_LABELLED.has(field.type)
+    && !(useLocalizedEditing && (field.type === 'text' || field.type === 'textarea'));
+  const required = !!field.required;
+
+  const renderInput = (): ReactNode => {
     if (displayPending) {
       return (
-        <div className="form-input text-charcoal/40" role="status" aria-busy="true">
+        <div className="records-readonly records-readonly--quiet" role="status" aria-busy="true">
           {isAr ? 'جارٍ التحميل…' : 'Loading…'}
         </div>
       );
@@ -243,12 +253,11 @@ export default function DynamicField({
           );
         }
         return (
-          <input
-            type="text"
-            value={(value as string) ?? ''}
-            onChange={(e) => onChange(e.target.value)}
-            className="form-input"
-            placeholder={placeholder}
+          <TextField
+            label={label}
+            value={typeof value === 'string' ? value : value == null ? '' : String(value)}
+            onChange={(next) => onChange(next)}
+            required={required}
           />
         );
 
@@ -266,12 +275,13 @@ export default function DynamicField({
           );
         }
         return (
-          <AutoGrowTextarea
-            value={(value as string) ?? ''}
-            onChange={(e) => onChange(e.target.value)}
-            className="form-input"
+          <TextField
+            label={label}
+            value={typeof value === 'string' ? value : value == null ? '' : String(value)}
+            onChange={(next) => onChange(next)}
+            textarea
             rows={3}
-            placeholder={placeholder}
+            required={required}
           />
         );
 
@@ -290,12 +300,12 @@ export default function DynamicField({
             .flatMap(section => section.fields).find(item => item.name === 'unit_components');
           const currentField = { ...field, table_columns: field.table_columns?.map(column =>
             column.name === 'component' ? { ...column, options: componentField?.options ?? column.options } : column) };
-          return <div className="space-y-2">
+          return <div className="records-field__support">
             <TableField field={currentField} value={value} onChange={next => {
               onChange(next);
               onPatch?.({ unit_components: componentsWithCounts(recordData?.unit_components, next) });
             }}/>
-            <p className="text-xs text-charcoal/60">{isAr
+            <p className="records-note">{isAr
               ? 'أدخل الكميات المعروفة فقط كأعداد صحيحة أكبر من صفر. تُضاف المكونات المعدودة إلى مكونات الوحدة. غرف النوم والحمامات لها حقول عدد مستقلة.'
               : 'Enter known quantities as positive whole numbers. Counted components also appear in Unit Components. Bedrooms and bathrooms have their own count fields.'}</p>
           </div>;
@@ -303,59 +313,60 @@ export default function DynamicField({
         return <TableField field={field} value={value} onChange={onChange} />;
 
       case 'number':
-        return (
-          <input
-            type="number"
-            value={(value as number) ?? ''}
-            onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}
-            className="form-input"
-            placeholder={placeholder}
-          />
-        );
+        return <NumberBox label={label} value={value} onChange={onChange} required={required} />;
 
       case 'email':
         return (
-          <input
+          <TextField
+            label={label}
             type="email"
-            value={(value as string) ?? ''}
-            onChange={(e) => onChange(e.target.value)}
-            className="form-input"
-            placeholder={placeholder}
             dir="ltr"
+            autoComplete="email"
+            value={typeof value === 'string' ? value : ''}
+            onChange={(next) => onChange(next)}
+            required={required}
           />
         );
 
       case 'phone':
         return (
-          <PhoneInput
-            value={value as string | null | undefined}
-            onChange={onChange}
-            defaultCountryCode={field.default_country_code}
-            placeholder={placeholder || undefined}
+          <PhoneField
+            label={label}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(next) => onChange(next)}
+            defaultCountry={field.default_country_code || undefined}
+            required={required}
           />
         );
 
       case 'date':
         return (
-          <DateTimePicker
-            mode="date"
-            value={value as string | null | undefined}
-            onChange={onChange}
-            placeholder={placeholder}
+          <DatePicker
+            label={label}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(next) => onChange(next)}
+            allowPast
+            clearable
           />
         );
 
       case 'datetime':
         return (
           <DateTimePicker
-            mode="datetime"
-            value={value as string | null | undefined}
-            onChange={onChange}
-            placeholder={placeholder}
+            label={label}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(next) => onChange(next)}
+            allowPast
+            clearable
+            from="00:00"
+            to="23:45"
+            step={15}
+            confirmLabel={isAr ? `تأكيد ${label}` : `Confirm ${label}`}
           />
         );
 
       case 'currency':
+        // Money keeps its current input (wave rule 5: the standard MoneyField has an open issue).
         return (
           <div className="relative">
             <input
@@ -364,6 +375,7 @@ export default function DynamicField({
               onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}
               className="form-input pe-14"
               placeholder="0"
+              aria-labelledby={labelId}
             />
             <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-sm text-charcoal/40 font-bold">
               {t('records.currency_sar')}
@@ -381,50 +393,44 @@ export default function DynamicField({
           !!urlVal && (isAudioUrl(urlVal) || /record|recording|audio|voice/i.test(field.name));
         return (
           <div>
-            <div className="relative">
-              <input
-                type="url"
-                value={urlVal}
-                onChange={(e) => onChange(e.target.value)}
-                onBlur={(e) => {
-                  // Collapse a long Google Maps link into its short ?q=lat,lng
-                  // form once the user leaves the field. No-op for any other URL.
-                  const shortened = shortenGoogleMapsUrl(e.target.value);
-                  if (shortened !== e.target.value) onChange(shortened);
-                }}
-                onPaste={(e) => {
-                  // When the paste replaces the whole value (empty field or full
-                  // selection), shorten a pasted Maps link immediately — the most
-                  // common flow. Partial pastes fall through to onBlur.
-                  const el = e.currentTarget;
-                  const replacesAll =
-                    el.value === '' ||
-                    (el.selectionStart === 0 && el.selectionEnd === el.value.length);
-                  if (!replacesAll) return;
-                  const pasted = e.clipboardData.getData('text');
-                  const shortened = shortenGoogleMapsUrl(pasted);
-                  if (shortened !== pasted) {
-                    e.preventDefault();
-                    onChange(shortened);
-                  }
-                }}
-                className="form-input pe-10"
-                placeholder="https://..."
-                dir="ltr"
-              />
-              {urlVal && (
+            <TextField
+              label={label}
+              type="url"
+              dir="ltr"
+              value={urlVal}
+              onChange={(next, event) => {
+                // A whole-value paste or a typed full Maps link collapses to its short ?q=lat,lng form; any other
+                // URL is kept as typed. A partial edit is shortened when the box is left.
+                const native = event?.nativeEvent as InputEvent | undefined;
+                if (native?.inputType === 'insertFromPaste') {
+                  const shortened = shortenGoogleMapsUrl(next);
+                  onChange(shortened);
+                  return;
+                }
+                onChange(next);
+              }}
+              onBlur={() => {
+                // Collapse a long Google Maps link into its short ?q=lat,lng
+                // form once the user leaves the field. No-op for any other URL.
+                const shortened = shortenGoogleMapsUrl(urlVal);
+                if (shortened !== urlVal) onChange(shortened);
+              }}
+              required={required}
+              suffix={urlVal ? (
                 <a
-                  href={urlVal}
+                  href={normalizeLinkHref(urlVal)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-copper hover:text-terracotta"
+                  className="records-link"
+                  aria-label={t('fields.multi_link.open')}
+                  title={t('fields.multi_link.open')}
                 >
-                  <ExternalLink size={14} />
+                  <ExternalLink aria-hidden="true" />
                 </a>
-              )}
-            </div>
+              ) : undefined}
+            />
             {showAudio && (
-              <audio controls preload="none" src={urlVal} className="w-full mt-2" dir="ltr" />
+              <audio controls preload="none" src={urlVal} className="records-audio mt-2" dir="ltr" aria-label={label} />
             )}
           </div>
         );
@@ -439,30 +445,49 @@ export default function DynamicField({
 
       case 'checkbox':
         return (
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input
-              type="checkbox"
-              checked={!!value}
-              onChange={(e) => onChange(e.target.checked)}
-              className="sr-only peer"
-            />
-            <div className="w-11 h-6 bg-sand/50 peer-focus:ring-2 peer-focus:ring-copper/30 rounded-full peer peer-checked:after:translate-x-full peer-checked:rtl:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:inset-s-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-copper" />
-          </label>
-        );
-
-      case 'dropdown':
-        return (
-          <DropdownSelect
-            options={field.options ?? []}
-            groups={field.option_groups}
-            value={(value as string) ?? undefined}
-            onChange={onChange}
-            placeholder={placeholder}
-            onCreateOption={createOptionOnField}
+          <Switch
+            label={label}
+            description={value ? (isAr ? 'نعم' : 'Yes') : (isAr ? 'لا' : 'No')}
+            checked={!!value}
+            onChange={(next) => onChange(next)}
           />
         );
+
+      case 'dropdown': {
+        // Every record dropdown can take a new option typed by the person (createOptionOnField), which only the
+        // search picker offers, so the list is always a search picker (P4.2), short or long.
+        const groupLabel = (groupId: string | undefined) => {
+          const group = groupId ? field.option_groups?.find((g) => g.id === groupId) : undefined;
+          return group ? (isAr ? group.label_ar : group.label_en) : undefined;
+        };
+        const options: SearchOption[] = (field.options ?? []).map((o) => ({
+          value: o.value,
+          label: (isAr ? o.label_ar : o.label_en) || o.value,
+          description: groupLabel(o.group_id),
+          keywords: `${o.label_ar} ${o.label_en} ${o.value}`,
+        }));
+        const current = typeof value === 'string' ? value : '';
+        return (
+          <SearchPicker
+            label={label}
+            options={options}
+            value={current}
+            valueLabel={current && !options.some((o) => o.value === current) ? current : undefined}
+            onChange={(next) => onChange(next)}
+            recentKey={`record-field-${field.id}`}
+            searchPlaceholder={isAr ? `ابحث في ${label}` : `Search ${label}`}
+            onCreate={(typed) => {
+              const created = createOptionOnField(typed);
+              if (!created) throw new Error(isAr ? 'تعذّر إضافة الخيار' : 'Could not add the option');
+              return { value: created, label: typed };
+            }}
+          />
+        );
+      }
 
       case 'multiselect':
+        // A new option can be typed in (createOptionOnField); the standard has no multi-choice search picker yet,
+        // so the record multi-select stays.
         return (
           <MultiSelect
             options={field.options ?? []}
@@ -474,20 +499,35 @@ export default function DynamicField({
           />
         );
 
-      case 'section_selector':
+      case 'section_selector': {
+        const options = field.options ?? [];
+        const chosen = Array.isArray(value) ? (value as string[]) : [];
+        // Up to seven sections are buttons (P4.1); more, or grouped, keep the multi-select.
+        if (options.length > 0 && options.length <= 7 && !(field.option_groups?.length)) {
+          return (
+            <ChoiceButtons
+              multiple
+              label={label}
+              options={options.map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.value }))}
+              value={chosen}
+              onChange={(next) => onChange(next)}
+            />
+          );
+        }
         return (
           <MultiSelect
-            options={field.options ?? []}
+            options={options}
             groups={field.option_groups}
-            value={Array.isArray(value) ? (value as string[]) : []}
+            value={chosen}
             onChange={onChange}
             placeholder={placeholder}
           />
         );
+      }
 
       case 'lookup':
         if (!field.lookup_model_id || !field.lookup_display_field) {
-          return <div className="text-sm text-red-400">{isAr ? 'لم يتم إعداد الربط' : 'Lookup not configured'}</div>;
+          return <div className="records-readonly records-readonly--quiet">{isAr ? 'لم يتم إعداد الربط' : 'Lookup not configured'}</div>;
         }
         return (
           <LookupCombobox
@@ -546,35 +586,21 @@ export default function DynamicField({
       case 'mirror': {
         const res = resolveMirror(field, recordData ?? null, records, models);
         if (res.status === 'sibling_not_selected') {
-          return (
-            <div className="form-input bg-sand/5 text-charcoal/40 italic cursor-not-allowed">
-              {isAr ? '—' : '—'}
-            </div>
-          );
+          return <div className="records-readonly records-readonly--quiet" aria-labelledby={labelId}>—</div>;
         }
         if (res.status === 'target_record_missing') {
-          return (
-            <div className="form-input bg-sand/5 text-charcoal/30 italic cursor-not-allowed">
-              {t('fields.mirror_deleted_record')}
-            </div>
-          );
+          return <div className="records-readonly records-readonly--quiet">{t('fields.mirror_deleted_record')}</div>;
         }
         if (res.status !== 'ok' || !res.targetField) {
-          return (
-            <div className="form-input bg-sand/5 text-charcoal/30 italic cursor-not-allowed">
-              {t('fields.mirror_not_configured')}
-            </div>
-          );
+          return <div className="records-readonly records-readonly--quiet">{t('fields.mirror_not_configured')}</div>;
         }
         if (Array.isArray(res.value)) {
           const items = res.value as unknown[];
           if (items.length === 0) {
-            return (
-              <div className="form-input bg-sand/5 text-charcoal/40 italic cursor-not-allowed">—</div>
-            );
+            return <div className="records-readonly records-readonly--quiet">—</div>;
           }
           return (
-            <div className="form-input bg-sand/5 text-charcoal/80 cursor-not-allowed flex flex-wrap gap-1 items-center">
+            <div className="records-readonly">
               {items.map((v, i) => (
                 <DynamicCell
                   key={i}
@@ -589,7 +615,7 @@ export default function DynamicField({
           );
         }
         return (
-          <div className="form-input bg-sand/5 text-charcoal/80 cursor-not-allowed flex items-center">
+          <div className="records-readonly">
             <DynamicCell
               field={res.targetField}
               value={res.value}
@@ -604,11 +630,9 @@ export default function DynamicField({
       case 'auto_id': {
         const str = typeof value === 'string' && value ? value : null;
         return (
-          <div className="form-input bg-sand/5 text-charcoal/80 cursor-not-allowed flex items-center gap-2" dir="ltr">
-            <Fingerprint size={14} className="text-copper/50 shrink-0" />
-            {str
-              ? <span className="font-mono font-bold text-copper">{str}</span>
-              : <span className="text-charcoal/30 italic text-sm">{t('fields.auto_id.unassigned')}</span>}
+          <div className={`records-readonly${str ? '' : ' records-readonly--quiet'}`} dir="ltr">
+            <Fingerprint aria-hidden="true" />
+            {str ? <bdi className="font-bold">{str}</bdi> : <span>{t('fields.auto_id.unassigned')}</span>}
           </div>
         );
       }
@@ -625,7 +649,8 @@ export default function DynamicField({
           ? evaluateFormulaInModel(field, ownerModel, recordData ?? {})
           : null;
         const isError = isFormulaErrorValue(live);
-        const locale = isAr ? 'ar-SA' : 'en-SA';
+        // Latin digits in both languages (B6.1).
+        const locale = isAr ? 'ar-SA-u-nu-latn' : 'en-SA';
         const display = live === null || live === undefined
           ? '—'
           : typeof live === 'boolean'
@@ -634,9 +659,9 @@ export default function DynamicField({
               ? String(live)
               : formatFormulaValue(live, field, locale);
         return (
-          <div className={`form-input bg-sand/5 cursor-not-allowed flex items-center gap-2 ${isError ? 'text-red-500' : 'text-charcoal/80'}`}>
-            <Calculator size={14} className={`shrink-0 ${isError ? 'text-red-400' : 'text-copper/50'}`} />
-            <span className={`${isError ? 'font-mono font-bold' : ''}`} dir="ltr">{display}</span>
+          <div className={`records-readonly${isError ? ' records-readonly--error' : ''}`}>
+            <Calculator aria-hidden="true" />
+            <bdi dir="ltr">{display}</bdi>
           </div>
         );
       }
@@ -768,7 +793,7 @@ export default function DynamicField({
         );
         if (!owningModel) {
           return (
-            <div className="form-input bg-sand/5 text-charcoal/40 italic cursor-not-allowed">
+            <div className="records-readonly records-readonly--quiet">
               {isAr ? 'تعذّر تحديد النموذج' : 'Owning model unresolved'}
             </div>
           );
@@ -822,22 +847,29 @@ export default function DynamicField({
       case 'assignee': {
         const { users: allUsers } = useAppStore.getState();
         const eligibleUsers = filterEligibleAssignees(field, allUsers);
+        const options: SearchOption[] = [
+          { value: NO_ASSIGNEE, label: isAr ? 'بدون مسؤول' : 'No one' },
+          ...eligibleUsers.map((u) => ({
+            value: u.id,
+            label: (isAr ? u.name_ar : u.name_en) || u.email,
+            description: u.email,
+            keywords: `${u.name_ar} ${u.name_en} ${u.email}`,
+          })),
+        ];
+        const current = typeof value === 'string' && value ? value : '';
         return (
-          <select
-            value={(value as string) ?? ''}
-            onChange={(e) => onChange(e.target.value || undefined)}
-            className="form-input"
-          >
-            <option value="">— {isAr ? 'اختر مستخدم' : 'Select user'} —</option>
-            {eligibleUsers.map((u) => (
-              <option key={u.id} value={u.id}>
-                {isAr ? u.name_ar : u.name_en} ({u.email})
-              </option>
-            ))}
-            {eligibleUsers.length === 0 && (
-              <option disabled>({isAr ? 'لا يوجد أعضاء' : 'No members'})</option>
-            )}
-          </select>
+          <div>
+            <SearchPicker
+              label={label}
+              options={options}
+              value={current}
+              onChange={(next) => onChange(next === NO_ASSIGNEE ? undefined : next)}
+              recentKey={`record-assignee-${field.id}`}
+              placeholder={isAr ? 'اختر مستخدماً' : 'Select user'}
+              searchPlaceholder={isAr ? 'اسم الزميل أو بريده' : 'Name or email'}
+            />
+            {eligibleUsers.length === 0 && <p className="records-note mt-1">{isAr ? 'لا يوجد أعضاء' : 'No members'}</p>}
+          </div>
         );
       }
 
@@ -848,15 +880,14 @@ export default function DynamicField({
         // DynamicField — which is also reused in compact / mirrored / table
         // contexts — they collapse to a quiet dash. SectionBlock short-circuits
         // before reaching here on the main form path.
-        return <span className="text-charcoal/30 italic text-xs">—</span>;
+        return <span className="records-hint">—</span>;
 
       default:
         return (
-          <input
-            type="text"
-            value={(value as string) ?? ''}
-            onChange={(e) => onChange(e.target.value)}
-            className="form-input"
+          <TextField
+            label={label}
+            value={typeof value === 'string' ? value : value == null ? '' : String(value)}
+            onChange={(next) => onChange(next)}
           />
         );
     }
@@ -883,19 +914,80 @@ export default function DynamicField({
   ) : null;
 
   if (compact) {
-    return <>{renderInput()}{constraintControl}</>;
+    return <div className="records-field records-field--compact" data-field-type={field.type}>{renderInput()}{constraintControl}</div>;
   }
 
   return (
-    <div>
-      <label className="block text-sm font-bold text-charcoal mb-1">
-        {label}
-        {field.required && <span className="text-red-500 ms-1">*</span>}
-      </label>
+    <div className="records-field" data-field-type={field.type}>
+      {!ownLabel && (
+        <span id={labelId} className="records-label">
+          {label}
+          {required && <span className="records-label__required" aria-hidden="true"> *</span>}
+        </span>
+      )}
       {renderInput()}
       {constraintControl}
     </div>
   );
+}
+
+/** Stands for "no assignee" in the picker (SearchPicker values are strings); saved as no value. */
+const NO_ASSIGNEE = '__no_assignee';
+
+/** Field types drawn by a standard piece that carries its own label (TextField, PhoneField, pickers, Switch). */
+const STANDARD_LABELLED = new Set<string>([
+  'text', 'textarea', 'number', 'email', 'phone', 'date', 'datetime', 'url', 'checkbox', 'dropdown',
+  'assignee', 'default', 'section_mirror',
+]);
+
+/**
+ * Reads a typed number: Arabic-Indic digits and «٫» are accepted, thousands separators and spaces dropped (lesson 5).
+ * Returns undefined for an empty or unreadable box.
+ */
+export function parseTypedNumber(raw: string): number | undefined {
+  const text = latinDigits(raw)
+    .replace(/٫/g, '.')
+    .replace(/[٬,\s ]/g, '');
+  if (text === '' || text === '-' || text === '.' || text === '-.') return undefined;
+  if (!/^-?\d*\.?\d*$/.test(text)) return undefined;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** A number box on the standard TextField: keeps what is typed while typing, saves the number. */
+function NumberBox({ label, value, onChange, required }: {
+  label: string;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  required: boolean;
+}) {
+  const language = useAppStore((s) => s.language);
+  const isAr = language === 'ar';
+  const stored = typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? (stored === undefined ? '' : String(stored));
+  return (
+    <TextField
+      label={label}
+      value={shown}
+      inputMode="decimal"
+      dir="ltr"
+      required={required}
+      onChange={(next) => {
+        setDraft(next);
+        onChange(parseTypedNumber(next));
+      }}
+      onBlur={() => setDraft(null)}
+      validate={(text) => (text.trim() && parseTypedNumber(text) === undefined
+        ? (isAr ? 'اكتب رقماً، مثل 1250 أو 12.5' : 'Enter a number, such as 1250 or 12.5')
+        : undefined)}
+    />
+  );
+}
+
+// Keeps the picker's id stable for the label above a non-standard piece.
+function useLabelId() {
+  return useId();
 }
 
 // `ImageFieldInput` and `MultiImageFieldInput` used to live inline here as
@@ -937,62 +1029,43 @@ function MultiLinkFieldInput({ value, onChange, isAr }: MultiLinkFieldInputProps
   };
 
   return (
-    <div className="space-y-2">
+    <div className="records-links">
       {value.length === 0 && (
-        <p className="text-xs text-charcoal/40 italic">{t('fields.multi_link.empty')}</p>
+        <p className="records-note">{t('fields.multi_link.empty')}</p>
       )}
       {value.map((link, i) => (
-        <div key={i} className="flex items-center gap-2">
-          <span className="shrink-0 inline-flex items-center justify-center h-9 px-2.5 rounded-lg bg-copper/10 text-copper text-xs font-bold whitespace-nowrap">
-            {isAr ? 'زر' : 'Button'} {i + 1}
-          </span>
-          <input
+        <div key={i} className="records-links__row">
+          <TextField
+            label={`${isAr ? 'زر' : 'Button'} ${i + 1}`}
             type="url"
-            value={link}
-            onChange={(e) => updateAt(i, e.target.value)}
-            onBlur={(e) => {
-              const shortened = shortenGoogleMapsUrl(e.target.value);
-              if (shortened !== e.target.value) updateAt(i, shortened);
-            }}
-            className="form-input flex-1"
-            placeholder="https://..."
             dir="ltr"
+            value={link}
+            onChange={(next) => updateAt(i, next)}
+            onBlur={() => {
+              const shortened = shortenGoogleMapsUrl(link);
+              if (shortened !== link) updateAt(i, shortened);
+            }}
           />
-          {link.trim() ? (
+          {link.trim() && (
             <a
               href={normalizeLinkHref(link)}
               target="_blank"
               rel="noopener noreferrer"
-              className="shrink-0 p-2 text-copper hover:text-terracotta transition-colors"
+              className="records-link"
               title={t('fields.multi_link.open')}
               aria-label={t('fields.multi_link.open')}
             >
-              <ExternalLink size={16} />
+              <ExternalLink aria-hidden="true" />
             </a>
-          ) : (
-            <span className="shrink-0 p-2 text-charcoal/20" aria-hidden>
-              <ExternalLink size={16} />
-            </span>
           )}
-          <button
-            type="button"
-            onClick={() => removeAt(i)}
-            className="shrink-0 p-2 text-charcoal/40 hover:text-red-500 transition-colors"
-            title={t('fields.multi_link.remove')}
-            aria-label={t('fields.multi_link.remove')}
-          >
-            <X size={16} />
-          </button>
+          <IconButton label={t('fields.multi_link.remove')} icon={<X />} onClick={() => removeAt(i)} />
         </div>
       ))}
-      <button
-        type="button"
-        onClick={() => onChange([...value, ''])}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-sand/60 text-charcoal/60 hover:text-copper hover:border-copper/40 text-xs font-bold transition-colors"
-      >
-        <Plus size={14} />
-        {t('fields.multi_link.add')}
-      </button>
+      <div>
+        <Button tone="quiet" type="button" icon={<Plus />} onClick={() => onChange([...value, ''])}>
+          {t('fields.multi_link.add')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -1043,25 +1116,21 @@ function TemplatesPickerInput({ value, generations, onChange, isAr }: TemplatesP
 
   return (
     <>
-      <div className="space-y-2">
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="form-input w-full flex items-center justify-between text-start hover:bg-cream/40 transition-colors"
-        >
-          <span className={value.length === 0 ? 'text-charcoal/40' : 'text-charcoal'}>
+      <div className="records-field__support">
+        <div className="records-tools">
+          <span className="records-note">
             {value.length === 0
-              ? (isAr ? 'انقر لاختيار قوالب...' : 'Click to pick templates...')
+              ? (isAr ? 'لم تُختر قوالب بعد' : 'No templates picked yet')
               : isAr
                 ? `${value.length} قالب مختار`
                 : `${value.length} template${value.length === 1 ? '' : 's'} selected`}
           </span>
-          <span className="text-charcoal/40 text-sm">
-            {isAr ? 'تعديل' : 'Edit'}
-          </span>
-        </button>
+          <Button tone="secondary" type="button" onClick={() => setModalOpen(true)}>
+            {value.length === 0 ? (isAr ? 'اختيار القوالب' : 'Pick templates') : (isAr ? 'تعديل القوالب' : 'Edit templates')}
+          </Button>
+        </div>
         {selected.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+          <div className="records-cards">
             {selected.map((s) => {
               const slot = (generations[s.id] && typeof generations[s.id] === 'object' && !Array.isArray(generations[s.id]))
                 ? (generations[s.id] as { status?: string })
@@ -1069,27 +1138,19 @@ function TemplatesPickerInput({ value, generations, onChange, isAr }: TemplatesP
               const status = slot?.status ?? 'pending';
               const statusInfo = GENERATION_STATUS_LABELS[status] ?? GENERATION_STATUS_LABELS.pending!;
               return (
-                <div
-                  key={s.id}
-                  className="relative rounded-lg overflow-hidden border border-sand/40 bg-white"
-                >
-                  <div className="aspect-square bg-sand/20 flex items-center justify-center overflow-hidden">
+                <div key={s.id} className="records-card records-card--media">
+                  <div className="records-card__thumb records-card__thumb--wide">
                     {s.referenceImage ? (
-                      <img src={s.referenceImage} alt="" className="w-full h-full object-cover" loading="lazy" />
+                      <img src={s.referenceImage} alt="" loading="lazy" />
                     ) : null}
                   </div>
-                  <div className="p-2 space-y-1">
-                    <div className="text-xs font-bold text-charcoal truncate">{s.name}</div>
+                  <div className="records-card__body">
+                    <div className="records-card__label truncate">{s.name}</div>
                     <GenerationStatusBadge tone={statusInfo.tone} label={isAr ? statusInfo.ar : statusInfo.en} compact />
+                    <div className="records-card__actions">
+                      <IconButton label={isAr ? `إزالة ${s.name}` : `Remove ${s.name}`} icon={<X />} onClick={() => removeOne(s.id)} />
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removeOne(s.id)}
-                    className="absolute top-1.5 inset-e-1.5 p-1 rounded-full bg-charcoal/70 text-white hover:bg-charcoal transition-colors"
-                    aria-label={isAr ? 'إزالة' : 'Remove'}
-                  >
-                    <X size={12} />
-                  </button>
                 </div>
               );
             })}

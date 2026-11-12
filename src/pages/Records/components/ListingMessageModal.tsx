@@ -1,17 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  CheckCircle2,
-  ImagePlus,
-  Loader2,
-  RefreshCw,
-  Sparkles,
-  Trash2,
-  X,
-} from 'lucide-react';
-import Button from '@/components/ui/Button';
+import { ImagePlus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { TextField } from '@/components/ui/standard/Field';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { useAppStore } from '@/stores/appStore';
+import { saveConflictText } from '@/lib/parties/errors';
 import type { AppRecord } from '@/types';
+import '../records.css';
 import {
   applyCleanedToListing,
   generateListingMessageText,
@@ -77,6 +74,9 @@ export default function ListingMessageModal({
   const tr = (ar: string, en: string) => (isAr ? ar : en);
 
   const [mode, setMode] = useState<Mode>(existing ? 'existing' : 'generating');
+  // Lesson 3: a refused save says the server's reason in words, and the edits stay in the pop-up.
+  const [refusal, setRefusal] = useState<{ message: string; attempt: number } | null>(null);
+  const refuse = (message: string) => setRefusal((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
 
   // ── existing-mode "rewrite text only" state ──────────────────────────
   // Regenerates ONLY body_ar/body_en on the saved template — the cleaned
@@ -209,14 +209,22 @@ export default function ListingMessageModal({
         updated_at: new Date().toISOString(),
       };
       const result = await saveRecord(rec);
-      if (result.status !== 'saved') {
+      if (result.status === 'conflict') {
+        refuse(saveConflictText(result, isAr));
         setSavingText(false);
-        return; // store already toasted the conflict / failure
+        return;
       }
-      addToast(tr('تم حفظ تعديلات الرسالة', 'Message changes saved'), 'success');
+      setRefusal(null);
+      addToast(
+        result.status === 'queued'
+          ? tr('حُفظت التعديلات محلياً؛ تنتظر المزامنة', 'Changes saved locally; awaiting sync')
+          : tr('تم حفظ تعديلات الرسالة', 'Message changes saved'),
+        'success',
+      );
       onClose();
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      console.error('[ListingMessageModal] save failed', err);
+      refuse(tr('تعذّر الاتصال بالخادم؛ لم تُحفظ التعديلات وما زالت هنا.', 'Could not reach the server; the changes were not saved and are still here.'));
       setSavingText(false);
     }
   };
@@ -315,10 +323,12 @@ export default function ListingMessageModal({
     } as AppRecord;
     try {
       const result = await saveRecord(rec);
-      if (result.status !== 'saved') {
+      if (result.status === 'conflict') {
+        refuse(saveConflictText(result, isAr));
         setSaving(false);
-        return; // store already toasted the conflict / failure
+        return;
       }
+      setRefusal(null);
       // Replace the LISTING's photos with the cleaned (text-removed) versions
       // (server-side; backs up the originals). Non-blocking: a failure here still
       // keeps the saved message — surface it but continue.
@@ -343,289 +353,212 @@ export default function ListingMessageModal({
       addToast(tr('تم حفظ رسالة الإعلان', 'Listing message saved'), 'success');
       onClose();
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      console.error('[ListingMessageModal] approve failed', err);
+      refuse(tr('تعذّر الاتصال بالخادم؛ لم تُحفظ الرسالة وما زالت هنا.', 'Could not reach the server; the message was not saved and is still here.'));
       setSaving(false);
     }
   };
+
+  const refusalBanner = refusal && (
+    <FailureBanner message={refusal.message} attempt={refusal.attempt} onClose={() => setRefusal(null)} />
+  );
 
   // ── Existing-mode view (reuse-first hit) ─────────────────────────────
   if (mode === 'existing' && existing) {
     const d = (existing.data ?? {}) as Record<string, unknown>;
     const hasEdits = rewritten || imagesDirty;
     return (
-      <Shell onClose={onClose} title={tr('رسالة الإعلان', 'Listing message')} isAr={isAr}>
-        <p className="text-xs text-charcoal/50 mb-3">
-          {tr(
-            'يوجد بالفعل رسالة محفوظة لهذا الإعلان. يمكنك استخدامها، أو إعادة كتابة النص فقط، أو إعادة إنشائها بالكامل.',
-            'A saved message already exists for this listing. Use it, rewrite just the text, or regenerate everything.',
-          )}
-        </p>
-        {rewritten ? (
-          <>
-            <p className="text-xs text-copper mb-2">
-              {tr(
-                'نص جديد — راجِعه وعدِّله ثم احفظ. الصور لن تتغيّر.',
-                'New text — review/edit it, then save. The images will not change.',
-              )}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <textarea
-                dir="rtl"
-                value={exAr}
-                onChange={(e) => setExAr(e.target.value)}
-                rows={8}
-                className="form-input w-full text-sm"
-              />
-              <textarea
-                dir="ltr"
-                value={exEn}
-                onChange={(e) => setExEn(e.target.value)}
-                rows={8}
-                className="form-input w-full text-sm"
-              />
-            </div>
-          </>
-        ) : (
-          <MessagePreview ar={(d.body_ar as string) ?? ''} en={(d.body_en as string) ?? ''} isAr={isAr} />
-        )}
-        {/* Media management: remove tiles / add manual uploads (images + videos) */}
-        <div className="flex items-center justify-between mt-3 mb-1">
-          <label className="block text-xs font-bold text-charcoal/60">
-            {tr('الوسائط (صور وفيديو)', 'Media (images & videos)')}
-          </label>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploadingCount > 0 || savingText}
-            className="inline-flex items-center gap-1 text-[0.7rem] font-bold text-copper hover:underline disabled:opacity-40"
-          >
-            {uploadingCount > 0 ? <Loader2 size={12} className="animate-spin" /> : <ImagePlus size={12} />}
-            {uploadingCount > 0
-              ? tr(`جارٍ رفع ${uploadingCount} ملف…`, `Uploading ${uploadingCount} file(s)…`)
-              : tr('إضافة صور / فيديو', 'Add images / videos')}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            className="hidden"
-            onChange={(e) => void addTemplateImages(e.target.files)}
-          />
-        </div>
-        {exVideosState.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-2">
-            {exVideosState.map((v, i) => (
-              <div key={`${v.public_url}-${i}`} className="relative group">
-                <video
-                  src={v.public_url}
-                  controls
-                  preload="metadata"
-                  className="w-full aspect-video object-cover rounded-lg border border-sand/30 bg-black/80"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeTemplateVideo(i)}
-                  title={tr('إزالة الفيديو', 'Remove video')}
-                  className="absolute top-1 inset-e-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        {exImagesState.length > 0 ? (
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-            {exImagesState.map((im, i) =>
-              im.public_url ? (
-                <div key={`${im.public_url}-${i}`} className="relative group">
-                  <img
-                    src={im.public_url}
-                    alt=""
-                    className="w-full aspect-square object-cover rounded-lg border border-sand/30"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeTemplateImage(i)}
-                    title={tr('إزالة الصورة', 'Remove image')}
-                    className="absolute top-1 inset-e-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-red-600 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ) : null,
+      <Overlay
+        open
+        onClose={onClose}
+        title={tr('رسالة الإعلان', 'Listing message')}
+        closeBlocked={savingText}
+        primary={hasEdits
+          ? {
+            label: tr('حفظ التعديلات', 'Save changes'),
+            onClick: () => saveTemplateEdits(),
+            busy: savingText,
+            disabledReason: rewriting ? tr('انتظر حتى تنتهي إعادة الكتابة', 'Wait for the rewrite to finish')
+              : uploadingCount > 0 ? tr('انتظر حتى ينتهي الرفع', 'Wait for the upload to finish') : undefined,
+          }
+          : {
+            label: tr('إعادة الإنشاء بالكامل', 'Regenerate everything'),
+            onClick: () => setMode('generating'),
+            disabledReason: rewriting ? tr('انتظر حتى تنتهي إعادة الكتابة', 'Wait for the rewrite to finish') : undefined,
+          }}
+        secondary={{
+          label: rewritten ? tr('إعادة كتابة مرة أخرى', 'Rewrite again') : tr('إعادة كتابة الرسالة فقط', 'Rewrite text only'),
+          onClick: () => rewriteTextOnly(),
+          busy: rewriting,
+          disabledReason: savingText ? tr('جارٍ الحفظ', 'Saving') : undefined,
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <p className="records-note">
+            {tr(
+              'يوجد بالفعل رسالة محفوظة لهذا الإعلان. يمكنك استخدامها، أو إعادة كتابة النص فقط، أو إعادة إنشائها بالكامل.',
+              'A saved message already exists for this listing. Use it, rewrite just the text, or regenerate everything.',
             )}
-          </div>
-        ) : (
-          <p className="text-xs text-charcoal/40">{tr('لا توجد صور في هذه الرسالة.', 'No images on this message.')}</p>
-        )}
-        <div className="flex items-center justify-end gap-2 mt-5 flex-wrap">
-          <Button variant="secondary" onClick={onClose} disabled={savingText}>
-            {tr('إغلاق', 'Close')}
-          </Button>
-          <Button variant="secondary" onClick={() => void rewriteTextOnly()} disabled={rewriting || savingText}>
-            {rewriting ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-            {rewritten ? tr('إعادة كتابة مرة أخرى', 'Rewrite again') : tr('إعادة كتابة الرسالة فقط', 'Rewrite text only')}
-          </Button>
-          {hasEdits ? (
-            <Button
-              variant="primary"
-              onClick={() => void saveTemplateEdits()}
-              disabled={rewriting || savingText || uploadingCount > 0}
-            >
-              {savingText ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-              {tr('حفظ التعديلات', 'Save changes')}
-            </Button>
+          </p>
+          {refusalBanner}
+          {rewritten ? (
+            <>
+              <p className="records-note">
+                {tr(
+                  'نص جديد — راجِعه وعدِّله ثم احفظ. الصور لن تتغيّر.',
+                  'New text — review/edit it, then save. The images will not change.',
+                )}
+              </p>
+              <div className="records-two">
+                <TextField label={tr('النص العربي', 'Arabic text')} textarea rows={8} dir="rtl" value={exAr} onChange={setExAr} />
+                <TextField label={tr('النص الإنجليزي', 'English text')} textarea rows={8} dir="ltr" value={exEn} onChange={setExEn} />
+              </div>
+            </>
           ) : (
-            <Button variant="primary" onClick={() => setMode('generating')} disabled={rewriting || savingText}>
-              <RefreshCw size={16} />
-              {tr('إعادة الإنشاء بالكامل', 'Regenerate everything')}
+            <MessagePreview ar={(d.body_ar as string) ?? ''} en={(d.body_en as string) ?? ''} isAr={isAr} />
+          )}
+          {/* Media management: remove tiles / add manual uploads (images + videos) */}
+          <div className="records-tools" style={{ justifyContent: 'space-between' }}>
+            <h3 className="records-h3" style={{ margin: 0 }}>{tr('الوسائط (صور وفيديو)', 'Media (images & videos)')}</h3>
+            <Button
+              tone="quiet"
+              icon={<ImagePlus />}
+              busy={uploadingCount > 0}
+              disabled={savingText}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploadingCount > 0
+                ? tr(`جارٍ رفع ${uploadingCount} ملف…`, `Uploading ${uploadingCount} file(s)…`)
+                : tr('إضافة صور / فيديو', 'Add images / videos')}
             </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,video/*"
+              multiple
+              className="hidden"
+              aria-label={tr('إضافة صور / فيديو', 'Add images / videos')}
+              onChange={(e) => void addTemplateImages(e.target.files)}
+            />
+          </div>
+          {exVideosState.length > 0 && (
+            <div className="records-media">
+              {exVideosState.map((v, i) => (
+                <div key={`${v.public_url}-${i}`} className="records-media__tile">
+                  <video src={v.public_url} controls preload="metadata" aria-label={tr(`فيديو ${i + 1}`, `Video ${i + 1}`)} />
+                  <IconButton tone="danger" label={tr(`إزالة الفيديو ${i + 1}`, `Remove video ${i + 1}`)} icon={<Trash2 />} onClick={() => removeTemplateVideo(i)} />
+                </div>
+              ))}
+            </div>
+          )}
+          {exImagesState.length > 0 ? (
+            <div className="records-media">
+              {exImagesState.map((im, i) =>
+                im.public_url ? (
+                  <div key={`${im.public_url}-${i}`} className="records-media__tile">
+                    <img src={im.public_url} alt="" />
+                    <IconButton tone="danger" label={tr(`إزالة الصورة ${i + 1}`, `Remove image ${i + 1}`)} icon={<Trash2 />} onClick={() => removeTemplateImage(i)} />
+                  </div>
+                ) : null,
+              )}
+            </div>
+          ) : (
+            <p className="records-note">{tr('لا توجد صور في هذه الرسالة.', 'No images on this message.')}</p>
           )}
         </div>
-      </Shell>
+      </Overlay>
     );
   }
 
   // ── Generating-mode view ─────────────────────────────────────────────
   return (
-    <Shell onClose={onClose} title={tr('إنشاء رسالة الإعلان', 'Generate listing message')} isAr={isAr}>
-      {/* Status banner */}
-      <div className="flex items-center gap-2 mb-3 text-sm">
-        {inFlight ? (
-          <>
-            <Loader2 size={16} className="animate-spin text-copper" />
-            <span className="text-charcoal/70">
-              {tr(
-                `تم إنشاء الرسالة — جارٍ تنظيف الصور (${completed.length}/${cleaning.length})…`,
-                `Message created — cleaning images (${completed.length}/${cleaning.length})…`,
-              )}
-            </span>
-          </>
-        ) : cleaning.length > 0 ? (
-          <>
-            <CheckCircle2 size={16} className="text-green-600" />
-            <span className="text-charcoal/70">
-              {tr(
+    <Overlay
+      open
+      onClose={onClose}
+      title={tr('إنشاء رسالة الإعلان', 'Generate listing message')}
+      closeBlocked={saving}
+      primary={{
+        label: tr('اعتماد وحفظ', 'Approve & save'),
+        onClick: () => approve(),
+        busy: saving,
+        disabledReason: inFlight ? tr('انتظر حتى ينتهي تنظيف الصور', 'Wait for the photos to be cleaned')
+          : completed.length === 0 ? tr('لا توجد صور منظّفة بعد', 'No cleaned photos yet') : undefined,
+      }}
+    >
+      <div className="flex flex-col gap-4">
+        {/* Status line */}
+        <p className="records-note" role="status">
+          {inFlight
+            ? tr(
+              `تم إنشاء الرسالة — جارٍ تنظيف الصور (${completed.length}/${cleaning.length})…`,
+              `Message created — cleaning images (${completed.length}/${cleaning.length})…`,
+            )
+            : cleaning.length > 0
+              ? tr(
                 `اكتمل تنظيف ${completed.length} صورة. راجِع ووافِق.`,
                 `Cleaned ${completed.length} image(s). Review and approve.`,
-              )}
-            </span>
-          </>
-        ) : (
-          <>
-            <Loader2 size={16} className="animate-spin text-copper" />
-            <span className="text-charcoal/70">{tr('جارٍ التحضير…', 'Preparing…')}</span>
-          </>
-        )}
-      </div>
-
-      {startError && <ErrorBox message={startError} onRetry={runGeneration} isAr={isAr} />}
-
-      {/* Editable name */}
-      <label className="block text-xs font-bold text-charcoal/60 mb-1">{tr('اسم القالب', 'Template name')}</label>
-      <input
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        className="form-input w-full mb-3"
-        placeholder={listingTitle}
-      />
-
-      {/* Editable message */}
-      <div className="flex items-center gap-2 mb-1">
-        <label className="block text-xs font-bold text-charcoal/60">{tr('نص الرسالة', 'Message text')}</label>
-        {textLoading && <Loader2 size={12} className="animate-spin text-copper" />}
-        <button
-          type="button"
-          onClick={() => void regenText()}
-          disabled={textLoading}
-          className="ms-auto inline-flex items-center gap-1 text-[0.7rem] font-bold text-copper hover:underline disabled:opacity-40"
-        >
-          <Sparkles size={12} />
-          {tr('إعادة كتابة', 'Rewrite')}
-        </button>
-      </div>
-      {textError && <ErrorBox message={textError} onRetry={regenText} isAr={isAr} />}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
-        <textarea
-          dir="rtl"
-          value={bodyAr}
-          onChange={(e) => editBodies(e.target.value, bodyEn)}
-          rows={8}
-          className="form-input w-full text-sm"
-          placeholder={tr('النص العربي', 'Arabic text')}
-        />
-        <textarea
-          dir="ltr"
-          value={bodyEn}
-          onChange={(e) => editBodies(bodyAr, e.target.value)}
-          rows={8}
-          className="form-input w-full text-sm"
-          placeholder={tr('النص الإنجليزي', 'English text')}
-        />
-      </div>
-
-      {/* Cleaning grid */}
-      {cleaning.length > 0 && (
-        <div className="flex items-center justify-between mb-2">
-          <label className="block text-xs font-bold text-charcoal/60">
-            {tr('الصور (بعد إزالة النص)', 'Photos (text removed)')}
-          </label>
-          {!inFlight && cleaning.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void redo(cleaning.map((c) => c.id))}
-              className="inline-flex items-center gap-1 text-[0.7rem] font-bold text-copper hover:underline"
-            >
-              <RefreshCw size={12} />
-              {tr('إعادة تنظيف الكل', 'Redo all')}
-            </button>
-          )}
-        </div>
-      )}
-      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-        {cleaning
-          .slice()
-          .sort((a, b) => a.image_index - b.image_index)
-          .map((c) => (
-            <CleaningTile key={c.id} entry={c} onRedo={() => void redo([c.id])} isAr={isAr} />
-          ))}
-      </div>
-
-      {failedCount > 0 && !inFlight && (
-        <p className="text-xs text-red-600 mt-2">
-          {tr(
-            `تعذّر تنظيف ${failedCount} صورة — يمكنك إعادة المحاولة أو المتابعة بدونها.`,
-            `${failedCount} image(s) failed — redo them or continue without them.`,
-          )}
+              )
+              : tr('جارٍ التحضير…', 'Preparing…')}
         </p>
-      )}
 
-      {/* Actions */}
-      <div className="flex items-center justify-between gap-2 mt-5">
-        <p className="text-[0.7rem] text-charcoal/45 flex-1">
-          {(inFlight || textLoading) &&
-            tr(
+        {refusalBanner}
+        {startError && <ErrorBox message={startError} onRetry={runGeneration} isAr={isAr} />}
+
+        {/* Editable name */}
+        <TextField label={tr('اسم القالب', 'Template name')} value={name} onChange={setName} placeholder={listingTitle} />
+
+        {/* Editable message */}
+        <div className="records-tools" style={{ justifyContent: 'space-between' }}>
+          <h3 className="records-h3" style={{ margin: 0 }}>{tr('نص الرسالة', 'Message text')}</h3>
+          <Button tone="quiet" icon={<Sparkles />} busy={textLoading} onClick={() => regenText()}>
+            {tr('إعادة كتابة', 'Rewrite')}
+          </Button>
+        </div>
+        {textError && <ErrorBox message={textError} onRetry={regenText} isAr={isAr} />}
+        <div className="records-two">
+          <TextField label={tr('النص العربي', 'Arabic text')} textarea rows={8} dir="rtl" value={bodyAr} onChange={(v) => editBodies(v, bodyEn)} />
+          <TextField label={tr('النص الإنجليزي', 'English text')} textarea rows={8} dir="ltr" value={bodyEn} onChange={(v) => editBodies(bodyAr, v)} />
+        </div>
+
+        {/* Cleaning grid */}
+        {cleaning.length > 0 && (
+          <div className="records-tools" style={{ justifyContent: 'space-between' }}>
+            <h3 className="records-h3" style={{ margin: 0 }}>{tr('الصور (بعد إزالة النص)', 'Photos (text removed)')}</h3>
+            {!inFlight && (
+              <Button tone="quiet" icon={<RefreshCw />} onClick={() => void redo(cleaning.map((c) => c.id))}>
+                {tr('إعادة تنظيف الكل', 'Redo all')}
+              </Button>
+            )}
+          </div>
+        )}
+        <div className="records-media">
+          {cleaning
+            .slice()
+            .sort((a, b) => a.image_index - b.image_index)
+            .map((c) => (
+              <CleaningTile key={c.id} entry={c} onRedo={() => void redo([c.id])} isAr={isAr} />
+            ))}
+        </div>
+
+        {failedCount > 0 && !inFlight && (
+          <p className="records-table__error">
+            {tr(
+              `تعذّر تنظيف ${failedCount} صورة — يمكنك إعادة المحاولة أو المتابعة بدونها.`,
+              `${failedCount} image(s) failed — redo them or continue without them.`,
+            )}
+          </p>
+        )}
+
+        {(inFlight || textLoading) && (
+          <p className="records-note">
+            {tr(
               'يمكنك إغلاق النافذة — العمل يستمر في الخلفية وستصلك إشعارات من مؤشر المهام.',
               'You can close this window — the work continues in the background (see the jobs indicator).',
             )}
-        </p>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            {tr('إغلاق', 'Close')}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void approve()}
-            disabled={saving || inFlight || completed.length === 0}
-          >
-            {saving ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-            {tr('اعتماد وحفظ', 'Approve & save')}
-          </Button>
-        </div>
+          </p>
+        )}
       </div>
-    </Shell>
+    </Overlay>
   );
 
   function regenText() {
@@ -636,62 +569,19 @@ export default function ListingMessageModal({
 
 /* ─── Small presentational helpers ─────────────────────────────────────── */
 
-function Shell({
-  title,
-  isAr,
-  onClose,
-  children,
-}: {
-  title: string;
-  isAr: boolean;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      dir={isAr ? 'rtl' : 'ltr'}
-      onClick={onClose}
-    >
-      <div
-        className="bg-cream w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl shadow-xl p-5"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold text-charcoal">{title}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-sand/30 text-charcoal/60">
-            <X size={18} />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function MessagePreview({ ar, en, isAr }: { ar: string; en: string; isAr: boolean }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-      <pre dir="rtl" className="whitespace-pre-wrap text-sm bg-white rounded-xl border border-sand/30 p-3 font-[inherit]">
-        {ar || (isAr ? '—' : '—')}
-      </pre>
-      <pre dir="ltr" className="whitespace-pre-wrap text-sm bg-white rounded-xl border border-sand/30 p-3 font-[inherit]">
-        {en || '—'}
-      </pre>
+    <div className="records-two">
+      <pre dir="rtl" className="records-preview-text" aria-label={isAr ? 'النص العربي' : 'Arabic text'}>{ar || '—'}</pre>
+      <pre dir="ltr" className="records-preview-text" aria-label={isAr ? 'النص الإنجليزي' : 'English text'}>{en || '—'}</pre>
     </div>
   );
 }
 
 function ErrorBox({ message, onRetry, isAr }: { message: string; onRetry: () => void; isAr: boolean }) {
   return (
-    <div className="flex items-start gap-2 bg-red-50 text-red-700 rounded-xl px-3 py-2.5 text-sm mb-3">
-      <AlertCircle size={16} className="shrink-0 mt-0.5" />
-      <div className="flex-1 min-w-0 wrap-break-word">{message}</div>
-      <button onClick={onRetry} className="shrink-0 inline-flex items-center gap-1 text-xs font-bold hover:underline">
-        <RefreshCw size={13} />
-        {isAr ? 'إعادة' : 'Retry'}
-      </button>
-    </div>
+    // The job keeps its own error until a retry clears it, so the banner stays in place with «إعادة المحاولة».
+    <FailureBanner placement="in-place" message={message} attempt={1} onRetry={onRetry} retryLabel={isAr ? 'إعادة المحاولة' : 'Retry'} />
   );
 }
 
@@ -707,33 +597,16 @@ function CleaningTile({
   const busy = entry.status === 'queued' || entry.status === 'cleaning';
   const failed = entry.status === 'failed';
   const src = entry.output_url || entry.source_url;
+  const n = entry.image_index + 1;
   return (
-    <div className="relative group">
-      <img
-        src={src}
-        alt=""
-        className={`w-full aspect-square object-cover rounded-lg border border-sand/30 ${busy ? 'opacity-40' : ''}`}
-      />
-      {busy && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <Loader2 size={20} className="animate-spin text-copper" />
-        </div>
-      )}
-      {failed && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-red-50/80 rounded-lg text-center p-1">
-          <AlertCircle size={16} className="text-red-600" />
-          <span className="text-[0.6rem] text-red-700 mt-0.5">{isAr ? 'فشل' : 'Failed'}</span>
-        </div>
-      )}
+    <div className="records-media__tile" data-busy={busy || undefined}>
+      <img src={src} alt="" />
+      {busy && <span className="records-media__state" role="status">{isAr ? 'جارٍ التنظيف…' : 'Cleaning…'}</span>}
+      {failed && <span className="records-media__state records-media__state--failed">{isAr ? 'فشل' : 'Failed'}</span>}
       {!busy && (
-        <button
-          onClick={onRedo}
-          title={isAr ? 'إعادة تنظيف' : 'Redo'}
-          className="absolute top-1 inset-e-1 p-1 rounded-md bg-white/90 text-charcoal/70 hover:text-copper shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
-        >
-          <RefreshCw size={13} />
-        </button>
+        <IconButton label={isAr ? `إعادة تنظيف الصورة ${n}` : `Redo image ${n}`} icon={<RefreshCw />} onClick={onRedo} />
       )}
+      <Num className="sr-only">{n}</Num>
     </div>
   );
 }

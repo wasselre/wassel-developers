@@ -1,12 +1,20 @@
 import { appLocalStorage } from '../../lib/isolation/storage';
-import { useState, useMemo, useEffect, lazy, Suspense } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
-import { getIconComponent } from '@/components/layout/Sidebar';
-import { Plus, Search, Table2, LayoutGrid, MapPin, Trash2, Download, Upload, Pencil, FileDown, Loader2 } from 'lucide-react';
-import Button from '@/components/ui/Button';
-import Modal from '@/components/ui/Modal';
+import { Plus, Trash2, Download, Upload, Pencil, FileDown, Star, Users, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { TextField } from '@/components/ui/standard/Field';
+import { Num } from '@/components/ui/standard/Num';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
+import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { openKeepingPlace, useBackWithState, useKeptState } from '@/components/ui/standard/useBackWithState';
 import TableView from './components/TableView';
 import CardView from './components/CardView';
 import MapsView from './components/MapsView';
@@ -14,10 +22,9 @@ import MapsView from './components/MapsView';
 const ImportModal = lazy(() => import('./components/ImportModal'));
 const loadExcel = () => import('@/lib/excelUtils');
 import BulkEditModal from './components/BulkEditModal';
-import ViewSelector from './components/ViewSelector';
 import ViewEditor from './components/ViewEditor';
 import AdvancedFilterPanel from './components/AdvancedFilterPanel';
-import { PageSizeSelector, PageNavigator } from './components/PaginationControls';
+import { PAGE_SIZE_OPTIONS } from './components/PaginationControls';
 import { applyConditions } from '@/lib/dashboardUtils';
 import { buildRecordSearchText, buildExpandedFieldSearchText, normalizeForSearch } from '@/lib/recordSearch';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
@@ -38,8 +45,8 @@ import { useModelDisplayKeysPending, whenModelDisplayKeysRead } from '@/lib/reco
 import { isSummaryModel } from '@/lib/lazyModels';
 import { groupRecordsByProperty, type PropertyGroup } from '@/lib/marketListings/propertyGroups';
 import PropertyGroupModal from './components/PropertyGroupModal';
-import { Users } from 'lucide-react';
 import type { AppRecord, ModelView } from '@/types';
+import './records.css';
 
 // Stable empty array reference. Returned when a model has no records yet
 // (the key is simply missing from the store's `records` map — not initialized
@@ -49,12 +56,129 @@ import type { AppRecord, ModelView } from '@/types';
 // prevents the setRecordNavContext effect below from looping.
 const EMPTY_RECORDS: AppRecord[] = [];
 
+/** «كل الحقول» in the search-scope picker. */
+const ALL_FIELDS = 'all';
+/** The default view (fields with show_in_table) in the view picker. */
+const DEFAULT_VIEW = '__default';
+
+/**
+ * C2: the record last opened from a list, so coming back puts focus on its open button again. Module state, like
+ * the HR and Legal lists: it survives the list unmounting while the record is open and is used once.
+ */
+let lastOpened: { model: string; id: string } | null = null;
+
+/** The words this page adds (existing ones stay in i18n). */
+const TEXT = {
+  ar: {
+    notFound: 'النموذج غير موجود. ربما حُذف أو تغيّر اسمه.',
+    loading: 'جارٍ تحميل السجلات',
+    loadingListings: 'جارٍ تحميل القوائم',
+    failedListings: 'تعذّر تحميل القوائم. ما زالت محفوظة؛ أعد المحاولة.',
+    export: 'تصدير',
+    template: 'قالب',
+    import: 'استيراد',
+    view: 'العرض',
+    viewMode: 'طريقة العرض',
+    modes: { table: 'جدول', cards: 'بطاقات', maps: 'خريطة' },
+    newView: 'عرض جديد',
+    editView: 'تعديل العرض',
+    deleteView: 'حذف العرض',
+    setDefault: 'اجعله العرض الافتراضي',
+    clearDefault: 'إلغاء الافتراضي',
+    mine: 'عرضي',
+    sharedBy: (name: string) => (name ? `مشترك من ${name}` : 'مشترك'),
+    scope: 'نطاق البحث',
+    scopeSearch: 'اسم الحقل',
+    allFields: 'كل الحقول',
+    mirror: ' (مرآة)',
+    search: 'بحث في السجلات',
+    searchIn: (label: string) => `بحث في «${label}»`,
+    clearSearch: 'مسح البحث',
+    results: 'النتائج:',
+    loadingFields: 'جارٍ تحميل بقية الحقول…',
+    noMatch: (q: string) => (q ? `لا نتائج لـ «${q}». امسح البحث أو التصفية أو جرّب بحثاً آخر.` : 'لا نتائج لهذه التصفية. امسح التصفية أو اختر عرضاً آخر.'),
+    clearAll: 'مسح البحث والتصفية',
+    searchNote: 'يبحث في كل السجلات التي تراها، لا في هذه الصفحة وحدها.',
+    pageSize: 'عدد السجلات في الصفحة',
+    page: (current: number, total: number) => `الصفحة ${current} من ${total}`,
+    showing: (from: number, to: number, total: number) => `${from}–${to} من ${total}`,
+    first: 'الصفحة الأولى',
+    previous: 'الصفحة السابقة',
+    next: 'الصفحة التالية',
+    last: 'الصفحة الأخيرة',
+    deleteTitle: 'حذف السجل',
+    deleteConsequence: 'يُحذف السجل نهائياً ولا يمكن التراجع. الحقول التي تشير إليه في سجلات أخرى تبقى بلا قيمة.',
+    deleteAction: 'حذف السجل نهائياً',
+    bulkDeleteTitle: (n: number) => `حذف ${n} سجل`,
+    bulkDeleteConsequence: (n: number) => `تُحذف ${n} سجلات نهائياً ولا يمكن التراجع. الحقول التي تشير إليها في سجلات أخرى تبقى بلا قيمة.`,
+    bulkDeleteAction: (n: number) => `حذف ${n} سجل نهائياً`,
+    viewDeleteConsequence: 'يُحذف هذا العرض المحفوظ لك ولمن شاركته معهم. السجلات لا تتغيّر.',
+    exportFailed: 'تعذّر تحميل كل البيانات للتصدير — حاول مرة أخرى.',
+    templateFailed: 'تعذّر تنزيل القالب',
+    grouped: (properties: number, merged: number) => `${properties} عقار — تم دمج ${merged} إعلاناً مكرراً لنفس العقارات من معلنين مختلفين`,
+    groupTitle: (n: number) => `${n} إعلانات لنفس العقار`,
+  },
+  en: {
+    notFound: 'This model was not found. It may have been deleted or renamed.',
+    loading: 'Loading records',
+    loadingListings: 'Loading listings',
+    failedListings: 'Could not load listings. They are still saved; try again.',
+    export: 'Export',
+    template: 'Template',
+    import: 'Import',
+    view: 'View',
+    viewMode: 'Show as',
+    modes: { table: 'Table', cards: 'Cards', maps: 'Map' },
+    newView: 'New view',
+    editView: 'Edit view',
+    deleteView: 'Delete view',
+    setDefault: 'Make it the default view',
+    clearDefault: 'Clear the default',
+    mine: 'My view',
+    sharedBy: (name: string) => (name ? `Shared by ${name}` : 'Shared'),
+    scope: 'Search in',
+    scopeSearch: 'Field name',
+    allFields: 'All fields',
+    mirror: ' (mirror)',
+    search: 'Search records',
+    searchIn: (label: string) => `Search ${label}`,
+    clearSearch: 'Clear search',
+    results: 'Results:',
+    loadingFields: 'Loading the remaining fields…',
+    noMatch: (q: string) => (q ? `No results for “${q}”. Clear the search or filters, or try another search.` : 'No results for these filters. Clear them or pick another view.'),
+    clearAll: 'Clear search and filters',
+    searchNote: 'Searches every record you can see, not only this page.',
+    pageSize: 'Records per page',
+    page: (current: number, total: number) => `Page ${current} of ${total}`,
+    showing: (from: number, to: number, total: number) => `${from}–${to} of ${total}`,
+    first: 'First page',
+    previous: 'Previous page',
+    next: 'Next page',
+    last: 'Last page',
+    deleteTitle: 'Delete the record',
+    deleteConsequence: 'The record is deleted for good and cannot be undone. Fields in other records that point to it are left empty.',
+    deleteAction: 'Delete the record for good',
+    bulkDeleteTitle: (n: number) => `Delete ${n} records`,
+    bulkDeleteConsequence: (n: number) => `${n} records are deleted for good and cannot be undone. Fields in other records that point to them are left empty.`,
+    bulkDeleteAction: (n: number) => `Delete ${n} records for good`,
+    viewDeleteConsequence: 'This saved view is deleted for you and anyone you shared it with. The records do not change.',
+    exportFailed: 'Could not load every value for the export — try again.',
+    templateFailed: 'Could not download template',
+    grouped: (properties: number, merged: number) => `${properties} properties — ${merged} duplicate listings from different advertisers merged in`,
+    groupTitle: (n: number) => `${n} listings for this property`,
+  },
+} as const;
+
 export default function RecordListPage() {
   const { modelName } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
-  const { models, records, summaryLoadState, loadSummaryRecords, views, language, currentUserId, users, deleteRecord, addToast, setRecordNavContext, loadChatsFromHaberchat, initialized, bootPendingModelIds } = useAppStore();
+  const { models, records, summaryLoadState, loadSummaryRecords, views, language, currentUserId, users, deleteRecord, addToast, setRecordNavContext, loadChatsFromHaberchat, initialized, bootPendingModelIds, deleteView, setDefaultView } = useAppStore();
   const isAr = language === 'ar';
+  const lang = useStandardLanguage();
+  const words = TEXT[lang];
+  const narrow = useNarrowScreen();
   // Rebuilds the search index when record translations arrive (W5).
   const translationVersion = useRecordTranslationVersion();
 
@@ -71,13 +195,11 @@ export default function RecordListPage() {
   // loading while boot hasn't finished OR while this model is in the deferred
   // wave — show a skeleton instead of the "no records" empty state so an
   // in-progress load never reads as "nothing here". (Summary models have their
-  // own loading banner below, keyed on summaryState.)
+  // own loading state, keyed on summaryState.)
   const recordsPending =
     !!model && !isSummary && (!initialized || bootPendingModelIds.includes(model.id));
   const rawModelRecords = model ? (records[model.id] ?? EMPTY_RECORDS) : EMPTY_RECORDS;
-  // Inject cross-record rollup values (our_projects → units stats) BEFORE
-  // view-scope / search / filters run, so a profile can filter or sort by
-  // Project rollup fields are now STORED in record.data (maintained by a DB
+  // Project rollup fields are STORED in record.data (maintained by a DB
   // trigger), so the raw records already carry them — no read-time rollup.
   const allModelRecords = rawModelRecords as AppRecord[];
   // Apply the profile's view-scope BEFORE any user-controlled filter runs.
@@ -90,15 +212,15 @@ export default function RecordListPage() {
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
 
-  // Pagination — persisted page size per-model (survives refresh); page resets
-  // to 1 whenever the filter pipeline output changes length.
+  // Pagination — persisted page size per-model (survives refresh); the page is kept on this history entry, so Back
+  // from a record returns to it (C1), and resets to 1 whenever the filter pipeline's output changes length.
   const pageSizeKey = model ? `wassell_page_size_${model.id}` : null;
   const [pageSize, setPageSize] = useState<number>(() => {
     const stored = pageSizeKey ? appLocalStorage.getItem(pageSizeKey) : null;
     const n = stored ? Number(stored) : 25;
     return Number.isFinite(n) && n > 0 ? n : 25;
   });
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useKeptState<number>(`records-page-${modelName ?? ''}`, 1);
   const updatePageSize = (n: number) => {
     setPageSize(n);
     setCurrentPage(1);
@@ -109,9 +231,11 @@ export default function RecordListPage() {
   const [viewMode, setViewMode] = useState<'table' | 'cards' | 'maps'>(
     (storedView as 'table' | 'cards' | 'maps') ?? 'table',
   );
-  const [search, setSearch] = useState('');
-  const [searchField, setSearchField] = useState<string>('all'); // 'all' or an expanded field id
+  // The search and its scope are kept on this history entry: Back from a record finds them as they were (C1).
+  const [search, setSearch] = useKeptState<string>(`records-search-${modelName ?? ''}`, '');
+  const [searchField, setSearchField] = useKeptState<string>(`records-scope-${modelName ?? ''}`, ALL_FIELDS); // 'all' or an expanded field id
   const [deletingRecord, setDeletingRecord] = useState<AppRecord | null>(null);
+  const [deletingView, setDeletingView] = useState<ModelView | null>(null);
   /** The property group whose member listings are being inspected, if any. */
   const [openGroup, setOpenGroup] = useState<PropertyGroup | null>(null);
   const [showImport, setShowImport] = useState(false);
@@ -160,9 +284,7 @@ export default function RecordListPage() {
 
   // If the previously-active view becomes hidden after a permission change,
   // reset to the Default view so the table doesn't render against a view
-  // the user can no longer pick. activeViewId still resolves to "no active
-  // view" via the find above, but cleaning up the state keeps subsequent
-  // appLocalStorage writes consistent.
+  // the user can no longer pick.
   useEffect(() => {
     if (activeViewId && !modelViews.find((v) => v.id === activeViewId)) {
       setActiveViewId(null);
@@ -227,10 +349,13 @@ export default function RecordListPage() {
   };
 
   // Reset selection + search scope when the model changes (field ids are
-  // model-specific, so a carried-over scope would be meaningless).
+  // model-specific, so a carried-over scope would be meaningless). The first run keeps a scope Back brought back.
+  const scopedModel = useRef(model?.id);
   useEffect(() => {
     setSelectedIds(new Set());
-    setSearchField('all');
+    if (scopedModel.current !== model?.id) setSearchField(ALL_FIELDS);
+    scopedModel.current = model?.id;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model?.id]);
 
   // Chats-specific: on every mount of /model/chats, pull fresh conversations
@@ -266,21 +391,12 @@ export default function RecordListPage() {
   // a Map lookup + substring test, so typing stays fast even on large models.
   // Keyed on this model's rows plus only the other models' rows the build
   // actually read (lookup / mirror / location / unit targets), so a record
-  // change in an unrelated model no longer rebuilds it. The result is the
-  // same as a fresh build: every input it read is unchanged.
+  // change in an unrelated model no longer rebuilds it.
   const searchIndex = useRecordsMemo((trackedRecords) => {
     const idx = new Map<string, string>();
     if (!model) return idx;
-    // Summary models (market_listings, ~46k rows): the normal per-record
-    // builder calls collectViewFields + resolves lookups with an O(target
-    // rows) linear scan PER record — at 46k × a multi-thousand-row lookup
-    // target (district_lookup / city_lookup) that's >100M ops and would
-    // freeze the tab on first render. The slim summary data already holds
-    // the human-readable text (title, city, region, district,
-    // property_type, category, advertiser_name), so index it directly off
-    // the stored JSON — O(1) per record, no lookup resolution. Scoped
-    // search still narrows via the scoped field below for normal models;
-    // for summary models the search box is whole-record (acceptable v1).
+    // Summary models (market_listings, ~46k rows): index the slim stored JSON
+    // directly — O(1) per record, no lookup resolution (see bootRecords).
     if (isSummary) {
       for (const rec of modelRecords) {
         idx.set(rec.id, normalizeForSearch(JSON.stringify(rec.data ?? {})));
@@ -293,7 +409,7 @@ export default function RecordListPage() {
     // version bumps and this memo (keyed on translationVersion) rebuilds.
     const ctx = { models, records: trackedRecords, users, translate: getEntityFieldText };
     const scopedField =
-      searchField === 'all' ? null : expandedSearchFields.find((f) => f.id === searchField) ?? null;
+      searchField === ALL_FIELDS ? null : expandedSearchFields.find((f) => f.id === searchField) ?? null;
     for (const rec of modelRecords) {
       const text = scopedField
         ? buildExpandedFieldSearchText(scopedField, rec, model, ctx)
@@ -303,13 +419,10 @@ export default function RecordListPage() {
     return idx;
   }, records, [isSummary, modelRecords, model, models, users, searchField, expandedSearchFields, translationVersion]);
 
-  const searchPlaceholder = (() => {
-    if (searchField === 'all') return t('records.search_placeholder');
-    const ef = expandedSearchFields.find((f) => f.id === searchField);
-    if (!ef) return t('records.search_placeholder');
-    const label = isAr ? ef.field.label_ar : ef.field.label_en;
-    return isAr ? `بحث في «${label}»…` : `Search ${label}…`;
-  })();
+  const scopedSearchField = searchField === ALL_FIELDS ? null : expandedSearchFields.find((f) => f.id === searchField) ?? null;
+  const searchLabel = scopedSearchField
+    ? words.searchIn((isAr ? scopedSearchField.field.label_ar : scopedSearchField.field.label_en) || scopedSearchField.field.name)
+    : words.search;
 
   // Like the search index, the filter and sort below rerun only when a model
   // whose rows they actually read changes.
@@ -323,13 +436,9 @@ export default function RecordListPage() {
       : modelRecords;
 
     // 2. Ad-hoc faceted filters (OR within field, AND across fields).
-    //    Pass the model + all models/records so mirror fields can resolve
-    //    their live value through the sibling lookup at filter time.
     out = applyAdhocFilters(out, adhocFilters, model, models, trackedRecords);
 
-    // 3. Text search (top-of-page search box) — matches the scoped field, or ALL
-    //    fields, via the prebuilt `searchIndex` (resolves dropdown labels,
-    //    lookup/mirror display values, and normalizes Arabic/ASCII digits).
+    // 3. Text search — matches the scoped field, or ALL fields, via the prebuilt `searchIndex`.
     if (search.trim()) {
       const q = normalizeForSearch(search.trim());
       out = out.filter((rec) => (searchIndex.get(rec.id) ?? '').includes(q));
@@ -337,30 +446,19 @@ export default function RecordListPage() {
     return out;
   }, records, [search, modelRecords, model, models, activeView, adhocFilters, searchIndex]);
 
-  // Sort the FULL filtered list before pagination, using the lifted
-  // column-header sort (seeded from the active view's default sort). This is
-  // what makes a header click reorder the whole dataset (not just the visible
-  // page) and what lets computed rollup columns sort — their values are
-  // injected into record.data by useRolledUpRecordList above, so the shared
-  // type-aware comparator keys them by field type just like stored values.
-  // Also drives prev/next nav context, so the record form's arrows follow
-  // whatever the user sorted by here.
+  // Sort the FULL filtered list before pagination, using the lifted column-header sort (seeded from the active view's
+  // default sort). Also drives prev/next nav context, so the record form's arrows follow the user's order here.
   const orderedFilteredRecords = useRecordsMemo((trackedRecords) => {
     if (!model) return filteredRecords;
-    // W5: sort text/lookup columns by their translated display in the current
-    // language (re-sorts as translations hydrate via translationVersion).
+    // W5: sort text/lookup columns by their translated display in the current language.
     const ctx: SortCtx = { isAr, allRecords: trackedRecords, models, users, translate: getEntityFieldText };
     return sortRecordsByFieldName(filteredRecords, model, sortFieldName, sortDir, ctx);
   }, records, [filteredRecords, model, sortFieldName, sortDir, isAr, models, users, translationVersion]);
 
   // One property, many broker listings: collapse rows the database resolved to
   // the same dupe_group_id into a single representative row carrying the agent
-  // count and price spread. Runs AFTER the sort (the representative is whichever
-  // member sorts first, so the user's ordering still decides placement) and
-  // BEFORE pagination (so a page holds N properties, not N ad rows).
-  //
-  // Only market_listings is keyed today; every other model passes straight
-  // through with an empty group map and no behavioural change.
+  // count and price spread. Runs AFTER the sort and BEFORE pagination (so a page holds N properties, not N ad rows).
+  // Only market_listings is keyed today; every other model passes straight through.
   const { rows: groupedRecords, groups: propertyGroups, collapsed: collapsedCount } = useMemo(
     () => groupRecordsByProperty(orderedFilteredRecords),
     [orderedFilteredRecords],
@@ -368,22 +466,29 @@ export default function RecordListPage() {
 
   // Publish the currently-visible, sorted record IDs so the record form can
   // offer prev/next navigation in the same order the user was browsing.
-  // Uses the GROUPED rows so prev/next walks properties, matching the page.
   useEffect(() => {
     if (!model) return;
     setRecordNavContext(model.id, groupedRecords.map((r) => r.id));
   }, [model, groupedRecords, setRecordNavContext]);
 
   // Reset to first page whenever the filter pipeline changes its output size
-  // (new search, different view, ad-hoc filter edits, records added/deleted).
+  // (new search, different view, ad-hoc filter edits, records added/deleted). The first run is skipped, so a page
+  // Back brought back is kept.
+  const pageInputs = useRef({ length: groupedRecords.length, view: activeViewId, primed: false });
   useEffect(() => {
-    setCurrentPage(1);
+    const previous = pageInputs.current;
+    pageInputs.current = { length: groupedRecords.length, view: activeViewId, primed: true };
+    if (!previous.primed) return;
+    if (previous.length !== groupedRecords.length || previous.view !== activeViewId) setCurrentPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupedRecords.length, activeViewId]);
 
+  const pageCount = Math.max(1, Math.ceil(groupedRecords.length / pageSize));
+  const page = Math.min(Math.max(1, currentPage), pageCount);
   const pagedRecords = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (page - 1) * pageSize;
     return groupedRecords.slice(start, start + pageSize);
-  }, [groupedRecords, currentPage, pageSize]);
+  }, [groupedRecords, page, pageSize]);
 
   // Display-only keys (clients' notes, call transcripts) are not part of the
   // login read (lib/recordHydration.ts). A search over them, a sort or filter
@@ -396,7 +501,7 @@ export default function RecordListPage() {
       : []),
     [model, displayKeys],
   );
-  const scopedSearchName = searchField === 'all' ? null : expandedSearchFields.find((f) => f.id === searchField)?.field.name ?? null;
+  const scopedSearchName = scopedSearchField?.field.name ?? null;
   const displayKeysNeeded = displayKeys.length > 0 && (
     (search.trim() !== '' && (scopedSearchName === null || displayKeys.includes(scopedSearchName)))
     || (sortFieldName !== null && displayKeys.includes(sortFieldName))
@@ -408,7 +513,7 @@ export default function RecordListPage() {
   const exportRecords = async (pick: (rows: AppRecord[]) => AppRecord[]) => {
     if (!model) return;
     if (displayKeys.length > 0 && !(await whenModelDisplayKeysRead(model.id))) {
-      addToast(isAr ? 'تعذّر تحميل كل البيانات للتصدير — حاول مرة أخرى.' : 'Could not load every value for the export — try again.', 'error');
+      addToast(words.exportFailed, 'error');
       return;
     }
     const st = useAppStore.getState();
@@ -416,15 +521,61 @@ export default function RecordListPage() {
     x.exportToExcel(model, pick(st.records[model.id] ?? []), language, st.records, models);
   };
 
+  // The five states (S1–S4). A list has no no-access state of its own: the route guard decides who opens it.
+  const listLoading = (recordsPending || (isSummary && !!summaryState?.loading)) && modelRecords.length === 0;
+  const listFailed = isSummary && !!summaryState?.error && modelRecords.length === 0 && !summaryState?.loading;
+  const status: ScreenStatus = !model ? 'failed'
+    : listLoading ? 'loading'
+      : listFailed ? 'failed'
+        : modelRecords.length === 0 ? 'empty'
+          : 'ready';
+
+  // F5: the scroll is saved as the person moves and restored when they come back from a record.
+  useBackWithState({ fallbackHref: '/', navigate, ready: status === 'ready' });
+
+  // C2: back from a record puts focus on that record's open button — only when focus is still on the page itself,
+  // so it never takes focus from a box the person already tapped into (lesson 1).
+  useEffect(() => {
+    if (status !== 'ready' || !model || lastOpened?.model !== model.name) return;
+    const id = lastOpened.id;
+    lastOpened = null;
+    const frame = window.requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      const target = document.querySelector<HTMLElement>(`[data-record-open="${CSS.escape(id)}"]`);
+      target?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [status, model]);
+
+  const openRecord = (rec: AppRecord) => {
+    if (!model) return;
+    lastOpened = { model: model.name, id: rec.id };
+    // C1: a history entry of its own, remembering where the list was; the form's Back returns here with the filters.
+    const from = location.pathname + location.search;
+    openKeepingPlace(`/model/${model.name}/${rec.id}`, (href) => navigate(href, { state: { recordsFrom: from } }));
+  };
+  const openNew = () => {
+    if (!model) return;
+    const from = location.pathname + location.search;
+    openKeepingPlace(`/model/${model.name}/new`, (href) => navigate(href, { state: { recordsFrom: from } }));
+  };
+
+  const dir = standardDirection(lang);
+  const screenClass = `records-screen${narrow ? ' records-screen--phone' : ''}`;
+
   if (!model) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-charcoal/40">
-        <p className="text-lg font-bold">404 — {isAr ? 'النموذج غير موجود' : 'Model not found'}</p>
+      <div className={screenClass} dir={dir}>
+        <PageTop title={isAr ? 'السجلات' : 'Records'} phone={narrow} />
+        <ScreenState status="failed" loading={{ variant: 'list', label: words.loading }} failed={{ message: words.notFound, onRetry: () => { window.location.reload(); } }}>
+          {null}
+        </ScreenState>
       </div>
     );
   }
 
-  const Icon = getIconComponent(model.icon);
+  const modelLabel = isAr ? model.label_ar : model.label_en;
 
   const handleDelete = () => {
     if (!deletingRecord) return;
@@ -448,19 +599,14 @@ export default function RecordListPage() {
     // and select more. For all-in-view, use selectAllInView().
     const allVisibleIds = pagedRecords.map((r) => r.id);
     const allSelected = allVisibleIds.length > 0 && allVisibleIds.every((id) => selectedIds.has(id));
-    if (allSelected) {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        for (const id of allVisibleIds) next.delete(id);
-        return next;
-      });
-    } else {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        for (const id of allVisibleIds) next.add(id);
-        return next;
-      });
-    }
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of allVisibleIds) {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
   };
 
   const selectAllInView = () => {
@@ -470,7 +616,7 @@ export default function RecordListPage() {
   const clearSelection = () => setSelectedIds(new Set());
 
   const handleBulkDelete = () => {
-    if (!model || selectedIds.size === 0) return;
+    if (selectedIds.size === 0) return;
     for (const id of selectedIds) deleteRecord(model.id, id);
     addToast(t('toast.deleted'), 'success');
     setSelectedIds(new Set());
@@ -478,448 +624,409 @@ export default function RecordListPage() {
   };
 
   const handleBulkExport = () => {
-    if (!model || selectedIds.size === 0) return;
+    if (selectedIds.size === 0) return;
     void exportRecords((rows) => rows.filter((r) => selectedIds.has(r.id)));
   };
 
-  // Shared view-mode toggle, used both inline (table/cards) and floating
-  // over the map (maps). One copy keeps both surfaces in sync.
-  const viewModeToggle = (
-    <div className="flex bg-cream/50 p-1 rounded-lg">
-      <button
-        onClick={() => toggleView('table')}
-        className={`p-2 rounded-md transition-colors ${
-          viewMode === 'table' ? 'bg-white text-copper shadow-xs' : 'text-charcoal/40 hover:text-charcoal'
-        }`}
-        title={t('records.view_table')}
-      >
-        <Table2 size={18} />
-      </button>
-      <button
-        onClick={() => toggleView('cards')}
-        className={`p-2 rounded-md transition-colors ${
-          viewMode === 'cards' ? 'bg-white text-copper shadow-xs' : 'text-charcoal/40 hover:text-charcoal'
-        }`}
-        title={t('records.view_cards')}
-      >
-        <LayoutGrid size={18} />
-      </button>
-      <button
-        onClick={() => toggleView('maps')}
-        className={`p-2 rounded-md transition-colors ${
-          viewMode === 'maps' ? 'bg-white text-copper shadow-xs' : 'text-charcoal/40 hover:text-charcoal'
-        }`}
-        title={t('records.view_maps')}
-      >
-        <MapPin size={18} />
-      </button>
+  const clearSearchAndFilters = () => {
+    setSearch('');
+    updateAdhocFilters({});
+  };
+
+  // ---- Pieces ---------------------------------------------------------------------------------------------------
+  const createButton = perms.has('create')
+    ? <Button icon={<Plus />} fullWidth={narrow} onClick={openNew}>{t('records.new_record')}</Button>
+    : null;
+
+  const tools = (perms.has('export') || perms.has('import')) && (
+    <div className="records-tools">
+      {perms.has('export') && (
+        <Button
+          tone="quiet"
+          icon={<Download />}
+          onClick={() => { const visible = new Set(modelRecords.map((r) => r.id)); void exportRecords((rows) => rows.filter((r) => visible.has(r.id))); }}
+        >
+          {words.export}
+        </Button>
+      )}
+      {perms.has('import') && (
+        <Button
+          tone="quiet"
+          icon={<FileDown />}
+          onClick={() => {
+            void loadExcel().then((x) => x.exportTemplate(model, language, models)).catch((e) => {
+              console.error('[exportTemplate]', e);
+              addToast(words.templateFailed, 'error');
+            });
+          }}
+        >
+          {words.template}
+        </Button>
+      )}
+      {perms.has('import') && (
+        <Button tone="quiet" icon={<Upload />} onClick={() => setShowImport(true)}>
+          {words.import}
+        </Button>
+      )}
     </div>
   );
 
-  return (
-    <div>
-      {viewMode !== 'maps' && (
-        <>
-          {/* Header */}
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center"
-                style={{ backgroundColor: `${model.color}15` }}
-              >
-                <Icon size={22} style={{ color: model.color }} />
-              </div>
-              <div>
-                <h1 className="text-xl font-bold text-charcoal">
-                  {isAr ? model.label_ar : model.label_en}
-                </h1>
-                <span className="text-xs text-charcoal/40">
-                  {t('records.record_count', { count: modelRecords.length })}
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {perms.has('export') && (
-                <Button variant="ghost" onClick={() => { const visible = new Set(modelRecords.map((r) => r.id)); void exportRecords((rows) => rows.filter((r) => visible.has(r.id))); }}>
-                  <Download size={16} />
-                  {isAr ? 'تصدير' : 'Export'}
-                </Button>
-              )}
-              {perms.has('import') && (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    void loadExcel().then((x) => x.exportTemplate(model, language, models)).catch((e) => {
-                      console.error('[exportTemplate]', e);
-                      addToast(isAr ? 'تعذّر تنزيل القالب' : 'Could not download template', 'error');
-                    });
-                  }}
-                >
-                  <FileDown size={16} />
-                  {isAr ? 'قالب' : 'Template'}
-                </Button>
-              )}
-              {perms.has('import') && (
-                <Button variant="secondary" onClick={() => setShowImport(true)}>
-                  <Upload size={16} />
-                  {isAr ? 'استيراد' : 'Import'}
-                </Button>
-              )}
-              {perms.has('create') && (
-                <Button onClick={() => navigate(`/model/${model.name}/new`)}>
-                  <Plus size={16} />
-                  {t('records.new_record')}
-                </Button>
-              )}
-            </div>
-          </div>
+  const viewModeToggle = (
+    <div className="flex flex-col gap-2">
+      <span className="records-note">{words.viewMode}</span>
+      <ChoiceButtons
+        label={words.viewMode}
+        options={(['table', 'cards', 'maps'] as const).map((mode) => ({ value: mode, label: words.modes[mode] }))}
+        value={viewMode}
+        onChange={(mode) => toggleView(mode as 'table' | 'cards' | 'maps')}
+      />
+    </div>
+  );
 
-          {/* Advanced (faceted) filters — shown in table mode only.
-              Maps mode renders its own floating filter panel below. */}
+  const authorName = (view: ModelView) => {
+    const u = users.find((x) => x.id === view.user_id);
+    return u ? (isAr ? u.name_ar : u.name_en) : '';
+  };
+  const viewOptions: SearchOption[] = [
+    { value: DEFAULT_VIEW, label: t('views.default_view') },
+    ...modelViews.map((v) => ({
+      value: v.id,
+      label: (isAr ? v.label_ar : v.label_en) || t('views.unnamed_view'),
+      description: v.user_id === currentUserId ? `${words.mine}${v.is_default ? ` · ${t('views.default_view')}` : ''}` : words.sharedBy(authorName(v)),
+    })),
+  ];
+  const activeIsMine = !!activeView && activeView.user_id === currentUserId;
+  const viewControls = (
+    <div className="records-tools" style={{ alignItems: 'flex-end' }}>
+      <div style={{ minWidth: 0, flex: narrow ? '1 1 100%' : '0 1 280px' }}>
+        <SearchPicker
+          label={words.view}
+          options={viewOptions}
+          value={activeViewId ?? DEFAULT_VIEW}
+          onChange={(next) => selectView(next === DEFAULT_VIEW ? null : next)}
+          recentKey={`records-view-${model.id}`}
+        />
+      </div>
+      <Button tone="quiet" icon={<Plus />} onClick={() => openEditor(null)}>{words.newView}</Button>
+      {activeIsMine && activeView && (
+        <>
+          <IconButton label={words.editView} icon={<Pencil />} onClick={() => openEditor(activeView)} />
+          <IconButton
+            label={activeView.is_default ? words.clearDefault : words.setDefault}
+            icon={<Star />}
+            aria-pressed={activeView.is_default}
+            onClick={() => {
+              if (!currentUserId) return;
+              setDefaultView(model.id, currentUserId, activeView.is_default ? null : activeView.id);
+              addToast(t('toast.saved'), 'success');
+            }}
+          />
+          <IconButton tone="danger" label={words.deleteView} icon={<Trash2 />} onClick={() => setDeletingView(activeView)} />
+        </>
+      )}
+    </div>
+  );
+
+  const scopeOptions: SearchOption[] = [
+    { value: ALL_FIELDS, label: words.allFields },
+    ...expandedSearchFields.map((ef) => ({
+      value: ef.id,
+      label: ((isAr ? ef.field.label_ar : ef.field.label_en) || ef.field.name) + (ef.kind === 'mirrored' ? words.mirror : ''),
+    })),
+  ];
+  const searching = search.trim() !== '';
+  const searchControls = (
+    <div className="flex flex-col gap-2">
+      <div className="records-search">
+        <SearchPicker
+          label={words.scope}
+          options={scopeOptions}
+          value={searchField}
+          onChange={(next) => setSearchField(next)}
+          recentKey={`records-scope-${model.id}`}
+          searchPlaceholder={words.scopeSearch}
+        />
+        <TextField
+          label={searchLabel}
+          type="search"
+          value={search}
+          onChange={(next) => setSearch(next)}
+          autoComplete="off"
+          suffix={searching ? <IconButton label={words.clearSearch} icon={<X />} onClick={() => setSearch('')} /> : undefined}
+        />
+      </div>
+      <p className="records-note" role="status" aria-live="polite">
+        {words.results} <Num>{groupedRecords.length}</Num>
+        {displayKeysLoading ? ` · ${words.loadingFields}` : searching ? ` · ${words.searchNote}` : ''}
+      </p>
+    </div>
+  );
+
+  const selectionBar = viewMode !== 'maps' && selectedIds.size > 0 && (() => {
+    const pageIds = pagedRecords.map((r) => r.id);
+    const allOnPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+    const hasMoreBeyondPage = filteredRecords.length > pagedRecords.length;
+    const allInViewSelected = filteredRecords.length > 0 && selectedIds.size >= filteredRecords.length
+      && filteredRecords.every((r) => selectedIds.has(r.id));
+    const showSelectAllInView = allOnPageSelected && hasMoreBeyondPage && !allInViewSelected;
+    return (
+      <div className="records-selection" role="region" aria-label={isAr ? 'السجلات المحددة' : 'Selected records'}>
+        <div className="records-tools">
+          <span className="records-selection__count">
+            {allInViewSelected
+              ? t('records.all_in_view_selected', { count: filteredRecords.length })
+              : t('records.selected_count', { count: selectedIds.size })}
+          </span>
+          {showSelectAllInView && (
+            <Button tone="quiet" onClick={selectAllInView}>
+              {t('records.select_all_in_view', { count: filteredRecords.length })}
+            </Button>
+          )}
+          <Button tone="quiet" onClick={clearSelection}>{t('records.clear_selection')}</Button>
+        </div>
+        <div className="records-tools">
+          {perms.has('export') && (
+            <Button tone="quiet" icon={<Download />} onClick={handleBulkExport}>{t('records.bulk_export')}</Button>
+          )}
+          {perms.has('edit') && (
+            <Button tone="secondary" icon={<Pencil />} onClick={() => setBulkEditOpen(true)}>{t('records.bulk_edit')}</Button>
+          )}
+          {perms.has('delete') && (
+            <Button tone="danger" icon={<Trash2 />} onClick={() => setBulkDeleteOpen(true)}>{t('records.bulk_delete')}</Button>
+          )}
+        </div>
+      </div>
+    );
+  })();
+
+  const pager = viewMode !== 'maps' && groupedRecords.length > 0 && (
+    <div className="records-tools" style={{ justifyContent: 'space-between' }}>
+      <div className="flex flex-col gap-2">
+        <span className="records-note">{words.pageSize}</span>
+        <ChoiceButtons
+          label={words.pageSize}
+          options={PAGE_SIZE_OPTIONS.map((n) => ({ value: String(n), label: String(n) }))}
+          value={String(pageSize)}
+          onChange={(next) => updatePageSize(Number(next))}
+        />
+      </div>
+      {groupedRecords.length > pageSize && (
+        <nav className="records-tools" aria-label={words.page(page, pageCount)}>
+          <span className="records-note">
+            <Num>{words.showing((page - 1) * pageSize + 1, Math.min(page * pageSize, groupedRecords.length), groupedRecords.length)}</Num>
+          </span>
+          <IconButton label={words.previous} icon={dir === 'rtl' ? <ChevronRight /> : <ChevronLeft />} disabled={page <= 1} onClick={() => setCurrentPage(page - 1)} />
+          <span className="records-note"><Num>{words.page(page, pageCount)}</Num></span>
+          <IconButton label={words.next} icon={dir === 'rtl' ? <ChevronLeft /> : <ChevronRight />} disabled={page >= pageCount} onClick={() => setCurrentPage(page + 1)} />
+        </nav>
+      )}
+    </div>
+  );
+
+  const rowBadge = propertyGroups.size === 0
+    ? undefined
+    : (rec: AppRecord) => {
+        const g = propertyGroups.get(rec.id);
+        if (!g) return null;
+        return (
+          <button
+            type="button"
+            onClick={() => setOpenGroup(g)}
+            title={words.groupTitle(g.members.length)}
+            aria-label={words.groupTitle(g.members.length)}
+            className="records-group-badge"
+            // Tier 3 has no deed behind it — a probable match, drawn on sand ("check me").
+            data-probable={g.tier === 3 || undefined}
+          >
+            <Users aria-hidden="true" />
+            {/* The COUNT OF LISTINGS, not of agents: the number that explains why this row stands for several. */}
+            <Num>{g.members.length}</Num>
+          </button>
+        );
+      };
+
+  const noMatch = filteredRecords.length === 0 && modelRecords.length > 0;
+
+  // ---- Maps: full-bleed map with floating filter and view toggle --------------------------------------------------
+  if (viewMode === 'maps' && status === 'ready') {
+    return (
+      // Full-bleed map: negative margins escape AppLayout's `<main>` padding (`px-4 md:px-8 py-6`); explicit height
+      // fills the viewport minus the sticky header (~64px). MapsView fills this container via height:100%.
+      <div className="-mx-4 md:-mx-8 -mt-6 -mb-6 relative bg-cream-light" style={{ height: 'calc(100vh - 64px)' }} dir={dir}>
+        <MapsView
+          model={model}
+          // Grouped: one pin per property, not one per broker ad.
+          records={groupedRecords}
+          onCardClick={openRecord}
+        />
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-2xl pointer-events-none">
+          <div className="pointer-events-auto shadow-lg rounded-xl">
+            <AdvancedFilterPanel
+              model={model}
+              state={adhocFilters}
+              onChange={updateAdhocFilters}
+              collapseKey={`wassell_adhoc_collapsed_v2_${model.id}`}
+              defaultCollapsed
+              solid
+            />
+          </div>
+        </div>
+        <div className="absolute top-20 right-4 z-20 records-panel" style={{ marginBlockStart: 0, padding: 8 }}>
+          {viewModeToggle}
+        </div>
+        {modals()}
+      </div>
+    );
+  }
+
+  return (
+    <div className={screenClass} dir={dir} data-model={model.name}>
+      <PageTop
+        title={modelLabel}
+        count={status === 'ready' ? modelRecords.length : undefined}
+        phone={narrow}
+        action={status !== 'empty' ? createButton : null}
+      />
+      <ScreenState
+        status={status}
+        loading={{ variant: 'list', label: isSummary ? words.loadingListings : words.loading }}
+        empty={{ message: t('records.no_records'), action: perms.has('create') ? { label: t('records.new_record'), onClick: openNew, icon: <Plus /> } : undefined }}
+        failed={{ message: words.failedListings, onRetry: async () => { await loadSummaryRecords(model.id, { force: true }); } }}
+      >
+        <div className="flex flex-col gap-4">
+          {tools}
+          {/* Advanced (faceted) filters. Maps mode renders its own floating filter panel. */}
           <AdvancedFilterPanel
             model={model}
             state={adhocFilters}
             onChange={updateAdhocFilters}
             collapseKey={`wassell_adhoc_collapsed_v2_${model.id}`}
           />
-
-          {/* Search (scope selector + query) + View selector + View-mode toggle */}
-          <div className="flex items-center gap-3 mb-4">
-            <div className="flex items-center gap-2 flex-1 max-w-2xl min-w-0">
-              <select
-                value={searchField}
-                onChange={(e) => setSearchField(e.target.value)}
-                className="form-input text-sm w-auto max-w-48 shrink-0"
-                title={isAr ? 'نطاق البحث' : 'Search scope'}
-                aria-label={isAr ? 'نطاق البحث' : 'Search scope'}
-              >
-                <option value="all">{isAr ? 'كل الحقول' : 'All fields'}</option>
-                {expandedSearchFields.map((ef) => (
-                  <option key={ef.id} value={ef.id}>
-                    {(isAr ? ef.field.label_ar : ef.field.label_en) +
-                      (ef.kind === 'mirrored' ? (isAr ? ' (مرآة)' : ' (mirror)') : '')}
-                  </option>
-                ))}
-              </select>
-              <div className="relative flex-1 min-w-0">
-                <Search size={16} className="absolute inset-s-3 top-1/2 -translate-y-1/2 text-charcoal/30" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={searchPlaceholder}
-                  className="form-input ps-9 text-sm"
-                />
-                {displayKeysLoading && (
-                  <span role="status" className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40">
-                    {isAr ? 'جارٍ تحميل بقية الحقول…' : 'Loading the remaining fields…'}
-                  </span>
-                )}
-              </div>
+          {viewControls}
+          {searchControls}
+          {viewModeToggle}
+          {selectionBar}
+          {/* Grouping is never silent: if rows were collapsed, say how many and why. */}
+          {collapsedCount > 0 && (
+            <p className="records-note records-tools">
+              <Users size={14} aria-hidden="true" />
+              <span>{words.grouped(groupedRecords.length, collapsedCount)}</span>
+            </p>
+          )}
+          {noMatch ? (
+            <div className="records-panel" role="status" style={{ marginBlockStart: 0 }}>
+              <p className="records-note">{words.noMatch(search.trim())}</p>
+              <div><Button tone="secondary" onClick={clearSearchAndFilters}>{words.clearAll}</Button></div>
             </div>
-            {viewMode === 'table' && (
-              <ViewSelector
-                modelId={model.id}
-                views={modelViews}
-                activeViewId={activeViewId}
-                onSelect={selectView}
-                onCreateNew={() => openEditor(null)}
-                onEdit={(v) => openEditor(v)}
-              />
-            )}
-            {viewModeToggle}
+          ) : viewMode === 'cards' ? (
+            <CardView
+              model={model}
+              records={pagedRecords}
+              onCardClick={openRecord}
+              selectedIds={selectedIds}
+              onToggleSelect={toggleSelect}
+              onToggleSelectAll={toggleSelectAll}
+            />
+          ) : (
+            <TableView
+              model={model}
+              records={pagedRecords}
+              onRowClick={openRecord}
+              onDelete={setDeletingRecord}
+              view={activeView}
+              sortField={sortFieldName}
+              sortDir={sortDir}
+              onToggleSort={toggleColumnSort}
+              selectedIds={selectedIds}
+              onToggleSelect={toggleSelect}
+              onToggleSelectAll={toggleSelectAll}
+              rowBadge={rowBadge}
+            />
+          )}
+          {pager}
+        </div>
+      </ScreenState>
+      {narrow && createButton && status === 'ready' && (
+        <>
+          {/* Keeps the last row clear of the fixed bar (lesson 7). */}
+          <div aria-hidden="true" className="records-phone-spacer" />
+          <div className="standard-frame__bottom">
+            <div className="standard-frame__phone-action">{createButton}</div>
           </div>
         </>
       )}
+      {modals()}
+    </div>
+  );
 
-      {/* Bulk action bar — hidden in maps mode (no selection in maps). */}
-      {viewMode !== 'maps' && selectedIds.size > 0 && (() => {
-        const pageIds = pagedRecords.map((r) => r.id);
-        const allOnPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
-        const hasMoreBeyondPage = filteredRecords.length > pagedRecords.length;
-        const allInViewSelected = filteredRecords.length > 0 && selectedIds.size >= filteredRecords.length
-          && filteredRecords.every((r) => selectedIds.has(r.id));
-        const showSelectAllInView = allOnPageSelected && hasMoreBeyondPage && !allInViewSelected;
-        return (
-        <div className="mb-3 flex items-center justify-between bg-copper/8 border border-copper/30 rounded-xl px-4 py-2">
-          <div className="flex items-center gap-3 flex-wrap">
-            <span className="text-sm font-bold text-copper">
-              {allInViewSelected
-                ? t('records.all_in_view_selected', { count: filteredRecords.length })
-                : t('records.selected_count', { count: selectedIds.size })}
-            </span>
-            {showSelectAllInView && (
-              <button
-                onClick={selectAllInView}
-                className="text-xs font-semibold text-copper underline underline-offset-2 hover:text-terracotta transition-colors"
-              >
-                {t('records.select_all_in_view', { count: filteredRecords.length })}
-              </button>
-            )}
-            <button
-              onClick={clearSelection}
-              className="text-xs text-charcoal/60 hover:text-charcoal transition-colors"
-            >
-              {t('records.clear_selection')}
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            {perms.has('export') && (
-              <Button variant="ghost" onClick={handleBulkExport}>
-                <Download size={14} />
-                {t('records.bulk_export')}
-              </Button>
-            )}
-            {perms.has('edit') && (
-              <Button variant="secondary" onClick={() => setBulkEditOpen(true)}>
-                <Pencil size={14} />
-                {t('records.bulk_edit')}
-              </Button>
-            )}
-            {perms.has('delete') && (
-              <Button variant="danger" onClick={() => setBulkDeleteOpen(true)}>
-                <Trash2 size={14} />
-                {t('records.bulk_delete')}
-              </Button>
-            )}
-          </div>
-        </div>
-        );
-      })()}
-
-      {/* Grouping is never silent: if rows were collapsed, say how many and why.
-          A count that quietly shrinks is exactly the kind of thing nobody
-          notices until they distrust the whole number. */}
-      {collapsedCount > 0 && (
-        <div className="mb-2 flex items-center gap-2 text-xs text-charcoal/60">
-          <Users size={13} className="text-copper shrink-0" />
-          <span>
-            {isAr
-              ? `${groupedRecords.length} عقار — تم دمج ${collapsedCount} إعلاناً مكرراً لنفس العقارات من معلنين مختلفين`
-              : `${groupedRecords.length} properties — ${collapsedCount} duplicate listings from different advertisers merged in`}
-          </span>
-        </div>
-      )}
-
-      {/* Page size selector — sits just above the list (hidden in maps mode) */}
-      {viewMode !== 'maps' && filteredRecords.length > 0 && (
-        <div className="flex items-center justify-end mb-2">
-          <PageSizeSelector pageSize={pageSize} onChange={updatePageSize} />
-        </div>
-      )}
-
-      {/* Summary models (market_listings): brief banner while the slim full
-          set background-loads, shown only on first visit before any rows have
-          landed. Once rows are present the normal list renders and a still-in-
-          flight load (re-fetch) doesn't disrupt browsing. */}
-      {isSummary && summaryState?.loading && modelRecords.length === 0 && (
-        <div className="flex items-center justify-center gap-2 py-16 text-charcoal/50">
-          <Loader2 size={18} className="animate-spin" />
-          <span className="text-sm">{isAr ? 'جارٍ تحميل القوائم…' : 'Loading listings…'}</span>
-        </div>
-      )}
-      {isSummary && summaryState?.error && modelRecords.length === 0 && (
-        <div className="flex flex-col items-center justify-center gap-2 py-16 text-charcoal/50">
-          <span className="text-sm text-terracotta">
-            {isAr ? 'تعذّر تحميل القوائم.' : 'Could not load listings.'}
-          </span>
-          <Button variant="secondary" onClick={() => model && void loadSummaryRecords(model.id, { force: true })}>
-            {isAr ? 'إعادة المحاولة' : 'Retry'}
-          </Button>
-        </div>
-      )}
-
-      {/* Normal models: loading skeleton while boot records are still landing
-          (either boot in progress, or this model is in the deferred wave). This
-          replaces the empty "no records" state so an in-progress load doesn't
-          read as "nothing here". */}
-      {recordsPending && modelRecords.length === 0 && (
-        <div className="flex items-center justify-center gap-2 py-16 text-charcoal/50">
-          <Loader2 size={18} className="animate-spin" />
-          <span className="text-sm">{isAr ? 'جارٍ التحميل…' : 'Loading…'}</span>
-        </div>
-      )}
-
-      {/* Content */}
-      {!(recordsPending && modelRecords.length === 0) && viewMode === 'table' && (
-        <TableView
-          model={model}
-          records={pagedRecords}
-          onRowClick={(rec) => navigate(`/model/${model.name}/${rec.id}`)}
-          onDelete={setDeletingRecord}
-          view={activeView}
-          sortField={sortFieldName}
-          sortDir={sortDir}
-          onToggleSort={toggleColumnSort}
-          selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
-          onToggleSelectAll={toggleSelectAll}
-          rowBadge={
-            propertyGroups.size === 0
-              ? undefined
-              : (rec) => {
-                  const g = propertyGroups.get(rec.id);
-                  if (!g) return null;
-                  return (
-                    <button
-                      onClick={() => setOpenGroup(g)}
-                      title={
-                        isAr
-                          ? `${g.members.length} إعلانات لنفس العقار`
-                          : `${g.members.length} listings for this property`
-                      }
-                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
-                        // Tier 3 has no deed behind it — a probable match. Gold
-                        // says "check me"; copper says "confirmed".
-                        g.tier === 3
-                          ? 'bg-gold/15 text-gold-dark hover:bg-gold/25'
-                          : 'bg-copper/10 text-copper hover:bg-copper/20'
-                      }`}
-                    >
-                      <Users size={11} />
-                      {/* The COUNT OF LISTINGS, not of agents. When one agent
-                          re-posts the same property the agent count is 1, and a
-                          chip reading "1" next to a people icon says nothing —
-                          the number that explains why this row stands for
-                          several is how many ads it absorbed. */}
-                      {g.members.length}
-                    </button>
-                  );
-                }
-          }
-        />
-      )}
-      {!(recordsPending && modelRecords.length === 0) && viewMode === 'cards' && (
-        <CardView
-          model={model}
-          records={pagedRecords}
-          onCardClick={(rec) => navigate(`/model/${model.name}/${rec.id}`)}
-          selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
-          onToggleSelectAll={toggleSelectAll}
-        />
-      )}
-      {!(recordsPending && modelRecords.length === 0) && viewMode === 'maps' && (
-        // Full-bleed map: negative margins escape AppLayout's `<main>` padding
-        // (`px-4 md:px-8 py-6`); explicit height fills the viewport minus the
-        // sticky header (~64px). MapsView fills this container via height:100%.
-        <div
-          className="-mx-4 md:-mx-8 -mt-6 -mb-6 relative bg-cream-light"
-          style={{ height: 'calc(100vh - 64px)' }}
-        >
-          <MapsView
-            model={model}
-            // Grouped: one pin per property, not one per broker ad — otherwise
-            // five agents on the same plot stack five markers on one point.
-            records={groupedRecords}
-            onCardClick={(rec) => navigate(`/model/${model.name}/${rec.id}`)}
+  function modals() {
+    if (!model) return null;
+    return (
+      <>
+        {/* Member listings behind one grouped property. */}
+        {openGroup && (
+          <PropertyGroupModal
+            group={openGroup}
+            onOpenListing={(rec) => {
+              setOpenGroup(null);
+              openRecord(rec);
+            }}
+            onClose={() => setOpenGroup(null)}
           />
+        )}
 
-          {/* Floating filter chip — top-center. Defaults collapsed so it
-              looks like a chip, not a panel; expands inline downward when
-              opened. Same persistence key as table mode so collapse state
-              follows the user across views. */}
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-2xl pointer-events-none">
-            <div className="pointer-events-auto shadow-lg rounded-xl">
-              <AdvancedFilterPanel
-                model={model}
-                state={adhocFilters}
-                onChange={updateAdhocFilters}
-                collapseKey={`wassell_adhoc_collapsed_v2_${model.id}`}
-                defaultCollapsed
-                solid
-              />
-            </div>
-          </div>
-
-          {/* Floating view-mode toggle — top-right (physical right). */}
-          <div className="absolute top-4 right-4 z-20 bg-white shadow-lg rounded-xl border border-sand/30 p-0.5">
-            {viewModeToggle}
-          </div>
-        </div>
-      )}
-
-      {/* Page navigator — sits below the list (not shown in maps view) */}
-      {viewMode !== 'maps' && (
-        <PageNavigator
-          // Counts PROPERTIES (grouped rows), which is what the page shows.
-          totalCount={groupedRecords.length}
-          currentPage={currentPage}
-          pageSize={pageSize}
-          onPageChange={setCurrentPage}
+        <ViewEditor
+          open={editorOpen}
+          onClose={() => setEditorOpen(false)}
+          model={model}
+          view={editingView}
+          onSaved={(v) => selectView(v.id)}
         />
-      )}
 
-      {/* Member listings behind one grouped property. */}
-      {openGroup && (
-        <PropertyGroupModal
-          group={openGroup}
-          onOpenListing={(rec) => {
-            setOpenGroup(null);
-            navigate(`/model/${model.name}/${rec.id}`);
+        {/* Deleting a record cannot be undone (deleteRecord removes the row and leaves other records' links empty). */}
+        <ConfirmAction
+          open={!!deletingRecord}
+          onClose={() => setDeletingRecord(null)}
+          title={words.deleteTitle}
+          consequence={words.deleteConsequence}
+          actionLabel={words.deleteAction}
+          onConfirm={handleDelete}
+        />
+
+        <ConfirmAction
+          open={bulkDeleteOpen}
+          onClose={() => setBulkDeleteOpen(false)}
+          title={words.bulkDeleteTitle(selectedIds.size)}
+          consequence={words.bulkDeleteConsequence(selectedIds.size)}
+          actionLabel={words.bulkDeleteAction(selectedIds.size)}
+          onConfirm={handleBulkDelete}
+        />
+
+        <ConfirmAction
+          open={!!deletingView}
+          onClose={() => setDeletingView(null)}
+          title={t('views.delete_view')}
+          consequence={words.viewDeleteConsequence}
+          actionLabel={words.deleteView}
+          onConfirm={() => {
+            if (!deletingView) return;
+            deleteView(deletingView.id);
+            if (activeViewId === deletingView.id) selectView(null);
+            addToast(t('toast.deleted'), 'success');
+            setDeletingView(null);
           }}
-          onClose={() => setOpenGroup(null)}
         />
-      )}
 
-      {/* View editor modal */}
-      <ViewEditor
-        open={editorOpen}
-        onClose={() => setEditorOpen(false)}
-        model={model}
-        view={editingView}
-        onSaved={(v) => selectView(v.id)}
-      />
+        {showImport && (
+          <Suspense fallback={null}>
+            <ImportModal
+              open={showImport}
+              onClose={() => setShowImport(false)}
+              model={model}
+            />
+          </Suspense>
+        )}
 
-      {/* Delete confirmation */}
-      <Modal
-        open={!!deletingRecord}
-        onClose={() => setDeletingRecord(null)}
-        title={t('records.delete_record')}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setDeletingRecord(null)}>{t('common.cancel')}</Button>
-            <Button variant="danger" onClick={handleDelete}>
-              <Trash2 size={14} />
-              {t('common.delete')}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-charcoal">{t('records.delete_confirm')}</p>
-      </Modal>
-
-      {/* Bulk delete confirmation */}
-      <Modal
-        open={bulkDeleteOpen}
-        onClose={() => setBulkDeleteOpen(false)}
-        title={t('records.bulk_delete')}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setBulkDeleteOpen(false)}>{t('common.cancel')}</Button>
-            <Button variant="danger" onClick={handleBulkDelete}>
-              <Trash2 size={14} />
-              {t('common.delete')}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-charcoal">{t('records.bulk_delete_confirm', { count: selectedIds.size })}</p>
-      </Modal>
-
-      {/* Import modal */}
-      {model && showImport && (
-        <Suspense fallback={null}>
-          <ImportModal
-            open={showImport}
-            onClose={() => setShowImport(false)}
-            model={model}
-          />
-        </Suspense>
-      )}
-
-      {/* Bulk edit modal */}
-      {model && (
         <BulkEditModal
           open={bulkEditOpen}
           onClose={() => setBulkEditOpen(false)}
@@ -932,7 +1039,7 @@ export default function RecordListPage() {
             setSelectedIds(new Set(notUpdatedIds));
           }}
         />
-      )}
-    </div>
-  );
+      </>
+    );
+  }
 }

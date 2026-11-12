@@ -30,13 +30,19 @@ import { appLocalStorage } from '../../../lib/isolation/storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AlertTriangle, CheckCircle2, Circle, Download, FileText, LayoutGrid, Link2, List, Loader2, Lock, Paperclip, Plus, Unlink, Upload,
+  CheckCircle2, Circle, Download, Link2, Lock, Paperclip, Plus, Unlink, Upload,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import Button from '@/components/ui/Button';
-import ConfirmModal from '@/components/ui/ConfirmModal';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Num } from '@/components/ui/standard/Num';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useAppStore } from '@/stores/appStore';
-import { formatBytes, kindAccent, kindIcon } from '@/lib/files/format';
+import { formatBytes, kindIcon } from '@/lib/files/format';
 import { getFile, signDownloadUrl, signViewUrls, uploadFile } from '@/lib/files/client';
 import { errorText, listDocumentTypes } from '@/lib/files/library';
 import {
@@ -46,9 +52,10 @@ import type { FileDocumentTypeRow, FileRow } from '@/types';
 import { documentTypeLabel } from '@/pages/Files/library/labels';
 import { useHas } from '@/lib/access/useAccess';
 import { useIsAdmin } from '@/hooks/usePermission';
-import { reachBadgeClass, reachLabel } from '@/lib/files/reach';
+import { reachLabel } from '@/lib/files/reach';
 import FilePreviewModal from '@/pages/Files/components/FilePreviewModal';
 import AttachExistingFileModal from './AttachExistingFileModal';
+import '../records.css';
 
 interface Props {
   modelId: string;
@@ -71,6 +78,8 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const isAr = useAppStore((s) => s.language === 'ar');
+  const narrow = useNarrowScreen();
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const modelName = useAppStore((s) => s.models.find((m) => m.id === modelId)?.name ?? '');
   const isDeal = DEAL_MODELS.has(modelName);
   const isProject = PROJECT_MODELS.has(modelName);
@@ -92,7 +101,6 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
   const [types, setTypes] = useState<FileDocumentTypeRow[]>([]);
   const [attachOpen, setAttachOpen] = useState(false);
   const [detachTarget, setDetachTarget] = useState<RecordFileEntry | null>(null);
-  const [detaching, setDetaching] = useState(false);
   // Signed thumbnails for the image files in the panel (one batch request, the
   // same pattern the Library uses) and the row currently open in the full
   // preview modal.
@@ -119,6 +127,7 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
       // A record whose files could not load must NOT render as a record with
       // no files. Separate state, separate screen, with a retry.
       setError(errorText(e));
+      setLoadAttempt((n) => n + 1);
       setEntries([]);
     }
   }, [modelId, recordId]);
@@ -196,16 +205,10 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
   const onDetach = useCallback(async () => {
     const target = detachTarget;
     if (!target) return;
-    setDetaching(true);
-    try {
-      await detachFileFromRecord(target.file.id, modelId, recordId);
-      setDetachTarget(null);
-      await load();
-    } catch {
-      // detachFileFromRecord toasted; keep the dialog open so the user sees why.
-    } finally {
-      setDetaching(false);
-    }
+    // A failure rejects, so the confirmation keeps the dialog open and says why (detachFileFromRecord also toasted).
+    await detachFileFromRecord(target.file.id, modelId, recordId);
+    setDetachTarget(null);
+    await load();
   }, [detachTarget, modelId, recordId, load]);
 
   const download = useCallback(async (fileId: string) => {
@@ -234,194 +237,125 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
   // Where a non-removable row comes from — a field, or another derivation.
   const sourceSuffix = (e: RecordFileEntry) =>
     e.removable ? null : (
-      <span className="ms-1.5 inline-flex items-center gap-1">
-        <Lock size={9} aria-hidden />
+      <span className="records-tools" style={{ gap: 4 }}>
+        <Lock size={12} aria-hidden="true" />
         {e.sourceField ? t('files.record.from_field', { field: e.sourceField }) : t('files.record.derived')}
       </span>
     );
 
   // How far the file may go, on every tile and row: the first thing to know before sending it.
   const reachChip = (e: RecordFileEntry) => e.file.reach ? (
-    <span className={`ms-1.5 rounded-full border px-1.5 py-px text-[10px] font-semibold ${reachBadgeClass(e.file.reach, e.file.reach_waiting === true)}`}>
+    <StatusChip tone={e.file.reach_waiting ? 'sand' : 'quiet'}>
       {e.file.reach_waiting ? (isAr ? 'بانتظار الاعتماد' : 'Waiting for approval') : reachLabel(e.file.reach, isAr)}
-    </span>
+    </StatusChip>
   ) : null;
 
-  // Grid: file-focused. A big thumbnail (or the kind icon) leads; name + size
-  // sit under it; the download / unlink actions overlay the corner on hover.
+  const fileActions = (e: RecordFileEntry) => (
+    <span className="records-file__actions">
+      <IconButton
+        label={`${t('files.library.download')} — ${e.file.title}`}
+        icon={<Download />}
+        onClick={() => void download(e.file.id)}
+      />
+      {e.removable && (
+        <IconButton
+          tone="danger"
+          label={`${t('files.record.unlink')} — ${e.file.title}`}
+          icon={<Unlink />}
+          onClick={() => setDetachTarget(e)}
+        />
+      )}
+    </span>
+  );
+
+  // Grid: file-focused. A big thumbnail (or the kind icon) leads; name + size sit under it; download / unlink are
+  // always shown (a phone has no hover).
   const renderTile = (e: RecordFileEntry) => {
     const Icon = kindIcon[e.file.kind];
-    const accent = kindAccent[e.file.kind];
     const thumb = thumbs[e.file.id];
     return (
-      <div
-        key={e.link_id}
-        className="group relative rounded-xl border border-sand/30 bg-white overflow-hidden hover:border-copper/30 hover:shadow-md transition-all"
-      >
-        <button type="button" onClick={() => openEntry(e)} className="block w-full text-start">
-          <div className={`relative h-28 flex items-center justify-center ${accent.bg}`}>
-            {thumb ? (
-              <img src={thumb} alt="" loading="lazy" className="w-full h-full object-cover" />
-            ) : (
-              <Icon size={28} className={accent.fg} aria-hidden />
-            )}
-          </div>
-          <div className="p-2.5">
-            <div className="text-sm font-bold text-charcoal line-clamp-2 leading-snug" dir="auto" title={e.file.title}>
-              {e.file.title}
-            </div>
-            <div className="mt-1 text-[11px] text-charcoal/45 flex items-center flex-wrap">
-              {formatBytes(e.file.size_bytes, isAr)}
-              {reachChip(e)}
-              {sourceSuffix(e)}
-            </div>
-          </div>
-        </button>
-        <span className="absolute top-1.5 inset-e-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button
-            type="button"
-            onClick={() => void download(e.file.id)}
-            aria-label={t('files.library.download')}
-            className="p-1.5 rounded-md bg-white/90 border border-sand/40 text-charcoal/60 hover:text-copper! hover:bg-white transition-colors"
-          >
-            <Download size={13} aria-hidden />
-          </button>
-          {e.removable && (
-            <button
-              type="button"
-              onClick={() => setDetachTarget(e)}
-              aria-label={t('files.record.unlink')}
-              className="p-1.5 rounded-md bg-white/90 border border-sand/40 text-charcoal/60 hover:text-red-600! hover:bg-white transition-colors"
-            >
-              <Unlink size={13} aria-hidden />
-            </button>
-          )}
-        </span>
-      </div>
-    );
-  };
-
-  // List: name + metadata focused. A small thumbnail, the title, and the type ·
-  // size line; actions reveal on hover at the end of the row.
-  const renderRow = (e: RecordFileEntry) => {
-    const Icon = kindIcon[e.file.kind];
-    const accent = kindAccent[e.file.kind];
-    const thumb = thumbs[e.file.id];
-    return (
-      <div
-        key={e.link_id}
-        className="group flex items-center gap-2.5 px-3 py-2 rounded-xl border border-sand/30 hover:border-copper/30 hover:bg-cream/60 transition-colors"
-      >
-        <button
-          type="button"
-          onClick={() => openEntry(e)}
-          className="flex items-center gap-2.5 min-w-0 flex-1 text-start"
-        >
-          {thumb ? (
-            <img src={thumb} alt="" loading="lazy" className="w-9 h-9 rounded-md object-cover shrink-0 border border-sand/30" />
-          ) : (
-            <span className={`w-9 h-9 rounded-md flex items-center justify-center shrink-0 ${accent.bg}`}>
-              <Icon size={15} className={accent.fg} aria-hidden />
-            </span>
-          )}
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-charcoal truncate" dir="auto" title={e.file.title}>
-              {e.file.title}
-            </span>
-            <span className="block text-[11px] text-charcoal/45 truncate">
-              {documentTypeLabel(e.file.document_type, types, isAr)} · {formatBytes(e.file.size_bytes, isAr)}
+      <div key={e.link_id} className="records-file">
+        <button type="button" onClick={() => openEntry(e)} className="records-file__open" aria-label={isAr ? `فتح ${e.file.title}` : `Open ${e.file.title}`}>
+          <span className="records-file__thumb">
+            {thumb ? <img src={thumb} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
+          </span>
+          <span className="records-file__text">
+            <span className="records-file__title" dir="auto" title={e.file.title}>{e.file.title}</span>
+            <span className="records-file__meta">
+              <Num>{formatBytes(e.file.size_bytes, isAr)}</Num>
               {reachChip(e)}
               {sourceSuffix(e)}
             </span>
           </span>
         </button>
-        <span className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => void download(e.file.id)}
-            aria-label={t('files.library.download')}
-            className="p-1.5 rounded-md text-charcoal/0 group-hover:text-charcoal/40 hover:text-copper! hover:bg-copper/10 transition-colors"
-          >
-            <Download size={13} aria-hidden />
-          </button>
-          {e.removable && (
-            <button
-              type="button"
-              onClick={() => setDetachTarget(e)}
-              aria-label={t('files.record.unlink')}
-              className="p-1.5 rounded-md text-charcoal/0 group-hover:text-charcoal/40 hover:text-red-600! hover:bg-red-500/10 transition-colors"
-            >
-              <Unlink size={13} aria-hidden />
-            </button>
-          )}
-        </span>
+        {fileActions(e)}
+      </div>
+    );
+  };
+
+  // List: name + metadata focused. A small thumbnail, the title, and the type · size line; actions at the end.
+  const renderRow = (e: RecordFileEntry) => {
+    const Icon = kindIcon[e.file.kind];
+    const thumb = thumbs[e.file.id];
+    return (
+      <div key={e.link_id} className="records-file records-file--row">
+        <button type="button" onClick={() => openEntry(e)} className="records-file__open" aria-label={isAr ? `فتح ${e.file.title}` : `Open ${e.file.title}`}>
+          <span className="records-file__thumb">
+            {thumb ? <img src={thumb} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
+          </span>
+          <span className="records-file__text">
+            <span className="records-file__title" dir="auto" title={e.file.title}>{e.file.title}</span>
+            <span className="records-file__meta">
+              {documentTypeLabel(e.file.document_type, types, isAr)} · <Num>{formatBytes(e.file.size_bytes, isAr)}</Num>
+              {reachChip(e)}
+              {sourceSuffix(e)}
+            </span>
+          </span>
+        </button>
+        {fileActions(e)}
       </div>
     );
   };
 
   return (
-    <div className="mt-6 bg-white rounded-2xl border border-sand/30 p-5">
-      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-        <div className="flex items-center gap-2">
-          <Paperclip size={16} className="text-copper" aria-hidden />
-          <h3 className="font-bold text-charcoal text-sm">{t('files.record.panel_title')}</h3>
-          {entries && entries.length > 0 && (
-            <span className="text-xs text-charcoal/35 tabular-nums">({entries.length})</span>
-          )}
-          {entries === null && !error && (
-            <Loader2 size={13} className="animate-spin text-charcoal/30" aria-hidden />
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {/* Grid (files) vs list (names + metadata) — the same choice /files
-              offers, so a record's files can be browsed either way. */}
-          <div className="flex items-center rounded-lg border border-sand/40 overflow-hidden" role="group">
-            <button
-              type="button"
-              onClick={() => changeLayout('grid')}
-              aria-label={t('files.library.layout.grid')}
-              aria-pressed={layout === 'grid'}
-              title={t('files.library.layout.grid')}
-              className={`p-1.5 transition-colors ${layout === 'grid' ? 'bg-copper text-white' : 'text-charcoal/45 hover:bg-cream'}`}
-            >
-              <LayoutGrid size={14} aria-hidden />
-            </button>
-            <button
-              type="button"
-              onClick={() => changeLayout('list')}
-              aria-label={t('files.library.layout.list')}
-              aria-pressed={layout === 'list'}
-              title={t('files.library.layout.list')}
-              className={`p-1.5 transition-colors ${layout === 'list' ? 'bg-copper text-white' : 'text-charcoal/45 hover:bg-cream'}`}
-            >
-              <List size={14} aria-hidden />
-            </button>
-          </div>
+    <section className={`records-panel${narrow ? ' records-panel--phone' : ''}`} aria-labelledby={`record-files-${recordId}`}>
+      <div className="records-panel__head">
+        <h2 id={`record-files-${recordId}`} className="records-panel__title">
+          <Paperclip aria-hidden="true" />
+          {t('files.record.panel_title')}
+          {entries && entries.length > 0 && <Num className="records-note">{entries.length}</Num>}
+        </h2>
+        <div className="records-tools">
+          {/* Grid (files) vs list (names + metadata) — the same choice /files offers. */}
+          <ChoiceButtons
+            label={isAr ? 'عرض الملفات' : 'Show files as'}
+            options={[
+              { value: 'grid', label: t('files.library.layout.grid') },
+              { value: 'list', label: t('files.library.layout.list') },
+            ]}
+            value={layout}
+            onChange={(next) => changeLayout(next as 'grid' | 'list')}
+          />
           <input
             ref={fileInputRef}
             type="file"
             multiple
             className="hidden"
+            aria-label={t('files.record.upload_new')}
             onChange={(e) => void onUpload(e.target.files)}
           />
           {canUpload && (
             <Button
-              variant="secondary"
-              className="px-3! py-2! text-xs"
-              disabled={uploading}
+              tone="secondary"
+              icon={<Upload />}
+              busy={uploading}
               onClick={() => { setUploadType(null); fileInputRef.current?.click(); }}
             >
-              {uploading ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Upload size={13} aria-hidden />}
               {t('files.record.upload_new')}
             </Button>
           )}
           {canAttach && (
-            <Button
-              variant="secondary"
-              className="px-3! py-2! text-xs"
-              onClick={() => setAttachOpen(true)}
-            >
-              <Link2 size={13} aria-hidden />
+            <Button tone="quiet" icon={<Link2 />} onClick={() => setAttachOpen(true)}>
               {t('files.record.attach_existing')}
             </Button>
           )}
@@ -429,24 +363,32 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
       </div>
 
       {isDeal && canSeePapers && entries !== null && !error && (
-        <div className="mb-4 rounded-xl border border-sand/30 bg-cream/40 p-3" aria-label={isAr ? 'أوراق الصفقة' : 'Deal papers'}>
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-widest text-charcoal/45">
+        <div className="records-papers" role="group" aria-label={isAr ? 'أوراق الصفقة' : 'Deal papers'}>
+          <p className="records-note">
             {isAr ? 'أوراق الصفقة · لفريق الصفقة فقط' : 'Deal papers · the deal team only'}
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="records-papers__list">
             {DEAL_PAPERS.map((p) => {
               const have = entries.some((e) => e.file.document_type === p.type || e.role === p.type);
               const label = isAr ? p.ar : p.en;
               return have || !canManagePapers ? (
-                <span key={p.type} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${have ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-sand/50 bg-white text-charcoal/50'}`}>
-                  {have ? <CheckCircle2 size={12} aria-hidden /> : <Circle size={12} aria-hidden />}{label}
-                </span>
+                <StatusChip key={p.type} tone={have ? 'success' : 'quiet'}>
+                  <span className="records-tools" style={{ gap: 4 }}>
+                    {have ? <CheckCircle2 size={14} aria-hidden="true" /> : <Circle size={14} aria-hidden="true" />}
+                    {label}
+                    <span className="sr-only">{have ? (isAr ? '(موجودة)' : '(on file)') : (isAr ? '(ناقصة)' : '(missing)')}</span>
+                  </span>
+                </StatusChip>
               ) : (
-                <button key={p.type} type="button" disabled={uploading}
-                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-copper/40 bg-white px-2.5 py-1 text-xs font-semibold text-copper hover:bg-copper/5 disabled:opacity-50"
-                  onClick={() => { setUploadType(p.type); fileInputRef.current?.click(); }}>
-                  <Plus size={12} aria-hidden />{isAr ? `أضف ${label}` : `Add ${label}`}
-                </button>
+                <Button
+                  key={p.type}
+                  tone="quiet"
+                  icon={<Plus />}
+                  disabled={uploading}
+                  onClick={() => { setUploadType(p.type); fileInputRef.current?.click(); }}
+                >
+                  {isAr ? `أضف ${label}` : `Add ${label}`}
+                </Button>
               );
             })}
           </div>
@@ -454,38 +396,27 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
       )}
 
       {error ? (
-        <div className="p-3 rounded-xl bg-red-500/5 border border-red-500/25" role="alert">
-          <p className="flex items-start gap-2 text-xs text-red-700">
-            <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />
-            <span>{t('files.record.load_failed')} — {error}</span>
-          </p>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="mt-2 px-2.5 py-1 rounded-lg bg-white border border-red-500/25 text-xs font-bold text-red-700 hover:bg-red-500/10"
-          >
-            {t('files.library.retry')}
-          </button>
-        </div>
-      ) : entries !== null && entries.length === 0 ? (
-        <p className="text-xs text-charcoal/45 py-2">{t('files.record.empty')}</p>
+        // A record whose files could not load never reads as a record with no files: the reason and a retry.
+        <FailureBanner
+          message={`${t('files.record.load_failed')} — ${error}`}
+          attempt={loadAttempt}
+          onRetry={async () => { await load(); }}
+          onClose={() => setError(null)}
+        />
+      ) : entries === null ? (
+        <LoadingShapes variant="cards" label={isAr ? 'جارٍ تحميل الملفات' : 'Loading the files'} rows={2} />
+      ) : entries.length === 0 ? (
+        <p className="records-note">{t('files.record.empty')}</p>
       ) : (
-        <div className="space-y-5">
+        <div className="flex flex-col gap-4">
           {groups.map((g) => (
-            <section key={g.role}>
-              <h4 className="mb-2 text-[10px] font-bold uppercase tracking-widest text-charcoal/35">
-                {documentTypeLabel(g.role, types, isAr)}
-                <span className="ms-1.5 text-charcoal/25 tabular-nums">{g.entries.length}</span>
-              </h4>
-              {layout === 'grid' ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                  {g.entries.map((e) => renderTile(e))}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-                  {g.entries.map((e) => renderRow(e))}
-                </div>
-              )}
+            <section key={g.role} aria-label={documentTypeLabel(g.role, types, isAr)}>
+              <h3 className="records-panel__group-title">
+                {documentTypeLabel(g.role, types, isAr)} <Num>{g.entries.length}</Num>
+              </h3>
+              <div className={layout === 'grid' ? 'records-files-grid' : 'records-files-list'}>
+                {g.entries.map((e) => (layout === 'grid' ? renderTile(e) : renderRow(e)))}
+              </div>
             </section>
           ))}
         </div>
@@ -501,37 +432,19 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
         onAttached={() => { void load(); }}
       />
 
-      <ConfirmModal
+      {/* The honest warning: an edge proven by a field AND a manual link does not disappear when the manual link
+          goes, so the confirmation says so instead of promising a removal the panel will not show. */}
+      <ConfirmAction
         open={Boolean(detachTarget)}
-        danger={false}
-        busy={detaching}
-        title={t('files.record.unlink_title')}
-        message={
-          <span>
-            {t('files.record.unlink_message', { name: detachTarget?.file.title ?? '' })}
-            {/* The honest warning: an edge proven by a field AND a manual link
-                does not disappear when the manual link goes. Saying "removed"
-                and leaving the row on screen is exactly the kind of quiet
-                disagreement this panel exists to prevent. */}
-            {detachTarget?.survivesRemoval && (
-              <span className="mt-2 block text-xs text-amber-700">
-                <FileText size={11} className="inline me-1" aria-hidden />
-                {t('files.record.unlink_survives')}
-              </span>
-            )}
-          </span>
-        }
-        confirmLabel={t('files.record.unlink')}
-        cancelLabel={t('common.cancel')}
-        onConfirm={() => void onDetach()}
         onClose={() => setDetachTarget(null)}
+        title={t('files.record.unlink_title')}
+        consequence={`${t('files.record.unlink_message', { name: detachTarget?.file.title ?? '' })}${detachTarget?.survivesRemoval ? ` ${t('files.record.unlink_survives')}` : ''}`}
+        actionLabel={t('files.record.unlink')}
+        onConfirm={onDetach}
       />
 
-      {/* The same full-screen previewer the Files Library uses. Read-only from a
-          record: canEdit/canDelete are false so it hides share/permissions/
-          delete and never mutates links — it only shows the file (image, PDF,
-          video, audio, office) with download. A rename (owner-only) refreshes
-          the panel so the row settles. */}
+      {/* The same full-screen previewer the Files Library uses. Read-only from a record: canEdit/canDelete are false
+          so it hides share/permissions/delete and never mutates links. A rename (owner-only) refreshes the panel. */}
       <FilePreviewModal
         file={previewRow}
         open={Boolean(previewRow)}
@@ -543,6 +456,6 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
         onDelete={() => {}}
         onRenamed={() => { void load(); }}
       />
-    </div>
+    </section>
   );
 }

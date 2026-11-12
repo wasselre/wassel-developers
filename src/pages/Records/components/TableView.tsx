@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { Pencil, Trash2, ArrowUpDown, Check, X, Link2, ExternalLink } from 'lucide-react';
@@ -25,6 +25,12 @@ import type { AppModel, AppRecord, AttachmentRef, ModelField, ModelView } from '
 import { sortRecordsByFieldName, type SortCtx } from '@/lib/recordSort';
 import { getEntityFieldText, useRecordTranslationVersion } from '@/lib/recordTranslation/store';
 import { shortenGoogleMapsUrl } from '@/lib/urlUtils';
+import { saveConflictText } from '@/lib/parties/errors';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import '../records.css';
 
 interface TableViewProps {
   model: AppModel;
@@ -130,6 +136,9 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
   const sortDir = controlledSort ? (controlledSortDir ?? 'asc') : localSortDir;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editData, setEditData] = useState<Record<string, unknown>>({});
+  // A refused inline save: which row, and the server's reason in words (lesson 3). The edit stays open.
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   // When the active view changes, reset the LOCAL sort to the view's sort.
   // (Controlled mode ignores local state — the parent owns + resets its sort.)
@@ -210,13 +219,42 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
   const cancelEdit = () => {
     setEditingId(null);
     setEditData({});
+    setRowError(null);
   };
 
-  const saveEdit = (record: AppRecord) => {
-    saveRecord({ ...record, data: editData, updated_at: new Date().toISOString() });
-    addToast(isAr ? 'تم الحفظ' : 'Saved', 'success');
-    setEditingId(null);
-    setEditData({});
+  const saveEdit = async (record: AppRecord) => {
+    if (savingId) return;
+    setSavingId(record.id);
+    try {
+      const result = await saveRecord({ ...record, data: editData, updated_at: new Date().toISOString() });
+      if (result.status === 'conflict') {
+        // A refusal is said in the server's words and nothing is lost: the edit stays open for another try.
+        setRowError({ id: record.id, message: saveConflictText(result, isAr) });
+        return;
+      }
+      addToast(
+        result.status === 'queued'
+          ? (isAr ? 'حُفظ محلياً؛ ينتظر المزامنة' : 'Saved locally; awaiting sync')
+          : (isAr ? 'تم الحفظ' : 'Saved'),
+        'success',
+      );
+      setEditingId(null);
+      setEditData({});
+      setRowError(null);
+    } catch (error) {
+      console.error('[TableView] inline save failed', error);
+      setRowError({ id: record.id, message: isAr ? 'تعذّر الاتصال بالخادم؛ لم يُحفظ التعديل.' : 'Could not reach the server; the change was not saved.' });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  /** The words a row's buttons use for it: its title field, else its first column. */
+  const titleField = titleExpanded?.field ?? null;
+  const rowName = (record: AppRecord) => {
+    const raw = titleField ? record.data[titleField.name] : undefined;
+    const text = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
+    return text || (isAr ? 'السجل' : 'record');
   };
 
   const updateField = (fieldName: string, value: unknown) => {
@@ -267,20 +305,19 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
 
   if (records.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-charcoal/30">
-        <p className="text-lg font-bold mb-2">{t('records.no_records')}</p>
+      <div className="records-table records-subtable__empty">
+        <p className="records-note">{t('records.no_records')}</p>
       </div>
     );
   }
 
   return (
-    <div className="card">
+    <div className="records-table">
       {overflows && (
         <div
           ref={topScrollRef}
           onScroll={handleTopScroll}
-          className="overflow-x-auto overflow-y-hidden border-b border-sand/20"
-          style={{ height: 14 }}
+          className="records-table__ghost"
           aria-hidden="true"
         >
           <div style={{ width: contentWidth, height: 1 }} />
@@ -289,43 +326,47 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
       <div
         ref={bottomScrollRef}
         onScroll={handleBottomScroll}
-        className="overflow-x-auto"
+        className="records-table__scroll"
       >
-      <table className="data-table">
+      <table>
         <thead>
           <tr>
             {selectionEnabled && (
-              <th className="w-10">
-                <input
-                  ref={headerCheckboxRef}
-                  type="checkbox"
-                  checked={allSelected}
-                  onChange={onToggleSelectAll}
-                  className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30 cursor-pointer"
-                  title={isAr ? (allSelected ? 'إلغاء تحديد الكل' : 'تحديد الكل') : (allSelected ? 'Deselect all' : 'Select all')}
-                />
+              <th>
+                <span className="records-tick">
+                  <input
+                    ref={headerCheckboxRef}
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={onToggleSelectAll}
+                    aria-label={isAr ? (allSelected ? 'إلغاء تحديد الكل في الصفحة' : 'تحديد الكل في الصفحة') : (allSelected ? 'Deselect all on this page' : 'Select all on this page')}
+                  />
+                </span>
               </th>
             )}
-            {rowBadge && <th className="w-10" />}
+            {rowBadge && <th><span className="sr-only">{isAr ? 'الإعلانات' : 'Listings'}</span></th>}
             {columns.map((ef) => {
               const field = ef.field;
               const sortable = ef.kind === 'local' && field.type !== 'mirror';
               return (
-                <th key={ef.id}>
+                <th key={ef.id} aria-sort={sortable && sortField === field.name ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
                   {sortable ? (
                     <button
+                      type="button"
                       onClick={() => toggleSort(field.name)}
-                      className="flex items-center gap-1 hover:text-copper transition-colors"
+                      className="records-table__sort"
+                      aria-sort={sortField === field.name ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
+                      aria-label={isAr ? `ترتيب حسب ${field.label_ar}` : `Sort by ${field.label_en}`}
                     >
                       {isAr ? field.label_ar : field.label_en}
-                      <ArrowUpDown size={12} className={sortField === field.name ? 'text-copper' : 'text-charcoal/20'} />
+                      <ArrowUpDown aria-hidden="true" />
                     </button>
                   ) : (
-                    <span className="flex items-center gap-1">
+                    <span className="records-tools">
                       {isAr ? field.label_ar : field.label_en}
                       {ef.kind === 'mirrored' && (
-                        <span className="inline-flex items-center gap-0.5 text-[9px] text-chocolate/70 bg-chocolate/8 px-1 py-0.5 rounded-full font-bold">
-                          <Link2 size={8} />
+                        <span className="records-mirror-chip">
+                          <Link2 size={10} aria-hidden="true" />
                           {isAr ? 'مرآة' : 'Mirrored'}
                         </span>
                       )}
@@ -334,7 +375,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                 </th>
               );
             })}
-            {!readOnly && <th className="w-28">{t('common.actions')}</th>}
+            {!readOnly && <th>{t('common.actions')}</th>}
           </tr>
         </thead>
         <tbody>
@@ -345,7 +386,9 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
             return (
               <tr
                 key={record.id}
-                className={`cursor-pointer ${isEditing ? 'bg-copper/3' : isSelected ? 'bg-copper/6' : ''}`}
+                data-record-row={record.id}
+                data-editing={isEditing || undefined}
+                data-selected={isSelected || undefined}
                 onClick={() => {
                   if (readOnly) { onRowClick(record); return; }
                   if (!isEditing) startEdit(record);
@@ -353,12 +396,14 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
               >
                 {selectionEnabled && (
                   <td onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => onToggleSelect!(record.id)}
-                      className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30 cursor-pointer"
-                    />
+                    <span className="records-tick">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => onToggleSelect!(record.id)}
+                        aria-label={isAr ? `تحديد ${rowName(record)}` : `Select ${rowName(record)}`}
+                      />
+                    </span>
                   </td>
                 )}
                 {rowBadge && (
@@ -403,44 +448,46 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                 })}
                 {!readOnly && (
                 <td>
-                  <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                  <div className="records-table__actions" onClick={(e) => e.stopPropagation()}>
                     {isEditing ? (
                       <>
-                        <button
-                          onClick={() => saveEdit(record)}
-                          className="p-1.5 rounded-lg bg-copper text-white hover:bg-terracotta transition-colors"
-                          title={isAr ? 'حفظ' : 'Save'}
+                        <Button
+                          tone="secondary"
+                          icon={<Check />}
+                          busy={savingId === record.id}
+                          onClick={() => { void saveEdit(record); }}
+                          aria-label={isAr ? `حفظ تعديل ${rowName(record)}` : `Save the change to ${rowName(record)}`}
                         >
-                          <Check size={14} />
-                        </button>
-                        <button
+                          {isAr ? 'حفظ' : 'Save'}
+                        </Button>
+                        <IconButton
+                          label={isAr ? 'إلغاء التعديل' : 'Cancel the change'}
+                          icon={<X />}
                           onClick={cancelEdit}
-                          className="p-1.5 rounded-lg hover:bg-cream text-charcoal/40 hover:text-charcoal transition-colors"
-                          title={isAr ? 'إلغاء' : 'Cancel'}
-                        >
-                          <X size={14} />
-                        </button>
+                        />
                       </>
                     ) : (
                       <>
-                        <button
+                        <IconButton
+                          label={isAr ? `فتح ${rowName(record)}` : `Open ${rowName(record)}`}
+                          icon={<Pencil />}
+                          data-record-open={record.id}
                           onClick={() => onRowClick(record)}
-                          className="p-1.5 rounded-lg hover:bg-cream text-charcoal/40 hover:text-copper transition-colors"
-                          title={isAr ? 'فتح السجل' : 'Open record'}
-                        >
-                          <Pencil size={14} />
-                        </button>
+                        />
                         {canEditFor(record) && (
-                          <button
+                          <IconButton
+                            tone="danger"
+                            label={isAr ? `حذف ${rowName(record)}` : `Delete ${rowName(record)}`}
+                            icon={<Trash2 />}
                             onClick={() => onDelete(record)}
-                            className="p-1.5 rounded-lg hover:bg-red-50 text-charcoal/40 hover:text-red-500 transition-colors"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          />
                         )}
                       </>
                     )}
                   </div>
+                  {isEditing && rowError?.id === record.id && (
+                    <p className="records-table__error" role="alert">{rowError.message}</p>
+                  )}
                 </td>
                 )}
               </tr>
@@ -471,8 +518,9 @@ function InlineInput({
 }) {
   const { language, users } = useAppStore();
   const isAr = language === 'ar';
+  const fieldLabel = (isAr ? field.label_ar : field.label_en) || field.name;
 
-  const cls = 'form-input text-sm py-1 px-2';
+  const cls = 'records-subtable__cell';
 
   // Width = (content length + padding) in ch units, clamped so the input stays
   // usable but grows to fit what the user is typing. Matches the user's ask
@@ -497,6 +545,7 @@ function InlineInput({
           style={{ width: autoWidth(text) }}
           dir={field.type === 'email' ? 'ltr' : undefined}
           onClick={(e) => e.stopPropagation()}
+          aria-label={fieldLabel}
         />
       );
     }
@@ -509,10 +558,7 @@ function InlineInput({
       // edit shows a read-only hint (like notes) so the default text input
       // never clobbers the string[] with a stringified value.
       return (
-        <span
-          className="text-xs text-charcoal/40 italic"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <span className="records-hint" onClick={(e) => e.stopPropagation()}>
           {isAr ? 'افتح السجل للتعديل' : 'Open record to edit'}
         </span>
       );
@@ -534,8 +580,9 @@ function InlineInput({
           type="number"
           value={String(value ?? '')}
           onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}
-          className={`${cls} w-24`}
+          className={cls}
           onClick={(e) => e.stopPropagation()}
+          aria-label={fieldLabel}
         />
       );
 
@@ -545,45 +592,45 @@ function InlineInput({
     case 'notes':
       // Notes are edited in the full form page; inline table edit is a read-only hint.
       return (
-        <span
-          className="text-xs text-charcoal/40 italic"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <span className="records-hint" onClick={(e) => e.stopPropagation()}>
           {isAr ? 'افتح السجل للتعديل' : 'Open record to edit'}
         </span>
       );
 
     case 'date':
       return (
-        <input
-          type="date"
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-          className={cls}
-          onClick={(e) => e.stopPropagation()}
-        />
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
+          <DatePicker label={fieldLabel} value={typeof value === 'string' ? value : ''} onChange={(next) => onChange(next)} allowPast clearable />
+        </div>
       );
 
     case 'datetime':
       return (
-        <input
-          type="datetime-local"
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)}
-          className={cls}
-          onClick={(e) => e.stopPropagation()}
-        />
+        <div onClick={(e) => e.stopPropagation()} className="min-w-56">
+          <DateTimePicker
+            label={fieldLabel}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(next) => onChange(next)}
+            allowPast
+            clearable
+            from="00:00"
+            to="23:45"
+            step={15}
+            confirmLabel={isAr ? `تأكيد ${fieldLabel}` : `Confirm ${fieldLabel}`}
+          />
+        </div>
       );
 
     case 'checkbox':
       return (
-        <input
-          type="checkbox"
-          checked={!!value}
-          onChange={(e) => onChange(e.target.checked)}
-          className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30 cursor-pointer"
-          onClick={(e) => e.stopPropagation()}
-        />
+        <span className="records-tick" onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            checked={!!value}
+            onChange={(e) => onChange(e.target.checked)}
+            aria-label={fieldLabel}
+          />
+        </span>
       );
 
     case 'dropdown': {
@@ -618,7 +665,7 @@ function InlineInput({
 
     case 'lookup': {
       if (!field.lookup_model_id || !field.lookup_display_field) {
-        return <span className="text-charcoal/20">—</span>;
+        return <span className="records-hint">—</span>;
       }
       return (
         <div onClick={(e) => e.stopPropagation()} className="min-w-48">
@@ -642,19 +689,18 @@ function InlineInput({
     case 'assignee': {
       const eligibleUsers = filterEligibleAssignees(field, users);
       return (
-        <select
-          value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value || undefined)}
-          className={cls}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <option value="">— {isAr ? 'اختر' : 'Select'} —</option>
-          {eligibleUsers.map((u) => (
-            <option key={u.id} value={u.id}>
-              {isAr ? u.name_ar : u.name_en}
-            </option>
-          ))}
-        </select>
+        <div onClick={(e) => e.stopPropagation()} className="min-w-48">
+          <SearchPicker
+            label={fieldLabel}
+            options={[
+              { value: NO_ASSIGNEE, label: isAr ? 'بدون مسؤول' : 'No one' },
+              ...eligibleUsers.map((u) => ({ value: u.id, label: (isAr ? u.name_ar : u.name_en) || u.email, description: u.email })),
+            ]}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(next) => onChange(next === NO_ASSIGNEE ? undefined : next)}
+            recentKey={`record-assignee-${field.id}`}
+          />
+        </div>
       );
     }
 
@@ -811,10 +857,14 @@ function InlineInput({
           onChange={(e) => onChange(e.target.value)}
           className={cls}
           onClick={(e) => e.stopPropagation()}
+          aria-label={fieldLabel}
         />
       );
   }
 }
+
+/** Stands for "no assignee" in the picker; saved as no value, as the old empty option was. */
+const NO_ASSIGNEE = '__no_assignee';
 
 /**
  * Inline URL editor — renders as an "Edit link" chip in the table cell. Clicking
@@ -833,6 +883,7 @@ function UrlInlineEditor({
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(String(value ?? ''));
+  const inputId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const current = String(value ?? '');
@@ -865,37 +916,38 @@ function UrlInlineEditor({
   };
 
   return (
-    <div ref={rootRef} className="relative inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-      <button
+    <div ref={rootRef} className="records-inline-url" onClick={(e) => e.stopPropagation()}>
+      <Button
+        tone="quiet"
         type="button"
+        icon={<Link2 />}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-copper/10 hover:bg-copper/20 text-copper text-xs font-bold transition-colors"
         title={hasValue ? current : isAr ? 'أضف رابطًا' : 'Add a link'}
+        aria-expanded={open}
       >
-        <Link2 size={12} />
         {isAr ? 'تعديل الرابط' : 'Edit link'}
-      </button>
+      </Button>
       {hasValue && safeHref && (
         <a
           href={safeHref}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="text-copper/60 hover:text-copper transition-colors"
+          className="records-link"
           title={isAr ? 'فتح' : 'Open'}
+          aria-label={isAr ? 'فتح الرابط' : 'Open the link'}
           dir="ltr"
         >
-          <ExternalLink size={12} />
+          <ExternalLink aria-hidden="true" />
         </a>
       )}
       {open && (
-        <div
-          className="absolute z-30 top-full mt-1 inset-s-0 w-72 bg-white rounded-lg border border-sand shadow-lg p-3 animate-[fadeIn_0.1s_ease]"
-        >
-          <label className="block text-[11px] font-bold text-charcoal/60 mb-1">
+        <div className="records-inline-url__panel" role="group" aria-label={isAr ? 'الرابط' : 'Link URL'}>
+          <label className="records-label" htmlFor={inputId}>
             {isAr ? 'الرابط' : 'Link URL'}
           </label>
           <input
+            id={inputId}
             ref={inputRef}
             type="url"
             value={draft}
@@ -904,25 +956,17 @@ function UrlInlineEditor({
               if (e.key === 'Enter') { e.preventDefault(); commit(); }
               else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
             }}
-            className="form-input text-sm py-1.5 px-2"
+            className="records-subtable__cell"
             placeholder="https://..."
             dir="ltr"
           />
-          <div className="flex items-center justify-end gap-1.5 mt-2">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="px-2.5 py-1 rounded-lg text-xs hover:bg-cream text-charcoal/60"
-            >
+          <div className="records-tools records-tools--end">
+            <Button tone="quiet" type="button" onClick={() => setOpen(false)}>
               {isAr ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="button"
-              onClick={commit}
-              className="px-2.5 py-1 rounded-lg text-xs bg-copper text-white hover:bg-terracotta font-bold"
-            >
-              {isAr ? 'حفظ' : 'Save'}
-            </button>
+            </Button>
+            <Button tone="secondary" type="button" onClick={commit}>
+              {isAr ? 'حفظ الرابط' : 'Save link'}
+            </Button>
           </div>
         </div>
       )}

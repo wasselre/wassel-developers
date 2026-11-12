@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
+import { TextField } from '@/components/ui/standard/Field';
+import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
+import { latinDigits } from '@/components/ui/standard/format';
 import type { ModelField } from '@/types';
+import '../records.css';
 
 export interface RangeValue {
   min?: number;
@@ -23,23 +27,26 @@ function toRange(value: unknown): RangeValue {
   };
 }
 
+/**
+ * A number with thousands separators. Latin digits in both languages (B6.1); Arabic keeps the Arabic separator.
+ * `isAr` is kept for the callers (Excel export, Chats, the Builder) that pass it.
+ */
 export function formatNumberWithCommas(n: number | undefined, isAr: boolean): string {
   if (n === undefined || Number.isNaN(n)) return '';
-  return n.toLocaleString(isAr ? 'ar-SA' : 'en-US');
+  return n.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-US');
 }
 
 /**
  * Parse user-entered text to a number. Strips any non-digit / non-decimal /
  * non-minus characters (covers ASCII commas, Arabic thousands separator U+066C,
  * Arabic comma U+060C, spaces, etc.). Also normalizes Arabic-Indic digits
- * (٠–٩) and Eastern Arabic-Indic digits (۰–۹) back to ASCII so the user can
+ * (U+0660–0669) and Eastern Arabic-Indic digits (U+06F0–06F9) back to ASCII so the user can
  * paste either form.
  */
 export function parseFormattedNumber(raw: string): number | undefined {
   if (!raw) return undefined;
-  let s = raw;
-  s = s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-  s = s.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+  // Arabic-Indic and Eastern Arabic-Indic digits to 0-9, and the Arabic decimal mark «٫» to a point.
+  let s = latinDigits(raw).replace(/\u066B/g, '.');
   s = s.replace(/[^0-9.\-]/g, '');
   if (s === '' || s === '-' || s === '.' || s === '-.') return undefined;
   const n = Number(s);
@@ -69,95 +76,80 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
   const minDisplay = minDraft !== null ? minDraft : formatNumberWithCommas(current.min, isAr);
   const maxDisplay = maxDraft !== null ? maxDraft : formatNumberWithCommas(current.max, isAr);
 
-  // When the field carries an option list, render min/max as two <select>
-  // pickers instead of free number inputs. Option values are numeric strings,
-  // so the stored value stays {min,max} numeric — every downstream reader
-  // (v_* views, sort/search, PDF/Excel, analytics) is unaffected.
+  const label = isAr ? field.label_ar : field.label_en;
+  const minLabel = `${t('fields.range_min')}${label ? ` — ${label}` : ''}`;
+  const maxLabel = `${t('fields.range_max')}${label ? ` — ${label}` : ''}`;
+
+  // When the field carries an option list, min/max are two pickers instead of free number boxes. Option values are
+  // numeric strings, so the stored value stays {min,max} numeric — every downstream reader (v_* views, sort/search,
+  // PDF/Excel, analytics) is unaffected.
   const options = field.options ?? [];
   if (options.length > 0) {
-    const renderSelect = (which: 'min' | 'max') => {
+    const renderPicker = (which: 'min' | 'max') => {
       const cur = which === 'min' ? current.min : current.max;
       const curStr = cur !== undefined ? String(cur) : '';
       const known = options.some((o) => o.value === curStr);
-      const onSel = (raw: string) => {
-        const num = raw === '' ? undefined : parseFormattedNumber(raw);
-        update(which === 'min' ? { min: num } : { max: num });
-      };
+      const choices: SearchOption[] = [
+        { value: NONE, label: isAr ? 'بلا حد' : 'No limit' },
+        // Keep a legacy stored value that isn't on the current ladder selectable.
+        ...(curStr !== '' && !known ? [{ value: curStr, label: `${formatNumberWithCommas(cur, isAr)}${unit ? ` ${unit}` : ''}` }] : []),
+        ...options.map((o) => ({ value: o.value, label: `${(isAr ? o.label_ar : o.label_en) || o.value}${unit ? ` ${unit}` : ''}` })),
+      ];
       return (
-        <select
+        <SearchPicker
+          label={which === 'min' ? minLabel : maxLabel}
+          options={choices}
           value={curStr}
-          onChange={(e) => onSel(e.target.value)}
-          className="form-input flex-1"
-          dir={isAr ? 'rtl' : 'ltr'}
-        >
-          <option value="">{t(which === 'min' ? 'fields.range_min' : 'fields.range_max')}</option>
-          {/* Keep a legacy stored value that isn't on the current ladder selectable. */}
-          {curStr !== '' && !known && (
-            <option value={curStr}>
-              {formatNumberWithCommas(cur, isAr)}{unit ? ` ${unit}` : ''}
-            </option>
-          )}
-          {options.map((o) => (
-            <option key={o.id} value={o.value}>
-              {(isAr ? o.label_ar : o.label_en) || o.value}{unit ? ` ${unit}` : ''}
-            </option>
-          ))}
-        </select>
+          onChange={(raw) => {
+            const num = raw === NONE ? undefined : parseFormattedNumber(raw);
+            update(which === 'min' ? { min: num } : { max: num });
+          }}
+          recentKey={`record-range-${field.id}`}
+        />
       );
     };
     return (
-      <div className="flex items-stretch gap-2">
-        {renderSelect('min')}
-        <span className="self-center text-charcoal/30 text-sm">—</span>
-        {renderSelect('max')}
+      <div className="records-range">
+        {renderPicker('min')}
+        <span className="records-range__dash" aria-hidden="true">—</span>
+        {renderPicker('max')}
       </div>
     );
   }
 
   return (
-    <div className="flex items-stretch gap-2">
-      <div className="relative flex-1">
-        <input
-          type="text"
-          inputMode="decimal"
-          value={minDisplay}
-          onChange={(e) => {
-            setMinDraft(e.target.value);
-            update({ min: parseFormattedNumber(e.target.value) });
-          }}
-          onBlur={() => setMinDraft(null)}
-          className={`form-input ${unit ? 'pe-12' : ''}`}
-          placeholder={t('fields.range_min')}
-        />
-        {unit && (
-          <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40 font-bold pointer-events-none">
-            {unit}
-          </span>
-        )}
-      </div>
-      <span className="self-center text-charcoal/30 text-sm">—</span>
-      <div className="relative flex-1">
-        <input
-          type="text"
-          inputMode="decimal"
-          value={maxDisplay}
-          onChange={(e) => {
-            setMaxDraft(e.target.value);
-            update({ max: parseFormattedNumber(e.target.value) });
-          }}
-          onBlur={() => setMaxDraft(null)}
-          className={`form-input ${unit ? 'pe-12' : ''}`}
-          placeholder={t('fields.range_max')}
-        />
-        {unit && (
-          <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-xs text-charcoal/40 font-bold pointer-events-none">
-            {unit}
-          </span>
-        )}
-      </div>
+    <div className="records-range">
+      <TextField
+        label={minLabel}
+        value={minDisplay}
+        inputMode="decimal"
+        dir="ltr"
+        suffix={unit || undefined}
+        onChange={(next) => {
+          setMinDraft(next);
+          update({ min: parseFormattedNumber(next) });
+        }}
+        onBlur={() => setMinDraft(null)}
+      />
+      <span className="records-range__dash" aria-hidden="true">—</span>
+      <TextField
+        label={maxLabel}
+        value={maxDisplay}
+        inputMode="decimal"
+        dir="ltr"
+        suffix={unit || undefined}
+        onChange={(next) => {
+          setMaxDraft(next);
+          update({ max: parseFormattedNumber(next) });
+        }}
+        onBlur={() => setMaxDraft(null)}
+      />
     </div>
   );
 }
+
+/** The «بلا حد» choice of an option ladder; saved as no bound. */
+const NONE = '__none';
 
 /** Format a range value for a read-only display (table cell, PDF, etc.). */
 export function formatRangeValue(field: ModelField, value: unknown, isAr: boolean): string {

@@ -2,6 +2,10 @@ import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { Plus, Trash2, ImagePlus } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import '../records.css';
 import type { ModelField, TableColumn } from '@/types';
 import { evaluateFormula, isFormulaErrorValue } from '@/lib/formulaEngine';
 import { shortenGoogleMapsUrl } from '@/lib/urlUtils';
@@ -29,11 +33,11 @@ export default function TableField({
 
   if (columns.length === 0) {
     return (
-      <div className="text-xs text-charcoal/50 bg-cream-light/40 border border-dashed border-sand/40 rounded-lg p-3">
+      <p className="records-subtable records-subtable__empty">
         {isAr
           ? 'لم يتم إعداد أعمدة لهذا الجدول بعد. افتح الباني لإضافة الأعمدة.'
           : 'No columns configured for this table yet. Open the Builder to add columns.'}
-      </div>
+      </p>
     );
   }
 
@@ -55,73 +59,61 @@ export default function TableField({
   };
 
   return (
-    <div className="bg-white border border-sand/50 rounded-lg overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-cream/40 border-b border-sand/40">
+    <div className="records-subtable">
+      <div className="records-subtable__scroll">
+        <table>
+          <thead>
             <tr>
               {columns.map((col) => (
-                <th
-                  key={col.id}
-                  className="text-start px-3 py-2 text-xs font-bold text-charcoal/60 uppercase tracking-wider whitespace-nowrap"
-                >
+                <th key={col.id}>
                   {isAr ? col.label_ar : col.label_en}
-                  {col.required && <span className="text-red-500 ms-0.5">*</span>}
+                  {col.required && <span className="records-label__required" aria-hidden="true"> *</span>}
                 </th>
               ))}
-              <th className="w-8" aria-label="delete" />
+              <th><span className="sr-only">{isAr ? 'حذف الصف' : 'Delete row'}</span></th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td
-                  colSpan={columns.length + 1}
-                  className="text-center py-4 text-charcoal/40 text-xs"
-                >
-                  {isAr ? 'لا توجد صفوف — اضغط "إضافة صف"' : 'No rows — click "Add row"'}
+                <td colSpan={columns.length + 1} className="records-subtable__empty">
+                  {isAr ? 'لا توجد صفوف — اضغط «إضافة صف»' : 'No rows — press «Add row»'}
                 </td>
               </tr>
             )}
             {rows.map((row, idx) => (
-              <tr key={idx} className="border-b border-sand/25 last:border-0">
+              <tr key={typeof row._row_id === 'string' ? row._row_id : idx}>
                 {columns.map((col) => (
-                  <td key={col.id} className="px-2 py-1.5">
+                  <td key={col.id}>
                     <CellInput
                       column={col}
                       value={row[col.name]}
                       row={row}
                       onChange={(v) => updateCell(idx, col.name, v)}
                       isAr={isAr}
+                      label={`${isAr ? col.label_ar : col.label_en} — ${isAr ? 'صف' : 'row'} ${idx + 1}`}
                     />
                   </td>
                 ))}
-                <td className="px-2 py-1.5">
-                  <button
-                    type="button"
+                <td>
+                  <IconButton
+                    tone="danger"
+                    label={isAr ? `حذف الصف ${idx + 1}` : `Delete row ${idx + 1}`}
+                    icon={<Trash2 />}
                     onClick={() => deleteRow(idx)}
-                    className="p-1 rounded-sm text-red-600/70 hover:text-red-700 hover:bg-red-50"
-                    aria-label={isAr ? 'حذف الصف' : 'Delete row'}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="px-3 py-2 border-t border-sand/40 bg-cream/20 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={addRow}
-          disabled={atLimit}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-copper hover:text-terracotta disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <Plus size={13} />
+      <div className="records-subtable__foot">
+        <Button tone="quiet" type="button" icon={<Plus />} onClick={addRow} disabled={atLimit}
+          disabledReason={atLimit ? (isAr ? 'وصل الجدول إلى أقصى عدد من الصفوف' : 'The table has its most rows') : undefined}>
           {isAr ? 'إضافة صف' : 'Add row'}
-        </button>
-        <span className="text-[10px] text-charcoal/40">
+        </Button>
+        <span>
           {rows.length}
           {maxRows > 0 ? ` / ${maxRows}` : ''} {isAr ? 'صف' : 'rows'}
         </span>
@@ -136,14 +128,16 @@ function CellInput({
   row,
   onChange,
   isAr,
+  label,
 }: {
   column: TableColumn;
   value: unknown;
   row: Row;
   onChange: (v: unknown) => void;
   isAr: boolean;
+  label: string;
 }) {
-  const commonClass = 'w-full bg-transparent border border-sand/30 rounded-sm px-2 py-1 text-sm focus:outline-hidden focus:border-copper';
+  const commonClass = 'records-subtable__cell';
   switch (column.type) {
     case 'textarea':
       return (
@@ -152,18 +146,20 @@ function CellInput({
           onChange={(e) => onChange(e.target.value)}
           rows={1}
           className={commonClass}
+          aria-label={label}
         />
       );
     case 'number':
     case 'currency':
-      return <NumericCellInput value={value} onChange={onChange} isAr={isAr} className={commonClass} />;
+      return <NumericCellInput value={value} onChange={onChange} isAr={isAr} className={commonClass} label={label} />;
     case 'date':
       return (
-        <input
-          type="date"
-          value={(value as string) ?? ''}
-          onChange={(e) => onChange(e.target.value)}
-          className={commonClass}
+        <DatePicker
+          label={label}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(next) => onChange(next)}
+          allowPast
+          clearable
         />
       );
     case 'url':
@@ -178,20 +174,21 @@ function CellInput({
           }}
           className={commonClass}
           dir="ltr"
+          aria-label={label}
         />
       );
     case 'dropdown':
       return (
-        <select
-          value={(value as string) ?? ''}
-          onChange={(e) => onChange(e.target.value)}
-          className={commonClass}
-        >
-          <option value="">—</option>
-          {(column.options ?? []).map((o) => (
-            <option key={o.id} value={o.value}>{isAr ? o.label_ar : o.label_en}</option>
-          ))}
-        </select>
+        <SearchPicker
+          label={label}
+          options={[
+            { value: NO_CHOICE, label: '—' },
+            ...(column.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.value })),
+          ]}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(next) => onChange(next === NO_CHOICE ? '' : next)}
+          recentKey={`record-table-${column.id}`}
+        />
       );
     case 'formula':
       return <FormulaCell column={column} row={row} isAr={isAr} />;
@@ -204,10 +201,14 @@ function CellInput({
           value={(value as string) ?? ''}
           onChange={(e) => onChange(e.target.value)}
           className={commonClass}
+          aria-label={label}
         />
       );
   }
 }
+
+/** The «—» choice of a dropdown cell; saved as an empty cell, as the old empty option was. */
+const NO_CHOICE = '__none';
 
 /**
  * Numeric cell input that displays values with locale-aware thousands separators
@@ -219,11 +220,13 @@ function NumericCellInput({
   onChange,
   isAr,
   className,
+  label,
 }: {
   value: unknown;
   onChange: (v: unknown) => void;
   isAr: boolean;
   className: string;
+  label: string;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const numeric = typeof value === 'number'
@@ -245,6 +248,7 @@ function NumericCellInput({
       onBlur={() => setDraft(null)}
       className={className}
       dir="ltr"
+      aria-label={label}
     />
   );
 }
@@ -277,23 +281,15 @@ function ImageIconCell({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={`flex items-center gap-2 w-full px-2 py-1 rounded border border-sand/30 hover:border-copper/60 hover:bg-cream/40 transition-colors text-start ${
-          url ? '' : 'text-charcoal/40'
-        }`}
+        className="records-icon-cell"
         title={isAr ? 'تغيير الأيقونة' : 'Change icon'}
       >
         {url ? (
-          <img
-            src={url}
-            alt="icon"
-            className="w-7 h-7 object-contain bg-white rounded-sm border border-sand/20"
-          />
+          <img src={url} alt="" />
         ) : (
-          <span className="w-7 h-7 rounded-sm border border-dashed border-sand/50 bg-cream/30 flex items-center justify-center">
-            <ImagePlus size={14} className="text-charcoal/40" />
-          </span>
+          <ImagePlus size={16} aria-hidden="true" />
         )}
-        <span className="text-xs">
+        <span>
           {url ? (isAr ? 'تغيير' : 'Change') : isAr ? 'اختيار أيقونة' : 'Pick icon'}
         </span>
       </button>
@@ -324,14 +320,15 @@ function FormulaCell({
 }) {
   const expression = column.formula_expression?.trim();
   if (!expression) {
-    return <span className="text-xs text-charcoal/30 italic">{isAr ? '— لا توجد صيغة —' : '— no formula —'}</span>;
+    return <span className="records-hint">{isAr ? '— لا توجد صيغة —' : '— no formula —'}</span>;
   }
   const result = evaluateFormula(expression, row);
-  const text = formatTableFormulaValue(result, column, isAr ? 'ar-SA' : 'en-US');
+  // Latin digits in both languages (B6.1).
+  const text = formatTableFormulaValue(result, column, isAr ? 'ar-SA-u-nu-latn' : 'en-US');
   const isError = isFormulaErrorValue(result);
   return (
     <span
-      className={`block w-full px-2 py-1 text-sm ${isError ? 'text-red-600 font-mono text-xs' : 'text-charcoal/80'}`}
+      className={isError ? 'records-subtable__formula--error' : undefined}
       title={isError ? expression : undefined}
     >
       {text}

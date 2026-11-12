@@ -5,9 +5,15 @@ import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, arrayMove, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Plus, Trash2, Filter, Link2 } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import Button from '@/components/ui/Button';
 import { useAppStore } from '@/stores/appStore';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { FormRow, TextField, Tick } from '@/components/ui/standard/Field';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { parseTypedNumber } from './DynamicField';
+import '../records.css';
 import { collectViewFields, type ExpandedField } from '@/lib/sectionMirrorExpand';
 import type {
   AppModel,
@@ -151,61 +157,36 @@ export default function ViewEditor({
     onClose();
   };
 
+  const NO_SORT = '__none';
   return (
-    <Modal
+    <Overlay
       open={open}
       onClose={onClose}
       title={isEdit ? t('views.edit_current') : t('views.new_view')}
-      maxWidth="max-w-3xl"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button onClick={handleSave}>{t('common.save')}</Button>
-        </>
-      }
+      phonePresentation="full-screen"
+      primary={{ label: isEdit ? (isAr ? 'حفظ العرض' : 'Save view') : (isAr ? 'إنشاء العرض' : 'Create view'), onClick: handleSave }}
+      secondary={{ label: t('common.cancel'), onClick: onClose }}
     >
-      <div className="space-y-5">
+      <div className="flex flex-col gap-6">
         {/* Names */}
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-charcoal/60 mb-1">
-              {t('views.view_name_ar')}
-            </label>
-            <input
-              type="text"
-              value={labelAr}
-              onChange={(e) => setLabelAr(e.target.value)}
-              className="form-input text-sm"
-              dir="rtl"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-charcoal/60 mb-1">
-              {t('views.view_name_en')}
-            </label>
-            <input
-              type="text"
-              value={labelEn}
-              onChange={(e) => setLabelEn(e.target.value)}
-              className="form-input text-sm"
-              dir="ltr"
-            />
-          </div>
-        </div>
+        <FormRow>
+          <TextField label={t('views.view_name_ar')} value={labelAr} onChange={setLabelAr} dir="rtl" />
+          <TextField label={t('views.view_name_en')} value={labelEn} onChange={setLabelEn} dir="ltr" />
+        </FormRow>
 
         {/* Columns */}
-        <div>
-          <div className="flex items-baseline justify-between mb-2">
-            <label className="text-sm font-bold text-charcoal">{t('views.columns')}</label>
-            <span className="text-xs text-charcoal/40">{t('views.columns_hint')}</span>
+        <section className="flex flex-col gap-2" aria-labelledby="view-editor-columns">
+          <div>
+            <h3 id="view-editor-columns" className="records-h3">{t('views.columns')}</h3>
+            <p className="records-note">{t('views.columns_hint')}</p>
           </div>
 
           {/* Selected columns (reorderable) */}
           {orderedSelected.length > 0 && (
-            <div className="border border-sand/40 rounded-lg p-2 mb-3 bg-cream-light">
+            <div className="records-subtable p-2">
               <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                 <SortableContext items={fieldIds} strategy={verticalListSortingStrategy}>
-                  <div className="space-y-1">
+                  <div className="flex flex-col gap-1">
                     {orderedSelected.map((ef) => (
                       <ColumnRow
                         key={ef.id}
@@ -222,89 +203,67 @@ export default function ViewEditor({
 
           {/* Add more columns */}
           {unselectedFields.length > 0 && (
-            <div>
-              <div className="text-xs font-bold text-charcoal/50 mb-1">
-                {isAr ? 'حقول أخرى' : 'Other fields'}
-              </div>
-              <div className="flex flex-wrap gap-1">
+            <div className="flex flex-col gap-2">
+              <span className="records-note">{isAr ? 'حقول أخرى' : 'Other fields'}</span>
+              <div className="records-tools">
                 {unselectedFields.map((ef) => (
-                  <button
-                    key={ef.id}
-                    onClick={() => toggleField(ef.id)}
-                    className="pill text-xs border-sand/40 hover:border-copper/30 hover:bg-copper/5"
-                  >
-                    <Plus size={12} />
+                  <Button key={ef.id} tone="quiet" type="button" icon={<Plus />} onClick={() => toggleField(ef.id)}>
                     {isAr ? ef.field.label_ar : ef.field.label_en}
                     {ef.kind === 'mirrored' && (
-                      <span className="ms-1 inline-flex items-center gap-0.5 text-[9px] text-chocolate/60 bg-chocolate/8 px-1 py-0.5 rounded-full font-bold">
-                        <Link2 size={8} />
+                      <span className="records-mirror-chip ms-1">
+                        <Link2 size={10} aria-hidden="true" />
                         {isAr ? 'مرآة' : 'Mirrored'}
                       </span>
                     )}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
           )}
-          {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
-        </div>
+          {error && <p className="records-table__error" role="alert">{error}</p>}
+        </section>
 
         {/* Sort — local fields only; mirrored children can't be sorted yet. */}
-        <div>
-          <label className="block text-sm font-bold text-charcoal mb-2">{t('views.sort')}</label>
-          <div className="flex items-center gap-2">
-            <select
-              value={sortFieldId ?? ''}
-              onChange={(e) => setSortFieldId(e.target.value || null)}
-              className="form-input text-sm flex-1"
-            >
-              <option value="">— {t('views.sort_none')} —</option>
-              {localFields.map((f) => (
-                <option key={f.id} value={f.id}>{isAr ? f.label_ar : f.label_en}</option>
-              ))}
-            </select>
-            <select
+        <section className="flex flex-col gap-2" aria-labelledby="view-editor-sort">
+          <h3 id="view-editor-sort" className="records-h3">{t('views.sort')}</h3>
+          <SearchPicker
+            label={isAr ? 'الترتيب حسب' : 'Sort by'}
+            options={[
+              { value: NO_SORT, label: t('views.sort_none') },
+              ...localFields.map((f) => ({ value: f.id, label: (isAr ? f.label_ar : f.label_en) || f.name })),
+            ]}
+            value={sortFieldId ?? NO_SORT}
+            onChange={(next) => setSortFieldId(next === NO_SORT ? null : next)}
+            recentKey={`view-editor-sort-${model.id}`}
+          />
+          {sortFieldId && (
+            <ChoiceButtons
+              label={isAr ? 'اتجاه الترتيب' : 'Sort direction'}
+              options={[
+                { value: 'asc', label: t('views.sort_asc') },
+                { value: 'desc', label: t('views.sort_desc') },
+              ]}
               value={sortDir}
-              onChange={(e) => setSortDir(e.target.value as 'asc' | 'desc')}
-              className="form-input text-sm w-40"
-              disabled={!sortFieldId}
-            >
-              <option value="asc">{t('views.sort_asc')}</option>
-              <option value="desc">{t('views.sort_desc')}</option>
-            </select>
-          </div>
-        </div>
+              onChange={(next) => setSortDir(next as 'asc' | 'desc')}
+            />
+          )}
+        </section>
 
         {/* Filters — local fields only. */}
         <ConditionsEditor
           conditions={conditions}
           onChange={setConditions}
           allFields={localFields}
+          modelId={model.id}
         />
 
         {/* Sharing + default */}
-        <div className="flex flex-wrap gap-4 pt-2 border-t border-sand/40">
-          <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isShared}
-              onChange={(e) => setIsShared(e.target.checked)}
-              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
-            />
-            <span className="text-charcoal">{t('views.is_shared')}</span>
-          </label>
-          <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isDefault}
-              onChange={(e) => setIsDefault(e.target.checked)}
-              className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30"
-            />
-            <span className="text-charcoal">{t('views.is_default')}</span>
-          </label>
+        <div className="flex flex-col gap-2">
+          <Tick label={t('views.is_shared')} checked={isShared} onChange={setIsShared} />
+          <Tick label={t('views.is_default')} checked={isDefault} onChange={setIsDefault} />
         </div>
       </div>
-    </Modal>
+    </Overlay>
   );
 }
 
@@ -326,36 +285,28 @@ function ColumnRow({
     transition,
     opacity: isDragging ? 0.4 : 1,
   };
+  const name = (isAr ? expanded.field.label_ar : expanded.field.label_en) || expanded.field.name;
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-center gap-2 bg-white px-2 py-1.5 rounded-md border border-sand/30"
+      className="records-file records-file--row"
     >
-      <button
+      <IconButton
         {...attributes}
         {...listeners}
-        className="cursor-grab active:cursor-grabbing text-charcoal/30 hover:text-charcoal/60"
-        aria-label="drag"
-      >
-        <GripVertical size={14} />
-      </button>
-      <span className="text-sm text-charcoal flex-1 truncate">
-        {isAr ? expanded.field.label_ar : expanded.field.label_en}
-      </span>
+        className="cursor-grab"
+        label={isAr ? `اسحب لترتيب ${name}` : `Drag to reorder ${name}`}
+        icon={<GripVertical />}
+      />
+      <span className="records-file__title flex-1">{name}</span>
       {expanded.kind === 'mirrored' && (
-        <span className="inline-flex items-center gap-0.5 text-[9px] text-chocolate/70 bg-chocolate/8 px-1.5 py-0.5 rounded-full font-bold">
-          <Link2 size={8} />
+        <span className="records-mirror-chip">
+          <Link2 size={10} aria-hidden="true" />
           {isAr ? 'مرآة' : 'Mirrored'}
         </span>
       )}
-      <button
-        onClick={onRemove}
-        className="p-1 rounded-sm hover:bg-red-50 text-charcoal/30 hover:text-red-500"
-        aria-label="remove"
-      >
-        <Trash2 size={12} />
-      </button>
+      <IconButton tone="danger" label={isAr ? `إزالة عمود ${name}` : `Remove column ${name}`} icon={<Trash2 />} onClick={onRemove} />
     </div>
   );
 }
@@ -365,10 +316,12 @@ function ConditionsEditor({
   conditions,
   onChange,
   allFields,
+  modelId,
 }: {
   conditions: WidgetFilterCondition[];
   onChange: (conditions: WidgetFilterCondition[]) => void;
   allFields: ModelField[];
+  modelId: string;
 }) {
   const { t } = useTranslation();
   const { language } = useAppStore();
@@ -404,127 +357,126 @@ function ConditionsEditor({
   };
 
   return (
-    <div>
-      <div className="flex items-center gap-2 mb-2">
-        <Filter size={14} className="text-charcoal/40" />
-        <label className="text-sm font-bold text-charcoal">{t('views.filters')}</label>
-        {conditions.length > 0 && (
-          <span className="text-xs text-copper bg-copper/10 px-1.5 py-0.5 rounded-full font-bold">
-            {conditions.length}
-          </span>
-        )}
+    <section className="flex flex-col gap-2" aria-labelledby="view-editor-filters">
+      <h3 id="view-editor-filters" className="records-h3 records-tools">
+        <Filter size={16} aria-hidden="true" />
+        {t('views.filters')}
+        {conditions.length > 0 && <span className="records-mirror-chip">{conditions.length}</span>}
+      </h3>
+
+      {conditions.map((cond, index) => {
+        const selectedField = allFields.find((f) => f.id === cond.field_id);
+        const n = index + 1;
+        const valueLabel = isAr ? `قيمة الشرط ${n}` : `Condition ${n} value`;
+        return (
+          <div key={cond.id} className="records-papers">
+            <div className="records-tools" style={{ justifyContent: 'space-between' }}>
+              <span className="records-card__label">{isAr ? `الشرط ${n}` : `Condition ${n}`}</span>
+              <IconButton tone="danger" label={isAr ? `حذف الشرط ${n}` : `Delete condition ${n}`} icon={<Trash2 />} onClick={() => deleteCondition(cond.id)} />
+            </div>
+            <SearchPicker
+              label={isAr ? 'الحقل' : 'Field'}
+              options={allFields.map((f) => ({ value: f.id, label: (isAr ? f.label_ar : f.label_en) || f.name }))}
+              value={cond.field_id}
+              onChange={(next) => pickField(cond.id, next)}
+              recentKey={`view-editor-field-${modelId}`}
+            />
+            {/* Range sub-path picker (min vs max). Hidden for empty-checks
+                since they evaluate against the whole range value. */}
+            {selectedField?.type === 'range' && needsValue(cond.operator) && (
+              <ChoiceButtons
+                label={isAr ? 'الحد' : 'Bound'}
+                options={[
+                  { value: 'min', label: isAr ? 'الحد الأدنى' : 'Min' },
+                  { value: 'max', label: isAr ? 'الحد الأعلى' : 'Max' },
+                ]}
+                value={cond.field_path ?? 'min'}
+                onChange={(next) => updateCondition(cond.id, { field_path: next })}
+              />
+            )}
+            <SearchPicker
+              label={isAr ? 'المقارنة' : 'Comparison'}
+              options={operators.map((op) => ({ value: op.value, label: t(op.key) }))}
+              value={cond.operator}
+              onChange={(next) => updateCondition(cond.id, { operator: next as WidgetFilterOperator })}
+              recentKey={`view-editor-operator-${modelId}`}
+            />
+            {needsValue(cond.operator) && selectedField && (
+              selectedField.type === 'dropdown' || selectedField.type === 'multiselect' ? (
+                <SearchPicker
+                  label={valueLabel}
+                  options={(selectedField.options ?? []).map((opt) => ({ value: opt.value, label: (isAr ? opt.label_ar : opt.label_en) || opt.value }))}
+                  value={String(cond.value ?? '')}
+                  onChange={(next) => updateCondition(cond.id, { value: next })}
+                  recentKey={`view-editor-value-${selectedField.id}`}
+                />
+              ) : selectedField.type === 'checkbox' ? (
+                <ChoiceButtons
+                  label={valueLabel}
+                  options={[
+                    { value: 'true', label: t('common.yes') },
+                    { value: 'false', label: t('common.no') },
+                  ]}
+                  value={String(cond.value ?? 'true')}
+                  onChange={(next) => updateCondition(cond.id, { value: next === 'true' })}
+                />
+              ) : selectedField.type === 'number' || selectedField.type === 'currency' || selectedField.type === 'range' ? (
+                <NumberCondition
+                  label={valueLabel}
+                  value={cond.value}
+                  onChange={(next) => updateCondition(cond.id, { value: next })}
+                />
+              ) : selectedField.type === 'date' ? (
+                <DatePicker
+                  label={valueLabel}
+                  value={typeof cond.value === 'string' ? cond.value : ''}
+                  onChange={(next) => updateCondition(cond.id, { value: next })}
+                  allowPast
+                  clearable
+                />
+              ) : (
+                <TextField
+                  label={valueLabel}
+                  value={String(cond.value ?? '')}
+                  onChange={(next) => updateCondition(cond.id, { value: next })}
+                />
+              )
+            )}
+            {needsValue(cond.operator) && !selectedField && (
+              <TextField
+                label={valueLabel}
+                value={String(cond.value ?? '')}
+                onChange={(next) => updateCondition(cond.id, { value: next })}
+              />
+            )}
+          </div>
+        );
+      })}
+
+      <div>
+        <Button tone="quiet" type="button" icon={<Plus />} onClick={addCondition}>
+          {t('views.add_filter')}
+        </Button>
       </div>
+    </section>
+  );
+}
 
-      {conditions.length > 0 && (
-        <div className="space-y-2 mb-3">
-          {conditions.map((cond) => {
-            const selectedField = allFields.find((f) => f.id === cond.field_id);
-            return (
-              <div key={cond.id} className="flex items-center gap-2 p-2 bg-cream-light rounded-lg flex-wrap">
-                <select
-                  value={cond.field_id}
-                  onChange={(e) => pickField(cond.id, e.target.value)}
-                  className="form-input text-xs py-1 flex-1 bg-white min-w-[120px]"
-                >
-                  <option value="">— {isAr ? 'حقل' : 'Field'} —</option>
-                  {allFields.map((f) => (
-                    <option key={f.id} value={f.id}>{isAr ? f.label_ar : f.label_en}</option>
-                  ))}
-                </select>
-                {/* Range sub-path picker (min vs max). Hidden for empty-checks
-                    since they evaluate against the whole range value. */}
-                {selectedField?.type === 'range'
-                  && cond.operator !== 'is_empty'
-                  && cond.operator !== 'is_not_empty' && (
-                  <select
-                    value={cond.field_path ?? 'min'}
-                    onChange={(e) => updateCondition(cond.id, { field_path: e.target.value })}
-                    className="form-input text-xs py-1 w-20 bg-white"
-                    aria-label={isAr ? 'الحد' : 'Bound'}
-                  >
-                    <option value="min">{isAr ? 'الحد الأدنى' : 'Min'}</option>
-                    <option value="max">{isAr ? 'الحد الأعلى' : 'Max'}</option>
-                  </select>
-                )}
-                <select
-                  value={cond.operator}
-                  onChange={(e) => updateCondition(cond.id, { operator: e.target.value as WidgetFilterOperator })}
-                  className="form-input text-xs py-1 w-28 bg-white"
-                >
-                  {operators.map((op) => (
-                    <option key={op.value} value={op.value}>{t(op.key)}</option>
-                  ))}
-                </select>
-                {needsValue(cond.operator) && selectedField && (
-                  selectedField.type === 'dropdown' || selectedField.type === 'multiselect' ? (
-                    <select
-                      value={String(cond.value ?? '')}
-                      onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
-                      className="form-input text-xs py-1 flex-1 bg-white"
-                    >
-                      <option value="">—</option>
-                      {(selectedField.options ?? []).map((opt) => (
-                        <option key={opt.id} value={opt.value}>{isAr ? opt.label_ar : opt.label_en}</option>
-                      ))}
-                    </select>
-                  ) : selectedField.type === 'checkbox' ? (
-                    <select
-                      value={String(cond.value ?? '')}
-                      onChange={(e) => updateCondition(cond.id, { value: e.target.value === 'true' })}
-                      className="form-input text-xs py-1 w-20 bg-white"
-                    >
-                      <option value="true">{t('common.yes')}</option>
-                      <option value="false">{t('common.no')}</option>
-                    </select>
-                  ) : selectedField.type === 'number' || selectedField.type === 'currency' || selectedField.type === 'range' ? (
-                    <input
-                      type="number"
-                      value={String(cond.value ?? '')}
-                      onChange={(e) => updateCondition(cond.id, { value: e.target.value ? Number(e.target.value) : '' })}
-                      className="form-input text-xs py-1 flex-1 bg-white"
-                    />
-                  ) : selectedField.type === 'date' ? (
-                    <input
-                      type="date"
-                      value={String(cond.value ?? '')}
-                      onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
-                      className="form-input text-xs py-1 flex-1 bg-white"
-                    />
-                  ) : (
-                    <input
-                      type="text"
-                      value={String(cond.value ?? '')}
-                      onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
-                      className="form-input text-xs py-1 flex-1 bg-white"
-                      placeholder="..."
-                    />
-                  )
-                )}
-                {needsValue(cond.operator) && !selectedField && (
-                  <input
-                    type="text"
-                    value={String(cond.value ?? '')}
-                    onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
-                    className="form-input text-xs py-1 flex-1 bg-white"
-                    placeholder="..."
-                  />
-                )}
-                <button
-                  onClick={() => deleteCondition(cond.id)}
-                  className="p-1 rounded-sm hover:bg-red-50 text-charcoal/20 hover:text-red-500 shrink-0"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <button onClick={addCondition} className="pill text-xs text-copper border-copper/30 hover:bg-copper/5">
-        <Plus size={12} />
-        {t('views.add_filter')}
-      </button>
-    </div>
+/** A number value: keeps what is typed («12.» on the way to «12.5»), saves the number or '' as before. */
+function NumberCondition({ label, value, onChange }: { label: string; value: unknown; onChange: (value: number | '') => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <TextField
+      label={label}
+      inputMode="decimal"
+      dir="ltr"
+      value={draft ?? (value === '' || value == null ? '' : String(value))}
+      onChange={(next) => {
+        setDraft(next);
+        const parsed = parseTypedNumber(next);
+        onChange(parsed === undefined ? '' : parsed);
+      }}
+      onBlur={() => setDraft(null)}
+    />
   );
 }

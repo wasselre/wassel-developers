@@ -6,9 +6,8 @@ import { useParams, useNavigate, useSearchParams, useLocation } from 'react-rout
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 import { useAppStore } from '@/stores/appStore';
-import { getIconComponent } from '@/components/layout/Sidebar';
 import * as lucideIcons from 'lucide-react';
-import { ArrowRight, Save, Trash2, ChevronLeft, ChevronRight, Sparkles, Loader2, SquarePen, type LucideIcon } from 'lucide-react';
+import { Trash2, ChevronLeft, ChevronRight, Sparkles, SquarePen, type LucideIcon } from 'lucide-react';
 import { resolveSectionMirror } from '@/lib/sectionMirrorResolver';
 import { resolveSectionMirrorFieldMulti } from '@/lib/sectionMirrorExpand';
 import { isFieldVisible } from '@/lib/fieldVisibility';
@@ -36,8 +35,19 @@ function resolveLucideIcon(name?: string): LucideIcon {
   const Icon = (lucideIcons as unknown as Record<string, LucideIcon>)[pascal];
   return Icon ?? Sparkles;
 }
-import Button from '@/components/ui/Button';
-import Modal from '@/components/ui/Modal';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { FilterChip } from '@/components/ui/standard/Chips';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { ScreenState } from '@/components/ui/standard/States';
+import { Tabs } from '@/components/ui/standard/Tabs';
+import { backIcon } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { canReturn } from '@/components/ui/standard/useBackWithState';
+import { FailureInView } from './components/FailureInView';
+import './records.css';
 import BackToSettings from '@/pages/Settings/components/BackToSettings';
 import SectionBlock from './components/SectionBlock';
 import RecordFormModal from './components/RecordFormModal';
@@ -50,12 +60,11 @@ import ContactAdvertiserPanel from './components/ContactAdvertiserPanel';
 import TranslateListingPanel from './components/TranslateListingPanel';
 import ClientAcquisitionPanel from './components/ClientAcquisitionPanel';
 import RelatedRecordsPanel from './components/RelatedRecordsPanel';
-import RecordTabBar, { type RecordTab } from './components/RecordTabBar';
+import type { RecordTab } from './components/RecordTabBar';
 import ClientDetailsTabPane from './components/ClientDetailsTabPane';
 import UnitsTabPane from './components/UnitsTabPane';
 import MarketingTabPane from './components/MarketingTabPane';
 import PaymentPlansTabPane from './components/PaymentPlansTabPane';
-import { Users, Home, Megaphone, CreditCard } from 'lucide-react';
 import { useAutoLink } from './hooks/useAutoLink';
 import { useAutoFill } from './hooks/useAutoFill';
 import { useFieldDefaults } from './hooks/useFieldDefaults';
@@ -107,6 +116,14 @@ function GenericRecordFormPage() {
     recordNavContext,
   } = useAppStore();
   const isAr = language === 'ar';
+  const lang = useStandardLanguage();
+  const narrow = useNarrowScreen();
+  // C3: why the last save did not go through, shown in a banner brought into view; `attempt` re-announces it.
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
+  // Where to go once the Save button has shown «تم الحفظ» (P5.1); null while nothing was saved.
+  const [savedExit, setSavedExit] = useState<(() => void) | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const model = models.find((m) => m.name === modelName);
   const canCreate = usePermission(model?.id ?? '', 'create');
@@ -547,7 +564,6 @@ function GenericRecordFormPage() {
         id: 'client',
         label_ar: 'تفاصيل العميل',
         label_en: 'Client Details',
-        icon: <Users size={14} />,
       });
     }
     if (projectCandidateIds.length > 0) {
@@ -555,14 +571,12 @@ function GenericRecordFormPage() {
         id: 'units',
         label_ar: 'الوحدات',
         label_en: 'Units',
-        icon: <Home size={14} />,
       });
       if (serviceOn('/api/marketing')) {
         out.push({
           id: 'marketing',
           label_ar: 'التسويق',
           label_en: 'Marketing',
-          icon: <Megaphone size={14} />,
         });
       }
     }
@@ -571,7 +585,6 @@ function GenericRecordFormPage() {
         id: 'payments',
         label_ar: 'خطط السداد',
         label_en: 'Payment Plans',
-        icon: <CreditCard size={14} />,
       });
     }
     return out;
@@ -592,9 +605,24 @@ function GenericRecordFormPage() {
     } else if (next === 'marketing') {
       sp.set('tab', 'marketing');
       if (activeProjectId) sp.set('project', activeProjectId);
+    } else if (next === 'payments') {
+      sp.set('tab', 'payments');
     }
     setSearchParams(sp, { replace: true });
   };
+
+  // C2: the record's title takes focus when it opens, so a screen reader starts there. Only when focus is on the page
+  // itself (the opening button has gone), never taking it from a box the person already tapped into (lesson 1).
+  const formShown = !!model && (isNew || !!existingRecord);
+  useEffect(() => {
+    if (!formShown) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const heading = document.querySelector<HTMLElement>('[data-record-form] .standard-page-top h1');
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }, [formShown, navKey]);
 
   const handleClientSwitch = (id: string) => {
     const sp = new URLSearchParams(searchParams);
@@ -612,13 +640,22 @@ function GenericRecordFormPage() {
     setSearchParams(sp, { replace: true });
   };
 
-  if (!model) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-charcoal/40">
-        <p className="text-lg font-bold">404</p>
-      </div>
-    );
-  }
+  const notFoundText = isAr ? 'هذا السجل غير موجود، أو ليس لك أن تراه.' : 'This record does not exist, or it is not yours to see.';
+  const missingScreen = (loading: boolean) => (
+    <div className={`records-screen${narrow ? ' records-screen--phone' : ''}`} dir={standardDirection(lang)}>
+      <PageTop title={isAr ? 'السجل' : 'Record'} phone={narrow} />
+      <ScreenState
+        status={loading ? 'loading' : 'empty'}
+        loading={{ variant: 'record', label: isAr ? 'جارٍ فتح السجل' : 'Opening the record' }}
+        empty={{ message: notFoundText, action: { label: isAr ? 'رجوع' : 'Back', onClick: () => navigate(returnTarget) } }}
+        failed={{ message: notFoundText, onRetry: () => { window.location.reload(); } }}
+      >
+        {null}
+      </ScreenState>
+    </div>
+  );
+
+  if (!model) return missingScreen(false);
 
   // Summary models: when neither the slim store row NOR the fetched full
   // detail is available, show a spinner while the detail fetch is in
@@ -627,35 +664,15 @@ function GenericRecordFormPage() {
   // / price); the heavy fields fill in when the detail resolves. Non-
   // summary models never enter these branches.
   if (!isNew && isSummary && !existingRecord) {
-    if (summaryNotFound) {
-      return (
-        <div className="flex flex-col items-center justify-center py-20 text-charcoal/40">
-          <p className="text-lg font-bold">404</p>
-        </div>
-      );
-    }
-    if (summaryLoading) {
-      return (
-        <div className="flex flex-col items-center justify-center py-20 text-charcoal/40">
-          <Loader2 size={28} className="animate-spin" />
-        </div>
-      );
-    }
+    if (summaryNotFound) return missingScreen(false);
+    if (summaryLoading) return missingScreen(true);
   }
 
   // View-scope gate. A record that fails the profile's view_scope is invisible
   // — render the same 404 state as a missing record so the URL never confirms
   // existence. Skip the check while existingRecord is still resolving (e.g.
   // first paint before initialize() drains pending writes) to avoid flicker.
-  if (!isNew && existingRecord && !canViewExisting) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-charcoal/40">
-        <p className="text-lg font-bold">404</p>
-      </div>
-    );
-  }
-
-  const Icon = getIconComponent(model.icon);
+  if (!isNew && existingRecord && !canViewExisting) return missingScreen(false);
 
   const handleFieldChange = (fieldName: string, value: unknown) => {
     setFormData((prev) => {
@@ -1061,18 +1078,17 @@ function GenericRecordFormPage() {
     // Reset the per-save "records I just created" stash (read by the Save
     // callers after the await to drive the new-client popup).
     justCreatedLinkedRef.current = [];
+    setFailure(null);
     // Audit fix M2: refuse to save if the schema changed under us.
     // The form's slugs / required-field map / lookup config are bound
     // to the model state at mount. If an admin edited the model mid-form
     // we'd silently write to a stale slug or to a field that no longer
     // exists. Tell the user to reload before proceeding.
     if (modelUpdatedAtSnapshot && model.updated_at && model.updated_at !== modelUpdatedAtSnapshot) {
-      addToast(
+      fail(
         isAr
           ? 'تم تعديل بنية النموذج أثناء فتح هذه الصفحة. حدّث الصفحة قبل الحفظ لتجنّب فقدان البيانات.'
-          : 'The model schema changed while this form was open. Reload before saving to avoid losing data.',
-        'error',
-      );
+          : 'The model schema changed while this form was open. Reload before saving to avoid losing data.');
       return false;
     }
     // Summary models: refuse to save an EXISTING record until the heavy
@@ -1081,12 +1097,10 @@ function GenericRecordFormPage() {
     // drop description / image_urls / video_urls / etc. Block until detail
     // resolves (it fetches on open and lands within ~one round-trip).
     if (!isNew && isSummary && (summaryLoading || !summaryDetail)) {
-      addToast(
+      fail(
         isAr
           ? 'لا تزال تفاصيل السجل قيد التحميل — انتظر لحظة قبل الحفظ لتجنّب فقدان الحقول.'
-          : 'Record details are still loading — wait a moment before saving to avoid losing fields.',
-        'info',
-      );
+          : 'Record details are still loading — wait a moment before saving to avoid losing fields.');
       return false;
     }
     // 1. Validate required fields on this record (skip derived mirror fields).
@@ -1096,7 +1110,7 @@ function GenericRecordFormPage() {
     if (model.name === 'units') {
       const error = componentCountError(formData.unit_component_counts,
         allFields.find(field => field.name === 'unit_components')?.options?.map(option => option.value) ?? [], isAr);
-      if (error) { addToast(error, 'error'); return false; }
+      if (error) { fail(error); return false; }
     }
     // A required lookup that a save-time deferred create will fill (phone →
     // client_id) counts as satisfied — otherwise a phone-first appointment for
@@ -1125,7 +1139,7 @@ function GenericRecordFormPage() {
 
     if (missing.length > 0) {
       const label = isAr ? missing[0]!.label_ar : missing[0]!.label_en;
-      addToast(`${isAr ? 'الحقل مطلوب: ' : 'Required field: '}${label}`, 'error');
+      fail(`${isAr ? 'الحقل مطلوب: ' : 'Required field: '}${label}`);
       return false;
     }
 
@@ -1151,7 +1165,7 @@ function GenericRecordFormPage() {
       });
       if (missingMirror.length > 0) {
         const label = isAr ? missingMirror[0]!.label_ar : missingMirror[0]!.label_en;
-        addToast(`${isAr ? 'الحقل مطلوب في السجل المرتبط: ' : 'Required field on linked record: '}${label}`, 'error');
+        fail(`${isAr ? 'الحقل مطلوب في السجل المرتبط: ' : 'Required field on linked record: '}${label}`);
         return false;
       }
     }
@@ -1182,7 +1196,7 @@ function GenericRecordFormPage() {
           });
           if (missingOverlay.length > 0) {
             const label = isAr ? missingOverlay[0]!.label_ar : missingOverlay[0]!.label_en;
-            addToast(`${isAr ? 'الحقل مطلوب في السجل المرتبط: ' : 'Required field on linked record: '}${label}`, 'error');
+            fail(`${isAr ? 'الحقل مطلوب في السجل المرتبط: ' : 'Required field on linked record: '}${label}`);
             return false;
           }
         }
@@ -1229,7 +1243,7 @@ function GenericRecordFormPage() {
         }
       }
       if (!hostModelId || !target) {
-        addToast(isAr ? 'تعذّر حفظ السجل المرتبط: تم حذفه.' : 'Could not save linked record: it was deleted.', 'error');
+        fail(isAr ? 'تعذّر حفظ السجل المرتبط: تم حذفه.' : 'Could not save linked record: it was deleted.');
         return false;
       }
       const updatedTarget = {
@@ -1245,7 +1259,7 @@ function GenericRecordFormPage() {
         expectedVersion: targetExpectedVersion,
       });
       if (targetResult.status === 'conflict') {
-        addToast(saveConflictText(targetResult, isAr, true), 'error');
+        fail(saveConflictText(targetResult, isAr, true));
         return false;
       }
       // `queued` is OK: the local state still reflects the user's
@@ -1272,7 +1286,7 @@ function GenericRecordFormPage() {
       // it in this Save exists, so the form keeps its link (the next Save uses it, no second
       // create) and the message names it.
       if (Object.keys(linkedPatch).length > 0) setFormData((prev) => ({ ...prev, ...linkedPatch }));
-      addToast(linkedCreateFailureText(linkedFailure, createdLinked, isAr), 'error');
+      fail(linkedCreateFailureText(linkedFailure, createdLinked, isAr));
       return false;
     }
     if (Object.keys(linkedPatch).length > 0) {
@@ -1298,14 +1312,12 @@ function GenericRecordFormPage() {
             const field = allFields.find((f) => f.name === name);
             return field ? (isAr ? field.label_ar : field.label_en) : name;
           }).join('، ');
-          addToast(
+          fail(
             (isAr
               ? `عدّل مستخدم آخر نفس الحقول (${labels}) أثناء فتح السجل — حدّث الصفحة لمشاهدة التغييرات قبل الحفظ.`
               : `Another user changed the same fields (${labels}) while this record was open — reload to see their changes before saving.`)
               // A linked record this Save created exists and stays linked in the form.
-              + linkedCreatedClause(createdLinked, isAr),
-            'error',
-          );
+              + linkedCreatedClause(createdLinked, isAr));
           return false;
         }
         saveData = rebased.data;
@@ -1330,7 +1342,7 @@ function GenericRecordFormPage() {
       // person's language; only a version conflict speaks of another user's edit. A linked record
       // this Save created (a new client from the typed phone) exists, stays linked in the form for
       // the next Save, and is named, since its "created" popup comes only after a saved record.
-      addToast(saveConflictText(result, isAr) + linkedCreatedClause(createdLinked, isAr), 'error');
+      fail(saveConflictText(result, isAr) + linkedCreatedClause(createdLinked, isAr));
       return false;
     }
     setIsDirty(false);
@@ -1346,6 +1358,8 @@ function GenericRecordFormPage() {
     // they can show the "new client created" popup and defer the post-save
     // navigation until the user dismisses it.
     justCreatedLinkedRef.current = createdLinked;
+    // A saved record shows «تم الحفظ» on the Save button (P5.1); a queued one is not visible anywhere yet, so it is
+    // said (P5.5).
     if (result.status === 'queued') {
       addToast(
         isAr
@@ -1353,8 +1367,6 @@ function GenericRecordFormPage() {
           : 'Saved locally — will sync to the server when the connection is back.',
         'info',
       );
-    } else {
-      addToast(t('toast.saved'), 'success');
     }
     return true;
   };
@@ -1366,9 +1378,11 @@ function GenericRecordFormPage() {
   const handleSaveAndExit = async () => {
     const exit = pendingExit;
     const ok = await handleSave();
-    if (!ok) return;
+    // C3: a refused save closes the prompt, so the reason (brought into view on the page) can be read and fixed.
     setPendingExit(null);
-    const runExit = () => (exit ? exit.run() : navigate(exitTarget));
+    if (!ok) return;
+    addToast(t('toast.saved'), 'success');
+    const runExit = () => (exit ? exit.run() : leave({ replace: true }));
     const created = justCreatedLinkedRef.current;
     if (created.length > 0) {
       setNewLinkedNotice({ records: created, onContinue: runExit });
@@ -1409,7 +1423,8 @@ function GenericRecordFormPage() {
       addToast(t('toast.deleted'), 'success');
     }
     setShowDelete(false);
-    navigate(exitTarget);
+    // The deleted record's page is gone, so it never stays behind in the history.
+    leave({ replace: true });
   };
 
   // `site_settings` is a settings-only singleton reached from the Settings
@@ -1466,266 +1481,234 @@ function GenericRecordFormPage() {
     return targets;
   })();
 
-  return (
-    <div>
-      {isSettingsOnly && <BackToSettings />}
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => tryExit(() => navigate(exitTarget))}
-            className="p-2 rounded-lg hover:bg-sand/30 text-charcoal/40 hover:text-charcoal transition-colors"
-          >
-            <ArrowRight size={20} className="rtl:rotate-0 ltr:rotate-180" />
-          </button>
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center"
-            style={{ backgroundColor: `${model.color}15` }}
-          >
-            <Icon size={22} style={{ color: model.color }} />
-          </div>
-          <h1 className="text-xl font-bold text-charcoal">
-            {isNew
-              ? `${t('records.new_record')} — ${isAr ? model.label_ar : model.label_en}`
-              : `${t('records.edit_record')} — ${isAr ? model.label_ar : model.label_en}`}
-          </h1>
-        </div>
-        <div className="flex items-center gap-2">
-          {!isNew && (
-            <>
-              <button
-                type="button"
-                onClick={() => prevId && goToRecord(prevId)}
-                disabled={!prevId}
-                title={t('records.previous_record')}
-                aria-label={t('records.previous_record')}
-                className="p-2 rounded-lg hover:bg-sand/30 text-charcoal/40 hover:text-charcoal transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-charcoal/40"
-              >
-                <ChevronLeft size={20} className="rtl:rotate-180" />
-              </button>
-              <button
-                type="button"
-                onClick={() => nextId && goToRecord(nextId)}
-                disabled={!nextId}
-                title={t('records.next_record')}
-                aria-label={t('records.next_record')}
-                className="p-2 rounded-lg hover:bg-sand/30 text-charcoal/40 hover:text-charcoal transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-charcoal/40"
-              >
-                <ChevronRight size={20} className="rtl:rotate-180" />
-              </button>
-            </>
-          )}
-          {/* Open the record a mirrored section reads from (e.g. Our Projects →
-           *  "Edit Project"). Goes through tryExit so unsaved local edits get
-           *  the Save / Discard / Cancel prompt before leaving. */}
-          {mirrorEditTargets.map((target) => (
-            <Button
-              key={target.key}
-              variant="secondary"
-              onClick={() =>
-                tryExit(() => navigate(target.path))
-              }
-            >
-              <SquarePen size={16} />
-              {target.label}
-            </Button>
-          ))}
-          {model.name === 'all_projects' && existingRecord && serviceOn('/api/research-project') && (
-            <Button
-              variant="secondary"
-              onClick={() => void handleResearchProject()}
-              disabled={isResearching}
-            >
-              <Sparkles size={16} />
-              {isResearching ? t('records.research_project_running') : t('records.research_project')}
-            </Button>
-          )}
-          {/* User-configured custom buttons attached to this model. Filtered
-           *  to those that opted into the record_form location, aren't
-           *  disabled, AND aren't hidden by the active profile's
-           *  hidden_button_ids deny-list. Hidden on /new (no existingRecord
-           *  to act on). */}
-          {existingRecord && (model.schema.custom_buttons ?? [])
-            .filter((b: CustomButton) => b.enabled !== false && b.locations.includes('record_form') && customButtonOn(b.action.type))
-            .filter((b: CustomButton) => isButtonVisible(currentUserId, users, profiles, b.id, previewProfileId))
-            .map((btn: CustomButton) => {
-              const Icon = resolveLucideIcon(btn.icon);
-              const running = runningButtonId === btn.id;
-              const someoneRunning = runningButtonId !== null;
-              const label = (isAr ? btn.label_ar : btn.label_en) || btn.id;
-              return (
-                <Button
-                  key={btn.id}
-                  variant="secondary"
-                  onClick={() => void handleCustomButtonClick(btn)}
-                  disabled={someoneRunning}
-                  style={btn.color ? { color: btn.color, borderColor: `${btn.color}40` } : undefined}
-                >
-                  {running ? <Loader2 size={16} className="animate-spin" /> : <Icon size={16} />}
-                  {label}
-                </Button>
-              );
-            })}
-          {!isNew && canDelete && (
-            <Button variant="danger" onClick={() => setShowDelete(true)}>
-              <Trash2 size={16} />
-              {t('common.delete')}
-            </Button>
-          )}
-          {!readOnly && (
-          <Button onClick={async () => {
-            const ok = await handleSave();
-            if (!ok) return;
-            const created = justCreatedLinkedRef.current;
-            if (created.length > 0) {
-              // Auto-created a client — show the popup, then navigate on dismiss.
-              setNewLinkedNotice({ records: created, onContinue: () => navigate(exitTarget) });
-            } else {
-              navigate(exitTarget);
-            }
-          }}>
-            <Save size={16} />
-            {t('common.save')}
-          </Button>
-          )}
-        </div>
-      </div>
+  // Lesson 2: back goes exactly where its label says. history.back() only when the page before is that target
+  // (the list that opened this record, with its filters and scroll); otherwise the target opens directly. C1: after
+  // a save or a delete the form's own entry is replaced, so Back never returns to it.
+  const cameFrom = (location.state as { recordsFrom?: unknown } | null)?.recordsFrom;
+  const leave = (options: { replace?: boolean } = {}) => {
+    if (typeof cameFrom === 'string' && cameFrom === exitTarget && canReturn()) {
+      window.history.back();
+      return;
+    }
+    navigate(exitTarget, { replace: options.replace });
+  };
+  const listPath = `/model/${model.name}`;
+  const exitPath = exitTarget.split('?')[0];
+  const modelLabel = isAr ? model.label_ar : model.label_en;
+  const backLabel = isSettingsOnly
+    ? (isAr ? 'الإعدادات' : 'Settings')
+    : exitPath === listPath ? modelLabel : (isAr ? 'رجوع' : 'Back');
+  const Back = backIcon(standardDirection(lang));
+  const title = isNew
+    ? `${t('records.new_record')} — ${modelLabel}`
+    : `${t('records.edit_record')} — ${modelLabel}`;
 
-      {/* Tabs — visible whenever this record references (or IS) a client or an
-        * All Projects record: Form + Client Details and/or Units. */}
-      <RecordTabBar tabs={tabs} active={activeTab} onChange={handleTabChange} />
+  const saveButton = !readOnly ? (
+    <Button
+      fullWidth={narrow}
+      busy={saving}
+      result={savedExit ? 'saved' : undefined}
+      onResultEnd={() => {
+        const exit = savedExit;
+        setSavedExit(null);
+        exit?.();
+      }}
+      onClick={async () => {
+        if (saving || savedExit) return;
+        setSaving(true);
+        let ok = false;
+        try {
+          ok = await handleSave();
+        } finally {
+          setSaving(false);
+        }
+        if (!ok) return;
+        const created = justCreatedLinkedRef.current;
+        if (created.length > 0) {
+          // Auto-created a client — show the popup, then leave on dismiss.
+          setNewLinkedNotice({ records: created, onContinue: () => leave({ replace: true }) });
+        } else {
+          setSavedExit(() => () => leave({ replace: true }));
+        }
+      }}
+    >
+      {t('common.save')}
+    </Button>
+  ) : null;
 
-      {/* When multiple client lookups are populated on a non-clients record,
-        * surface a small switcher chip strip so the user can flip between
-        * them inside the same Client Details tab. */}
-      {activeTab === 'client' && clientCandidateIds.length > 1 && (
-        <div className="flex items-center gap-2 mb-4">
-          <span className="text-xs text-charcoal/50">
-            {isAr ? 'عميل:' : 'Client:'}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {clientCandidateIds.map((cid) => {
-              const r = (records[clientsModelId ?? ''] ?? []).find((rr) => rr.id === cid);
-              const label = (r?.data as Record<string, unknown> | undefined)?.client_name;
-              const displayLabel = (typeof label === 'string' && label.trim()) || cid.slice(0, 8);
-              const selected = activeClientId === cid;
-              return (
-                <button
-                  key={cid}
-                  type="button"
-                  onClick={() => handleClientSwitch(cid)}
-                  className={`text-xs font-bold px-2.5 py-1 rounded-full transition-colors ${
-                    selected
-                      ? 'bg-copper text-cream'
-                      : 'bg-sand/30 text-charcoal/70 hover:bg-sand/50'
-                  }`}
-                >
-                  {displayLabel}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+  const customButtons = existingRecord ? (model.schema.custom_buttons ?? [])
+    .filter((b: CustomButton) => b.enabled !== false && b.locations.includes('record_form') && customButtonOn(b.action.type))
+    .filter((b: CustomButton) => isButtonVisible(currentUserId, users, profiles, b.id, previewProfileId)) : [];
 
-      {/* When multiple All Projects lookups are populated on a record, surface
-        * a switcher chip strip so the user can flip between the linked projects
-        * inside the same Units tab. Mirrors the client chip strip above. */}
-      {activeTab === 'units' && projectCandidateIds.length > 1 && (
-        <div className="flex items-center gap-2 mb-4">
-          <span className="text-xs text-charcoal/50">
-            {isAr ? 'المشروع:' : 'Project:'}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {projectCandidateIds.map((pid) => {
-              const r = (records[allProjectsModelId ?? ''] ?? []).find((rr) => rr.id === pid);
-              const label = (r?.data as Record<string, unknown> | undefined)?.project_name;
-              const displayLabel = (typeof label === 'string' && label.trim()) || pid.slice(0, 8);
-              const selected = activeProjectId === pid;
-              return (
-                <button
-                  key={pid}
-                  type="button"
-                  onClick={() => handleProjectSwitch(pid)}
-                  className={`text-xs font-bold px-2.5 py-1 rounded-full transition-colors ${
-                    selected
-                      ? 'bg-copper text-cream'
-                      : 'bg-sand/30 text-charcoal/70 hover:bg-sand/50'
-                  }`}
-                >
-                  {displayLabel}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'client' && activeClientId ? (
-        <ClientDetailsTabPane clientId={activeClientId} />
-      ) : activeTab === 'units' && activeProjectId ? (
-        <UnitsTabPane projectId={activeProjectId} />
-      ) : activeTab === 'marketing' && activeProjectId ? (
-        <MarketingTabPane projectId={activeProjectId} />
-      ) : activeTab === 'payments' && existingRecord && model ? (
-        <PaymentPlansTabPane record={existingRecord} model={model} />
-      ) : (
-      /* Sections */
-      <div className="space-y-6">
-        {visibleSections.map((section) => (
-          <SectionBlock
-            key={section.id}
-            section={section}
-            formData={formData}
-            onChange={handleFieldChange}
-            currentModel={model}
-            mirrorEdits={mirrorEdits}
-            onMirrorFieldChange={handleMirrorFieldChange}
-            formReadOnly={readOnly}
-            getFieldPermission={resolveFieldPermission}
-            recordId={existingRecord?.id}
+  const actions = (
+    <div className="records-tools">
+      {!isNew && (
+        <>
+          <IconButton
+            label={t('records.previous_record')}
+            icon={lang === 'ar' ? <ChevronRight /> : <ChevronLeft />}
+            disabled={!prevId}
+            onClick={() => prevId && goToRecord(prevId)}
           />
-        ))}
+          <IconButton
+            label={t('records.next_record')}
+            icon={lang === 'ar' ? <ChevronLeft /> : <ChevronRight />}
+            disabled={!nextId}
+            onClick={() => nextId && goToRecord(nextId)}
+          />
+        </>
+      )}
+      {/* Open the record a mirrored section reads from (e.g. Our Projects → "Edit Project"). Goes through tryExit so
+       *  unsaved local edits get the Save / Discard / Cancel prompt before leaving. */}
+      {mirrorEditTargets.map((target) => (
+        <Button key={target.key} tone="secondary" icon={<SquarePen />} onClick={() => tryExit(() => navigate(target.path))}>
+          {target.label}
+        </Button>
+      ))}
+      {model.name === 'all_projects' && existingRecord && serviceOn('/api/research-project') && (
+        <Button tone="secondary" icon={<Sparkles />} busy={isResearching} onClick={() => void handleResearchProject()}>
+          {isResearching ? t('records.research_project_running') : t('records.research_project')}
+        </Button>
+      )}
+      {/* User-configured custom buttons attached to this model: opted into the record_form location, not disabled,
+       *  and not hidden by the active profile's hidden_button_ids deny-list. Hidden on /new (no record to act on). */}
+      {customButtons.map((btn: CustomButton) => {
+        const ButtonIcon = resolveLucideIcon(btn.icon);
+        const running = runningButtonId === btn.id;
+        const label = (isAr ? btn.label_ar : btn.label_en) || btn.id;
+        return (
+          <Button
+            key={btn.id}
+            tone="secondary"
+            busy={running}
+            disabled={runningButtonId !== null && !running}
+            // The Builder's colour marks the icon; the words keep the standard's readable colour.
+            icon={<ButtonIcon style={btn.color ? { color: btn.color } : undefined} />}
+            onClick={() => void handleCustomButtonClick(btn)}
+          >
+            {label}
+          </Button>
+        );
+      })}
+      {!isNew && canDelete && (
+        <Button tone="danger" icon={<Trash2 />} onClick={() => setShowDelete(true)}>
+          {t('common.delete')}
+        </Button>
+      )}
+    </div>
+  );
+
+  const clientSwitcher = activeTab === 'client' && clientCandidateIds.length > 1 && (
+    <div className="records-switcher" role="group" aria-label={isAr ? 'العميل' : 'Client'}>
+      <span className="records-note">{isAr ? 'عميل:' : 'Client:'}</span>
+      {clientCandidateIds.map((cid) => {
+        const r = (records[clientsModelId ?? ''] ?? []).find((rr) => rr.id === cid);
+        const label = (r?.data as Record<string, unknown> | undefined)?.client_name;
+        const displayLabel = (typeof label === 'string' && label.trim()) || cid.slice(0, 8);
+        return (
+          <FilterChip key={cid} pressed={activeClientId === cid} onChange={() => handleClientSwitch(cid)}>
+            {displayLabel}
+          </FilterChip>
+        );
+      })}
+    </div>
+  );
+
+  const projectSwitcher = activeTab === 'units' && projectCandidateIds.length > 1 && (
+    <div className="records-switcher" role="group" aria-label={isAr ? 'المشروع' : 'Project'}>
+      <span className="records-note">{isAr ? 'المشروع:' : 'Project:'}</span>
+      {projectCandidateIds.map((pid) => {
+        const r = (records[allProjectsModelId ?? ''] ?? []).find((rr) => rr.id === pid);
+        const label = (r?.data as Record<string, unknown> | undefined)?.project_name;
+        const displayLabel = (typeof label === 'string' && label.trim()) || pid.slice(0, 8);
+        return (
+          <FilterChip key={pid} pressed={activeProjectId === pid} onChange={() => handleProjectSwitch(pid)}>
+            {displayLabel}
+          </FilterChip>
+        );
+      })}
+    </div>
+  );
+
+  const formBody = (
+    <div className="records-form-sections">
+      {visibleSections.map((section) => (
+        <SectionBlock
+          key={section.id}
+          section={section}
+          formData={formData}
+          onChange={handleFieldChange}
+          currentModel={model}
+          mirrorEdits={mirrorEdits}
+          onMirrorFieldChange={handleMirrorFieldChange}
+          formReadOnly={readOnly}
+          getFieldPermission={resolveFieldPermission}
+          recordId={existingRecord?.id}
+        />
+      ))}
+    </div>
+  );
+
+  const tabContent = (id: string) => (
+    id === 'client' && activeClientId ? <>{clientSwitcher}<ClientDetailsTabPane clientId={activeClientId} /></>
+      : id === 'units' && activeProjectId ? <>{projectSwitcher}<UnitsTabPane projectId={activeProjectId} /></>
+        : id === 'marketing' && activeProjectId ? <MarketingTabPane projectId={activeProjectId} />
+          : id === 'payments' && existingRecord ? <PaymentPlansTabPane record={existingRecord} model={model} />
+            : formBody
+  );
+
+  return (
+    <div className={`records-screen${narrow ? ' records-screen--phone' : ''}`} dir={standardDirection(lang)} data-record-form={model.name}>
+      {isSettingsOnly && <BackToSettings />}
+      <div>
+        <Button tone="quiet" icon={<Back />} onClick={() => tryExit(() => leave())}>{backLabel}</Button>
       </div>
+      <PageTop
+        title={title}
+        phone={narrow}
+        breadcrumb={[
+          { label: backLabel, href: exitTarget, onClick: () => tryExit(() => leave()) },
+          { label: isNew ? t('records.new_record') : t('records.edit_record') },
+        ]}
+        action={!narrow ? saveButton : undefined}
+      />
+      {actions}
+
+      {failure && (
+        <FailureInView failure={failure} onClose={() => setFailure(null)} />
       )}
 
-      {/* Files on this record.
-        *
-        * Phase 3 · B6 replaces the Phase 1 "Linked documents" list with the
-        * unified RecordFilesPanel, which reads the file_links PROJECTION —
-        * so it shows files arriving from a record field, the legacy attachment
-        * column, a manual link and a marketing asset in ONE list, grouped by
-        * what each file is to this record.
-        *
-        * Behind a flag, and the flag IS the batch's rollback boundary: off
-        * returns the record form to exactly the list it renders today. Links
-        * already written stay valid and keep syncing either way — they live in
-        * `document_links` and Phase 2 converges them regardless of which panel
-        * is on screen. */}
-      {model && existingRecord?.id && (
+      {/* Tabs — whenever this record references (or IS) a client or an All Projects record, or has payment plans. */}
+      {tabs.length > 1 ? (
+        <Tabs
+          label={isAr ? 'أقسام السجل' : 'Record sections'}
+          items={tabs.map((tab) => ({ key: tab.id, label: isAr ? tab.label_ar : tab.label_en, content: tabContent(tab.id) }))}
+          selectedKey={activeTab}
+          onChange={handleTabChange}
+        />
+      ) : formBody}
+
+      {/* Files on this record: the unified RecordFilesPanel (file_links projection) when its flag is on, else the
+        * Phase 1 "Linked documents" list. */}
+      {existingRecord?.id && (
         recordFilesEnabled()
           ? <RecordFilesPanel modelId={model.id} recordId={existingRecord.id} />
           : <LinkedDocumentsPanel modelId={model.id} recordId={existingRecord.id} />
       )}
 
-      {/* Generate branded PDFs from bound document templates (reservations,
-        * offers, …). Renders nothing when the model has no templates. */}
-      {model && existingRecord?.id && (
+      {/* Generate branded PDFs from bound document templates (reservations, offers, …). Nothing without templates. */}
+      {existingRecord?.id && (
         <RecordDocumentsPanel modelId={model.id} recordId={existingRecord.id} />
       )}
 
-      {/* Marketing acquisition/source timeline — where an ad-sourced client came
-        * from, resolved live through the Ad. Renders nothing on every other model
-        * and when the client has no recorded acquisition. */}
-      {model && existingRecord?.id && (
+      {/* Marketing acquisition/source timeline. Renders nothing on every other model. */}
+      {existingRecord?.id && (
         <ClientAcquisitionPanel modelId={model.id} recordId={existingRecord.id} />
       )}
 
-      {/* On-demand English translation of a market listing's Arabic
-        * title/description (title_en/description_en). Renders nothing on every
-        * other model. onTranslated pushes the result into formData so the
-        * read-only English fields update and a later save can't null them. */}
-      {model && existingRecord?.id && (
+      {/* On-demand English translation of a market listing's Arabic title/description. onTranslated pushes the
+        * result into formData so the read-only English fields update and a later save can't null them. */}
+      {existingRecord?.id && (
         <TranslateListingPanel
           modelId={model.id}
           recordId={existingRecord.id}
@@ -1733,21 +1716,18 @@ function GenericRecordFormPage() {
         />
       )}
 
-      {/* Generate a reusable WhatsApp message (AI text + text-removed photos)
-        * for a market listing. Renders nothing on every other model. */}
-      {model && existingRecord?.id && (
+      {/* A reusable WhatsApp message (AI text + text-removed photos) for a market listing. */}
+      {existingRecord?.id && (
         <ListingMessagePanel modelId={model.id} recordId={existingRecord.id} />
       )}
 
-      {/* Fetch the advertiser's phone from the official REGA registry (Browserbase)
-        * and open an in-app WhatsApp chat. Renders nothing on every other model. */}
-      {model && existingRecord?.id && (
+      {/* Fetch the advertiser's phone from the official REGA registry and open an in-app WhatsApp chat. */}
+      {existingRecord?.id && (
         <ContactAdvertiserPanel modelId={model.id} recordId={existingRecord.id} />
       )}
 
-      {/* On an advertiser record, list every market listing linked to it
-        * (reverse lookup on the `advertiser` field). */}
-      {model?.name === 'advertisers' && existingRecord?.id && !MARKET_LISTINGS_ARCHIVED && (
+      {/* On an advertiser record, list every market listing linked to it (reverse lookup on `advertiser`). */}
+      {model.name === 'advertisers' && existingRecord?.id && !MARKET_LISTINGS_ARCHIVED && (
         <div className="mt-6">
           <RelatedRecordsPanel
             recordId={existingRecord.id}
@@ -1758,11 +1738,15 @@ function GenericRecordFormPage() {
         </div>
       )}
 
-      {/* Call history is no longer a bottom-of-form fallback on every model
-        * with a phone field. It only renders when a model explicitly opts in
-        * by adding a `call_history` field in the Builder — which the clients
-        * model does in its dedicated Calls section. Projects and other models
-        * that happen to carry a phone field don't show calls anymore. */}
+      {narrow && saveButton && (
+        <>
+          {/* Keeps the last field clear of the fixed save bar (lesson 7). */}
+          <div aria-hidden="true" className="records-phone-spacer" />
+          <div className="standard-frame__bottom">
+            <div className="standard-frame__phone-action">{saveButton}</div>
+          </div>
+        </>
+      )}
 
       {/* Record-form modal triggered by create_record / find_or_create_record buttons */}
       {recordModal && (
@@ -1774,8 +1758,7 @@ function GenericRecordFormPage() {
         />
       )}
 
-      {/* Duplicate-check warning — a NEW record's duplicate_check_field value
-        * (e.g. phone) already exists. Two ways out, never a silent dup. */}
+      {/* Duplicate-check warning — a NEW record's duplicate_check_field value (e.g. phone) already exists. */}
       {duplicateMatch && (
         <DuplicateWarningModal
           model={model}
@@ -1787,50 +1770,34 @@ function GenericRecordFormPage() {
             // The new draft is intentionally abandoned for the existing record,
             // so clear the dirty flag to skip the unsaved-changes guard.
             setIsDirty(false);
-            navigate(`/model/${model.name}/${target}`);
+            navigate(`/model/${model.name}/${target}`, { replace: isNew });
           }}
         />
       )}
 
-      {/* find_or_create match → choose: open the existing record, or create a new
-        * one (still prefilled from this record). Lets "Register a visit" log a
-        * fresh visit even when the client already has a prior one. */}
-      <Modal
+      {/* find_or_create match → open the existing record, or create a new one (still prefilled from this record). */}
+      <Overlay
         open={findCreatePrompt !== null}
         onClose={() => setFindCreatePrompt(null)}
         title={t('records.find_or_create_title')}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setFindCreatePrompt(null)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (!findCreatePrompt) return;
-                setRecordModal({ modelId: findCreatePrompt.modelId, recordId: findCreatePrompt.foundId });
-                setFindCreatePrompt(null);
-              }}
-            >
-              {t('records.find_or_create_open_existing')}
-            </Button>
-            <Button
-              onClick={() => {
-                if (!findCreatePrompt) return;
-                setRecordModal({
-                  modelId: findCreatePrompt.modelId,
-                  recordId: null,
-                  prefill: findCreatePrompt.prefill,
-                });
-                setFindCreatePrompt(null);
-              }}
-            >
-              {t('records.find_or_create_make_new')}
-            </Button>
-          </>
-        }
+        primary={{
+          label: t('records.find_or_create_make_new'),
+          onClick: () => {
+            if (!findCreatePrompt) return;
+            setRecordModal({ modelId: findCreatePrompt.modelId, recordId: null, prefill: findCreatePrompt.prefill });
+            setFindCreatePrompt(null);
+          },
+        }}
+        secondary={{
+          label: t('records.find_or_create_open_existing'),
+          onClick: () => {
+            if (!findCreatePrompt) return;
+            setRecordModal({ modelId: findCreatePrompt.modelId, recordId: findCreatePrompt.foundId });
+            setFindCreatePrompt(null);
+          },
+        }}
       >
-        <p className="text-charcoal">
+        <p className="records-note">
           {t('records.find_or_create_body', {
             model: (() => {
               const tm = models.find((m) => m.id === findCreatePrompt?.modelId);
@@ -1838,93 +1805,52 @@ function GenericRecordFormPage() {
             })(),
           })}
         </p>
-      </Modal>
+      </Overlay>
 
-      {/* Delete modal */}
-      <Modal
+      {/* Deleting cannot be undone: deleteRecord removes the row and leaves other records' links to it empty. */}
+      <ConfirmAction
         open={showDelete}
         onClose={() => setShowDelete(false)}
         title={t('records.delete_record')}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setShowDelete(false)}>{t('common.cancel')}</Button>
-            <Button variant="danger" onClick={handleDelete}>
-              <Trash2 size={14} />
-              {t('common.delete')}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-charcoal">{t('records.delete_confirm')}</p>
-      </Modal>
+        consequence={isAr
+          ? 'يُحذف السجل نهائياً ولا يمكن التراجع. الحقول التي تشير إليه في سجلات أخرى تبقى بلا قيمة.'
+          : 'The record is deleted for good and cannot be undone. Fields in other records that point to it are left empty.'}
+        actionLabel={isAr ? 'حذف السجل نهائياً' : 'Delete the record for good'}
+        onConfirm={handleDelete}
+      />
 
-      {/* Unsaved-changes guard — fires whenever the user tries to leave a
-        * dirty form via the back button or prev/next nav. Three options:
-        * Save & Exit (saves then completes the navigation), Discard & Exit
-        * (navigates without saving), Cancel (stays). Closing via the X or
-        * backdrop is treated the same as Cancel. */}
-      <Modal
+      {/* Unsaved-changes guard — leaving a dirty form by back, a breadcrumb or prev/next. Save & Exit saves then
+        * completes the navigation; Discard & Exit navigates without saving; closing stays. */}
+      <Overlay
         open={pendingExit !== null}
         onClose={() => setPendingExit(null)}
         title={t('records.unsaved_changes_title')}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setPendingExit(null)}>
-              {t('common.cancel')}
-            </Button>
-            <Button variant="danger" onClick={handleDiscardAndExit}>
-              {t('records.discard_and_exit')}
-            </Button>
-            <Button onClick={() => void handleSaveAndExit()}>
-              <Save size={16} />
-              {t('records.save_and_exit')}
-            </Button>
-          </>
-        }
+        primary={{ label: t('records.save_and_exit'), onClick: handleSaveAndExit }}
+        secondary={{ label: t('records.discard_and_exit'), onClick: handleDiscardAndExit }}
       >
-        <p className="text-charcoal">{t('records.unsaved_changes_message')}</p>
-      </Modal>
+        <p className="records-note">{t('records.unsaved_changes_message')}</p>
+      </Overlay>
 
-      {/* New-client notice — shown after a save that auto-created a client from
-        * a phone-first appointment (no existing client matched the typed phone).
-        * Continue runs the deferred navigation; View Client opens the client.
-        * The same mechanism backs the visits model, so the copy is client-
-        * oriented (both current consumers create a client). */}
-      <Modal
+      {/* New-client notice — shown after a save that auto-created a client from a typed phone with no matching
+        * client. Continue runs the deferred navigation; View Client opens the client. */}
+      <Overlay
         open={newLinkedNotice !== null}
         onClose={dismissNewLinkedNotice}
         title={isAr ? 'تم إنشاء عميل جديد' : 'New client created'}
-        footer={
-          <>
-            {newLinkedNotice?.records.length === 1 && (
-              <Button variant="secondary" onClick={viewNewLinked}>
-                <Users size={16} />
-                {isAr ? 'عرض العميل' : 'View Client'}
-              </Button>
-            )}
-            <Button onClick={dismissNewLinkedNotice}>
-              {isAr ? 'متابعة' : 'Continue'}
-            </Button>
-          </>
-        }
+        primary={{ label: isAr ? 'متابعة' : 'Continue', onClick: dismissNewLinkedNotice }}
+        secondary={newLinkedNotice?.records.length === 1 ? { label: isAr ? 'عرض العميل' : 'View Client', onClick: viewNewLinked } : undefined}
       >
-        <p className="text-charcoal">
+        <p className="records-note">
           {isAr
             ? 'لم يكن هناك عميل بهذا الرقم، فتم إنشاء عميل جديد تلقائيًا وربطه بهذا السجل.'
             : 'No client matched this number, so a new client was created automatically and linked to this record.'}
         </p>
-        <div className="mt-3 space-y-1">
+        <div className="mt-3 flex flex-col gap-1">
           {newLinkedNotice?.records.map((c) => (
-            <div
-              key={c.id}
-              dir="auto"
-              className="rounded-xl bg-sand/20 px-4 py-2 text-sm font-bold text-charcoal"
-            >
-              {c.label}
-            </div>
+            <div key={c.id} dir="auto" className="records-readonly">{c.label}</div>
           ))}
         </div>
-      </Modal>
+      </Overlay>
     </div>
   );
 }

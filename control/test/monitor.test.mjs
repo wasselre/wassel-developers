@@ -188,7 +188,7 @@ describe('fleet monitor run', () => {
     expect(state.marked).toHaveLength(1);
   });
 
-  it('marks email success with WhatsApp failed and retries only WhatsApp after four hours', async () => {
+  it('marks email success with WhatsApp failed, then repeats on every channel after four hours', async () => {
     const { state, deps, run } = harness();
     state.readings['synthetic-one'].roles.failed = 1;
     const sendEmail = vi.fn(async () => ({ id: 'synthetic-id' }));
@@ -218,9 +218,35 @@ describe('fleet monitor run', () => {
     state.now = new Date('2026-11-12T16:01:00Z');
     await run();
     expect(sendWhatsApp).toHaveBeenCalledTimes(1);
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    // The 4-hour repeat goes to every channel, so the urgent email is repeated too (BW2-16).
+    expect(sendEmail).toHaveBeenCalledTimes(2);
     expect(state.delivered.at(-1).detail.failedChannels).toEqual(['whatsApp']);
     expect(state.alerts.get('synthetic-one:role_check_failed').detail.failedChannels).toBeUndefined();
+  });
+
+  it('keeps repeating the urgent email every four hours while WhatsApp keeps failing (BW2-16)', async () => {
+    const { state, deps, run } = harness();
+    state.readings['synthetic-one'].roles.failed = 1;
+    const sendEmail = vi.fn(async () => ({ id: 'synthetic-id' }));
+    deps.deliver.mockImplementation(async (alert) => {
+      state.delivered.push(alert);
+      return deliver(alert, {
+        sendEmail, sendWhatsApp: null,
+        settings: {
+          alert_email_enabled: 'on', alert_email_from: 'fleet@example.test', alert_email_to: 'ops@example.test',
+          alert_whatsapp_enabled: 'on',
+        },
+        now: () => state.now,
+        log: () => {},
+      });
+    });
+    for (const time of ['2026-11-12T12:00:00Z', '2026-11-12T12:15:00Z', '2026-11-12T16:01:00Z', '2026-11-12T16:16:00Z', '2026-11-12T20:02:00Z']) {
+      state.now = new Date(time);
+      await run();
+    }
+    // Sent at 12:00, repeated at 16:01 and 20:02; nothing in between.
+    expect(sendEmail).toHaveBeenCalledTimes(3);
+    expect(state.alerts.get('synthetic-one:role_check_failed').detail.failedChannels).toEqual(['whatsApp']);
   });
 
   it('a held alert remains due and is not marked sent', async () => {

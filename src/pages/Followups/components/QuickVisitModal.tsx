@@ -2,25 +2,105 @@
 // reports they visited: date, project, and result (the visit rating). Creates a
 // `visits` record via saveRecord (which fires the Visit → After-Visit workflow the
 // same as the full form), linked back to this follow-up via source_followup_id.
+//
+// Drawn with the design standard (L5, P3): a bottom sheet on a phone, a centred card on a computer, one main
+// button «حفظ الزيارة», «إلغاء» beside it, errors under their box or in a banner inside the pop-up.
 
 import { useMemo, useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import { MapPin, Loader2 } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { Building2 } from 'lucide-react';
 import DynamicField from '@/pages/Records/components/DynamicField';
-import ClientSearch, { type PickedToolClient } from '@/pages/Sales/components/ClientSearch';
-import { useProjectUnitsPicker, ProjectUnitsSummaryButton } from '@/pages/Records/components/ProjectUnitsPicker';
+import { useProjectUnitsPicker } from '@/pages/Records/components/ProjectUnitsPicker';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord, ModelField } from '@/types';
 import { riyadhNowWithOffset, withRiyadhOffset } from '@/lib/time/riyadhInput';
-import { normalizePhone } from '@/lib/phone';
+import { normalizePhone, splitPhone } from '@/lib/phone';
 import { saveRefusalReason } from '@/lib/parties/errors';
 import { phoneFieldSlugs, resolveClientLink } from '@/lib/haberchat/normalize';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { ChoiceCards, PhoneField, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { PickerTrigger } from '@/components/ui/standard/PickerPanel';
+import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
+import { phone as formatPhone } from '@/components/ui/standard/format';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
 
-// Project visited (+ units) is one control (ProjectUnitsSummaryButton → the
-// chat's Projects & Units browser, Our Projects only); then date · result (the
-// `visit_result` dropdown — Interested / Considering / Not interested / Reserved).
+// Project visited (+ units) is one control (the chat's Projects & Units browser, Our Projects only); then
+// date · result (the `visit_result` choices — Interested / Considering / Not interested / Reserved).
 const VISIT_FIELDS = ['scheduled_datetime', 'visit_result'] as const;
+/** Up to seven choices are buttons; more open a search picker (P4.1, P4.2). */
+const MAX_BUTTONS = 7;
+
+const TEXT = {
+  ar: {
+    title: 'تسجيل زيارة',
+    client: 'العميل',
+    existing: 'عميل موجود',
+    newClient: 'عميل جديد',
+    clientSearch: 'اكتب اسم العميل أو رقم جواله',
+    unnamed: 'عميل بلا اسم',
+    pickClient: 'اختر العميل أولاً',
+    clientName: 'اسم العميل',
+    clientNameError: 'اكتب اسم العميل',
+    mobile: 'رقم الجوال',
+    mobileError: 'اكتب رقم جوال العميل',
+    existingFor: (name: string) => <>هذا الرقم لعميل موجود: <bdi>{name}</bdi> — ستُسجَّل الزيارة عليه.</>,
+    createdWith: 'يُنشأ العميل مع الزيارة، بلا مكالمة أولى: الزيارة نفسها تُنشئ مكالمة ما بعد الزيارة.',
+    project: 'المشروع والوحدات',
+    chooseProject: 'اختيار المشروع والوحدات',
+    noUnits: 'لم تُحدَّد وحدات',
+    projectRequired: 'اختر المشروع الذي تمت زيارته',
+    save: 'حفظ الزيارة',
+    cancel: 'إلغاء',
+    clientRefused: (reason: string) => `لم يُنشأ العميل: ${reason}`,
+    clientQueued: 'لم يُنشأ العميل — أعد المحاولة',
+    visitRefused: (reason: string) => `لم تُحفظ الزيارة: ${reason}`,
+    visitQueued: 'لم تُحفظ الزيارة — أعد المحاولة',
+    createdAndRecorded: 'تم إنشاء العميل وتسجيل الزيارة',
+    recorded: 'تم تسجيل الزيارة',
+  },
+  en: {
+    title: 'Record a visit',
+    client: 'Client',
+    existing: 'Existing client',
+    newClient: 'New client',
+    clientSearch: 'Type a client name or phone number',
+    unnamed: 'Unnamed client',
+    pickClient: 'Pick the client first',
+    clientName: 'Client name',
+    clientNameError: "Enter the client's name",
+    mobile: 'Mobile number',
+    mobileError: "Enter the client's mobile number",
+    existingFor: (name: string) => <>This number belongs to an existing client: <bdi>{name}</bdi> — the visit is recorded on them.</>,
+    createdWith: 'The client is created with the visit, with no first call: the visit creates the after-visit call.',
+    project: 'Project & units',
+    chooseProject: 'Choose project & units',
+    noUnits: 'No units chosen',
+    projectRequired: 'Choose the project that was visited',
+    save: 'Save visit',
+    cancel: 'Cancel',
+    clientRefused: (reason: string) => `The client was not created: ${reason}`,
+    clientQueued: 'The client was not created — try again',
+    visitRefused: (reason: string) => `The visit was not saved: ${reason}`,
+    visitQueued: 'The visit was not saved — try again',
+    createdAndRecorded: 'Client created and visit recorded',
+    recorded: 'Visit recorded',
+  },
+} as const;
+
+/** A client chosen in the Tools flow. */
+interface PickedClient {
+  id: string;
+  name: string;
+  phone: string | null;
+}
+
+/** The number as the old box read it: at least seven digits typed after the country code (trunk 0 included). */
+function walkInPhone(value: string) {
+  return splitPhone(value).rest.replace(/\D/g, '').length >= 7 ? normalizePhone(value) : null;
+}
 
 interface QuickVisitModalProps {
   clientId: string | null;
@@ -42,10 +122,13 @@ interface QuickVisitModalProps {
 }
 
 export default function QuickVisitModal({ clientId, clientName, phone, salesRep, followupId, onClose, onSaved, pickClient = false, requireProject = false }: QuickVisitModalProps) {
-  const { models, records, saveRecord, addToast, language, currentUserId } = useAppStore();
+  const { models, records, saveRecord, addToast, currentUserId } = useAppStore();
+  const language = useStandardLanguage();
   const isAr = language === 'ar';
+  const t = TEXT[language];
   const visitsModel = models.find((m) => m.name === 'visits');
   const recordId = useMemo(() => uuid(), []);
+  const form = useStandardForm();
 
   const [data, setData] = useState<Record<string, unknown>>(() => {
     const p: Record<string, unknown> = {
@@ -60,14 +143,17 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
     return p;
   });
   const [saving, setSaving] = useState(false);
-  const [picked, setPicked] = useState<PickedToolClient | null>(null);
+  const [picked, setPicked] = useState<PickedClient | null>(null);
+  const [clientError, setClientError] = useState<string>();
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
   // A walk-in who is not a client yet: name + phone; the client is created on save.
   const [newClient, setNewClient] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [createdClientId, setCreatedClientId] = useState<string | null>(null);
   const clientsModel = models.find((m) => m.name === 'clients');
-  const newE164 = normalizePhone(newPhone);
+  const newE164 = walkInPhone(newPhone);
+  const phoneSlugs = useMemo(() => phoneFieldSlugs(clientsModel ?? null), [clientsModel]);
   // The number already belongs to a client the rep can see: the visit goes on that client.
   const existingForPhone = useMemo(() => {
     if (!newClient || !newE164 || !clientsModel) return null;
@@ -75,10 +161,26 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
     const id = resolveClientLink(newE164, list, phoneFieldSlugs(clientsModel));
     return id ? list.find((r) => r.id === id) ?? null : null;
   }, [newClient, newE164, clientsModel, records]);
-  // Tools flow: the chosen client fills the same hidden fields the chat flow
-  // prefills (client link, name, phone).
-  const pickClientRecord = (c: PickedToolClient) => {
+
+  // Tools flow: the clients the person can see (the store is RLS-scoped), found by name or any phone number.
+  const { clientChoices, clientOptions } = useMemo(() => {
+    const choices = new Map<string, PickedClient>();
+    const options: SearchOption[] = [];
+    if (!pickClient || !clientsModel) return { clientChoices: choices, clientOptions: options };
+    for (const r of records[clientsModel.id] ?? []) {
+      const d = r.data as Record<string, unknown>;
+      const numbers = phoneSlugs.map((s) => d[s]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
+      const choice = { id: r.id, name: typeof d.client_name === 'string' ? d.client_name : '', phone: numbers[0] ?? null };
+      choices.set(r.id, choice);
+      options.push({ value: r.id, label: choice.name || t.unnamed, description: choice.phone ? formatPhone(choice.phone) : undefined, keywords: numbers.join(' ') });
+    }
+    return { clientChoices: choices, clientOptions: options };
+  }, [pickClient, clientsModel, records, phoneSlugs, t.unnamed]);
+
+  // The chosen client fills the same hidden fields the chat flow prefills (client link, name, phone).
+  const pickClientRecord = (c: PickedClient) => {
     setPicked(c);
+    setClientError(undefined);
     setData((d) => ({ ...d, client_id: c.id, name: c.name || undefined, phone: c.phone ?? undefined }));
   };
 
@@ -105,151 +207,197 @@ export default function QuickVisitModal({ clientId, clientName, phone, salesRep,
   if (!visitsModel) return null;
 
   const setField = (slug: string, value: unknown) => setData((d) => ({ ...d, [slug]: value }));
+  const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
 
-  const save = async () => {
-    if (requireProject && !data.project_id) {
-      addToast(isAr ? 'اختر المشروع الذي تمت زيارته' : 'Choose the project that was visited', 'error');
-      return;
-    }
-    if (pickClient && !newClient && !picked) {
-      addToast(isAr ? 'اختر العميل أولاً' : 'Pick the client first', 'error');
-      return;
-    }
-    if (pickClient && newClient && (!newName.trim() || !newE164)) {
-      addToast(isAr ? 'اكتب اسم العميل ورقم جواله' : "Enter the client's name and mobile number", 'error');
-      return;
-    }
+  /** True when the visit was saved; false when a box or the save stopped it (the pop-up stays). */
+  const save = async (): Promise<boolean> => {
+    if (saving) return false;
+    if (requireProject && !data.project_id) return false;
+    const missingClient = pickClient && !newClient && !picked;
+    setClientError(missingClient ? t.pickClient : undefined);
+    // Every box shows its error at once (the new client's name and mobile); the first is focused.
+    const boxesValid = form.check();
+    if (missingClient || !boxesValid) return false;
+    if (pickClient && newClient && (!newName.trim() || !newE164)) return false;
     setSaving(true);
-    const now = new Date().toISOString();
-    let visitData: Record<string, unknown> = data;
-    if (pickClient && newClient && clientsModel) {
-      // Existing client by phone, else the client this form already created, else a new one.
-      let clientId = existingForPhone?.id ?? createdClientId;
-      if (!clientId) {
-        const id = crypto.randomUUID();
-        const res = await saveRecord({ id, model_id: clientsModel.id, created_at: now, updated_at: now, data: {
-          client_name: newName.trim(), phone_number: newE164, creation_source: 'walk_in_visit', client_sources: ['walk_in_visit'],
-          // No first call: the visit itself creates the after-visit call.
-          initial_action: 'none', main_project_id: data.project_id ?? null,
-        } }, { expectedVersion: null });
-        if (res.status !== 'saved') {
-          setSaving(false);
-          // A refusal says why in the person's language; the database's own sentence is never shown raw.
-          addToast(res.status === 'conflict'
-            ? (isAr ? `لم يُنشأ العميل: ${saveRefusalReason(res, true)}` : `The client was not created: ${saveRefusalReason(res, false)}`)
-            : (isAr ? 'لم يُنشأ العميل — أعد المحاولة' : 'The client was not created — try again'), 'error');
-          return;
+    try {
+      const now = new Date().toISOString();
+      let visitData: Record<string, unknown> = data;
+      if (pickClient && newClient && clientsModel) {
+        // Existing client by phone, else the client this form already created, else a new one.
+        let linkedId = existingForPhone?.id ?? createdClientId;
+        if (!linkedId) {
+          const id = crypto.randomUUID();
+          const res = await saveRecord({ id, model_id: clientsModel.id, created_at: now, updated_at: now, data: {
+            client_name: newName.trim(), phone_number: newE164, creation_source: 'walk_in_visit', client_sources: ['walk_in_visit'],
+            // No first call: the visit itself creates the after-visit call.
+            initial_action: 'none', main_project_id: data.project_id ?? null,
+          } }, { expectedVersion: null });
+          if (res.status !== 'saved') {
+            // A refusal says why in the person's language; the database's own sentence is never shown raw.
+            fail(res.status === 'conflict' ? t.clientRefused(saveRefusalReason(res, isAr)) : t.clientQueued);
+            return false;
+          }
+          linkedId = id;
+          setCreatedClientId(id);
         }
-        clientId = id;
-        setCreatedClientId(id);
+        const name = existingForPhone ? String(existingForPhone.data.client_name ?? newName.trim()) : newName.trim();
+        visitData = { ...data, client_id: linkedId, name, phone: newE164 };
       }
-      const name = existingForPhone ? String(existingForPhone.data.client_name ?? newName.trim()) : newName.trim();
-      visitData = { ...data, client_id: clientId, name, phone: newE164 };
+      // A picked time has no offset: it is Riyadh time (2026-10-18).
+      const rec: AppRecord = { id: recordId, model_id: visitsModel.id, data: { ...visitData, scheduled_datetime: withRiyadhOffset(visitData.scheduled_datetime) }, created_at: now, updated_at: now };
+      const res = await saveRecord(rec, { expectedVersion: null });
+      // Only a saved visit exists: a queued or refused save is not reported as recorded.
+      if (res.status !== 'saved') {
+        fail(res.status === 'conflict' ? t.visitRefused(saveRefusalReason(res, isAr)) : t.visitQueued);
+        return false;
+      }
+      setFailure(null);
+      // The pop-up closes, so the result is said where the person returns.
+      addToast(pickClient && newClient && !existingForPhone ? t.createdAndRecorded : t.recorded, 'success');
+      onSaved?.(recordId);
+      onClose();
+      return true;
+    } finally {
+      setSaving(false);
     }
-    // A picked time has no offset: it is Riyadh time (2026-10-18).
-    const rec: AppRecord = { id: recordId, model_id: visitsModel.id, data: { ...visitData, scheduled_datetime: withRiyadhOffset(visitData.scheduled_datetime) }, created_at: now, updated_at: now };
-    const res = await saveRecord(rec, { expectedVersion: null });
-    setSaving(false);
-    // Only a saved visit exists: a queued or refused save is not reported as recorded.
-    if (res.status !== 'saved') {
-      addToast(res.status === 'conflict'
-        ? (isAr ? `لم تُحفظ الزيارة: ${saveRefusalReason(res, true)}` : `The visit was not saved: ${saveRefusalReason(res, false)}`)
-        : (isAr ? 'لم تُحفظ الزيارة — أعد المحاولة' : 'The visit was not saved — try again'), 'error');
-      return;
+  };
+
+  const projectName = picker.projectName;
+  const projectValue = projectName
+    ? `${projectName} · ${picker.unitLabels.length > 0 ? picker.unitLabels.join('، ') : t.noUnits}`
+    : '';
+
+  const renderField = (field: ModelField) => {
+    const label = isAr ? field.label_ar : field.label_en;
+    if (field.type === 'datetime') {
+      return (
+        <DateTimePicker
+          key={field.id}
+          label={label}
+          value={typeof data[field.name] === 'string' ? (data[field.name] as string) : ''}
+          onChange={(value) => setField(field.name, value)}
+          // A reported visit has already happened, usually today.
+          allowPast
+          from="06:00"
+          to="23:30"
+        />
+      );
     }
-    addToast(pickClient && newClient && !existingForPhone
-      ? (isAr ? 'تم إنشاء العميل وتسجيل الزيارة' : 'Client created and visit recorded')
-      : (isAr ? 'تم تسجيل الزيارة' : 'Visit recorded'), 'success');
-    onSaved?.(recordId);
-    onClose();
+    if (field.type === 'dropdown' && field.options?.length) {
+      const options = field.options.map((o) => ({ value: o.value, label: isAr ? o.label_ar : o.label_en }));
+      const value = typeof data[field.name] === 'string' ? (data[field.name] as string) : '';
+      return options.length > MAX_BUTTONS ? (
+        <SearchPicker key={field.id} label={label} options={options} value={value} onChange={(next) => setField(field.name, next)} recentKey={`quick-visit-${field.name}`} />
+      ) : (
+        <div key={field.id} className="flex flex-col gap-2">
+          <span className="text-base font-bold text-brand-shade">{label}</span>
+          <ChoiceButtons label={label} options={options} value={value} onChange={(next) => setField(field.name, next)} />
+        </div>
+      );
+    }
+    // A company that changed the field's type keeps its own box.
+    return (
+      <div key={field.id} className="flex flex-col gap-2">
+        <span className="text-base font-bold text-brand-shade">{label}</span>
+        <DynamicField
+          field={field}
+          value={data[field.name]}
+          onChange={(v) => setField(field.name, v)}
+          recordData={data}
+          compact
+          modelId={visitsModel.id}
+          recordId={recordId}
+          onPatch={(patch) => Object.entries(patch).forEach(([k, v]) => setField(k, v))}
+        />
+      </div>
+    );
   };
 
   return (
     <>
-    {!picker.open && (
-    <Modal open onClose={onClose} title={isAr ? 'تسجيل زيارة' : 'Record a visit'} maxWidth="max-w-lg">
-      <div className="space-y-4">
-        {pickClient && (
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-charcoal/60">{isAr ? 'العميل' : 'Client'}</label>
-            <div className="mb-2 flex rounded-lg bg-cream/60 p-1 text-sm" role="tablist">
-              {[false, true].map((isNew) => (
-                <button key={String(isNew)} type="button" role="tab" aria-selected={newClient === isNew} onClick={() => setNewClient(isNew)}
-                  className={`flex-1 rounded-md py-1.5 font-medium transition-colors ${newClient === isNew ? 'bg-white text-copper shadow-xs' : 'text-charcoal/60 hover:text-charcoal'}`}>
-                  {isNew ? (isAr ? 'عميل جديد' : 'New client') : (isAr ? 'عميل موجود' : 'Existing client')}
-                </button>
-              ))}
-            </div>
-            {newClient ? (
-              <div className="space-y-2">
-                <input aria-label={isAr ? 'اسم العميل' : 'Client name'} placeholder={isAr ? 'اسم العميل' : 'Client name'} value={newName}
-                  onChange={(e) => setNewName(e.target.value)} className="form-input w-full" disabled={!!createdClientId} />
-                <input aria-label={isAr ? 'رقم الجوال' : 'Mobile number'} placeholder="05xxxxxxxx" dir="ltr" type="tel" value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)} className="form-input w-full" disabled={!!createdClientId} />
-                {existingForPhone ? (
-                  <p className="text-xs font-semibold text-copper">{isAr
-                    ? `هذا الرقم لعميل موجود: ${String(existingForPhone.data.client_name ?? '')} — ستُسجَّل الزيارة عليه.`
-                    : `This number belongs to an existing client: ${String(existingForPhone.data.client_name ?? '')} — the visit is recorded on them.`}</p>
+      {/* The Projects & Units browser takes the screen while open; the pop-up comes back as it was (P3.6). */}
+      <Overlay
+        open={!picker.open}
+        onClose={onClose}
+        title={t.title}
+        primary={{
+          label: t.save,
+          busy: saving,
+          disabledReason: requireProject && !data.project_id ? t.projectRequired : undefined,
+          onClick: async () => { await save(); },
+        }}
+        secondary={{ label: t.cancel, onClick: onClose }}
+      >
+        <StandardForm form={form} className="flex flex-col gap-4" onSubmit={() => { void save(); }}>
+          <div className="flex flex-col gap-4" dir={standardDirection(language)}>
+            {failure && (
+              <FailureBanner
+                message={failure.message}
+                attempt={failure.attempt}
+                onRetry={async () => { if (!await save()) throw new Error(failure.message); }}
+                onClose={() => setFailure(null)}
+              />
+            )}
+            {pickClient && (
+              <div className="flex flex-col gap-3">
+                <ChoiceCards
+                  label={t.client}
+                  options={[{ value: 'existing', label: t.existing }, { value: 'new', label: t.newClient }]}
+                  value={newClient ? 'new' : 'existing'}
+                  onChange={(value) => { setNewClient(value === 'new'); setClientError(undefined); }}
+                />
+                {newClient ? (
+                  <>
+                    <TextField
+                      label={t.clientName}
+                      value={newName}
+                      onChange={setNewName}
+                      validate={(value) => (value.trim() ? undefined : t.clientNameError)}
+                      disabled={!!createdClientId}
+                      required
+                    />
+                    <PhoneField
+                      label={t.mobile}
+                      value={newPhone}
+                      onChange={setNewPhone}
+                      validate={(value) => (walkInPhone(value) ? undefined : t.mobileError)}
+                      disabled={!!createdClientId}
+                      required
+                    />
+                    <p className={`text-base ${existingForPhone ? 'font-bold text-brand-shade' : 'text-brand-earth'}`}>
+                      {existingForPhone ? t.existingFor(String(existingForPhone.data.client_name ?? '')) : t.createdWith}
+                    </p>
+                  </>
                 ) : (
-                  <p className="text-xs text-charcoal/55">{isAr
-                    ? 'يُنشأ العميل مع الزيارة، بلا مكالمة أولى: الزيارة نفسها تُنشئ مكالمة ما بعد الزيارة.'
-                    : 'The client is created with the visit, with no first call: the visit creates the after-visit call.'}</p>
+                  <div className="flex flex-col gap-1">
+                    <SearchPicker
+                      label={t.client}
+                      options={clientOptions}
+                      value={picked?.id ?? ''}
+                      onChange={(value) => { const c = clientChoices.get(value); if (c) pickClientRecord(c); }}
+                      recentKey="quick-visit-client"
+                      placeholder={t.clientSearch}
+                      searchPlaceholder={t.clientSearch}
+                    />
+                    {clientError && <p className="standard-field__error" role="alert">{clientError}</p>}
+                  </div>
                 )}
               </div>
-            ) : picked ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-sand bg-cream-light px-3 py-2 text-sm">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-semibold text-charcoal">{picked.name || (isAr ? 'عميل بلا اسم' : 'Unnamed client')}</span>
-                  {picked.phone && <span className="shrink-0 text-xs text-charcoal/50" dir="ltr">{picked.phone}</span>}
-                </span>
-                <button type="button" onClick={() => setPicked(null)} className="shrink-0 text-xs font-semibold text-copper hover:underline">
-                  {isAr ? 'تغيير' : 'Change'}
-                </button>
-              </div>
-            ) : (
-              <ClientSearch onPick={pickClientRecord} />
             )}
-          </div>
-        )}
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-charcoal/60">{isAr ? 'المشروع والوحدات' : 'Project & units'}</label>
-          <ProjectUnitsSummaryButton picker={picker} />
-        </div>
-        {fields.map((field) => (
-          <div key={field.id}>
-            <label className="mb-1 block text-xs font-semibold text-charcoal/60">
-              {isAr ? field.label_ar : field.label_en}
-            </label>
-            <DynamicField
-              field={field}
-              value={data[field.name]}
-              onChange={(v) => setField(field.name, v)}
-              recordData={data}
-              compact
-              modelId={visitsModel.id}
-              recordId={recordId}
-              onPatch={(patch) => Object.entries(patch).forEach(([k, v]) => setField(k, v))}
+            <PickerTrigger
+              label={t.project}
+              value={projectValue}
+              placeholder={t.chooseProject}
+              open={picker.open}
+              onClick={picker.openBrowser}
+              icon={<Building2 />}
             />
+            {fields.map(renderField)}
           </div>
-        ))}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-sm font-semibold text-charcoal/70 hover:bg-cream">
-            {isAr ? 'إلغاء' : 'Cancel'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={saving || (requireProject && !data.project_id)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-4 py-2 text-sm font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
-          >
-            {saving ? <Loader2 size={15} className="animate-spin" /> : <MapPin size={15} />}
-            {isAr ? 'حفظ الزيارة' : 'Save visit'}
-          </button>
-        </div>
-      </div>
-    </Modal>
-    )}
-    {picker.browser}
+        </StandardForm>
+      </Overlay>
+      {picker.browser}
     </>
   );
 }

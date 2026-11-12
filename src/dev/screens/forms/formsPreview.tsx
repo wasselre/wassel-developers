@@ -1,0 +1,179 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Button } from '@/components/ui/standard/Button';
+import { backIcon } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { installAccessPreviewRpc } from '@/lib/access/client';
+import { useAccessStore } from '@/lib/access/useAccess';
+import QuickVisitModal from '@/pages/Followups/components/QuickVisitModal';
+import ManualClientPage from '@/pages/Sales/ManualClientPage';
+import { useAppStore } from '@/stores/appStore';
+import type { AppRecord } from '@/types';
+import { buildFormsFixture, type FormsFixtureStatus } from './formsFixture';
+import '@/index.css';
+import '@/lib/i18n';
+import '@/components/ui/standard/tokens.css';
+import '@/dev/designStandardScreensPreview.css';
+
+if (!import.meta.env.DEV) throw new Error('Design standard forms preview is development-only.');
+
+/*
+ * The real «عميل جديد» page (ManualClientPage) and «تسجيل زيارة» pop-up (QuickVisitModal) on sample data.
+ *   ?screen=client|visit                   which screen (client by default)
+ *   ?status=loading|failed|no-access       the client page's other states (a form has no empty state)
+ *   ?from=tools|followup|chat              who opens the visit pop-up (Sales tools, a follow-up, a chat)
+ *   ?save=saved|queued|refuse              what the save answers
+ *   ?projects=many                         more than seven projects, so the project is a search picker
+ *   ?lang=en                               English
+ * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
+ * Each save is kept in window.__formsPreviewSaves for the rendered check.
+ */
+const BASE = '/design-standard-forms-preview.html';
+const params = new URLSearchParams(window.location.search);
+const screen = params.get('screen') === 'visit' ? 'visit' : 'client';
+const statuses: FormsFixtureStatus[] = ['loading', 'failed', 'no-access'];
+const status: FormsFixtureStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
+const from = (['tools', 'followup', 'chat'] as const).find((value) => value === params.get('from')) ?? 'tools';
+const saveMode = (['saved', 'queued', 'refuse'] as const).find((value) => value === params.get('save')) ?? 'saved';
+const language = params.get('lang') === 'en' ? 'en' : 'ar';
+
+const blocked = () => Promise.reject(new Error('The design preview makes no network requests.'));
+const originalFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
+  // Only this dev server's own module files load; the app's API and every other origin are refused.
+  if (url.origin !== window.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return blocked();
+  return originalFetch(input, init);
+};
+window.WebSocket = class {
+  constructor() {
+    throw new Error('The design preview opens no sockets.');
+  }
+} as unknown as typeof WebSocket;
+
+const fixture = buildFormsFixture({ status, manyProjects: params.get('projects') === 'many' });
+installAccessPreviewRpc(async (name) => {
+  if (name === 'app_access_me') return fixture.access;
+  if (name === 'app_modules_me') return [];
+  throw new Error(`The design preview has no ${name}.`);
+});
+useAccessStore.setState({ me: fixture.access, status: 'ready', error: '' });
+
+const saves: AppRecord[] = [];
+(window as unknown as { __formsPreviewSaves: AppRecord[] }).__formsPreviewSaves = saves;
+useAppStore.setState({
+  initialized: fixture.initialized,
+  models: fixture.models,
+  records: fixture.records,
+  users: fixture.users,
+  profiles: fixture.profiles,
+  currentUserId: fixture.currentUserId,
+  previewProfileId: null,
+  language,
+  // The save answers as asked; a saved record joins the store the way the real one does.
+  saveRecord: async (record: AppRecord) => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    saves.push(record);
+    if (saveMode === 'refuse') return { status: 'conflict', kind: 'hard_stop', message: 'Permission required' };
+    if (saveMode === 'queued') return { status: 'queued' };
+    useAppStore.setState((state) => ({ records: { ...state.records, [record.model_id]: [...(state.records[record.model_id] ?? []), record] } }));
+    return { status: 'saved', record };
+  },
+} as never);
+
+/** Stands in for the client page and the work queue the save opens, and the list «رجوع» returns to (F5). */
+function Destination({ kind }: { kind: 'client' | 'queue' | 'list' }) {
+  const navigate = useNavigate();
+  const { id = '' } = useParams();
+  const lang = useStandardLanguage();
+  const isAr = lang === 'ar';
+  const Back = backIcon(standardDirection(lang));
+  const client = useAppStore((state) => {
+    const clients = state.models.find((model) => model.name === 'clients');
+    return clients ? state.records[clients.id]?.find((record) => record.id === id) : undefined;
+  });
+  const title = kind === 'queue' ? (isAr ? 'قائمة العمل' : 'Work queue')
+    : kind === 'list' ? (isAr ? 'عملائي' : 'My Clients')
+      : String(client?.data.client_name ?? (isAr ? 'عميل' : 'Client'));
+  return (
+    <section className="design-screens__destination" aria-labelledby="destination-title" data-destination={kind}>
+      <h1 id="destination-title">{title}</h1>
+      <p>{isAr ? 'هذه الصفحة بديلة في المعاينة فقط.' : 'This page stands in for the real one in the preview.'}</p>
+      <Button icon={<Back />} onClick={() => navigate('/model/clients/new')}>{isAr ? 'عميل جديد آخر' : 'Another new client'}</Button>
+    </section>
+  );
+}
+
+/** Opens the pop-up as its caller does: Sales tools (pick a client), a follow-up (project required) or a chat. */
+function VisitHost() {
+  const lang = useStandardLanguage();
+  const isAr = lang === 'ar';
+  const [open, setOpen] = React.useState(true);
+  const [savedId, setSavedId] = React.useState('');
+  const currentUserId = useAppStore((state) => state.currentUserId);
+  const clients = useAppStore((state) => state.records[state.models.find((m) => m.name === 'clients')?.id ?? ''] ?? []);
+  const followups = useAppStore((state) => state.records[state.models.find((m) => m.name === 'followups')?.id ?? ''] ?? []);
+  const client = clients[0];
+  const followup = followups.find((f) => f.data.client_id === client?.id) ?? followups[0];
+  const props = from === 'tools'
+    ? { pickClient: true, clientId: null, clientName: null, phone: null, salesRep: currentUserId, followupId: null }
+    : from === 'followup'
+      ? { requireProject: true, clientId: client?.id ?? null, clientName: String(client?.data.client_name ?? ''), phone: String(client?.data.phone_number ?? ''), salesRep: currentUserId, followupId: followup?.id ?? null }
+      : { clientId: client?.id ?? null, clientName: String(client?.data.client_name ?? ''), phone: String(client?.data.phone_number ?? ''), salesRep: currentUserId, followupId: null };
+  const where = { tools: isAr ? 'أدوات المبيعات' : 'Sales tools', followup: isAr ? 'متابعة حجز موعد' : 'Booking follow-up', chat: isAr ? 'محادثة' : 'Chat' }[from];
+  return (
+    <section className="design-screens__destination" aria-labelledby="visit-host-title" data-from={from}>
+      <h1 id="visit-host-title">{where}</h1>
+      <p>{isAr ? 'صفحة بديلة تفتح نافذة «تسجيل زيارة» كما تفتحها الشاشة الحقيقية.' : 'A stand-in page that opens «Record a visit» as the real screen does.'}</p>
+      <Button tone="secondary" onClick={() => setOpen(true)}>{isAr ? 'تسجيل زيارة' : 'Record a visit'}</Button>
+      {savedId && <p data-saved-visit={savedId}>{isAr ? 'سُجّلت الزيارة.' : 'The visit was recorded.'}</p>}
+      {open && <QuickVisitModal {...props} onClose={() => setOpen(false)} onSaved={setSavedId} />}
+    </section>
+  );
+}
+
+function Toasts() {
+  const toasts = useAppStore((state) => state.toasts);
+  return (
+    <div role="status" aria-live="polite" className="design-forms__toasts">
+      {toasts.map((toast) => <p key={toast.id} data-toast={toast.type}>{toast.message}</p>)}
+    </div>
+  );
+}
+
+function Preview() {
+  const lang = useStandardLanguage();
+  const narrow = useNarrowScreen();
+  React.useEffect(() => {
+    document.documentElement.dir = standardDirection(lang);
+    document.documentElement.lang = lang;
+  }, [lang]);
+  return (
+    <BrowserRouter basename={BASE}>
+      <div className={`design-screens design-screens--${narrow ? 'phone' : 'computer'}`} dir={standardDirection(lang)} lang={lang} data-screen={screen} data-status={status}>
+        <p className="design-screens__note">
+          {lang === 'ar' ? 'معاينة محلية · بيانات تجريبية · مستشار · لا اتصال بالشبكة' : 'Local preview · sample data · sales rep · no network'}
+        </p>
+        <main className="design-screens__main">
+          {screen === 'visit' ? <><VisitHost /><Toasts /></> : (
+            <>
+              <Routes>
+                <Route path="/model/clients/new" element={<ManualClientPage />} />
+                <Route path="/model/clients/:id" element={<Destination kind="client" />} />
+                <Route path="/sales-workspace/work-queue" element={<Destination kind="queue" />} />
+                <Route path="/sales-workspace/clients" element={<Destination kind="list" />} />
+                <Route path="/model/clients" element={<Destination kind="list" />} />
+                <Route path="*" element={<ManualClientPage />} />
+              </Routes>
+              <Toasts />
+            </>
+          )}
+        </main>
+      </div>
+    </BrowserRouter>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<React.StrictMode><Preview /></React.StrictMode>);

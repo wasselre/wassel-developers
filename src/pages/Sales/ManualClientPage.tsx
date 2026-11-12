@@ -4,38 +4,287 @@ import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { useAppStore } from '@/stores/appStore';
 import { usePermission } from '@/hooks/usePermission';
 import { saveConflictText } from '@/lib/parties/errors';
-import './sales.css';
+import { normalizePhone, splitPhone } from '@/lib/phone';
+import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { FormRow, PhoneField, StandardForm, TextField, useStandardForm } from '@/components/ui/standard/Field';
+import { PageTop } from '@/components/ui/standard/PageTop';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
+import { backIcon } from '@/components/ui/standard/icons';
+import { standardDirection, useStandardLanguage } from '@/components/ui/standard/language';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
+import { useDraft } from '@/components/ui/standard/useDraft';
+
+/**
+ * «عميل جديد»: the few boxes the first step needs (L4.1) — name, phone, the main project and how to start. Routing
+ * assigns the task. What is typed is kept as a draft (L4.4) until the client is saved.
+ */
+
+const TEXT = {
+  ar: {
+    title: 'عميل جديد',
+    clients: 'العملاء',
+    back: 'رجوع',
+    name: 'اسم العميل',
+    nameError: 'اكتب اسم العميل',
+    phone: 'رقم الهاتف',
+    phoneError: 'اكتب رقم هاتف من 8 أرقام على الأقل',
+    project: 'المشروع الرئيسي',
+    projectSearch: 'اسم المشروع',
+    unresolved: 'غير محدد',
+    action: 'الإجراء الأول',
+    actions: { call: 'اتصال أول', whatsapp: 'الرد عبر واتساب', scheduled_call: 'اتصال في موعد محدد', none: 'سجل فقط — بدون مهمة' },
+    when: 'موعد الاتصال — الرياض',
+    whenError: 'اختر موعد الاتصال',
+    whenConfirm: 'تأكيد موعد الاتصال',
+    help: 'اختر البداية المناسبة لهذا العميل. يحدد النظام مسؤول المهمة حسب المشروع والطاقة.',
+    save: 'إنشاء العميل',
+    queued: 'حُفظ محلياً؛ ينتظر المزامنة',
+    noAccess: 'لا تملك صلاحية إنشاء عميل.',
+    loading: 'جارٍ فتح نموذج العميل',
+    failed: 'لم نتمكن من فتح نموذج العميل. أعد المحاولة بعد قليل.',
+  },
+  en: {
+    title: 'New client',
+    clients: 'Clients',
+    back: 'Back',
+    name: 'Client name',
+    nameError: "Enter the client's name",
+    phone: 'Phone number',
+    phoneError: 'Enter a phone number of at least 8 digits',
+    project: 'Main project interest',
+    projectSearch: 'Project name',
+    unresolved: 'Unresolved',
+    action: 'Initial action',
+    actions: { call: 'Initial call', whatsapp: 'Answer in WhatsApp', scheduled_call: 'Scheduled call', none: 'Record only — no task' },
+    when: 'Call time — Riyadh',
+    whenError: 'Choose the call time',
+    whenConfirm: 'Confirm the call time',
+    help: 'Choose the right starting action. Routing assigns the task using project interest and capacity.',
+    save: 'Create client',
+    queued: 'Saved locally; awaiting sync',
+    noAccess: 'Client creation access required.',
+    loading: 'Opening the client form',
+    failed: 'We could not open the client form. Try again in a moment.',
+  },
+} as const;
+
+const ACTIONS = ['call', 'whatsapp', 'scheduled_call', 'none'] as const;
+/** The «غير محدد» choice; saved as no project. */
+const UNRESOLVED = '__unresolved';
+/** Up to seven choices are buttons; more open a search picker (P4.1, P4.2). */
+const MAX_BUTTONS = 7;
+
+export interface ManualClientDraft {
+  name: string;
+  phone: string;
+  project: string;
+  action: string;
+  when: string;
+}
+
+const EMPTY: ManualClientDraft = { name: '', phone: '', project: '', action: 'call', when: '' };
+
+/** The digits typed after the country code, the trunk 0 included, as the old form counted them. */
+function typedDigits(phone: string) {
+  return splitPhone(phone).rest.replace(/\D/g, '').length;
+}
+
 export default function ManualClientPage() {
-    const { models, records, saveRecord, language, addToast } = useAppStore();
-    const model = models.find(m => m.name === 'clients');
-    const canCreate = usePermission(model?.id ?? '', 'create');
-    const isAr = language === 'ar';
-    const navigate = useNavigate();
-    const backTarget = useReturnTarget('clients');
-    const id = useMemo(() => crypto.randomUUID(), []);
-    const projects = models.filter(m => m.name === 'all_projects').flatMap(m => records[m.id] ?? []);
-    const [project, setProject] = useState('');
-    const [name, setName] = useState('');
-    const [phone, setPhone] = useState('');
-    const [action, setAction] = useState('call');
-    const [when, setWhen] = useState('');
-    const [saving, setSaving] = useState(false);
-    const save = async () => { if (!model || !name.trim() || phone.replace(/\D/g, '').length < 8)
-        return; setSaving(true); try {
-        const at = new Date().toISOString();
-        const result = await saveRecord({ id, model_id: model.id, created_at: at, updated_at: at, data: { client_name: name.trim(), phone_number: phone, creation_source: 'manual', main_project_id: project || null, initial_action: action, initial_action_at: when ? new Date(when + '+03:00').toISOString() : null } }, { expectedVersion: null });
-        if (result.status === 'conflict') {
-            addToast(saveConflictText(result, isAr), 'error');
-            return;
-        }
-        addToast(result.status === 'queued' ? (isAr ? 'حُفظ محلياً؛ ينتظر المزامنة' : 'Saved locally; awaiting sync') : (isAr ? 'تم إنشاء العميل' : 'Client created'), 'success');
-        const visible = (useAppStore.getState().records[model.id] ?? []).some(r => r.id === id);
-        navigate(visible ? `/model/clients/${id}` : '/sales-workspace/work-queue');
+  const models = useAppStore((s) => s.models);
+  const records = useAppStore((s) => s.records);
+  const saveRecord = useAppStore((s) => s.saveRecord);
+  const addToast = useAppStore((s) => s.addToast);
+  const initialized = useAppStore((s) => s.initialized);
+  const language = useStandardLanguage();
+  const isAr = language === 'ar';
+  const t = TEXT[language];
+  const narrow = useNarrowScreen();
+  const model = models.find((m) => m.name === 'clients');
+  const canCreate = usePermission(model?.id ?? '', 'create');
+  const navigate = useNavigate();
+  const backTarget = useReturnTarget('clients');
+  const id = useMemo(() => crypto.randomUUID(), []);
+  const projects = useMemo(
+    () => models.filter((m) => m.name === 'all_projects').flatMap((m) => records[m.id] ?? []),
+    [models, records],
+  );
+  const [draft, setDraft, clearDraft] = useDraft<ManualClientDraft>('sales-manual-client', EMPTY);
+  const form = useStandardForm();
+  const [saving, setSaving] = useState(false);
+  // After a save: where to go once «تم الحفظ» has shown, and the values to keep on screen meanwhile.
+  const [saved, setSaved] = useState<{ to: string; values: ManualClientDraft } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const [whenError, setWhenError] = useState<string>();
+  const values = saved?.values ?? draft;
+  const update = <K extends keyof ManualClientDraft>(key: K, value: ManualClientDraft[K]) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+  };
+
+  /** True when the client was saved (or queued); false when the form or the save stopped it. */
+  const save = async (): Promise<boolean> => {
+    if (saving || saved) return false;
+    const whenMissing = draft.action === 'scheduled_call' && !draft.when;
+    setWhenError(whenMissing ? t.whenError : undefined);
+    // G8: every box shows its error at once and the first is focused.
+    if (!form.check() || whenMissing || !model) return false;
+    setSaving(true);
+    try {
+      const at = new Date().toISOString();
+      const typed = draft;
+      const result = await saveRecord({ id, model_id: model.id, created_at: at, updated_at: at, data: {
+        client_name: typed.name.trim(),
+        phone_number: normalizePhone(typed.phone) ?? typed.phone,
+        creation_source: 'manual',
+        main_project_id: typed.project || null,
+        initial_action: typed.action,
+        initial_action_at: typed.when ? new Date(typed.when + '+03:00').toISOString() : null,
+      } }, { expectedVersion: null });
+      if (result.status === 'conflict') {
+        setFailure((current) => ({ message: saveConflictText(result, isAr), attempt: (current?.attempt ?? 0) + 1 }));
+        return false;
+      }
+      setFailure(null);
+      // A queued save is not visible anywhere yet, so it is said (P5.5); a saved one shows on the button (P5.1).
+      if (result.status === 'queued') addToast(t.queued, 'success');
+      const visible = (useAppStore.getState().records[model.id] ?? []).some((r) => r.id === id);
+      setSaved({ to: visible ? `/model/clients/${id}` : '/sales-workspace/work-queue', values: typed });
+      clearDraft();
+      return true;
+    } finally {
+      setSaving(false);
     }
-    finally {
-        setSaving(false);
-    } };
-    if (!model || !canCreate)
-        return <p>{isAr ? 'لا تملك صلاحية إنشاء عميل.' : 'Client creation access required.'}</p>;
-    return <div className="app-sales app-settings" dir={isAr ? 'rtl' : 'ltr'}><button onClick={() => navigate(backTarget)} className="app-secondary">{isAr ? 'رجوع' : 'Back'}</button><h2 className="mt-5 mb-5">{isAr ? 'عميل جديد' : 'New client'}</h2><form className="app-panel max-w-xl" onSubmit={e => { e.preventDefault(); void save(); }}><div className="grid gap-5"><label>{isAr ? 'اسم العميل' : 'Client name'}<input required value={name} onChange={e => setName(e.target.value)}/></label><label>{isAr ? 'رقم الهاتف' : 'Phone number'}<input required dir="ltr" type="tel" value={phone} onChange={e => setPhone(e.target.value)}/></label><label>{isAr ? 'المشروع الرئيسي' : 'Main project interest'}<select value={project} onChange={e => setProject(e.target.value)}><option value="">{isAr ? 'غير محدد' : 'Unresolved'}</option>{projects.map(r => <option key={r.id} value={r.id}>{String(r.data.project_name ?? r.id)}</option>)}</select></label><label>{isAr ? 'الإجراء الأول' : 'Initial action'}<select value={action} onChange={e => setAction(e.target.value)}><option value="call">{isAr ? 'اتصال أول' : 'Initial call'}</option><option value="whatsapp">{isAr ? 'الرد عبر واتساب' : 'Answer in WhatsApp'}</option><option value="scheduled_call">{isAr ? 'اتصال في موعد محدد' : 'Scheduled call'}</option><option value="none">{isAr ? 'سجل فقط — بدون مهمة' : 'Record only — no task'}</option></select></label>{action === 'scheduled_call' && <label>{isAr ? 'موعد الاتصال — الرياض' : 'Call time — Riyadh'}<input required type="datetime-local" value={when} onChange={e => setWhen(e.target.value)}/></label>}<p className="app-muted">{isAr ? 'اختر البداية المناسبة لهذا العميل. يحدد النظام مسؤول المهمة حسب المشروع والطاقة.' : 'Choose the right starting action. Routing assigns the task using project interest and capacity.'}</p><button disabled={saving} className="app-button">{saving ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'إنشاء العميل' : 'Create client')}</button></div></form></div>;
+  };
+
+  const status: ScreenStatus = !initialized ? 'loading'
+    : !model ? 'failed'
+      : !canCreate ? 'no-access'
+        : 'ready';
+  const Back = backIcon(standardDirection(language));
+  const goBack = () => navigate(backTarget);
+
+  const projectChoices = [
+    { value: UNRESOLVED, label: t.unresolved },
+    ...projects.map((r) => ({ value: r.id, label: String(r.data.project_name ?? r.id) })),
+  ];
+  const projectValue = values.project || UNRESOLVED;
+  const chooseProject = (value: string) => update('project', value === UNRESOLVED ? '' : value);
+
+  const saveButton = (
+    <Button
+      fullWidth={narrow}
+      busy={saving}
+      result={saved ? 'saved' : undefined}
+      onResultEnd={() => { if (saved) navigate(saved.to); }}
+      onClick={() => { void save(); }}
+    >
+      {t.save}
+    </Button>
+  );
+
+  return (
+    <div className="mx-auto flex w-full max-w-[960px] flex-col gap-4" dir={standardDirection(language)}>
+      {narrow && (
+        <div>
+          <Button tone="quiet" icon={<Back />} onClick={goBack}>{t.back}</Button>
+        </div>
+      )}
+      <PageTop
+        title={t.title}
+        phone={narrow}
+        breadcrumb={[{ label: t.clients, href: backTarget, onClick: goBack }, { label: t.title }]}
+      />
+      <ScreenState
+        status={status}
+        loading={{ variant: 'form', label: t.loading }}
+        failed={{ message: t.failed, onRetry: () => { window.location.reload(); } }}
+        noAccess={{ message: t.noAccess }}
+      >
+        <div className="flex flex-col gap-4">
+          {failure && (
+            <FailureBanner
+              message={failure.message}
+              attempt={failure.attempt}
+              onRetry={async () => { if (!await save()) throw new Error(failure.message); }}
+              onClose={() => setFailure(null)}
+            />
+          )}
+          <StandardForm form={form} className="flex flex-col gap-6" onSubmit={() => { void save(); }}>
+            <FormRow>
+              <TextField
+                label={t.name}
+                value={values.name}
+                onChange={(value) => update('name', value)}
+                validate={(value) => (value.trim() ? undefined : t.nameError)}
+                autoComplete="name"
+                disabled={Boolean(saved)}
+                required
+              />
+              <PhoneField
+                label={t.phone}
+                value={values.phone}
+                onChange={(value) => update('phone', value)}
+                validate={(value) => (typedDigits(value) >= 8 ? undefined : t.phoneError)}
+                disabled={Boolean(saved)}
+                required
+              />
+            </FormRow>
+            {projectChoices.length > MAX_BUTTONS ? (
+              <SearchPicker
+                label={t.project}
+                options={projectChoices}
+                value={projectValue}
+                onChange={chooseProject}
+                recentKey="sales-manual-client-project"
+                searchPlaceholder={t.projectSearch}
+                disabled={Boolean(saved)}
+              />
+            ) : (
+              <div className="flex flex-col gap-2">
+                <span className="text-base font-bold text-brand-shade">{t.project}</span>
+                <ChoiceButtons label={t.project} options={projectChoices.map((c) => ({ ...c, disabled: Boolean(saved) }))} value={projectValue} onChange={chooseProject} />
+              </div>
+            )}
+            <div className="flex flex-col gap-2">
+              <span className="text-base font-bold text-brand-shade">{t.action}</span>
+              <ChoiceButtons
+                label={t.action}
+                options={ACTIONS.map((value) => ({ value, label: t.actions[value], disabled: Boolean(saved) }))}
+                value={values.action}
+                onChange={(value) => { update('action', value); if (value !== 'scheduled_call') setWhenError(undefined); }}
+              />
+              <p className="text-base text-brand-earth">{t.help}</p>
+            </div>
+            {values.action === 'scheduled_call' && (
+              <div className="flex flex-col gap-1">
+                <DateTimePicker
+                  label={t.when}
+                  value={values.when}
+                  onChange={(value) => { update('when', value); if (value) setWhenError(undefined); }}
+                  from="08:00"
+                  to="23:00"
+                  confirmLabel={t.whenConfirm}
+                  disabled={Boolean(saved)}
+                />
+                {whenError && <p className="standard-field__error" role="alert">{whenError}</p>}
+              </div>
+            )}
+            {!narrow && <div>{saveButton}</div>}
+          </StandardForm>
+        </div>
+      </ScreenState>
+      {narrow && status === 'ready' && (
+        <>
+          {/* Keeps the last box clear of the fixed save bar (L4.3, P1.7). */}
+          <div aria-hidden="true" className="h-[72px]" />
+          <div className="standard-frame__bottom">
+            <div className="standard-frame__phone-action">{saveButton}</div>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }

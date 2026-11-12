@@ -3,7 +3,8 @@ import { Plus, Save } from 'lucide-react';
 import { Button } from '@/components/ui/standard/Button';
 import { FilterChip, StatusChip } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow, type DataStatus } from '@/components/ui/standard/DataList';
-import { ChoiceCards, FormRow, MoneyField, PhoneField, Switch, TextField, Tick } from '@/components/ui/standard/Field';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { ChoiceCards, FormRow, MoneyField, PhoneField, phoneIsComplete, StandardForm, Switch, TextField, Tick, useStandardForm } from '@/components/ui/standard/Field';
 import { ListControls } from '@/components/ui/standard/ListControls';
 import { Num } from '@/components/ui/standard/Num';
 import { StageBar } from '@/components/ui/standard/StageBar';
@@ -11,6 +12,7 @@ import { Tabs } from '@/components/ui/standard/Tabs';
 import { money, moneyShort, phone } from '@/components/ui/standard/format';
 import { useStandardLanguage, type StandardLanguage } from '@/components/ui/standard/language';
 import { useDraft } from '@/components/ui/standard/useDraft';
+import { useListState } from '@/components/ui/standard/useListState';
 import { numberToArabicWords } from '@/components/ui/standard/money';
 import './designStandardBatch3.css';
 
@@ -18,9 +20,9 @@ const wait = (duration: number) => new Promise<void>((resolve) => { window.setTi
 
 const copy = {
   ar: {
-    forms: 'حقول النماذج', name: 'اسم العميل', nameHint: 'الاسم الذي يظهر في قائمة العملاء', nameError: 'أدخل الاسم كي نحفظ العميل', phone: 'رقم الجوال', phoneHint: 'يكتب الرقم بالصيغة 050 000 1234', phoneError: 'أكمل رقم الجوال كي نتمكن من التواصل', budget: 'الميزانية', notes: 'ملاحظات المستشار', notesHint: 'ما الذي يهتم به العميل؟', purchase: 'طريقة الشراء', cash: 'كاش', cashNote: 'دفعة واحدة', bank: 'تمويل بنكي', bankNote: 'عن طريق البنك', installments: 'تقسيط', installmentsNote: 'دفعات مجدولة', reminder: 'تذكير بالموعد', reminderNote: 'إظهار التذكير قبل الموعد بساعة', confirm: 'راجعت البيانات', confirmNote: 'الاسم ورقم الجوال صحيحان', from: 'من', to: 'إلى',
+    forms: 'حقول النماذج', name: 'اسم العميل', nameHint: 'الاسم الذي يظهر في قائمة العملاء', nameError: 'أدخل الاسم كي نحفظ العميل', phone: 'رقم الجوال', phoneHint: 'يكتب الرقم بالصيغة', phoneError: 'أكمل رقم الجوال كي نتمكن من التواصل', budget: 'الميزانية', notes: 'ملاحظات المستشار', notesHint: 'ما الذي يهتم به العميل؟', purchase: 'طريقة الشراء', cash: 'كاش', cashNote: 'دفعة واحدة', bank: 'تمويل بنكي', bankNote: 'عن طريق البنك', installments: 'تقسيط', installmentsNote: 'دفعات مجدولة', reminder: 'تذكير بالموعد', reminderNote: 'إظهار التذكير قبل الموعد بساعة', confirm: 'راجعت البيانات', confirmNote: 'الاسم ورقم الجوال صحيحان', from: 'من', to: 'إلى',
     chips: 'الحالات والمراحل', late: 'لم يُرد', accepted: 'مقبول', waiting: 'بانتظار الرد', quiet: 'مؤرشف', quickLate: 'المتأخرون', currentStage: 'المرحلة الحالية', laterStage: 'ما بعد الحجز',
-    controls: 'البحث وعوامل التصفية', all: 'كل العملاء', mine: 'عملائي اليوم', lateView: 'المتأخرون', search: 'ابحث في العملاء', searchPlaceholder: 'الاسم أو الرقم أو الجوال', hasVisit: 'لديه زيارة', booked: 'حجز',
+    controls: 'البحث وعوامل التصفية', all: 'كل العملاء', mine: 'عملائي اليوم', lateView: 'المتأخرون', advisor: 'المستشار', advisorChoice: 'اختر المستشار', abdullah: 'عبدالله', noura: 'نورة', emptyClients: 'سيظهر عملاؤك هنا عندما يُسند إليك أول عميل.', opening: 'فتحنا نموذج عميل جديد في هذا المثال.', search: 'ابحث في العملاء', searchPlaceholder: 'الاسم أو الرقم أو الجوال', hasVisit: 'لديه زيارة', booked: 'حجز',
     list: 'القائمة المتجاوبة', assign: 'إسناد للمستشار', assigned: 'حُدّث المستشار للصفوف المختارة.', open: 'فتح', opened: 'فُتحت بطاقة العميل في هذا المثال.',
     tabs: 'التبويبات', details: 'التفاصيل', activity: 'النشاط', files: 'الملفات', appointments: 'المواعيد', notesTab: 'الملاحظات', tabContent: 'محتوى قسم', tabLabel: 'أقسام العميل',
     numbers: 'الأرقام والمبالغ', fullMoney: 'المبلغ الكامل', shortMoney: 'المبلغ المختصر', formattedPhone: 'الجوال المنسق', words: 'المبلغ بالكلمات',
@@ -28,9 +30,9 @@ const copy = {
     formTitle: 'إضافة عميل', formIntro: 'البيانات اللازمة للخطوة التالية فقط، وتبقى مسودة على هذا الجهاز.', saveClient: 'حفظ العميل', saved: 'حُفظت بيانات العميل في هذا المثال.', reviewReason: 'أكد مراجعة البيانات قبل الحفظ',
   },
   en: {
-    forms: 'Form fields', name: 'Client name', nameHint: 'The name shown in the client list', nameError: 'Enter a name so the client can be saved', phone: 'Phone number', phoneHint: 'Enter the number as 050 000 1234', phoneError: 'Complete the phone number so we can make contact', budget: 'Budget', notes: 'Advisor notes', notesHint: 'What matters to this client?', purchase: 'Payment method', cash: 'Cash', cashNote: 'One payment', bank: 'Bank financing', bankNote: 'Through a bank', installments: 'Installments', installmentsNote: 'Scheduled payments', reminder: 'Appointment reminder', reminderNote: 'Show a reminder one hour before the visit', confirm: 'I reviewed the details', confirmNote: 'The name and phone number are correct', from: 'From', to: 'To',
+    forms: 'Form fields', name: 'Client name', nameHint: 'The name shown in the client list', nameError: 'Enter a name so the client can be saved', phone: 'Phone number', phoneHint: 'Enter the number as', phoneError: 'Complete the phone number so we can make contact', budget: 'Budget', notes: 'Advisor notes', notesHint: 'What matters to this client?', purchase: 'Payment method', cash: 'Cash', cashNote: 'One payment', bank: 'Bank financing', bankNote: 'Through a bank', installments: 'Installments', installmentsNote: 'Scheduled payments', reminder: 'Appointment reminder', reminderNote: 'Show a reminder one hour before the visit', confirm: 'I reviewed the details', confirmNote: 'The name and phone number are correct', from: 'From', to: 'To',
     chips: 'Status and stages', late: 'No answer', accepted: 'Accepted', waiting: 'Awaiting reply', quiet: 'Archived', quickLate: 'Late', currentStage: 'Current stage', laterStage: 'Beyond booking',
-    controls: 'Search and filters', all: 'All clients', mine: 'My clients today', lateView: 'Late', search: 'Search clients', searchPlaceholder: 'Name, code or phone', hasVisit: 'Has a visit', booked: 'Booked',
+    controls: 'Search and filters', all: 'All clients', mine: 'My clients today', lateView: 'Late', advisor: 'Advisor', advisorChoice: 'Choose the advisor', abdullah: 'Abdullah', noura: 'Noura', emptyClients: 'Your clients will appear here when the first one is assigned to you.', opening: 'A new client form opened in this example.', search: 'Search clients', searchPlaceholder: 'Name, code or phone', hasVisit: 'Has a visit', booked: 'Booked',
     list: 'Responsive list', assign: 'Assign advisor', assigned: 'The advisor was updated for the selected rows.', open: 'Open', opened: 'The client card was opened in this example.',
     tabs: 'Tabs', details: 'Details', activity: 'Activity', files: 'Files', appointments: 'Appointments', notesTab: 'Notes', tabContent: 'Section content', tabLabel: 'Client sections',
     numbers: 'Numbers and money', fullMoney: 'Full amount', shortMoney: 'Short amount', formattedPhone: 'Formatted phone', words: 'Amount in words',
@@ -50,6 +52,7 @@ interface ClientRow extends DataRow {
   stage: 'new' | 'interested' | 'appointment' | 'visit' | 'booking';
   mine: boolean;
   lateReason?: string;
+  advisor: 'abdullah' | 'noura';
 }
 
 function makeClients(language: StandardLanguage): ClientRow[] {
@@ -70,6 +73,7 @@ function makeClients(language: StandardLanguage): ClientRow[] {
       status: { label: lateReason ? t.noAnswer : stageLabels[stage], tone: lateReason ? 'danger' : stage === 'booking' ? 'success' : stage === 'new' ? 'quiet' : 'sand', late: lateReason ? (index + 1) * 3_600_000 : undefined },
       stage,
       mine: index % 2 === 0,
+      advisor: index % 3 === 0 ? 'noura' : 'abdullah',
       lateReason,
     };
   });
@@ -94,36 +98,43 @@ function useClients() {
   return { language, t: copy[language], rows, columns };
 }
 
-function useListState(rows: ClientRow[]) {
-  const [activeView, setActiveView] = useState('all');
-  const [search, setSearch] = useState('');
-  const [activeFilters, setActiveFilters] = useState<string[]>([]);
+/** The list's view, search and filters live in the URL (useListState); the advisor comes from the "more filters" sheet. */
+function useClientList(rows: ClientRow[], urlKey: string) {
+  const list = useListState(urlKey, { view: 'all' });
+  const [advisor, setAdvisor] = useState('');
   const filtered = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
+    const query = list.search.trim().toLocaleLowerCase();
     return rows.filter((row) => {
-      if (activeView === 'mine' && !row.mine) return false;
-      if (activeView === 'late' && !row.lateReason) return false;
-      if (activeFilters.includes('late') && !row.lateReason) return false;
-      if (activeFilters.includes('visit') && row.stage !== 'visit' && row.stage !== 'appointment') return false;
-      if (activeFilters.includes('booked') && row.stage !== 'booking') return false;
+      if (list.view === 'mine' && !row.mine) return false;
+      if (list.view === 'late' && !row.lateReason) return false;
+      if (list.filters.includes('visit') && row.stage !== 'visit' && row.stage !== 'appointment') return false;
+      if (list.filters.includes('booked') && row.stage !== 'booking') return false;
+      if (advisor && row.advisor !== advisor) return false;
       if (query && !`${row.name} ${row.code} ${row.phone}`.toLocaleLowerCase().includes(query)) return false;
       return true;
     });
-  }, [activeFilters, activeView, rows, search]);
+  }, [advisor, list.filters, list.search, list.view, rows]);
   const clear = () => {
-    setActiveView('all');
-    setSearch('');
-    setActiveFilters([]);
+    list.clear();
+    setAdvisor('');
   };
-  return { activeView, setActiveView, search, setSearch, activeFilters, setActiveFilters, filtered, clear };
+  return {
+    ...list,
+    advisor,
+    setAdvisor,
+    filtered,
+    clear,
+    resetKey: `${list.resetKey}|${advisor}`,
+    isFiltered: list.filtered || Boolean(advisor),
+  };
 }
 
-function Controls({ rows, state, resultCount }: {
+function Controls({ rows, state }: {
   rows: ClientRow[];
-  state: ReturnType<typeof useListState>;
-  resultCount: number;
+  state: ReturnType<typeof useClientList>;
 }) {
   const { t } = useClients();
+  const advisorLabel = state.advisor === 'noura' ? t.noura : t.abdullah;
   return (
     <ListControls
       views={[
@@ -131,16 +142,25 @@ function Controls({ rows, state, resultCount }: {
         { key: 'mine', label: t.mine, count: rows.filter((row) => row.mine).length },
         { key: 'late', label: t.lateView, count: rows.filter((row) => row.lateReason).length },
       ]}
-      activeView={state.activeView}
-      onViewChange={state.setActiveView}
+      activeView={state.view}
+      onViewChange={state.setView}
       search={state.search}
       onSearchChange={state.setSearch}
       searchLabel={t.search}
       searchPlaceholder={t.searchPlaceholder}
-      quickFilters={[{ key: 'late', label: t.quickLate }, { key: 'visit', label: t.hasVisit }, { key: 'booked', label: t.booked }]}
-      activeFilters={state.activeFilters}
-      onActiveFiltersChange={state.setActiveFilters}
-      resultCount={resultCount}
+      quickFilters={[{ key: 'visit', label: t.hasVisit }, { key: 'booked', label: t.booked }]}
+      activeFilters={state.filters}
+      onActiveFiltersChange={state.setFilters}
+      extraFilters={state.advisor ? [{ key: 'advisor', label: `${t.advisor}: ${advisorLabel}`, onRemove: () => state.setAdvisor('') }] : []}
+      moreFilters={(
+        <ChoiceButtons
+          label={t.advisorChoice}
+          options={[{ value: 'abdullah', label: t.abdullah }, { value: 'noura', label: t.noura }]}
+          value={state.advisor}
+          onChange={state.setAdvisor}
+        />
+      )}
+      resultCount={state.filtered.length}
       onClearFilters={state.clear}
     />
   );
@@ -150,7 +170,8 @@ export function Batch3Sections() {
   const { language, t, rows, columns } = useClients();
   const [name, setName] = useState(language === 'ar' ? 'سارة القحطاني' : 'Sara Alqahtani');
   const [phoneValue, setPhoneValue] = useState('+966500001234');
-  const [budget, setBudget] = useState<number | null>(1340000);
+  const [budget, setBudget] = useState<number | null>(1200000);
+  const [budgetTo, setBudgetTo] = useState<number | null>(1500000);
   const [notes, setNotes] = useState(language === 'ar' ? 'تفضل الدور الثاني.' : 'Prefers the second floor.');
   const [purchase, setPurchase] = useState('bank');
   const [reminder, setReminder] = useState(true);
@@ -158,7 +179,9 @@ export function Batch3Sections() {
   const [filterOn, setFilterOn] = useState(true);
   const [tab, setTab] = useState('details');
   const [message, setMessage] = useState('');
-  const listState = useListState(rows.slice(0, 6));
+  const sampleRows = useMemo(() => rows.slice(0, 6), [rows]);
+  const listState = useClientList(sampleRows, 'preview-list');
+  const phoneHint = <>{t.phoneHint} <bdi dir="ltr">050 000 1234</bdi></>;
   const purchaseOptions = [
     { value: 'cash', label: t.cash, description: t.cashNote },
     { value: 'bank', label: t.bank, description: t.bankNote },
@@ -177,11 +200,11 @@ export function Batch3Sections() {
         <div className="design-standard-form-grid">
           <FormRow>
             <TextField label={t.name} value={name} onChange={setName} hint={t.nameHint} validate={(value) => value.trim() ? undefined : t.nameError} />
-            <PhoneField label={t.phone} value={phoneValue} onChange={setPhoneValue} hint={t.phoneHint} validate={(value) => value ? undefined : t.phoneError} />
+            <PhoneField label={t.phone} value={phoneValue} onChange={setPhoneValue} hint={phoneHint} validate={(value) => phoneIsComplete(value) ? undefined : t.phoneError} />
           </FormRow>
           <FormRow keepTogether>
             <MoneyField label={`${t.budget} · ${t.from}`} value={budget} onChange={setBudget} />
-            <MoneyField label={`${t.budget} · ${t.to}`} value={budget} onChange={setBudget} />
+            <MoneyField label={`${t.budget} · ${t.to}`} value={budgetTo} onChange={setBudgetTo} />
           </FormRow>
           <TextField label={t.notes} value={notes} onChange={setNotes} hint={t.notesHint} textarea rows={3} />
           <ChoiceCards label={t.purchase} options={purchaseOptions} value={purchase} onChange={setPurchase} />
@@ -205,13 +228,16 @@ export function Batch3Sections() {
       </section>
       <section className="design-preview__card design-preview__wide" aria-labelledby="standard-controls">
         <h2 id="standard-controls">{t.controls}</h2>
-        <Controls rows={rows.slice(0, 6)} state={listState} resultCount={listState.filtered.length} />
+        <Controls rows={sampleRows} state={listState} />
       </section>
       <section className="design-preview__card design-preview__wide" aria-labelledby="standard-list">
         <h2 id="standard-list">{t.list}</h2>
         <DataList
           rows={listState.filtered}
           columns={columns}
+          filtered={listState.isFiltered}
+          resetKey={listState.resetKey}
+          empty={{ text: t.emptyClients }}
           lateReason={(row) => row.lateReason}
           onOpen={() => setMessage(t.opened)}
           selectionActions={[{ key: 'assign', label: t.assign, onClick: () => setMessage(t.assigned) }]}
@@ -237,22 +263,25 @@ export function Batch3Sections() {
 
 export function ListPagePreview({ phone: phoneLayout }: { phone: boolean }) {
   const { language, t, rows, columns } = useClients();
-  const state = useListState(rows);
+  const state = useClientList(rows, 'clients');
   const [message, setMessage] = useState('');
   return (
     <main className={`design-preview design-preview--${phoneLayout ? 'phone' : 'computer'} design-standard-page design-standard-list-page`} dir={language === 'en' ? 'ltr' : 'rtl'} lang={language}>
       <header className="design-standard-page__header">
-        <div><p className="design-preview__kicker">{t.list}</p><h1>{t.clients} <Num>{rows.length}</Num></h1><p>{t.totalClients}</p></div>
+        <div><p className="design-preview__kicker">{t.list}</p><h1>{t.clients} <Num className="design-standard-page__count">{rows.length}</Num></h1></div>
         <div className="design-standard-page__action">
-          <Button fullWidth savable icon={<Plus />} onClick={async () => { await wait(200); setMessage(t.saved); }}>{t.addClient}</Button>
+          <Button fullWidth icon={<Plus />} onClick={() => setMessage(t.opening)}>{t.addClient}</Button>
         </div>
       </header>
-      <Controls rows={rows} state={state} resultCount={state.filtered.length} />
+      <Controls rows={rows} state={state} />
       <section className="design-standard-page__list" aria-label={t.clients}>
         <DataList
           rows={state.filtered}
           columns={columns}
           total={state.filtered.length}
+          filtered={state.isFiltered}
+          resetKey={state.resetKey}
+          empty={{ text: t.emptyClients, action: { label: t.addClient, onClick: () => setMessage(t.opening) } }}
           lateReason={(row) => row.lateReason}
           onOpen={() => setMessage(t.opened)}
           selectionActions={[{ key: 'assign', label: t.assign, onClick: () => setMessage(t.assigned) }]}
@@ -280,6 +309,18 @@ export function FormPagePreview({ phone: phoneLayout }: { phone: boolean }) {
   const t = copy[language];
   const [draft, setDraft, clearDraft] = useDraft<ClientDraft>('design-preview-client-form', initialDraft);
   const [message, setMessage] = useState('');
+  const form = useStandardForm();
+  const phoneHint = <>{t.phoneHint} <bdi dir="ltr">050 000 1234</bdi></>;
+  // G8: the save checks every box first; an invalid form shows its errors, focuses the first one and reports nothing.
+  const save = () => {
+    setMessage('');
+    if (!form.check()) return undefined;
+    return (async () => {
+      await wait(200);
+      clearDraft();
+      setMessage(t.saved);
+    })();
+  };
   const update = <K extends keyof ClientDraft>(key: K, value: ClientDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   return (
     <main className={`design-preview design-preview--${phoneLayout ? 'phone' : 'computer'} design-standard-page design-standard-form-page`} dir={language === 'en' ? 'ltr' : 'rtl'} lang={language}>
@@ -291,16 +332,16 @@ export function FormPagePreview({ phone: phoneLayout }: { phone: boolean }) {
             savable
             icon={<Save />}
             disabledReason={!draft.confirmed ? t.reviewReason : undefined}
-            onClick={async () => { await wait(200); clearDraft(); setMessage(t.saved); }}
+            onClick={save}
           >
             {t.saveClient}
           </Button>
         </div>
       </header>
-      <form className="design-standard-full-form" onSubmit={(event) => event.preventDefault()}>
+      <StandardForm form={form} className="design-standard-full-form" onSubmit={() => { void save(); }}>
         <FormRow>
           <TextField id="standard-form-name" label={t.name} value={draft.name} onChange={(value) => update('name', value)} hint={t.nameHint} validate={(value) => value.trim() ? undefined : t.nameError} required />
-          <PhoneField label={t.phone} value={draft.phone} onChange={(value) => update('phone', value)} hint={t.phoneHint} validate={(value) => value ? undefined : t.phoneError} required />
+          <PhoneField label={t.phone} value={draft.phone} onChange={(value) => update('phone', value)} hint={phoneHint} validate={(value) => phoneIsComplete(value) ? undefined : t.phoneError} required />
         </FormRow>
         <MoneyField label={t.budget} value={draft.budget} onChange={(value) => update('budget', value)} />
         <ChoiceCards
@@ -314,7 +355,7 @@ export function FormPagePreview({ phone: phoneLayout }: { phone: boolean }) {
           <Switch label={t.reminder} description={t.reminderNote} checked={draft.reminder} onChange={(value) => update('reminder', value)} />
           <Tick label={t.confirm} description={t.confirmNote} checked={draft.confirmed} onChange={(value) => update('confirmed', value)} />
         </div>
-      </form>
+      </StandardForm>
       {message && <p className="design-standard-page__message" role="status">{message}</p>}
     </main>
   );

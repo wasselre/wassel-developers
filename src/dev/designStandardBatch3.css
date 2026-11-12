@@ -99,9 +99,25 @@
   background: var(--standard-cream);
 }
 
-.design-standard-list-page,
-.design-standard-form-page {
-  padding-bottom: 108px;
+/* UI-B3-04: more specific than .design-preview--phone (imported later), so the fixed save bar never covers the end. */
+.design-preview.design-standard-list-page,
+.design-preview.design-standard-form-page {
+  padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Focus moved by keyboard stops clear of the fixed bar. */
+html:has(.design-standard-page) {
+  scroll-padding-bottom: 96px;
+}
+
+/* While list rows are selected on a phone, the selection bar takes the add button's place (P10.4). */
+:root[data-standard-selection] .design-standard-page__action {
+  visibility: hidden;
+}
+
+.design-standard-page__count {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-20);
 }
 
 .design-standard-page__list {

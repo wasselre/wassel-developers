@@ -92,7 +92,7 @@ const aiMigrationNames = ['_ai_billing_core.sql', '_ai_budget_waits.sql', '_ai_b
 const walletMigrationNames = [
   '20261112100000_wallet_core.sql', '20261112100001_wallet_price_list_meters.sql', '20261112100002_wallet_ai.sql',
   '20261112100003_wallet_subscriptions.sql', '20261112100004_wallet_topups.sql', '20261112100005_wallet_alerts_statements.sql',
-  '20261112100006_storage_usage.sql', '20261112100007_wallet_permissions.sql',
+  '20261112100006_storage_usage.sql', '20261112100007_wallet_permissions.sql', '20261112100008_wallet_hold_final.sql',
 ];
 const bootWalletDatabase = async () => {
   const database = await bootAssistantDatabase();
@@ -321,6 +321,33 @@ await check('holds settle cumulatively and idempotently, report over-hold, relea
   assert.equal(await privateCall('wallet_expire_holds'), 1);
   assert.equal((await one(`select state from app_wallet_holds where ref='hold-expire'`)).state, 'expired');
   near((await wallet()).held_sar, 0); await balanceInvariant();
+});
+
+await check('a final settle at the same total as the last daily settle closes the hold and releases the rest', async () => {
+  await resetWallet(1000);
+  await server('app_wallet_hold_open', 'ads_spend', 130, 'hold-same-final', null, {});
+  near((await wallet()).held_sar, 130);
+  near((await server('app_wallet_hold_settle', 'hold-same-final', 52, false, {})).settled_sar, 52);
+  const before = await wallet();
+  near(before.balance_sar, 948); near(before.held_sar, 78);
+  const final = await server('app_wallet_hold_settle', 'hold-same-final', 52, true, {});
+  assert.equal(final.ok, true); assert.notEqual(final.already, true);
+  near(final.settled_sar, 0); near(final.released_sar, 78); near(final.over_hold_sar, 0);
+  const after = await wallet();
+  near(after.balance_sar, 948); near(after.held_sar, 0);
+  const hold = await one(`select state, settled_sar, closed_at from app_wallet_holds where ref='hold-same-final'`);
+  assert.equal(hold.state, 'settled'); near(hold.settled_sar, 52); assert.ok(hold.closed_at);
+  assert.equal(Number(await scalar(`select count(*) from app_wallet_ledger where ref='hold:hold-same-final:final' and kind='hold_release'`)), 1);
+  const again = await server('app_wallet_hold_settle', 'hold-same-final', 52, true, {});
+  assert.equal(again.already, true);
+  near((await wallet()).balance_sar, 948); near((await wallet()).held_sar, 0);
+  assert.equal(Number(await scalar(`select count(*) from app_wallet_ledger where ref like 'hold:hold-same-final:%'`)), 2);
+  near((await server('app_wallet_hold_settle', 'hold-same-final', 52, false, {})).settled_sar, 0);
+  await server('app_wallet_hold_open', 'ads_spend', 40, 'hold-same-daily', null, {});
+  await server('app_wallet_hold_settle', 'hold-same-daily', 10, false, {});
+  assert.equal((await server('app_wallet_hold_settle', 'hold-same-daily', 10, false, {})).already, true);
+  assert.equal((await one(`select state from app_wallet_holds where ref='hold-same-daily'`)).state, 'open');
+  await balanceInvariant();
 });
 
 await check('prices use the rate, factor, margin and discount; missing prices refuse meters', async () => {

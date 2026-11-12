@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   language: 'en' as 'en' | 'ar',
   payService: false,
   canPay: true,
+  canSummary: true,
   poll: vi.fn(),
 }));
 
@@ -15,7 +16,10 @@ vi.mock('@/stores/appStore', () => ({
   useAppStore: <T,>(selector: (value: { language: 'en' | 'ar'; models: never[] }) => T): T => selector({ language: state.language, models: [] }),
 }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/billing/pay' && state.payService }));
-vi.mock('@/lib/access/useAccess', () => ({ useCan: () => (state.canPay ? 'all' : 'none'), useHas: () => state.canPay }));
+vi.mock('@/lib/access/useAccess', () => ({
+  useCan: (_kind: string, key: string) => ((key === 'client_summary.view' ? state.canSummary : state.canPay) ? 'all' : 'none'),
+  useHas: () => state.canPay,
+}));
 vi.mock('@/lib/clientSummary/poll', () => ({ startClientSummaryPolling: state.poll }));
 vi.mock('@/components/ui/Modal', () => ({ default: () => null }));
 vi.mock('./TimelinePanel', () => ({ default: () => null }));
@@ -60,10 +64,34 @@ beforeEach(() => {
   state.language = 'en';
   state.payService = false;
   state.canPay = true;
+  state.canSummary = true;
   state.poll.mockReset();
   state.poll.mockReturnValue(() => undefined);
 });
 afterEach(() => vi.clearAllMocks());
+
+describe('client summary permission', () => {
+  it.each(['en', 'ar'] as const)('draws no summary and reads nothing without client_summary.view (%s)', async (language) => {
+    state.language = language;
+    state.canSummary = false;
+    const { renderer, api } = await mount({ ...baseSummary, summary: 'A saved summary.' });
+    expect(api.load).not.toHaveBeenCalled();
+    expect(api.refresh).not.toHaveBeenCalled();
+    expect(state.poll).not.toHaveBeenCalled();
+    expect(text(renderer)).not.toContain(language === 'en' ? 'Client summary' : 'ملخص العميل');
+    expect(text(renderer)).not.toContain('A saved summary.');
+    expect(text(renderer)).toContain(language === 'en' ? 'Previous follow-ups' : 'المتابعات السابقة');
+    await act(async () => renderer.unmount());
+  });
+
+  it('reads and shows the summary with client_summary.view', async () => {
+    const { renderer, api } = await mount({ ...baseSummary, summary: 'A saved summary.', stale: false });
+    expect(api.load).toHaveBeenCalledWith('client-1', false);
+    expect(text(renderer)).toContain('Client summary');
+    expect(text(renderer)).toContain('A saved summary.');
+    await act(async () => renderer.unmount());
+  });
+});
 
 describe('client summary edition availability', () => {
   it('shows an admin the quiet Wassel contact, preserves the saved summary and hides Refresh and polling', async () => {

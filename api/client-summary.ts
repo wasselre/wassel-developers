@@ -34,7 +34,9 @@ const MAX_FACTS_CHARS = 60_000;
 async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
   return withAuth(req, async (user) => {
+    // Both: the facts are a client's (clients.view) and the summary is its own feature (client_summary.view).
     await requirePermission(req, [['sales', 'clients.view']]);
+    await requirePermission(req, [['sales', 'client_summary.view']]);
     let body: { facts?: unknown; language?: 'ar' | 'en' };
     try {
       body = (await req.json()) as typeof body;

@@ -112,6 +112,13 @@ await load('_ai_price_haiku55.sql');
 await load('_ai_spend_cap.sql');
 await load('_ai_feature_in_plan.sql');
 await load('_ai_bill_difference_override.sql');
+// AI-10: the agent works in Sales as an Agent (clients.view own), so the seed gives that role
+// client_summary.view; nobody else in the fixture is a Sales member.
+await db.exec(`WITH m AS (INSERT INTO app_workspace_members(workspace_id, user_id, status)
+    SELECT id, '${PEOPLE.agent}', 'active' FROM app_workspaces WHERE kind = 'sales' RETURNING id, workspace_id)
+  INSERT INTO app_workspace_member_roles(member_id, role_id)
+  SELECT m.id, r.id FROM m JOIN app_workspace_roles r ON r.workspace_id = m.workspace_id AND r.key = 'agent'`);
+await load('_client_summary_permission.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -235,6 +242,29 @@ await check('an off-plan client summary queues nothing and exposes support only 
   assert.equal(await scalar(`select count(*)::int from app_client_summary_queue where client_id = $1`, [client]), 1);
   await q(`delete from app_client_summary_queue where client_id = $1`, [client]);
   await q(`update app_ai_billing_settings set support_contact = '{}'`);
+});
+
+await check('client_summary.view is its own key, seeded to every role with clients.view, and checked by the summary read and rewrite', async () => {
+  const row = await one(`select workspace_kind, scoped, label_en, label_ar from app_permission_catalog where key = 'client_summary.view'`);
+  assert.deepEqual(row, { workspace_kind: 'sales', scoped: false, label_en: 'Client summary', label_ar: 'ملخص العميل' });
+  const missing = await scalar(`select count(*)::int from app_workspace_role_permissions rp
+    where rp.permission_key = 'clients.view' and not exists (select 1 from app_workspace_role_permissions x
+      where x.role_id = rp.role_id and x.permission_key = 'client_summary.view')`);
+  assert.equal(missing, 0, 'every role that sees clients keeps its summary');
+  assert.ok(await scalar(`select count(*)::int from app_workspace_role_permissions where permission_key = 'client_summary.view'`) >= 2);
+  const client = uuid(704);
+  assert.equal((await call(PEOPLE.agent, 'app_client_summary', client, false)).summary, null);
+  assert.equal((await call(PEOPLE.owner, 'app_client_summary', client, false)).summary, null, 'system owners pass every check');
+  assert.match(await refusal(PEOPLE.other, 'app_client_summary', client, false) ?? '', /Permission required/);
+  const role = await scalar(`select r.id from app_workspace_roles r join app_workspaces w on w.id = r.workspace_id where w.kind = 'sales' and r.key = 'agent'`);
+  await q(`delete from app_workspace_role_permissions where role_id = $1 and permission_key = 'client_summary.view'`, [role]);
+  try {
+    assert.match(await refusal(PEOPLE.agent, 'app_client_summary', client, true) ?? '', /Permission required/);
+    assert.match(await refusal(PEOPLE.agent, 'app_client_summary_refresh', client) ?? '', /Permission required/);
+    assert.equal(await scalar(`select count(*)::int from app_client_summary_queue where client_id = $1`, [client]), 0, 'a refused read queues nothing');
+  } finally {
+    await q(`insert into app_workspace_role_permissions(role_id, permission_key, scope) values ($1, 'client_summary.view', 'all')`, [role]);
+  }
 });
 
 await check('billing mode is guarded, replays without the wallet table and exposes no money to summaries', async () => {

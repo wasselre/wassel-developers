@@ -7,6 +7,10 @@
 // The briefing is the client's saved summary (app_client_summary): written in the
 // background when a task is created and updated with only what happened since
 // (api/client-summary-worker). The stage · status line is the fallback.
+//
+// The summary is its own feature: Sales `client_summary.view` (AI-10). Without it
+// nothing is read or queued and no summary part is drawn; the history buttons stay,
+// because they follow their own access, not the summary's.
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { History, PhoneCall, MessageCircle, Sparkles, RefreshCw, Loader2 } from 'lucide-react';
@@ -19,6 +23,7 @@ import { loadSavedSummary, requestSummaryRewrite, type SavedClientSummary } from
 import { startClientSummaryPolling } from '@/lib/clientSummary/poll';
 import { aiSupportContact, featurePlanText } from '@/lib/aiUsage/client';
 import WalletBudgetNotice from '@/lib/aiUsage/WalletBudgetNotice';
+import { useCan } from '@/lib/access/useAccess';
 // The chat popup's code loads when it is first opened.
 const WhatsAppHistoryPanel = lazy(() => import('@/pages/Records/components/WhatsAppHistoryPanel'));
 
@@ -41,6 +46,7 @@ interface ClientContextCardProps {
 export default function ClientContextCard({ clientId, client, currentFollowupId, phones, summaryApi = defaultSummaryApi }: ClientContextCardProps) {
   const isAr = useAppStore((s) => s.language === 'ar');
   const models = useAppStore((s) => s.models);
+  const canSummary = useCan('sales', 'client_summary.view') !== 'none';
   const [modal, setModal] = useState<'followups' | 'calls' | 'whatsapp' | null>(null);
   // A past record picked from the timeline — opened in a read/edit modal on top
   // of the popup so the rep sees its full details without leaving the workspace.
@@ -90,7 +96,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
     const generation = ++generationRef.current;
     stopPolling();
     setSaved(null); setLoadError(null);
-    if (!clientId) return;
+    if (!clientId || !canSummary) return;
     void (async () => {
       try {
         const first = await summaryApi.load(clientId, false);
@@ -111,10 +117,10 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       generationRef.current += 1;
       stopPolling();
     };
-  }, [clientId, follow, stopPolling]);
+  }, [clientId, canSummary, follow, stopPolling]);
 
   const refresh = () => {
-    if (!clientId || saved?.not_in_plan) return;
+    if (!clientId || !canSummary || saved?.not_in_plan) return;
     const generation = ++generationRef.current;
     stopPolling();
     setLoadError(null);
@@ -164,6 +170,7 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
 
   return (
     <section className="card p-5">
+      {canSummary && <>
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-bold text-chocolate">
           <Sparkles size={14} className="text-copper" /> {isAr ? 'ملخص العميل' : 'Client summary'}
@@ -219,8 +226,9 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       ) : (
         <p className="text-sm text-charcoal/70">{isAr ? 'لا يوجد سجل كافٍ للتلخيص بعد.' : 'Not enough history to summarize yet.'} {fallback}</p>
       )}
+      </>}
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className={`${canSummary ? 'mt-3 ' : ''}flex flex-wrap gap-2`}>
         <button type="button" className={btn} onClick={() => setModal('followups')}>
           <History size={16} /> {isAr ? 'المتابعات السابقة' : 'Previous follow-ups'}
         </button>

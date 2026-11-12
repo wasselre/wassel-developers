@@ -23,6 +23,7 @@ The first summaries averaged ~850 characters (task logs with clock times, projec
 
 - **Task page** (`FollowUpWorkspacePage`): «ملخص العميل» under the task header (`ClientContextCard`).
 - **My Work WhatsApp popup** (`TaskChatModal` → `FollowupContextPanel`): the same card first, above the reason and the previous step.
+- **Who sees it** (AI-10, migration `20261112500003_client_summary_permission.sql`): Sales `client_summary.view` «ملخص العميل», seeded to every role that held `clients.view`. `app_client_summary`, `app_client_summary_refresh` and `/api/client-summary` refuse without it; the card then reads nothing and draws no summary, keeping only its history buttons (follow-ups, calls, WhatsApp), which follow their own access.
 
 ## What it reads
 

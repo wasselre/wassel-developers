@@ -1,0 +1,304 @@
+#!/usr/bin/env node
+/*
+ * Rendered check of the Sales manager board («لوحة المدير») on the design standard (SPEC L3), on sample data.
+ * Starts its own Vite on a free 127.0.0.1 port, opens design-standard-managerboard-preview.html at 390×844 and
+ * 1366×900 in Arabic and English, and checks one main button, tap sizes, no sideways scroll, contrast, no cut-off
+ * text, no request to another origin, /api or /rest, the five states and the board's key flows. Exits 1 on failure.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const previewPath = '/design-standard-managerboard-preview.html';
+const SIZES = [[390, 844], [1366, 900]];
+const WORDS = {
+  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', person: 'فهد · نموذج', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب' },
+  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', person: 'Fahad · sample', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason' },
+};
+
+function browserExecutable() {
+  const configured = process.env.DESIGN_BROWSER_EXE || process.env.REVIEW_BROWSER_EXE;
+  if (configured) return configured;
+  return [chromium.executablePath(), '/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge', '/usr/bin/google-chrome']
+    .find((candidate) => candidate && existsSync(candidate)) || null;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+}
+
+async function startServer() {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: root, stdio: 'ignore', env: { ...process.env, FORCE_COLOR: '0' } });
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`Vite exited with code ${child.exitCode}`);
+    try {
+      const response = await fetch(`${origin}${previewPath}`, { signal: AbortSignal.timeout(1500) });
+      if (response.ok && (await response.text()).includes('/src/dev/screens/managerboard/preview.tsx')) return { child, origin };
+    } catch { /* not up yet */ }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  child.kill('SIGTERM');
+  throw new Error('Vite did not serve the manager board preview within 30 seconds');
+}
+
+/** One main button, tap sizes, no sideways scroll, contrast and no cut-off text, as the shared rendered check does. */
+async function checkBasics(page, label, width, expectedMain) {
+  const mainCount = await page.locator('button[data-tone="main"]:visible').count();
+  if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
+  const controls = await page.locator('button, a[href]').evaluateAll((elements) => elements.flatMap((element) => {
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+    return [{ label: element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName, width: rect.width, height: rect.height }];
+  }));
+  const small = controls.filter((c) => c.width < (width === 390 ? 44 : 0) || c.height < (width === 390 ? 44 : 40));
+  if (small.length) throw new Error(`${label}: tap-size ${small.slice(0, 6).map((c) => `${c.label.slice(0, 30)} ${Math.round(c.width)}x${Math.round(c.height)}`).join(', ')}`);
+  const overflow = await page.evaluate(() => ({ page: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), viewport: window.innerWidth }));
+  if (overflow.page > overflow.viewport) throw new Error(`${label}: no-sideways-scroll scrollWidth ${overflow.page} exceeds ${overflow.viewport}`);
+  const contrast = await page.evaluate(() => {
+    const parse = (value) => { const n = value.match(/[\d.]+/g)?.map(Number) || []; return { r: n[0] || 0, g: n[1] || 0, b: n[2] || 0, a: n.length > 3 ? n[3] : 1 }; };
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const lum = ({ r, g, b }) => { const c = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b); };
+    const visible = (el) => { for (let c = el; c; c = c.parentElement) { const s = getComputedStyle(c); if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false; } return true; };
+    const background = (el) => { const layers = []; for (let c = el; c; c = c.parentElement) layers.push(parse(getComputedStyle(c).backgroundColor)); let bg = { r: 255, g: 255, b: 255, a: 1 }; for (const l of layers.reverse()) if (l.a > 0) bg = over(l, bg); return bg; };
+    const failures = []; let checked = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.nodeValue?.trim(); const el = node.parentElement;
+      if (!text || !el || !visible(el) || el.closest('script, style, noscript')) continue;
+      const range = document.createRange(); range.selectNodeContents(node); const rect = range.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(el); let opacity = 1; for (let c = el; c; c = c.parentElement) opacity *= Number(getComputedStyle(c).opacity);
+      const bg = background(el); const fg = parse(style.color); fg.a *= opacity;
+      const a = lum(over(fg, bg)); const b = lum(bg); const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = parseFloat(style.fontSize); const weight = Number(style.fontWeight) || 400;
+      const required = size >= 24 || (size >= 18.66 && weight >= 700) ? 3 : 4.5; checked += 1;
+      if (ratio + 0.001 < required) failures.push({ text: text.slice(0, 40), ratio: ratio.toFixed(2), required });
+    }
+    return { checked, failures };
+  });
+  if (contrast.failures.length) throw new Error(`${label}: contrast ${JSON.stringify(contrast.failures.slice(0, 5))}`);
+  const cut = await page.locator('.board__counter, .board__item-title, .board__figure, .board__cell, .board__person, .standard-button, .standard-filter-chip').evaluateAll((elements) => elements
+    .filter((el) => el.getBoundingClientRect().width > 0 && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'auto')
+    .map((el) => el.textContent.trim().slice(0, 40)));
+  if (cut.length) throw new Error(`${label}: text is cut off: ${[...new Set(cut)].slice(0, 5).join('; ')}`);
+  const tiny = await page.locator('.board *').evaluateAll((elements) => elements.filter((el) => el.childNodes.length && [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())
+    && el.getBoundingClientRect().width > 0 && parseFloat(getComputedStyle(el).fontSize) < 13).map((el) => el.textContent.trim().slice(0, 30)));
+  if (tiny.length) throw new Error(`${label}: text under 13 px: ${tiny.slice(0, 5).join('; ')}`);
+  const indic = await page.evaluate(() => /[٠-٩۰-۹]/.test(document.querySelector('.board')?.textContent ?? ''));
+  if (indic) throw new Error(`${label}: Arabic-Indic digits on screen`);
+  return { controls: controls.length, overflow, checked: contrast.checked };
+}
+
+async function open(page, origin, width, height, query) {
+  await page.setViewportSize({ width, height });
+  await page.goto(`${origin}${previewPath}${query}`, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function checkReady(page, origin, width, height, lang) {
+  const w = WORDS[lang];
+  const phone = width === 390;
+  const label = `managerboard-${width}-${lang}-manager`;
+  await open(page, origin, width, height, `?role=manager${lang === 'en' ? '&lang=en' : ''}`);
+  await page.locator('.board__counter').first().waitFor({ state: 'visible' });
+  await page.locator('.board__items .board__item').first().waitFor({ state: 'visible' });
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  if (await page.locator('select, input[type="date"], input[type="datetime-local"]').count()) throw new Error(`${label}: a browser dropdown or date box is on the screen`);
+  if (await page.locator('.board').first().getAttribute('dir') !== (lang === 'ar' ? 'rtl' : 'ltr')) throw new Error(`${label}: wrong direction`);
+  // L3.1: counters first (right after the title), at most four, red only for late.
+  const counters = page.locator('.board__counter');
+  if (await counters.count() > 4) throw new Error(`${label}: more than four counters`);
+  const order = await page.evaluate(() => ['.standard-page-top h1', '.board__counters', '.board__items', '.standard-tabs']
+    .map((s) => document.querySelector(s)?.getBoundingClientRect().top ?? -1));
+  if (order.some((top) => top < 0) || order.some((top, i) => i > 0 && top < order[i - 1])) throw new Error(`${label}: L3 order is wrong: ${order.join(', ')}`);
+  const red = await counters.evaluateAll((els) => els.map((el) => ({ late: el.classList.contains('board__counter--late'), color: getComputedStyle(el.querySelector('.board__counter-number')).color, text: el.textContent })));
+  if (red.some((c) => !c.late && c.color === 'rgb(142, 47, 34)')) throw new Error(`${label}: a counter that is not late is red`);
+  if (!red.some((c) => c.late)) throw new Error(`${label}: the late counters are not red`);
+  // L3.2: late first, with a red edge and lateness in words.
+  const attention = page.locator('section[aria-label="' + (lang === 'ar' ? 'ما يحتاجك الآن' : 'What needs you now') + '"] .board__items > .board__item');
+  const firstClass = await attention.first().getAttribute('class');
+  if (!firstClass.includes('board__item--late')) throw new Error(`${label}: the first item is not late`);
+  if (!/(متأخرة|late)/.test(await attention.first().textContent())) throw new Error(`${label}: the first late item does not say how late`);
+  const flags = await attention.evaluateAll((els) => els.map((el) => el.classList.contains('board__item--late')));
+  if (flags.indexOf(false) !== -1 && flags.slice(flags.indexOf(false)).includes(true)) throw new Error(`${label}: a late item comes after one that is not late`);
+  // L3.4: every item with an owner shows it (connection faults have none).
+  const owners = await attention.evaluateAll((els, word) => els.filter((el) => !el.querySelector('.lucide-unplug')).map((el) => el.textContent.includes(word)), w.owner);
+  if (owners.includes(false)) throw new Error(`${label}: an item does not show who owns it`);
+
+  const basics = await checkBasics(page, label, width, 1);
+
+  // Counter filters the list to its kind.
+  await page.getByRole('button', { name: new RegExp(w.overdue) }).first().click();
+  if (await page.getByRole('button', { name: new RegExp(w.overdue) }).first().getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the counter is not pressed`);
+  if (await attention.count() !== 1) throw new Error(`${label}: the overdue counter shows ${await attention.count()} items, expected 1`);
+  await page.getByRole('button', { name: new RegExp(w.overdue) }).first().click();
+
+  if (phone) {
+    // L3.2: person chips filter the one list.
+    if (!await page.locator('.board__people').count()) throw new Error(`${label}: no person chips`);
+    if (await page.locator('.board__grid').count()) throw new Error(`${label}: a phone shows the grid table`);
+    await page.locator('.board__people').getByRole('button', { name: w.person, exact: true }).click();
+    await page.waitForTimeout(300);
+    const people = await attention.evaluateAll((els, who) => els.filter((el) => !el.querySelector('.lucide-unplug')).map((el) => el.textContent.includes(who)), w.person);
+    if (!people.length || people.includes(false)) throw new Error(`${label}: the person chip did not filter the list`);
+    await page.locator('.board__people').getByRole('button', { name: w.person, exact: true }).click();
+    // A metric opens its list as a sheet with owners.
+    await page.locator('.board__metrics .board__cell').first().click();
+    const sheet = page.getByRole('dialog');
+    await sheet.waitFor({ state: 'visible' });
+    await sheet.locator('.board__item').first().waitFor({ state: 'visible' });
+    if (!(await sheet.locator('.board__item').first().textContent()).includes(w.owner)) throw new Error(`${label}: a listed client has no owner`);
+    await page.waitForTimeout(400);
+    await checkBasics(page, `${label}-sheet`, width, 1);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+  } else {
+    // L3.3: the person × stage grid; a cell lists its items beside the grid, not in a pop-up.
+    const cell = page.locator('.board__grid tbody .board__cell').first();
+    await cell.click();
+    if (await cell.getAttribute('aria-pressed') !== 'true') throw new Error(`${label}: the chosen cell is not marked`);
+    const panel = page.locator('aside.board__panel');
+    await panel.locator('.board__item').first().waitFor({ state: 'visible' });
+    if (await page.getByRole('dialog').count()) throw new Error(`${label}: the cell opened a pop-up instead of the panel`);
+    const gridBox = await page.locator('.board__grid-scroll').boundingBox();
+    const panelBox = await panel.boundingBox();
+    const beside = lang === 'ar' ? panelBox.x + panelBox.width <= gridBox.x + 1 : panelBox.x >= gridBox.x + gridBox.width - 1;
+    if (!beside) throw new Error(`${label}: the panel is not beside the grid`);
+    if (!(await panel.locator('.board__item').first().textContent()).includes(w.owner)) throw new Error(`${label}: a listed client has no owner`);
+    await checkBasics(page, `${label}-panel`, width, 1);
+    if (!await page.getByRole('button', { name: w.settings }).count()) throw new Error(`${label}: the manager has no rules and targets`);
+  }
+
+  // F5: open an item, back returns to the board with the view kept.
+  await page.getByRole('tab', { name: new RegExp(w.alarms) }).click();
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('view') === 'alarms');
+  await page.locator('section[aria-label="' + w.alarms + '"] .board__item').first().waitFor({ state: 'visible' });
+  // The exception dialog: reasons as buttons, the standard date picker, the save's reason when it cannot save yet.
+  await page.locator('section[aria-label="' + w.alarms + '"]').getByRole('button', { name: w.exception, exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor({ state: 'visible' });
+  if (!await dialog.getByRole('radio').count() || !await dialog.locator('.standard-date-picker').count()) throw new Error(`${label}: the exception dialog lost its reason or date`);
+  if (!(await dialog.textContent()).includes(w.choose)) throw new Error(`${label}: the disabled save has no reason`);
+  await page.waitForTimeout(400);
+  // P1.2: the pop-up has its own one main button; the page behind keeps at most its one.
+  const inside = await dialog.locator('button[data-tone="main"]:visible').count();
+  const total = await page.locator('button[data-tone="main"]:visible').count();
+  if (inside !== 1 || total - inside > 1) throw new Error(`${label}: the dialog has ${inside} main buttons and the page behind ${total - inside}`);
+  await checkBasics(page, `${label}-dialog`, width, total);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  // The overdue task's alarm opens the task page.
+  await page.locator('section[aria-label="' + w.alarms + '"] .board__item').filter({ hasText: /نموذج 3|sample 3|نموذج 3/ }).first().getByRole('button', { name: w.open, exact: true }).click();
+  await page.locator('#destination-title').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: w.back, exact: true }).click();
+  await page.locator('.board__counter').first().waitFor({ state: 'visible' });
+  if (await page.getByRole('tab', { name: new RegExp(w.alarms) }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: back lost the alarms view`);
+  console.log(`ok ${label}: L3 order, ${await counters.count()} counters (red only late), late first with owners, counter filter, ${phone ? 'person chips and the sheet' : 'grid cell lists beside the grid'}, exception dialog, back keeps the view, one-main-button, tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.checked} text nodes)`);
+}
+
+async function checkDeals(page, origin, width, height) {
+  const w = WORDS.ar;
+  const label = `managerboard-${width}-deals`;
+  await open(page, origin, width, height, '?role=manager&view=deals&deal=d1');
+  await page.locator('.board__counter').first().waitFor({ state: 'visible' });
+  if (await page.getByRole('tab', { name: new RegExp(w.deals) }).getAttribute('aria-selected') !== 'true') throw new Error(`${label}: ?view=deals did not open the deals`);
+  if (new URL(page.url()).searchParams.get('deal') !== 'd1') throw new Error(`${label}: the deal link was dropped`);
+  await page.getByRole('tab', { name: new RegExp(w.performance) }).click();
+  await page.waitForFunction(() => { const p = new URLSearchParams(window.location.search); return p.get('view') === 'performance' && !p.has('deal'); });
+  console.log(`ok ${label}: ?view=deals&deal= opens the deals view, and another view drops the deal`);
+}
+
+async function checkAgent(page, origin, width, height) {
+  const label = `managerboard-${width}-agent`;
+  await open(page, origin, width, height, '?role=agent');
+  await page.locator('.board__counter').first().waitFor({ state: 'visible' });
+  await page.locator('.board__figure').first().waitFor({ state: 'visible' });
+  if (await page.locator('.board__people, .board__grid').count()) throw new Error(`${label}: a salesperson sees the person filter or the team grid`);
+  if (await page.getByRole('button', { name: WORDS.ar.settings }).count()) throw new Error(`${label}: a salesperson sees rules and targets`);
+  const basics = await checkBasics(page, label, width, 1);
+  console.log(`ok ${label}: own view only (no people, grid or settings), one-main-button, tap-size (${basics.controls}), contrast (${basics.checked} text nodes)`);
+}
+
+const STATUSES = { loading: 1, empty: 1, failed: 1, 'no-access': 0 };
+async function checkStatus(page, origin, width, height, status) {
+  const w = WORDS.ar;
+  const label = `managerboard-${width}-${status}`;
+  await open(page, origin, width, height, `?role=manager&status=${status}`);
+  if (status === 'loading') {
+    await page.locator('.standard-loading[data-shown]').first().waitFor({ state: 'visible' });
+  } else if (status === 'empty') {
+    await page.getByText(w.nothing, { exact: true }).waitFor({ state: 'visible' });
+    await page.locator('.board__figure').first().waitFor({ state: 'visible' });
+  } else if (status === 'failed') {
+    await page.locator('.standard-failure-banner').first().waitFor({ state: 'visible' });
+    if (!await page.getByRole('button', { name: w.retry, exact: true }).first().isVisible()) throw new Error(`${label}: failed state has no retry`);
+  } else {
+    await page.locator('.standard-state--no-access').waitFor({ state: 'visible' });
+    if (!(await page.locator('.standard-state--no-access').textContent()).includes(w.grant)) throw new Error(`${label}: no-access does not say who gives access`);
+  }
+  if (await page.locator('h1').count() !== 1) throw new Error(`${label}: expected one h1`);
+  const basics = await checkBasics(page, label, width, STATUSES[status]);
+  console.log(`ok ${label}: ${status} state, one-main-button (${STATUSES[status]}), tap-size (${basics.controls}), no-sideways-scroll (${basics.overflow.page}/${basics.overflow.viewport}), contrast (${basics.checked} text nodes)`);
+}
+
+async function main() {
+  const executablePath = browserExecutable();
+  if (!executablePath) {
+    const message = 'SKIPPED managerboard rendered check: no installed Chromium or Edge browser found';
+    if (process.env.CI) throw new Error(message);
+    console.log(message);
+    return;
+  }
+  let server = null;
+  let browser = null;
+  try {
+    server = await startServer();
+    browser = await chromium.launch({ executablePath, headless: true });
+    const page = await browser.newPage();
+    const outside = [];
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (!['http:', 'https:'].includes(target.protocol)) return;
+      if (target.origin !== server.origin || target.pathname.startsWith('/api/') || target.pathname.startsWith('/rest/')) outside.push(request.url());
+    });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    for (const [width, height] of SIZES) {
+      for (const lang of ['ar', 'en']) await checkReady(page, server.origin, width, height, lang);
+      await checkAgent(page, server.origin, width, height);
+      await checkDeals(page, server.origin, width, height);
+      for (const status of Object.keys(STATUSES)) await checkStatus(page, server.origin, width, height, status);
+    }
+    if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
+    console.log('ok managerboard preview: no request to another origin, /api or /rest');
+    if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);
+    console.log('Manager board rendered checks passed.');
+  } finally {
+    if (browser) await browser.close();
+    if (server) server.child.kill('SIGTERM');
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(`FAIL managerboard rendered check: ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

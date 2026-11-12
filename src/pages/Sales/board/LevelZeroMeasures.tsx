@@ -4,11 +4,14 @@
  * and scope. Every card opens the records behind it; unresolved and late cases
  * sit next to the averages. Time when contact capture was off is
  * "No data — capture off", never 100%.
+ *
+ * On the standard the cards are figures that open their records in the board's
+ * panel (beside the grid on a computer, a sheet on a phone): LevelZeroDrill draws them.
  */
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
+import { Button } from '@/components/ui/standard/Button';
 import { HEALTH_LABELS } from '@/lib/levelZero/responses';
 import {
   captureBanner, meets, minutesLabel, pctLabel,
@@ -17,11 +20,11 @@ import {
 import { hoursLabel } from '@/lib/levelZero/serviceRules';
 import { DUTY_KEYS, dutyLabel } from '@/lib/levelZero/duties';
 import type { DutyKey } from '@/lib/access/types';
-import QualityReviewForm from '../components/QualityReviewForm';
 import LevelZeroReadiness from '../components/LevelZeroReadiness';
-import '../levelZero.css';
+import { BoardItem, BoardSection, Figure, Notice, useBoardWords, type Fact } from './BoardParts';
+import { latin, n as count, when as at } from './boardFormat';
 
-type CardKey = 'calls' | 'messages' | 'speed' | 'outside' | 'invariant' | 'overdue' | 'health' | 'quality' | 'outbox' | `rule:${string}`;
+export type CardKey = 'calls' | 'messages' | 'speed' | 'outside' | 'invariant' | 'overdue' | 'health' | 'quality' | 'outbox' | `rule:${string}`;
 // The Phase 5 cards an enabled service rule replaces on the board (the rule card measures the same work by the rule).
 const REPLACED_BY: Record<ServiceRuleCard['what'], CardKey[]> = {
   message_reply: ['messages'], new_lead_first_call: ['speed'], missed_call_callback: [], inbound_call_answer: ['calls'],
@@ -34,29 +37,23 @@ const BASIS_LABEL: Record<string, [string, string]> = {
 const RESULT_LABEL: Record<string, [string, string]> = {
   on_time: ['On time', 'في الوقت'], late: ['Late', 'متأخر'], pending: ['Pending', 'قيد الانتظار'], missed: ['Missed', 'فائتة'], missing_evidence: ['Answered, no evidence of who', 'مُجابة بلا دليل على المجيب'],
 };
-interface Card { key: CardKey; en: string; ar: string; actual: string; measured: boolean; standard: string; ok: boolean | null; facts: Array<{ label: string; bad?: boolean }> }
+export interface Card { key: CardKey; en: string; ar: string; actual: string; measured: boolean; standard: string; ok: boolean | null; facts: Array<{ label: string; bad?: boolean }> }
 
-export default function LevelZeroMeasures({ isAr, report, onReload }: { isAr: boolean; report: LevelZeroReport; onReload: () => void }) {
-  const navigate = useNavigate();
-  const [drill, setDrill] = useState<CardKey | null>(null);
-  const [review, setReview] = useState<string | null>(null);
-  const [readiness, setReadiness] = useState(false);
-  const tz = report.timezone;
-  const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }) : '—');
+/** Every service card of the report, as the old board computed them; only the wording's digits changed (B6.1). */
+export function serviceCards(report: LevelZeroReport, isAr: boolean): Card[] {
   const person = (u: UserRef | null | undefined) => (u ? (isAr ? u.ar : u.en) : (isAr ? 'بلا مسؤول' : 'Unassigned'));
-  const n = (v: number | null | undefined) => (v ?? 0).toLocaleString(isAr ? 'ar-SA' : 'en-GB');
+  const n = (v: number | null | undefined) => count(v ?? 0);
   const t = (en: string, ar: string) => (isAr ? ar : en);
-
   const rules = (report.service_rules ?? []).filter((r) => r.enabled);
   const dutyWords = (d: string | undefined) => (d && DUTY_KEYS.includes(d as DutyKey) ? dutyLabel(d as DutyKey, isAr) : null);
   const replaced = new Set(rules.flatMap((r) => REPLACED_BY[r.what]));
   const ruleCards: Card[] = rules.map((r) => ({
     key: `rule:${r.key}` as CardKey, en: r.label_en, ar: r.label_ar,
-    actual: pctLabel(r.pct_on_time, r.measured, isAr), measured: r.measured,
-    standard: (r.target_minutes != null
-      ? t(`Standard: ${r.target_pct}% within ${r.target_minutes} min · ${hoursLabel(r.hours, false)}`, `المعيار: ${r.target_pct}٪ خلال ${r.target_minutes} دقيقة · ${hoursLabel(r.hours, true)}`)
-      : t(`Standard: ≥ ${r.target_pct}% answered by a person · ${hoursLabel(r.hours, false)}`, `المعيار: ≥ ${r.target_pct}٪ يرد عليها شخص · ${hoursLabel(r.hours, true)}`))
-      + (dutyWords(r.duty) ? t(` · duty: ${dutyWords(r.duty)}`, ` · المهمة: ${dutyWords(r.duty)}`) : ''),
+    actual: latin(pctLabel(r.pct_on_time, r.measured, isAr)), measured: r.measured,
+    standard: latin((r.target_minutes != null
+      ? t(`Standard: ${r.target_pct}% within ${r.target_minutes} min · ${hoursLabel(r.hours, false)}`, `المعيار: ${r.target_pct}% خلال ${r.target_minutes} دقيقة · ${hoursLabel(r.hours, true)}`)
+      : t(`Standard: ≥ ${r.target_pct}% answered by a person · ${hoursLabel(r.hours, false)}`, `المعيار: ≥ ${r.target_pct}% يرد عليها شخص · ${hoursLabel(r.hours, true)}`))
+      + (dutyWords(r.duty) ? t(` · duty: ${dutyWords(r.duty)}`, ` · المهمة: ${dutyWords(r.duty)}`) : '')),
     ok: r.meets,
     facts: [
       { label: t(`${n(r.on_time)}/${n(r.total - r.pending)} on time`, `${n(r.on_time)}/${n(r.total - r.pending)} في الوقت`) },
@@ -72,10 +69,10 @@ export default function LevelZeroMeasures({ isAr, report, onReload }: { isAr: bo
         `التأخير: ${r.by_person.filter((p) => p.misses > 0).map((p) => `${person(p.user)} ${n(p.misses)}`).join('، ')}`), bad: true }] : []),
     ],
   }));
-  const cards: Card[] = [...ruleCards, ...([
+  return [...ruleCards, ...([
     { key: 'calls', en: 'Inbound answer rate (covered hours)', ar: 'نسبة الرد على المكالمات الواردة (أوقات التغطية)',
-      actual: pctLabel(report.calls.rate_pct, report.calls.measured, isAr), measured: report.calls.measured,
-      standard: t(`Standard ≥ ${report.calls.target_pct}% human-answered; callbacks do not count`, `المعيار ≥ ${report.calls.target_pct}٪ رد بشري؛ معاودة الاتصال لا تُحتسب`),
+      actual: latin(pctLabel(report.calls.rate_pct, report.calls.measured, isAr)), measured: report.calls.measured,
+      standard: t(`Standard ≥ ${report.calls.target_pct}% human-answered; callbacks do not count`, `المعيار ≥ ${report.calls.target_pct}% رد بشري؛ معاودة الاتصال لا تُحتسب`),
       ok: meets(report.calls.rate_pct, report.calls.target_pct, report.calls.measured, true),
       facts: [{ label: t(`${n(report.calls.human_answered)}/${n(report.calls.total)} answered`, `${n(report.calls.human_answered)}/${n(report.calls.total)} مُجابة`) },
         { label: t(`Missed ${n(report.calls.missed)}`, `فائتة ${n(report.calls.missed)}`), bad: report.calls.missed > 0 },
@@ -84,15 +81,15 @@ export default function LevelZeroMeasures({ isAr, report, onReload }: { isAr: bo
         { label: t(`Missing evidence ${n(report.calls.missing_evidence)}`, `بلا دليل ${n(report.calls.missing_evidence)}`), bad: report.calls.missing_evidence > 0 },
         { label: t(`Outside coverage ${n(report.calls.outside_coverage)} (excluded)`, `خارج التغطية ${n(report.calls.outside_coverage)} (مستبعدة)`) }] },
     { key: 'messages', en: 'Message response', ar: 'الرد على الرسائل',
-      actual: pctLabel(report.messages.pct_on_time, report.messages.measured, isAr), measured: report.messages.measured,
+      actual: latin(pctLabel(report.messages.pct_on_time, report.messages.measured, isAr)), measured: report.messages.measured,
       standard: t(`Standard: replied within ${report.messages.target_minutes} min of the oldest message`, `المعيار: الرد خلال ${report.messages.target_minutes} دقائق من أقدم رسالة`),
       ok: meets(report.messages.pct_on_time, 100, report.messages.measured, true),
-      facts: [{ label: t(`Median ${minutesLabel(report.messages.median_minutes, report.messages.measured, false)}`, `الوسيط ${minutesLabel(report.messages.median_minutes, report.messages.measured, true)}`) },
+      facts: [{ label: latin(t(`Median ${minutesLabel(report.messages.median_minutes, report.messages.measured, false)}`, `الوسيط ${minutesLabel(report.messages.median_minutes, report.messages.measured, true)}`)) },
         { label: t(`Open ${n(report.messages.open)}`, `مفتوحة ${n(report.messages.open)}`) },
         { label: t(`Late, unanswered ${n(report.messages.late_open)}`, `متأخرة بلا رد ${n(report.messages.late_open)}`), bad: report.messages.late_open > 0 },
         { label: t(`Answered late ${n(report.messages.late_responded)}`, `رُد متأخراً ${n(report.messages.late_responded)}`), bad: report.messages.late_responded > 0 }] },
     { key: 'speed', en: 'Speed to lead', ar: 'سرعة التواصل مع العميل الجديد',
-      actual: minutesLabel(report.speed_to_lead.median_minutes, report.speed_to_lead.measured, isAr), measured: report.speed_to_lead.measured,
+      actual: latin(minutesLabel(report.speed_to_lead.median_minutes, report.speed_to_lead.measured, isAr)), measured: report.speed_to_lead.measured,
       standard: t(`Standard: first human contact within ${report.speed_to_lead.target_minutes} min (median shown)`, `المعيار: أول تواصل بشري خلال ${report.speed_to_lead.target_minutes} دقائق (يظهر الوسيط)`),
       ok: meets(report.speed_to_lead.median_minutes, report.speed_to_lead.target_minutes, report.speed_to_lead.measured, false),
       facts: [{ label: t(`${n(report.speed_to_lead.leads)} leads`, `${n(report.speed_to_lead.leads)} عميل جديد`) },
@@ -129,84 +126,96 @@ export default function LevelZeroMeasures({ isAr, report, onReload }: { isAr: bo
       actual: n(report.outbox.held), measured: true, standard: t('What would have been sent; sending is off', 'ما كان سيُرسل؛ الإرسال متوقف'), ok: null,
       facts: Object.entries(report.outbox.by_kind).map(([k, v]) => ({ label: `${k} ${n(v)}` })) }] : []),
   ] as Card[]).filter((c) => !replaced.has(c.key))];
+}
 
+const factsOf = (c: Card): Fact[] => c.facts.map((f, i) => ({ key: String(i), label: f.label, late: f.bad }));
+
+export default function LevelZeroMeasures({ report, selected, onOpen, onReload }: {
+  report: LevelZeroReport; selected: CardKey | null; onOpen: (key: CardKey, title: string) => void; onReload: () => void;
+}) {
+  const { isAr, t } = useBoardWords();
+  const [readiness, setReadiness] = useState(false);
+  const cards = serviceCards(report, isAr);
   const banner = captureBanner(report.capture, isAr);
-  const pill = (c: Card) => (!c.measured ? <span className="lz-pill lz-none">{t('No data', 'لا بيانات')}</span>
-    : c.ok === null ? null : c.ok ? <span className="lz-pill lz-ok">{t('Meets', 'ضمن المعيار')}</span> : <span className="lz-pill lz-below">{t('Below', 'دون المعيار')}</span>);
-  const Row = ({ title, sub, to, action }: { title: string; sub: string; to?: string | null; action?: ReactNode }) => (
-    <div className="lz-row"><span><strong>{title}</strong><small>{sub}</small></span>
-      <span className="flex gap-2">{action}{to && <button type="button" className="app-secondary" onClick={() => navigate(to)} aria-label={t('Open', 'فتح')}><ArrowUpRight size={15} /></button>}</span></div>
+  return (
+    <BoardSection title={t('Service: standard vs actual', 'الخدمة: المعيار مقابل الفعلي')} label={t('Service measures', 'مؤشرات الخدمة')}
+      meta={report.escalation_mode === 'log_only' ? t('Escalations: log only (baseline week) — recorded, nobody notified.', 'التصعيد: تسجيل فقط (أسبوع القياس) — يُسجَّل ولا يُنبَّه أحد.') : t('Escalations: live.', 'التصعيد: مفعّل.')}>
+      {banner && <Notice role="alert">{latin(banner)}</Notice>}
+      <div className="board__figures">
+        {cards.map((c) => <Figure key={c.key} t={t} label={isAr ? c.ar : c.en} value={c.actual} measured={c.measured} note={c.standard}
+          verdict={!c.measured ? 'none' : c.ok} facts={factsOf(c)} pressed={selected === c.key} onClick={() => onOpen(c.key, isAr ? c.ar : c.en)} />)}
+      </div>
+      {report.is_manager && <div className="board__section">
+        <span className="board__wrap"><Button tone="secondary" icon={<ShieldCheck aria-hidden="true" />} aria-expanded={readiness} onClick={() => setReadiness((v) => !v)}>{t('Go-live readiness and switches', 'جاهزية التفعيل والمفاتيح')}</Button></span>
+        {readiness && <div className="board__card"><LevelZeroReadiness isAr={isAr} onChanged={onReload} /></div>}
+      </div>}
+    </BoardSection>
+  );
+}
+
+/** The records behind one service card, as the old drill listed them. */
+export function LevelZeroDrill({ report, cardKey, onReview }: { report: LevelZeroReport; cardKey: CardKey; onReview: (assignmentId: string) => void }) {
+  const { isAr, t } = useBoardWords();
+  const navigate = useNavigate();
+  const tz = report.timezone;
+  const when = (iso: string | null | undefined) => at(iso, tz, isAr);
+  const person = (u: UserRef | null | undefined) => (u ? (isAr ? u.ar : u.en) : t('Unassigned', 'بلا مسؤول'));
+  const n = (v: number | null | undefined) => count(v ?? 0);
+  const dutyWords = (d: string | undefined) => (d && DUTY_KEYS.includes(d as DutyKey) ? dutyLabel(d as DutyKey, isAr) : null);
+  const open = t('Open', 'فتح');
+  const Row = ({ title, sub, owner, to, action, late }: { title: string; sub: string; owner?: string; to?: string | null; action?: ReactNode; late?: boolean }) => (
+    <BoardItem title={<span dir="auto">{title}</span>} reason={sub} ownerLabel={t('Owner', 'المسؤول')} owner={owner} late={late}
+      actions={(action || to) ? <>{action}{to && <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(to)}>{open}</Button>}</> : undefined} />
   );
   const clientUrl = (id: string | null | undefined) => (id ? `/model/clients/${id}` : null);
-  const drillBody = (key: CardKey): ReactNode => {
-    const empty = <p>{t('Nothing behind this figure.', 'لا توجد عناصر لهذا الرقم.')}</p>;
-    if (key.startsWith('rule:')) {
-      const r = report.service_rules?.find((x) => `rule:${x.key}` === key);
-      if (!r) return empty;
-      return <>
-        {r.basis && <p className="text-xs mb-2">{Object.entries(r.basis).filter(([, v]) => v > 0).map(([k, v]) => `${BASIS_LABEL[k]?.[isAr ? 1 : 0] ?? k}: ${n(v)}`).join(' · ') || ''}</p>}
-        {dutyWords(r.duty) && <p className="text-xs mb-2">{t(`Responsible: whoever holds “${dutyWords(r.duty)}” (the owner first, then the least busy). A miss counts against the holder when the deadline passed.`, `المسؤول: من يتولى «${dutyWords(r.duty)}» (المالك أولاً ثم الأقل انشغالاً). التأخير يُحتسب على من يتولاها وقت انتهاء المهلة.`)}</p>}
-        {!!r.by_person.length && <table className="lz-table mb-3"><thead><tr><th>{t('Duty holder', 'المناوب')}</th><th>{t('Total', 'الإجمالي')}</th><th>{t('Misses', 'المتأخرة')}</th></tr></thead>
-          <tbody>{r.by_person.map((g) => <tr key={g.user_id ?? 'none'}><td>{person(g.user)}</td><td>{n(g.total)}</td><td>{n(g.misses)}</td></tr>)}</tbody></table>}
-        {r.items.length ? r.items.map((i, k) => <Row key={(i.id ?? i.task_id ?? i.contact_id ?? '') + k} title={i.client_name ?? i.customer_phone ?? '—'}
-          sub={`${RESULT_LABEL[i.result]?.[isAr ? 1 : 0] ?? i.result} · ${when(i.at)}${i.due_at ? ` · ${t('due', 'المستحق')} ${when(i.due_at)}` : ''}${i.done_at ? ` · ${t('done', 'تم')} ${when(i.done_at)}` : ''}${i.basis ? ` · ${BASIS_LABEL[i.basis]?.[isAr ? 1 : 0] ?? i.basis}` : ''} · ${i.inside ? t('in hours', 'داخل الأوقات') : t('outside hours', 'خارج الأوقات')}${i.assigned !== undefined ? ` · ${person(i.assigned)}` : ''}`}
-          to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />) : empty}
-        {!!r.not_measured_items?.length && <>
-          <p className="text-xs font-semibold mt-3 mb-1">{t('Other new leads (not measured: not from an ad)', 'عملاء جدد آخرون (غير مقيسين: ليسوا من إعلان)')}</p>
-          {r.not_measured_items.map((i) => <Row key={i.task_id} title={i.client_name ?? '—'} sub={`${when(i.at)}${i.source ? ` · ${i.source}` : ''} · ${person(i.assigned)}`} to={`/model/followups/${i.task_id}`} />)}
-        </>}
-      </>;
-    }
-    const KIND: Record<string, [string, string]> = { missed: ['Missed', 'فائتة'], abandoned: ['Abandoned', 'متروكة'], missing_evidence: ['Answered, no evidence of who', 'مُجابة بلا دليل على المجيب'], open: ['Open', 'مفتوحة'], late_open: ['Late, unanswered', 'متأخرة بلا رد'], late_responded: ['Answered late', 'رُد متأخراً'] };
-    switch (key) {
-      case 'calls': return report.calls.items.length ? report.calls.items.map((i) => <Row key={i.id} title={i.client_name ?? i.customer_phone ?? '—'} sub={`${KIND[i.kind]![isAr ? 1 : 0]} · ${when(i.arrived_at)}${i.callback ? ` · ${t('callback', 'معاودة')}: ${i.callback}` : ''}`} to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />) : empty;
-      case 'messages': return report.messages.items.length ? report.messages.items.map((i) => <Row key={i.id} title={i.client_name ?? i.customer_phone} sub={`${KIND[i.kind]![isAr ? 1 : 0]} · ${t('first message', 'أول رسالة')} ${when(i.first_arrival_at)} · ${t('due', 'المهلة')} ${when(i.due_at)}${i.minutes != null ? ` · ${i.minutes} ${t('min', 'د')}` : ''} · ${person(i.assigned)}`} to={clientUrl(i.client_id)} />) : empty;
-      case 'speed': return report.speed_to_lead.items.length ? report.speed_to_lead.items.map((i) => <Row key={i.client_id} title={i.client_name ?? '—'} sub={`${t('arrived', 'وصل')} ${when(i.arrived_at)} · ${i.first_contact_at ? `${t('first contact', 'أول تواصل')} ${when(i.first_contact_at)} (${i.minutes} ${t('min', 'د')})` : t('not contacted yet', 'لم يُتواصل معه بعد')} · ${person(i.owner)}`} to={clientUrl(i.client_id)} />) : empty;
-      case 'outside': return report.outside_hours.items.length ? report.outside_hours.items.map((i) => <Row key={i.kind + i.id} title={`${i.kind === 'message' ? t('Message', 'رسالة') : t('Callback', 'معاودة اتصال')} · ${i.customer_phone ?? '—'}`} sub={`${when(i.at)} · ${t('due', 'المهلة')} ${when(i.due_at)} · ${i.done_at ? `${t('done', 'تم')} ${when(i.done_at)}` : t('not done', 'لم يتم')}`} to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />) : empty;
-      case 'invariant': return report.invariant.items.length ? report.invariant.items.map((i) => <Row key={i.client_id} title={i.client_name ?? '—'} sub={`${person(i.owner)} · ${t('quiet since', 'بلا نشاط منذ')} ${when(i.quiet_since)}`} to={clientUrl(i.client_id)} />) : empty;
-      case 'overdue': return <>
-        {!!report.overdue.by_assignee.length && <table className="lz-table mb-3"><thead><tr><th>{t('Assignee', 'المسؤول')}</th><th>{t('Overdue', 'متأخرة')}</th><th>{t('Oldest', 'الأقدم')}</th><th>{t('Escalated', 'مصعّدة')}</th></tr></thead>
-          <tbody>{report.overdue.by_assignee.map((g) => <tr key={g.user_id ?? 'none'}><td>{person(g.user)}</td><td>{n(g.count)}</td><td>{Math.round(g.oldest_minutes / 60)} {t('h', 'س')}</td><td>{n(g.escalated)}</td></tr>)}</tbody></table>}
-        {report.overdue.items.length ? report.overdue.items.map((i) => <Row key={i.task_id} title={i.client_name ?? i.type} sub={`${i.type} · ${t('due', 'المستحق')} ${when(i.due_at)} · ${Math.round(i.age_minutes / 60)} ${t('h late', 'س تأخير')} · ${i.state === 'escalated' ? t('escalated', 'مصعّدة') : i.state === 'assignee_notified' ? t('assignee notified', 'نُبّه المسؤول') : t('new', 'جديدة')}${i.recorded ? ` · ${t('recorded', 'مسجلة')}` : ''} · ${person(i.assignee)}`} to={`/model/followups/${i.task_id}`} />) : empty}
-      </>;
-      case 'health': return <>
-        {report.health.channels.map((h) => <Row key={h.channel_key} title={isAr ? h.label_ar : h.label_en} sub={`${HEALTH_LABELS[h.status][isAr ? 1 : 0]}${h.last_ok_at ? ` · ${t('last good update', 'آخر تحديث')} ${when(h.last_ok_at)}` : ''}${h.error ? ` · ${h.error}` : ''}`} />)}
-        {report.health.alerts.map((a) => <Row key={a.id} title={a.kind} sub={`${a.severity} · ${when(a.created_at)}`} />)}
-        {!report.health.channels.length && !report.health.alerts.length && empty}
-      </>;
-      case 'quality': return <>
-        {report.quality.pending.map((p) => <Row key={p.assignment_id} title={`${p.subject_kind === 'call' ? t('Call', 'مكالمة') : t('Conversation', 'محادثة')} · ${person(p.employee)}`} sub={`${when(p.subject_at)} · ${t('reviewer', 'المراجِع')}: ${person(p.reviewer)}`}
-          action={<button type="button" className="app-button" onClick={() => { setDrill(null); setReview(p.assignment_id); }}>{t('Review', 'مراجعة')}</button>} />)}
-        {report.quality.corrections.map((c) => <Row key={c.review_id} title={`${t('Open correction', 'تصحيح مفتوح')} · ${person(c.employee)}`} sub={`${when(c.reviewed_at)} · ${c.corrections}`} />)}
-        {!report.quality.pending.length && !report.quality.corrections.length && empty}
-      </>;
-      case 'outbox': return report.outbox?.items.length ? report.outbox.items.map((i) => <Row key={i.id} title={`${i.kind} · ${i.template}`} sub={`${i.customer_phone} · ${when(i.created_at)}${i.scheduled_for ? ` · ${t('for', 'موعدها')} ${when(i.scheduled_for)}` : ''} · ${i.status}`} to={clientUrl(i.client_id)} />) : empty;
-    }
-  };
-
-  return (
-    <section className="lz-board" aria-label={t('Service measures', 'مؤشرات الخدمة')}>
-      <h3 className="text-sm font-bold text-[#6b4226]">{t('Service: standard vs actual', 'الخدمة: المعيار مقابل الفعلي')}</h3>
-      <p className="lz-mode">{report.escalation_mode === 'log_only' ? t('Escalations: log only (baseline week) — recorded, nobody notified.', 'التصعيد: تسجيل فقط (أسبوع القياس) — يُسجَّل ولا يُنبَّه أحد.') : t('Escalations: live.', 'التصعيد: مفعّل.')}</p>
-      {banner && <p role="alert" className="lz-banner">{banner}</p>}
-      <div className="lz-cards">
-        {cards.map((c) => (
-          <button key={c.key} type="button" className="lz-card" onClick={() => setDrill(c.key)}>
-            <h3><span>{isAr ? c.ar : c.en}</span>{pill(c)}</h3>
-            <span className={`lz-actual ${c.measured ? '' : 'lz-nodata'}`}>{c.actual}</span>
-            <span className="lz-standard">{c.standard}</span>
-            <span className="lz-facts">{c.facts.map((f, i) => <span key={i} className={`lz-fact ${f.bad ? 'lz-bad' : ''}`}>{f.label}</span>)}</span>
-          </button>
-        ))}
-      </div>
-      {report.is_manager && <section className="app-panel">
-        <button type="button" className="app-secondary inline-flex items-center gap-2" aria-expanded={readiness} onClick={() => setReadiness((v) => !v)}><ShieldCheck size={16} />{t('Go-live readiness and switches', 'جاهزية التفعيل والمفاتيح')}</button>
-        {readiness && <div className="mt-4"><LevelZeroReadiness isAr={isAr} onChanged={onReload} /></div>}
-      </section>}
-      {drill && <Modal open onClose={() => setDrill(null)} title={(() => { const c = cards.find((x) => x.key === drill); return c ? (isAr ? c.ar : c.en) : ''; })()} maxWidth="max-w-3xl">
-        <div className="lz-scope lz-list" dir={isAr ? 'rtl' : 'ltr'}>{drillBody(drill)}</div>
-      </Modal>}
-      {review && <QualityReviewForm assignmentId={review} isAr={isAr} timeZone={tz} onClose={() => setReview(null)} onSaved={onReload} />}
-    </section>
+  const empty = <p className="board__meta">{t('Nothing behind this figure.', 'لا توجد عناصر لهذا الرقم.')}</p>;
+  const list = (rows: ReactNode[]) => (rows.length ? <ul className="board__items">{rows}</ul> : empty);
+  const Table = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => (
+    <div className="board__table-scroll"><table className="board__table"><thead><tr>{head.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+      <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>
   );
+  const KIND: Record<string, [string, string]> = { missed: ['Missed', 'فائتة'], abandoned: ['Abandoned', 'متروكة'], missing_evidence: ['Answered, no evidence of who', 'مُجابة بلا دليل على المجيب'], open: ['Open', 'مفتوحة'], late_open: ['Late, unanswered', 'متأخرة بلا رد'], late_responded: ['Answered late', 'رُد متأخراً'] };
+  const kind = (k: string) => KIND[k]?.[isAr ? 1 : 0] ?? k;
+  const lateKinds = new Set(['missed', 'abandoned', 'late_open', 'late_responded', 'late']);
+
+  if (cardKey.startsWith('rule:')) {
+    const r = report.service_rules?.find((x) => `rule:${x.key}` === cardKey);
+    if (!r) return empty;
+    return <>
+      {r.basis && <p className="board__meta">{Object.entries(r.basis).filter(([, v]) => v > 0).map(([k, v]) => `${BASIS_LABEL[k]?.[isAr ? 1 : 0] ?? k}: ${n(v)}`).join(' · ')}</p>}
+      {dutyWords(r.duty) && <p className="board__meta">{t(`Responsible: whoever holds “${dutyWords(r.duty)}” (the owner first, then the least busy). A miss counts against the holder when the deadline passed.`, `المسؤول: من يتولى «${dutyWords(r.duty)}» (المالك أولاً ثم الأقل انشغالاً). التأخير يُحتسب على من يتولاها وقت انتهاء المهلة.`)}</p>}
+      {!!r.by_person.length && <Table head={[t('Duty holder', 'المناوب'), t('Total', 'الإجمالي'), t('Misses', 'المتأخرة')]} rows={r.by_person.map((g) => [person(g.user), <bdi key="t">{n(g.total)}</bdi>, <bdi key="m">{n(g.misses)}</bdi>])} />}
+      {list(r.items.map((i, k) => <Row key={(i.id ?? i.task_id ?? i.contact_id ?? '') + k} title={i.client_name ?? i.customer_phone ?? '—'} late={lateKinds.has(i.result)}
+        owner={i.assigned !== undefined ? person(i.assigned) : undefined}
+        sub={`${RESULT_LABEL[i.result]?.[isAr ? 1 : 0] ?? i.result} · ${when(i.at)}${i.due_at ? ` · ${t('due', 'المستحق')} ${when(i.due_at)}` : ''}${i.done_at ? ` · ${t('done', 'تم')} ${when(i.done_at)}` : ''}${i.basis ? ` · ${BASIS_LABEL[i.basis]?.[isAr ? 1 : 0] ?? i.basis}` : ''} · ${i.inside ? t('in hours', 'داخل الأوقات') : t('outside hours', 'خارج الأوقات')}`}
+        to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />))}
+      {!!r.not_measured_items?.length && <>
+        <h3 className="board__panel-kicker">{t('Other new leads (not measured: not from an ad)', 'عملاء جدد آخرون (غير مقيسين: ليسوا من إعلان)')}</h3>
+        <ul className="board__items">{r.not_measured_items.map((i) => <Row key={i.task_id} title={i.client_name ?? '—'} owner={person(i.assigned)} sub={`${when(i.at)}${i.source ? ` · ${i.source}` : ''}`} to={`/model/followups/${i.task_id}`} />)}</ul>
+      </>}
+    </>;
+  }
+  switch (cardKey) {
+    case 'calls': return list(report.calls.items.map((i) => <Row key={i.id} title={i.client_name ?? i.customer_phone ?? '—'} late={lateKinds.has(i.kind)} sub={`${kind(i.kind)} · ${when(i.arrived_at)}${i.callback ? ` · ${t('callback', 'معاودة')}: ${i.callback}` : ''}`} to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />));
+    case 'messages': return list(report.messages.items.map((i) => <Row key={i.id} title={i.client_name ?? i.customer_phone} late={lateKinds.has(i.kind)} owner={person(i.assigned)} sub={`${kind(i.kind)} · ${t('first message', 'أول رسالة')} ${when(i.first_arrival_at)} · ${t('due', 'المهلة')} ${when(i.due_at)}${i.minutes != null ? ` · ${n(i.minutes)} ${t('min', 'د')}` : ''}`} to={clientUrl(i.client_id)} />));
+    case 'speed': return list(report.speed_to_lead.items.map((i) => <Row key={i.client_id} title={i.client_name ?? '—'} owner={person(i.owner)} sub={`${t('arrived', 'وصل')} ${when(i.arrived_at)} · ${i.first_contact_at ? `${t('first contact', 'أول تواصل')} ${when(i.first_contact_at)} (${n(i.minutes)} ${t('min', 'د')})` : t('not contacted yet', 'لم يُتواصل معه بعد')}`} to={clientUrl(i.client_id)} />));
+    case 'outside': return list(report.outside_hours.items.map((i) => <Row key={i.kind + i.id} title={`${i.kind === 'message' ? t('Message', 'رسالة') : t('Callback', 'معاودة اتصال')} · ${i.customer_phone ?? '—'}`} sub={`${when(i.at)} · ${t('due', 'المهلة')} ${when(i.due_at)} · ${i.done_at ? `${t('done', 'تم')} ${when(i.done_at)}` : t('not done', 'لم يتم')}`} to={i.task_id ? `/model/followups/${i.task_id}` : clientUrl(i.client_id)} />));
+    case 'invariant': return list(report.invariant.items.map((i) => <Row key={i.client_id} title={i.client_name ?? '—'} owner={person(i.owner)} sub={`${t('quiet since', 'بلا نشاط منذ')} ${when(i.quiet_since)}`} to={clientUrl(i.client_id)} />));
+    case 'overdue': return <>
+      {!!report.overdue.by_assignee.length && <Table head={[t('Assignee', 'المسؤول'), t('Overdue', 'متأخرة'), t('Oldest', 'الأقدم'), t('Escalated', 'مصعّدة')]}
+        rows={report.overdue.by_assignee.map((g) => [person(g.user), <bdi key="c">{n(g.count)}</bdi>, <bdi key="o">{n(Math.round(g.oldest_minutes / 60))} {t('h', 'س')}</bdi>, <bdi key="e">{n(g.escalated)}</bdi>])} />}
+      {list(report.overdue.items.map((i) => <Row key={i.task_id} late title={i.client_name ?? i.type} owner={person(i.assignee)} sub={`${i.type} · ${t('due', 'المستحق')} ${when(i.due_at)} · ${n(Math.round(i.age_minutes / 60))} ${t('h late', 'س تأخير')} · ${i.state === 'escalated' ? t('escalated', 'مصعّدة') : i.state === 'assignee_notified' ? t('assignee notified', 'نُبّه المسؤول') : t('new', 'جديدة')}${i.recorded ? ` · ${t('recorded', 'مسجلة')}` : ''}`} to={`/model/followups/${i.task_id}`} />))}
+    </>;
+    case 'health': return list([
+      ...report.health.channels.map((h) => <Row key={h.channel_key} title={isAr ? h.label_ar : h.label_en} late={h.enabled && h.status !== 'ok'} sub={`${HEALTH_LABELS[h.status][isAr ? 1 : 0]}${h.last_ok_at ? ` · ${t('last good update', 'آخر تحديث')} ${when(h.last_ok_at)}` : ''}${h.error ? ` · ${h.error}` : ''}`} />),
+      ...report.health.alerts.map((a) => <Row key={a.id} title={a.kind} sub={`${a.severity} · ${when(a.created_at)}`} />),
+    ]);
+    case 'quality': return list([
+      ...report.quality.pending.map((p) => <Row key={p.assignment_id} title={`${p.subject_kind === 'call' ? t('Call', 'مكالمة') : t('Conversation', 'محادثة')} · ${person(p.employee)}`} owner={person(p.reviewer)}
+        sub={`${when(p.subject_at)} · ${t('reviewer', 'المراجِع')}: ${person(p.reviewer)}`} action={<Button tone="secondary" onClick={() => onReview(p.assignment_id)}>{t('Review', 'مراجعة')}</Button>} />),
+      ...report.quality.corrections.map((c) => <Row key={c.review_id} title={`${t('Open correction', 'تصحيح مفتوح')} · ${person(c.employee)}`} owner={person(c.employee)} sub={`${when(c.reviewed_at)} · ${c.corrections}`} />),
+    ]);
+    case 'outbox': return list((report.outbox?.items ?? []).map((i) => <Row key={i.id} title={`${i.kind} · ${i.template}`} sub={`${i.customer_phone} · ${when(i.created_at)}${i.scheduled_for ? ` · ${t('for', 'موعدها')} ${when(i.scheduled_for)}` : ''} · ${i.status}`} to={clientUrl(i.client_id)} />));
+    default: return empty;
+  }
 }

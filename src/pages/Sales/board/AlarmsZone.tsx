@@ -1,57 +1,82 @@
 /**
  * The alarms view (board.alarms.view): everything open now, whatever the period, what was resolved
  * in the period, and the exceptions and disputes. Alarms close themselves when the problem is fixed.
+ * One list per state, late first (the "now" urgency, then today, watch and system).
  */
 import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { EmptyState, FailedState, LoadingShapes } from '@/components/ui/standard/States';
 import { loadAlarmBoard, type AlarmBoard, type BoardAlarm } from '@/lib/salesBoard/client';
-import { countText, ruleTitle, URGENCIES, urgencyLabel } from '@/lib/salesBoard/labels';
+import { ruleTitle, URGENCIES, urgencyLabel } from '@/lib/salesBoard/labels';
 import AlarmRow from './AlarmRow';
+import { BoardSection, useBoardWords } from './BoardParts';
+import { n, when } from './boardFormat';
 
 type Tab = 'open' | 'resolved' | 'answers';
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export default function AlarmsZone({ isAr, timeZone, from, to, person, version, onChanged }: { isAr: boolean; timeZone: string; from: string; to: string; person: string | null; version: number; onChanged: () => void }) {
-  const t = (en: string, ar: string) => (isAr ? ar : en);
+export default function AlarmsZone({ timeZone, from, to, person, version, onChanged }: { timeZone: string; from: string; to: string; person: string | null; version: number; onChanged: () => void }) {
+  const { isAr, t } = useBoardWords();
   const [board, setBoard] = useState<AlarmBoard | null>(null);
   const [more, setMore] = useState<BoardAlarm[]>([]);
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const [moreFailure, setMoreFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [tab, setTab] = useState<Tab>('open');
+  const failed = (e: unknown) => setFailure((f) => ({ message: t(`The alarms did not load: ${message(e)}. Nothing changed. Press “Try again”.`, `لم تُحمّل التنبيهات: ${message(e)}. لم يتغير شيء. اضغط «إعادة المحاولة».`), attempt: (f?.attempt ?? 0) + 1 }));
   useEffect(() => {
     let cancelled = false;
-    setMore([]);
-    void loadAlarmBoard(from, to, person).then((b) => { if (!cancelled) { setBoard(b); setError(''); } })
-      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); });
+    setMore([]); setMoreFailure(null);
+    void loadAlarmBoard(from, to, person).then((b) => { if (!cancelled) { setBoard(b); setFailure(null); } })
+      .catch((e) => { if (!cancelled) failed(e); });
     return () => { cancelled = true; };
-  }, [from, to, person, version]);
+  }, [from, to, person, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = useMemo(() => (board?.active ?? []).filter((a) => a.status === 'open'), [board]);
   const answered = useMemo(() => (board?.active ?? []).filter((a) => a.status !== 'open'), [board]);
   const byRule = useMemo(() => { const m = new Map<string, number>(); for (const a of open) m.set(a.rule, (m.get(a.rule) ?? 0) + 1); return [...m.entries()].sort((a, b) => b[1] - a[1]); }, [open]);
-  if (error) return <p role="alert" className="lz-banner">{error}</p>;
-  if (!board) return <p role="status" className="app-muted">{t('Loading…', 'جارٍ التحميل…')}</p>;
+  const reload = async () => { const b = await loadAlarmBoard(from, to, person); setBoard(b); setFailure(null); };
+
+  const title = t('Alarms', 'التنبيهات');
+  if (failure && !board) return <BoardSection title={title}><FailedState message={failure.message} attempt={failure.attempt} onRetry={reload} /></BoardSection>;
+  if (!board) return <BoardSection title={title}><LoadingShapes variant="list" rows={4} label={t('Loading the alarms', 'جارٍ تحميل التنبيهات')} /></BoardSection>;
   const resolved = [...board.resolved, ...more];
-  const row = (a: BoardAlarm) => <AlarmRow key={a.id} alarm={a} isAr={isAr} timeZone={timeZone} answers={board.answers_enabled} onChanged={onChanged} />;
-  const empty = (en: string, ar: string) => <p className="app-empty">{t(en, ar)}</p>;
-  const lastCheck = board.last_sweep_at ? new Date(board.last_sweep_at).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short' }) : null;
+  const row = (a: BoardAlarm) => <AlarmRow key={a.id} alarm={a} timeZone={timeZone} answers={board.answers_enabled} onChanged={onChanged} />;
+  const lastCheck = board.last_sweep_at ? when(board.last_sweep_at, timeZone, isAr) : null;
+  const showAnswers = board.answers_enabled || answered.length > 0;
+  const tabs = [
+    { value: 'open', label: `${t('Open', 'مفتوحة')} ${n(open.length)}` },
+    { value: 'resolved', label: `${t('Resolved in the period', 'عولجت في الفترة')} ${n(board.resolved_total)}` },
+    ...(showAnswers ? [{ value: 'answers', label: `${t('Exceptions and disputes', 'استثناءات واعتراضات')} ${n(answered.length)}` }] : []),
+  ];
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try { const b = await loadAlarmBoard(from, to, person, resolved.length); setMore((m) => [...m, ...b.resolved]); setMoreFailure(null); }
+    catch (e) { setMoreFailure((f) => ({ message: message(e), attempt: (f?.attempt ?? 0) + 1 })); }
+    finally { setLoadingMore(false); }
+  };
   return (
-    <section className="grid gap-3" aria-label={t('Alarms', 'التنبيهات')}>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="lz-ranges" role="group" aria-label={t('Alarm states', 'حالات التنبيهات')}>
-          <button type="button" aria-pressed={tab === 'open'} onClick={() => setTab('open')}>{t('Open', 'مفتوحة')} {countText(open.length, isAr)}</button>
-          <button type="button" aria-pressed={tab === 'resolved'} onClick={() => setTab('resolved')}>{t('Resolved in the period', 'عولجت في الفترة')} {countText(board.resolved_total, isAr)}</button>
-          {(board.answers_enabled || answered.length > 0) && <button type="button" aria-pressed={tab === 'answers'} onClick={() => setTab('answers')}>{t('Exceptions and disputes', 'استثناءات واعتراضات')} {countText(answered.length, isAr)}</button>}
-        </div>
-        <span className="text-[11px] text-charcoal/60">{lastCheck ? t(`Last check ${lastCheck}`, `آخر فحص ${lastCheck}`) : t('The checks have not run yet', 'لم تعمل الفحوصات بعد')}</span>
-      </div>
+    <BoardSection title={title} label={title} meta={lastCheck ? t(`Last check ${lastCheck}`, `آخر فحص ${lastCheck}`) : t('The checks have not run yet', 'لم تعمل الفحوصات بعد')}>
+      <ChoiceButtons label={t('Alarm states', 'حالات التنبيهات')} options={tabs} value={tab} onChange={(v) => setTab(v as Tab)} />
       {tab === 'open' && <>
-        {byRule.length > 0 && <p className="lz-facts">{byRule.map(([rule, n]) => <span key={rule} className="lz-fact">{ruleTitle(rule, isAr)} {countText(n, isAr)}</span>)}</p>}
-        {!open.length && empty('No open alarms.', 'لا تنبيهات مفتوحة.')}
-        {URGENCIES.map((u) => { const items = open.filter((a) => a.urgency === u); return items.length ? <div key={u} className="grid gap-2"><h4 className="text-xs font-bold text-[#6b4226]">{urgencyLabel(u, isAr)} · {countText(items.length, isAr)}</h4><ul className="grid gap-2">{items.map(row)}</ul></div> : null; })}
+        {byRule.length > 0 && <div className="board__chips">{byRule.map(([rule, count]) => <StatusChip key={rule} tone="quiet">{ruleTitle(rule, isAr)} <bdi>{n(count)}</bdi></StatusChip>)}</div>}
+        {!open.length && <EmptyState message={t('No open alarms.', 'لا تنبيهات مفتوحة.')} />}
+        {URGENCIES.map((u) => {
+          const items = open.filter((a) => a.urgency === u);
+          return items.length ? <div key={u} className="board__section">
+            <h3 className="board__panel-kicker">{urgencyLabel(u, isAr)} · <bdi>{n(items.length)}</bdi></h3>
+            <ul className="board__items">{items.map(row)}</ul>
+          </div> : null;
+        })}
       </>}
       {tab === 'resolved' && <>
-        {!resolved.length && empty('No alarm was resolved in this period.', 'لم يُعالج تنبيه في هذه الفترة.')}
-        <ul className="grid gap-2">{resolved.map(row)}</ul>
-        {resolved.length < board.resolved_total && <button type="button" className="app-secondary justify-self-start" onClick={() => void loadAlarmBoard(from, to, person, resolved.length).then((b) => setMore((m) => [...m, ...b.resolved])).catch((e) => setError(e instanceof Error ? e.message : String(e)))}>{t('Show more', 'عرض المزيد')}</button>}
+        {!resolved.length && <EmptyState message={t('No alarm was resolved in this period.', 'لم يُعالج تنبيه في هذه الفترة.')} />}
+        <ul className="board__items">{resolved.map(row)}</ul>
+        {moreFailure && <FailedState message={t(`More did not load: ${moreFailure.message}.`, `لم يُحمّل المزيد: ${moreFailure.message}.`)} attempt={moreFailure.attempt} onRetry={loadMore} />}
+        {resolved.length < board.resolved_total && <Button tone="secondary" busy={loadingMore} onClick={() => void loadMore()}>{t('Show more', 'عرض المزيد')}</Button>}
       </>}
-      {tab === 'answers' && (answered.length ? <ul className="grid gap-2">{answered.map(row)}</ul> : empty('No exceptions or disputes.', 'لا استثناءات ولا اعتراضات.'))}
-    </section>
+      {tab === 'answers' && (answered.length ? <ul className="board__items">{answered.map(row)}</ul> : <EmptyState message={t('No exceptions or disputes.', 'لا استثناءات ولا اعتراضات.')} />)}
+    </BoardSection>
   );
 }

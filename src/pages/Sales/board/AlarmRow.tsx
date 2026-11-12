@@ -6,77 +6,115 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowUpRight, Gavel, MessageCircle } from 'lucide-react';
-import Modal from '@/components/ui/Modal';
-import { useAppStore } from '@/stores/appStore';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { DatePicker } from '@/components/ui/standard/DatePicker';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { TextField } from '@/components/ui/standard/Field';
+import { Overlay } from '@/components/ui/standard/Overlay';
 import { useCan, useHas } from '@/lib/access/useAccess';
 import { openChatPopup } from '@/lib/chatPopup';
 import { alarmAction, type BoardAlarm } from '@/lib/salesBoard/client';
 import { alarmLink, awaitsRuling, closedLabel, escalationLabel, EXCEPTION_REASONS, exceptionLabel, ruleTitle, ruleWhy, urgencyLabel } from '@/lib/salesBoard/labels';
+import { BoardItem, useBoardWords, type Fact } from './BoardParts';
+import { when } from './boardFormat';
 
-const URGENCY_CLASS: Record<string, string> = { now: 'bg-red-100 text-red-800', today: 'bg-amber-100 text-amber-800', watch: 'bg-[#f0e7d7] text-[#6b4226]', system: 'bg-gray-200 text-gray-800' };
+const URGENCY_TONE: Record<string, StatusTone> = { now: 'danger', today: 'sand', watch: 'quiet', system: 'quiet' };
 
-export default function AlarmRow({ alarm, isAr, timeZone, answers, onChanged }: { alarm: BoardAlarm; isAr: boolean; timeZone: string; answers: boolean; onChanged: () => void }) {
-  const t = (en: string, ar: string) => (isAr ? ar : en);
+/** Late on the board: escalated and still open, or open at the "now" urgency (L1.3). */
+export const alarmIsLate = (a: BoardAlarm) => a.status !== 'closed' && (!!a.escalated_at || (a.status === 'open' && a.urgency === 'now'));
+
+type Dialog = 'exception' | 'dispute' | 'rule';
+
+export default function AlarmRow({ alarm, timeZone, answers, onChanged }: { alarm: BoardAlarm; timeZone: string; answers: boolean; onChanged: () => void }) {
+  const { isAr, t } = useBoardWords();
   const navigate = useNavigate();
-  const addToast = useAppStore((s) => s.addToast);
   const answerScope = useCan('sales', 'board.alarms.answer');
   const canRule = useHas('sales', 'board.alarms.rule');
-  const [dialog, setDialog] = useState<'exception' | 'dispute' | 'rule' | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [until, setUntil] = useState('');
-  const [busy, setBusy] = useState(false);
-  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(isAr ? 'ar-SA' : 'en-GB', { timeZone, dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
+  const at = (iso: string | null) => when(iso, timeZone, isAr);
   const closed = alarm.status === 'closed';
   const link = alarmLink(alarm);
   const chat = typeof alarm.detail.chat_record_id === 'string' ? alarm.detail.chat_record_id : null;
   const name = alarm.client_name ?? alarm.phone ?? t('No client', 'بلا عميل');
-  const act = async (action: 'exception' | 'dispute' | 'rule', payload: Record<string, unknown>) => {
-    setBusy(true);
-    try { await alarmAction(alarm.id, action, payload); setDialog(null); onChanged(); }
-    catch (e) { addToast(e instanceof Error ? e.message : String(e), 'error'); }
-    finally { setBusy(false); }
+  const late = alarmIsLate(alarm);
+  const since = alarm.occurred_at ?? alarm.opened_at;
+  const lateMs = late && since ? Date.now() - Date.parse(since) : undefined;
+  const close = () => { setDialog(null); setFailure(null); };
+  const act = async (action: Dialog, payload: Record<string, unknown>, key: string) => {
+    setBusy(key);
+    try { await alarmAction(alarm.id, action, payload); close(); onChanged(); }
+    catch (e) {
+      const detail = e instanceof Error ? e.message : String(e);
+      setFailure((f) => ({ message: t(`Not saved: ${detail}. What you wrote is still here.`, `لم يُحفظ: ${detail}. ما كتبته ما زال هنا.`), attempt: (f?.attempt ?? 0) + 1 }));
+    } finally { setBusy(null); }
   };
+
+  const facts: Fact[] = [
+    { key: 'since', label: <>{t('Since', 'منذ')} <bdi>{at(since)}</bdi></> },
+    ...(alarm.escalated_at && !closed ? [{ key: 'esc', late: true, label: <span className="inline-flex items-center gap-1"><AlertTriangle size={14} aria-hidden="true" />{t('Escalated', 'مُصعّد')}: {escalationLabel(alarm.escalation_reason, isAr)}</span> }] : []),
+    ...(alarm.status === 'snoozed' && alarm.exception ? [{ key: 'exc', label: <>{t('Exception', 'استثناء')}: {exceptionLabel(alarm.exception.reason, isAr)} · {t('until', 'حتى')} <bdi>{at(alarm.exception.until)}</bdi>{alarm.exception.note ? ` · ${alarm.exception.note}` : ''}</> }] : []),
+    ...(alarm.status === 'disputed' && alarm.dispute ? [{ key: 'dis', label: <>{t('Disputed', 'اعتراض')}: {alarm.dispute.reason}</> }] : []),
+    ...(closed ? [{ key: 'closed', label: <strong>{closedLabel(alarm.closed_kind, isAr)} · <bdi>{at(alarm.closed_at)}</bdi></strong> }] : []),
+  ];
+  const canAnswer = answers && answerScope !== 'none' && (alarm.status === 'open' || alarm.status === 'snoozed');
+  const actions = closed ? null : <>
+    {chat && <Button tone="secondary" icon={<MessageCircle aria-hidden="true" />} onClick={() => openChatPopup(chat)}>{t('Open the chat', 'افتح المحادثة')}</Button>}
+    {link && <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(link)}>{t('Open', 'فتح')}</Button>}
+    {canAnswer && <>
+      <Button tone="quiet" onClick={() => setDialog('exception')}>{t('Exception', 'استثناء')}</Button>
+      <Button tone="quiet" onClick={() => setDialog('dispute')}>{t('Not a problem', 'ليست مشكلة')}</Button>
+    </>}
+    {canRule && awaitsRuling(alarm) && <Button tone="secondary" icon={<Gavel aria-hidden="true" />} onClick={() => setDialog('rule')}>{t('Rule', 'احكم')}</Button>}
+  </>;
+
+  const title = dialog === 'exception' ? t('Give an exception', 'تقديم استثناء') : dialog === 'dispute' ? t('This is not a problem', 'ليست مشكلة') : t('Your ruling', 'حكمك');
+  const disputed = alarm.status === 'disputed';
+  const primary = dialog === 'exception'
+    ? { label: t('Save', 'حفظ'), busy: busy === 'save', disabledReason: !reason ? t('Choose a reason', 'اختر السبب') : !until ? t('Choose the review date', 'اختر تاريخ المراجعة') : undefined, onClick: () => act('exception', { reason, note, until: `${until}T12:00:00+03:00` }, 'save') }
+    : dialog === 'dispute'
+      ? { label: t('Send for a ruling', 'إرسال للحكم'), busy: busy === 'send', disabledReason: note.trim().length < 3 ? t('Write why, in a few words', 'اكتب السبب في كلمات') : undefined, onClick: () => act('dispute', { note }, 'send') }
+      : disputed
+        ? { label: t('They are right', 'معه حق'), busy: busy === 'a', onClick: () => act('rule', { ruling: 'accepted', note }, 'a') }
+        : { label: t('Approve', 'موافقة'), busy: busy === 'a', onClick: () => act('rule', { ruling: 'approved', note }, 'a') };
+  const secondary = dialog === 'rule'
+    ? (disputed
+      ? { label: t('The alarm stands', 'التنبيه قائم'), busy: busy === 'b', onClick: () => act('rule', { ruling: 'stands', note }, 'b') }
+      : { label: t('Reject', 'رفض'), busy: busy === 'b', onClick: () => act('rule', { ruling: 'rejected', note }, 'b') })
+    : undefined;
+
   return (
-    <li className={`rounded-xl border bg-white p-3 ${alarm.escalated_at && !closed ? 'border-red-300' : 'border-[#e8d9c066]'}`}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${URGENCY_CLASS[alarm.urgency] ?? URGENCY_CLASS.watch}`}>{urgencyLabel(alarm.urgency, isAr)}</span>
-        {alarm.is_deal && <span className="rounded-full bg-[#f0e7d7] px-2 py-0.5 text-[11px] font-bold text-[#6b4226]">{t('Deal', 'صفقة')}</span>}
-        <strong className="text-sm text-[#6b4226]">{ruleTitle(alarm.rule, isAr)}</strong>
-        <span className="text-sm text-charcoal/70" dir="auto">· {name}</span>
-      </div>
-      <p className="mt-1 text-xs text-charcoal/60">{ruleWhy(alarm.rule, isAr)}</p>
-      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-charcoal/60">
-        <span>{t('Since', 'منذ')} {when(alarm.occurred_at ?? alarm.opened_at)}</span>
-        <span>{alarm.owner ? (isAr ? alarm.owner.ar : alarm.owner.en) : t('Unassigned', 'بلا مسؤول')}</span>
-        {alarm.escalated_at && !closed && <span className="inline-flex items-center gap-1 font-semibold text-red-700"><AlertTriangle size={11} />{t('Escalated', 'مُصعّد')}: {escalationLabel(alarm.escalation_reason, isAr)}</span>}
-        {alarm.status === 'snoozed' && alarm.exception && <span>{t('Exception', 'استثناء')}: {exceptionLabel(alarm.exception.reason, isAr)} · {t('until', 'حتى')} {when(alarm.exception.until)}{alarm.exception.note ? ` · ${alarm.exception.note}` : ''}</span>}
-        {alarm.status === 'disputed' && alarm.dispute && <span>{t('Disputed', 'اعتراض')}: {alarm.dispute.reason}</span>}
-        {closed && <span className="font-semibold text-emerald-800">{closedLabel(alarm.closed_kind, isAr)} · {when(alarm.closed_at)}</span>}
-      </p>
-      {!closed && <div className="mt-2 flex flex-wrap gap-1.5">
-        {chat && <button type="button" className="app-button" onClick={() => openChatPopup(chat)}><MessageCircle size={14} />{t('Open the chat', 'افتح المحادثة')}</button>}
-        {link && <button type="button" className={chat ? 'app-secondary' : 'app-button'} onClick={() => navigate(link)}><ArrowUpRight size={14} />{t('Open', 'فتح')}</button>}
-        {answers && answerScope !== 'none' && (alarm.status === 'open' || alarm.status === 'snoozed') && <>
-          <button type="button" className="app-secondary" onClick={() => setDialog('exception')}>{t('Exception', 'استثناء')}</button>
-          <button type="button" className="app-secondary" onClick={() => setDialog('dispute')}>{t('Not a problem', 'ليست مشكلة')}</button>
+    <>
+      <BoardItem
+        late={late}
+        quiet={closed}
+        chips={<>
+          <StatusChip tone={URGENCY_TONE[alarm.urgency] ?? 'quiet'} late={lateMs}>{urgencyLabel(alarm.urgency, isAr)}</StatusChip>
+          {alarm.is_deal && <StatusChip tone="sand">{t('Deal', 'صفقة')}</StatusChip>}
         </>}
-        {canRule && awaitsRuling(alarm) && <button type="button" className="app-button" onClick={() => setDialog('rule')}><Gavel size={14} />{t('Rule', 'احكم')}</button>}
-      </div>}
-      {dialog && <Modal open onClose={() => setDialog(null)} title={dialog === 'exception' ? t('Give an exception', 'تقديم استثناء') : dialog === 'dispute' ? t('This is not a problem', 'ليست مشكلة') : t('Your ruling', 'حكمك')} maxWidth="max-w-md">
-        <div className="lz-scope grid gap-3" dir={isAr ? 'rtl' : 'ltr'}>
+        title={<>{ruleTitle(alarm.rule, isAr)} · <span dir="auto">{name}</span></>}
+        reason={ruleWhy(alarm.rule, isAr) || undefined}
+        ownerLabel={t('Owner', 'المسؤول')}
+        owner={alarm.owner ? (isAr ? alarm.owner.ar : alarm.owner.en) : t('Unassigned', 'بلا مسؤول')}
+        facts={facts}
+        actions={actions}
+      />
+      <Overlay open={dialog !== null} onClose={close} title={title} primary={dialog ? primary : undefined} secondary={secondary}>
+        <div className="board__dialog">
+          {failure && <FailureBanner message={failure.message} attempt={failure.attempt} onClose={() => setFailure(null)} />}
           {dialog === 'exception' && <>
-            <label className="grid gap-1 text-sm">{t('Reason', 'السبب')}<select value={reason} onChange={(e) => setReason(e.target.value)}><option value="">{t('Choose', 'اختر')}</option>{EXCEPTION_REASONS.map(([k, en, ar]) => <option key={k} value={k}>{isAr ? ar : en}</option>)}</select></label>
-            <label className="grid gap-1 text-sm">{t('Review on', 'المراجعة في')}<input type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+            <ChoiceButtons label={t('Reason', 'السبب')} options={EXCEPTION_REASONS.map(([k, en, ar]) => ({ value: k, label: isAr ? ar : en }))} value={reason} onChange={setReason} />
+            <DatePicker label={t('Review on', 'المراجعة في')} value={until} onChange={setUntil} />
           </>}
-          <label className="grid gap-1 text-sm">{dialog === 'dispute' ? t('Why', 'لماذا') : t('Note', 'ملاحظة')}<textarea rows={3} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></label>
-          {dialog === 'exception' && <button type="button" className="app-button" disabled={busy || !reason || !until} onClick={() => void act('exception', { reason, note, until: `${until}T12:00:00+03:00` })}>{t('Save', 'حفظ')}</button>}
-          {dialog === 'dispute' && <button type="button" className="app-button" disabled={busy || note.trim().length < 3} onClick={() => void act('dispute', { note })}>{t('Send for a ruling', 'إرسال للحكم')}</button>}
-          {dialog === 'rule' && (alarm.status === 'disputed'
-            ? <span className="flex flex-wrap gap-2"><button type="button" className="app-button" disabled={busy} onClick={() => void act('rule', { ruling: 'accepted', note })}>{t('They are right', 'معه حق')}</button><button type="button" className="app-secondary" disabled={busy} onClick={() => void act('rule', { ruling: 'stands', note })}>{t('The alarm stands', 'التنبيه قائم')}</button></span>
-            : <span className="flex flex-wrap gap-2"><button type="button" className="app-button" disabled={busy} onClick={() => void act('rule', { ruling: 'approved', note })}>{t('Approve', 'موافقة')}</button><button type="button" className="app-secondary" disabled={busy} onClick={() => void act('rule', { ruling: 'rejected', note })}>{t('Reject', 'رفض')}</button></span>)}
+          <TextField textarea rows={3} maxLength={1000} label={dialog === 'dispute' ? t('Why', 'لماذا') : t('Note', 'ملاحظة')} value={note} onChange={(v) => setNote(v)} />
         </div>
-      </Modal>}
-    </li>
+      </Overlay>
+    </>
   );
 }

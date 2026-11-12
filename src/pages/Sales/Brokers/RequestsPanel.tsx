@@ -39,6 +39,8 @@ export function RequestsPanel() {
   const [rejecting, setRejecting] = useState<RegistrationRequest | null>(null);
   const [closed, setClosed] = useState(0);
   const [done, setDone] = useState('');
+  // BW-7: a result line belongs to the view it was said in, and goes when the next action starts.
+  useEffect(() => { setDone(''); }, [status]);
   const requests = data?.requests ?? [];
   // BW-4: the main button goes to the first waiting request that can be approved (it has a matching client).
   const firstPending = requests.find((r) => r.status === 'pending' && r.matches.some((m) => m.client))?.id;
@@ -63,7 +65,7 @@ export function RequestsPanel() {
         {requests.length === 0
           ? <EmptyState message={t('لا طلبات في هذا العرض.', 'No requests in this view.')} />
           : <ul className="brokers-list" aria-label={t('طلبات التسجيل', 'Registration requests')}>
-            {requests.map((r) => <RequestCard key={r.id} r={r} main={r.id === firstPending} onApprove={() => setApproving(r)} onReject={() => setRejecting(r)} />)}
+            {requests.map((r) => <RequestCard key={r.id} r={r} main={r.id === firstPending} onApprove={() => { setDone(''); setApproving(r); }} onReject={() => { setDone(''); setRejecting(r); }} />)}
           </ul>}
       </ScreenState>
       {approving && data && <ApproveSheet r={approving} rules={data.rules} onClose={() => setApproving(null)} onDone={() => { setApproving(null); setDone(t('اعتُمد التسجيل.', 'The registration was approved.')); void reload().catch(() => undefined); }} />}

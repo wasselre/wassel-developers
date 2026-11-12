@@ -273,6 +273,9 @@ async function checkRegistrations(page, origin, width) {
   await dialog(page).getByLabel(/إن كان للوسيطين حق/).fill('العميل زار المعرض مع الوسيطين');
   await dialog(page).getByRole('button', { name: 'إرسال للمراجعة', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'أُرسل التعارض للمراجعة؛ يظهر في الطلبات حتى يقرر فيه مراجع.' }).waitFor({ state: 'visible' });
+  // BW-7: the result line goes when the view changes.
+  await page.locator('.standard-list-controls__view', { hasText: 'سارٍ' }).click();
+  await page.getByRole('status').filter({ hasText: 'أُرسل التعارض للمراجعة' }).waitFor({ state: 'detached' });
   console.log(`ok ${label}: total and loaded part, show more, ending a registration with its consequence, the conflict offer follows the choices`);
 }
 
@@ -296,6 +299,11 @@ async function checkRequests(page, origin, width) {
   await dialog(page).locator('button[data-tone="danger"]').click();
   await page.locator('.brokers-card', { hasText: 'بدر الغامدي' }).waitFor({ state: 'detached' });
   await page.getByRole('status').filter({ hasText: 'رُفض الطلب.' }).waitFor({ state: 'visible' });
+  // BW-7: and when the next action starts.
+  await page.locator('.brokers-card', { hasText: 'ريم الحربي' }).getByRole('button', { name: 'رفض', exact: true }).click();
+  await dialog(page).waitFor({ state: 'visible' });
+  if (await page.getByRole('status').filter({ hasText: 'رُفض الطلب.' }).count()) throw new Error(`${label}: the last result line stayed when the next action started`);
+  await closeSheet(page);
   // BW-4 / U7: a request with no matching client offers «إضافة العميل» (the new-client form), never a sheet that cannot approve.
   const lonely = page.locator('.brokers-card', { hasText: 'عميل جديد · نموذج' });
   if (await lonely.getByRole('button', { name: 'اعتماد', exact: true }).count()) throw new Error(`${label}: a request with no client still offers «اعتماد»`);
@@ -330,7 +338,14 @@ async function checkPortal(page, origin, width) {
   if (!(await page.locator('.brokers-issued').textContent()).includes('/brokers/sample-token-N3W9')) throw new Error(`${label}: the issued link is not shown`);
   await page.locator('.brokers-issued').getByRole('button', { name: 'نسخ', exact: true }).click();
   await page.locator('.brokers-issued').getByRole('button', { name: 'نُسخ', exact: true }).waitFor({ state: 'visible' });
-  // BW-5: withdrawing the link takes the copy panel away.
+  // BW-5b: replacing a link (withdrawing the old one after issuing a new one) keeps the new link's address shown.
+  await page.getByRole('button', { name: 'سحب …Q7XK', exact: true }).click();
+  await dialog(page).getByLabel('سبب سحب الرابط').fill('استُبدل برابط جديد');
+  await dialog(page).locator('button[data-tone="danger"]').click();
+  await dialog(page).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'سحب …Q7XK', exact: true }).waitFor({ state: 'detached' });
+  if (!(await page.locator('.brokers-issued').textContent()).includes('/brokers/sample-token-N3W9')) throw new Error(`${label}: withdrawing the old link took the new link's address away`);
+  // BW-5: withdrawing the issued link itself takes the copy panel away.
   await page.getByRole('button', { name: 'سحب …N3W9', exact: true }).click();
   await dialog(page).getByLabel('سبب سحب الرابط').fill('أُرسل لشخص آخر');
   await dialog(page).locator('button[data-tone="danger"]').click();
@@ -466,7 +481,7 @@ async function checkDeal(page, origin, width) {
   await open(page, origin, width, '?screen=deals&deal=d3');
   await page.locator('#deal-handover').waitFor({ state: 'visible' });
   const card = page.locator('.brokers-next');
-  if (!(await card.textContent()).includes('حدد موعد التسليم')) throw new Error(`${label}: the next step does not say to set the handover date`);
+  if (!(await card.textContent()).includes('حدد الموعد، ثم سلّم المفاتيح')) throw new Error(`${label}: the next step does not say to set the handover date`);
   const cardTop = await card.evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
   const firstSection = await page.locator('#deal-reservation').evaluate((e) => e.getBoundingClientRect().top + window.scrollY);
   if (cardTop > firstSection) throw new Error(`${label}: the next step is not before the sections`);

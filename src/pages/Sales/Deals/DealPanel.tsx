@@ -167,7 +167,7 @@ export default function DealPanel({ row, files, onClose, onChanged }: {
             : stage === 'confirmed' ? { title: t('اختر طريقة الدفع', 'Choose the payment method'), section: 'deal-method' }
               : stage === 'financing' ? { title: t('سجّل خطوة التمويل التالية', 'Record the next financing step'), section: 'deal-financing' }
                 : stage === 'transfer' ? { title: t('سجّل خطوة الإفراغ التالية', 'Record the next transfer step'), section: 'deal-transfer' }
-                  : { title: plannedHandover ? t('سلّم المفاتيح وسجّل من استلمها', 'Hand over the keys and record who received them') : t('حدد موعد التسليم', 'Set the handover date'), section: 'deal-handover' };
+                  : { title: plannedHandover ? t('سلّم المفاتيح وسجّل من استلمها', 'Hand over the keys and record who received them') : t('حدد الموعد، ثم سلّم المفاتيح', 'Set the date, then hand over the keys'), section: 'deal-handover' };
   const why = flags.length ? flags.map((f) => latin(FLAG_LABEL[f][isAr ? 0 : 1])).join(' · ') : `${t('المرحلة', 'Stage')}: ${STAGE_LABEL[stage][isAr ? 0 : 1]}`;
   const rep = isAr ? row.sales_rep.name_ar : row.sales_rep.name_en ?? row.sales_rep.name_ar;
 
@@ -522,7 +522,8 @@ function Hold({ until, ended, canExtend, busy, extended, onExtend }: {
 
 function NoteBox({ dealId, version, disabled, onAdd }: { dealId: string; version: string; disabled: boolean; onAdd: (note: string) => Promise<boolean> }) {
   const { t } = useWords();
-  const [note, setNote, clearNote] = useDraft(`sales-deal-${dealId}-note`, '', { baseVersion: version });
+  const [note, setNote, clearNote] = useDraft(`sales-deal-${dealId}-note`, '');
+  void version; // A note is new text, never an edit of the deal: its draft is kept per deal, whatever changed since.
   return <div className="brokers-sheet">
     <TextField label={t('ملاحظة', 'Note')} textarea rows={2} value={note} onChange={setNote} maxLength={1000} placeholder={t('أضف ملاحظة على الصفقة…', 'Add a note to the deal…')} dir="auto" disabled={disabled} />
     <div className="brokers-toolbar"><Button tone="secondary" disabledReason={!note.trim() ? t('اكتب الملاحظة أولاً.', 'Write the note first.') : undefined} disabled={disabled}

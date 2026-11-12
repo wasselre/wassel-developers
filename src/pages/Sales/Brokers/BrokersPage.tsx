@@ -8,7 +8,7 @@
  * On the design standard (SPEC L1 lists, L5 sheets): the page title, the sections as tabs, each list with its views,
  * search and its one main button; forms open as sheets. PARITY.md in the job folder lists what is kept.
  */
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRow, type DataRowAction } from '@/components/ui/standard/DataList';
@@ -246,6 +246,8 @@ function Registrations() {
     [api, filters.broker, filters.project, filters.state]);
   const [adding, setAdding] = useState(false);
   const [done, setDone] = useState('');
+  // BW-7: a result line belongs to the view and filters it was said in, and goes when the next action starts.
+  useEffect(() => { setDone(''); }, [list.resetKey]);
   const [ending, setEnding] = useState<Registration | null>(null);
   const [closed, setClosed] = useState(0);
   const all = [...(data?.registrations ?? []), ...pages];
@@ -282,9 +284,9 @@ function Registrations() {
       render: (r) => <StatusChip tone={STATE_TONE[r.registration.state]}>{REGISTRATION_STATE_LABEL[r.registration.state][isAr ? 0 : 1]}</StatusChip> },
   ];
   const rowActions = (r: RegistrationRow): DataRowAction[] => (canManage && r.registration.state !== 'ended'
-    ? [{ key: 'end', label: `${t('إنهاء', 'End')} ${r.registration.client.name ?? ''}`.trim(), text: t('إنهاء', 'End'), opensDialog: true, onClick: () => setEnding(r.registration) }]
+    ? [{ key: 'end', label: `${t('إنهاء', 'End')} ${r.registration.client.name ?? ''}`.trim(), text: t('إنهاء', 'End'), opensDialog: true, onClick: () => { setDone(''); setEnding(r.registration); } }]
     : []);
-  const add = canManage && data ? <Button icon={<icons.plus />} fullWidth={narrow} aria-haspopup="dialog" onClick={() => setAdding(true)}>{t('تسجيل عميل', 'Register a client')}</Button> : null;
+  const add = canManage && data ? <Button icon={<icons.plus />} fullWidth={narrow} aria-haspopup="dialog" onClick={() => { setDone(''); setAdding(true); }}>{t('تسجيل عميل', 'Register a client')}</Button> : null;
 
   return (
     <div className="brokers-screen">

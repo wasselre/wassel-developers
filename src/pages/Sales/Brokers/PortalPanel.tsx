@@ -142,8 +142,8 @@ function BrokerPortal({ brokerId, overview, onChanged, onBack }: { brokerId: str
   const api = useContext(ReviewApiContext);
   const { data: detail, failure, reload } = useLoad(() => api.portalBroker(brokerId), [api, brokerId]);
   const [sheet, setSheet] = useState<'mandate' | 'link' | null>(null);
-  const [ending, setEnding] = useState<{ kind: 'mandate' | 'link'; id: string; name: string } | null>(null);
-  const [issued, setIssued] = useState<{ url: string; expires_at: string } | null>(null);
+  const [ending, setEnding] = useState<{ kind: 'mandate' | 'link'; id: string; name: string; hint?: string } | null>(null);
+  const [issued, setIssued] = useState<{ url: string; expires_at: string; hint: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailure, setCopyFailure] = useState<Failure | null>(null);
   const broker = overview.brokers.find((b) => b.id === brokerId);
@@ -211,7 +211,7 @@ function BrokerPortal({ brokerId, overview, onChanged, onBack }: { brokerId: str
                   <div className="brokers-card__actions">
                     <StatusChip tone={l.state === 'live' ? 'success' : l.state === 'expired' ? 'sand' : 'quiet'}>{LINK_STATE_LABEL[l.state][lang === 'ar' ? 0 : 1]}</StatusChip>
                     {detail.can.links && l.state === 'live' && <Button tone="secondary" icon={<ShieldOff aria-hidden="true" size={18} />} aria-haspopup="dialog"
-                      aria-label={`${t('سحب', 'Withdraw')} …${l.hint}`} onClick={() => setEnding({ kind: 'link', id: l.id, name: `…${l.hint}` })}>{t('سحب', 'Withdraw')}</Button>}
+                      aria-label={`${t('سحب', 'Withdraw')} …${l.hint}`} onClick={() => setEnding({ kind: 'link', id: l.id, name: `…${l.hint}`, hint: l.hint })}>{t('سحب', 'Withdraw')}</Button>}
                   </div>
                 </div>
                 {l.revoke_reason && <Note>{t('سبب السحب', 'Withdrawn because')}: {l.revoke_reason}</Note>}
@@ -233,7 +233,7 @@ function BrokerPortal({ brokerId, overview, onChanged, onBack }: { brokerId: str
       </ScreenState>
       {sheet === 'mandate' && <MandateSheet brokerId={brokerId} projects={overview.projects} onClose={() => setSheet(null)} onSaved={async () => { setSheet(null); await changed(); }} />}
       {sheet === 'link' && <LinkSheet brokerId={brokerId} onClose={() => setSheet(null)}
-        onIssued={async (token, expires) => { setSheet(null); setIssued({ url: portalLinkFor(token, window.location.origin), expires_at: expires }); await changed(); }} />}
+        onIssued={async (token, expires) => { setSheet(null); setIssued({ url: portalLinkFor(token, window.location.origin), expires_at: expires, hint: token.slice(-4) }); await changed(); }} />}
       <ReasonSheet open={Boolean(ending)}
         title={ending?.kind === 'link' ? `${t('سحب الرابط', 'Withdraw the link')} · ${ending.name}` : `${t('سحب التفويض', 'Withdraw the mandate')} · ${ending?.name ?? ''}`}
         label={ending?.kind === 'link' ? t('سبب سحب الرابط', 'Why is this link withdrawn?') : t('سبب سحب التفويض', 'Why is this mandate withdrawn?')}
@@ -244,8 +244,9 @@ function BrokerPortal({ brokerId, overview, onChanged, onBack }: { brokerId: str
         onSubmit={async (reason) => {
           if (!ending) return;
           await api.portalAction(ending.kind === 'link' ? 'link_revoke' : 'mandate_revoke', { id: ending.id, reason });
-          // BW-5: a withdrawn link is never left on screen to copy.
-          if (ending.kind === 'link') { setIssued(null); setCopied(false); }
+          // BW-5 / BW-5b: the withdrawn link is never left on screen to copy, but withdrawing an older link (the usual way
+          // to replace one) keeps the new link's address shown. The list shows a link by its token's last 4 characters.
+          if (ending.kind === 'link' && issued && ending.hint === issued.hint) { setIssued(null); setCopied(false); }
           await changed();
         }}
         onClose={() => setEnding(null)} />

@@ -13,7 +13,7 @@
  */
 import { useEffect, useState } from 'react';
 import { SlidersHorizontal, FileDown } from 'lucide-react';
-import Button from '@/components/ui/Button';
+import { Button } from '@/components/ui/standard/Button';
 import AreaStatsPanel from '@/pages/MarketIntelligence/components/AreaStatsPanel';
 import { downloadAreaStudyPdf } from '@/pages/MarketIntelligence/reports/areaStudyPdf';
 import {
@@ -22,6 +22,7 @@ import {
 } from '@/lib/market/client';
 import { parseLocationItems, describeLocationItem } from '@/lib/geo/locationItems';
 import type { AppRecord } from '@/types';
+import { requestFailureText, TabCard } from './tabParts';
 
 interface Props {
   client: AppRecord;
@@ -44,43 +45,36 @@ export default function MarketTab({ client, isAr, onOpenPreferences }: Props) {
     setLoading(true);
     Promise.all([fetchClientArea(client.id), fetchGeoCoverage().catch(() => null)])
       .then(([d, c]) => { if (!cancelled) { setData(d); setCoverage(c); } })
-      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); })
+      .catch((e) => { if (!cancelled) setError(requestFailureText(e, isAr, 'load')); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client.id, items.length]);
+  }, [client.id, items.length, isAr]);
 
   if (!items.length) {
     return (
-      <div className="card p-8 text-center">
-        <div className="mb-2 text-sm text-charcoal/60">
+      <div className="client-tab" data-client-tab="market">
+        <p className="client-tab__note">
           {isAr
             ? 'لم يحدد هذا العميل أي تفضيلات للموقع بعد، ولا يمكن حساب سوقه بدونها.'
             : 'This client has no saved location preferences yet, and their market cannot be computed without them.'}
+        </p>
+        <div className="client-tab__actions">
+          <Button tone="secondary" icon={<SlidersHorizontal />} onClick={onOpenPreferences}>
+            {isAr ? 'إضافة تفضيلات الموقع' : 'Add location preferences'}
+          </Button>
         </div>
-        <Button variant="secondary" onClick={onOpenPreferences}>
-          <SlidersHorizontal size={15} /> {isAr ? 'إضافة تفضيلات الموقع' : 'Add location preferences'}
-        </Button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-3">
-      <div className="card flex flex-wrap items-center justify-between gap-2 p-4">
-        <div>
-          <div className="text-sm font-bold text-charcoal">
-            {isAr ? 'المنطقة التي يبحث فيها العميل' : 'Where this client is looking'}
-          </div>
-          <div className="mt-0.5 text-[12px] text-charcoal/60">{areaLabel}</div>
-          {data?.preferred_unit_type && (
-            <div className="mt-0.5 text-[11px] text-charcoal/45">
-              {isAr ? 'حسب نوع العقار المفضل' : 'Filtered to their preferred property type'}
-            </div>
-          )}
-        </div>
-        {data?.stats && (
-          <Button variant="secondary" onClick={() => downloadAreaStudyPdf({
+    <div className="client-tab" data-client-tab="market">
+      <TabCard
+        title={isAr ? 'المنطقة التي يبحث فيها العميل' : 'Where this client is looking'}
+        titleId="client-market-title"
+        actions={data?.stats ? (
+          <Button tone="secondary" icon={<FileDown />} onClick={() => downloadAreaStudyPdf({
             stats: data.stats,
             coverage,
             areaLabel,
@@ -89,14 +83,17 @@ export default function MarketTab({ client, isAr, onOpenPreferences }: Props) {
             budget: { min: data.budget_min, max: data.budget_max },
             propertyType: data.preferred_unit_type ?? undefined,
           })}>
-            <FileDown size={15} /> {isAr ? 'دراسة للعميل (PDF)' : 'Client study (PDF)'}
+            {isAr ? 'دراسة للعميل (PDF)' : 'Client study (PDF)'}
           </Button>
+        ) : undefined}
+      >
+        <p className="client-tab__text">{areaLabel}</p>
+        {data?.preferred_unit_type && (
+          <p className="client-tab__meta">{isAr ? 'حسب نوع العقار المفضل' : 'Filtered to their preferred property type'}</p>
         )}
-      </div>
+      </TabCard>
 
-      {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[12px] text-rose-800">{error}</div>
-      )}
+      {error && <p className="client-tab__warn" role="alert">{isAr ? 'لم تُحمَّل أرقام السوق. ' : 'The market figures did not load. '}{error}</p>}
 
       <AreaStatsPanel
         stats={data?.stats ?? null}

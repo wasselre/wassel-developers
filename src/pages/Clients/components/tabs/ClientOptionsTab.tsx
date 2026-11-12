@@ -8,10 +8,8 @@ import { pickLocalized } from '@/lib/geo/localizedName';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ListChecks, Star, ExternalLink, XCircle, RotateCcw, Loader2, Building2, MapPin,
-  Wallet, Ruler, BedDouble, Bath, PackageCheck, Pencil, Check, Filter, Plus, Compass, Send,
-  LayoutList, LayoutGrid, Map as MapIcon, Search, ArrowUpDown, SlidersHorizontal, CheckSquare, Square, Trash2, FileText,
-  CalendarClock, Footprints,
+  Star, ExternalLink, XCircle, RotateCcw, MapPin, Pencil, Plus, Compass, Send,
+  LayoutGrid, Search, CheckSquare, Square, Trash2, FileText, CalendarClock, Footprints, Tags,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useModelsPending } from '@/lib/bootReadiness';
@@ -20,7 +18,7 @@ import {
   CLIENT_OPTION_STATUS_META, CLIENT_OPTION_SOURCE_META, CLIENT_OPTION_STATUS_ORDER,
   optionSourceUrl, setMainOption, updateOptionStatus, eliminateOption, reactivateOption,
   updateSalesNotes, deleteClientOption,
-  type ClientOptionStatus, type ClientOptionSourceType, type ClientOptionData,
+  type ClientOptionStatus, type ClientOptionSourceType, type ClientOptionData, type SimpleResult,
 } from '@/lib/matching/clientOptions';
 import { buildAssistantContext } from '@/lib/followups/assistantContext';
 import { collectClientAreaItems } from '@/lib/geo/clientArea';
@@ -33,7 +31,6 @@ import LogUnansweredRequestModal from '../LogUnansweredRequestModal';
 import ClientOptionsMapView from '../ClientOptionsMapView';
 import ProjectWhatsAppFlow from '@/pages/Followups/components/ProjectWhatsAppFlow';
 import ListingWhatsAppFlow from '@/components/matching/ListingWhatsAppFlow';
-import Modal from '@/components/ui/Modal';
 import UnitsInventory from '@/pages/Projects/components/UnitsInventory';
 import { chatPdfFromClient, downloadPdf } from '@/lib/projects/sendPdfToChat';
 import SendUnitsPdfModal from '@/pages/Chats/components/SendUnitsPdfModal';
@@ -41,6 +38,20 @@ import { modelByName, resolveProjectView, type ProjectView } from '@/lib/project
 import { resolveUnitView, type UnitView } from '@/lib/projects/unitView';
 import { getEntityFieldText } from '@/lib/recordTranslation/store';
 import { buildUnitSheetsPdf, unitSheetsPdfFilename, unitPdfFilename as unitPdfFilenameFor } from '@/lib/projects/unitsPdf';
+import { Button, IconButton } from '@/components/ui/standard/Button';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
+import { formatFull } from '@/components/ui/standard/dates';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { FormRow, TextField } from '@/components/ui/standard/Field';
+import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
+import { Num } from '@/components/ui/standard/Num';
+import { Overlay } from '@/components/ui/standard/Overlay';
+import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { UserFacingError, userFacingMessage } from '@/components/ui/standard/UserFacingError';
+import { ResultNote, saveResultFailure, typedNumber, useResultLine } from './tabParts';
 
 interface Props {
   client: AppRecord;
@@ -56,6 +67,18 @@ interface Props {
    *  the rep can return to where they were). */
   onOpenSource?: (sourceType: ClientOptionSourceType, sourceId: string) => void;
 }
+
+/** An option's status as a chip from the B1.6 pairs (the overview's mapping): accepted is green, closed is quiet. */
+export const OPTION_TONE: Record<ClientOptionStatus, StatusTone> = {
+  interested: 'success',
+  reserved: 'success',
+  presented: 'sand',
+  main_focus: 'sand',
+  suitable: 'sand',
+  not_interested: 'quiet',
+  eliminated: 'quiet',
+  closed: 'quiet',
+};
 
 /** Read by this tab; they land a moment after the first paint. */
 const OPTIONS_MODELS = ['client_property_options'];
@@ -100,8 +123,6 @@ interface OptionRefine {
   grade: 'all' | string;
 }
 const REFINE_EMPTY: OptionRefine = { priceMin: '', priceMax: '', areaMin: '', areaMax: '', bedsMin: '', district: 'all', grade: 'all' };
-const refineActive = (f: OptionRefine): boolean =>
-  f.priceMin !== '' || f.priceMax !== '' || f.areaMin !== '' || f.areaMax !== '' || f.bedsMin !== '' || f.district !== 'all' || f.grade !== 'all';
 
 /** A sortable number off a facts range ({min,max} or plain number); null when absent. */
 function factRangeNum(r: AppRecord, key: 'price_range' | 'area_range' | 'bedroom_range', pick: 'min' | 'max'): number | null {
@@ -157,7 +178,8 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   const finderOn = serviceOn('/api/project-finder');
   const records = useAppStore((s) => s.records);
   const models = useAppStore((s) => s.models);
-  const addToast = useAppStore((s) => s.addToast);
+  const result = useResultLine();
+  const language = isAr ? 'ar' : 'en';
 
   // Units popups on project option cards can SEND the units-table + single-unit
   // PDFs to this client (conversation derived from the client's phone), not just
@@ -288,16 +310,13 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     return value;
   };
   const fmtWhen = (iso: string): string => {
-    const d = new Date(iso);
-    if (!iso || Number.isNaN(d.getTime())) return iso || '—';
-    // A naive "YYYY-MM-DDTHH:MM" is already Riyadh wall time (how appointments
-    // are stored) — show it as written; only a real instant (Z / offset) is
-    // converted to Riyadh.
+    if (!iso) return L('بدون موعد', 'No time');
+    // A naive "YYYY-MM-DDTHH:MM" is already Riyadh wall time (how appointments are stored): read it as Riyadh; a
+    // real instant (Z / offset) is converted. Both are then written in the B6.3 form, in Riyadh time.
     const isInstant = /(Z|[+-]\d{2}:?\d{2})$/.test(iso);
-    return d.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-GB', {
-      ...(isInstant ? { timeZone: 'Asia/Riyadh' } : {}),
-      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-    });
+    const at = new Date(isInstant ? iso : `${iso.slice(0, 16)}:00+03:00`);
+    if (Number.isNaN(at.getTime())) return iso;
+    return formatFull(at, new Date(), language);
   };
 
   const [statusFilter, setStatusFilter] = useState<ClientOptionStatus | 'all'>('all');
@@ -306,8 +325,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | ClientOptionSourceType>('all');
   const [sortKey, setSortKey] = useState<OptionSortKey>('best');
-  // Deep refine (price / area / rooms / district / quality) — collapsible row.
-  const [showRefine, setShowRefine] = useState(false);
+  // Deep refine (price / area / rooms / district / quality): in «المزيد من التصفية».
   const [refine, setRefine] = useState<OptionRefine>(REFINE_EMPTY);
   // Multi-select for bulk actions. Selection survives filter changes; the
   // select-all toggle operates on the currently VISIBLE set.
@@ -432,10 +450,8 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     };
     const score = (r: AppRecord) => (typeof r.data.match_score === 'number' ? r.data.match_score : -1);
     const q = search.trim().toLowerCase();
-    const num = (v: string): number | null => {
-      const n = Number(v);
-      return v.trim() !== '' && Number.isFinite(n) ? n : null;
-    };
+    // Lesson 5: Arabic-Indic digits, «٫» and thousands separators are read as numbers.
+    const num = (v: string): number | null => typedNumber(v);
     const pMin = num(refine.priceMin), pMax = num(refine.priceMax);
     const aMin = num(refine.areaMin), aMax = num(refine.areaMax);
     const bMin = num(refine.bedsMin);
@@ -511,30 +527,39 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
 
   const eliminatedCount = counts['eliminated'] ?? 0;
 
-  async function withBusy(id: string, fn: () => Promise<{ ok: boolean }>, okMsg: string, errMsg: string) {
+  /** W3 on success; on a refusal, what failed and the store's own reason (W4, lesson 3). Never a toast (lesson 6). */
+  async function withBusy(id: string, fn: () => Promise<SimpleResult>, okMsg: string, errMsg: string) {
     setBusyId(id);
     const res = await fn();
     setBusyId(null);
-    addToast(res.ok ? okMsg : errMsg, res.ok ? 'success' : 'error');
+    if (res.ok) result.say(res.status === 'queued' ? `${okMsg} ${L('سيُرسل عند عودة الاتصال.', 'It will be sent when the connection is back.')}` : okMsg);
+    else result.say(`${errMsg} ${saveResultFailure(res, isAr)}`, 'failed');
+    return res;
   }
+
+  const nameOf = (r: AppRecord) => String(r.data.source_name || L('الخيار', 'the option'));
+  const statusWord = (status: ClientOptionStatus) => (isAr ? CLIENT_OPTION_STATUS_META[status].ar : CLIENT_OPTION_STATUS_META[status].en);
 
   function onToggleMain(r: AppRecord) {
     if (!canEdit) return;
     const isMain = r.data.is_main === true;
-    withBusy(
+    void withBusy(
       r.id,
       () => (isMain ? updateOptionStatus(r.id, 'suitable') : setMainOption(client.id, r.id)),
-      isMain ? L('تم إلغاء التركيز الرئيسي.', 'Main focus cleared.') : L('تم تعيينه كخيار رئيسي.', 'Set as main option.'),
-      L('تعذّر التحديث.', 'Update failed.'),
+      isMain ? L(`ألغينا التركيز الرئيسي عن «${nameOf(r)}».`, `We cleared the main focus from «${nameOf(r)}».`) : L(`جعلنا «${nameOf(r)}» الخيار الرئيسي.`, `We made «${nameOf(r)}» the main option.`),
+      L('لم يُحدَّث الخيار الرئيسي.', 'The main option was not updated.'),
     );
   }
 
   function onChangeStatus(r: AppRecord, status: ClientOptionStatus) {
     if (status === r.data.status) return;
     if (status === 'eliminated') { setEliminateNotes(String(r.data.elimination_notes ?? '')); setEliminateTarget(r); return; }
-    withBusy(r.id, () => updateOptionStatus(r.id, status), L('تم تحديث الحالة.', 'Status updated.'), L('تعذّر تحديث الحالة.', 'Could not update status.'));
+    void withBusy(r.id, () => updateOptionStatus(r.id, status),
+      L(`غيّرنا حالة «${nameOf(r)}» إلى ${statusWord(status)}.`, `We set «${nameOf(r)}» to ${statusWord(status)}.`),
+      L('لم تتغير الحالة.', 'The status did not change.'));
   }
 
+  /** The reason sheet stays open with the reason when the save is refused (W4); it closes only on success. */
   async function confirmEliminate() {
     if (bulkEliminate) {
       // ONE shared reason applied to every selected option.
@@ -542,22 +567,25 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
       setBulkEliminate(false);
       setEliminateNotes('');
       await applyBulk([...selectedIds], (id) => eliminateOption(id, notes),
-        L('تم استبعاد الخيارات المحددة.', 'Selected options eliminated.'));
+        L('استبعدنا الخيارات المحددة.', 'We eliminated the selected options.'));
       return;
     }
     if (!eliminateTarget) return;
-    await withBusy(eliminateTarget.id, () => eliminateOption(eliminateTarget.id, eliminateNotes.trim()), L('تم استبعاد الخيار.', 'Option eliminated.'), L('تعذّر الاستبعاد.', 'Could not eliminate.'));
+    const res = await withBusy(eliminateTarget.id, () => eliminateOption(eliminateTarget.id, eliminateNotes.trim()),
+      L(`استبعدنا «${nameOf(eliminateTarget)}».`, `We eliminated «${nameOf(eliminateTarget)}».`), L('لم يُستبعد الخيار.', 'The option was not eliminated.'));
+    if (!res.ok) throw new UserFacingError(`${L('لم يُستبعد الخيار.', 'The option was not eliminated.')} ${saveResultFailure(res, isAr)}`);
     setEliminateTarget(null);
     setEliminateNotes('');
   }
 
   function onReactivate(r: AppRecord) {
-    withBusy(r.id, () => reactivateOption(r.id), L('تمت إعادة التفعيل.', 'Reactivated.'), L('تعذّرت إعادة التفعيل.', 'Could not reactivate.'));
+    void withBusy(r.id, () => reactivateOption(r.id), L(`أعدنا تفعيل «${nameOf(r)}».`, `We reactivated «${nameOf(r)}».`), L('لم يُعد تفعيل الخيار.', 'The option was not reactivated.'));
   }
 
   async function saveNotes(r: AppRecord) {
-    await withBusy(r.id, () => updateSalesNotes(r.id, notesDraft.trim()), L('تم حفظ الملاحظة.', 'Note saved.'), L('تعذّر الحفظ.', 'Could not save.'));
-    setEditNotesId(null);
+    const res = await withBusy(r.id, () => updateSalesNotes(r.id, notesDraft.trim()), L(`حفظنا ملاحظة «${nameOf(r)}».`, `We saved the note on «${nameOf(r)}».`), L('لم تُحفظ الملاحظة.', 'The note was not saved.'));
+    // A refused note stays open with what was typed (W4).
+    if (res.ok) setEditNotesId(null);
   }
 
   // ── Units PDF (unit options) ─────────────────────────────────────────────
@@ -603,9 +631,9 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
       items.push({ project: resolveProjectView(store, projRec, { isAr: wantAr, translate: getEntityFieldText }), unit });
     }
     if (missing > 0) {
-      throw new Error(wantAr
-        ? `تعذّر تجهيز ${missing} وحدة (غير محمّلة أو بلا مشروع) — لم يُنشأ الملف`
-        : `${missing} unit(s) could not be loaded or have no project — PDF not created`);
+      throw new UserFacingError(wantAr
+        ? `تعذّر تجهيز ${missing} وحدة (غير محمّلة أو بلا مشروع)، ولم يُنشأ الملف.`
+        : `${missing} unit(s) could not be loaded or have no project, so the PDF was not created.`);
     }
     return items;
   };
@@ -632,7 +660,8 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
       const blob = await buildUnitSheetsPdf({ items: unitSheetItems(ids, isAr), isAr });
       downloadPdf(blob, unitPdfFilename(ids));
     } catch (err) {
-      addToast(err instanceof Error ? err.message : String(err), 'error');
+      console.error('[ClientOptionsTab] unit PDF failed', err);
+      result.say(userFacingMessage(err, L('لم يُنشأ ملف PDF للوحدات. أعد المحاولة.', 'The units PDF was not created. Try again.')), 'failed');
     } finally {
       setUnitPdfDownloading(false);
     }
@@ -681,21 +710,26 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
 
   /** Run one write per selected id sequentially (deterministic tallying, no
    *  write storms), with live progress; toast a summary; clear the selection. */
-  async function applyBulk(ids: string[], fn: (id: string) => Promise<{ ok: boolean }>, okMsg: string) {
+  async function applyBulk(ids: string[], fn: (id: string) => Promise<SimpleResult>, okMsg: string) {
     if (ids.length === 0 || bulkBusy) return;
     setBulkBusy(true);
     let ok = 0, fail = 0;
+    let lastFailure: SimpleResult | null = null;
+    const okIds = new Set<string>();
     for (const id of ids) {
       setBulkProgress({ done: ok + fail, total: ids.length });
       const res = await fn(id);
-      if (res.ok) ok += 1; else fail += 1;
+      if (res.ok) { ok += 1; okIds.add(id); } else { fail += 1; lastFailure = res; }
     }
     setBulkBusy(false);
     setBulkProgress(null);
-    addToast(
-      fail > 0 ? L(`${ok} نجح، ${fail} فشل.`, `${ok} succeeded, ${fail} failed.`) : okMsg,
-      fail > 0 ? 'error' : 'success',
-    );
+    if (fail > 0) {
+      result.say(`${L(`نجح ${ok} ولم يُحفظ ${fail}.`, `${ok} saved, ${fail} not saved.`)} ${lastFailure ? saveResultFailure(lastFailure, isAr) : ''}`.trim(), 'failed');
+      // Keep the ones that failed selected so the person can try them again.
+      setSelectedIds(new Set(ids.filter((id) => optionById(id) && !okIds.has(id))));
+      return;
+    }
+    result.say(okMsg);
     setSelectedIds(new Set());
   }
 
@@ -705,40 +739,58 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     // are excluded from the bulk dropdown; guard anyway.
     if (status === 'main_focus' || status === 'eliminated') return;
     applyBulk([...selectedIds], (id) => updateOptionStatus(id, status),
-      L('تم تحديث حالة الخيارات المحددة.', 'Selected options updated.'));
+      L('غيّرنا حالة الخيارات المحددة.', 'We changed the status of the selected options.'));
   }
-  /** Confirmed hard-delete: one option, or every selected one. */
-  function confirmDelete() {
+  /**
+   * Confirmed hard-delete: one option, or every selected one. It cannot be undone (the row is removed), so it asks first
+   * (P3.2). A refusal keeps the question open with the reason (ConfirmAction shows a thrown UserFacingError).
+   */
+  async function confirmDelete() {
     if (deleteTarget === 'bulk') {
       const ids = [...selectedIds];
       let ok = 0;
-      for (const id of ids) if (deleteClientOption(id).ok) ok += 1;
-      setSelectedIds(new Set());
+      let reason: SimpleResult | null = null;
+      const left = new Set<string>();
+      for (const id of ids) {
+        const res = deleteClientOption(id);
+        if (res.ok) ok += 1; else { reason = res; left.add(id); }
+      }
+      if (ok === 0) throw new UserFacingError(`${L('لم يُحذف أي خيار.', 'No option was deleted.')} ${reason ? saveResultFailure(reason, isAr) : ''}`.trim());
+      setSelectedIds(left);
       setDeleteTarget(null);
-      addToast(
-        ok === ids.length
-          ? L(`تم حذف ${ok} خيار من قائمة العميل.`, `${ok} options removed from the client's list.`)
-          : L(`تم حذف ${ok} من ${ids.length}.`, `Deleted ${ok} of ${ids.length}.`),
-        ok === ids.length ? 'success' : 'error',
-      );
+      result.say(ok === ids.length
+        ? L(`حذفنا ${ok} من خيارات العميل.`, `We removed ${ok} options from the client’s list.`)
+        : L(`حذفنا ${ok} من ${ids.length}. بقيت المحددة التي لم تُحذف.`, `We removed ${ok} of ${ids.length}. The ones not removed are still selected.`), ok === ids.length ? 'done' : 'failed');
       return;
     }
     if (!deleteTarget) return;
     const res = deleteClientOption(deleteTarget.id);
+    if (!res.ok) throw new UserFacingError(`${L('لم يُحذف الخيار.', 'The option was not deleted.')} ${saveResultFailure(res, isAr)}`);
+    const name = String(deleteTarget.data.source_name || L('الخيار', 'the option'));
     setSelectedIds((prev) => { const n = new Set(prev); n.delete(deleteTarget.id); return n; });
     setDeleteTarget(null);
-    addToast(
-      res.ok ? L('تم حذف الخيار من قائمة العميل.', 'Option removed from the client’s list.')
-             : L('تعذّر الحذف.', 'Could not delete.'),
-      res.ok ? 'success' : 'error',
-    );
+    result.say(L(`حذفنا «${name}» من خيارات العميل.`, `We removed «${name}» from the client’s list.`));
   }
 
   function bulkReactivate() {
     const ids = [...selectedIds].filter((id) => optionById(id)?.data.status === 'eliminated');
-    if (ids.length === 0) { addToast(L('لا خيارات مستبعدة ضمن التحديد.', 'No eliminated options in the selection.'), 'info'); return; }
-    applyBulk(ids, (id) => reactivateOption(id), L('تمت إعادة تفعيل الخيارات المستبعدة المحددة.', 'Selected eliminated options reactivated.'));
+    if (ids.length === 0) { result.say(L('لا خيارات مستبعدة ضمن التحديد.', 'No eliminated options in the selection.')); return; }
+    applyBulk(ids, (id) => reactivateOption(id), L('أعدنا تفعيل الخيارات المستبعدة المحددة.', 'We reactivated the selected eliminated options.'));
   }
+  const [bulkStatusOpen, setBulkStatusOpen] = useState(false);
+  const [bulkStatus, setBulkStatus] = useState<ClientOptionStatus>('presented');
+  const [eliminateFailure, setEliminateFailure] = useState<{ text: string; attempt: number } | null>(null);
+  const statusLabel = (s: ClientOptionStatus) => (isAr ? CLIENT_OPTION_STATUS_META[s].ar : CLIENT_OPTION_STATUS_META[s].en);
+  const sourceLabel = (t: ClientOptionSourceType) => (isAr ? CLIENT_OPTION_SOURCE_META[t].ar : CLIENT_OPTION_SOURCE_META[t].en);
+  const closeEliminate = () => { setEliminateTarget(null); setBulkEliminate(false); setEliminateFailure(null); };
+  const runEliminate = async () => {
+    try {
+      await confirmEliminate();
+      setEliminateFailure(null);
+    } catch (error) {
+      setEliminateFailure((current) => ({ text: userFacingMessage(error, L('لم يُستبعد الخيار.', 'The option was not eliminated.')), attempt: (current?.attempt ?? 0) + 1 }));
+    }
+  };
 
   // ONE option-card renderer shared by the list view and the map view's
   // clicked-pin panel, so the action wiring is identical in both.
@@ -748,7 +800,8 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     const isMain = d.is_main === true;
     const isEliminated = d.status === 'eliminated';
     const busy = busyId === r.id;
-    const cur = L('ر.س', 'SAR');
+    const selected = selectedIds.has(r.id);
+    const cur = L('ريال', 'SAR');
     const city = typeof f.city === 'string' ? f.city : '';
     const district = typeof f.district === 'string' ? f.district : '';
     const unitTypes = Array.isArray(f.unit_types)
@@ -763,7 +816,7 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
     // hidden only for a market listing with no construction stage (→ unknown).
     const isMarketListing = d.source_type === 'market_listing';
     const showDelivery = !(resolveDeliveryStatus(f).kind === 'unknown' && isMarketListing);
-    const meta = CLIENT_OPTION_STATUS_META[d.status as ClientOptionStatus] ?? CLIENT_OPTION_STATUS_META.suitable;
+    const status = (CLIENT_OPTION_STATUS_META[d.status as ClientOptionStatus] ? d.status : 'suitable') as ClientOptionStatus;
     const srcMeta = CLIENT_OPTION_SOURCE_META[d.source_type as ClientOptionSourceType];
     const adId =
       d.source_type === 'market_listing'
@@ -771,702 +824,392 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
             ? f.external_id
             : externalIdBySourceId.get(String(d.source_id ?? '')) ?? null)
         : null;
+    const interest = d.source_type === 'project' ? interestByProject.get(String(d.source_id ?? '')) : undefined;
+    // A "no" does not erase what the client did before: the score is kept and the option's status carries the "no".
+    const interestParts = interest ? [
+      `${L('الروابط', 'Links')} ${interest.link_score}`,
+      interest.visits > 0 ? L('زار المشروع', 'Visited') : interest.appointments > 0 ? L('حجز موعد', 'Appointment booked') : null,
+      interest.no_shows > 0 ? L(`لم يحضر ${interest.no_shows}`, `No-show ${interest.no_shows}`) : null,
+      interest.message_level === 'wants' ? L('قال إنه يناسبه', 'Said it suits them')
+        : interest.message_level === 'asked' ? L('سأل عنه', 'Asked about it')
+          : interest.message_level === 'rejected' ? L('قال إنه لا يناسبه', 'Said it does not suit them') : null,
+    ].filter(Boolean).join(' · ') : '';
+    const events = d.source_type === 'project' ? eventsByProject.get(String(d.source_id ?? '')) ?? [] : [];
+    const name = d.source_name || L('بدون اسم', 'Untitled');
+    const live = qualityBySourceId.get(String(d.source_id ?? ''));
+    const grade = (typeof f.quality_grade === 'string' && f.quality_grade) ? f.quality_grade : live?.grade;
+    const qualityScore = (typeof f.quality_score === 'number' && Number.isFinite(f.quality_score)) ? f.quality_score : live?.score;
+    const spec = (label: string, value: string | null) => (
+      <div><dt>{label}</dt><dd className={value ? undefined : 'client-tab__empty-value'}>{value ? <Num>{value}</Num> : L('غير متوفر', 'n/a')}</dd></div>
+    );
 
     return (
-      <div key={r.id} className={`overflow-hidden rounded-xl border bg-white shadow-xs ${selectedIds.has(r.id) ? 'border-copper ring-2 ring-copper/40' : isMain ? 'border-copper/60 ring-1 ring-copper/30' : isEliminated ? 'border-red-200 opacity-80' : 'border-sand/50'}`}>
-        {/* Header */}
-        <div className="flex items-center gap-2 border-b border-sand/30 px-3 py-2">
+      <article
+        key={r.id}
+        className={`client-tab__option${isMain ? ' client-tab__option--main' : ''}${selected ? ' client-tab__option--selected' : ''}${isEliminated ? ' client-tab__option--out' : ''}`}
+        data-option={r.id}
+        aria-labelledby={`option-${r.id}-name`}
+      >
+        <div className="client-tab__option-head">
           {canEdit && (
-            <button
-              type="button"
+            <IconButton
+              label={L(`تحديد «${name}» للإجراءات الجماعية`, `Select «${name}» for bulk actions`)}
+              icon={selected ? <CheckSquare /> : <Square />}
+              aria-pressed={selected}
               onClick={() => toggleSelect(r.id)}
-              className={`shrink-0 transition ${selectedIds.has(r.id) ? 'text-copper' : 'text-charcoal/30 hover:text-copper'}`}
-              title={L('تحديد للإجراءات الجماعية', 'Select for bulk actions')}
-              aria-pressed={selectedIds.has(r.id)}
-            >
-              {selectedIds.has(r.id) ? <CheckSquare size={16} /> : <Square size={16} />}
-            </button>
+            />
           )}
-          <button
-            type="button"
-            onClick={() => onToggleMain(r)}
-            disabled={!canEdit || busy}
-            className={`shrink-0 transition disabled:opacity-50 ${isMain ? 'text-gold' : 'text-charcoal/30 hover:text-gold'}`}
-            title={isMain ? L('الخيار الرئيسي — اضغط لإلغائه', 'Main option — click to clear') : L('تعيين كخيار رئيسي', 'Set as main option')}
-            aria-pressed={isMain}
-          >
-            <Star size={18} fill={isMain ? 'currentColor' : 'none'} />
-          </button>
-          <Building2 size={15} className="shrink-0 text-charcoal/50" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-bold text-charcoal">{d.source_name || L('بدون اسم', 'Untitled')}</div>
-            <div className="flex items-center gap-1 truncate text-[11px] text-charcoal/55">
-              <MapPin size={11} className="shrink-0 text-copper" />
+          <div className="client-tab__option-name">
+            <h3 id={`option-${r.id}-name`} className="client-tab__option-title">{name}</h3>
+            <p className="client-tab__meta client-tab__inline-icon">
+              <MapPin aria-hidden="true" />
               {[district, city].filter(Boolean).join('، ') || L('الموقع غير محدد', 'Location not set')}
-            </div>
+            </p>
           </div>
-          {adId && (
-            <span
-              className="inline-flex shrink-0 items-center rounded-full border border-chocolate/25 bg-chocolate/5 px-2 py-0.5 text-[11px] font-bold text-chocolate"
-              title={L('رقم الإعلان', 'Ad ID')}
-            >
-              @{adId}
-            </span>
-          )}
-          {srcMeta && (
-            <span className="inline-flex shrink-0 items-center rounded-full border border-sand/60 bg-cream/50 px-2 py-0.5 text-[11px] font-semibold text-charcoal/70">
-              {isAr ? srcMeta.ar : srcMeta.en}
-            </span>
-          )}
-          <span
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold"
-            style={{ color: meta.color, borderColor: `${meta.color}55`, backgroundColor: `${meta.color}12` }}
-          >
-            {isAr ? meta.ar : meta.en}
-          </span>
-          {typeof d.match_score === 'number' && (
-            <span className="inline-flex shrink-0 items-center rounded-full bg-charcoal/5 px-2 py-0.5 text-[11px] font-bold text-charcoal/70">{d.match_score}%</span>
-          )}
-          {d.source_type === 'project' && interestByProject.has(String(d.source_id ?? '')) && (() => {
-            const it = interestByProject.get(String(d.source_id ?? ''))!;
-            // A "no" does not erase what the client did before: the score is
-            // kept and the option's status (not interested) carries the "no".
-            const tone = it.score >= 40 ? 'border-copper/50 bg-copper/10 text-copper' : 'border-sand/60 bg-cream/50 text-charcoal/70';
-            const parts = [
-              `${L('الروابط', 'Links')} ${it.link_score}`,
-              it.visits > 0 ? L('زار المشروع', 'Visited') : it.appointments > 0 ? L('حجز موعد', 'Appointment booked') : null,
-              it.no_shows > 0 ? L(`لم يحضر ${it.no_shows}`, `No-show ${it.no_shows}`) : null,
-              it.message_level === 'wants' ? L('قال إنه يناسبه', 'Said it suits them')
-                : it.message_level === 'asked' ? L('سأل عنه', 'Asked about it')
-                : it.message_level === 'rejected' ? L('قال إنه لا يناسبه', 'Said it does not suit them') : null,
-            ].filter(Boolean).join(' · ');
-            return (
-              <span
-                className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-bold ${tone}`}
-                title={`${parts}${it.message_quote ? ` — «${it.message_quote}»` : ''}`}
-              >
-                {L('الاهتمام', 'Interest')} {it.score}/100
-              </span>
-            );
-          })()}
+          <IconButton
+            label={isMain ? L(`«${name}» هو الخيار الرئيسي. إلغاء التركيز`, `«${name}» is the main option. Clear the main focus`) : L(`جعل «${name}» الخيار الرئيسي`, `Make «${name}» the main option`)}
+            icon={<Star />}
+            aria-pressed={isMain}
+            disabled={!canEdit || busy}
+            className={isMain ? 'client-tab__star--on' : undefined}
+            onClick={() => onToggleMain(r)}
+          />
+        </div>
+
+        <div className="client-tab__chips">
+          <StatusChip tone={OPTION_TONE[status]}>{statusLabel(status)}</StatusChip>
+          {srcMeta && <StatusChip tone="quiet">{isAr ? srcMeta.ar : srcMeta.en}</StatusChip>}
+          {adId && <StatusChip tone="quiet"><span title={L('رقم الإعلان', 'Ad ID')}>{L('إعلان', 'Ad')} <bdi dir="ltr">{adId}</bdi></span></StatusChip>}
+          {typeof d.match_score === 'number' && <StatusChip tone="quiet">{L('التطابق', 'Match')} <Num>{`${d.match_score}%`}</Num></StatusChip>}
+          {interest && <StatusChip tone={interest.score >= 40 ? 'sand' : 'quiet'}>{L('الاهتمام', 'Interest')} <Num>{`${interest.score}/100`}</Num></StatusChip>}
           {(d as { added_from?: string }).added_from === 'ai' && (
-            <span
-              className="inline-flex shrink-0 items-center rounded-full border border-gold/50 bg-gold/10 px-2 py-0.5 text-[11px] font-bold text-chocolate"
-              title={L('أضافه المساعد الذكي لأنه أرسل المشروع للعميل', 'Added by the AI assistant because it sent this project')}
-            >
-              {L('المساعد', 'AI')}
-            </span>
+            <StatusChip tone="sand"><span title={L('أضافه المساعد الذكي لأنه أرسل المشروع للعميل', 'Added by the AI assistant because it sent this project')}>{L('أضافه المساعد', 'Added by AI')}</span></StatusChip>
           )}
-          {/* Listing quality — snapshotted into facts at save time; for
-              options saved before the quality feature (2026-07-02) the
-              snapshot has no grade, so fall back to the live listing record
-              in the slim store. Renders nothing when neither has a grade. */}
-          {d.source_type === 'market_listing' && (() => {
-            const live = qualityBySourceId.get(String(d.source_id ?? ''));
-            const grade = (typeof f.quality_grade === 'string' && f.quality_grade) ? f.quality_grade : live?.grade;
-            const score = (typeof f.quality_score === 'number' && Number.isFinite(f.quality_score)) ? f.quality_score : live?.score;
-            return <QualityBadge grade={grade} score={score} isAr={isAr} />;
-          })()}
+          {/* Listing quality — snapshotted into facts at save time; older options fall back to the live listing. */}
+          {d.source_type === 'market_listing' && <span data-foreign-part className="client-tab__foreign"><QualityBadge grade={grade} score={qualityScore} isAr={isAr} /></span>}
+          {showDelivery && <span data-foreign-part className="client-tab__foreign"><DeliveryPill facts={f} isMarketListing={isMarketListing} isAr={isAr} /></span>}
         </div>
+        {interest && interestParts && (
+          <p className="client-tab__meta">{interestParts}{interest.message_quote ? ` · «${interest.message_quote}»` : ''}</p>
+        )}
 
-        <div className="space-y-2.5 p-3">
-          {/* Delivery readiness — جاهز / على الخارطة (+ handover), same source as
-              the finder card so a saved option reads identically. */}
-          {showDelivery && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <DeliveryPill facts={f} isMarketListing={isMarketListing} isAr={isAr} />
+        <dl className="client-tab__specs">
+          {spec(L('السعر', 'Price'), price)}
+          {spec(L('وحدات متاحة', 'Available'), avail != null ? String(avail) : null)}
+          {spec(L('النوع', 'Type'), unitTypes || null)}
+          {spec(L('المساحة', 'Area'), area)}
+          {spec(L('الغرف', 'Bedrooms'), beds)}
+          {spec(L('دورات المياه', 'Bathrooms'), baths)}
+        </dl>
+
+        {/* Appointments and visits registered for this project. */}
+        {events.length > 0 && (
+          <ul className="client-tab__list" aria-label={L('المواعيد والزيارات', 'Appointments and visits')}>
+            {events.map((e) => (
+              <li key={e.id} className="client-tab__meta client-tab__inline-icon">
+                {e.kind === 'appointment' ? <CalendarClock aria-hidden="true" /> : <Footprints aria-hidden="true" />}
+                <strong>{e.kind === 'appointment' ? L('موعد زيارة', 'Appointment') : L('زيارة', 'Visit')}</strong>
+                <span>{fmtWhen(e.at)}</span>
+                {e.status && <StatusChip tone="quiet">{e.kind === 'appointment' ? optionLabel(apptModelId, 'appointment_status', e.status) : optionLabel(visitsModelId, 'visit_result', e.status)}</StatusChip>}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {/* Sales notes (edited in place). */}
+        {editNotesId === r.id ? (
+          <div className="client-tab__form">
+            <TextField label={L('ملاحظات المبيعات', 'Sales notes')} textarea rows={2} value={notesDraft} onChange={setNotesDraft} />
+            <div className="client-tab__actions">
+              <Button tone="secondary" busy={busy} onClick={() => void saveNotes(r)}>{L('حفظ الملاحظة', 'Save note')}</Button>
+              <Button tone="quiet" onClick={() => setEditNotesId(null)}>{L('إلغاء', 'Cancel')}</Button>
             </div>
-          )}
-
-          {/* Specs grid */}
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-lg bg-cream/30 p-2.5 text-xs sm:grid-cols-3">
-            <Spec icon={<Wallet size={12} />} label={L('السعر', 'Price')} value={price} isAr={isAr} />
-            <Spec icon={<PackageCheck size={12} />} label={L('وحدات متاحة', 'Available')} value={avail != null ? String(avail) : null} isAr={isAr} />
-            <Spec icon={<Building2 size={12} />} label={L('النوع', 'Type')} value={unitTypes || null} isAr={isAr} />
-            <Spec icon={<Ruler size={12} />} label={L('المساحة', 'Area')} value={area} isAr={isAr} />
-            <Spec icon={<BedDouble size={12} />} label={L('الغرف', 'Bedrooms')} value={beds} isAr={isAr} />
-            <Spec icon={<Bath size={12} />} label={L('دورات المياه', 'Bathrooms')} value={baths} isAr={isAr} />
           </div>
+        ) : d.sales_notes ? (
+          <p className="client-tab__note"><strong>{L('ملاحظات: ', 'Notes: ')}</strong>{d.sales_notes}</p>
+        ) : null}
 
-          {/* Appointments and visits registered for this project. */}
-          {d.source_type === 'project' && (eventsByProject.get(String(d.source_id ?? '')) ?? []).length > 0 && (
-            <div className="space-y-1 rounded-lg border border-sand/40 px-2.5 py-1.5">
-              {(eventsByProject.get(String(d.source_id ?? '')) ?? []).map((e) => (
-                <div key={e.id} className="flex flex-wrap items-center gap-1.5 text-xs text-charcoal/80">
-                  {e.kind === 'appointment' ? <CalendarClock size={12} className="shrink-0 text-copper" /> : <Footprints size={12} className="shrink-0 text-copper" />}
-                  <span className="font-semibold">{e.kind === 'appointment' ? L('موعد زيارة', 'Appointment') : L('زيارة', 'Visit')}</span>
-                  <span className="text-charcoal/60">{fmtWhen(e.at)}</span>
-                  {e.status && (
-                    <span className="rounded-full bg-cream/70 px-1.5 py-0.5 text-[10px] font-bold text-charcoal/70">
-                      {e.kind === 'appointment' ? optionLabel(apptModelId, 'appointment_status', e.status) : optionLabel(visitsModelId, 'visit_result', e.status)}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+        {isEliminated && d.elimination_notes && (
+          <p className="client-tab__note"><strong>{L('سبب الاستبعاد: ', 'Eliminated: ')}</strong>{d.elimination_notes}</p>
+        )}
 
-          {/* Sales notes (inline-editable) */}
-          {editNotesId === r.id ? (
-            <div className="space-y-1.5">
-              <textarea value={notesDraft} onChange={(e) => setNotesDraft(e.target.value)} rows={2} autoFocus className="form-input w-full resize-none text-xs" placeholder={L('ملاحظات المبيعات…', 'Sales notes…')} />
-              <div className="flex gap-1.5">
-                <button type="button" onClick={() => saveNotes(r)} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-copper px-2.5 py-1 text-[11px] font-bold text-white hover:bg-terracotta disabled:opacity-50">
-                  {busy ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} {L('حفظ', 'Save')}
-                </button>
-                <button type="button" onClick={() => setEditNotesId(null)} className="rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-[11px] font-bold text-charcoal/70 hover:bg-cream/60">{L('إلغاء', 'Cancel')}</button>
-              </div>
-            </div>
+        <div className="client-tab__actions">
+          {d.source_type === 'market_listing' && MARKET_LISTINGS_ARCHIVED ? (
+            // Archived market listing (2026-09-14): the source page is gone,
+            // so there is nothing to open — the saved facts above are the record.
+            null
+          ) : onOpenSource ? (
+            // In-place overlay (in-chat popups): the host can return here.
+            <Button tone="secondary" icon={<ExternalLink />} onClick={() => onOpenSource(d.source_type as ClientOptionSourceType, d.source_id)}>
+              {L('عرض المصدر', 'View source')}
+            </Button>
           ) : (
-            d.sales_notes ? (
-              <div className="flex items-start gap-1.5 rounded-lg bg-cream/40 px-2.5 py-1.5 text-xs text-charcoal/80">
-                <span className="font-semibold text-charcoal/50">{L('ملاحظات:', 'Notes:')}</span>
-                <span className="flex-1 whitespace-pre-wrap wrap-break-word">{d.sales_notes}</span>
-              </div>
-            ) : null
+            <a
+              href={optionSourceUrl(d.source_type as ClientOptionSourceType, d.source_id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="standard-button standard-button--secondary client-tab__button-link"
+              data-tone="secondary"
+            >
+              <span className="standard-button__icon" aria-hidden="true"><ExternalLink /></span>
+              <span className="standard-button__label">{L('عرض المصدر', 'View source')}</span>
+            </a>
           )}
-
-          {/* Elimination notes */}
-          {isEliminated && d.elimination_notes && (
-            <div className="flex items-start gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
-              <XCircle size={13} className="mt-0.5 shrink-0" />
-              <span><span className="font-semibold">{L('سبب الاستبعاد: ', 'Eliminated: ')}</span>{d.elimination_notes}</span>
-            </div>
+          {/* The project's unit inventory in a pop-up (projects only). */}
+          {d.source_type === 'project' && (
+            <Button tone="secondary" icon={<LayoutGrid />} onClick={() => setUnitsFor({ projectId: resolveUnitsProjectId(d.source_id), name: d.source_name || '' })}>
+              {L('الوحدات', 'Units')}
+            </Button>
           )}
-
-          {/* Actions */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            {d.source_type === 'market_listing' && MARKET_LISTINGS_ARCHIVED ? (
-              // Archived market listing (2026-09-14): the source page is gone,
-              // so there is nothing to open — the saved facts above are the record.
-              null
-            ) : onOpenSource ? (
-              // In-place overlay (in-chat popups): the host can return here.
-              <button
-                type="button"
-                onClick={() => onOpenSource(d.source_type as ClientOptionSourceType, d.source_id)}
-                className="inline-flex items-center gap-1 rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-[11px] font-bold text-charcoal/75 transition hover:bg-cream/60"
-              >
-                <ExternalLink size={12} /> {L('عرض المصدر', 'View source')}
-              </button>
-            ) : (
-              <a
-                href={optionSourceUrl(d.source_type as ClientOptionSourceType, d.source_id)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-[11px] font-bold text-charcoal/75 transition hover:bg-cream/60"
-              >
-                <ExternalLink size={12} /> {L('عرض المصدر', 'View source')}
-              </a>
-            )}
-
-            {/* View the project's unit inventory in a popup — same table the
-                finder card and project page use. Projects only (a market
-                listing / single unit has no inventory of its own). */}
-            {d.source_type === 'project' && (
-              <button
-                type="button"
-                onClick={() => setUnitsFor({ projectId: resolveUnitsProjectId(d.source_id), name: d.source_name || '' })}
-                className="inline-flex items-center gap-1 rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-[11px] font-bold text-charcoal/75 transition hover:bg-cream/60"
-                title={L('عرض وحدات المشروع', 'View the project’s units')}
-              >
-                <LayoutGrid size={12} /> {L('الوحدات', 'Units')}
-              </button>
-            )}
-
-            {/* Send THIS option to the client over WhatsApp — the prepared
-                message if one exists, else the creation flow. Projects +
-                market listings (units have no message flow). */}
-            {(d.source_type === 'project' || (d.source_type === 'market_listing' && !MARKET_LISTINGS_ARCHIVED)) && (
-              <button
-                type="button"
-                onClick={() => setSendTarget({
-                  sourceType: d.source_type as 'project' | 'market_listing',
-                  sourceId: d.source_id,
-                  sourceName: d.source_name || '',
-                })}
-                className="inline-flex items-center gap-1 rounded-lg bg-copper px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-terracotta"
-                title={L('إرسال هذا الخيار للعميل عبر واتساب', 'Send this option to the client over WhatsApp')}
-              >
-                <Send size={12} /> {L('إرسال للعميل', 'Send to client')}
-              </button>
-            )}
-
-            {/* Unit options: send the unit's sheet (details, floor plan,
-                payment plans) as a PDF — to the client's WhatsApp when the
-                client has a phone, else a download. */}
-            {d.source_type === 'unit' && d.source_id && (
-              <button
-                type="button"
-                disabled={unitPdfDownloading}
-                onClick={() => void openUnitPdf([String(d.source_id)])}
-                className="inline-flex items-center gap-1 rounded-lg bg-copper px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
-                title={chatPdf
-                  ? L('إرسال رابط صفحة الوحدة للعميل عبر واتساب', 'Send the unit page link to the client over WhatsApp')
-                  : L('تنزيل ملف PDF للوحدة (لا يوجد رقم جوال للعميل)', 'Download the unit PDF (the client has no phone number)')}
-              >
-                {unitPdfDownloading ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
-                {chatPdf ? L('إرسال الرابط', 'Send link') : L('تنزيل PDF', 'Download PDF')}
-              </button>
-            )}
-
-            {/* Market-listing options: contact the advertiser — opens the
-                WhatsApp chat if the phone is already on the listing, else
-                runs the REGA lookup and opens it when the number lands. */}
-            {d.source_type === 'market_listing' && !MARKET_LISTINGS_ARCHIVED && (
-              <ContactAdvertiserButton listingId={d.source_id} isAr={isAr} />
-            )}
-
-            {canEdit && (
-              <>
-                <select
-                  value={d.status}
-                  onChange={(e) => onChangeStatus(r, e.target.value as ClientOptionStatus)}
-                  disabled={busy}
-                  className="form-input w-auto! py-1! text-[11px] disabled:opacity-50"
-                  title={L('تحديث الحالة', 'Update status')}
-                >
-                  {CLIENT_OPTION_STATUS_ORDER.map((s) => (
-                    <option key={s} value={s}>{isAr ? CLIENT_OPTION_STATUS_META[s].ar : CLIENT_OPTION_STATUS_META[s].en}</option>
-                  ))}
-                </select>
-
-                {!isEliminated && (
-                  <button type="button" onClick={() => { setNotesDraft(String(d.sales_notes ?? '')); setEditNotesId(r.id); }} className="inline-flex items-center gap-1 rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-[11px] font-bold text-charcoal/75 transition hover:bg-cream/60">
-                    <Pencil size={12} /> {L('ملاحظة', 'Note')}
-                  </button>
-                )}
-
-                {isEliminated ? (
-                  <button type="button" onClick={() => onReactivate(r)} disabled={busy} className="inline-flex items-center gap-1 rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-[11px] font-bold text-charcoal/75 transition hover:bg-cream/60 disabled:opacity-50">
-                    {busy ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />} {L('إعادة تفعيل', 'Reactivate')}
-                  </button>
-                ) : (
-                  <button type="button" onClick={() => { setEliminateNotes(String(d.elimination_notes ?? '')); setEliminateTarget(r); }} disabled={busy} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 transition hover:bg-red-100 disabled:opacity-50">
-                    <XCircle size={12} /> {L('استبعاد', 'Eliminate')}
-                  </button>
-                )}
-
-                {/* Hard-delete: drop the option from THIS client's list so the
-                    same property can be found + added again later. Never
-                    touches the underlying project / unit / listing record. */}
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(r)}
-                  disabled={busy}
-                  title={L('حذف من قائمة العميل فقط — يمكن إيجاده وإضافته لاحقاً', 'Remove from this client’s list only — it can be found and re-added later')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-charcoal/20 bg-white px-2.5 py-1 text-[11px] font-bold text-charcoal/60 transition hover:bg-cream/60 disabled:opacity-50"
-                >
-                  <Trash2 size={12} /> {L('حذف', 'Delete')}
-                </button>
-              </>
-            )}
-          </div>
+          {/* Send THIS option to the client over WhatsApp (projects + live market listings). */}
+          {(d.source_type === 'project' || (d.source_type === 'market_listing' && !MARKET_LISTINGS_ARCHIVED)) && (
+            <Button
+              tone="secondary"
+              icon={<Send />}
+              onClick={() => setSendTarget({ sourceType: d.source_type as 'project' | 'market_listing', sourceId: d.source_id, sourceName: d.source_name || '' })}
+            >
+              {L('إرسال للعميل', 'Send to client')}
+            </Button>
+          )}
+          {/* Unit options: the unit's sheet as a link on WhatsApp, or a PDF download when the client has no phone. */}
+          {d.source_type === 'unit' && d.source_id && (
+            <Button tone="secondary" icon={<FileText />} busy={unitPdfDownloading} onClick={() => void openUnitPdf([String(d.source_id)])}>
+              {chatPdf ? L('إرسال رابط الوحدة', 'Send unit link') : L('تنزيل PDF الوحدة', 'Download unit PDF')}
+            </Button>
+          )}
+          {/* Market-listing options: contact the advertiser. */}
+          {d.source_type === 'market_listing' && !MARKET_LISTINGS_ARCHIVED && (
+            <span data-foreign-part className="client-tab__foreign"><ContactAdvertiserButton listingId={d.source_id} isAr={isAr} /></span>
+          )}
         </div>
-      </div>
+
+        {canEdit && (
+          <div className="client-tab__actions client-tab__divider">
+            <div className="client-tab__status-picker">
+              <SearchPicker
+                label={L('حالة الخيار', 'Option status')}
+                options={CLIENT_OPTION_STATUS_ORDER.map((s) => ({ value: s, label: statusLabel(s) }))}
+                value={status}
+                disabled={busy}
+                onChange={(value) => onChangeStatus(r, value as ClientOptionStatus)}
+                noRecent
+              />
+            </div>
+            {!isEliminated && (
+              <Button tone="quiet" icon={<Pencil />} onClick={() => { setNotesDraft(String(d.sales_notes ?? '')); setEditNotesId(r.id); }}>
+                {L('ملاحظة', 'Note')}
+              </Button>
+            )}
+            {isEliminated ? (
+              <Button tone="quiet" icon={<RotateCcw />} busy={busy} onClick={() => onReactivate(r)}>{L('إعادة تفعيل', 'Reactivate')}</Button>
+            ) : (
+              <Button tone="quiet" icon={<XCircle />} disabled={busy} onClick={() => { setEliminateNotes(String(d.elimination_notes ?? '')); setEliminateTarget(r); }}>
+                {L('استبعاد', 'Eliminate')}
+              </Button>
+            )}
+            {/* Remove from THIS client's list so the property can be found and added again; never the property itself. */}
+            <Button tone="quiet" icon={<Trash2 />} disabled={busy} onClick={() => setDeleteTarget(r)}>
+              {L('حذف من القائمة', 'Remove from list')}
+            </Button>
+          </div>
+        )}
+      </article>
     );
   };
 
   if (!modelId) {
-    return <div className="rounded-2xl border border-sand/30 bg-white p-6 text-sm text-charcoal/55">{L('نموذج خيارات العميل غير محمّل.', 'Client options model not loaded.')}</div>;
+    return <p className="client-tab__note">{L('خيارات العميل غير متاحة في هذه الشركة. يفعّلها مسؤول النظام.', 'Client options are not set up for this company. An administrator turns them on.')}</p>;
   }
   if (optionsPending) {
-    return (
-      <div className="flex items-center justify-center gap-2 rounded-2xl border border-sand/30 bg-white px-6 py-12 text-sm text-charcoal/55" role="status">
-        <Loader2 size={16} className="animate-spin text-copper" /> {L('جارٍ تحميل خيارات العميل…', 'Loading client options…')}
-      </div>
-    );
+    return <LoadingShapes variant="cards" rows={2} label={L('جارٍ تحميل خيارات العميل…', 'Loading client options…')} />;
   }
 
+  const statusChoices = [
+    { value: 'all', label: L('كل الحالات', 'All statuses'), description: L(`${counts['all'] ?? 0} خيار`, `${counts['all'] ?? 0} options`) },
+    ...CLIENT_OPTION_STATUS_ORDER.map((s) => ({ value: s, label: statusLabel(s), description: L(`${counts[s] ?? 0} خيار`, `${counts[s] ?? 0} options`) })),
+  ];
+  const sortChoices = (Object.keys(SORT_LABELS) as OptionSortKey[]).map((k) => ({ value: k, label: isAr ? SORT_LABELS[k].ar : SORT_LABELS[k].en }));
+  const sourceChoices = [
+    { value: 'all', label: `${L('كل المصادر', 'All sources')} (${options.length})` },
+    ...(Object.keys(CLIENT_OPTION_SOURCE_META) as ClientOptionSourceType[]).map((t) => ({ value: t, label: `${sourceLabel(t)} (${sourceCounts[t] ?? 0})` })),
+  ];
+  const range = (from: string, to: string, unit: string) => [from && L(`من ${from}`, `from ${from}`), to && L(`إلى ${to}`, `to ${to}`)].filter(Boolean).join(' ') + (unit ? ` ${unit}` : '');
+  const extraFilters: ActiveFilter[] = [
+    ...(statusFilter !== 'all' ? [{ key: 'status', label: `${L('الحالة', 'Status')}: ${statusLabel(statusFilter)}`, onRemove: () => setStatusFilter('all') }] : []),
+    ...(sourceFilter !== 'all' ? [{ key: 'source', label: sourceLabel(sourceFilter), onRemove: () => setSourceFilter('all') }] : []),
+    ...(refine.priceMin || refine.priceMax ? [{ key: 'price', label: `${L('السعر', 'Price')} ${range(refine.priceMin, refine.priceMax, L('ريال', 'SAR'))}`, onRemove: () => setRefine((x) => ({ ...x, priceMin: '', priceMax: '' })) }] : []),
+    ...(refine.areaMin || refine.areaMax ? [{ key: 'area', label: `${L('المساحة', 'Area')} ${range(refine.areaMin, refine.areaMax, L('م²', 'm²'))}`, onRemove: () => setRefine((x) => ({ ...x, areaMin: '', areaMax: '' })) }] : []),
+    ...(refine.bedsMin ? [{ key: 'beds', label: L(`الغرف ${refine.bedsMin}+`, `Bedrooms ${refine.bedsMin}+`), onRemove: () => setRefine((x) => ({ ...x, bedsMin: '' })) }] : []),
+    ...(refine.district !== 'all' ? [{ key: 'district', label: refine.district, onRemove: () => setRefine((x) => ({ ...x, district: 'all' })) }] : []),
+    ...(refine.grade !== 'all' ? [{ key: 'grade', label: `${L('الجودة', 'Quality')} ${refine.grade}`, onRemove: () => setRefine((x) => ({ ...x, grade: 'all' })) }] : []),
+  ];
+  const clearAll = () => { setSearch(''); setStatusFilter('all'); setSourceFilter('all'); setRefine(REFINE_EMPTY); setShowEliminated(false); };
+  const sortLabel = isAr ? SORT_LABELS[sortKey].ar : SORT_LABELS[sortKey].en;
+
   return (
-    <div className="space-y-3">
-      {/* What this client did with the tracked links we sent (hidden until
-          there is at least one tracked message). */}
-      <TrackedInterestList mode="client" id={client.id} isAr={isAr} compact />
+    <div className="client-tab" data-client-tab="options">
+      {/* What this client did with the tracked links we sent (hidden until there is at least one tracked message). */}
+      <div data-foreign-part className="client-tab__foreign"><TrackedInterestList mode="client" id={client.id} isAr={isAr} compact /></div>
 
-      {/* Filter bar */}
-      <div className="space-y-2 rounded-2xl border border-sand/30 bg-white px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-        <ListChecks size={16} className="text-copper" />
-        <span className="text-sm font-bold text-charcoal">{L('خيارات العميل', 'Client Options')}</span>
-        <span className="rounded-full bg-sand/30 px-2 py-0.5 text-[11px] font-semibold text-charcoal/70">{options.length}</span>
-        <div className="flex-1" />
-        {/* List / Map view toggle */}
-        <div className="flex overflow-hidden rounded-lg border border-sand/60">
-          <button
-            type="button"
-            onClick={() => setView('list')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition ${view === 'list' ? 'bg-copper text-white' : 'bg-white text-charcoal/60 hover:bg-cream/60'}`}
-            aria-pressed={view === 'list'}
-          >
-            <LayoutList size={13} /> {L('قائمة', 'List')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setView('map')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition ${view === 'map' ? 'bg-copper text-white' : 'bg-white text-charcoal/60 hover:bg-cream/60'}`}
-            aria-pressed={view === 'map'}
-          >
-            <MapIcon size={13} /> {L('خريطة', 'Map')}
-          </button>
-        </div>
-        <Filter size={14} className="text-charcoal/40" />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as ClientOptionStatus | 'all')}
-          className="form-input w-auto! py-1! text-xs"
-        >
-          <option value="all">{L('كل الحالات', 'All statuses')} ({counts['all'] ?? 0})</option>
-          {CLIENT_OPTION_STATUS_ORDER.map((s) => (
-            <option key={s} value={s}>{(isAr ? CLIENT_OPTION_STATUS_META[s].ar : CLIENT_OPTION_STATUS_META[s].en)} ({counts[s] ?? 0})</option>
-          ))}
-        </select>
-        {statusFilter === 'all' && eliminatedCount > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowEliminated((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${showEliminated ? 'border-copper/40 bg-copper/10 text-copper' : 'border-sand/60 bg-white text-charcoal/60 hover:bg-cream/60'}`}
-          >
-            {showEliminated ? L('إخفاء المستبعدة', 'Hide eliminated') : L(`عرض المستبعدة (${eliminatedCount})`, `Show eliminated (${eliminatedCount})`)}
-          </button>
-        )}
-        {finderOn && (
-          <button
-            type="button"
-            onClick={findMore}
-            className="inline-flex items-center gap-1 rounded-lg bg-copper px-2.5 py-1 text-xs font-bold text-white transition hover:bg-terracotta"
-          >
-            <Compass size={13} /> {L('البحث عن خيارات أكثر', 'Find more options')}
-          </button>
-        )}
-        {canEdit && (
-          <button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1 rounded-lg bg-copper/10 px-2.5 py-1 text-xs font-bold text-copper transition hover:bg-copper/20"
-          >
-            <Plus size={13} /> {L('إضافة خيار', 'Add option')}
-          </button>
-        )}
-        {/* The honest third option: we looked, and we have nothing that fits.
-            Opens a search request instead of leaving the client in limbo. */}
-        {canEdit && (
-          <button
-            type="button"
-            onClick={() => setUnansweredOpen(true)}
-            title={L('العميل مهتم لكن لا يوجد لدينا ما يناسبه', "The client is interested but we have nothing that fits")}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#8B5CF6]/40 bg-[#8B5CF6]/10 px-2.5 py-1 text-xs font-bold text-[#6D3FC4] transition hover:bg-[#8B5CF6]/20"
-          >
-            <Search size={13} /> {L('لم نجد ما يناسبه', 'Nothing fits')}
-          </button>
-        )}
-        </div>
-
-        {/* Search + source filter + sort */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[180px] flex-1">
-            <Search size={13} className="pointer-events-none absolute inset-s-2.5 top-1/2 -translate-y-1/2 text-charcoal/40" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={L('بحث بالاسم أو الحي أو رقم الإعلان…', 'Search name, district, or ad id…')}
-              className="form-input w-full py-1! ps-8 text-xs"
-            />
+      <section className="client-tab__card" aria-labelledby="client-options-title">
+        <div className="client-tab__card-head">
+          <h2 id="client-options-title" className="client-tab__card-title">{L('خيارات العميل', 'Client Options')} (<Num>{options.length}</Num>)</h2>
+          <div className="client-tab__card-actions">
+            {finderOn && <Button tone="secondary" icon={<Compass />} onClick={findMore}>{L('البحث عن خيارات أكثر', 'Find more options')}</Button>}
+            {canEdit && <Button tone="secondary" icon={<Plus />} onClick={() => setAddOpen(true)}>{L('إضافة خيار', 'Add option')}</Button>}
+            {/* The honest third option: we looked, and we have nothing that fits. */}
+            {canEdit && <Button tone="quiet" icon={<Search />} onClick={() => setUnansweredOpen(true)}>{L('لم نجد ما يناسبه', 'Nothing fits')}</Button>}
           </div>
-          <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value as 'all' | ClientOptionSourceType)}
-            className="form-input w-auto! py-1! text-xs"
-            title={L('نوع المصدر', 'Source type')}
-          >
-            <option value="all">{L('كل المصادر', 'All sources')} ({options.length})</option>
-            {(Object.keys(CLIENT_OPTION_SOURCE_META) as ClientOptionSourceType[]).map((t) => (
-              <option key={t} value={t}>
-                {isAr ? CLIENT_OPTION_SOURCE_META[t].ar : CLIENT_OPTION_SOURCE_META[t].en} ({sourceCounts[t] ?? 0})
-              </option>
-            ))}
-          </select>
-          <ArrowUpDown size={13} className="text-charcoal/40" />
-          <select
-            value={sortKey}
-            onChange={(e) => setSortKey(e.target.value as OptionSortKey)}
-            className="form-input w-auto! py-1! text-xs"
-            title={L('ترتيب الخيارات', 'Sort options')}
-          >
-            {(Object.keys(SORT_LABELS) as OptionSortKey[]).map((k) => (
-              <option key={k} value={k}>{isAr ? SORT_LABELS[k].ar : SORT_LABELS[k].en}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => setShowRefine((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${showRefine || refineActive(refine) ? 'border-copper/40 bg-copper/10 text-copper' : 'border-sand/60 bg-white text-charcoal/60 hover:bg-cream/60'}`}
-            aria-expanded={showRefine}
-          >
-            <SlidersHorizontal size={12} /> {L('تصفية دقيقة', 'Refine')}
-            {refineActive(refine) && <span className="ms-0.5 inline-block h-1.5 w-1.5 rounded-full bg-copper" />}
-          </button>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={toggleSelectAll}
-              disabled={visible.length === 0}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition disabled:opacity-40 ${allVisibleSelected ? 'border-copper bg-copper text-white' : 'border-sand/60 bg-white text-charcoal/60 hover:bg-cream/60'}`}
-            >
-              {allVisibleSelected ? <CheckSquare size={12} /> : <Square size={12} />}
-              {allVisibleSelected ? L('إلغاء التحديد', 'Clear selection') : L(`تحديد الكل (${visible.length})`, `Select all (${visible.length})`)}
-            </button>
+        </div>
+
+        {/* Client preference chips — the INPUTS the options were found against. */}
+        <div className="client-tab__chips" aria-label={L('تفضيلات العميل', 'Client preferences')} role="group">
+          <span className="client-tab__meta client-tab__inline-icon"><Tags aria-hidden="true" />{L('تفضيلات العميل', 'Client preferences')}</span>
+          {prefChips.length === 0 && <span className="client-tab__meta">{L('لا توجد تفضيلات محددة', 'None set')}</span>}
+          {prefChips.map((p) => (
+            <StatusChip key={`${p.slug}:${isAr ? p.label_ar : p.label_en}`} tone="sand">{isAr ? p.label_ar : p.label_en}: <Num>{p.value}</Num></StatusChip>
+          ))}
+          {canEdit && onFindMore && (
+            <Button tone="quiet" icon={<Pencil />} onClick={onFindMore}>{L('تعديل التفضيلات', 'Edit preferences')}</Button>
           )}
         </div>
 
-        {/* Deep refine: price / area / rooms / district / quality */}
-        {showRefine && (
-          <div className="flex flex-wrap items-end gap-2 rounded-lg bg-cream/40 p-2">
-            <div>
-              <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('السعر من', 'Price from')}</label>
-              <input type="number" min={0} value={refine.priceMin} onChange={(e) => setRefine((f) => ({ ...f, priceMin: e.target.value }))} className="form-input w-28! py-1! text-xs" placeholder="1,000,000" />
+        {options.length > 0 && (
+          <>
+            <ChoiceButtons
+              label={L('طريقة العرض', 'View')}
+              options={[{ value: 'list', label: L('قائمة', 'List') }, { value: 'map', label: L('خريطة', 'Map') }]}
+              value={view}
+              onChange={(value) => setView(value as 'list' | 'map')}
+            />
+            <ListControls
+              views={[]}
+              activeView=""
+              onViewChange={() => undefined}
+              search={search}
+              onSearchChange={setSearch}
+              searchLabel={L('بحث في الخيارات', 'Search the options')}
+              searchPlaceholder={L('الاسم أو الحي أو رقم الإعلان', 'Name, district or ad id')}
+              quickFilters={statusFilter === 'all' && eliminatedCount > 0 ? [{ key: 'eliminated', label: L(`عرض المستبعدة (${eliminatedCount})`, `Show eliminated (${eliminatedCount})`) }] : []}
+              activeFilters={showEliminated && statusFilter === 'all' ? ['eliminated'] : []}
+              onActiveFiltersChange={(keys) => setShowEliminated(keys.includes('eliminated'))}
+              extraFilters={extraFilters}
+              resultCount={visible.length}
+              onClearFilters={clearAll}
+              moreFiltersLabel={L('الحالة والترتيب والتصفية', 'Status, sort and filters')}
+              moreFilters={(
+                <div className="client-tab__form">
+                  <SearchPicker label={L('الحالة', 'Status')} options={statusChoices} value={statusFilter} onChange={(value) => setStatusFilter(value as ClientOptionStatus | 'all')} noRecent />
+                  <ChoiceButtons label={L('نوع المصدر', 'Source type')} options={sourceChoices} value={sourceFilter} onChange={(value) => setSourceFilter(value as 'all' | ClientOptionSourceType)} />
+                  <ChoiceButtons label={L('ترتيب الخيارات', 'Sort options')} options={sortChoices} value={sortKey} onChange={(value) => setSortKey(value as OptionSortKey)} />
+                  <FormRow keepTogether>
+                    <TextField label={L('السعر من (ريال)', 'Price from (SAR)')} inputMode="decimal" value={refine.priceMin} onChange={(value) => setRefine((x) => ({ ...x, priceMin: value }))} />
+                    <TextField label={L('السعر إلى (ريال)', 'Price to (SAR)')} inputMode="decimal" value={refine.priceMax} onChange={(value) => setRefine((x) => ({ ...x, priceMax: value }))} />
+                  </FormRow>
+                  <FormRow keepTogether>
+                    <TextField label={L('المساحة من (م²)', 'Area from (m²)')} inputMode="decimal" value={refine.areaMin} onChange={(value) => setRefine((x) => ({ ...x, areaMin: value }))} />
+                    <TextField label={L('المساحة إلى (م²)', 'Area to (m²)')} inputMode="decimal" value={refine.areaMax} onChange={(value) => setRefine((x) => ({ ...x, areaMax: value }))} />
+                  </FormRow>
+                  <TextField label={L('الغرف (على الأقل)', 'Bedrooms (at least)')} inputMode="numeric" value={refine.bedsMin} onChange={(value) => setRefine((x) => ({ ...x, bedsMin: value }))} />
+                  {optionDistricts.length > 0 && (
+                    <SearchPicker
+                      label={L('الحي', 'District')}
+                      options={[{ value: 'all', label: L('كل الأحياء', 'All districts') }, ...optionDistricts.map((d) => ({ value: d, label: d }))]}
+                      value={refine.district}
+                      onChange={(value) => setRefine((x) => ({ ...x, district: value }))}
+                      recentKey="client-options.district"
+                    />
+                  )}
+                  <ChoiceButtons
+                    label={L('الجودة', 'Quality')}
+                    options={[{ value: 'all', label: L('الكل', 'All') }, ...['A', 'B', 'C', 'D'].map((g) => ({ value: g, label: g }))]}
+                    value={refine.grade}
+                    onChange={(value) => setRefine((x) => ({ ...x, grade: value }))}
+                  />
+                </div>
+              )}
+            />
+            <div className="client-tab__actions">
+              <p className="client-tab__meta">{L(`الترتيب: ${sortLabel}`, `Sorted by: ${sortLabel}`)}</p>
+              {canEdit && (
+                <Button tone="quiet" icon={allVisibleSelected ? <CheckSquare /> : <Square />} disabled={visible.length === 0} onClick={toggleSelectAll}>
+                  {allVisibleSelected ? L('إلغاء التحديد', 'Clear selection') : L(`تحديد الكل (${visible.length})`, `Select all (${visible.length})`)}
+                </Button>
+              )}
             </div>
-            <div>
-              <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('السعر إلى', 'Price to')}</label>
-              <input type="number" min={0} value={refine.priceMax} onChange={(e) => setRefine((f) => ({ ...f, priceMax: e.target.value }))} className="form-input w-28! py-1! text-xs" placeholder="3,000,000" />
-            </div>
-            <div>
-              <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('المساحة من (م²)', 'Area from (m²)')}</label>
-              <input type="number" min={0} value={refine.areaMin} onChange={(e) => setRefine((f) => ({ ...f, areaMin: e.target.value }))} className="form-input w-24! py-1! text-xs" />
-            </div>
-            <div>
-              <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('المساحة إلى (م²)', 'Area to (m²)')}</label>
-              <input type="number" min={0} value={refine.areaMax} onChange={(e) => setRefine((f) => ({ ...f, areaMax: e.target.value }))} className="form-input w-24! py-1! text-xs" />
-            </div>
-            <div>
-              <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('الغرف (على الأقل)', 'Bedrooms (min)')}</label>
-              <input type="number" min={0} value={refine.bedsMin} onChange={(e) => setRefine((f) => ({ ...f, bedsMin: e.target.value }))} className="form-input w-20! py-1! text-xs" />
-            </div>
-            <div>
-              <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('الحي', 'District')}</label>
-              <select value={refine.district} onChange={(e) => setRefine((f) => ({ ...f, district: e.target.value }))} className="form-input w-auto! py-1! text-xs">
-                <option value="all">{L('كل الأحياء', 'All districts')}</option>
-                {optionDistricts.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="mb-0.5 block text-[10px] font-semibold text-charcoal/55">{L('الجودة', 'Quality')}</label>
-              <select value={refine.grade} onChange={(e) => setRefine((f) => ({ ...f, grade: e.target.value }))} className="form-input w-auto! py-1! text-xs">
-                <option value="all">{L('الكل', 'All')}</option>
-                {['A', 'B', 'C', 'D'].map((g) => <option key={g} value={g}>{g}</option>)}
-              </select>
-            </div>
-            {refineActive(refine) && (
-              <button
-                type="button"
-                onClick={() => setRefine(REFINE_EMPTY)}
-                className="inline-flex items-center gap-1 rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-xs font-semibold text-charcoal/60 transition hover:bg-cream/60"
-              >
-                <XCircle size={12} /> {L('مسح التصفية', 'Clear')}
-              </button>
-            )}
-          </div>
+          </>
         )}
 
-        {/* Bulk-actions bar — appears with a selection */}
+        <ResultNote line={result.line} onClose={result.clear} closeLabel={L('إخفاء', 'Hide')} />
+
+        {/* P10.4: the selection shows its count and its actions. */}
         {canEdit && selectedIds.size > 0 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-copper/40 bg-copper/5 px-3 py-2">
-            <CheckSquare size={14} className="text-copper" />
-            <span className="text-xs font-bold text-charcoal">
+          <div className="client-tab__bulk" role="group" aria-label={L('إجراءات المحدد', 'Actions for the selection')}>
+            <p className="client-tab__bulk-count" aria-live="polite">
               {L(`${selectedIds.size} خيار محدد`, `${selectedIds.size} selected`)}
-              {bulkProgress && <span className="ms-1 text-charcoal/60">{bulkProgress.done}/{bulkProgress.total}…</span>}
-            </span>
-            {bulkBusy && <Loader2 size={13} className="animate-spin text-copper" />}
-            <div className="flex-1" />
+              {bulkProgress && <> · <Num>{`${bulkProgress.done}/${bulkProgress.total}`}</Num></>}
+            </p>
             {selectedUnitIds.length > 0 && (
-              <button
-                type="button"
-                disabled={bulkBusy || unitPdfDownloading}
-                onClick={() => void openUnitPdf(selectedUnitIds)}
-                title={chatPdf ? L('رسالة واحدة فيها رابط لكل وحدة محددة', 'One message with a link for every selected unit') : L('ملف PDF واحد فيه بطاقة كل وحدة محددة', 'One PDF with a sheet for every selected unit')}
-                className="inline-flex items-center gap-1 rounded-lg bg-copper px-2.5 py-1 text-xs font-bold text-white transition hover:bg-terracotta disabled:opacity-50"
-              >
-                {unitPdfDownloading ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />}
+              <Button tone="secondary" icon={<FileText />} busy={unitPdfDownloading} disabled={bulkBusy} onClick={() => void openUnitPdf(selectedUnitIds)}>
                 {chatPdf
                   ? L(`إرسال روابط الوحدات (${selectedUnitIds.length})`, `Send unit links (${selectedUnitIds.length})`)
                   : L(`تنزيل الوحدات PDF (${selectedUnitIds.length})`, `Download units PDF (${selectedUnitIds.length})`)}
-              </button>
+              </Button>
             )}
-            <select
-              value=""
-              disabled={bulkBusy}
-              onChange={(e) => { if (e.target.value) bulkSetStatus(e.target.value as ClientOptionStatus); }}
-              className="form-input w-auto! py-1! text-xs disabled:opacity-50"
-            >
-              <option value="">{L('تغيير الحالة إلى…', 'Set status to…')}</option>
-              {CLIENT_OPTION_STATUS_ORDER
-                .filter((s) => s !== 'main_focus' && s !== 'eliminated')
-                .map((s) => (
-                  <option key={s} value={s}>{isAr ? CLIENT_OPTION_STATUS_META[s].ar : CLIENT_OPTION_STATUS_META[s].en}</option>
-                ))}
-            </select>
-            <button
-              type="button"
-              disabled={bulkBusy}
-              onClick={() => { setEliminateNotes(''); setBulkEliminate(true); }}
-              className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
-            >
-              <XCircle size={12} /> {L('استبعاد المحدد', 'Eliminate selected')}
-            </button>
-            <button
-              type="button"
-              disabled={bulkBusy}
-              onClick={bulkReactivate}
-              className="inline-flex items-center gap-1 rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-xs font-bold text-charcoal/70 transition hover:bg-cream/60 disabled:opacity-50"
-            >
-              <RotateCcw size={12} /> {L('إعادة تفعيل المستبعد', 'Reactivate eliminated')}
-            </button>
-            <button
-              type="button"
-              disabled={bulkBusy}
-              onClick={() => setDeleteTarget('bulk')}
-              title={L('يحذف الخيارات من قائمة العميل فقط — يمكن إيجادها وإضافتها لاحقاً', 'Removes the options from this client’s list only — they can be found and re-added later')}
-              className="inline-flex items-center gap-1 rounded-lg border border-charcoal/25 bg-white px-2.5 py-1 text-xs font-bold text-charcoal/70 transition hover:bg-cream/60 disabled:opacity-50"
-            >
-              <Trash2 size={12} /> {L('حذف من القائمة', 'Delete from list')}
-            </button>
-            <button
-              type="button"
-              disabled={bulkBusy}
-              onClick={() => setSelectedIds(new Set())}
-              className="rounded-lg border border-sand/60 bg-white px-2.5 py-1 text-xs font-semibold text-charcoal/60 transition hover:bg-cream/60 disabled:opacity-50"
-            >
-              {L('مسح التحديد', 'Clear')}
-            </button>
+            <Button tone="secondary" busy={bulkBusy} onClick={() => setBulkStatusOpen(true)}>{L('تغيير الحالة', 'Change status')}</Button>
+            <Button tone="quiet" icon={<XCircle />} disabled={bulkBusy} onClick={() => { setEliminateNotes(''); setBulkEliminate(true); }}>{L('استبعاد المحدد', 'Eliminate selected')}</Button>
+            <Button tone="quiet" icon={<RotateCcw />} disabled={bulkBusy} onClick={bulkReactivate}>{L('إعادة تفعيل المستبعد', 'Reactivate eliminated')}</Button>
+            <Button tone="quiet" icon={<Trash2 />} disabled={bulkBusy} onClick={() => setDeleteTarget('bulk')}>{L('حذف من القائمة', 'Remove from list')}</Button>
+            <Button tone="quiet" disabled={bulkBusy} onClick={() => setSelectedIds(new Set())}>{L('مسح التحديد', 'Clear')}</Button>
           </div>
         )}
 
-        {/* Client preference chips — the INPUTS the options were found against.
-            «تعديل التفضيلات» expands the same editable panel the Workspace
-            sidebar uses (PreferenceSummary) right here, saving to the client. */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-sand/20 pt-2">
-          <SlidersHorizontal size={12} className="text-charcoal/40" />
-          <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal/45">{L('تفضيلات العميل', 'Client preferences')}</span>
-          {prefChips.length === 0 && (
-            <span className="text-[11px] text-charcoal/50">{L('لا توجد تفضيلات محددة', 'None set')}</span>
-          )}
-          {prefChips.map((p) => (
-            <span key={`${p.slug}:${isAr ? p.label_ar : p.label_en}`} className="inline-flex items-center gap-1 rounded-full border border-sand/50 bg-cream/50 px-2 py-0.5 text-[11px] text-charcoal/80">
-              <span className="text-charcoal/50">{isAr ? p.label_ar : p.label_en}:</span>
-              <span className="font-semibold">{p.value}</span>
-            </span>
-          ))}
-          {canEdit && onFindMore && (
-            <button
-              type="button"
-              onClick={onFindMore}
-              title={L('عدّل التفضيلات (إلزامي/مفضّل ونطاقات ±) ثم ابحث', 'Edit preferences (hard/soft + ± bands) then search')}
-              className="inline-flex items-center gap-1 rounded-full border border-copper/50 bg-white px-2 py-0.5 text-[11px] font-bold text-copper transition hover:bg-copper/10"
-            >
-              <Pencil size={11} /> {L('تعديل التفضيلات', 'Edit preferences')}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Empty state */}
-      {options.length === 0 && (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-sand/30 bg-white px-6 py-12 text-center text-charcoal/55">
-          <ListChecks size={26} className="text-copper/60" />
-          <p className="text-sm">{L('لا توجد خيارات محفوظة لهذا العميل بعد. ابحث عن المشاريع المطابقة أو أضف خياراً تعرفه مباشرة.', 'No saved options yet. Find matching projects or add a specific option you already know.')}</p>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {finderOn && (
-              <button
-                type="button"
-                onClick={findMore}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-copper px-3 py-2 text-sm font-bold text-white transition hover:bg-terracotta"
-              >
-                <Compass size={15} /> {L('الباحث عن المشاريع', 'Find projects')}
-              </button>
-            )}
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => setAddOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-copper/10 px-3 py-2 text-sm font-bold text-copper transition hover:bg-copper/20"
-              >
-                <Plus size={15} /> {L('إضافة خيار يدوياً', 'Add option manually')}
-              </button>
-            )}
-            {/* The empty state is exactly when a rep learns we have nothing —
-                so the "we came up short" path belongs here, not buried in a menu. */}
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => setUnansweredOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#8B5CF6]/40 bg-[#8B5CF6]/10 px-3 py-2 text-sm font-bold text-[#6D3FC4] transition hover:bg-[#8B5CF6]/20"
-              >
-                <Search size={15} /> {L('لم نجد ما يناسبه', 'Nothing fits')}
-              </button>
-            )}
+        {/* Empty: what will appear and the ways to add (W6). No main button: the page around it has its own (P1.2). */}
+        {options.length === 0 && (
+          <div className="client-tab__empty">
+            <p className="client-tab__text">{L('لا توجد خيارات محفوظة لهذا العميل بعد. ابحث عن المشاريع المطابقة أو أضف خياراً تعرفه مباشرة.', 'No saved options yet. Find matching projects or add a specific option you already know.')}</p>
+            <div className="client-tab__actions">
+              {finderOn && <Button tone="secondary" icon={<Compass />} onClick={findMore}>{L('الباحث عن المشاريع', 'Find projects')}</Button>}
+              {canEdit && <Button tone="secondary" icon={<Plus />} onClick={() => setAddOpen(true)}>{L('إضافة خيار يدوياً', 'Add option manually')}</Button>}
+              {canEdit && <Button tone="quiet" icon={<Search />} onClick={() => setUnansweredOpen(true)}>{L('لم نجد ما يناسبه', 'Nothing fits')}</Button>}
+            </div>
           </div>
-        </div>
-      )}
-      {options.length > 0 && visible.length === 0 && (
-        <div className="rounded-2xl border border-sand/30 bg-white px-6 py-8 text-center text-sm text-charcoal/55">{L('لا خيارات بهذا الفلتر.', 'No options match this filter.')}</div>
-      )}
+        )}
+      </section>
 
-      {/* Map view — status-colored pins; a pin click opens the same option
-          card (full actions) in a floating panel over the map. */}
+      {/* Map view — status pins; a pin opens the same option card (full actions) over the map. */}
       {view === 'map' && visible.length > 0 && (
-        <ClientOptionsMapView options={resultPage.items} isAr={isAr} renderCard={renderOptionCard} areaItems={areaItems} />
+        <div data-foreign-part className="client-tab__foreign"><ClientOptionsMapView options={resultPage.items} isAr={isAr} renderCard={renderOptionCard} areaItems={areaItems} /></div>
       )}
 
       {/* Option cards (list view) */}
-      <CollectionPager pagination={resultPage} isAr={isAr} />
-      {view === 'list' && resultPage.items.map((r) => renderOptionCard(r))}
+      <div data-foreign-part className="client-tab__foreign"><CollectionPager pagination={resultPage} isAr={isAr} /></div>
+      {view === 'list' && resultPage.items.length > 0 && <div className="client-tab__list">{resultPage.items.map((r) => renderOptionCard(r))}</div>}
 
       {/* Manual add-option picker */}
       {addOpen && <AddOptionModal clientId={client.id} isAr={isAr} onClose={() => setAddOpen(false)} />}
-      {unansweredOpen && (
-        <LogUnansweredRequestModal clientId={client.id} isAr={isAr} onClose={() => setUnansweredOpen(false)} />
-      )}
+      {unansweredOpen && <LogUnansweredRequestModal clientId={client.id} isAr={isAr} onClose={() => setUnansweredOpen(false)} />}
 
-      {/* Project units inventory — opened from a project option's "Units" button.
-          Reuses UnitsInventory (filters, sort, unit drawer, compare, PDF). The
-          shared Modal portals to body at z-50, above the z-40 client-options /
-          360 hosts. */}
-      {unitsFor && (
-        <Modal
-          open
-          onClose={() => setUnitsFor(null)}
-          title={isAr ? `وحدات المشروع — ${unitsFor.name}` : `Project units — ${unitsFor.name}`}
-          maxWidth="max-w-6xl"
-        >
-          <UnitsInventory projectId={unitsFor.projectId} projectName={unitsFor.name} isAr={isAr} chatPdf={chatPdf} clientId={client.id} />
-        </Modal>
-      )}
+      {/* Project units inventory — the same UnitsInventory the finder and project page use. Full screen on a phone. */}
+      <Overlay
+        open={!!unitsFor}
+        onClose={() => setUnitsFor(null)}
+        title={unitsFor ? L(`وحدات المشروع: ${unitsFor.name}`, `Project units: ${unitsFor.name}`) : ''}
+        phonePresentation="full-screen"
+      >
+        {unitsFor && <div data-foreign-part className="client-tab__foreign"><UnitsInventory projectId={unitsFor.projectId} projectName={unitsFor.name} isAr={isAr} chatPdf={chatPdf} clientId={client.id} /></div>}
+      </Overlay>
 
-      {/* "Send to client" WhatsApp flow — stored message → chat composer;
-          missing message → creation flow first (project: deterministic compose;
-          listing: AI text + cleaned photos). */}
+      {/* "Send to client" WhatsApp flow — stored message → chat composer; missing message → creation flow first. */}
       {sendTarget && (
         sendTarget.sourceType === 'market_listing' ? (
-          <ListingWhatsAppFlow
-            isAr={isAr}
-            listingId={sendTarget.sourceId}
-            listingName={sendTarget.sourceName}
-            clientRec={client}
-            onClose={() => setSendTarget(null)}
-          />
+          <ListingWhatsAppFlow isAr={isAr} listingId={sendTarget.sourceId} listingName={sendTarget.sourceName} clientRec={client} onClose={() => setSendTarget(null)} />
         ) : (
-          <ProjectWhatsAppFlow
-            isAr={isAr}
-            projectId={sendTarget.sourceId}
-            projectName={sendTarget.sourceName}
-            clientRec={client}
-            onClose={() => setSendTarget(null)}
-          />
+          <ProjectWhatsAppFlow isAr={isAr} projectId={sendTarget.sourceId} projectName={sendTarget.sourceName} clientRec={client} onClose={() => setSendTarget(null)} />
         )
       )}
 
-      {/* Units PDF send dialog (unit options). Mounted only while open so its
-          cached per-language blob resets per open. */}
+      {/* Units PDF send dialog (unit options). Mounted only while open so its cached per-language blob resets per open. */}
       {unitPdfIds && chatPdf && (
         <SendUnitsPdfModal
           open
@@ -1487,84 +1230,57 @@ export default function ClientOptionsTab({ client, isAr, canEdit, onFindMore, on
         />
       )}
 
-      {/* Hard-delete confirm — spells out how it differs from eliminate. */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4" onMouseDown={() => setDeleteTarget(null)}>
-          <div className="w-full max-w-md rounded-2xl bg-cream p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()} dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="mb-2 flex items-center gap-2 text-chocolate">
-              <Trash2 size={18} className="text-charcoal/70" />
-              <h3 className="text-base font-bold">
-                {deleteTarget === 'bulk'
-                  ? L(`حذف ${selectedIds.size} خيار من قائمة العميل`, `Delete ${selectedIds.size} options from the client’s list`)
-                  : L('حذف الخيار من قائمة العميل', 'Delete option from the client’s list')}
-              </h3>
-            </div>
-            {deleteTarget !== 'bulk' && (
-              <p className="mb-2 text-sm font-semibold text-charcoal/80">{String(deleteTarget.data.source_name ?? '')}</p>
-            )}
-            <p className="mb-2 text-xs leading-5 text-charcoal/70">
-              {L('سيُحذف من قائمة خيارات هذا العميل فقط. العقار نفسه (المشروع / الوحدة / إعلان السوق) لن يُحذف، ويمكن إيجاده في البحث وإضافته لهذا العميل مرة أخرى.',
-                 'It is removed from THIS client’s options only. The property itself (project / unit / market listing) is not deleted, and it can be found in search and added to this client again.')}
-            </p>
-            <p className="mb-4 rounded-lg bg-white/70 px-2.5 py-1.5 text-[11px] leading-5 text-charcoal/60">
-              {L('الفرق عن «استبعاد»: الاستبعاد يبقي الخيار مع سببه ويمنع إضافته مرة أخرى من البحث. الحذف يزيله تماماً حتى يظهر في عمليات البحث القادمة.',
-                 'Difference from “Eliminate”: eliminating keeps the option with its reason and blocks it from being re-added by search. Deleting removes it entirely so it can appear in future searches.')}
-            </p>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteTarget(null)} className="rounded-lg border border-sand/60 bg-white px-3 py-2 text-sm font-bold text-charcoal/75 transition hover:bg-cream/60">{L('إلغاء', 'Cancel')}</button>
-              <button type="button" onClick={confirmDelete} className="inline-flex items-center gap-1.5 rounded-lg bg-charcoal px-3.5 py-2 text-sm font-bold text-white transition hover:bg-charcoal/85">
-                <Trash2 size={15} /> {L('حذف', 'Delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Bulk status: up to seven statuses, so they are buttons (P4.1); main focus and eliminated are excluded. */}
+      <Overlay
+        open={bulkStatusOpen}
+        onClose={() => setBulkStatusOpen(false)}
+        title={L(`تغيير حالة ${selectedIds.size} خيار`, `Change the status of ${selectedIds.size} options`)}
+        primary={{ label: L(`تغيير إلى ${statusLabel(bulkStatus)}`, `Change to ${statusLabel(bulkStatus)}`), onClick: () => { setBulkStatusOpen(false); bulkSetStatus(bulkStatus); } }}
+        secondary={{ label: L('إلغاء', 'Cancel'), onClick: () => setBulkStatusOpen(false) }}
+      >
+        <ChoiceButtons
+          label={L('الحالة الجديدة', 'New status')}
+          options={CLIENT_OPTION_STATUS_ORDER.filter((s) => s !== 'main_focus' && s !== 'eliminated').map((s) => ({ value: s, label: statusLabel(s) }))}
+          value={bulkStatus}
+          onChange={(value) => setBulkStatus(value as ClientOptionStatus)}
+        />
+      </Overlay>
 
-      {/* Eliminate-with-notes modal — single option OR the whole selection
-          (one shared reason, applied to every selected option). */}
-      {(eliminateTarget || bulkEliminate) && (
-        <div
-          className="fixed inset-0 z-60 flex items-center justify-center bg-charcoal/40 p-4"
-          onMouseDown={() => { if (busyId == null && !bulkBusy) { setEliminateTarget(null); setBulkEliminate(false); } }}
-        >
-          <div className="w-full max-w-md rounded-2xl bg-cream p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()} dir={isAr ? 'rtl' : 'ltr'}>
-            <div className="mb-2 flex items-center gap-2 text-chocolate">
-              <XCircle size={18} className="text-red-600" />
-              <h3 className="text-base font-bold">
-                {bulkEliminate
-                  ? L(`استبعاد ${selectedIds.size} خيار`, `Eliminate ${selectedIds.size} options`)
-                  : L('استبعاد الخيار', 'Eliminate option')}
-              </h3>
-            </div>
-            <p className="mb-3 text-sm text-charcoal/70">
-              {bulkEliminate
-                ? L('سيُطبَّق نفس السبب على كل الخيارات المحددة.', 'The same reason is applied to every selected option.')
-                : String(eliminateTarget?.data.source_name ?? '')}
-            </p>
-            <label className="mb-1 block text-xs font-semibold text-charcoal/60">{L('سبب الاستبعاد', 'Elimination reason')}</label>
-            <textarea value={eliminateNotes} onChange={(e) => setEliminateNotes(e.target.value)} rows={3} autoFocus placeholder={L('مثال: خارج الميزانية…', 'e.g. over budget…')} className="form-input w-full resize-none" />
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => { setEliminateTarget(null); setBulkEliminate(false); }} className="rounded-lg border border-sand/60 bg-white px-3 py-2 text-sm font-bold text-charcoal/75 transition hover:bg-cream/60">{L('إلغاء', 'Cancel')}</button>
-              <button type="button" onClick={confirmEliminate} disabled={busyId != null || bulkBusy} className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-50">
-                {busyId != null || bulkBusy ? <Loader2 size={15} className="animate-spin" /> : <XCircle size={15} />} {L('استبعاد', 'Eliminate')}
-              </button>
-            </div>
-          </div>
+      {/* Removing cannot be undone: the row is gone (P3.2). It says what is lost and how it differs from eliminating. */}
+      <ConfirmAction
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        title={deleteTarget === 'bulk'
+          ? L(`حذف ${selectedIds.size} خيار من قائمة العميل`, `Remove ${selectedIds.size} options from the client’s list`)
+          : L(`حذف «${deleteTarget ? nameOf(deleteTarget) : ''}» من قائمة العميل`, `Remove «${deleteTarget ? nameOf(deleteTarget) : ''}» from the client’s list`)}
+        consequence={L(
+          'يُحذف من قائمة خيارات هذا العميل فقط، ولا يمكن التراجع، وتُفقد حالته وملاحظاته. العقار نفسه (المشروع أو الوحدة أو إعلان السوق) لا يُحذف، ويمكن إيجاده وإضافته مرة أخرى. للاحتفاظ به مع سببه ومنع إعادة إضافته من البحث استخدم «استبعاد».',
+          'It is removed from THIS client’s options only and cannot be undone; its status and notes are lost. The property itself (project, unit or market listing) is not deleted and can be found and added again. To keep it with its reason and stop search adding it again, use “Eliminate”.',
+        )}
+        actionLabel={deleteTarget === 'bulk' ? L('حذف المحدد من القائمة', 'Remove the selected') : L('حذف من القائمة', 'Remove from list')}
+        onConfirm={confirmDelete}
+      />
+
+      {/* Eliminate with a reason — one option or the whole selection (one shared reason). */}
+      <Overlay
+        open={!!eliminateTarget || bulkEliminate}
+        onClose={closeEliminate}
+        title={bulkEliminate ? L(`استبعاد ${selectedIds.size} خيار`, `Eliminate ${selectedIds.size} options`) : L(`استبعاد «${eliminateTarget ? nameOf(eliminateTarget) : ''}»`, `Eliminate «${eliminateTarget ? nameOf(eliminateTarget) : ''}»`)}
+        primary={{ label: bulkEliminate ? L('استبعاد المحدد', 'Eliminate selected') : L('استبعاد الخيار', 'Eliminate option'), onClick: runEliminate, busy: busyId != null || bulkBusy }}
+        secondary={{ label: L('إلغاء', 'Cancel'), onClick: closeEliminate }}
+        closeBlocked={busyId != null || bulkBusy}
+      >
+        <div className="client-tab__form">
+          {eliminateFailure && <FailureBanner message={eliminateFailure.text} attempt={eliminateFailure.attempt} onClose={() => setEliminateFailure(null)} />}
+          <p className="client-tab__text">
+            {bulkEliminate
+              ? L('يُطبَّق نفس السبب على كل الخيارات المحددة. يبقى الخيار في القائمة مع سببه، ويمكن إعادة تفعيله.', 'The same reason is applied to every selected option. It stays in the list with its reason and can be reactivated.')
+              : L('يبقى الخيار في القائمة مع سببه، ولا يضيفه البحث مرة أخرى. يمكن إعادة تفعيله.', 'The option stays in the list with its reason, and search will not add it again. It can be reactivated.')}
+          </p>
+          <TextField label={L('سبب الاستبعاد', 'Elimination reason')} textarea rows={3} value={eliminateNotes} onChange={setEliminateNotes} hint={L('مثال: خارج الميزانية', 'e.g. over budget')} />
         </div>
-      )}
+      </Overlay>
     </div>
   );
 }
 
-function Spec({ icon, label, value, isAr }: { icon: React.ReactNode; label: string; value: string | null; isAr: boolean }) {
-  const L = (ar: string, en: string) => (isAr ? ar : en);
-  return (
-    <div className="flex items-start gap-1.5">
-      <span className="mt-0.5 shrink-0 text-copper">{icon}</span>
-      <div className="min-w-0">
-        <div className="text-charcoal/50">{label}</div>
-        {value ? <div className="wrap-break-word font-medium text-charcoal/90">{value}</div> : <div className="italic text-charcoal/40">{L('غير متوفر', 'n/a')}</div>}
-      </div>
-    </div>
-  );
-}

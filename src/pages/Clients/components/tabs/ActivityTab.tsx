@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import type { ActivitySection } from '../../lib/profileNavigation';
 import type { ClientView, ClientViewCtx } from '../../lib/clientView';
 import TimelineTab from './TimelineTab';
@@ -7,7 +8,9 @@ import WhatsAppHistoryPanel from '@/pages/Records/components/WhatsAppHistoryPane
 import CallHistoryPanel from '@/pages/Records/components/CallHistoryPanel';
 import ClientAcquisitionPanel from '@/pages/Records/components/ClientAcquisitionPanel';
 import { serviceOn } from '@/lib/services';
+import './clientTabs.css';
 
+/** The client's activity, one channel at a time: up to four choices, so they are buttons, all visible (P4.1). */
 export default function ActivityTab({ view, ctx, modelId, phones, isAr, initialSection }: {
   view: ClientView; ctx: ClientViewCtx; modelId: string; phones: string[]; isAr: boolean; initialSection?: string;
 }) {
@@ -19,13 +22,26 @@ export default function ActivityTab({ view, ctx, modelId, phones, isAr, initialS
   ];
   const [section, setSection] = useState<ActivitySection>(() => channels.some(c => c.key === initialSection) ? initialSection as ActivitySection : 'timeline');
   const [sourceOpen, setSourceOpen] = useState(false);
-  return <div className="space-y-4">
-    <div className="flex flex-wrap gap-2" role="group" aria-label={isAr ? 'نوع النشاط' : 'Activity channel'}>
-      {channels.map(c => <button key={c.key} type="button" aria-pressed={section === c.key} onClick={() => setSection(c.key)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${section === c.key ? 'bg-chocolate text-white' : 'bg-white text-charcoal/60 hover:bg-cream'}`}>{isAr ? c.ar : c.en}</button>)}
+  return (
+    <div className="client-tab" data-client-tab="activity">
+      <ChoiceButtons
+        label={isAr ? 'نوع النشاط' : 'Activity channel'}
+        options={channels.map((c) => ({ value: c.key, label: isAr ? c.ar : c.en }))}
+        value={section}
+        onChange={(value) => setSection(value as ActivitySection)}
+      />
+      {section === 'timeline' && (
+        <>
+          <TimelineTab view={view} ctx={ctx} isAr={isAr} />
+          <details className="client-tab__card client-tab__disclosure" onToggle={e => setSourceOpen(e.currentTarget.open)}>
+            <summary>{isAr ? 'مصدر العميل' : 'Lead source'}</summary>
+            {sourceOpen && <div data-foreign-part className="client-tab__foreign"><ClientAcquisitionPanel modelId={modelId} recordId={view.id} variant="cockpit" /></div>}
+          </details>
+        </>
+      )}
+      {section === 'whatsapp' && <div data-foreign-part className="client-tab__foreign"><WhatsAppHistoryPanel clientId={view.id} chrome="card" /></div>}
+      {section === 'calls' && <div data-foreign-part className="client-tab__foreign"><CallHistoryPanel phones={phones} chrome="card" /></div>}
+      {section === 'ai' && <AiTimelineTab clientId={view.id} isAr={isAr} />}
     </div>
-    {section === 'timeline' && <><TimelineTab view={view} ctx={ctx} isAr={isAr} /><details className="card p-4" onToggle={e => setSourceOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-semibold text-chocolate">{isAr ? 'مصدر العميل' : 'Lead source'}</summary>{sourceOpen && <div className="mt-3"><ClientAcquisitionPanel modelId={modelId} recordId={view.id} variant="cockpit" /></div>}</details></>}
-    {section === 'whatsapp' && <WhatsAppHistoryPanel clientId={view.id} chrome="card" />}
-    {section === 'calls' && <CallHistoryPanel phones={phones} chrome="card" />}
-    {section === 'ai' && <AiTimelineTab clientId={view.id} isAr={isAr} />}
-  </div>;
+  );
 }

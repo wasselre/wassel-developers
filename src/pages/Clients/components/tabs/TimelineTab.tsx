@@ -1,10 +1,13 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, CircleDot } from 'lucide-react';
+import { StatusChip, type StatusTone } from '@/components/ui/standard/Chips';
+import { formatDate, toDateValue } from '@/components/ui/standard/dates';
+import { LoadingShapes } from '@/components/ui/standard/States';
 import { buildClientTimeline, type ClientView, type ClientViewCtx, type TimelineItem } from '../../lib/clientView';
-import { formatDate, formatDateTime } from '../../lib/lifecycleDisplay';
 import { describeFollowup, type FollowupCard, type FollowupTone } from '../../lib/followupTimeline';
 import { useAppStore } from '@/stores/appStore';
+import { when } from './tabParts';
 
 interface TimelineTabProps {
   view: ClientView;
@@ -12,24 +15,27 @@ interface TimelineTabProps {
   isAr: boolean;
 }
 
-const TONE: Record<FollowupTone, string> = {
-  open: 'bg-sky-50 text-sky-800',
-  done: 'bg-emerald-50 text-emerald-800',
-  cancelled: 'bg-stone-100 text-stone-600',
+/** B1.6: done is green; open and cancelled are not late, so they are sand and quiet. */
+const TONE: Record<FollowupTone, StatusTone> = {
+  open: 'sand',
+  done: 'success',
+  cancelled: 'quiet',
 };
 
 type Row = TimelineItem & { followup?: FollowupCard };
 
-/** Group key for a timeline item — its localized day, or "Undated". */
+/** Group key for a timeline item: its Riyadh calendar day (C4, B6.3/B6.4), or "Undated". */
 function dayKey(item: TimelineItem, isAr: boolean): string {
-  const d = formatDate(item.date, isAr);
-  return d ?? (isAr ? 'بدون تاريخ' : 'Undated');
+  const at = item.date ? new Date(item.date) : null;
+  if (!at || Number.isNaN(at.getTime())) return isAr ? 'بدون تاريخ' : 'Undated';
+  return formatDate(toDateValue(at), new Date(), isAr ? 'ar' : 'en');
 }
 
 /** Chronological cross-model activity stream, grouped by day. Read-only; each
- *  item opens its source record. WhatsApp is on its own tab (excluded here). */
+ *  item opens its source record. WhatsApp is on its own channel (excluded here). */
 export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
   const navigate = useNavigate();
+  const language = isAr ? 'ar' : 'en';
   // Follow-ups say what they are (type, status, result, why, what came next)
   // and sit on the day they were done, cancelled or are due.
   const items = useMemo<Row[]>(() => {
@@ -43,6 +49,7 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
     const t = (r: Row) => { const v = r.date ? Date.parse(r.date) : NaN; return Number.isNaN(v) ? -Infinity : v; };
     return rows.sort((a, b) => t(b) - t(a));
   }, [ctx, view.id, isAr]);
+  // «رجوع» points right in Arabic, so "open" points left (B5.4).
   const Chevron = isAr ? ChevronLeft : ChevronRight;
   // A model that links to clients still loading after boot (client options
   // land a moment after the first paint): say so instead of a short history.
@@ -55,16 +62,15 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
   });
 
   if (items.length === 0) {
+    if (linkedStillLoading) return <LoadingShapes variant="list" rows={3} label={isAr ? 'جارٍ تحميل السجلات المرتبطة…' : 'Loading related records…'} />;
     return (
-      <div className="card p-10 text-center text-sm text-charcoal/50" role={linkedStillLoading ? 'status' : undefined}>
-        {linkedStillLoading
-          ? (isAr ? 'جارٍ تحميل السجلات المرتبطة…' : 'Loading related records…')
-          : (isAr ? 'لا توجد سجلات مرتبطة محمّلة لهذا العميل.' : 'No related records loaded for this client.')}
-      </div>
+      <p className="client-tab__note">
+        {isAr ? 'لا يوجد نشاط مسجل بعد. ستظهر هنا المتابعات والمواعيد والزيارات عند إضافتها.' : 'No activity recorded yet. Follow-ups, appointments and visits appear here once added.'}
+      </p>
     );
   }
 
-  // Preserve the resolver's newest-first order while grouping by day.
+  // Preserve the newest-first order while grouping by day.
   const groups: { key: string; items: Row[] }[] = [];
   for (const item of items) {
     const key = dayKey(item, isAr);
@@ -72,75 +78,61 @@ export default function TimelineTab({ view, ctx, isAr }: TimelineTabProps) {
     if (last && last.key === key) last.items.push(item);
     else groups.push({ key, items: [item] });
   }
+  const undated = isAr ? 'بدون تاريخ' : 'Undated';
 
   return (
-    <div className="space-y-5">
+    <div className="client-tab" data-client-tab="timeline">
       {linkedStillLoading && (
-        <p className="text-xs text-charcoal/45" role="status">
+        <p className="client-tab__meta" role="status">
           {isAr ? 'بقية السجلات المرتبطة قيد التحميل…' : 'The rest of the related records are still loading…'}
         </p>
       )}
-      {groups.map((group) => (
-        <div key={group.key}>
-          <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-charcoal/40">{group.key}</h4>
-          <div className="space-y-2">
+      {groups.map((group, index) => (
+        <section key={`${group.key}-${index}`} aria-labelledby={`client-timeline-day-${index}`}>
+          <h3 id={`client-timeline-day-${index}`} className="client-tab__group-title">{group.key}</h3>
+          <ul className="client-tab__list">
             {group.items.map((item) => (
-              <button
-                key={`${item.modelName}-${item.id}`}
-                type="button"
-                onClick={() => navigate(item.href)}
-                className="card flex w-full items-start gap-3 p-3.5 text-start transition hover:shadow-md"
-              >
-                <CircleDot size={16} className="mt-0.5 shrink-0 text-copper" />
-                {item.followup ? <FollowupBody card={item.followup} ownerName={item.ownerName} isAr={isAr} /> : (
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-chocolate">{item.typeLabel}</span>
-                    {item.status && (
-                      <span className="rounded-full bg-charcoal/8 px-2 py-0.5 text-[11px] font-semibold text-charcoal/70">{item.status}</span>
-                    )}
-                  </div>
-                  {item.summary && <p className="mt-0.5 line-clamp-2 text-sm text-charcoal/70">{item.summary}</p>}
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-charcoal/45">
-                    <span>{formatDateTime(item.date, isAr) ?? (isAr ? 'بدون تاريخ' : 'Undated')}</span>
-                    {item.ownerName && (
-                      <>
-                        <span className="text-charcoal/25">•</span>
-                        <span>{item.ownerName}</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-                )}
-                <Chevron size={16} className="mt-0.5 shrink-0 text-charcoal/30" />
-              </button>
+              <li key={`${item.modelName}-${item.id}`}>
+                <button type="button" onClick={() => navigate(item.href)} className="client-tab__row">
+                  <span className="client-tab__row-icon" aria-hidden="true"><CircleDot /></span>
+                  {item.followup ? <FollowupBody card={item.followup} ownerName={item.ownerName} language={language} undated={undated} /> : (
+                    <span className="client-tab__row-body">
+                      <span className="client-tab__chips">
+                        <span className="client-tab__sub">{item.typeLabel}</span>
+                        {item.status && <StatusChip tone="quiet">{item.status}</StatusChip>}
+                      </span>
+                      {item.summary && <span className="client-tab__text client-tab__clamp">{item.summary}</span>}
+                      <span className="client-tab__meta">
+                        {when(item.date, language) ?? undated}
+                        {item.ownerName ? ` · ${item.ownerName}` : ''}
+                      </span>
+                    </span>
+                  )}
+                  <span className="client-tab__row-end" aria-hidden="true"><Chevron /></span>
+                </button>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </section>
       ))}
     </div>
   );
 }
 
-function FollowupBody({ card, ownerName, isAr }: { card: FollowupCard; ownerName: string | null; isAr: boolean }) {
+function FollowupBody({ card, ownerName, language, undated }: { card: FollowupCard; ownerName: string | null; language: 'ar' | 'en'; undated: string }) {
   return (
-    <div className="min-w-0 flex-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-bold text-chocolate">{card.title}</span>
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[card.status.tone]}`}>{card.status.label}</span>
-        {card.result && <span className="rounded-full bg-charcoal/8 px-2 py-0.5 text-[11px] font-semibold text-charcoal/70">{card.result}</span>}
-        {card.badge && <span className="rounded-full bg-copper px-2 py-0.5 text-[11px] font-bold text-white">{card.badge}</span>}
-      </div>
-      {card.lines.map((line, i) => <p key={i} className="mt-0.5 line-clamp-2 text-sm text-charcoal/70">{line}</p>)}
-      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-charcoal/45">
-        <span>{card.datePrefix} {formatDateTime(card.dateISO, isAr) ?? (isAr ? 'بدون تاريخ' : 'Undated')}</span>
-        {ownerName && (
-          <>
-            <span className="text-charcoal/25">•</span>
-            <span>{ownerName}</span>
-          </>
-        )}
-      </div>
-    </div>
+    <span className="client-tab__row-body">
+      <span className="client-tab__chips">
+        <span className="client-tab__sub">{card.title}</span>
+        <StatusChip tone={TONE[card.status.tone]}>{card.status.label}</StatusChip>
+        {card.result && <StatusChip tone="quiet">{card.result}</StatusChip>}
+        {card.badge && <StatusChip tone="sand">{card.badge}</StatusChip>}
+      </span>
+      {card.lines.map((line, i) => <span key={i} className="client-tab__text client-tab__clamp">{line}</span>)}
+      <span className="client-tab__meta">
+        {card.datePrefix} {when(card.dateISO, language) ?? undated}
+        {ownerName ? ` · ${ownerName}` : ''}
+      </span>
+    </span>
   );
 }

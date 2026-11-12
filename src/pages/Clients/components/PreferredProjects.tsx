@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, ChevronDown } from 'lucide-react';
+import { Plus, ChevronDown, ChevronUp } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useModelsPending } from '@/lib/bootReadiness';
 import { CLIENT_OPTION_STATUS_META, type ClientOptionStatus } from '@/lib/matching/clientOptions';
 import type { AppRecord } from '@/types';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Num } from '@/components/ui/standard/Num';
 import MainProjectInterest from '@/pages/Sales/components/MainProjectInterest';
 import AddOptionModal from './AddOptionModal';
-import ClientOptionsTab from './tabs/ClientOptionsTab';
+import ClientOptionsTab, { OPTION_TONE } from './tabs/ClientOptionsTab';
+import { TabCard } from './tabs/tabParts';
 
 /** They land a moment after the first paint (lazyModels.PAINT_DEFERRED_MODEL_NAMES). */
 const OPTIONS_MODELS = ['client_property_options'];
@@ -16,16 +21,20 @@ function OptionRow({ option, isAr }: { option: AppRecord; isAr: boolean }) {
   const status = String(option.data.status ?? 'suitable') as ClientOptionStatus;
   const meta = CLIENT_OPTION_STATUS_META[status];
   const source = option.data.source_type === 'unit' ? 'units' : option.data.source_type === 'market_listing' ? 'market_listings' : 'all_projects';
-  return <li className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sand/40 p-3">
-    <div className="min-w-0 flex-1">
-      <Link className="text-sm font-bold text-chocolate hover:underline" to={`/model/${source}/${String(option.data.source_id)}`}>{String(option.data.source_name || (isAr ? 'خيار بدون اسم' : 'Unnamed option'))}</Link>
-      <p className="mt-1 text-xs text-charcoal/50">{option.data.source_type === 'unit' ? (isAr ? 'وحدة' : 'Unit') : option.data.source_type === 'market_listing' ? (isAr ? 'إعلان سوق' : 'Market listing') : (isAr ? 'مشروع' : 'Project')}</p>
-    </div>
-    <span className="rounded-full px-2.5 py-1 text-xs font-bold" style={{ color: meta?.color, background: `${meta?.color ?? '#6B4226'}14` }}>{meta ? isAr ? meta.ar : meta.en : status}</span>
-  </li>;
+  return (
+    <li className="client-tab__option-head">
+      <div className="client-tab__option-name">
+        <Link className="client-tab__link" to={`/model/${source}/${String(option.data.source_id)}`}>{String(option.data.source_name || (isAr ? 'خيار بدون اسم' : 'Unnamed option'))}</Link>
+        <p className="client-tab__meta">{option.data.source_type === 'unit' ? (isAr ? 'وحدة' : 'Unit') : option.data.source_type === 'market_listing' ? (isAr ? 'إعلان سوق' : 'Market listing') : (isAr ? 'مشروع' : 'Project')}</p>
+      </div>
+      <StatusChip tone={OPTION_TONE[status] ?? 'quiet'}>{meta ? isAr ? meta.ar : meta.en : status}</StatusChip>
+    </li>
+  );
 }
 
+/** The client's preferred projects and units on the profile tab, with the full options list one tap away. */
 export default function PreferredProjects({ client, isAr, canEdit, openDetails = false }: { client: AppRecord; isAr: boolean; canEdit: boolean; openDetails?: boolean }) {
+  const L = (ar: string, en: string) => (isAr ? ar : en);
   const models = useAppStore(s => s.models);
   const records = useAppStore(s => s.records);
   const [adding, setAdding] = useState(false);
@@ -41,19 +50,30 @@ export default function PreferredProjects({ client, isAr, canEdit, openDetails =
   const projectsModel = models.find(m => m.name === 'all_projects');
   const mainProject = projectsModel ? (records[projectsModel.id] ?? []).find(r => r.id === client.data.main_project_id) : undefined;
   const mainName = mainProject?.data.project_name ?? mainProject?.data.name_ar ?? mainProject?.data.name_en;
-  return <section id="profile-options" className="card p-5">
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-base font-bold text-chocolate">{isAr ? 'المشاريع والوحدات المفضلة' : 'Preferred projects and units'}</h2>
-      {canEdit && model && !optionsPending && <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-copper/10 px-3 py-2 text-xs font-bold text-copper"><Plus size={14} />{isAr ? 'إضافة مشروع أو وحدة' : 'Add project or unit'}</button>}
-    </div>
-    <p className="text-sm text-charcoal/60">{isAr ? 'المشروع الرئيسي: ' : 'Main project: '}<span className="font-semibold text-chocolate">{mainName ? String(mainName) : isAr ? 'غير محدد' : 'Not specified'}</span></p>
-    <p className="my-3 text-xs leading-relaxed text-charcoal/50">{isAr ? 'تم العرض تعني أننا أرسلنا الخيار؛ مهتم تعني أن العميل أبدى اهتمامه.' : 'Presented means we sent the option; Interested means the client expressed interest.'}</p>
-    {optionsPending ? <p className="rounded-xl bg-cream/60 p-4 text-sm text-charcoal/50" role="status">{isAr ? 'جارٍ تحميل الخيارات…' : 'Loading options…'}</p> : visible.length && model ? <ul className="space-y-2">{visible.map(option => <OptionRow key={option.id} option={option} isAr={isAr} />)}</ul> : <p className="rounded-xl bg-cream/60 p-4 text-sm text-charcoal/50">{isAr ? 'لا توجد خيارات نشطة محفوظة.' : 'No active options saved.'}</p>}
-    {inactive.length > 0 && <button type="button" className="mt-3 text-xs font-semibold text-copper" onClick={() => setShowInactive(!showInactive)}>{showInactive ? (isAr ? 'إخفاء الخيارات السابقة' : 'Hide previous options') : (isAr ? `الخيارات السابقة (${inactive.length})` : `Previous options (${inactive.length})`)}</button>}
-    <div className="mt-4 border-t border-sand/40 pt-3">
-      <button type="button" aria-expanded={detailed} onClick={() => setDetailed(!detailed)} className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal/60"><ChevronDown size={14} className={detailed ? 'rotate-180' : ''} />{isAr ? 'تفاصيل الخيارات وإدارتها' : 'Option details and management'}</button>
-      {detailed && <div className="mt-4 space-y-4"><MainProjectInterest client={client} canEdit={canEdit} /><ClientOptionsTab client={client} isAr={isAr} canEdit={canEdit} /></div>}
-    </div>
-    {adding && <AddOptionModal clientId={client.id} isAr={isAr} onClose={() => setAdding(false)} />}
-  </section>;
+  return (
+    <TabCard
+      id="profile-options"
+      title={L('المشاريع والوحدات المفضلة', 'Preferred projects and units')}
+      titleId="client-preferred-title"
+      actions={canEdit && model && !optionsPending ? <Button tone="secondary" icon={<Plus />} onClick={() => setAdding(true)}>{L('إضافة مشروع أو وحدة', 'Add project or unit')}</Button> : undefined}
+    >
+      <p className="client-tab__text">{L('المشروع الرئيسي: ', 'Main project: ')}<strong>{mainName ? String(mainName) : L('غير محدد', 'Not specified')}</strong></p>
+      <p className="client-tab__meta">{L('تم العرض تعني أننا أرسلنا الخيار؛ مهتم تعني أن العميل أبدى اهتمامه.', 'Presented means we sent the option; Interested means the client expressed interest.')}</p>
+      {optionsPending ? <LoadingShapes variant="list" rows={2} label={L('جارٍ تحميل الخيارات…', 'Loading options…')} />
+        : visible.length && model ? <ul className="client-tab__list client-tab__divided">{visible.map(option => <OptionRow key={option.id} option={option} isAr={isAr} />)}</ul>
+          : <p className="client-tab__note">{L('لا توجد خيارات نشطة محفوظة. تظهر هنا المشاريع والوحدات التي نعرضها على العميل.', 'No active options saved. The projects and units we show this client appear here.')}</p>}
+      {inactive.length > 0 && (
+        <Button tone="quiet" aria-expanded={showInactive} onClick={() => setShowInactive(!showInactive)}>
+          {showInactive ? L('إخفاء الخيارات السابقة', 'Hide previous options') : <>{L('الخيارات السابقة', 'Previous options')} (<Num>{inactive.length}</Num>)</>}
+        </Button>
+      )}
+      <div className="client-tab__divider">
+        <Button tone="quiet" icon={detailed ? <ChevronUp /> : <ChevronDown />} aria-expanded={detailed} onClick={() => setDetailed(!detailed)}>
+          {L('تفاصيل الخيارات وإدارتها', 'Option details and management')}
+        </Button>
+      </div>
+      {detailed && <div className="client-tab"><div data-foreign-part className="client-tab__foreign"><MainProjectInterest client={client} canEdit={canEdit} /></div><ClientOptionsTab client={client} isAr={isAr} canEdit={canEdit} /></div>}
+      {adding && <AddOptionModal clientId={client.id} isAr={isAr} onClose={() => setAdding(false)} />}
+    </TabCard>
+  );
 }

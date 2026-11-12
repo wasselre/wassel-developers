@@ -3,12 +3,17 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Bot, User, Headset, Search, Send, CalendarCheck, LifeBuoy, HelpCircle, PenLine, ShieldQuestion, Flag, Globe, BellRing,
-  MessageSquare, CalendarDays, Loader2, RefreshCw, type LucideIcon,
+  MessageSquare, CalendarDays, RefreshCw, type LucideIcon,
 } from 'lucide-react';
-import { dateTimeShort } from '@/pages/Marketing/lib/format';
+import { IconButton } from '@/components/ui/standard/Button';
+import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
+import { FailureBanner } from '@/components/ui/standard/FailureBanner';
+import { LoadingShapes } from '@/components/ui/standard/States';
+import { Num } from '@/components/ui/standard/Num';
 import { useAiActivity } from '@/pages/Chats/lib/aiActivity';
 import { buildAiEvents, type AiEvent, type AiEventKind } from '@/pages/Chats/lib/aiActivityText';
 import { usePrefFieldFormat } from '@/pages/Chats/lib/usePrefFieldFormat';
+import { requestFailureText, TabCard, when } from './tabParts';
 
 /**
  * The client's AI timeline (operator, 2026-10-05: "a timeline showing us the AI
@@ -25,8 +30,9 @@ const ICON: Record<AiEventKind, LucideIcon> = {
   officer: BellRing, followup_msg: MessageSquare, booking: CalendarDays,
 };
 
-const TONE: Record<NonNullable<AiEvent['tone']>, string> = {
-  ok: 'text-emerald-700', warn: 'text-amber-700', bad: 'text-red-600', muted: 'text-charcoal/45',
+/** B1.6: only "done" is green and only "failed" is red; a warning is said in words, in bold earth. */
+const TONE_CLASS: Record<NonNullable<AiEvent['tone']>, string> = {
+  ok: 'client-tab__event-text--ok', warn: 'client-tab__event-text--warn', bad: 'client-tab__event-text--bad', muted: 'client-tab__event-text--muted',
 };
 
 type Filter = 'all' | 'ai' | 'changes';
@@ -34,67 +40,73 @@ const CHANGE_KINDS = new Set<AiEventKind>(['change', 'kept', 'outcome']);
 
 export default function AiTimelineTab({ clientId, isAr }: { clientId: string; isAr: boolean }) {
   const { t } = useTranslation();
+  const language = isAr ? 'ar' : 'en';
   const { fieldLabel, formatValue } = usePrefFieldFormat();
   const { data, error, loading, reload } = useAiActivity(clientId, null, 0);
   const [filter, setFilter] = useState<Filter>('all');
+  const [attempt, setAttempt] = useState(1);
 
   const events = useMemo(
     () => (data ? buildAiEvents(data, t, isAr, fieldLabel, formatValue, { withMessages: true }) : []),
     [data, t, isAr, fieldLabel, formatValue],
   );
   const shown = events.filter((e) => (filter === 'all' ? true : filter === 'changes' ? CHANGE_KINDS.has(e.kind) : e.kind !== 'customer' && e.kind !== 'rep'));
+  const retry = async () => {
+    setAttempt((n) => n + 1);
+    await reload();
+  };
 
   return (
-    <><ClientAgentReview clientId={clientId} isAr={isAr}/><div className="rounded-xl border border-sand/40 bg-white p-4" dir={isAr ? 'rtl' : 'ltr'}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-bold text-chocolate">
-          <Bot size={15} className="text-copper" aria-hidden /> {t('clients.ai_timeline.title')}
-        </h3>
-        <div className="flex items-center gap-1">
-          {(['all', 'ai', 'changes'] as const).map((f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => setFilter(f)}
-              className={`rounded-full px-2.5 py-0.5 text-xs ${filter === f ? 'bg-copper text-white' : 'bg-cream text-charcoal hover:bg-sand/30'}`}
-            >
-              {t(`clients.ai_timeline.f_${f}`)}
-            </button>
-          ))}
-          <button type="button" onClick={() => void reload()} className="rounded-sm p-1 text-charcoal/50 hover:bg-cream" aria-label={t('chats.ai_act.refresh')}>
-            {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-          </button>
-        </div>
-      </div>
-
-      {error && <p className="text-xs text-red-600">{t('chats.ai_act.load_failed', { msg: error })}</p>}
-      {!data && !error && <div className="flex justify-center p-6"><Loader2 size={18} className="animate-spin text-charcoal/40" /></div>}
-      {data && shown.length === 0 && <p className="py-6 text-center text-xs text-charcoal/50">{t('clients.ai_timeline.empty')}</p>}
-      {data && data.messages.length >= 80 && filter !== 'changes' && (
-        <p className="mb-2 text-[11px] text-charcoal/45">{t('clients.ai_timeline.messages_capped', { n: data.messages.length })}</p>
-      )}
-
-      <ol className="relative space-y-2 border-s border-sand/50 ps-4">
-        {shown.map((e) => {
-          const Icon = ICON[e.kind];
-          const side = e.kind === 'customer' ? 'bg-sand/25' : e.kind === 'rep' ? 'bg-slate-100' : e.kind === 'ai_reply' ? 'bg-copper/10' : 'bg-white border border-sand/40';
-          return (
-            <li key={e.id} className="relative">
-              <span className="absolute inset-s-[-25px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-white ring-1 ring-sand">
-                <Icon size={10} className={e.kind === 'customer' ? 'text-charcoal/60' : 'text-copper'} aria-hidden />
-              </span>
-              <div className={`rounded-lg px-2.5 py-1.5 text-xs ${side}`}>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[10.5px] font-semibold text-charcoal/60">{t(`clients.ai_timeline.k_${e.kind}`)}</span>
-                  <span className="shrink-0 text-[10px] text-charcoal/45">{dateTimeShort(e.at, isAr)}</span>
-                </div>
-                <p className={`whitespace-pre-wrap wrap-break-word ${e.tone ? TONE[e.tone] : 'text-charcoal'}`}>{e.text}</p>
-                {e.detail && <p className="mt-0.5 wrap-break-word text-[10.5px] text-charcoal/50">{e.detail}</p>}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    </div></>
+    <div className="client-tab" data-client-tab="ai">
+      <div data-foreign-part className="client-tab__foreign"><ClientAgentReview clientId={clientId} isAr={isAr} /></div>
+      <TabCard
+        title={t('clients.ai_timeline.title')}
+        titleId="client-ai-timeline-title"
+        actions={<IconButton label={t('chats.ai_act.refresh')} icon={<RefreshCw />} onClick={() => void reload()} disabled={loading} aria-busy={loading} />}
+      >
+        <ChoiceButtons
+          label={isAr ? 'ما يظهر' : 'What to show'}
+          options={(['all', 'ai', 'changes'] as const).map((f) => ({ value: f, label: t(`clients.ai_timeline.f_${f}`) }))}
+          value={filter}
+          onChange={(value) => setFilter(value as Filter)}
+        />
+        {error && (
+          <FailureBanner
+            message={`${isAr ? 'لم نتمكن من تحميل سجل المساعد.' : 'The assistant history did not load.'} ${requestFailureText(error, isAr, 'load')}`}
+            attempt={attempt}
+            onRetry={retry}
+            placement="in-place"
+          />
+        )}
+        {!data && !error && <LoadingShapes variant="list" rows={3} label={isAr ? 'جارٍ تحميل سجل المساعد…' : 'Loading the assistant history…'} />}
+        {data && shown.length === 0 && (
+          <p className="client-tab__note">{isAr ? 'لا شيء بعد. ستظهر هنا رسائل العميل وردود المساعد وما فعله.' : 'Nothing yet. The client’s messages, the assistant’s replies and what it did appear here.'}</p>
+        )}
+        {data && data.messages.length >= 80 && filter !== 'changes' && (
+          <p className="client-tab__meta">{t('clients.ai_timeline.messages_capped', { n: data.messages.length })}</p>
+        )}
+        {shown.length > 0 && (
+          <ol className="client-tab__list">
+            {shown.map((e) => {
+              const Icon = ICON[e.kind];
+              return (
+                <li key={e.id} className={`client-tab__event${e.kind === 'customer' ? ' client-tab__event--customer' : ''}`}>
+                  <span className="client-tab__timeline-icon" aria-hidden="true"><Icon /></span>
+                  <div className="client-tab__row-body">
+                    <p className="client-tab__meta">
+                      <strong>{t(`clients.ai_timeline.k_${e.kind}`)}</strong>
+                      {' · '}
+                      <Num>{when(e.at, language) ?? ''}</Num>
+                    </p>
+                    <p className={`client-tab__text client-tab__event-text ${e.tone ? TONE_CLASS[e.tone] : ''}`.trim()}>{e.text}</p>
+                    {e.detail && <p className="client-tab__meta">{e.detail}</p>}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </TabCard>
+    </div>
   );
 }

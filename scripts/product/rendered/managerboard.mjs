@@ -21,8 +21,8 @@ const SIZES = [[PHONE_WIDTH, 844], [1366, 900]];
 const FALLBACK_FONT_CSS = "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; letter-spacing: 0.5px }";
 const isPhone = (width) => width < 768;
 const WORDS = {
-  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', views: 'عروض اللوحة', person: 'فهد · نموذج', other: 'هند · نموذج', all: 'كل الموظفين', rule: 'احكم', byPerson: 'حسب الموظف', pipeline: 'مسار البيع، بعملاء فريدين', everyone: 'كل من في نطاقي', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب', tick: 'توقّف الفحص الدوري للمكالمات والردود والخطوات التالية', general: 'تعذّر على جزء من النظام إكمال عمله' },
-  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', views: 'Board views', person: 'Fahad · sample', other: 'Hind · sample', all: 'All salespeople', rule: 'Rule', byPerson: 'By salesperson', pipeline: 'Pipeline, in unique clients', everyone: 'Everyone in my view', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason', tick: 'The regular check of calls, replies and next steps stopped partway', general: 'Part of the system could not finish its work' },
+  ar: { owner: 'المسؤول', overdue: 'مهام تأخرت عن الحد', deals: 'الصفقات', performance: 'كيف تسير المبيعات', alarms: 'التنبيهات', exception: 'استثناء', refresh: 'تحديث', back: 'رجوع إلى لوحة المدير', open: 'فتح', views: 'عروض اللوحة', person: 'فهد · نموذج', other: 'هند · نموذج', all: 'كل الموظفين', rule: 'احكم', byPerson: 'حسب الموظف', pipeline: 'مسار البيع، بعملاء فريدين', everyone: 'كل من في نطاقي', nothing: 'لا شيء يحتاجك الآن', settings: 'القواعد والأهداف', grant: 'يمنحك الوصول مدير مساحة العمل من إعدادات الأدوار', retry: 'إعادة المحاولة', choose: 'اختر السبب', tick: 'توقّف الفحص الدوري للمكالمات والردود والخطوات التالية', general: 'تعذّر على جزء من النظام إكمال عمله', reply: 'افتح العميل ورد عليه بنفسك', openClient: 'افتح العميل', channel: 'لا يعمل، فلا تصل المكالمات أو الرسائل الجديدة', reconnect: 'اطلب ممن يدير ربط الشركة إعادة توصيله' },
+  en: { owner: 'Owner', overdue: 'Tasks overdue past the line', deals: 'Deals', performance: 'How sales is going', alarms: 'Alarms', exception: 'Exception', refresh: 'Refresh', back: 'Back to the manager board', open: 'Open', views: 'Board views', person: 'Fahad · sample', other: 'Hind · sample', all: 'All salespeople', rule: 'Rule', byPerson: 'By salesperson', pipeline: 'Pipeline, in unique clients', everyone: 'Everyone in my view', nothing: 'Nothing needs you', settings: 'Rules and targets', grant: 'The workspace manager gives access in the roles settings', retry: 'Try again', choose: 'Choose a reason', tick: 'The regular check of calls, replies and next steps stopped partway', general: 'Part of the system could not finish its work', reply: 'Open the client and reply to them yourself', openClient: 'Open the client', channel: 'It is not working, so new calls or messages are not reaching the app', reconnect: "Ask whoever manages the company's connections to reconnect it" },
 };
 
 function browserExecutable() {
@@ -193,6 +193,10 @@ async function checkReady(page, origin, width, height, lang) {
   if (!attentionText.includes(w.tick) || !attentionText.includes(w.general)) throw new Error(`${label}: a system alert is not in plain words`);
   const codes = (await page.locator('.board').first().textContent()).match(/\b[a-z]+(?:_[a-z]+)+\b/g);
   if (codes) throw new Error(`${label}: a code shows on the board: ${[...new Set(codes)].slice(0, 3).join(', ')}`);
+  // BW-FS-4: a kind's own next step with the record to open, and a connection fault in words, without the server's text.
+  if (!attentionText.includes(w.reply)) throw new Error(`${label}: the handover alert has no next step of its own`);
+  if (!attentionText.includes(w.channel) || !attentionText.includes(w.reconnect)) throw new Error(`${label}: the connection fault is not in plain words`);
+  if (attentionText.includes('session stopped')) throw new Error(`${label}: the connection's raw error shows to someone who does not manage connections`);
 
   const basics = await checkBasics(page, label, width, 1);
 
@@ -298,6 +302,18 @@ async function checkReady(page, origin, width, height, lang) {
  * UI-SI-06: in the app's room (?frame=app, 972 px at 1366) the person × stage grid has the whole width while nothing
  * is chosen, so it does not scroll; a chosen cell opens its list beside it.
  */
+/** BW-FS-4: an alert's «افتح العميل» opens the client its detail names. */
+async function checkAlertLink(page, origin, lang) {
+  const w = WORDS[lang];
+  const label = `managerboard-alert-link-${lang}`;
+  await open(page, origin, 1366, 900, `?role=manager${lang === 'en' ? '&lang=en' : ''}`);
+  const item = page.locator('.board__item').filter({ hasText: w.reply });
+  await item.first().waitFor({ state: 'visible' });
+  await item.first().getByRole('button', { name: w.openClient, exact: true }).click();
+  await page.waitForFunction(() => window.location.pathname.endsWith('/model/clients/00000000-0000-4000-8000-000000000911'));
+  console.log(`ok ${label}: the handover alert's «${w.openClient}» opens the client it names`);
+}
+
 async function checkGridRoom(page, origin, lang) {
   const w = WORDS[lang];
   const label = `managerboard-grid-app-1366-${lang}`;
@@ -409,6 +425,7 @@ async function main() {
       for (const status of Object.keys(STATUSES)) await checkStatus(page, server.origin, width, height, status);
     }
     for (const lang of ['ar', 'en']) await checkGridRoom(page, server.origin, lang);
+    for (const lang of ['ar', 'en']) await checkAlertLink(page, server.origin, lang);
     if (outside.length) throw new Error(`requests left the preview: ${[...new Set(outside)].slice(0, 5).join(', ')}`);
     console.log('ok managerboard preview: no request to another origin, /api or /rest');
     if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);

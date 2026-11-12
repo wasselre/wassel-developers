@@ -561,3 +561,18 @@
   height: auto;
   white-space: normal;
 }
+
+/* BW-FS-4: a connection's own error text, only for whoever manages connections, folded away. */
+.board__details {
+  margin-block-start: var(--standard-space-4);
+  font-size: var(--standard-text-14);
+}
+
+.board__details summary {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--standard-earth);
+  font-weight: var(--standard-weight-bold);
+  cursor: pointer;
+}

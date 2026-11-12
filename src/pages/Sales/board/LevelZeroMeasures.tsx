@@ -20,7 +20,7 @@ import {
 import { hoursLabel } from '@/lib/levelZero/serviceRules';
 import { DUTY_KEYS, dutyLabel } from '@/lib/levelZero/duties';
 import type { DutyKey } from '@/lib/access/types';
-import { alertWords } from './alertWords';
+import { alertWords, channelWords } from './alertWords';
 import LevelZeroReadiness from '../components/LevelZeroReadiness';
 import { BoardItem, BoardSection, Figure, Notice, useBoardWords, type Fact } from './BoardParts';
 import { latin, n as count, when as at } from './boardFormat';
@@ -208,8 +208,8 @@ export function LevelZeroDrill({ report, cardKey, onReview }: { report: LevelZer
       {list(report.overdue.items.map((i) => <Row key={i.task_id} late title={i.client_name ?? i.type} owner={person(i.assignee)} sub={`${i.type} · ${t('due', 'المستحق')} ${when(i.due_at)} · ${n(Math.round(i.age_minutes / 60))} ${t('h late', 'س تأخير')} · ${i.state === 'escalated' ? t('escalated', 'مصعّدة') : i.state === 'assignee_notified' ? t('assignee notified', 'نُبّه المسؤول') : t('new', 'جديدة')}${i.recorded ? ` · ${t('recorded', 'مسجلة')}` : ''}`} to={`/model/followups/${i.task_id}`} />))}
     </>;
     case 'health': return list([
-      ...report.health.channels.map((h) => <Row key={h.channel_key} title={isAr ? h.label_ar : h.label_en} late={h.enabled && h.status !== 'ok'} sub={`${HEALTH_LABELS[h.status][isAr ? 1 : 0]}${h.last_ok_at ? ` · ${t('last good update', 'آخر تحديث')} ${when(h.last_ok_at)}` : ''}${h.error ? ` · ${h.error}` : ''}`} />),
-      ...report.health.alerts.map((a) => { const w = alertWords(a.kind, isAr); return <Row key={a.id} title={w.what} sub={`${w.todo} · ${when(a.created_at)}`} />; }),
+      ...report.health.channels.map((h) => <Row key={h.channel_key} title={isAr ? h.label_ar : h.label_en} late={h.enabled && h.status !== 'ok'} sub={`${HEALTH_LABELS[h.status][isAr ? 1 : 0]}${h.last_ok_at ? ` · ${t('last good update', 'آخر تحديث')} ${when(h.last_ok_at)}` : ''}${h.enabled && h.status !== 'ok' ? ` · ${channelWords(h.status, isAr, false).what}` : ''}`} />),
+      ...report.health.alerts.map((a) => { const w = alertWords(a.kind, isAr, a.detail); return <Row key={a.id} title={w.what} sub={`${w.todo} · ${when(a.created_at)}`} to={w.link?.to ?? null} />; }),
     ]);
     case 'quality': return list([
       ...report.quality.pending.map((p) => <Row key={p.assignment_id} title={`${p.subject_kind === 'call' ? t('Call', 'مكالمة') : t('Conversation', 'محادثة')} · ${person(p.employee)}`} owner={person(p.reviewer)}

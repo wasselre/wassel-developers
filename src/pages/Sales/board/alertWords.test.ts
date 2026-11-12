@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { alertWords } from './alertWords';
+import { alertWords, channelWords } from './alertWords';
 
 describe('alertWords (UI-SI-07, RV-SI-3)', () => {
   it('says a known kind in plain words, in both languages, with what to do', () => {
@@ -32,5 +32,24 @@ describe('alertWords (UI-SI-07, RV-SI-3)', () => {
     const general = alertWords('some_future_job_failed', false).what;
     const missing = [...kinds].filter((kind) => alertWords(kind, false).what === general);
     expect(missing).toEqual([]);
+  });
+
+  it('gives a kind its own next step and links where the app has the screen (BW-FS-4)', () => {
+    const client = '00000000-0000-4000-8000-000000000201';
+    const handover = alertWords('assistant_handover_failed', false, { client_id: client });
+    expect(handover.todo).toMatch(/reply to them yourself/);
+    expect(handover.link).toEqual({ to: `/model/clients/${client}`, label: 'Open the client' });
+    expect(alertWords('assistant_handover_unassigned', true, {}).link?.to).toBe('/sales-workspace/whatsapp');
+    expect(alertWords('commission_step_failed', false, { reservation_id: client }).link?.to).toBe(`/model/reservations/${client}`);
+    // Without the record's id there is nothing to open: the technical admin is asked instead.
+    const blind = alertWords('assistant_handover_failed', false, { client_id: 'not-an-id' });
+    expect(blind.link).toBeUndefined();
+    expect(blind.todo).toBe('Ask your technical admin to check it.');
+    expect(alertWords('sales_board_sweep_failed', false).todo).toBe('Ask your technical admin to check it.');
+  });
+
+  it('words a connection fault without the server\'s text', () => {
+    expect(channelWords('error', false, false)).toEqual({ what: 'It is not working, so new calls or messages are not reaching the app.', todo: "Ask whoever manages the company's connections to reconnect it." });
+    expect(channelWords('stale', true, true).todo).toBe('أعد توصيله من الإعدادات.');
   });
 });

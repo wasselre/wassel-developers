@@ -18,7 +18,7 @@ import type { Attention, BoardAlarm, OverdueRow } from '@/lib/salesBoard/client'
 import { attentionState } from '@/lib/salesBoard/labels';
 import { useHas } from '@/lib/access/useAccess';
 import AlarmRow from './AlarmRow';
-import { alertWords } from './alertWords';
+import { alertWords, channelWords } from './alertWords';
 import { BoardItem, BoardSection, Counter, Notice, useBoardWords } from './BoardParts';
 import { n, when } from './boardFormat';
 
@@ -71,6 +71,8 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
   const state = data ? attentionState(data, Date.now()) : null;
   const view = data ? attentionFor(data, person) : null;
   const show = (k: AttentionKind) => !kind || kind === k;
+  // BW-FS-4: whoever manages connections reconnects a channel themselves, and may read the server's own error.
+  const canConnect = useHas('technical', 'connections.manage');
   const alarm = (a: BoardAlarm) => <AlarmRow key={a.id} alarm={a} timeZone={timeZone} answers={data!.answers_enabled} onChanged={onChanged} />;
   const overdue = (o: OverdueRow) => {
     const late = Date.now() - Date.parse(o.due_at);
@@ -85,18 +87,26 @@ export default function AttentionZone({ data, failure, onRetry, timeZone, person
     ...(show('escalations') ? view!.escalations.map(alarm) : []),
     ...(show('overdue') ? view!.overdue.map(overdue) : []),
     ...(show('rulings') ? view!.rulings.map(alarm) : []),
-    ...(show('faults') ? data.faults.channels.map((h) => <BoardItem key={`ch-${h.channel_key}`}
-      chips={<StatusChip tone="danger">{HEALTH_LABELS[h.status][isAr ? 1 : 0]}</StatusChip>}
-      title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{isAr ? h.label_ar : h.label_en}</span>}
-      ownerLabel={t('Owner', 'المسؤول')}
-      facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), ...(h.last_ok_at ? [{ key: 'ok', label: <>{t('last good update', 'آخر تحديث')} <bdi>{when(h.last_ok_at, timeZone, isAr)}</bdi></> }] : []),
-        ...(h.error ? [{ key: 'err', label: <bdi dir="ltr">{h.error}</bdi> }] : [])]} />) : []),
-    // UI-SI-07: the alert in plain words and what to do, never its code (an unknown kind gets a general sentence).
-    ...(show('faults') ? data.faults.alerts.map((a) => { const words = alertWords(a.kind, isAr); return <BoardItem key={`al-${a.id}`}
+    ...(show('faults') ? data.faults.channels.map((h) => {
+      const words = channelWords(h.status, isAr, canConnect);
+      const settings = canConnect && /wa|whatsapp/i.test(h.channel_key) ? '/settings/whatsapp' : null;
+      return <BoardItem key={`ch-${h.channel_key}`}
+        chips={<StatusChip tone="danger">{HEALTH_LABELS[h.status][isAr ? 1 : 0]}</StatusChip>}
+        title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{isAr ? h.label_ar : h.label_en}</span>}
+        reason={<>{words.what} {words.todo}{canConnect && h.error && (
+          <details className="board__details"><summary>{t('تفاصيل تقنية', 'Technical details')}</summary><bdi dir="ltr">{h.error}</bdi></details>
+        )}</>}
+        ownerLabel={t('Owner', 'المسؤول')}
+        facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), ...(h.last_ok_at ? [{ key: 'ok', label: <>{t('last good update', 'آخر تحديث')} <bdi>{when(h.last_ok_at, timeZone, isAr)}</bdi></> }] : [])]}
+        actions={settings ? <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(settings)}>{t('Open WhatsApp settings', 'افتح إعدادات واتساب')}</Button> : undefined} />;
+    }) : []),
+    // UI-SI-07 / BW-FS-4: the alert in plain words, what to do and where; never its code.
+    ...(show('faults') ? data.faults.alerts.map((a) => { const words = alertWords(a.kind, isAr, a.detail); return <BoardItem key={`al-${a.id}`}
       title={<span className="inline-flex items-center gap-2"><Unplug size={20} aria-hidden="true" />{t('System alert', 'تنبيه نظام')}</span>}
       reason={<>{words.what} {words.todo}</>}
       ownerLabel={t('Owner', 'المسؤول')}
-      facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), { key: 'at', label: <bdi>{when(a.created_at, timeZone, isAr)}</bdi> }]} />; }) : []),
+      facts={[...(person ? [{ key: 'all', label: <strong>{t('For everyone', 'للجميع')}</strong> }] : []), { key: 'at', label: <bdi>{when(a.created_at, timeZone, isAr)}</bdi> }]}
+      actions={words.link ? <Button tone="secondary" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate(words.link!.to)}>{words.link.label}</Button> : undefined} />; }) : []),
   ] : [];
 
   return (

@@ -79,6 +79,8 @@ export function buildBoardFixture({ role, status, now = Date.now() }: { role: Bo
       alerts: empty || role !== 'manager' ? [] : [
         { id: 901, kind: 'level_zero_tick_failed', severity: 'error', created_at: ago(1), detail: { step: 'health' } },
         { id: 902, kind: 'sample_unknown_job_failed', severity: 'error', created_at: ago(2), detail: {} },
+        // BW-FS-4: a kind with its own next step and the client it names, to open.
+        { id: 904, kind: 'assistant_handover_failed', severity: 'error', created_at: ago(3), detail: { client_id: '00000000-0000-4000-8000-000000000911', reason: 'sample' } },
       ] },
   });
   const alarms = (): AlarmBoard => ({ generated_at: ago(0), scope: role === 'manager' ? 'all' : 'own', last_sweep_at: ago(0.05), answers_enabled: true, exception_max_days: 31,

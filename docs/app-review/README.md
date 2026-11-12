@@ -81,7 +81,7 @@ Give these through the test company's Marketing roles. Never use a system owner,
 - `publishing.schedule` and `publishing.publish`: schedule and send posts (`/m/publishing`).
 - `campaigns.view`, `campaigns.manage`, `campaigns.push`, `campaigns.activate`, `campaigns.budget`: campaigns (`/m/campaigns`).
 - `ads.spend_view`: the spend statement (`/m/spend`).
-- `ads.review`: the Wassel ad-review queue (`/m/ad-reviews`). Record it as a second person, because a Wassel operator approves.
+- `ads.review`: the Wassel ad-review queue (`/m/ad-reviews`). Only a Wassel system owner who holds `ads.review` can approve or reject, and never the person who asked; record the approval as that second person. The rule above about not using a system owner applies to the person making the main recording.
 
 ## What every platform asks for that does not exist yet
 

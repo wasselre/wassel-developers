@@ -37,7 +37,7 @@ Only lifetime budgets with an end date are supported. A daily budget is refused 
 - the budget sits on the campaign or on its ad sets, not on both;
 - every ad set has a future end date.
 
-The largest lifetime budget the app sends is SAR 50,000.
+One budget change, and one ad set, can carry at most SAR 50,000 of lifetime budget.
 
 ## What has to pass before money is spent
 

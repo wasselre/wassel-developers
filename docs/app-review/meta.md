@@ -88,7 +88,7 @@ Only with the owner's yes and an amount (suggested SAR 40 for one day). Otherwis
 1. On `/m/campaigns`, on the paused campaign's row, click «تشغيل» / "Turn on".
 2. **The reviewer must see** in the dialog: the warning that it goes live at Meta and spending can start at once, the lifetime budget, the advertising licence field with «أؤكد أن رقم الترخيص ظاهر في إعلانات هذه الحملة» / "I confirm the licence number is shown in this campaign's ads", and the wallet hold notice.
 3. A company's first campaign, or one at or above the review threshold (SAR 5,000), needs Wassel review. Click «إرسال للمراجعة» / "Send for review".
-4. As a second person holding `ads.review`, open `/m/ad-reviews`. Show the licence, caption, landing page and budget, click «اعتماد الإعلان» / "Approve ad" and confirm.
+4. As a Wassel system owner who also holds `ads.review` (a different person from the one who asked for the review), open `/m/ad-reviews`. Show the licence, caption, landing page and budget, click «اعتماد الإعلان» / "Approve ad" and confirm.
 5. Back as the first person, click «تشغيل وبدء الإنفاق» / "Turn on and start spending". Show «أكدت ميتا التغيير.» / "Meta confirmed the change."
 6. Show «إيقاف» / "Pause" straight after, unless the test day was approved.
 

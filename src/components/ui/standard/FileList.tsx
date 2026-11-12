@@ -109,7 +109,11 @@ export function FileRow({ file, onOpen, onRetry, onRemove }: FileRowProps) {
 type Removal =
   | { onRemove?: undefined; onRestore?: undefined }
   | {
-    /** Removes the file at once; the app's undo bar then offers to bring it back (S5, P5.2). */
+    /**
+     * Takes the file out of the list at once; the app's undo bar then offers to bring it back (S5, P5.2). The screen
+     * must not delete the stored file yet (for example with deleteFile): it deletes it only once the undo time has
+     * passed without "تراجع", so that onRestore can still bring the same file back.
+     */
     onRemove: (id: string) => void | Promise<void>;
     /** Brings a removed file back when the person presses "تراجع". */
     onRestore: (file: StandardFile) => void | Promise<void>;
@@ -126,7 +130,8 @@ export type FileListProps = Removal & Pick<FilePreviewProps, 'resolveUrl' | 'dow
 /**
  * P9.3–P9.4: progress per file, failed files stay with "إعادة المحاولة", and tapping a file previews it over the page.
  * A file opens only when it has a `url` or the list has `resolveUrl`. Removing a file can be undone through the app's
- * undo bar, so it needs the UndoProvider. The caller revokes any object URL it created for a file.
+ * undo bar, so it needs the UndoProvider, and the screen waits to delete the stored file until the undo time has
+ * passed. The caller revokes any object URL it created for a file.
  */
 export function FileList({ files, onRetry, onRemove, onRestore, label, resolveUrl, download }: FileListProps) {
   const language = useStandardLanguage();

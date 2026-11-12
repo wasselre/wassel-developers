@@ -32,11 +32,14 @@ function validPart(value, label) {
   return value;
 }
 
-/** The pooler carries the ref in its username; the password is supplied separately in PGPASSWORD. */
+/**
+ * Session mode on 5432 supports the exported snapshot and pg_dump; built to the published spec, not observed live.
+ * The pooler carries the ref in its username; the password is supplied separately in PGPASSWORD.
+ */
 export function poolerUrl(ref, region = 'ap-south-1') {
   validPart(ref, 'Project ref');
   validPart(region, 'Project region');
-  return `postgresql://postgres.${ref}@aws-0-${region}.pooler.supabase.com:6543/postgres`;
+  return `postgresql://postgres.${ref}@aws-0-${region}.pooler.supabase.com:5432/postgres`;
 }
 
 export function dumpEnvironment(password) {
@@ -550,14 +553,12 @@ export async function runNightly(deps) {
       });
       stage = 'retention';
       let deleted = 0;
-      let retentionDeferred = false;
       if (deps.listObjects && deps.deleteObject) {
         const prefix = `${company.slug}/`;
         const listed = await deps.listObjects(deps.target, { prefix });
         const objects = listed.filter((object) => (object.key ?? object.Key)?.startsWith(prefix));
         const offboardingRecords = deps.offboardingRecords ?? deps.registry?.offboardingRecords ?? deps.registry?.offboardings;
-        retentionDeferred = offboardingRecords === undefined && deps.protectedSlugs === undefined;
-        const protectedSlugs = retentionDeferred ? [company.slug] : [
+        const protectedSlugs = [
           ...protectedOffboardingSlugs(offboardingRecords),
           ...(deps.protectedSlugs ?? []),
         ];
@@ -567,7 +568,7 @@ export async function runNightly(deps) {
       result = {
         slug: company.slug, kind: 'nightly', ok: true,
         sizeBytes: database.sizeBytes + files.sizeBytes, checksum: combinedChecksum(database, files),
-        location: backupLocation(database), detail: { database, files, counts, retentionDeleted: deleted, retentionDeferred },
+        location: backupLocation(database), detail: { database, files, counts, retentionDeleted: deleted },
       };
     } catch {
       result = {

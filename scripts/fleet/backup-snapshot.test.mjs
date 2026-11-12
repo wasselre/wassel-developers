@@ -39,6 +39,9 @@ describe('database dump snapshot session', () => {
     });
     expect(processes).toHaveLength(1);
     expect(processes[0].command).toBe('psql');
+    const databaseUrl = processes[0].args[processes[0].args.indexOf('--dbname') + 1];
+    expect(databaseUrl).toBe('postgresql://postgres.fakeabcdefghijklmnop1@aws-0-ap-south-1.pooler.supabase.com:5432/postgres');
+    expect(new URL(databaseUrl).port).toBe('5432');
     expect(processes[0].args.join(' ')).not.toContain('synthetic-db-password');
     expect(processes[0].options.env.PGPASSWORD).toBe('synthetic-db-password');
     expect(queries[0]).toContain('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;');

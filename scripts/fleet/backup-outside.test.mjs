@@ -52,12 +52,15 @@ describe('outside backup plans', () => {
     });
   });
 
-  it('dumps the exported snapshot in custom format with auth but no Vault or password in argv', () => {
+  it('dumps the exported snapshot in custom format over session mode with auth but no Vault or password in argv', () => {
     const argv = dumpCommand({ ref, snapshot: 'synthetic-exported-snapshot' });
     const text = argv.join(' ');
+    const databaseUrl = argv[argv.indexOf('--dbname') + 1];
     expect(argv[0]).toBe('pg_dump');
     expect(argv).toContain('-Fc');
     expect(argv).toContain('--snapshot=synthetic-exported-snapshot');
+    expect(databaseUrl).toBe(`postgresql://postgres.${ref}@aws-0-ap-south-1.pooler.supabase.com:5432/postgres`);
+    expect(new URL(databaseUrl).port).toBe('5432');
     expect(text).toContain(`postgres.${ref}@`);
     expect(text).toContain('--exclude-schema=vault');
     expect(text).not.toContain('--exclude-schema=auth');
@@ -358,13 +361,15 @@ describe('retention and isolated nightly runs', () => {
     expect(result.results[0].detail.counts).toEqual({ auth: { users: 1 } });
   });
 
-  it('lists only the company prefix and never deletes another company objects', async () => {
+  it('deletes a 31-day-old copy without a protected list and touches only the planned company prefix', async () => {
     const deleted = [];
     const listOptions = [];
     const result = await runNightly({
-      registry: { companies: { alpha: registry().companies.alpha } },
-      offboardingRecords: [],
-      now: new Date('2026-11-11T01:00:00Z'), publicKey,
+      registry: { companies: {
+        alpha: registry().companies.alpha,
+        leaving: registry().companies.leaving,
+      } },
+      now: new Date('2026-11-11T03:00:00Z'), publicKey,
       readSecrets: async () => ({ dbPassword: 'synthetic-db-password' }),
       listBuckets: async () => [],
       openDumpSnapshot: async () => ({ id: 'synthetic-snapshot', counts: { auth: { users: 1 } }, close: async () => {} }),
@@ -375,19 +380,25 @@ describe('retention and isolated nightly runs', () => {
       listObjects: async (target, options) => {
         listOptions.push(options);
         return [
-          { key: 'alpha/2026-09-01/db.dump.enc', lastModified: '2026-09-01T02:00:00Z' },
-          { key: 'alpha/2026-11-10/db.dump.enc', lastModified: '2026-11-10T02:00:00Z' },
+          { key: 'alpha/2026-10-11/db.dump.enc', lastModified: '2026-10-11T02:00:00Z' },
+          { key: 'alpha/2026-11-11/db.dump.enc', lastModified: '2026-11-11T02:00:00Z' },
+          { key: 'alpha/2026-11-11/files.tar.enc', lastModified: '2026-11-11T02:01:00Z' },
           { key: 'beta/2026-08-01/db.dump.enc', lastModified: '2026-08-01T02:00:00Z' },
+          { key: 'leaving/2026-08-01/db.dump.enc', lastModified: '2026-08-01T02:00:00Z' },
+          { key: 'leaving/2026-08-01/files.tar.enc', lastModified: '2026-08-01T02:01:00Z' },
         ];
       },
       deleteObject: async (target, key) => { deleted.push(key); },
     });
     expect(result.ok).toBe(true);
+    expect(result.results.map((entry) => entry.slug)).toEqual(['alpha']);
+    expect(result.results[0].detail).toMatchObject({ retentionDeleted: 1 });
+    expect(result.results[0].detail).not.toHaveProperty('retentionDeferred');
     expect(listOptions).toEqual([{ prefix: 'alpha/' }]);
-    expect(deleted).toEqual(['alpha/2026-09-01/db.dump.enc']);
+    expect(deleted).toEqual(['alpha/2026-10-11/db.dump.enc']);
   });
 
-  it('protects unfinished offboarding and defers all deletion when its records are unavailable', async () => {
+  it('keeps optional offboarding records and protected slugs as extra retention guards', async () => {
     const deleted = [];
     const input = {
       registry: { companies: { alpha: registry().companies.alpha } },
@@ -406,17 +417,17 @@ describe('retention and isolated nightly runs', () => {
       ],
       deleteObject: async (target, key) => { deleted.push(key); },
     };
-    const result = await runNightly({
+    const offboarding = await runNightly({
       ...input,
       offboardingRecords: [{ slug: 'alpha', steps: { remove: { state: 'waiting' } } }],
     });
-    expect(result.ok).toBe(true);
-    expect(result.results[0].detail).toMatchObject({ retentionDeleted: 0, retentionDeferred: false });
-    expect(deleted).toEqual([]);
+    expect(offboarding.ok).toBe(true);
+    expect(offboarding.results[0].detail).toMatchObject({ retentionDeleted: 0 });
+    expect(offboarding.results[0].detail).not.toHaveProperty('retentionDeferred');
 
-    const deferred = await runNightly(input);
-    expect(deferred.ok).toBe(true);
-    expect(deferred.results[0].detail).toMatchObject({ retentionDeleted: 0, retentionDeferred: true });
+    const protectedRun = await runNightly({ ...input, protectedSlugs: ['alpha'] });
+    expect(protectedRun.ok).toBe(true);
+    expect(protectedRun.results[0].detail).toMatchObject({ retentionDeleted: 0 });
     expect(deleted).toEqual([]);
   });
 });

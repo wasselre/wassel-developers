@@ -52,19 +52,37 @@ const SNAPSHOT_MODELS = [
   "reservations",
 ];
 let pending: Promise<void> | null = null;
+type InventoryRpc = (name: string, args: Record<string, unknown>) => Promise<unknown>;
+let previewRpc: InventoryRpc | null = null;
+/** The design preview answers the inventory's two functions from sample data (no network); dev and tests only. */
+export function installInventoryPreviewRpc(fn: InventoryRpc) {
+  if (!import.meta.env.DEV && import.meta.env.MODE !== "test") throw new Error("Preview fixtures are development-only");
+  previewRpc = fn;
+}
+async function inventoryRpc(name: string, args: Record<string, unknown> = {}): Promise<{ data: unknown; error: { message: string } | null }> {
+  if (previewRpc) {
+    try {
+      return { data: await previewRpc(name, args), error: null };
+    } catch (error) {
+      return { data: null, error: { message: error instanceof Error ? error.message : String(error) } };
+    }
+  }
+  if (!supabase) throw new Error("Inventory backend is not configured.");
+  const { data, error } = await supabase.rpc(name, args);
+  return { data, error };
+}
 export function refreshInventory(): Promise<void> {
   if (pending) return pending;
   pending = (async () => {
     useInventoryState.setState({ loading: true });
     try {
-      if (!supabase) throw new Error("Inventory backend is not configured.");
-      const expired = await supabase.rpc("app_inventory_action", {
+      const expired = await inventoryRpc("app_inventory_action", {
         p_action: "refresh",
       });
       if (expired.error) throw expired.error;
       // Clients and follow-ups are not in this snapshot: the store already
       // holds them from boot and realtime keeps them current.
-      const { data, error } = await supabase.rpc(
+      const { data, error } = await inventoryRpc(
         "app_inventory_snapshot_lean",
       );
       if (error) throw error;
@@ -113,8 +131,7 @@ export async function inventoryAction(
   transactionId?: string,
   payload: Record<string, unknown> = {},
 ): Promise<string | null> {
-  if (!supabase) throw new Error("Inventory backend is not configured.");
-  const { data, error } = await supabase.rpc("app_inventory_action", {
+  const { data, error } = await inventoryRpc("app_inventory_action", {
     p_action: action,
     p_unit: unitId ?? null,
     p_transaction: transactionId ?? null,

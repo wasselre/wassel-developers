@@ -11,14 +11,15 @@
 }
 
 .standard-undo-bar-reservation {
-  height: calc(88px + env(safe-area-inset-bottom, 0px));
+  height: calc(var(--standard-frame-bottom, 0px) + 88px + env(safe-area-inset-bottom, 0px));
 }
 
 .standard-undo-bar {
   position: fixed;
   z-index: 60;
   inset-inline: var(--standard-space-16);
-  bottom: calc(var(--standard-space-16) + env(safe-area-inset-bottom, 0px));
+  /* StandardFrame sets --standard-frame-bottom so the bar sits above the phone menu and bottom main button. */
+  bottom: calc(var(--standard-frame-bottom, 0px) + var(--standard-space-16) + env(safe-area-inset-bottom, 0px));
   width: min(560px, calc(100% - var(--standard-space-32)));
   margin-inline: auto;
   overflow: hidden;

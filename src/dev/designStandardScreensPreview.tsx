@@ -64,8 +64,11 @@ useAppStore.setState({
   saveRecord: async () => ({ status: 'conflict', kind: 'hard_stop', message: 'The design preview saves nothing.' }),
 } as never);
 
-/** Stands in for the client page and the new-client form: the page opened, and back returns to the list (F5). */
-function Destination({ kind }: { kind: 'client' | 'new' }) {
+/**
+ * Stands in for the client page, the new-client form, a follow-up and the financing calculator: the page opened,
+ * and back returns to the list (F5). A follow-up shows the return address it was given (BW-7).
+ */
+function Destination({ kind }: { kind: 'client' | 'new' | 'followup' | 'financing' }) {
   const navigate = useNavigate();
   const { id = '' } = useParams();
   const lang = useStandardLanguage();
@@ -75,13 +78,16 @@ function Destination({ kind }: { kind: 'client' | 'new' }) {
     const clients = state.models.find((model) => model.name === 'clients');
     return clients ? state.records[clients.id]?.find((record) => record.id === id) : undefined;
   });
-  const title = kind === 'new'
-    ? (isAr ? 'عميل جديد' : 'New client')
-    : String(client?.data.client_name ?? (isAr ? 'عميل' : 'Client'));
+  const returnTo = new URLSearchParams(window.location.search).get('returnTo');
+  const title = kind === 'new' ? (isAr ? 'عميل جديد' : 'New client')
+    : kind === 'followup' ? (isAr ? 'تسجيل نتيجة المتابعة' : 'Record the follow-up result')
+      : kind === 'financing' ? (isAr ? 'حاسبة التمويل' : 'Financing calculator')
+        : String(client?.data.client_name ?? (isAr ? 'عميل' : 'Client'));
   return (
     <section className="design-screens__destination" aria-labelledby="destination-title">
       <h1 id="destination-title">{title}</h1>
       <p>{isAr ? 'هذه الصفحة بديلة في المعاينة فقط.' : 'This page stands in for the real one in the preview.'}</p>
+      {returnTo && <p data-return-to={returnTo}>{isAr ? 'العودة بعد التسجيل إلى القائمة كما كانت.' : 'Returns to the list as it was after recording.'}</p>}
       <Button icon={<Back />} onClick={() => navigate(-1)}>{isAr ? 'رجوع إلى عملائي' : 'Back to My Clients'}</Button>
     </section>
   );
@@ -107,6 +113,8 @@ function Preview() {
             <Route path="/" element={<MyClientsPage />} />
             <Route path="/model/clients/new" element={<Destination kind="new" />} />
             <Route path="/model/clients/:id" element={<Destination kind="client" />} />
+            <Route path="/model/followups/:id" element={<Destination kind="followup" />} />
+            <Route path="/financing" element={<Destination kind="financing" />} />
             <Route path="*" element={<MyClientsPage />} />
           </Routes>
         </main>

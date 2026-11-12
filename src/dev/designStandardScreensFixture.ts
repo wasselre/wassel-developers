@@ -78,6 +78,7 @@ export function buildClientsScreenFixture({ role = 'agent', status = 'ready', no
     for (let index = 0; index < SCREEN_CLIENT_TOTAL; index += 1) {
       const n = 1000 + index;
       const owner = ownerOf(index);
+      const day = followupDay(index);
       row('clients', n, {
         client_name: `عميل تجريبي ${index + 1}`,
         client_id: `TEST-${String(index + 1).padStart(3, '0')}`,
@@ -90,11 +91,12 @@ export function buildClientsScreenFixture({ role = 'agent', status = 'ready', no
         tags: TAGS[index % TAGS.length],
         main_project_id: index % 4 === 3 ? null : id(101 + (index % 3)),
         last_activity_at: at(-(index % 9)),
+        // The open follow-up below, as the workflow stamps it on the client (the row's «تسجيل النتيجة»).
+        next_followup_id: day === null ? null : id(20_000 + index),
       }, index % 6 === 0 ? 2 : 40);
       if (index % 5 === 0) {
         row('client_property_options', 50_000 + index, { client_id: id(n), source_type: 'project', source_id: id(101 + ((index + 1) % 3)), source_name: projects[(index + 1) % 3], status: 'interested' });
       }
-      const day = followupDay(index);
       if (day !== null) {
         row('followups', 20_000 + index, {
           client_id: id(n),

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Calculator, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useCanAccessPage, usePermission } from '@/hooks/usePermission';
 import { useAccessStore } from '@/lib/access/useAccess';
@@ -15,11 +15,12 @@ import { nextActionTypeLabel } from '@/pages/Clients/lib/lifecycleDisplay';
 import { getFollowUpTypeConfig, getOutcome, getSalesProcessConfig } from '@/lib/salesProcess';
 import { useClientWhatsApp } from '@/pages/Clients/lib/useClientWhatsApp';
 import { isRetiredClient } from '@/lib/clients/retirement';
+import { withReturnTo } from '@/lib/navigation/returnOrigin';
 import { useClientListClock } from '@/pages/Clients/lib/useClientListClock';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
-import { DataList, type DataColumn, type DataRow, type DataStatus } from '@/components/ui/standard/DataList';
+import { DataList, type DataColumn, type DataRow, type DataRowAction, type DataStatus } from '@/components/ui/standard/DataList';
 import { ListControls, type ActiveFilter } from '@/components/ui/standard/ListControls';
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
@@ -32,7 +33,7 @@ import { standardDirection, useStandardLanguage, type StandardLanguage } from '@
 import { Num } from '@/components/ui/standard/Num';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { useListState } from '@/components/ui/standard/useListState';
-import { indexClientFollowups } from './lib/myWork';
+import { followupChannel, indexClientFollowups } from './lib/myWork';
 import { buildRelatedCountsIndex, enrichClients, type SalesClient } from './lib/salesClients';
 import {
   EMPTY_CONDITION,
@@ -130,13 +131,23 @@ const FIELD_LABELS: Record<FieldKey, { ar: string; en: string }> = {
   district: { ar: 'الحي المفضل', en: 'Preferred district' },
 };
 
-const OP_LABELS: Record<FilterOp, { ar: string; en: string; short_ar: string; short_en: string }> = {
-  any: { ar: 'أيٌّ من (أو)', en: 'Is any of (OR)', short_ar: 'أيٌّ من', short_en: 'any of' },
-  all: { ar: 'جميع ما يلي (و)', en: 'Has all of (AND)', short_ar: 'جميع', short_en: 'all of' },
-  none: { ar: 'ليس أيًّا من (ليس)', en: 'Is none of (NOT)', short_ar: 'ليس', short_en: 'none of' },
-  empty: { ar: 'فارغ', en: 'Is empty', short_ar: 'فارغ', short_en: 'is empty' },
-  not_empty: { ar: 'غير فارغ', en: 'Is not empty', short_ar: 'غير فارغ', short_en: 'is not empty' },
+/** K3: how a field matches, in plain words (no bracketed logic words). «يشمل أياً» is the default. */
+const OP_LABELS: Record<FilterOp, { ar: string; en: string }> = {
+  any: { ar: 'يشمل أياً', en: 'Includes any' },
+  all: { ar: 'يشمل الكل', en: 'Includes all' },
+  none: { ar: 'لا يشمل', en: 'Excludes' },
+  empty: { ar: 'بدون قيمة', en: 'Has no value' },
+  not_empty: { ar: 'له قيمة', en: 'Has a value' },
 };
+
+/** Stored stages after the sales are over; such clients are drawn quieter, as the old card did. */
+const CLOSED_STAGES = new Set(['مغلق ناجح', 'خاسر', 'غير مؤهل', 'closed']);
+
+/** K3 / BW-2: the sheet's fields in the order they are used day to day. */
+const SHEET_FIELDS: MainFieldKey[] = ['projects', 'stage', 'nextAction', 'status', 'units', 'tags'];
+/** With this many projects or fewer, each project is a quick chip too. */
+const PROJECT_CHIP_LIMIT = 5;
+const PROJECT_CHIP = 'project:';
 
 const STEP_LABELS: Record<StandardLanguage, Record<StageStep, string>> = {
   ar: { new: 'جديد', interested: 'مهتم', appointment: 'موعد', visit: 'زيارة', booking: 'حجز' },
@@ -153,12 +164,15 @@ const TEXT = {
     emptyAll: 'لا يوجد عملاء بعد. سيظهر هنا كل عميل يُضاف أو يصل.',
     emptyAdd: 'يمكنك إضافة أول عميل الآن.',
     views: { all: 'كل العملاء', today: 'عملائي اليوم', late: 'المتأخرون', week: 'مواعيد هذا الأسبوع' },
+    /** BW-5: the same views when the manager looks at everyone's clients or another rep's. */
+    viewsTeam: { today: 'اليوم' },
     viewEmpty: {
       all: 'لا يوجد عملاء مطابقون في هذا العرض.',
       today: 'لا يوجد عمل على عملائك اليوم.',
       late: 'لا يوجد عملاء متأخرون الآن.',
       week: 'لا توجد مواعيد لعملائك هذا الأسبوع.',
     },
+    viewEmptyTeam: { today: 'لا يوجد عمل على العملاء اليوم.', week: 'لا توجد مواعيد للعملاء هذا الأسبوع.' },
     noAction: 'بدون إجراء',
     mine: 'عملائي',
     searchLabel: 'بحث بالاسم أو رقم الجوال',
@@ -171,11 +185,17 @@ const TEXT = {
     personPick: 'اختر مسؤول المبيعات',
     anyone: 'الكل',
     match: 'إظهار العملاء المطابقين لـ',
-    matchAll: 'جميعها (و)',
-    matchAny: 'أيٌّ منها (أو)',
+    matchAll: 'كل الشروط',
+    matchAny: 'أي شرط',
     preferences: 'تفضيلات العميل',
     prefMatch: 'العلاقة بين التفضيلات:',
     how: 'طريقة المطابقة',
+    actions: 'إجراءات',
+    call: 'اتصال',
+    callNumber: (phone: string) => `اتصال ${phone}`,
+    whatsapp: 'واتساب',
+    record: 'تسجيل النتيجة',
+    financing: 'التمويل',
     noValues: 'لا توجد قيم مسجلة بعد.',
     findValue: 'ابحث في القيم…',
     choose: (label: string) => `اختر ${label}`,
@@ -194,12 +214,14 @@ const TEXT = {
     emptyAll: 'There are no clients yet. Every client added or arriving will appear here.',
     emptyAdd: 'You can add the first client now.',
     views: { all: 'All clients', today: 'My clients today', late: 'Late', week: 'Appointments this week' },
+    viewsTeam: { today: 'Today' },
     viewEmpty: {
       all: 'No clients match this view.',
       today: 'None of your clients has work due today.',
       late: 'No clients are late right now.',
       week: 'None of your clients has an appointment this week.',
     },
+    viewEmptyTeam: { today: 'No client has work due today.', week: 'No client has an appointment this week.' },
     noAction: 'No next action',
     mine: 'Mine',
     searchLabel: 'Search by name or phone number',
@@ -212,11 +234,17 @@ const TEXT = {
     personPick: 'Choose the sales rep',
     anyone: 'Everyone',
     match: 'Show clients matching',
-    matchAll: 'All (AND)',
-    matchAny: 'Any (OR)',
+    matchAll: 'All conditions',
+    matchAny: 'Any condition',
     preferences: 'Client preferences',
     prefMatch: 'Match preferences:',
     how: 'How it matches',
+    actions: 'Actions',
+    call: 'Call',
+    callNumber: (phone: string) => `Call ${phone}`,
+    whatsapp: 'WhatsApp',
+    record: 'Record the result',
+    financing: 'Financing',
     noValues: 'No values recorded yet.',
     findValue: 'Find a value…',
     choose: (label: string) => `Choose ${label.toLowerCase()}`,
@@ -271,13 +299,19 @@ function filtersFrom(search: string, extras: Record<string, string>): SalesClien
   };
 }
 
-/** "any of A, B" / "is empty" — the chip's one-line summary of a condition. */
-function summarize(c: FieldCondition, options: FilterOption[], isAr: boolean): string {
-  const op = isAr ? OP_LABELS[c.op].short_ar : OP_LABELS[c.op].short_en;
+/** "A, B" / "Excludes A" / "Has no value" — the chip's one-line summary of a condition (names, never ids: BW-4). */
+function summarize(c: FieldCondition, nameOf: (value: string) => string, isAr: boolean): string {
+  const op = isAr ? OP_LABELS[c.op].ar : OP_LABELS[c.op].en;
   if (c.op === 'empty' || c.op === 'not_empty') return op;
-  const names = c.values.map((v) => options.find((o) => o.value === v)?.label.replace(/ \(\d+\)$/, '') ?? v);
-  const shown = names.length > 2 ? `${names.slice(0, 2).join('، ')} +${names.length - 2}` : names.join(isAr ? '، ' : ', ');
-  return `${op} ${shown}`;
+  const names = c.values.map(nameOf);
+  const shown = names.length > 2 ? `${names.slice(0, 2).join(isAr ? '، ' : ', ')} +${names.length - 2}` : names.join(isAr ? '، ' : ', ');
+  // «يشمل أياً» is the default: the chip then names the values alone.
+  return c.op === 'any' ? shown : `${op} ${shown}`;
+}
+
+/** An option's name without the count the sheet shows after it. */
+function optionName(options: FilterOption[], value: string): string | null {
+  return options.find((o) => o.value === value)?.label.replace(/ \(\d+\)$/, '') ?? null;
 }
 
 // --- Rows ------------------------------------------------------------------------------
@@ -295,6 +329,7 @@ interface ClientRow extends DataRow {
   status: string | null;
   owner: string;
   late?: string;
+  closed: boolean;
 }
 
 /** Label for a follow-up type, localized. */
@@ -358,6 +393,7 @@ function toRow(sc: SalesClient, now: number, language: StandardLanguage): Client
     owner: v.ownerName ?? t.noRep,
     // L1.3: the reason a late client is first, with how late in words (P11.2).
     late: sc.followup.late ? [nextType ?? t.lateFollowup, lateness].filter(Boolean).join(' · ') : undefined,
+    closed: v.lifecycleHealth === 'closed' || CLOSED_STAGES.has((v.stage ?? '').trim()),
   };
 }
 
@@ -394,11 +430,15 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h3 className="text-base font-bold text-brand-shade">{children}</h3>;
 }
 
-/** One field: how it matches (P4.1 buttons), then its values as buttons (up to 7) or a search picker (P4.2). */
-function ConditionFilter({ fieldKey, condition, options, onChange, language }: {
+/**
+ * One field (K3 / BW-2): its values first, as buttons (up to 7) or a search picker (P4.2), matching «يشمل أياً» by
+ * default; how it matches sits behind one small «طريقة المطابقة» control. A field with no values is not drawn.
+ */
+function ConditionFilter({ fieldKey, condition, options, nameOf, onChange, language }: {
   fieldKey: FieldKey;
   condition: FieldCondition;
   options: FilterOption[];
+  nameOf: (value: string) => string;
   onChange: (next: FieldCondition) => void;
   language: StandardLanguage;
 }) {
@@ -406,19 +446,14 @@ function ConditionFilter({ fieldKey, condition, options, onChange, language }: {
   const t = TEXT[language];
   const label = isAr ? FIELD_LABELS[fieldKey].ar : FIELD_LABELS[fieldKey].en;
   const needsValues = condition.op !== 'empty' && condition.op !== 'not_empty';
-  const nameOf = (value: string) => options.find((o) => o.value === value)?.label.replace(/ \(\d+\)$/, '') ?? value;
+  const [howOpen, setHowOpen] = useState(condition.op !== 'any');
+  const howId = `sales-clients-how-${fieldKey}`;
+  if (options.length === 0 && !conditionIsActive(condition)) return null;
+  const opLabel = (op: FilterOp) => (isAr ? OP_LABELS[op].ar : OP_LABELS[op].en);
   return (
     <section className="flex flex-col gap-3" aria-label={label}>
       <SectionTitle>{label}</SectionTitle>
-      <ChoiceButtons
-        label={`${label}: ${t.how}`}
-        options={opsFor(fieldKey).map((op) => ({ value: op, label: isAr ? OP_LABELS[op].ar : OP_LABELS[op].en }))}
-        value={condition.op}
-        onChange={(op) => onChange({ op: op as FilterOp, values: op === 'empty' || op === 'not_empty' ? [] : condition.values })}
-      />
-      {needsValues && (options.length === 0 ? (
-        <p className="text-sm text-brand-earth">{t.noValues}</p>
-      ) : options.length <= 7 ? (
+      {needsValues && (options.length <= 7 ? (
         <ChoiceButtons
           multiple
           label={label}
@@ -452,6 +487,21 @@ function ConditionFilter({ fieldKey, condition, options, onChange, language }: {
           )}
         </>
       ))}
+      <div className="flex flex-col items-start gap-2">
+        <Button tone="quiet" aria-expanded={howOpen} aria-controls={howOpen ? howId : undefined} onClick={() => setHowOpen((open) => !open)}>
+          {`${t.how}: ${opLabel(condition.op)}`}
+        </Button>
+        {howOpen && (
+          <div id={howId}>
+            <ChoiceButtons
+              label={`${label}: ${t.how}`}
+              options={opsFor(fieldKey).map((op) => ({ value: op, label: opLabel(op) }))}
+              value={condition.op}
+              onChange={(op) => onChange({ op: op as FilterOp, values: op === 'empty' || op === 'not_empty' ? [] : condition.values })}
+            />
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -471,16 +521,19 @@ function MatchChoice({ label, value, onChange, language }: { label: string; valu
 // --- The page --------------------------------------------------------------------------
 
 /**
- * My Clients — the sales rep's own book of business. Reps see clients they own;
- * holders of the manager overview (sw_overview) see everyone's and can narrow to
- * their own («عملائي») or one rep. Layout L1: the title with its count, saved
- * views, one search box and quick chips, then the list — cards on a phone, a
- * table on a computer — or, on a computer, the board of columns
- * (components/ClientBoard.tsx). The view, search and every filter stay in the
- * URL (useListState), so back to the list brings them back (F5).
+ * My Clients — the sales rep's own book of business. Reps see clients they own
+ * or have an open follow-up on; holders of the manager overview (sw_overview)
+ * see everyone's and can narrow to their own («عملائي») or one rep's book. Layout
+ * L1: the title with its count, saved views, one search box and quick chips, then
+ * the list — cards on a phone, a table on a computer, each row with its next step,
+ * WhatsApp and financing — or, on a computer, the board of columns
+ * (components/ClientBoard.tsx, moved onto the standard with the manager's board).
+ * The view, search, every filter, the loaded count and the sort stay in the URL
+ * (useListState), so back to the list brings them back (F5).
  */
 export default function MyClientsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const models = useAppStore((s) => s.models);
   const records = useAppStore((s) => s.records);
   const users = useAppStore((s) => s.users);
@@ -488,6 +541,10 @@ export default function MyClientsPage() {
   const currentUserId = useAppStore((s) => s.currentUserId);
   const initialized = useAppStore((s) => s.initialized);
   const isManager = useCanAccessPage('sw_overview');
+  // RV-2: the route's own key (RequirePageAccess pageId="my_clients") decides the no-access state.
+  const canOpenPage = useCanAccessPage('my_clients');
+  // The same check as ClientQuickActions: the calculator reads salary and debt data.
+  const canFinance = useCanAccessPage('financing_calculator');
   const language = useStandardLanguage();
   const isAr = language === 'ar';
   const t = TEXT[language];
@@ -498,11 +555,10 @@ export default function MyClientsPage() {
   const clientsModel = useMemo(() => models.find((m) => m.name === 'clients') ?? null, [models]);
   // The same check and destination as the Sales tools' «عميل جديد» (SalesToolsMenu).
   const canCreateClient = usePermission(clientsModel?.id ?? '', 'create');
-  const canViewClients = usePermission(clientsModel?.id ?? '', 'view');
   const accessReady = useAccessStore((s) => s.status === 'ready');
   const ctx: ClientViewCtx = useMemo(() => ({ models, records, users, language: appLanguage }), [models, records, users, appLanguage]);
 
-  const list = useListState('clients', { view: 'all', extras: EXTRA_NAMES });
+  const list = useListState('clients', { view: 'all', extras: EXTRA_NAMES, pageSize: 50 });
   const extrasKey = EXTRA_NAMES.map((name) => list.extras[name] ?? '').join('\u0000');
   // Keyed by the extras' values, not the object useListState rebuilds on every change.
   const filters = useMemo(() => filtersFrom(list.search, list.extras), [list.search, extrasKey]);
@@ -510,10 +566,13 @@ export default function MyClientsPage() {
   const quickKeys = isManager ? ['no-action', 'mine'] : ['no-action'];
   const activeQuick = list.filters.filter((key) => quickKeys.includes(key));
   // Scope (D14): reps always see their own book; managers see everyone's
-  // unless «عملائي» narrows it to theirs, or a rep is chosen.
+  // unless «عملائي» narrows it to theirs, or a rep is chosen (never both: BW-3).
   const mineOnly = !isManager || activeQuick.includes('mine');
-  const person = isManager ? (list.extras.person ?? '') : '';
+  const person = isManager && !activeQuick.includes('mine') ? (list.extras.person ?? '') : '';
   const noAction = activeQuick.includes('no-action');
+  const teamScope = isManager && !activeQuick.includes('mine');
+  // BW-7: back from a client's follow-up returns to this list as it is, filters included.
+  const returnTo = `${location.pathname}${list.query}`;
 
   const now = useClientListClock();
 
@@ -533,14 +592,19 @@ export default function MyClientsPage() {
     if (!clientsModel) return { scopedRecords: [], baseCount: 0, owners: [] as string[] };
     const all = (records[clientsModel.id] ?? []).filter((r) => !isRetiredClient(r));
     const followupsModel = models.find(m => m.name === 'followups');
-    const covered = new Set((followupsModel ? records[followupsModel.id] ?? [] : []).filter(t => ownerIdOf(t.data.sales_rep) === currentUserId && ['open','in_progress','scheduled'].includes(String(t.data.followup_status ?? 'open'))).map(t => ownerIdOf(t.data.client_id)));
-    const isMine = (r: (typeof all)[number]) => ownerIdOf((r.data as Record<string, unknown>).client_owner) === currentUserId || covered.has(r.id);
-    const mine = all.filter(isMine);
+    const openFollowups = (followupsModel ? records[followupsModel.id] ?? [] : []).filter(t => ['open','in_progress','scheduled'].includes(String(t.data.followup_status ?? 'open')));
+    // A person's book: the clients they own, plus any they have an open follow-up on.
+    const bookOf = (userId: string | null) => {
+      const covered = new Set(openFollowups.filter(t => ownerIdOf(t.data.sales_rep) === userId).map(t => ownerIdOf(t.data.client_id)));
+      return (r: (typeof all)[number]) => ownerIdOf((r.data as Record<string, unknown>).client_owner) === userId || covered.has(r.id);
+    };
+    const mine = all.filter(bookOf(currentUserId));
     // What the person sees with no filter on: reps their own book, managers everyone's.
     const base = isManager ? all : mine;
     const ownerIds = [...new Set(base.map((r) => ownerIdOf((r.data as Record<string, unknown>).client_owner)).filter((id): id is string => !!id))];
     let scoped = mineOnly ? mine : all;
-    if (person) scoped = scoped.filter((r) => ownerIdOf((r.data as Record<string, unknown>).client_owner) === person);
+    // BW-3: the chosen rep's book follows the same rule as a rep's own list.
+    if (person) scoped = scoped.filter(bookOf(person));
     return { scopedRecords: scoped, baseCount: base.length, owners: ownerIds };
   }, [clientsModel, models, records, isManager, currentUserId, mineOnly, person]);
 
@@ -631,6 +695,33 @@ export default function MyClientsPage() {
     });
   }, [layout, clientsModel, grouping, visible, boardFacts, now, isAr]);
 
+  // Project and unit names straight from their records (BW-4): a chip never shows an id, even when the scope
+  // no longer holds a client with that project.
+  const names = useMemo(() => {
+    const recordsOf = (modelName: string) => {
+      const m = models.find((x) => x.name === modelName);
+      return new Map((m ? records[m.id] ?? [] : []).map((r) => [r.id, r.data as Record<string, unknown>]));
+    };
+    // Project names: the project record, else the name saved on a client's option.
+    const projectRecords = recordsOf('all_projects');
+    const optionProjectNames = new Map<string, string>();
+    sales.forEach((sc) => sc.view.preferredProjects.forEach((p) => p.name && optionProjectNames.set(p.id, p.name)));
+    const projectName = (id: string) =>
+      str(projectRecords.get(id)?.project_name) ?? optionProjectNames.get(id) ?? (isAr ? 'مشروع غير معروف' : 'Unknown project');
+    const unitRecords = recordsOf('units');
+    const unitProject = (id: string) => str(unitRecords.get(id)?.project_id);
+    const unitName = (id: string) => {
+      const u = unitRecords.get(id);
+      const code = str(u?.unit_code) ?? (u?.unit_number != null ? String(u.unit_number) : null) ?? (isAr ? 'وحدة' : 'Unit');
+      const project = unitProject(id);
+      return project ? `${projectName(project)} · ${code}` : code;
+    };
+    const companyProjects = [...projectRecords.keys()]
+      .map((id) => ({ id, name: projectName(id) }))
+      .sort((a, b) => a.name.localeCompare(b.name, isAr ? 'ar' : 'en'));
+    return { projectName, unitName, unitProject, companyProjects };
+  }, [models, records, sales, isAr]);
+
   // Filter value sources. Stage / status / preference values come from the
   // live schema; projects, units, places and next actions from the scoped set.
   const options: Record<FieldKey, FilterOption[]> = useMemo(() => {
@@ -644,33 +735,13 @@ export default function MyClientsPage() {
       [...new Set(vals.filter((v): v is string => !!v))].map((v) => ({ value: v, label: v })).sort(byLabel);
     const withCounts = (counts: Map<string, number>, name: (id: string) => string): FilterOption[] =>
       [...counts.entries()].map(([value, n]) => ({ value, label: `${name(value)} (${n})` })).sort(byLabel);
-    const recordsOf = (modelName: string) => {
-      const m = models.find((x) => x.name === modelName);
-      return new Map((m ? records[m.id] ?? [] : []).map((r) => [r.id, r.data as Record<string, unknown>]));
-    };
-
-    // Project names: the project record, else the name saved on the client's option.
-    const projectRecords = recordsOf('all_projects');
-    const optionProjectNames = new Map<string, string>();
-    sales.forEach((sc) => sc.view.preferredProjects.forEach((p) => p.name && optionProjectNames.set(p.id, p.name)));
-    const projectName = (id: string) =>
-      str(projectRecords.get(id)?.project_name) ?? optionProjectNames.get(id) ?? (isAr ? 'مشروع غير معروف' : 'Unknown project');
-
-    const unitRecords = recordsOf('units');
-    const unitProject = (id: string) => str(unitRecords.get(id)?.project_id);
-    const unitName = (id: string) => {
-      const u = unitRecords.get(id);
-      const code = str(u?.unit_code) ?? (u?.unit_number != null ? String(u.unit_number) : null) ?? (isAr ? 'وحدة' : 'Unit');
-      const project = unitProject(id);
-      return project ? `${projectName(project)} · ${code}` : code;
-    };
 
     // With projects chosen (any / all of), list only their units — plus any
     // unit already selected, so a selection never disappears from the list.
     const projectCond = filters.fields.projects;
     const unitScope = (projectCond.op === 'any' || projectCond.op === 'all') && projectCond.values.length ? new Set(projectCond.values) : null;
     const selectedUnits = new Set(filters.fields.units.values);
-    const unitListed = (id: string) => !unitScope || selectedUnits.has(id) || unitScope.has(unitProject(id) ?? '');
+    const unitListed = (id: string) => !unitScope || selectedUnits.has(id) || unitScope.has(names.unitProject(id) ?? '');
 
     const projectCounts = new Map<string, number>();
     const unitCounts = new Map<string, number>();
@@ -699,8 +770,8 @@ export default function MyClientsPage() {
       stage: toOpts('client_stage'),
       status: toOpts('client_status'),
       nextAction: nextActions,
-      projects: withCounts(projectCounts, projectName),
-      units: withCounts(unitCounts, unitName),
+      projects: withCounts(projectCounts, names.projectName),
+      units: withCounts(unitCounts, names.unitName),
       // Schema tag options in their defined order, plus any stray stored value.
       tags: [
         ...toOpts('tags'),
@@ -711,7 +782,13 @@ export default function MyClientsPage() {
       city: uniq(sales.map((sc) => sc.view.preferredCity)),
       district: uniq(sales.flatMap((sc) => splitDistricts(sc.view.preferredDistrict))),
     };
-  }, [clientsModel, models, records, sales, facts, filters.fields.projects, filters.fields.units.values, isAr]);
+  }, [clientsModel, sales, facts, filters.fields.projects, filters.fields.units.values, isAr, names]);
+
+  const valueName = (key: FieldKey) => (value: string) => {
+    if (key === 'projects') return names.projectName(value);
+    if (key === 'units') return names.unitName(value);
+    return optionName(options[key], value) ?? value;
+  };
 
   const userName = (id: string) => {
     const user = users.find((u) => u.id === id);
@@ -721,63 +798,139 @@ export default function MyClientsPage() {
     .sort((a, b) => a.label.localeCompare(b.label, isAr ? 'ar' : 'en'));
 
   const setCondition = (key: FieldKey, next: FieldCondition) => list.setExtra(key, encodeCondition(next));
+  // BW-3: a chosen rep and «عملائي» never apply together; choosing one clears the other.
+  const setPerson = (value: string) => {
+    list.setExtra('person', value);
+    if (value && list.filters.includes('mine')) list.setFilters(list.filters.filter((key) => key !== 'mine'));
+  };
+
+  // K3: with few projects, each one is also a quick chip, kept in the same «المشاريع» condition as the sheet.
+  const projectChips = names.companyProjects.length > 0 && names.companyProjects.length <= PROJECT_CHIP_LIMIT;
+  const projectCondition = filters.fields.projects;
+  const chipProjects = projectChips && projectCondition.op === 'any' ? projectCondition.values : [];
+  const quickFilters = [
+    { key: 'no-action', label: t.noAction },
+    ...(isManager ? [{ key: 'mine', label: t.mine }] : []),
+    ...(projectChips ? names.companyProjects.map((p) => ({ key: `${PROJECT_CHIP}${p.id}`, label: p.name })) : []),
+  ];
+  const activeChips = [...activeQuick, ...chipProjects.map((id) => `${PROJECT_CHIP}${id}`)];
+  const onChipsChange = (keys: string[]) => {
+    const plain = keys.filter((key) => !key.startsWith(PROJECT_CHIP));
+    const projectIds = keys.filter((key) => key.startsWith(PROJECT_CHIP)).map((key) => key.slice(PROJECT_CHIP.length));
+    if (plain.includes('mine') && !activeQuick.includes('mine')) list.setExtra('person', '');
+    list.setFilters(plain);
+    if (projectChips && projectIds.join(',') !== chipProjects.join(',')) {
+      setCondition('projects', projectIds.length ? { op: 'any', values: projectIds } : EMPTY_CONDITION);
+    }
+  };
+
   const fieldLabel = (key: FieldKey) => (isAr ? FIELD_LABELS[key].ar : FIELD_LABELS[key].en);
   const activeMain = MAIN_FIELDS.filter((key) => conditionIsActive(filters.fields[key]));
   const activePrefs = PREFERENCE_FIELDS.filter((key) => conditionIsActive(filters.preferences.fields[key]));
   const extraFilters: ActiveFilter[] = [
     ...(person ? [{ key: 'person', label: `${t.person}: ${userName(person)}`, onRemove: () => list.setExtra('person', '') }] : []),
-    ...[...activeMain, ...activePrefs].map((key) => {
+    // Projects chosen through their quick chips already show as removable chips.
+    ...[...activeMain, ...activePrefs].filter((key) => !(key === 'projects' && chipProjects.length > 0)).map((key) => {
       const condition = (MAIN_FIELDS as FieldKey[]).includes(key)
         ? filters.fields[key as MainFieldKey]
         : filters.preferences.fields[key as PreferenceFieldKey];
-      return { key, label: `${fieldLabel(key)}: ${summarize(condition, options[key], isAr)}`, onRemove: () => list.setExtra(key, '') };
+      return { key, label: `${fieldLabel(key)}: ${summarize(condition, valueName(key), isAr)}`, onRemove: () => list.setExtra(key, '') };
     }),
   ];
 
+  const conditionFilter = (key: FieldKey, condition: FieldCondition) => (
+    <ConditionFilter key={key} fieldKey={key} condition={condition} options={options[key]} nameOf={valueName(key)} onChange={(next) => setCondition(key, next)} language={language} />
+  );
+  const visiblePrefs = PREFERENCE_FIELDS.filter((key) => options[key].length > 0 || conditionIsActive(filters.preferences.fields[key]));
+  const personSection = isManager && personOptions.length > 0 && (
+    <section key="person" className="flex flex-col gap-3" aria-label={t.person}>
+      <SectionTitle>{t.person}</SectionTitle>
+      {personOptions.length <= 6 ? (
+        <ChoiceButtons
+          label={t.personPick}
+          options={[{ value: '', label: t.anyone }, ...personOptions]}
+          value={person}
+          onChange={setPerson}
+        />
+      ) : (
+        <SearchPicker
+          label={t.personPick}
+          options={personOptions}
+          value={person}
+          valueLabel={person ? userName(person) : undefined}
+          onChange={setPerson}
+          recentKey="sales-clients-filter-person"
+        />
+      )}
+    </section>
+  );
+
+  // K3 order: projects, stage, next action, the sales rep (managers), then the rest.
   const moreFilters = (
     <div className="flex flex-col gap-6" dir={standardDirection(language)}>
-      {isManager && (
-        <section className="flex flex-col gap-3" aria-label={t.person}>
-          <SectionTitle>{t.person}</SectionTitle>
-          {personOptions.length <= 6 ? (
-            <ChoiceButtons
-              label={t.personPick}
-              options={[{ value: '', label: t.anyone }, ...personOptions]}
-              value={person}
-              onChange={(value) => list.setExtra('person', value)}
-            />
-          ) : (
-            <SearchPicker
-              label={t.personPick}
-              options={personOptions}
-              value={person}
-              valueLabel={person ? userName(person) : undefined}
-              onChange={(value) => list.setExtra('person', value)}
-              recentKey="sales-clients-filter-person"
-            />
-          )}
-        </section>
-      )}
-      {MAIN_FIELDS.map((key) => (
-        <ConditionFilter key={key} fieldKey={key} condition={filters.fields[key]} options={options[key]} onChange={(next) => setCondition(key, next)} language={language} />
-      ))}
+      {SHEET_FIELDS.slice(0, 3).map((key) => conditionFilter(key, filters.fields[key]))}
+      {personSection}
+      {SHEET_FIELDS.slice(3).map((key) => conditionFilter(key, filters.fields[key]))}
       {activeMain.length + (activePrefs.length ? 1 : 0) > 1 && (
         <section className="flex flex-col gap-3" aria-label={t.match}>
           <SectionTitle>{t.match}</SectionTitle>
           <MatchChoice label={t.match} value={filters.match} onChange={(m) => list.setExtra('match', m === 'or' ? 'or' : '')} language={language} />
         </section>
       )}
-      <section className="flex flex-col gap-4" aria-label={t.preferences}>
-        <SectionTitle>{t.preferences}</SectionTitle>
-        {activePrefs.length > 1 && (
-          <MatchChoice label={t.prefMatch} value={filters.preferences.match} onChange={(m) => list.setExtra('prefMatch', m === 'or' ? 'or' : '')} language={language} />
-        )}
-        {PREFERENCE_FIELDS.map((key) => (
-          <ConditionFilter key={key} fieldKey={key} condition={filters.preferences.fields[key]} options={options[key]} onChange={(next) => setCondition(key, next)} language={language} />
-        ))}
-      </section>
+      {visiblePrefs.length > 0 && (
+        <section className="flex flex-col gap-4" aria-label={t.preferences}>
+          <SectionTitle>{t.preferences}</SectionTitle>
+          {activePrefs.length > 1 && (
+            <MatchChoice label={t.prefMatch} value={filters.preferences.match} onChange={(m) => list.setExtra('prefMatch', m === 'or' ? 'or' : '')} language={language} />
+          )}
+          {visiblePrefs.map((key) => conditionFilter(key, filters.preferences.fields[key]))}
+        </section>
+      )}
     </div>
   );
+
+  // K1: what the old card's quick actions did — the next follow-up (a call or WhatsApp, as its type says, and
+  // recording its result), WhatsApp and financing — with the same destinations.
+  const rowActions = (row: ClientRow): DataRowAction[] => {
+    const v = row.sc.view;
+    const nextType = row.sc.followup.next?.typeKey ?? v.nextActionType ?? null;
+    const hasNext = Boolean(row.sc.followup.next || v.nextFollowupId);
+    const channel = hasNext ? followupChannel(nextType) : null;
+    const shown = row.phone ? formatPhone(row.phone) : null;
+    const call: DataRowAction | null = row.phone && shown ? {
+      key: 'call',
+      label: t.callNumber(shown),
+      // A phone card shows the number itself as the link (the table has its own phone column).
+      text: narrow ? <bdi dir="ltr">{shown}</bdi> : t.call,
+      icon: <icons.phone />,
+      href: `tel:${row.phone.replace(/[^\d+]/g, '')}`,
+      next: channel === 'call',
+    } : null;
+    const whatsapp: DataRowAction | null = row.phone ? {
+      key: 'whatsapp',
+      label: t.whatsapp,
+      icon: <icons.whatsapp />,
+      opensDialog: true,
+      onClick: () => openWhatsApp(v.id, v.phone),
+      next: channel === 'whatsapp',
+    } : null;
+    const record: DataRowAction | null = v.nextFollowupId ? {
+      key: 'record',
+      label: t.record,
+      icon: <icons.tasks />,
+      onClick: () => navigate(withReturnTo(`/model/followups/${v.nextFollowupId}`, returnTo)),
+      // Part of the next step, as the old «المتابعة التالية» button: it keeps its words on a computer too.
+      next: true,
+    } : null;
+    const financing: DataRowAction | null = canFinance ? {
+      key: 'financing',
+      label: t.financing,
+      icon: <Calculator aria-hidden="true" />,
+      onClick: () => navigate(`/financing?client=${v.id}`),
+    } : null;
+    const first = channel === 'whatsapp' ? [whatsapp, record, call] : [call, record, whatsapp];
+    return [...first, financing].filter((action): action is DataRowAction => action !== null);
+  };
 
   const tableColumns: DataColumn<ClientRow>[] = [
     {
@@ -798,7 +951,8 @@ export default function MyClientsPage() {
       key: 'phone',
       label: t.columns.phone,
       kind: 'text',
-      phone: 'fact',
+      // On a phone card the number is the call link under the card, not a fact inside its open button.
+      phone: false,
       render: (row) => (row.phone ? <bdi dir="ltr" className="whitespace-nowrap">{formatPhone(row.phone)}</bdi> : <span>—</span>),
     },
     {
@@ -818,10 +972,17 @@ export default function MyClientsPage() {
       render: (row) => {
         const when = safeFull(row.nextAt, now, language);
         if (!row.nextText && !when) return <span>—</span>;
+        // K4 / UI-1: on a phone the date and the time are each kept whole and may wrap at the middle dot.
+        const at = when?.indexOf(' · ') ?? -1;
         return (
           <span className="flex flex-col">
             {row.nextText && <span>{row.nextText}</span>}
-            {when && <Num className="whitespace-nowrap">{when}</Num>}
+            {when && (narrow && at > 0 ? (
+              <Num>
+                <span className="whitespace-nowrap">{when.slice(0, at + 2)}</span>{' '}
+                <span className="whitespace-nowrap">{when.slice(at + 3)}</span>
+              </Num>
+            ) : <Num className="whitespace-nowrap">{when}</Num>)}
           </span>
         );
       },
@@ -833,7 +994,7 @@ export default function MyClientsPage() {
       phone: 'number',
       render: (row) => {
         const text = budgetText(row.sc.view, language);
-        return text ? <Num className="whitespace-nowrap">{text}</Num> : <span>—</span>;
+        return text ? <Num className={narrow ? undefined : 'whitespace-nowrap'}>{text}</Num> : <span>—</span>;
       },
     },
     { key: 'latest', label: t.columns.latest, kind: 'text', phone: showOwner ? false : 'fact' },
@@ -843,17 +1004,21 @@ export default function MyClientsPage() {
 
   const status: ScreenStatus = !initialized ? 'loading'
     : !clientsModel ? 'failed'
-      : accessReady && !canViewClients ? 'no-access'
+      : accessReady && !canOpenPage ? 'no-access'
         : baseCount === 0 ? 'empty'
           : 'ready';
   const openNewClient = () => navigate('/model/clients/new');
   const addButton = canCreateClient && status === 'ready'
     ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={openNewClient}>{t.addClient}</Button>
     : undefined;
+  // BW-5: looking at everyone's (or one rep's) clients, the views and their empty lines say so.
+  const viewLabel = (key: ViewKey) => (teamScope && key === 'today' ? t.viewsTeam.today : t.views[key]);
+  const viewEmpty = teamScope && (view === 'today' || view === 'week') ? t.viewEmptyTeam[view] : t.viewEmpty[view];
 
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4" dir={standardDirection(language)}>
-      <PageTop title={t.title} count={status === 'ready' ? baseCount : undefined} action={addButton} phone={narrow} />
+      {/* BW-5: the count follows the scope — everyone's, the manager's own, or the chosen rep's. */}
+      <PageTop title={t.title} count={status === 'ready' ? sales.length : undefined} action={addButton} phone={narrow} />
       <ScreenState
         status={status}
         loading={{ variant: 'list', label: t.loading }}
@@ -865,19 +1030,16 @@ export default function MyClientsPage() {
       >
         <div className="flex flex-col gap-4">
           <ListControls
-            views={VIEW_KEYS.map((key) => ({ key, label: t.views[key], count: viewCounts[key] }))}
+            views={VIEW_KEYS.map((key) => ({ key, label: viewLabel(key), count: viewCounts[key] }))}
             activeView={view}
             onViewChange={list.setView}
             search={list.search}
             onSearchChange={list.setSearch}
             searchLabel={t.searchLabel}
             searchPlaceholder={t.searchPlaceholder}
-            quickFilters={[
-              { key: 'no-action', label: t.noAction },
-              ...(isManager ? [{ key: 'mine', label: t.mine }] : []),
-            ]}
-            activeFilters={activeQuick}
-            onActiveFiltersChange={list.setFilters}
+            quickFilters={quickFilters}
+            activeFilters={activeChips}
+            onActiveFiltersChange={onChipsChange}
             extraFilters={extraFilters}
             moreFilters={moreFilters}
             resultCount={visible.length}
@@ -910,21 +1072,28 @@ export default function MyClientsPage() {
                 now={now}
                 showOwner={showOwner}
                 showStage={grouping !== 'stage'}
-                returnTo="/sales-workspace/clients"
+                returnTo={returnTo}
                 onOpen={(id) => navigate(`/model/clients/${id}`)}
                 onWhatsApp={openWhatsApp}
               />
-            ) : !list.filtered && <EmptyState message={t.viewEmpty[view]} />
+            ) : !list.filtered && <EmptyState message={viewEmpty} />
           ) : (
             <DataList
               rows={rows}
               columns={tableColumns}
               onOpen={(row) => navigate(`/model/clients/${row.id}`)}
               lateReason={(row) => row.late}
+              quietRow={(row) => row.closed}
+              rowActions={rowActions}
+              rowActionsLabel={t.actions}
               total={rows.length}
               filtered={list.filtered}
               resetKey={`${list.resetKey}|${mineOnly}|${person}`}
-              empty={{ text: t.viewEmpty[view] }}
+              limit={list.limit}
+              onLimitChange={list.setLimit}
+              sort={list.sort}
+              onSortChange={list.setSort}
+              empty={{ text: viewEmpty }}
             />
           )}
         </div>

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter } from 'react-router-dom';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAccessStore } from '@/lib/access/useAccess';
 import { useAppStore } from '@/stores/appStore';
@@ -28,7 +29,7 @@ vi.mock('@/lib/recordTranslation/store', () => ({ useRecordTranslationVersion: (
 const originalApp = useAppStore.getState();
 const originalAccess = useAccessStore.getState();
 
-function render({ role = 'agent', status = 'ready', search = '', phone = false, language = 'ar' }: {
+function setUp({ role = 'agent', status = 'ready', search = '', phone = false, language = 'ar' }: {
   role?: ScreenRole;
   status?: ScreenFixtureStatus;
   search?: string;
@@ -47,10 +48,23 @@ function render({ role = 'agent', status = 'ready', search = '', phone = false, 
     history: { state: null, replaceState: vi.fn() },
     matchMedia: () => ({ matches: phone, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
     localStorage: { getItem: () => null, setItem: vi.fn() },
+    setInterval: vi.fn(() => 1),
+    clearInterval: vi.fn(),
+    setTimeout: vi.fn(() => 1),
+    clearTimeout: vi.fn(),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   });
-  return renderToStaticMarkup(<MemoryRouter initialEntries={[`/sales-workspace/clients${search}`]}><MyClientsPage /></MemoryRouter>);
+}
+
+function render(options: Parameters<typeof setUp>[0] = {}) {
+  setUp(options);
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[`/sales-workspace/clients${options.search ?? ''}`]}><MyClientsPage /></MemoryRouter>);
+}
+
+function Opened() {
+  const location = useLocation();
+  return <p data-opened={`${location.pathname}${location.search}`} />;
 }
 
 const count = (html: string, pattern: RegExp) => (html.match(pattern) ?? []).length;
@@ -119,7 +133,7 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(mine).not.toContain('>المستشار<');
 
     const stage = render({ search: `?clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('حجز')}`)}` });
-    expect(stage).toContain('المرحلة: أيٌّ من');
+    expect(stage).toContain('<span>المرحلة: حجز</span>');
     const booked = count(stage, /class="standard-data-list__row-open"/g);
     expect(booked).toBeGreaterThan(0);
     expect(booked).toBeLessThan(SCREEN_CLIENT_TOTAL);
@@ -162,5 +176,84 @@ describe('MyClientsPage on the design standard (L1)', () => {
     expect(html).toMatch(/<h1>My Clients <bdi[^>]*>90<\/bdi><\/h1>/);
     for (const text of ['All clients', 'Late', 'Appointments this week', 'No next action', 'Mine', 'More filters', 'Add client', 'Sales rep']) expect(html).toContain(text);
     expect(html).toContain('dir="ltr"');
+  });
+
+  it('gives each row its next step, WhatsApp and financing outside the open button (K1)', () => {
+    const table = render();
+    expect(table).toContain('<th scope="col" class="standard-data-list__actions-cell">إجراءات</th>');
+    const firstRow = table.slice(table.indexOf('<tbody>'), table.indexOf('</tr>', table.indexOf('<tbody>')));
+    // The first late client's next step is a booking call: «اتصال» first, then recording its result.
+    expect(firstRow).toMatch(/standard-data-list__action standard-data-list__action--next" href="tel:\+9665\d{8}"/);
+    expect(firstRow.indexOf('اتصال')).toBeLessThan(firstRow.indexOf('تسجيل النتيجة'));
+    expect(firstRow).toContain('<span>تسجيل النتيجة</span>');
+    // The rest are icons named by their label, as on the old row.
+    for (const action of ['واتساب', 'التمويل']) expect(firstRow).toContain(`aria-label="${action}" title="${action}"`);
+
+    const phone = render({ phone: true });
+    const card = phone.slice(phone.indexOf('<article'), phone.indexOf('</article>'));
+    // The number is the call link, under the card's open button rather than inside it.
+    expect(card).toMatch(/<\/button><div class="standard-data-list__card-actions"[^>]*><a class="standard-data-list__action[^"]*" href="tel:[^"]+" aria-label="اتصال 050 000 \d{4}">[\s\S]*<bdi dir="ltr">050 000 \d{4}<\/bdi>/);
+    expect(card).toMatch(/aria-describedby="[^"]+-late [^"]+-chip"/);
+  });
+
+  it('records the next follow-up and comes back to the list with its filters (K1, BW-7)', () => {
+    const search = '?clients-view=late&clients-q=%D8%B9%D9%85%D9%8A%D9%84';
+    setUp({ search });
+    let renderer: ReactTestRenderer | null = null;
+    act(() => {
+      renderer = create(
+        <MemoryRouter initialEntries={[`/sales-workspace/clients${search}`]}>
+          <Routes>
+            <Route path="/sales-workspace/clients" element={<MyClientsPage />} />
+            <Route path="/model/followups/:id" element={<Opened />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    const record = renderer!.root.findAll((node) => node.type === 'button' && node.props.className?.startsWith?.('standard-data-list__action')
+      && node.findAll((child) => child.children.includes('تسجيل النتيجة')).length > 0)[0]!;
+    act(() => record.props.onClick());
+    const opened = new URL(String(renderer!.root.findByType('p').props['data-opened']), 'https://app.invalid');
+    expect(opened.pathname).toMatch(/^\/model\/followups\/0{8}-0000-4000-8000-0000000200\d\d$/);
+    expect(opened.searchParams.get('returnTo')).toBe(`/sales-workspace/clients${search}`);
+    act(() => renderer!.unmount());
+  });
+
+  it('draws closed and lost clients quieter, as the old card did', () => {
+    const html = render({ search: `?clients-x-stage=${encodeURIComponent(`any:${encodeURIComponent('خاسر')}`)}` });
+    expect(count(html, /<tr class="standard-data-list__row--quiet">/g)).toBeGreaterThan(0);
+    expect(count(html, /<tr>/g) - 1).toBe(0);
+  });
+
+  it('keeps a chosen rep and «عملائي» apart, and the views and count follow the scope (BW-3, BW-5)', () => {
+    const everyone = render({ role: 'manager' });
+    expect(everyone).toMatch(/<span>اليوم<\/span><bdi[^>]*>\d+<\/bdi>/);
+    expect(everyone).not.toContain('عملائي اليوم');
+
+    const mine = render({ role: 'manager', search: '?clients-f=mine' });
+    const own = Number(mine.match(/<h1>عملائي <bdi[^>]*>(\d+)<\/bdi><\/h1>/)?.[1]);
+    expect(own).toBeGreaterThan(0);
+    expect(own).toBeLessThan(SCREEN_CLIENT_TOTAL);
+    expect(mine).toContain('عملائي اليوم');
+
+    const rep2 = '00000000-0000-4000-8000-000000000002';
+    // Both in the address (an old link): «عملائي» wins and the rep is not applied.
+    const both = render({ role: 'manager', search: `?clients-f=mine&clients-x-person=${rep2}` });
+    expect(both).not.toContain('مسؤول المبيعات: مستشار تجريبي 2');
+    expect(both).toMatch(new RegExp(`<h1>عملائي <bdi[^>]*>${own}</bdi></h1>`));
+    // A rep's book counts the clients they have an open follow-up on, as their own list does.
+    const person = render({ role: 'manager', search: `?clients-x-person=${rep2}` });
+    expect(Number(person.match(/<h1>عملائي <bdi[^>]*>(\d+)<\/bdi><\/h1>/)?.[1])).toBeGreaterThan(0);
+  });
+
+  it('offers few projects as quick chips and names projects, never ids, in a filter chip (K3, BW-4)', () => {
+    const html = render();
+    for (const name of ['مشروع تجريبي أ', 'مشروع تجريبي ب', 'مشروع تجريبي ج']) expect(html).toMatch(new RegExp(`class="standard-filter-chip" aria-pressed="false"[^>]*>${name}<`));
+    const project = '00000000-0000-4000-8000-000000000101';
+    const excluded = render({ search: `?clients-x-projects=none:${project}` });
+    expect(excluded).toContain('المشاريع: لا يشمل مشروع تجريبي أ');
+    expect(excluded).not.toContain(`>المشاريع: لا يشمل ${project}`);
+    const chosen = render({ search: `?clients-x-projects=any:${project}` });
+    expect(chosen).toMatch(/class="standard-filter-chip" aria-pressed="true"[^>]*>مشروع تجريبي أ</);
   });
 });

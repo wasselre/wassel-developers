@@ -280,9 +280,12 @@ async function checkMyHr(page, origin, width, lang) {
   await checkBasics(page, `${label}-leave`, width, 2);
   await sheet.locator('.standard-search-picker [data-picker-trigger]').first().click();
   await page.getByRole('option', { name: /الإجازة المرضية/ }).first().click();
-  await page.waitForTimeout(50);
-  const kept = await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.startsWith('standard-search:')));
-  if (kept.length) throw new Error(`${label}: the leave type was kept on the device: ${kept.join(', ')}`);
+  // The picker writes as it closes and HrChoice removes it in the next task: wait (bounded) until nothing is kept.
+  await page.waitForFunction(() => !Object.keys(window.localStorage).some((key) => key.startsWith('standard-search:')), null, { timeout: 5000 })
+    .catch(async () => {
+      const kept = await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.startsWith('standard-search:')));
+      throw new Error(`${label}: the leave type was kept on the device: ${kept.join(', ')}`);
+    });
   if (!(await sheet.locator('.hr-attach').textContent()).includes('أرفق التقرير الطبي')) throw new Error(`${label}: the medical paper is not asked for on screen`);
   await sheet.getByRole('button', { name: 'احسب الأيام', exact: true }).click();
   await sheet.locator('.hr-check').waitFor({ state: 'visible' });
@@ -341,8 +344,11 @@ async function checkUploadLink(page, origin, width) {
   const banner = sheet.locator('.standard-failure-banner');
   await banner.waitFor({ state: 'visible' });
   if (!(await banner.textContent()).includes('رُفع «proof.pdf» ولم يُسجَّل بعد')) throw new Error(`${label}: the failure does not say the file was uploaded`);
+  // The retry swaps the banner for the progress row, then the refusal shows again in a new banner: mark this one and
+  // wait for the next, so the uploads are counted only once the link call has finished.
+  await banner.evaluate((element) => { element.dataset.seen = 'true'; });
   await banner.getByRole('button', { name: 'إعادة المحاولة', exact: true }).click();
-  await page.waitForTimeout(300);
+  await sheet.locator('.standard-failure-banner:not([data-seen])').waitFor({ state: 'visible', timeout: 10000 });
   const uploads = await page.evaluate(() => window.hrPreviewUploads.count);
   if (uploads !== 1) throw new Error(`${label}: the retry uploaded again (${uploads} uploads)`);
   console.log(`ok ${label}: a refused link step says the file was uploaded, and the retry does not upload it again`);

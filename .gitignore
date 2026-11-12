@@ -18,3 +18,5 @@ secrets/
 # Company secrets written by scripts/fleet
 .fleet/
 scripts/fleet/*.tmp.mjs
+# Rendered per-company worker configs (scripts/fleet/lib/deploy.mjs deletes them after each deploy).
+infra/ai-worker/.fleet-*.toml

@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ import { fetchStorageServiceKey } from './outsideBackup.mjs';
 import { runSql } from './supabase.mjs';
 import {
   DEFAULT_WORKER_TEMPLATE, WORKER_DOCKERFILE, assertWorkerTemplate, checkWorkerHealth, clearWorkerVaultSql, enableFileTaggingSql,
-  expectedLanes, featuresInPlanSql, lanesSwitchedOn, newWorkerSecret, parseFeaturesInPlan, planDeploy, planDestroy, renderFlyToml,
+  expectedLanes, featuresInPlanSql, lanesSwitchedOn, missingLaneKeys, newWorkerSecret, parseFeaturesInPlan, planDeploy, planDestroy, renderFlyToml,
   runPlan, workerAppName, workerSecrets, workerUrl, workerVaultSql, workerWakeStatusSql,
 } from './workers.mjs';
 
@@ -221,31 +222,59 @@ export async function checkWorkerAfterDeploy(company, {
 
 /**
  * Deploys one company's combined AI worker to the contract in infra/ai-worker/README.md: only when a
- * switched-on lane is in its plan; app secret and vault pair written together and put back if the vault
- * write or the deploy fails; one machine; file tagging switched on only when its lane starts; then the
- * wake and health checks. `image` is optional: without one, infra/ai-worker/Dockerfile is built.
+ * switched-on lane is in its plan and its provider keys are present; app secret and vault pair written
+ * together, the app's staged secret put back if the vault write fails; one machine; then the wake and
+ * health checks, and file tagging switched on only after they pass. `image` is optional: without one,
+ * infra/ai-worker/Dockerfile is built from a clean checkout at `sha`.
  */
+/** The checkout a worker is built from: its HEAD and its local changes (paths only). */
+export function readCheckout(root = REPOSITORY_ROOT) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return {
+    head: git('rev-parse', 'HEAD').trim(),
+    changes: git('status', '--porcelain').split('\n').filter(Boolean).map((line) => line.slice(3)),
+  };
+}
+
+/** True when the company's Fly app exists (`fly apps list -q`, names only). */
+export async function workerExists(company, { exec = command, env = process.env } = {}) {
+  const result = await exec('fly', ['apps', 'list', '-q', ...(company.flyOrg ? ['--org', company.flyOrg] : [])], { env });
+  return String(result?.stdout ?? '').split(/\s+/).includes(workerAppName(company.slug));
+}
+
 export async function deployWorker(company, image, {
   exec = command, env = process.env, readSecrets = readCompanySecretsAsync, writeSecrets = writeCompanySecretsAsync,
   runCompanySql = defaultCompanySql, templatePath = DEFAULT_WORKER_TEMPLATE, templateExists, readConfig,
   fetchServiceKey = defaultServiceKey, fetchImpl = fetch, sha, rotateSecret = false, random,
-  root = REPOSITORY_ROOT, log = () => {}, checkTimeoutMs,
+  root = REPOSITORY_ROOT, log = () => {}, checkTimeoutMs, checkout = readCheckout,
 } = {}) {
   allowWrites(env);
   assertWorkerTemplate(templatePath, templateExists);
+  // A built image carries no sha this command can vouch for, so RELEASE_SHA is set only when building.
+  if (!image) {
+    if (!sha) throw new Error('Building the worker needs the release sha.');
+    const { head, changes } = checkout(root);
+    if (head !== sha) throw new Error(`The checkout is at ${head.slice(0, 12)}, not ${sha.slice(0, 12)}; the worker is built from the checkout.`);
+    if (changes.length) {
+      throw new Error(`Commit or remove local changes first, the worker is built from this checkout: ${changes.slice(0, 5).join(', ')}${changes.length > 5 ? ', ...' : ''}.`);
+    }
+  }
+  const releaseSha = image ? null : sha;
   const expected = await workerLanesForCompany(company, { runCompanySql, readConfig });
   if (!expected.start.length) {
-    return { skipped: 'no switched-on AI lane is in this company\'s plan: no worker', lanes: [] };
+    return { skipped: 'no switched-on AI lane is in this company\'s plan: no worker (if one exists, remove it with --destroy)', lanes: [] };
   }
+  const missingKeys = missingLaneKeys(expected.start, env);
+  if (missingKeys.length) throw new Error(`Provider keys missing for the lanes ${expected.start.join(', ')}: ${missingKeys.join('; ')}. Nothing was changed.`);
   const slug = company.slug;
   const name = workerAppName(slug);
   const { secret, previous, changed } = await chooseWorkerSecret(company, { readSecrets, writeSecrets, rotate: rotateSecret, random });
   // The service key can be read again from the Management API, so it is fetched here and never stored.
   const serviceRoleKey = await fetchServiceKey(company);
   const plan = planDeploy({
-    company, lanesOn: expected.start, image, sha, dockerfile: join(root, WORKER_DOCKERFILE),
+    company, lanesOn: expected.start, image, sha: releaseSha, dockerfile: join(root, WORKER_DOCKERFILE),
   });
-  const [createStep, secretsStep, deployStep, scaleStep] = plan;
+  const [createStep, secretsStep, deployStep] = plan;
   secretsStep.detail.secrets = workerSecrets({ slug, ref: company.ref, origin: company.origin, workerSecret: secret, serviceRoleKey, env }, company);
   const run = (steps) => runPlan(steps, {
     exec: async (file, args, options = {}) => {
@@ -259,7 +288,9 @@ export async function deployWorker(company, image, {
     dryRun: false,
     log,
   });
-  // Puts the staged app secret, the vault pair and the fleet store back as they were before this deploy.
+  // After a failed vault write, before any deploy: puts the staged app secret, the vault pair and the
+  // fleet store back as they were. Once a deploy has been tried it may have made the new secret live, so
+  // from then on the new secret is kept on all three sides instead.
   const undo = async () => {
     if (!changed) return [];
     const left = [];
@@ -292,19 +323,21 @@ export async function deployWorker(company, image, {
     catch {
       throw new Error(`Could not store the worker secret in ${slug}'s vault. ${undoNote(await undo())} Provider detail redacted.`);
     }
-    try { await run([deployStep, scaleStep]); }
+    try { await run([deployStep]); }
     catch (error) {
-      throw new Error(`${slug}'s AI worker deploy failed: ${error?.message ?? 'provider error'}. ${undoNote(await undo())}`);
+      throw new Error(`${slug}'s AI worker deploy failed: ${error?.message ?? 'provider error'}. The app, its vault and the fleet store `
+        + 'keep the same worker secret; run --deploy again, which reuses it.');
     }
   } finally {
     rmSync(config, { force: true });
   }
+  await checkWorkerAfterDeploy(company, { secret, expected, sha: releaseSha, fetchImpl, ...(checkTimeoutMs ? { timeoutMs: checkTimeoutMs } : {}) });
+  // Only a worker whose file AI lane answered /health may receive file jobs.
   if (expected.fileTagging) {
     try { await runCompanySql(company, enableFileTaggingSql()); }
-    catch { throw new Error(`${slug}'s AI worker is deployed but file tagging could not be switched on; provider detail redacted.`); }
+    catch { throw new Error(`${slug}'s AI worker is deployed and healthy but file tagging could not be switched on; provider detail redacted.`); }
   }
-  await checkWorkerAfterDeploy(company, { secret, expected, sha, fetchImpl, ...(checkTimeoutMs ? { timeoutMs: checkTimeoutMs } : {}) });
-  return { image: image ?? null, sha: sha ?? null, lanes: expected.start, secret: changed ? (previous ? 'rotated' : 'created') : 'kept' };
+  return { image: image ?? null, sha: releaseSha, lanes: expected.start, secret: changed ? (previous ? 'rotated' : 'created') : 'kept' };
 }
 
 /**

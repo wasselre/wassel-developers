@@ -63,7 +63,7 @@ function waveFixture({ brokenBuild = false, failFunctions = false, staleFunction
     })),
     smoke: vi.fn(async (company) => { calls.smoke.push(company.slug); return { ok: true, blocked: 0 }; }),
     capabilityOn: vi.fn(async (company, name) => company.slug !== 'test' && name === 'calling'),
-    workerLanes: vi.fn(async (company) => company.slug === 'early' ? ['fileAi'] : []),
+    workerExists: vi.fn(async (company) => company.slug === 'early'),
     workerImage: 'registry.example.invalid/worker:fake1',
     deployFunctions: vi.fn(async (company, names) => {
       calls.functions.push({ slug: company.slug, names });
@@ -189,7 +189,19 @@ describe('wave planning and execution', () => {
     expect(result.companies.early.waves.functionVersionsMatch).toBe(true);
   });
 
-  it('skips the worker when a company has no lane on', async () => {
+  it('records a plan skip from deployWorker and passes the release sha', async () => {
+    const { deps, record } = waveFixture();
+    deps.workerExists = vi.fn(async () => true);
+    deps.deployWorker = vi.fn(async (company, image, options) => (company.slug === 'rest'
+      ? { skipped: 'no switched-on AI lane is in this company\'s plan: no worker', lanes: [] }
+      : { image, sha: options.sha, lanes: ['fileAi'] }));
+    const result = await runWaves(deps, record);
+    expect(deps.deployWorker.mock.calls.every(([, , options]) => options.sha === record.sha)).toBe(true);
+    expect(result.companies.rest.waves.worker).toMatchObject({ status: 'skipped', reason: expect.stringMatching(/no switched-on AI lane/) });
+    expect(result.companies.early.waves.worker).toMatchObject({ status: 'ok', lanes: ['fileAi'] });
+  });
+
+  it('skips the worker when a company has no AI worker yet, and never creates one', async () => {
     const { deps, record } = waveFixture();
     const result = await runWaves(deps, record);
     expect(callsFor(deps.deployWorker, 'early')).toHaveLength(1);

@@ -5,7 +5,6 @@
  */
 import { readFileSync } from 'node:fs';
 import { testCompanySelection } from './registry.mjs';
-import { planDeploy } from './workers.mjs';
 
 const EDGE_FUNCTIONS = JSON.parse(readFileSync(new URL('../../../config/edge-functions.json', import.meta.url), 'utf8'));
 const message = (error) => error instanceof Error ? error.message : String(error);
@@ -215,17 +214,16 @@ export async function runWaves(deps, record) {
 
         try {
           entry.waves.step = 'worker';
-          const lanesOn = await (deps.workerLanes ?? (() => company.workerLanes ?? company.lanesOn ?? []))(company);
-          const plan = planDeploy({ company, lanesOn, image: deps.workerImage ?? record.workerImage });
-          if (plan[0].kind === 'skip') {
-            entry.waves.worker = { status: 'skipped', reason: plan[0].detail };
+          // A wave updates a worker that ai-worker.mjs --deploy created; it never creates one. deployWorker
+          // reads the company's plan itself and skips a company with no lane in it.
+          if (!(await deps.workerExists(company))) {
+            entry.waves.worker = { status: 'skipped', reason: 'no AI worker for this company (create it with ai-worker.mjs --deploy)' };
           } else {
-            const image = plan.find((step) => step.kind === 'deploy_image').detail.image;
-            // deployWorker reads the company's plan itself and skips a company with no lane in it.
+            const image = deps.workerImage ?? record.workerImage ?? undefined;
             const deployed = await deps.deployWorker(company, image, { sha: record.sha });
             entry.waves.worker = deployed?.skipped
               ? { status: 'skipped', reason: deployed.skipped }
-              : { status: 'ok', image: deployed?.image ?? (typeof deployed === 'string' ? deployed : image) ?? null, lanes: deployed?.lanes };
+              : { status: 'ok', image: deployed?.image ?? image ?? null, sha: deployed?.sha ?? null, lanes: deployed?.lanes };
           }
         } catch (error) {
           return failed(deps, record, company, number, 'worker', error);

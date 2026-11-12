@@ -5,7 +5,7 @@
  * FLEET_ALLOW_PROVIDER_WRITES=1. Secrets go to Fly only on stdin and are never printed.
  *
  * node scripts/fleet/ai-worker.mjs --company <slug> --deploy [--rotate-secret] [--image ref] [--apply]
- * node scripts/fleet/ai-worker.mjs --company <slug> --destroy [--apply]
+ * node scripts/fleet/ai-worker.mjs --company <slug> --destroy [--apply --confirm wd-<slug>-ai]
  * A dry run takes the plan's lanes from --lanes fileAi,studioDesigner (lane keys), or else assumes every
  * switched-on lane is in the plan; an apply always reads the company's plan.
  * Optional fixtures/overrides: --registry <json> --template <fly.toml> --org <org>. --slug = --company.
@@ -14,8 +14,11 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
   DEFAULT_WORKER_TEMPLATE,
+  SHARED_KEY_NAMES,
   WORKER_LANES,
   assertWorkerTemplate,
+  missingLaneKeys,
+  workerAppName,
   clearWorkerVaultSql,
   expectedLanes,
   lanesSwitchedOn,
@@ -92,14 +95,17 @@ function dryRun({ company, destroy, image, org }) {
   assertWorkerTemplate(templatePath);
   renderFlyToml(readFileSync(templatePath, 'utf8'), { slug: company.slug, region: company.flyRegion ?? 'bom' });
   steps.find((step) => step.kind === 'deploy_image').detail.config = `infra/ai-worker/.fleet-${company.slug}-<random>.toml`;
-  steps.find((step) => step.kind === 'set_secrets').detail.secrets = Object.fromEntries(
-    ['APP_PROJECT_REF', 'APP_ORIGIN', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'AI_WORKER_SECRET'].map((name) => [name, 'dry-run']),
-  );
+  const shared = SHARED_KEY_NAMES.filter((name) => process.env[name]?.trim());
+  const secretNames = ['APP_PROJECT_REF', 'APP_ORIGIN', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'AI_WORKER_SECRET', ...shared];
+  steps.find((step) => step.kind === 'set_secrets').detail.secrets = Object.fromEntries(secretNames.map((name) => [name, 'dry-run']));
+  log(`DRY-RUN app secrets (names only): ${secretNames.join(', ')}`);
+  const missing = missingLaneKeys(expected.start);
+  if (missing.length) log(`DRY-RUN an apply would stop before any change: provider keys missing in this shell: ${missing.join('; ')}`);
   log(`DRY-RUN lanes to start: ${expected.start.join(', ')}${expected.notInPlan.length ? `; refused as not in the plan: ${expected.notInPlan.join(', ')}` : ''}`);
   log(`DRY-RUN AI_WORKER_SECRET: ${args.includes('--rotate-secret') ? 'a new one' : 'the stored one, or a new one if none'}; written to the app and to the vault pair with ai_worker_url ${workerUrl(company.slug)}`);
   return runPlan(steps, { dryRun: true, log }).then(() => {
-    if (expected.fileTagging) log('DRY-RUN switch file_enrichment_settings.is_enabled on');
     log(`DRY-RUN POST ${workerUrl(company.slug)}/wake expects 202, then GET /health expects lanes ${expected.start.join(', ')}`);
+    if (expected.fileTagging) log('DRY-RUN after /health passes: switch file_enrichment_settings.is_enabled on');
   });
 }
 
@@ -121,12 +127,13 @@ async function main() {
   }
   if (option('lanes') !== undefined) throw new Error('--lanes is for a dry run only; an apply reads the company\'s plan.');
   if (destroy) {
+    // Destroying an app is an owner decision each time (docs/fleet/providers/fly.md): the operator types its name.
+    if (option('confirm') !== workerAppName(slug)) throw new Error(`--destroy --apply needs --confirm ${workerAppName(slug)}.`);
     const result = await destroyWorker({ ...company, flyOrg: company.flyOrg ?? org }, { log: console.log });
     console.log(`Destroyed ${result.destroyed}; the company's wake is no longer configured.`);
     return;
   }
-  // The image is built from this checkout, so RELEASE_SHA must name exactly what is built.
-  if (!image && git('status', '--porcelain')) throw new Error('Commit or remove local changes first: the worker is built from this checkout.');
+  // Without --image the worker is built from this checkout; deployWorker refuses local changes.
   const result = await deployWorker({ ...company, flyOrg: company.flyOrg ?? org }, image, {
     sha: git('rev-parse', 'HEAD'),
     rotateSecret: args.includes('--rotate-secret'),
@@ -134,7 +141,7 @@ async function main() {
     log: console.log,
   });
   if (result.skipped) console.log(`SKIP ${result.skipped}`);
-  else console.log(`Deployed wd-${slug}-ai at ${result.sha}: lanes ${result.lanes.join(', ')}; secret ${result.secret}; wake 202 and /health match.`);
+  else console.log(`Deployed wd-${slug}-ai${result.sha ? ` at ${result.sha}` : ` from ${result.image}`}: lanes ${result.lanes.join(', ')}; secret ${result.secret}; wake 202 and /health match.`);
 }
 
 main().catch((error) => {

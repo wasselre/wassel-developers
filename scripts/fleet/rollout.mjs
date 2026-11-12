@@ -15,7 +15,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readAcceptedDrift, readChain } from './lib/chain.mjs';
-import { deployCode, deploymentState, deployFunctions, deployWorker, functionVersions, promoteCode } from './lib/deploy.mjs';
+import { deployCode, deploymentState, deployFunctions, deployWorker, functionVersions, promoteCode, workerExists } from './lib/deploy.mjs';
 import { codeSwitches, recordsFor } from './lib/release.mjs';
 import { readRegistry, releasable, testSlugs } from './lib/registry.mjs';
 import { continueRelease, DECISION_KINDS, decide, readHealth, startRelease } from './lib/rollout.mjs';
@@ -82,7 +82,7 @@ async function dependencies({ allowFileFallback = false, records = recordsFor() 
     },
     workerImage: process.env.FLEET_WORKER_IMAGE,
     capabilityOn: async (company, name) => company.capabilities?.[name] === true,
-    workerLanes: async (company) => company.workerLanes ?? company.lanesOn ?? [],
+    workerExists: (company) => workerExists(company),
     records,
     log: (line) => console.log(line),
     now: () => new Date(),

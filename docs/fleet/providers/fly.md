@@ -95,13 +95,18 @@ fly apps list -j [-o <org>] [-q]
 - `-j, --json`: JSON output. **No schema documented.** The table view shows name, owning org, status, latest deploy time (and the network when it is not default).
 - `-o, --org`: filter by org. `-q, --quiet`: names only (one per line). Prefer `-q` when only names are needed.
 
-### `fly apps destroy` (documented only; fleet code must not call it without an explicit owner decision)
+### `fly apps destroy` (fleet code calls it only on an explicit owner decision)
 
 ```bash
 fly apps destroy <app name(s)> [-y|--yes]
 ```
 
 Deletes one or more apps. `-y` skips the confirmation. API limit: 100 app deletions per minute.
+
+The owner decision is recorded each time:
+- `scripts/fleet/ai-worker.mjs --destroy --apply` needs `--confirm wd-<slug>-ai`, typed by the operator;
+- offboarding needs `--approve <hash>` of its removal list.
+Both also need `FLEET_ALLOW_PROVIDER_WRITES=1`.
 
 ### `fly image show`
 

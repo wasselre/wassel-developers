@@ -15,13 +15,23 @@ export const WORKER_DOCKERFILE = 'infra/ai-worker/Dockerfile';
  * The combined worker's lanes as worker/src/aiWorker/lanes.ts declares them (key, the plan feature
  * it needs, its own config file). A test keeps this list equal to lanes.ts.
  */
+const ANTHROPIC_NAMES = Object.freeze(['APP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY']);
 export const WORKER_LANES = Object.freeze([
-  { key: 'fileAi', feature: 'file_tagging', config: 'file-ai.json' },
-  { key: 'transcription', feature: 'transcription', config: 'transcription.json' },
-  { key: 'studioDesigner', feature: 'image_design', config: 'studio-designer.json' },
-  { key: 'brochures', feature: 'brochure_design', config: 'studio-brochures.json' },
-  { key: 'writerBackup', feature: 'studio_writer', config: 'studio-writer.json' },
+  { key: 'fileAi', feature: 'file_tagging', config: 'file-ai.json', providerKeys: [ANTHROPIC_NAMES, ['FAL_KEY']] },
+  { key: 'transcription', feature: 'transcription', config: 'transcription.json', providerKeys: [['FAL_KEY']] },
+  { key: 'studioDesigner', feature: 'image_design', config: 'studio-designer.json', providerKeys: [ANTHROPIC_NAMES] },
+  { key: 'brochures', feature: 'brochure_design', config: 'studio-brochures.json', providerKeys: [ANTHROPIC_NAMES] },
+  { key: 'writerBackup', feature: 'studio_writer', config: 'studio-writer.json', providerKeys: [ANTHROPIC_NAMES] },
 ]);
+
+/** The provider key names the given lanes need that the environment lacks (names only, never values). */
+export function missingLaneKeys(laneKeys, env = process.env) {
+  const missing = new Set();
+  for (const lane of WORKER_LANES.filter((entry) => laneKeys.includes(entry.key))) {
+    for (const names of lane.providerKeys) if (!names.some((name) => env[name]?.trim())) missing.add(names.join(' or '));
+  }
+  return [...missing];
+}
 
 const readShippedConfig = (name) => JSON.parse(readFileSync(new URL(`../../../config/${name}`, import.meta.url), 'utf8'));
 
@@ -183,7 +193,6 @@ export function planDeploy({
     { kind: 'set_secrets', detail: { name } },
     // Without an image the deploy builds infra/ai-worker/Dockerfile from the repository root.
     { kind: 'deploy_image', detail: { name, image: image ?? null, dockerfile: image ? null : dockerfile, config, sha: sha ?? null } },
-    { kind: 'scale_zero_check', detail: { name } },
   ];
 }
 
@@ -214,8 +223,6 @@ function commandFor(step) {
     }
     case 'unset_secret':
       return { args: ['secrets', 'unset', '-a', detail.name, '--stage', detail.secret] };
-    case 'scale_zero_check':
-      return { args: ['scale', 'show', '-a', detail.name] };
     case 'destroy_app':
       return { args: ['apps', 'destroy', detail.name, '--yes'] };
     default:

@@ -59,6 +59,7 @@ const store = vi.hoisted(() => ({
   language: 'en' as 'en' | 'ar',
   billingMode: 'ai_postpaid',
   billingModeError: false,
+  canPay: true,
   payService: true,
   toasts: [] as { message: string; tone: string }[],
 }));
@@ -79,6 +80,7 @@ vi.mock('@/stores/appStore', () => {
 
 vi.mock('@/lib/supabase', () => ({ supabase: null }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/billing/pay' ? store.payService : true }));
+vi.mock('@/lib/access/useAccess', () => ({ useCan: () => (store.canPay ? 'all' : 'none'), useHas: () => store.canPay }));
 vi.mock('@/pages/Settings/components/BackToSettings', () => ({ default: () => null }));
 
 type ApiMethod = keyof AiUsageApi;
@@ -442,6 +444,7 @@ beforeEach(() => {
   store.billingMode = 'ai_postpaid';
   store.billingModeError = false;
   store.payService = true;
+  store.canPay = true;
   store.toasts = [];
   navigate = null;
   effectReplay.active = false;
@@ -1425,10 +1428,10 @@ describe('actual AI billing pages and read ownership', () => {
   });
 
   it.each([
-    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on the Plan and usage page; waiting work resumes by itself.', link: 'Plan and usage' },
+    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on Plan and usage; waiting work resumes by itself.', link: 'Plan and usage' },
     { language: 'en' as const, payService: false, message: 'The wallet is empty. Ask Wassel to top up the wallet. Waiting work resumes by itself.', link: null },
-    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من صفحة الباقة؛ تستأنف الأعمال المنتظرة تلقائيًا.', link: 'الباقة والاستخدام' },
-    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تستأنف الأعمال المنتظرة تلقائيًا.', link: null },
+    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من الباقة والاستخدام؛ تُستأنف الأعمال المنتظرة تلقائيًا.', link: 'الباقة والاستخدام' },
+    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تُستأنف الأعمال المنتظرة تلقائيًا.', link: null },
   ])('shows wallet budget waits without ceiling controls in $language with payService=$payService', async ({ language, payService, message, link }) => {
     store.language = language;
     store.billingMode = 'wallet';
@@ -1439,7 +1442,7 @@ describe('actual AI billing pages and read ownership', () => {
       features: [{ ...feature('client_summary'), blocked: 'budget_reached', waiting: 1 }],
     }));
     await settle(page.fake.next('actions'), []);
-    expect(page.text()).toContain(message);
+    for (const part of (link ? message.split(link) : [message])) expect(page.text()).toContain(part.trim());
     expect(page.text()).not.toContain('raise the ceiling');
     expect(page.text()).not.toContain('رفع السقف');
     expect(page.hosts('input').some((node) => node.props.type === 'number')).toBe(false);
@@ -1450,6 +1453,51 @@ describe('actual AI billing pages and read ownership', () => {
     const planLinks = page.hosts('a').filter((node) => node.props.href === '/settings/plan');
     expect(planLinks).toHaveLength(link ? 2 : 0);
     if (link) expect(page.text()).toContain(link);
+  });
+
+  it('routes a low wallet (budget_tight) through the wallet wording, never the ceiling', async () => {
+    store.billingMode = 'wallet';
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      budget_state: 'tight', remaining_sar: 3, can_pay: true,
+      features: [
+        { ...feature('whatsapp_assistant'), blocked: 'budget_tight', waiting: 0 },
+        { ...feature('client_summary'), blocked: 'budget_tight', waiting: 2 },
+      ],
+    }));
+    await settle(page.fake.next('actions'), []);
+    expect(page.text()).toContain('Some AI work is waiting: the wallet balance is low');
+    expect(page.text()).toContain('The wallet balance is low. Top it up on');
+    expect(page.text()).toContain('; waiting work resumes by itself.');
+    expect(page.text()).toContain('Plan and usage');
+    expect(page.text()).not.toMatch(/ceiling/i);
+    expect(page.text()).not.toContain('Left this month');
+    expect(page.text()).not.toContain('too little is left this month');
+    expect(page.text()).toContain('Available in the wallet');
+  });
+
+  it('tells a person who cannot pay to ask an admin, with no top-up link', async () => {
+    store.billingMode = 'wallet';
+    store.canPay = false;
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({
+      budget_state: 'closed', remaining_sar: 0,
+      features: [{ ...feature('client_summary'), blocked: 'budget_reached', waiting: 1 }],
+    }));
+    await settle(page.fake.next('actions'), []);
+    expect(page.text()).toContain('The wallet is empty. Ask an admin to top it up. Waiting work resumes by itself.');
+    expect(page.hosts('a').filter((node) => node.props.href === '/settings/plan')).toHaveLength(0);
+  });
+
+  it('says when billing details cannot be read and retries on request', async () => {
+    store.billingModeError = true;
+    const page = await mount('usage');
+    await settle(page.fake.next('load'), usage({}));
+    await settle(page.fake.next('actions'), []);
+    expect(page.text()).toContain('Billing details could not be read, so the ceiling settings are hidden.');
+    store.billingModeError = false;
+    await page.click('Retry');
+    expect(page.text()).not.toContain('Billing details could not be read');
   });
 
   it('keeps postpaid ceiling controls and saves wallet alerts without changing a ceiling', async () => {

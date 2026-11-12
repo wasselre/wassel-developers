@@ -111,10 +111,10 @@ describe('the client summary when the AI budget refuses', () => {
   });
 
   it.each([
-    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on the Plan and usage page; waiting work resumes by itself.' },
+    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on Plan and usage; waiting work resumes by itself.' },
     { language: 'en' as const, payService: false, message: 'The wallet is empty. Ask Wassel to top up the wallet. Waiting work resumes by itself.' },
-    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من صفحة الباقة؛ تستأنف الأعمال المنتظرة تلقائيًا.' },
-    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تستأنف الأعمال المنتظرة تلقائيًا.' },
+    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من الباقة والاستخدام؛ تُستأنف الأعمال المنتظرة تلقائيًا.' },
+    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تُستأنف الأعمال المنتظرة تلقائيًا.' },
   ])('uses wallet wording in $language with payService=$payService', async ({ language, payService, message }) => {
     s.refuse = { reason: 'budget_reached', retryAt: null };
     s.billingMode = 'wallet';

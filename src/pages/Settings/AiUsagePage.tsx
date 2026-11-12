@@ -24,6 +24,7 @@ const SHARES = [25, 50, 80, 90, 100];
 const PAGE = 50;
 const DANGER_TEXT_STYLE = { color: '#8E2F22' };
 const DANGER_NOTICE_STYLE = { ...DANGER_TEXT_STYLE, backgroundColor: '#F6DED8', borderColor: 'rgba(107,66,38,0.14)' };
+const EARTH_TEXT_STYLE = { color: '#6B4226' };
 const PLAN_STATUS_STYLE = { color: '#302820', backgroundColor: '#E8D9C0' };
 const withVat = (v: number, vatPct: number) => Math.round(v * (1 + vatPct / 100) * 100) / 100;
 /** Pausing these hands work to people at once, so the page asks first. */
@@ -41,6 +42,8 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   const [month, setMonth] = useState<string | null>(null);
   const [cachedData, setData] = useState<AiUsage | null>(null);
   const [billingMode, setBillingMode] = useState<string | null>(null);
+  const [billingModeFailed, setBillingModeFailed] = useState(false);
+  const [billingModeTry, setBillingModeTry] = useState(0);
   const [dataScope, setDataScope] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [errorScope, setErrorScope] = useState<string | null>(null);
@@ -79,14 +82,17 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
   useEffect(() => {
     let active = true;
     void api.billingMode().then((mode) => {
-      if (active) setBillingMode(mode);
+      if (!active) return;
+      setBillingMode(mode);
+      setBillingModeFailed(false);
     }).catch((e: unknown) => {
       if (!active) return;
       reportAiReadError('billing mode', e);
       setBillingMode(null);
+      setBillingModeFailed(true);
     });
     return () => { active = false; };
-  }, [api]);
+  }, [api, billingModeTry]);
 
   // The confirmation takes the focus; afterwards it goes back to that feature's button.
   useEffect(() => {
@@ -334,8 +340,10 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
         ? <span style={DANGER_TEXT_STYLE}>{t('Paused by an admin', 'أوقفها أحد المشرفين')}</span>
         : <span style={DANGER_TEXT_STYLE}>{t('Paused', 'متوقفة')}: {pauseText(f.paused_reason, isAr, contact || undefined)}.</span>;
     }
-    if (wallet && f.blocked === 'budget_reached') return <span className="text-amber-800"><WalletBudgetNotice isAr={isAr} /></span>;
-    if (f.blocked && f.blocked !== 'feature_paused') return <span className="text-amber-800">{blockedText(f.blocked, isAr, f.key)}</span>;
+    if (wallet && (f.blocked === 'budget_reached' || f.blocked === 'budget_tight')) {
+      return <span style={EARTH_TEXT_STYLE}><WalletBudgetNotice isAr={isAr} low={f.blocked === 'budget_tight'} /></span>;
+    }
+    if (f.blocked && f.blocked !== 'feature_paused') return <span style={EARTH_TEXT_STYLE}>{blockedText(f.blocked, isAr, f.key)}</span>;
     if (data.is_current && f.calls === 0) return <span className="text-charcoal/70">{t('Not used this month', 'لم تُستخدم هذا الشهر')}</span>;
     return <span className="text-emerald-700">{t('On', 'تعمل')}</span>;
   };
@@ -395,13 +403,15 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       {(state === 'closed' || state === 'tight') && <div role="status" className={`rounded-xl border px-4 py-3 mb-4 text-sm ${state === 'closed' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
         <p className="font-bold">{wallet && state === 'closed'
           ? t('AI has paused: the wallet is empty', 'توقف الذكاء الاصطناعي: المحفظة فارغة')
+          : wallet
+            ? t('Some AI work is waiting: the wallet balance is low', 'بعض أعمال الذكاء الاصطناعي تنتظر: رصيد المحفظة منخفض')
           : !postpaid
             ? t('AI work is waiting for billing', 'أعمال الذكاء الاصطناعي تنتظر الفوترة')
             : state === 'closed'
               ? t('AI has paused: this month\'s ceiling is reached', 'توقف الذكاء الاصطناعي: بلغ الاستخدام سقف هذا الشهر')
               : t('AI is close to this month\'s ceiling: some tasks wait', 'اقترب استخدام الذكاء الاصطناعي من سقف هذا الشهر: بعض المهام تنتظر')}</p>
-        <p className="mt-1">{wallet && state === 'closed'
-          ? <WalletBudgetNotice isAr={isAr} />
+        <p className="mt-1">{wallet
+          ? <WalletBudgetNotice isAr={isAr} low={state !== 'closed'} />
           : !postpaid
             ? t('Some AI work is waiting. It resumes when billing allows it.', 'بعض أعمال الذكاء الاصطناعي تنتظر. تستأنف عندما تسمح الفوترة بذلك.')
             : state === 'closed'
@@ -428,12 +438,12 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
           <Figure label={t('Used', 'المستخدم')} value={money(data.used_sar)} strong wide />
           <Figure label={t('Included in the plan', 'المشمول في الباقة')} value={money(data.allowance_sar)} />
-          {data.is_current && <Figure label={t('Ceiling', 'السقف')} value={money(data.ceiling_sar)} note={ceilingNote}
+          {data.is_current && !wallet && <Figure label={t('Ceiling', 'السقف')} value={money(data.ceiling_sar)} note={ceilingNote}
             action={postpaid && data.can_manage && data.settings ? <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs font-bold text-copper underline underline-offset-2" aria-label={t('Change the ceiling', 'تعديل السقف')} onClick={raiseCeiling}>{t('Change', 'تعديل')}</button> : undefined} />}
-          {data.is_current && <Figure label={t('Left this month', 'المتبقي هذا الشهر')} value={money(data.remaining_sar)} />}
+          {data.is_current && <Figure label={wallet ? t('Available in the wallet', 'المتاح في المحفظة') : t('Left this month', 'المتبقي هذا الشهر')} value={money(data.remaining_sar)} />}
           {!data.is_current && <Figure label={t('Beyond the allowance', 'بعد المشمول')} value={money(data.over_sar)} />}
         </div>
-        {share !== null && <div className="mb-3">
+        {share !== null && !wallet && <div className="mb-3">
           <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(share)}
             aria-label={t('Share of the ceiling used', 'نسبة المستخدم من السقف')} className="h-2.5 rounded-full bg-sand/40 overflow-hidden">
             <div className={`h-full rounded-full ${state === 'closed' || share >= 100 ? 'bg-red-600' : state === 'tight' || share >= 80 ? 'bg-amber-500' : 'bg-copper'}`} style={{ width: `${share}%` }} />
@@ -460,7 +470,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
           {data.extra_sar > 0 && <li>{data.closed
             ? t(`Invoiced: ${money(data.extra_sar)}, plus ${data.vat_pct}% VAT.`, `المفوتر: ${money(data.extra_sar)}، تضاف إليه ضريبة القيمة المضافة ${data.vat_pct}٪.`)
             : t(`To be invoiced at month end so far: ${money(data.extra_sar)}, plus ${data.vat_pct}% VAT.`, `يُفوتر آخر الشهر حتى الآن: ${money(data.extra_sar)}، تضاف إليه ضريبة القيمة المضافة ${data.vat_pct}٪.`)}</li>}
-          {data.is_current && Number(data.max_extra_sar) > 0 && <li>{t(
+          {data.is_current && !wallet && Number(data.max_extra_sar) > 0 && <li>{t(
             `At most ${money(data.max_extra_sar)} beyond the allowance can be invoiced this month (${money(withVat(Number(data.max_extra_sar), data.vat_pct))} with VAT), based on the highest ceiling approved this month. Lowering the ceiling controls new work; running or late-reported calls can still settle up to that retained approval.`,
             `يمكن أن يُفوتَر هذا الشهر بحدٍّ أقصى ${money(data.max_extra_sar)} فوق المشمول (${money(withVat(Number(data.max_extra_sar), data.vat_pct))} مع ضريبة القيمة المضافة)، وفق أعلى سقف اعتُمد هذا الشهر. خفض السقف يحدّ من المهام الجديدة؛ أما المهام الجارية أو التي يتأخر تسجيل تكلفتها، فقد تُحتسب ضمن أعلى سقف اعتُمد هذا الشهر.`)}</li>}
           {data.absorbed_sar > 0 && <li>{t(`Not charged: ${money(data.absorbed_sar)} of AI actions that went past the approved ceiling.`,
@@ -487,7 +497,7 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
             <span className="text-sm whitespace-nowrap">{money(f.sar)}</span>
             <span className="text-xs flex flex-wrap items-center gap-x-3 gap-y-1">
               {featureState(f)}
-              {f.waiting > 0 && f.in_plan !== false && <span className="text-amber-800">{t(`In the queue: ${count(f.waiting)}`, `في قائمة الانتظار: ${count(f.waiting)}`)}</span>}
+              {f.waiting > 0 && f.in_plan !== false && <span style={EARTH_TEXT_STYLE}>{t(`In the queue: ${count(f.waiting)}`, `في قائمة الانتظار: ${count(f.waiting)}`)}</span>}
               {featureControl(f)}
             </span>
           </li>)}</ul>
@@ -535,8 +545,11 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       </Panel>
 
       <Panel title={t('Statements and invoices', 'الكشوف والفواتير')}
-        hint={t('Each month closes into a statement. Use beyond the allowance is paid from prepaid credit first; the rest is invoiced with VAT, up to the approved ceiling.',
-          'يُغلق كل شهر بكشف. يُدفع ما بعد المشمول من الرصيد المدفوع مسبقاً أولاً، ويُفوتر الباقي مع ضريبة القيمة المضافة حتى السقف المعتمد.')}>
+        hint={wallet
+          ? t('Each month closes into a statement. AI use beyond the included credit is paid from the wallet.',
+            'يُغلق كل شهر بكشف. يُدفع استخدام الذكاء الاصطناعي بعد الرصيد المشمول من المحفظة.')
+          : t('Each month closes into a statement. Use beyond the allowance is paid from prepaid credit first; the rest is invoiced with VAT, up to the approved ceiling.',
+            'يُغلق كل شهر بكشف. يُدفع ما بعد المشمول من الرصيد المدفوع مسبقاً أولاً، ويُفوتر الباقي مع ضريبة القيمة المضافة حتى السقف المعتمد.')}>
         {!data.months.length ? <Empty>{t('No months yet.', 'لا أشهر بعد.')}</Empty> : (
           <ul className="text-sm divide-y divide-sand/30">{data.months.map((m) => <li key={m.month} className="py-2 flex flex-wrap items-center justify-between gap-2">
             <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -563,6 +576,10 @@ export default function AiUsagePage({ api = aiUsageApi }: { api?: AiUsageApi }) 
       </Panel>
 
       {postpaid && data.can_pay && serviceOn('/api/ai-billing/pay') && <TopUp api={api} data={data} isAr={isAr} />}
+      {billingModeFailed && data.can_manage && <p role="status" className="text-sm mb-4" style={EARTH_TEXT_STYLE}>
+        {t('Billing details could not be read, so the ceiling settings are hidden.', 'تعذّرت قراءة بيانات الفوترة، لذلك أُخفيت إعدادات السقف.')}{' '}
+        <button type="button" className="font-bold underline underline-offset-2" onClick={() => setBillingModeTry((n) => n + 1)}>{t('Retry', 'أعد المحاولة')}</button>
+      </p>}
       {data.can_manage && data.is_current && data.settings && <CeilingAndAlerts api={api} data={data} isAr={isAr} billingMode={billingMode} onSaved={acceptMutation} inputRef={ceilingInput} />}
       {data.can_manage && !data.is_current && data.settings && <div id="ai-ceiling"><Panel title={postpaid ? t('Ceiling and alerts', 'السقف والتنبيهات') : t('Alerts', 'التنبيهات')}>
         <p className="text-xs text-charcoal/70 mb-4 leading-relaxed">{postpaid

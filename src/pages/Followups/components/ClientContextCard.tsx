@@ -141,9 +141,15 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
     .map((a) => (isAr ? a.name_ar || a.name_en : a.name_en || a.name_ar))
     .filter(Boolean).join(isAr ? '، ' : ', ')
     || (isAr ? 'مدير النظام في شركتك' : "your company's admin");
-  const waitingMessage = !waiting ? '' : waiting === 'budget_reached' && saved?.billing_mode === 'wallet'
-    ? <WalletBudgetNotice isAr={isAr} />
-    : waiting === 'budget_reached' || waiting === 'budget_tight'
+  const budgetWait = waiting === 'budget_reached' || waiting === 'budget_tight';
+  const billingMode = saved?.billing_mode;
+  const waitingMessage = !waiting ? '' : budgetWait && billingMode === 'wallet'
+    ? <WalletBudgetNotice isAr={isAr} low={waiting === 'budget_tight'} />
+    : budgetWait && billingMode && billingMode !== 'ai_postpaid'
+    ? (isAr
+      ? 'ينتظر هذا الملخص الفوترة، ويُحدَّث تلقائيًا عندما تسمح بذلك.'
+      : 'This summary is waiting for billing and updates by itself once billing allows it.')
+    : budgetWait
     ? (isAr
       ? `الذكاء الاصطناعي متوقف لبلوغ سقف هذا الشهر، فينتظر هذا الملخص. اطلب من ${adminNames} رفع السقف في استخدام الذكاء الاصطناعي، وسيُحدَّث الملخص تلقائيًا بعدها.`
       : `AI is paused for this month's ceiling, so this summary waits. Ask ${adminNames} to raise the ceiling in AI use; the summary updates by itself afterwards.`)
@@ -175,8 +181,9 @@ export default function ClientContextCard({ clientId, client, currentFollowupId,
       </div>
 
       {notInPlan && <p role="status" className="mb-2 inline-flex min-h-7 items-center rounded-full px-3 py-1 text-sm font-bold" style={{ color: '#302820', backgroundColor: '#E8D9C0' }}>
-        {planMessage}{!saved?.summary && fallback ? ` · ${fallback}` : ''}
+        {planMessage}
       </p>}
+      {notInPlan && !saved?.summary && fallback && <p className="mb-2 text-sm" style={{ color: '#6B4226' }}>{fallback}</p>}
 
       {notInPlan && !saved?.summary ? null : saved?.summary ? (
         <>

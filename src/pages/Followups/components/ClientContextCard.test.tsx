@@ -7,6 +7,7 @@ import type { SavedClientSummary } from '@/lib/clientSummary/client';
 const state = vi.hoisted(() => ({
   language: 'en' as 'en' | 'ar',
   payService: false,
+  canPay: true,
   poll: vi.fn(),
 }));
 
@@ -14,6 +15,7 @@ vi.mock('@/stores/appStore', () => ({
   useAppStore: <T,>(selector: (value: { language: 'en' | 'ar'; models: never[] }) => T): T => selector({ language: state.language, models: [] }),
 }));
 vi.mock('@/lib/services', () => ({ serviceOn: (path: string) => path === '/api/billing/pay' && state.payService }));
+vi.mock('@/lib/access/useAccess', () => ({ useCan: () => (state.canPay ? 'all' : 'none'), useHas: () => state.canPay }));
 vi.mock('@/lib/clientSummary/poll', () => ({ startClientSummaryPolling: state.poll }));
 vi.mock('@/components/ui/Modal', () => ({ default: () => null }));
 vi.mock('./TimelinePanel', () => ({ default: () => null }));
@@ -57,6 +59,7 @@ async function mount(summary: SavedClientSummary): Promise<{ renderer: ReactTest
 beforeEach(() => {
   state.language = 'en';
   state.payService = false;
+  state.canPay = true;
   state.poll.mockReset();
   state.poll.mockReturnValue(() => undefined);
 });
@@ -93,6 +96,9 @@ describe('client summary edition availability', () => {
     });
     expect(text(renderer)).toContain('ليست ضمن باقتك. اطلب من أحد المشرفين.');
     expect(text(renderer)).not.toContain('support@example.test');
+    const chip = renderer.root.findAll((node) => node.type === 'p' && node.props.role === 'status')
+      .find((node) => JSON.stringify(node.props.style ?? {}).includes('#E8D9C0'));
+    expect(chip && JSON.stringify(chip.props.children)).not.toContain('·');
     expect(text(renderer)).not.toContain('تحديث');
     expect(text(renderer)).not.toContain('إعادة المحاولة');
     expect(state.poll).not.toHaveBeenCalled();
@@ -108,15 +114,15 @@ describe('client summary edition availability', () => {
 
 describe('client summary wallet budget', () => {
   it.each([
-    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on the Plan and usage page; waiting work resumes by itself.', link: 'Plan and usage' },
+    { language: 'en' as const, payService: true, message: 'The wallet is empty. Top it up on Plan and usage; waiting work resumes by itself.', link: 'Plan and usage' },
     { language: 'en' as const, payService: false, message: 'The wallet is empty. Ask Wassel to top up the wallet. Waiting work resumes by itself.', link: null },
-    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من صفحة الباقة؛ تستأنف الأعمال المنتظرة تلقائيًا.', link: 'الباقة والاستخدام' },
-    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تستأنف الأعمال المنتظرة تلقائيًا.', link: null },
+    { language: 'ar' as const, payService: true, message: 'المحفظة فارغة. اشحنها من الباقة والاستخدام؛ تُستأنف الأعمال المنتظرة تلقائيًا.', link: 'الباقة والاستخدام' },
+    { language: 'ar' as const, payService: false, message: 'المحفظة فارغة. اطلب من وصل شحن المحفظة. تُستأنف الأعمال المنتظرة تلقائيًا.', link: null },
   ])('shows wallet waiting work in $language with payService=$payService', async ({ language, payService, message, link }) => {
     state.language = language;
     state.payService = payService;
     const { renderer } = await mount({ ...baseSummary, pending: true, waiting_for: 'budget_reached', billing_mode: 'wallet' });
-    expect(text(renderer)).toContain(message);
+    for (const part of (link ? message.split(link) : [message])) expect(text(renderer)).toContain(part.trim());
     expect(text(renderer)).not.toContain('raise the ceiling');
     expect(text(renderer)).not.toContain('رفع السقف');
     const planLink = renderer.root.findAll((node) => node.type === 'a' && node.props.href === '/settings/plan');
@@ -126,6 +132,25 @@ describe('client summary wallet budget', () => {
     } else {
       expect(planLink).toHaveLength(0);
     }
+    await act(async () => renderer.unmount());
+  });
+
+  it('shows the low-wallet wording for budget_tight and never mentions the ceiling', async () => {
+    state.payService = true;
+    const { renderer } = await mount({ ...baseSummary, pending: true, waiting_for: 'budget_tight', billing_mode: 'wallet' });
+    expect(text(renderer)).toContain('The wallet balance is low. Top it up on');
+    expect(text(renderer)).toContain('; waiting work resumes by itself.');
+    expect(text(renderer)).toContain('Plan and usage');
+    expect(text(renderer)).not.toMatch(/ceiling/i);
+    await act(async () => renderer.unmount());
+  });
+
+  it('tells a sales employee who cannot pay to ask an admin', async () => {
+    state.payService = true;
+    state.canPay = false;
+    const { renderer } = await mount({ ...baseSummary, pending: true, waiting_for: 'budget_reached', billing_mode: 'wallet' });
+    expect(text(renderer)).toContain('The wallet is empty. Ask an admin to top it up. Waiting work resumes by itself.');
+    expect(renderer.root.findAll((node) => node.type === 'a' && node.props.href === '/settings/plan')).toHaveLength(0);
     await act(async () => renderer.unmount());
   });
 

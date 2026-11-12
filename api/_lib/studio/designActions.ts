@@ -15,6 +15,7 @@ import type { Need } from '../workspaceAccess.js';
 import { studioDesigner } from '../../../config/runtimeBindings.js';
 import { cleanDesignSettings, FORMAT_KEYS, type FormatKey } from '../../../src/lib/studioDesigner/core/index.js';
 import { FILES_BUCKET } from '../filesBucket.js';
+import { NOT_IN_PLAN } from '../../../src/lib/aiPlanText.js';
 import { Refused, type StudioCtx, type StudioReply } from './actions.js';
 
 const ok = (body: unknown, status = 200): StudioReply => ({ status, body });
@@ -52,7 +53,7 @@ export async function designerInPlan(svc: SupabaseClient): Promise<boolean> {
   return (r.data as Record<string, unknown> | null)?.image_design === true;
 }
 
-export const notInPlan = () => new Refused(409, 'not_in_plan', 'ليست ضمن باقتك. تواصل مع وصل.', 'Not in your plan. Ask Wassel.');
+export const notInPlan = () => new Refused(409, 'not_in_plan', NOT_IN_PLAN.ar, NOT_IN_PLAN.en);
 
 /** Nothing is queued that nothing would run: the person is told now, not after a wait. */
 async function requireDesignerOn(svc: SupabaseClient): Promise<void> {

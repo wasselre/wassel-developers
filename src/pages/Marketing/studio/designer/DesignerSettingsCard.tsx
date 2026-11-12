@@ -1,4 +1,6 @@
 import { useHas } from "@/lib/access/useAccess";
+import { DESIGNER_WORKER_NOTE } from "@/lib/aiPlanText";
+import { featurePlanText } from "@/lib/aiUsage/client";
 import { useDesignerApi } from "@/lib/studioDesigner/client";
 import { ErrorNotice, Status, useStudio } from "../../StudioWorkspace";
 import { Field } from "../../StudioForms";
@@ -33,8 +35,8 @@ export function DesignerSettingsCard() {
       </div>
       <ErrorNotice error={setup.error} />
       {notInPlan
-        ? <p className="app-sidebar-note">{s.text("ليست ضمن باقتك. تواصل مع وصل.", "Not in your plan. Ask Wassel.")}</p>
-        : <p className="app-sidebar-note">{s.text("ما يستخدمه المصمم من الذكاء الاصطناعي يظهر في «استخدام الذكاء الاصطناعي» تحت «تصميم الصور». لا يبدأ المصمم حتى يُفعَّل هنا، وبعد أن تُعدّ وصل عامل الذكاء الاصطناعي لهذه الشركة (يعمل وحده حين يكون هناك عمل).", "What the designer uses shows on AI use, under Image design. The designer starts only when it is on here, once Wassel has set up this company's AI worker (it starts by itself when there is work).")}</p>}
+        ? <p className="app-sidebar-note">{featurePlanText(false, s.ar, canAi)}</p>
+        : <p className="app-sidebar-note">{s.text(DESIGNER_WORKER_NOTE.ar, DESIGNER_WORKER_NOTE.en)}</p>}
       {d && !notInPlan && (
         <div className="app-fields">
           <Field full label={s.text("التشغيل", "Switch")}>

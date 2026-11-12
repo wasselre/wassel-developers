@@ -351,11 +351,34 @@ export interface MoneyFieldProps extends Omit<TextFieldProps, 'value' | 'onChang
   validate?: (value: number | null) => string | undefined;
 }
 
-/** Digits typed for an amount: Arabic-Indic digits become Latin, and anything after a decimal mark is dropped (R1-04). */
+const DECIMAL_MARK = /[.\u066B]/;
+/** "1.340.000": dots that each start a group of exactly three digits, at least twice, are thousands separators (O-6). */
+const DOTTED_THOUSANDS = /^\s*\d{1,3}(?:\.\d{3}){2,}\s*$/;
+
+function withoutDottedThousands(raw: string) {
+  const latin = latinDigits(raw);
+  return DOTTED_THOUSANDS.test(latin) ? latin.replace(/\./g, '') : latin;
+}
+
+/**
+ * Digits typed for an amount: Arabic-Indic digits become Latin, dotted thousands ("1.340.000") are read as
+ * separators, and anything after a decimal mark is dropped (R1-04).
+ */
 export function moneyDigits(raw: string) {
-  const whole = latinDigits(raw).split(/[.\u066B]/)[0] ?? '';
+  const whole = withoutDottedThousands(raw).split(DECIMAL_MARK)[0] ?? '';
   return whole.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 12);
 }
+
+/** The decimal mark the person typed ('.' or '٫'), or null when the amount has none. */
+export function moneyDecimalMark(raw: string) {
+  const match = DECIMAL_MARK.exec(withoutDottedThousands(raw));
+  return match ? match[0] : null;
+}
+
+const MONEY_TEXT = {
+  ar: { currency: 'ريال', wholeOnly: 'المبلغ بالريال دون كسور' },
+  en: { currency: 'SAR', wholeOnly: 'Whole riyals only' },
+} as const;
 
 function caretAfterDigits(formatted: string, digits: number) {
   if (digits <= 0) return 0;
@@ -367,20 +390,28 @@ function caretAfterDigits(formatted: string, digits: number) {
   return formatted.length;
 }
 
-export function MoneyField({ value, onChange, validate, ...props }: MoneyFieldProps) {
+/**
+ * An amount in whole riyals. Once a decimal mark is typed it stays in the box and the digits after it are ignored,
+ * with a hint saying the amount is whole riyals, until the mark is deleted (R1-04); the digits never join the whole
+ * number.
+ */
+export function MoneyField({ value, onChange, validate, hint, ...props }: MoneyFieldProps) {
   const language = useStandardLanguage();
+  const text = MONEY_TEXT[language];
   const input = useRef<HTMLInputElement>(null);
-  const caret = useRef<number | null>(null);
+  const caret = useRef<number | 'end' | null>(null);
   const [edit, setEdit] = useState(0);
-  const formatted = value === null ? '' : number(value, 0);
+  const [mark, setMark] = useState<string | null>(null);
+  const formatted = `${value === null ? '' : number(value, 0)}${mark ?? ''}`;
 
   // Separators are rewritten after each key; the caret goes back after the same number of digits (UI-B3-03).
+  // With a decimal mark it stays at the end, so a further digit can never land in the whole number.
   useLayoutEffect(() => {
     const digits = caret.current;
     caret.current = null;
     const element = input.current;
     if (digits === null || !element || document.activeElement !== element) return;
-    const position = caretAfterDigits(formatted, digits);
+    const position = digits === 'end' ? formatted.length : caretAfterDigits(formatted, digits);
     element.setSelectionRange(position, position);
   }, [edit, formatted]);
 
@@ -391,17 +422,21 @@ export function MoneyField({ value, onChange, validate, ...props }: MoneyFieldPr
       type="text"
       inputMode="numeric"
       dir="ltr"
-      suffix={language === 'ar' ? 'ريال' : 'SAR'}
+      suffix={text.currency}
       value={formatted}
+      hint={mark ? text.wholeOnly : hint}
       support={value !== null ? amountInWords(value, language) : undefined}
-      validate={validate ? (text) => validate(text ? Number(moneyDigits(text)) : null) : undefined}
+      validate={validate ? (typed) => validate(moneyDigits(typed) ? Number(moneyDigits(typed)) : null) : undefined}
       onChange={(raw, event) => {
         const digits = moneyDigits(raw);
+        const typedMark = moneyDecimalMark(raw);
         const at = event?.target.selectionStart;
-        if (typeof at === 'number') {
+        if (typedMark) caret.current = 'end';
+        else if (typeof at === 'number') {
           const before = moneyDigits(raw.slice(0, at)).length;
           caret.current = Math.min(before, digits.length);
         }
+        setMark(typedMark);
         setEdit((count) => count + 1);
         onChange(digits ? Number(digits) : null);
       }}

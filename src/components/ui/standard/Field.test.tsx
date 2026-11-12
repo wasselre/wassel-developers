@@ -126,6 +126,51 @@ describe('PhoneField and MoneyField', () => {
     expect(onChange).toHaveBeenLastCalledWith(1340000);
   });
 
+  it('ignores digits typed after a decimal mark, key by key, and says the amount is whole riyals (R1-04)', () => {
+    vi.stubGlobal('document', { activeElement: null });
+    let latest: number | null = null;
+    function Budget() {
+      const [value, setValue] = useState<number | null>(null);
+      latest = value;
+      return <MoneyField label="الميزانية" value={value} onChange={setValue} />;
+    }
+    const type = (keys: string) => {
+      act(() => { renderer = create(<Budget />); });
+      for (const key of keys) {
+        const box = renderer!.root.findByType('input');
+        const next = `${box.props.value}${key}`;
+        act(() => box.props.onChange({ target: { value: next, selectionStart: next.length } }));
+      }
+      const result = { value: latest, shown: renderer!.root.findByType('input').props.value as string, text: JSON.stringify(renderer!.toJSON()) };
+      act(() => renderer!.unmount());
+      renderer = null;
+      return result;
+    };
+    const big = type('1340000.50');
+    expect(big.value).toBe(1340000);
+    expect(big.shown).toBe('1,340,000.');
+    expect(big.text).toContain('المبلغ بالريال دون كسور');
+    expect(type('2500.5').value).toBe(2500);
+    const arabic = type('٢٥٠٠٫٥');
+    expect(arabic.value).toBe(2500);
+    expect(arabic.shown).toBe('2,500٫');
+
+    // Deleting the mark lets digits count again.
+    act(() => { renderer = create(<Budget />); });
+    const box = () => renderer!.root.findByType('input');
+    act(() => box().props.onChange({ target: { value: '25.', selectionStart: 3 } }));
+    act(() => box().props.onChange({ target: { value: '25', selectionStart: 2 } }));
+    expect(JSON.stringify(renderer!.toJSON())).not.toContain('المبلغ بالريال دون كسور');
+    act(() => box().props.onChange({ target: { value: '250', selectionStart: 3 } }));
+    expect(latest).toBe(250);
+  });
+
+  it('reads dotted thousands as separators (O-6)', () => {
+    expect(moneyDigits('1.340.000')).toBe('1340000');
+    expect(moneyDigits('1.340')).toBe('1');
+    expect(moneyDigits('1.340.00')).toBe('1');
+  });
+
   it('puts the caret back after the same digits when typing mid-number (UI-B3-03)', () => {
     const element = { setSelectionRange: vi.fn() };
     vi.stubGlobal('document', { activeElement: element });

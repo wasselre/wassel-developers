@@ -584,7 +584,17 @@ async function checkFormPage(page, state) {
   await money.pressSequentially('55');
   if (await money.inputValue() !== '134,055,000') throw new Error(`${state}: typing mid-number moved the caret (${await money.inputValue()})`);
   await money.fill('1,340,000.50');
-  if (await money.inputValue() !== '1,340,000') throw new Error(`${state}: a decimal fraction changed the amount (${await money.inputValue()})`);
+  if (await money.inputValue() !== '1,340,000.') throw new Error(`${state}: a pasted decimal fraction changed the amount (${await money.inputValue()})`);
+  // Key by key, the digits after a decimal mark are ignored and a hint says the amount is whole riyals (R1-04).
+  const moneyField = money.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " standard-field ")][1]');
+  for (const [keys, shown] of [['1340000.50', '1,340,000.'], ['2500.5', '2,500.'], ['٢٥٠٠٫٥', '2,500٫']]) {
+    await money.fill('');
+    await money.pressSequentially(keys);
+    if (await money.inputValue() !== shown) throw new Error(`${state}: typing ${keys} gave ${await money.inputValue()}, expected ${shown}`);
+    if (!(await moneyField.textContent()).includes('المبلغ بالريال دون كسور')) throw new Error(`${state}: typing ${keys} shows no whole-riyals hint`);
+  }
+  await money.press('Backspace');
+  if ((await moneyField.textContent()).includes('المبلغ بالريال دون كسور')) throw new Error(`${state}: the whole-riyals hint stayed after the mark was deleted`);
   await money.fill('٢٥٠٠٠٠٠');
   if (await money.inputValue() !== '2,500,000') throw new Error(`${state}: money did not group Arabic-Indic input`);
   await page.getByText('مليونان وخمسمائة ألف ريال', { exact: true }).waitFor({ state: 'visible' });

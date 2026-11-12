@@ -122,6 +122,9 @@ DECLARE
   v_order public.wa_line_service_orders;
   v_step jsonb;
   v_index integer;
+  v_expected text[];
+  v_previous text;
+  v_ready boolean;
 BEGIN
   IF control_private.can('whatsapp.ops.lines') IS NOT TRUE THEN
     RAISE EXCEPTION 'Permission required: set up WhatsApp lines' USING ERRCODE = 'WS403';
@@ -131,10 +134,57 @@ BEGIN
   END IF;
   SELECT * INTO v_order FROM public.wa_line_service_orders WHERE id = p_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Line order not found' USING ERRCODE = 'WS404'; END IF;
-  SELECT value, ordinality - 1 INTO v_step, v_index
+  IF v_order.state IN ('live', 'cancelled', 'number_banned') THEN
+    RAISE EXCEPTION 'A closed line order cannot change checklist steps' USING ERRCODE = 'WS409';
+  END IF;
+  SELECT value, (ordinality - 1)::integer INTO v_step, v_index
     FROM jsonb_array_elements(v_order.checklist) WITH ORDINALITY
    WHERE value ->> 'name' = p_step;
   IF v_step IS NULL THEN RAISE EXCEPTION 'Unknown checklist step' USING ERRCODE = 'WS422'; END IF;
+  IF coalesce(v_step ->> 'status', 'pending') <> 'pending' THEN
+    RAISE EXCEPTION 'Checklist step is already done' USING ERRCODE = 'WS409';
+  END IF;
+  v_expected := CASE p_step
+    WHEN 'reserve_phone' THEN ARRAY['ordered', 'needs_help']
+    WHEN 'power_on' THEN ARRAY['phone_ready', 'needs_help']
+    WHEN 'enter_number' THEN ARRAY['phone_ready', 'needs_help']
+    WHEN 'wait_for_code' THEN ARRAY['number_sent', 'needs_help']
+    WHEN 'type_code' THEN ARRAY['waiting_for_code', 'code_checking', 'needs_help']
+    WHEN 'type_pin' THEN ARRAY['pin_needed', 'needs_help']
+    WHEN 'set_profile' THEN ARRAY['registered', 'needs_help']
+    WHEN 'open_linked_devices' THEN ARRAY['registered', 'needs_help']
+    WHEN 'type_gateway_pairing_code' THEN ARRAY['linking', 'needs_help']
+    WHEN 'confirm_number' THEN ARRAY['checking_number', 'needs_help']
+    WHEN 'report_pin_needed' THEN ARRAY['code_checking']
+    WHEN 'report_wrong_code' THEN ARRAY['code_checking']
+    WHEN 'report_code_expired' THEN ARRAY['waiting_for_code', 'code_checking', 'pin_needed']
+    WHEN 'report_number_banned' THEN ARRAY['ordered', 'phone_ready', 'number_sent', 'waiting_for_code', 'code_checking', 'pin_needed', 'registered', 'linking', 'checking_number', 'wrong_code', 'code_expired', 'needs_help']
+    WHEN 'report_needs_help' THEN ARRAY['ordered', 'phone_ready', 'number_sent', 'waiting_for_code', 'code_checking', 'pin_needed', 'registered', 'linking', 'checking_number', 'wrong_code', 'code_expired']
+    ELSE NULL END;
+  IF v_expected IS NULL OR NOT v_order.state = ANY(v_expected) THEN
+    RAISE EXCEPTION 'Checklist step is out of sequence for state %', v_order.state USING ERRCODE = 'WS409';
+  END IF;
+  v_previous := CASE p_step
+    WHEN 'power_on' THEN 'reserve_phone'
+    WHEN 'enter_number' THEN 'power_on'
+    WHEN 'wait_for_code' THEN 'enter_number'
+    WHEN 'type_code' THEN 'wait_for_code'
+    WHEN 'type_pin' THEN 'wait_for_code'
+    WHEN 'set_profile' THEN 'type_code'
+    WHEN 'open_linked_devices' THEN 'set_profile'
+    WHEN 'type_gateway_pairing_code' THEN 'open_linked_devices'
+    WHEN 'confirm_number' THEN 'type_gateway_pairing_code'
+    ELSE NULL END;
+  IF v_previous IS NOT NULL THEN
+    IF p_step = 'set_profile' THEN
+      SELECT coalesce(bool_or(value ->> 'name' IN ('type_code', 'type_pin') AND value ->> 'status' = 'done'), false)
+        INTO v_ready FROM jsonb_array_elements(v_order.checklist);
+    ELSE
+      SELECT coalesce(bool_or(value ->> 'name' = v_previous AND value ->> 'status' = 'done'), false)
+        INTO v_ready FROM jsonb_array_elements(v_order.checklist);
+    END IF;
+    IF NOT v_ready THEN RAISE EXCEPTION 'Complete the previous checklist step first' USING ERRCODE = 'WS409'; END IF;
+  END IF;
   UPDATE public.wa_line_service_orders
      SET checklist = jsonb_set(checklist, ARRAY[v_index::text],
            v_step || jsonb_build_object('status', 'done', 'done_at', now(), 'actor', p_actor), false),
@@ -143,7 +193,7 @@ BEGIN
   RETURNING * INTO v_order;
   INSERT INTO public.wa_line_service_events(order_id, event_id, direction, kind, state, detail)
   VALUES (p_id, 'ops:' || gen_random_uuid()::text, 'internal', 'checklist_step', v_order.state,
-          jsonb_build_object('step', p_step, 'actor', p_actor));
+          jsonb_build_object('step', p_step, 'actor', p_actor, 'outcome', v_step ->> 'targetState'));
   RETURN to_jsonb(v_order);
 END $$;
 

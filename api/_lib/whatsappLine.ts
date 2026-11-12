@@ -65,6 +65,14 @@ export async function isNewContactSendBlocked(svc: SupabaseClient, session: stri
   return data === true;
 }
 
+export async function newContactSendRestriction(svc: SupabaseClient, session: string, chatWid: string): Promise<{ restricted_until: string | null } | null> {
+  const { data, error } = await svc.rpc('app_whatsapp_new_contact_send_restriction', { p_session: session, p_chat_wid: chatWid });
+  if (error) throw new HaberchatError(503, `WhatsApp restriction state is unavailable: ${error.message}`);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const until = (data as { restricted_until?: unknown }).restricted_until;
+  return { restricted_until: typeof until === 'string' ? until : null };
+}
+
 /**
  * Does this refusal from the gateway mean the line is down, rather than the message being bad?
  * WAHA answers a send on a dead line with a 422 naming the session's status:

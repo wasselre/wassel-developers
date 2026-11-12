@@ -68,8 +68,21 @@ BEGIN
   END IF;
   IF p_phone_number_id !~ '^[0-9]{5,30}$' OR p_waba_id !~ '^[0-9]{5,30}$'
      OR p_business_id !~ '^[0-9]{5,30}$' THEN RAISE EXCEPTION 'Meta signup ids are invalid' USING ERRCODE = 'WS422'; END IF;
-  IF EXISTS (SELECT 1 FROM public.app_whatsapp_cloud_lines WHERE phone_number_id = p_phone_number_id) THEN
-    RAISE EXCEPTION 'This Meta number is already another line' USING ERRCODE = 'WS409';
+  SELECT * INTO v_line FROM public.app_whatsapp_cloud_lines WHERE phone_number_id = p_phone_number_id FOR UPDATE;
+  IF FOUND THEN
+    IF v_line.waba_id <> p_waba_id OR v_line.signup_state <> 'failed' THEN
+      RAISE EXCEPTION 'This Meta number is already another line' USING ERRCODE = 'WS409';
+    END IF;
+    v_id := v_line.id;
+    v_session := v_line.session_name;
+    UPDATE public.app_whatsapp_cloud_lines SET business_id = p_business_id, coexistence = p_coexistence,
+      signup_state = 'exchanging', signup_error = NULL, signup_at = now(), updated_at = now()
+     WHERE id = v_id RETURNING * INTO v_line;
+    UPDATE public.app_whatsapp_connections SET pairing_enabled = true, inbound_enabled = false,
+      version = version + 1, updated_at = now() WHERE session_name = v_session;
+    RETURN jsonb_build_object('id', v_line.id, 'session_name', v_line.session_name,
+      'phone_number_id', v_line.phone_number_id, 'waba_id', v_line.waba_id,
+      'business_id', v_line.business_id, 'coexistence', v_line.coexistence, 'signup_state', v_line.signup_state);
   END IF;
   v_session := 'app_official_' || left(replace(v_id::text, '-', ''), 12);
   INSERT INTO public.app_whatsapp_connections(session_name, expected_phone, purpose, label_ar, label_en,
@@ -149,7 +162,8 @@ BEGIN
    WHERE id = p_line;
   IF NOT FOUND THEN RAISE EXCEPTION 'Unknown official line'; END IF;
   IF p_state = 'failed' THEN
-    UPDATE public.app_whatsapp_connections c SET inbound_enabled = false, updated_at = now()
+    UPDATE public.app_whatsapp_connections c SET pairing_enabled = false, inbound_enabled = false,
+      version = version + 1, updated_at = now()
       FROM public.app_whatsapp_cloud_lines l WHERE l.id = p_line AND c.session_name = l.session_name;
   END IF;
 END $$;

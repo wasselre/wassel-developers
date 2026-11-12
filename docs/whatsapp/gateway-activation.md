@@ -130,9 +130,15 @@ node scripts/whatsapp-gateway/provision.mjs --plan <local-plan> --phase host --a
 
 The plan allows only Doha regions `me-central1` and `me-central2`, a zone in the
 selected region, `e2-small` or `e2-medium`, and a gateway ID such as `gw-01`.
-Snapshots use the same region. The private plan may add `budgetAlertEmail`; when
-present, the project phase creates a budget with spend and forecast alert
-thresholds. This is notification only, not a spending cap. Applying requires the
+Snapshots use the same region. Wassel creates an email Cloud Monitoring
+notification channel once, in the console or with
+`gcloud beta monitoring channels create --display-name="Budget owner" --type=email --channel-labels=email_address=ADDRESS`,
+then reads its full resource name. The private plan may add one to five of those
+existing names as `budgetNotificationChannels`; the provisioner does not create
+channels. When present, the project phase creates a monthly, project-filtered
+budget with spend and forecast alert thresholds using the GA
+`--notifications-rule-monitoring-notification-channels` flag. This is notification
+only, not a spending cap. Applying requires the
 release lock owned by this exact worktree and branch. The host phase checks the
 project labels and refuses an existing VM. The bundle must be absolute and
 outside the checkout.
@@ -237,7 +243,7 @@ application tests, synthetic local database checks, session-tool tests, worker
 typecheck and dependency audits. The application tests cover pairing deadlines,
 webhook configuration, role/capability gates, registered phone selection, wrong
 identity, working-session preservation and provider error privacy.
-`node --test scripts/whatsapp-gateway/test.mjs infra/whatsapp/tenancy.test.mjs`
+`node --test control/whatsapp/test/*.node.mjs infra/whatsapp/tenancy.node.mjs scripts/whatsapp-gateway/test.mjs`
 adds 26 focused plan, provisioner, upgrade and tenant-relay tests. UI screenshots
 use the actual bilingual help component with **DEMO-CODE**, not a real linked
 session. Hosting observations are listed above; application integration and live

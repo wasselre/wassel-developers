@@ -131,7 +131,7 @@ test('pre-existing values win and absent fleet configuration is skipped by name'
 test('the setup check replays without tables and completes only for a real active line', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
-  const migration = readFileSync(new URL('../../../supabase/migrations/20261112400900_whatsapp_setup_item.sql', import.meta.url), 'utf8');
+  const migration = readFileSync(new URL('../../../supabase/migrations/20261112700900_whatsapp_setup_item.sql', import.meta.url), 'utf8');
   await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE SCHEMA app_private;');
   await db.exec(migration);
   assert.equal((await db.query('SELECT app_private.setup_check_whatsapp_line() AS done')).rows[0].done, false);

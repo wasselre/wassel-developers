@@ -1,6 +1,10 @@
 import { jsonError, jsonOk } from './auth.js';
 import { makeServiceClient } from './serviceClient.js';
 import { isWhatsAppLineOrderState } from '../../src/lib/whatsappLineOrders/types.js';
+import { lineOrderPairingCode } from './whatsappLineOrderPairing.js';
+import { WhatsAppSetupError } from './whatsappConnection.js';
+import { WahaError } from './whatsappGateway.js';
+import { tenantPrefix } from './whatsappTenant.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_CALLBACK_BODY = 16_384;
@@ -49,6 +53,17 @@ export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Res
   const eventId = typeof input.event_id === 'string' ? input.event_id.trim() : '';
   const orderId = typeof input.order_id === 'string' ? input.order_id : '';
   const detail = input.detail ?? {};
+  if (input.action === 'request_pairing_code') {
+    if (!eventId || eventId.length > 200 || !UUID.test(orderId)) return jsonError(400, 'Invalid pairing-code request.');
+    try {
+      const code = await lineOrderPairingCode(orderId);
+      return Response.json(code, { headers: { 'Cache-Control': 'no-store' } });
+    } catch (error) {
+      if (error instanceof WhatsAppSetupError) return Response.json({ error: error.message, code: error.code }, { status: error.status });
+      if (error instanceof WahaError) return jsonError(error.status === 401 ? 502 : error.status, error.message);
+      return jsonError(500, 'The gateway pairing code could not be requested.');
+    }
+  }
   if (!eventId || eventId.length > 200 || !UUID.test(orderId) || !isWhatsAppLineOrderState(input.state)) return jsonError(400, 'Invalid callback event.');
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return jsonError(400, 'detail must be an object.');
   const service = makeServiceClient('api:whatsapp-line-order-callback');
@@ -57,7 +72,9 @@ export async function handleWhatsAppLineOrderCallback(req: Request): Promise<Res
     p_order: orderId,
     p_state: input.state,
     p_event_id: eventId,
-    p_detail: detail,
+    p_detail: input.state === 'registered' || input.state === 'linking'
+      ? { ...detail, session_prefix: tenantPrefix() }
+      : detail,
   });
   if (error) {
     const status = error.code === 'WS404' ? 404 : error.code === 'WS422' ? 422 : error.code === 'WS409' ? 409 : 500;

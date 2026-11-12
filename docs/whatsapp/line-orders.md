@@ -1,6 +1,6 @@
 # Add a WhatsApp line: orders, billing and usage
 
-This is the line-order path in Settings → WhatsApp → **Add a line**. It covers new line orders; the existing connection and activation screens still own pairing and activating a registered line. Migrations `20261112400000_whatsapp_line_orders.sql` and `20261112400100_whatsapp_usage.sql` add the company-database tables and functions.
+This is the line-order path in Settings → WhatsApp → **Add a line**. It covers new line orders; the existing connection and activation screens still own pairing and activating a registered line. Migrations `20261112700000_whatsapp_line_orders.sql` and `20261112700100_whatsapp_usage.sql` add the company-database tables and functions.
 
 The first version is **person-assisted**. Code switches allow the order API and its signed callback, but each company's `app_whatsapp_line_service_settings.ordering_enabled` starts as `false`. Wassel enables ordering only after provisioning that company. If the line service has no server URL or key, an order is still created and moves straight to `needs_help`; a Wassel person finishes the setup and contacts the customer.
 
@@ -99,7 +99,7 @@ The company service-settings row also carries the owner-approved defaults for ne
 
 A dry run prints only the variable names that would be considered. Existing values always win. This step deliberately does **not** register a gateway tenant: the first Wassel-line order performs that registration so a company with no line has no idle tenant (W1.4).
 
-The optional first-run item is `whatsapp_line`, in the Technical workspace at sort order 40. Its browser registration handoff is `docs/whatsapp/onboarding-item.ts.txt`; it opens `/settings/whatsapp` and is gated by the `whatsapp_line` module and `/api/whatsapp/line-order` service. Migration `20261112400900_whatsapp_setup_item.sql` completes the item only from real evidence: an active, paired `app_whatsapp_connections` row, including an active official line joined to `app_whatsapp_cloud_lines`. A draft, an inactive line, or a line whose paired number does not match its registered number does not complete it.
+The optional first-run item is `whatsapp_line`, in the Technical workspace at sort order 40. Its browser registration handoff is `docs/whatsapp/onboarding-item.ts.txt`; it opens `/settings/whatsapp` and is gated by the `whatsapp_line` module and `/api/whatsapp/line-order` service. Migration `20261112700900_whatsapp_setup_item.sql` completes the item only from real evidence: an active, paired `app_whatsapp_connections` row, including an active official line joined to `app_whatsapp_cloud_lines`. A draft, an inactive line, or a line whose paired number does not match its registered number does not complete it.
 
 ## Checks
 

@@ -15,10 +15,15 @@ const steps = [
   ['open_linked_devices', 'Open Linked devices and start pairing', 'linking', true],
   ['type_gateway_pairing_code', 'Type the gateway pairing code', 'checking_number', true],
   ['confirm_number', 'Confirm the gateway reports the customer number', 'live', true],
+  ['report_pin_needed', 'Report that WhatsApp needs the two-step PIN', 'pin_needed', false, 'outcome'],
+  ['report_wrong_code', 'Report that WhatsApp refused the code', 'wrong_code', false, 'outcome'],
+  ['report_code_expired', 'Report that the code expired', 'code_expired', false, 'outcome'],
+  ['report_number_banned', 'Report that WhatsApp banned the number', 'number_banned', false, 'outcome'],
+  ['report_needs_help', 'Ask another Wassel operator for help', 'needs_help', false, 'outcome'],
 ];
 
 export function assistedChecklist() {
-  return steps.map(([name, title, targetState, required]) => ({ name, title, targetState, required, status: 'pending' }));
+  return steps.map(([name, title, targetState, required, kind = 'step']) => ({ name, title, targetState, required, kind, status: 'pending' }));
 }
 
 export function targetStateForStep(name) {

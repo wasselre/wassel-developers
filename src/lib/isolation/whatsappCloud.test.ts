@@ -48,9 +48,10 @@ describe('whatsappCloudPathEnabled', () => {
     expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-tick', { ...off, sendingEnabled: true })).toBe(false);
   });
 
-  it('opens sign-up, subscription and registration only with the sign-up switch', () => {
+  it('opens sign-up, subscription and registration only with both sign-up switches', () => {
     expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-signup', off)).toBe(false);
-    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-signup', { ...off, signupEnabled: true })).toBe(true);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-signup', { ...off, signupEnabled: true }, false)).toBe(false);
+    expect(whatsappCloudPathEnabled('/api/whatsapp/cloud-signup', { ...off, signupEnabled: true }, true)).toBe(true);
     const subscription = `https://graph.facebook.com/${GRAPH_VERSION}/${WABA_ID}/subscribed_apps`;
     const registration = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_ID}/register`;
     expect(permitsWhatsAppCloud(url(subscription), 'POST', on)).toBe(false);

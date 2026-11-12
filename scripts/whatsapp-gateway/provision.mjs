@@ -26,12 +26,12 @@ export function buildCommands(plan, phase, { address, bundleDir } = {}) {
       cloud(plan, ['projects', 'create', plan.projectId, '--name=App WhatsApp', `--labels=${labels}`]),
       cloud(plan, ['billing', 'projects', 'link', plan.projectId, `--billing-account=${plan.billingAccount}`]),
     ];
-    if (plan.budgetAlertEmail) {
+    if (plan.budgetNotificationChannels.length > 0) {
       commands.push(cloud(plan, [
         'billing', 'budgets', 'create', `--billing-account=${plan.billingAccount}`,
         `--display-name=${plan.gatewayId} monthly gateway budget`, `--budget-amount=${plan.approvedMonthlyUsd}`,
-        `--projects=${plan.projectId}`, ...budgetThresholds.map(rule => `--threshold-rule=${rule}`),
-        `--email-recipients=${plan.budgetAlertEmail}`,
+        `--filter-projects=projects/${plan.projectId}`, '--calendar-period=month', ...budgetThresholds.map(rule => `--threshold-rule=${rule}`),
+        `--notifications-rule-monitoring-notification-channels=${plan.budgetNotificationChannels.join(',')}`,
       ]));
     }
     commands.push(

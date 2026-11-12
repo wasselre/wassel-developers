@@ -25,7 +25,6 @@ export interface WhatsAppLineOrder {
 
 export interface WhatsAppLineServiceSettings {
   ordering_enabled: boolean;
-  line_service_configured: boolean;
   new_contact_daily_cap: number;
   gentle_period_days: number;
   gentle_new_contact_daily_cap: number;
@@ -38,7 +37,9 @@ export interface WhatsAppLineOrderList {
   orders: WhatsAppLineOrder[];
   settings: WhatsAppLineServiceSettings;
   prices: Record<WhatsAppLineOrderKind, number | null>;
+  wassel_module_on?: boolean;
   line_service_available?: boolean;
+  line_service_automation?: boolean;
 }
 
 export function isWhatsAppLineOrderState(value: unknown): value is WhatsAppLineOrderState {

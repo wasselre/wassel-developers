@@ -89,6 +89,9 @@ BEGIN
        AND v_at > s.down_since - interval '10 minutes';
     RETURN false;
   END IF;
+  IF v_up AND to_regprocedure('app_private.wa_line_order_working(text)') IS NOT NULL THEN
+    PERFORM app_private.wa_line_order_working(p_session);
+  END IF;
   RETURN true;
 EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'app_whatsapp_line_observe: % failed: % (%)', p_session, SQLERRM, SQLSTATE;
@@ -182,19 +185,19 @@ AS $$
 DECLARE who uuid[] := app_private.whatsapp_line_recipients(p_ws); person uuid; told integer := 0;
   relink boolean := coalesce((p_detail->>'needs_relink')::boolean, false);
   failure text := p_detail->>'failure_kind';
-  banned_until text := to_char(nullif(p_detail->>'banned_until', '')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws), 'YYYY-MM-DD HH24:MI');
-  at_text text := to_char((p_detail->>'down_since')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws), 'YYYY-MM-DD HH24:MI');
+  banned_until text := to_char(nullif(p_detail->>'banned_until', '')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws), 'FMDay FMMonth FMDD, HH24:MI');
+  at_text text := to_char((p_detail->>'down_since')::timestamptz AT TIME ZONE app_private.ws_tz(p_ws), 'FMDay FMMonth FMDD, HH24:MI');
   body_en text; body_ar text;
 BEGIN
   IF cardinality(who) = 0 THEN RAISE WARNING 'whatsapp_line_told: alert % has nobody to tell', p_alert; END IF;
   body_en := CASE
     WHEN failure = 'banned' THEN 'WhatsApp banned this number'||coalesce(' until '||banned_until, '')||'. Do not re-link or restart it: that does not lift the ban.'
-    WHEN failure = 'outdated' THEN 'WhatsApp needs a newer gateway version. Update the gateway; re-linking the phone will not help.'
+    WHEN failure = 'outdated' THEN 'Wassel needs to update the connection; we have been told.'
     WHEN relink THEN 'A restart cannot bring it back: re-link it from the company phone in Settings > WhatsApp.'
     ELSE 'Restart it from Settings > WhatsApp. If it asks for a code, re-link it from the company phone.' END;
   body_ar := CASE
     WHEN failure = 'banned' THEN 'حظر واتساب هذا الرقم'||coalesce(' حتى '||banned_until, '')||'. لا تعد ربطه أو تشغيله: ذلك لا يرفع الحظر.'
-    WHEN failure = 'outdated' THEN 'يحتاج واتساب نسخة أحدث من البوابة. حدّث البوابة؛ إعادة ربط الجوال لا تفيد.'
+    WHEN failure = 'outdated' THEN 'تحتاج وصل إلى تحديث الاتصال؛ وقد أُبلغ الفريق بذلك.'
     WHEN relink THEN 'لا يرجع بإعادة التشغيل: أعد ربطه من جوال الشركة في الإعدادات > واتساب.'
     ELSE 'أعد تشغيله من الإعدادات > واتساب، وإن طلب رمزاً فأعد ربطه من جوال الشركة.' END;
   FOREACH person IN ARRAY who LOOP

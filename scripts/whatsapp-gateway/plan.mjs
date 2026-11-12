@@ -25,7 +25,7 @@ export function buildGatewayPlan(projectId = process.env.APP_GCP_PROJECT_ID, ove
     supabaseProjectRef: isolation.supabaseProjectRef, vercelProjectId: isolation.vercelProjectId,
     images: JSON.parse(readFileSync(new URL('../../infra/whatsapp/images.json', import.meta.url))),
     approvedMonthlyUsd: 0, estimatedMonthlyUsd: null, estimateVerifiedOn: null,
-    billingAccount: null, budgetAlertEmail: null, provisioned: false,
+    billingAccount: null, budgetNotificationChannels: [], provisioned: false,
   };
 }
 
@@ -48,7 +48,7 @@ export function validateDeploymentPlan(plan) {
     gatewayId: plan.gatewayId, region: plan.region, zone: plan.zone,
     machineType: plan.machineType, tenants: plan.tenants,
   });
-  const variable = ['approvedMonthlyUsd', 'estimatedMonthlyUsd', 'estimateVerifiedOn', 'billingAccount', 'budgetAlertEmail', 'provisioned'];
+  const variable = ['approvedMonthlyUsd', 'estimatedMonthlyUsd', 'estimateVerifiedOn', 'billingAccount', 'budgetNotificationChannels', 'provisioned'];
   for (const field of Object.keys(expected)) {
     if (variable.includes(field)) continue;
     if (JSON.stringify(plan[field]) !== JSON.stringify(expected[field])) throw new Error('Unreviewed gateway setting: ' + field);
@@ -58,7 +58,7 @@ export function validateDeploymentPlan(plan) {
   if (!machineTypes.includes(plan.machineType)) throw new Error('Gateway machine type is not allowed');
   if (!/^gw-\d{2}$/.test(plan.gatewayId ?? '')) throw new Error('Gateway ID must match gw-NN');
   validateTenants(plan.tenants);
-  if (plan.budgetAlertEmail != null && (typeof plan.budgetAlertEmail !== 'string' || plan.budgetAlertEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(plan.budgetAlertEmail))) throw new Error('Budget alert recipient must look like an email address');
+  if (!Array.isArray(plan.budgetNotificationChannels) || plan.budgetNotificationChannels.length > 5 || plan.budgetNotificationChannels.some(channel => typeof channel !== 'string' || !/^projects\/[a-z][a-z0-9-]{4,28}[a-z0-9]\/notificationChannels\/[0-9]+$/.test(channel))) throw new Error('Budget notification channels must be 1 to 5 existing full Monitoring channel names');
   if (plan.provisioned !== false) throw new Error('This provisioner creates new resources; it never overwrites an existing gateway');
   if (!/^[A-F0-9]{6}-[A-F0-9]{6}-[A-F0-9]{6}$/.test(plan.billingAccount ?? '')) throw new Error('Select the approved billing account');
   if (!Number.isFinite(plan.approvedMonthlyUsd) || plan.approvedMonthlyUsd <= 0 || !Number.isFinite(plan.estimatedMonthlyUsd) || plan.estimatedMonthlyUsd <= 0 || plan.estimatedMonthlyUsd > plan.approvedMonthlyUsd) throw new Error('A verified estimate within the approved budget is required');

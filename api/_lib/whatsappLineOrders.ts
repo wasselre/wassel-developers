@@ -2,9 +2,9 @@ import { AuthError, jsonError, jsonOk, withAuth } from './auth.js';
 import { requirePermission, type Need } from './workspaceAccess.js';
 import { scopedClient } from './whatsappChatAccess.js';
 import { makeServiceClient } from './serviceClient.js';
-import { whatsappLinePrices, whatsappLineSubscriptionItem } from './whatsappBilling.js';
+import { whatsappLinePrices } from './whatsappBilling.js';
 import { lineServiceConfigured, lineServiceEndpoint, type LineServiceAction } from '../../src/lib/isolation/whatsappLineService.js';
-import type { WhatsAppLineOrder, WhatsAppLineOrderKind, WhatsAppLineOrderList } from '../../src/lib/whatsappLineOrders/types.js';
+import type { WhatsAppLineOrder, WhatsAppLineOrderList } from '../../src/lib/whatsappLineOrders/types.js';
 import { signedLineServiceHeaders } from './whatsappLineOrderCallback.js';
 
 const ORDER: Need[] = [['technical', 'whatsapp.lines.order']];
@@ -15,42 +15,52 @@ const SIX_DIGITS = /^\d{6}$/;
 
 type DbError = { code?: string; message?: string };
 type WalletOrderList = Omit<WhatsAppLineOrderList, 'prices'> & { prices: Record<string, unknown> };
-type OrderList = WhatsAppLineOrderList & { line_service_available: boolean };
+type OrderList = WhatsAppLineOrderList & { line_service_available: boolean; line_service_automation: boolean };
+type OutboxRow = {
+  id: string;
+  order_id: string;
+  action: 'create' | 'cancel';
+  payload: Record<string, unknown>;
+};
+
+function failure(status: number, error: string, code: string, extra: Record<string, unknown> = {}): Response {
+  return Response.json({ error, code, ...extra }, { status });
+}
 
 function databaseFailure(error: DbError): Response {
-  const message = error.message ?? 'The line order request failed.';
-  if (error.code === 'WS402' || message.includes('insufficient_funds')) {
-    return Response.json({ error: 'The wallet balance is too low for this order.', code: 'INSUFFICIENT_FUNDS', reason: 'insufficient_funds' }, { status: 409 });
+  const message = error.message ?? '';
+  const reason = message.split(':', 1)[0];
+  if (error.code === 'WS402' || reason === 'wallet_refused' || message.includes('insufficient_funds')) {
+    return failure(409, 'The wallet cannot cover this line order.', 'wallet_refused', { reason: message.includes('insufficient_funds') ? 'insufficient_funds' : 'wallet_refused' });
   }
-  if (error.code === 'WS403' || error.code === '42501') return jsonError(403, message);
-  if (error.code === 'WS404') return jsonError(404, message);
-  if (error.code === 'WS422') return jsonError(422, message);
-  if (error.code === 'WS409' || error.code === '23505') return jsonError(409, message);
-  return jsonError(500, message);
+  if (error.code === 'WS403' || error.code === '42501') return failure(403, 'You do not have permission for this line-order action.', 'forbidden');
+  if (error.code === 'WS404') return failure(404, 'Line order not found.', 'not_found');
+  if (error.code === 'WS422') {
+    const code = ['invalid_kind', 'invalid_phone', 'risk_notice_required'].includes(reason) ? reason : 'invalid_order';
+    return failure(422, 'The line-order details are invalid.', code);
+  }
+  if (error.code === 'WS409' || error.code === '23505') {
+    const code = ['ordering_off', 'module_off', 'duplicate_open_order'].includes(reason) ? reason : 'order_conflict';
+    return failure(409, 'The line order cannot be changed in its current state.', code);
+  }
+  return failure(500, 'The line order request failed.', 'order_failed');
 }
 
 function runtimeList(data: WalletOrderList): OrderList {
-  return { ...data, prices: whatsappLinePrices(data.prices), line_service_available: lineServiceConfigured() };
+  const automation = lineServiceConfigured();
+  return {
+    ...data,
+    prices: whatsappLinePrices(data.prices),
+    line_service_available: automation,
+    line_service_automation: automation,
+  };
 }
 
-async function assisted(order: WhatsAppLineOrder, reason: 'line_service_not_configured' | 'line_service_unavailable'): Promise<WhatsAppLineOrder> {
-  const service = makeServiceClient('api:whatsapp-line-order');
-  if (!service) throw new AuthError(500, 'Server database settings are missing.');
-  const { data, error } = await service.rpc('app_whatsapp_line_order_advance', {
-    p_order: order.id,
-    p_state: 'needs_help',
-    p_event_id: `api:${reason}:${order.id}`,
-    p_detail: { reason },
-  });
-  if (error) throw new AuthError(503, 'The order was created, but its assisted-setup state could not be saved.');
-  return data as WhatsAppLineOrder;
-}
-
-async function forward(order: WhatsAppLineOrder, action: LineServiceAction, payload: Record<string, unknown>): Promise<void> {
+async function forward(orderId: string, action: LineServiceAction, payload: Record<string, unknown>): Promise<void> {
   const key = process.env.APP_WHATSAPP_LINE_SERVICE_KEY;
-  if (!key) throw new AuthError(409, 'The WhatsApp line service is not configured.');
+  if (!key) throw new Error('line_service_not_configured');
   const rawBody = JSON.stringify(payload);
-  const response = await fetch(lineServiceEndpoint(order.id, action), {
+  const response = await fetch(lineServiceEndpoint(orderId, action), {
     method: 'POST',
     cache: 'no-store',
     headers: await signedLineServiceHeaders(rawBody, key),
@@ -59,9 +69,40 @@ async function forward(order: WhatsAppLineOrder, action: LineServiceAction, payl
   });
   await response.body?.cancel();
   if (!response.ok) {
-    console.error('[whatsapp-line-order] line service refused an action', action, order.id, response.status);
-    throw new Error('The WhatsApp line service refused the request.');
+    console.error('[whatsapp-line-order] line service refused an action', action, orderId, response.status);
+    throw new Error('line_service_refused');
   }
+}
+
+async function deliverPendingOrders(orderId?: string): Promise<{ configured: boolean; delivered: boolean }> {
+  if (!lineServiceConfigured()) return { configured: false, delivered: false };
+  const service = makeServiceClient('api:whatsapp-line-order-outbox');
+  if (!service) return { configured: true, delivered: false };
+  const { data, error } = await service.rpc('app_whatsapp_line_order_outbox_pending', { p_order: orderId ?? null });
+  if (error) {
+    console.error('[whatsapp-line-order] pending outbox rows could not be read');
+    return { configured: true, delivered: false };
+  }
+  let delivered = true;
+  for (const row of (Array.isArray(data) ? data : []) as OutboxRow[]) {
+    let errorMessage: string | null = null;
+    try {
+      await forward(row.order_id, row.action, row.payload);
+    } catch {
+      errorMessage = 'line_service_unavailable';
+      delivered = false;
+    }
+    const { error: attemptError } = await service.rpc('app_whatsapp_line_order_outbox_attempt', {
+      p_id: row.id,
+      p_delivered: errorMessage === null,
+      p_error: errorMessage,
+    });
+    if (attemptError) {
+      delivered = false;
+      console.error('[whatsapp-line-order] outbox delivery could not be recorded', row.id);
+    }
+  }
+  return { configured: true, delivered };
 }
 
 async function visibleOrder(req: Request, orderId: string): Promise<WhatsAppLineOrder | null> {
@@ -74,61 +115,45 @@ async function visibleOrder(req: Request, orderId: string): Promise<WhatsAppLine
 async function createOrder(req: Request, input: Record<string, unknown>): Promise<Response> {
   const kind = input.kind;
   const phone = typeof input.phone === 'string' ? input.phone : typeof input.phone_e164 === 'string' ? input.phone_e164 : '';
-  if ((kind !== 'wassel' && kind !== 'official') || !phone.trim()) return jsonError(400, 'A line kind and phone number are required.');
+  if (kind === 'official') return failure(422, 'Official lines use the official sign-up flow.', 'invalid_kind');
+  if (kind !== 'wassel' || !phone.trim()) return failure(400, 'A Wassel line kind and phone number are required.', 'invalid_order');
   const { data, error } = await scopedClient(req).rpc('app_whatsapp_line_order_create', {
     p_kind: kind,
     p_phone: phone,
     p_risk_accepted: input.risk_accepted === true,
   });
   if (error) return databaseFailure(error);
-  let order = data as WhatsAppLineOrder;
-  if (!lineServiceConfigured()) {
-    order = await assisted(order, 'line_service_not_configured');
-    return jsonOk({ order });
-  }
-  try {
-    await forward(order, 'create', {
-      order_id: order.id,
-      kind: order.kind,
-      phone_e164: order.phone_e164,
-      item: whatsappLineSubscriptionItem(order.kind as WhatsAppLineOrderKind),
-    });
-    return jsonOk({ order });
-  } catch {
-    order = await assisted(order, 'line_service_unavailable');
-    return jsonOk({ order, warning: 'LINE_SERVICE_UNAVAILABLE' });
-  }
+  const order = data as WhatsAppLineOrder;
+  const delivery = await deliverPendingOrders(order.id);
+  return jsonOk({
+    order,
+    assisted: !delivery.configured,
+    ...(delivery.configured && !delivery.delivered ? { warning: 'LINE_SERVICE_UNAVAILABLE' } : {}),
+  });
 }
 
 async function cancelOrder(req: Request, input: Record<string, unknown>): Promise<Response> {
   const orderId = typeof input.order_id === 'string' ? input.order_id : '';
-  if (!UUID.test(orderId)) return jsonError(400, 'order_id is invalid.');
+  if (!UUID.test(orderId)) return failure(400, 'order_id is invalid.', 'invalid_order');
   const { data, error } = await scopedClient(req).rpc('app_whatsapp_line_order_cancel', { p_order: orderId });
   if (error) return databaseFailure(error);
   const order = data as WhatsAppLineOrder;
-  if (!lineServiceConfigured()) return jsonOk({ order });
-  try {
-    await forward(order, 'cancel', { order_id: order.id });
-    return jsonOk({ order });
-  } catch {
-    return jsonOk({ order, warning: 'LINE_SERVICE_UNAVAILABLE' });
-  }
+  const delivery = await deliverPendingOrders(order.id);
+  return jsonOk({ order, ...(delivery.configured && !delivery.delivered ? { warning: 'LINE_SERVICE_UNAVAILABLE' } : {}) });
 }
 
 async function sendSecret(req: Request, input: Record<string, unknown>, kind: 'code' | 'pin'): Promise<Response> {
   const orderId = typeof input.order_id === 'string' ? input.order_id : '';
   const secret = input[kind];
-  if (!UUID.test(orderId)) return jsonError(400, 'order_id is invalid.');
-  if (typeof secret !== 'string' || !SIX_DIGITS.test(secret)) return jsonError(400, `Enter the 6-digit ${kind}.`);
+  if (!UUID.test(orderId)) return failure(400, 'order_id is invalid.', 'invalid_order');
+  if (typeof secret !== 'string' || !SIX_DIGITS.test(secret)) return failure(400, `Enter the 6-digit ${kind}.`, 'invalid_secret');
   const order = await visibleOrder(req, orderId);
-  if (!order) return jsonError(404, 'Line order not found.');
+  if (!order) return failure(404, 'Line order not found.', 'not_found');
   const expected = kind === 'code' ? 'waiting_for_code' : 'pin_needed';
-  if (order.state !== expected) return jsonError(409, `This order is not waiting for a ${kind}.`);
-  if (!lineServiceConfigured()) {
-    return Response.json({ error: 'The WhatsApp line service is not configured.', code: 'NOT_CONFIGURED' }, { status: 409 });
-  }
+  if (order.state !== expected) return failure(409, `This order is not waiting for a ${kind}.`, 'order_conflict');
+  if (!lineServiceConfigured()) return failure(409, 'A Wassel person will call you for the code; never share it with anyone else.', 'assisted_setup');
   try {
-    await forward(order, kind, { [kind]: secret });
+    await forward(order.id, kind, { [kind]: secret });
     return jsonOk({ ok: true, order });
   } catch {
     return jsonError(502, `The ${kind} could not be sent. Try again.`);
@@ -148,15 +173,16 @@ export async function handleWhatsAppLineOrder(req: Request): Promise<Response> {
           : action === 'get' || action === 'list' ? READ : null;
     if (!needs) return jsonError(400, 'Unknown line-order action.');
     await requirePermission(req, needs);
+    if (lineServiceConfigured()) await deliverPendingOrders();
     if (action === 'create') return createOrder(req, input);
     if (action === 'cancel') return cancelOrder(req, input);
     if (action === 'send_code') return sendSecret(req, input, 'code');
     if (action === 'send_pin') return sendSecret(req, input, 'pin');
     if (action === 'get') {
       const orderId = typeof input.order_id === 'string' ? input.order_id : '';
-      if (!UUID.test(orderId)) return jsonError(400, 'order_id is invalid.');
+      if (!UUID.test(orderId)) return failure(400, 'order_id is invalid.', 'invalid_order');
       const order = await visibleOrder(req, orderId);
-      return order ? jsonOk({ order }) : jsonError(404, 'Line order not found.');
+      return order ? jsonOk({ order }) : failure(404, 'Line order not found.', 'not_found');
     }
     const { data, error } = await scopedClient(req).rpc('app_whatsapp_line_orders_list');
     if (error) return databaseFailure(error);

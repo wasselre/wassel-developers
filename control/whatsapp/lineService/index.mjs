@@ -86,12 +86,13 @@ export async function receive({
       throw new Error('Invalid create order request');
     }
     const checklist = assistedChecklist();
+    const automation = company.automation_enabled === true || company.automation === true;
     await db.query(
       `INSERT INTO public.wa_line_service_orders(
-         company, company_order_id, kind, phone_e164, checklist, callback_origin, callback_key_secret_name
-       ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+         company, company_order_id, kind, phone_e164, queue, checklist, callback_origin, callback_key_secret_name
+       ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
        ON CONFLICT (company, company_order_id) DO NOTHING`,
-      [companySlug(company), orderId, input.kind, input.phone_e164, JSON.stringify(checklist), company.callback_origin ?? null, keyReference(company)],
+      [companySlug(company), orderId, input.kind, input.phone_e164, automation ? 'automation' : 'assisted', JSON.stringify(checklist), company.callback_origin ?? null, keyReference(company)],
     );
     const order = await loadOrder(db, company, orderId);
     if (order.kind !== input.kind || order.phone_e164 !== input.phone_e164) throw new Error('The order id is already used for another request');
@@ -100,7 +101,7 @@ export async function receive({
        VALUES ($1, $2, 'inbound', 'create', 'ordered', '{}'::jsonb) ON CONFLICT DO NOTHING`,
       [order.id, `inbound:create:${orderId}`],
     );
-    return { ok: true, assisted: true, order };
+    return { ok: true, assisted: order.queue !== 'automation', order };
   }
 
   const order = await loadOrder(db, company, orderId);
@@ -209,4 +210,27 @@ export async function completeOperatorStep({ db, orderId, step, actor, advanceOr
   };
   if (typeof db.transaction === 'function') return db.transaction(saveAndAdvance);
   return saveAndAdvance(db);
+}
+
+export async function requestGatewayPairingCode(order, options = {}) {
+  const company = options.company ?? {
+    slug: order.company,
+    callback_origin: order.callback_origin,
+    key_secret_name: order.callback_key_secret_name,
+  };
+  const secret = await signingKey(company, options.resolveSecret);
+  const eventId = options.eventId ?? randomUUID();
+  const body = { event_id: eventId, order_id: order.company_order_id, action: 'request_pairing_code' };
+  const request = signedJsonRequest({
+    url: companyCallbackUrl(company.callback_origin, '/api/whatsapp/line-order-callback'),
+    secret, body, now: options.now,
+  });
+  if (typeof options.fetchImpl !== 'function') return { dryRun: true, eventId, request };
+  const response = await options.fetchImpl(request.url, {
+    method: request.method, headers: request.headers, body: request.body, signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error('The company could not provide a gateway pairing code');
+  const result = await response.json();
+  if (typeof result?.code !== 'string' || !result.code || result.code.length > 100) throw new Error('The company returned an invalid gateway pairing code');
+  return { ok: true, eventId, code: result.code };
 }

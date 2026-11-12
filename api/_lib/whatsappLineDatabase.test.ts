@@ -75,11 +75,11 @@ beforeAll(async () => {
   db = await bootAssistantDatabase('./');
   await db.exec(`CREATE FUNCTION app_private.pm_property_contact(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
     ALTER TABLE app_whatsapp_connections ADD COLUMN provider text NOT NULL DEFAULT 'waha', ADD COLUMN owner_user_id uuid;`);
-  await db.exec(readFileSync('supabase/migrations/20261112400000_whatsapp_line_orders.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261112400200_whatsapp_phone_reminder.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261112400300_whatsapp_line_failure_kind.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261112400400_whatsapp_line_restrictions.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261112400500_whatsapp_agent_block_reasons.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112700000_whatsapp_line_orders.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112700200_whatsapp_phone_reminder.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112700300_whatsapp_line_failure_kind.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112700400_whatsapp_line_restrictions.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112700500_whatsapp_agent_block_reasons.sql', 'utf8'));
   await db.exec(`INSERT INTO app_whatsapp_connections(session_name,expected_phone,purpose,label_ar,label_en,pairing_enabled,paired_phone,inbound_enabled) VALUES
     ('${LINE}','+966500000000','sales','خط المبيعات','Sales line',true,'+966500000000',true),
     ('${OTHER}','+966500000009','sales','','',true,'+966500000009',true),
@@ -838,6 +838,6 @@ describe('physical phone reminders', () => {
 
   it('is service-role only and does not replace app_ops_tick', async () => {
     await expect(as(PEOPLE.owner, () => call('app_whatsapp_phone_reminder_sweep', new Date().toISOString()))).rejects.toThrow(/permission denied/);
-    expect(readFileSync('supabase/migrations/20261112400200_whatsapp_phone_reminder.sql', 'utf8')).not.toMatch(/app_ops_tick/);
+    expect(readFileSync('supabase/migrations/20261112700200_whatsapp_phone_reminder.sql', 'utf8')).not.toMatch(/app_ops_tick/);
   });
 });

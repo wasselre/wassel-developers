@@ -10,7 +10,7 @@ import { usePolled } from '@/lib/whatsappLine/usePolled';
 export function LineDownAlert({ lines, isAr, canFix, className = '' }: { lines: DownLine[]; isAr: boolean; canFix: boolean; className?: string }) {
   if (lines.length === 0) return null;
   return (
-    <div role="alert" dir={isAr ? 'rtl' : 'ltr'} className={`shrink-0 space-y-2 border border-[rgba(107,66,38,0.30)] bg-[#F6DED8] px-4 py-3 text-sm text-[#8E2F22] ${className}`}>
+    <div role="alert" dir={isAr ? 'rtl' : 'ltr'} className={`shrink-0 space-y-2 border border-[rgba(107,66,38,0.30)] bg-[#F6DED8] px-4 py-3 text-base text-[#8E2F22] ${className}`}>
       {lines.map((line) => {
         const restricted = !line.is_outage && hasNewContactRestriction(line);
         return (

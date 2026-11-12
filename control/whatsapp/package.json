@@ -2,8 +2,8 @@
   "name": "@wd-control/whatsapp",
   "private": true,
   "type": "module",
-  "main": "test/all.test.mjs",
+  "main": "test/all.node.mjs",
   "scripts": {
-    "test": "node --test test/all.test.mjs"
+    "test": "node --test test/all.node.mjs"
   }
 }

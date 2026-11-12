@@ -58,5 +58,21 @@ $$;
 REVOKE ALL ON FUNCTION public.app_whatsapp_new_contact_send_blocked(text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_whatsapp_new_contact_send_blocked(text, text) TO service_role;
 
+CREATE FUNCTION public.app_whatsapp_new_contact_send_restriction(p_session text, p_chat_wid text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT jsonb_build_object('restricted_until', s.restricted_until)
+    FROM public.app_whatsapp_line_state s
+   WHERE s.session_name = p_session AND s.status = 'WORKING' AND s.down_since IS NULL
+     AND s.restriction_kind IN ('timelock', 'capped')
+     AND (s.restricted_until IS NULL OR s.restricted_until > now())
+     AND NOT EXISTS (
+       SELECT 1 FROM public.chat_messages m
+        WHERE m.device_id = p_session AND m.chat_wid = p_chat_wid AND m.flow = 'in'
+     )
+   LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.app_whatsapp_new_contact_send_restriction(text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_whatsapp_new_contact_send_restriction(text, text) TO service_role;
+
 NOTIFY pgrst, 'reload schema';
 COMMIT;

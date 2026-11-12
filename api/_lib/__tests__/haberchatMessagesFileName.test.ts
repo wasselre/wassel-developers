@@ -16,6 +16,7 @@ vi.mock('../whatsappConnection', async () => {
 });
 vi.mock('../serviceClient', () => ({
   makeServiceClient: () => ({
+    rpc: async () => ({ data: false, error: null }),
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { is_active: true }, error: null }) }) }) }),
     storage: {
       from: () => ({

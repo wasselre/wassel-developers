@@ -153,9 +153,9 @@ Settings → WhatsApp opens for holders of its existing grant (`settings_whatsap
 
 ## Migrations and remaining follow-ups
 
-W5 adds exactly `20261112400600_whatsapp_cloud_signup.sql` and `20261112400700_whatsapp_cloud_bsuid_threads.sql`. They are additive and replayable, and their new RPCs call an optional `whatsapp_official` module gate through a helper that treats an absent module hook as enabled. They were exercised on a synthetic database with Vault and wallet stubs, **not applied to a company**.
+W5 adds exactly `20261112700600_whatsapp_cloud_signup.sql` and `20261112700700_whatsapp_cloud_bsuid_threads.sql`. They are additive and replayable, and their new RPCs call an optional `whatsapp_official` module gate through a helper that treats an absent module hook as enabled. They were exercised on a synthetic database with Vault and wallet stubs, **not applied to a company**.
 
-Still to do: live Meta onboarding/App Review validation, implementing and validating the separate control plane, real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. The AI assistant does not answer on an official line: the webhook never queues it.
+Still to do: live Meta onboarding/App Review validation, implementing and validating the separate control plane, real Vault integration, real wallet/price-list validation, and assigning a conversation from the flow builder. Graph `v27.0` is retained because it is the current version in `docs/whatsapp/providers/meta-whatsapp.md`; the existing live official connection must be retested after deployment. The official webhook queues filed messages for the assistant, but the assistant's own switches still decide whether it answers.
 
 ## Release to the test company (existing manual connection, 2026-11-03)
 

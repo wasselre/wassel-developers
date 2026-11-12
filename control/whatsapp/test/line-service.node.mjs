@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { advance, lineServicePath, receive } from '../lineService/index.mjs';
+import { advance, lineServicePath, receive, requestGatewayPairingCode } from '../lineService/index.mjs';
 import { planScreenTap, runScreenTap } from '../lineService/automation.mjs';
 import { runOps } from '../ops.mjs';
 import { signedHeaders, verifyWasselSignature } from '../lib/security.mjs';
@@ -57,4 +57,56 @@ test('ops CLI has honest no-client dry-runs', async () => {
   const step = await runOps({ argv: ['order', '33333333-3333-4333-8333-333333333333', 'step', 'reserve_phone', 'done'], output: line => lines.push(line) });
   assert.equal(step.nextState, 'phone_ready');
   assert.equal(lines.length, 2);
+});
+
+test('pending company orders have a read-only dry-run and injected SQL reads', async () => {
+  const lines = [];
+  const dry = await runOps({ argv: ['pending-orders', '--slug', 'alpha'], output: line => lines.push(line) });
+  assert.equal(dry.dryRun, true);
+  assert.match(dry.query, /app_whatsapp_line_order_outbox/);
+  assert.match(dry.query, /^SELECT/);
+  const pending = [{
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    order_id: orderId,
+    action: 'create',
+    payload: { order_id: orderId, kind: 'wassel', phone_e164: '+966551234567', company_slug: 'alpha', requester_display_name: 'Requester' },
+  }];
+  const reads = [];
+  const rows = await runOps({
+    argv: ['pending-orders', '--slug', 'alpha'],
+    companySql: async (sql, params) => { reads.push({ sql, params }); return { rows: pending }; },
+    output: line => lines.push(line),
+  });
+  assert.deepEqual(rows, pending);
+  assert.equal(reads[0].params[0], 'alpha');
+  assert.match(reads[0].sql, /delivered_at IS NULL/);
+});
+
+test('assisted checklist exposes all operator outcomes', async () => {
+  for (const [step, state] of [
+    ['report_pin_needed', 'pin_needed'],
+    ['report_wrong_code', 'wrong_code'],
+    ['report_code_expired', 'code_expired'],
+    ['report_number_banned', 'number_banned'],
+    ['report_needs_help', 'needs_help'],
+  ]) {
+    const result = await runOps({ argv: ['order', orderId, 'step', step, 'done'], output: () => {} });
+    assert.equal(result.nextState, state);
+  }
+});
+
+test('gateway pairing code uses the signed company callback without logging its material', async () => {
+  const calls = [];
+  const controlOrder = { company_order_id: orderId, company: 'alpha', callback_origin: company.callback_origin, callback_key_secret_name: company.key_secret_name };
+  const result = await requestGatewayPairingCode(controlOrder, {
+    eventId: 'pairing-event', now, resolveSecret: async () => key,
+    fetchImpl: async (url, init) => { calls.push({ url, init }); return Response.json({ code: 'ABCD-EFGH' }); },
+  });
+  assert.equal(result.code, 'ABCD-EFGH');
+  assert.equal(calls[0].url, 'https://alpha.example.test/api/whatsapp/line-order-callback');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { event_id: 'pairing-event', order_id: orderId, action: 'request_pairing_code' });
+  assert.equal(verifyWasselSignature({
+    rawBody: calls[0].init.body, timestamp: calls[0].init.headers['x-wassel-timestamp'],
+    signature: calls[0].init.headers['x-wassel-signature'], secret: key, now,
+  }), true);
 });

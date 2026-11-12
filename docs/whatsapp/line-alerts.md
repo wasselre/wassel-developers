@@ -18,7 +18,7 @@ select * from system_alerts where kind like 'level_zero_channel:whatsapp:%' and 
 
 ### Why the line failed
 
-Migration `20261112400300_whatsapp_line_failure_kind.sql` maps `detail.reason` with `_waha_failure_kind`:
+Migration `20261112700300_whatsapp_line_failure_kind.sql` maps `detail.reason` with `_waha_failure_kind`:
 
 | WAHA reason | `failure_kind` | Re-link? |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ It never goes over WhatsApp: telling someone over the channel that just died can
 
 ## What waits
 
-Send gates act at once, with no grace: a message must not leave on a line that is restarting. Existing `wa_agent_block` reasons keep their order, followed by `line_down` and the reasons added by `20261112400500_whatsapp_agent_block_reasons.sql`:
+Send gates act at once, with no grace: a message must not leave on a line that is restarting. Existing `wa_agent_block` reasons keep their order, followed by `line_down` and the reasons added by `20261112700500_whatsapp_agent_block_reasons.sql`:
 
 - `line_paused_billing`: the line's wallet subscription is paused. New outreach waits; service replies to a customer who wrote in the last 24 hours remain allowed. The optional wallet objects are read only when they exist.
 - `restricted_new_contact`: a restricted WAHA line may answer an existing chat but not start one.
@@ -101,7 +101,7 @@ The scheduled queue's worker (`worker/src/runScheduledWhatsappJob.ts`) is off an
 
 ## A restriction is not a down line
 
-Migration `20261112400400_whatsapp_line_restrictions.sql` stores `restriction_kind`, `restricted_until` and `restriction_seen_at` separately from the outage fields. Settings' explicit status read probes the session's `me` endpoint for `reachoutTimelock` and `messageCapping`. `readRestrictions` records `timelock`, `capped` or `capping_warning` through the service-role-only `app_whatsapp_line_restriction_observe`; no periodic probe or worker was added. An empty explicit reading or an expired restriction clears the stored restriction. A missing restriction field does not clear it.
+Migration `20261112700400_whatsapp_line_restrictions.sql` stores `restriction_kind`, `restricted_until` and `restriction_seen_at` separately from the outage fields. Settings' explicit status read probes the session's `me` endpoint for `reachoutTimelock` and `messageCapping`. `readRestrictions` records `timelock`, `capped` or `capping_warning` through the service-role-only `app_whatsapp_line_restriction_observe`; no periodic probe or worker was added. An empty explicit reading or an expired restriction clears the stored restriction. A missing restriction field does not clear it.
 
 The line stays WORKING and raises no down-line alert. An active timelock or cap appears as a separate restriction notice in the banner, saying that new chats are limited while replies still work. `isNewContactSendBlocked` calls `app_whatsapp_new_contact_send_blocked` before every WAHA send. A confirmed active timelock or cap refuses a chat with no inbound message on that line with 409 `NEW_CONTACT_SEND_BLOCKED`, before media resolution or a gateway request. If the state lookup itself is unavailable, the adapter logs a warning and permits the send so an outage in this extra check does not break the existing composer. An inbound message from the customer makes it a reply, which stays allowed. A warning alone does not block, and a line down still blocks replies through the existing down-line rules.
 
@@ -111,7 +111,7 @@ Tenancy coverage is in `api/_lib/whatsappTenant.test.ts`, `api/_lib/__tests__/wa
 
 ## Physical phone reminders
 
-Migration `20261112400200_whatsapp_phone_reminder.sql` adds `app_whatsapp_line_phone_state`, keeping physical-phone activity separate from gateway health. `app_whatsapp_phone_reminder_sweep` considers only an outgoing `chat_messages` row with no `send_source` and no failed or gateway-generated `3EB0` id to be typed on the phone.
+Migration `20261112700200_whatsapp_phone_reminder.sql` adds `app_whatsapp_line_phone_state`, keeping physical-phone activity separate from gateway health. `app_whatsapp_phone_reminder_sweep` considers only an outgoing `chat_messages` row with no `send_source` and no failed or gateway-generated `3EB0` id to be typed on the phone.
 
 For a client phone, the configured `reminder_days` defaults to 10 and cannot exceed 13. At that point the sweep uses the existing in-app notification path to remind the registry's `app_whatsapp_connections.owner_user_id` and the line-alert recipients, once per line per cycle. It skips a line that is down.
 

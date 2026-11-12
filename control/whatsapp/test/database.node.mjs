@@ -6,6 +6,8 @@ import { reservePhone } from '../stock.mjs';
 import { collectUsage } from '../usage.mjs';
 import { movePhoneForWipe } from '../wipe.mjs';
 import { completeOperatorStep, receive } from '../lineService/index.mjs';
+import { assistedChecklist } from '../lineService/checklist.mjs';
+import { runOps } from '../ops.mjs';
 import { recordPhoneSeen } from '../power.mjs';
 import { signedHeaders } from '../lib/security.mjs';
 
@@ -118,8 +120,8 @@ test('operator functions check permissions and return gateway, line and checklis
   const [{ id: phoneId }] = await q(`INSERT INTO public.wa_phones(duoplus_id, state, company, power_mode, power_status) VALUES ('D-ops', 'in_use', 'alpha', 'sleep', 'on') RETURNING id`);
   const [{ id: controlOrderId }] = await q(
     `INSERT INTO public.wa_line_service_orders(company, company_order_id, kind, phone_e164, phone, checklist)
-     VALUES ('alpha', '11111111-1111-4111-8111-111111111111', 'wassel', '+966551234567', $1, '[{"name":"reserve_phone","status":"pending"}]'::jsonb) RETURNING id`,
-    [phoneId],
+     VALUES ('alpha', '11111111-1111-4111-8111-111111111111', 'wassel', '+966551234567', $1, $2::jsonb) RETURNING id`,
+    [phoneId, JSON.stringify(assistedChecklist())],
   );
   await q(
     `INSERT INTO public.wa_usage_daily(phone, company, day, proxy_bytes, proxy_raw, proxy_unit)
@@ -139,12 +141,11 @@ test('operator functions check permissions and return gateway, line and checklis
   const gateways = await as('whatsapp.ops.view', () => q('SELECT * FROM public.wa_ops_gateways()'));
   assert.equal(gateways[0].tenant_count, 1);
   await as('whatsapp.ops.view', () => assert.rejects(q('SELECT public.wa_ops_order_step_done($1, $2, $3)', [controlOrderId, 'reserve_phone', 'tester']), /Permission required/));
-  const updated = await as('whatsapp.ops.lines', () => q('SELECT public.wa_ops_order_step_done($1, $2, $3)', [controlOrderId, 'reserve_phone', 'tester']));
-  assert.equal(updated[0].wa_ops_order_step_done.checklist[0].status, 'done');
   const completed = await as('whatsapp.ops.lines', () => completeOperatorStep({
     db, orderId: controlOrderId, step: 'reserve_phone', actor: 'tester',
     advanceOrder: async (_order, state) => ({ ok: true, state }),
   }));
+  assert.equal(completed.order.checklist[0].status, 'done');
   assert.equal(completed.callback.state, 'phone_ready');
 });
 
@@ -203,4 +204,84 @@ test('PIN handoff stores only arrival metadata and advances to code checking', a
   const rows = await q(`SELECT o.checklist, e.detail, e.kind FROM public.wa_line_service_orders o, public.wa_line_service_events e WHERE e.order_id = o.id`);
   assert.equal(JSON.stringify(rows).includes(pin), false);
   assert.equal(rows.some(row => row.kind === 'pin_received'), true);
+});
+
+test('checklist rejects out-of-sequence and closed work before sending a callback', async () => {
+  const [{ id: controlOrderId }] = await q(
+    `INSERT INTO public.wa_line_service_orders(company, company_order_id, kind, phone_e164, checklist)
+     VALUES ('alpha', '11111111-1111-4111-8111-111111111111', 'wassel', '+966551234567', $1::jsonb) RETURNING id`,
+    [JSON.stringify(assistedChecklist())],
+  );
+  let callbacks = 0;
+  const advanceOrder = async () => { callbacks += 1; return { ok: true }; };
+  await as('whatsapp.ops.lines', () => assert.rejects(
+    completeOperatorStep({ db, orderId: controlOrderId, step: 'power_on', actor: 'tester', advanceOrder }),
+    /out of sequence/,
+  ));
+  assert.equal(callbacks, 0);
+  await q('UPDATE public.wa_line_service_orders SET state=$2 WHERE id=$1', [controlOrderId, 'cancelled']);
+  await as('whatsapp.ops.lines', () => assert.rejects(
+    completeOperatorStep({ db, orderId: controlOrderId, step: 'reserve_phone', actor: 'tester', advanceOrder }),
+    /closed line order/,
+  ));
+  assert.equal(callbacks, 0);
+});
+
+test('operator outcomes report PIN, code, ban and help states', async () => {
+  const [{ id: controlOrderId }] = await q(
+    `INSERT INTO public.wa_line_service_orders(company, company_order_id, kind, phone_e164, checklist)
+     VALUES ('alpha', '11111111-1111-4111-8111-111111111111', 'wassel', '+966551234567', $1::jsonb) RETURNING id`,
+    [JSON.stringify(assistedChecklist())],
+  );
+  for (const [current, step, expected] of [
+    ['code_checking', 'report_pin_needed', 'pin_needed'],
+    ['code_checking', 'report_wrong_code', 'wrong_code'],
+    ['code_checking', 'report_code_expired', 'code_expired'],
+    ['ordered', 'report_number_banned', 'number_banned'],
+    ['ordered', 'report_needs_help', 'needs_help'],
+  ]) {
+    await q('UPDATE public.wa_line_service_orders SET state=$2, checklist=$3::jsonb WHERE id=$1', [controlOrderId, current, JSON.stringify(assistedChecklist())]);
+    let callbackState;
+    const result = await as('whatsapp.ops.lines', () => completeOperatorStep({
+      db, orderId: controlOrderId, step, actor: 'tester',
+      advanceOrder: async (_order, state) => { callbackState = state; return { ok: true, state }; },
+    }));
+    assert.equal(result.nextState, expected);
+    assert.equal(callbackState, expected);
+  }
+});
+
+test('pending-order import enters the assisted queue idempotently and imports cancellation', async () => {
+  const companyOrderId = '11111111-1111-4111-8111-111111111111';
+  const pending = [{
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', order_id: companyOrderId, action: 'create',
+    payload: { order_id: companyOrderId, kind: 'wassel', phone_e164: '+966551234567', company_slug: 'alpha', requester_display_name: 'Requester' },
+  }];
+  const companySql = async () => ({ rows: pending });
+  const result = await runOps({ argv: ['pending-orders', '--slug', 'alpha', '--import'], db, companySql, company, output: () => {} });
+  assert.equal(result.imported[0].queue, 'assisted');
+  const orders = await q('SELECT state,queue,checklist FROM public.wa_line_service_orders WHERE company_order_id=$1', [companyOrderId]);
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].state, 'ordered');
+  assert.equal(orders[0].queue, 'assisted');
+  assert.equal(orders[0].checklist.some(step => step.name === 'report_needs_help'), true);
+  await runOps({ argv: ['pending-orders', '--slug', 'alpha', '--import'], db, companySql, company, output: () => {} });
+  assert.equal((await q('SELECT id FROM public.wa_line_service_orders WHERE company_order_id=$1', [companyOrderId])).length, 1);
+  pending[0].action = 'cancel';
+  await runOps({ argv: ['pending-orders', '--slug', 'alpha', '--import'], db, companySql, company, output: () => {} });
+  const [cancelled] = await q('SELECT state,queue FROM public.wa_line_service_orders WHERE company_order_id=$1', [companyOrderId]);
+  assert.deepEqual(cancelled, { state: 'cancelled', queue: 'closed' });
+});
+
+test('line service defaults to assisted and uses automation only when explicitly enabled', async () => {
+  for (const [automation, expectedQueue] of [[false, 'assisted'], [true, 'automation']]) {
+    const companyOrderId = automation ? '22222222-2222-4222-8222-222222222222' : '11111111-1111-4111-8111-111111111111';
+    const body = JSON.stringify({ order_id: companyOrderId, kind: 'wassel', phone_e164: '+966551234567' });
+    const result = await receive({
+      action: 'create', orderId: companyOrderId, rawBody: body, headers: signedHeaders(key, body, now),
+      company: { ...company, automation_enabled: automation }, resolveSecret: async () => key, now, db,
+    });
+    assert.equal(result.assisted, !automation);
+    assert.equal(result.order.queue, expectedQueue);
+  }
 });

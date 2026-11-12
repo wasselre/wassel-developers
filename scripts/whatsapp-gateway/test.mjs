@@ -76,6 +76,7 @@ test('plan defaults stay unprovisioned and validate dynamic regions, sizes and t
   assert.equal(validateDeploymentPlan(small), small);
   assert.equal(small.zone, 'me-central2-a');
   assert.equal(small.snapshotStorageLocation, 'me-central2');
+  const channel = 'projects/app-fake-whatsapp/notificationChannels/123';
   for (const invalid of [
     approvedPlan({ region: 'us-central1' }),
     approvedPlan({ region: 'me-central2', zone: 'me-central1-a' }),
@@ -84,7 +85,9 @@ test('plan defaults stay unprovisioned and validate dynamic regions, sizes and t
     approvedPlan({ tenants: [{ tenant: 'alpha', legacy: true }, { tenant: 'beta' }] }),
     approvedPlan({ tenants: [{ tenant: 'Invalid' }] }),
     { ...approvedPlan(), snapshotStorageLocation: 'me-central2' },
-    { ...approvedPlan(), budgetAlertEmail: 'not-an-email' },
+    { ...approvedPlan(), budgetNotificationChannels: 'alerts@example.invalid' },
+    { ...approvedPlan(), budgetNotificationChannels: ['alerts@example.invalid'] },
+    { ...approvedPlan(), budgetNotificationChannels: Array(6).fill(channel) },
   ]) assert.throws(() => validateDeploymentPlan(invalid));
 });
 
@@ -118,14 +121,25 @@ test('dry-run prints exactly the gcloud argument lists and runs nothing', async 
   for (const command of commands) assert.deepEqual(command.slice(-2), ['--project=app-fake-whatsapp', '--quiet']);
 });
 
-test('budget alert recipient adds a budget with notification thresholds only when requested', () => {
-  const withoutEmail = buildCommands(approvedPlan(), 'project');
-  assert.equal(withoutEmail.some(command => command[0] === 'billing' && command[1] === 'budgets'), false);
-  const commands = buildCommands({ ...approvedPlan(), budgetAlertEmail: 'alerts@example.invalid' }, 'project');
-  const budget = commands.find(command => command[0] === 'billing' && command[1] === 'budgets');
-  assert.ok(budget);
-  assert.ok(budget.includes('--email-recipients=alerts@example.invalid'));
-  assert.ok(budget.filter(argument => argument.startsWith('--threshold-rule=')).length >= 3);
+test('budget notification channels add the exact GA budget flags only when requested', () => {
+  const withoutChannels = buildCommands(approvedPlan(), 'project');
+  assert.equal(withoutChannels.some(command => command[0] === 'billing' && command[1] === 'budgets'), false);
+  const first = 'projects/app-fake-whatsapp/notificationChannels/123';
+  const second = 'projects/app-fake-whatsapp/notificationChannels/456';
+  const plan = { ...approvedPlan(), budgetNotificationChannels: [first, second] };
+  assert.equal(validateDeploymentPlan(plan), plan);
+  const commands = buildCommands(plan, 'project');
+  assert.deepEqual(commands[2], [
+    'billing', 'budgets', 'create', '--billing-account=ABCDEF-123456-ABCDEF',
+    '--display-name=gw-01 monthly gateway budget', '--budget-amount=40',
+    '--filter-projects=projects/app-fake-whatsapp', '--calendar-period=month',
+    '--threshold-rule=percent=0.5,basis=current-spend',
+    '--threshold-rule=percent=0.9,basis=current-spend',
+    '--threshold-rule=percent=1.0,basis=current-spend',
+    '--threshold-rule=percent=1.0,basis=forecasted-spend',
+    `--notifications-rule-monitoring-notification-channels=${first},${second}`,
+    '--project=app-fake-whatsapp', '--quiet',
+  ]);
 });
 
 test('host commands check labels and host reuse, follow snapshot region and reject checkout bundles', () => {

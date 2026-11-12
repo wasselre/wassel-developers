@@ -21,13 +21,15 @@ const call = (name: string, ...args: unknown[]) => scalar(`select public.${name}
 
 type Order = {
   id: string;
-  kind: 'wassel' | 'official';
+  kind: 'wassel';
   state: string;
   phone_e164: string;
+  connection_session: string | null;
   attempts: number;
   wallet_subscription_ref: string | null;
 };
 type WalletCall = { action: string; item: string | null; amount: number | string | null; ref: string | null; meta: Record<string, unknown> | null };
+type Outbox = { id: string; order_id: string; action: 'create' | 'cancel'; payload: Record<string, unknown>; attempts: number; last_error: string | null; delivered_at: string | null };
 
 const create = (phone = '+966551234567', kind: 'wassel' | 'official' = 'wassel', risk = true, user: string = PEOPLE.other) =>
   as(user, () => call('app_whatsapp_line_order_create', kind, phone, risk)) as Promise<Order>;
@@ -39,7 +41,10 @@ const list = (user: string = PEOPLE.other) => as(user, () => call('app_whatsapp_
   orders: Order[];
   settings: { ordering_enabled: boolean; new_contact_daily_cap: number; gentle_period_days: number; gentle_new_contact_daily_cap: number; included_proxy_gb: number; grace_days: number };
   prices: Record<string, number | null>;
+  wassel_module_on: boolean;
 }>;
+const outbox = (order?: Order) => q<Outbox>(`select * from public.app_whatsapp_line_order_outbox ${order ? 'where order_id=$1' : ''} order by created_at,action`, order ? [order.id] : []);
+const observeWorking = (order: Order) => service(() => call('app_whatsapp_line_observe', order.connection_session, 'WORKING', 'probe', null, null));
 const walletCalls = () => q<WalletCall>('select * from public.test_wallet_calls order by created_at, action');
 const installWallet = (canSpend: 'allow' | 'insufficient' = 'allow') => db.exec(`
   CREATE TABLE public.test_wallet_calls(
@@ -78,7 +83,7 @@ async function toCodeChecking(order: Order, suffix = ''): Promise<Order> {
   return advance(current, 'code_checking', `checking${suffix}`);
 }
 
-async function toLive(order: Order): Promise<Order> {
+async function toLiveChecklist(order: Order): Promise<Order> {
   let current = await toCodeChecking(order);
   for (const state of ['registered', 'linking', 'checking_number', 'live']) {
     current = await advance(current, state, `normal-${state}`);
@@ -88,8 +93,17 @@ async function toLive(order: Order): Promise<Order> {
 
 beforeAll(async () => {
   db = await bootAssistantDatabase('./');
-  await db.exec(readFileSync('supabase/migrations/20261112400000_whatsapp_line_orders.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261112400100_whatsapp_usage.sql', 'utf8'));
+  await db.exec(`
+    ALTER TABLE public.app_whatsapp_connections ADD COLUMN IF NOT EXISTS provider text NOT NULL DEFAULT 'waha';
+    CREATE TABLE IF NOT EXISTS public.whatsapp_numbers(
+      device_id text PRIMARY KEY,
+      is_active boolean NOT NULL DEFAULT true,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+  `);
+  await db.exec(readFileSync('supabase/migrations/20261112700000_whatsapp_line_orders.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112700100_whatsapp_usage.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112700300_whatsapp_line_failure_kind.sql', 'utf8'));
   const workspace = await scalar<string>(`select id from app_workspaces where kind='technical'`);
   const role = await scalar<string>(`select r.id from app_workspace_roles r where r.workspace_id=$1 and r.key='admin'`, [workspace]);
   await as(PEOPLE.owner, async () => {
@@ -104,13 +118,14 @@ beforeEach(async () => {
     DROP FUNCTION IF EXISTS public.app_wallet_can_spend(text,numeric);
     DROP FUNCTION IF EXISTS public.app_subscription_activate(text,integer,text,jsonb);
     DROP FUNCTION IF EXISTS public.app_subscription_end(text,boolean);
-    DROP FUNCTION IF EXISTS public.app_price_list();
-    DROP TABLE IF EXISTS public.app_price_list;
+    DROP FUNCTION IF EXISTS app_private.price_for(text,date);
     DROP FUNCTION IF EXISTS app_private.module_on(text);
     DROP TABLE IF EXISTS public.test_wallet_calls;
     DELETE FROM public.app_whatsapp_line_orders;
+    DELETE FROM public.app_whatsapp_connections WHERE session_name LIKE 'app\\_line\\_%' OR session_name LIKE 'app\\_mine\\_line\\_%' OR session_name='app_busy';
     DELETE FROM public.app_whatsapp_usage;
-    UPDATE public.app_whatsapp_line_service_settings SET ordering_enabled=true, line_service_configured=false;
+    DELETE FROM public.notifications WHERE kind='whatsapp_line_order';
+    UPDATE public.app_whatsapp_line_service_settings SET ordering_enabled=true;
   `);
 });
 
@@ -118,50 +133,112 @@ describe('WhatsApp line orders on the real migrations', () => {
   it('seeds the three permissions and keeps settings readable only through the RPC', async () => {
     const result = await list();
     expect(result.settings).toMatchObject({ ordering_enabled: true, new_contact_daily_cap: 20, gentle_period_days: 14, gentle_new_contact_daily_cap: 5, included_proxy_gb: 5, grace_days: 7 });
+    expect(result.settings).not.toHaveProperty('line_service_configured');
+    expect(result.wassel_module_on).toBe(true);
     expect(result.prices).toEqual({ [WHATSAPP_LINE_ITEMS.wassel]: null, [WHATSAPP_LINE_ITEMS.official]: null });
     await expect(as(PEOPLE.other, () => q('select * from app_whatsapp_line_service_settings'))).rejects.toThrow(/permission denied/);
     await expect(as(PEOPLE.other, () => q('update app_whatsapp_line_service_settings set ordering_enabled=false'))).rejects.toThrow(/permission denied/);
   });
 
-  it('requires the risk notice for a Wassel line, not for an official line', async () => {
-    await expect(create('+966551234567', 'wassel', false)).rejects.toThrow(/risk notice/);
+  it('requires the risk notice and refuses official orders on this WAHA-only path', async () => {
+    await expect(create('+966551234567', 'wassel', false)).rejects.toThrow(/risk_notice_required/);
+    await expect(create('+14155550123', 'official', false)).rejects.toThrow(/invalid_kind/);
     expect(await scalar<number>('select count(*)::int from app_whatsapp_line_orders')).toBe(0);
-    const official = await create('+14155550123', 'official', false);
-    expect(official).toMatchObject({ kind: 'official', state: 'ordered', phone_e164: '+14155550123' });
   });
 
   it('normalizes Saudi and international E.164 numbers and allows one open order per number', async () => {
     const first = await create('05 5123 4567');
     expect(first.phone_e164).toBe('+966551234567');
-    await expect(create('+966 (55) 123-4567')).rejects.toThrow(/open order/);
+    await expect(create('+966 (55) 123-4567')).rejects.toThrow(/duplicate_open_order/);
     await cancel(first);
     const second = await create('+966551234567');
     expect(second.id).not.toBe(first.id);
-    await expect(create('not-a-phone', 'official')).rejects.toThrow(/valid phone/);
+    await expect(create('not-a-phone')).rejects.toThrow(/invalid_phone/);
   });
 
-  it('treats an absent wallet as allowed and charges nothing', async () => {
+  it('queues create and cancel with requester details in the same transactions', async () => {
+    const order = await create();
+    expect(await outbox(order)).toHaveLength(1);
+    expect((await outbox(order))[0]).toMatchObject({ action: 'create', attempts: 0, delivered_at: null });
+    expect((await outbox(order))[0].payload).toMatchObject({
+      order_id: order.id, kind: 'wassel', phone_e164: order.phone_e164,
+      item: WHATSAPP_LINE_ITEMS.wassel, requester_display_name: expect.any(String),
+    });
+    await cancel(order);
+    expect((await outbox(order)).map(row => row.action).sort()).toEqual(['cancel', 'create']);
+  });
+
+  it('lets only the service role read and mark outbox deliveries', async () => {
+    const order = await create();
+    const row = (await outbox(order))[0];
+    await expect(as(PEOPLE.owner, () => call('app_whatsapp_line_order_outbox_pending', null))).rejects.toThrow(/permission denied/);
+    expect(await service(() => q('select * from public.app_whatsapp_line_order_outbox_pending($1)', [order.id]))).toHaveLength(1);
+    await expect(as(PEOPLE.owner, () => call('app_whatsapp_line_order_outbox_attempt', row.id, false, 'offline'))).rejects.toThrow(/permission denied/);
+    expect(await service(() => call('app_whatsapp_line_order_outbox_attempt', row.id, false, 'offline'))).toBe(true);
+    expect((await outbox(order))[0]).toMatchObject({ attempts: 1, last_error: 'offline', delivered_at: null });
+    expect(await service(() => call('app_whatsapp_line_order_outbox_attempt', row.id, true, null))).toBe(true);
+    expect((await outbox(order))[0]).toMatchObject({ attempts: 2, last_error: null, delivered_at: expect.any(Date) });
+    expect(await service(() => call('app_whatsapp_line_order_outbox_attempt', row.id, true, null))).toBe(false);
+  });
+
+  it('refuses a number that already has an open connection', async () => {
+    await q(`insert into public.app_whatsapp_connections(session_name,expected_phone,purpose,label_ar,label_en,pairing_enabled,inbound_enabled,provider)
+      values('app_busy','+966551234567','sales','','',true,false,'waha')`);
+    await expect(create()).rejects.toThrow(/duplicate_open_order/);
+  });
+
+  it('creates a tenant-prefixed WAHA draft only after registration', async () => {
+    let order = await toCodeChecking(await create());
+    expect(order.connection_session).toBeNull();
+    order = await advance(order, 'registered', 'registered', { session_prefix: 'app_mine_' });
+    expect(order.connection_session).toMatch(/^app_mine_line_[a-f0-9]{12}$/);
+    expect(await q('select expected_phone,pairing_enabled,inbound_enabled,provider from app_whatsapp_connections where session_name=$1', [order.connection_session]))
+      .toEqual([{ expected_phone: order.phone_e164, pairing_enabled: true, inbound_enabled: false, provider: 'waha' }]);
+    order = await advance(order, 'linking', 'linking');
+    expect(order.connection_session).toMatch(/^app_mine_line_/);
+    expect(await scalar<number>('select count(*)::int from app_whatsapp_connections where session_name=$1', [order.connection_session])).toBe(1);
+  });
+
+  it('treats an absent wallet as allowed and activates only after WORKING health', async () => {
     expect(await service(() => scalar('select app_private.wa_wallet_can_spend($1)', [WHATSAPP_LINE_ITEMS.wassel]))).toEqual({ ok: true, mode: 'absent', charged_sar: 0 });
-    const order = await toLive(await create());
+    let order = await toLiveChecklist(await create());
+    expect(order.wallet_subscription_ref).toBeNull();
+    expect(await observeWorking(order)).toBe(true);
+    order = (await list()).orders.find(row => row.id === order.id)!;
     expect(order).toMatchObject({ state: 'live', wallet_subscription_ref: `wa_line:${order.id}` });
     await expect(cancel(order)).resolves.toMatchObject({ state: 'cancelled' });
     await expect(q('select * from public.test_wallet_calls')).rejects.toThrow(/does not exist/);
   });
 
+  it('keeps health recording successful when subscription activation is deferred', async () => {
+    await installWallet();
+    await db.exec(`CREATE OR REPLACE FUNCTION public.app_subscription_activate(p_item text, p_quantity integer, p_ref text, p_meta jsonb) RETURNS jsonb
+      LANGUAGE sql AS $$ SELECT '{"ok":false,"reason":"insufficient_funds"}'::jsonb $$`);
+    const order = await toLiveChecklist(await create());
+    expect(await observeWorking(order)).toBe(true);
+    expect((await list()).orders[0]).toMatchObject({ state: 'live', wallet_subscription_ref: null });
+    expect(await scalar('select status from app_whatsapp_line_state where session_name=$1', [order.connection_session])).toBe('WORKING');
+  });
+
   it('refuses an insufficient-funds pre-flight without leaving an order or a partial call log', async () => {
     await installWallet('insufficient');
-    await expect(create()).rejects.toThrow(/insufficient_funds/);
+    await expect(create()).rejects.toThrow(/wallet_refused: insufficient_funds/);
     expect(await scalar<number>('select count(*)::int from app_whatsapp_line_orders')).toBe(0);
     expect(await walletCalls()).toHaveLength(0);
   });
 
-  it('accepts wallet shadow mode and takes the pre-flight amount and displayed prices from the price list', async () => {
-    await q('create table public.app_price_list(item text primary key, monthly_sar numeric, active boolean default true)');
-    await q('insert into public.app_price_list(item,monthly_sar) values($1,$2),($3,$4)', [WHATSAPP_LINE_ITEMS.wassel, 75, WHATSAPP_LINE_ITEMS.official, 140]);
+  it('accepts wallet shadow mode and takes the pre-flight amount and displayed prices from price_for', async () => {
+    await db.exec(`CREATE FUNCTION app_private.price_for(p_service text, p_at date DEFAULT CURRENT_DATE)
+      RETURNS numeric LANGUAGE sql STABLE AS $$
+        SELECT CASE p_service
+          WHEN 'whatsapp_line_unofficial' THEN 75
+          WHEN 'whatsapp_line_official' THEN 140
+        END
+      $$`);
     await installWallet();
     await expect(create()).resolves.toMatchObject({ state: 'ordered' });
     expect((await list()).prices).toEqual({ [WHATSAPP_LINE_ITEMS.wassel]: 75, [WHATSAPP_LINE_ITEMS.official]: 140 });
-    const preflight = (await walletCalls()).find((row) => row.action === 'can_spend');
+    const preflight = (await walletCalls()).find(row => row.action === 'can_spend');
     expect(preflight).toMatchObject({ item: WHATSAPP_LINE_ITEMS.wassel });
     expect(Number(preflight?.amount)).toBe(75);
   });
@@ -207,43 +284,64 @@ describe('WhatsApp line orders on the real migrations', () => {
     expect((await advance(current, 'registered', 'person-finished-registration')).state).toBe('registered');
   });
 
-  it('activates a live subscription exactly once across replay and ends it once on cancellation', async () => {
+  it('does not charge at checklist live, charges once on WORKING, and ends once on cancellation', async () => {
     await installWallet();
-    const order = await toLive(await create());
-    expect(order.state).toBe('live');
-    await advance(order, 'live', 'normal-live', { reason: 'a replay cannot alter the order' });
+    let order = await toLiveChecklist(await create());
+    expect((await walletCalls()).filter(row => row.action === 'activate')).toHaveLength(0);
+    await observeWorking(order);
+    await observeWorking(order);
+    order = (await list()).orders[0];
     await cancel(order);
     await cancel(order);
     const calls = await walletCalls();
-    expect(calls.filter((row) => row.action === 'activate')).toHaveLength(1);
-    expect(calls.filter((row) => row.action === 'end')).toHaveLength(1);
-    const activation = calls.find((row) => row.action === 'activate');
+    expect(calls.filter(row => row.action === 'activate')).toHaveLength(1);
+    expect(calls.filter(row => row.action === 'end')).toHaveLength(1);
+    const activation = calls.find(row => row.action === 'activate');
     expect(activation).toMatchObject({ item: WHATSAPP_LINE_ITEMS.wassel, ref: `wa_line:${order.id}` });
     expect(Number(activation?.amount)).toBe(1);
-    expect(calls.find((row) => row.action === 'activate')?.meta).toMatchObject({ order_id: order.id, kind: 'wassel' });
-    expect(calls.find((row) => row.action === 'end')?.ref).toBe(`wa_line:${order.id}`);
+    expect(activation?.meta).toMatchObject({ order_id: order.id, kind: 'wassel', connection_session: order.connection_session });
+    expect(calls.find(row => row.action === 'end')?.ref).toBe(`wa_line:${order.id}`);
+    expect((await outbox(order)).map(row => row.action).sort()).toEqual(['cancel', 'create']);
   });
 
   it('does not activate a subscription when an order is cancelled before live', async () => {
     await installWallet();
     const order = await create();
     await cancel(order);
-    expect((await walletCalls()).filter((row) => row.action !== 'can_spend')).toEqual([]);
+    expect((await walletCalls()).filter(row => row.action !== 'can_spend')).toEqual([]);
+  });
+
+  it('closes billing and queues cancellation when a live connection closes', async () => {
+    await installWallet();
+    const order = await toLiveChecklist(await create());
+    await observeWorking(order);
+    await q('update app_whatsapp_connections set pairing_enabled=false,inbound_enabled=false where session_name=$1', [order.connection_session]);
+    expect((await list()).orders[0].state).toBe('cancelled');
+    expect((await walletCalls()).filter(row => row.action === 'end')).toHaveLength(1);
+    expect((await outbox(order)).map(row => row.action).sort()).toEqual(['cancel', 'create']);
+  });
+
+  it('cancels the order when its draft connection is deleted', async () => {
+    const order = await advance(await toCodeChecking(await create()), 'registered', 'registered');
+    await q('delete from app_whatsapp_connections where session_name=$1', [order.connection_session]);
+    expect((await list()).orders[0]).toMatchObject({ state: 'cancelled', failure_reason: 'connection_deleted' });
+    expect((await outbox(order)).map(row => row.action).sort()).toEqual(['cancel', 'create']);
   });
 
   it('honours the optional editions gate and treats its absence as on', async () => {
-    await db.exec(`CREATE FUNCTION app_private.module_on(p_module text) RETURNS boolean LANGUAGE sql AS $$ SELECT p_module = 'whatsapp_official' $$`);
-    await expect(create('+966551234567', 'wassel')).rejects.toThrow(/module is not enabled/);
-    await expect(create('+14155550123', 'official')).resolves.toMatchObject({ state: 'ordered' });
+    await db.exec(`CREATE FUNCTION app_private.module_on(p_module text) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$`);
+    await expect(create()).rejects.toThrow(/module_off/);
+    expect((await list()).wassel_module_on).toBe(false);
     await db.exec('DROP FUNCTION app_private.module_on(text)');
-    await expect(create('+966551234567', 'wassel')).resolves.toMatchObject({ state: 'ordered' });
+    await expect(create()).resolves.toMatchObject({ state: 'ordered' });
   });
 
   it('gives a person without a key no orders, settings or direct table access', async () => {
     await create();
     await expect(list(PEOPLE.manager)).rejects.toThrow(/Permission required/);
-    await expect(create('+14155550123', 'official', false, PEOPLE.manager)).rejects.toThrow(/Permission required/);
+    await expect(create('+14155550123', 'wassel', true, PEOPLE.manager)).rejects.toThrow(/Permission required/);
     await expect(as(PEOPLE.manager, () => q('select * from app_whatsapp_line_orders'))).rejects.toThrow(/permission denied/);
+    await expect(as(PEOPLE.manager, () => q('select * from app_whatsapp_line_order_outbox'))).rejects.toThrow(/permission denied/);
     await expect(as(PEOPLE.manager, () => call('app_whatsapp_usage_month', '2026-11-01'))).rejects.toThrow(/Permission required/);
   });
 
@@ -259,8 +357,8 @@ describe('WhatsApp line orders on the real migrations', () => {
     };
     expect(month.month).toBe('2026-11-01');
     expect(month.lines).toHaveLength(2);
-    expect(month.lines.find((row) => row.line === 'app_sales')).toMatchObject({ proxy_gb: 0.75, billable_count: 0, cost: 5 });
-    expect(month.lines.find((row) => row.line === 'cloud-line')).toMatchObject({ billable_count: 14, cost: 6.5 });
+    expect(month.lines.find(row => row.line === 'app_sales')).toMatchObject({ proxy_gb: 0.75, billable_count: 0, cost: 5 });
+    expect(month.lines.find(row => row.line === 'cloud-line')).toMatchObject({ billable_count: 14, cost: 6.5 });
     expect(month.totals).toMatchObject({ proxy_gb: 0.75, billable_count: 14, cost: 11.5 });
     await expect(as(PEOPLE.other, () => call('app_whatsapp_usage_record', 'app_sales', 'wassel', '2026-11-03'))).rejects.toThrow(/permission denied/);
     await expect(as(PEOPLE.other, () => q('select * from app_whatsapp_usage'))).rejects.toThrow(/permission denied/);

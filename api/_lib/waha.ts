@@ -31,7 +31,7 @@ import { gatewayTransport, assertSendingEnabled, registeredSessions } from './wh
 import { buildWhatsAppSessionConfig } from './whatsappSessionConfig.js';
 import { assertNewTenantSession, tenantPrefix, whatsappTenant } from './whatsappTenant.js';
 import { permitsTenantSession } from '../../src/lib/isolation/whatsapp.js';
-import { isNewContactSendBlocked, NEW_CONTACT_SEND_BLOCKED_CODE } from './whatsappLine.js';
+import { newContactSendRestriction, NEW_CONTACT_SEND_BLOCKED_CODE } from './whatsappLine.js';
 import { pairingPhone, safePairingCode } from '../../src/lib/whatsappSetup/pairing.js';
 import { outgoingFileName } from './whatsappMediaFacts.js';
 import type { HaberchatDevice, HaberchatChat, HaberchatMessage } from './whatsappTypes.js';
@@ -764,10 +764,7 @@ export async function sendMessage(input: {
 
   const chatId = toChatId(target, Boolean(input.group), Boolean(input.channel));
   const session = input.deviceId;
-  const restricted = await isNewContactSendBlocked(svc(), session, chatId).catch((err: unknown) => {
-    console.warn('[waha.restriction] state unavailable; this is not a down-line verdict:', err instanceof Error ? err.message : String(err));
-    return false;
-  });
+  const restricted = await isNewContactSendBlocked(svc(), session, chatId);
   if (restricted) {
     throw new WahaError(409, 'WhatsApp is restricting new-contact sends from this line; existing customer replies are still allowed.', {
       code: NEW_CONTACT_SEND_BLOCKED_CODE, session, chatId,

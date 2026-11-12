@@ -85,3 +85,24 @@ export function lineDownSendError(err: unknown, isAr: boolean): string | null {
     ? `لم تُرسل الرسالة: ${lineDownTitle(err.line, true)}. أعد الإرسال بعد عودة الخط.`
     : `Not sent: ${lineDownTitle(err.line, false)}. Send it again once the line is back.`;
 }
+
+export interface NewContactRestrictionFailure {
+  code: 'NEW_CONTACT_SEND_BLOCKED';
+  restricted_until?: string | null;
+  time_zone?: string;
+}
+
+export const isNewContactRestrictionFailure = (err: unknown): err is NewContactRestrictionFailure =>
+  typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'NEW_CONTACT_SEND_BLOCKED';
+
+export function restrictionSendError(err: unknown, isAr: boolean): string | null {
+  if (!isNewContactRestrictionFailure(err)) return null;
+  const failure = err as NewContactRestrictionFailure & { result?: { restricted_until?: string | null } };
+  const until = formatSince(failure.restricted_until ?? failure.result?.restricted_until ?? null, isAr, failure.time_zone);
+  if (isAr) return until
+    ? `لم تُرسل الرسالة: لا يمكن مراسلة جهات جديدة حتى ${until}. الردود على العملاء الحاليين ما زالت تعمل.`
+    : 'لم تُرسل الرسالة: لا يمكن مراسلة جهات جديدة على هذا الخط الآن. الردود على العملاء الحاليين ما زالت تعمل.';
+  return until
+    ? `Not sent: new contacts cannot be messaged until ${until}. Replies to existing customers still work.`
+    : 'Not sent: new contacts cannot be messaged on this line right now. Replies to existing customers still work.';
+}

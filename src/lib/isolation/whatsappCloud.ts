@@ -2,6 +2,7 @@
 // Each switch is a reviewed capability. Sign-up, coexistence and wallet-paid Meta messages
 // are off by default; usage metering records provider facts locally without outbound calls.
 import { deploymentProjectRef } from './deployment.js';
+import { whatsappLineService } from '../../../config/runtimeBindings.js';
 
 export const GRAPH_VERSION = 'v27.0';
 export const GRAPH_ORIGIN = 'https://graph.facebook.com';
@@ -50,7 +51,7 @@ function approved(binding: CloudBinding): boolean {
   return binding.application === 'wassel-developers' && !!deploymentProjectRef() && binding.graphVersion === GRAPH_VERSION;
 }
 
-export function whatsappCloudPathEnabled(path: string, binding: CloudBinding = whatsappCloudCapability): boolean {
+export function whatsappCloudPathEnabled(path: string, binding: CloudBinding = whatsappCloudCapability, serviceSignupEnabled = whatsappLineService.officialSignupEnabled): boolean {
   if (!approved(binding)) return false;
   switch (path) {
     case '/api/webhook/whatsapp-cloud':
@@ -58,7 +59,7 @@ export function whatsappCloudPathEnabled(path: string, binding: CloudBinding = w
     case '/api/whatsapp/cloud-line':
       return binding.inboundEnabled === true || binding.sendingEnabled === true;
     case '/api/whatsapp/cloud-signup':
-      return binding.signupEnabled === true;
+      return binding.signupEnabled === true && serviceSignupEnabled === true;
     case '/api/whatsapp/cloud-send':
     case '/api/whatsapp/cloud-read':
       return binding.sendingEnabled === true;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn, type DataRowAction } from '@/components/ui/standard/DataList';
@@ -16,6 +16,7 @@ import type { ProjectView } from '@/lib/projects/projectView';
 import type { AppRecord } from '@/types';
 import { inventoryText, timeLeft } from './inventoryText';
 import type { InventoryNav } from './types';
+import { useReturnFocus } from './returnFocus';
 
 type Totals = ReturnType<typeof inventoryTotals>;
 type StatusKey = 'available' | 'under_offer' | 'requested_reservation' | 'reserved' | 'sold' | 'blocked';
@@ -56,7 +57,7 @@ function when(raw: unknown, now: number, language: StandardLanguage): { at: numb
  * list (L6.2, L3.1), the sellable value and its note, the project comparison (L1 table / cards), and the discount
  * threshold for those who set prices. The first follow-up row's action is the screen's one main button (P1.2).
  */
-export function InventoryOverview({ views, units, offers, reservations, projectId, canSetDiscount, nav, language }: {
+export function InventoryOverview({ views, units, offers, reservations, projectId, canSetDiscount, nav, focusName, onFocused, language }: {
   views: ProjectView[];
   units: AppRecord[];
   offers: AppRecord[];
@@ -64,8 +65,12 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
   projectId: string;
   canSetDiscount: boolean;
   nav: InventoryNav;
+  focusName?: string | null;
+  onFocused?: () => void;
   language: StandardLanguage;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  useReturnFocus(root, focusName, onFocused);
   const t = inventoryText(language);
   const narrow = useNarrowScreen();
   const backend = useInventoryState();
@@ -186,8 +191,20 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
       kind: 'number',
       phone: ['available', 'reserved', 'sold'].includes(s.value) ? 'fact' : false,
       value: (row) => row.totals[s.value as StatusKey],
-      render: (row) => countCell(row, row.totals[s.value as StatusKey], s.value, t.statusOf(statusLabel(s.value, language), row.name)),
+      // BW-INV-2: a phone card has no progress column, so its «مباعة» fact carries the sales progress.
+      render: (row) => (narrow && s.value === 'sold'
+        ? <Num>{`${number(row.totals.sold)} (${row.progress}%)`}</Num>
+        : countCell(row, row.totals[s.value as StatusKey], s.value, t.statusOf(statusLabel(s.value, language), row.name))),
     })),
+    // BW-INV-2: a phone card shows the blocked units too, in words with their number (its three facts are taken).
+    ...(narrow ? [{
+      key: 'blocked-chip',
+      label: statusLabel('blocked', language),
+      kind: 'status' as const,
+      phone: 'chip' as const,
+      value: (row: ComparisonRow) => row.totals.blocked,
+      render: (row: ComparisonRow) => <StatusChip tone="quiet"><Num>{`${statusLabel('blocked', language)} ${number(row.totals.blocked)}`}</Num></StatusChip>,
+    }] : []),
     // G2: the percentage stays, the bar does not (L6.3).
     { key: 'progress', label: t.salesProgress, kind: 'number', phone: false, value: (row) => row.progress, render: (row) => <Num>{`${row.progress}%`}</Num> },
   ];
@@ -196,7 +213,7 @@ export function InventoryOverview({ views, units, offers, reservations, projectI
     : []);
 
   return (
-    <div className="inventory-overview">
+    <div ref={root} className="inventory-overview">
       <section className="inventory-panel" aria-labelledby="inventory-attention-title">
         <h2 id="inventory-attention-title">{t.attention} <Num className="inventory-count-badge">{expiring.length + waiting.length}</Num></h2>
         {attentionGroup('inventory-expiring-title', t.expiring, expiring)}

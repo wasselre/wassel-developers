@@ -1,3 +1,4 @@
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { formatDate } from '@/components/ui/standard/dates';
@@ -46,7 +47,7 @@ function dateText(raw: unknown, language: StandardLanguage) {
  * amenities, location link, the inventory summary whose rows open the filtered units, payment plans), its units and
  * its files. The licence card, payment plans, units and files are the shared pieces, unchanged.
  */
-export function ProjectPage({ project, model, units, tab, onTab, onBack, onEdit, nav, language }: {
+export function ProjectPage({ project, model, units, tab, onTab, onBack, onEdit, editIsMain = true, tools, nav, language }: {
   project: ProjectView;
   model: AppModel | undefined;
   units: AppRecord[];
@@ -54,11 +55,18 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, onEdit,
   onTab: (tab: ProjectTab) => void;
   onBack: () => void;
   onEdit?: () => void;
+  /** False while the units tab's «إضافة وحدة» is the state's main button (P1.2). */
+  editIsMain?: boolean;
+  /** The page's refresh, in the same row as back and edit (UI-INV-03). */
+  tools?: ReactNode;
   nav: InventoryNav;
   language: StandardLanguage;
 }) {
   const t = inventoryText(language);
   const isAr = language === 'ar';
+  // C2: the page's heading takes focus when a project opens.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, [project.id]);
   const Back = backIcon(standardDirection(language));
   const totals = inventoryTotals(units);
   const data = project.raw.data;
@@ -121,9 +129,12 @@ export function ProjectPage({ project, model, units, tab, onTab, onBack, onEdit,
     <section className="inventory-section" aria-labelledby="inventory-project-title">
       <div className="inventory-project-head">
         <Button tone="quiet" icon={<Back />} onClick={onBack}>{t.back}</Button>
-        {onEdit && <Button onClick={onEdit}>{t.edit}</Button>}
+        <div className="inventory-project-head__tools">
+          {tools}
+          {onEdit && <Button tone={editIsMain ? 'main' : 'secondary'} onClick={onEdit}>{t.edit}</Button>}
+        </div>
       </div>
-      <h2 id="inventory-project-title" className="inventory-project-title">{project.name}</h2>
+      <h2 id="inventory-project-title" ref={heading} tabIndex={-1} className="inventory-project-title">{project.name}</h2>
       <Tabs
         label={t.projectSections}
         selectedKey={tab}

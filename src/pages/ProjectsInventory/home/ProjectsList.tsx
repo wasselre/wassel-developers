@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { DataList, type DataColumn } from '@/components/ui/standard/DataList';
@@ -15,6 +16,7 @@ import { normalizeForSearch } from '@/lib/recordSearch';
 import type { AppRecord } from '@/types';
 import { ProjectFilter } from './ProjectFilter';
 import { inventoryText } from './inventoryText';
+import { useReturnFocus } from './returnFocus';
 
 type Totals = ReturnType<typeof inventoryTotals>;
 
@@ -38,14 +40,18 @@ const PAGE = 50;
  * project in «المزيد من التصفية»; each chosen filter is a removable chip (P8.4). Then the list: a table on a computer,
  * cards on a phone (P10); a row opens the project's page. The view, search and filters live in the address (F5).
  */
-export function ProjectsList({ views, units, projectId, onProjectChange, onOpen, language }: {
+export function ProjectsList({ views, units, projectId, onProjectChange, onOpen, focusName, onFocused, language }: {
   views: ProjectView[];
   units: AppRecord[];
   projectId: string;
   onProjectChange: (id: string) => void;
   onOpen: (id: string) => void;
+  focusName?: string | null;
+  onFocused?: () => void;
   language: StandardLanguage;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  useReturnFocus(root, focusName, onFocused);
   const t = inventoryText(language);
   const isAr = language === 'ar';
   const narrow = useNarrowScreen();
@@ -151,7 +157,7 @@ export function ProjectsList({ views, units, projectId, onProjectChange, onOpen,
   ];
 
   return (
-    <div className="inventory-section">
+    <div ref={root} className="inventory-section">
       <ListControls
         views={VIEWS.map((key) => ({ key, label: t.views[key], count: counts[key] }))}
         activeView={view}

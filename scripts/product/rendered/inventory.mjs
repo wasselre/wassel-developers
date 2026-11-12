@@ -222,6 +222,11 @@ async function checkReady(page, origin, width, lang) {
   if (!(await page.locator('.inventory-value__amount').textContent()).includes(ar ? 'ريال' : 'SAR')) throw new Error(`${label}: money without its unit`);
   if (/[٠-٩۰-۹]/.test(await page.locator('.inventory-overview').textContent())) throw new Error(`${label}: Arabic-Indic digits on screen`);
   if (phone ? !await page.locator('.standard-data-list__card').count() : !await page.locator('.standard-data-list__table').count()) throw new Error(`${label}: the comparison is not ${phone ? 'cards' : 'a table'}`);
+  // BW-INV-2: a phone card shows the sales progress and the blocked units.
+  if (phone) {
+    const card = await page.locator('.standard-data-list__card').first().textContent();
+    if (!card.includes('(25%)') || !card.includes(ar ? 'موقوفة' : 'Blocked')) throw new Error(`${label}: the phone comparison card lacks progress or blocked: ${card}`);
+  }
   const basics = await checkBasics(page, label, width, 1);
   if (!ar) {
     for (const text of ['Projects & Inventory', 'Reservations expiring within 3 days', 'Offers awaiting response', 'Project comparison', 'Sellable inventory value']) {
@@ -285,6 +290,17 @@ async function checkProjects(page, origin, width) {
   await page.locator('#inventory-project-title').waitFor({ state: 'visible' });
   if (!(await page.locator('#inventory-project-title').textContent()).includes('مشروع تجريبي 2')) throw new Error(`${label}: opened the wrong project`);
   await checkBasics(page, `${label}-project`, width, 1);
+  // C2: the project's heading has focus; UI-INV-03: refresh sits in the row with back and edit.
+  if (!await page.locator('#inventory-project-title').evaluate((e) => e === document.activeElement)) throw new Error(`${label}: the project heading did not take focus`);
+  if (!await page.locator('.inventory-project-head').getByRole('button', { name: 'تحديث' }).count()) throw new Error(`${label}: refresh is not in the row with back and edit`);
+  // BW-INV-1: the project's units tab adds a unit to it; «تعديل المشروع» steps back to secondary (P1.2).
+  await openTab(page, 'أقسام المشروع', 'الوحدات');
+  await page.waitForFunction(() => new URLSearchParams(window.location.search).get('tab') === 'units');
+  // The licence card is already a legacy piece on the overview tab, so wait for this tab's own main button.
+  await page.locator('button[data-tone="main"]', { hasText: 'إضافة وحدة' }).first().waitFor({ state: 'attached', timeout: 10000 }).catch(() => undefined);
+  const projectMain = await page.locator('button[data-tone="main"]').allTextContents();
+  if (!projectMain.some((text) => text.includes('إضافة وحدة'))) throw new Error(`${label}: the project's units tab has no «إضافة وحدة» main button: ${projectMain.join(' | ')}`);
+  await checkBasics(page, `${label}-project-units`, width, 1);
   // The project's tabs live in ?tab=; its inventory summary opens the project's units with a status.
   await openTab(page, 'أقسام المشروع', 'الملفات');
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('tab') === 'files');
@@ -293,6 +309,14 @@ async function checkProjects(page, origin, width) {
   await page.getByRole('button', { name: 'العودة للمشاريع' }).click();
   await page.locator('.standard-list-controls').waitFor({ state: 'visible' });
   if (await page.getByRole('searchbox', { name: 'بحث المشاريع', exact: true }).inputValue() !== 'تجريبي 2') throw new Error(`${label}: back lost the search`);
+  // C2: back puts focus on the project's open button.
+  if (!/مشروع تجريبي 2$/.test(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''))) throw new Error(`${label}: focus did not return to the project's open button`);
+  // C1: the system back from a project page returns to the list with its search (a pushed history entry).
+  await page.locator('.standard-data-list__row-open, .standard-data-list__card-open').first().click();
+  await page.locator('#inventory-project-title').waitFor({ state: 'visible' });
+  await page.goBack();
+  await page.locator('.standard-list-controls').waitFor({ state: 'visible' });
+  if (query(page, 'detail') || await page.getByRole('searchbox', { name: 'بحث المشاريع', exact: true }).inputValue() !== 'تجريبي 2') throw new Error(`${label}: system back did not return to the list with its search`);
   await page.locator('.standard-data-list__row-open, .standard-data-list__card-open').first().click();
   await page.locator('.inventory-summary__row').first().click();
   await page.waitForURL(/\/projects-inventory\/units\?/);
@@ -317,6 +341,11 @@ async function checkUnitsAndDiscount(page, origin, width) {
   await picker.waitFor({ state: 'visible' });
   await page.getByRole('option', { name: /مشروع تجريبي 3/ }).click();
   await page.waitForFunction(() => new URLSearchParams(window.location.search).get('project'));
+  // O1: measure only once the new units list shows the chosen project's units and no other project's.
+  await page.waitForFunction(() => {
+    const text = document.querySelector('.inventory-legacy')?.textContent ?? '';
+    return text.includes('C-301') && !text.includes('A-101');
+  }, null, { timeout: 10000 });
   await checkBasics(page, `${label}-units`, width, 1);
   // Discount: a wrong value says how to fix it; a right one saves with «تم الحفظ» on the button (P5.1).
   await open(page, origin, width, '');

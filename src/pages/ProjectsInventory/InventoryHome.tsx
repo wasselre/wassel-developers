@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/standard/Button";
 import { FailureBanner } from "@/components/ui/standard/FailureBanner";
 import { icons } from "@/components/ui/standard/icons";
@@ -49,6 +49,7 @@ export default function InventoryHome() {
   const t = inventoryText(language);
   const narrow = useNarrowScreen();
   const navigate = useNavigate();
+  const location = useLocation();
   const { section } = useParams();
   const [params, setParams] = useSearchParams();
   const backend = useInventoryState();
@@ -71,7 +72,10 @@ export default function InventoryHome() {
   const canEdit = usePermission(pm?.id ?? "", "edit");
   const canCreateUnits = usePermission(um?.id ?? "", "create");
   const [editRecord, setEditRecord] = useState<string | null | undefined>();
-  const [newUnit, setNewUnit] = useState(false);
+  // The project a new unit is prefilled with ("" for none), or false while the form is closed.
+  const [newUnit, setNewUnit] = useState<string | false>(false);
+  // C2: the project whose open button gets focus back when its page closes.
+  const [returnFocus, setReturnFocus] = useState<string | null>(null);
   const [refreshFailures, setRefreshFailures] = useState(0);
   const [bannerClosed, setBannerClosed] = useState<string | null>(null);
   const isPartnerSection = section === "partners";
@@ -121,15 +125,18 @@ export default function InventoryHome() {
       if (status) next.set("status", status);
       navigate(`/projects-inventory/${tab}?${next}`);
     },
+    // C1: opening a project page pushes a history entry marked as ours, so the system back and «العودة للمشاريع»
+    // both return to where the person was, with its filters.
     openProject: (id, fromList) => {
+      setReturnFocus(views.find((v) => v.id === id)?.name ?? null);
       if (!fromList) {
-        navigate(`/projects-inventory/projects?detail=${id}`);
+        navigate(`/projects-inventory/projects?detail=${id}`, { state: { inventoryOpened: true } });
         return;
       }
       const next = currentParams();
       next.set("detail", id);
       next.delete("tab");
-      setParams(next);
+      setParams(next, { state: { inventoryOpened: true } });
     },
     openUnit: (id) => navigate(`/projects-inventory/units?unit=${id}`),
     setProject: (id) => {
@@ -163,11 +170,15 @@ export default function InventoryHome() {
 
   const openNewProject = () => setEditRecord(null);
   // L1.2: the list's one main button sits in the title row on a computer and at the bottom on a phone.
+  // BW-INV-1: a project's units tab adds a unit to that project.
+  const projectAddsUnit = active === "projects" && Boolean(detail) && projectTab === "units" && canCreateUnits;
   const mainAction: ReactNode = dataStatus !== "ready" ? null
+    : projectAddsUnit && detail
+      ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={() => setNewUnit(detail.id)}>{t.addUnit}</Button>
     : active === "projects" && !detail && canCreate
       ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={openNewProject}>{t.addProject}</Button>
       : active === "units" && canCreateUnits
-        ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={() => setNewUnit(true)}>{t.addUnit}</Button>
+        ? <Button icon={<icons.plus />} fullWidth={narrow} onClick={() => setNewUnit(projectId)}>{t.addUnit}</Button>
         : null;
 
   const refreshButton = (
@@ -222,7 +233,6 @@ export default function InventoryHome() {
     if (key === "projects" && detail) {
       return (
         <div className="inventory-section">
-          {toolbar(false)}
           {backendBanner}
           <ProjectPage
             project={detail}
@@ -233,15 +243,22 @@ export default function InventoryHome() {
               const next = currentParams();
               if (tab === "overview") next.delete("tab");
               else next.set("tab", tab);
-              setParams(next, { replace: true });
+              // The opened mark stays, so back still returns to where the project was opened from (C1).
+              setParams(next, { replace: true, state: location.state });
             }}
             onBack={() => {
+              if ((location.state as { inventoryOpened?: boolean } | null)?.inventoryOpened) {
+                navigate(-1);
+                return;
+              }
               const next = currentParams();
               next.delete("detail");
               next.delete("tab");
               setParams(next);
             }}
             onEdit={canEdit ? () => setEditRecord(detail.id) : undefined}
+            editIsMain={!projectAddsUnit}
+            tools={refreshButton}
             nav={nav}
             language={language}
           />
@@ -260,6 +277,8 @@ export default function InventoryHome() {
               projectId={projectId}
               onProjectChange={nav.setProject}
               onOpen={(id) => nav.openProject(id, true)}
+              focusName={returnFocus}
+              onFocused={() => setReturnFocus(null)}
               language={language}
             />,
           )}
@@ -298,6 +317,8 @@ export default function InventoryHome() {
             reservations={scopedReservations}
             projectId={projectId}
             canSetDiscount={canSetDiscount}
+            focusName={returnFocus}
+            onFocused={() => setReturnFocus(null)}
             nav={nav}
             language={language}
           />,
@@ -349,11 +370,11 @@ export default function InventoryHome() {
           }}
         />
       )}
-      {newUnit && um && (
+      {newUnit !== false && um && (
         <RecordFormModal
           modelId={um.id}
           recordId={null}
-          prefill={projectId ? { project_id: projectId, unit_status: "available" } : { unit_status: "available" }}
+          prefill={newUnit ? { project_id: newUnit, unit_status: "available" } : { unit_status: "available" }}
           onClose={() => {
             setNewUnit(false);
             void refreshInventory();

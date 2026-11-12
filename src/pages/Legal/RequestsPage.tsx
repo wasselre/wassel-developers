@@ -202,7 +202,8 @@ export default function RequestsPage() {
       value: (row) => `${word(ORIGIN, row.request.origin.kind, isAr)} · ${personName(row.request.requester, isAr)}`,
     },
     {
-      key: 'due', label: t('مطلوب قبل', 'Needed by'), kind: 'date', phone: 'fact',
+      // BW-SI1-4: the date is Legal's target (the requester's date, or Legal's usual answer time when none was given).
+      key: 'due', label: t('موعد الرد المستهدف', 'Legal aims to answer by'), kind: 'date', phone: 'fact',
       value: (row) => row.request.due_on,
       render: (row) => (row.request.due_on ? <Num>{dayText(row.request.due_on, language)}</Num> : <span>—</span>),
     },
@@ -346,7 +347,10 @@ function RequestForm({ open, onDone, onClose }: { open: boolean; onDone: (id: st
         <TextField label={t('العنوان', 'Subject')} value={f.subject} maxLength={200} required dir="auto" onChange={(subject) => setF({ ...f, subject })} />
         <TextField label={t('ما الذي تريد من الشؤون القانونية النظر فيه؟', 'What should Legal look at?')} value={f.question} textarea rows={4} maxLength={4000} required
           dir="auto" onChange={(question) => setF({ ...f, question })} />
-        <DatePicker label={t('مطلوب قبل (اختياري)', 'Needed by (optional)')} value={f.due_on} onChange={(due_on) => setF({ ...f, due_on })} min={riyadhToday()} optional clearable />
+        <div>
+          <DatePicker label={t('مطلوب قبل (اختياري)', 'Needed by (optional)')} value={f.due_on} onChange={(due_on) => setF({ ...f, due_on })} min={riyadhToday()} optional clearable />
+          <p className="standard-field__hint">{t('إن تركته فارغاً تحدد الشؤون القانونية موعد ردها من مدة الرد المعتادة.', 'Left empty, Legal sets its own target from its usual answer time.')}</p>
+        </div>
         <div className="legal-field">
           <span className="legal-field__label">{t('إرفاق ملف', 'Attach a file')}</span>
           {file
@@ -457,7 +461,7 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
         <span className="legal-fact"><span className="legal-fact__label">{t('النوع', 'Kind')}</span><span>{word(REQUEST_KIND, r.kind, isAr)}</span></span>
         <span className="legal-fact"><span className="legal-fact__label">{t('مقدّم الطلب', 'Requester')}</span><span>{personName(r.requester, isAr)}</span></span>
         <span className="legal-fact"><span className="legal-fact__label">{t('أُرسل', 'Sent')}</span><Num>{momentText(r.created_at, language)}</Num></span>
-        {r.due_on && <span className="legal-fact"><span className="legal-fact__label">{t('مطلوب قبل', 'needed by')}</span><Num>{dayText(r.due_on, language)}</Num></span>}
+        {r.due_on && <span className="legal-fact"><span className="legal-fact__label">{t('موعد الرد المستهدف', 'Legal aims to answer by')}</span><Num>{dayText(r.due_on, language)}</Num></span>}
         {r.assigned_to && <span className="legal-fact"><span className="legal-fact__label">{t('المراجع', 'Reviewer')}</span><span>{personName(r.assigned_to, isAr)}</span></span>}
       </div>
 

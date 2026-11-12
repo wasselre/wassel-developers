@@ -321,7 +321,8 @@ export function LegalFileAdder({ label, onUploaded, disabledReason }: {
         label={label}
         accept=""
         multiple={false}
-        hint={t('ملف واحد؛ تُحسب بصمته على جهازك قبل الرفع.', 'One file; its fingerprint is worked out on this device before upload.')}
+        // BW-SI1-5: plain words for whoever attaches; the fingerprint stays in Legal's file view.
+        hint={t('ملف واحد.', 'One file.')}
         disabledReason={uploading ? t(`يُرفع ${uploading}…`, `Uploading ${uploading}…`) : disabledReason}
         onAdd={(files) => { const file = files[0]; if (file) void upload(file).catch(() => undefined); }}
       />

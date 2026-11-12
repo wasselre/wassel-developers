@@ -247,7 +247,7 @@ export default function ReviewQueuePage() {
       render: (row: QueueRow) => <Num>{row.detail || '—'}</Num>,
     }]),
     ...(lane === 'mine' || lane === 'unassigned' ? [{
-      key: 'due', label: t('مطلوب قبل', 'Needed by'), kind: 'date' as const, phone: 'fact' as const, value: (row: QueueRow) => row.due,
+      key: 'due', label: t('موعد الرد المستهدف', 'Legal aims to answer by'), kind: 'date' as const, phone: 'fact' as const, value: (row: QueueRow) => row.due,
     }] : []),
     {
       key: 'status', label: t('الحالة', 'Status'), kind: 'status', phone: 'chip', value: (row) => row.status,

@@ -20,7 +20,7 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const PREVIEW = '/design-standard-legal-preview.html';
 const SOURCE = '/src/dev/screens/legal/preview.tsx';
 const DANGER = 'rgb(142, 47, 34)';
-const PHONE_WIDTH = Number(process.env.LEGAL_PHONE_WIDTH || 390);
+const PHONE_WIDTH = Number(process.env.LEGAL_PHONE_WIDTH || process.env.DESIGN_PHONE_WIDTH || 390);
 const isPhone = (width) => width < 768;
 
 function browserExecutable() {
@@ -325,6 +325,9 @@ async function checkRequests(page, origin, width, lang) {
   if (await rows.first().evaluate((e) => getComputedStyle(e.querySelector('td') ?? e).borderInlineStartColor) !== DANGER) throw new Error(`${label}: the late request has no red edge`);
   if (phone ? !await page.locator('.standard-data-list__card').count() : !await page.locator('.standard-data-list__table').count()) throw new Error(`${label}: the list is not ${phone ? 'cards' : 'a table'}`);
   const basics = await checkBasics(page, label, width, 1);
+  // BW-SI1-4: a request's date is worded as Legal's target, never as a date the requester chose.
+  const listText = await page.locator('.standard-data-list').textContent();
+  if (!listText.includes(ar ? 'موعد الرد المستهدف' : 'Legal aims to answer by') || /مطلوب قبل|needed by/i.test(listText)) throw new Error(`${label}: the request date is not worded as Legal's target`);
   if (!ar) {
     for (const text of ['Requests', 'Ask Legal and follow your requests. A requester sees only what Legal releases to them.', 'All statuses', 'Waiting for information']) {
       if (!(await page.locator('body').textContent()).includes(text)) throw new Error(`${label}: English is missing «${text}»`);
@@ -351,6 +354,8 @@ async function checkRequests(page, origin, width, lang) {
   await page.locator('.standard-page-top h1', { hasText: 'LR-0013' }).waitFor({ state: 'visible' });
   if (await mainText(page) !== 'إتاحة الملخص لمقدّم الطلب') throw new Error(`${label}: the request's main action is «${await mainText(page)}»`);
   const recordBasics = await checkBasics(page, `${label}-record`, width, 1);
+  const facts = await page.locator('.legal-facts').textContent();
+  if (!facts.includes('موعد الرد المستهدف') || facts.includes('مطلوب قبل')) throw new Error(`${label}: the request's date is not worded as Legal's target`);
   // C2: focus starts on the request's title. C1: the browser's Back returns to the list with its chip, focus on the row.
   if (!await page.evaluate(() => document.activeElement?.matches('.standard-page-top h1'))) throw new Error(`${label}: focus is not on the request's title`);
   await page.goBack();
@@ -389,6 +394,10 @@ async function checkRequests(page, origin, width, lang) {
   await page.locator('button[data-tone="main"]:visible', { hasText: 'طلب جديد' }).click();
   await form.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-new`, width, 2);
+  // BW-SI1-4 / BW-SI1-5: the requester's date says what an empty one means; the file hint is plain («ملف واحد.»).
+  const formText = await form.textContent();
+  if (!formText.includes('تحدد الشؤون القانونية موعد ردها')) throw new Error(`${label}: the form does not say what an empty date means`);
+  if (formText.includes('بصمت') || !(await form.locator('.standard-file-adder__hint').allTextContents()).some((text) => text.trim() === 'ملف واحد.')) throw new Error(`${label}: the attach hint is not plain`);
   await form.getByRole('button', { name: 'إرسال للشؤون القانونية', exact: true }).click();
   if (await form.locator('.standard-field__error').count() < 2) throw new Error(`${label}: an empty request does not say what is missing`);
   await form.getByRole('radio', { name: 'نزاع', exact: true }).click();

@@ -1,5 +1,6 @@
-import { MapPin, CalendarPlus } from 'lucide-react';
+import { MapPin, CalendarPlus, User } from 'lucide-react';
 import type { FollowUpTypeConfig } from '@/lib/salesProcess';
+import { useAppStore } from '@/stores/appStore';
 import { Button } from '@/components/ui/standard/Button';
 import { StatusChip } from '@/components/ui/standard/Chips';
 import { phone as formatPhone } from '@/components/ui/standard/format';
@@ -21,13 +22,15 @@ interface MissionHeaderProps {
   onBookAppointment: () => void;
   readOnly?: boolean;
   showActions?: boolean;
+  /** «عرض العميل»: the client's file in a pop-up, one tap from every task (BW-4). */
+  onViewClient?: () => void;
 }
 
 /**
  * The top of the task (SPEC L2.1): who it is about (the h1), the task and its goal on one line, then where the
  * client stands and when the task is due, with how late it is in words (P11.2).
  */
-export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, attemptNumber, onRecordVisit, onBookAppointment, readOnly = false, showActions = true }: MissionHeaderProps) {
+export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, attemptNumber, onRecordVisit, onBookAppointment, readOnly = false, showActions = true, onViewClient }: MissionHeaderProps) {
   const lang = useStandardLanguage();
   const isAr = lang === 'ar';
   const narrow = useNarrowScreen();
@@ -38,9 +41,17 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
   const callerPhone = typeof draft.caller_phone === 'string' && draft.caller_phone ? formatPhone(draft.caller_phone) : '';
   const clientName = (client?.client_name as string) ?? (draft.client_name as string) ?? (callerPhone || (isAr ? 'عميل' : 'Client'));
   const clientPhone = (client?.phone_number as string) ?? (draft.client_phone as string) ?? '';
-  const stage = (client?.client_stage as string) ?? '';
-  const status = (client?.client_status as string) ?? '';
-  const priority = (draft.priority as string) ?? '';
+  // UI-FU-3: a saved choice is shown by its option's label in the person's language.
+  const models = useAppStore((s) => s.models);
+  const optionLabel = (modelName: string, slug: string, value: unknown) => {
+    if (typeof value !== 'string' || !value) return '';
+    const field = models.find((m) => m.name === modelName)?.schema.sections.flatMap((section) => section.fields).find((f) => f.name === slug);
+    const option = field?.options?.find((o) => o.value === value);
+    return option ? (isAr ? option.label_ar : option.label_en) || value : value;
+  };
+  const stage = optionLabel('clients', 'client_stage', client?.client_stage);
+  const status = optionLabel('clients', 'client_status', client?.client_status);
+  const priority = optionLabel('followups', 'priority', draft.priority);
   const due = fuWhen(draft.scheduled_datetime, lang);
   const late = draft.followup_status !== 'completed' ? fuLate(draft.scheduled_datetime, lang) : '';
   const callPhone = typeof draft.call_phone === 'string' && draft.call_phone && draft.call_phone !== clientPhone ? draft.call_phone : '';
@@ -49,7 +60,11 @@ export default function MissionHeader({ typeConfig, typeKeyRaw, client, draft, a
 
   return (
     <div className="fu-stack" data-mission>
-      <PageTop title={clientName} subtitle={subtitle} phone={narrow} />
+      {/* UI-FU-2: a number as the title keeps its groups in order inside the right-to-left heading. */}
+      <PageTop title={clientName === callerPhone ? <Num>{clientName}</Num> : clientName} subtitle={subtitle} phone={narrow} />
+      {onViewClient && (
+        <div><Button tone="quiet" icon={<User aria-hidden="true" />} aria-haspopup="dialog" onClick={onViewClient}>{isAr ? 'عرض العميل' : 'View Client'}</Button></div>
+      )}
       {(clientPhone || callPhone || (typeof draft.call_list_badge === 'string' && draft.call_list_badge)) && (
         <div className="fu-stack">
           {clientPhone && <p className="fu-text"><Num>{formatPhone(clientPhone)}</Num></p>}

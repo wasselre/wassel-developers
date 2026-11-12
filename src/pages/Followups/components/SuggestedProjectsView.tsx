@@ -717,7 +717,7 @@ export default function SuggestedProjectsView({
     if (ok) setSavedAny(true);
     const label = isAr ? CLIENT_OPTION_STATUS_META[status].ar : CLIENT_OPTION_STATUS_META[status].en;
     addToast(
-      ok ? L(`تم ضبط الحالة: ${label}`, `Status set: ${label}`) : optionFailText(conflict, 'تعذّر ضبط الحالة.', 'Could not set status.'),
+      ok ? L(`سُجّل: ${label}`, `Saved: ${label}`) : optionFailText(conflict, 'تعذّر ضبط الحالة.', 'Could not set status.'),
       ok ? 'success' : 'error',
     );
   }

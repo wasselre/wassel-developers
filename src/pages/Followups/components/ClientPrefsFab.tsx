@@ -18,6 +18,7 @@ import Modal from '@/components/ui/Modal';
 import { EDITABLE_PREF_SLUGS } from '@/lib/clientPrefs/prefSlugs';
 import type { ExtractionInput, FieldMeta } from '@/lib/salesProcess/qualificationDraft';
 import PreferenceSummary from './PreferenceSummary';
+import { useAnyDialogOpen } from '../standard';
 import '../followups.css';
 import type { PrefSaveState } from '../hooks/usePreferencesAutosave';
 
@@ -43,6 +44,8 @@ export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldCha
   const L = (ar: string, en: string) => (isAr ? ar : en);
   const [open, setOpen] = useState(false);
   const openedWith = useRef<string>('');
+  // Hidden while any other pop-up is open (the units window, the eliminate reason…), so it never floats over one.
+  const dialogOpen = useAnyDialogOpen();
   if (!clientId) return null;
 
   const pendingReview = Object.values(meta).filter((m) => m.provenance === 'ai_filled' || m.provenance === 'ai_changed').length;
@@ -55,7 +58,7 @@ export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldCha
 
   return (
     <>
-      <button
+      {!dialogOpen && <button
         type="button"
         onClick={show}
         title={L('تفضيلات العميل', 'Client preferences')}
@@ -69,7 +72,7 @@ export default function ClientPrefsFab({ isAr, clientId, draft, meta, onFieldCha
         {pendingReview > 0 && (
           <span className="fu-corner__count" aria-hidden="true">{pendingReview}</span>
         )}
-      </button>
+      </button>}
       {open && (
         <Modal open onClose={close} title={L('تفضيلات العميل', 'Client preferences')} maxWidth="max-w-4xl">
           <PreferenceSummary

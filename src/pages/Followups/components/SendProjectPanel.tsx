@@ -141,7 +141,7 @@ export default function SendProjectPanel({ taskId, clientId, isAr, readOnly = fa
       <h3>{t('Sent to this client', 'ما أُرسل لهذا العميل')}</h3>
       <ul className="fu-list">{ctx.sends.slice(0, SENDS_SHOWN).map((s) => { const st = STATUS[s.status] ?? STATUS.sending!; return <li key={s.id}>
         <span className="fu-meta"><Num>{fuWhen(s.created_at, isAr ? 'ar' : 'en')}</Num></span><span className="fu-strong">{s.project_name}</span>
-        <span className="fu-meta">{s.lang === 'ar' ? 'العربية' : 'English'}{s.files ? <> · <Num>{s.files}</Num> {t('files', 'ملفات')}</> : ''}</span>
+        <span className="fu-meta">{s.lang === 'ar' ? t('Arabic', 'العربية') : t('English', 'الإنجليزية')}{s.files ? <> · <Num>{s.files}</Num> {t('files', 'ملفات')}</> : ''}</span>
         <StatusChip tone={st[2]}>{isAr ? st[1] : st[0]}</StatusChip></li>; })}</ul>
       {ctx.sends.length > SENDS_SHOWN && <p className="fu-hint">{isAr ? <>آخر <Num>{SENDS_SHOWN}</Num> من <Num>{ctx.sends.length}</Num> مرات إرسال.</> : <>The latest <Num>{SENDS_SHOWN}</Num> of <Num>{ctx.sends.length}</Num> sends.</>}</p>}
     </div>}

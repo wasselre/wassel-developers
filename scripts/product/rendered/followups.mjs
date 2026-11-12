@@ -180,8 +180,8 @@ async function checkBasics(page, label, width, expectedMain, { scope = 'body' } 
 }
 
 const T = {
-  ar: { back: 'رجوع', complete: 'إكمال وحفظ', chooseFirst: 'اختر نتيجة المكالمة أولاً.', noAnswer: 'لا يوجد رد', prefs: 'إضافة تفضيلات العميل', north: 'الشمال', corner: 'المواعيد والزيارات', book: 'حجز موعد', saveAppt: 'حفظ الموعد', pickProject: 'اختر مشروع الموعد', pickDate: 'اختر تاريخ ووقت الموعد', cancel: 'إلغاء', supplier: 'مورد', save: 'حفظ', checkIn: 'إرسال رسالة تفقّد', copy: 'نسخ الرسالة', newTime: 'موعد جديد', presented: 'عرضته على العميل', interested: 'مهتم', done: 'تم', finder: 'الباحث عن المشاريع', retry: 'إعادة المحاولة', history: 'المتابعات السابقة' },
-  en: { back: 'Back', complete: 'Complete & Save', chooseFirst: 'Choose the call result first.', noAnswer: 'No Answer', prefs: 'Add client preferences', north: 'North', corner: 'Appointments & visits', book: 'Book an appointment', saveAppt: 'Save appointment', pickProject: 'Choose the appointment project', pickDate: 'Pick the appointment date and time', cancel: 'Cancel', supplier: 'Supplier', save: 'Save', checkIn: 'Send a check-in', copy: 'Copy message', newTime: 'New time', presented: 'I presented it', interested: 'Interested', done: 'Done', finder: 'Project Finder', retry: 'Try again', history: 'Previous follow-ups' },
+  ar: { back: 'رجوع', complete: 'إكمال وحفظ', chooseFirst: 'اختر نتيجة المكالمة أولاً.', noAnswer: 'لا يوجد رد', prefs: 'إضافة تفضيلات العميل', north: 'الشمال', corner: 'المواعيد والزيارات', book: 'حجز موعد', saveAppt: 'حفظ الموعد', pickProject: 'اختر مشروع الموعد', pickDate: 'اختر تاريخ ووقت الموعد', cancel: 'إلغاء', supplier: 'مورد', save: 'حفظ', checkIn: 'إرسال رسالة تفقّد', copy: 'نسخ الرسالة', newTime: 'موعد جديد', presented: 'عرضته على العميل', interested: 'مهتم', done: 'تم', finder: 'الباحث عن المشاريع', retry: 'إعادة المحاولة', history: 'المتابعات السابقة', waiting: 'بانتظار رد العميل', moved: 'نقلنا المهمة إلى الانتظار', refused: 'رفض الخادم', viewClient: 'عرض العميل', editFull: 'تعديل التفضيلات الكاملة' },
+  en: { back: 'Back', complete: 'Complete & Save', chooseFirst: 'Choose the call result first.', noAnswer: 'No Answer', prefs: 'Add client preferences', north: 'North', corner: 'Appointments & visits', book: 'Book an appointment', saveAppt: 'Save appointment', pickProject: 'Choose the appointment project', pickDate: 'Pick the appointment date and time', cancel: 'Cancel', supplier: 'Supplier', save: 'Save', checkIn: 'Send a check-in', copy: 'Copy message', newTime: 'New time', presented: 'I presented it', interested: 'Interested', done: 'Done', finder: 'Project Finder', retry: 'Try again', history: 'Previous follow-ups', waiting: 'Waiting for reply', moved: 'Moved to waiting', refused: 'the server refused', viewClient: 'View Client', editFull: 'Edit Full Preferences' },
 };
 const q = (lang, more = '') => `?${[more, lang === 'en' ? 'lang=en' : ''].filter(Boolean).join('&')}`;
 const preview = (page, fn, ...args) => page.evaluate(fn, ...args);
@@ -268,6 +268,16 @@ async function checkFailuresAndForms(page, origin, width, lang) {
   await page.waitForFunction((clientId) => window.followupsPreview.asked.saves.some((d) => d.client_name && JSON.stringify(d.location ?? '').includes('east')), CLIENT, { timeout: 10000 });
   await page.locator('[data-pref-save="saved"]').waitFor();
 
+  // UI-FU-1 / BW-2: no corner button over an old dialog (the full client form); it comes back when the form closes.
+  if (!await page.getByRole('button', { name: t.viewClient }).isVisible()) throw new Error(`${label}: no «${t.viewClient}» in the header`);
+  await page.getByRole('button', { name: t.editFull }).click();
+  await page.locator('.modal-overlay').first().waitFor();
+  await page.waitForFunction(() => !document.querySelector('.fu-corner'));
+  await page.keyboard.press('Escape');
+  if (await page.locator('.modal-overlay').count()) await page.locator('.modal-overlay').first().click({ position: { x: 2, y: 2 } });
+  await page.locator('.modal-overlay').first().waitFor({ state: 'detached' });
+  await page.locator('.fu-corner').waitFor();
+  if (await page.locator('.fu-corner').evaluate((el) => Number(getComputedStyle(el).zIndex)) >= 50) throw new Error(`${label}: the corner button sits above the dialogs' tier`);
   // The corner button opens a short sheet; «حجز موعد» opens the appointment form with its main button and reason.
   await page.getByRole('button', { name: t.corner }).click();
   const sheet = page.getByRole('dialog');
@@ -294,6 +304,8 @@ async function checkTaskKinds(page, origin, width, lang) {
   await page.locator('[data-mode="classify"] h1').waitFor();
   await checkBasics(page, `${label}-incoming`, width, 1);
   if (!(await page.locator('h1').textContent()).includes('050 000 0303')) throw new Error(`${label}: a new number is not named by its number`);
+  // UI-FU-2: the number keeps its groups in order inside the right-to-left title.
+  if (await page.locator('h1 bdi').count() !== 1) throw new Error(`${label}: the number in the title is not isolated`);
   await page.getByRole('radiogroup', { name: lang === 'ar' ? 'من المتصل؟' : 'Who called?' }).getByRole('radio', { name: t.supplier }).click();
   await page.locator('button[data-tone="main"]').click();
   const banner = page.locator('[data-failure-in-view] .standard-failure-banner');
@@ -309,6 +321,25 @@ async function checkTaskKinds(page, origin, width, lang) {
   await checkBasics(page, `${label}-whatsapp`, width, 1);
   if ((await page.locator('button[data-tone="main"]:visible').textContent()).trim() !== t.checkIn) throw new Error(`${label}: the WhatsApp send phase's main button is not «${t.checkIn}»`);
   if (!await page.getByTestId('suggested-message').getByRole('button', { name: t.copy }).isVisible()) throw new Error(`${label}: the suggested message cannot be copied`);
+
+  // BW-1 / RV-FU-1: «بانتظار رد العميل» says its result in the result card, in view, in plain words, with a retry.
+  const waiting = page.locator('#followup-outcome').getByRole('button', { name: new RegExp(t.waiting) });
+  await waiting.click();
+  const refusal = page.locator('#followup-outcome [data-failure-in-view] .standard-failure-banner');
+  await refusal.waitFor();
+  await settle(page, `${label}-waiting-refused`);
+  if (!await inView(refusal)) throw new Error(`${label}: the refused move to waiting is not in view`);
+  const refusalText = await refusal.textContent();
+  if (!refusalText.includes(t.refused) || /permission denied|app_sales/i.test(refusalText)) throw new Error(`${label}: the refusal is not in plain words: ${refusalText}`);
+  if (!await refusal.getByRole('button', { name: t.retry, exact: true }).isVisible()) throw new Error(`${label}: the refused move has no retry`);
+  await open(page, origin, width, q(lang, 'task=whatsapp&waiting=ok'));
+  await page.locator('[data-mode="task"] h1').waitFor();
+  await page.locator('#followup-outcome').getByRole('button', { name: new RegExp(t.waiting) }).click();
+  const moved = page.locator('#followup-outcome [data-notice-in-view]');
+  await moved.waitFor();
+  await settle(page, `${label}-waiting-ok`);
+  if (!(await moved.textContent()).includes(t.moved) || !await inView(moved)) throw new Error(`${label}: the move to waiting is not said in view`);
+  await page.locator('[data-whatsapp-phase="send"]').waitFor({ state: 'detached' });
 
   await open(page, origin, width, q(lang, 'task=recovery'));
   await page.locator('[data-mode="task"] h1').waitFor();

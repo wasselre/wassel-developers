@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/standard/Button';
 import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { TextField } from '@/components/ui/standard/Field';
 import { Num } from '@/components/ui/standard/Num';
-import { FuChoice } from '../standard';
+import { FuChoice, fuWhen } from '../standard';
 import {
   OVERRIDE_REASONS, formatDue, fromZonedInput, loadSalesCatalog, previewNextAction, zonedInput,
   type NextActionResult, type SalesCatalogState,
@@ -59,6 +59,8 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
   }, [outcomeKey]);
 
   const tz = result?.timezone ?? catalog?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // B6.3: Riyadh times read «الاثنين 16 نوفمبر · 4:30 م» like every other time on the page; another zone keeps its own.
+  const due = (iso: string | null | undefined) => (tz === 'Asia/Riyadh' && iso ? fuWhen(iso, isAr ? 'ar' : 'en') : formatDue(iso ?? null, tz, isAr));
   const types = useMemo(() => (catalog?.catalog.followup_types ?? []).filter((t) => catalog?.task_types.find((x) => x.key === t.type)?.active !== false), [catalog]);
   const typeName = (key: string | null | undefined) => {
     const t = catalog?.catalog.followup_types.find((x) => x.type === key);
@@ -103,18 +105,18 @@ export default function NextActionChoice({ taskId, outcomeKey, draft, patchDraft
             {result.kind === 'sequence_end' && (isAr
               ? `تنتهي السلسلة ويصبح العميل «${result.end_status ?? ''}»؛ تتوقف المتابعة`
               : `the sequence ends and the client becomes “${result.end_status ?? ''}”; outreach stops`)}
-            {result.due_at && result.kind !== 'sequence_end' && <> · {typeName(result.type)} · <Num>{formatDue(result.due_at, tz, isAr)}</Num>{isAr ? `، مسندة إلى ${person}` : `, assigned to ${person}`}</>}
+            {result.due_at && result.kind !== 'sequence_end' && <> · {typeName(result.type)} · <Num>{due(result.due_at)}</Num>{isAr ? `، مسندة إلى ${person}` : `, assigned to ${person}`}</>}
           </span>
         ) : result.kind === 'followup' && !override ? (
           <span className="fu-text fu-next">
-            <strong>{isAr ? 'التالي: ' : 'Next: '}</strong>{typeName(result.type)} · <Num>{formatDue(result.due_at, tz, isAr)}</Num>
+            <strong>{isAr ? 'التالي: ' : 'Next: '}</strong>{typeName(result.type)} · <Num>{due(result.due_at)}</Num>
             {isAr ? `، مسندة إلى ${person}` : `, assigned to ${person}`}
             {result.covering_for && <span className="fu-meta">{isAr ? ' (بديلاً عن المالك الغائب)' : ' (covering the absent owner)'}</span>}
           </span>
         ) : override ? (
           <span className="fu-text fu-next">
-            <strong>{isAr ? 'التالي (معدّل): ' : 'Next (changed): '}</strong>{typeName(override.type)} · <Num>{formatDue(override.due_at, tz, isAr)}</Num>
-            <span className="fu-meta fu-block">{isAr ? 'الافتراضي: ' : 'Default: '}{result.kind === 'followup' ? <>{typeName(result.type)} · <Num>{formatDue(result.due_at, tz, isAr)}</Num></> : result.kind === 'none' ? (isAr ? 'لا مهمة' : 'no task') : (isAr ? 'سلسلة متابعة' : 'a follow-up sequence')}</span>
+            <strong>{isAr ? 'التالي (معدّل): ' : 'Next (changed): '}</strong>{typeName(override.type)} · <Num>{due(override.due_at)}</Num>
+            <span className="fu-meta fu-block">{isAr ? 'الافتراضي: ' : 'Default: '}{result.kind === 'followup' ? <>{typeName(result.type)} · <Num>{due(result.due_at)}</Num></> : result.kind === 'none' ? (isAr ? 'لا مهمة' : 'no task') : (isAr ? 'سلسلة متابعة' : 'a follow-up sequence')}</span>
           </span>
         ) : (
           <span className="fu-text fu-next">{(result.waiting && waitingText[result.waiting]?.[isAr ? 1 : 0]) ?? (isAr ? 'لا مهمة تالية.' : 'No next task.')}</span>

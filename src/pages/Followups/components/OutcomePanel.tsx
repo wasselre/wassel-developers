@@ -20,7 +20,7 @@ import { DateTimePicker } from '@/components/ui/standard/DateTimePicker';
 import { TextField } from '@/components/ui/standard/Field';
 import { useStandardLanguage } from '@/components/ui/standard/language';
 import { Num } from '@/components/ui/standard/Num';
-import { FuCard, FuChoice, FuFailure, FuNotice, fuWhen } from '../standard';
+import { FuCard, FuChoice, FuFailure, FuNotice, FuNoticeInView, fuWhen } from '../standard';
 
 interface OutcomePanelProps {
   /** Equal-size, brand-colored choices for the simplified booking call. */
@@ -60,6 +60,9 @@ interface OutcomePanelProps {
   failure?: { message: string; attempt: number } | null;
   onRetryFailure?: () => void | Promise<void>;
   onCloseFailure?: () => void;
+  /** What the last action on this task did (moved to waiting, appointment linked…), said in the panel and brought
+   *  into view (BW-1 / RV-FU-2). */
+  notice?: { text: string; tone: 'plain' | 'success' | 'danger'; id: number } | null;
 }
 
 // The picker's value <-> ISO in Riyadh time, not the browser's timezone (2026-10-18).
@@ -72,7 +75,7 @@ const fromLocalInput = fromRiyadhInput;
  * (P1.5). In the WhatsApp send phase the main button is «إرسال رسالة تفقّد» instead.
  */
 export default function OutcomePanel(props: OutcomePanelProps) {
-  const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome, uniformButtons = false, taskId, onRequestReservation, failure, onRetryFailure, onCloseFailure } = props;
+  const { followupModel, typeKey, draft, patchDraft, readOnly, clientId, phones, onBookAppointment, onSendWhatsApp, onMarkWaiting, onComplete, saving, suggestedOutcome, uniformButtons = false, taskId, onRequestReservation, failure, onRetryFailure, onCloseFailure, notice } = props;
   const lang = useStandardLanguage();
   const isAr = lang === 'ar';
   // Outcomes, required fields and validation follow the live catalog (seed fallback).
@@ -169,6 +172,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
     />
   );
 
+  const failureNode = failure && onCloseFailure ? <FuFailure failure={failure} onRetry={onRetryFailure} onClose={onCloseFailure} /> : null;
   const sendPhaseView = (
     <div className="fu-stack" data-whatsapp-phase="send">
       {clientMessagedLabel && (
@@ -203,6 +207,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
           ? 'إن لم يردّ العميل، أرسل رسالة تفقّد ثم اختر «بانتظار رد العميل». إن قررت عدم الإرسال، اختر «لم تُرسل رسالة» واكتب السبب. سجّل النتيجة فقط بعد أن يردّ العميل.'
           : "If the client hasn't replied, send a check-in, then choose “Waiting for reply”. If you chose not to message, pick “No message sent” and write why. Record an outcome only after the client has replied."}
       </p>
+      {failureNode}
     </div>
   );
 
@@ -262,6 +267,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
 
   return (
     <FuCard title={isAr ? 'النتيجة' : 'Outcome'} className="fu-outcome" id="followup-outcome">
+      {notice && <FuNoticeInView key={notice.id} notice={notice} />}
       {sendPhase && !recordMode && outcomeKey !== 'no_message_sent' ? sendPhaseView : (
         <>
           {repliedPhase && (
@@ -405,7 +411,7 @@ export default function OutcomePanel(props: OutcomePanelProps) {
             </div>
           )}
 
-          {failure && onCloseFailure && <FuFailure failure={failure} onRetry={onRetryFailure} onClose={onCloseFailure} />}
+          {failureNode}
           {!readOnly && (
             <Button
               fullWidth

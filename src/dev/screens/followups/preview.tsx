@@ -53,6 +53,7 @@ if (!import.meta.env.DEV) throw new Error('The follow-ups preview is development
  *   ?status=loading|empty|failed|no-access          the five states (S1–S4)
  *   ?access=view                                    may view the task but not edit it
  *   ?save=fail                                      every save is refused, to show the failure messages
+ *   ?waiting=ok                                     «بانتظار رد العميل» is accepted (it is refused otherwise)
  *   ?lang=en                                        English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused.
  */
@@ -99,7 +100,12 @@ installSalesPreviewRpc(async (name, args) => {
       ? [{ id: CALL_MISSED, direction: 'inbound', status: 'missed', at: new Date(Date.now() - 3_600_000).toISOString(), duration_seconds: null, agent_name: null, summary: null, transcript: null, recording_status: null, recording_file_id: null }]
       : [];
   }
-  if (name === 'app_sales_mark_waiting') { asked.waiting += 1; throw new Error('The preview does not move tasks to waiting.'); }
+  if (name === 'app_sales_mark_waiting') {
+    asked.waiting += 1;
+    // ?waiting=ok: the move is accepted; otherwise it is refused, as the database would refuse it.
+    if (params.get('waiting') === 'ok') return null;
+    throw new Error('permission denied for function app_sales_mark_waiting');
+  }
   throw new Error(`The follow-ups preview has no ${name}.`);
 });
 installCallTapPreviewRpc(async () => { asked.taps += 1; return { logged: true, call_started_at: new Date().toISOString(), taps: asked.taps }; });

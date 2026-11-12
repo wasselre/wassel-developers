@@ -144,7 +144,7 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
           <p className="fu-text">
             <span className="fu-strong"><Num>{phone ? formatPhone(phone) : '—'}</Num></span>
             {' · '}<Num>{fuWhen(str(d.last_call_at) ?? str(d.call_at), lang)}</Num>
-            {calls > 1 && <> · {isAr ? <>اتصل <Num>{calls}</Num> مرات</> : <><Num>{calls}</Num> calls</>}</>}
+            {calls > 1 && <> · {isAr ? (calls === 2 ? 'اتصل مرتين' : <>اتصل <Num>{calls}</Num> مرات</>) : <><Num>{calls}</Num> calls</>}</>}
           </p>
         </div>
         {!done && <PhoneCallButton phone={phone} isAr={isAr} taskId={record.id} className="standard-button standard-button--secondary fu-call-link" />}
@@ -212,11 +212,12 @@ export default function CallResultPanel({ record, readOnly, onSaved }: Props) {
           {failure && <FuFailure failure={failure} onRetry={async () => { failure.retry(); }} onClose={() => setFailure(null)} />}
 
           <div className="fu-row">
-            <Button busy={saving} disabledReason={canSave ? undefined : saveReason} onClick={submit}>
+            {/* While «لم يرد» is open its own buttons are the way forward; the who-called save steps aside. */}
+            {!(missed && noAnswer) && <Button busy={saving} disabledReason={canSave ? undefined : saveReason} onClick={submit}>
               {kind === 'client' && need === 'interested' ? (isAr ? 'متابعة: نتيجة المكالمة' : 'Continue: the call result')
                 : kind === 'client' && need === 'maintenance' ? (isAr ? 'حفظ وإغلاق العميل' : 'Save and close the client')
                 : (isAr ? 'حفظ' : 'Save')}
-            </Button>
+            </Button>}
             {missed && (
               <Button tone="secondary" disabled={saving} aria-expanded={noAnswer} onClick={() => setNoAnswer((v) => !v)}>
                 {isAr ? 'لم يرد' : 'No answer'}

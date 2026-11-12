@@ -3,7 +3,7 @@
  * options and a search picker above, a failure that comes into view, a section card, a pinned message, and the date
  * and number words every card uses. Shared by the follow-up workspace, the follow-up project finder and their parts.
  */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChoiceButtons, type ChoiceOption } from '@/components/ui/standard/ChoiceButtons';
 import { FailureBanner } from '@/components/ui/standard/FailureBanner';
 import { formatFull, lateWords } from '@/components/ui/standard/dates';
@@ -124,3 +124,51 @@ export function fuLate(iso: unknown, language: StandardLanguage, now = Date.now(
 
 /** Latin digits with thousands separators (B6.1). */
 export const fuNumber = (value: number) => formatNumber(value, 0);
+
+/** Every pop-up the follow-up screens can show: the standard Overlay, the shared Modal, and the old dialogs. */
+const OPEN_DIALOG = '.standard-overlay, .modal-overlay, [role="dialog"], [aria-modal="true"]';
+
+/**
+ * Whether any pop-up is open on the page (P3.6). The corner buttons hide while one is, so no page action is offered
+ * over a dialog and nothing opens underneath another one (UI-FU-1, BW-2).
+ */
+export function useAnyDialogOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const update = () => setOpen(!!document.querySelector(OPEN_DIALOG));
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+  return open;
+}
+
+/** A message said where the person works: it comes into view when it changes, without taking focus. */
+export function FuNoticeInView({ notice }: { notice: { text: string; tone: 'plain' | 'success' | 'danger'; id: number } }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest' }); }, [notice.id]);
+  return (
+    <div ref={ref} data-notice-in-view>
+      <FuNotice tone={notice.tone} role={notice.tone === 'danger' ? 'alert' : 'status'}>{notice.text}</FuNotice>
+    </div>
+  );
+}
+
+/**
+ * A server refusal in plain words (wave 2 lesson 3): only a real fetch or network failure says the connection failed;
+ * anything else says the server refused the change and nothing was saved.
+ */
+export function fuRefusal(error: unknown, action: { ar: string; en: string }, language: StandardLanguage): string {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  const network = error instanceof TypeError || /failed to fetch|networkerror|network request failed|load failed/i.test(message);
+  if (language === 'ar') {
+    return network
+      ? `${action.ar}: لا يوجد اتصال. لم يتغير شيء؛ أعد المحاولة عند عودة الاتصال.`
+      : `${action.ar}: رفض الخادم التغيير ولم يُحفظ شيء. أعد المحاولة، وإن تكرر فاطلب المساعدة من مديرك.`;
+  }
+  return network
+    ? `${action.en}: no connection. Nothing changed; try again when the connection is back.`
+    : `${action.en}: the server refused the change and nothing was saved. Try again; if it repeats, ask your manager.`;
+}

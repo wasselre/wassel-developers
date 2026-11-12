@@ -464,7 +464,8 @@
 /* ---- The corner button (appointments and visits; client preferences) ---- */
 .fu-corner {
   position: fixed;
-  z-index: 55;
+  /* Below the old dialogs' tier (z 50) and the standard Overlay, so no page action floats over a pop-up. */
+  z-index: 45;
   display: flex;
   align-items: center;
   justify-content: center;

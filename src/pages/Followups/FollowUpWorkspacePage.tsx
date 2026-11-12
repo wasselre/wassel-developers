@@ -45,7 +45,7 @@ import { standardDirection, useStandardLanguage } from '@/components/ui/standard
 import { PageTop } from '@/components/ui/standard/PageTop';
 import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import { ScreenState, type ScreenStatus } from '@/components/ui/standard/States';
-import { FuCard, FuNotice } from './standard';
+import { FuCard, FuNotice, fuRefusal } from './standard';
 import './followups.css';
 
 /**
@@ -94,9 +94,15 @@ export default function FollowUpWorkspacePage() {
   }, [recordId]);
   const [showClientModal, setShowClientModal] = useState(false);
   // What an action did, said on the page where the person works (wave 2 rule 6), and a failed completion (C3).
-  const [notice, setNotice] = useState<{ text: string; tone: 'plain' | 'success' | 'danger' } | null>(null);
-  const [failure, setFailure] = useState<{ message: string; attempt: number } | null>(null);
-  const fail = (message: string) => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
+  const [notice, setNoticeState] = useState<{ text: string; tone: 'plain' | 'success' | 'danger'; id: number } | null>(null);
+  const noticeCount = useRef(0);
+  const setNotice = (next: { text: string; tone: 'plain' | 'success' | 'danger' } | null) => {
+    noticeCount.current += 1;
+    setNoticeState(next ? { ...next, id: noticeCount.current } : null);
+  };
+  // The failure says which action failed, so «إعادة المحاولة» repeats that action (completion or moving to waiting).
+  const [failure, setFailure] = useState<{ message: string; attempt: number; action: 'complete' | 'waiting' } | null>(null);
+  const fail = (message: string, action: 'complete' | 'waiting' = 'complete') => setFailure((current) => ({ message, attempt: (current?.attempt ?? 0) + 1, action }));
   const pageRef = useRef<HTMLDivElement>(null);
   // "Requested reservation" after a visit opens the reservation tool on this task.
   const [showReservation, setShowReservation] = useState(false);
@@ -291,18 +297,27 @@ export default function FollowUpWorkspacePage() {
   const handleWhatsAppSent = async (chatId: string | null = null) => {
     if (ctx.typeKey !== 'whatsapp_follow_up' || readOnly || saving) return;
     setSaving(true);
+    setFailure(null);
     try {
       await salesRpc('app_sales_mark_waiting', { p_task: record.id, p_chat: chatId });
+    } catch (e) {
+      // BW-1 / RV-FU-1: said in the result card, brought into view, in plain words, with a retry.
+      fail(fuRefusal(e, { ar: 'لم تُنقل المهمة إلى الانتظار', en: 'The task was not moved to waiting' }, lang), 'waiting');
+      setSaving(false);
+      return;
+    }
+    try {
       const { data: fresh, error } = await supabase!.from('records').select('*').eq('id', record.id).single();
       if (error) throw new Error(error.message);
       patchDraft(fresh.data as Record<string, unknown>);
       useAppStore.setState(st => ({ records: { ...st.records, [record.model_id]: (st.records[record.model_id] ?? []).map(r => r.id === record.id ? fresh as AppRecord : r) } }));
-      setNotice({ text: isAr ? 'بانتظار رد العميل.' : 'Waiting for the customer.', tone: 'success' });
-    } catch (e) {
-      const reason = e instanceof Error ? e.message : String(e);
-      setNotice({ text: isAr ? `لم تُنقل المهمة إلى الانتظار: ${reason} لم يتغير شيء؛ أعد المحاولة.` : `The task was not moved to waiting: ${reason} Nothing changed; try again.`, tone: 'danger' });
+    } catch {
+      // The task did move; only reading it back failed. Show the waiting step from what the server confirmed.
+      patchDraft({ whatsapp_state: 'message_sent_waiting_response', sent_at: new Date().toISOString() });
+    } finally {
+      setSaving(false);
     }
-    finally { setSaving(false); }
+    setNotice({ text: isAr ? 'نقلنا المهمة إلى الانتظار: بانتظار رد العميل.' : 'Moved to waiting: waiting for the customer’s reply.', tone: 'success' });
   };
 
   // "Waiting for reply" without opening the composer — for when the rep already
@@ -325,16 +340,15 @@ export default function FollowUpWorkspacePage() {
   };
 
   const backButton = <Button tone="quiet" icon={<Back />} onClick={() => navigate(backTarget)}>{isAr ? 'رجوع' : 'Back'}</Button>;
-  const noticeLine = notice && <FuNotice tone={notice.tone} role={notice.tone === 'danger' ? 'alert' : 'status'}>{notice.text}</FuNotice>;
 
   if (classifying) {
     return (
       <div ref={pageRef} className="fu-page" dir={direction} data-mode="classify">
         <div className="fu-page__top-row">{backButton}</div>
         <MissionHeader typeConfig={typeConfig} typeKeyRaw={ctx.typeKey} client={ctx.client} draft={draft} attemptNumber={ctx.attemptNumber}
-          onRecordVisit={() => setShowVisit(true)} onBookAppointment={() => setShowApptModal(true)} readOnly showActions={false} />
+          onRecordVisit={() => setShowVisit(true)} onBookAppointment={() => setShowApptModal(true)} readOnly showActions={false}
+          onViewClient={ctx.clientId ? () => setShowClient360(true) : undefined} />
         {callsCard}
-        {noticeLine}
         {ctx.clientId && <ClientContextCard clientId={ctx.clientId} client={ctx.client} currentFollowupId={record.id} phones={ctx.phones} />}
         <CallResultPanel record={record} readOnly={!canEdit} onSaved={(saved) => {
           if (saved.status === 'open') {
@@ -358,6 +372,8 @@ export default function FollowUpWorkspacePage() {
     );
   }
 
+  /** A corner action closes the page's old dialogs first, as dismissOverlays does for the project card (UI-FU-1). */
+  const closePageDialogs = () => { setShowClientModal(false); setShowQualityReview(false); setShowClient360(false); };
   const canMoveAppointment = (stepMode === 'recovery' || stepMode === 'confirmation') && typeof draft.appointment_id === 'string' && !!draft.appointment_id;
   // «موعد جديد» / «تغيير الموعد»: select the result that moves the task's appointment and
   // bring its time field into view.
@@ -383,9 +399,9 @@ export default function FollowUpWorkspacePage() {
         onBookAppointment={() => setShowApptModal(true)}
         readOnly={readOnly}
         showActions={false}
+        onViewClient={ctx.clientId ? () => setShowClient360(true) : undefined}
       />
       {callsCard}
-      {noticeLine}
 
       {/* Every task is one page: context, outreach, preferences and result together, in the booking call's order. */}
       <ClientContextCard
@@ -397,13 +413,9 @@ export default function FollowUpWorkspacePage() {
 
       {record.data.initial_contact_satisfied === true && <FuNotice tone="sand">{isAr ? 'تم الرد على المكالمة الواردة. راجع التسجيل وسجّل النتيجة؛ لا يلزم اتصال أول آخر.' : 'The inbound call was answered. Review the evidence and record its outcome; another initial call is unnecessary.'}</FuNotice>}
       <PrimaryAction
-        nativeCall
-        channel={typeConfig?.primary_channel ?? 'call'}
         phones={ctx.phones}
         clientId={ctx.clientId}
-        appointmentId={(draft.appointment_id as string) ?? null}
         onWhatsApp={openConversation}
-        onViewClient={() => setShowClient360(true)}
         taskId={record.id}
       />
 
@@ -480,10 +492,12 @@ export default function FollowUpWorkspacePage() {
         onRequestReservation={ctx.clientId ? () => setShowReservation(true) : undefined}
         failure={failure}
         onRetryFailure={async () => {
+          if (failure?.action === 'waiting') { await handleWhatsAppSent(null); return; }
           const outcome = typeof draft.call_result === 'string' ? draft.call_result : null;
           if (outcome) await handleComplete(outcome);
         }}
         onCloseFailure={() => setFailure(null)}
+        notice={notice}
       />
 
       <div className="fu-row">
@@ -495,8 +509,8 @@ export default function FollowUpWorkspacePage() {
       {/* Preferences are edited inline; the corner button books or records a visit. */}
       {!readOnly && <BookingQuickActions
         isAr={isAr}
-        onBookAppointment={() => { if (canMoveAppointment) { pickReschedule(); return; } setShowVisit(false); setShowApptModal(true); }}
-        onRecordVisit={() => { setShowApptModal(false); setShowVisit(true); }}
+        onBookAppointment={() => { closePageDialogs(); if (canMoveAppointment) { pickReschedule(); return; } setShowVisit(false); setShowApptModal(true); }}
+        onRecordVisit={() => { closePageDialogs(); setShowApptModal(false); setShowVisit(true); }}
       />}
 
       {showApptModal && (

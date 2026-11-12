@@ -222,6 +222,8 @@ export default function QuickAppointmentModal({ clientId, phone, salesRep, follo
               to="23:30"
               step={15}
               confirmLabel={isAr ? 'تأكيد وقت الموعد' : 'Confirm the appointment time'}
+              // TODO(BW-3): preselect 19:00 (DEFAULT_VISIT_TIME) once a day is picked, through the shared batch's
+              // DateTimePicker `defaultTime`. The current picker has no way to preselect a time.
             />
           ) : (
             <div key={field.id} className="fu-stack">

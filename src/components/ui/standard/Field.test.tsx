@@ -236,4 +236,3 @@ describe('ChoiceCards keyboard in English (R1-06)', () => {
     expect(onChange).toHaveBeenLastCalledWith('cash');
   });
 });
-

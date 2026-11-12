@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, IconButton } from './Button';
-import { FilePreview } from './FilePreview';
-import { fileKind, fileKindWord, fileSize, progressPercent, type StandardFile } from './files';
+import { FileFacts, FilePreview } from './FilePreview';
+import { fileKind, progressPercent, type StandardFile } from './files';
 import { icons } from './icons';
 import { standardDirection, standardText, useStandardLanguage } from './language';
 import { Num } from './Num';
@@ -67,18 +67,16 @@ export function FileList({ files, onRetry, onRemove, label }: FileListProps) {
     <>
       <ul className="standard-file-list" dir={standardDirection(language)} aria-label={label}>
         {files.map((file) => {
-          const kind = fileKind(file);
-          const facts = [fileKindWord(kind, language), file.size !== undefined ? fileSize(file.size, language) : ''].filter(Boolean).join(' · ');
           const percent = progressPercent(file.progress);
           const identity = (
             <>
               <span className={`standard-file-row__icon standard-file-row__icon--${file.status}`}><FileKindIcon file={file} /></span>
               <span className="standard-file-row__text">
-                <span className="standard-file-row__name">{file.name}</span>
+                <bdi className="standard-file-row__name">{file.name}</bdi>
                 <span className="standard-file-row__meta">
                   {file.status === 'uploading'
                     ? <>{text.uploading} <Num>{`${percent}%`}</Num></>
-                    : file.meta ?? facts}
+                    : file.meta ?? <FileFacts file={file} language={language} />}
                 </span>
               </span>
             </>

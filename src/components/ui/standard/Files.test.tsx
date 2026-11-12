@@ -144,7 +144,7 @@ describe('FileList', () => {
     expect(html).toContain('إيصال العربون.jpg');
     expect(html).toContain('لم يُرفع');
     expect(html).toContain('إعادة المحاولة');
-    expect(html).toContain('PDF · 420 كيلوبايت');
+    expect(html).toContain('<bdi>PDF</bdi> · <bdi>420 كيلوبايت</bdi>');
   });
 
   it('retries the failed file through the caller', () => {

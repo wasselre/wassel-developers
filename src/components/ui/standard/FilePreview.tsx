@@ -1,7 +1,8 @@
+import { Fragment } from 'react';
 import { Overlay } from './Overlay';
 import { downloadFile, fileKind, fileKindWord, fileSize, type StandardFile } from './files';
 import { icons } from './icons';
-import { useStandardLanguage } from './language';
+import { useStandardLanguage, type StandardLanguage } from './language';
 import './tokens.css';
 import './Files.css';
 
@@ -18,6 +19,12 @@ const TEXT = {
   },
 } as const;
 
+/** "PDF · 420 كيلوبايت", each fact isolated so Latin and numbers never reorder inside Arabic (B6.6). */
+export function FileFacts({ file, language }: { file: Pick<StandardFile, 'name' | 'type' | 'size'>; language: StandardLanguage }) {
+  const facts = [fileKindWord(fileKind(file), language), file.size !== undefined ? fileSize(file.size, language) : ''].filter(Boolean);
+  return <>{facts.map((fact, index) => <Fragment key={fact}>{index > 0 && ' · '}<bdi>{fact}</bdi></Fragment>)}</>;
+}
+
 export interface FilePreviewProps {
   /** The file to show; null keeps the preview closed. */
   file: StandardFile | null;
@@ -30,7 +37,6 @@ export function FilePreview({ file, onClose }: FilePreviewProps) {
   const text = TEXT[language];
   const kind = file ? fileKind(file) : 'other';
   const url = file?.url;
-  const details = file ? [fileKindWord(kind, language), file.size !== undefined ? fileSize(file.size, language) : ''].filter(Boolean).join(' · ') : '';
 
   return (
     <Overlay
@@ -51,7 +57,7 @@ export function FilePreview({ file, onClose }: FilePreviewProps) {
               <p className="standard-file-preview__note">{url ? text.noPreview : text.unavailable}</p>
             </div>
           )}
-          {details && <p className="standard-file-preview__details">{details}</p>}
+          <p className="standard-file-preview__details"><FileFacts file={file} language={language} /></p>
         </div>
       )}
     </Overlay>

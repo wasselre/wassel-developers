@@ -9,7 +9,7 @@
  * with late requests first. `?open=<id>` opens one request in the section's place, with «الطلبات» back to the list as
  * it was (F5); `?new=1` opens the new-request form. PARITY.md in the job folder lists what is kept.
  */
-import { useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
@@ -131,7 +131,14 @@ export default function RequestsPage() {
     const query = next.toString();
     navigate({ pathname: location.pathname, search: query ? `?${query}` : '' }, { replace });
   };
-  const openRequest = (id: string) => { openedHere.current = true; go((p) => { p.set('open', id); p.delete('new'); }, false); };
+  // C1: opening a request or the new-request form pushes a history entry, so the system or browser Back returns to
+  // the list with its view, chips and search (they are in the URL).
+  const lastOpened = useRef('');
+  const openRequest = (id: string) => {
+    openedHere.current = true;
+    lastOpened.current = shown.find((r) => r.id === id)?.number ?? '';
+    go((p) => { p.set('open', id); p.delete('new'); }, false);
+  };
   // UI-LEGAL-1: opened from the review queue or Today, back returns there as it was; opened from this list, back
   // returns to the list (its view, chips and search are in the URL); a cold deep link falls back to the list.
   const cameFrom = readReturnState(location.state);
@@ -141,8 +148,29 @@ export default function RequestsPage() {
     go((p) => { p.delete('open'); p.delete('new'); }, true);
   };
   // BW-L1: a sent request takes the form's place in history, so back from it is the list, never the empty form.
-  const openSent = (id: string) => { openedHere.current = false; go((p) => { p.delete('new'); p.set('open', id); }, true); };
-  const setAdding = (on: boolean) => go((p) => { if (on) p.set('new', '1'); else p.delete('new'); }, true);
+  const openSent = (id: string) => {
+    // The form was pushed from the list: the sent request takes its entry, and back is the list.
+    openedHere.current = addedHere.current;
+    addedHere.current = false;
+    go((p) => { p.delete('new'); p.set('open', id); }, true);
+  };
+  const addedHere = useRef(false);
+  const setAdding = (on: boolean) => {
+    if (on) { addedHere.current = true; go((p) => p.set('new', '1'), false); return; }
+    if (addedHere.current) { addedHere.current = false; navigate(-1); return; }
+    go((p) => p.delete('new'), true);
+  };
+  // C2: back on the list puts focus on the row that was open.
+  useEffect(() => {
+    if (openId || !lastOpened.current) return;
+    const number = lastOpened.current;
+    lastOpened.current = '';
+    const timer = window.setTimeout(() => {
+      [...document.querySelectorAll<HTMLElement>('.standard-data-list__row-open, .standard-data-list__card-open')]
+        .find((button) => (button.getAttribute('aria-label') ?? '').includes(number))?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [openId]);
   const changed = () => { void reloadAll(); };
 
   if (openId) {
@@ -348,6 +376,15 @@ function RequestRecord({ id, backLabel, onBack, onChanged }: { id: string; backL
   const action = useLegalAction();
   const latest = useRef<LegalRequestDetail | null>(null);
   latest.current = r;
+  // C2: once the request has loaded, focus moves to its title, so a screen reader starts at the record.
+  const loaded = Boolean(r);
+  useEffect(() => {
+    if (!loaded) return;
+    const title = document.querySelector<HTMLElement>('.legal-screen .standard-page-top h1');
+    if (!title) return;
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+  }, [loaded]);
   const Back = backIcon(standardDirection(language));
   const back = (
     <div className="legal-tools">

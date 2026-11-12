@@ -351,6 +351,14 @@ async function checkRequests(page, origin, width, lang) {
   await page.locator('.standard-page-top h1', { hasText: 'LR-0013' }).waitFor({ state: 'visible' });
   if (await mainText(page) !== 'إتاحة الملخص لمقدّم الطلب') throw new Error(`${label}: the request's main action is «${await mainText(page)}»`);
   const recordBasics = await checkBasics(page, `${label}-record`, width, 1);
+  // C2: focus starts on the request's title. C1: the browser's Back returns to the list with its chip, focus on the row.
+  if (!await page.evaluate(() => document.activeElement?.matches('.standard-page-top h1'))) throw new Error(`${label}: focus is not on the request's title`);
+  await page.goBack();
+  await page.locator('.standard-list-controls').waitFor({ state: 'visible' });
+  if (param(page, 'requests-f') !== 'in_review' || param(page, 'open')) throw new Error(`${label}: system back lost the list (${page.url()})`);
+  await page.waitForFunction(() => (document.activeElement?.getAttribute('aria-label') ?? '').includes('LR-0013'));
+  await page.getByRole('button', { name: /^فتح LR-0013/ }).first().click();
+  await page.locator('.standard-page-top h1', { hasText: 'LR-0013' }).waitFor({ state: 'visible' });
   // Closing cannot be undone: the sheet says so, refuses an empty reason, then closes the request.
   await page.getByRole('button', { name: 'إغلاق', exact: true }).first().click();
   const sheet = page.getByRole('dialog', { name: 'إغلاق الطلب' });
@@ -374,6 +382,12 @@ async function checkRequests(page, origin, width, lang) {
   const form = page.getByRole('dialog', { name: 'طلب جديد' });
   await form.waitFor({ state: 'visible' });
   if (param(page, 'new') !== '1') throw new Error(`${label}: the form is not in the URL`);
+  // C1: the form is a history entry: the browser's Back closes it and leaves the list.
+  await page.goBack();
+  await form.waitFor({ state: 'detached' });
+  if (param(page, 'new')) throw new Error(`${label}: Back left the form in the URL`);
+  await page.locator('button[data-tone="main"]:visible', { hasText: 'طلب جديد' }).click();
+  await form.waitFor({ state: 'visible' });
   await checkBasics(page, `${label}-new`, width, 2);
   await form.getByRole('button', { name: 'إرسال للشؤون القانونية', exact: true }).click();
   if (await form.locator('.standard-field__error').count() < 2) throw new Error(`${label}: an empty request does not say what is missing`);
@@ -389,7 +403,7 @@ async function checkRequests(page, origin, width, lang) {
   await page.locator('.standard-data-list').waitFor({ state: 'visible' });
   if (param(page, 'new') || param(page, 'open') || await page.getByRole('dialog').count()) throw new Error(`${label}: back from the sent request did not return to the list (${page.url()})`);
   if (!(await page.locator('.standard-data-list').textContent()).includes('مطالبة مقاول الواجهات')) throw new Error(`${label}: the sent request is not in the list`);
-  console.log(`ok ${label}: views with counts, «طلب جديد» ${phone ? 'at the bottom' : 'in the title row'}, late first in words, ${phone ? 'cards' : 'table'}, ${basics}; a view's count matches its list, number search, a status chip kept by back, the request's next step is its main button (${recordBasics}), closing says what is lost and refuses an empty reason, the new-request sheet checks its boxes and opens the sent request, and back from it is the list with the request in it`);
+  console.log(`ok ${label}: views with counts, «طلب جديد» ${phone ? 'at the bottom' : 'in the title row'}, late first in words, ${phone ? 'cards' : 'table'}, ${basics}; a view's count matches its list, number search, a status chip kept by the browser's Back (focus back on the row) and by «الطلبات», focus on the request's title, the request's next step is its main button (${recordBasics}), closing says what is lost and refuses an empty reason, the new-request sheet checks its boxes and opens the sent request, and back from it is the list with the request in it`);
 }
 
 /** BW-L2: a read at its limit shows «+200», leaves out counts worked out from it, and says how to narrow. */

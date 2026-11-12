@@ -22,6 +22,7 @@ import { metaInsightsCapability } from '../src/lib/isolation/metaInsights.js';
 import { readNodeBodyLimited, PayloadTooLargeError, sendPayloadTooLarge } from './_lib/httpBody.js';
 import { loadMetaConfig, MetaMarketingClient } from './_lib/marketing/metaMarketingApi.js';
 import { runInsightsSync, type InsightsDb, type Trigger } from './_lib/meta/insights/sync.js';
+import { settleMetaDailyRows } from './_lib/ads/billing.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 60 };
 
@@ -53,6 +54,7 @@ function database(svc: NonNullable<ReturnType<typeof makeServiceClient>>): Insig
       await call('app_meta_insights_finish', { p_lease: lease, p_status: r.status, p_since: r.since, p_until: r.until, p_counts: r.counts,
         p_warnings: r.warnings, p_error: r.error, p_retry_seconds: r.retrySeconds, p_backfilled_from: r.backfilledFrom });
     },
+    afterCampaignDaily: async ({ rows }) => { await settleMetaDailyRows(svc, rows); },
     afterImport: async () => { await call('app_marketing_rules_after_import', {}); },
   };
 }

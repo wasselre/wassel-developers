@@ -32,6 +32,8 @@ import { fitsPlacement } from "@/lib/marketingOS/formats";
 import { marketingErrorText } from "@/lib/marketingOS/errors";
 import { useOptionalWorkspace } from "./workspace/context";
 import { blocksRelease, FRESHNESS } from "./workspace/facts";
+import { PreflightPanel } from "./compliance/PreflightPanel";
+import { usePreflight } from "./compliance/usePreflight";
 
 /** The platforms that publish through the app, each with its one account in the company's team. */
 const PUBLISHED_PLATFORMS = ["instagram", "tiktok", "snapchat"];
@@ -144,6 +146,15 @@ export function SchedulePublication({
   const workspace = useOptionalWorkspace();
   const freshness = id ? workspace?.freshness[id] : undefined;
   const stale = blocksRelease(freshness);
+  const canRequestReview = useHas("marketing", "publishing.schedule");
+  const preflight = usePreflight({
+    kind: "post",
+    ref: id || null,
+    platform,
+    enabled: Boolean(id && eligible.length),
+    canRequestReview,
+    ar: s.ar,
+  });
   async function schedule() {
     setError(null);
     try {
@@ -163,6 +174,8 @@ export function SchedulePublication({
             "Resolve the creative and channel requirements first.",
           ),
         );
+      if (!preflight.ok)
+        throw new Error(s.text("أكمل فحص ما قبل النشر وعالج أسباب المنع أولاً.", "Complete the pre-publication check and resolve its blockers first."));
       await s.act("publication_schedule", {
         publication_id: publication?.id,
         content_id: id,
@@ -191,7 +204,7 @@ export function SchedulePublication({
           </button>
           <button
             className="app-btn primary"
-            disabled={s.busy || !eligible.length || !rules.ok || !activated || !connected || (placed && !placement) || stale}
+            disabled={s.busy || !eligible.length || !rules.ok || !preflight.ok || !activated || !connected || (placed && !placement) || stale}
             onClick={() => void schedule()}
           >
             {s.text("جدولة النشر التلقائي", "Schedule automatic publishing")}
@@ -256,6 +269,16 @@ export function SchedulePublication({
               />
             </Field>
           </div>
+          <PreflightPanel
+            result={preflight.result}
+            loading={preflight.loading}
+            error={preflight.error}
+            onRetry={() => void preflight.reload()}
+            onRequestReview={preflight.requestReview ? () => { void preflight.requestReview?.(); } : undefined}
+            reviewPending={preflight.reviewPending}
+            reviewBusy={preflight.reviewBusy}
+            ar={s.ar}
+          />
           <div className="app-divider" />
           <h3 className="app-panel-title">
             {s.text("فحص الجاهزية", "Readiness check")}

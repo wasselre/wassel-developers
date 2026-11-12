@@ -21,6 +21,18 @@ const transport = (accountStatus = 1, ig = identity, valid = true) => vi.fn(asyn
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const emptyRegistry = {
+  from: () => {
+    const query = {
+      select: () => query,
+      eq: () => query,
+      then: (resolve: (value: { data: unknown[]; error: null }) => unknown) => resolve({ data: [], error: null }),
+    };
+    return query;
+  },
+};
+const checkLegacyConnection = (environment: NodeJS.ProcessEnv) => checkMetaConnection(environment, undefined, emptyRegistry);
+
 describe('reviewed Meta connection', () => {
   it('exposes only the connection route; advertising and worker capabilities stay off', () => {
     expect(apiPathEnabled('/api/meta')).toBe(true);
@@ -31,7 +43,7 @@ describe('reviewed Meta connection', () => {
   });
   it('verifies token app/scopes, account, and both Instagram associations without writes or leaking credentials', async () => {
     const raw = transport(); vi.stubGlobal('fetch', guardedFetch(raw, undefined, permitsMetaRead));
-    const result = await checkMetaConnection(env);
+    const result = await checkLegacyConnection(env);
     expect(result.connected).toBe(true);
     expect(result.advertisingEnabled).toBe(false);
     expect(result.instagram.connected).toBe(true);
@@ -40,7 +52,7 @@ describe('reviewed Meta connection', () => {
   });
   it.each(['META_APP_ID', 'META_AD_ACCOUNT_ID', 'META_PAGE_ID', 'META_INSTAGRAM_ID', 'META_GRAPH_VERSION'])('rejects foreign %s before transport', async key => {
     const raw = transport(); vi.stubGlobal('fetch', raw);
-    expect((await checkMetaConnection({ ...env, [key]: 'foreign' })).reason).toBe('binding_mismatch');
+    expect((await checkLegacyConnection({ ...env, [key]: 'foreign' })).reason).toBe('binding_mismatch');
     expect(raw).not.toHaveBeenCalled();
   });
   it('rejects constructor bypass and campaign writes even when credentials exist', async () => {
@@ -52,17 +64,17 @@ describe('reviewed Meta connection', () => {
   });
   it('does not mistake a different Instagram handle or disabled account for a connection', async () => {
     vi.stubGlobal('fetch', transport(1, { ...identity, username: 'foreign' }));
-    expect((await checkMetaConnection(env)).reason).toBe('instagram_missing');
+    expect((await checkLegacyConnection(env)).reason).toBe('instagram_missing');
     vi.stubGlobal('fetch', transport(2));
-    expect((await checkMetaConnection(env)).reason).toBe('account_unavailable');
+    expect((await checkLegacyConnection(env)).reason).toBe('account_unavailable');
   });
   it('rejects an invalid token before reading assets and sanitizes provider failures', async () => {
     const raw = transport(1, identity, false); vi.stubGlobal('fetch', raw);
-    expect((await checkMetaConnection(env)).reason).toBe('verification_failed');
+    expect((await checkLegacyConnection(env)).reason).toBe('verification_failed');
     expect(raw).toHaveBeenCalledTimes(1);
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('fixture-token fixture-secret'); }));
-    expect(JSON.stringify(await checkMetaConnection(env))).not.toMatch(/fixture-token|fixture-secret/);
-    expect((await checkMetaConnection({})).reason).toBe('not_configured');
+    expect(JSON.stringify(await checkLegacyConnection(env))).not.toMatch(/fixture-token|fixture-secret/);
+    expect((await checkLegacyConnection({})).reason).toBe('not_configured');
   });
   it.each([['POST', accountUrl], ['GET', accountUrl + '/insights'], ['GET', accountUrl.replace(metaAds.adAccountId, '123')],
     ['GET', accountUrl.replace('facebook.com', 'facebook.com.evil.example')], ['GET', accountUrl + '?batch=x'],

@@ -335,7 +335,7 @@ export class MetaMarketingClient {
     return this.request('POST',`${this.act}/${edge}`,this.withValidate(payload,validateOnly),this.cfg.token,true);
   }
   async workflowLookup(edge:WorkflowEdge,name:string,diagnosticId?:string):Promise<Record<string,unknown>[]> {
-    const fields=edge==='adsets'?'id,name,account_id,campaign_id,status,daily_budget,targeting,destination_type,optimization_goal'
+    const fields=edge==='adsets'?'id,name,account_id,campaign_id,status,lifetime_budget,end_time,targeting,destination_type,optimization_goal'
       :edge==='ads'?'id,name,account_id,adset_id,status,creative{id}'
       :edge==='adcreatives'?'id,name,account_id,object_story_spec'
       :edge==='advideos'?'id,title,status,thumbnails{uri,is_preferred}' : 'hash,name,width,height';
@@ -404,8 +404,8 @@ export class MetaMarketingClient {
   }
 
   /** One object as Meta has it now, with the fields a change is checked against. */
-  async readNode(id: string, level: ManagedLevel): Promise<{ id: string; account_id?: string; name?: string; status?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string }> {
-    const fields = level === 'ad' ? 'id,account_id,name,status,effective_status' : 'id,account_id,name,status,effective_status,daily_budget,lifetime_budget';
+  async readNode(id: string, level: ManagedLevel): Promise<{ id: string; account_id?: string; name?: string; status?: string; effective_status?: string; campaign_id?: string; adset_id?: string; daily_budget?: string; lifetime_budget?: string; end_time?: string }> {
+    const fields = level === 'ad' ? 'id,account_id,name,status,effective_status,campaign_id,adset_id' : 'id,account_id,name,status,effective_status,campaign_id,daily_budget,lifetime_budget,end_time';
     return this.request('GET', id, { fields });
   }
 

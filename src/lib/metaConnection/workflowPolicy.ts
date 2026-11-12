@@ -33,9 +33,10 @@ export function validWorkflowPayload(edge:string,p:Record<string,unknown>):boole
   if(!name(p.name)|| (p.execution_options!==undefined&&!same(p.execution_options,['validate_only']))) return false;
   const base=['name','appsecret_proof','execution_options'];
   if(edge==='adsets') {
-    if(!keys(p,[...base,'campaign_id','status','billing_event','optimization_goal','bid_strategy','daily_budget','targeting','destination_type','promoted_object'])
+    if(!keys(p,[...base,'campaign_id','status','billing_event','optimization_goal','bid_strategy','lifetime_budget','end_time','targeting','destination_type','promoted_object'])
       ||p.status!=='PAUSED'||!digits(p.campaign_id)||p.billing_event!=='IMPRESSIONS'||p.bid_strategy!=='LOWEST_COST_WITHOUT_CAP'
-      ||!Number.isInteger(p.daily_budget)||Number(p.daily_budget)<100||Number(p.daily_budget)>5000000||!object(p.targeting)) return false;
+      ||!Number.isInteger(p.lifetime_budget)||Number(p.lifetime_budget)<100||Number(p.lifetime_budget)>5000000
+      ||typeof p.end_time!=='string'||!Number.isFinite(Date.parse(p.end_time))||Date.parse(p.end_time)<=Date.now()||!object(p.targeting)) return false;
     const t=p.targeting,audience=audienceTargeting(t);
     if(!same(t.publisher_platforms,['instagram'])||!(same(t.device_platforms,['mobile'])||same(t.device_platforms,['mobile','desktop']))
       ||!(same(t.instagram_positions,['stream'])||same(t.instagram_positions,['story','reels']))||Object.keys(t).length!==Object.keys(audience).length+3

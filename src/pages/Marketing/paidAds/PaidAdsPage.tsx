@@ -33,6 +33,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
   const canActivate = useHas("marketing", "campaigns.activate");
   const canBudget = useHas("marketing", "campaigns.budget");
   const canCost = useHas("marketing", "campaigns.cost_report");
+  const canSpend = useHas("marketing", "ads.spend_view");
   const [tab, setTab] = useState<Tab>("campaigns");
   const [days, setDays] = useState(30);
   const [ads, setAds] = useState<PaidAds | null>(null);
@@ -118,6 +119,7 @@ export function PaidAdsPage({ api = paidAdsApi }: { api?: PaidAdsApi }) {
           <p>{s.text("ما يعمل في ميتا: ميزانيته ونتائجه ومن جاء منه.", "What runs at Meta: its budget, its results and who it brought.")}</p>
         </div>
         <div className="app-actions">
+          {canSpend && <Link className="app-btn" to="/marketing/spend">{s.text("الإنفاق ورسوم وصل", "Spend and Wassel fees")}</Link>}
           <button className="app-btn" disabled={refreshing} onClick={() => void refreshNumbers()}>
             <RefreshCw size={15} className={refreshing ? "app-spin" : ""} />
             {s.text("تحديث الأرقام", "Update numbers")}
@@ -249,7 +251,7 @@ function ObjectTable({ rows, level, ads, f, canPush, canActivate, canBudget, onA
                     {isRunning(o) && canPush && <button className="app-btn" onClick={() => onAct(o, "pause")}>{s.text("إيقاف", "Pause")}</button>}
                     {!isRunning(o) && canActivate && <button className="app-btn primary" onClick={() => onAct(o, "resume")}>{s.text("تشغيل", "Turn on")}</button>}
                     {canPush && <button className="app-btn" onClick={() => onAct(o, "rename")}>{s.text("تعديل الاسم", "Rename")}</button>}
-                    {o.daily_budget != null && canBudget && <button className="app-btn" onClick={() => onAct(o, "budget")}>{s.text("الميزانية", "Budget")}</button>}
+                    {o.lifetime_budget != null && canBudget && <button className="app-btn" onClick={() => onAct(o, "budget")}>{s.text("الميزانية الكاملة", "Lifetime budget")}</button>}
                   </div>
                 )}
               </td>
@@ -293,19 +295,19 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
   const s = useStudio();
   const { object: o, action } = pending;
   const [name, setName] = useState(o.name ?? "");
-  const [budget, setBudget] = useState(String(o.daily_budget ?? ""));
+  const [budget, setBudget] = useState(String(o.lifetime_budget ?? ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titles: Record<ManagedAction, [string, string]> = {
-    pause: ["إيقاف", "Pause"], resume: ["تشغيل في ميتا", "Turn on at Meta"], rename: ["تعديل الاسم", "Rename"], budget: ["تغيير الميزانية اليومية", "Change the daily budget"],
+    pause: ["إيقاف", "Pause"], resume: ["تشغيل في ميتا", "Turn on at Meta"], rename: ["تعديل الاسم", "Rename"], budget: ["تغيير الميزانية الكاملة", "Change the lifetime budget"],
   };
   const parents = [ads?.campaigns.find((c) => c.meta_id === o.campaign_meta_id), ads?.adsets.find((c) => c.meta_id === o.adset_meta_id)].filter((p) => p && !isRunning(p));
   const next = Number(budget);
-  const raising = action === "budget" && o.daily_budget != null && next > o.daily_budget;
+  const raising = action === "budget" && o.lifetime_budget != null && next > o.lifetime_budget;
   async function submit() {
     setBusy(true); setError(null);
     try {
-      await onDone(await api.change(o.meta_id, { action, ...(action === "rename" ? { name } : {}), ...(action === "budget" ? { dailyBudget: next } : {}) }));
+      await onDone(await api.change(o.meta_id, { action, ...(action === "rename" ? { name } : {}), ...(action === "budget" ? { lifetimeBudget: next } : {}) }));
     } catch (e) {
       // Refusals come as MARKETING: codes (facts changed, a change still unconfirmed): said in the reader's language.
       setError(marketingErrorText(e, s.ar));
@@ -326,7 +328,7 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
         <div className="app-notice danger">
           <AlertCircle size={17} />
           <span>{s.text("سيعمل هذا في ميتا وقد يبدأ الإنفاق فوراً.", "This goes live at Meta and spending can start at once.")}
-            {o.daily_budget != null ? ` ${s.text("الميزانية اليومية", "Daily budget")}: ${f.money(o.daily_budget)}.` : ""}</span>
+            {o.lifetime_budget != null ? ` ${s.text("الميزانية الكاملة", "Lifetime budget")}: ${f.money(o.lifetime_budget)}.` : ` ${s.text("الميزانيات اليومية غير مدعومة؛ يلزم تحديد ميزانية كاملة وتاريخ انتهاء.", "Daily budgets are not supported; set a lifetime budget and an end date.")}`}</span>
         </div>
       )}
       {action === "resume" && parents.length > 0 && (
@@ -336,10 +338,10 @@ function ChangeDialog({ pending, ads, api, f, onClose, onDone }: { pending: Pend
       {action === "rename" && <div className="app-fields"><Field full label={s.text("الاسم", "Name")}><input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field></div>}
       {action === "budget" && (
         <div className="app-fields">
-          <Field full label={s.text(`الميزانية اليومية (${ads?.currency ?? ""})`, `Daily budget (${ads?.currency ?? ""})`)} hint={`${s.text("الحالية", "Now")}: ${f.money(o.daily_budget)}`}>
+          <Field full label={s.text(`الميزانية الكاملة (${ads?.currency ?? ""})`, `Lifetime budget (${ads?.currency ?? ""})`)} hint={`${s.text("الحالية", "Now")}: ${f.money(o.lifetime_budget)}`}>
             <input type="number" min={1} step="0.01" value={budget} onChange={(e) => setBudget(e.target.value)} />
           </Field>
-          {raising && <div className="app-notice danger"><AlertCircle size={17} /><span>{s.text("سيزيد الإنفاق اليومي.", "Daily spending goes up.")}</span></div>}
+          {raising && <div className="app-notice danger"><AlertCircle size={17} /><span>{s.text("ستزيد الميزانية الكاملة، ويُحجز فرق الميزانية مع رسوم الخدمة من المحفظة قبل إرسال التغيير.", "The lifetime budget goes up. The budget difference plus the service fee is held from the wallet before the change is sent.")}</span></div>}
         </div>
       )}
     </Modal>

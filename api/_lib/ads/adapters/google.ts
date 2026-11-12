@@ -1,0 +1,321 @@
+// Platform contract: docs/marketing/platforms/google-ads.md §§2–8. Published-spec fakes only.
+import { microUnitsToSar, sarToMicroUnits } from '../currency.js';
+import { beforeActivate as billBeforeActivate, type ActivationBillingInput, type BillingHold } from '../billing.js';
+import { connectionToken, createSocialConnectionRequest, permitsSocialAccount } from '../../socialConnections/index.js';
+import { adPlatformEnabled, permitsAdPlatform } from '../../../../src/lib/isolation/adPlatforms.js';
+import { AdapterNotEnabled, type AdsAdapter, type AdsAdapterContext, type AdsCampaign, type AdsCreateResult, type AdsSpendRow } from './types.js';
+import { checkedRange, httpsUrl, nonNegativeInteger, optionalText, record, requiredText, safeExternalId, sarNumber, stringArray, type AdPlatformPermit, type DirectAdAccount } from './direct.js';
+import { supabaseAdObjectStore, type AdObjectStore, type AdPlatformObject } from './objects.js';
+
+export interface GoogleAccount extends DirectAdAccount {
+  managerId?: string;
+}
+
+export interface GoogleTransportRequest {
+  url: string;
+  token: string;
+  managerId?: string;
+  body: Record<string, unknown>;
+}
+
+export interface GoogleTransportResponse {
+  status: number;
+  body: unknown;
+}
+
+export type GoogleTransport = (request: GoogleTransportRequest) => Promise<GoogleTransportResponse>;
+export interface GoogleAdsAdapterOptions {
+  enabled?: () => boolean;
+  transport?: GoogleTransport;
+  resolveAccount?: (externalId: string, ctx: AdsAdapterContext) => Promise<GoogleAccount>;
+  permit?: AdPlatformPermit;
+  store?: AdObjectStore;
+  beforeActivate?: (input: ActivationBillingInput) => Promise<BillingHold | null>;
+  now?: () => number;
+}
+
+class GoogleProviderError extends Error {
+  constructor(readonly unclear: boolean, message: string) {
+    super(message);
+    this.name = 'GoogleProviderError';
+  }
+}
+
+export async function googleAdsTransport(request: GoogleTransportRequest): Promise<GoogleTransportResponse> {
+  const response = await fetch(request.url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${request.token}`,
+      'Content-Type': 'application/json',
+      ...(request.managerId ? { 'login-customer-id': request.managerId } : {}),
+    },
+    body: JSON.stringify(request.body),
+    redirect: 'manual',
+    signal: AbortSignal.timeout(45_000),
+  });
+  return { status: response.status, body: await response.json().catch(() => null) };
+}
+
+export async function registryGoogleAccount(externalId: string, ctx: AdsAdapterContext): Promise<GoogleAccount> {
+  if (!/^\d+$/.test(externalId)) throw new Error('A numeric Google Ads customer id is required.');
+  const { data, error } = await ctx.db.from('app_social_connections')
+    .select('id,external_id,parent_external_id,health,token_expires_at,mode')
+    .eq('platform', 'google_ads').eq('account_kind', 'customer').eq('external_id', externalId).single();
+  const account = record(data);
+  const expires = account.token_expires_at;
+  const fresh = expires === null || (typeof expires === 'string' && Number.isFinite(Date.parse(expires)) && Date.parse(expires) > Date.now());
+  if (error || typeof account.id !== 'string' || account.external_id !== externalId || account.health !== 'connected' || !fresh) throw new Error('The Google Ads customer needs reconnection.');
+  if (!await permitsSocialAccount('google_ads', externalId, createSocialConnectionRequest(ctx.db))) throw new Error('The Google Ads customer is not registered.');
+  const token = await connectionToken(ctx.db, account.id);
+  if (!token) throw new Error('The Google Ads customer needs reconnection.');
+  const managerId = typeof account.parent_external_id === 'string' && /^\d+$/.test(account.parent_external_id) ? account.parent_external_id : undefined;
+  return { externalId, token, managerId, mode: account.mode === 'client_owned' ? 'client_owned' : 'wassel_managed' };
+}
+
+function customerId(settings: Record<string, unknown>): string {
+  const id = requiredText(settings.ad_account_id ?? settings.customer_id, 'Google Ads customer id', 20);
+  if (!/^\d+$/.test(id)) throw new Error('Google Ads customer ids contain digits only, without hyphens.');
+  return id;
+}
+
+function campaignRef(campaign: AdsCampaign): string {
+  const value = requiredText(campaign.campaignRef, 'A local campaign reference', 80);
+  if (!/^[A-Za-z0-9:_-]+$/.test(value)) throw new Error('The Google campaign reference contains unsupported characters.');
+  return value;
+}
+
+function requestKey(reference: string): string {
+  return `google_ads:${reference}:search_atomic`;
+}
+
+function wallTime(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) throw new Error(`${label} must use yyyy-MM-dd HH:mm:ss in the customer account's time zone.`);
+  const [day, time] = value.split(' ');
+  const date = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(date) || new Date(date).toISOString().slice(0, 10) !== day || Number(time!.slice(0, 2)) > 23 || Number(time!.slice(3, 5)) > 59 || Number(time!.slice(6, 8)) > 59) throw new Error(`${label} is not a valid date and time.`);
+  return value;
+}
+
+function zonedEnd(value: string, timeZone: string): string {
+  let timestamp = Date.parse(`${value.replace(' ', 'T')}Z`);
+  const formatter = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  for (let pass = 0; pass < 2; pass += 1) {
+    const parts = Object.fromEntries(formatter.formatToParts(timestamp).map(part => [part.type, part.value]));
+    const represented = Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}Z`);
+    timestamp += Date.parse(`${value.replace(' ', 'T')}Z`) - represented;
+  }
+  return new Date(timestamp).toISOString();
+}
+
+function schedule(settings: Record<string, unknown>): { start: string; end: string } {
+  const start = wallTime(settings.start_date_time ?? settings.start_time, 'Google campaign start');
+  const end = wallTime(settings.end_date_time ?? settings.end_time, 'Google campaign end');
+  if (start >= end) throw new Error('Google campaign end must follow its start.');
+  return { start, end };
+}
+
+function budget(settings: Record<string, unknown>): { sar: number; micros: number } {
+  if (settings.budget_mode !== undefined && !['CUSTOM_PERIOD', 'LIFETIME', 'TOTAL'].includes(String(settings.budget_mode))) throw new Error('Google Search creation supports a CUSTOM_PERIOD lifetime-style budget only.');
+  const sar = sarNumber(settings.lifetime_budget ?? settings.budget);
+  const micros = sarToMicroUnits(String(sar));
+  return { sar: microUnitsToSar(micros), micros };
+}
+
+function texts(value: unknown, label: string, minimum: number, maximum: number, length: number): string[] {
+  const values = stringArray(value, label);
+  if (values.length < minimum || values.length > maximum || values.some(text => text.length > length) || new Set(values).size !== values.length) throw new Error(`${label} must contain ${minimum}–${maximum} distinct values of at most ${length} characters.`);
+  return values;
+}
+
+function keywords(settings: Record<string, unknown>): { text: string; matchType: string }[] {
+  const input = settings.keywords;
+  if (!Array.isArray(input) || !input.length) throw new Error('At least one Google Search keyword is required.');
+  return input.map(item => {
+    if (typeof item === 'string') return { text: requiredText(item, 'Google keyword', 80), matchType: 'EXACT' };
+    const keyword = record(item);
+    const matchType = requiredText(keyword.matchType ?? keyword.match_type ?? 'EXACT', 'Google keyword match type', 10);
+    if (!['EXACT', 'PHRASE', 'BROAD'].includes(matchType)) throw new Error('Google keyword match type is invalid.');
+    return { text: requiredText(keyword.text, 'Google keyword', 80), matchType };
+  });
+}
+
+function createBody(settings: Record<string, unknown>, id: string, name: string, micros: number, times: { start: string; end: string }): Record<string, unknown> {
+  const group = `customers/${id}/adGroups/-3`;
+  return {
+    mutateOperations: [
+      { campaignBudgetOperation: { create: {
+        resourceName: `customers/${id}/campaignBudgets/-1`, name: `${name} — الميزانية الكلية`, deliveryMethod: 'STANDARD',
+        period: 'CUSTOM_PERIOD', totalAmountMicros: String(micros), explicitlyShared: false,
+      } } },
+      { campaignOperation: { create: {
+        resourceName: `customers/${id}/campaigns/-2`, name, status: 'PAUSED', advertisingChannelType: 'SEARCH',
+        containsEuPoliticalAdvertising: settings.contains_eu_political_advertising === 'CONTAINS_EU_POLITICAL_ADVERTISING' ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+        campaignBudget: `customers/${id}/campaignBudgets/-1`, targetSpend: {}, startDateTime: times.start, endDateTime: times.end,
+      } } },
+      { adGroupOperation: { create: {
+        resourceName: group, campaign: `customers/${id}/campaigns/-2`, name: optionalText(settings.ad_group_name, 'Google ad-group name', 255) ?? `${name} — مجموعة`, status: 'ENABLED', type: 'SEARCH_STANDARD',
+      } } },
+      ...keywords(settings).map(keyword => ({ adGroupCriterionOperation: { create: { adGroup: group, status: 'ENABLED', keyword } } })),
+      { adGroupAdOperation: { create: {
+        adGroup: group, status: 'ENABLED', ad: {
+          responsiveSearchAd: {
+            headlines: texts(settings.headlines, 'Google responsive Search headlines', 3, 15, 30).map(text => ({ text })),
+            descriptions: texts(settings.descriptions, 'Google responsive Search descriptions', 2, 4, 90).map(text => ({ text })),
+          },
+          finalUrls: [httpsUrl(settings.landing_page_url ?? settings.final_url, 'Google client landing page')],
+        },
+      } } },
+    ],
+  };
+}
+
+function results(body: unknown): Record<string, unknown>[] {
+  if (Array.isArray(body)) return body.flatMap(item => Array.isArray(record(item).results) ? record(item).results as Record<string, unknown>[] : []);
+  return Array.isArray(record(body).results) ? record(body).results as Record<string, unknown>[] : [];
+}
+
+export function createGoogleAdsAdapter(options: GoogleAdsAdapterOptions = {}): AdsAdapter {
+  const enabled = options.enabled ?? (() => adPlatformEnabled('google_ads', 'ads'));
+  const transport = options.transport ?? googleAdsTransport;
+  const resolve = options.resolveAccount ?? registryGoogleAccount;
+  const store = options.store;
+  const now = options.now ?? Date.now;
+
+  function objects(ctx: AdsAdapterContext): AdObjectStore {
+    return store ?? supabaseAdObjectStore(ctx.db);
+  }
+
+  function assertEnabled(operation: string): void {
+    if (!enabled()) throw new AdapterNotEnabled('google_ads', operation);
+  }
+
+  async function call(account: GoogleAccount, ctx: AdsAdapterContext, path: string, body: Record<string, unknown>, bindAccount = true): Promise<GoogleTransportResponse> {
+    const url = new URL(`https://googleads.googleapis.com/v26${path}`);
+    const permit = options.permit ?? ((candidate: URL, method: string, externalId: string) => permitsAdPlatform(candidate, method, {
+      operation: 'ads', ...(bindAccount ? { accountExternalId: externalId } : {}),
+      permitAccount: (platform, id) => permitsSocialAccount(platform, id, createSocialConnectionRequest(ctx.db)),
+    }));
+    if (!await permit(url, 'POST', account.externalId)) throw new GoogleProviderError(false, 'Google Ads egress was refused for this registered customer and reviewed path.');
+    let response;
+    try { response = await transport({ url: url.href, token: account.token, ...(account.managerId ? { managerId: account.managerId } : {}), body }); }
+    catch { throw new GoogleProviderError(true, 'Google Ads did not give a clear answer. Reconcile the existing request before any retry.'); }
+    if (response.status >= 500 || response.status === 429 || response.body === null) throw new GoogleProviderError(true, 'Google Ads did not confirm the outcome. No second create will be sent.');
+    if (response.status < 200 || response.status >= 300 || record(response.body).error) throw new GoogleProviderError(false, 'Google Ads refused this request. Review access, budget, schedule and ad content.');
+    return response;
+  }
+
+  async function campaignObject(id: string, ctx: AdsAdapterContext): Promise<AdPlatformObject> {
+    safeExternalId(id, 'Google campaign id');
+    if (!/^\d+$/.test(id)) throw new Error('Google campaign ids are numeric.');
+    const object = await objects(ctx).findExternal('google_ads', 'campaign', id);
+    if (!object?.parent || object.currency !== 'SAR' || object.lifetime_budget === null) throw new Error('The Google campaign needs its durable customer, SAR currency and lifetime budget.');
+    return object;
+  }
+
+  async function changeStatus(id: string, ctx: AdsAdapterContext, status: 'PAUSED' | 'ENABLED'): Promise<{ state: 'confirmed' | 'unknown'; detail?: string }> {
+    const object = await campaignObject(id, ctx);
+    const account = await resolve(object.parent!, ctx);
+    try {
+      await call(account, ctx, `/customers/${account.externalId}/campaigns:mutate`, {
+        operations: [{ update: { resourceName: `customers/${account.externalId}/campaigns/${id}`, status }, updateMask: 'status' }],
+      });
+      await objects(ctx).update(object.request_key, { status });
+      return { state: 'confirmed' };
+    } catch (error) {
+      return { state: 'unknown', detail: error instanceof Error ? error.message : 'Google campaign status could not be confirmed.' };
+    }
+  }
+
+  async function spend(id: string, range: { from: string; to: string }, ctx: AdsAdapterContext): Promise<AdsSpendRow[]> {
+    checkedRange(range, 365);
+    const object = await campaignObject(id, ctx);
+    const account = await resolve(object.parent!, ctx);
+    const rows: AdsSpendRow[] = [];
+    let token = '';
+    let pages = 0;
+    do {
+      const response = await call(account, ctx, `/customers/${account.externalId}/googleAds:search`, {
+        query: `SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks FROM campaign WHERE campaign.id = ${id} AND segments.date BETWEEN '${range.from}' AND '${range.to}'`,
+        ...(token ? { pageToken: token } : {}),
+      });
+      for (const result of results(response.body)) {
+        const item = record(result);
+        if (String(record(item.campaign).id ?? '') !== id) continue;
+        const metrics = record(item.metrics);
+        const day = String(item.segments && record(item.segments).date || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < range.from || day > range.to) throw new GoogleProviderError(false, 'Google returned an invalid reporting day.');
+        rows.push({ day, spend: microUnitsToSar(nonNegativeInteger(metrics.costMicros ?? 0, 'Google cost micros')), impressions: nonNegativeInteger(metrics.impressions ?? 0, 'Google impressions'), clicks: nonNegativeInteger(metrics.clicks ?? 0, 'Google clicks'), currency: 'SAR' });
+      }
+      token = typeof record(response.body).nextPageToken === 'string' ? record(response.body).nextPageToken as string : '';
+      if (++pages > 10_000) throw new Error('Google returned too many reporting pages.');
+    } while (token);
+    return rows.sort((a, b) => a.day.localeCompare(b.day));
+  }
+
+  return {
+    platform: 'google_ads',
+    async createPaused(campaign, ctx): Promise<AdsCreateResult> {
+      assertEnabled('createPaused');
+      const settings = campaign.settings ?? {};
+      const reference = campaignRef(campaign);
+      const id = customerId(settings);
+      const name = requiredText(campaign.name, 'Google campaign name', 255);
+      const { sar, micros } = budget(settings);
+      if (settings.currency !== 'SAR') throw new Error('Google Ads wallet-funded campaigns require a SAR customer account.');
+      const times = schedule(settings);
+      const body = createBody(settings, id, name, micros, times);
+      const account = await resolve(id, ctx);
+      const key = requestKey(reference);
+      const claimed = await objects(ctx).claim({ platform: 'google_ads', kind: 'campaign', parent: id, campaignRef: reference, requestKey: key, currency: 'SAR', lifetimeBudget: sar, endsAt: zonedEnd(times.end, requiredText(settings.time_zone ?? 'Asia/Riyadh', 'Google customer time zone', 100)) });
+      if (!claimed.fresh) {
+        if (claimed.object.external_id && claimed.object.status === 'PAUSED') return { state: 'confirmed', externalCampaignId: claimed.object.external_id };
+        return { state: claimed.object.status === 'refused' ? 'failed' : 'unknown', ...(claimed.object.external_id ? { externalCampaignId: claimed.object.external_id } : {}), detail: 'The atomic Google campaign request already has a durable checkpoint. It will not be created again.' };
+      }
+      try {
+        await call(account, ctx, `/customers/${id}/googleAds:mutate`, body);
+        const response = await call(account, ctx, `/customers/${id}/googleAds:search`, { query: `SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.name = '${name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'` });
+        const matches = results(response.body).filter(result => record(record(result).campaign).name === name && record(record(result).campaign).status === 'PAUSED');
+        if (matches.length !== 1) throw new GoogleProviderError(true, 'Google did not identify exactly one created campaign. Reconcile it before any retry.');
+        const externalId = String(record(matches[0]!.campaign).id ?? '');
+        if (!/^\d+$/.test(externalId)) throw new GoogleProviderError(true, 'Google returned no valid campaign id. Reconcile the atomic request before any retry.');
+        await objects(ctx).update(key, { external_id: externalId, status: 'PAUSED' });
+        return { state: 'confirmed', externalCampaignId: externalId };
+      } catch (error) {
+        const unclear = !(error instanceof GoogleProviderError) || error.unclear;
+        try { await objects(ctx).update(key, { status: unclear ? 'uncertain' : 'refused' }); } catch { /* The durable creating state still prevents another create. */ }
+        return { state: unclear ? 'unknown' : 'failed', detail: error instanceof Error ? error.message : 'Google campaign creation could not be confirmed.' };
+      }
+    },
+    async activate(id, ctx) {
+      assertEnabled('activate');
+      const object = await campaignObject(id, ctx);
+      const account = await resolve(object.parent!, ctx);
+      const billing = options.beforeActivate ?? (input => billBeforeActivate(ctx.db, input));
+      if (!object.ends_at) throw new Error('The Google campaign needs its durable scheduled end before activation.');
+      await billing({ platform: 'google_ads', campaignRef: object.campaign_ref, lifetimeBudgetSar: Number(object.lifetime_budget), endsAt: object.ends_at, subject: { kind: 'campaign', subjectRef: object.campaign_ref, platform: 'google_ads' }, externalCampaignId: id, connectionMode: account.mode });
+      return changeStatus(id, ctx, 'ENABLED');
+    },
+    async pause(id, ctx) {
+      assertEnabled('pause');
+      return changeStatus(id, ctx, 'PAUSED');
+    },
+    async setLifetimeBudget() {
+      assertEnabled('setLifetimeBudget');
+      // SPEC GAP: the campaign's concrete budget resource is not retained by the reviewed atomic create response.
+      throw new AdapterNotEnabled('google_ads', 'setLifetimeBudget');
+    },
+    async readSpend(id, range, ctx) {
+      assertEnabled('readSpend');
+      return spend(id, range, ctx);
+    },
+    async readInsights(id, ctx) {
+      assertEnabled('readInsights');
+      const to = new Date(now()).toISOString().slice(0, 10);
+      const from = new Date(now() - 29 * 86_400_000).toISOString().slice(0, 10);
+      const rows = await spend(id, { from, to }, ctx);
+      return { externalCampaignId: id, currency: 'SAR', rows: rows.map(row => ({ ...row })) };
+    },
+  };
+}
+
+export const googleAdsAdapter = createGoogleAdsAdapter();

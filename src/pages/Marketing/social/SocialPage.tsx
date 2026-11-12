@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { CheckCircle2, ExternalLink, RefreshCw } from "lucide-react";
 import { useHas } from "@/lib/access/useAccess";
-import { loadChannels, refreshSocialResults, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
+import { loadChannels, loadTikTokCreatorInfo, refreshSocialResults, type ChannelsView, type SocialPlatform } from "@/lib/marketingOS/instagram";
 import { supabase } from "@/lib/supabase";
+import { snapchatAllowlisted } from "@/lib/isolation/adPlatforms";
 import { ErrorNotice, Status, StudioEmpty, dateText, useStudio } from "../StudioWorkspace";
 import { useOptionalWorkspace } from "../workspace/context";
+import { TikTokPostingScreen } from "./TikTokPostingScreen";
 
 const PLATFORM: Record<SocialPlatform, { name: [string, string]; supports: [string, string] }> = {
   instagram: { name: ["إنستغرام", "Instagram"], supports: ["الفيد، الكاروسيل، الريلز والستوري", "Feed, carousel, Reels and Stories"] },
@@ -85,6 +87,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
               <Status tone={c.state === "connected" ? "success" : "attention"}>{c.state === "connected" ? s.text("مرتبط", "Connected") : s.text("غير مرتبط", "Not connected")}</Status>
             </div>
             <p className="app-muted">{PLATFORM[c.platform].supports[s.ar ? 0 : 1]}</p>
+            {c.platform === "snapchat" && !snapchatAllowlisted() && <div className="app-notice">بانتظار موافقة سناب</div>}
             {c.handle && <p dir="ltr" className="sec-handle">@{c.handle}</p>}
             {c.state === "connected"
               ? <p className="app-sidebar-note"><CheckCircle2 size={14} /> {view?.activated ? s.text("جاهز للنشر.", "Ready to publish.") : s.text("الحساب جاهز، والنشر ينتظر التفعيل.", "The account is ready; publishing waits for activation.")}</p>
@@ -92,6 +95,7 @@ export function SocialAccounts({ load = loadChannels }: { load?: () => Promise<C
           </article>
         ))}
       </div>
+      {view && <TikTokPostingScreen profile={view.tiktokProfile} bundleAccountName={view.channels.find(c => c.platform === "tiktok")?.handle} loadCreator={loadTikTokCreatorInfo} />}
       {!view && !error && <div className="app-loading" role="status">{s.text("جارٍ فحص الحسابات…", "Checking the accounts…")}</div>}
     </>
   );

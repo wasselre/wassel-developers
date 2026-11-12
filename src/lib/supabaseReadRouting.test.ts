@@ -97,6 +97,8 @@ describe('readRpcQuery', () => {
     expect(query('app_access_me', '{}')).toBe('');
     expect(query('app_access_me', undefined)).toBe('');
     expect(query('app_response_board', '{"p_all":false}')).toBe('p_all=false');
+    expect(query('app_ad_spend_statement', '{"p_from":"2026-11-01","p_to":"2026-11-30"}'))
+      .toBe('p_from=2026-11-01&p_to=2026-11-30');
     expect(query('app_interested_clients', '{"p_offset":20,"p_limit":10,"p_activity":"7d"}'))
       .toBe(new URLSearchParams({ p_offset: '20', p_limit: '10', p_activity: '7d' }).toString());
     expect(query('app_coverage_windows', JSON.stringify({ p_kind: 'sales', p_coverages: ['whatsapp_replies', 'calls'], p_from: '2026-10-18T00:00:00.000Z', p_to: '2026-10-19T00:00:00.000Z' })))

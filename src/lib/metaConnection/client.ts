@@ -61,7 +61,9 @@ const CHANGE_ACTIONS: Record<ManagedChange['action'], string> = { pause: 'object
 /** One change at Meta. The answer says whether Meta confirmed it. */
 export const metaChange = (metaId: string, change: ManagedChange) => metaPost<{ id: string; status: 'confirmed' | 'rejected' | 'uncertain'; reason?: string }>({
   action: CHANGE_ACTIONS[change.action], meta_id: metaId,
-  ...(change.name !== undefined ? { name: change.name } : {}), ...(change.dailyBudget !== undefined ? { daily_budget: change.dailyBudget } : {}),
+  ...(change.name !== undefined ? { name: change.name } : {}),
+  ...(change.lifetimeBudget !== undefined ? { lifetime_budget: change.lifetimeBudget } : {}),
+  ...(change.dailyBudget !== undefined ? { daily_budget: change.dailyBudget } : {}),
 });
 
 /** Reads the object again to settle an unconfirmed change. Sends no change. */

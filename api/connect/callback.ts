@@ -1,0 +1,151 @@
+import { isolatedHandler } from '../_lib/isolation.js';
+import { jsonError } from '../_lib/auth.js';
+import { getServiceSupabase } from '../_lib/supabaseServer.js';
+import { setHealth, upsertConnection } from '../_lib/socialConnections/index.js';
+import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
+import {
+  isConnectPlatform,
+  socialConnectPathEnabled,
+  socialConnectPlatformEnabled,
+} from '../../src/lib/isolation/socialConnect.js';
+import { ConnectStateError, verifyConnectState } from '../_lib/connect/state.js';
+import {
+  CONNECT_PLATFORM_DEFINITIONS,
+  ConnectPlatformError,
+  discoverAccounts,
+  exchangePlatformCode,
+  MetaDiscoveryError,
+  missingMetaScopeDetail,
+  missingMetaScopes,
+  type DiscoveredAccount,
+} from '../_lib/connect/platforms.js';
+
+export const config = {
+  runtime: 'edge',
+  regions: ['bom1'],
+};
+
+function callbackRedirect(origin: string, result: { connected?: string; error?: string }): Response {
+  const url = new URL('/marketing/connections', origin);
+  if (result.connected) url.searchParams.set('connected', result.connected);
+  if (result.error) url.searchParams.set('error', result.error);
+  return new Response(null, {
+    status: 302,
+    headers: { Location: url.toString(), 'Cache-Control': 'no-store' },
+  });
+}
+
+function stateErrorCode(error: unknown): string {
+  return error instanceof ConnectStateError ? error.code : 'invalid_state';
+}
+
+export async function connectCallbackHandler(req: Request): Promise<Response> {
+  if (req.method !== 'GET') return jsonError(405, `Method ${req.method} not allowed`);
+  if (process.env.APP_CONNECT_ENABLED !== 'true' || !socialConnectPathEnabled('/api/connect/callback')) {
+    return jsonError(503, 'Social account Connect is disabled.');
+  }
+  const origin = deploymentOrigin();
+  const secret = process.env.APP_CONNECT_STATE_SECRET;
+  if (!origin || !secret) return jsonError(503, 'Social account Connect is not configured.');
+
+  const requestUrl = new URL(req.url);
+  const platformValue = requestUrl.searchParams.get('platform');
+  if (!isConnectPlatform(platformValue) || requestUrl.searchParams.getAll('platform').length !== 1) {
+    return callbackRedirect(origin, { error: 'invalid_platform' });
+  }
+  const platform = platformValue;
+  if (!socialConnectPlatformEnabled(platform)) return jsonError(503, 'This platform connection is disabled.');
+  const serializedState = requestUrl.searchParams.get('state') ?? '';
+  if (!serializedState || requestUrl.searchParams.getAll('state').length !== 1) {
+    return callbackRedirect(origin, { error: 'invalid_state' });
+  }
+
+  let state;
+  try {
+    state = await verifyConnectState(serializedState, secret, { origin, platform });
+  } catch (error) {
+    return callbackRedirect(origin, { error: stateErrorCode(error) });
+  }
+
+  const service = getServiceSupabase();
+  const { data: nonceUsed, error: nonceError } = await service.rpc('app_connect_nonce_use', {
+    p_nonce: state.nonce,
+    p_expires_at: new Date(state.exp * 1000).toISOString(),
+  });
+  if (nonceError) return callbackRedirect(origin, { error: 'nonce_check_failed' });
+  if (nonceUsed !== true) return callbackRedirect(origin, { error: 'replayed_nonce' });
+
+  const providerError = requestUrl.searchParams.get('error');
+  if (providerError) {
+    const denied = ['access_denied', 'user_cancelled_login', 'user_cancelled_authorize'].includes(providerError);
+    return callbackRedirect(origin, { error: denied ? 'access_denied' : 'platform_error' });
+  }
+  const code = requestUrl.searchParams.get('code') ?? '';
+  if (!code || code.length > 8192 || requestUrl.searchParams.getAll('code').length !== 1) {
+    return callbackRedirect(origin, { error: 'missing_code' });
+  }
+
+  let exchanged;
+  try {
+    exchanged = await exchangePlatformCode(platform, code, state);
+  } catch (error) {
+    const code = error instanceof ConnectPlatformError && error.code === 'spec_gap' ? 'spec_gap' : 'token_exchange_failed';
+    return callbackRedirect(origin, { error: code });
+  }
+
+  try {
+    const definition = CONNECT_PLATFORM_DEFINITIONS[platform];
+    const businessId = await upsertConnection(service, {
+      platform,
+      kind: definition.kind,
+      externalId: exchanged.externalId ?? state.uid,
+      displayName: definition.displayName,
+      scopes: exchanged.scopes,
+      token: exchanged.token,
+      expiresAt: exchanged.expiresAt,
+      parent: null,
+      mode: 'wassel_managed',
+      connectedBy: state.uid,
+    });
+    const grantedScopes = platform === 'meta' && requestUrl.searchParams.has('granted_scopes')
+      ? (requestUrl.searchParams.get('granted_scopes') ?? '').split(/[\s,]+/).filter(Boolean)
+      : exchanged.scopes;
+    if (platform === 'meta') {
+      const missing = missingMetaScopes(grantedScopes);
+      if (missing.length) await setHealth(service, businessId, 'needs_reconnect', missingMetaScopeDetail(missing));
+    }
+    let discovered: DiscoveredAccount[] = [];
+    try {
+      discovered = await discoverAccounts(platform, exchanged.token, {
+        grantedScopes,
+        expiresAt: exchanged.expiresAt,
+      });
+    } catch (error) {
+      if (!(error instanceof MetaDiscoveryError)) throw error;
+      await setHealth(service, businessId, 'needs_reconnect', error.message);
+    }
+    for (const account of discovered) {
+      const accountPlatform = account.kind === 'page' ? 'facebook' : account.kind === 'ig_account' ? 'instagram' : platform;
+      const id = await upsertConnection(service, {
+        platform: accountPlatform,
+        kind: account.kind,
+        externalId: account.externalId,
+        displayName: account.displayName,
+        scopes: account.scopes,
+        token: account.token,
+        expiresAt: account.expiresAt,
+        parent: account.parent,
+        mode: 'wassel_managed',
+        connectedBy: state.uid,
+      });
+      if (account.health || account.healthDetail !== undefined) {
+        await setHealth(service, id, account.health ?? 'connected', account.healthDetail);
+      }
+    }
+  } catch {
+    return callbackRedirect(origin, { error: 'connection_store_failed' });
+  }
+  return callbackRedirect(origin, { connected: platform });
+}
+
+export default isolatedHandler(connectCallbackHandler);

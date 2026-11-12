@@ -1,7 +1,9 @@
-import { metaAds } from '../../../src/lib/isolation/deployment.js';
-import { loadMetaConfig, MetaMarketingClient, type MetaConfig } from '../marketing/metaMarketingApi.js';
+import { clearMetaRegistryBinding, metaAds } from '../../../src/lib/isolation/deployment.js';
+import { MetaMarketingClient, type MetaConfig } from '../marketing/metaMarketingApi.js';
 import type { MetaConnectionStatus } from '../../../src/lib/metaConnection/types.js';
 import { managementOn, spendingOn } from '../../../src/lib/metaConnection/management.js';
+import { getServiceSupabase } from '../supabaseServer.js';
+import { resolveMetaConnectionConfig, type MetaRegistryClient } from './managed.js';
 
 export function emptyConnection(): MetaConnectionStatus {
   return { configured: false, connected: false, advertisingEnabled: false, management: managementOn(), spending: spendingOn(),
@@ -11,12 +13,25 @@ export function emptyConnection(): MetaConnectionStatus {
 }
 
 export async function checkMetaConnection(env: NodeJS.ProcessEnv = process.env,
-  clientFactory = (cfg: MetaConfig) => new MetaMarketingClient(cfg)): Promise<MetaConnectionStatus> {
+  clientFactory = (cfg: MetaConfig) => new MetaMarketingClient(cfg),
+  registryClient?: MetaRegistryClient): Promise<MetaConnectionStatus> {
+  clearMetaRegistryBinding();
   const result = emptyConnection();
   let cfg: MetaConfig | null;
-  try { cfg = loadMetaConfig(env); } catch { return { ...result, reason: 'binding_mismatch' }; }
+  try {
+    const resolved = await resolveMetaConnectionConfig(env, registryClient ?? getServiceSupabase());
+    if (resolved.kind === 'managed_unavailable') return { ...emptyConnection(), reason: 'managed_unavailable' };
+    if (resolved.kind === 'legacy_invalid') return { ...result, reason: 'binding_mismatch' };
+    cfg = resolved.config;
+  } catch {
+    clearMetaRegistryBinding();
+    return { ...emptyConnection(), reason: 'managed_unavailable' };
+  }
   if (!cfg) return { ...result, reason: 'not_configured' };
   result.configured = true;
+  result.adAccount = { id: cfg.adAccountId };
+  result.pageId = cfg.pageId ?? '';
+  result.instagram = { id: cfg.instagramId ?? '', handle: metaAds.instagramHandle, connected: false };
   try {
     const client = clientFactory(cfg);
     if (!await client.verifySystemUserToken()) return { ...result, reason: 'verification_failed' };
@@ -24,9 +39,9 @@ export async function checkMetaConnection(env: NodeJS.ProcessEnv = process.env,
       client.getAdAccount(), client.getInstagramIdentities('instagram_accounts'),
       client.getInstagramIdentities('connected_instagram_accounts'),
     ]);
-    if (account.id !== `act_${metaAds.adAccountId}`) return { ...result, reason: 'binding_mismatch' };
-    const matches = (items: { id: string; username: string }[]) => items.some(item => item.id === metaAds.instagramId && item.username === metaAds.instagramHandle);
-    result.adAccount = { id: metaAds.adAccountId, name: account.name, status: account.account_status };
+    if (account.id !== `act_${cfg.adAccountId}`) return { ...result, reason: 'binding_mismatch' };
+    const matches = (items: { id: string; username: string }[]) => items.some(item => item.id === cfg.instagramId && item.username === metaAds.instagramHandle);
+    result.adAccount = { id: cfg.adAccountId, name: account.name, status: account.account_status };
     result.instagram.connected = matches(identities) && matches(connected);
     result.checkedAt = new Date().toISOString();
     result.connected = account.account_status === 1 && result.instagram.connected;

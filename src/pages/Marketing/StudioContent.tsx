@@ -38,6 +38,7 @@ import { useOptionalWorkspace } from "./workspace/context";
 import { blocksRelease } from "./workspace/facts";
 import { loadPlacements, type Placement } from "@/lib/marketingOS/planning";
 import { FORMAT_LABEL, needsCaption } from "@/lib/marketingOS/formats";
+import { ContentCompliancePanel } from "./compliance/ContentCompliancePanel";
 
 function CreativePreview({ asset }: { asset: Asset }) {
   const s = useStudio();
@@ -311,6 +312,12 @@ function ContentWorkingSurface({ content: c }: { content: Content }) {
       </div>
       {/* Whether the approved work still matches its project's facts (docs/marketing-workspace.md). */}
       <FreshnessBanner contentId={c.id} />
+      {(finalApproval || isApproved) && (
+        <ContentCompliancePanel
+          content={c}
+          platform={c.organic_platforms.find(p => ["instagram", "tiktok", "snapchat"].includes(p)) ?? "instagram"}
+        />
+      )}
       <ErrorNotice error={error} />
       {c.row_id && (
         <div className="app-notice">

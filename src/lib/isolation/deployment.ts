@@ -62,14 +62,37 @@ export const whatsapp = {
   get proxyOrigin(): string | null { return plainOrigin(serverEnvironment().WAHA_PROXY_URL); },
 };
 
+export interface MetaRegistryBinding {
+  appId: string;
+  adAccountId: string;
+  pageId: string;
+  instagramId: string;
+  instagramHandle: string;
+}
+
+let registryBinding: MetaRegistryBinding | null = null;
+
+/** Only non-secret registry assets; the resolved token never enters this shared binding. */
+export function setMetaRegistryBinding(binding: MetaRegistryBinding): void {
+  registryBinding = { ...binding };
+}
+
+export function clearMetaRegistryBinding(): void {
+  registryBinding = null;
+}
+
+export function metaEnvironmentAdAccountId(): string {
+  return serverValue('META_AD_ACCOUNT_ID').replace(/^act_/, '');
+}
+
 /** Capability switches stay committed; the assets are this company's. Empty means not configured. */
 export const metaAds = {
   ...metaDefaults,
-  get appId(): string { return serverValue('META_APP_ID'); },
-  get adAccountId(): string { return serverValue('META_AD_ACCOUNT_ID').replace(/^act_/, ''); },
-  get pageId(): string { return serverValue('META_PAGE_ID'); },
-  get instagramId(): string { return serverValue('META_INSTAGRAM_ID'); },
-  get instagramHandle(): string { return serverValue('META_INSTAGRAM_HANDLE'); },
+  get appId(): string { return registryBinding?.appId ?? serverValue('META_APP_ID'); },
+  get adAccountId(): string { return registryBinding?.adAccountId ?? metaEnvironmentAdAccountId(); },
+  get pageId(): string { return registryBinding?.pageId ?? serverValue('META_PAGE_ID'); },
+  get instagramId(): string { return registryBinding?.instagramId ?? serverValue('META_INSTAGRAM_ID'); },
+  get instagramHandle(): string { return registryBinding?.instagramHandle ?? serverValue('META_INSTAGRAM_HANDLE'); },
 };
 
 /** This company's bundle.social team and the one Instagram account it publishes to. Empty means not configured. */

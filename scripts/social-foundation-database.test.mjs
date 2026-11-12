@@ -46,8 +46,10 @@ beforeAll(async () => {
     END $$;`);
   await db.exec(read('_social_platforms_widen.sql'));
   await db.exec(read('_ad_spend_ledger.sql'));
+  await db.exec(read('_ad_spend_billing.sql'));
   await db.exec(read('_marketing_compliance.sql'));
   await db.exec(read('_publish_requirements.sql'));
+  await db.exec(read('_marketing_compliance_actions.sql'));
   const managerRole = await role('manager');
   await as(U.owner, () => access('member_save', {
     user_id: U.manager,
@@ -144,11 +146,12 @@ describe('ad spend ledger database', () => {
         RETURN jsonb_build_object('ok',true,'released_sar',0);
       END $$;
     `);
-    const opened = await service(() => call('app_ad_hold_open', 'meta', 'campaign-1', 100));
+    const opened = await service(() => call('app_ad_hold_open', 'meta', 'campaign-1', 100, '2020-01-01T00:00:00Z'));
     expect(opened).toMatchObject({ ok: true, amount_held: 130, mode: 'shadow' });
     const [hold] = await q(`select * from app_ad_holds where campaign_ref='campaign-1'`);
     expect(hold).toMatchObject({ status: 'open', wallet_hold_ref: `ads:${opened.hold_id}` });
     expect(Number(hold.amount_held)).toBe(130);
+    expect(await scalar(`select ends_at = '2020-01-01T00:00:00Z'::timestamptz from app_ad_holds where id=$1`, [opened.hold_id])).toBe(true);
   });
 
   it('settles cumulative totals only once per day and only the next day delta', async () => {
@@ -164,7 +167,12 @@ describe('ad spend ledger database', () => {
     const settles = await q(`select amount from app_private.test_wallet_calls where action='settle' order by id`);
     expect(settles.map((row) => Number(row.amount))).toEqual([52, 78]);
     expect(Number(await scalar('select amount_settled from app_ad_holds where id=$1', [holdId]))).toBe(78);
-    await expect(service(() => call('app_ad_spend_record', holdId, '2026-11-11', 21, 50, 5))).rejects.toThrow(/different values/);
+    const revised = await service(() => call('app_ad_spend_record', holdId, '2026-11-11', 21, 50, 5));
+    expect(revised).toMatchObject({ ok: true, amount_settled: 1.3, total_settled: 79.3 });
+    expect(Number(await scalar('select amount_settled from app_ad_holds where id=$1', [holdId]))).toBe(79.3);
+    const repeatedRevision = await service(() => call('app_ad_spend_record', holdId, '2026-11-11', 21, 50, 5));
+    expect(repeatedRevision).toMatchObject({ ok: true, amount_settled: 0, total_settled: 79.3 });
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`)).toBe(3);
   });
 
   it('shows spend and the 30% fee separately with no VAT and flags the hold ceiling', async () => {
@@ -173,9 +181,9 @@ describe('ad spend ledger database', () => {
       const rows = await q(`select * from app_ad_spend_statement($1,$2)`, ['2026-11-01', '2026-11-30']);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ campaign_ref: 'campaign-1', platform: 'meta', impressions: 150, clicks: 15 });
-      expect(Number(rows[0].platform_spend)).toBe(60);
-      expect(Number(rows[0].fee)).toBe(18);
-      expect(Number(rows[0].total)).toBe(78);
+      expect(Number(rows[0].platform_spend)).toBe(61);
+      expect(Number(rows[0].fee)).toBe(18.3);
+      expect(Number(rows[0].total)).toBe(79.3);
       expect(rows[0]).not.toHaveProperty('vat');
     });
     await as(U.outsider, async () => {
@@ -184,13 +192,80 @@ describe('ad spend ledger database', () => {
 
     const holdId = await scalar(`select id from app_ad_holds where campaign_ref='campaign-1'`);
     const over = await service(() => call('app_ad_spend_record', holdId, '2026-11-12', 100, 200, 20));
-    expect(over).toMatchObject({ ok: true, amount_settled: 52, total_settled: 130, over_budget: true });
+    expect(over).toMatchObject({ ok: true, amount_settled: 50.7, total_settled: 130, over_budget: true });
     expect(Number(await scalar('select amount_settled from app_ad_holds where id=$1', [holdId]))).toBe(130);
+  });
+
+  it('closes a spent campaign with the cumulative settlement and final flag, never release', async () => {
+    const holdId = await scalar(`select id from app_ad_holds where campaign_ref='campaign-1'`);
+    const settleCount = await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`);
     const closed = await service(() => call('app_ad_hold_close', holdId));
-    expect(closed).toMatchObject({ ok: true });
-    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(1);
+    expect(closed).toMatchObject({ ok: true, total_settled: 130, mode: 'shadow' });
+
+    const [lastCall] = await q(`select action,ref,amount,final from app_private.test_wallet_calls order by id desc limit 1`);
+    expect(lastCall).toMatchObject({ action: 'settle', ref: `ads:${holdId}`, final: true });
+    expect(Number(lastCall.amount)).toBe(130);
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(0);
+    expect(await scalar('select status from app_ad_holds where id=$1', [holdId])).toBe('closed');
+
     expect(await service(() => call('app_ad_hold_close', holdId))).toMatchObject({ ok: true });
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`)).toBe(settleCount + 1);
+  });
+
+  it('enforces the close waiting period and permits an early close only at zero spend', async () => {
+    const waiting = await service(() => call('app_ad_hold_open', 'meta', 'campaign-waiting', 100, '2099-01-01T00:00:00Z'));
+    await service(() => call('app_ad_spend_record', waiting.hold_id, '2026-11-10', 1, 1, 1));
+    const settleCount = await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`);
+    expect(await service(() => call('app_ad_hold_close', waiting.hold_id))).toMatchObject({ ok: false, reason: 'close_too_early' });
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`)).toBe(settleCount);
+
+    const noEnd = await service(() => call('app_ad_hold_open', 'meta', 'campaign-no-end', 100));
+    await service(() => call('app_ad_spend_record', noEnd.hold_id, '2026-11-10', 1, 1, 1));
+    expect(await service(() => call('app_ad_hold_close', noEnd.hold_id))).toMatchObject({ ok: false, reason: 'campaign_end_required' });
+
+    const zero = await service(() => call('app_ad_hold_open', 'meta', 'campaign-zero-close', 100, '2099-01-01T00:00:00Z'));
+    expect(await service(() => call('app_ad_hold_close', zero.hold_id))).toMatchObject({ ok: true, total_settled: 0 });
+    const [lastCall] = await q(`select action,amount,final from app_private.test_wallet_calls order by id desc limit 1`);
+    expect(lastCall).toMatchObject({ action: 'settle', final: true });
+    expect(Number(lastCall.amount)).toBe(0);
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(0);
+  });
+
+  it('releases a zero-spend cancellation and refuses cancellation after spend', async () => {
+    const opened = await service(() => call('app_ad_hold_open', 'meta', 'campaign-cancel', 100, '2099-01-01T00:00:00Z'));
+    const settleCount = await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`);
+    expect(await service(() => call('app_ad_hold_cancel', opened.hold_id))).toMatchObject({ ok: true });
+    const [lastCall] = await q(`select action,ref from app_private.test_wallet_calls order by id desc limit 1`);
+    expect(lastCall).toEqual({ action: 'release', ref: `ads:${opened.hold_id}` });
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='settle'`)).toBe(settleCount);
     expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(1);
+
+    expect(await service(() => call('app_ad_hold_cancel', opened.hold_id))).toMatchObject({ ok: true });
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(1);
+    const spentHoldId = await scalar(`select id from app_ad_holds where campaign_ref='campaign-1'`);
+    expect(await service(() => call('app_ad_hold_cancel', spentHoldId))).toMatchObject({ ok: false, reason: 'spend_already_recorded' });
+    expect(await scalar(`select count(*)::int from app_private.test_wallet_calls where action='release'`)).toBe(1);
+  });
+
+  it('holds only a budget increase difference and settles the linked wallet holds cumulatively', async () => {
+    const opened = await service(() => call('app_ad_hold_open', 'meta', 'campaign-topup', 100, '2020-01-01T00:00:00Z'));
+    const increased = await service(() => call('app_ad_hold_increase', opened.hold_id, 150, '2020-01-01T00:00:00Z'));
+    expect(increased).toMatchObject({ ok: true, hold_id: opened.hold_id, amount_held: 195, additional_held: 65 });
+    const [topup] = await q(`select * from app_ad_hold_topups where hold_id=$1`, [opened.hold_id]);
+    expect(topup).toMatchObject({ status: 'open', wallet_hold_ref: `ads:${opened.hold_id}:topup:${topup.id}` });
+    expect(Number(topup.amount_held)).toBe(65);
+
+    const settled = await service(() => call('app_ad_spend_record', opened.hold_id, '2026-11-10', 140, 200, 20));
+    expect(settled).toMatchObject({ ok: true, amount_settled: 182, total_settled: 182, over_budget: false });
+    const calls = await q(`select ref,amount from app_private.test_wallet_calls where action='settle' and (ref=$1 or ref=$2) order by id`, [`ads:${opened.hold_id}`, topup.wallet_hold_ref]);
+    expect(calls).toHaveLength(2);
+    expect(Number(calls[0].amount)).toBe(130);
+    expect(Number(calls[1].amount)).toBe(52);
+    expect(Number(await scalar('select amount_settled from app_ad_holds where id=$1', [opened.hold_id]))).toBe(182);
+
+    expect(await service(() => call('app_ad_hold_close', opened.hold_id))).toMatchObject({ ok: true, total_settled: 182 });
+    const finalCalls = await q(`select ref,amount from app_private.test_wallet_calls where action='settle' and final=true and (ref=$1 or ref=$2) order by id`, [`ads:${opened.hold_id}`, topup.wallet_hold_ref]);
+    expect(finalCalls.map(row => Number(row.amount))).toEqual([130, 52]);
   });
 });
 

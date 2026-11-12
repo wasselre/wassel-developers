@@ -15,6 +15,12 @@ import { cloudAccountApproved, cloudNumberApproved } from './whatsappCloud/lines
 import { deploymentOrigin } from '../../src/lib/isolation/deployment.js';
 import { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 import { permitsWhatsAppLineService } from '../../src/lib/isolation/whatsappLineService.js';
+import { permitsConnectTokenExchange } from '../../src/lib/isolation/socialConnect.js';
+import { permitsMarketingLandingPage } from '../../src/lib/marketingCompliance/capability.js';
+import { guardMetaAdAccountEgress } from './meta/egress.js';
+import { permitsMetaOrganic } from './social/adapters/meta.js';
+import { permitsMetaDiscovery } from './connect/discovery/meta.js';
+import { permitsAdPlatform } from '../../src/lib/isolation/adPlatforms.js';
 
 export { permitsMaqsam, permitsTelephony } from './telephony/egress.js';
 
@@ -58,13 +64,15 @@ async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean
     || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
     || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
     || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))
-    || !!managedNode(url, method)) return true;
-  return (await permitsMaqsam(url, method)) || (await permitsTelephony(url, method)) || (await permitsAnyWhatsAppLine(url, method));
+    || !!managedNode(url, method)
+    || permitsConnectTokenExchange(url, method) || permitsMarketingLandingPage(url, method) || permitsMetaDiscovery(url, method)) return true;
+  return (await permitsMaqsam(url, method)) || (await permitsTelephony(url, method)) || (await permitsAnyWhatsAppLine(url, method))
+    || (await permitsMetaOrganic(url, method)) || (await permitsAdPlatform(url, method));
 }
 
 const marker = Symbol.for('app.fetch-isolation');
 const state = globalThis as typeof globalThis & { [marker]?: boolean };
 if (!state[marker]) {
-  globalThis.fetch = guardMetaMutations(guardedFetch(globalThis.fetch.bind(globalThis), deploymentOrigin() ?? undefined, permitsReviewedNetwork));
+  globalThis.fetch = guardMetaAdAccountEgress(guardMetaMutations(guardedFetch(globalThis.fetch.bind(globalThis), deploymentOrigin() ?? undefined, permitsReviewedNetwork)));
   state[marker] = true;
 }

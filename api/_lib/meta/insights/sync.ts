@@ -32,6 +32,7 @@ export interface InsightsDb {
   finish(lease: string, result: { status: 'ok' | 'partial' | 'rate_limited' | 'error'; since: string | null; until: string | null; counts: Raw;
     warnings: string[]; error: string | null; retrySeconds: number | null; backfilledFrom: string | null }): Promise<void>;
   afterImport?(): Promise<void>;
+  afterCampaignDaily?(payload: { since: string; until: string; rows: Raw[] }): Promise<void>;
 }
 export interface InsightsSource {
   accountId: string;
@@ -114,6 +115,9 @@ export async function runInsightsSync(deps: { db: InsightsDb; meta: InsightsSour
         if (level === 'ad') await deps.db.store(lease, { objects: objectsFromInsights(rows) });
         const daily = rows.map((r) => dailyRow(r, level)).filter((r): r is Raw => r !== null);
         await deps.db.store(lease, { daily: { level, since: w.since, until: w.until, rows: daily } });
+        if (level === 'campaign' && deps.db.afterCampaignDaily) {
+          await deps.db.afterCampaignDaily({ since: w.since, until: w.until, rows: daily });
+        }
         counts.daily += daily.length;
       }
       const byPlacement = await insights('placements', { level: 'ad', fields: PLACEMENT_FIELDS.join(','), time_range: w, time_increment: 1,

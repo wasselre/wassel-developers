@@ -309,7 +309,7 @@ Response (docs sample):
 }
 ```
 
-- Upload step: "Using the uploadUrl returned from the previous step, upload the image." The page sends you to the Vector Asset API's "Upload the Image" section for the exact HTTP method and headers. That section was not read today, so the exact upload request is **NOT IN DOCS (on the pages read)**.
+- Upload step: "Using the uploadUrl returned from the previous step, upload the image." The page sends you to the Vector Asset API's "Upload the Image" section for the exact HTTP method and headers. That linked section was read on 2026-11-12 at https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/vector-asset-api?view=li-lms-2026-10: use `PUT` on the exact provider-issued `uploadUrl`, with `Authorization: Bearer ACCESS_TOKEN`; its image example returns `201` with an empty body. The same page confirms that the Images API replaces the Assets API for image uploads. Do not add the video-upload rule that omits OAuth: image upload explicitly requires it.
 - After upload, poll `GET https://api.linkedin.com/rest/images/{urn}` until `status` is `AVAILABLE`. Possible values are `PROCESSING`, `PROCESSING_FAILED`, `AVAILABLE` and `WAITING_UPLOAD`.
 - 403 body: `{"message": "Accessing this image resource is forbidden. Please check your permissions for this resource", "status": 403}`.
 

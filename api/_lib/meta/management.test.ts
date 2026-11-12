@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { metaAds } from '../../../src/lib/isolation/deployment';
 import { MetaApiError } from '../marketing/metaMarketingApi';
-import { applyChange, recheckChange, type ChangeClient, type ChangeRow, type ChangeStore, type MetaNode } from './management';
+import { applyChange, recheckChange, type ChangeClient, type ChangeRow, type ChangeStore, type MetaNode, type SpendingGuard } from './management';
 
 const ID = '1234567';
-const node = (patch: Partial<MetaNode> = {}): MetaNode => ({ id: ID, account_id: metaAds.adAccountId, name: 'Old', status: 'ACTIVE', daily_budget: '10000', ...patch });
+const END = '2099-01-01T00:00:00Z';
+const node = (patch: Partial<MetaNode> = {}): MetaNode => ({ id: ID, account_id: metaAds.adAccountId, name: 'Old', status: 'ACTIVE', lifetime_budget: '10000', ...patch });
 
 function fixture(after: MetaNode = node()) {
   const calls: string[] = [];
@@ -20,9 +21,12 @@ function fixture(after: MetaNode = node()) {
   let reads = 0;
   const client = {
     readNode: vi.fn(async () => (reads++ === 0 ? node() : after)),
+    listObjects: vi.fn(async () => [{ id: '7654321', account_id: metaAds.adAccountId, campaign_id: ID, status: 'PAUSED', end_time: END }] as MetaNode[]),
+    getAdAccount: vi.fn(async () => ({ id: `act_${metaAds.adAccountId}`, currency: 'SAR' })),
     manageNode: vi.fn(async () => { calls.push('send'); }),
   } as unknown as ChangeClient;
-  return { store, client, calls };
+  const billing: SpendingGuard = { activate: vi.fn(async () => { calls.push('hold'); }), increase: vi.fn(async () => { calls.push('hold'); }) };
+  return { store, client, billing, calls };
 }
 
 describe('one change at Meta', () => {
@@ -79,28 +83,26 @@ describe('one change at Meta', () => {
     expect(pause.store.stale).not.toHaveBeenCalled();
   });
   it('gives no more money to such an ad, and a lower budget still goes through', async () => {
-    const more = fixture(node({ daily_budget: '15000' }));
+    const more = fixture(node({ lifetime_budget: '15000' }));
     vi.mocked(more.store.stale).mockResolvedValue([{ content_id: 'c9', title: 'Launch post' }]);
-    await expect(applyChange(ID, { action: 'budget', dailyBudget: 150 }, 'u1', more.store, more.client)).rejects.toMatchObject({ status: 409, message: 'MARKETING:FACTS_CHANGED "Launch post"' });
+    await expect(applyChange(ID, { action: 'budget', lifetimeBudget: 150 }, 'u1', more.store, more.client, more.billing)).rejects.toMatchObject({ status: 409, message: 'MARKETING:FACTS_CHANGED "Launch post"' });
     expect(more.calls).toEqual([]);
-    const less = fixture(node({ daily_budget: '5000' }));
+    const less = fixture(node({ lifetime_budget: '5000' }));
     vi.mocked(less.store.stale).mockResolvedValue([{ content_id: 'c9', title: 'Launch post' }]);
-    await expect(applyChange(ID, { action: 'budget', dailyBudget: 50 }, 'u1', less.store, less.client)).resolves.toMatchObject({ status: 'confirmed' });
+    await expect(applyChange(ID, { action: 'budget', lifetimeBudget: 50 }, 'u1', less.store, less.client, less.billing)).resolves.toMatchObject({ status: 'confirmed' });
     expect(less.store.stale).not.toHaveBeenCalled();
+    expect(less.billing.increase).not.toHaveBeenCalled();
   });
   it('a recheck settles a change Meta never made, only once the wait is over', async () => {
     const created = Date.parse('2026-11-03T10:00:00Z');
     const row = (status: string): ChangeRow => ({ id: 'c1', meta_id: ID, level: 'campaign', action: 'pause', before: { status: 'ACTIVE' }, requested: { status: 'PAUSED' }, status, created_at: new Date(created).toISOString() });
-    // Meta still shows ACTIVE a few minutes later: it may yet show the pause.
     const soon = fixture(node({ status: 'ACTIVE' }));
     vi.mocked(soon.store.change).mockResolvedValue(row('uncertain'));
     await expect(recheckChange('c1', soon.store, soon.client, created + 5 * 60_000)).resolves.toMatchObject({ status: 'uncertain', reason: 'change_not_confirmed' });
-    // Long past the wait, still ACTIVE as before: it never happened, and a new change may be asked for.
     const late = fixture(node({ status: 'ACTIVE' }));
     vi.mocked(late.store.change).mockResolvedValue(row('uncertain'));
     await expect(recheckChange('c1', late.store, late.client, created + 20 * 60_000)).resolves.toMatchObject({ status: 'rejected', reason: 'not_applied' });
     expect(late.store.finish).toHaveBeenCalledWith('c1', 'rejected', 'not_applied');
-    // Something else entirely (neither before nor requested) stays uncertain for a person to look at.
     const other = fixture();
     vi.mocked(other.client.readNode).mockResolvedValue(node({ status: 'ARCHIVED' }));
     vi.mocked(other.store.change).mockResolvedValue(row('uncertain'));
@@ -118,11 +120,45 @@ describe('one change at Meta', () => {
   });
   it('refuses a budget on an object with none, and a budget out of range', async () => {
     const none = fixture();
-    vi.mocked(none.client.readNode).mockResolvedValue(node({ daily_budget: undefined }));
-    await expect(applyChange(ID, { action: 'budget', dailyBudget: 50 }, 'u1', none.store, none.client)).rejects.toMatchObject({ status: 409 });
+    vi.mocked(none.client.readNode).mockResolvedValue(node({ lifetime_budget: undefined }));
+    await expect(applyChange(ID, { action: 'budget', lifetimeBudget: 50 }, 'u1', none.store, none.client, none.billing)).rejects.toMatchObject({ status: 409 });
     const f = fixture();
-    await expect(applyChange(ID, { action: 'budget', dailyBudget: -1 }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 400 });
-    await expect(applyChange(ID, { action: 'budget', dailyBudget: 60_000 }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 400 });
+    await expect(applyChange(ID, { action: 'budget', lifetimeBudget: -1 }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 400 });
+    await expect(applyChange(ID, { action: 'budget', lifetimeBudget: 60_000 }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('holds before activation, reads SAR and every ad-set end, and confirms the lifetime budget', async () => {
+    const f = fixture(node({ status: 'ACTIVE' }));
+    await expect(applyChange(ID, { action: 'resume' }, 'u1', f.store, f.client, f.billing)).resolves.toMatchObject({ status: 'confirmed' });
+    expect(f.calls).toEqual(['hold', 'open', 'send']);
+    expect(f.billing.activate).toHaveBeenCalledWith({ campaign: expect.objectContaining({ id: ID }), lifetimeBudgetSar: 100, endsAt: new Date(END).toISOString() });
+    expect(f.client.manageNode).toHaveBeenCalledWith(ID, { status: 'ACTIVE' });
+  });
+
+  it('refuses a daily budget, a non-SAR account, a missing end date, and a missing billing guard', async () => {
+    const daily = fixture();
+    vi.mocked(daily.client.readNode).mockResolvedValue(node({ daily_budget: '10000', lifetime_budget: undefined }));
+    await expect(applyChange(ID, { action: 'resume' }, 'u1', daily.store, daily.client, daily.billing)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('Daily budgets') });
+    expect(daily.calls).toEqual([]);
+
+    const currency = fixture();
+    vi.mocked(currency.client.getAdAccount).mockResolvedValue({ id: `act_${metaAds.adAccountId}`, currency: 'USD' });
+    await expect(applyChange(ID, { action: 'resume' }, 'u1', currency.store, currency.client, currency.billing)).rejects.toMatchObject({ status: 409 });
+
+    const noEnd = fixture();
+    vi.mocked(noEnd.client.listObjects).mockResolvedValue([{ id: '7654321', account_id: metaAds.adAccountId, campaign_id: ID }] as MetaNode[]);
+    await expect(applyChange(ID, { action: 'resume' }, 'u1', noEnd.store, noEnd.client, noEnd.billing)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('end date') });
+
+    const guard = fixture();
+    await expect(applyChange(ID, { action: 'resume' }, 'u1', guard.store, guard.client)).rejects.toMatchObject({ status: 503 });
+    expect(guard.calls).toEqual([]);
+  });
+
+  it('checks the increased lifetime budget with the previous total', async () => {
+    const f = fixture(node({ lifetime_budget: '15000' }));
+    await expect(applyChange(ID, { action: 'budget', lifetimeBudget: 150 }, 'u1', f.store, f.client, f.billing)).resolves.toMatchObject({ status: 'confirmed' });
+    expect(f.billing.increase).toHaveBeenCalledWith(expect.objectContaining({ lifetimeBudgetSar: 150 }), 100);
+    expect(f.calls).toEqual(['hold', 'open', 'send']);
   });
 });
 
@@ -138,7 +174,7 @@ describe('the switches', () => {
     const f = fixture(node({ status: 'PAUSED' }));
     await expect(applyChange(ID, { action: 'pause' }, 'u1', f.store, f.client)).resolves.toMatchObject({ status: 'confirmed' });
     await expect(applyChange(ID, { action: 'resume' }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 503 });
-    await expect(applyChange(ID, { action: 'budget', dailyBudget: 50 }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 503 });
+    await expect(applyChange(ID, { action: 'budget', lifetimeBudget: 50 }, 'u1', f.store, f.client)).rejects.toMatchObject({ status: 503 });
   });
   it('the spending switch means nothing without management', async () => {
     vi.stubEnv('APP_META_SPENDING_ENABLED', 'true');

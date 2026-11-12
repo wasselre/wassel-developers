@@ -42,6 +42,6 @@ export function applyAdSettings(settings: WorkflowSettings, s: PaidAdSettings): 
     url: settings.url?.trim() || defaultDestinationUrl(s, settings.destination),
     variants: enabledVariants(s),
     mobileOnly: s.mobile_only,
-    minDailyBudget: Number(s.min_daily_budget),
+    minLifetimeBudget: Number(s.min_daily_budget),
   };
 }

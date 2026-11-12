@@ -13,23 +13,26 @@ describe('what can change at Meta', () => {
     expect(changePayload({ action: 'pause' })).toEqual({ status: 'PAUSED' });
     expect(changePayload({ action: 'resume' })).toEqual({ status: 'ACTIVE' });
     expect(changePayload({ action: 'rename', name: ' New ' })).toEqual({ name: 'New' });
-    expect(changePayload({ action: 'budget', dailyBudget: 120.5 })).toEqual({ daily_budget: 12050 });
+    expect(changePayload({ action: 'budget', lifetimeBudget: 120.5 })).toEqual({ lifetime_budget: 12050 });
     expect(() => changePayload({ action: 'rename', name: ' ' })).toThrow();
-    expect(() => changePayload({ action: 'budget', dailyBudget: 0 })).toThrow();
+    expect(() => changePayload({ action: 'budget', lifetimeBudget: 0 })).toThrow();
+    expect(() => changePayload({ action: 'budget', dailyBudget: 120.5 })).toThrow('Daily budgets are not supported');
   });
   it('checks the whole body', () => {
     expect(validManagementPayload({ status: 'PAUSED', appsecret_proof: 'x' })).toBe(true);
-    expect(validManagementPayload({ daily_budget: 5000 })).toBe(true);
+    expect(validManagementPayload({ lifetime_budget: 5000 })).toBe(true);
     expect(validManagementPayload({ status: 'DELETED' })).toBe(false);
     expect(validManagementPayload({ status: 'ACTIVE', name: 'both' })).toBe(false);
-    expect(validManagementPayload({ daily_budget: 5.5 })).toBe(false);
-    expect(validManagementPayload({ daily_budget: 99_000_000 })).toBe(false);
+    expect(validManagementPayload({ lifetime_budget: 5.5 })).toBe(false);
+    expect(validManagementPayload({ lifetime_budget: 99_000_000 })).toBe(false);
+    expect(validManagementPayload({ daily_budget: 5000 })).toBe(false);
     expect(validManagementPayload({ targeting: {} })).toBe(false);
     expect(validManagementPayload({})).toBe(false);
   });
   it('knows what spends money', () => {
     expect(spendsMoney({ status: 'ACTIVE' })).toBe(true);
-    expect(spendsMoney({ daily_budget: 100 })).toBe(true);
+    expect(spendsMoney({ lifetime_budget: 100 })).toBe(true);
+    expect(spendsMoney({ daily_budget: 100 })).toBe(false);
     expect(spendsMoney({ status: 'PAUSED' })).toBe(false);
     expect(spendsMoney({ name: 'x' })).toBe(false);
   });
@@ -55,7 +58,7 @@ describe('what can change at Meta', () => {
   });
 });
 
-const settings = (patch: Partial<WorkflowSettings> = {}): WorkflowSettings => ({ dailyBudget: 100, country: 'SA', destination: 'website', url: 'https://example.com/', policyReviewed: true, ...patch });
+const settings = (patch: Partial<WorkflowSettings> = {}): WorkflowSettings => ({ lifetimeBudget: 100, endsAt: '2099-01-01T00:00:00Z', country: 'SA', destination: 'website', url: 'https://example.com/', policyReviewed: true, ...patch });
 const plan = (s: WorkflowSettings): WorkflowPlan => ({ campaignId: 'c1', campaignName: 'n', objective: 'traffic', metaCampaignId: '123', settings: s, content: [] } as unknown as WorkflowPlan);
 
 describe('paid ad settings', () => {
@@ -64,21 +67,22 @@ describe('paid ad settings', () => {
     expect(enabledVariants(company)).toEqual(['feed']);
     expect(defaultDestinationUrl(company, 'whatsapp')).toBe('https://wa.me/1');
     expect(defaultDestinationUrl(company, 'website')).toBe('https://example.com/fallback');
-    const out = applyAdSettings(settings({ url: ' ', variants: ['vertical'], minDailyBudget: 1, mobileOnly: true }), company);
-    expect(out).toMatchObject({ url: 'https://example.com/fallback', variants: ['feed'], minDailyBudget: 60, mobileOnly: false });
+    const out = applyAdSettings(settings({ url: ' ', variants: ['vertical'], minLifetimeBudget: 1, mobileOnly: true }), company);
+    expect(out).toMatchObject({ url: 'https://example.com/fallback', variants: ['feed'], minLifetimeBudget: 60, mobileOnly: false });
   });
   it('put the whole budget on one placement when only one is on', () => {
     const p = plan(settings({ variants: ['feed'] }));
     const steps = workflowSteps(p).filter((s) => s.kind === 'adset');
     expect(steps).toHaveLength(1);
     const payload = adSetPayload(p, steps[0]!);
-    expect(payload.daily_budget).toBe(10000);
+    expect(payload.lifetime_budget).toBe(10000);
+    expect(payload).not.toHaveProperty('daily_budget');
     expect(validWorkflowPayload('adsets', payload)).toBe(true);
   });
   it('split it across two by default', () => {
     const p = plan(settings());
     const steps = workflowSteps(p).filter((s) => s.kind === 'adset');
-    expect(steps.map((s) => adSetPayload(p, s).daily_budget)).toEqual([5000, 5000]);
+    expect(steps.map((s) => adSetPayload(p, s).lifetime_budget)).toEqual([5000, 5000]);
   });
 });
 

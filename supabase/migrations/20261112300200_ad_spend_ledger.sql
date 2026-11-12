@@ -19,6 +19,7 @@ CREATE TABLE public.app_ad_holds (
   campaign_ref text NOT NULL CHECK (campaign_ref = btrim(campaign_ref) AND campaign_ref <> ''),
   external_campaign_id text,
   lifetime_budget numeric NOT NULL CHECK (lifetime_budget > 0),
+  ends_at timestamptz,
   amount_held numeric NOT NULL DEFAULT 0 CHECK (amount_held >= 0),
   amount_settled numeric NOT NULL DEFAULT 0 CHECK (amount_settled >= 0),
   wallet_hold_ref text,
@@ -50,7 +51,12 @@ REVOKE ALL ON public.app_ad_spend_daily FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.app_ad_spend_daily TO service_role;
 CREATE INDEX app_ad_spend_daily_day ON public.app_ad_spend_daily(day);
 
-CREATE FUNCTION public.app_ad_hold_open(p_platform text, p_campaign_ref text, p_lifetime_budget numeric) RETURNS jsonb
+CREATE FUNCTION public.app_ad_hold_open(
+  p_platform text,
+  p_campaign_ref text,
+  p_lifetime_budget numeric,
+  p_ends_at timestamptz DEFAULT NULL
+) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
 DECLARE
   h public.app_ad_holds;
@@ -63,8 +69,8 @@ BEGIN
   END IF;
   v_needed := round(p_lifetime_budget * 1.30, 2);
 
-  INSERT INTO public.app_ad_holds(platform, campaign_ref, lifetime_budget, amount_held, status, opened_by)
-  VALUES(p_platform, p_campaign_ref, p_lifetime_budget, 0, 'refused', app_private.app_user_id())
+  INSERT INTO public.app_ad_holds(platform, campaign_ref, lifetime_budget, ends_at, amount_held, status, opened_by)
+  VALUES(p_platform, p_campaign_ref, p_lifetime_budget, p_ends_at, 0, 'refused', app_private.app_user_id())
   ON CONFLICT(platform, campaign_ref) DO NOTHING
   RETURNING * INTO h;
   IF h.id IS NULL THEN
@@ -76,6 +82,9 @@ BEGIN
     IF h.lifetime_budget <> p_lifetime_budget THEN
       RAISE EXCEPTION 'The open hold has a different lifetime budget' USING ERRCODE = '22023';
     END IF;
+    IF p_ends_at IS NOT NULL AND h.ends_at IS DISTINCT FROM p_ends_at THEN
+      UPDATE public.app_ad_holds SET ends_at = p_ends_at WHERE id = h.id;
+    END IF;
     RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'amount_held', h.amount_held, 'mode', h.wallet_mode);
   ELSIF h.status = 'closed' THEN
     RAISE EXCEPTION 'The ad hold is closed' USING ERRCODE = '22023';
@@ -83,33 +92,37 @@ BEGIN
 
   IF to_regprocedure('public.app_wallet_hold_open(text,numeric,text,timestamptz,jsonb)') IS NULL THEN
     UPDATE public.app_ad_holds SET status = 'refused', lifetime_budget = p_lifetime_budget,
-      amount_held = 0, wallet_hold_ref = NULL, wallet_mode = NULL WHERE id = h.id;
+      ends_at = COALESCE(p_ends_at, ends_at), amount_held = 0, wallet_hold_ref = NULL, wallet_mode = NULL
+     WHERE id = h.id;
     RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable', 'needed', v_needed, 'hold_id', h.id);
   END IF;
 
   v_wallet := public.app_wallet_hold_open(
     'ads_spend', v_needed, 'ads:' || h.id::text, NULL,
-    jsonb_build_object('platform', p_platform, 'campaign_ref', p_campaign_ref, 'lifetime_budget', p_lifetime_budget));
+    jsonb_build_object('platform', p_platform, 'campaign_ref', p_campaign_ref,
+      'lifetime_budget', p_lifetime_budget, 'ends_at', p_ends_at));
 
   IF COALESCE((v_wallet ->> 'ok')::boolean, false) AND NULLIF(v_wallet ->> 'hold_ref', '') IS NOT NULL THEN
     UPDATE public.app_ad_holds SET status = 'open', lifetime_budget = p_lifetime_budget,
-      amount_held = v_needed, amount_settled = 0, wallet_hold_ref = v_wallet ->> 'hold_ref',
-      wallet_mode = v_wallet ->> 'mode', opened_by = app_private.app_user_id(), opened_at = now(), closed_at = NULL
+      ends_at = COALESCE(p_ends_at, ends_at), amount_held = v_needed, amount_settled = 0,
+      wallet_hold_ref = v_wallet ->> 'hold_ref', wallet_mode = v_wallet ->> 'mode',
+      opened_by = app_private.app_user_id(), opened_at = now(), closed_at = NULL
      WHERE id = h.id;
     RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'amount_held', v_needed, 'mode', v_wallet ->> 'mode');
   END IF;
 
   v_reason := CASE WHEN v_wallet ->> 'reason' = 'insufficient_funds' THEN 'wallet_insufficient' ELSE 'wallet_unavailable' END;
   UPDATE public.app_ad_holds SET status = 'refused', lifetime_budget = p_lifetime_budget,
-    amount_held = 0, amount_settled = 0, wallet_hold_ref = NULL, wallet_mode = v_wallet ->> 'mode'
+    ends_at = COALESCE(p_ends_at, ends_at), amount_held = 0, amount_settled = 0,
+    wallet_hold_ref = NULL, wallet_mode = v_wallet ->> 'mode'
    WHERE id = h.id;
   RETURN jsonb_build_object('ok', false, 'reason', v_reason, 'needed', v_needed, 'hold_id', h.id,
     'wallet_reason', v_wallet ->> 'reason');
 EXCEPTION WHEN undefined_function THEN
   RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable', 'needed', v_needed, 'hold_id', h.id);
 END $fn$;
-REVOKE ALL ON FUNCTION public.app_ad_hold_open(text,text,numeric) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.app_ad_hold_open(text,text,numeric) TO service_role;
+REVOKE ALL ON FUNCTION public.app_ad_hold_open(text,text,numeric,timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_ad_hold_open(text,text,numeric,timestamptz) TO service_role;
 
 CREATE FUNCTION public.app_ad_spend_record(
   p_hold uuid,
@@ -202,19 +215,90 @@ CREATE FUNCTION public.app_ad_hold_close(p_hold uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
 DECLARE
   h public.app_ad_holds;
+  v_platform_spend numeric;
+  v_cumulative numeric;
+  v_target numeric;
+  v_close_after timestamptz;
   v_wallet jsonb;
 BEGIN
   SELECT * INTO h FROM public.app_ad_holds WHERE id = p_hold FOR UPDATE;
   IF h.id IS NULL THEN RAISE EXCEPTION 'Ad hold not found' USING ERRCODE = '22023'; END IF;
-  IF h.status = 'closed' THEN RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'released_sar', 0); END IF;
-  IF h.status = 'refused' THEN
+  IF h.status = 'closed' THEN
+    RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', h.amount_settled, 'released_sar', 0);
+  END IF;
+
+  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0)
+    INTO v_platform_spend, v_cumulative
+    FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
+  v_cumulative := GREATEST(v_cumulative, h.amount_settled);
+
+  IF v_platform_spend > 0 OR h.amount_settled > 0 THEN
+    IF h.ends_at IS NULL THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'campaign_end_required');
+    END IF;
+    v_close_after := h.ends_at + interval '3 days';
+    IF now() < v_close_after THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'close_too_early', 'close_after', v_close_after);
+    END IF;
+  END IF;
+
+  IF h.wallet_hold_ref IS NULL THEN
+    IF v_platform_spend > 0 OR h.amount_settled > 0 THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable');
+    END IF;
+    UPDATE public.app_ad_holds SET status = 'closed', closed_at = now() WHERE id = h.id;
+    RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', 0, 'released_sar', 0);
+  END IF;
+  IF to_regprocedure('public.app_wallet_hold_settle(text,numeric,boolean,jsonb)') IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable');
+  END IF;
+
+  v_wallet := public.app_wallet_hold_settle(h.wallet_hold_ref, v_cumulative, true,
+    jsonb_build_object('hold_id', h.id, 'platform_spend', v_platform_spend, 'ends_at', h.ends_at));
+  IF NOT COALESCE((v_wallet ->> 'ok')::boolean, false) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable', 'wallet_reason', v_wallet ->> 'reason');
+  END IF;
+  v_target := LEAST(v_cumulative, h.amount_held);
+  UPDATE public.app_ad_holds SET status = 'closed', closed_at = now(), amount_settled = v_target,
+    wallet_mode = COALESCE(v_wallet ->> 'mode', wallet_mode) WHERE id = h.id;
+  RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'total_settled', v_target,
+    'released_sar', COALESCE(v_wallet ->> 'released_sar', '0'),
+    'mode', COALESCE(v_wallet ->> 'mode', h.wallet_mode), 'over_hold_sar', v_wallet ->> 'over_hold_sar');
+EXCEPTION WHEN undefined_function THEN
+  RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable');
+END $fn$;
+REVOKE ALL ON FUNCTION public.app_ad_hold_close(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_ad_hold_close(uuid) TO service_role;
+
+CREATE FUNCTION public.app_ad_hold_cancel(p_hold uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, app_private, pg_temp AS $fn$
+DECLARE
+  h public.app_ad_holds;
+  v_platform_spend numeric;
+  v_cumulative numeric;
+  v_wallet jsonb;
+BEGIN
+  SELECT * INTO h FROM public.app_ad_holds WHERE id = p_hold FOR UPDATE;
+  IF h.id IS NULL THEN RAISE EXCEPTION 'Ad hold not found' USING ERRCODE = '22023'; END IF;
+
+  SELECT COALESCE(sum(s.platform_spend), 0), COALESCE(sum(round(s.platform_spend * 1.30, 2)), 0)
+    INTO v_platform_spend, v_cumulative
+    FROM public.app_ad_spend_daily s WHERE s.hold_id = h.id;
+  IF v_platform_spend > 0 OR v_cumulative > 0 OR h.amount_settled > 0 THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'spend_already_recorded');
+  END IF;
+  IF h.status = 'closed' THEN
+    RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'released_sar', 0);
+  END IF;
+  IF h.wallet_hold_ref IS NULL THEN
     UPDATE public.app_ad_holds SET status = 'closed', closed_at = now() WHERE id = h.id;
     RETURN jsonb_build_object('ok', true, 'hold_id', h.id, 'released_sar', 0);
   END IF;
   IF to_regprocedure('public.app_wallet_hold_release(text,text)') IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable');
   END IF;
-  v_wallet := public.app_wallet_hold_release(h.wallet_hold_ref, 'campaign_closed');
+
+  v_wallet := public.app_wallet_hold_release(h.wallet_hold_ref, 'campaign_cancelled');
   IF NOT COALESCE((v_wallet ->> 'ok')::boolean, false) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable', 'wallet_reason', v_wallet ->> 'reason');
   END IF;
@@ -223,8 +307,8 @@ BEGIN
 EXCEPTION WHEN undefined_function THEN
   RETURN jsonb_build_object('ok', false, 'reason', 'wallet_unavailable');
 END $fn$;
-REVOKE ALL ON FUNCTION public.app_ad_hold_close(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.app_ad_hold_close(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.app_ad_hold_cancel(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.app_ad_hold_cancel(uuid) TO service_role;
 
 CREATE FUNCTION public.app_ad_spend_statement(p_from date, p_to date) RETURNS TABLE(
   campaign_ref text,

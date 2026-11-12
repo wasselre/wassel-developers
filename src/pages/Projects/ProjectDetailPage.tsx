@@ -23,6 +23,7 @@ import PaymentPlansTabPane from '@/pages/Records/components/PaymentPlansTabPane'
 import { FilesTab, InventoryUpdateTab, CustomerDemandTab, WebsiteTab } from './components/ProjectExtraTabs';
 import { useReturnTarget } from '@/lib/navigation/useReturnTarget';
 import { saveConflictText } from '@/lib/parties/errors';
+import { ProjectRegaLicenceCard } from '@/pages/Marketing/compliance/ProjectRegaLicenceCard';
 
 type TabKey = 'overview' | 'units' | 'payments' | 'location' | 'files' | 'inventory-update' | 'customer-demand' | 'interest' | 'website';
 
@@ -319,6 +320,8 @@ export default function ProjectDetailPage(
           </div>
         </div>
       </div>
+
+      {record && <ProjectRegaLicenceCard key={record.id} record={record} />}
 
       {/* KPI cards */}
       {view && (

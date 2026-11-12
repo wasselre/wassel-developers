@@ -4,50 +4,56 @@ import { makeServiceClient } from '../serviceClient.js';
 import { loadMetaConfig, MetaApiError, MetaMarketingClient } from '../marketing/metaMarketingApi.js';
 import { metaAds } from '../../../src/lib/isolation/deployment.js';
 import {
-  changePayload, managementOn, spendingOn, spendsMoney, type ManagedChange, type ManagedLevel,
+  changePayload, DAILY_BUDGET_REFUSAL, managementOn, spendingOn, spendsMoney, validMetaId,
+  type ManagedChange, type ManagedLevel,
 } from '../../../src/lib/metaConnection/management.js';
+import { beforeActivate, beforeBudgetIncrease } from '../ads/billing.js';
 
 /**
- * One change at Meta, with a receipt. The object must be one this company's sync
- * knows, and Meta must say it belongs to the bound account, before anything is sent.
- * The row is written before the request leaves and finished after Meta's answer is
- * read back. An unknown outcome stays 'uncertain' and is only rechecked, never sent
- * again: a resume sent twice is harmless, but nothing here has to reason about that.
- * While a change is attempted or uncertain, no other change to that object is sent
- * (the database's one-unresolved index makes that hold for concurrent requests too).
- * A recheck settles it: Meta shows the change, so it is confirmed; or, once
- * SETTLE_MS has passed, Meta still shows the value from before, so it never happened.
+ * One change at Meta, with a receipt. Unknown outcomes are rechecked, never sent
+ * again. Activation and a larger lifetime budget pass their wallet checks before
+ * the receipt is opened; nothing reaches Meta when those checks refuse the change.
  */
-export interface MetaNode { id: string; account_id?: string; name?: string; status?: string; effective_status?: string; daily_budget?: string; lifetime_budget?: string }
+export interface MetaNode {
+  id: string; account_id?: string; name?: string; status?: string; effective_status?: string;
+  campaign_id?: string; adset_id?: string; daily_budget?: string; lifetime_budget?: string; end_time?: string;
+}
 export interface ChangeRow { id: string; meta_id: string; level: ManagedLevel; action: string; before?: Record<string, unknown>; requested: Record<string, unknown>; status: string; created_at: string }
 export interface ChangeOutcome { id: string; status: 'confirmed' | 'rejected' | 'uncertain'; reason?: string; node?: MetaNode }
 
-/** How long Meta may take to show a change it accepted before an unchanged object means it was never made. */
 export const SETTLE_MS = 15 * 60 * 1000;
 
 export interface ChangeStore {
   level(metaId: string): Promise<ManagedLevel | null>;
-  /** The object's change that is still attempted or uncertain, if any. */
   unresolved(metaId: string): Promise<ChangeRow | null>;
-  /** Approved content in the object's ads whose project facts changed since (app_marketing_object_stale). */
   stale(metaId: string): Promise<{ content_id: string; title: string }[]>;
   open(row: { meta_id: string; level: ManagedLevel; action: string; before: Record<string, unknown>; requested: Record<string, unknown>; requested_by: string | null }): Promise<string>;
   finish(id: string, status: ChangeOutcome['status'], reason: string | null): Promise<void>;
   mirror(metaId: string, node: MetaNode): Promise<void>;
   change(id: string): Promise<ChangeRow | null>;
 }
-export type ChangeClient = Pick<MetaMarketingClient, 'readNode' | 'manageNode'>;
+export type ChangeClient = Pick<MetaMarketingClient, 'readNode' | 'manageNode' | 'listObjects' | 'getAdAccount'>;
+
+export interface CampaignFacts {
+  campaign: MetaNode;
+  lifetimeBudgetSar: number;
+  endsAt: string;
+}
+
+export interface SpendingGuard {
+  activate(facts: CampaignFacts): Promise<unknown>;
+  increase(facts: CampaignFacts, previousLifetimeBudgetSar: number): Promise<unknown>;
+}
 
 const applied = (node: MetaNode, requested: Record<string, unknown>) =>
   ('status' in requested ? node.status === requested.status : true)
   && ('name' in requested ? node.name === requested.name : true)
-  && ('daily_budget' in requested ? Number(node.daily_budget) === requested.daily_budget : true);
+  && ('lifetime_budget' in requested ? Number(node.lifetime_budget) === requested.lifetime_budget : true);
 
-/** Every requested field still reads as it did before the change was sent. */
 const unchanged = (node: MetaNode, requested: Record<string, unknown>, before: Record<string, unknown>) =>
   ('status' in requested ? before.status !== undefined && node.status === before.status : true)
   && ('name' in requested ? before.name !== undefined && node.name === before.name : true)
-  && ('daily_budget' in requested ? before.daily_budget !== undefined && Number(node.daily_budget) === Number(before.daily_budget) : true);
+  && ('lifetime_budget' in requested ? before.lifetime_budget !== undefined && Number(node.lifetime_budget) === Number(before.lifetime_budget) : true);
 
 interface Settle { before: Record<string, unknown>; age: number }
 
@@ -60,7 +66,6 @@ async function readBack(id: string, metaId: string, level: ManagedLevel, request
     return { id, status: 'uncertain', reason: 'verification_unavailable' };
   }
   if (!applied(node, requested) && settle && settle.age >= SETTLE_MS && unchanged(node, requested, settle.before)) {
-    // Long past the time Meta takes to show an accepted change, the object is as it was: it never happened.
     await store.finish(id, 'rejected', 'not_applied');
     return { id, status: 'rejected', reason: 'not_applied', node };
   }
@@ -73,7 +78,70 @@ async function readBack(id: string, metaId: string, level: ManagedLevel, request
   return { id, status: 'confirmed', node };
 }
 
-export async function applyChange(metaId: string, change: ManagedChange, actor: string | null, store: ChangeStore, client: ChangeClient): Promise<ChangeOutcome> {
+async function ownedNode(id: string, level: ManagedLevel, client: ChangeClient): Promise<MetaNode> {
+  if (!validMetaId(id)) throw new AuthError(400, 'A valid Meta object ID is required.');
+  const node = await client.readNode(id, level) as MetaNode;
+  if (String(node.account_id ?? '') !== metaAds.adAccountId) throw new AuthError(403, 'This object does not belong to the connected ad account.');
+  return node;
+}
+
+export async function readCampaignFacts(metaId: string, level: ManagedLevel, before: MetaNode, client: ChangeClient): Promise<CampaignFacts> {
+  let adset: MetaNode | undefined;
+  if (level === 'ad') {
+    if (!before.adset_id) throw new AuthError(409, 'The ad set could not be verified. Activation is refused.');
+    adset = await ownedNode(before.adset_id, 'adset', client);
+  } else if (level === 'adset') adset = before;
+  const parentId = level === 'campaign' ? metaId : adset?.campaign_id;
+  if (!parentId) throw new AuthError(409, 'The parent campaign could not be verified. Activation is refused.');
+  const campaign = level === 'campaign' ? before : await ownedNode(parentId, 'campaign', client);
+  const account = await client.getAdAccount();
+  if (account.id !== `act_${metaAds.adAccountId}`) throw new AuthError(403, 'This object does not belong to the connected ad account.');
+  if (account.currency?.toUpperCase() !== 'SAR') throw new AuthError(409, 'This adapter requires the connected ad account to use SAR.');
+  const children = (await client.listObjects('adsets', 'id,account_id,campaign_id,status,daily_budget,lifetime_budget,end_time') as unknown as MetaNode[])
+    .filter(node => String(node.campaign_id ?? '') === campaign.id);
+  if (children.some(node => String(node.account_id ?? '') !== metaAds.adAccountId)) throw new AuthError(403, 'This object does not belong to the connected ad account.');
+  if (adset && !children.some(node => node.id === adset!.id)) throw new AuthError(409, 'The ad set is not confirmed in the connected account.');
+  if (Number(campaign.daily_budget) > 0 || children.some(node => Number(node.daily_budget) > 0)) throw new AuthError(409, DAILY_BUDGET_REFUSAL);
+  const campaignBudget = Number(campaign.lifetime_budget ?? 0) / 100;
+  const childBudget = children.reduce((total, node) => total + Number(node.lifetime_budget ?? 0) / 100, 0);
+  if (campaignBudget > 0 && childBudget > 0) throw new AuthError(409, 'Use one lifetime budget on the campaign or its ad sets, not both.');
+  const lifetimeBudgetSar = campaignBudget || childBudget;
+  if (!Number.isFinite(lifetimeBudgetSar) || lifetimeBudgetSar <= 0) throw new AuthError(409, 'A lifetime budget is required before activation.');
+  const ends = children.map(node => Date.parse(node.end_time ?? ''));
+  if (!children.length || ends.some(value => !Number.isFinite(value))) {
+    throw new AuthError(409, 'Every ad set needs an end date before activation. Lifetime budgets require an end date.');
+  }
+  if (ends.some(value => value <= Date.now())) throw new AuthError(409, 'The campaign end date has passed. Set a future end date before activation.');
+  return { campaign, lifetimeBudgetSar, endsAt: new Date(Math.max(...ends)).toISOString() };
+}
+
+async function localCampaignRef(db: SupabaseClient, externalId: string): Promise<string> {
+  const [drafts, executions] = await Promise.all([
+    db.from('app_meta_campaign_drafts').select('campaign_id').eq('provider_id', externalId).limit(2),
+    db.from('mos_campaign_executions').select('campaign_id').eq('platform_campaign_id', externalId).is('archived_at', null).limit(2),
+  ]);
+  if (drafts.error || executions.error) throw new AuthError(503, 'The local campaign could not be verified. Activation is refused.');
+  const ids = [...new Set([...(drafts.data ?? []), ...(executions.data ?? [])].map(row => String(row.campaign_id)))];
+  if (ids.length !== 1) throw new AuthError(409, 'Match this Meta campaign to one local campaign before activation.');
+  return ids[0]!;
+}
+
+export function metaSpendingGuard(db: SupabaseClient): SpendingGuard {
+  const input = async (facts: CampaignFacts) => {
+    const campaignRef = await localCampaignRef(db, facts.campaign.id);
+    return {
+      platform: 'meta' as const, campaignRef, lifetimeBudgetSar: facts.lifetimeBudgetSar,
+      subject: { kind: 'campaign' as const, subjectRef: campaignRef, platform: 'meta' },
+      externalCampaignId: facts.campaign.id, endsAt: facts.endsAt,
+    };
+  };
+  return {
+    activate: async facts => beforeActivate(db, await input(facts)),
+    increase: async (facts, previousLifetimeBudgetSar) => beforeBudgetIncrease(db, { ...await input(facts), previousLifetimeBudgetSar }),
+  };
+}
+
+export async function applyChange(metaId: string, change: ManagedChange, actor: string | null, store: ChangeStore, client: ChangeClient, billing?: SpendingGuard): Promise<ChangeOutcome> {
   let requested: Record<string, unknown>;
   try { requested = changePayload(change); }
   catch (e) { throw new AuthError(400, e instanceof Error ? e.message : 'Invalid change.'); }
@@ -81,22 +149,32 @@ export async function applyChange(metaId: string, change: ManagedChange, actor: 
   if (spendsMoney(requested) && !spendingOn()) throw new AuthError(503, 'Turning ads on and changing budgets are not switched on for this company.');
   const level = await store.level(metaId);
   if (!level) throw new AuthError(404, 'This object is not in the company\'s synced ads.');
-  // Refusals carry a MARKETING: code, so the screens say them in the reader's language (src/lib/marketingOS/errors.ts).
   if (await store.unresolved(metaId)) throw new AuthError(409, 'MARKETING:CHANGE_UNRESOLVED');
-  const before = await client.readNode(metaId, level);
-  if (String(before.account_id ?? '') !== metaAds.adAccountId) throw new AuthError(403, 'This object does not belong to the connected ad account.');
-  if ('daily_budget' in requested && !before.daily_budget) throw new AuthError(409, 'This object has no daily budget of its own to change.');
-  // Turning an ad on, or giving it more money, spends on its design: not while the project's facts differ from what was approved.
-  const raises = 'daily_budget' in requested && Number(requested.daily_budget) > Number(before.daily_budget);
+  const before = await ownedNode(metaId, level, client);
+  const raises = change.action === 'budget' && Number(requested.lifetime_budget) > Number(before.lifetime_budget ?? 0);
   if (change.action === 'resume' || raises) {
     const stale = await store.stale(metaId);
     if (stale.length) throw new AuthError(409, `MARKETING:FACTS_CHANGED ${stale.map((s) => `"${s.title}"`).join(', ')}`);
+  }
+  if (change.action === 'resume' || change.action === 'budget') {
+    if (change.action === 'budget' && before.lifetime_budget === undefined) {
+      throw new AuthError(409, 'A lifetime budget is required before it can be changed. Daily budgets are not supported.');
+    }
+    const facts = await readCampaignFacts(metaId, level, before, client);
+    if (change.action === 'resume') {
+      if (!billing) throw new AuthError(503, 'Advertising billing checks are not configured.');
+      await billing.activate(facts);
+    } else if (raises) {
+      if (!billing) throw new AuthError(503, 'Advertising billing checks are not configured.');
+      const previousLifetimeBudgetSar = facts.lifetimeBudgetSar;
+      facts.lifetimeBudgetSar = previousLifetimeBudgetSar - Number(before.lifetime_budget ?? 0) / 100 + Number(change.lifetimeBudget);
+      await billing.increase(facts, previousLifetimeBudgetSar);
+    }
   }
   const id = await store.open({ meta_id: metaId, level, action: change.action, before: { ...before }, requested, requested_by: actor });
   try {
     await client.manageNode(metaId, requested);
   } catch (e) {
-    // Only an explicit refusal is known not to have happened.
     const rejected = e instanceof MetaApiError && e.httpStatus < 500 && [10, 100, 190, 200].includes(e.code ?? -1);
     const reason = rejected ? `meta_error_${(e as MetaApiError).code}` : 'change_unconfirmed';
     await store.finish(id, rejected ? 'rejected' : 'uncertain', reason);
@@ -183,7 +261,7 @@ async function actorOf(db: SupabaseClient, authUid: string): Promise<string | nu
 
 export async function changeRequest(metaId: string, change: ManagedChange, authUid: string): Promise<ChangeOutcome> {
   const db = serviceDb();
-  return applyChange(metaId, change, await actorOf(db, authUid), changeStore(db), metaClient());
+  return applyChange(metaId, change, await actorOf(db, authUid), changeStore(db), metaClient(), metaSpendingGuard(db));
 }
 
 export const recheckRequest = (id: string): Promise<ChangeOutcome> => recheckChange(id, changeStore(serviceDb()), metaClient());

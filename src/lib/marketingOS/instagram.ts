@@ -4,8 +4,10 @@ export interface InstagramConnection {ready:boolean;connected:boolean;handle:str
   activated?:boolean}
 export type SocialPlatform='instagram'|'tiktok'|'snapchat';
 export interface ChannelState {platform:SocialPlatform;state:'connected'|'not_connected';handle:string|null}
+export interface TikTokProfileView {connectionId:string;externalId:string;displayName:string}
+export interface TikTokCreatorOptions {creatorUsername:string;creatorNickname:string;privacyLevelOptions:Array<'PUBLIC_TO_EVERYONE'|'FOLLOWER_OF_CREATOR'|'MUTUAL_FOLLOW_FRIENDS'|'SELF_ONLY'>;commentDisabled:boolean;duetDisabled:boolean;stitchDisabled:boolean;maxVideoPostDurationSec:number}
 /** Each platform's account in this company's bundle.social team, and whether publishing is switched on. */
-export interface ChannelsView {activated:boolean;team:'ok'|'not_configured'|'mismatch'|'unreachable';channels:ChannelState[]}
+export interface ChannelsView {activated:boolean;team:'ok'|'not_configured'|'mismatch'|'unreachable';channels:ChannelState[];tiktokProfile?:TikTokProfileView}
 export async function instagramRequest<T>(payload?:Record<string,unknown>,query=''):Promise<T> {
   const session=await supabase?.auth.getSession();
   if (!session?.data.session) throw new Error('Sign in to manage publishing.');
@@ -19,5 +21,6 @@ export async function loadInstagram():Promise<InstagramConnection> {
   catch(e){return {ready:false,connected:false,handle:'',error:e instanceof Error?e.message:'Publishing connection unavailable'};}
 }
 export const loadChannels=()=>instagramRequest<ChannelsView>(undefined,'?view=channels');
+export const loadTikTokCreatorInfo=(connectionId:string)=>instagramRequest<TikTokCreatorOptions>({action:'tiktok_creator_info',connection_id:connectionId});
 /** Reads bundle.social's latest numbers for the newest published posts. */
 export const refreshSocialResults=()=>instagramRequest<{checked:number;updated:number}>({action:'results'});

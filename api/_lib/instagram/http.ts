@@ -10,6 +10,9 @@ import { analyticsToSnapshot, latestAnalytics, type BundlePostAnalytics } from '
 import * as provider from './provider.js';
 import { drain, service, type Job } from './runner.js';
 import { hasAnyPermission, type Need } from '../workspaceAccess.js';
+import { assertPreflight } from '../marketingCompliance/assertPreflight.js';
+import { adPlatformEnabled } from '../../../src/lib/isolation/adPlatforms.js';
+import { tiktokAdapter } from '../social/adapters/tiktok.js';
 
 export function cronAuthorized(value: string | null, secret = process.env.CRON_SECRET): boolean {
   if (!secret || secret.length < 32 || !value) return false;
@@ -26,16 +29,28 @@ function connectionConfigured(): boolean {
 }
 
 export interface ChannelState { platform: provider.SocialPlatform; state: 'connected' | 'not_connected'; handle: string | null }
+export interface TikTokProfileView { connectionId: string; externalId: string; displayName: string }
 export interface ChannelsView {
   /** Publishing is switched on for this deployment. */
   activated: boolean;
   team: 'ok' | 'not_configured' | 'mismatch' | 'unreachable';
   channels: ChannelState[];
+  tiktokProfile?: TikTokProfileView;
+}
+
+async function withTikTokProfile(view: ChannelsView, db?: SupabaseClient): Promise<ChannelsView> {
+  if (!db || !adPlatformEnabled('tiktok', 'organic')) return view;
+  const { data, error } = await db.from('app_social_connections')
+    .select('id,external_id,display_name').eq('platform', 'tiktok').eq('account_kind', 'profile')
+    .eq('health', 'connected').contains('scopes', ['video.publish']).limit(2);
+  const profile = data?.[0];
+  if (error || data?.length !== 1 || !profile) return view;
+  return { ...view, tiktokProfile: { connectionId: profile.id, externalId: profile.external_id, displayName: profile.display_name } };
 }
 
 /** What the Social section shows: each platform's account in this company's team. Never fails the page. */
-export async function channelsView(api: Pick<typeof provider, 'getTeam' | 'verifyTeam' | 'channelOf'> = provider): Promise<ChannelsView> {
-  const closed = (team: ChannelsView['team']): ChannelsView => ({ activated: runtimeReady(), team, channels: provider.SOCIAL_PLATFORMS.map((platform) => ({ platform, state: 'not_connected', handle: null })) });
+export async function channelsView(api: Pick<typeof provider, 'getTeam' | 'verifyTeam' | 'channelOf'> = provider, registryDb?: SupabaseClient): Promise<ChannelsView> {
+  const closed = async (team: ChannelsView['team']): Promise<ChannelsView> => withTikTokProfile({ activated: runtimeReady(), team, channels: provider.SOCIAL_PLATFORMS.map((platform) => ({ platform, state: 'not_connected', handle: null })) }, registryDb);
   if (!binding.connectionChecksEnabled || !connectionConfigured()) return closed('not_configured');
   let team: provider.Team;
   try {
@@ -45,10 +60,10 @@ export async function channelsView(api: Pick<typeof provider, 'getTeam' | 'verif
     console.error(`[social] team read failed: ${e instanceof Error ? e.message : String(e)}`);
     return closed(e instanceof provider.ProviderError ? 'unreachable' : 'mismatch');
   }
-  return { activated: runtimeReady(), team: 'ok', channels: provider.SOCIAL_PLATFORMS.map((platform) => {
+  return withTikTokProfile({ activated: runtimeReady(), team: 'ok', channels: provider.SOCIAL_PLATFORMS.map((platform) => {
     const channel = api.channelOf(team, platform);
     return { platform, state: channel ? 'connected' : 'not_connected', handle: channel?.handle ?? null };
-  }) };
+  }) }, registryDb);
 }
 
 /** bundle.social's numbers for the newest published posts, kept as snapshots. */
@@ -98,7 +113,17 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
       const allowed=await hasAnyPermission(userDb,req.method==='GET'?STATUS_NEEDS:ACTION_NEEDS[String(payload.action)]??SCHEDULE);
       if (!allowed) return reply({error:'Workspace permission required'},403);
     }
-    if (!cron && req.method==='GET' && view==='channels') return reply(await channelsView());
+    if (!cron && req.method==='GET' && view==='channels') {
+      const registryDb = adPlatformEnabled('tiktok', 'organic') ? makeServiceClient('api:app-social-channels') ?? undefined : undefined;
+      return reply(await channelsView(provider, registryDb));
+    }
+    if (!cron && payload.action==='tiktok_creator_info') {
+      if (!adPlatformEnabled('tiktok', 'organic')) return reply({error:'Direct TikTok publishing is not enabled.'},503);
+      if (typeof payload.connection_id!=='string') return reply({error:'Choose a registered TikTok profile.'},400);
+      const db=makeServiceClient('api:app-tiktok-creator');
+      if (!db) throw new Error('Server database settings are missing.');
+      return reply(await tiktokAdapter.creatorInfo({db,referenceKey:'creator-info',destination:{connection_id:payload.connection_id}}));
+    }
     if (!cron && payload.action==='results') {
       if (!binding.connectionChecksEnabled || !connectionConfigured()) return reply({error:'Connect this company\'s publishing team first.'},409);
       const db=makeServiceClient('api:app-social-results');
@@ -127,10 +152,13 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
     const action=payload.action;
     if (!['schedule','cancel','recheck','publish'].includes(String(action))) return reply({error:'Unknown publishing action'},400);
     let platform: provider.SocialPlatform='instagram';
+    let complianceContentId: string | undefined;
     if (action==='schedule') {
       if (!provider.isSocialPlatform(payload.platform)) return reply({error:'This platform is not published through the app.'},400);
       platform=payload.platform;
       if (typeof payload.scheduled_at!=='string' || !Number.isFinite(Date.parse(payload.scheduled_at)) || Date.parse(payload.scheduled_at)<Date.now()+120_000) return reply({error:'Choose a publishing time at least two minutes ahead.'},400);
+      if (typeof payload.content_id!=='string') return reply({error:'Approved content is required'},400);
+      complianceContentId=payload.content_id;
     }
     let publicationId=typeof payload.publication_id==='string' ? payload.publication_id : undefined;
     if (action==='cancel' || action==='recheck') {
@@ -142,10 +170,12 @@ export async function instagramHttp(req: Request, cron = false): Promise<Respons
     }
     if (action==='publish') {
       if (!publicationId) return reply({error:'Publication not found'},404);
-      const named=await db.from('mos_publications').select('platform').eq('id',publicationId).single();
+      const named=await db.from('mos_publications').select('platform,content_id').eq('id',publicationId).single();
       if (named.error || !provider.isSocialPlatform(named.data.platform)) return reply({error:'This platform is not published through the app.'},400);
       platform=named.data.platform;
+      complianceContentId=named.data.content_id;
     }
+    if (complianceContentId) await assertPreflight(db,{kind:'post',subjectRef:complianceContentId,contentId:complianceContentId,platform});
     const destination=await destinationOf(platform);
     if (!destination.connected || !destination.channel) return reply({error:`Reconnect the company's ${platform} account before publishing.`},409);
     if (action==='schedule' && payload.account_id!==destination.accountId) return reply({error:'Only the connected account of this platform is allowed.'},400);

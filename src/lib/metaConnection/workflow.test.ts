@@ -9,24 +9,24 @@ import {metaHttp} from '../../../api/_lib/meta/http';
 import {AuthError} from '../../../api/_lib/auth';
 export const syntheticPlan=():WorkflowPlan=>{
   const file=(id:string,width:number,height:number):MediaEvidence=>({fileId:id,assetId:id,bucket:'test',path:id,mime:'image/png',bytes:100,width,height,sha256:'synthetic',kind:'image',warnings:[]});
-  return {campaignId:'00000000-0000-0000-0000-000000000001',campaignName:'Synthetic',metaCampaignId:'123',objective:'traffic',settings:{dailyBudget:100,country:'SA',destination:'website',url:'https://example.com',policyReviewed:true},
+  return {campaignId:'00000000-0000-0000-0000-000000000001',campaignName:'Synthetic',metaCampaignId:'123',objective:'traffic',settings:{lifetimeBudget:100,endsAt:'2099-01-01T00:00:00Z',country:'SA',destination:'website',url:'https://example.com',policyReviewed:true},
     content:[{id:'00000000-0000-0000-0000-000000000002',title:'Synthetic approved',revision:1,caption:'Approved caption',approval:{round:1},media:{feed:[file('feed',1080,1080)],vertical:[file('vertical',1080,1920)]}}]};
 };
 afterEach(()=>vi.unstubAllEnvs());
 describe('complete paused Instagram workflow',()=>{
   it('builds separate Instagram-only placements, splits rather than increases budget, and always pauses',()=>{
     const p=syntheticPlan(),steps=workflowSteps(p),sets=steps.filter(x=>x.kind==='adset').map(x=>adSetPayload(p,x));
-    expect(steps).toHaveLength(8);expect(sets.reduce((n,s)=>n+Number(s.daily_budget),0)).toBe(10000);
+    expect(steps).toHaveLength(8);expect(sets.reduce((n,s)=>n+Number(s.lifetime_budget),0)).toBe(10000);
     expect(sets.every(s=>s.status==='PAUSED'&&validWorkflowPayload('adsets',s))).toBe(true);
     expect(sets[0]!.targeting).toEqual({geo_locations:{countries:['SA']},publisher_platforms:['instagram'],instagram_positions:['stream'],device_platforms:['mobile']});
     expect(sets[1]!.targeting).toMatchObject({instagram_positions:['story','reels']});
-    p.settings.dailyBudget=99.99;expect(steps.filter(x=>x.kind==='adset').reduce((n,s)=>n+Number(adSetPayload(p,s).daily_budget),0)).toBe(9999);
+    p.settings.lifetimeBudget=99.99;expect(steps.filter(x=>x.kind==='adset').reduce((n,s)=>n+Number(adSetPayload(p,s).lifetime_budget),0)).toBe(9999);
   });
   it.each(['gender','age_min','age_max','facebook_positions','custom_audiences'])('rejects unreviewed housing targeting field %s',key=>{
     const p=syntheticPlan(),s=adSetPayload(p,workflowSteps(p)[0]!);(s.targeting as Record<string,unknown>)[key]='unsafe';expect(validWorkflowPayload('adsets',s)).toBe(false);
   });
   it('requires explicit content review, valid objective/destination, HTTPS and sufficient planned budget',()=>{
-    const p=syntheticPlan();for(const settings of [{...p.settings,policyReviewed:false},{...p.settings,dailyBudget:10},{...p.settings,url:'http://example.com'},{...p.settings,url:'https://user:secret@example.com'}])expect(()=>validateSettings(settings,p.objective)).toThrow();
+    const p=syntheticPlan();for(const settings of [{...p.settings,policyReviewed:false},{...p.settings,lifetimeBudget:10},{...p.settings,url:'http://example.com'},{...p.settings,url:'https://user:secret@example.com'}])expect(()=>validateSettings(settings,p.objective)).toThrow();
     expect(()=>validateSettings(p.settings,'leads')).toThrow();expect(()=>validateSettings({...p.settings,destination:'instant_form',leadFormId:'12'},'leads')).not.toThrow();
   });
   it.each(['instant_form','whatsapp'] as const)('builds the %s destination with bound promoted Page and matching CTA',destination=>{
@@ -77,7 +77,7 @@ describe('complete paused Instagram workflow',()=>{
   });
   it('requires PAUSED provider evidence, correct parent, correct budget and owned account',()=>{
     const p=syntheticPlan(),s={...workflowSteps(p)[0]!,state:'attempted' as const},payload=adSetPayload(p,s),remote={...payload,id:'12',account_id:metaAds.adAccountId};
-    expect(verifyWorkflowObject(p,s,[],remote)?.status).toBe('PAUSED');for(const patch of [{status:'ACTIVE'},{campaign_id:'999'},{daily_budget:999},{account_id:'foreign'}])expect(verifyWorkflowObject(p,s,[],{...remote,...patch})).toBeNull();
+    expect(verifyWorkflowObject(p,s,[],remote)?.status).toBe('PAUSED');for(const patch of [{status:'ACTIVE'},{campaign_id:'999'},{lifetime_budget:999},{account_id:'foreign'}])expect(verifyWorkflowObject(p,s,[],{...remote,...patch})).toBeNull();
   });
   it('checks geography and mobile-only placement while accepting Meta ordering/defaults',()=>{
     const p=syntheticPlan(),s={...workflowSteps(p)[0]!,state:'attempted' as const},payload=adSetPayload(p,s),targeting=payload.targeting as Record<string,unknown>;

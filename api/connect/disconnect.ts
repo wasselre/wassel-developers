@@ -1,0 +1,33 @@
+import { isolatedHandler } from '../_lib/isolation.js';
+import { jsonError, withAuth } from '../_lib/auth.js';
+import { requirePermission } from '../_lib/workspaceAccess.js';
+import { getServiceSupabase } from '../_lib/supabaseServer.js';
+import { disconnect } from '../_lib/socialConnections/index.js';
+import { socialConnectPathEnabled } from '../../src/lib/isolation/socialConnect.js';
+
+export const config = {
+  runtime: 'edge',
+  regions: ['bom1'],
+};
+
+export async function connectDisconnectHandler(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonError(405, `Method ${req.method} not allowed`);
+  if (process.env.APP_CONNECT_ENABLED !== 'true' || !socialConnectPathEnabled('/api/connect/disconnect')) {
+    return jsonError(503, 'Social account Connect is disabled.');
+  }
+  return withAuth(req, async () => {
+    await requirePermission(req, [['marketing', 'marketing.connections_manage']]);
+    const body = await req.json().catch(() => null) as { id?: unknown } | null;
+    if (typeof body?.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)) {
+      return jsonError(400, 'A registered connection is required.');
+    }
+    try {
+      await disconnect(getServiceSupabase(), body.id);
+      return Response.json({ disconnected: true }, { headers: { 'Cache-Control': 'no-store' } });
+    } catch {
+      return jsonError(503, 'The connection could not be disconnected. Try again.');
+    }
+  });
+}
+
+export default isolatedHandler(connectDisconnectHandler);

@@ -43,6 +43,7 @@ import PaymentPlansTabPane from "@/pages/Records/components/PaymentPlansTabPane"
 import RecordFormModal from "@/pages/Records/components/RecordFormModal";
 import type { AppRecord } from "@/types";
 import PartnerInventory from "./PartnerInventory";
+import { ProjectRegaLicenceCard } from "@/pages/Marketing/compliance/ProjectRegaLicenceCard";
 
 function ProjectImage({ view }: { view: ProjectView }) {
   const image = useSignedImage(view.imageRef);
@@ -687,6 +688,9 @@ export default function InventoryHome() {
           </nav>
           {projectTab === "overview" && (
             <div className="grid lg:grid-cols-2 gap-4">
+              <div className="lg:col-span-2">
+                <ProjectRegaLicenceCard key={detail.raw.id} record={detail.raw} />
+              </div>
               <section className="card p-5 space-y-4">
                 <ProjectImage view={detail} />
                 <p className="whitespace-pre-wrap text-sm">

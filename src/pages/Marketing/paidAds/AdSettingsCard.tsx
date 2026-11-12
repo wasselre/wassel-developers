@@ -71,7 +71,7 @@ export function AdSettingsCard({ api = paidAdsApi }: { api?: PaidAdsApi }) {
         <Field label={s.text("العملة", "Currency")} hint={s.text("يجب أن تطابق عملة حساب الإعلانات", "Must match the ad account's currency")}>
           <input disabled={off} dir="ltr" maxLength={3} value={value.currency} onChange={(e) => set("currency", e.target.value.toUpperCase())} />
         </Field>
-        <Field label={s.text("أقل ميزانية يومية", "Smallest daily budget")}>
+        <Field label={s.text("أقل ميزانية كاملة", "Smallest lifetime budget")} hint={s.text("تبقى خانة الحفظ القديمة كما هي، وتُستخدم كحد أدنى للميزانية الكاملة.", "The existing storage field is retained and used as the lifetime-budget minimum.")}>
           <input disabled={off} type="number" min={1} value={value.min_daily_budget} onChange={(e) => set("min_daily_budget", Number(e.target.value))} />
         </Field>
         <Field full label={s.text("الجمهور المحفوظ", "Saved Audience")}>

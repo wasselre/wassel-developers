@@ -81,6 +81,7 @@ export function slotProblems(slots, read) {
 /** api/ entry points with no signed-in person, or none needed. */
 export const API_WITHOUT_PERMISSION = {
   'api/version.ts': 'public: the deployed commit and nothing else',
+  'api/connect/callback.ts': 'public OAuth return: exact signed company origin and platform plus a single-use nonce; provider redirects carry no caller JWT',
   'api/reservation-link.ts': 'public: a customer acts on a secret link, with no account',
   'api/broker-portal.ts': 'public: an outside broker opens a secret link; app_broker_portal_public checks the link, broker and mandates',
   'api/broker-portal-send.ts': 'public: the same secret link; app_broker_portal_public checks it',

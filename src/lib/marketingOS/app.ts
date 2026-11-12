@@ -14,6 +14,7 @@ export interface Content {
   id: string;
   ref: string;
   title: string;
+  rega_ad_licence?: string | null;
   content_type_id: string;
   project_id: string | null;
   campaign_id: string | null;
@@ -50,6 +51,7 @@ export interface CampaignSettings {
   objective: string;
   audience: string;
   daily_budget: number;
+  lifetime_budget?: number;
   placements: string[];
   destination: string;
   destination_url?: string;

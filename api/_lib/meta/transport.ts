@@ -5,6 +5,7 @@ import { isPausedCampaignPayload } from '../../../src/lib/metaConnection/drafts.
 import { permitsMetaPausedCreation } from '../../../src/lib/metaConnection/policy.js';
 import { workflowEdge, validWorkflowPayload } from '../../../src/lib/metaConnection/workflowPolicy.js';
 import { managedNode, spendingOn, spendsMoney, validManagementPayload } from '../../../src/lib/metaConnection/management.js';
+import { permitsMetaOrganic } from '../social/adapters/meta.js';
 
 /**
  * An official line's message or template change, only for a number or account of a registered,
@@ -26,15 +27,15 @@ export function guardMetaMutations(original: typeof fetch): typeof fetch {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     // The reservation code/link templates (src/lib/isolation/reservationLink.ts) and an official
     // line's messages (src/lib/isolation/whatsappCloud.ts) are messages, not advertising changes.
-    if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method) && !(await permitsOfficialLine(url, method))) {
+    if (url.origin === 'https://graph.facebook.com' && method !== 'GET' && !permitsReservationWhatsApp(url, method) && !(await permitsOfficialLine(url, method)) && !(await permitsMetaOrganic(url, method))) {
       if (managedNode(url,method)) {
         if (!(init?.body instanceof URLSearchParams)) throw new Error('Meta advertising changes are not activated.');
         const change: Record<string, unknown> = {};
         for (const [key, value] of init.body) {
           if (key in change) throw new Error('Duplicate Meta fields are not permitted.');
-          change[key] = key==='daily_budget'?Number(value):value;
+          change[key] = key==='lifetime_budget'?Number(value):value;
         }
-        if (!validManagementPayload(change) || (spendsMoney(change) && !spendingOn())) throw new Error('Only one reviewed change to an existing object may be sent.');
+        if (!validManagementPayload(change) || (spendsMoney(change) && !spendingOn())) throw new Error('Only one reviewed lifetime-budget change to an existing object may be sent.');
         return original(input, init);
       }
       const edge=workflowEdge(url,method);
@@ -44,9 +45,9 @@ export function guardMetaMutations(original: typeof fetch): typeof fetch {
       const body: Record<string, unknown> = {};
       for (const [key, value] of init.body) {
         if (key in body) throw new Error('Duplicate Meta campaign fields are not permitted.');
-        if (['special_ad_categories', 'execution_options', 'is_adset_budget_sharing_enabled','targeting','promoted_object','creative','object_story_spec','degrees_of_freedom_spec','contextual_multi_ads'].includes(key)) {
+        if (['special_ad_categories', 'special_ad_category_country', 'execution_options', 'is_adset_budget_sharing_enabled','targeting','promoted_object','creative','object_story_spec','degrees_of_freedom_spec','contextual_multi_ads'].includes(key)) {
           try { body[key] = JSON.parse(value); } catch { throw new Error('Invalid paused campaign fields.'); }
-        } else body[key] = key==='daily_budget'?Number(value):value;
+        } else body[key] = key==='lifetime_budget'?Number(value):value;
       }
       if (campaign?!isPausedCampaignPayload(body):!validWorkflowPayload(edge!,body)) throw new Error('Only a paused housing campaign without spending settings or a reviewed paused advertising workflow may be created.');
     }

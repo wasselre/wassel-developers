@@ -1,0 +1,137 @@
+# Social and ad account Connect
+
+The Connect flow links a company's social and ad accounts without putting platform tokens in the browser. It is built to the published provider references in `docs/marketing/platforms/`; no live provider verification has been performed.
+
+## Flow
+
+1. `POST /api/connect/start` requires the Marketing permission `marketing.connections_manage`. It returns an authorize URL with a ten-minute signed state containing the deployment origin, platform, random 128-bit nonce, expiry and user id.
+2. The provider returns to `https://connect.wassel.re/callback/<platform>`. The stateless relay in `infra/connect-relay/` verifies the signature, expiry, platform and HTTPS company origin, then redirects to the company's `/api/connect/callback`. It stores nothing and does not log OAuth parameters.
+3. The company callback verifies the state and exact deployment origin again, burns the nonce through `app_connect_nonce_use`, exchanges the code, and writes through `upsertConnection`. The access token goes to the company Vault through the connections registry; the browser never receives it. A replay cannot exchange a code or write a connection again.
+4. The callback redirects to `/marketing/connections?connected=<platform>` or a safe `?error=<code>`. Provider error descriptions, codes and state are never reflected into that page address.
+
+Meta's documented exchange is a GET with its four documented query fields. TikTok, Snapchat and LinkedIn use POST form exchange. Meta stores a business token row and runs Page and Instagram discovery after the exchange. Where a token response has no account id, the signed user id is a provisional registry key and cannot authorize account-specific provider paths. TikTok uses its documented `open_id`.
+
+`discoverAccounts` calls the documented `GET /<version>/me/accounts`, then `GET /<version>/<page-id>?fields=instagram_business_account` for each Page. It registers each Page and linked Instagram business account with the Page token in Vault. Refused or partially granted scopes and a missing `CREATE_CONTENT` Page task mark the affected rows `needs_reconnect` and name the missing grants. A Page without a linked Instagram account stays connected with a plain linking hint; a failed Instagram lookup is not presented as "not linked".
+
+`POST /api/connect/disconnect` requires `marketing.connections_manage` and a registry UUID. Its service-only RPC deletes the Vault token and marks the row revoked. `/marketing/connections` lists the accounts without token fields, offers management only to that permission, and allows read-only viewing with `campaigns.view`. Disconnect requires an in-app confirmation. `requestPartnerAccess` in `api/_lib/connect/discovery/meta.ts` only prepares the `POST /<page-id>/agencies` request; it is explicitly **NOT VERIFIED API**, always a dry run, and never sends a request.
+
+The registry receives the access token, scopes and expiry. Refresh-token storage and renewal belong to the later platform adapters; no undocumented registry fields are used.
+
+## Switches and environment
+
+`config/social-connect.json` ships with `connectEnabled: false` and every `platforms.<name>.enabled: false`. A route and token exchange require the global config switch, and provider work also requires its platform switch plus `APP_CONNECT_ENABLED=true` and credentials.
+
+New server variables used by the company deployment:
+
+- `APP_CONNECT_ENABLED`: runtime enable flag; must be exactly `true`.
+- `APP_CONNECT_STATE_SECRET`: HMAC-SHA256 key shared with the relay. Use at least 32 random bytes. It also derives the X PKCE verifier from the nonce, so no verifier is stored or put in state.
+- `APP_META_CLIENT_ID`, `APP_META_CLIENT_SECRET`, `APP_META_CONFIG_ID`: Facebook Login for Business app and configuration. The configuration carries the scopes listed in `api/_lib/connect/platforms.ts`.
+- `APP_TIKTOK_CLIENT_ID`, `APP_TIKTOK_CLIENT_SECRET`: TikTok Login Kit client key and secret.
+- `APP_SNAPCHAT_CLIENT_ID`, `APP_SNAPCHAT_CLIENT_SECRET`: Snap Business Dashboard OAuth app credentials.
+- `APP_GOOGLE_ADS_CLIENT_ID`, `APP_GOOGLE_ADS_CLIENT_SECRET`: Google web OAuth client credentials, reserved until the spec gap below is resolved.
+- `APP_LINKEDIN_CLIENT_ID`, `APP_LINKEDIN_CLIENT_SECRET`: LinkedIn OAuth client credentials.
+- `APP_X_CLIENT_ID`, `APP_X_CLIENT_SECRET`: X confidential web app credentials, reserved until the spec gap below is resolved.
+- `APP_META_ORGANIC_ENABLED`: direct Meta organic publishing flag; must be exactly `true` together with `config/social-adapters.json` `metaOrganicEnabled: true`.
+
+Direct Meta organic publishing is off by default under both `metaOrganicEnabled: false` and the unset environment flag. `permitsMetaOrganic` allows only the documented Graph paths and registered, connected accounts, and the adapter durably checkpoints container and publication IDs so an unclear answer never creates another object. Instagram remains on `"instagram": "bundle"`; selecting `"instagram": "meta"` is a separate owner configuration change and does not by itself enable the capability. Facebook remains on `"facebook": "none"`.
+
+### TikTok and Snapchat direct adapters
+
+`config/ad-platforms.json` ships with `organicEnabled: false` and `adsEnabled: false` for TikTok, Snapchat, Google Ads, LinkedIn and X. It also has `tiktokAuditPassed: false`, `tiktokSandboxEnabled: false`, `snapchatAllowlisted: false` and `xAdsApproved: false`. A direct TikTok or Snapchat adapter additionally requires its own environment flag, exactly `true`:
+
+- `APP_TIKTOK_ENABLED`
+- `APP_SNAPCHAT_ENABLED`
+
+`APP_GOOGLE_ADS_ENABLED`, `APP_LINKEDIN_ENABLED` and `APP_X_ENABLED` are reserved for their separately reviewed direct adapters and do not enable TikTok or Snapchat. `permitsAdPlatform` checks the reviewed HTTPS host, method, path and query keys, both capability switches and the registered account; adapters repeat the registry check when the account ID is carried in a JSON body. These implementations follow the published spec files only; no live provider verification has been performed. Every durable ad create is recorded in `app_ad_platform_objects` before the provider request, so an unclear answer does not authorize another create. Daily reporting belongs in `app_ad_insights_daily`.
+
+The selected organic adapters remain `"tiktok": "bundle"` and `"snapchat": "bundle"` in `config/social-adapters.json`; the direct implementations are not selected by default. TikTok's posting panel reads actual `creator_info` through the existing permission-checked `/api/instagram` route, never exposes a token, and does not itself send or schedule a post. Before audit approval, privacy is forced to `SELF_ONLY`, the account must be private, no more than five distinct posting users may post in 24 hours, and branded content is refused. After approval, the person must explicitly choose a returned privacy option. Direct upload is one chunk up to 64 MiB; multi-chunk upload, post deletion and organic metrics are refused where the reviewed contract is incomplete.
+
+Snapchat organic publishing requires both the capability and `snapchatAllowlisted`; otherwise it answers `AdapterNotEnabled` and the account screen says «بانتظار موافقة سناب». Media is encrypted with AES-256-CBC and has a 24-hour provider lifetime. Arabic and emoji are refused in Story overlays because only Latin, Greek and Cyrillic letters, digits, punctuation and whitespace are accepted. Spotlight currently requires the documented `en_US` locale; the app does not invent an Arabic locale default. Story/Spotlight status reads, cancellation and organic metrics are undocumented and refused.
+
+TikTok sandbox support uses `sandbox-ads.tiktok.com` only when `tiktokSandboxEnabled` is also true. TikTok deprecates that environment on **2026-12-01**, so it remains off by default and is not a production-approval substitute. Ad creation supports linked-account Spark identities and lifetime SAR budgets. Spark `AUTH_CODE` authorized-post field mapping is a spec gap and is refused; Custom Identity is not used. Campaign budget updates are also refused until the update fields are added to the reviewed spec. HTTP 200 responses still require a successful TikTok body code.
+
+Snapchat ad creation requires an actual SAR ad account; SAR support is unresolved in the published account-currency contract. The adapter refuses any other account currency and never substitutes one. Provisioning for housing must explicitly set account-level `regulations.restricted_delivery_signals: true`; this cannot be reversed once true. Campaign creation also sends that flag. Campaigns, ad squads and ads start paused, lifetime budgets use micro-currency, and `swipes` map to clicks in reports with the last three days reread. Activation and budget increases use the existing advertising-billing holds.
+
+Google Ads, LinkedIn organization organic publishing and X organic publishing now have reviewed direct implementations behind the same off-by-default switches. LinkedIn and X remain `"none"` in `config/social-adapters.json` until the owner selects them. Google creates one atomic paused Search campaign with a CUSTOM_PERIOD total budget, ready ad group, keywords and responsive Search ad; activation goes through advertising billing and the campaign's durable end-date checkpoint. Account provisioning remains dry-run only, with the Phase 0 execution refusal unchanged. Google v26 requests send OAuth and the manager `login-customer-id` where applicable, never a developer token.
+
+LinkedIn uses version 202610 organization Posts and Images APIs. X uses OAuth 2 user tokens, single-request image upload and `POST /2/tweets`; video/chunked upload, status and deletion are refused where not in the reviewed contract. X charges the existing `x_post` or `x_post_link` price-list service through `app_meter_record` before sending, using the stable reference `x_post:<post reference>`. An unavailable meter or failed durable checkpoint prevents the post. Neither implementation hard-codes a price. Unclear create responses are never retried blindly.
+
+The spend screen's Google section reads `app_google_ads_insights`, whose database permission is `ads.spend_view`, independently of the broader campaign-row read policy. Monthly rows show the Google customer ID, exact Google cost, clicks and impressions, with Wassel's 30% fee as a separate amount. Google cost never includes that fee, and no VAT is added on this statement. Migration `20261112300700_google_ads_transparency.sql` adds that function and the durable campaign end timestamp.
+
+The relay uses `APP_CONNECT_ENABLED` and `APP_CONNECT_STATE_SECRET` as above, plus:
+
+- `CONNECT_ALLOWED_ORIGINS`: optional comma-separated additional canonical HTTPS origins. `https://company.app.wassel.re`-style origins are accepted automatically. HTTP, userinfo, non-default ports, paths, queries and fragments are always refused.
+
+Do not put any platform client secret on the relay. Only the company deployment exchanges a code or reads the token Vault.
+
+Marketing preflight has a separate outbound landing-page capability. `APP_MARKETING_LANDING_CHECK_ENABLED=true` is required together with `config/marketing-compliance.json` `landingPageChecksEnabled: true`; either switch alone leaves it off. When enabled, the server makes only a HEAD request with manual redirects through `guardedFetch` to the already validated public HTTPS landing URL. When off, the UI warns that reachability was not checked. AI policy reading remains advisory only and is off under `aiPolicyReadingEnabled`.
+
+## Advertising wallet billing
+
+`config/ads-billing.json` ships with both `holdsEnabled` and `settlementEnabled` set to `false`. Holds require `holdsEnabled: true` together with `APP_ADS_HOLDS_ENABLED=true`; daily settlement additionally requires `settlementEnabled: true`. The environment flag must be exactly `true`. Wassel-managed activation refuses while holds are off, while an existing client-owned Meta account keeps its paused/managed behavior subject to the REGA preflight and lifetime-budget checks.
+
+The hold is the lifetime budget multiplied by 1.30, and each daily settlement is actual platform spend multiplied by 1.30. No VAT is added in this ledger. `/marketing/spend` reads `app_ad_spend_statement` with `ads.spend_view`; that read-only statement does not require either wallet switch.
+
+New server variable:
+
+- `APP_ADS_HOLDS_ENABLED`: enables wallet-backed advertising holds only when the configuration switch is also on.
+
+## Published-spec limits
+
+- **Google Ads:** `docs/marketing/platforms/google-ads.md` documents the adwords scope and refresh-token endpoint, but not the web authorize URL or authorization-code exchange. Start and exchange return `spec_gap` without a network request. Fill the spec from the official reference before enabling this path.
+- **X:** the user-facing authorize URL, scopes and PKCE challenge are implemented. The spec does not completely document the confidential-client Authorization header and exchange response, so exchange returns `spec_gap` without a network request. The verifier derivation is ready for the completed contract.
+
+All providers require owner-approved apps, redirect registration and any platform review described in their reference files. Enabling a switch does not assert that those approvals exist.
+
+## Checks
+
+```bash
+npx vitest run api/_lib/connect src/lib/isolation/socialConnect.test.ts infra/connect-relay/api/index.test.ts
+npx tsc -p tsconfig.api.json --noEmit
+npx tsc -p infra/connect-relay/tsconfig.json --noEmit
+```
+
+Tests use forged, expired, cross-company and replay fixtures and fake provider responses only. They make no real platform calls.
+
+## Wassel-managed ad-account plans
+
+`node scripts/fleet/ads-accounts.mjs plan|apply|remove --company <slug> [--platform meta|tiktok|snapchat|google_ads|linkedin|x] [--execute]` prints a safe, structured dry-run. Without `--execute`, `apply` is also only a plan. `remove` describes provider offboarding and registry disconnects; it never performs them. A complete recorded account produces no new provider operations or registry writes. Plans never serialize environment variables, raw registry rows, token-secret names, or tokens.
+
+`--execute` first requires `ADS_ACCOUNTS_EXECUTE=yes`. Even then, Phase 0 execution refuses with `owner approval required: Phase 0 approvals not in place` before reading company credentials. In-app execution additionally requires `APP_CONNECT_ENABLED=true` and the platform switch in `config/social-connect.json`; all those switches remain off. The pure provider-request builders in `api/_lib/ads/provisionCore.mjs` use only the reviewed platform specifications. X account creation remains blocked by a specification gap. An unclear provider response must not be retried as a create request; reconcile the provider object and registry first so an account is never created twice.
+
+The fleet command reads the selected company's registry using that company's own Supabase service key. Parent IDs and settings below are not secrets. Access tokens named here are credentials: keep them in server/fleet secret storage, never in committed environment files or output, and write account tokens only through the service-only Vault RPC. `ADS_PROVIDER_TOKEN_EXPIRES_AT` optionally records the exact ISO expiry of an out-of-band provider token; omit it only for a genuinely non-expiring token.
+
+- `ADS_ACCOUNTS_EXECUTE`: exact `yes` requests execution; the Phase 0 owner-approval refusal still applies.
+- Meta: `META_PARENT_BUSINESS_ID`, `META_PARENT_USER_TOKEN` (the user token documented for child-business creation), `META_PARENT_SYSTEM_USER_TOKEN`, `META_SHARED_PAGE_ID`, `META_ADS_TIMEZONE_ID` (the documented numeric timezone ID; do not guess it), `META_ADS_CURRENCY`, `META_GRAPH_VERSION`, `META_APP_ID`, and `META_APP_SECRET`. The plan covers the two-tier child business, system user, installed app, child ad account, assignment, and generated system-user token. The generated token belongs only in Vault.
+- TikTok: `TIKTOK_BUSINESS_CENTER_ID`, `TIKTOK_BUSINESS_CENTER_TYPE`, `TIKTOK_ADS_ACCESS_TOKEN`, `TIKTOK_ADS_CURRENCY`, `TIKTOK_ADS_TIMEZONE`, `TIKTOK_CUSTOMER_INDUSTRY`, `TIKTOK_REGISTERED_AREA`, and `TIKTOK_COMPANY_WEBSITE` for agency qualification. The documented `qualification_info` is included only for agency/self-service-agency Business Centers, not direct Business Centers.
+- Snapchat: `SNAPCHAT_ORGANIZATION_ID`, `SNAPCHAT_ADS_ACCESS_TOKEN`, `SNAPCHAT_FUNDING_SOURCE_IDS` (existing funding-source IDs), `SNAPCHAT_ADS_CURRENCY`, and `SNAPCHAT_ADS_TIMEZONE`. SAR is not in the documented ad-account currency list, so the executor must not silently substitute it.
+- Google Ads: `GOOGLE_ADS_MANAGER_CUSTOMER_ID`, `GOOGLE_ADS_ACCESS_TOKEN`, `GOOGLE_ADS_CURRENCY`, and `GOOGLE_ADS_TIMEZONE`. Creation uses `CreateCustomerClient` under the manager and sends no developer token.
+- LinkedIn: `LINKEDIN_ORGANIZATION_ID`, `LINKEDIN_ADS_ACCESS_TOKEN`, `LINKEDIN_ADS_CURRENCY`, and `LINKEDIN_API_VERSION`. The ad-account ID comes from the `x-restli-id` response header.
+- X: `X_ADS_ACCOUNT_PARENT_ID` and `X_ADS_ACCESS_TOKEN` are reserved names only. Production ad-account creation is not documented and has no executable request.
+
+`scripts/fleet/lib/adsOnboarding.mjs` exports the `ads-accounts` onboarding step after `ai-billing`. It always requests a plan for `ctx.slug`, including when `ctx.dryRun` is false. The onboarding coordinator owns its import in `new-company.mjs`; importing the fleet command does not run its CLI entry point.
+
+A healthy managed Meta business and its linked, healthy, unexpired ad-account row take precedence over the legacy environment binding. The business row's token is read through `connectionToken` and never copied into the shared asset binding or returned connection status. Missing registry tables/rows alone retain the old environment behavior. A single business row discovered during Connect, with no managed ad-account rows, also retains the environment fallback: discovery alone is not a managed ad-account configuration. Partial, ambiguous, expired, unhealthy, or unreadable managed configurations fail closed. The outer Meta ad-account egress guard checks this company's registry before the older route and mutation allowlists; only an environment fallback with no managed rows uses `META_AD_ACCOUNT_ID`.
+
+## Setup item (to add when onboarding ships)
+
+The setup catalog does not exist on this branch yet. When `src/lib/setup/items.ts` and `src/lib/setup/items/index.ts` ship, add `src/lib/setup/items/socialAds.ts` with:
+
+```ts
+import { registerSetupItems } from '../items';
+
+registerSetupItems([{
+  key: 'marketing_connect_accounts',
+  kind: 'marketing',
+  order: 40,
+  required: false,
+  labelAr: 'اربط حسابات التواصل والإعلانات',
+  labelEn: 'Connect your social and ad accounts',
+  hintAr: 'اربط حساباتك لتجهيز النشر والإعلانات.',
+  hintEn: 'Connect your accounts to prepare publishing and advertising.',
+  link: '/marketing/connections',
+  module: 'social_publishing',
+}]);
+```
+
+Then add `import './socialAds';` to `src/lib/setup/items/index.ts`. Migration `20261112300600_social_setup_check.sql` supplies the real connected-account check and a guarded setup row for when the setup table exists.

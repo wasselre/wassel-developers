@@ -2,10 +2,10 @@ import { metaAds } from '../isolation/deployment.js';
 export type Variant = 'feed' | 'vertical';
 export type Destination = 'website' | 'instant_form' | 'whatsapp';
 export interface WorkflowSettings {
-  dailyBudget: number; country: 'SA'; city?: string; destination: Destination;
+  lifetimeBudget: number; endsAt: string; country: 'SA'; city?: string; destination: Destination;
   url: string; leadFormId?: string; policyReviewed: boolean;
   /** Written by the server from the company's paid ad settings; absent on older plans. */
-  variants?: Variant[]; mobileOnly?: boolean; minDailyBudget?: number;
+  variants?: Variant[]; mobileOnly?: boolean; minLifetimeBudget?: number;
   audience?: { id: string; name: string; targeting: Record<string, unknown> };
 }
 export interface MediaEvidence {
@@ -40,9 +40,10 @@ export function safeDestination(raw: string): string {
   return url.href;
 }
 export function validateSettings(s: WorkflowSettings, objective: string): void {
-  if (!s || Object.keys(s).some(k=>!['dailyBudget','country','city','destination','url','leadFormId','policyReviewed','variants','mobileOnly','minDailyBudget','audience'].includes(k)) || s.country !== 'SA' || s.policyReviewed !== true || !Number.isFinite(s.dailyBudget)
-    || s.dailyBudget < (s.minDailyBudget ?? 40) || s.dailyBudget > 100000 || Math.abs(Math.round(s.dailyBudget * 100)-s.dailyBudget * 100)>0.00001)
-    throw new Error(`Choose Saudi targeting, a daily budget of at least ${s?.minDailyBudget ?? 40}, and complete the content review.`);
+  if (!s || Object.keys(s).some(k=>!['lifetimeBudget','endsAt','country','city','destination','url','leadFormId','policyReviewed','variants','mobileOnly','minLifetimeBudget','audience'].includes(k)) || s.country !== 'SA' || s.policyReviewed !== true || !Number.isFinite(s.lifetimeBudget)
+    || s.lifetimeBudget < (s.minLifetimeBudget ?? 40) || s.lifetimeBudget > 100000 || Math.abs(Math.round(s.lifetimeBudget * 100)-s.lifetimeBudget * 100)>0.00001)
+    throw new Error(`Choose Saudi targeting, a lifetime budget of at least ${s?.minLifetimeBudget ?? 40}, and complete the content review.`);
+  if (!Number.isFinite(Date.parse(s.endsAt)) || Date.parse(s.endsAt) <= Date.now()) throw new Error('Choose a future end date for every ad set. A lifetime budget needs an end date.');
   if (s.city && !/^\d{1,20}$/.test(s.city)) throw new Error('Choose a city returned by Meta.');
   const url = safeDestination(s.url);
   if (s.destination === 'instant_form') {
@@ -75,13 +76,14 @@ export function adSetPayload(plan: WorkflowPlan, step: WorkflowStep): Record<str
   validateSettings(plan.settings, plan.objective);
   const s = plan.settings;
   const variants=s.variants??['feed','vertical'];
-  const total=Math.round(s.dailyBudget*100),feed=variants.length===1?total:Math.floor(total/2);
+  const total=Math.round(s.lifetimeBudget*100),feed=variants.length===1?total:Math.floor(total/2);
   const goal = s.destination === 'instant_form' ? 'LEAD_GENERATION' : s.destination === 'whatsapp' ? 'CONVERSATIONS'
     : plan.objective === 'awareness' ? 'REACH' : plan.objective === 'engagement' ? 'POST_ENGAGEMENT' : 'LINK_CLICKS';
   // A Saved Audience brings its own targeting; the placements stay the company's.
   const audience = s.audience ? s.audience.targeting : {geo_locations: s.city ? {cities: [{key:s.city, radius:25, distance_unit:'kilometer'}]} : {countries:['SA']}};
   return {name:step.name, campaign_id:plan.metaCampaignId, status:'PAUSED', billing_event:'IMPRESSIONS',
-    optimization_goal:goal, bid_strategy:'LOWEST_COST_WITHOUT_CAP', daily_budget:variants.length===1||step.variant==='feed'?feed:total-feed,
+    optimization_goal:goal, bid_strategy:'LOWEST_COST_WITHOUT_CAP', lifetime_budget:variants.length===1||step.variant==='feed'?feed:total-feed,
+    end_time:new Date(s.endsAt).toISOString(),
     targeting:{...audience, publisher_platforms:['instagram'], instagram_positions:step.variant === 'feed' ? ['stream'] : ['story','reels'], device_platforms:s.mobileOnly===false?['mobile','desktop']:['mobile']},
     destination_type:s.destination === 'instant_form' ? 'ON_AD' : s.destination === 'whatsapp' ? 'WHATSAPP' : 'WEBSITE',
     ...(['instant_form','whatsapp'].includes(s.destination) ? {promoted_object:{page_id:metaAds.pageId}} : {})};

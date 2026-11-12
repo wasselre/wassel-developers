@@ -35,11 +35,12 @@ export function verifyWorkflowObject(plan:WorkflowPlan,step:WorkflowReceipt,rows
   const p=workflowPayload(plan,step,rows);
   if(step.kind==='adset') {
     const t=remote.targeting as Record<string,unknown>|undefined,expected=p.targeting as Record<string,unknown>;
-    if(remote.status!=='PAUSED'||String(remote.campaign_id)!==plan.metaCampaignId||Number(remote.daily_budget)!==p.daily_budget
+    if(remote.status!=='PAUSED'||String(remote.campaign_id)!==plan.metaCampaignId||Number(remote.lifetime_budget)!==p.lifetime_budget
+      ||Date.parse(String(remote.end_time))!==Date.parse(String(p.end_time))
       ||remote.destination_type!==p.destination_type||remote.optimization_goal!==p.optimization_goal||!sameSet(t?.publisher_platforms,expected.publisher_platforms)
       ||!sameSet(t?.instagram_positions,expected.instagram_positions)||!sameSet(t?.device_platforms,expected.device_platforms)
       ||!(plan.settings.audience?includesExpected(t?.geo_locations,expected.geo_locations):sameGeo(t?.geo_locations,expected.geo_locations)))return null;
-    return {status:'PAUSED',campaignId:plan.metaCampaignId,budget:p.daily_budget,targeting:t};
+    return {status:'PAUSED',campaignId:plan.metaCampaignId,budget:p.lifetime_budget,endTime:p.end_time,targeting:t};
   }
   if(step.kind==='ad') {
     if(remote.status!=='PAUSED'||String(remote.adset_id)!==String(p.adset_id)||String((remote.creative as {id?:string})?.id)!==String((p.creative as {creative_id:string}).creative_id))return null;

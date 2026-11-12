@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/callback/:platform", "destination": "/api/index" }
+  ]
+}

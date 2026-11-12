@@ -94,6 +94,9 @@ const ContentTasks = lazy(() => import('@/pages/Marketing/StudioPages').then((m)
 const MarketingStudioSettings = lazy(() => import('@/pages/Marketing/StudioPages').then((m) => ({ default: m.MarketingStudioSettings })));
 const ContentDetail = lazy(() => import('@/pages/Marketing/StudioContent').then((m) => ({ default: m.ContentDetail })));
 const OrganicPublishing = lazy(() => import('@/pages/Marketing/StudioPublishing').then((m) => ({ default: m.OrganicPublishing })));
+const AdReviewQueuePage = lazy(() => import('@/pages/Marketing/compliance/AdReviewQueuePage'));
+const MarketingSpendPage = lazy(() => import('@/pages/Marketing/spend/SpendPage'));
+const MarketingConnectionsPage = lazy(() => import('@/pages/Marketing/connections/ConnectionsPage'));
 const WriterHome = lazy(() => import('@/pages/Marketing/studio/WriterHome').then((m) => ({ default: m.WriterHome })));
 const WritingCardPage = lazy(() => import('@/pages/Marketing/studio/CardPage').then((m) => ({ default: m.CardPage })));
 const WritingProfilesPage = lazy(() => import('@/pages/Marketing/studio/ProfilesPage').then((m) => ({ default: m.ProfilesPage })));
@@ -561,6 +564,9 @@ export default function App() {
           <Route path="/settings/project-details" element={<Navigate to="/settings/website" replace />} />
           <Route path="/settings/project-details/:projectId" element={<RequireConfigAccess pageId="settings_website"><ProjectPageRedirect /></RequireConfigAccess>} />
           <Route path="/logs" element={<RequireConfigAccess pageId="logs"><LogsPage /></RequireConfigAccess>} />
+          <Route path="/marketing/ad-reviews" element={<RequirePageAccess pageId="marketing_ad_reviews"><AdReviewQueuePage /></RequirePageAccess>} />
+          <Route path="/marketing/spend" element={<RequirePageAccess pageId="marketing_spend"><MarketingSpendPage /></RequirePageAccess>} />
+          <Route path="/marketing/connections" element={<RequirePageAccess pageId="marketing_connections"><MarketingConnectionsPage /></RequirePageAccess>} />
           {/* ── The Marketing workspace ─────────────────────────────────────
               Home, Projects, Studio, Social, Ads and Results (docs/marketing-workspace.md).
               Each tab and page asks for the permission that opens it; a person's own

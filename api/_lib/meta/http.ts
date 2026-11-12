@@ -8,6 +8,7 @@ import { workflowService } from './workflowService.js';
 import { changeRequest, recheckRequest, savedAudiences } from './management.js';
 import { validMetaId, type ManagedChange } from '../../../src/lib/metaConnection/management.js';
 import { hasAnyPermission, type Need } from '../workspaceAccess.js';
+import { PreflightBlocked } from '../marketingCompliance/assertPreflight.js';
 
 function userDatabase(req: Request) {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
@@ -69,8 +70,9 @@ export async function metaHttp(req: Request, dependencies: Partial<typeof defaul
         return reply(await deps.recheck(req, body.change_id));
       }
       if (CHANGE_ACTION[asked]) {
-        if (Object.keys(body).some(key => !['action','meta_id','name','daily_budget'].includes(key)) || !validMetaId(body.meta_id)) return reply({ error: 'Unsupported change request.' }, 400);
-        return reply(await deps.change(req, body.meta_id, { action: CHANGE_ACTION[asked]!, ...(typeof body.name === 'string' ? { name: body.name } : {}), ...(typeof body.daily_budget === 'number' ? { dailyBudget: body.daily_budget } : {}) }));
+        if (Object.keys(body).some(key => !['action','meta_id','name','daily_budget','lifetime_budget'].includes(key)) || !validMetaId(body.meta_id)) return reply({ error: 'Unsupported change request.' }, 400);
+        if (body.daily_budget !== undefined) return reply({ error: 'Daily budgets are not supported. Use a lifetime budget for this campaign.' }, 409);
+        return reply(await deps.change(req, body.meta_id, { action: CHANGE_ACTION[asked]!, ...(typeof body.name === 'string' ? { name: body.name } : {}), ...(typeof body.lifetime_budget === 'number' ? { lifetimeBudget: body.lifetime_budget } : {}) }));
       }
       if(body&&typeof body==='object'&&!Array.isArray(body)&&['workflow_prepare','workflow_step'].includes(String(body.action))) {
         const allowed=body.action==='workflow_prepare'?['action','campaign_id','settings','content_ids','city_name']:['action','campaign_id','key','retry'];
@@ -88,6 +90,7 @@ export async function metaHttp(req: Request, dependencies: Partial<typeof defaul
     return reply(await deps.check());
   } catch (error) {
     if (error instanceof AuthError) return reply({ error: error.message }, error.status);
+    if (error instanceof PreflightBlocked) return reply({ error: error.message, issues: error.issues }, error.status);
     return reply({ error: 'Meta connection check unavailable.' }, 503);
   }
 }

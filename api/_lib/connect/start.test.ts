@@ -1,0 +1,103 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { socialConnectCapability } from '../../../src/lib/isolation/socialConnect';
+import { connectCodeChallenge, deriveConnectCodeVerifier, verifyConnectState } from './state';
+
+const mocks = vi.hoisted(() => ({ requirePermission: vi.fn() }));
+vi.mock('../workspaceAccess.js', () => ({ requirePermission: mocks.requirePermission }));
+vi.mock('../auth.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../auth.js')>();
+  return {
+    ...actual,
+    withAuth: async (_req: Request, handler: (user: { userId: string; email: string }) => Promise<Response>) => {
+      try {
+        return await handler({ userId: '00000000-0000-4000-8000-000000000010', email: '' });
+      } catch (error) {
+        if (error instanceof actual.AuthError) return actual.jsonError(error.status, error.message);
+        return actual.jsonError(500, 'request failed');
+      }
+    },
+  };
+});
+
+import { AuthError } from '../auth.js';
+import { connectStartHandler } from '../../connect/start.js';
+
+const secret = 'fixture-state-secret-with-at-least-32-bytes';
+const origin = 'https://example.app.wassel.re';
+const request = (platform = 'meta') => new Request(`${origin}/api/connect/start`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ platform }),
+});
+
+describe('POST /api/connect/start', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('APP_CONNECT_ENABLED', 'true');
+    vi.stubEnv('APP_CONNECT_STATE_SECRET', secret);
+    vi.stubEnv('APP_ORIGIN', origin);
+    for (const platform of ['META', 'TIKTOK', 'SNAPCHAT', 'GOOGLE_ADS', 'LINKEDIN', 'X']) {
+      vi.stubEnv(`APP_${platform}_CLIENT_ID`, `${platform.toLowerCase()}-id`);
+      vi.stubEnv(`APP_${platform}_CLIENT_SECRET`, `${platform.toLowerCase()}-secret`);
+    }
+    vi.stubEnv('APP_META_CONFIG_ID', 'meta-config');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    socialConnectCapability.connectEnabled = false;
+    for (const platform of Object.values(socialConnectCapability.platforms)) platform.enabled = false;
+  });
+
+  it('refuses a caller without marketing.connections_manage', async () => {
+    socialConnectCapability.connectEnabled = true;
+    socialConnectCapability.platforms.meta.enabled = true;
+    mocks.requirePermission.mockRejectedValue(new AuthError(403, 'Workspace permission required.'));
+    const response = await connectStartHandler(request());
+    expect(response.status).toBe(403);
+    expect(mocks.requirePermission).toHaveBeenCalledWith(expect.any(Request), [['marketing', 'marketing.connections_manage']]);
+  });
+
+  it('returns a signed Meta authorize URL for a permitted caller', async () => {
+    socialConnectCapability.connectEnabled = true;
+    socialConnectCapability.platforms.meta.enabled = true;
+    vi.stubEnv('APP_META_CLIENT_ID', 'meta-id');
+    vi.stubEnv('APP_META_CLIENT_SECRET', 'meta-secret');
+    vi.stubEnv('APP_META_CONFIG_ID', 'meta-config');
+    mocks.requirePermission.mockResolvedValue(undefined);
+    const response = await connectStartHandler(request());
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const { url } = await response.json() as { url: string };
+    const authorize = new URL(url);
+    const state = authorize.searchParams.get('state')!;
+    await expect(verifyConnectState(state, secret, { origin, platform: 'meta' })).resolves.toMatchObject({ uid: '00000000-0000-4000-8000-000000000010' });
+    expect(authorize.searchParams.get('redirect_uri')).toBe('https://connect.wassel.re/callback/meta');
+  });
+
+  it('puts only the derived PKCE challenge in the X authorize URL', async () => {
+    socialConnectCapability.connectEnabled = true;
+    socialConnectCapability.platforms.x.enabled = true;
+    vi.stubEnv('APP_X_CLIENT_ID', 'x-id');
+    vi.stubEnv('APP_X_CLIENT_SECRET', 'x-secret');
+    mocks.requirePermission.mockResolvedValue(undefined);
+    const response = await connectStartHandler(request('x'));
+    const { url } = await response.json() as { url: string };
+    const authorize = new URL(url);
+    const state = authorize.searchParams.get('state')!;
+    const payload = await verifyConnectState(state, secret, { origin, platform: 'x' });
+    const verifier = await deriveConnectCodeVerifier(secret, payload.nonce);
+    expect(authorize.searchParams.get('code_challenge')).toBe(await connectCodeChallenge(verifier));
+    expect(url).not.toContain(verifier);
+  });
+
+  it('refuses everything while the global, env or per-platform switch is off', async () => {
+    socialConnectCapability.connectEnabled = false;
+    expect((await connectStartHandler(request())).status).toBe(503);
+    socialConnectCapability.connectEnabled = true;
+    socialConnectCapability.platforms.meta.enabled = true;
+    vi.stubEnv('APP_CONNECT_ENABLED', 'false');
+    expect((await connectStartHandler(request())).status).toBe(503);
+    vi.stubEnv('APP_CONNECT_ENABLED', 'true');
+    socialConnectCapability.platforms.meta.enabled = false;
+    expect((await connectStartHandler(request())).status).toBe(503);
+  });
+});

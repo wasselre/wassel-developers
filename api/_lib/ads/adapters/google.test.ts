@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createGoogleAdsAdapter, googleAdsAdapter, googleAdsTransport, type GoogleTransportRequest } from './google';
+import { memoryAdObjectStore } from './fakes/objects';
+import { approvedProviderRequest, planAdsAccount } from '../provisionCore.mjs';
+import { AdapterNotEnabled, type AdsCampaign } from './types';
+
+function campaign(): AdsCampaign {
+  return { campaignRef: 'synthetic-search-1', name: 'Synthetic Search campaign', settings: {
+    customer_id: '1234567890', currency: 'SAR', budget_mode: 'CUSTOM_PERIOD', lifetime_budget: '100.25', time_zone: 'Asia/Riyadh',
+    start_date_time: '2026-11-13 00:00:00', end_date_time: '2026-11-20 00:00:00', landing_page_url: 'https://example.com/property',
+    headlines: ['Synthetic headline', 'Another headline', 'Third headline'], descriptions: ['A synthetic description', 'Another synthetic description'],
+    keywords: [{ text: 'synthetic property', matchType: 'EXACT' }, { text: 'synthetic homes', matchType: 'PHRASE' }],
+  } };
+}
+
+function fixture() {
+  const requests: GoogleTransportRequest[] = [];
+  const store = memoryAdObjectStore();
+  const beforeActivate = vi.fn(async () => null);
+  let unclear = false;
+  const transport = vi.fn(async (request: GoogleTransportRequest) => {
+    requests.push(request);
+    if (request.url.endsWith('/googleAds:mutate')) {
+      if (unclear) return { status: 500, body: null };
+      return { status: 200, body: { mutateOperationResponses: [] } };
+    }
+    if (request.url.endsWith('/campaigns:mutate')) return { status: 200, body: { results: [] } };
+    if (String(request.body.query).includes('campaign.name')) return { status: 200, body: { results: [{ campaign: { id: '42', name: 'Synthetic Search campaign', status: 'PAUSED', resourceName: 'customers/1234567890/campaigns/42' } }] } };
+    return { status: 200, body: { results: [
+      { campaign: { id: '42' }, segments: { date: '2026-11-10' }, metrics: { costMicros: '14680000', impressions: '1079', clicks: '42' } },
+      { campaign: { id: 42 }, segments: { date: '2026-11-11' }, metrics: { costMicros: 1000000, impressions: 10, clicks: 2 } },
+    ] } };
+  });
+  const adapter = createGoogleAdsAdapter({ enabled: () => true, transport, store, beforeActivate, permit: async () => true, resolveAccount: async externalId => ({ externalId, managerId: '9988776655', token: 'synthetic-token', mode: 'wassel_managed' }), now: () => Date.parse('2026-11-12T12:00:00Z') });
+  return { adapter, requests, store, beforeActivate, campaign: campaign(), ctx: { db: {} as SupabaseClient }, setUnclear: () => { unclear = true; } };
+}
+
+describe('Google Ads v26', () => {
+  it('creates one atomic lifetime-budget Search campaign, paused with ready children', async () => {
+    const f = fixture();
+    await expect(f.adapter.createPaused(f.campaign, f.ctx)).resolves.toEqual({ state: 'confirmed', externalCampaignId: '42' });
+    const operations = f.requests[0]?.body.mutateOperations as Array<Record<string, Record<string, Record<string, unknown>>>>;
+    const budget = operations[0]!.campaignBudgetOperation!.create;
+    const search = operations[1]!.campaignOperation!.create;
+    expect(budget).toMatchObject({ period: 'CUSTOM_PERIOD', totalAmountMicros: '100250000', explicitlyShared: false });
+    expect(budget).not.toHaveProperty('amountMicros');
+    expect(search).toMatchObject({ status: 'PAUSED', advertisingChannelType: 'SEARCH', containsEuPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING', startDateTime: '2026-11-13 00:00:00', endDateTime: '2026-11-20 00:00:00' });
+    expect(operations[2]!.adGroupOperation!.create.status).toBe('ENABLED');
+    expect(operations[3]!.adGroupCriterionOperation!.create.status).toBe('ENABLED');
+    expect(operations.at(-1)!.adGroupAdOperation!.create.ad).toMatchObject({ finalUrls: ['https://example.com/property'] });
+    expect(f.requests[0]?.managerId).toBe('9988776655');
+    expect(f.store.rows.values().next().value).toMatchObject({ status: 'PAUSED', lifetime_budget: 100.25, ends_at: '2026-11-19T21:00:00.000Z' });
+  });
+
+  it('never repeats an unclear atomic create and refuses daily budgets before a call', async () => {
+    const f = fixture();
+    f.setUnclear();
+    await expect(f.adapter.createPaused(f.campaign, f.ctx)).resolves.toMatchObject({ state: 'unknown' });
+    await expect(f.adapter.createPaused(f.campaign, f.ctx)).resolves.toMatchObject({ state: 'unknown' });
+    expect(f.requests).toHaveLength(1);
+    const daily = fixture();
+    daily.campaign.settings!.budget_mode = 'DAILY';
+    await expect(daily.adapter.createPaused(daily.campaign, daily.ctx)).rejects.toThrow(/lifetime/i);
+    expect(daily.requests).toHaveLength(0);
+  });
+
+  it('bills before enabling and accepts both string and numeric metric micros', async () => {
+    const f = fixture();
+    await f.adapter.createPaused(f.campaign, f.ctx);
+    await expect(f.adapter.activate('42', f.ctx)).resolves.toMatchObject({ state: 'confirmed' });
+    expect(f.beforeActivate).toHaveBeenCalledWith(expect.objectContaining({ lifetimeBudgetSar: 100.25, endsAt: '2026-11-19T21:00:00.000Z' }));
+    expect(f.requests.at(-1)?.body).toEqual({ operations: [{ update: { resourceName: 'customers/1234567890/campaigns/42', status: 'ENABLED' }, updateMask: 'status' }] });
+    await expect(f.adapter.readSpend('42', { from: '2026-11-10', to: '2026-11-11' }, f.ctx)).resolves.toEqual([
+      { day: '2026-11-10', spend: 14.68, impressions: 1079, clicks: 42, currency: 'SAR' },
+      { day: '2026-11-11', spend: 1, impressions: 10, clicks: 2, currency: 'SAR' },
+    ]);
+    f.beforeActivate.mockRejectedValueOnce(new Error('wallet unavailable'));
+    const before = f.requests.length;
+    await expect(f.adapter.activate('42', f.ctx)).rejects.toThrow('wallet unavailable');
+    expect(f.requests).toHaveLength(before);
+  });
+
+  it('stays off by default and never sends a developer token', async () => {
+    const f = fixture();
+    await expect(googleAdsAdapter.createPaused(f.campaign, f.ctx)).rejects.toBeInstanceOf(AdapterNotEnabled);
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    await googleAdsTransport({ url: 'https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search', token: 'synthetic-token', managerId: '9988776655', body: { query: 'SELECT campaign.id FROM campaign' } });
+    const init = fetch.mock.calls[0]?.[1];
+    expect(init?.headers).toMatchObject({ Authorization: 'Bearer synthetic-token', 'login-customer-id': '9988776655', 'Content-Type': 'application/json' });
+    expect(init?.headers).not.toHaveProperty('developer-token');
+    fetch.mockRestore();
+  });
+});
+
+describe('Google customer provisioning stays a dry-run', () => {
+  it('uses the manager, descriptive name, immutable currency and time zone without a developer token', () => {
+    const plan = planAdsAccount({ slug: 'synthetic-company', platform: 'google_ads', rows: [] });
+    expect(plan.mode).toBe('dry-run');
+    expect(plan.providerOperations[0].path).toBe('/v26/customers/{GOOGLE_ADS_MANAGER_CUSTOMER_ID}:createCustomerClient');
+    const request = approvedProviderRequest({ platform: 'google_ads', path: '/v26/customers/9988776655:createCustomerClient', token: 'synthetic-token', headers: { 'login-customer-id': '9988776655' }, body: { customerClient: { descriptiveName: 'Synthetic company', currencyCode: 'SAR', timeZone: 'Asia/Riyadh' } } });
+    expect(request).toMatchObject({ method: 'POST', origin: 'https://googleads.googleapis.com', headers: { 'login-customer-id': '9988776655' } });
+    expect(request.headers).not.toHaveProperty('developer-token');
+    expect(request.body.customerClient).toEqual({ descriptiveName: 'Synthetic company', currencyCode: 'SAR', timeZone: 'Asia/Riyadh' });
+  });
+});

@@ -73,6 +73,7 @@ function harness(claim: Partial<Claim> = {}, meta: Partial<InsightsSource> = {})
     store: vi.fn(async (_l, p) => { stored.push(p); }),
     finish: vi.fn(async (_l, r) => { finished.push(r); }),
     afterImport: vi.fn(async () => undefined),
+    afterCampaignDaily: vi.fn(async () => undefined),
   };
   const source: InsightsSource = {
     accountId: '100000000000002',
@@ -175,6 +176,28 @@ describe('one import run', () => {
       expect((await runInsightsSync({ db: h.db, meta: h.source, trigger: 'schedule', now: () => NOW })).outcome).toBe('ok');
       expect(error).toHaveBeenCalledWith('[meta-insights] rule checks after the import failed', expect.any(Error));
     } finally { error.mockRestore(); }
+  });
+
+  it('settles campaign days immediately after storage and no other level', async () => {
+    const h = harness({ backfilled_from: '2026-07-22' });
+    expect((await runInsightsSync({ db: h.db, meta: h.source, trigger: 'schedule', now: () => NOW })).outcome).toBe('ok');
+    expect(h.db.afterCampaignDaily).toHaveBeenCalledOnce();
+    expect(h.db.afterCampaignDaily).toHaveBeenCalledWith({ since: '2026-10-17', until: '2026-10-19', rows: [expect.objectContaining({ meta_id: C, day: '2026-10-18' })] });
+    const storedOrder = vi.mocked(h.db.store).mock.invocationCallOrder;
+    const settledOrder = vi.mocked(h.db.afterCampaignDaily!).mock.invocationCallOrder;
+    const campaignStore = vi.mocked(h.db.store).mock.calls.findIndex(([, payload]) => (payload.daily as { level?: string } | undefined)?.level === 'campaign');
+    expect(campaignStore).toBeGreaterThanOrEqual(0);
+    expect(settledOrder[0]).toBeGreaterThan(storedOrder[campaignStore]!);
+  });
+
+  it('keeps a stored day retryable when its settlement fails', async () => {
+    const h = harness({ backfilled_from: '2026-07-22' });
+    vi.mocked(h.db.afterCampaignDaily!).mockRejectedValueOnce(new Error('wallet unavailable'));
+    expect((await runInsightsSync({ db: h.db, meta: h.source, trigger: 'schedule', now: () => NOW })).outcome).toBe('error');
+    expect(h.stored.some(payload => (payload.daily as { level?: string } | undefined)?.level === 'campaign')).toBe(true);
+    expect(h.db.afterImport).not.toHaveBeenCalled();
+    expect((await runInsightsSync({ db: h.db, meta: h.source, trigger: 'schedule', now: () => NOW })).outcome).toBe('ok');
+    expect(h.db.afterCampaignDaily).toHaveBeenCalledTimes(2);
   });
 
   it('stops the backfill when time runs out and keeps what it finished', async () => {

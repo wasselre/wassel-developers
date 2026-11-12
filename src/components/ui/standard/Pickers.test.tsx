@@ -113,6 +113,12 @@ describe('DatePicker past mode', () => {
     expect(strip().props['aria-label']).toBe('الأيام السبعة القادمة');
   });
 
+  it('stays in future mode with an explicit past={false}, even when max is today', async () => {
+    await open(<DatePicker label="الموعد" value="" onChange={() => undefined} now={now} max="2026-11-16" past={false} />);
+    expect(quickLabels()).toContain('غداً');
+    expect(quickLabels()).not.toContain('أمس');
+  });
+
   it('uses English words in English', async () => {
     language.current = 'en';
     await open(<DatePicker label="Paid on" value="" onChange={() => undefined} now={now} past />);
@@ -157,6 +163,59 @@ describe('DateTimePicker defaultTime', () => {
     });
     await pickDay('2026-11-18');
     expect(renderer!.root.findByType(TimeChoices).props.value).toBe('');
+    expect(scrolled).toEqual([]);
+  });
+
+  it('waits for slots that are still loading, then chooses 19:00 only when it is offered free (BW2-1)', async () => {
+    let resolve!: (slots: Array<{ time: string; taken?: boolean }>) => void;
+    const slots = vi.fn(() => new Promise<Array<{ time: string; taken?: boolean }>>((done) => { resolve = done; }));
+    const onChange = vi.fn();
+    await act(async () => {
+      renderer = create(<DateTimePicker label="الزيارة" value="" onChange={onChange} from="09:00" to="22:00" slots={slots} defaultTime="19:00" now={now} />, { createNodeMock: nodeMock });
+    });
+    await pickDay('2026-11-18');
+    const panel = () => renderer!.root.findByType(PickerPanel).props.primary;
+    // Still loading: nothing chosen, confirm off, nothing scrolled.
+    expect(renderer!.root.findByType(TimeChoices).props.value).toBe('');
+    expect(panel().disabledReason).toBeTruthy();
+    await act(async () => { panel().onClick(); });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(scrolled).toEqual([]);
+    await act(async () => { resolve([{ time: '18:30' }, { time: '19:00' }, { time: '19:30' }]); await Promise.resolve(); });
+    expect(renderer!.root.findByType(TimeChoices).props.value).toBe('19:00');
+    expect(panel().disabledReason).toBeUndefined();
+    expect(scrolled).toEqual([{ pressed: true }]);
+    await act(async () => { panel().onClick(); });
+    expect(onChange).toHaveBeenCalledWith('2026-11-18T19:00');
+  });
+
+  it('chooses nothing when the loaded slots have 19:00 taken or leave it out', async () => {
+    for (const offered of [[{ time: '18:30' }, { time: '19:00', taken: true }], [{ time: '18:30' }, { time: '19:30' }]]) {
+      await act(async () => {
+        renderer = create(<DateTimePicker label="الزيارة" value="" onChange={() => undefined} from="09:00" to="22:00" slots={async () => offered} defaultTime="19:00" now={now} />, { createNodeMock: nodeMock });
+      });
+      await pickDay('2026-11-18');
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      expect(renderer!.root.findByType(TimeChoices).props.value).toBe('');
+      expect(renderer!.root.findByType(PickerPanel).props.primary.disabledReason).toBeTruthy();
+      act(() => renderer!.unmount());
+      renderer = null;
+    }
+  });
+
+  it('keeps the picker not ready when the slots fail to load (BW2-1)', async () => {
+    const onChange = vi.fn();
+    await act(async () => {
+      renderer = create(<DateTimePicker label="الزيارة" value="" onChange={onChange} from="09:00" to="22:00" slots={async () => { throw new Error('offline'); }} defaultTime="19:00" now={now} />, { createNodeMock: nodeMock });
+    });
+    await pickDay('2026-11-18');
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(renderer!.root.findByProps({ className: 'standard-failure-banner' }).props.role).toBe('alert');
+    expect(renderer!.root.findByType(TimeChoices).props.value).toBe('');
+    const primary = renderer!.root.findByType(PickerPanel).props.primary;
+    expect(primary.disabledReason).toBeTruthy();
+    await act(async () => { primary.onClick(); });
+    expect(onChange).not.toHaveBeenCalled();
     expect(scrolled).toEqual([]);
   });
 

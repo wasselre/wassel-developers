@@ -147,9 +147,11 @@ describe('past dates', () => {
     ]);
   });
 
-  it('is past mode when asked, or when max is today or earlier, never for a later max', () => {
+  it('is past mode when asked, or when max is today or earlier, never for a later max; past={false} wins', () => {
     expect(pastMode(now, true, undefined)).toBe(true);
-    expect(pastMode(now, false, '2026-11-16')).toBe(true);
+    expect(pastMode(now, undefined, '2026-11-16')).toBe(true);
+    expect(pastMode(now, false, '2026-11-16')).toBe(false);
+    expect(pastMode(now, true, '2026-12-31')).toBe(true);
     expect(pastMode(now, undefined, '2026-11-01')).toBe(true);
     expect(pastMode(now, undefined, '2026-11-17')).toBe(false);
     expect(pastMode(now, undefined, undefined)).toBe(false);

@@ -6,7 +6,7 @@ import { purgeLegacyRecentChoices, readRecentChoices, recentStorageKey, remember
 import { FailureBanner } from './FailureBanner';
 import { standardDirection, useStandardLanguage } from './language';
 import { PickerPanel, PickerTrigger } from './PickerPanel';
-import { searchMatches } from './search';
+import { normalizeArabicSearch, searchMatches } from './search';
 import { userFacingMessage } from './UserFacingError';
 import './tokens.css';
 import './SearchPicker.css';
@@ -111,10 +111,11 @@ export function SearchPicker({
     ...visible.map((option, index) => ({ id: `${id}-all-${index}`, option, recent: false })),
   ];
   const activeRow = rows.find((row) => row.id === activeId) ?? rows[0];
-  const typed = query.trim().toLocaleLowerCase();
-  // No add button for text that is already an option, word for word.
+  // No add button for text that is already an option: compared as search compares it (hamza and alef forms, taa
+  // marbuta, diacritics, digits, letter case, repeated spaces), so «افق الملقا» does not add a second «أفق الملقا».
+  const typed = normalizeArabicSearch(query);
   const canCreate = Boolean(onCreate && typed)
-    && !availableOptions.some((option) => option.label.trim().toLocaleLowerCase() === typed);
+    && !availableOptions.some((option) => normalizeArabicSearch(option.label) === typed);
   const createButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {

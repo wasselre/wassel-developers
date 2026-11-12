@@ -117,6 +117,19 @@ describe('SearchPicker', () => {
       expect(onCreate).toHaveBeenCalledWith('مشروع غير موجود');
     });
 
+    it('offers no add button for a spelling search treats as the same option (BW2-2)', async () => {
+      const named: SearchOption[] = [{ value: 'malqa', label: 'أفق الملقا' }, { value: 'narjis', label: 'واحة النرجس' }, { value: 'blue', label: 'Blue Tower' }];
+      await act(async () => { renderer = create(<SearchPicker label="المشروع" options={named} value="" onChange={() => undefined} onCreate={async (name) => ({ value: 'new', label: name })} />, { createNodeMock: nodes }); });
+      await act(async () => { renderer!.root.findByType(PickerTrigger).props.onClick(); });
+      const input = () => renderer!.root.findByProps({ role: 'combobox' });
+      for (const near of ['افق الملقا', 'إفق  الملقا', 'واحه النرجس', 'وَاحَة   النرجس ', 'blue   tower', 'BLUE TOWER']) {
+        await act(async () => { input().props.onChange({ target: { value: near } }); });
+        expect(addButton()).toHaveLength(0);
+      }
+      await act(async () => { input().props.onChange({ target: { value: 'افق الملقا 2' } }); });
+      expect(addButton()).toHaveLength(1);
+    });
+
     it('offers no add button for text that is already an option, word for word', async () => {
       const onCreate = vi.fn(async (name: string) => ({ value: 'new', label: name }));
       await act(async () => { renderer = create(<SearchPicker label="المشروع" options={options.slice(0, 3)} value="" onChange={() => undefined} onCreate={onCreate} />, { createNodeMock: nodes }); });

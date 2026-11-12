@@ -33,6 +33,11 @@ export interface TimeChoicesProps {
   onValueUnavailable?: () => void;
   /** Scrolls the chosen time into view once the times are shown (DateTimePicker's defaultTime). */
   revealValue?: boolean;
+  /**
+   * Chosen through onSelect once this day's times are shown (loaded, not failed) and it is among the free ones,
+   * when nothing is chosen yet: never a time nobody saw offered (BW2-1). Once per date.
+   */
+  defaultValue?: string;
 }
 
 function minutes(value: string) {
@@ -52,6 +57,7 @@ export function TimeChoices({
   allowPast = false,
   onValueUnavailable,
   revealValue = false,
+  defaultValue,
 }: TimeChoicesProps) {
   const language = useStandardLanguage();
   const current = now ?? new Date();
@@ -129,6 +135,15 @@ export function TimeChoices({
   });
 
   const showing = !(remote && (remoteState.loading || remoteState.failure));
+  const preferred = normalizeTimeValue(defaultValue, 'TimeChoices defaultValue');
+  const defaultedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!preferred || !showing || defaultedFor.current === normalizedDate) return;
+    defaultedFor.current = normalizedDate;
+    if (normalizedValue) return;
+    const slot = times.find((candidate) => candidate.time === preferred);
+    if (slot && available(slot)) onSelect(preferred);
+  });
   const revealSlot = times.find((slot) => slot.time === normalizedValue);
   const revealTarget = revealValue && showing && revealSlot && available(revealSlot) ? normalizedValue : '';
   useEffect(() => {

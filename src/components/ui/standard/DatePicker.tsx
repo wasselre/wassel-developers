@@ -19,7 +19,7 @@ export interface DatePickerProps {
   now?: Date;
   clearable?: boolean;
   optional?: boolean;
-  /** Past mode (DateChoices): yesterday and the past week instead of tomorrow and the next week; on when max <= today. */
+  /** Past mode (DateChoices): yesterday and the past week instead of tomorrow and the next week; on when max <= today unless past={false}. */
   past?: boolean;
 }
 

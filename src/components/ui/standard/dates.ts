@@ -179,9 +179,9 @@ export function pastQuickPicks(now: Date, language: StandardLanguage = 'ar'): Qu
   return [0, 1, 2, 7].map((back, index) => ({ label: labels[index]!, value: addDays(today, -back) }));
 }
 
-/** A picker is in past mode when asked, or when its latest allowed day is today or earlier. */
+/** Past mode when asked (past), else when the latest allowed day is today or earlier; an explicit past={false} wins. */
 export function pastMode(now: Date, past: boolean | undefined, max: string | undefined) {
-  return Boolean(past) || Boolean(max && max <= toDateValue(now));
+  return past ?? Boolean(max && max <= toDateValue(now));
 }
 
 export function monthGrid(year: number, month: number): Array<string | null> {

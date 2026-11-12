@@ -28,7 +28,8 @@ export interface DateChoicesProps {
   clearable?: boolean;
   /**
    * Past mode, for a date that has happened (a payment, a report range): quick choices today, yesterday, two days
-   * ago and a week ago, and the past seven days, all choosable. On by itself when max is today or earlier.
+   * ago and a week ago, and the past seven days, all choosable. On by itself when max is today or earlier, unless
+   * past={false} is passed.
    */
   past?: boolean;
 }

@@ -178,8 +178,8 @@ export function DateTimePicker(props: DateTimePickerProps) {
                 return;
               }
               setDraftDate(date);
-              // TimeChoices drops the default again if that day has it taken or past (onValueUnavailable).
-              setDraftTime(preferredTime && offeredTime(preferredTime) ? preferredTime : '');
+              // No time yet: TimeChoices chooses defaultTime once the day's times are shown and it is free there.
+              setDraftTime('');
               setStage('time');
             }}
           />
@@ -206,6 +206,7 @@ export function DateTimePicker(props: DateTimePickerProps) {
               now={current}
               allowPast={allowPast}
               revealValue={Boolean(preferredTime)}
+              defaultValue={preferredTime || undefined}
             />
           </div>
         )}

@@ -46,8 +46,8 @@ retired. Tonight no Fly app exists and nothing is deployed.
 
 ## The contract `scripts/fleet/ai-worker.mjs` must fulfil
 
-The script is owned by the fleet-ops work (build-fleet-ops); it does not exist yet. It is the only way a
-company's AI worker is created or removed.
+The script is owned by the fleet-ops work (build-fleet-ops) and lives at `scripts/fleet/ai-worker.mjs`. It is
+the only way a company's AI worker is created or removed.
 
 `--deploy --company <slug>`:
 
@@ -72,6 +72,11 @@ company's AI worker is created or removed.
 `--destroy --company <slug>`: delete the vault pair (`ai_worker_url`, `ai_worker_secret`) first, so the
 database stops posting, then destroy the Fly app. Confirm `public.ai_worker_wake_status()` reports
 `configured: false`.
+
+The upload is an allowlist: `infra/ai-worker/.dockerignore` starts with `**` and re-includes only the worker's
+files and the config files the image copies, then shuts out `.env*`, `.fleet*`, `secrets` and `.kimi*` again.
+A file the image needs must be added to both the Dockerfile and `.dockerignore`
+(`scripts/ai-worker-dockerignore.test.mjs` checks they agree).
 
 Build locally from the repository root:
 `fly deploy --config infra/ai-worker/fly.toml --dockerfile infra/ai-worker/Dockerfile` (substitute `SLUG`

@@ -46,6 +46,7 @@
     "api/reservation-link.ts",
     "api/site.ts",
     "api/marketing-studio.ts",
+    "api/studio-writer-tick.ts",
     "api/broker-portal.ts",
     "api/broker-portal-send.ts",
     "api/tracked-link.ts",

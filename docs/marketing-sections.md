@@ -76,6 +76,10 @@ To switch it on for a company, in order:
 
 The default models are `claude-opus-5-5` to write and `claude-sonnet-5-5` to read and check. `ai.manage` can change them in the settings gear.
 
+### On Vercel (AI-12, 12 November 2026; off)
+
+Jobs now have a lane (migration `20261112500005_studio_writer_tick.sql`). A new job is in lane `vercel`: the database timer `app-studio-writer-tick` posts to `/api/studio-writer-tick` every 15 seconds while one is due and none is running, and that route runs it with the same `runOne` (`api/studio-writer-tick.ts` imports `worker/src/studioWriter/runner.ts` directly; it answers at once and works for up to 800 seconds, `vercel.json`). A stage that times out twice on Vercel (a provider timeout, or the function cut off and swept by the watchdog) moves the job to lane `worker`, which only the Fly worker claims; the timed-out attempts are given back. Calls above 16,000 output tokens stream through `trackedAnthropicStream`. To use it, besides step 2 above: set `APP_STUDIO_WRITER_TICK_SECRET` and `APP_ANTHROPIC_API_KEY` on the company's Vercel project and put the same secret in its vault as `studio_writer_tick_secret`, with `app_origin`. Without the Fly worker, jobs moved to lane `worker` wait.
+
 The worker cannot import `src/`: `node scripts/sync-writer-core.mjs` copies `src/lib/studioWriter/core` to `worker/src/studioWriter/core`, and a test fails when the two differ.
 
 ## The designer

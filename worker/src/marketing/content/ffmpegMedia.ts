@@ -87,7 +87,7 @@ export async function probeDimensions(videoPath: string): Promise<{ width: numbe
   try {
     const out = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
       '-show_entries', 'stream=width,height', '-of', 'csv=s=x:p=0', videoPath], 30_000);
-    const [w, h] = out.trim().split('x').map((n) => Number.parseInt(n, 10));
+    const [w = Number.NaN, h = Number.NaN] = out.trim().split('x').map((n) => Number.parseInt(n, 10));
     return Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 ? { width: w, height: h } : null;
   } catch { return null; }
 }

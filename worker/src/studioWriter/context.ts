@@ -3,8 +3,11 @@
  * the company it writes for, and one way to call the AI. Every model call goes
  * through `callRole`, which records each call in ai_usage, a failed one included.
  */
+import Anthropic from '@anthropic-ai/sdk';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { callRole, type AiContext, type JSONSchema } from '../ai/index.js';
+import { callRole, computeCostUsd, providerError, type AiContext, type JSONSchema } from '../ai/index.js';
+import { trackedAnthropic, trackedAnthropicStream } from '../lib/aiUsage.js';
+import { anthropicApiKey } from '../lib/providerKeys.js';
 import { brandProblems, resolveBrand, type BrandSettings, type CompanyFacts, type WriterBrand } from './core/index.js';
 
 export interface JobRow {
@@ -38,7 +41,21 @@ export interface JobCtx {
   /** Sets the job's stage and heartbeat; throws JobCancelled when the job no longer owns its row. */
   step(stage: string): Promise<void>;
   log(message: string): void;
+  /** Injected in tests: the streaming client for calls above STREAM_ABOVE_TOKENS. */
+  streamClient?: StreamClient;
 }
+
+/** The slice of the SDK the streamed call uses. */
+export interface StreamClient {
+  messages: { stream(params: Anthropic.MessageStreamParams): { finalMessage(): Promise<Anthropic.Message> } };
+}
+
+/**
+ * A call that may write more than this goes out as a stream, metered by trackedAnthropicStream
+ * (AI-12): a long generation on Vercel would otherwise hit the SDK's non-streaming ceiling, and a
+ * stream that breaks part-way still records the tokens it used.
+ */
+export const STREAM_ABOVE_TOKENS = 16_000;
 
 export interface Ask {
   model: string;
@@ -52,6 +69,7 @@ export interface Ask {
 
 /** One structured model call, added to the job's spend. */
 export async function ask<T>(ctx: JobCtx, a: Ask): Promise<T> {
+  if (a.maxTokens > STREAM_ABOVE_TOKENS) return askStreamed<T>(ctx, a);
   const res = await callRole<T>(
     { provider: 'anthropic', model: a.model, params: { max_tokens: a.maxTokens, ...(a.effort ? { effort: a.effort } : {}) } },
     { system: a.system, user: a.user, schema: a.schema },
@@ -60,6 +78,39 @@ export async function ask<T>(ctx: JobCtx, a: Ask): Promise<T> {
   if (typeof res.cost_usd === 'number') ctx.spend.usd += res.cost_usd;
   else ctx.spend.unknown += 1;
   return res.output;
+}
+
+/** The streamed form of `ask`: one attempt, the job's own retry handles a provider hiccup. */
+async function askStreamed<T>(ctx: JobCtx, a: Ask): Promise<T> {
+  const callSite = `role:writer_${a.operation}`;
+  const client: StreamClient = ctx.streamClient
+    ?? trackedAnthropic(new Anthropic({ apiKey: anthropicApiKey(), maxRetries: 0 }), { area: 'marketing', callSite, feature: 'studio_writer' });
+  // NOT VERIFIED against docs: output_config.format (json_schema) is not in docs/ai/providers/anthropic.md;
+  // it is the shape the role adapter (worker/src/ai/providers/anthropic.ts) already sends.
+  const params = {
+    model: a.model, max_tokens: a.maxTokens,
+    system: [{ type: 'text', text: a.system, cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: a.user }] }],
+    output_config: { ...(a.effort ? { effort: a.effort } : {}), format: { type: 'json_schema', schema: a.schema } },
+  } as unknown as Anthropic.MessageStreamParams;
+  const res = await trackedAnthropicStream(
+    { area: 'marketing', callSite, feature: 'studio_writer', provider: 'anthropic', model: a.model },
+    () => client.messages.stream(params),
+  );
+  const u = res.usage;
+  const cost = computeCostUsd(a.model, { input: u.input_tokens, output: u.output_tokens, cache_read: u.cache_read_input_tokens ?? 0, cache_write_5m: u.cache_creation_input_tokens ?? 0, cache_write_1h: 0 });
+  if (typeof cost === 'number') ctx.spend.usd += cost;
+  else ctx.spend.unknown += 1;
+  // Same refusal and cut-off handling as the role adapter, so the runner retries the same cases.
+  if (res.stop_reason === 'refusal') throw providerError('anthropic', `refusal (model=${a.model})`);
+  if (res.stop_reason === 'max_tokens') throw providerError('anthropic', `max_tokens reached before the JSON was complete (model=${a.model}, max_tokens=${a.maxTokens})`);
+  const text = res.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('');
+  if (!text.trim()) throw providerError('anthropic', `empty text response (model=${a.model})`);
+  try {
+    return JSON.parse(text) as T;
+  } catch (err) {
+    throw providerError('anthropic', `invalid JSON in structured output (model=${a.model}): ${err instanceof Error ? err.message : String(err)}`, err);
+  }
 }
 
 export async function loadSettings(sb: SupabaseClient): Promise<WriterSettings> {

@@ -119,6 +119,7 @@ await db.exec(`WITH m AS (INSERT INTO app_workspace_members(workspace_id, user_i
   INSERT INTO app_workspace_member_roles(member_id, role_id)
   SELECT m.id, r.id FROM m JOIN app_workspace_roles r ON r.workspace_id = m.workspace_id AND r.key = 'agent'`);
 await load('_client_summary_permission.sql');
+await load('_studio_writer_tick.sql');
 
 const q = async (sql, args = []) => (await db.query(sql, args)).rows;
 const one = async (sql, args = []) => (await q(sql, args))[0];
@@ -1223,7 +1224,7 @@ await check('client summaries and the writer wait the same way', async () => {
   await server('app_client_summary_wait', client, 'hourly_cap', null);
   const back = await one(`select * from app_client_summary_queue where client_id = $1`, [client]);
   assert.equal(back.attempts, 0); assert.equal(back.claimed_at, null); assert.equal(back.waiting_for, 'hourly_cap');
-  const job = (await q(`select * from mos_writing_job_claim('w1', array['write'])`))[0];
+  const job = (await q(`select * from mos_writing_job_claim_vercel('w1', array['write'])`))[0];
   assert.ok(job, 'the writer claims once the ceiling allows');
   assert.equal(await server('mos_writing_job_wait', job.id, 'w1', 'budget_reached', null), 'waiting');
   const wjob = await one(`select * from mos_writing_jobs where id = $1`, [job.id]);
@@ -1264,6 +1265,104 @@ await check('a fault in the bookkeeping never fails the ledger write', async () 
 await check('the permission catalogue offers the new payment key and the clearer labels', async () => {
   const keys = await q(`select key, label_en from app_permission_catalog where key like 'ai.%' order by key`);
   assert.ok(keys.some((k) => k.key === 'ai.billing_pay'));
+});
+
+// AI-12: the writer on Vercel. pg_cron and pg_net are absent here: net.http_post and the vault are
+// stand-ins, and the timer's statement is the one the migration schedules.
+const writerTickSql = readFileSync('supabase/migrations/' + readdirSync('supabase/migrations').find((n) => n.endsWith('_studio_writer_tick.sql')), 'utf8');
+const writerTick = /\$job\$([\s\S]*?)\$job\$/.exec(writerTickSql)[1];
+await db.exec(`CREATE SCHEMA IF NOT EXISTS vault; CREATE TABLE IF NOT EXISTS vault.decrypted_secrets(name text PRIMARY KEY, decrypted_secret text);
+  CREATE SCHEMA IF NOT EXISTS net; CREATE TABLE public.writer_posts(url text, headers jsonb);
+  CREATE FUNCTION net.http_post(url text, body jsonb DEFAULT '{}', params jsonb DEFAULT '{}', headers jsonb DEFAULT '{}', timeout_milliseconds integer DEFAULT 5000) RETURNS bigint
+    LANGUAGE sql AS $$ INSERT INTO public.writer_posts VALUES (url, headers); SELECT 1::bigint $$;
+  CREATE OR REPLACE FUNCTION app_private.writing_job_gave_up(j public.mos_writing_jobs, p_error text) RETURNS void LANGUAGE sql AS $$ SELECT $$;`);
+const writerPosts = async () => { await db.exec(writerTick); return scalar(`select count(*)::int from writer_posts`); };
+
+await check('writer jobs have a lane: the Vercel tick claims only vercel, the Fly worker only worker', async () => {
+  await resetMonth();
+  await db.exec(`DELETE FROM mos_writing_jobs; DELETE FROM writer_posts;`);
+  const col = await one(`select column_default, is_nullable from information_schema.columns where table_name = 'mos_writing_jobs' and column_name = 'lane'`);
+  assert.equal(col.is_nullable, 'NO'); assert.match(col.column_default, /vercel/);
+  await assert.rejects(q(`insert into mos_writing_jobs(kind, lane) values ('write', 'elsewhere')`), /check constraint/);
+  const vercelJob = await scalar(`insert into mos_writing_jobs(kind) values ('write') returning id`);
+  const workerJob = await scalar(`insert into mos_writing_jobs(kind, lane) values ('profile_read', 'worker') returning id`);
+  const kinds = `array['profile_read','profile_build','profile_samples','write']`;
+  const fly = await q(`select * from mos_writing_job_claim('fly', ${kinds})`);
+  assert.deepEqual(fly.map((j) => j.id), [workerJob]);
+  const vercel = await q(`select * from mos_writing_job_claim_vercel('v1', ${kinds})`);
+  assert.deepEqual(vercel.map((j) => j.id), [vercelJob]);
+  await q(`insert into mos_writing_jobs(kind, input) values ('write', '{"version":"2"}')`);
+  assert.equal((await q(`select * from mos_writing_job_claim_vercel('v2', ${kinds})`)).length, 0, 'one Vercel job at a time');
+  assert.equal((await q(`select * from mos_writing_job_claim('fly', ${kinds})`)).length, 0, 'the worker never takes a vercel job');
+  await db.exec(`DELETE FROM mos_writing_jobs;`);
+});
+
+await check('a stage that times out twice on Vercel moves the job to the worker lane, attempts given back', async () => {
+  await db.exec(`DELETE FROM mos_writing_jobs;`);
+  const id = await scalar(`insert into mos_writing_jobs(kind) values ('write') returning id`);
+  const kinds = `array['write']`;
+  await q(`select * from mos_writing_job_claim_vercel('v1', ${kinds})`);
+  assert.equal(await server('mos_writing_job_fail', id, 'v1', 'provider:anthropic Request timed out.', 'timeout', true), 'retry');
+  let j = await one(`select * from mos_writing_jobs where id = $1`, [id]);
+  assert.deepEqual([j.status, j.lane, j.lane_timeouts, j.attempts, j.error_kind], ['queued', 'vercel', 1, 0, 'timeout']);
+  await q(`update mos_writing_jobs set run_after = now() where id = $1`, [id]);
+  await q(`select * from mos_writing_job_claim_vercel('v2', ${kinds})`);
+  // The second time the function itself was cut off: the watchdog finds the run quiet.
+  await q(`update mos_writing_jobs set heartbeat_at = now() - interval '11 minutes' where id = $1`, [id]);
+  assert.equal(await server('mos_writing_jobs_watchdog'), 1);
+  j = await one(`select * from mos_writing_jobs where id = $1`, [id]);
+  assert.deepEqual([j.status, j.lane, j.lane_timeouts, j.attempts], ['queued', 'worker', 2, 0]);
+  await q(`update mos_writing_jobs set run_after = now() where id = $1`, [id]);
+  assert.equal((await q(`select * from mos_writing_job_claim_vercel('v3', ${kinds})`)).length, 0, 'Vercel no longer takes it');
+  const fly = await q(`select * from mos_writing_job_claim('fly', ${kinds})`);
+  assert.deepEqual(fly.map((r) => r.id), [id]);
+  assert.equal(await server('mos_writing_job_fail', id, 'fly', 'provider:anthropic Request timed out.', 'timeout', true), 'retry', 'on the worker a timeout is an ordinary retry');
+  assert.equal((await one(`select lane, lane_timeouts, attempts from mos_writing_jobs where id = $1`, [id])).lane_timeouts, 2);
+  await db.exec(`DELETE FROM mos_writing_jobs;`);
+});
+
+await check('other failures on Vercel keep the original retry and give-up rules', async () => {
+  await db.exec(`DELETE FROM mos_writing_jobs;`);
+  const id = await scalar(`insert into mos_writing_jobs(kind, max_attempts) values ('write', 1) returning id`);
+  await q(`select * from mos_writing_job_claim_vercel('v1', array['write'])`);
+  assert.equal(await server('mos_writing_job_fail', id, 'v1', 'refusal', 'error', false), 'failed');
+  assert.deepEqual(await one(`select status, lane, lane_timeouts from mos_writing_jobs where id = $1`, [id]), { status: 'failed', lane: 'vercel', lane_timeouts: 0 });
+  await db.exec(`DELETE FROM mos_writing_jobs;`);
+});
+
+await check('the writer timer posts only for due vercel work, with the vault secret and address', async () => {
+  await resetMonth();
+  await db.exec(`DELETE FROM mos_writing_jobs; DELETE FROM writer_posts; DELETE FROM vault.decrypted_secrets;`);
+  assert.equal(await server('mos_writing_vercel_due'), false);
+  await db.exec(`INSERT INTO vault.decrypted_secrets VALUES ('app_origin', 'https://company.example.test/'), ('studio_writer_tick_secret', '${'w'.repeat(40)}')`);
+  assert.equal(await writerPosts(), 0, 'no work, no post');
+  await q(`insert into mos_writing_jobs(kind, lane) values ('write', 'worker')`);
+  assert.equal(await server('mos_writing_vercel_due'), false, 'worker-lane work is not the tick\'s');
+  const id = await scalar(`insert into mos_writing_jobs(kind, input, run_after) values ('write', '{"version":"3"}', now() + interval '1 minute') returning id`);
+  assert.equal(await server('mos_writing_vercel_due'), false, 'not due yet');
+  await q(`update mos_writing_jobs set run_after = now() where id = $1`, [id]);
+  assert.equal(await server('mos_writing_vercel_due'), true);
+  assert.equal(await writerPosts(), 1);
+  assert.deepEqual(await one(`select * from writer_posts`), { url: 'https://company.example.test/api/studio-writer-tick', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${'w'.repeat(40)}` } });
+  await db.exec(`DELETE FROM writer_posts; DELETE FROM vault.decrypted_secrets WHERE name = 'studio_writer_tick_secret'`);
+  assert.equal(await writerPosts(), 0, 'no secret, no post');
+  await db.exec(`INSERT INTO vault.decrypted_secrets VALUES ('studio_writer_tick_secret', '${'w'.repeat(40)}'); DELETE FROM vault.decrypted_secrets WHERE name = 'app_origin'`);
+  assert.equal(await writerPosts(), 0, 'no address, no post');
+  await db.exec(`INSERT INTO vault.decrypted_secrets VALUES ('app_origin', 'https://company.example.test')`);
+  await q(`update mos_writing_settings set is_enabled = false`);
+  assert.equal(await server('mos_writing_vercel_due'), false, 'the company switched its writer off');
+  await q(`update mos_writing_settings set is_enabled = true`);
+  await q(`select * from mos_writing_job_claim_vercel('v1', array['write'])`);
+  assert.equal(await server('mos_writing_vercel_due'), false, 'a run in progress');
+  await q(`update mos_writing_jobs set heartbeat_at = now() - interval '11 minutes' where id = $1`, [id]);
+  assert.equal(await server('mos_writing_vercel_due'), true, 'a quiet run needs the watchdog');
+  await q(`update mos_writing_jobs set status = 'done', heartbeat_at = now() where id = $1`, [id]);
+  await q(`insert into mos_writing_jobs(kind, input) values ('write', '{"version":"4"}')`);
+  await fillToCeiling();
+  assert.equal(await server('mos_writing_vercel_due'), false, 'the AI budget is closed: the job waits for a top-up');
+  await resetMonth();
+  await db.exec(`DELETE FROM mos_writing_jobs; DELETE FROM writer_posts; DELETE FROM vault.decrypted_secrets;`);
+  assert.match(await refusal(PEOPLE.owner, 'mos_writing_vercel_due') ?? '', /permission denied/);
 });
 
 console.log(`${passed} AI billing checks passed, ${failed} failed`);

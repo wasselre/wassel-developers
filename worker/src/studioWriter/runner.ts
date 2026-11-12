@@ -18,7 +18,16 @@ export interface WriterDeps {
   workerId: string;
   /** Provider overrides. Production passes nothing. */
   ai?: AiContext;
+  /**
+   * Which queue lane this runner takes (AI-12, migration 20261112500005). The Vercel tick
+   * (api/studio-writer-tick.ts) takes 'vercel'; the Fly worker, the default, takes 'worker',
+   * where a job lands after two timeouts on Vercel.
+   */
+  lane?: 'vercel' | 'worker';
 }
+
+/** A provider or stage timeout: on the Vercel lane two of them move the job to the Fly worker. */
+export const timedOut = (message: string): boolean => /timed out|timeout|ETIMEDOUT/i.test(message);
 
 /** Errors worth another attempt: provider hiccups, timeouts, rate limits. Quota and refusals are not. */
 export function retryable(message: string): boolean {
@@ -39,7 +48,7 @@ export async function dispatch(ctx: JobCtx): Promise<Record<string, unknown>> {
 /** Claims and runs one job. True when there was one. */
 export async function runOne(deps: WriterDeps): Promise<boolean> {
   const { sb, workerId } = deps;
-  const claim = await sb.rpc('mos_writing_job_claim', { p_worker_id: workerId, p_kinds: KINDS });
+  const claim = await sb.rpc(deps.lane === 'vercel' ? 'mos_writing_job_claim_vercel' : 'mos_writing_job_claim', { p_worker_id: workerId, p_kinds: KINDS });
   if (claim.error) throw new Error(`claim failed: ${claim.error.message}`);
   const job = ((claim.data ?? []) as JobRow[])[0];
   if (!job) return false;
@@ -87,7 +96,8 @@ export async function runOne(deps: WriterDeps): Promise<boolean> {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[studio-writer] ${job.kind} ${job.id} failed: ${message}`);
     const retry = retryable(message);
-    const r = await sb.rpc('mos_writing_job_fail', { p_job_id: job.id, p_worker_id: workerId, p_error: message, p_error_kind: retry ? 'transient' : 'error', p_retry: retry });
+    const kind = deps.lane === 'vercel' && timedOut(message) ? 'timeout' : retry ? 'transient' : 'error';
+    const r = await sb.rpc('mos_writing_job_fail', { p_job_id: job.id, p_worker_id: workerId, p_error: message, p_error_kind: kind, p_retry: retry || kind === 'timeout' });
     if (r.error) console.error(`[studio-writer] fail write failed for ${job.id}: ${r.error.message}`);
   }
   return true;

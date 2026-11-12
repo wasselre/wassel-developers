@@ -178,3 +178,98 @@ describe('writer feature ownership', () => {
     }
   });
 });
+
+describe('the writer lanes (AI-12)', () => {
+  async function failingJob(lane: 'vercel' | 'worker' | undefined, message: string) {
+    const { runOne } = await import('./runner.js');
+    const calls: [string, Record<string, unknown>][] = [];
+    const job = { id: 'job-1', kind: 'profile_read', card_id: null, input: { run_id: 'run-1' }, attempts: 1, max_attempts: 3, requested_by_user_id: null };
+    const sb = {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        calls.push([name, args]);
+        return name.startsWith('mos_writing_job_claim') ? { data: [job], error: null } : { data: true, error: null };
+      },
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => { throw new Error(message); } }) }) }),
+    };
+    expect(await runOne({ sb: sb as never, workerId: 'w1', ...(lane ? { lane } : {}) })).toBe(true);
+    return calls;
+  }
+  it('the Vercel tick claims through the vercel claim, the Fly worker through its own', async () => {
+    expect((await failingJob('vercel', 'synthetic'))[0]![0]).toBe('mos_writing_job_claim_vercel');
+    expect((await failingJob(undefined, 'synthetic'))[0]![0]).toBe('mos_writing_job_claim');
+    expect((await failingJob('worker', 'synthetic'))[0]![0]).toBe('mos_writing_job_claim');
+  });
+  it('a timeout on Vercel is reported as one, so the database can move the job on the second', async () => {
+    const calls = await failingJob('vercel', 'provider:anthropic Request timed out.');
+    expect(calls[1]).toEqual(['mos_writing_job_fail', expect.objectContaining({ p_error_kind: 'timeout', p_retry: true })]);
+  });
+  it('on the worker a timeout stays an ordinary transient retry', async () => {
+    const calls = await failingJob('worker', 'provider:anthropic Request timed out.');
+    expect(calls[1]).toEqual(['mos_writing_job_fail', expect.objectContaining({ p_error_kind: 'transient', p_retry: true })]);
+  });
+});
+
+describe('long writer calls stream (AI-12)', () => {
+  it('sends a call above 16,000 tokens through trackedAnthropicStream with the studio_writer hold', async () => {
+    const { ask, STREAM_ABOVE_TOKENS } = await import('./context.js');
+    expect(STREAM_ABOVE_TOKENS).toBe(16_000);
+    const reserves: Record<string, unknown>[] = [];
+    const rows: Record<string, unknown>[] = [];
+    vi.stubEnv('SUPABASE_URL', 'https://fakeproject0.supabase.co');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'synthetic-service-key');
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith('/rpc/app_ai_reserve')) {
+        reserves.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return Response.json({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' });
+      }
+      if (url.endsWith('/ai_usage')) { rows.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>); return new Response(null, { status: 201 }); }
+      throw new Error(`Unexpected fake URL: ${url}`);
+    }));
+    try {
+      const stream = vi.fn(() => ({ finalMessage: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"types":[],"other":[]}' }], usage: { input_tokens: 1000, output_tokens: 2000 } }) }));
+      const callRole = vi.fn();
+      const spend = { usd: 0, unknown: 0 };
+      const output = await ask({
+        sb: {} as never,
+        job: { id: 'job', kind: 'profile_build', card_id: null, input: {}, attempts: 0, max_attempts: 1, requested_by_user_id: null },
+        ai: { providers: { llm: { anthropic: { kind: 'anthropic', call: callRole } } } },
+        streamClient: { messages: { stream } } as never,
+        spend, step: async () => undefined, log: () => undefined,
+      }, { model: 'claude-opus-5-5', operation: 'profile_group', system: 'system', user: 'user', schema: { type: 'object' }, maxTokens: 32000, effort: 'high' });
+      expect(output).toEqual({ types: [], other: [] });
+      expect(callRole).not.toHaveBeenCalled();
+      expect(stream).toHaveBeenCalledOnce();
+      expect((stream.mock.calls[0] as unknown[])[0]).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 32000, output_config: { effort: 'high', format: { type: 'json_schema' } } });
+      expect(reserves[0]).toMatchObject({ p_call_site: 'role:writer_profile_group', p_feature: 'studio_writer' });
+      expect(rows[0]).toMatchObject({ status: 'ok', model: 'claude-opus-5-5', input_tokens: 1000, output_tokens: 2000 });
+      expect(spend.usd).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+  it('keeps a call of 16,000 tokens or fewer on the role adapter', async () => {
+    const { ask } = await import('./context.js');
+    vi.stubEnv('SUPABASE_URL', 'https://fakeproject0.supabase.co');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'synthetic-service-key');
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (String(input).endsWith('/rpc/app_ai_reserve')
+      ? Response.json({ ok: true, hold_id: '11111111-1111-4111-8111-111111111111', feature: 'studio_writer' }) : new Response(null, { status: 201 }))));
+    try {
+      const call = vi.fn().mockResolvedValue({ output: { ok: true }, cost_usd: 0, provider: 'anthropic', model: 'claude-opus-5-5', version: null, latency_ms: 1 });
+      const stream = vi.fn();
+      await ask({
+        sb: {} as never,
+        job: { id: 'job', kind: 'profile_build', card_id: null, input: {}, attempts: 0, max_attempts: 1, requested_by_user_id: null },
+        ai: { providers: { llm: { anthropic: { kind: 'anthropic', call } } } },
+        streamClient: { messages: { stream } } as never,
+        spend: { usd: 0, unknown: 0 }, step: async () => undefined, log: () => undefined,
+      }, { model: 'claude-opus-5-5', operation: 'profile_build', system: 's', user: 'u', schema: { type: 'object' }, maxTokens: 16_000 });
+      expect(call).toHaveBeenCalledOnce();
+      expect(stream).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -2,6 +2,7 @@ import { guardedFetch } from '../../src/lib/isolation/network.js';
 import { gatewaySession, permitsAssistantModel, permitsTenantSession, permitsWhatsAppPairing } from '../../src/lib/isolation/whatsapp.js';
 import { whatsappTenant } from './whatsappTenant.js';
 import { permitsClientSummaryAi } from '../../src/lib/isolation/clientSummary.js';
+import { permitsStudioWriterModel } from '../../src/lib/isolation/studioWriter.js';
 import { permitsAiBillingPayments } from '../../src/lib/isolation/aiBilling.js';
 import { permitsBillingPayments } from '../../src/lib/isolation/billing.js';
 import { permitsReservationSms, permitsReservationWhatsApp } from '../../src/lib/isolation/reservationLink.js';
@@ -61,7 +62,7 @@ async function permitsAnyWhatsAppLine(url: URL, method: string): Promise<boolean
 
 async function permitsReviewedNetwork(url: URL, method: string): Promise<boolean> {
   if (permitsWhatsAppLineService(url, method) || permitsWhatsAppCloudSignup(url, method) || permitsMetaRead(url, method) || permitsClientSummaryAi(url, method) || permitsAiBillingPayments(url, method) || permitsBillingPayments(url, method)
-    || permitsAssistantModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
+    || permitsAssistantModel(url, method) || permitsStudioWriterModel(url, method) || permitsReservationSms(url, method) || permitsReservationWhatsApp(url, method)
     || (process.env.APP_META_DRAFTS_ENABLED === 'true' && permitsMetaPausedCreation(url, method))
     || (process.env.APP_META_WORKFLOW_ENABLED === 'true' && !!workflowEdge(url, method))
     || !!managedNode(url, method)

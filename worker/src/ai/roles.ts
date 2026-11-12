@@ -333,7 +333,7 @@ export async function callRole<T>(role: RoleKey | RoleConfig, req: CallRequest, 
       provider: cfg.provider === 'anthropic' ? 'anthropic' : 'deepseek',
       model: cfg.model,
       status: 'error',
-      error: providerErrorText(err instanceof Error ? (err.cause ?? err) : err),
+      error: providerErrorText(err instanceof Error ? ((err as { cause?: unknown }).cause ?? err) : err),
       latencyMs: Date.now() - started,
       meta: withHold(undefined, hold),
     });
@@ -383,7 +383,7 @@ export async function embed(role: RoleKey | RoleConfig, input: EmbedInput, ctx: 
       provider: embedUsageProvider(cfg.provider),
       model: cfg.model,
       status: 'error',
-      error: providerErrorText(err instanceof Error ? (err.cause ?? err) : err),
+      error: providerErrorText(err instanceof Error ? ((err as { cause?: unknown }).cause ?? err) : err),
       latencyMs: Date.now() - started,
       meta: withHold(undefined, hold),
     });
@@ -422,7 +422,7 @@ export async function embedQuery(text: string, ctx: AiContext = {}): Promise<Emb
       provider: embedUsageProvider(cfg.provider),
       model: cfg.model,
       status: 'error',
-      error: providerErrorText(err instanceof Error ? (err.cause ?? err) : err),
+      error: providerErrorText(err instanceof Error ? ((err as { cause?: unknown }).cause ?? err) : err),
       latencyMs: Date.now() - started,
       meta: withHold(undefined, hold),
     });

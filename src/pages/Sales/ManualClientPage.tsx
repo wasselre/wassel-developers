@@ -30,6 +30,8 @@ const TEXT = {
     name: 'اسم العميل',
     nameError: 'اكتب اسم العميل',
     phone: 'رقم الهاتف',
+    linkedDraft: 'يعرض النموذج مسودة سابقة، لا بيانات الطلب الذي فتحته.',
+    useLinked: 'استخدم بيانات الطلب',
     phoneError: 'اكتب رقم هاتف من 8 أرقام على الأقل',
     project: 'المشروع الرئيسي',
     projectSearch: 'اسم المشروع',
@@ -53,6 +55,8 @@ const TEXT = {
     name: 'Client name',
     nameError: "Enter the client's name",
     phone: 'Phone number',
+    linkedDraft: 'The form shows an earlier draft, not the details of the request you opened.',
+    useLinked: "Use the request's details",
     phoneError: 'Enter a phone number of at least 8 digits',
     project: 'Main project interest',
     projectSearch: 'Project name',
@@ -127,6 +131,9 @@ export default function ManualClientPage() {
     phone: (searchParams.get('phone') ?? '').trim().slice(0, 40),
   }), [searchParams]);
   const [draft, setDraft, clearDraft] = useDraft<ManualClientDraft>('sales-manual-client', linked);
+  // An earlier draft won over the link when the form opened: say so once, and offer the request's details.
+  const [draftWon, setDraftWon] = useState(() => Boolean(linked.name || linked.phone)
+    && (draft.name !== linked.name || draft.phone !== linked.phone));
   const form = useStandardForm();
   const [saving, setSaving] = useState(false);
   // After a save: where to go once «تم الحفظ» has shown, and the values to keep on screen meanwhile.
@@ -229,6 +236,14 @@ export default function ManualClientPage() {
               onRetry={async () => { if (!await save()) throw new Error(failure.message); }}
               onClose={() => setFailure(null)}
             />
+          )}
+          {draftWon && !saved && (
+            <div className="standard-field flex flex-wrap items-center gap-3 rounded-xl border border-brand-sand bg-white p-3" role="status">
+              <p className="flex-1 text-base font-medium text-brand-shade">{t.linkedDraft}</p>
+              <Button tone="secondary" onClick={() => { setDraft((current) => ({ ...current, name: linked.name || current.name, phone: linked.phone || current.phone })); setDraftWon(false); }}>
+                {t.useLinked}
+              </Button>
+            </div>
           )}
           <StandardForm form={form} className="flex flex-col gap-6" onSubmit={() => { void save(); }}>
             <FormRow>

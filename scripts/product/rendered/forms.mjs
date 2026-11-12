@@ -396,14 +396,20 @@ async function checkClientLinked(browser) {
   await textbox(page, t.name).fill('اسم كتبه المستخدم');
   await page.reload({ waitUntil: 'networkidle' });
   if (await textbox(page, t.name).inputValue() !== 'اسم كتبه المستخدم') throw new Error(`${label}: the link replaced the person's own draft`);
-  await textbox(page, t.name).fill('عميل الوسيط (تجريبي)');
+  // The draft winning is said, with a way to take the request's details instead.
+  const notice = page.getByRole('status').filter({ hasText: 'يعرض النموذج مسودة سابقة' });
+  await expectVisible(notice, `${label}: no notice that an earlier draft won over the link`);
+  await checkBasics(page, `${label}-draft`, 1366, 1);
+  await notice.getByRole('button', { name: 'استخدم بيانات الطلب', exact: true }).click();
+  if (await textbox(page, t.name).inputValue() !== 'عميل الوسيط (تجريبي)') throw new Error(`${label}: «استخدم بيانات الطلب» did not take the request's name`);
+  if (await notice.count()) throw new Error(`${label}: the notice stayed after taking the request's details`);
   await page.getByRole('radio', { name: 'مشروع تجريبي ب', exact: true }).click();
   await page.getByRole('button', { name: t.save, exact: true }).click();
   await page.waitForSelector('[data-destination="client"]', { timeout: 6000 });
   const [record] = await saves(page);
   if (record?.data?.client_name !== 'عميل الوسيط (تجريبي)' || record?.data?.phone_number !== '+966501234567') throw new Error(`${label}: saved ${JSON.stringify(record?.data)}`);
   await close(opened, label);
-  console.log(`ok ${label}: ?name=&phone= fill the boxes, a typed draft wins over the link, and the client saves with them`);
+  console.log(`ok ${label}: ?name=&phone= fill the boxes, a typed draft wins over the link and says so with «استخدم بيانات الطلب», and the client saves with them`);
 }
 
 async function checkClientMore(browser) {

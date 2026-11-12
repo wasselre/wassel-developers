@@ -68,7 +68,8 @@ describe('the words', () => {
   it('words a refusal, listing what blocks a state change', () => {
     expect(pmError(new Error('state_blocked: not_vacant,keys_not_returned'), false)).toBe(`This state cannot change yet. ${BLOCKERS.not_vacant?.[1]}, ${BLOCKERS.keys_not_returned?.[1]}`);
     expect(pmError(new Error('rent_off: Rent and owner money stay off'), true)).toContain('المحاسب');
-    expect(pmError(new Error('a message with no code'), false)).toBe('a message with no code');
+    expect(pmError(new Error('a message with no code'), false)).toBe('Could not reach the server. Nothing changed. Try again.');
+    expect(pmError(new TypeError('Failed to fetch'), true)).toBe('تعذّر الاتصال. بياناتك لم تتغير. حاول مرة أخرى.');
   });
 });
 

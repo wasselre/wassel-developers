@@ -221,7 +221,7 @@ const ERRORS: Words = {
   rent_rules_required: ['اكتب من اعتمد قواعد القيد ومتى قبل التشغيل.', 'Write who approved the posting rules, and when, before rent goes on.'],
   state_blocked: ['لا يمكن تغيير الحالة الآن.', 'This state cannot change yet.'],
   party_duplicate: ['يوجد شخص آخر بهذا الجوال أو رقم الهوية.', 'Another person has this phone or identity number.'],
-  ownership_over: ['مجموع الحصص في يوم واحد يتجاوز ١٠٠٪.', 'Shares on one day would add up to more than 100 percent.'],
+  ownership_over: ['مجموع الحصص في يوم واحد يتجاوز 100%.', 'Shares on one day would add up to more than 100 percent.'],
   agreement_overlap: ['اتفاقية أخرى تغطي إحدى هذه الوحدات.', 'Another agreement covers one of these units.'],
   agreement_no_terms: ['اعتمد الشروط التي تبدأ مع الاتفاقية أولاً.', 'Approve the terms that start with the agreement first.'],
   terms_backdated: ['الشروط الجديدة تبدأ اليوم أو بعده.', 'New terms start today or later.'],
@@ -294,7 +294,7 @@ const ERRORS: Words = {
   unit_in_use: ['على هذه الوحدة عقد.', 'This unit has a lease.'],
   state_value: ['حالة غير معروفة.', 'Unknown state.'],
   marketing_state: ['لا يمكن هذا التغيير في حالة التسويق الحالية.', 'This change is not possible in the unit\'s current marketing state.'],
-  ownership_share: ['الحصة أكبر من صفر وحتى ١٠٠٪.', 'The share is more than 0 and at most 100 percent.'],
+  ownership_share: ['الحصة أكبر من صفر وحتى 100%.', 'The share is more than 0 and at most 100 percent.'],
   ownership_not_found: ['هذه الملكية غير متاحة.', 'This ownership is not available.'],
   ownership_ended: ['انتهت هذه الملكية من قبل.', 'This ownership has already ended.'],
   file_not_found: ['ارفع الملف مرة أخرى.', 'Upload the file again.'],
@@ -332,9 +332,9 @@ const ERRORS: Words = {
   agreement_duplicate: ['لاتفاقية أخرى الرقم نفسه.', 'Another agreement has this number.'],
   agreement_unit_owner: ['سجّل مالك كل وحدة أولاً.', 'Record who owns every unit first.'],
   terms_fee_basis: ['اختر طريقة حساب الأتعاب.', 'Choose how the fee is worked out.'],
-  terms_fee_percent: ['الأتعاب من ٠ إلى ١٠٠٪.', 'The fee is 0 to 100 percent.'],
+  terms_fee_percent: ['الأتعاب من 0 إلى 100%.', 'The fee is 0 to 100 percent.'],
   terms_fee_fixed: ['اكتب الأتعاب الشهرية بالريال.', 'Write the monthly fee in SAR.'],
-  terms_vat: ['الضريبة من ٠ إلى ١٠٠٪.', 'VAT is 0 to 100 percent.'],
+  terms_vat: ['الضريبة من 0 إلى 100%.', 'VAT is 0 to 100 percent.'],
   terms_limits: ['اكتب المبالغ بالريال بخانتين عشريتين على الأكثر.', 'Write the amounts in SAR, with at most two decimals.'],
   terms_date: ['تبدأ الشروط داخل مدة الاتفاقية.', 'The terms must start within the agreement.'],
   terms_not_found: ['هذه الشروط غير متاحة.', 'These terms are not available.'],
@@ -343,8 +343,8 @@ const ERRORS: Words = {
   // Settings.
   settings_key: ['لا تُحفظ هنا إلا إعدادات إدارة الأملاك.', 'Only property settings can be saved.'],
   rules_switch: ['اختر نعم أو لا.', 'Choose yes or no.'],
-  rules_reminder_days: ['أيام التذكير حتى ستة أرقام صحيحة من ٠ إلى ٦٠.', 'Reminder days are up to six whole numbers from 0 to 60.'],
-  rules_notice_days: ['أيام الإشعار من ٠ إلى ٣٦٥.', 'Notice days are 0 to 365.'],
+  rules_reminder_days: ['أيام التذكير حتى ستة أرقام صحيحة من 0 إلى 60.', 'Reminder days are up to six whole numbers from 0 to 60.'],
+  rules_notice_days: ['أيام الإشعار من 0 إلى 365.', 'Notice days are 0 to 365.'],
   // Deposits.
   lease_not_found: ['هذا العقد غير متاح.', 'This lease is not available.'],
   move_out_open: ['يُسوّى التأمين بعد تسجيل خروج المستأجر.', 'The deposit is settled after the move-out.'],
@@ -362,7 +362,7 @@ const ERRORS: Words = {
   contractor_not_linked: ['اربط المقاول بقائمة الموردين المشتركة أولاً (صفحة الأشخاص). يربطه من يدير أشخاص الأملاك ويرى قائمة الموردين في المشتريات أو المالية.',
     'Link the contractor to the shared supplier list first (People page). Someone who manages Property\'s people and sees the supplier list in Procurement or Finance links it.'],
   handoff_not_found: ['هذه الإحالة غير متاحة.', 'This handoff is not available.'],
-  vat_rate: ['نسبة الضريبة من ٠ إلى ١٠٠٪.', 'The VAT rate is 0 to 100 percent.'],
+  vat_rate: ['نسبة الضريبة من 0 إلى 100%.', 'The VAT rate is 0 to 100 percent.'],
   shared_party_not_found: ['اختر جهة نشطة من القائمة المشتركة.', 'Choose an active party on the shared list.'],
   not_warranty: ['اجعل تكلفة الطلب على الضمان أولاً.', 'Set the cost to the warranty first.'],
   warranty_fields: ['أكمل بيانات مطالبة الضمان.', 'Complete the warranty claim.'],
@@ -422,13 +422,17 @@ export function word(words: Words, code: string | null | undefined, isAr: boolea
 }
 
 /** A database refusal in the person's words; codes after the colon (blockers, missing items) are named too. */
+/** What any refusal without its own words says: what went wrong, what is safe, what to do. */
+export const UNKNOWN_ERROR: [string, string] = ['تعذّر الاتصال. بياناتك لم تتغير. حاول مرة أخرى.', 'Could not reach the server. Nothing changed. Try again.'];
+
 export function pmError(e: unknown, isAr: boolean): string {
   const raw = e instanceof Error ? e.message : String(e);
   const code = raw.split(':')[0]?.trim() ?? '';
   const rest = raw.slice(raw.indexOf(':') + 1).trim();
   const known = ERRORS[code];
   // A handoff or party refusal from the shared groundwork has its words there.
-  if (!known) return GROUNDWORK_ERRORS[code] ? groundworkError(e, isAr) : raw;
+  // Anything without words of its own (a lost connection, an unexpected refusal) is never shown raw (W4, W5).
+  if (!known) return GROUNDWORK_ERRORS[code] ? groundworkError(e, isAr) : UNKNOWN_ERROR[isAr ? 0 : 1];
   const detail = ERROR_DETAILS[code]?.[rest];
   if (detail) return detail[isAr ? 0 : 1];
   if (code === 'state_blocked') return `${known[isAr ? 0 : 1]} ${rest.split(',').map((b) => word(BLOCKERS, b, isAr)).join(isAr ? '، ' : ', ')}`;

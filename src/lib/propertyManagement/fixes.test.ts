@@ -81,7 +81,7 @@ describe('property management fixes: words', () => {
     expect(pmError(new Error('charge_over: The charge is more than the repair was billed (150.00)'), false)).toContain('(billed 150.00 SAR)');
     // A handoff refusal from the shared groundwork is worded there, not shown raw.
     expect(pmError(new Error('evidence_by_sender: The sender cannot record evidence'), true)).toMatch(/[؀-ۿ]/);
-    expect(pmError(new Error('something_else: raw'), false)).toBe('something_else: raw');
+    expect(pmError(new Error('something_else: raw'), false)).toBe('Could not reach the server. Nothing changed. Try again.');
     // Actions logged through an expression, which the scan above cannot read.
     for (const action of ['sent_for_buying', 'sent_to_finance', 'warranty_accepted', 'warranty_refused', 'shared_party_linked', 'shared_party_unlinked']) {
       expect(word(HISTORY_ACTIONS, action, true), action).toMatch(/[؀-ۿ]/);

@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { Pencil, Trash2, ArrowUpDown, Check, X, Link2, ExternalLink } from 'lucide-react';
 import DynamicCell from './DynamicCell';
+import DynamicField from './DynamicField';
 import PhoneInput from './PhoneInput';
 import RangeField from './RangeField';
 import LookupCombobox from './LookupCombobox';
 import { lookupFilterPredicate, lookupFilterDefaults } from '@/lib/lookupFilter';
 import LocationCascadeField from './LocationCascadeField';
-import DropdownSelect from './DropdownSelect';
 import MultiSelect from './MultiSelect';
 import {
   ImageFieldInput,
@@ -243,7 +243,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
       setRowError(null);
     } catch (error) {
       console.error('[TableView] inline save failed', error);
-      setRowError({ id: record.id, message: isAr ? 'تعذّر الاتصال بالخادم؛ لم يُحفظ التعديل.' : 'Could not reach the server; the change was not saved.' });
+      setRowError({ id: record.id, message: isAr ? 'لم يُحفظ التعديل، وما زال هنا. أعد المحاولة.' : 'The change was not saved and is still here. Try again.' });
     } finally {
       setSavingId(null);
     }
@@ -333,7 +333,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
           <tr>
             {selectionEnabled && (
               <th>
-                <span className="records-tick">
+                <label className="records-tick">
                   <input
                     ref={headerCheckboxRef}
                     type="checkbox"
@@ -341,7 +341,7 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
                     onChange={onToggleSelectAll}
                     aria-label={isAr ? (allSelected ? 'إلغاء تحديد الكل في الصفحة' : 'تحديد الكل في الصفحة') : (allSelected ? 'Deselect all on this page' : 'Select all on this page')}
                   />
-                </span>
+                </label>
               </th>
             )}
             {rowBadge && <th><span className="sr-only">{isAr ? 'الإعلانات' : 'Listings'}</span></th>}
@@ -396,14 +396,14 @@ export default function TableView({ model, records, onRowClick, onDelete, view, 
               >
                 {selectionEnabled && (
                   <td onClick={(e) => e.stopPropagation()}>
-                    <span className="records-tick">
+                    <label className="records-tick">
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => onToggleSelect!(record.id)}
                         aria-label={isAr ? `تحديد ${rowName(record)}` : `Select ${rowName(record)}`}
                       />
-                    </span>
+                    </label>
                   </td>
                 )}
                 {rowBadge && (
@@ -608,7 +608,7 @@ function InlineInput({
         <div onClick={(e) => e.stopPropagation()} className="min-w-56">
           <DateTimePicker
             label={fieldLabel}
-            value={typeof value === 'string' ? value : ''}
+            value={typeof value === 'string' ? (/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00` : value) : ''}
             onChange={(next) => onChange(next)}
             allowPast
             clearable
@@ -632,21 +632,15 @@ function InlineInput({
         </span>
       );
 
-    case 'dropdown': {
+    case 'dropdown':
+    case 'multiselect':
+      // The same pieces as the form (UI-REC-4): up to seven choices as buttons with «إضافة خيار», more in a picker.
       return (
-        <div onClick={(e) => e.stopPropagation()} className="min-w-36">
-          <DropdownSelect
-            options={field.options ?? []}
-            groups={field.option_groups}
-            value={(value as string) ?? undefined}
-            onChange={onChange}
-            compact
-          />
+        <div onClick={(e) => e.stopPropagation()} className="min-w-56">
+          <DynamicField field={field} value={value} onChange={onChange} compact modelId={modelId} recordId={recordId} />
         </div>
       );
-    }
 
-    case 'multiselect':
     case 'section_selector': {
       const selected = Array.isArray(value) ? (value as string[]) : [];
       return (

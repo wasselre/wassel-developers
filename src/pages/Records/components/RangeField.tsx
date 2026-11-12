@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { TextField } from '@/components/ui/standard/Field';
 import { SearchPicker, type SearchOption } from '@/components/ui/standard/SearchPicker';
@@ -28,7 +27,7 @@ function toRange(value: unknown): RangeValue {
 }
 
 /**
- * A number with thousands separators. Latin digits in both languages (B6.1); Arabic keeps the Arabic separator.
+ * A number with thousands separators. Latin digits (0-9) and the comma separator in both languages (B6.1).
  * `isAr` is kept for the callers (Excel export, Chats, the Builder) that pass it.
  */
 export function formatNumberWithCommas(n: number | undefined, isAr: boolean): string {
@@ -54,7 +53,6 @@ export function parseFormattedNumber(raw: string): number | undefined {
 }
 
 export default function RangeField({ field, value, onChange }: RangeFieldProps) {
-  const { t } = useTranslation();
   const { language } = useAppStore();
   const isAr = language === 'ar';
 
@@ -77,8 +75,10 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
   const maxDisplay = maxDraft !== null ? maxDraft : formatNumberWithCommas(current.max, isAr);
 
   const label = isAr ? field.label_ar : field.label_en;
-  const minLabel = `${t('fields.range_min')}${label ? ` — ${label}` : ''}`;
-  const maxLabel = `${t('fields.range_max')}${label ? ` — ${label}` : ''}`;
+  // UI-REC-1: short words inside the boxes; the field's own title is above them, and the group carries it for
+  // screen readers.
+  const minLabel = isAr ? 'من' : 'Min';
+  const maxLabel = isAr ? 'إلى' : 'Max';
 
   // When the field carries an option list, min/max are two pickers instead of free number boxes. Option values are
   // numeric strings, so the stored value stays {min,max} numeric — every downstream reader (v_* views, sort/search,
@@ -109,7 +109,7 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
       );
     };
     return (
-      <div className="records-range">
+      <div className="records-range" role="group" aria-label={label}>
         {renderPicker('min')}
         <span className="records-range__dash" aria-hidden="true">—</span>
         {renderPicker('max')}
@@ -118,7 +118,7 @@ export default function RangeField({ field, value, onChange }: RangeFieldProps) 
   }
 
   return (
-    <div className="records-range">
+    <div className="records-range" role="group" aria-label={label}>
       <TextField
         label={minLabel}
         value={minDisplay}

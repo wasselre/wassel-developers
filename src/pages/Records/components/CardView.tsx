@@ -2,8 +2,13 @@ import { rowById } from '@/lib/records/largeCollections';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
-import Badge from '@/components/ui/Badge';
+import { Button } from '@/components/ui/standard/Button';
+import { StatusChip } from '@/components/ui/standard/Chips';
+import { formatDate, normalizeDateValue, toDateValue } from '@/components/ui/standard/dates';
+import { money } from '@/components/ui/standard/format';
+import { Num } from '@/components/ui/standard/Num';
 import DynamicCell from './DynamicCell';
+import '../records.css';
 import { resolveMirror, resolveLookupDisplayValue } from '@/lib/mirrorResolver';
 import { collectViewFields, readExpandedValue, type ExpandedField } from '@/lib/sectionMirrorExpand';
 import { resolveFieldDisplay as resolveTranslatedText, useFieldDisplayVersion } from '@/lib/recordTranslation/resolver';
@@ -73,15 +78,14 @@ function formatScalar(field: ModelField, value: unknown, isAr: boolean, entityId
     return opt ? (isAr ? opt.label_ar : opt.label_en) : String(value);
   }
   if (field.type === 'currency') {
+    // B6.2: money with «ريال», Latin digits.
     const n = Number(value);
-    if (!isNaN(n)) return `${n.toLocaleString(isAr ? 'ar-SA' : 'en-SA')} ${isAr ? 'ر.س' : 'SAR'}`;
+    if (Number.isFinite(n)) return money(n, isAr ? 'ar' : 'en');
   }
   if (field.type === 'date' || field.type === 'datetime') {
-    try {
-      return new Date(String(value)).toLocaleDateString(isAr ? 'ar-SA' : 'en-GB');
-    } catch {
-      return String(value);
-    }
+    // The standard's Riyadh calendar day, Latin digits (B6.1).
+    const day = normalizeDateValue(String(value));
+    return day ? formatDate(day, new Date(), isAr ? 'ar' : 'en') : String(value);
   }
   if (field.type === 'multi_link') {
     const links = Array.isArray(value)
@@ -204,108 +208,85 @@ export default function CardView({ model, records, onCardClick, selectedIds, onT
 
   if (records.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-charcoal/30">
-        <p className="text-lg font-bold mb-2">
-          {isAr ? 'لا توجد سجلات بعد' : 'No records yet'}
-        </p>
+      <div className="records-panel" style={{ marginBlockStart: 0 }}>
+        <p className="records-note">{isAr ? 'لا توجد سجلات بعد' : 'No records yet'}</p>
       </div>
     );
   }
 
   return (
-    <div>
+    <div className="flex flex-col gap-3">
       {selectionEnabled && (
-        <div className="flex items-center mb-3">
-          <button
-            onClick={onToggleSelectAll}
-            className="text-sm font-bold text-copper hover:text-terracotta transition-colors"
-          >
+        <div>
+          <Button tone="quiet" onClick={onToggleSelectAll}>
             {allSelected ? t('records.deselect_all') : t('records.select_all')}
-          </button>
+          </Button>
         </div>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="records-record-cards">
       {records.map((record) => {
         const badgeOption = badgeEf ? badgeOptionForExpanded(badgeEf, record, allRecords, models, model) : null;
-        const stripColor = badgeOption?.color ?? model.color;
         const isSelected = selectionEnabled && selectedIds!.has(record.id);
+        const title = titleEf
+          ? displayExpandedField(titleEf, record, allRecords, models, model, isAr)
+          : `#${record.id.slice(0, 8)}`;
+        let created = '';
+        try { created = formatDate(toDateValue(new Date(record.created_at)), new Date(), isAr ? 'ar' : 'en'); } catch { created = ''; }
 
         return (
-          <div
-            key={record.id}
-            className={`record-card relative ${isSelected ? 'ring-2 ring-copper' : ''}`}
-            onClick={() => onCardClick(record)}
-          >
-            {selectionEnabled && (
-              <label
-                className="absolute top-2 inset-e-2 z-10 bg-white/90 rounded-sm p-1 shadow-xs cursor-pointer"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <input
-                  type="checkbox"
-                  checked={isSelected}
-                  onChange={() => onToggleSelect!(record.id)}
-                  className="w-4 h-4 rounded-sm border-sand text-copper focus:ring-copper/30 cursor-pointer block"
-                />
-              </label>
-            )}
-            {/* Color strip */}
-            <div className="h-1" style={{ backgroundColor: stripColor }} />
-
-            <div className="p-4">
-              {/* Badge */}
-              {badgeOption && (
-                <div className="mb-2">
-                  <Badge
-                    label={isAr ? badgeOption.label_ar : badgeOption.label_en}
-                    color={badgeOption.color}
+          <article key={record.id} className="records-record-card" data-selected={isSelected || undefined} data-record-card={record.id}>
+            <div className="records-record-card__top">
+              {/* UI-REC-3: a status chip says the state (no coloured stripe). */}
+              {badgeOption ? (
+                <StatusChip tone="quiet">
+                  <span className="records-tools" style={{ gap: 6 }}>
+                    {badgeOption.color && <span className="records-dot" style={{ backgroundColor: badgeOption.color }} aria-hidden="true" />}
+                    {isAr ? badgeOption.label_ar : badgeOption.label_en}
+                  </span>
+                </StatusChip>
+              ) : <span />}
+              {selectionEnabled && (
+                <label className="records-tick records-tick--label" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onChange={() => onToggleSelect!(record.id)}
+                    aria-label={isAr ? `تحديد ${title}` : `Select ${title}`}
                   />
-                </div>
+                </label>
               )}
-
-              {/* Title */}
-              <div className="text-base font-bold text-charcoal mb-0.5">
-                {titleEf
-                  ? displayExpandedField(titleEf, record, allRecords, models, model, isAr)
-                  : `#${record.id.slice(0, 8)}`}
-              </div>
-
-              {/* Subtitle */}
-              {subtitleEf && (
-                <div className="text-sm text-charcoal/50">
-                  {displayExpandedField(subtitleEf, record, allRecords, models, model, isAr)}
-                </div>
-              )}
-
-              {/* Additional fields */}
-              {shownEfs.length > 0 && (
-                <>
-                  <hr className="my-3 border-sand/40" />
-                  <div className="space-y-1.5">
-                    {shownEfs.map((ef) => (
-                      <div key={ef.id} className="flex justify-between text-sm">
-                        <span className="text-charcoal/50">
-                          {isAr ? ef.field.label_ar : ef.field.label_en}
-                        </span>
-                        <DynamicCell
-                          field={ef.field}
-                          value={readExpandedValue(ef, record, allRecords, model, models)}
-                          allRecords={allRecords}
-                          recordData={record.data}
-                          recordId={record.id}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {/* Date */}
-              <div className="mt-3 text-xs text-charcoal/30">
-                {new Date(record.created_at).toLocaleDateString(isAr ? 'ar-SA' : 'en-GB')}
-              </div>
             </div>
-          </div>
+
+            <button type="button" className="records-record-card__open" data-record-open={record.id} onClick={() => onCardClick(record)}>
+              <span className="records-record-card__title">{title}</span>
+              {subtitleEf && (
+                <span className="records-record-card__subtitle">
+                  {displayExpandedField(subtitleEf, record, allRecords, models, model, isAr)}
+                </span>
+              )}
+            </button>
+
+            {shownEfs.length > 0 && (
+              <dl className="records-record-card__facts">
+                {shownEfs.map((ef) => (
+                  <div key={ef.id}>
+                    <dt>{isAr ? ef.field.label_ar : ef.field.label_en}</dt>
+                    <dd>
+                      <DynamicCell
+                        field={ef.field}
+                        value={readExpandedValue(ef, record, allRecords, model, models)}
+                        allRecords={allRecords}
+                        recordData={record.data}
+                        recordId={record.id}
+                      />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+
+            {created && <Num className="records-record-card__date">{created}</Num>}
+          </article>
         );
       })}
       </div>

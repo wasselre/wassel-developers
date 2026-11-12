@@ -3,7 +3,7 @@ import { useState, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
-import { Plus, Trash2, Download, Upload, Pencil, FileDown, Star, Users, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Trash2, Download, Upload, Pencil, FileDown, Star, Users, X, ChevronLeft, ChevronRight, Ellipsis } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { ChoiceButtons } from '@/components/ui/standard/ChoiceButtons';
 import { ConfirmAction } from '@/components/ui/standard/ConfirmAction';
@@ -228,9 +228,11 @@ export default function RecordListPage() {
   };
 
   const storedView = modelName ? appLocalStorage.getItem(`view_mode_${modelName}`) : null;
+  // UI-REC-3: a phone opens cards (P10.1) unless the person chose a view for this model.
   const [viewMode, setViewMode] = useState<'table' | 'cards' | 'maps'>(
-    (storedView as 'table' | 'cards' | 'maps') ?? 'table',
+    (storedView as 'table' | 'cards' | 'maps') ?? (narrow ? 'cards' : 'table'),
   );
+  const [moreOpen, setMoreOpen] = useState(false);
   // The search and its scope are kept on this history entry: Back from a record finds them as they were (C1).
   const [search, setSearch] = useKeptState<string>(`records-search-${modelName ?? ''}`, '');
   const [searchField, setSearchField] = useKeptState<string>(`records-scope-${modelName ?? ''}`, ALL_FIELDS); // 'all' or an expanded field id
@@ -639,8 +641,8 @@ export default function RecordListPage() {
     ? <Button icon={<Plus />} fullWidth={narrow} onClick={openNew}>{t('records.new_record')}</Button>
     : null;
 
-  const tools = (perms.has('export') || perms.has('import')) && (
-    <div className="records-tools">
+  const toolButtons = (perms.has('export') || perms.has('import')) && (
+    <div className="records-tools" id="records-more-tools">
       {perms.has('export') && (
         <Button
           tone="quiet"
@@ -671,6 +673,17 @@ export default function RecordListPage() {
       )}
     </div>
   );
+  // On a phone, Export / Template / Import wait under one «المزيد».
+  const tools = toolButtons && (narrow ? (
+    <div className="flex flex-col gap-2">
+      <div>
+        <Button tone="quiet" icon={<Ellipsis />} aria-expanded={moreOpen} aria-controls="records-more-tools" onClick={() => setMoreOpen((open) => !open)}>
+          {isAr ? 'المزيد' : 'More'}
+        </Button>
+      </div>
+      {moreOpen && toolButtons}
+    </div>
+  ) : toolButtons);
 
   const viewModeToggle = (
     <div className="flex flex-col gap-2">
@@ -722,7 +735,7 @@ export default function RecordListPage() {
               addToast(t('toast.saved'), 'success');
             }}
           />
-          <IconButton tone="danger" label={words.deleteView} icon={<Trash2 />} onClick={() => setDeletingView(activeView)} />
+          <IconButton label={words.deleteView} icon={<Trash2 />} onClick={() => setDeletingView(activeView)} />
         </>
       )}
     </div>
@@ -793,7 +806,7 @@ export default function RecordListPage() {
             <Button tone="secondary" icon={<Pencil />} onClick={() => setBulkEditOpen(true)}>{t('records.bulk_edit')}</Button>
           )}
           {perms.has('delete') && (
-            <Button tone="danger" icon={<Trash2 />} onClick={() => setBulkDeleteOpen(true)}>{t('records.bulk_delete')}</Button>
+            <Button tone="secondary" icon={<Trash2 />} onClick={() => setBulkDeleteOpen(true)}>{t('records.bulk_delete')}</Button>
           )}
         </div>
       </div>

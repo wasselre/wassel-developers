@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/appStore';
 import { Button, IconButton } from '@/components/ui/standard/Button';
 import { DatePicker } from '@/components/ui/standard/DatePicker';
 import { SearchPicker } from '@/components/ui/standard/SearchPicker';
+import { useNarrowScreen } from '@/components/ui/standard/responsive';
 import '../records.css';
 import type { ModelField, TableColumn } from '@/types';
 import { evaluateFormula, isFormulaErrorValue } from '@/lib/formulaEngine';
@@ -26,6 +27,7 @@ export default function TableField({
   onChange: (next: Row[]) => void;
 }) {
   const isAr = useAppStore((s) => s.language === 'ar');
+  const narrow = useNarrowScreen();
   const columns: TableColumn[] = field.table_columns ?? [];
   const rows: Row[] = useMemo(() => (Array.isArray(value) ? (value as Row[]) : []), [value]);
   const maxRows = field.table_max_rows ?? 0;
@@ -58,6 +60,53 @@ export default function TableField({
     onChange(rows.map((r, i) => (i === idx ? { ...r, [slug]: cellValue } : r)));
   };
 
+  const foot = (
+    <div className="records-subtable__foot">
+      <Button tone="quiet" type="button" icon={<Plus />} onClick={addRow} disabled={atLimit}
+        disabledReason={atLimit ? (isAr ? 'وصل الجدول إلى أقصى عدد من الصفوف' : 'The table has its most rows') : undefined}>
+        {isAr ? 'إضافة صف' : 'Add row'}
+      </Button>
+      <span>
+        {rows.length}
+        {maxRows > 0 ? ` / ${maxRows}` : ''} {isAr ? 'صف' : 'rows'}
+      </span>
+    </div>
+  );
+
+  // UI-REC-2: on a phone each row is a card of stacked fields, with its delete inside the card (no sideways table).
+  if (narrow) {
+    return (
+      <div className="records-subtable">
+        {rows.length === 0 && (
+          <p className="records-subtable__empty">{isAr ? 'لا توجد صفوف — اضغط «إضافة صف»' : 'No rows — press «Add row»'}</p>
+        )}
+        {rows.map((row, idx) => (
+          <div key={typeof row._row_id === 'string' ? row._row_id : idx} className="records-row-card" role="group" aria-label={`${isAr ? 'صف' : 'Row'} ${idx + 1}`}>
+            <div className="records-tools" style={{ justifyContent: 'space-between' }}>
+              <span className="records-card__label">{isAr ? `صف ${idx + 1}` : `Row ${idx + 1}`}</span>
+              <IconButton label={isAr ? `حذف الصف ${idx + 1}` : `Delete row ${idx + 1}`} icon={<Trash2 />} onClick={() => deleteRow(idx)} />
+            </div>
+            {columns.map((col) => {
+              const colLabel = (isAr ? col.label_ar : col.label_en) || col.name;
+              const labelled = col.type === 'date' || col.type === 'dropdown';
+              return (
+                <div key={col.id} className="records-row-card__field">
+                  {!labelled && (
+                    <span className="records-label" aria-hidden="true">
+                      {colLabel}{col.required && <span className="records-label__required"> *</span>}
+                    </span>
+                  )}
+                  <CellInput column={col} value={row[col.name]} row={row} onChange={(v) => updateCell(idx, col.name, v)} isAr={isAr} label={colLabel} />
+                </div>
+              );
+            })}
+          </div>
+        ))}
+        {foot}
+      </div>
+    );
+  }
+
   return (
     <div className="records-subtable">
       <div className="records-subtable__scroll">
@@ -82,7 +131,7 @@ export default function TableField({
               </tr>
             )}
             {rows.map((row, idx) => (
-              <tr key={typeof row._row_id === 'string' ? row._row_id : idx}>
+              <tr key={typeof row._row_id === 'string' ? row._row_id : idx} role="group" aria-label={`${isAr ? 'صف' : 'Row'} ${idx + 1}`}>
                 {columns.map((col) => (
                   <td key={col.id}>
                     <CellInput
@@ -91,13 +140,12 @@ export default function TableField({
                       row={row}
                       onChange={(v) => updateCell(idx, col.name, v)}
                       isAr={isAr}
-                      label={`${isAr ? col.label_ar : col.label_en} — ${isAr ? 'صف' : 'row'} ${idx + 1}`}
+                      label={(isAr ? col.label_ar : col.label_en) || col.name}
                     />
                   </td>
                 ))}
                 <td>
                   <IconButton
-                    tone="danger"
                     label={isAr ? `حذف الصف ${idx + 1}` : `Delete row ${idx + 1}`}
                     icon={<Trash2 />}
                     onClick={() => deleteRow(idx)}
@@ -108,16 +156,7 @@ export default function TableField({
           </tbody>
         </table>
       </div>
-      <div className="records-subtable__foot">
-        <Button tone="quiet" type="button" icon={<Plus />} onClick={addRow} disabled={atLimit}
-          disabledReason={atLimit ? (isAr ? 'وصل الجدول إلى أقصى عدد من الصفوف' : 'The table has its most rows') : undefined}>
-          {isAr ? 'إضافة صف' : 'Add row'}
-        </Button>
-        <span>
-          {rows.length}
-          {maxRows > 0 ? ` / ${maxRows}` : ''} {isAr ? 'صف' : 'rows'}
-        </span>
-      </div>
+      {foot}
     </div>
   );
 }
@@ -366,7 +405,7 @@ function formatTableFormulaValue(
   if (outputType === 'currency') {
     const code = (column.formula_currency ?? 'SAR').trim() || 'SAR';
     if (code.toUpperCase() === 'SAR') {
-      return `${body} ${locale.startsWith('ar') ? 'ر.س' : 'SAR'}`;
+      return `${body} ${locale.startsWith('ar') ? 'ريال' : 'SAR'}`;
     }
     return `${body} ${code}`;
   }

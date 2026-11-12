@@ -79,10 +79,23 @@ describe('DynamicField maps every field type to the standard pieces', () => {
     expect(html('phone')).toContain('standard-phone-field');
     expect(html('date')).toContain('standard-date-picker');
     expect(html('checkbox')).toContain('role="switch"');
-    expect(html('dropdown')).toContain('data-picker-trigger');
+    // UI-REC-4: up to seven choices are buttons with «إضافة خيار».
+    expect(html('dropdown')).toContain('role="radiogroup"');
+    expect(html('dropdown')).toContain('إضافة خيار');
+    expect(html('multiselect')).toContain('aria-pressed');
     expect(html('assignee')).toContain('data-picker-trigger');
-    // Money keeps its current input (wave rule 5).
-    expect(html('currency')).toContain('type="number"');
+    // BW-3: money reads typed Arabic-Indic digits through the number box, with «ريال».
+    expect(html('currency')).toContain('inputMode="decimal"');
+    expect(html('currency')).toContain('ريال');
+  });
+});
+
+describe('long or grouped choices', () => {
+  it('more than seven options stay a search picker', () => {
+    setup();
+    const options = Array.from({ length: 9 }, (_, i) => ({ id: `o${i}`, value: `v${i}`, label_ar: `خيار ${i}`, label_en: `Choice ${i}` }));
+    const field = { id: 'd', name: 'd', type: 'dropdown', label_ar: 'مدينة', label_en: 'City', required: false, order: 1, section_id: 's', width: 'half', show_in_table: false, options } as unknown as ModelField;
+    expect(renderToStaticMarkup(<DynamicField field={field} value="v1" onChange={() => undefined} />)).toContain('data-picker-trigger');
   });
 });
 

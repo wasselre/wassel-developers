@@ -94,7 +94,7 @@ async function checkBasics(page, label, width, expectedMain) {
   const mainCount = await page.locator('button[data-tone="main"]:visible').count();
   if (mainCount !== expectedMain) throw new Error(`${label}: one-main-button found ${mainCount}, expected ${expectedMain}`);
   const phone = isPhone(width);
-  const controls = await page.locator('button, a[href], label.standard-file-input').evaluateAll((elements) => elements.flatMap((element) => {
+  const controls = await page.locator('button, a[href], label.standard-file-input, label:has(> input[type="checkbox"]), input[type="checkbox"]:not(label > input)').evaluateAll((elements) => elements.flatMap((element) => {
     const style = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
     if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
@@ -173,6 +173,13 @@ async function checkBasics(page, label, width, expectedMain) {
 }
 
 
+/** Shows the list as a table or as cards (the choice is kept per model, as a person's would be). */
+async function showAs(page, mode) {
+  const choice = page.getByRole('radio', { name: mode, exact: true });
+  if (await choice.getAttribute('aria-checked') !== 'true') await choice.click();
+  await page.locator(mode === 'جدول' || mode === 'Table' ? '[data-record-row]' : '[data-record-card]').first().waitFor({ state: 'visible' });
+}
+
 const visibleMain = async (page) => (await page.locator('button[data-tone="main"]:visible').first().textContent()).trim();
 const path = (page) => decodeURIComponent(new URL(page.url()).pathname.replace(PREVIEW, ''));
 const listShown = (page) => page.locator('[data-model="sample_listings"]').waitFor({ state: 'visible' });
@@ -190,9 +197,22 @@ async function checkList(page, origin, width, lang) {
   if (!title.startsWith(ar ? 'عقارات تجريبية' : 'Sample properties') || !title.includes('60')) throw new Error(`${label}: title «${title}»`);
   if (await visibleMain(page) !== (ar ? 'سجل جديد' : 'New Record')) throw new Error(`${label}: the main button is «${await visibleMain(page)}»`);
   if (isPhone(width) && !await page.locator('.standard-frame__phone-action button[data-tone="main"]').count()) throw new Error(`${label}: «سجل جديد» is not in the phone's bottom bar`);
-  if (await page.locator('[data-record-row]').count() !== 25) throw new Error(`${label}: the first page does not show 25 rows`);
+  // UI-REC-3: a phone opens cards, a computer a table; each shows the first 25.
+  const unit = isPhone(width) ? '[data-record-card]' : '[data-record-row]';
+  if (await page.locator(unit).count() !== 25) throw new Error(`${label}: the first page does not show 25 ${isPhone(width) ? 'cards' : 'rows'}`);
   const basics = await checkBasics(page, label, width, 1);
-  console.log(`ok ${label}: title with count, «${ar ? 'سجل جديد' : 'New Record'}» ${isPhone(width) ? 'in the bottom bar' : 'in the title row'}, 25 rows, ${basics}`);
+  if (isPhone(width)) {
+    // The cards are on the standard: Latin dates (checked in basics), a status chip, no coloured stripe, a 44 px tick.
+    if (!await page.locator('[data-record-card] .standard-status-chip').count()) throw new Error(`${label}: cards have no status chip`);
+    const tick = await page.locator('[data-record-card] label.records-tick').first().boundingBox();
+    if (!tick || tick.width < 44 || tick.height < 44) throw new Error(`${label}: the card's selection is ${tick?.width}x${tick?.height}`);
+    if (ar && !(await page.locator('[data-record-card]').first().textContent()).match(/\d/)) throw new Error(`${label}: the card shows no date`);
+    // A person can still choose the table; tap targets hold there too.
+    await showAs(page, ar ? 'جدول' : 'Table');
+    await checkBasics(page, `${label}-table`, width, 1);
+    await showAs(page, ar ? 'بطاقات' : 'Cards');
+  }
+  console.log(`ok ${label}: title with count, «${ar ? 'سجل جديد' : 'New Record'}» ${isPhone(width) ? 'in the bottom bar, cards by default (chip, 44 px tick, Latin date), table on request' : 'in the title row, 25 rows'}, ${basics}`);
 }
 
 /** C1/C2: search kept by the browser's Back, focus on the title then back on the row; a save returns to the list. */
@@ -201,7 +221,7 @@ async function checkOpenAndBack(page, origin, width) {
   await open(page, origin, width);
   await listShown(page);
   await page.getByRole('searchbox', { name: 'بحث في السجلات', exact: true }).fill('TEST-007');
-  await page.waitForFunction(() => document.querySelectorAll('[data-record-row]').length === 1);
+  await page.waitForFunction(() => document.querySelectorAll('[data-record-open]').length === 1);
   await page.locator(`[data-record-open="${RECORD(7)}"]`).click();
   await formShown(page);
   if (!await page.evaluate(() => document.activeElement?.matches('[data-record-form] .standard-page-top h1'))) throw new Error(`${label}: focus is not on the record's title`);
@@ -215,6 +235,27 @@ async function checkOpenAndBack(page, origin, width) {
   // Computed fields (the number, the formula) are read-only boxes with their stored value.
   if (!await page.locator('.records-readonly', { hasText: 'TEST-007' }).count()) throw new Error(`${label}: the record number is not shown read-only`);
   if (!await page.locator('[data-field-type="phone"] .standard-phone-field').count()) throw new Error(`${label}: phone is not the standard phone box`);
+  // UI-REC-4: three statuses are buttons with «إضافة خيار»; nine cities stay a search picker.
+  if (!await page.locator('[data-field-type="dropdown"] [role="radiogroup"]').count()) throw new Error(`${label}: a short dropdown is not buttons`);
+  if (!await page.locator('[data-field-type="dropdown"]').getByRole('button', { name: 'إضافة خيار' }).count()) throw new Error(`${label}: no «إضافة خيار»`);
+  if (!await page.locator('[data-field-type="dropdown"] [data-picker-trigger]').count()) throw new Error(`${label}: a long dropdown is not a search picker`);
+  if (!await page.locator('[data-field-type="multiselect"] [role="group"] [aria-pressed]').count()) throw new Error(`${label}: a short multi-choice is not buttons`);
+  // UI-REC-1: the range boxes say «من» / «إلى» on one line.
+  for (const box of await page.locator('.records-range label').all()) {
+    const h = await box.evaluate((el) => el.getBoundingClientRect().height);
+    if (h > 26) throw new Error(`${label}: a range label wraps (${h}px)`);
+  }
+  // UI-REC-2: on a phone the table field is cards, no sideways table.
+  if (isPhone(width)) {
+    await page.locator('[data-field-type="table"]').getByRole('button', { name: 'إضافة صف' }).click();
+    if (!await page.locator('[data-field-type="table"] .records-row-card').count() || await page.locator('[data-field-type="table"] table').count()) {
+      throw new Error(`${label}: the table field is not cards on a phone`);
+    }
+  }
+  // BW-3: the money box reads Arabic-Indic digits.
+  const price = page.getByRole('textbox', { name: /السعر/ });
+  await price.fill('\u0669\u0660\u0660\u0660\u0660\u0660');
+  if (await price.inputValue() === '') throw new Error(`${label}: the money box dropped Arabic-Indic digits`);
   if (!await page.locator('[data-field-type="checkbox"] [role="switch"]').count()) throw new Error(`${label}: yes/no is not the standard switch`);
   if (!await page.locator('[data-field-type="date"] .standard-date-picker').count()) throw new Error(`${label}: date is not the standard picker`);
   // C1: the browser's Back returns to the list with its search; C2: focus on the row's open button.
@@ -259,6 +300,7 @@ async function checkRefusals(page, origin, width) {
   // A refused inline save keeps the edit open and says why (it used to say «تم الحفظ»).
   await open(page, origin, width, '?save=refuse');
   await listShown(page);
+  await showAs(page, 'جدول');
   await page.locator(`[data-record-row="${RECORD(2)}"] td`).nth(1).click();
   await page.locator(`[data-record-row="${RECORD(2)}"][data-editing]`).waitFor({ state: 'visible' });
   await page.locator(`[data-record-row="${RECORD(2)}"]`).getByRole('button', { name: /حفظ تعديل/ }).click();
@@ -271,6 +313,7 @@ async function checkDeleteAndViews(page, origin, width) {
   const label = `records-delete-${width}`;
   await open(page, origin, width);
   await listShown(page);
+  await showAs(page, 'جدول');
   await page.locator(`[data-record-row="${RECORD(3)}"]`).getByRole('button', { name: /^حذف / }).click();
   const confirm = page.getByRole('dialog', { name: 'حذف السجل' });
   await confirm.waitFor({ state: 'visible' });
@@ -302,9 +345,10 @@ async function checkPanels(page, origin, width) {
   await formShown(page);
   const files = page.locator('section.records-panel', { hasText: 'مخطط تجريبي' });
   await files.waitFor({ state: 'visible' });
-  await files.getByRole('button', { name: /^فك/ }).first().click().catch(async () => {
-    await files.locator('button[data-tone="danger"]').first().click();
-  });
+  // UI-REC-6: unlinking is a quiet button; the red one is only inside the confirmation.
+  const unlinkButton = files.getByRole('button', { name: /^إلغاء الربط — مخطط تجريبي/ });
+  if (await unlinkButton.getAttribute('data-tone') === 'danger') throw new Error(`${label}: unlink is red outside the confirmation`);
+  await unlinkButton.click();
   const unlink = page.getByRole('dialog');
   await unlink.waitFor({ state: 'visible' });
   await unlink.getByRole('button', { name: 'إلغاء', exact: true }).click().catch(async () => { await page.keyboard.press('Escape'); });
@@ -319,7 +363,28 @@ async function checkPanels(page, origin, width) {
   const message = page.getByRole('dialog', { name: 'رسالة الإعلان' });
   await message.waitFor({ state: 'visible' });
   const messageBasics = await checkBasics(page, `${label}-message`, width, 1);
-  console.log(`ok ${label}: files with unlink asking first, the marketing tab ${marketing}; the listing message pop-up ${messageBasics}`);
+  // RV-1: an approve that is only kept on this device (queued) keeps the pop-up and its edits and says so.
+  await open(page, origin, width, '?start=message-ready&save=queue');
+  const ready = page.getByRole('dialog', { name: 'إنشاء رسالة الإعلان' });
+  await ready.waitFor({ state: 'visible' });
+  await ready.getByRole('textbox', { name: 'النص العربي' }).fill('نص معدّل لن يُفقد');
+  await ready.getByRole('button', { name: 'اعتماد وحفظ', exact: true }).click();
+  await ready.locator('[data-queued-note]', { hasText: 'حُفظت الرسالة على هذا الجهاز وتنتظر الاتصال؛ اعتمدها مرة أخرى عند عودته' }).waitFor({ state: 'visible' });
+  if (await ready.getByRole('textbox', { name: 'النص العربي' }).inputValue() !== 'نص معدّل لن يُفقد') throw new Error(`${label}: a queued approve lost the edits`);
+  if (await page.locator('.records-preview__toasts', { hasText: 'تم حفظ رسالة الإعلان' }).count()) throw new Error(`${label}: a queued approve says it was saved`);
+  // A save the server takes closes the pop-up.
+  await open(page, origin, width, '?start=message-ready');
+  const saved = page.getByRole('dialog', { name: 'إنشاء رسالة الإعلان' });
+  await saved.getByRole('button', { name: 'اعتماد وحفظ', exact: true }).click();
+  await saved.waitFor({ state: 'detached' });
+  // UI-REC-7: a start failure in plain words, said once, with the reason under the disabled «اعتماد وحفظ».
+  await open(page, origin, width, '?start=message-new');
+  const fresh = page.getByRole('dialog', { name: 'إنشاء رسالة الإعلان' });
+  await fresh.locator('.standard-failure-banner', { hasText: 'رفض الخادم بدء إنشاء الرسالة' }).waitFor({ state: 'visible' });
+  if (/preview|requests/i.test(await fresh.textContent())) throw new Error(`${label}: the start failure shows the technical message`);
+  if (await page.locator('.records-preview__toasts p').count()) throw new Error(`${label}: the start failure is also a toast`);
+  if (!(await fresh.textContent()).includes('لم يبدأ إنشاء الرسالة؛ أعد المحاولة أولاً')) throw new Error(`${label}: no reason under the disabled «اعتماد وحفظ»`);
+  console.log(`ok ${label}: files with unlink asking first, the marketing tab ${marketing}; the listing message pop-up ${messageBasics}; a queued approve keeps the pop-up and its edits and says so, a saved one closes; a start failure is said once in words with the reason under the disabled button`);
 }
 
 const STATES = { loading: 0, empty: 1, failed: 0 };

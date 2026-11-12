@@ -1074,7 +1074,8 @@ function GenericRecordFormPage() {
   // changes modal's "Save & Exit" runs the deferred prev/next/back target).
   // Returns false on any validation or conflict failure — handleSave has
   // already toasted the user in that case.
-  const handleSave = async (): Promise<boolean> => {
+  /** RV-2: what the save came to — 'saved' (the server took it), 'queued' (kept on this device) or false. */
+  const handleSave = async (): Promise<'saved' | 'queued' | false> => {
     // Reset the per-save "records I just created" stash (read by the Save
     // callers after the await to drive the new-client popup).
     justCreatedLinkedRef.current = [];
@@ -1368,7 +1369,7 @@ function GenericRecordFormPage() {
         'info',
       );
     }
-    return true;
+    return result.status === 'queued' ? 'queued' : 'saved';
   };
 
   // Save & Exit: runs handleSave, and if it succeeds, runs the deferred
@@ -1381,7 +1382,8 @@ function GenericRecordFormPage() {
     // C3: a refused save closes the prompt, so the reason (brought into view on the page) can be read and fixed.
     setPendingExit(null);
     if (!ok) return;
-    addToast(t('toast.saved'), 'success');
+    // RV-2: «تم الحفظ» only for a save the server took; a queued one was already said honestly by handleSave.
+    if (ok === 'saved') addToast(t('toast.saved'), 'success');
     const runExit = () => (exit ? exit.run() : leave({ replace: true }));
     const created = justCreatedLinkedRef.current;
     if (created.length > 0) {
@@ -1423,8 +1425,8 @@ function GenericRecordFormPage() {
       addToast(t('toast.deleted'), 'success');
     }
     setShowDelete(false);
-    // The deleted record's page is gone, so it never stays behind in the history.
-    leave({ replace: true });
+    // The deleted record's page is gone: it is replaced, so it never stays behind in the history.
+    navigate(exitTarget, { replace: true });
   };
 
   // `site_settings` is a settings-only singleton reached from the Settings
@@ -1516,7 +1518,7 @@ function GenericRecordFormPage() {
       onClick={async () => {
         if (saving || savedExit) return;
         setSaving(true);
-        let ok = false;
+        let ok: 'saved' | 'queued' | false = false;
         try {
           ok = await handleSave();
         } finally {
@@ -1527,8 +1529,11 @@ function GenericRecordFormPage() {
         if (created.length > 0) {
           // Auto-created a client — show the popup, then leave on dismiss.
           setNewLinkedNotice({ records: created, onContinue: () => leave({ replace: true }) });
-        } else {
+        } else if (ok === 'saved') {
           setSavedExit(() => () => leave({ replace: true }));
+        } else {
+          // Queued: handleSave said it is kept on this device; the button does not claim «تم الحفظ».
+          leave({ replace: true });
         }
       }}
     >
@@ -1591,7 +1596,7 @@ function GenericRecordFormPage() {
         );
       })}
       {!isNew && canDelete && (
-        <Button tone="danger" icon={<Trash2 />} onClick={() => setShowDelete(true)}>
+        <Button tone="secondary" icon={<Trash2 />} onClick={() => setShowDelete(true)}>
           {t('common.delete')}
         </Button>
       )}

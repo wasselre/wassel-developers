@@ -4,6 +4,7 @@ import { Phone, Copy, StickyNote, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { StatusChip } from '@/components/ui/standard/Chips';
+import { money } from '@/components/ui/standard/format';
 import '../records.css';
 
 /** An option's chip on the standard: readable text on the quiet chip, the Builder's colour as a dot beside it. */
@@ -370,11 +371,12 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
     }
 
     case 'formula': {
-      if (isFormulaErrorValue(value)) return <span className="font-mono text-red-500 text-[13px]">{String(value)}</span>;
+      if (isFormulaErrorValue(value)) return <span className="font-mono font-bold text-[13px]" style={{ color: 'var(--standard-danger)' }}>{String(value)}</span>;
       if (typeof value === 'boolean') return <span>{value ? (isAr ? 'نعم' : 'true') : (isAr ? 'لا' : 'false')}</span>;
       const locale = isAr ? 'ar-SA-u-nu-latn' : 'en-SA';
-      const formatted = formatFormulaValue(value as number | string, field, locale);
-      return <span dir="ltr">{formatted}</span>;
+      // B6.2: a money result reads «ريال».
+      const formatted = formatFormulaValue(value as number | string, field, locale).replace(/ ر\.س$/, ' ريال');
+      return <bdi dir="auto">{formatted}</bdi>;
     }
 
     case 'phone': {
@@ -443,8 +445,8 @@ function DynamicCell({ field, value, allRecords, recordData, recordId }: Dynamic
     case 'currency': {
       const num = Number(value);
       if (isNaN(num)) return <span>{String(value)}</span>;
-      const formatted = num.toLocaleString(isAr ? 'ar-SA-u-nu-latn' : 'en-SA');
-      return <span>{formatted} {isAr ? 'ر.س' : 'SAR'}</span>;
+      // B6.2: money reads «ريال» (the standard money format), Latin digits.
+      return <span>{money(num, isAr ? 'ar' : 'en')}</span>;
     }
 
     case 'date': {

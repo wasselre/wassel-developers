@@ -35,6 +35,8 @@ export interface ListingJobState {
   recordId: string | null;
   /** Fatal start failure (no draft) — the modal shows retry. */
   startError: string | null;
+  /** Whether the start never reached the server ('connection') or the server refused it ('refused'). */
+  startErrorKind?: 'connection' | 'refused' | null;
   bodyAr: string;
   bodyEn: string;
   textLoading: boolean;
@@ -223,8 +225,10 @@ export function ensureListingMessageJob(listingId: string, label: string): Listi
       startPolling(listingId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      patch(listingId, { startError: msg, settled: true });
-      failJob(jobId, msg);
+      // fetch rejects with a TypeError only when the request never reached the server.
+      patch(listingId, { startError: msg, startErrorKind: err instanceof TypeError ? 'connection' : 'refused', settled: true });
+      // While the pop-up is open it says why itself; a toast on top would say it twice.
+      failJob(jobId, msg, (stateListeners.get(listingId)?.size ?? 0) > 0 ? { toastMessage: null } : {});
       return;
     }
     void runText(listingId);
@@ -324,4 +328,14 @@ export function rehydrateListingJobs(): number {
     console.error('[listingMessage] rehydrate failed:', err);
   }
   return found;
+}
+
+/**
+ * Local design preview only: a listing message whose photos are already cleaned, so the preview can show the
+ * approve step without a server. Throws outside development.
+ */
+export function seedListingJobForPreview(state: Omit<ListingJobState, 'settled'>): void {
+  if (!import.meta.env.DEV) throw new Error('A stand-in listing message is for local previews only.');
+  states.set(state.listingId, { ...state, settled: true });
+  emit(state.listingId);
 }

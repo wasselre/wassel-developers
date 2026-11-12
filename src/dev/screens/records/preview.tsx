@@ -11,6 +11,7 @@ import RecordFormPage from '@/pages/Records/RecordFormPage';
 import RecordListPage from '@/pages/Records/RecordListPage';
 import ListingMessageModal from '@/pages/Records/components/ListingMessageModal';
 import { installRecordFilesPreview } from '@/pages/Records/components/RecordFilesPanel';
+import { seedListingJobForPreview } from '@/lib/listingMessage/jobRunner';
 import { useAppStore } from '@/stores/appStore';
 import type { AppRecord, ModelView } from '@/types';
 import {
@@ -36,10 +37,12 @@ if (!import.meta.env.DEV) throw new Error('The records preview is development-on
  * The real generic Records screens on sample data («عقارات تجريبية», a record type the fixture makes up with one field
  * of each kind), for review without signing in.
  *   (path) /model/sample_listings            the list (RecordListPage); /model/sample_listings/<id> a record; /new
- *   ?start=record|new|message|message-new    open a record, the new-record form, or the listing message pop-up
+ *   ?start=record|new|message|message-new|message-ready
+ *                                            open a record, the new-record form, or the listing message pop-up
+ *                                            (an existing message, a new one, or one whose photos are cleaned)
  *   ?status=loading|empty|failed             the list's other states (S1–S3; the route guard owns no-access)
  *   ?access=view                             may view but not change (no save, no delete, no import or export)
- *   ?save=refuse|queued                      what every save answers
+ *   ?save=refuse|queue                       what every save answers (refused, or kept on this device)
  *   ?lang=en                                 English
  * Nothing here reaches Supabase or any network: every request outside this page's own files is refused, except
  * /api/marketing, which this page answers itself with sample rows (the request never leaves the page).
@@ -50,7 +53,8 @@ const params = new URLSearchParams(window.location.search);
 const statuses: RecordsFixtureStatus[] = ['loading', 'empty', 'failed'];
 const status: RecordsFixtureStatus = statuses.find((value) => value === params.get('status')) ?? 'ready';
 const access: RecordsFixtureAccess = params.get('access') === 'view' ? 'view' : 'edit';
-const saveMode = (['refuse', 'queued'] as const).find((value) => value === params.get('save')) ?? 'saved';
+const saveParam = params.get('save') === 'queue' ? 'queued' : params.get('save');
+const saveMode = (['refuse', 'queued'] as const).find((value) => value === saveParam) ?? 'saved';
 const start = params.get('start') ?? '';
 const language = params.get('lang') === 'en' ? 'en' : 'ar';
 
@@ -58,6 +62,10 @@ const blocked = () => Promise.reject(new Error('The records preview makes no net
 const originalFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.origin);
+  // The listing message's photo step is answered here, in the page (the request never leaves it).
+  if (url.origin === window.location.origin && url.pathname === '/api/templates/clean-listing-images') {
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
   // The marketing tab's reads are answered here, in the page, with sample rows.
   if (url.origin === window.location.origin && url.pathname === '/api/marketing') {
     const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { action?: string };
@@ -139,6 +147,22 @@ useAppStore.setState({
   refreshRecordById: async () => undefined,
 } as never);
 
+/** A sample photo drawn in the page (a data URL), so no image request leaves the preview. */
+const SAMPLE_PHOTO = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#E8D9C0"/><circle cx="60" cy="60" r="28" fill="#B8734F"/></svg>')}`;
+if (start === 'message-ready') {
+  seedListingJobForPreview({
+    listingId: sampleRecordId(1),
+    label: 'رسالة الإعلان إعلان تجريبي',
+    recordId: '77777777-0000-4000-8000-000000000952',
+    startError: null,
+    bodyAr: 'نص عربي تجريبي للرسالة.',
+    bodyEn: 'Sample English message text.',
+    textLoading: false,
+    textError: null,
+    cleaning: [0, 1].map((n) => ({ id: `77777777-0000-4000-8000-00000000096${n}`, image_index: n, source_url: SAMPLE_PHOTO, output_url: SAMPLE_PHOTO, status: 'completed' as const })),
+  });
+}
+
 /** The listing message pop-up as a market listing's record opens it: an existing message, or a new one. */
 function MessageHost() {
   const lang = useStandardLanguage();
@@ -146,7 +170,10 @@ function MessageHost() {
   const existing = start === 'message' ? {
     id: '77777777-0000-4000-8000-000000000951', model_id: '77777777-0000-4000-8000-000000000950', version: 1,
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    data: { name: 'رسالة تجريبية', body_ar: 'نص عربي تجريبي للرسالة.', body_en: 'Sample English message text.', images: [], videos: [] },
+    data: {
+      name: 'رسالة تجريبية', body_ar: 'نص عربي تجريبي للرسالة.', body_en: 'Sample English message text.', videos: [],
+      images: [0, 1].map((n) => ({ asset_id: null, public_url: `${SAMPLE_PHOTO}#${n}`, source_url: null, image_index: n })),
+    },
   } as AppRecord : null;
   return (
     <section className="design-screens__destination" aria-labelledby="message-host-title">

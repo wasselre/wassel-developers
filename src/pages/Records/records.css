@@ -369,8 +369,8 @@
 
 .records-tick {
   display: inline-flex;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
 }
@@ -1053,4 +1053,136 @@
 /* The lookup's selected chips read at the standard's smallest size (13 px). */
 span.records-lookup-chip {
   font-size: var(--standard-text-13);
+}
+
+.records-add-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-12);
+  border: 1px solid var(--standard-border-20);
+  border-radius: var(--standard-radius-12);
+  background: var(--standard-cream);
+}
+
+/* UI-REC-1: a range box's short label stays on one line, and on a phone the two boxes stack. */
+.records-range .standard-field__box > label,
+.records-range .standard-picker-trigger__label,
+.records-range .standard-picker-trigger__value {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 599px) {
+  .records-range {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .records-range__dash {
+    display: none;
+  }
+}
+
+.records-row-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-12);
+  padding: var(--standard-space-12);
+  border-block-end: 1px solid var(--standard-divider-10);
+}
+
+.records-row-card__field .records-subtable__cell {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Record cards (CardView), the phone's default list (UI-REC-3). */
+.records-record-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--standard-space-12);
+}
+
+.records-record-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--standard-space-8);
+  padding: var(--standard-space-12) var(--standard-space-16) var(--standard-space-16);
+  border: 1px solid var(--standard-border-14);
+  border-radius: var(--standard-radius-16);
+  background: var(--standard-white);
+}
+
+.records-record-card[data-selected] {
+  outline: 2px solid var(--standard-earth);
+}
+
+.records-record-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.records-record-card__open {
+  display: flex;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--standard-space-4);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--standard-shade);
+  font-family: var(--standard-font-family);
+  text-align: start;
+  cursor: pointer;
+}
+
+.records-record-card__title {
+  font-size: var(--standard-text-18);
+  font-weight: var(--standard-weight-bold);
+}
+
+.records-record-card__subtitle,
+.records-record-card__date {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+}
+
+.records-record-card__facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--standard-space-4);
+  margin: 0;
+  padding-block-start: var(--standard-space-8);
+  border-block-start: 1px solid var(--standard-divider-10);
+}
+
+.records-record-card__facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--standard-space-8);
+}
+
+.records-record-card__facts dt {
+  color: var(--standard-earth);
+  font-size: var(--standard-text-16);
+}
+
+.records-record-card__facts dd {
+  margin: 0;
+  color: var(--standard-shade);
+  font-size: var(--standard-text-16);
+}
+
+/* UI-REC-5: a checkbox's whole 44 px square selects. */
+.records-tick--label,
+label.records-tick {
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
 }

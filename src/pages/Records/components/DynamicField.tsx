@@ -227,8 +227,11 @@ export default function DynamicField({
   const displayPending = useDisplayFieldPending(field.name, modelId, recordId);
 
   /** Pieces that draw their own label (the standard boxes and pickers); the rest get the label above them. */
+  // P4.1: up to seven choices without groups are buttons, all visible; more, or grouped, use the search picker.
+  const shortChoices = (field.options?.length ?? 0) > 0 && (field.options?.length ?? 0) <= 7 && !(field.option_groups?.length);
   const ownLabel = !displayPending && STANDARD_LABELLED.has(field.type)
-    && !(useLocalizedEditing && (field.type === 'text' || field.type === 'textarea'));
+    && !(useLocalizedEditing && (field.type === 'text' || field.type === 'textarea'))
+    && !(field.type === 'dropdown' && shortChoices);
   const required = !!field.required;
 
   const renderInput = (): ReactNode => {
@@ -354,7 +357,8 @@ export default function DynamicField({
         return (
           <DateTimePicker
             label={label}
-            value={typeof value === 'string' ? value : ''}
+            // RV-4: a date-only value is that day at 00:00, so it shows instead of looking empty.
+            value={typeof value === 'string' ? (/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00` : value) : ''}
             onChange={(next) => onChange(next)}
             allowPast
             clearable
@@ -366,22 +370,9 @@ export default function DynamicField({
         );
 
       case 'currency':
-        // Money keeps its current input (wave rule 5: the standard MoneyField has an open issue).
-        return (
-          <div className="relative">
-            <input
-              type="number"
-              value={(value as number) ?? ''}
-              onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}
-              className="form-input pe-14"
-              placeholder="0"
-              aria-labelledby={labelId}
-            />
-            <span className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-sm text-brand-earth font-bold">
-              {t('records.currency_sar')}
-            </span>
-          </div>
-        );
+        // BW-3: the money box reads Arabic-Indic digits and «٫» like every number box; the stored value stays a
+        // number. Not the standard MoneyField (wave rule 5: it has an open issue).
+        return <NumberBox label={label} value={value} onChange={onChange} required={required} suffix={isAr ? 'ريال' : 'SAR'} />;
 
       case 'url': {
         const urlVal = typeof value === 'string' ? value : '';
@@ -454,8 +445,19 @@ export default function DynamicField({
         );
 
       case 'dropdown': {
-        // Every record dropdown can take a new option typed by the person (createOptionOnField), which only the
-        // search picker offers, so the list is always a search picker (P4.2), short or long.
+        const current = typeof value === 'string' ? value : '';
+        if (shortChoices) {
+          return (
+            <ShortChoices
+              label={label}
+              options={(field.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.value }))}
+              value={current}
+              onChange={(next) => onChange(next)}
+              onCreate={createOptionOnField}
+            />
+          );
+        }
+        // More than seven, or grouped: the search picker (P4.2), which can also take a new option.
         const groupLabel = (groupId: string | undefined) => {
           const group = groupId ? field.option_groups?.find((g) => g.id === groupId) : undefined;
           return group ? (isAr ? group.label_ar : group.label_en) : undefined;
@@ -466,7 +468,6 @@ export default function DynamicField({
           description: groupLabel(o.group_id),
           keywords: `${o.label_ar} ${o.label_en} ${o.value}`,
         }));
-        const current = typeof value === 'string' ? value : '';
         return (
           <SearchPicker
             label={label}
@@ -485,19 +486,33 @@ export default function DynamicField({
         );
       }
 
-      case 'multiselect':
-        // A new option can be typed in (createOptionOnField); the standard has no multi-choice search picker yet,
-        // so the record multi-select stays.
+      case 'multiselect': {
+        const chosen = Array.isArray(value) ? (value as string[]) : [];
+        if (shortChoices) {
+          return (
+            <ShortChoices
+              multiple
+              label={label}
+              options={(field.options ?? []).map((o) => ({ value: o.value, label: (isAr ? o.label_ar : o.label_en) || o.value }))}
+              value={chosen}
+              onChange={(next) => onChange(next)}
+              onCreate={createOptionOnField}
+            />
+          );
+        }
+        // More than seven, or grouped: the standard has no multi-choice search picker yet, so the record
+        // multi-select stays (it can also take a new option).
         return (
           <MultiSelect
             options={field.options ?? []}
             groups={field.option_groups}
-            value={Array.isArray(value) ? (value as string[]) : []}
+            value={chosen}
             onChange={onChange}
             placeholder={placeholder}
             onCreateOption={createOptionOnField}
           />
         );
+      }
 
       case 'section_selector': {
         const options = field.options ?? [];
@@ -657,7 +672,7 @@ export default function DynamicField({
             ? (live ? (isAr ? 'نعم' : 'true') : (isAr ? 'لا' : 'false'))
             : isError
               ? String(live)
-              : formatFormulaValue(live, field, locale);
+              : formatFormulaValue(live, field, locale).replace(/ ر\.س$/, ' ريال');
         return (
           <div className={`records-readonly${isError ? ' records-readonly--error' : ''}`}>
             <Calculator aria-hidden="true" />
@@ -931,6 +946,63 @@ export default function DynamicField({
   );
 }
 
+type ShortChoicesProps = {
+  label: string;
+  options: Array<{ value: string; label: string }>;
+  onCreate: (label: string) => string;
+} & (
+  | { multiple?: false; value: string; onChange: (value: string) => void }
+  | { multiple: true; value: string[]; onChange: (value: string[]) => void }
+);
+
+/**
+ * Up to seven choices as buttons (P4.1), plus a quiet «إضافة خيار» that opens a small box to add a choice to the
+ * field for everyone (createOptionOnField) and select it — the inline create the old dropdown had.
+ */
+function ShortChoices(props: ShortChoicesProps) {
+  const isAr = useAppStore((s) => s.language === 'ar');
+  const [adding, setAdding] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [problem, setProblem] = useState<string>();
+  const add = () => {
+    const name = typed.trim();
+    if (!name) { setProblem(isAr ? 'اكتب اسم الخيار' : 'Type the choice'); return; }
+    const created = props.onCreate(name);
+    if (!created) { setProblem(isAr ? 'لم يُضف الخيار. أعد المحاولة.' : 'The choice was not added. Try again.'); return; }
+    if (props.multiple) props.onChange(props.value.includes(created) ? props.value : [...props.value, created]);
+    else props.onChange(created);
+    setTyped('');
+    setProblem(undefined);
+    setAdding(false);
+  };
+  return (
+    <div className="records-field__support" style={{ marginBlockStart: 0 }}>
+      {props.multiple
+        ? <ChoiceButtons multiple label={props.label} options={props.options} value={props.value} onChange={props.onChange} />
+        : <ChoiceButtons label={props.label} options={props.options} value={props.value} onChange={props.onChange} />}
+      {adding ? (
+        <div className="records-add-choice">
+          <TextField
+            label={isAr ? `خيار جديد في «${props.label}»` : `New choice in “${props.label}”`}
+            value={typed}
+            onChange={(next) => { setTyped(next); setProblem(undefined); }}
+            error={problem}
+            hint={isAr ? 'يُضاف الخيار إلى هذا الحقل لكل السجلات.' : 'The choice is added to this field for every record.'}
+          />
+          <div className="records-tools">
+            <Button tone="secondary" type="button" onClick={add}>{isAr ? 'إضافة' : 'Add'}</Button>
+            <Button tone="quiet" type="button" onClick={() => { setAdding(false); setTyped(''); setProblem(undefined); }}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <Button tone="quiet" type="button" icon={<Plus />} onClick={() => setAdding(true)}>{isAr ? 'إضافة خيار' : 'Add a choice'}</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Stands for "no assignee" in the picker (SearchPicker values are strings); saved as no value. */
 const NO_ASSIGNEE = '__no_assignee';
 
@@ -955,15 +1027,18 @@ export function parseTypedNumber(raw: string): number | undefined {
 }
 
 /** A number box on the standard TextField: keeps what is typed while typing, saves the number. */
-function NumberBox({ label, value, onChange, required }: {
+function NumberBox({ label, value, onChange, required, suffix }: {
   label: string;
   value: unknown;
   onChange: (value: unknown) => void;
   required: boolean;
+  suffix?: string;
 }) {
   const language = useAppStore((s) => s.language);
   const isAr = language === 'ar';
-  const stored = typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  // RV-4: a number kept as text ('1250') is shown too, as the old box did.
+  const stored = typeof value === 'number' && Number.isFinite(value) ? value
+    : typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : undefined;
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? (stored === undefined ? '' : String(stored));
   return (
@@ -973,6 +1048,7 @@ function NumberBox({ label, value, onChange, required }: {
       inputMode="decimal"
       dir="ltr"
       required={required}
+      suffix={suffix}
       onChange={(next) => {
         setDraft(next);
         onChange(parseTypedNumber(next));

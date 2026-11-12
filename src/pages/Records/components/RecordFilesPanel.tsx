@@ -273,7 +273,6 @@ export default function RecordFilesPanel({ modelId, recordId }: Props) {
       />
       {e.removable && (
         <IconButton
-          tone="danger"
           label={`${t('files.record.unlink')} — ${e.file.title}`}
           icon={<Unlink />}
           onClick={() => setDetachTarget(e)}

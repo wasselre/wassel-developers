@@ -306,7 +306,7 @@ function ColumnRow({
           {isAr ? 'مرآة' : 'Mirrored'}
         </span>
       )}
-      <IconButton tone="danger" label={isAr ? `إزالة عمود ${name}` : `Remove column ${name}`} icon={<Trash2 />} onClick={onRemove} />
+      <IconButton label={isAr ? `إزالة عمود ${name}` : `Remove column ${name}`} icon={<Trash2 />} onClick={onRemove} />
     </div>
   );
 }
@@ -372,7 +372,7 @@ function ConditionsEditor({
           <div key={cond.id} className="records-papers">
             <div className="records-tools" style={{ justifyContent: 'space-between' }}>
               <span className="records-card__label">{isAr ? `الشرط ${n}` : `Condition ${n}`}</span>
-              <IconButton tone="danger" label={isAr ? `حذف الشرط ${n}` : `Delete condition ${n}`} icon={<Trash2 />} onClick={() => deleteCondition(cond.id)} />
+              <IconButton label={isAr ? `حذف الشرط ${n}` : `Delete condition ${n}`} icon={<Trash2 />} onClick={() => deleteCondition(cond.id)} />
             </div>
             <SearchPicker
               label={isAr ? 'الحقل' : 'Field'}

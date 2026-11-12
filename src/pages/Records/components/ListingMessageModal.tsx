@@ -76,7 +76,9 @@ export default function ListingMessageModal({
   const [mode, setMode] = useState<Mode>(existing ? 'existing' : 'generating');
   // Lesson 3: a refused save says the server's reason in words, and the edits stay in the pop-up.
   const [refusal, setRefusal] = useState<{ message: string; attempt: number } | null>(null);
-  const refuse = (message: string) => setRefusal((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 }));
+  const refuse = (message: string) => { setQueuedNote(null); setRefusal((current) => ({ message, attempt: (current?.attempt ?? 0) + 1 })); };
+  // RV-1: a save that is only kept on this device (queued) is not done: the pop-up stays with its edits and says so.
+  const [queuedNote, setQueuedNote] = useState<string | null>(null);
 
   // ── existing-mode "rewrite text only" state ──────────────────────────
   // Regenerates ONLY body_ar/body_en on the saved template — the cleaned
@@ -215,16 +217,20 @@ export default function ListingMessageModal({
         return;
       }
       setRefusal(null);
-      addToast(
-        result.status === 'queued'
-          ? tr('حُفظت التعديلات محلياً؛ تنتظر المزامنة', 'Changes saved locally; awaiting sync')
-          : tr('تم حفظ تعديلات الرسالة', 'Message changes saved'),
-        'success',
-      );
+      if (result.status !== 'saved') {
+        // As before: only a save the server took closes the pop-up.
+        setQueuedNote(tr(
+          'حُفظت التعديلات على هذا الجهاز وتنتظر الاتصال؛ احفظها مرة أخرى عند عودته.',
+          'The changes are kept on this device and wait for the connection; save them again when it is back.',
+        ));
+        setSavingText(false);
+        return;
+      }
+      addToast(tr('تم حفظ تعديلات الرسالة', 'Message changes saved'), 'success');
       onClose();
     } catch (err) {
       console.error('[ListingMessageModal] save failed', err);
-      refuse(tr('تعذّر الاتصال بالخادم؛ لم تُحفظ التعديلات وما زالت هنا.', 'Could not reach the server; the changes were not saved and are still here.'));
+      refuse(tr('لم تُحفظ التعديلات، وما زالت هنا. أعد المحاولة.', 'The changes were not saved and are still here. Try again.'));
       setSavingText(false);
     }
   };
@@ -329,6 +335,17 @@ export default function ListingMessageModal({
         return;
       }
       setRefusal(null);
+      if (result.status !== 'saved') {
+        // RV-1, as before: a save only queued on this device must not clean the listing's photos, remove the other
+        // messages or clear the job. The pop-up keeps its edits so it can be approved again once online.
+        setQueuedNote(tr(
+          'حُفظت الرسالة على هذا الجهاز وتنتظر الاتصال؛ اعتمدها مرة أخرى عند عودته',
+          'The message is kept on this device and waits for the connection; approve it again when it is back',
+        ));
+        setSaving(false);
+        return;
+      }
+      setQueuedNote(null);
       // Replace the LISTING's photos with the cleaned (text-removed) versions
       // (server-side; backs up the originals). Non-blocking: a failure here still
       // keeps the saved message — surface it but continue.
@@ -354,14 +371,24 @@ export default function ListingMessageModal({
       onClose();
     } catch (err) {
       console.error('[ListingMessageModal] approve failed', err);
-      refuse(tr('تعذّر الاتصال بالخادم؛ لم تُحفظ الرسالة وما زالت هنا.', 'Could not reach the server; the message was not saved and is still here.'));
+      refuse(tr('لم تُحفظ الرسالة، وما زالت هنا. أعد المحاولة.', 'The message was not saved and is still here. Try again.'));
       setSaving(false);
     }
   };
 
-  const refusalBanner = refusal && (
-    <FailureBanner message={refusal.message} attempt={refusal.attempt} onClose={() => setRefusal(null)} />
+  const refusalBanner = (
+    <>
+      {refusal && <FailureBanner message={refusal.message} attempt={refusal.attempt} onClose={() => setRefusal(null)} />}
+      {queuedNote && <p className="records-papers" role="status" data-queued-note>{queuedNote}</p>}
+    </>
   );
+  // UI-REC-7: the start failure in plain words — whether the server was reached — never the raw technical string.
+  const startErrorKind = jobState?.startErrorKind ?? null;
+  const startErrorText = startError && (startErrorKind === 'connection'
+    ? tr('تعذّر الوصول إلى الخادم، فلم يبدأ إنشاء الرسالة ولم يُحفظ شيء. تحقّق من الاتصال وأعد المحاولة.',
+      'The server could not be reached, so the message was not started and nothing was saved. Check the connection and try again.')
+    : tr('رفض الخادم بدء إنشاء الرسالة، ولم يُحفظ شيء. أعد المحاولة بعد قليل.',
+      'The server refused to start the message, and nothing was saved. Try again in a moment.'));
 
   // ── Existing-mode view (reuse-first hit) ─────────────────────────────
   if (mode === 'existing' && existing) {
@@ -446,7 +473,7 @@ export default function ListingMessageModal({
               {exVideosState.map((v, i) => (
                 <div key={`${v.public_url}-${i}`} className="records-media__tile">
                   <video src={v.public_url} controls preload="metadata" aria-label={tr(`فيديو ${i + 1}`, `Video ${i + 1}`)} />
-                  <IconButton tone="danger" label={tr(`إزالة الفيديو ${i + 1}`, `Remove video ${i + 1}`)} icon={<Trash2 />} onClick={() => removeTemplateVideo(i)} />
+                  <IconButton label={tr(`إزالة الفيديو ${i + 1}`, `Remove video ${i + 1}`)} icon={<Trash2 />} onClick={() => removeTemplateVideo(i)} />
                 </div>
               ))}
             </div>
@@ -457,7 +484,7 @@ export default function ListingMessageModal({
                 im.public_url ? (
                   <div key={`${im.public_url}-${i}`} className="records-media__tile">
                     <img src={im.public_url} alt="" />
-                    <IconButton tone="danger" label={tr(`إزالة الصورة ${i + 1}`, `Remove image ${i + 1}`)} icon={<Trash2 />} onClick={() => removeTemplateImage(i)} />
+                    <IconButton label={tr(`إزالة الصورة ${i + 1}`, `Remove image ${i + 1}`)} icon={<Trash2 />} onClick={() => removeTemplateImage(i)} />
                   </div>
                 ) : null,
               )}
@@ -481,7 +508,8 @@ export default function ListingMessageModal({
         label: tr('اعتماد وحفظ', 'Approve & save'),
         onClick: () => approve(),
         busy: saving,
-        disabledReason: inFlight ? tr('انتظر حتى ينتهي تنظيف الصور', 'Wait for the photos to be cleaned')
+        disabledReason: startError ? tr('لم يبدأ إنشاء الرسالة؛ أعد المحاولة أولاً', 'The message has not started; try again first')
+          : inFlight ? tr('انتظر حتى ينتهي تنظيف الصور', 'Wait for the photos to be cleaned')
           : completed.length === 0 ? tr('لا توجد صور منظّفة بعد', 'No cleaned photos yet') : undefined,
       }}
     >
@@ -502,7 +530,7 @@ export default function ListingMessageModal({
         </p>
 
         {refusalBanner}
-        {startError && <ErrorBox message={startError} onRetry={runGeneration} isAr={isAr} />}
+        {startErrorText && <ErrorBox message={startErrorText} onRetry={runGeneration} isAr={isAr} />}
 
         {/* Editable name */}
         <TextField label={tr('اسم القالب', 'Template name')} value={name} onChange={setName} placeholder={listingTitle} />

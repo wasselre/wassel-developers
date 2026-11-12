@@ -56,7 +56,7 @@ Google Ads, LinkedIn organization organic publishing and X organic publishing no
 
 LinkedIn uses version 202610 organization Posts and Images APIs. X uses OAuth 2 user tokens, single-request image upload and `POST /2/tweets`; video/chunked upload, status and deletion are refused where not in the reviewed contract. X charges the existing `x_post` or `x_post_link` price-list service through `app_meter_record` before sending, using the stable reference `x_post:<post reference>`. An unavailable meter or failed durable checkpoint prevents the post. Neither implementation hard-codes a price. Unclear create responses are never retried blindly.
 
-The spend screen's Google section reads `app_google_ads_insights`, whose database permission is `ads.spend_view`, independently of the broader campaign-row read policy. Monthly rows show the Google customer ID, exact Google cost, clicks and impressions, with Wassel's 30% fee as a separate amount. Google cost never includes that fee, and no VAT is added on this statement. Migration `20261112300700_google_ads_transparency.sql` adds that function and the durable campaign end timestamp.
+The spend screen's Google section reads `app_google_ads_insights`, whose database permission is `ads.spend_view`, independently of the broader campaign-row read policy. Monthly rows show the Google customer ID, exact Google cost, clicks and impressions, with Wassel's 30% fee as a separate amount. Google cost never includes that fee, and no VAT is added on this statement. Migration `20261112300900_google_ads_transparency.sql` adds that function and the durable campaign end timestamp.
 
 The relay uses `APP_CONNECT_ENABLED` and `APP_CONNECT_STATE_SECRET` as above, plus:
 
@@ -134,4 +134,4 @@ registerSetupItems([{
 }]);
 ```
 
-Then add `import './socialAds';` to `src/lib/setup/items/index.ts`. Migration `20261112300600_social_setup_check.sql` supplies the real connected-account check and a guarded setup row for when the setup table exists.
+Then add `import './socialAds';` to `src/lib/setup/items/index.ts`. Migration `20261112300800_social_setup_check.sql` supplies the real connected-account check and a guarded setup row for when the setup table exists.

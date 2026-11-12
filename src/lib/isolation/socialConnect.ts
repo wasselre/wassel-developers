@@ -1,5 +1,5 @@
-import manifest from '../../../config/social-connect.json' with { type: 'json' };
-import { metaAds } from '../../../config/runtimeBindings.js';
+import { metaAds, socialConnect as manifest } from '../../../config/runtimeBindings.js';
+
 
 export const CONNECT_PLATFORMS = ['meta', 'tiktok', 'snapchat', 'google_ads', 'linkedin', 'x'] as const;
 export type ConnectPlatform = (typeof CONNECT_PLATFORMS)[number];

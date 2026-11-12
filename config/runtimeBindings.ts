@@ -174,3 +174,39 @@ export const builders = {
   "modelBuilderEnabled": false,
   "workflowBuilderEnabled": false
 };
+
+export const socialConnect = {
+  "application": "wassel-developers",
+  "connectEnabled": false,
+  "relayOrigin": "https://connect.wassel.re",
+  "platforms": {
+    "meta": {
+      "enabled": false
+    },
+    "tiktok": {
+      "enabled": false
+    },
+    "snapchat": {
+      "enabled": false
+    },
+    "google_ads": {
+      "enabled": false
+    },
+    "linkedin": {
+      "enabled": false
+    },
+    "x": {
+      "enabled": false
+    }
+  }
+};
+
+export const adsBilling = {
+  "holdsEnabled": false,
+  "settlementEnabled": false
+};
+
+export const marketingCompliance = {
+  "aiPolicyReadingEnabled": false,
+  "landingPageChecksEnabled": false
+};

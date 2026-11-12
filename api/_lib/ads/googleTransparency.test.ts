@@ -10,7 +10,7 @@ beforeAll(async () => {
     CREATE SCHEMA app_private;
     CREATE FUNCTION app_private.has(workspace text, permission text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('test.spend_view', true), ''), 'false')::boolean $$;`);
   await db.exec(readFileSync('supabase/migrations/20261112300500_ad_platform_objects.sql', 'utf8'));
-  await db.exec(readFileSync('supabase/migrations/20261112300700_google_ads_transparency.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261112300900_google_ads_transparency.sql', 'utf8'));
 }, 120_000);
 afterAll(async () => { await db?.close(); });
 

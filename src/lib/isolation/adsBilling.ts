@@ -1,4 +1,4 @@
-import manifest from '../../../config/ads-billing.json' with { type: 'json' };
+import { adsBilling as manifest } from '../../../config/runtimeBindings.js';
 
 export interface AdsBillingCapability {
   holdsEnabled: boolean;

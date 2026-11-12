@@ -1,4 +1,4 @@
-import manifest from '../../../config/marketing-compliance.json' with { type: 'json' };
+import { marketingCompliance as manifest } from '../../../config/runtimeBindings.js';
 import { publicHttpsLandingUrl } from './preflight.js';
 
 export interface MarketingComplianceCapability {
